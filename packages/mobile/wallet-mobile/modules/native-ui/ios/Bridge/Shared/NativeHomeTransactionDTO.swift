@@ -28,11 +28,6 @@ struct NativeHomeTransactionDTO: Decodable {
     var counterpartyBadge: String? = nil
     var avatar: NativeAvatarDTO? = nil
     var actions: [NativeTransactionRowActionDTO]? = nil
-    /// race-leg classification (`'send'` / `'cancel'`).
-    /// Optional for back-compat — older payloads omit the field.
-    var legKind: String? = nil
-    /// whether to expose the Cancel affordance for this row.
-    var canShowCancel: Bool? = nil
 }
 
 enum NativeHomeTransactionMapper {
@@ -57,9 +52,7 @@ enum NativeHomeTransactionMapper {
                     icon: action.icon,
                     onTap: { onAction?(dto.id, action.id) }
                 )
-            },
-            legKind: dto.legKind ?? "send",
-            canShowCancel: dto.canShowCancel ?? false
+            }
         )
     }
 

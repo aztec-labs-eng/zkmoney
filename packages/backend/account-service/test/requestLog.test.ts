@@ -113,6 +113,14 @@ describe("account-service request log", () => {
     expect(JSON.parse(run({ path: "/domain/0xdeadbeef" }).lines[0]!).route).toBe("/domain/*")
   })
 
+  it("labels a golden ticket redemption by its own route, with nothing off its body", () => {
+    const { lines } = run({ path: "/domain/golden-ticket", body: { ...HOSTILE, proof: "0xabcd" } })
+    const record = JSON.parse(lines[0]!)
+    expect(record.route).toBe("/domain/golden-ticket")
+    expect(lines[0]).not.toContain("0xabcd")
+    for (const value of Object.values(HOSTILE)) expect(lines[0]).not.toContain(value)
+  })
+
   it("canonicalizes case variants that Express routes successfully", async () => {
     const lines = captureLines()
     const { app, shutdown } = await createApp(domainOnlyConfig())

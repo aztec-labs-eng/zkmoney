@@ -218,7 +218,7 @@ jobs:
           PAIRED_WALLET_URL: ${{ needs.gate.outputs.paired_wallet_url }}
           PASSKEY_ENVIRONMENT: ${{ needs.gate.outputs.target == 'prod-preview' && 'prod-preview' || 'preview' }}
         run: |
-          pnpm --filter @obsidion/passkey-web build
+          pnpm build:passkey-web
           node scripts/passkeys/assert-target.mjs "$PKG_DIR/dist" "$PASSKEY_ENVIRONMENT"
           [ "$(cat "$PKG_DIR/dist/preview-target.txt")" = "$TARGET" ] || { echo "::error::Preview target changed; rebuild this PR"; exit 1; }
           [ "$(cat "$PKG_DIR/dist/preview-mode.txt")" = "$PREVIEW_MODE" ] || { echo "::error::Preview selection changed; rebuild this PR"; exit 1; }

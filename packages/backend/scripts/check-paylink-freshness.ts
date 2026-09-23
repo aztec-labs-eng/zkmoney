@@ -18,8 +18,7 @@ import { resolve } from "path"
 import { fileURLToPath, pathToFileURL } from "url"
 import { Fr } from "@aztec/aztec.js/fields"
 // Core constants is a leaf module (type-only @aztec imports), so importing
-// the TS source directly works under tsx without building any package —
-// required in CI, where no workspace dist/ exists after a bare install.
+// the TS source directly lets this developer CLI run without building another package.
 import { ZKJWT_VKEY_HASH, ZKJWT_VK_BASE64 } from "../../core/src/constants/index.js"
 
 const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")

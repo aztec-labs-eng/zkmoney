@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { request } from "node:http"
 import type { AddressInfo } from "node:net"
 import { keccak256, recoverMessageAddress, toBytes } from "viem"
 
@@ -11,6 +12,30 @@ import { domainOnlyConfig } from "./harness/config.js"
 const KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 const REGISTRY = `0x${"11".repeat(20)}`
 const ADDR = `0x${"22".repeat(20)}`
+
+async function requestStatus(
+  url: string,
+  { method = "GET", body }: { method?: string; body?: string } = {},
+): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const req = request(
+      url,
+      {
+        method,
+        agent: false,
+        headers: body
+          ? { "content-type": "application/json", "content-length": Buffer.byteLength(body) }
+          : undefined,
+      },
+      (response) => {
+        response.resume()
+        response.once("end", () => resolve(response.statusCode ?? 0))
+      },
+    )
+    req.once("error", reject)
+    req.end(body)
+  })
+}
 
 // Required outside test mode; captured in the snapshot so resetEnv keeps restoring it.
 process.env.ACCOUNT_RATE_LIMIT_PEPPER = "test-pepper"
@@ -123,15 +148,18 @@ describe("freeze kill-switch", () => {
     const port = (server.address() as AddressInfo).port
     const base = `http://127.0.0.1:${port}`
     try {
-      const signRes = await fetch(`${base}/domain/sign`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ keyId: "d", nameHash: `0x${"11".repeat(32)}`, userAddress: ADDR }),
+      const body = JSON.stringify({
+        keyId: "d",
+        nameHash: `0x${"11".repeat(32)}`,
+        userAddress: ADDR,
       })
-      expect(signRes.status).toBe(503)
+      const signStatus = await requestStatus(`${base}/domain/sign`, {
+        method: "POST",
+        body,
+      })
+      expect(signStatus).toBe(503)
 
-      const health = await fetch(`${base}/health`)
-      expect(health.status).toBe(200)
+      expect(await requestStatus(`${base}/health`)).toBe(200)
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()))
       await shutdown()

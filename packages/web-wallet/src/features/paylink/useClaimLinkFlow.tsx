@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react"
+import { useNavigate } from "react-router-dom"
+import { parseUnits } from "viem"
 import {
   isPaylinkWindowRevert,
   useAztecContext,
@@ -7,12 +9,19 @@ import {
 import { provingProgress } from "@obsidion/proving-progress"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { EmailMismatchError } from "@obsidion/sdk"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import {
+  DEFAULT_CONTRACTS,
+  WALLET_TOKEN_SYMBOL,
+  tokenDecimalsForNetwork,
+} from "@obsidion/core/constants"
+import { getConfig } from "../../config/env"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { openNotificationsPanel } from "../../ui/NotificationsPanel"
 import { trackClaimProgress } from "../notifications/txProgress"
-import type { WithdrawStage } from "../withdraw/withdrawGateway"
+import { useDepositSkim, useSweepDeductions } from "../onboarding/registrationTerms"
+import { ClaimReviewStep } from "../onboarding/steps/ClaimReviewStep"
+import { getWithdrawalStore, type WithdrawStage } from "../withdraw/withdrawGateway"
 import { usePolledChainSeconds } from "./chainTime"
 import {
   ClaimLinkModal,
@@ -30,6 +39,7 @@ import { clearClaimStash } from "./claimStash"
 import { obtainEmailClaimProof } from "./emailClaim"
 import { GoogleSignInCancelled } from "./googleAuth"
 import { watchLink } from "./linkStatus"
+import { paylinkSignupQuote } from "./paylinkSignupQuote"
 import {
   claimLinkToL1,
   planLinkClaimSwap,
@@ -39,6 +49,7 @@ import {
   type SponsoredPaylinkDeps,
   type ViewLinkDeps,
 } from "./sponsoredPaylink"
+import { ticketHoldNotice, ticketSignupContinuation } from "./ticketContinuation"
 import type { PaymentLink } from "./types"
 import { usePaylinkDeps } from "./usePaylinkDeps"
 
@@ -56,6 +67,14 @@ export interface ClaimLinkFlow {
  * success, so only an unresolved claim re-prompts; a mount that finds its claim already running
  * shows nothing, because the row owns it. Either flavor can instead burn to Ethereum: that runs as
  * a withdrawal, whose stored record carries its own live row.
+ *
+ * A link that paid for this account's signup and was left unclaimed at the review step prompts
+ * with that review again: the same split, and a claim that burns the registration slice in the
+ * batch. Closing it keeps the link stashed — the signup's funding waits for its claim. A signup
+ * whose renewed quote the link can no longer pay, whose reservation lapsed, whose address is not
+ * published or whose burn already went out shows the review with the reason and no claim: the
+ * link is still that signup's, never an ordinary claim, until the signup is renewed, published or
+ * abandoned.
  */
 
 /** Fragments with a claim in flight. Module-level so a claim outlives the mount that started it. */
@@ -72,6 +91,7 @@ async function runClaim(
   fragment: string,
   link: PaymentLink,
   onStage: (stage: ClaimStage) => void,
+  fundRegistration: boolean,
   signal?: AbortSignal,
 ): Promise<string> {
   try {
@@ -88,7 +108,9 @@ async function runClaim(
         signal,
       )
     }
-    const txHash = await claimSponsoredLink(deps, fragment, onStage, zkProof)
+    const txHash = fundRegistration
+      ? await claimSponsoredLink(deps, fragment, onStage, zkProof, { fundRegistration: true })
+      : await claimSponsoredLink(deps, fragment, onStage, zkProof)
     clearClaimStash(fragment)
     return txHash
   } catch (e) {
@@ -125,6 +147,22 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
 
   const [link, setLink] = useState<PaymentLink | null>(null)
   const [claiming, setClaiming] = useState(false)
+  // The signup this link paid for, when this account still owes it the claim's burn. Read again at
+  // the click: the terms can lapse, and the burn can go out elsewhere, after the render.
+  const readContinuation = () =>
+    fragment && claimDeps
+      ? ticketSignupContinuation(
+          fragment,
+          claimDeps.account.getAddress().toString(),
+          getWithdrawalStore().list(),
+        )
+      : null
+  const continuation = readContinuation()
+  const [, rerender] = useReducer((n: number) => n + 1, 0)
+  const navigate = useNavigate()
+  const config = getConfig()
+  const deductions = useSweepDeductions(config, undefined, continuation !== null)
+  const sweepFee = useDepositSkim(config, continuation !== null)
   const [beat, setBeat] = useState<ClaimBeat>()
   const [l1Open, setL1Open] = useState(false)
   const signInAbort = useRef<AbortController | null>(null)
@@ -213,6 +251,13 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
 
   const claim = () => {
     if (!fragment || !link || running.has(fragment) || claimableInSec != null || timingPending) return
+    if (continuation) {
+      const live = readContinuation()
+      if (live?.activation.state !== "ready") {
+        rerender()
+        return
+      }
+    }
     if (!claimDeps) {
       showReportableError(
         new Error("The wallet is still loading — try again in a moment"),
@@ -233,11 +278,18 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     // Only the Google popup is abortable; once the proof or the claim is running, nothing is.
     const signIn = new AbortController()
     signInAbort.current = signIn
-    runClaim(claimDeps, owned, link, (s) => {
-      progress.stage(s)
-      // Proving and submitting start before the passkey prompt; the sheet keeps its last beat.
-      if (live() && s !== "proving" && s !== "submitting") setBeat(s)
-    }, signIn.signal).then(
+    runClaim(
+      claimDeps,
+      owned,
+      link,
+      (s) => {
+        progress.stage(s)
+        // Proving and submitting start before the passkey prompt; the sheet keeps its last beat.
+        if (live() && s !== "proving" && s !== "submitting") setBeat(s)
+      },
+      continuation !== null,
+      signIn.signal,
+    ).then(
       (txHash) => {
         signInAbort.current = null
         progress.done(txHash)
@@ -311,6 +363,22 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     onDone()
   }
 
+  const hold = continuation
+    ? ticketHoldNotice(continuation.activation.state, continuation.record.tag)
+    : undefined
+  // The review's amount: the note as the signup read it, else as this prompt's own read has it.
+  const paylinkAmount =
+    continuation?.stash.amount !== undefined
+      ? BigInt(continuation.stash.amount)
+      : link?.amount !== undefined
+      ? parseUnits(link.amount, tokenDecimalsForNetwork(config.network))
+      : undefined
+  const registrationPage = () => {
+    if (!continuation) return
+    onDone()
+    navigate(`/claim/${continuation.record.tag}`)
+  }
+
   const modal =
     !fragment || !link ? null : l1Open ? (
       <ClaimToL1Modal
@@ -330,6 +398,45 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       <ClaimProvingModal
         beat={beat}
         onCancel={beat === "signing-in" ? () => signInAbort.current?.abort() : undefined}
+      />
+    ) : continuation ? (
+      <ClaimReviewStep
+        quote={
+          deductions === undefined
+            ? undefined
+            : paylinkSignupQuote({
+                ...(paylinkAmount !== undefined ? { paylink: paylinkAmount } : {}),
+                // Only a ready signup has a fundable quote; the split it was offered stands in.
+                schedule:
+                  continuation.activation.state === "ready"
+                    ? continuation.activation.schedule
+                    : {
+                        fee: BigInt(continuation.stash.schedule.fee),
+                        min: BigInt(continuation.stash.schedule.minDeposit),
+                      },
+                cuts: { withdrawalCut: deductions.fpcCut, depositCut: deductions.fpcCut },
+                sweepFee,
+              })
+        }
+        tokenSymbol={WALLET_TOKEN_SYMBOL}
+        tokenDecimals={tokenDecimalsForNetwork(config.network)}
+        memo={continuation.stash.memo ?? link.memo}
+        busy={false}
+        error={hold ?? (claimableInSec != null ? PAYLINK_NOT_CLAIMABLE_YET_MESSAGE : undefined)}
+        notices={
+          hold && continuation.activation.state !== "submitted" ? (
+            <button
+              type="button"
+              className="zkm-btn-reset ww-send-to__link"
+              onClick={registrationPage}
+            >
+              Check registration
+            </button>
+          ) : undefined
+        }
+        claimable={continuation.activation.state === "ready"}
+        onClaim={claim}
+        onClose={onDone}
       />
     ) : (
       <ClaimLinkModal

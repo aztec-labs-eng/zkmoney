@@ -1,3 +1,4 @@
+import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test, type ConsoleMessage, type Page } from "@playwright/test"
 import {
   addVirtualAuthenticator,
@@ -72,14 +73,14 @@ test("send: a tag resolved from the registry is paid over the sponsored rail", a
   const recipientPage = await recipientContext.newPage()
   await addVirtualAuthenticator(recipientContext, recipientPage)
   forwardBrowserProblems(recipientPage, "recipient")
-  const recipientTag = `rx${Date.now().toString(36)}`
+  const recipientTag = suiteHandle("rx")
   await onboard(recipientPage, recipientTag, FLOW_TIMEOUT)
   // The tag is registered on-chain now; the wallet behind it has nothing left to do here.
   await recipientContext.close()
 
   const authenticator = await addVirtualAuthenticator(context, page)
   forwardBrowserProblems(page, "sender")
-  const senderTag = `sd${Date.now().toString(36)}`
+  const senderTag = suiteHandle("sd")
   await onboard(page, senderTag, FLOW_TIMEOUT)
   await depositIntoWallet(page, DEPOSIT_TOKENS)
   const senderBefore = await walletBalance(page)

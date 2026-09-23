@@ -6,6 +6,12 @@ export const readdir = () => Promise.resolve([])
 export const stat = () => Promise.resolve({ isDirectory: () => false })
 export const rm = () => Promise.resolve()
 export const existsSync = () => false
+// Node-only executable probes may be imported transitively by Aztec even though the browser never
+// invokes Foundry. Report every candidate as unavailable so the probe cannot select a host binary.
+export const constants = { F_OK: 0, X_OK: 1 }
+export const accessSync = () => {
+  throw new Error("filesystem executable probes are unavailable in the browser")
+}
 export const readFileSync = () => ""
 export const writeFileSync = () => {}
 export const mkdirSync = () => {}

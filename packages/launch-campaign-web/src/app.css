@@ -1443,6 +1443,26 @@ button {
   margin-top: 4px;
 }
 
+/* The second route under the gradient CTA: the same pill, carrying secondary weight. */
+.lcw-phone-steps__alt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 24px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.lcw-phone-steps__alt:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
 .lcw-ios-notice {
   margin: 0;
   font-size: 12px;

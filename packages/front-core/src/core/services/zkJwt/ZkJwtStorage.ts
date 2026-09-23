@@ -37,7 +37,7 @@ export class ZkJwtStorage {
   constructor(private readonly adapter: IStorageAdapter) {
     // Brand check — refuse a plain adapter. The proof cache persists the
     // user's email + Aztec address (see ZkJwtCacheMetadata), so it must be
-    // encrypted at rest, matching PendingTxStore/TxRaceStorage.
+    // encrypted at rest, matching PendingTxStore.
     if (!EncryptedStorageAdapter.isEncrypted(adapter)) {
       throw new Error(
         "ZkJwtStorage requires an EncryptedStorageAdapter — passing a plain " +
@@ -48,7 +48,7 @@ export class ZkJwtStorage {
   }
 
   /**
-   * Process-wide accessor mirroring `PendingTxStore.get`/`TxRaceStorage.get`.
+   * Process-wide accessor mirroring `PendingTxStore.get`.
    * Boot (app/_layout.tsx) primes it with the MSK-derived
    * `EncryptedStorageAdapter`; lazily-constructed consumers (e.g.
    * `createZkJwtService` inside a claim screen) call `get()` with no arg.

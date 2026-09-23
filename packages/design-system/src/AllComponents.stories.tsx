@@ -6,7 +6,6 @@ import {
   AmountChipRow,
   AmountSourceCard,
   AuroraBackground,
-  CancelConfirmSheet,
   Card,
   ComingSoonPill,
   ConfirmationSheetDetailRow,
@@ -59,7 +58,6 @@ import {
   TransactionKindChip,
   TransferAmountCard,
   TwoPartyAmountCard,
-  TxRaceTerminalPill,
   ZkMoneyRoot,
 } from "@obsidion/web-ds"
 
@@ -447,12 +445,6 @@ export const AllComponents: Story = {
             />
           </div>
         </Specimen>
-        <Specimen name="TxRaceTerminalPill" width={340}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <TxRaceTerminalPill variant="minedAsReplacement" flow="send" />
-            <TxRaceTerminalPill variant="stillPending" />
-          </div>
-        </Specimen>
       </Section>
 
       <Section title="Rows & Lists">
@@ -677,11 +669,6 @@ export const AllComponents: Story = {
                 />
               </div>
             </ConfirmationSheetShell>
-          </div>
-        </Specimen>
-        <Specimen name="CancelConfirmSheet" width={360}>
-          <div style={sheet}>
-            <CancelConfirmSheet flow="send" estimatedFee="$0.04" />
           </div>
         </Specimen>
       </Section>

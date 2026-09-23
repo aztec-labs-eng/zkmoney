@@ -14,7 +14,7 @@ The mobile equivalent of this stack is [`mobile/sandbox.md`](mobile/sandbox.md),
 
 ### Email paylink withdrawals
 
-Run `CLAIMFPC_GAS_REPORT=1 pnpm test test/fpc/claimFpcPaylinkExit.test.ts` from `packages/sdk` to exercise direct/email voucher creation, account-free email cash-out and registered email withdrawal. Both email burns are finalized through the production finalization builder and real Pool, with exact recipient ERC20 balance deltas asserted. The gas recorder updates the measured table from actual sponsored sends. Run `pnpm test test/paylink/email/l1-claim.test.ts` separately: its recipient PXE enables real proving and tests a genuine proof for address A against destination B through a low-level interaction that bypasses the SDK guard.
+Run `CLAIMFPC_GAS_REPORT=1 pnpm test:sandbox test/fpc/claimFpcPaylinkExit.sandbox.test.ts` from `packages/sdk` to exercise direct/email voucher creation, account-free email cash-out and registered email withdrawal. Both email burns are finalized through the production finalization builder and real Pool, with exact recipient ERC20 balance deltas asserted. The gas recorder updates the measured table from actual sponsored sends. Run `pnpm test:sandbox test/paylink/email/l1-claim.sandbox.test.ts` separately: its recipient PXE enables real proving and tests a genuine proof for address A against destination B through a low-level interaction that bypasses the SDK guard.
 
 For the browser smoke, use a permitted Google account and a client ID accepted by the link's bound registry. Create a vouchered email link, open it in a browser without a zk.money account, enter an Ethereum address, verify with Google and confirm. Observe the withdrawal reach `done` and compare the recipient's ERC20 balance before/after: the delta must equal escrow amount minus tips. Repeat with a signed-in recipient and an unvouchered email link. A mocked OAuth result, successful unit test or L2 burn log alone does not establish Ethereum delivery.
 
@@ -211,6 +211,8 @@ pnpm sandbox:down            # keeps chain state; a warm re-up is fast
 pnpm sandbox:down --wipe     # drops the manifest, generated .env.sandbox files, relayer sqlite,
                              # resolver data, postgres volumes and logs
 ```
+
+Teardown exits non-zero when a sandbox port still has a listener, so a shared E2E run reports a stack it could not clean. The check polls for `SANDBOX_PORT_RELEASE_TIMEOUT` seconds (default 10) first, because a killed listener holds its port until the kernel reaps it.
 
 ## 8. Troubleshooting
 

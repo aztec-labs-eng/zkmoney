@@ -115,11 +115,10 @@ interface PendingDraft {
   recipientProvenance: WithdrawalProvenance
   tokenSymbol: string
   /**
-   * Live L2 tx hash captured the moment the wallet emits `Mining`. Drives
-   * the `lifecycle.isRaceInPrep(liveTxHash)`
-   * gate in the `exitToL1Private` catch path so a generic post-Mining
-   * failure doesn't clobber the race-terminal subscriber's authoritative
-   * cancel-related writeback. Mirrors the storage patch in `detailedStatusOff`.
+   * Live L2 tx hash captured the moment the wallet emits `Mining`, so the
+   * `exitToL1Private` catch path can persist it onto a failed row even when
+   * the async `detailedStatus` patch has not landed. A failed row with a hash
+   * is re-checked by `retry`, never re-burned.
    */
   l2TxHash?: Hex
 }
@@ -588,13 +587,11 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
         // so this hook owns the bridge for them. Detached after the sending phase
         // resolves (success / failed / cancel-after-burn).
         //
-        // On Mining, ALSO patch `l2TxHash`. The wallet emits Mining BEFORE
-        // `aztecNode.sendTx` with the proven tx hash already computed (see
-        // ProvingProgressEvent.txHash docstring). Without this, the
-        // detail-sheet bridge-DTO `remediation` extension cannot
-        // resolve a usable L2 hash for `wallet.proveCancel` — `markMined`
-        // doesn't write `l2TxHash` until AFTER the L2 mine, which is too late
-        // for the early-cancel window.
+        // On Mining, ALSO patch `l2TxHash` and mirror it onto the live draft.
+        // The wallet emits Mining BEFORE `aztecNode.sendTx` with the proven tx
+        // hash already computed (see ProvingProgressEvent.txHash docstring);
+        // `markMined` doesn't write the hash until AFTER the L2 mine, and the
+        // catch path needs it earlier to mark a failed row as already-broadcast.
         const detailedStatusOff = (() => {
           const handler = (e: { stage: ProvingStage; operationId?: string; txHash?: string }) => {
             if (e.operationId !== operationId) return
@@ -606,13 +603,6 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
             }
             if (e.stage === ProvingStage.Mining && e.txHash && isHash(e.txHash)) {
               patch.l2TxHash = e.txHash
-              // Also update the live draft so the catch path's
-              // `lifecycle.isRaceInPrep(liveTxHash)` gate
-              // can see the L2 tx hash for the active in-flight withdrawal.
-              // Without this, a cancel race that fires after Mining but
-              // before `markMined` resolves would slip through the gate
-              // and the generic catch would patch the row to phase=failed,
-              // racing the race-terminal subscriber's authoritative writeback.
               if (pendingDraftRef.current) {
                 pendingDraftRef.current = {
                   ...pendingDraftRef.current,
@@ -730,26 +720,18 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
                   blockNumber,
                   settled.amount.toString(),
                 )
-                // race-in-prep gating. If a cancel race is being prepared for
-                // this L2 tx hash, skip `tracker.watch` — the race-terminal
-                // subscriber owns both the mined-as-original (calls
-                // tracker.watch) and mined-as-replacement (writes
-                // phase=failed via cancelByLocalId) outcomes.
-                const raceInPrep = lifecycle.isRaceInPrep(settled.txHash)
-                if (!raceInPrep) {
-                  try {
-                    await tracker.watch(minedRecord)
-                  } catch (trackerErr) {
-                    logger.warn("[useWithdrawFlow] detached: tracker.watch failed:", trackerErr)
-                    setTimeout(() => {
-                      void tracker.watch(minedRecord).catch((retryErr) => {
-                        logger.warn(
-                          "[useWithdrawFlow] detached: in-session tracker retry failed:",
-                          retryErr,
-                        )
-                      })
-                    }, 30_000)
-                  }
+                try {
+                  await tracker.watch(minedRecord)
+                } catch (trackerErr) {
+                  logger.warn("[useWithdrawFlow] detached: tracker.watch failed:", trackerErr)
+                  setTimeout(() => {
+                    void tracker.watch(minedRecord).catch((retryErr) => {
+                      logger.warn(
+                        "[useWithdrawFlow] detached: in-session tracker retry failed:",
+                        retryErr,
+                      )
+                    })
+                  }, 30_000)
                 }
               } catch (markErr) {
                 logger.warn("[useWithdrawFlow] detached: markMined failed:", markErr)
@@ -859,25 +841,8 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
           //   clear error so the bubble surfaces and the user can retry from
           //   the Activity feed once the tx either confirms or definitively
           //   doesn't.
-          // - Race in flight against this withdraw's L2 burn. Skip the
-          //   generic phase=failed writeback — the race-terminal subscriber is
-          //   the authoritative writer for cancel-related failure metadata
-          //   (cancelReason). Letting both writers run would clobber the
-          //   subscriber's `cancelReason` with a generic error message.
           logger.warn("[useWithdrawFlow] exitToL1Private failed:", err)
           const message = err instanceof Error ? err.message : "Withdrawal failed to sign."
-          const liveTxHash = pendingDraftRef.current?.l2TxHash
-          const raceClaimed = liveTxHash !== undefined && lifecycle.isRaceInPrep(liveTxHash)
-          if (raceClaimed) {
-            // The race-terminal subscriber owns the writeback for this row.
-            // Surface the failure to the local UI but do NOT touch storage.
-            setErrorMessage(message)
-            setStep("failed")
-            pendingDraftRef.current = null
-            detailedStatusOff()
-            provingProgress.emitReset()
-            return
-          }
           if (isPreSignError(err)) {
             try {
               await store.remove(draft.localId)
@@ -1099,13 +1064,11 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
     // would otherwise see a null draft mid-call.
     if (!pendingDraftRef.current) {
       // No abortable draft. From `detail` the L2 burn already handed off (the
-      // txHash hand-off nulls the draft), so the off-chain abort window has
-      // closed — surface the on-chain-cancel pointer and dismiss. On-chain
-      // replacement-cancel lives in the Activity tx-detail per the in-flow /
-      // Activity cancel split (see useActivityRowRemediation). During `sending`
-      // (defensive) fall back to a recoverable step.
+      // txHash hand-off nulls the draft), so the abort window has closed —
+      // tell the user and dismiss. During `sending` (defensive) fall back to
+      // a recoverable step.
       if (step === "detail") {
-        Alert.alert("Withdrawal sent", "Withdrawal already sent — cancel it from Activity")
+        Alert.alert("Withdrawal sent", "It can't be cancelled now.")
         reset()
       } else {
         setStep("confirm")

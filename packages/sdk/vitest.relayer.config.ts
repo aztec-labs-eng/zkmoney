@@ -11,6 +11,8 @@ export default defineConfig({
       "test/sandbox/paylinkEmailSwap.relayer.test.ts",
     ],
     exclude: [],
+    // The shared stack is reached over loopback, but the canonical no-network guard stays off here.
+    setupFiles: [],
     hookTimeout: 600_000,
     testTimeout: 600_000,
   },

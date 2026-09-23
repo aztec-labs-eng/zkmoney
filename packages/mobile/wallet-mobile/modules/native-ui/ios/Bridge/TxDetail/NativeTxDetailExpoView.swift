@@ -13,13 +13,6 @@ struct NativeTxDetailStepDTO: Decodable {
     var trailing: String? = nil
 }
 
-/// sibling cancel-leg row attached to the original tx detail.
-struct NativeTxDetailLegDTO: Decodable {
-    let id: String
-    let leg: String
-    let state: NativeTxDetailStateDTO
-}
-
 struct NativeTxDetailInfoRowDTO: Decodable {
     let label: String
     let value: String
@@ -58,27 +51,8 @@ struct NativeTxDetailDTO: Decodable {
     let transactionId: String
     let state: NativeTxDetailStateDTO
     var steps: [NativeTxDetailStepDTO]? = nil
-    /// `'cancel'`. Optional for back-compat — older JSON omits the field.
-    var leg: String? = nil
-    /// `'send'` | `'withdraw'` |
-    /// `'paylink-create'`. Drives kind-aware copy in `CancelConfirmSheet`,
-    /// `TxRaceTerminalPill`, and `eligibilityMicrocopy`. Optional for
-    /// back-compat — legacy rows default to `.send` on decode.
-    var flowKind: String? = nil
-    /// whether to expose the Cancel affordance for this row.
-    var canShowCancel: Bool? = nil
-    /// when true, auto-present the cancel confirmation on appear (sheet opened
-    /// via the card-level Cancel button).
-    var autoPresentCancel: Bool? = nil
-    /// cancel-leg rows to render under the original.
-    var legs: [NativeTxDetailLegDTO]? = nil
-    /// remediation state. Drives the Cancel button + disclosure
-    /// sheet + terminal pill rendering.
-    var remediation: NativeRowRemediationDTO? = nil
-    /// synth-row identifying fields. `queueId` is stable across the
-    /// synth → real-hash patch transition; the Swift side uses it for
-    /// telemetry / debug only — the React layer owns the cancel router and
-    /// the queueId-based reads.
+    /// Synth-row id, stable across the synth → real-hash patch; informational
+    /// on the Swift side (React owns the queueId-based reads).
     var queueId: String? = nil
     /// wallet operation id; informational on the Swift side (the
     /// stage-feed wiring lives entirely in React).
@@ -100,46 +74,6 @@ struct NativeTxDetailDTO: Decodable {
     var contact: ContactPayloadDTO? = nil
 }
 
-/// Wire shape for `RowRemediationState`. Mirrors the
-/// `useActivityRowRemediation` hook output exactly. All fields optional
-/// for back-compat / partial states.
-struct NativeRowRemediationDTO: Decodable {
-    var inFlight: String? = nil  // 'cancel' | nil
-    var provingPhase: String? = nil  // 'preparing' | 'submitting' | 'racing' | nil
-    var terminal: NativeRowTerminalDTO? = nil
-    var transitionalCopy: String? = nil
-    var cancelFeeEstimate: String? = nil
-    var originalStillPending: Bool? = nil
-    /// Replacement-leg tx hash. When the cancel race
-    /// terminalized as `mined-as-replacement` this is the cancel tx that
-    /// won — surfaced as a "Cancelled by Tx ID" row in the activity-row
-    /// detail sheet's info table.
-    var replacementTxHash: String? = nil
-    /// Precise eligibility flag from the
-    /// `useActivityRowRemediation` hook. Distinct from the row-level
-    /// `canShowCancel` (coarse visibility); this gates the eligibility
-    /// microcopy under the button.
-    var canCancel: Bool? = nil
-}
-
-/// Wire form for `TxRaceTerminalKind`. Decoded into the SwiftUI enum
-/// in `toActivityTxDetail`.
-struct NativeRowTerminalDTO: Decodable {
-    let state: String
-    /// 'send' | 'cancel' for state ∈ {minedAsReplacement,
-    /// minedAsOriginal, alreadyMinedSkip}. Ignored otherwise.
-    var leg: String? = nil
-    /// original-flow kind passthrough so the terminal
-    /// pill copy can read flow-aware. Decoded as the rawValue string of
-    /// `ActivityTxFlowKind` ('send' | 'withdraw' | 'paylink-create').
-    var flowKind: String? = nil
-    /// `submit-rejected-other` | `submit-rejected-duplicate-nullifier-unknown`
-    /// | `original-tx-expired` for state == 'submitError'.
-    var reason: String? = nil
-    /// URL to "View tx" for state == 'minedAsOriginal'. Optional.
-    var viewTxLink: String? = nil
-}
-
 final class TxDetailViewModel: ObservableObject {
     @Published var detail: ActivityTxDetail? = nil
 }
@@ -147,7 +81,6 @@ final class TxDetailViewModel: ObservableObject {
 struct NativeTxDetailContentView: View {
     @ObservedObject var viewModel: TxDetailViewModel
     var onClose: () -> Void
-    var onRequestRowCancel: () -> Void = {}
     var onOpenExplorer: (String) -> Void
     var onCopyLink: () -> Void = {}
     var onShareLink: () -> Void = {}
@@ -166,7 +99,6 @@ struct NativeTxDetailContentView: View {
                 // `onRefund`; the dormant PaylinkRefundController on `onCancelReclaim`.
                 // Consumers subscribe to exactly one, so firing both is safe.
                 onCancelReclaim: { onRefund(); onCancelReclaim() },
-                onRequestRowCancel: onRequestRowCancel,
                 onOpenExplorer: onOpenExplorer,
                 onShowContact: onShowContact
             )
@@ -181,7 +113,6 @@ public final class NativeTxDetailExpoView: ExpoView {
     let viewModel = TxDetailViewModel()
 
     let onClose = EventDispatcher()
-    let onRequestRowCancel = EventDispatcher()
     let onOpenExplorer = EventDispatcher()
     let onCopyLink = EventDispatcher()
     let onShareLink = EventDispatcher()
@@ -195,7 +126,6 @@ public final class NativeTxDetailExpoView: ExpoView {
             let contentView = NativeTxDetailContentView(
                 viewModel: viewModel,
                 onClose: { [weak self] in self?.onClose() },
-                onRequestRowCancel: { [weak self] in self?.onRequestRowCancel() },
                 onOpenExplorer: { [weak self] url in self?.onOpenExplorer(["url": url]) },
                 onCopyLink: { [weak self] in self?.onCopyLink() },
                 onShareLink: { [weak self] in self?.onShareLink() },
@@ -260,27 +190,6 @@ public final class NativeTxDetailExpoView: ExpoView {
             return ActivityTxStep(label: stepDTO.label, status: status, trailing: stepDTO.trailing)
         } ?? []
 
-        let leg: ActivityTxLegKind = {
-            switch dto.leg {
-            case "cancel": return .cancel
-            default: return .send
-            }
-        }()
-
-        let legs: [ActivityTxLegRow] = (dto.legs ?? []).map { legDTO in
-            let legKind: ActivityTxLegKind = {
-                switch legDTO.leg {
-                case "cancel": return .cancel
-                default: return .send
-                }
-            }()
-            return ActivityTxLegRow(
-                id: legDTO.id,
-                leg: legKind,
-                state: decodeState(legDTO.state)
-            )
-        }
-
         let infoRows = dto.infoRows?.map { rowDTO in
             ActivityTxInfoRow(
                 label: rowDTO.label,
@@ -314,11 +223,6 @@ public final class NativeTxDetailExpoView: ExpoView {
             }
         }()
 
-        // Decode `flowKind`. Default to
-        // `.send` for legacy rows that omit the field — preserves the
-        // legacy copy semantics unchanged.
-        let flowKind: ActivityTxFlowKind = dto.flowKind.flatMap(ActivityTxFlowKind.init(rawValue:)) ?? .send
-
         // Decode contact identity (when the row's counterparty resolves to
         // a saved contact). Derives `heroAvatar` from the contact's
         // gradient colors so the hero shows the contact's initial instead
@@ -344,64 +248,8 @@ public final class NativeTxDetailExpoView: ExpoView {
             contact: contact,
             bottomAction: bottomAction,
             explorerUrl: dto.explorerUrl,
-            leg: leg,
-            flowKind: flowKind,
-            canShowCancel: dto.canShowCancel ?? false,
-            autoPresentCancel: dto.autoPresentCancel ?? false,
-            legs: legs,
-            remediation: dto.remediation.flatMap(toRemediationState),
             highLevelStatus: dto.highLevelStatus.flatMap(ActivityTxHighLevelStatus.init(rawValue:))
         )
-    }
-
-    private static func toRemediationState(_ dto: NativeRowRemediationDTO) -> RowRemediationState {
-        let inFlight: ActivityTxLegKind? = {
-            switch dto.inFlight {
-            case "cancel": return .cancel
-            default: return nil
-            }
-        }()
-        let phase: ProvingPhase? = dto.provingPhase.flatMap(ProvingPhase.init(rawValue:))
-        return RowRemediationState(
-            inFlight: inFlight,
-            provingPhase: phase,
-            terminalKind: dto.terminal.flatMap(toTerminalKind),
-            transitionalCopy: dto.transitionalCopy,
-            cancelFeeEstimate: dto.cancelFeeEstimate ?? "—",
-            originalStillPending: dto.originalStillPending ?? false,
-            replacementTxHash: dto.replacementTxHash,
-            canCancel: dto.canCancel ?? false
-        )
-    }
-
-    private static func toTerminalKind(_ dto: NativeRowTerminalDTO) -> TxRaceTerminalKind? {
-        let leg: ActivityTxLegKind = {
-            switch dto.leg {
-            case "cancel": return .cancel
-            default: return .send
-            }
-        }()
-        // Decode flowKind for kind-aware copy.
-        // Default to `.send` when omitted (legacy + send-flow rows).
-        let flow: ActivityTxFlowKind = dto.flowKind.flatMap(ActivityTxFlowKind.init(rawValue:)) ?? .send
-        switch dto.state {
-        case "cancelledLocal":
-            return .cancelledLocal
-        case "minedAsReplacement":
-            return .minedAsReplacement(kind: leg, flow: flow)
-        case "minedAsOriginal":
-            return .minedAsOriginal(kind: leg, flow: flow, viewTxLink: dto.viewTxLink.flatMap(URL.init(string:)))
-        case "alreadyMinedSkip":
-            return .alreadyMinedSkip(kind: leg, flow: flow)
-        case "bothFailed":
-            return .bothFailed
-        case "submitError":
-            return .submitError(reason: dto.reason.flatMap(TxRaceErrorReasonString.init(rawValue:)))
-        case "stillPending":
-            return .stillPending
-        default:
-            return nil
-        }
     }
 
     private static func decodeState(_ dto: NativeTxDetailStateDTO) -> ActivityTxState {

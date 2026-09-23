@@ -10,7 +10,7 @@ import {
   BN254_SCALAR_FIELD_ORDER,
   validateBridgeMessage,
   type BridgeRejection,
-} from "../src/bridge/protocol"
+} from "@obsidion/passkey-web"
 
 const FIXTURES = new URL("../src/bridge/fixtures/", import.meta.url)
 type Fixture = { expect: "valid" | BridgeRejection; rpId: string; message: unknown }

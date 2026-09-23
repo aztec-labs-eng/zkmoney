@@ -11,6 +11,7 @@
 
 import { RESERVATION_HOLD_DAYS } from "../../lib/registration/constants"
 import { passkeyHandoffHint, rpId } from "./campaignAccount"
+import { beginWalletSignIn, walletEnterUrl } from "./walletSignIn"
 
 const DEFAULT_WALLET_URL = "http://localhost:5173"
 const RESERVATION_KEY = "lcw.reservation"
@@ -35,6 +36,15 @@ export function walletOriginFrom(url: string): string {
     throw new Error(`VITE_WALLET_URL must be https (http://localhost for a local pair), got ${url}`)
   }
   return parsed.origin
+}
+
+/**
+ * The wallet's sign-in. An account lives in the wallet, not here: the campaign reserves a name and
+ * hands over, and every "Sign in" on this site hands over too. The intent it carries lets the
+ * wallet bring a reservation owner back signed in here (`walletSignIn.ts`).
+ */
+export function openWalletEnter(): void {
+  window.location.assign(walletEnterUrl(walletBaseUrl(), beginWalletSignIn()))
 }
 
 /** The wallet's origin: where the bridge frame loads from and the only target it is posted to. */

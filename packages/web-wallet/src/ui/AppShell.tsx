@@ -37,6 +37,7 @@ import {
   ContactStorage,
   useAccountContext,
   useAppNotifications,
+  useAztecContext,
   type AppNotificationEntry,
 } from "@obsidion/front-core"
 import { webStorage } from "../platform/storage/WebStorageAdapter"
@@ -136,6 +137,11 @@ export function SidebarLayout({
   const main = useRef<HTMLElement>(null)
   const menuOpener = useRef<HTMLElement | null>(null)
   const handoff = useScanNavigation()
+  const { obsidionWallet } = useAztecContext()
+  const finishLogout = useCallback(
+    () => logout(() => obsidionWallet?.pxe.stop() ?? Promise.resolve()),
+    [obsidionWallet],
+  )
   // Same unlock condition as UnlockGate: the bell must not surface stored notifications
   // above the locked pane.
   const unlocked = !!useAccountContext().obsidionAccount || isDemoMode()
@@ -400,7 +406,7 @@ export function SidebarLayout({
           <LogoutBlockedModal onClose={() => setLogoutPrompt(null)} />
         )}
         {logoutPrompt === "confirm" && (
-          <LogoutModal onClose={() => setLogoutPrompt(null)} onConfirm={logout} />
+          <LogoutModal onClose={() => setLogoutPrompt(null)} onConfirm={finishLogout} />
         )}
         {scanShare.session?.surface === "share" && (
           <ShareTagModal key={scanShare.session.id} onClose={() => scanShare.close(scanShare.session!.id)}

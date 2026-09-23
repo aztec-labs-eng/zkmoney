@@ -16,7 +16,7 @@
 #                   `manifests` is checksum-keyed, so identical manifests hit
 #                   even though `manifests` itself re-ran. (A bind-mount RUN
 #                   was tried for this and keys on the WHOLE context.)
-#   3. `build`    — TypeScript compile of the @obsidion/sdk chain plus the two
+#   3. `build`    — TypeScript compile of the @obsidion/sdk chain plus the three
 #                   leaves beside it. Invalidates only when one of those
 #                   packages changes, never on a service-only commit.
 #   4. `deploy`   — `pnpm deploy --prod` for this ONE service: a self-contained
@@ -90,7 +90,7 @@ COPY --from=manifests /repo /repo
 RUN pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --reporter=silent
 
 # ── Stage 3: build ───────────────────────────────────────────────────────────
-# Compile @obsidion/{core, contracts, proving-progress, sdk} plus the two leaves beside that chain,
+# Compile the SDK dependency closure, including e2e-harness, plus the two leaves beside that chain:
 # config-client and service-runtime. `deploy` below resolves each service against the resulting
 # dist/ trees; nothing re-compiles later.
 #
@@ -148,7 +148,7 @@ COPY --from=deps /repo/vendor ./vendor
 # without it, `tsc -b` errors with TS5083 on the first package it walks.
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.json ./
 COPY patches patches
-# scripts/build-oxide-tee.mjs is exec'd by the in-container @obsidion/sdk build.
+# scripts/build-oxide-tee.mjs is exec'd by the in-container @obsidion/oxide-build adapter.
 COPY scripts scripts
 # vendor/oxide ships @oxide/* workspace packages (TS sources under
 # yarn-project/*) AND foundry sources under l1-contracts/. The SDK build chain
@@ -159,7 +159,7 @@ COPY scripts scripts
 # stage above survives this overlay (COPY merges, doesn't delete).
 COPY vendor vendor
 
-# Only the packages the compile below reads, so a commit that touches nothing but a service
+# Only the packages the compile below reads, so a commit that touches only an unrelated service
 # directory keeps the compile CACHED. None of these declare tsc project references — each is built
 # by its own script resolving the others' dist through node_modules — so the set is exactly the
 # @obsidion/sdk build chain plus the two leaves beside it.
@@ -167,13 +167,17 @@ COPY packages/core packages/core
 COPY packages/contracts packages/contracts
 COPY packages/proving-progress packages/proving-progress
 COPY packages/sdk packages/sdk
+COPY packages/e2e-harness packages/e2e-harness
 COPY packages/config-client packages/config-client
 COPY packages/service-runtime packages/service-runtime
+COPY packages/backend/account-service packages/backend/account-service
 
 # tsbuildinfo is captured in each dist/ so an incremental rebuild on the same cache hit can
 # short-circuit unchanged packages. node_modules is fully materialized by the deps stage, so no
-# store is needed here.
-RUN pnpm --filter @obsidion/sdk build
+# store is needed here. Noir target/ directories are compile intermediates; remove them after the
+# generated artifacts have reached dist/ so pnpm deploy cannot copy duplicate circuits at runtime.
+RUN pnpm build:sdk \
+ && find packages/contracts/circuits -type d -name target -prune -exec rm -rf '{}' +
 
 # The config contract is a leaf outside the SDK chain, so it needs its own build:
 # services that resolve their addresses from a served profile import its dist.

@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest"
 import { deriveMskFromPrfOutput } from "../src/obsidion/alpha/auth/mskPrf.js"
 
 const fixture = JSON.parse(
-  readFileSync(resolve(__dirname, "fixtures/mskPrfParity.json"), "utf8"),
+  readFileSync(resolve(__dirname, "../../../test/fixtures/mskPrfParity.json"), "utf8"),
 ) as { mskReductionVectors: { label: string; prfHex: string; mskHex: string }[] }
 
 describe("deriveMskFromPrfOutput against the shared reduction vectors", () => {
