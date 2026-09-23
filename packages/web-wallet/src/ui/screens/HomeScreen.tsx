@@ -22,6 +22,7 @@ import {
 import { getConfig } from "../../config/env"
 import { healRegistrationDeposits } from "../../features/onboarding/registrationDepositSeed"
 import { peekClaimStash } from "../../features/paylink/claimStash"
+import { takeClaimPromptRequest, useClaimPromptRequest } from "../../features/paylink/claimPrompt"
 import { useClaimLinkFlow } from "../../features/paylink/useClaimLinkFlow"
 import { usdBalance } from "../format"
 import { useHideBalances } from "../prefs"
@@ -106,6 +107,11 @@ export function HomeScreen() {
   const [shareTagOpen, setShareTagOpen] = useState(false)
   // An inbound paylink stashed by /link — prompts until claimed or dismissed.
   const [claimFragment, setClaimFragment] = useState(peekClaimStash)
+  // An activation surface asked for the claim of a link that funds the pending name.
+  const requestedClaim = useClaimPromptRequest()
+  useEffect(() => {
+    if (requestedClaim) setClaimFragment(takeClaimPromptRequest())
+  }, [requestedClaim])
   const claim = useClaimLinkFlow(claimFragment, () => setClaimFragment(null))
   const { entries, hydrated, detailModals } = useActivityEntries()
   const requestEntries = entries.filter((entry) => entry.incomingRequest)

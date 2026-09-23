@@ -22,6 +22,31 @@ Always raise pull requests as drafts (`gh pr create --draft`).
 
 If you want to see CI feedback before the PR is ready for review, ask the user whether you may apply the `ci-draft` label. Apply it only after the user explicitly agrees (`gh pr edit --add-label ci-draft`).
 
+## Workflow rule: package graph and CI ownership
+
+The root pnpm manifests are the authority for non-mobile dependency and CI selection. Do not add product-package groups or source-domain routing rules to `scripts/ci-plan.mjs`; ordinary package relationships belong in `package.json`, and environment-suite relationships belong in graph-only `@obsidion/ci-*` packages. See `docs/conventions/package-graph.md` for the complete model and planner behaviour contract.
+
+When adding or changing a non-mobile package:
+
+- add it to `pnpm-workspace.yaml` and give it a unique package name;
+- declare every workspace dependency, including build-only and test-only dependencies;
+- keep `build`, `test`, and `typecheck` package-local — they must not invoke another package;
+- give the canonical `test` script a sandbox-free meaning, or omit it rather than installing a misleading placeholder;
+- add environment relationships through an `@obsidion/ci-*` graph-owner package;
+- depend on `@obsidion/oxide-build` when consuming compiled `@oxide/*` output;
+- add a root `build:<target>` command only when humans need a clean-checkout entry point;
+- run `pnpm graph:check` and the appropriate root build closure.
+
+When adding or moving tests:
+
+- sandbox-free tests must be collected automatically by the owning package's canonical `test` through a directory or filename convention, never by adding an individual path to an allowlist;
+- in the SDK every `*.test.ts` is a unit test; a test that needs the sandbox opts in with `.sandbox.test.ts` and runs through `pnpm test:sandbox`, and the canonical suite rejects any non-loopback network call;
+- sandbox, live-network, native, and environment-backed tests require distinct tasks or suites and must not enter the canonical package test accidentally;
+- tests live with the package owning the behaviour; a cross-package integration test belongs to the higher-level consumer and declares the lower package as a development dependency;
+- a test that needs Docker, a sandbox, credentials, or network access must run in the matching environment suite and fail clearly when that selected environment is unavailable.
+
+Changes under `.github/**` run the repository invariants only and never widen package or suite selection; CODEOWNERS review protects that tree. Edit `scripts/ci-plan.mjs` only for a repository-global input, a structural file outside a package mapped to its real package owner, an independently managed external system such as mobile/Terraform/Electron, or the stable mapping from a graph-owned CI capability to its workflow. Unknown inputs must continue to fail open. Any planner semantic change must update `docs/conventions/package-graph.md`, run representative local plans, and include the observed plans in the PR description; a plan JSON contract change must also increment its schema version.
+
 ## Style
 
 Markdown in this repo is NOT hard-wrapped at 80 chars — paragraphs are single long lines and the
@@ -49,7 +74,12 @@ editor handles soft-wrap. Preserve that style on edits.
 ```shell
 pnpm i                     # Install all dependencies
 pnpm build                 # Build backend (alias for build:backend)
-pnpm build:backend         # Build backend (typechecks core → contracts → sdk → backend)
+pnpm graph:check           # Verify declared edges, cycles, local task boundaries, and Oxide adapter reachability
+pnpm build:sdk             # Build the SDK dependency closure in topological order
+pnpm build:front-core      # Build the front-core dependency closure in topological order
+pnpm build:web-deps        # Build the shared browser dependencies without building the web-wallet bundle
+pnpm build:backend         # Build every backend workspace package and its dependency closure
+pnpm build:non-mobile      # Build every root-workspace package (the nested mobile workspace is excluded)
 pnpm bump                  # Update Aztec SDK versions + rebuild contracts
 pnpm build-contracts       # Compile Noir contracts and generate TS artifacts
 pnpm codegen               # Re-run codegen alone
@@ -65,10 +95,10 @@ pnpm build:crs             # Download BN254 + Grumpkin CRS files (~71MB)
 pnpm build:pods            # Install CocoaPods
 
 cd wallet-mobile
-pnpm build:all             # Build chain: bb-rn.js → foundation → pxe → @obsidion/sdk → @obsidion/front-core → react-native-keys.
-                           # Note: build:core targets @obsidion/front-core (front-end shared lib),
-                           # NOT @obsidion/core (the leaf types/constants pkg). @obsidion/core is
-                           # built transitively via @obsidion/contracts (which is invoked by sdk's build chain).
+pnpm build:all             # Build chain: root closures (config-client + front-core via `pnpm build:mobile-deps`
+                           # at the repo root) → bb-rn.js → foundation → RN stack → react-native-keys.
+                           # build:core / build:sdk / build:config-client delegate to the root closure
+                           # commands; build:core targets @obsidion/front-core, NOT @obsidion/core.
 pnpm start --reset-cache   # Start Metro dev server (Debug mode only)
 pnpm ios                   # Run on iOS device
 npx expo run:ios --device  # Alternative: build + install via Expo CLI
@@ -77,21 +107,22 @@ npx expo run:ios --device  # Alternative: build + install via Expo CLI
 ### Per-package
 
 ```shell
-cd packages/core && pnpm build                 # Build leaf types+constants (fast; no upstream)
-cd packages/contracts && pnpm build            # Build contracts (chains: core → contracts)
+cd packages/core && pnpm build                 # Build dependency-free shared foundations (fast; no upstream)
+pnpm build:contracts                            # From a clean checkout: build core → contracts
 cd packages/contracts && pnpm test             # Contract tests (Vitest)
-cd packages/sdk && pnpm build                  # Build SDK (chains: core → contracts → sdk)
-cd packages/sdk && pnpm test                   # SDK integration tests (Vitest, real PXE)
+pnpm build:sdk                                  # From a clean checkout: build the complete SDK closure
+cd packages/sdk && pnpm test                   # SDK sandbox-free unit tests
+cd packages/sdk && pnpm test:sandbox <path> # Selected SDK integration tests (needs a sandbox)
 cd packages/front-core && pnpm test            # Front-core tests (Vitest)
-cd packages/backend && pnpm typecheck          # Aggregate typecheck across all backend services
+cd packages/front-core && pnpm test:anvil      # L1 recovery tests against a local anvil (needs Foundry)
+cd packages/backend/account-service && pnpm test:pg   # Store + route tests on a throwaway Docker Postgres
+pnpm build:backend                              # Aggregate build/typecheck across all backend services
 cd packages/backend && pnpm test:fpc           # FPC deploy-helper integration tests (needs a running sandbox)
 ```
 
-> **NOTE**: Always use `pnpm build` (not raw `tsc` or `npx tsc`) to typecheck and build packages.
-> Each package's build script handles cleanup and uses the correct tsc configuration.
+> **NOTE**: Always use the root `pnpm build:<target>` commands from a clean checkout (not raw `tsc` or `npx tsc`). Package-local `build`, `test`, and `typecheck` scripts are deliberately atomic so pnpm and CI can schedule/cache them; they assume declared dependency outputs already exist.
 >
-> **TYPECHECK RULE**: Run `pnpm build` from `packages/backend` if you modified more than 3 files
-> across backend server services. This typechecks the full chain (core → contracts → sdk → backend).
+> **TYPECHECK RULE**: Run `pnpm build:backend` from the repository root if you modified more than 3 files across backend server services. This typechecks the full declared closure and every backend workspace package.
 
 ### Backend services
 
@@ -126,11 +157,13 @@ A JSON response with `l1ContractAddresses` confirms it's up.
 
 ```
 packages/
-  core/              — Leaf shared types + constants (./types and ./constants subpaths, no root export). Zero workspace deps; type-only @aztec/* imports backed by devDependencies. Imported by every other package; the lever that decouples backend typecheck from contract artifact builds.
+  core/              — Dependency-free shared foundations (`./types`, `./constants`, and `./oxide`; no root export). Owns types/constants plus platform-neutral Oxide manifest validation and acquisition. Zero workspace deps; type-only @aztec/* imports backed by devDependencies. Imported across the monorepo; the lever that decouples backend typecheck from contract artifact builds.
   config-client/     — Config-profile contract (@obsidion/config-client): schema + fetch/resolve client + toContractServiceConfig. Depends on core and zod only. Taken by composition roots and backend services; NEVER by contracts/sdk/front-core. See "Where the config-client leaf sits" below.
   service-runtime/   — Backend boot-time runtime (@obsidion/service-runtime): SSM secrets, FPC password assertion, and retry helper. Node-only; imported by backend deploy and service packages through explicit subpaths.
+  metrics-policy/    — Shared web metrics build/deployment policy (@obsidion/metrics-policy): target stamping, artifact checks, and environment-separation audit. Tooling-only; not the metrics API.
   passkey-web/       — Browser passkey policy + WebAuthn ceremony (@obsidion/passkey-web): posture, route and slot rules, the gates, refusals and copy, the ceremony drivers, an Aztec-free MSK derivation. Depends on core and @noble/curves only. Taken by web-wallet; launch-campaign-web may take it; NEVER sdk/front-core/mobile. See "Where the passkey-web leaf sits" below.
   contracts/         — Noir contracts + TS service layer (published as @obsidion/contracts). Re-exports types/constants from @obsidion/core for backward compatibility.
+  oxide-build/       — Private build-only adapter that prepares the supported subset of the vendored Oxide workspace. It is a graph node, not a runtime library.
   sdk/               — Wallet SDK on top of contracts (published as @obsidion/sdk). Re-exports from contracts (and therefore core) for backward compatibility.
   front-core/        — Shared front-end library (published as @obsidion/front-core)
   design-system/     - Web design system (@obsidion/web-ds): React components + CSS tokens + Storybook (source of truth for /design-sync; stories colocated in src/components/)
@@ -143,6 +176,7 @@ packages/
     resolver-service/ — Sandbox-only Oxide CCIP deposit-address resolver and SIPA watcher
     zkmoney-api/      — Receives analytics events and user-submitted error reports
   proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + mobile UI)
+  e2e-harness/       — Shared-sandbox E2E harness (@obsidion/e2e-harness): suite manifest, fixture coordinator, suite client, provider-neutral runner. Dev dependency of sdk and web-wallet tests; the sandbox capability owners depend on it.
   mobile/            — React Native app (NESTED monorepo, see below)
   web-bench/         — Web benchmarking tool
   web-wallet/        — Browser wallet (React + Vite): full PXE in the browser over OPFS-sqlite, passkey-PRF auth
@@ -174,12 +208,7 @@ Listed bottom-up; each layer may import from any layer below it, never from a la
 numbering is a strict ordering — `core` is the deepest, `wallet-mobile` is the shallowest, and the
 dependency arrows only point downward.
 
-**1. `@obsidion/core`** — The leaf. Shared types and constants (`./types` and `./constants`
-subpaths, no root export). Zero workspace dependencies; pulls `@aztec/*` only via
-`devDependencies` used only to typecheck the package. Imported by every other package in the monorepo. This is the lever that lets the
-backend typecheck without first building the contract artifacts. Anything tangibly free of runtime
-logic — pure type aliases, enums, numeric constants, default config values — belongs here. If it
-imports anything besides `@aztec/*` types, it does not belong in core.
+**1. `@obsidion/core`** — The dependency-free leaf. Shared types and constants live under `./types` and `./constants`; narrowly scoped platform-neutral domain foundations live under explicit subpaths such as `./oxide`; there is no root export. It has zero workspace or runtime dependencies and pulls `@aztec/*` only through type-only `devDependencies`. This is the lever that lets backend code share manifest validation/acquisition and other foundations without building contract artifacts or taking the frontend graph. Do not turn it into a generic helper bucket: code belongs here only when it is cross-layer, platform-neutral, dependency-free, and cohesive with a named core subpath.
 
 **2. `@obsidion/contracts`** — Noir contract artifacts, contract codegen output, and the TS service
 layer that loads compiled artifacts into PXE. If it touches a `.nr` file, a generated artifact, or
@@ -215,10 +244,7 @@ snapshot that `@obsidion/core/types` declares, and the leaf's `toContractService
 place profile keys are translated into it. Consumers are composition roots and backend services:
 the thing that owns `main()` acquires config and hands it down.
 
-This is **not** precedent for putting HTTP clients outside `front-core`. The leaf is where it is for
-one reason: `contracts` must not depend on it, and `front-core` sits above `contracts`, so a client
-the contracts layer's own composition root needs cannot live there. Every other HTTP client in the
-wallet still belongs in `front-core` (gotcha #3).
+This is **not** precedent for putting general HTTP clients outside `front-core`. The config leaf is where it is because `contracts` must not depend on the profile vocabulary, while `@obsidion/core/oxide` is the narrower dependency-free exception that acquires the same manifest its validator owns across frontend and backend layers. Other wallet HTTP clients still belong in `front-core` (gotcha #3).
 
 ### Where the passkey-web leaf sits
 
@@ -240,9 +266,10 @@ reaches every front that composes it, the funded wallet among them.
 ### Decision tree
 
 ```
-new code is a pure type alias, enum, or constant with no runtime logic
-  beyond @aztec/* type imports                              → core
+new code is a shared type/constant, or a dependency-free,
+  platform-neutral primitive cohesive with a core subpath  → core
 new code parses, fetches, or maps a config profile          → config-client
+validates or fetches an Oxide deployment manifest           → core/oxide
 browser passkey policy or a WebAuthn ceremony shared by
   the web fronts                                            → passkey-web
 new code touches .nr / Noir / contract codegen / artifact loader
@@ -265,6 +292,8 @@ never the reverse.
   runtime-free constants and enums imported by every other package.
 - DTO type aliases that don't carry behavior (e.g. shared shape types that contracts, sdk,
   front-core, and wallet-mobile all need to agree on).
+- Oxide manifest validation, pinned-entry policy and acquisition under `./oxide`: dependency-free,
+  platform-neutral domain behavior shared by frontend and backend layers.
 - Anything that, if it landed here by mistake, would force core to pull a workspace dependency
   (`@obsidion/contracts`, anything @aztec/\* via runtime dependencies instead of type-only devDependencies, viem,
   lodash, etc.) — that's the signal it doesn't belong in core, it belongs one layer up.

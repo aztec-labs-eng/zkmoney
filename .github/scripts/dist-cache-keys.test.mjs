@@ -1,0 +1,57 @@
+// A dist cache hit skips the build, so a key that omits a compiler input restores output compiled
+// under different settings. These tests hold every cached `packages/*/dist` to naming the tsconfig
+// that produces it plus the root tsconfig each package extends.
+import assert from "node:assert/strict"
+import { existsSync, readFileSync } from "node:fs"
+import { fileURLToPath } from "node:url"
+import { test } from "node:test"
+
+const repoRoot = fileURLToPath(new URL("../../", import.meta.url))
+const action = (name) => readFileSync(`${repoRoot}.github/actions/${name}/action.yml`, "utf8")
+
+/** The `path: |` block entries of the first actions/cache step, one per line. */
+const cachePaths = (source) => {
+  const lines = source.slice(source.indexOf("path: |")).split("\n").slice(1)
+  const end = lines.findIndex((line) => !/^ {10}\S/.test(line))
+  return lines.slice(0, end)
+}
+
+/** The `key:` value of the first actions/cache step, up to the blank line that closes the step. */
+const cacheKey = (source) => {
+  const start = source.indexOf("\n", source.search(/^\s*key:/m))
+  return source.slice(start, source.indexOf("\n\n", start))
+}
+
+const cachedPackages = (paths, scope) =>
+  paths
+    .filter((line) => (line.includes("inputs.scope == 'web'") ? scope === "web" : true))
+    .map((line) => /packages\/([\w-]+)\/dist/.exec(line)?.[1])
+    .filter(Boolean)
+
+const assertKeyedOnTsconfigs = (key, packages) => {
+  assert.ok(key.includes("'tsconfig.json'"), "the root tsconfig every package extends is missing")
+  for (const name of packages) {
+    const tsconfig = `packages/${name}/tsconfig.json`
+    if (!existsSync(`${repoRoot}${tsconfig}`)) continue
+    assert.ok(key.includes(`'${tsconfig}'`), `${tsconfig} is missing from the key`)
+  }
+}
+
+test("the sdk dist cache is keyed on the tsconfigs that compile it", () => {
+  const source = action("build-dist-chain")
+  const key = cacheKey(source)
+  const sdkKey = key.slice(key.indexOf("'sdk-build-"))
+  assertKeyedOnTsconfigs(sdkKey, cachedPackages(cachePaths(source), "sdk"))
+})
+
+test("the web dist cache is keyed on the tsconfigs that compile it", () => {
+  const source = action("build-dist-chain")
+  const key = cacheKey(source)
+  const webKey = key.slice(key.indexOf("'web-deps-"), key.indexOf("'sdk-build-"))
+  assertKeyedOnTsconfigs(webKey, cachedPackages(cachePaths(source), "web"))
+})
+
+test("the web wallet preview dist cache is keyed on the tsconfigs that compile it", () => {
+  const source = action("setup-web-wallet-preview-deps")
+  assertKeyedOnTsconfigs(cacheKey(source), cachedPackages(cachePaths(source), "web"))
+})

@@ -327,7 +327,7 @@ export function swapTipIsHigh(state: WithdrawalQuoteState, amountAtomic?: bigint
 export const FEE_UNAVAILABLE_COPY =
   "The fee can't be read right now. Check your connection and try again."
 
-export const SWAP_UNAVAILABLE_COPY = "Swap fee unavailable, withdraw DAI instead."
+export const SWAP_UNAVAILABLE_COPY = "Swap fee unavailable. Withdraw DAI instead."
 
 /** What a swap route adds to the fee, and why it closes when it cannot be priced. */
 export function SwapFeeNote({

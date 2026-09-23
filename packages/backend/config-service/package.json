@@ -13,7 +13,6 @@
     "prepare:artifact-release": "pnpm --filter @obsidion/config-client build && tsx src/prepareArtifactRelease.ts",
     "publish:profile": "tsx src/publish.ts",
     "migrate:legacy-artifacts": "tsx src/migrateLegacyArtifacts.ts",
-    "pretest": "pnpm --filter @obsidion/config-client build",
     "test": "vitest run"
   },
   "dependencies": {

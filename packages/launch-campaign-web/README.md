@@ -67,7 +67,11 @@ Routes:
 - `/api/auth/*` — Better Auth. The ones the front end uses: `POST /api/auth/siwe/nonce`,
   `POST /api/auth/siwe/verify` (the campaign account sign-in, `src/registration/campaignAccount.ts`
   — a locally-held, passkey-derived key signs a Sign-In-with-Ethereum message; no injected wallet,
-  no OAuth redirect), `GET /api/auth/get-session`, `POST /api/auth/sign-out`. No email is
+  no OAuth redirect), `POST /api/auth/wallet-session` (the signed-in return leg of a wallet
+  sign-in, see "Sign in" below: a personal-sign over `lib/walletSession.ts`'s preimage by the
+  bootstrap key opens the same session for a key the campaign knows; 404 for one it never saw, 401
+  for a bad or stale signature or a `state` already used), `GET /api/auth/get-session`,
+  `POST /api/auth/sign-out`. No email is
   collected, so Better Auth's required unique account identifier is synthetic
   (`<address>@wallet.invalid`, `emailDomainName` in `createCampaignSiwePlugin`, in the
   `sign_in_identifier` column); the `email` column holds the user-entered notification contact
@@ -228,19 +232,22 @@ without the page, or one built for another campaign, degrades to the deep link a
 ## Eligibility
 
 Private proof that a user controls a past zk.money address (category 1) or an Aztec token sale
-address (category 2). One Poseidon2 Merkle tree (depth 16) commits every eligible pair as a leaf
+address (category 2). One Poseidon2 Merkle tree (depth 19) commits every eligible pair as a leaf
 `H(category, address)`; the pieces:
 
 - `lib/eligibility/` — shared constants (`ELIGIBLE_ADDRESS_CATEGORY_ID`, `TREE_DEPTH`,
   `ZERO_LEAF`, `SIGN_MESSAGE`), the Merkle tree implementation (`imt.ts`), the tree builder
-  (`tree.ts`, leaves sorted ascending by value), `local-check.ts` (`EligibilityChecker`: instant
-  membership + Merkle paths over a downloaded tree), and `prover/` (witness building from the
+  (`tree.ts`, leaves sorted ascending by value), `wire.ts` (the served form: leaf hashes packed as
+  32-byte big-endian field elements, the path they are served at, and the binary search over them),
+  `local-check.ts`
+  (`EligibilityChecker`: instant membership + Merkle paths over a downloaded tree),
+  `layer-cache.ts` (the IndexedDB cache of hashed layers), and `prover/` (witness building from the
   wallet signature, the Poseidon2 nullifier, and UltraHonk proving/verification with bb.js;
   `worker.ts` runs proving in a Web Worker, single-threaded WASM so no cross-origin isolation is
   needed). `circuit/eligibility.json` is the compiled artifact both proving and verification load;
   regenerate it with `pnpm build:circuit` after any circuit change.
-- `scripts/generate-eligible-address-tree.ts` — builds the serialised tree JSON from
-  one-address-per-line lists (blank lines and `#` comments allowed):
+- `scripts/generate-eligible-address-tree.ts` — cuts a new trust anchor from one-address-per-line
+  lists (blank lines and `#` comments allowed):
 
   ```shell
   pnpm generate:eligibility-tree \
@@ -250,21 +257,41 @@ address (category 2). One Poseidon2 Merkle tree (depth 16) commits every eligibl
   ```
 
   Relative paths resolve against the directory pnpm was invoked from. The output path above is the
-  canonical committed location: the server imports that file as its trust anchor and serves it to
-  clients, so regenerating it and redeploying rotates the one valid root everywhere at once. Re-run
-  after removing an address (e.g. a leaked key). The committed tree is currently built from the
-  `data/*.sample.txt` fixtures (well-known dev keys, incl. private key 0x11..11 in both lists and
-  Hardhat #0/#1 in one each); swap in the real lists before launch.
+  canonical committed location, and the file is small: the root, the leaf count and the hash name,
+  no address and no leaves. It is the one root the API accepts proofs against, so regenerating it
+  and redeploying rotates that root. Re-run after removing an address (e.g. a leaked key). It is
+  currently cut from the `data/*.sample.txt` fixtures (well-known dev keys, incl. private key
+  0x11..11 in both lists and Hardhat #0/#1 in one each); cut it from the real lists before launch.
+
+- `scripts/lib/eligibility-artifact.ts` — the leaf hashes themselves, generated into
+  `public/eligibility/<root>.bin` (gitignored) while the Vite config resolves, so `vite dev`, a
+  preview and production all serve the one path the client asks for. The lists come from
+  `ELIGIBILITY_ZKMONEY_ADDRESSES` and `ELIGIBILITY_TOKEN_SALE_ADDRESSES` (exported to the build, not
+  read from `.env`), each defaulting to its committed sample, so dev, CI and previews build the
+  20-leaf sample with no setup while a production build points the variables at the real lists. **A build whose lists do not hash to the
+  committed root fails there**, naming both roots: that is what keeps the served bytes and the root
+  proofs are checked against from drifting apart.
+
+  Why static and not an endpoint: the client downloads `leafCount × 32` bytes, 11.2 MB for the
+  348,996-leaf production list, and `/api/*` reaches a Lambda through API Gateway, whose response
+  caps at 6 MB (less, since a binary body is base64-expanded first). Static assets skip the Lambda
+  on both hosting paths — Vercel serves `dist/`, and the CloudFront viewer-request function sends
+  everything that is not `/api/*` or `/invite/*` to S3 — and naming the file by its root makes it
+  immutable, so both paths cache it for a year. The trust anchor is unaffected: the root still comes
+  from `/api/eligibility/root`, and the client still refuses bytes that do not reproduce it.
 
 - `circuits/eligibility/` — the Noir circuit (own README), one (category, address) per proof. The
   backend consumes only its public interface: `merkle_root`, `category`, `nullifier`.
 
-**Verify flow (the "Past zk.money user" / "$AZTEC sale participant" modals).** The client downloads
-the tree at app start (`prefetchEligibilityTree()` in `src/main.tsx`, idle-scheduled off the first
-paint) and hashes its Merkle layers in a dedicated worker (`lib/eligibility/tree-worker.ts`,
-seconds of Poseidon2 at production tree sizes that must not jank the UI thread); the finished
-checker is cached for the session, so by the time a verify modal opens, address checks answer
-instantly with zero network activity, visibly client-side. Every check is local: pasting an
+**Verify flow (the "Past zk.money user" / "$AZTEC sale participant" modals).** The client asks `GET
+/api/eligibility/root` for the current root and downloads `/eligibility/<root>.bin` at app start
+(`prefetchEligibilityTree()` in `src/main.tsx`, idle-scheduled off the first paint), then hashes its Merkle layers in a dedicated worker
+(`lib/eligibility/tree-worker.ts`, over a minute of Poseidon2 at production tree sizes that must
+not jank the UI thread); the layers are kept in IndexedDB keyed by the root
+(`lib/eligibility/layer-cache.ts`), so a returning device skips the build and a rotated root misses
+and rebuilds. The checker is handed out only once those layers reproduce the published root; from
+then on a lookup is one Poseidon2 hash and a binary search over the sorted hashes, so a verify modal
+answers instantly, with zero network activity, visibly client-side. Every check is local: pasting an
 address, or connecting a wallet (Reown AppKit over WalletConnect; the connected address auto-fills
 the same field), answers instantly from the tree, and the address never reaches our servers. An
 address eligible only for the other flow gets a "This address is eligible as a X. Click here to
@@ -278,7 +305,7 @@ at the fetch/sendBeacon layer, and wagmi state persists in localStorage, never c
 address can't ride along on authenticated same-origin requests. The dev-panel knobs still force
 lookup/sign outcomes for UI testing; their default values run this real path.
 
-**Endpoints.** `GET /api/eligibility/tree` (public) serves the committed tree. `POST
+**Endpoints.** The leaf hashes are a static file, not an endpoint (above). `POST
 /api/eligibility/claim` (session required) rebuilds the public inputs from the server's own root +
 the claimed category + the submitted nullifier, verifies the proof with bb.js, and inserts into
 `eligibility_claim` (migration 0003) where `(category, nullifier)` is unique: a replay still
@@ -400,6 +427,7 @@ The Vercel preview job is retired by this flow. Vercel-specific package code, DN
 
 - **Landing** (`src/screens/Landing.tsx`): hero + blinking "EARLY ACCESS OPEN" badge + live rolling
   24h join counter. The CTA opens **Register** (below), a modal over the landing page, no redirect.
+- **Sign in** (`src/registration/handoff.ts`, `walletSignIn.ts`, `signedOut.ts`): the campaign signs nobody in itself. Every "Sign in" (the header pill, the landing microcopy, the tag sheet, the verified screen) mints an intent `state` this tab keeps in sessionStorage and opens the wallet's `/enter?campaign=<state>`. A named account enters the wallet. A nameless one — a reservation owner — is sent back to `/#signin=<proof>` with the bootstrap key's signature over `(address, state, timestamp)`; `WalletSignInGate` (`src/screens/WalletSignIn.tsx`) holds the shell, refuses a return whose `state` is not this tab's (a crafted link signs nobody in) and posts the proof from this origin to `POST /api/auth/wallet-session`, which opens the session the reservation screens need. A key the campaign never saw is told to choose a tag; an expired or reused proof is told to sign in again; a request that did not answer keeps the same proof for a retry. Signing out of the wallet lands on `/?signedout=1`: `SigningOutGate` (`src/screens/SigningOut.tsx`) holds the shell. The marker is public (any site can send a visitor there), so a browser holding a campaign session is asked "Sign out of the waitlist?" first, with nothing cleared or sent until the user confirms; "Stay signed in" strips the marker and mounts the shell with the session intact, and a browser holding no session goes straight on with no request. On confirmation the gate clears the joined flag, the completion state and the session marker before anything paints, shows "Signing you out…", and mounts the shell only once `POST /api/auth/sign-out` answered 2xx; a refusal, a rejected request or a 10 s timeout holds a retry sheet with the marker kept, so a reload asks again, and "Continue anyway" mounts a shell that reads no session.
 - **Register** (`src/screens/Register.tsx`, registration-fee.md Campaign): pick a name, reserve it
   through the claim server, hand off to the wallet. Submitting creates the campaign account (a
   passkey-backed identity signed in via Better Auth's `siwe` plugin, replacing Sign in with X — see

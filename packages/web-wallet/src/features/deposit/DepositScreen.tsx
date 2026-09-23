@@ -500,7 +500,7 @@ export function DepositScreen() {
             {l1.account
               ? shortAddr(l1.account)
               : bridgeMode
-              ? "Approve the transfer in your regular browser"
+              ? "Approve the transfer in your browser"
               : "Use WalletConnect, Rainbow, or MetaMask"}
           </span>
         </span>

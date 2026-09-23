@@ -83,12 +83,10 @@ if [ "$WIPE_APP" = "1" ]; then
 fi
 
 echo ""
-leftover=""
-for port in "${SANDBOX_PORTS[@]}"; do
-  l=$(lsof -nP -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | awk 'NR==2{print $1}')
-  [ -n "$l" ] && leftover="$leftover $port:$l"
-done
-if [ -z "$leftover" ]; then
+# Grace for the kernel to reap the killed listeners before a still-bound port counts
+# as leftover. Kept well inside the shared E2E runner's cleanup timeout, which has to
+# cover this wait on top of the kill sweeps above.
+if leftover=$(wait_ports_clear "${SANDBOX_PORT_RELEASE_TIMEOUT:-10}" "${SANDBOX_PORTS[@]}"); then
   say "sandbox torn down — all ports clear"
 else
   say "WARNING: still listening:$leftover"

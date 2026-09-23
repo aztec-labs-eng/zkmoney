@@ -13,7 +13,7 @@
  * the creator, so it reads a zero escrow balance and the claim reverts inside the token with
  * "Balance too low". The create therefore returns `escrowTagSecret` — the ECDH point behind that
  * tag — for the link to carry, and every claim path registers it as an `arbitrary-secret` source.
- * `direct/escrow-tag-secret.test.ts` proves that unlocks the note on a real token; this file pins
+ * `direct/escrow-tag-secret.sandbox.test.ts` proves that unlocks the note on a real token; this file pins
  * the wiring that produces and consumes it.
  *
  * Everything before dispatch (key derivation, authwit, the ClaimFPC batch and its TEE signing) is

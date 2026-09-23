@@ -4,6 +4,7 @@ import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import type { RegistrationKind } from "@obsidion/core/types"
 import { Icon } from "@obsidion/web-ds"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
+import type { PaylinkSignupQuote } from "../paylink/paylinkSignupQuote"
 import { OnboardingCard } from "./OnboardingCard"
 import { DepositAddressRow, DepositPayBlock } from "./steps/DepositAddress"
 import {
@@ -12,6 +13,7 @@ import {
   formatDepositDue,
   formatDepositSeen,
 } from "./steps/DepositTermsRows"
+import { PaylinkSignupRows } from "./steps/PaylinkSignupRows"
 
 export interface RegistrationSheetProps {
   /** Bare tag, rendered as the @tag pill. */
@@ -50,6 +52,9 @@ export interface RegistrationSheetProps {
     /** "Checked just now · Check again · Retry", under the address. */
     checkNote?: ReactNode
   }
+  /** Paylink-funded signup: split the note instead of asking for an L1 deposit. The quote is
+   *  absent while the cut that prices it is unread. */
+  settlement?: { quote?: PaylinkSignupQuote; tokenSymbol: string; tokenDecimals: number }
   /** Inline feedback under the payment block. */
   notices?: ReactNode
   /** Caller CTAs — deposit, enter-now, log out. */
@@ -72,6 +77,7 @@ export function RegistrationSheet({
   deadline,
   note,
   payment,
+  settlement,
   notices,
   actions,
   onClose,
@@ -104,7 +110,11 @@ export function RegistrationSheet({
 
         {note && <p className="ww-reg-sheet__note">{note}</p>}
 
-        {payment && <RegistrationSheetPayment {...payment} />}
+        {settlement ? (
+          <PaylinkSettlementBlock {...settlement} />
+        ) : (
+          payment && <RegistrationSheetPayment {...payment} />
+        )}
 
         {notices}
         {actions}
@@ -220,6 +230,41 @@ function RegistrationSheetPayment({
         ) : (
           warning
         )}
+      </div>
+    </>
+  )
+}
+
+function PaylinkSettlementBlock({
+  quote,
+  tokenSymbol,
+  tokenDecimals,
+}: NonNullable<RegistrationSheetProps["settlement"]>) {
+  return (
+    <>
+      <p className="ww-reg-sheet__summary">
+        <Icon name="coins" size={20} color="#fff" />
+        <span>
+          This payment covers your account. Network fees come out of the link; the rest lands in
+          your wallet.
+        </span>
+      </p>
+      <div className="ww-reg-sheet__details">
+        <div className="ww-reg-sheet__amounts">
+          <PaylinkSignupRows
+            quote={quote}
+            tokenSymbol={tokenSymbol}
+            tokenDecimals={tokenDecimals}
+          />
+        </div>
+        <p className="ww-reg-sheet__warn">
+          <Icon name="info-circle" size={16} color="var(--text-secondary)" />
+          <span>
+            What is left of the link opens your wallet at once, and the sweep returns a little more
+            once the name registers. The network fee covers the L1 sweep, both portal cuts and
+            processing; the proving fee buys faster withdrawal proving.
+          </span>
+        </p>
       </div>
     </>
   )

@@ -99,6 +99,14 @@ export function NotificationsFlow() {
                 type="email"
                 placeholder="you@email.com"
                 autoFocus
+                // A reminder address, never a credential: the per-manager opt-outs keep password
+                // managers from overlaying an autofill icon on it (autoComplete alone is ignored).
+                autoComplete="off"
+                data-1p-ignore="true"
+                data-lpignore="true"
+                data-bwignore="true"
+                data-protonpass-ignore="true"
+                data-form-type="other"
                 value={email}
                 disabled={saving}
                 onChange={(e) => {
