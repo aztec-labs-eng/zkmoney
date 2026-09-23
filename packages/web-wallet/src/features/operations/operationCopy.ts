@@ -16,8 +16,8 @@ interface FlowCopy {
   icon: string
   /** Who reports the ending: the panel off the operation, or the flow's own record's rows. */
   outcome: "operation" | "record"
-  /** Row text for a failure the store recorded itself. */
-  causes: Readonly<Record<OperationFailureCause, string>>
+  /** Row text for a failure the store recorded itself; `null` writes no row. */
+  causes: Readonly<Record<OperationFailureCause, string | null>>
   /** Row text for a failure the flow threw, where its message is not for the user. */
   describeError?: (error: string) => string | undefined
 }
@@ -103,12 +103,21 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     causes: causes(false),
   },
   "migration": {
-    live: "Moving funds",
+    live: "Moving",
     failed: "Migration failed",
     busy: "Waiting for your funds to move",
     icon: "arrow.up.right",
     outcome: "record",
     causes: causes(false),
+  },
+  "migration-arrival": {
+    live: "Publishing your new address",
+    failed: "Couldn't publish your new address",
+    busy: "Waiting for your new address",
+    icon: "arrow.down.left",
+    outcome: "operation",
+    // It runs before the burn: one the store ended burned nothing, and the move is offered again.
+    causes: { interrupted: null, dropped: null },
   },
 }
 

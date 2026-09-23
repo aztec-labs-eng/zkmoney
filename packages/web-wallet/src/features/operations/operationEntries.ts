@@ -29,6 +29,8 @@ function failureText(record: OperationRecord, copy: ReturnType<typeof flowCopy>)
 export function operationEntry(record: OperationRecord): AppNotificationEntry | null {
   const copy = flowCopy(record.flow)
   if (record.endedAt === undefined || copy.outcome === "record") return null
+  // A cause the flow declares as `null` is not news: the next load takes it up again.
+  if (record.state === "failed" && record.cause && copy.causes[record.cause] === null) return null
   const id = operationEntryId(record.operationId)
   const base = {
     id,

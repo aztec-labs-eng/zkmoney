@@ -237,6 +237,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     // proving_leave_prompted over a request link's or a migration's operation.
     "request-link",
     "migration",
+    "migration-arrival",
   ),
   fresh: BOOL,
   fulfills_request: BOOL,

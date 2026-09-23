@@ -207,13 +207,20 @@ export class WithdrawalStorage {
     if (!existing) {
       throw new Error(`WithdrawalStorage.patch: no record for key ${currentKey}`)
     }
-    const epoch = existing.reorgEpoch ?? 0
-    if (epoch > 0 && (patch.reorgEpoch ?? 0) !== epoch) return existing
-    const next: WithdrawalRecord = { ...existing, ...patch, localId: existing.localId }
-    const stamped = this.stampTerminal(next)
-    const stored = await this.store.setRecord(keyForRecord(stamped), stamped, opts)
-    this.indexReplace(existing.l2TxHash, stored)
-    return stored
+    let previousHash: string | undefined
+    const stored = await this.store.updateRecord(
+      keyForRecord(existing),
+      (current) => {
+        const base = current ?? existing
+        previousHash = base.l2TxHash
+        const epoch = base.reorgEpoch ?? 0
+        if (epoch > 0 && (patch.reorgEpoch ?? 0) !== epoch) return null
+        return this.stampTerminal({ ...base, ...patch, localId: base.localId })
+      },
+      opts,
+    )
+    if (stored) this.indexReplace(previousHash, stored)
+    return stored ?? existing
   }
 
   /**
@@ -239,21 +246,23 @@ export class WithdrawalStorage {
       )
     }
     await this.load()
-    const existing = this.store.getByKey(localId.toLowerCase())
-    if (!existing) {
-      throw new Error(`WithdrawalStorage.markMined: no record for localId ${localId}`)
-    }
-    const next: WithdrawalRecord = {
-      ...existing,
-      l2TxHash,
-      blockNumber,
-      rawAmount,
-      relayerTip: relayerTip ?? existing.relayerTip,
-      phase: "l2_mined",
-    }
-    const stored = await this.store.setRecord(keyForRecord(next), next)
-    this.indexReplace(existing.l2TxHash, stored)
-    return stored
+    let previousHash: string | undefined
+    const stored = await this.store.updateRecord(localId.toLowerCase(), (existing) => {
+      if (!existing) {
+        throw new Error(`WithdrawalStorage.markMined: no record for localId ${localId}`)
+      }
+      previousHash = existing.l2TxHash
+      return {
+        ...existing,
+        l2TxHash,
+        blockNumber,
+        rawAmount,
+        relayerTip: relayerTip ?? existing.relayerTip,
+        phase: "l2_mined",
+      }
+    })
+    this.indexReplace(previousHash, stored!)
+    return stored!
   }
 
   /**
@@ -305,38 +314,43 @@ export class WithdrawalStorage {
    */
   async demote(keyOrHash: string, opts: { droppedBurn?: boolean } = {}): Promise<WithdrawalRecord> {
     await this.load()
-    const existing = this.get(keyOrHash)
-    if (!existing) {
+    const found = this.get(keyOrHash)
+    if (!found) {
       throw new Error(`WithdrawalStorage.demote: no record for key ${keyOrHash}`)
     }
-    if (
-      RELEASED_PHASES.has(existing.phase) ||
-      existing.phase === "failed" ||
-      existing.phase === "submitting"
-    ) {
-      return existing
-    }
-    const reorgEpoch = (existing.reorgEpoch ?? 0) + 1
-    const next: WithdrawalRecord = opts.droppedBurn
-      ? {
-          ...existing,
-          phase: "failed",
-          reorgEpoch,
-          endTime: Date.now(),
-          droppedBurn: true,
-          error: "Withdrawal transaction dropped in a reorg",
-          finalizeTxHash: undefined,
-        }
-      : {
-          ...existing,
-          phase: existing.phase === "finalizing_l1" ? "awaiting_proven" : "l2_mined",
-          reorgEpoch,
-          endTime: undefined,
-          phaseEnteredAt: Date.now(),
-          finalizeTxHash: undefined,
-        }
-    const stored = await this.store.setRecord(keyForRecord(next), next)
-    this.indexReplace(existing.l2TxHash, stored)
+    let previousHash: string | undefined
+    const stored = await this.store.updateRecord(keyForRecord(found), (current) => {
+      const existing = current ?? found
+      previousHash = existing.l2TxHash
+      if (
+        RELEASED_PHASES.has(existing.phase) ||
+        existing.phase === "failed" ||
+        existing.phase === "submitting"
+      ) {
+        return null
+      }
+      const reorgEpoch = (existing.reorgEpoch ?? 0) + 1
+      return opts.droppedBurn
+        ? {
+            ...existing,
+            phase: "failed",
+            reorgEpoch,
+            endTime: Date.now(),
+            droppedBurn: true,
+            error: "Withdrawal transaction dropped in a reorg",
+            finalizeTxHash: undefined,
+          }
+        : {
+            ...existing,
+            phase: existing.phase === "finalizing_l1" ? "awaiting_proven" : "l2_mined",
+            reorgEpoch,
+            endTime: undefined,
+            phaseEnteredAt: Date.now(),
+            finalizeTxHash: undefined,
+          }
+    })
+    if (!stored) return found
+    this.indexReplace(previousHash, stored)
     return stored
   }
 

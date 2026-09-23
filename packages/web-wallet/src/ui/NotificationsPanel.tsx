@@ -59,6 +59,7 @@ export function notificationRoute(entry: AppNotificationEntry): NotificationRout
   if (t.type === "contact.added") {
     return t.contactId ? { to: `/contacts/${encodeURIComponent(t.contactId)}` } : null
   }
+  if (t.type === "migration.residuals") return { to: "/activity" }
   const notice = `${entry.title}: ${entry.description}`
   if (t.type === "bridge.txDetail" && t.sourceId) {
     return {

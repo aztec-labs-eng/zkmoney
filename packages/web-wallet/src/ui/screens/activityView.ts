@@ -171,14 +171,16 @@ export function depositRowStatusLabel(
 export type SipaDepositIntentRow =
   | { intent: "deposit"; record: SIPADepositRecord }
   | { intent: "registration"; name: string; record: SIPADepositRecord }
+  | { intent: "migration"; record: SIPADepositRecord }
 
+/** `migration`: a migration's burn funds this SIPA, so the row is that migration's arrival. */
 export function sipaDepositIntentRow(
   record: SIPADepositRecord,
   registrationName: string | undefined,
+  migration = false,
 ): SipaDepositIntentRow {
-  return registrationName
-    ? { intent: "registration", name: registrationName, record }
-    : { intent: "deposit", record }
+  if (registrationName) return { intent: "registration", name: registrationName, record }
+  return migration ? { intent: "migration", record } : { intent: "deposit", record }
 }
 
 /**

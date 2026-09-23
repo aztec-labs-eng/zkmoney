@@ -158,8 +158,18 @@ export interface WithdrawalRecord {
   /** The burn spent a paylink escrow (`claim_to_l1`), not the account balance. */
   source?: "paylink"
 
-  /** The burn funded this wallet's own registration SIPA (a ticket signup), not a cash-out. */
-  intent?: "registration"
+  /**
+   * The burn funded one of this wallet's own SIPAs, not a cash-out: its registration (a ticket
+   * signup), or its balance on a new deployment (a migration).
+   */
+  intent?: "registration" | "migration"
+
+  /**
+   * A migration's arrival fee (DAI base units as string): the new deployment's deposit fee plus its
+   * funding cut, taken as the relayer sweeps the release in. With the tip and `fpcFundingCut` it
+   * prices what the new balance receives.
+   */
+  arrivalFee?: string
 
   /**
    * Recreated from the burn's `Withdraw` event by a rescan (`rebuildWithdrawals`), not written at
