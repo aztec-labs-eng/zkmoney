@@ -715,13 +715,13 @@ button {
 
 /* ---- Tag card ------------------------------------------------------------ */
 
-/* The Figma Tag Card component, per spec: 414x217, #181818 under the gradient layer, the coins
-   ring rendered large and sunk so only its top arc rises from the bottom edge. */
+/* The Figma Tag Card component: 414x217, the coins background under one label and the tag pill.
+   The share sheets show the same card at 370 wide. */
 .lcw-tagcard {
   position: relative;
   width: 414px;
   max-width: 100%;
-  height: 217px;
+  aspect-ratio: 414 / 217;
   flex: none;
   border-radius: 15.5px;
   border: 1.3px solid rgba(239, 243, 244, 0.1);
@@ -730,36 +730,39 @@ button {
   overflow: hidden;
 }
 
-.lcw-tagcard__gradient {
-  position: absolute;
-  left: -75px;
-  top: 64px;
-  width: 615px;
-  height: 306px;
-  max-width: none;
+.lcw-tagcard--share {
+  width: 370px;
+  border-radius: 14px;
+  border-width: 1.16px;
+  box-shadow: none;
 }
 
-.lcw-tagcard__coins {
+.lcw-tagcard__bg {
   position: absolute;
-  left: 50%;
-  top: 50px;
-  width: 541px;
-  height: 541px;
-  max-width: none;
-  transform: translateX(-50%) rotate(10deg);
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
   pointer-events: none;
 }
 
 .lcw-tagcard__head {
   position: absolute;
-  top: 33px;
+  top: 14%;
   left: 0;
   right: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   z-index: 1;
+}
+
+.lcw-tagcard__label {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: #bfc2d7;
 }
 
 .lcw-tagcard__pill {
@@ -768,12 +771,32 @@ button {
   align-items: center;
   padding: 9px 28px;
   border-radius: 22.6px;
-  background: rgba(255, 255, 255, 0.05);
-  box-shadow: inset -1.5px 0 24px rgba(255, 255, 255, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(20, 20, 24, 0.55);
+  box-shadow: inset -1.5px 0 24px rgba(255, 255, 255, 0.18);
   font-size: 18px;
   white-space: nowrap;
   backdrop-filter: blur(4px);
-  z-index: 1;
+}
+
+.lcw-tagcard__pill b {
+  font-weight: 600;
+  color: #fff;
+}
+
+.lcw-tagcard__pill span {
+  font-weight: 400;
+  color: #bfc2d7;
+}
+
+.lcw-tagcard--share .lcw-tagcard__label {
+  font-size: 12px;
+}
+
+.lcw-tagcard--share .lcw-tagcard__pill {
+  padding: 6.5px 19.5px;
+  border-radius: 16px;
+  font-size: 13px;
 }
 
 /* Hover/focus only: the card explains the invite route and opens it. Sits above the pill, which
@@ -831,119 +854,6 @@ button {
   .lcw-tagcard__share {
     display: none;
   }
-}
-
-.lcw-tagcard__pill b {
-  font-weight: 600;
-  color: #fff;
-}
-
-.lcw-tagcard__pill span {
-  font-weight: 400;
-  color: #bfc2d7;
-}
-
-.lcw-tagcard__caption {
-  margin: 0;
-  font-size: 11px;
-  font-weight: 500;
-  color: #bfc2d7;
-}
-
-/* ---- Share card ---------------------------------------------------------- */
-
-/* The Figma Reserving Tag Card component, per spec: 370x194, its own coins asset sunk so only the
-   tops rise from the bottom edge, share-chip bottom left. */
-.lcw-sharecard {
-  position: relative;
-  width: 370px;
-  max-width: 100%;
-  height: 194px;
-  flex: none;
-  border-radius: 14px;
-  border: 1.16px solid rgba(239, 243, 244, 0.1);
-  background: #181818;
-  overflow: hidden;
-}
-
-.lcw-sharecard__gradient {
-  position: absolute;
-  left: -67px;
-  top: 71px;
-  width: 550px;
-  height: 273px;
-  max-width: none;
-}
-
-.lcw-sharecard__coins {
-  position: absolute;
-  left: 50%;
-  top: calc(50% + 195px);
-  width: 477px;
-  height: 477px;
-  max-width: none;
-  transform: translate(-50%, -50%) rotate(9.76deg);
-  pointer-events: none;
-}
-
-.lcw-sharecard__head {
-  position: absolute;
-  top: 40px;
-  left: 0;
-  right: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  z-index: 1;
-}
-
-.lcw-sharecard__label {
-  margin: 0;
-  font-size: 12px;
-  font-weight: 500;
-  color: #bfc2d7;
-}
-
-.lcw-sharecard__pill {
-  margin: 0;
-  display: flex;
-  align-items: center;
-  padding: 6.5px 19.5px;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.05);
-  box-shadow: inset -1px 0 17px rgba(255, 255, 255, 0.25);
-  font-size: 13px;
-  white-space: nowrap;
-  backdrop-filter: blur(4px);
-}
-
-.lcw-sharecard__pill b {
-  font-weight: 600;
-  color: #fff;
-}
-
-.lcw-sharecard__pill span {
-  font-weight: 400;
-  color: #bfc2d7;
-}
-
-.lcw-sharecard__chip {
-  position: absolute;
-  left: 9px;
-  bottom: 10px;
-  display: flex;
-  align-items: center;
-  height: 14px;
-  padding: 0 4px;
-  border-radius: 2.3px;
-  background: rgba(0, 0, 0, 0.81);
-  font-family: Roboto, sans-serif;
-  font-size: 9px;
-  font-weight: 500;
-  color: #fff;
-  white-space: nowrap;
-  z-index: 2;
 }
 
 /* ---- Queue actions (screen 3) ------------------------------------------ */
@@ -2512,7 +2422,7 @@ button {
     font-size: 12px;
   }
 
-  /* The desktop asset at its full 1004px, centred, filling the bottom half behind the footer;
+  /* The coin ring at 1004px, centred, filling the bottom half behind the footer;
      the screen's own clip trims the sides. */
   .lcw-landing__coins {
     top: 466px;

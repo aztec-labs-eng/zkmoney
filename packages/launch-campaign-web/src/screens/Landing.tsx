@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react"
-import coinsHero from "../assets/coins-ring.png"
 import { Backdrop, GradientButton, LandingHeader } from "../components/Chrome"
+import { CoinRing } from "../components/CoinRing"
 import { Spinner } from "../components/Modal"
 import { arrivedViaInvite } from "../invites"
 import { openWalletEnter } from "../registration/handoff"
@@ -36,7 +36,10 @@ export function Landing() {
   return (
     <div className="lcw-screen lcw-landing">
       <Backdrop />
-      <img className="lcw-landing__coins" src={coinsHero} alt="" />
+      <CoinRing
+        className="lcw-landing__coins"
+        sizes="(max-width: 767px) 1004px, (max-width: 1023px) 60vw, 78.44vw"
+      />
       <LandingHeader onSignIn={openWalletEnter} />
       <main className="lcw-landing__content">
         <div className="lcw-landing__text">
