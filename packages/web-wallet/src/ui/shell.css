@@ -3562,6 +3562,160 @@
 .ww-withdraw__saved-row span {
   color: var(--text-secondary);
 }
+/* Withdraw method chooser: one card per shortcut, badges naming its privacy cost. */
+.ww-wmethods__list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+.zkm-btn-reset.ww-wmethod {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  text-align: left;
+}
+.zkm-btn-reset.ww-wmethod--recommended {
+  background: linear-gradient(90deg, rgba(160, 0, 255, 0.16) 0%, rgba(0, 153, 255, 0.12) 100%);
+  box-shadow: inset 0 0 0 1px rgba(173, 51, 255, 0.55);
+}
+.ww-wmethod__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ww-wmethod__text b {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+.ww-wmethod__text > span {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+.ww-wmethod__pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.ww-wmethod__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.ww-wmethod__pill--recommended {
+  background: rgba(86, 231, 157, 0.14);
+  color: var(--accent-green);
+}
+.ww-wmethod__pill--higher {
+  background: rgba(173, 51, 255, 0.18);
+  color: #d9a3ff;
+}
+.ww-wmethod__pill--reduced {
+  background: rgba(238, 208, 78, 0.14);
+  color: var(--accent-gold);
+}
+.ww-wmethod__pill--lower {
+  background: rgba(254, 112, 139, 0.14);
+  color: var(--accent-pink);
+}
+.ww-wmethods__note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+  text-align: center;
+}
+.ww-wprimer__body {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+/* Withdraw form under a method: back link + privacy badge head, the method's own picker above the fields. */
+.ww-wform__head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+.zkm-btn-reset.ww-wform__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  align-self: flex-start;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.ww-wform__connect {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+.ww-wform__external {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 16px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  color: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+.ww-wform__history {
+  margin-left: auto;
+  font-size: 11px;
+}
+.ww-wform__history--fresh {
+  color: var(--accent-green);
+}
+.ww-wform__history--used {
+  color: var(--accent-gold);
+}
+.ww-wform__hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-wform__ok {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(86, 231, 157, 0.3);
+  background: rgba(86, 231, 157, 0.08);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.ww-withdraw__warning--info {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+}
 /* Phone widths: the stealth card's centered content is taller than the panel, so it stacks from the
    top and the document scrolls; the panel itself must not become a second scroll container. */
 @media (max-width: 640px) {

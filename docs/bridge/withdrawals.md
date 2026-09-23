@@ -93,6 +93,19 @@ burn is proven to have been dropped and cannot return. A transient RPC error, mi
 unproven checkpoint, unavailable processor, empty subsidy reserve, or gas spike after a canonical
 burn is not `failed`.
 
+## Web withdrawal methods
+
+The web wallet's Withdraw entry point (`/withdraw`) is a chooser between four shortcuts, each a route under it and each defined once in [`withdrawMethods.ts`](../../packages/web-wallet/src/features/withdraw/withdrawMethods.ts). All four end in the same form ([`WithdrawScreen`](../../packages/web-wallet/src/features/withdraw/WithdrawScreen.tsx)) and the same amount → confirm → sponsored burn in `WithdrawToWalletModal`; the method only decides how the destination is chosen, which asset the form opens on, and which privacy notices the address gets. Every form opens on ETH and falls back to DAI where the deployment's oxide manifest carries no swap escrow factory. The fee is shown on the form and again at confirmation, as it is for every route.
+
+| Method | Route | Privacy badge | What the form adds |
+| --- | --- | --- | --- |
+| Fund a fresh L1 address (recommended) | `/withdraw/fresh` | Higher | Probes the pasted address on L1 (balance, sent transactions, code) and warns when it already has a footprint or when this wallet saved or withdrew to it before. No saved-wallet picker: reuse is the point. |
+| Send to an address | `/withdraw/address` | Reduced | The saved-wallet picker and a name field; an address this wallet already sent to gets a reuse notice. A contact's Withdraw button lands here with the recipient prefilled. |
+| Connect your wallet | `/withdraw/connect` | Reduced | RainbowKit connect, then a picker over the permitted accounts, each marked fresh or with history from the same L1 probe, and a nudge to pick a fresh one. |
+| Fund an EtherFi account | `/withdraw/etherfi` | Lower | A link out to EtherFi to copy the deposit address, a name defaulting to "EtherFi", and a standing warning that EtherFi deposit addresses can change. |
+
+The L1 probe (`addressHistory.ts`) nudges, it never blocks: an address the RPC will not answer for stays unmarked. Address screening, the contract-recipient warning on the ETH route and the fee gates apply to every method. A once-dismissable primer ("Withdrawals private by default") opens over the chooser. The chooser reports `withdraw_method_selected` with the method id; `withdraw_opened` carries the same `method` prop.
+
 ## Delayed does not mean failed
 
 `delayed` is a UI state calculated from the record, not a persisted phase. It applies when a record has spent longer than the configured threshold in `l2_mined`, `awaiting_proven`, `finalizing_l1`, or `swapping`; the stored phase and watcher remain active. “Check again” performs another chain poll. It must never submit a second burn for a canonical post-mine record.

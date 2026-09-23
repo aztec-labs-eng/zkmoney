@@ -1,6 +1,6 @@
 /**
- * Connecting an L1 wallet is a pick: the recipient row fills itself, and a recipient the user
- * already typed or arrived with survives the connect.
+ * On the connect-your-wallet method, connecting an L1 wallet is a pick: the recipient row fills
+ * itself, and a recipient the user already typed or arrived with survives the connect.
  */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -9,9 +9,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const l1 = vi.hoisted(() => ({
   account: null as string | null,
+  accounts: [] as string[],
   walletName: null as string | null,
   connect: vi.fn(),
   disconnect: vi.fn(),
+  selectAccount: vi.fn(),
+  switchAccount: vi.fn(),
 }))
 
 vi.mock("../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => l1 }))
@@ -32,6 +35,23 @@ vi.mock("../src/ui/screening", () => ({
   useScreenedAddress: () => ({ verdict: "clear", cleared: true, rescreen: vi.fn() }),
 }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ l1ChainId: 11155111, l1RpcUrl: "" }) }))
+vi.mock("../src/config/oxideTuple", () => ({
+  getOxideTuple: () => Promise.resolve({ swapEscrowFactory: "0x" + "11".repeat(20) }),
+  l1PublicClient: () => ({
+    getBalance: async () => 0n,
+    getTransactionCount: async () => 0,
+    getCode: async () => undefined,
+  }),
+}))
+vi.mock("../src/features/withdraw/withdrawQuote", () => ({
+  FEE_UNAVAILABLE_COPY: "",
+  SwapFeeNote: () => null,
+  useSwapSimulation: () => ({ status: "idle" }),
+  withdrawalFeeDisplay: () => undefined,
+}))
+vi.mock("../src/features/withdraw/ethRecipientCheck", () => ({
+  useEthRecipientHasCode: () => false,
+}))
 vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn() }))
 vi.mock("../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => false }))
 vi.mock("@obsidion/web-ds", () => ({
@@ -41,6 +61,8 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { WithdrawScreen } = await import("../src/features/withdraw/WithdrawScreen")
+const { withdrawMethod } = await import("../src/features/withdraw/withdrawMethods")
+const CONNECT = withdrawMethod("connect")!
 
 const ADDRESS = "0x1111111111111111111111111111111111111111"
 const TYPED = "0x2222222222222222222222222222222222222222"
@@ -61,13 +83,14 @@ describe("WithdrawScreen — connected wallet fills the address row", () => {
     act(async () => {
       root.render(
         <MemoryRouter>
-          <WithdrawScreen />
+          <WithdrawScreen method={CONNECT} />
         </MemoryRouter>,
       )
     })
 
   beforeEach(async () => {
     l1.account = null
+    l1.accounts = []
     l1.walletName = null
     container = document.createElement("div")
     document.body.appendChild(container)

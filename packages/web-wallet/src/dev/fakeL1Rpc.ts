@@ -225,6 +225,11 @@ export function createL1RpcHandler(chainId: number): RpcHandler {
         return quantity(120_000)
       case "eth_getTransactionCount":
         return "0x0"
+      // The connected demo account carries ETH, so the withdraw flows show it as an address with history.
+      case "eth_getBalance":
+        return quantity(
+          String(params[0]).toLowerCase() === DEMO_L1_ACCOUNT ? 1_500_000_000_000_000_000n : 0n,
+        )
       // Every SIPA is counterfactual in the demo, so the self-sweep takes the
       // deploy-and-sweep-through-Multicall3 branch.
       case "eth_getCode":

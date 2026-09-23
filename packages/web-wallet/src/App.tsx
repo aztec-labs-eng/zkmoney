@@ -56,7 +56,8 @@ import { ContactPayScreen } from "./features/contacts/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
 import { stashInboundNameGrant } from "./features/onboarding/oxideOnboarding"
-import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
+import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen"
+import { WithdrawMethodRoute } from "./features/withdraw/WithdrawMethodRoute"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount"
@@ -438,7 +439,11 @@ export function App({ boot }: { boot: WebBootConfig }) {
                                         path="contacts/:idOrTag/send"
                                         element={<ContactPayScreen mode="send" />}
                                       />
-                                      <Route path="withdraw" element={<WithdrawScreen />} />
+                                      <Route path="withdraw" element={<WithdrawMethodScreen />} />
+                                      <Route
+                                        path="withdraw/:method"
+                                        element={<WithdrawMethodRoute />}
+                                      />
                                     </Route>
                                   </Route>
                                 </Route>

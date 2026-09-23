@@ -56,6 +56,8 @@ export type AnalyticsEvent =
   // ── Withdraw funnel (ULT-503) ── The screen emits the first three; the last two ride the
   // persisted record's own timestamps via the phase reporter in `withdrawFunnel.ts`, so an L1
   // wait that outlives the tab still reports on the next mount. `l1_wait_ms` is the headline.
+  // Which shortcut the chooser handed the user to (`method` prop).
+  | "withdraw_method_selected"
   | "withdraw_opened"
   | "withdraw_confirmed"
   | "withdraw_submitted"

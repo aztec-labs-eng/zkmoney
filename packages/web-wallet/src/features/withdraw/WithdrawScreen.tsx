@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { useLocation } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { getAddress, isAddress, type Address } from "viem"
 import {
   ContactStorage,
@@ -9,6 +9,7 @@ import {
 } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
+import { getOxideTuple } from "../../config/oxideTuple"
 import { fireEvent } from "../../lib/analytics"
 import { shortAddr, tokenAmount, usd } from "../../ui/format"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
@@ -25,7 +26,19 @@ import {
 } from "./withdrawQuote"
 import { useEthRecipientHasCode } from "./ethRecipientCheck"
 import { WithdrawalAssetPicker } from "./WithdrawalAssetPicker"
-import type { WithdrawalReceiveAsset } from "./withdrawAssets"
+import {
+  withdrawalReceiveAsset,
+  withdrawalReceiveAssets,
+  type WithdrawalReceiveAsset,
+} from "./withdrawAssets"
+import {
+  isKnownDestination,
+  useAddressHistories,
+  useAddressHistory,
+  type AddressHistory,
+} from "./addressHistory"
+import { ETHERFI_URL, type WithdrawMethod } from "./withdrawMethods"
+import { PrivacyPill } from "./WithdrawMethodScreen"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
 
@@ -35,7 +48,7 @@ export interface SavedL1Wallet {
 }
 
 /** Most-recent L1 wallet contacts (saved recipients + deposit funders), tombstones hidden. */
-export function useSavedL1Wallets(): SavedL1Wallet[] {
+export function useSavedL1Wallets(limit = 3): SavedL1Wallet[] {
   const [wallets, setWallets] = useState<SavedL1Wallet[]>([])
   useEffect(() => {
     ContactStorage.get()
@@ -48,13 +61,22 @@ export function useSavedL1Wallets(): SavedL1Wallet[] {
             return !w.deletedAt || (w.lastUsedAt ?? 0) > w.deletedAt
           })
           .sort((a, b) => (b.l1Wallet!.lastUsedAt ?? 0) - (a.l1Wallet!.lastUsedAt ?? 0))
-          .slice(0, 3)
+          .slice(0, limit)
           .map((e) => ({ address: e.address as Address, name: e.name }))
         setWallets(rows)
       })
       .catch(() => {})
-  }, [])
+  }, [limit])
   return wallets
+}
+
+/** How many connected accounts get an L1 history probe; the rest stay unmarked. */
+const PROBED_ACCOUNTS = 5
+
+const HISTORY_LABEL: Record<AddressHistory, string> = {
+  unknown: "Checking…",
+  fresh: "No onchain history",
+  used: "Has onchain history",
 }
 
 /**
@@ -62,29 +84,42 @@ export function useSavedL1Wallets(): SavedL1Wallet[] {
  * wallet, or picked from a saved L1 wallet — then amount → confirm → sponsored burn in
  * `WithdrawToWalletModal`. Finalization is oxide's relayer; the detail sheet that opens on success
  * tracks the record through the same phases the Activity tab shows.
+ *
+ * `method` is the shortcut the chooser handed over: it sets the opening asset, which picker (saved
+ * wallets, connected accounts, the EtherFi link) leads, and which privacy notices the address gets.
+ * Without one this is the plain address form on the direct route.
  */
-export function WithdrawScreen() {
+export function WithdrawScreen({ method }: { method?: WithdrawMethod }) {
   const config = getConfig()
+  const navigate = useNavigate()
   const location = useLocation()
   // Prefill from contact-detail navigation; the form's own isAddress gate validates it.
   const prefill = (location.state ?? {}) as { recipient?: string; alias?: string }
-  const [walletName, setWalletName] = useState(prefill.alias ?? "")
+  const [walletName, setWalletName] = useState(prefill.alias ?? method?.defaultName ?? "")
   const [recipient, setRecipient] = useState(prefill.recipient ?? "")
-  const [receiveAsset, setReceiveAsset] = useState<WithdrawalReceiveAsset>("DAI")
+  const openingAsset: WithdrawalReceiveAsset = method?.defaultAsset ?? "DAI"
+  const [receiveAsset, setReceiveAsset] = useState<WithdrawalReceiveAsset>(openingAsset)
   const [amountOpen, setAmountOpen] = useState(false)
   // The record just submitted; the detail sheet tracks its live store row from here.
   const [done, setDone] = useState<WithdrawalRecord>()
 
+  const freshFlow = method?.id === "fresh"
+  const connectFlow = method?.id === "connect"
+  const etherfiFlow = method?.id === "etherfi"
+
   const { walletAsset } = useBalance()
   // Arms the chain watcher and live-updates the open detail sheet as phases advance.
   const { records } = useWithdrawals()
-  const saved = useSavedL1Wallets()
+  // Every saved wallet feeds the reuse check; the picker shows the recent three.
+  const savedAll = useSavedL1Wallets(Infinity)
+  const saved = savedAll.slice(0, 3)
   // Connected-wallet pick — withdrawing back to the wallet you funded from is the common case,
   // and the injected provider already knows it.
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   // The desktop launcher's Chrome profile carries no wallet extension, so there is nothing to
   // connect — the typed/saved paths remain.
   const bridgeMode = isDesktopL1SubmitActive()
+  const showConnect = connectFlow && !bridgeMode
 
   const validRecipient = isAddress(recipient)
   // The fee row states the same all-in figure the amount and confirm steps do, so switching the
@@ -107,12 +142,36 @@ export function WithdrawScreen() {
     debounceMs: 300,
   })
 
+  // Reuse is what a fresh destination is meant to avoid, so both flows that promise one probe L1.
+  const knownDestination = validRecipient && isKnownDestination(recipient, savedAll, records)
+  const history = useAddressHistory(recipient, freshFlow || connectFlow)
+  const accounts = connectFlow ? l1.accounts.slice(0, PROBED_ACCOUNTS) : []
+  const accountHistories = useAddressHistories(accounts)
+
   useEffect(() => {
-    fireEvent("withdraw_opened")
-  }, [])
+    fireEvent("withdraw_opened", method ? { method: method.id } : undefined)
+  }, [method])
+
+  // A swap asset this deployment cannot route falls back to the direct one before a fee is promised.
+  useEffect(() => {
+    if (withdrawalReceiveAsset(openingAsset).direct) return
+    let active = true
+    const fallBack = () =>
+      setReceiveAsset((current) => (current === openingAsset ? "DAI" : current))
+    getOxideTuple(config)
+      .then((tuple) => {
+        if (active && !withdrawalReceiveAssets(tuple).some((o) => o.id === openingAsset)) fallBack()
+      })
+      .catch(() => {
+        if (active) fallBack()
+      })
+    return () => {
+      active = false
+    }
+  }, [openingAsset, config])
 
   // Connecting is itself a pick: fill the row, leaving anything typed or prefilled alone.
-  const connected = l1.account
+  const connected = connectFlow ? l1.account : null
   useEffect(() => {
     if (!connected) return
     setRecipient((r) => r || connected)
@@ -124,6 +183,12 @@ export function WithdrawScreen() {
     setWalletName(wallet.name === L1_PLACEHOLDER_NAME ? "" : wallet.name)
   }
 
+  const pickAccount = (account: Address) => {
+    l1.selectAccount(account)
+    setRecipient(account)
+    setWalletName((n) => n || l1.walletName || "")
+  }
+
   const paste = () =>
     navigator.clipboard
       .readText()
@@ -132,19 +197,114 @@ export function WithdrawScreen() {
 
   const liveRecord = done ? records.find((r) => r.localId === done.localId) ?? done : undefined
 
+  const connectCard = (
+    <button
+      type="button"
+      className="zkm-btn-reset zkm-pressable ww-deposit__connect"
+      onClick={() => {
+        if (!connected) return void l1.connect()
+        setRecipient(connected)
+        setWalletName(l1.walletName ?? "")
+      }}
+    >
+      <span className="ww-deposit__connect-icon">
+        <img src={connectIcon} alt="" width={24} height={24} />
+      </span>
+      <span className="ww-deposit__connect-text">
+        <b>{l1.account ? "Use your connected wallet" : "Connect your wallet"}</b>
+        <span>
+          {l1.account
+            ? `${l1.walletName ?? "Wallet"} · ${shortAddr(l1.account)}`
+            : "Use WalletConnect, Rainbow, or MetaMask"}
+        </span>
+      </span>
+      <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+    </button>
+  )
+
   return (
     <div className="ww-panel ww-deposit ww-withdraw">
       <div className="ww-deposit__stealth">
-        <GradientText size={24} weight={700}>
-          Withdraw
-        </GradientText>
+        <div className="ww-wform__head">
+          {method && (
+            <button
+              type="button"
+              className="zkm-btn-reset ww-wform__back"
+              onClick={() => navigate("/withdraw")}
+            >
+              <Icon name="chevron-left" size={14} />
+              Change method
+            </button>
+          )}
+          <GradientText size={24} weight={700}>
+            {method?.title ?? "Withdraw"}
+          </GradientText>
+          {method && <PrivacyPill level={method.privacy} />}
+        </div>
+
+        {etherfiFlow && (
+          <a
+            className="zkm-pressable ww-deposit__connect ww-wform__external"
+            href={ETHERFI_URL}
+            target="_blank"
+            rel="noreferrer"
+          >
+            <span className="ww-deposit__connect-icon">
+              <Icon name="bank" size={24} color="#fff" />
+            </span>
+            <span className="ww-deposit__connect-text">
+              <b>Open EtherFi</b>
+              <span>Copy the deposit address from your EtherFi account, then paste it below.</span>
+            </span>
+            <Icon name="share-box" size={16} color="var(--text-secondary)" />
+          </a>
+        )}
+
+        {showConnect && (
+          <div className="ww-wform__connect">
+            {connectCard}
+            {l1.account && accounts.length > 0 && (
+              <div className="ww-withdraw__saved">
+                <span className="ww-withdraw__saved-title">Pick a destination</span>
+                {accounts.map((account) => {
+                  const accountHistory = accountHistories[account.toLowerCase()] ?? "unknown"
+                  return (
+                    <button
+                      key={account}
+                      type="button"
+                      className="zkm-btn-reset zkm-pressable ww-withdraw__saved-row"
+                      aria-pressed={recipient.toLowerCase() === account.toLowerCase()}
+                      onClick={() => pickAccount(account)}
+                    >
+                      <Icon name="wallet" size={18} color="var(--text-secondary)" />
+                      <b>{shortAddr(account)}</b>
+                      <span className={`ww-wform__history ww-wform__history--${accountHistory}`}>
+                        {HISTORY_LABEL[accountHistory]}
+                      </span>
+                    </button>
+                  )
+                })}
+                <p className="ww-wform__hint">
+                  Choose a fresh, unused address for the best privacy.
+                </p>
+                <button
+                  type="button"
+                  className="zkm-btn-reset ww-deposit__disconnect"
+                  onClick={() => void l1.switchAccount()}
+                >
+                  Connect another account
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="ww-deposit__fields">
           <label className="ww-withdraw__field">
-            <span>Wallet name (optional)</span>
+            <span>{method?.nameLabel ?? "Wallet name (optional)"}</span>
             <span className="ww-withdraw__box">
               <input
-                placeholder="e.g. Rainbow"
+                placeholder={method?.namePlaceholder ?? "e.g. Rainbow"}
                 value={walletName}
                 onChange={(e) => setWalletName(e.target.value)}
               />
@@ -175,7 +335,7 @@ export function WithdrawScreen() {
               )}
             </span>
           </label>
-          {saved.length > 0 && (
+          {!freshFlow && !connectFlow && saved.length > 0 && (
             <div className="ww-withdraw__saved">
               <span className="ww-withdraw__saved-title">Saved wallets</span>
               {saved.map((w) => (
@@ -191,6 +351,40 @@ export function WithdrawScreen() {
                 </button>
               ))}
             </div>
+          )}
+          {knownDestination && (
+            <p
+              className={`ww-withdraw__warning${freshFlow ? "" : " ww-withdraw__warning--info"}`}
+              role="status"
+            >
+              {freshFlow
+                ? "You've already saved or withdrawn to this address in zk.money. A fresh address is one you've never used before."
+                : "You've sent to this address before. Reusing a destination builds onchain history and lowers privacy."}
+            </p>
+          )}
+          {(freshFlow || connectFlow) &&
+            validRecipient &&
+            !knownDestination &&
+            history === "used" && (
+              <p className="ww-withdraw__warning" role="status">
+                This address already has onchain activity: a balance, past transactions or code. For
+                no links back to you, use a brand-new address.
+              </p>
+            )}
+          {(freshFlow || connectFlow) &&
+            validRecipient &&
+            !knownDestination &&
+            history === "fresh" && (
+              <p className="ww-wform__ok" role="status">
+                <Icon name="shield-check" size={14} />
+                No onchain history found for this address.
+              </p>
+            )}
+          {etherfiFlow && validRecipient && (
+            <p className="ww-withdraw__warning" role="status">
+              EtherFi deposit addresses can change. Check in EtherFi that this is still your current
+              deposit address before you confirm.
+            </p>
           )}
           {validRecipient && !recipientCleared && (
             <ScreeningNotice
@@ -245,36 +439,14 @@ export function WithdrawScreen() {
         </div>
       </div>
 
-      {!bridgeMode && (
+      {!method && !bridgeMode && (
         <>
           <div className="ww-deposit__or">
             <hr className="ww-divider" />
             <span>or</span>
             <hr className="ww-divider" />
           </div>
-
-          <button
-            type="button"
-            className="zkm-btn-reset zkm-pressable ww-deposit__connect"
-            onClick={() => {
-              if (!connected) return void l1.connect()
-              setRecipient(connected)
-              setWalletName(l1.walletName ?? "")
-            }}
-          >
-            <span className="ww-deposit__connect-icon">
-              <img src={connectIcon} alt="" width={24} height={24} />
-            </span>
-            <span className="ww-deposit__connect-text">
-              <b>{l1.account ? "Use your connected wallet" : "Connect your wallet"}</b>
-              <span>
-                {l1.account
-                  ? `${l1.walletName ?? "Wallet"} · ${shortAddr(l1.account)}`
-                  : "Use WalletConnect, Rainbow, or MetaMask"}
-              </span>
-            </span>
-            <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-          </button>
+          {connectCard}
           {l1.account && (
             <button
               type="button"
