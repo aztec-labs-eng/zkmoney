@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { PendingRegistrationStore } from "@obsidion/front-core"
-import { GOLDEN_TICKET_PROVER_TIP, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { GOLDEN_TICKET_PROVER_TIP, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
 import { saveRegistrationTerms } from "../src/features/onboarding/registrationTerms"
 
@@ -8,6 +8,7 @@ const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
 const CUT = dai(0.1)
 const h = vi.hoisted(() => ({
   fundingCut: vi.fn(async () => 100_000_000_000_000_000n),
+  frozen: vi.fn(async () => false),
   portal: { address: `0x${"11".repeat(20)}` },
 }))
 vi.mock("@obsidion/sdk", async (original) => ({
@@ -21,7 +22,11 @@ vi.mock("../src/config/env", async (original) => ({
 vi.mock("../src/config/oxideTuple", async (original) => ({
   ...(await original<typeof import("../src/config/oxideTuple")>()),
   getOxideTuple: async () => ({ portal: h.portal.address }),
-  l1PublicClient: () => ({}),
+  // The portal state the sdk's relayer-tip check reads before the burn.
+  l1PublicClient: () => ({
+    readContract: async ({ functionName }: { functionName: string }) =>
+      functionName === "$frozen" ? h.frozen() : 100_000_000_000_000_000n,
+  }),
 }))
 const { registrationSlice, RegistrationFundingError } = await import(
   "../src/features/paylink/sponsoredPaylink"
@@ -97,10 +102,14 @@ describe("paylink registration funding", () => {
     const slice = await registrationSlice(deps, noteAmount, true)
     expect(slice?.l1Recipient.toString().toLowerCase()).toBe(sipaAddress)
     expect(slice?.amount).toBe(BURN)
-    expect(slice?.processorTip).toBe(WITHDRAW_PROCESSOR_TIP)
+    expect(slice?.relayerTip).toBe(WITHDRAW_RELAYER_TIP)
     expect(slice?.proverTip).toBe(GOLDEN_TICKET_PROVER_TIP)
     expect(slice?.fundingCut).toBe(CUT)
     expect(slice?.target).toBe(dai(0.61))
+    expect(slice?.withdrawal).toEqual({
+      tuple: { portal: h.portal.address },
+      portal: { fpcFundingCut: CUT, frozen: false },
+    })
   })
 
   it("refuses lapsed terms and an unpublished address before pricing anything", async () => {
@@ -139,6 +148,15 @@ describe("paylink registration funding", () => {
   it("refuses to price the burn while the cut is unread", async () => {
     h.fundingCut.mockRejectedValue(new Error("rpc down"))
     expect(await refusal(registrationSlice(deps, noteAmount, true))).toBe("unpriced")
+  })
+
+  it("refuses to burn while the portal's withdrawal state is unread", async () => {
+    // The sdk's relayer-tip check needs it; a burn without it could not be released.
+    h.frozen.mockRejectedValueOnce(new Error("rpc down"))
+    const err = await registrationSlice(deps, noteAmount, true).catch((e: Error) => e)
+    expect(err).toBeInstanceOf(RegistrationFundingError)
+    expect((err as InstanceType<typeof RegistrationFundingError>).reason).toBe("unpriced")
+    expect((err as Error).message).toMatch(/withdrawal state/)
   })
 
   it("refuses an unknown note amount", async () => {

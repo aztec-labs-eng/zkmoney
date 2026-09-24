@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { GOLDEN_TICKET_PROVER_TIP, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { GOLDEN_TICKET_PROVER_TIP, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { paylinkSignupQuote } from "../src/features/paylink/paylinkSignupQuote"
 
 const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
@@ -22,8 +22,8 @@ describe("paylinkSignupQuote", () => {
     expect(quote.covers).toBe(true)
     expect(quote.tagWaived).toBe(true)
     expect(quote.tagFee).toBe(0n)
-    // Sweep fee, both cuts and the processor tip; the prover tip on its own.
-    expect(quote.networkFee).toBe(dai(0.5) + CUT + CUT + WITHDRAW_PROCESSOR_TIP)
+    // Sweep fee, both cuts and the relayer tip; the prover tip on its own.
+    expect(quote.networkFee).toBe(dai(0.5) + CUT + CUT + WITHDRAW_RELAYER_TIP)
     expect(quote.provingFee).toBe(GOLDEN_TICKET_PROVER_TIP)
     // Every row accounts for the note: what is kept, what returns, and what leaves.
     expect(
@@ -50,11 +50,11 @@ describe("paylinkSignupQuote", () => {
     })
     expect(dearer.tagWaived).toBe(false)
     expect(dearer.tagFee).toBe(dai(0.2))
-    expect(dearer.networkFee).toBe(dai(0.5) + CUT + CUT + WITHDRAW_PROCESSOR_TIP)
+    expect(dearer.networkFee).toBe(dai(0.5) + CUT + CUT + WITHDRAW_RELAYER_TIP)
     const unread = paylinkSignupQuote({ schedule: TICKET, cuts })
     expect(unread.tagWaived).toBeUndefined()
     expect(unread.tagFee).toBeUndefined()
-    expect(unread.networkFee).toBe(dai(0.5) + CUT + CUT + WITHDRAW_PROCESSOR_TIP)
+    expect(unread.networkFee).toBe(dai(0.5) + CUT + CUT + WITHDRAW_RELAYER_TIP)
   })
 
   it("funds a signed minimum above the cut once", () => {

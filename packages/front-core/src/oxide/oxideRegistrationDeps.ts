@@ -67,7 +67,7 @@ import { pubkeyToR1KeyArg } from "./oxideWebAuthn"
 /**
  * The operator EOA to record into `UserRecord.resolverOperator` at signup, read from the live
  * AccountMetadataRegistry: the `ResolverOperatorUpdated` history → the record matching the
- * manifest's portal + fee store (+ gateway URL), preferring the known operator EOA among matches.
+ * manifest's portal (+ gateway URL), preferring the known operator EOA among matches.
  * Same selection the SIPA discovery path uses, so signup and discovery always agree on the operator.
  */
 export async function fetchSignupResolverOperator(
@@ -75,10 +75,10 @@ export async function fetchSignupResolverOperator(
   tuple: OxideEnvTuple,
   network: Network,
 ): Promise<Address> {
-  const { accountMetadataRegistry, pool } = tuple
-  if (!accountMetadataRegistry || !pool) {
+  const { accountMetadataRegistry, portal } = tuple
+  if (!accountMetadataRegistry || !portal) {
     throw new Error(
-      "oxide manifest lacks the resolver-selection surface (accountMetadataRegistry / pool) — " +
+      "oxide manifest lacks the resolver-selection surface (accountMetadataRegistry / portal) — " +
         "signup needs it to record a live resolver operator",
     )
   }
@@ -88,7 +88,7 @@ export async function fetchSignupResolverOperator(
     await deploymentScanRange(publicClient, tuple),
   )
   const record = selectManifestResolverOperator(records, {
-    pool,
+    portal,
     resolverGatewayUrl: tuple.resolverGatewayUrl,
     ...resolverSelectionPolicy(network),
   })
@@ -174,7 +174,7 @@ function registrationDayNonce(nameHash: Hex): { day: number; nonce: number } {
 
 /**
  * The registration SIPA deriver: it self-resolves against the manifest resolver's registry key (so
- * the deposit note is discoverable) and commits the SIPA to `keccak256(registrationData)`, deriving
+ * the deposit event is discoverable) and commits the SIPA to `keccak256(registrationData)`, deriving
  * non-resweepable (a registration is one-shot). The resolver record is fetched once and cached.
  */
 export function createRegistrationSipaDeriver(deps: {
@@ -183,10 +183,10 @@ export function createRegistrationSipaDeriver(deps: {
   tuple: OxideEnvTuple
   network: Network
 }): RegistrationSipaDeriver {
-  const { pool, accountMetadataRegistry } = deps.tuple
-  if (!pool || !accountMetadataRegistry) {
+  const { portal, accountMetadataRegistry } = deps.tuple
+  if (!portal || !accountMetadataRegistry) {
     throw new Error(
-      "oxide manifest lacks pool / accountMetadataRegistry — registration SIPA derivation needs them",
+      "oxide manifest lacks portal / accountMetadataRegistry — registration SIPA derivation needs them",
     )
   }
   const sipaFactory = requireNonZeroL1Address(deps.tuple.sipaFactory, "sipaFactory") as Address
@@ -199,7 +199,7 @@ export function createRegistrationSipaDeriver(deps: {
       await deploymentScanRange(deps.publicClient, deps.tuple),
     )
     operatorRecord = selectManifestResolverOperator(records, {
-      pool,
+      portal,
       resolverGatewayUrl: deps.tuple.resolverGatewayUrl,
       ...resolverSelectionPolicy(deps.network),
     })
@@ -229,7 +229,7 @@ export function createRegistrationSipaDeriver(deps: {
       fee: input.fee,
       beneficiary: input.beneficiary,
       // The remainder recipient the SIPA base bridges the post-fee deposit to: the owner's stealth
-      // recipient commitment, the same value the broadcast SIPANote commits to.
+      // recipient commitment, the same value the broadcast SIPA event commits to.
       recipientCommitment: resolution.recipientHash.toString() as Hex,
       namePortalRecipient: deps.env.namePortalRecipient,
     }
@@ -242,7 +242,7 @@ export function createRegistrationSipaDeriver(deps: {
     const implementation = await readRegistrationSIPAImplementation(
       deps.publicClient,
       sipaFactory,
-      pool as Address,
+      portal as Address,
     )
     const recoveryCommitment = resolution.recoveryCommitment.toString() as Hex
     const common = {
@@ -297,8 +297,8 @@ export function createRegistrationSipaDeriver(deps: {
       recordData,
       registration,
       stealthScalar: stealth.scalar,
-      // The note-delivery pair the new broadcast passes so the contract recomputes this same
-      // recipient commitment and delivers the recipient their SIPANote.
+      // The event-delivery pair the new broadcast passes so the token delivers the recipient
+      // their `SIPA` event with this same recipient commitment.
       recipient: input.l2Address,
       sharedSecretSalt: resolution.messageSecret.toString() as Hex,
     }

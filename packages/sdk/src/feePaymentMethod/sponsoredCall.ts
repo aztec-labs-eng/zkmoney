@@ -8,8 +8,9 @@ import { computeOuterAuthWitHash } from "@aztec/stdlib/auth-witness"
 import type { ChainInfo } from "@aztec/entrypoints/interfaces"
 import { CAPSULE_SLOT } from "../utils/constants.js"
 
-/** Mirrors the FPC's `MAX_SPONSORED_CALLS` / the account's `INTENT_HASHES_LEN`. */
-export const MAX_SPONSORED_CALLS = 4
+/** Mirrors the FPC's `MAX_SPONSORED_CALLS`. */
+export const MAX_SPONSORED_CALLS = 5
+/** Mirrors the account's `INTENT_HASHES_LEN`. */
 export const INTENT_HASHES_LEN = 4
 /** Mirrors the FPC's `MAX_PUBLIC_CALLDATA_FIELDS`: the selector plus 15 argument fields. The FPC
  * holds a public call's whole calldata to bind the selector it dispatches, so the bound is real. */

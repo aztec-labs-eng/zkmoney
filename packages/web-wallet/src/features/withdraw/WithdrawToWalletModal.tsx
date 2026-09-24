@@ -1,7 +1,7 @@
 import { Modal } from "../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { formatUnits, parseUnits, type Address } from "viem"
-import { DEFAULT_DECIMALS, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   upsertSavedL1WalletContact,
   useAccountContext,
@@ -120,7 +120,7 @@ export function WithdrawToWalletModal({
   const symbol = walletAsset?.symbol ?? "zkUSD"
   const parsed = parseAmount(amount)
   const receiveOption = withdrawalReceiveAsset(receiveAsset)
-  const tipDisplay = formatUnits(WITHDRAW_PROCESSOR_TIP, DEFAULT_DECIMALS)
+  const tipDisplay = formatUnits(WITHDRAW_RELAYER_TIP, DEFAULT_DECIMALS)
   // A swap simulation nets its own fees off its input, so it is priced on the burn — the typed
   // amount.
   const quoted = chargedAmount(amount, "0", DEFAULT_DECIMALS)
@@ -132,7 +132,7 @@ export function WithdrawToWalletModal({
   })
   const feeDisplay = withdrawalFeeDisplay(quote)
   // What the recipient loses to the fee on a direct route. A swap escrow takes its remaining fees
-  // out of the burn itself, so only the processor tip comes off here.
+  // out of the burn itself, so only the withdrawal relayer tip comes off here.
   const chargeDisplay = receiveOption.direct ? feeDisplay : tipDisplay
   // The typed amount is what leaves the balance, so it is the burn. `charged` is its decimal-safe
   // parse: undefined for anything the burn would reject, which gates the exact-units comparisons
@@ -394,7 +394,13 @@ export function WithdrawToWalletModal({
             {overspent && <span className="ww-pay__error">Balance not enough</span>}
           </div>
           <PrimaryGradientButton
-            title={busy ? "Another transaction in progress…" : ready ? "Confirm withdrawal" : "Connecting…"}
+            title={
+              busy
+                ? "Another transaction in progress…"
+                : ready
+                ? "Confirm withdrawal"
+                : "Connecting…"
+            }
             isDisabled={!ready || !valid || overspent || !confirmable || busy}
             onClick={run}
             style={{ width: "100%", height: 48 }}

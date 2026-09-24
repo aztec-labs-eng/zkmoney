@@ -15,7 +15,7 @@ import {
   REGISTRATION_ASK_DEPOSIT_TOTAL,
   registrationFloor,
   SERVICE_PORTS,
-  WITHDRAW_PROCESSOR_TIP,
+  WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
 import type { RegistrationKind } from "@obsidion/core/types"
 import { REGISTRATION_SWEEP_FEE } from "@oxide/l1-contracts"
@@ -337,7 +337,7 @@ function assertGoldenTicketFundable(config: AccountServiceConfig): void {
       withdrawalCut: 0n,
       depositCut: 0n,
       bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
-      processorTip: WITHDRAW_PROCESSOR_TIP,
+      relayerTip: WITHDRAW_RELAYER_TIP,
       proverTip: GOLDEN_TICKET_PROVER_TIP,
     },
   )
@@ -345,7 +345,7 @@ function assertGoldenTicketFundable(config: AccountServiceConfig): void {
     throw new Error(
       `ACCOUNT_GOLDEN_TICKET_THRESHOLD=${ticket.threshold} must exceed the registration burn ` +
         `${burn} at a zero portal cut (ticket fee ${config.ticketFee}, ticket min ${config.ticketMin}, ` +
-        `bridge remainder ${GOLDEN_TICKET_BRIDGE_REMAINDER}, processor tip ${WITHDRAW_PROCESSOR_TIP}, ` +
+        `bridge remainder ${GOLDEN_TICKET_BRIDGE_REMAINDER}, relayer tip ${WITHDRAW_RELAYER_TIP}, ` +
         `prover tip ${GOLDEN_TICKET_PROVER_TIP})`,
     )
   }

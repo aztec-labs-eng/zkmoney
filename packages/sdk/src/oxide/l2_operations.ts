@@ -9,7 +9,10 @@ import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import type { Wallet } from "@aztec/aztec.js/wallet"
 
-import type { Operation as TokenOperationCall } from "@oxide/oxide-client/l2_operations.js"
+import type {
+  Operation as TokenOperationCall,
+  PlainWithdrawalOperation,
+} from "@oxide/oxide-client/l2_operations.js"
 import type { BenchmarkFlow } from "@obsidion/core/types"
 
 /**
@@ -71,4 +74,7 @@ export type Operation =
        *  key-validation oracle can't find the contract-owned keys and `simulateTx` rejects with
        *  `Key validation request denied: no scoped account has a key with hash ...`. */
       additionalScopes?: AztecAddress[]
+      /** The withdrawals the nested token call makes (paylink `claim_to_l1`). The batch checks their
+       *  relayer tips and publishes their user payloads. */
+      withdrawals?: PlainWithdrawalOperation[]
     }

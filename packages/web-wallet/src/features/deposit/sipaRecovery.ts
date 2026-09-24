@@ -83,7 +83,7 @@ export function recoveryReasonFor(
 
 /** Who the transaction pays and how it reaches L1. Shared by the recovery and self-sweep exits. */
 export interface L1ExitChannel {
-  /** Receives the recovered funds, or the pool tip on a self-sweep. */
+  /** Receives the recovered funds, the deposit fee on a self-sweep, or a finalize's relayer tip. */
   target: Address
   sendTransaction: (to: Address, data: Hex) => Promise<Hex>
   /** False on a reverted transaction. */
@@ -202,8 +202,8 @@ export async function injectedWalletChannel(
 
 export interface DesktopBridgeChannelParams {
   /**
-   * Who the transaction pays. Typed by the user on the deposit exits; on a withdrawal finalize the
-   * burn already names the recipient, so it is passed through rather than asked for.
+   * Who the transaction pays. Typed by the user on the deposit exits; on a withdrawal finalize it
+   * is the withdrawal's own recipient, which takes the relayer tip.
    */
   destination: Address
   chainId: number
@@ -348,7 +348,6 @@ async function recoveryDeployment(
       if (
         candidate.sipaRecoveryProtocol === "account" ||
         !candidate.sipaFactory ||
-        !candidate.pool ||
         !/^\d+$/.test(candidate.rollupVersion ?? "")
       )
         continue
@@ -357,12 +356,11 @@ async function recoveryDeployment(
         (await readDepositSIPAImplementation(
           publicClient,
           candidate.sipaFactory as Address,
-          candidate.pool as Address,
+          candidate.portal as Address,
         ).catch(() => undefined))
       if (implementation)
         deployments.push({
           sipaFactory: candidate.sipaFactory as Address,
-          pool: candidate.pool as Address,
           rollupVersion: BigInt(candidate.rollupVersion),
           implementation,
         })

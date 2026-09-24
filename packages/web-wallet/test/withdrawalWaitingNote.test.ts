@@ -106,7 +106,7 @@ describe("waitingNote", () => {
         swapEscrow: `0x${"e5".repeat(20)}` as Address,
         swapEscrowFactory: `0x${"fa".repeat(20)}` as Address,
         swapNonce: `0x${"77".repeat(32)}` as Hex,
-        swapRecoveryAddress: `0x${"5a".repeat(20)}` as Address,
+        swapRecoveryCommitment: `0x${"5a".repeat(32)}` as Hex,
         swapRelayerTip: "5000000000000000000",
         ...patch,
       })

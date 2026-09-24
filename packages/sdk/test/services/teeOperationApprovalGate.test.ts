@@ -12,6 +12,7 @@ import {
   PublicDataWitness,
 } from "@aztec/stdlib/trees"
 import { computeSignerApprovalLeafSlot } from "@oxide/oxide-lib/hash.js"
+import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal.js"
 import { TEEMetadata, type SecpPublicKey } from "@oxide/oxide-lib/types.js"
 
 // The finalizer's collaborators are stubbed at the module seams the finalizer imports; the gate
@@ -20,6 +21,7 @@ const { batchCalls, capsules } = vi.hoisted(() => ({
   batchCalls: [] as { calls: unknown[] }[],
   capsules: {
     buildNoteSignatureCapsule: vi.fn(async () => "sig-capsule"),
+    buildPlainExecutorUserPayloadCapsules: vi.fn(async () => [] as unknown[]),
     buildSeedCapsule: vi.fn(() => "seed-capsule"),
     buildStrictModeCapsule: vi.fn(() => "strict-capsule"),
     buildTeeMetadataCapsule: vi.fn(() => "meta-capsule"),
@@ -105,15 +107,20 @@ function makeSigner() {
   return { signer, state }
 }
 
-async function buildAndFinalize(signer: ReturnType<typeof makeSigner>["signer"]) {
+async function buildAndFinalize(
+  signer: ReturnType<typeof makeSigner>["signer"],
+  over: Record<string, unknown> = {},
+) {
   const publishDa = vi.fn(() => ({ with: vi.fn(() => "publish_da-call") }))
   const tokenContract = { address: TOKEN, methods: { publish_da: publishDa } }
   const node = { getPublicDataWitness: vi.fn() }
+  const buildOperationCall = vi.fn((_op: unknown, _capsules: unknown[]) => "op-call" as never)
   const built = await buildTeeOperation({ wallet: {}, node } as never, SENDER, {
     tokenContract: tokenContract as never,
     signer: signer as never,
     operations: [{ kind: "transfer" } as never],
-    buildOperationCall: vi.fn(() => "op-call" as never),
+    buildOperationCall,
+    ...over,
   })
   const simResult = {
     publicInputs: { constants: { anchorBlockHeader: anchorHeader } },
@@ -123,7 +130,7 @@ async function buildAndFinalize(signer: ReturnType<typeof makeSigner>["signer"])
     (payload) => ({ payload, error: undefined }),
     (error: unknown) => ({ payload: undefined, error }),
   )
-  return { ...outcome, publishDa }
+  return { ...outcome, publishDa, buildOperationCall }
 }
 
 describe("buildTeeOperation approval gate", () => {
@@ -199,5 +206,80 @@ describe("buildTeeOperation approval gate", () => {
     expect(metadata.publicKey().x.equals(KEY.x)).toBe(true)
     expect(metadata.publicKey().y.equals(KEY.y)).toBe(true)
     expect(batchCalls).toHaveLength(2)
+  })
+})
+
+describe("buildTeeOperation plain withdrawals", () => {
+  const EXECUTOR = EthAddress.fromNumber(0xe0)
+  const USER_PAYLOAD = encodePlainWithdrawalPayload({
+    recipient: EthAddress.fromNumber(0xa1),
+    relayerTip: 10n,
+  })
+  const withdrawOp = {
+    kind: "withdraw",
+    from: SENDER,
+    executor: EXECUTOR,
+    userPayload: USER_PAYLOAD,
+    amount: 1_000n,
+    proverTip: 0n,
+  }
+  const plainWithdrawal = { executor: EXECUTOR, fpcFundingCut: 0n, frozen: false }
+  const burn = { burn: 1 }
+
+  beforeEach(async () => {
+    batchCalls.length = 0
+    for (const fn of Object.values(capsules)) fn.mockClear()
+    vi.mocked(buildTokenOperation).mockResolvedValue({
+      createdNotes: [],
+      withdrawals: [burn],
+      anchorBlockHeader: anchorHeader,
+    } as never)
+    const slot = await computeSignerApprovalLeafSlot(TOKEN, KEY)
+    vi.mocked(fetchSignerApprovalWitness).mockResolvedValue(witness(slot, new Fr(1)))
+  })
+
+  it("refuses a withdrawal without the deployment's plain withdrawal executor", async () => {
+    await expect(
+      buildAndFinalize(makeSigner().signer, { operations: [withdrawOp] }),
+    ).rejects.toThrow(/needs the deployment's plain withdrawal executor/)
+    expect(batchCalls).toHaveLength(0)
+  })
+
+  it("refuses a relayer tip the executor's share after the funding cut cannot pay", async () => {
+    await expect(
+      buildAndFinalize(makeSigner().signer, {
+        operations: [withdrawOp],
+        plainWithdrawal: { ...plainWithdrawal, fpcFundingCut: 995n },
+      }),
+    ).rejects.toThrow(/relayer tip 10 exceeds executor amount 5/)
+    expect(batchCalls).toHaveLength(0)
+  })
+
+  it("publishes each declared user payload to the production call", async () => {
+    capsules.buildPlainExecutorUserPayloadCapsules.mockResolvedValueOnce(["payload-capsule"])
+
+    const { error, buildOperationCall } = await buildAndFinalize(makeSigner().signer, {
+      operations: [withdrawOp],
+      plainWithdrawal,
+    })
+
+    expect(error).toBeUndefined()
+    const [token, withdrawals, payloads, executor] = capsules.buildPlainExecutorUserPayloadCapsules
+      .mock.calls[0]! as unknown as [AztecAddress, unknown[], Buffer[], EthAddress]
+    expect(token.equals(TOKEN)).toBe(true)
+    expect(withdrawals).toEqual([burn])
+    expect(payloads).toEqual([USER_PAYLOAD])
+    expect(executor).toBe(EXECUTOR)
+    // Sim call first (seed only), then the production call carrying the payload capsule last.
+    expect(buildOperationCall).toHaveBeenCalledTimes(2)
+    expect(buildOperationCall.mock.calls[1]![1].at(-1)).toBe("payload-capsule")
+  })
+
+  it("refuses a batch that withdraws without declaring its user payloads", async () => {
+    const { error } = await buildAndFinalize(makeSigner().signer)
+
+    expect((error as Error).message).toMatch(/withdraws without declaring its user payloads/)
+    expect(capsules.buildPlainExecutorUserPayloadCapsules).not.toHaveBeenCalled()
+    expect(batchCalls).toHaveLength(1)
   })
 })

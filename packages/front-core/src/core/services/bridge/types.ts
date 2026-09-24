@@ -40,7 +40,6 @@ export type WithdrawalProvenance =
  *  deployment rolls, so the tracker reads `$isWithdrawalSpent` here, not on the current tuple. */
 export interface WithdrawalDeployment {
   portal: Hex
-  pool: Hex
   l2Token: string
 }
 
@@ -109,17 +108,16 @@ export interface WithdrawalRecord {
   swapEscrow?: Address
 
   /**
-   * Wallet randomness the escrow address commits to and the recovery key derives from. Written
+   * Wallet randomness the escrow address commits to and the recovery salt derives from. Written
    * BEFORE the burn signs, and carried in the burn's `Withdraw` event so a rescan rebuilds it.
    */
   swapNonce?: Hex
 
   /**
-   * The escrow's committed recovery signer, derived from the master secret and `swapNonce`. The
-   * recovery re-derives the key and refuses to sign unless it maps back here. Absent on records
-   * written before escrows carried one; those cannot be recovered.
+   * `deriveRecoveryCommitment(salt, account)`: the account that may recover the escrow, hidden by a
+   * salt. The recovery re-derives both and refuses to sign unless they open this commitment.
    */
-  swapRecoveryAddress?: Address
+  swapRecoveryCommitment?: Hex
 
   /**
    * The `SwapEscrowFactory` the escrow address was derived from. A redeployed factory moves every
@@ -143,7 +141,7 @@ export interface WithdrawalRecord {
    *  skims it on release beside the tips. */
   fpcFundingCut?: string
 
-  /** The prover tip the burn offered (DAI base units as string), deducted beside the processor tip.
+  /** The prover tip the burn offered (DAI base units as string); the portal deducts it first.
    *  Absent on burns that offered none. */
   proverTip?: string
 
@@ -165,7 +163,7 @@ export interface WithdrawalRecord {
 
   /**
    * Recreated from the burn's `Withdraw` event by a rescan (`rebuildWithdrawals`), not written at
-   * Confirm: no submit-time quote, no processor tip and no funding cut, and `startTime` is the
+   * Confirm: no submit-time quote, no relayer tip and no funding cut, and `startTime` is the
    * burn's block time.
    */
   rebuilt?: boolean
@@ -187,12 +185,12 @@ export interface WithdrawalRecord {
   rawAmount?: string
 
   /**
-   * Processor tip the burn offered, raw token units. The L1 portal pays it out of `rawAmount` and
-   * then skims `fpcFundingCut` from the remainder; the prover tip is zero. Stamped with the rest
-   * of the mined burn data. Absent where the writer did not record it, which leaves the amount
-   * breakdown unrenderable rather than guessed.
+   * Relayer tip the burn's user payload offered, raw token units. The plain withdrawal executor
+   * pays it out of what the portal releases after the prover tip and `fpcFundingCut`. Stamped with
+   * the rest of the mined burn data. Absent where the writer did not record it, which leaves the
+   * amount breakdown unrenderable rather than guessed.
    */
-  processorTip?: string
+  relayerTip?: string
 
   /** Token ticker for display. */
   tokenSymbol: string

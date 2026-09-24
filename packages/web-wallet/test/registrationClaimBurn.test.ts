@@ -5,7 +5,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { PendingRegistrationStore, WithdrawalStorage } from "@obsidion/front-core"
-import { GOLDEN_TICKET_PROVER_TIP, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { GOLDEN_TICKET_PROVER_TIP, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { provingProgress, ProvingStage } from "@obsidion/proving-progress"
 import { TxStatus } from "@aztec/stdlib/tx"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
@@ -17,6 +17,7 @@ const CUT = dai(0.1)
 const HASH = `0x${"11".repeat(32)}`
 const h = vi.hoisted(() => ({
   fundingCut: vi.fn(async () => 100_000_000_000_000_000n),
+  portalState: vi.fn(async () => ({ fpcFundingCut: 100_000_000_000_000_000n, frozen: false })),
   claimSdk: vi.fn(async (..._args: unknown[]) => "0x" + "11".repeat(32)),
   getTxReceipt: vi.fn(async () => ({ status: "success", blockNumber: 42 })),
   watch: vi.fn(async (_record: unknown) => {}),
@@ -25,6 +26,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@obsidion/sdk", async (original) => ({
   ...(await original<typeof import("@obsidion/sdk")>()),
   readFpcFundingCut: h.fundingCut,
+  readPortalWithdrawalState: h.portalState,
   PaylinkService: class {
     claimSponsoredPaylink = h.claimSdk
   },
@@ -168,21 +170,28 @@ describe("a registration-funding claim's burn record", () => {
       intent: "registration",
       amount: "0.61",
       rawAmount: BURN.toString(),
-      processorTip: WITHDRAW_PROCESSOR_TIP.toString(),
+      relayerTip: WITHDRAW_RELAYER_TIP.toString(),
       proverTip: GOLDEN_TICKET_PROVER_TIP.toString(),
       fpcFundingCut: CUT.toString(),
       tokenSymbol: "DAI",
     })
     expect(seeded[0]?.l2TxHash).toBeUndefined()
-    // The batch takes the burn alone, priced exactly as the record was written.
+    // The batch takes the burn alone, priced exactly as the record was written, and settles it on
+    // the live portal; the sdk adds its release broadcast.
     const withdraw = sdkOptions().voucher?.withdraw
     expect(Object.keys(withdraw ?? {}).sort()).toEqual([
       "amount",
       "l1Recipient",
-      "processorTip",
       "proverTip",
+      "withdrawal",
     ])
     expect(withdraw?.amount).toBe(BURN)
+    expect(withdraw?.proverTip).toBe(GOLDEN_TICKET_PROVER_TIP)
+    expect(withdraw?.withdrawal).toEqual({
+      tuple: { portal: h.portal.address },
+      portal: { fpcFundingCut: CUT, frozen: false },
+    })
+    expect(h.portalState).toHaveBeenCalledWith(expect.anything(), h.portal.address)
     expect(String(withdraw?.l1Recipient).toLowerCase()).toBe(sipaAddress)
 
     const [mined] = withdrawals()

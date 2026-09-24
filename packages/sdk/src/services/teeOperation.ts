@@ -10,6 +10,7 @@ import { type ViemClient } from "@aztec/ethereum/types"
 import type { Hex } from "viem"
 import {
   buildNoteSignatureCapsule,
+  buildPlainExecutorUserPayloadCapsules,
   buildSeedCapsule,
   buildStrictModeCapsule,
   buildTeeMetadataCapsule,
@@ -21,6 +22,8 @@ import {
 import type { Timeouts } from "@oxide/oxide-client/enclave_transport.js"
 import { FleetSigner } from "@oxide/oxide-client/fleet_signer.js"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
+import { assertPlainWithdrawals } from "@oxide/oxide-client/l2_operations.js"
+import { declaredWithdrawals, type PlainWithdrawalContext } from "../oxide/plainWithdrawal.js"
 import { computePublishDaLogEmittedLengths } from "../oxide/publishDaLogs.js"
 import {
   type SpendMetadataResolver,
@@ -336,6 +339,8 @@ export async function buildTeeOperation(
      *  claimer.account` but the spent notes are owned by `paylink.address`. */
     additionalScopes?: AztecAddress[]
     teeUnsignedInteractions?: ContractFunctionInteraction[]
+    /** The deployment's plain withdrawal executor and portal state. Required when the batch withdraws. */
+    plainWithdrawal?: PlainWithdrawalContext
   },
 ): Promise<BuildTeeOperationResult> {
   const {
@@ -350,6 +355,17 @@ export async function buildTeeOperation(
   if (operations.length === 0) {
     throw new Error("buildTeeOperation called with no operations")
   }
+  const declared = declaredWithdrawals(operations)
+  if (declared.length > 0 && !args.plainWithdrawal) {
+    throw new Error(
+      "buildTeeOperation: a withdrawal needs the deployment's plain withdrawal executor",
+    )
+  }
+  assertPlainWithdrawals(declared, {
+    plainWithdrawalExecutor: args.plainWithdrawal?.executor,
+    fpcFundingCut: args.plainWithdrawal?.fpcFundingCut,
+    portalFrozen: args.plainWithdrawal?.frozen,
+  })
 
   const batchCallCount = operations.length + (args.teeUnsignedInteractions?.length ?? 0) + 1
   if (batchCallCount + 1 > ACCOUNT_MAX_CALLS) {
@@ -556,12 +572,25 @@ export async function buildTeeOperation(
       ),
     )
 
+    // The relayer rebuilds each withdrawal's user payload from the recipient and relayer tip these
+    // capsules publish (TEMPORARY upstream, OX-1700).
+    if (declared.length === 0 && withdrawals.length > 0) {
+      throw new Error("buildTeeOperation: the batch withdraws without declaring its user payloads")
+    }
+    const userPayloadCapsules = await buildPlainExecutorUserPayloadCapsules(
+      tokenContract.address,
+      withdrawals,
+      declared.map((withdrawal) => withdrawal.userPayload),
+      args.plainWithdrawal?.executor,
+    )
+
     const realCallCapsules = [
       seedCapsule,
       buildStrictModeCapsule(tokenContract.address),
       ...sigCapsules,
       ...dummyCapsules,
       ...withdrawalSigCapsules,
+      ...userPayloadCapsules,
     ]
 
     const teeMetadata = TEEMetadata.fromPublicKey(signerPublicKey, await opAnchorBlockHeader.hash())

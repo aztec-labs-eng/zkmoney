@@ -155,7 +155,7 @@ describe("ContractAddressesModal", () => {
   it("tags the attestation, verifier and beneficiary tuple fields by chain", async () => {
     h.contractService = fakeService()
     await mount()
-    for (const label of ["certManager", "nitroValidator", "fpcBeneficiary", "l2SipaBroadcaster"]) {
+    for (const label of ["certManager", "nitroValidator", "fpcBeneficiary", "l2Broadcaster"]) {
       expect(rowValue(label)).toBe("not resolved")
     }
     expect(row("fpcBeneficiary")?.textContent).toContain("L2")

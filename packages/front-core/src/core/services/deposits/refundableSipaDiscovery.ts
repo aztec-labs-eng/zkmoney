@@ -1,4 +1,4 @@
-/** Reconstruct SIPA identities from broadcaster notes within the same rollup/deployment version. */
+/** Reconstruct SIPA identities from `SIPA` events within the same rollup/deployment version. */
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { keccak256 } from "@aztec/foundation/crypto/keccak"
@@ -14,10 +14,10 @@ import {
   deriveRecoveryAddress,
   type SipaK1Point,
 } from "./sipa"
-import type { RefundableSipaNote, RefundableSipaSource } from "./refundableDeposits"
+import type { RefundableSipaEvent, RefundableSipaSource } from "./refundableDeposits"
 
 /**
- * This helper is intentionally intra-rollup: the notes, tuple, deposit implementation and address
+ * This helper is intentionally intra-rollup: the events, tuple, deposit implementation and address
  * formula must all belong to the same deployed version.
  *
  * The implementation comes from the tuple and nowhere else. `SIPAFactory.implementationFor`
@@ -32,7 +32,7 @@ import type { RefundableSipaNote, RefundableSipaSource } from "./refundableDepos
  * the owner's L1 account, which the caller supplies as `recoveryAccount`.
  */
 export async function deriveRefundableSipaSources(args: {
-  notes: readonly RefundableSipaNote[]
+  events: readonly RefundableSipaEvent[]
   recipientL2Address: string
   stealthPublicKey: SipaK1Point
   tuple: OxideEnvTuple
@@ -61,8 +61,8 @@ export async function deriveRefundableSipaSources(args: {
   const implementation = EthAddress.fromString(depositSIPAImplementation)
   const seen = new Set<string>()
   const out: RefundableSipaSource[] = []
-  for (const note of args.notes) {
-    const secret = Fr.fromString(note.messageSecret)
+  for (const event of args.events) {
+    const secret = Fr.fromString(event.messageSecret)
     const secretKey = secret.toString().toLowerCase()
     if (seen.has(secretKey)) continue
     seen.add(secretKey)
@@ -74,7 +74,7 @@ export async function deriveRefundableSipaSources(args: {
       implementation,
       intentHash,
       rollupVersion: BigInt(rollupVersion),
-      resweepable: note.resweepable,
+      resweepable: event.resweepable,
     }
     const sipaAddress = accountProtocol
       ? computeAccountSIPAAddress({
@@ -92,7 +92,7 @@ export async function deriveRefundableSipaSources(args: {
       sipaAddress: sipaAddress.toString(),
       recipientL2Address: args.recipientL2Address,
       messageSecret: secret.toString(),
-      origin: "broadcaster-note",
+      origin: "sipa-event",
     })
   }
   return out

@@ -128,12 +128,11 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   IntraRollupMigrationService: { detectHistoricDeployments: h.detect },
-  getSipaBroadcasterArtifact: async () => ({}),
-  fetchSipaNotes: async () => [],
+  getBroadcasterArtifact: async () => ({}),
+  fetchSipaEvents: async () => [],
   isSipaDepositClaimed: async () => false,
   readDepositSIPAImplementation: async () => "0x" + "dd".repeat(20),
   readDepositMessageKey: async () => ({ toString: () => "0x" + "ab".repeat(32) }),
-  SIPABroadcasterContract: { at: () => ({}) },
   TokenService: { create: async () => ({ getBalance: async () => h.balance.current }) },
 }))
 vi.mock("../src/config/env", () => ({
@@ -187,7 +186,7 @@ function sourcesOf(count: number) {
     sipaAddress: "0x" + (i + 0x100).toString(16).padStart(40, "0"),
     recipientL2Address: "0x" + "ee".repeat(32),
     messageSecret: "0x01",
-    origin: "broadcaster-note" as const,
+    origin: "sipa-event" as const,
   }))
 }
 

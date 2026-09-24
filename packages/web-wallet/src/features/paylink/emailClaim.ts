@@ -7,7 +7,13 @@
 import { Fr } from "@aztec/aztec.js/fields"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import type { Address } from "viem"
-import { assertJwtEmailMatchesCommitment, EmailMismatchError, PaylinkService } from "@obsidion/sdk"
+import {
+  assertJwtEmailMatchesCommitment,
+  EmailMismatchError,
+  PaylinkService,
+  paylinkL1Caller,
+  plainUserPayload,
+} from "@obsidion/sdk"
 import {
   EncryptedStorageAdapter,
   ZkJwtService,
@@ -44,9 +50,23 @@ export type EmailClaimStage = "signing-in" | "proving-jwt"
 /** What an email-locked claim proves against: the note's commitment and the lane's email. */
 export type EmailLock = { paylinkType: string; commitment?: string; email?: string }
 
-/** Invoke directly from a click: the popup opens before the first await. No account/cache access. */
+/**
+ * The zkJWT `caller` an email link's L1 claim binds: the deployment's plain withdrawal executor and
+ * the payload paying `payee` — the recipient, or the swap escrow on a swap route.
+ */
+export function emailL1Caller(executor: Address, payee: Address): Promise<Fr> {
+  return paylinkL1Caller({
+    executor: EthAddress.fromString(executor),
+    userPayload: plainUserPayload(EthAddress.fromString(payee)),
+  })
+}
+
+/**
+ * Invoke directly from a click: the popup opens before the first await, so `caller` comes from
+ * {@link emailL1Caller} ahead of it. No account/cache access.
+ */
 export async function obtainEmailL1Proof(
-  recipient: Address,
+  caller: Fr,
   params: EmailLock,
   onStage: (stage: EmailClaimStage) => void,
   isActive: () => boolean,
@@ -55,7 +75,6 @@ export async function obtainEmailL1Proof(
   if (!params.commitment) throw new Error("This link's escrow has not been read yet — try again")
   const clientId = getConfig().googleClientId
   if (!clientId) throw new Error("Google sign-in is not configured here")
-  const caller = EthAddress.fromString(recipient).toField()
   const preimage = Fr.random().toBigInt()
   const nonce = PaylinkService.computeNonce(preimage, caller.toBigInt())
   onStage("signing-in")

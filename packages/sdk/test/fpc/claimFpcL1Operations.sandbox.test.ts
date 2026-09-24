@@ -2,9 +2,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
-import { Contract } from "@aztec/aztec.js/contracts"
-import { keccak256, toBytes } from "viem"
-import { SIPABroadcasterContract, getSipaBroadcasterArtifact } from "@obsidion/contracts"
+import { Contract, type ContractBase } from "@aztec/aztec.js/contracts"
+import { keccak256, toBytes, type Hex } from "viem"
+import { BroadcasterContract, getBroadcasterArtifact } from "@obsidion/contracts"
 import {
   broadcastL1Operation,
   broadcastL1OperationPair,
@@ -32,19 +32,34 @@ import {
 } from "../utils/claimFpcFixture.js"
 import { withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
 
-const bootstrapKey = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d"
+/** Every tier the wallet broadcasts, each sent by its own sandbox account under its own name. */
+const TIERS = [
+  {
+    fn: "broadcast_l1_operation_2k",
+    calldataBytes: 2048,
+    account: 0,
+    key: "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d",
+  },
+  { fn: "broadcast_l1_operation_4k", calldataBytes: 4096, account: 1, key: `0x${"03".repeat(32)}` },
+  {
+    fn: "broadcast_l1_operation_pair_2k",
+    calldataBytes: 2048,
+    account: 2,
+    key: `0x${"02".repeat(32)}`,
+  },
+] as const
+type Tier = (typeof TIERS)[number]
 
 describe("ClaimFPC L1 operation broadcasts", () => {
   let setup: Awaited<ReturnType<typeof setupTest>>
   let fpc: ClaimFPCFixture
-  let strict: ClaimFPCFixture
-  let broadcaster: SIPABroadcasterContract
+  let broadcaster: BroadcasterContract
 
   beforeAll(async () => {
     setup = await setupTest()
-    const artifact = await getSipaBroadcasterArtifact()
+    const artifact = await getBroadcasterArtifact()
     broadcaster = (
-      await SIPABroadcasterContract.deploy(setup.wallet, artifact).send({
+      await BroadcasterContract.deploy(setup.wallet, artifact).send({
         from: setup.accounts[0]!.getAddress(),
         fee: { paymentMethod: setup.sponsoredFeePaymentMethod },
       })
@@ -55,57 +70,28 @@ describe("ClaimFPC L1 operation broadcasts", () => {
       setup.sponsoredFeePaymentMethod,
       await makeTestClaimFpcConfig([openRailSpec({ maxTx: 10 })]),
     )
-    const entries = await Promise.all(
-      ["broadcast_l1_operation_2k", "broadcast_l1_operation_pair_2k", "gift_voucher"].map(
-        async (name) => {
-          const gas = claimFpcCallGas({ name })
-          const contract =
-            name === "gift_voucher"
-              ? Contract.at(fpc.fpcAddress, fpc.fpcArtifact, setup.wallet)
-              : broadcaster
-          return {
-            kind: name === "gift_voucher" ? KIND_BY_SELF : KIND_BY_ADDRESS,
-            target: name === "gift_voucher" ? Fr.ZERO : broadcaster.address.toField(),
-            selector: (await contract.methods[name]!.selector()).toField(),
-            max_fee: (BigInt(gas.daGas) + BigInt(gas.l2Gas)) * TEST_MAX_FEE_PER_GAS,
-          }
-        },
-      ),
-    )
-    strict = await setupClaimFPC(
-      setup.wallet,
-      setup.accounts[0]!,
-      setup.sponsoredFeePaymentMethod,
-      await makeTestClaimFpcConfig([
-        { name: TEST_RAIL_REGISTERED, gate: "nameClaim", entries, maxTx: 10 },
-        { name: "voucher", gate: "none", entries, maxTx: 1, refillPeriodSeconds: 0n },
-      ]),
-    )
   })
 
   afterAll(async () => {
     await setup?.wallet.stop()
   })
 
-  it.each([
-    { pair: false, policy: "open" },
-    { pair: true, policy: "open" },
-    { pair: false, policy: "per-call" },
-    { pair: true, policy: "per-call" },
-  ])("sponsors the operation broadcast ($policy, pair=$pair)", async ({ pair, policy }) => {
-    const fixture = policy === "open" ? fpc : strict
-    const user = setup.accounts[pair ? 1 : 0]!.getAddress()
+  /** Subscribe `tier`'s account on `fixture`, then sponsor the lone broadcast and record it. */
+  async function sponsorLoneBroadcast(fixture: ClaimFPCFixture, tier: Tier) {
+    const user = setup.accounts[tier.account]!.getAddress()
     const rail = fixtureRail(fixture, TEST_RAIL_REGISTERED)
     const operation = {
       target: EthAddress.fromString("0x1111111111111111111111111111111111111111"),
       payoutToken: EthAddress.fromString("0x2222222222222222222222222222222222222222"),
-      calldata: Buffer.alloc(2048, 1),
+      calldata: Buffer.alloc(tier.calldataBytes, 1),
       condition: L1OperationCondition.messageInOutbox(),
     }
-    const interaction = pair
-      ? broadcastL1OperationPair(broadcaster, [operation, operation])
-      : broadcastL1Operation(broadcaster, operation)
+    const interaction =
+      tier.fn === "broadcast_l1_operation_pair_2k"
+        ? broadcastL1OperationPair(broadcaster, [operation, operation])
+        : broadcastL1Operation(broadcaster, operation)
     const innerCalls = (await interaction.request()).calls
+    expect(innerCalls.map((call) => call.name)).toEqual([tier.fn])
     const args = {
       fpcAddress: fixture.fpcAddress,
       fpcArtifact: fixture.fpcArtifact,
@@ -116,8 +102,8 @@ describe("ClaimFPC L1 operation broadcasts", () => {
     }
     const { witness } = await makeNameClaimWitness(
       user,
-      toBytes(keccak256(toBytes(`operation-${pair}`))),
-      pair ? `0x${"02".repeat(32)}` : bootstrapKey,
+      toBytes(keccak256(toBytes(`operation-${tier.fn}`))),
+      tier.key as Hex,
     )
     const options = {
       from: NO_FROM,
@@ -132,16 +118,55 @@ describe("ClaimFPC L1 operation broadcasts", () => {
     const payload = await buildClaimSponsorPayload(args)
     await setup.wallet.sendTx(
       payload,
-      withClaimFpcGasRecord(`sponsor[sipa_broadcaster.${innerCalls[0]!.name}]`, payload, options),
+      withClaimFpcGasRecord(`sponsor[broadcaster.${tier.fn}]`, payload, options),
     )
     const uses = await Contract.at(fixture.fpcAddress, fixture.fpcArtifact, setup.wallet).methods
       .get_subscription_uses!(user, rail.railId).simulate({ from: user })
     expect(uses.result).toBe(8n)
-    if (policy === "per-call") {
+    return { user, rail, args, options, innerCalls }
+  }
+
+  it.each(TIERS)("sponsors a lone $fn on the open policy", async (tier) => {
+    await sponsorLoneBroadcast(fpc, tier)
+  })
+
+  // Priced from the budgets the open cases' rows feed, so its fixture is built only when it runs.
+  describe("under a per-call policy", () => {
+    let strict: ClaimFPCFixture
+
+    beforeAll(async () => {
+      const entries = await Promise.all(
+        [...TIERS.map((tier) => tier.fn), "gift_voucher"].map(async (name) => {
+          const gas = claimFpcCallGas({ name })
+          const contract: ContractBase =
+            name === "gift_voucher"
+              ? Contract.at(fpc.fpcAddress, fpc.fpcArtifact, setup.wallet)
+              : broadcaster
+          return {
+            kind: name === "gift_voucher" ? KIND_BY_SELF : KIND_BY_ADDRESS,
+            target: name === "gift_voucher" ? Fr.ZERO : broadcaster.address.toField(),
+            selector: (await contract.methods[name]!.selector()).toField(),
+            max_fee: (BigInt(gas.daGas) + BigInt(gas.l2Gas)) * TEST_MAX_FEE_PER_GAS,
+          }
+        }),
+      )
+      strict = await setupClaimFPC(
+        setup.wallet,
+        setup.accounts[0]!,
+        setup.sponsoredFeePaymentMethod,
+        await makeTestClaimFpcConfig([
+          { name: TEST_RAIL_REGISTERED, gate: "nameClaim", entries, maxTx: 10 },
+          { name: "voucher", gate: "none", entries, maxTx: 1, refillPeriodSeconds: 0n },
+        ]),
+      )
+    })
+
+    it.each(TIERS)("sponsors a lone $fn, and a voucher exit carrying it", async (tier) => {
+      const { user, rail, args, options, innerCalls } = await sponsorLoneBroadcast(strict, tier)
       const recipient = user
-      const voucher = fixtureRail(fixture, "voucher")
+      const voucher = fixtureRail(strict, "voucher")
       const giftCalls = (
-        await Contract.at(fixture.fpcAddress, fixture.fpcArtifact, setup.wallet).methods
+        await Contract.at(strict.fpcAddress, strict.fpcArtifact, setup.wallet).methods
           .gift_voucher!(user, rail.railId, recipient, voucher.railId).request()
       ).calls
       const gift = await buildClaimSponsorPayload({ ...args, innerCalls: giftCalls })
@@ -162,9 +187,9 @@ describe("ClaimFPC L1 operation broadcasts", () => {
         additionalScopes: [recipient],
         fee: claimFpcSponsoredFee(voucher.policy, innerCalls),
       })
-      const remaining = await Contract.at(fixture.fpcAddress, fixture.fpcArtifact, setup.wallet)
+      const remaining = await Contract.at(strict.fpcAddress, strict.fpcArtifact, setup.wallet)
         .methods.get_subscription_uses!(recipient, voucher.railId).simulate({ from: recipient })
       expect(remaining.result).toBe(0n)
-    }
+    })
   })
 })

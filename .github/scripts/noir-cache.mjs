@@ -29,7 +29,7 @@ const SEARCH_ROOTS = [
   'packages/contracts/contracts',
   'packages/contracts/circuits',
   'vendor/oxide/noir-projects/oxide_token_contract',
-  'vendor/oxide/noir-projects/sipa_broadcaster_contract',
+  'vendor/oxide/noir-projects/broadcaster_contract',
 ];
 // ...and the paths its find(1) prunes.
 const EXCLUDE_PARTS = ['/node_modules/', '/libs/', '/lib/', '/.git/'];
@@ -39,7 +39,7 @@ const EXCLUDE_PARTS = ['/node_modules/', '/libs/', '/lib/', '/.git/'];
 // different output, different key. This list mirrors that script, and the
 // script's own digest is in every key, so drifting the two rotates the keys
 // rather than silently serving artifacts built under the other flags.
-const OXIDE_FLAG_PKGS = new Set(['oxide_token_contract', 'sipa_broadcaster_contract']);
+const OXIDE_FLAG_PKGS = new Set(['oxide_token_contract', 'broadcaster_contract']);
 
 const ARTIFACT_TARGET = 'packages/contracts/src/artifacts/target';
 

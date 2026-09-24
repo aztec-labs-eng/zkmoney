@@ -26,9 +26,9 @@ const REQUIRED_ENTRY_FIELDS = [
   "gitSha",
   "rollupVersion",
   "chainId",
-  "pool",
+  "withdrawalProtocol",
   "l2Token",
-  "l2SipaBroadcaster",
+  "l2Broadcaster",
   "enclaveUrl",
   "pcr0",
   "frozenNotesRefundVerifier",
@@ -37,8 +37,10 @@ const REQUIRED_ENTRY_FIELDS = [
   "frozenNotesRefundVkSha256",
   "frozenDepositRefundVkSha256",
   "unprocessedDepositRefundVkSha256",
-  "depositSubsidyManager",
-  "withdrawalSubsidyManager",
+  "depositSubsidy",
+  "withdrawalSubsidy",
+  "proverSubsidy",
+  "plainWithdrawalExecutor",
   "operationExecutor",
   "fpcFunder",
   "fpcBeneficiary",
@@ -74,13 +76,14 @@ const outputs = (n: string): OxideSandboxOutputs => ({
   registrationController: L1("d"),
   namePortal: L1("c"),
   portal: L1(n),
-  pool: L1("a"),
-  subsidyManager: L1("9"),
-  withdrawalSubsidyManager: L1("b"),
+  depositSubsidy: L1("9"),
+  withdrawalSubsidy: L1("b"),
+  proverSubsidy: L1("a"),
+  plainWithdrawalExecutor: L1("7"),
   operationExecutor: L1("1"),
   fpcFunder: L1("0"),
   l2Token: L2(n),
-  l2SipaBroadcaster: L2("b"),
+  l2Broadcaster: L2("b"),
   rollupVersion: "7",
 })
 
@@ -121,13 +124,20 @@ describe("sandboxDeployment", () => {
     expect(sandboxDeployment(bare, META).namePortal).toBe(L1("0"))
   })
 
-  it("refuses a zero subsidy manager, which the relayer would refuse at start", () => {
-    expect(() => sandboxDeployment({ ...outputs("1"), subsidyManager: L1("0") }, META)).toThrow(
-      /subsidyManager/,
+  it("refuses a zero subsidy or executor, which the relayer would refuse at start", () => {
+    for (const key of [
+      "depositSubsidy",
+      "withdrawalSubsidy",
+      "proverSubsidy",
+      "plainWithdrawalExecutor",
+    ] as const) {
+      expect(() => sandboxDeployment({ ...outputs("1"), [key]: L1("0") }, META), key).toThrow(
+        new RegExp(key),
+      )
+    }
+    expect(() => sandboxDeployment({ ...outputs("1"), withdrawalSubsidy: "0x0" }, META)).toThrow(
+      /withdrawalSubsidy/,
     )
-    expect(() =>
-      sandboxDeployment({ ...outputs("1"), withdrawalSubsidyManager: "0x0" }, META),
-    ).toThrow(/withdrawalSubsidyManager/)
   })
 
   it("parses with the wallet reader", () => {
@@ -140,9 +150,9 @@ describe("sandboxDeployment", () => {
     expect(tuple.registry).toBe(L1("3"))
     expect(tuple.swapEscrowFactory).toBe(L1("5"))
     expect(tuple.gitSha).toBe("a".repeat(40))
-    // The wallet takes the account and L1-operation paths only when the entry names them.
     expect(tuple.sipaRecoveryProtocol).toBe("account")
-    expect(tuple.withdrawalProtocol).toBe("l1-operation")
+    expect(tuple.plainWithdrawalExecutor).toBe(L1("7"))
+    expect(tuple.l2Broadcaster).toBe(L2("b"))
   })
 })
 
@@ -181,8 +191,11 @@ describe("upsertDeployment", () => {
     const a = sandboxDeployment(outputs("1"), { ...META, ensNode: "" })
     const live = sandboxManifest([a])
     expect(() =>
-      upsertDeployment(live, sandboxDeployment({ ...outputs("1"), pool: L1("f") }, META)),
-    ).toThrow(/frozen field pool/)
+      upsertDeployment(
+        live,
+        sandboxDeployment({ ...outputs("1"), plainWithdrawalExecutor: L1("f") }, META),
+      ),
+    ).toThrow(/frozen field plainWithdrawalExecutor/)
     const moved = upsertDeployment(
       live,
       sandboxDeployment(outputs("1"), { ...META, enclaveUrl: "http://x/rpc", ensNode: L2("1") }),

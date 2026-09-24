@@ -38,6 +38,7 @@ import {
   type ObsidionWallet,
   type TeeSigner,
   type TokenService,
+  type WithdrawalOptions,
 } from "@obsidion/sdk"
 import {
   DEFAULT_CONTRACTS,
@@ -45,7 +46,7 @@ import {
   SECONDS_IN_A_DAY,
   tokenDecimalsForNetwork,
   ZKJWT_VKEY_HASH,
-  WITHDRAW_PROCESSOR_TIP,
+  WITHDRAW_RELAYER_TIP,
   GOLDEN_TICKET_PROVER_TIP,
 } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -100,6 +101,7 @@ import {
   planSwapLeg,
   publishedBurn,
   swapRecordFields,
+  withdrawalOptions,
   type SwapCommit,
   type SwapLeg,
   type WithdrawStage,
@@ -777,17 +779,19 @@ export interface RegistrationSlice {
   l1Recipient: EthAddress
   /** The gross the batch burns. */
   amount: bigint
-  processorTip: bigint
+  relayerTip: bigint
   proverTip: bigint
   /** The portal's cut, priced on both legs. */
   fundingCut: bigint
   /** What the SIPA holds once the portal releases the burn. */
   target: bigint
+  /** How the burn settles; its release broadcast rides the claim batch. */
+  withdrawal: WithdrawalOptions
 }
 
 /** The burn as the batch takes it. */
-function burnArgs({ l1Recipient, amount, processorTip, proverTip }: RegistrationSlice) {
-  return { l1Recipient, amount, processorTip, proverTip }
+function burnArgs({ l1Recipient, amount, proverTip, withdrawal }: RegistrationSlice) {
+  return { l1Recipient, amount, proverTip, withdrawal }
 }
 
 /**
@@ -878,16 +882,16 @@ export async function registrationSlice(
   }
   const config = getConfig()
   const tuple = await getOxideTuple(config)
+  const unpriced = (what: string, err: unknown) =>
+    new RegistrationFundingError(
+      "unpriced",
+      `the portal's ${what} could not be read: ${err instanceof Error ? err.message : String(err)}`,
+    )
   let cut: bigint
   try {
     cut = await fpcFundingCut(l1PublicClient(config), requireTupleField(tuple, "portal") as Address)
   } catch (err) {
-    throw new RegistrationFundingError(
-      "unpriced",
-      `the portal's funding cut could not be read: ${
-        err instanceof Error ? err.message : String(err)
-      }`,
-    )
+    throw unpriced("funding cut", err)
   }
   const coverage = goldenTicketCoverage(noteAmount, schedule, {
     withdrawalCut: cut,
@@ -899,13 +903,20 @@ export async function registrationSlice(
       `the link holds ${noteAmount} and the registration burns ${coverage.burn}`,
     )
   }
+  let withdrawal: WithdrawalOptions
+  try {
+    withdrawal = await withdrawalOptions(tuple)
+  } catch (err) {
+    throw unpriced("withdrawal state", err)
+  }
   return {
     l1Recipient: EthAddress.fromString(record.sipaAddress),
     amount: coverage.burn,
-    processorTip: WITHDRAW_PROCESSOR_TIP,
+    relayerTip: WITHDRAW_RELAYER_TIP,
     proverTip: GOLDEN_TICKET_PROVER_TIP,
     fundingCut: cut,
     target: coverage.sipaTarget,
+    withdrawal,
   }
 }
 
@@ -936,7 +947,7 @@ async function seedRegistrationBurn(
     paylinkId: paylinkIdentity(params),
     amount: formatUnits(slice.target, tokenDecimalsForNetwork(getConfig().network)),
     rawAmount: slice.amount.toString(),
-    processorTip: slice.processorTip.toString(),
+    relayerTip: slice.relayerTip.toString(),
     proverTip: slice.proverTip.toString(),
     fpcFundingCut: slice.fundingCut.toString(),
     tokenSymbol: token.symbol,
@@ -991,7 +1002,7 @@ async function seedRegistrationBurn(
                 txHash,
                 receipt.blockNumber,
                 (published?.amount ?? slice.amount).toString(),
-                (published?.processorTip ?? slice.processorTip).toString(),
+                (published?.relayerTip ?? slice.relayerTip).toString(),
               )
             : await store.patch(localId, { phase: "submitting", l2TxHash: txHash as Hex })
         await arm(record)
@@ -1090,7 +1101,7 @@ async function claimLinkToL1Flow(
   // figures as the truth below.
   const amount = note.amount
   const cut = await fpcFundingCut(l1PublicClient(getConfig()), tuple.portal as Address)
-  const fee = WITHDRAW_PROCESSOR_TIP + cut
+  const fee = WITHDRAW_RELAYER_TIP + cut
   if (amount <= fee) {
     throw new Error("This link holds too little to cover the withdrawal fee")
   }
@@ -1105,6 +1116,7 @@ async function claimLinkToL1Flow(
   const swap =
     planned ?? (await planLinkClaimSwap(deps, fragment, amount, recipient, receiveAsset, quote))
   assertPaylinkSwapSource(swap, tuple)
+  const withdrawal = await withdrawalOptions(tuple, swap)
   const store = getWithdrawalStore()
   await store.load()
   const token = await deps.tokenService.fetchTokenInformation()
@@ -1121,7 +1133,7 @@ async function claimLinkToL1Flow(
     paylinkId: paylinkIdentity(params),
     amount: formatUnits(amount - fee, decimals),
     rawAmount: amount.toString(),
-    processorTip: WITHDRAW_PROCESSOR_TIP.toString(),
+    relayerTip: WITHDRAW_RELAYER_TIP.toString(),
     fpcFundingCut: cut.toString(),
     tokenSymbol: token.symbol,
     phase: "submitting",
@@ -1138,11 +1150,7 @@ async function claimLinkToL1Flow(
     burn = await svc.claimSponsoredPaylinkToL1(
       params,
       EthAddress.fromString(withdrawalRecipients(record).release),
-      {
-        processorTip: WITHDRAW_PROCESSOR_TIP,
-        proverTip: 0n,
-        withdrawal: { tuple, ...(swap ? { swap: swap.plan.escrowArgs } : {}) },
-      },
+      { proverTip: 0n, withdrawal },
       sponsor,
       { operationId, zkProof },
     )
@@ -1173,7 +1181,7 @@ async function claimLinkToL1Flow(
     burn.txHash,
     burn.blockNumber,
     (published?.amount ?? amount).toString(),
-    (published?.processorTip ?? WITHDRAW_PROCESSOR_TIP).toString(),
+    (published?.relayerTip ?? WITHDRAW_RELAYER_TIP).toString(),
   )
   try {
     if (published && published.amount !== amount) {

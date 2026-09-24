@@ -1,7 +1,7 @@
 /**
  * The self-sweep exit in the browser: the user submits the relayer's own deploy-and-sweep
  * transaction for a deposit no relayer picked up, pushing the funds FORWARD into the portal and on
- * into their private balance. Any EOA may submit it; the pool tip returns to whoever is named as
+ * into their private balance. Any EOA may submit it; the deposit fee returns to whoever is named as
  * `relayer`, which here is the user's own L1 address.
  *
  * A received deposit is the deposit intent: the deploy-and-sweep binds the SIPA clone to
@@ -79,9 +79,9 @@ export function canSelfSweep(
 /** The manifest surface the derivation and the sweep bind to. */
 export interface SweepManifest {
   sipaFactory: Address
-  /** The pool the factory serves this generation's implementations under. */
-  pool: Address
-  /** Part of the CREATE2 preimage, so it stays even though the implementation is keyed on the pool. */
+  /** The portal the factory serves this generation's implementations under. */
+  portal: Address
+  /** Part of the CREATE2 preimage, so it stays even though the implementation is keyed on the portal. */
   rollupVersion: bigint
   token: Address
 }
@@ -89,7 +89,7 @@ export interface SweepManifest {
 export interface SweepDeps {
   channel: L1ExitChannel
   manifest: SweepManifest
-  /** The deposit implementation this pool is served by (`SIPAFactory.implementationFor`). */
+  /** The deposit implementation this portal is served by (`SIPAFactory.implementationFor`). */
   implementation: Address
   /** Non-empty `getCode` — a deployed SIPA is swept directly, an undeployed one deploy-and-swept. */
   readDeployed: (sipa: Address) => Promise<boolean>
@@ -225,14 +225,14 @@ export function sweepManifestFrom(tuple: OxideEnvTuple): SweepManifest {
   }
   return {
     sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
-    pool: requireTupleField(tuple, "pool") as Address,
+    portal: requireTupleField(tuple, "portal") as Address,
     rollupVersion: BigInt(rollupVersion),
     token: requireTupleField(tuple, "token") as Address,
   }
 }
 
 export interface SelfSweepOptions {
-  /** Required in bridge mode: the address the pool tip is paid to. */
+  /** Required in bridge mode: the address the deposit fee is paid to. */
   destination?: Address
   /** Injected-wallet mode: pins the submitting (and tipped) account to the app's selection. */
   from?: Hex
@@ -289,8 +289,8 @@ export async function selfSweep(
   const [implementation, cut] = await Promise.all([
     record.origin
       ? Promise.resolve(record.origin.implementation)
-      : readDepositSIPAImplementation(publicClient, manifest.sipaFactory, manifest.pool),
-    fpcFundingCut(publicClient, requireTupleField(tuple, "portal") as Address),
+      : readDepositSIPAImplementation(publicClient, manifest.sipaFactory, manifest.portal),
+    fpcFundingCut(publicClient, manifest.portal),
   ])
   const channel = await sweepChannel({ config, record, publicClient, opts })
 

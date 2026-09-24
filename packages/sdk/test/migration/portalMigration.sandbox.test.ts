@@ -49,7 +49,7 @@ import {
 } from "@oxide/l1-contracts"
 import { parseUnits } from "viem"
 import type { Address, Hex } from "viem"
-import { L1_CHAIN_ID, L1_RPC_URL, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { L1_CHAIN_ID, L1_RPC_URL, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 
 import { Fr } from "@aztec/aztec.js/fields"
 import { secp256k1 } from "@noble/curves/secp256k1"
@@ -503,7 +503,7 @@ describe("same-rollup portal migration: A → B → C", () => {
 
       expect(result.grossAmount).toBe(FIRST_MIGRATION_AMOUNT)
       expect(result.forwardedAmount).toBe(
-        FIRST_MIGRATION_AMOUNT - WITHDRAW_PROCESSOR_TIP - DEPOSIT_FEE,
+        FIRST_MIGRATION_AMOUNT - WITHDRAW_RELAYER_TIP - DEPOSIT_FEE,
       )
       expect(await B.tokenService.getBalance(holder)).toBe(result.forwardedAmount)
       expect(await A.tokenService.getBalance(holder)).toBe(afterBurn - FIRST_MIGRATION_AMOUNT)
@@ -513,7 +513,7 @@ describe("same-rollup portal migration: A → B → C", () => {
         escrowABefore - FIRST_MIGRATION_AMOUNT,
       )
       expect(await erc20BalanceOf(A.stack.publicClient, underlying, relayerAddr)).toBe(
-        relayerBefore + WITHDRAW_PROCESSOR_TIP + DEPOSIT_FEE,
+        relayerBefore + WITHDRAW_RELAYER_TIP + DEPOSIT_FEE,
       )
       expect(await erc20BalanceOf(A.stack.publicClient, underlying, result.sipaAddress)).toBe(0n)
       expect(await erc20BalanceOf(A.stack.publicClient, underlying, WITHDRAW_EOA)).toBe(0n)
@@ -521,7 +521,7 @@ describe("same-rollup portal migration: A → B → C", () => {
       // The earlier burn finalizes on portal A exactly as if no migration had happened.
       await finalizeOn(A, inFlightBurnTxHash)
       expect(await erc20BalanceOf(A.stack.publicClient, underlying, WITHDRAW_EOA)).toBe(
-        IN_FLIGHT_WITHDRAWAL - WITHDRAW_PROCESSOR_TIP,
+        IN_FLIGHT_WITHDRAWAL - WITHDRAW_RELAYER_TIP,
       )
       expect(await erc20BalanceOf(A.stack.publicClient, underlying, portalA)).toBe(
         escrowABefore - FIRST_MIGRATION_AMOUNT - IN_FLIGHT_WITHDRAWAL,

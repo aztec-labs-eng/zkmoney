@@ -179,7 +179,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       withdrawal({
         phase: "done",
         rawAmount: "4000000000000000000",
-        processorTip: "100000000000000000",
+        relayerTip: "100000000000000000",
         fpcFundingCut: "250000000000000000",
       }),
       sipaDeposit({ fee: "350000000000000000", fpcFundingCut: "250000000000000000" }),
@@ -295,7 +295,10 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
   it("retires the live row when its record disappears from a loaded feed", async () => {
     producer.start()
 
-    feed.emit([sipaDeposit({ phase: "claimed" }), withdrawal({ phase: "submitting", endTime: undefined })])
+    feed.emit([
+      sipaDeposit({ phase: "claimed" }),
+      withdrawal({ phase: "submitting", endTime: undefined }),
+    ])
     await producer.flush()
     expect(notifications.list().filter((e) => e.pending && !e.dismissedAt)).toHaveLength(1)
 

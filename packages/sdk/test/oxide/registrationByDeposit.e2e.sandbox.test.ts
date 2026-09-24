@@ -40,7 +40,7 @@ import {
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
   buildNameClaimTypedData,
-  deployDepositSubsidyManager,
+  deployDepositSubsidy,
   encodeDeploySIPA,
   getUserRecord,
   predictAccountAddress,
@@ -129,9 +129,9 @@ describe("registration by deposit (e2e)", () => {
   let registry: Address
   let metadataRegistry: Address
   let factory: Address
-  let pool: Address
+  let portal: Address
   let registrationImpl: Address
-  let subsidyManager: Address
+  let depositSubsidy: Address
   let testToken: Address
   let owner: Address
   let feeBeneficiary: Address
@@ -160,7 +160,7 @@ describe("registration by deposit (e2e)", () => {
     registry = l1Deployment.nameRegistry
     metadataRegistry = l1Deployment.accountMetadataRegistry
     factory = l1Deployment.accountFactory!
-    pool = l1Deployment.pool
+    portal = l1Deployment.tokenPortal
     testToken = l1Deployment.testToken
     const relayerAddress = relayerWallet.account!.address
 
@@ -171,7 +171,7 @@ describe("registration by deposit (e2e)", () => {
       new EcdsaK256AlphaAuthProvider(signingKey),
     )
 
-    // The fee store + subsidy manager the sweep pays the relayer + subsidy from (as the plain test).
+    // The deposit subsidy the sweep pays the relayer's subsidy from.
     const extendedClient = createExtendedL1Client(
       [L1_RPC_URL.LOCAL],
       OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
@@ -185,8 +185,8 @@ describe("registration by deposit (e2e)", () => {
         3000_00000000n,
       ])
     ).address
-    subsidyManager = (
-      await deployDepositSubsidyManager(
+    depositSubsidy = (
+      await deployDepositSubsidy(
         extendedClient,
         EthAddress.fromString(relayerAddress),
         EthAddress.fromString(l1Deployment.tokenPortal),
@@ -265,7 +265,7 @@ describe("registration by deposit (e2e)", () => {
         resolution.recipientHash.toString() as Hex,
         resolution.recoveryAddress.toString() as Address,
         sandbox.rollupVersion,
-        pool,
+        portal,
         false,
         registration,
       )
@@ -280,7 +280,7 @@ describe("registration by deposit (e2e)", () => {
           recipientCommitment: resolution.recipientHash.toString() as Hex,
           recoveryAddress: resolution.recoveryAddress.toString() as Address,
           rollupVersion: sandbox.rollupVersion,
-          depositPool: pool,
+          depositPool: portal,
           resweepable: false,
           registration,
         }),
@@ -301,7 +301,7 @@ describe("registration by deposit (e2e)", () => {
         data: encodeRegistrationSweep({
           token: testToken,
           relayer: relayerAddress,
-          subsidyManager,
+          subsidyManager: depositSubsidy,
           registrationData,
           consentSig,
           domainAuth,

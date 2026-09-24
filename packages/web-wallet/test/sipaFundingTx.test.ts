@@ -1,6 +1,6 @@
 /**
  * Stamping the funding transfer RACES the deposit record's own creation, and normally loses: the L1
- * receipt lands seconds after the transfer, while only the sync loop's note discovery may create
+ * receipt lands seconds after the transfer, while only the sync loop's event discovery may create
  * the record, on its next tick. So the ordering these cover is the common one — hash first, record
  * second — and the hash has to survive the gap.
  */
@@ -46,7 +46,7 @@ function makeStore() {
       records.set(key, next)
       return next
     },
-    /** What note discovery does on a sync pass. */
+    /** What event discovery does on a sync pass. */
     discover: (address: Address, phase: string) => {
       records.set(address.toLowerCase(), { sipaAddress: address, phase })
     },
@@ -74,7 +74,10 @@ describe("stampFundingTx", () => {
     const store = makeStore()
     store.records.set(SIPA, { sipaAddress: SIPA, phase: "sweeping", tokenSymbol: "DAI" })
 
-    await stampFundingTx(store as never, pending, SIPA, { fundingTxHash: HASH, tokenSymbol: undefined })
+    await stampFundingTx(store as never, pending, SIPA, {
+      fundingTxHash: HASH,
+      tokenSymbol: undefined,
+    })
 
     expect(store.records.get(SIPA)).toMatchObject({ tokenSymbol: "DAI", fundingTxHash: HASH })
   })
@@ -97,7 +100,7 @@ describe("stampFundingTx", () => {
     expect(store.upsertKeys).toEqual([SIPA])
   })
 
-  it("stashes a hash that beats note discovery rather than losing it", async () => {
+  it("stashes a hash that beats event discovery rather than losing it", async () => {
     const store = makeStore()
 
     await stampFundingTx(store as never, pending, SIPA, { fundingTxHash: HASH })

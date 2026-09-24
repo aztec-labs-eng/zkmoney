@@ -24,7 +24,7 @@ import {
 import {
   tokenDecimalsForNetwork,
   WALLET_TOKEN_SYMBOL,
-  WITHDRAW_PROCESSOR_TIP,
+  WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
 import {
   newWithdrawalLocalId,
@@ -53,6 +53,7 @@ import {
   planSwapLeg,
   publishedBurn,
   swapRecordFields,
+  withdrawalOptions,
   type SwapCommit,
   type SwapLeg,
   type WithdrawStage,
@@ -101,9 +102,9 @@ export function linkWithdrawalIdentity(fragment: string) {
   return { id: linkIdentity(fragment) }
 }
 
-/** What the recipient is left with after the portal's fee: the finalizer's tip and its funding cut. */
+/** What the recipient is left with after the withdrawal fee: the relayer tip and the portal's cut. */
 export function cashOutNet(amountAtomic: bigint, fpcFundingCut: bigint): bigint {
-  const net = amountAtomic - WITHDRAW_PROCESSOR_TIP - fpcFundingCut
+  const net = amountAtomic - WITHDRAW_RELAYER_TIP - fpcFundingCut
   return net > 0n ? net : 0n
 }
 
@@ -138,7 +139,8 @@ export function cashOutLink(
 
 /**
  * The swap leg of a bearer cash-out, sized off the escrow note's `amount` (the link carries none).
- * A bearer has no passkey secret; its destination wallet owns escrow recovery.
+ * A bearer has no wallet: the escrow's recovery commits to the destination, salted from the link's
+ * secret, so the destination can take back a swap the route cannot deliver.
  */
 export async function planCashOutSwap(
   deps: Pick<PaylinkExitDeps, "wallet" | "contractService">,
@@ -148,9 +150,10 @@ export async function planCashOutSwap(
   receiveAsset: WithdrawalReceiveAsset,
   quote?: SwapCommit,
 ): Promise<SwapLeg | undefined> {
-  const { note, tuple } = await readPaylinkSource(deps, fragment)
+  const { params, note, tuple } = await readPaylinkSource(deps, fragment)
   if (note.amount !== amount) throw new Error("The link balance changed; reopen the withdrawal")
-  return planSwapLeg(deps.wallet, receiveAsset, recipient, amount, quote, recipient, tuple)
+  const recoverer = { account: recipient, secret: params.secret }
+  return planSwapLeg(deps.wallet, receiveAsset, recipient, amount, quote, recoverer, tuple)
 }
 
 async function cashOutLinkFlow(
@@ -179,7 +182,7 @@ async function cashOutLinkFlow(
   const { params, note, tuple, ...voucher } = await voucherDeps(deps, fragment)
   const { amount } = note
   const cut = await fpcFundingCut(l1PublicClient(getConfig()), tuple.portal as Address)
-  if (amount <= WITHDRAW_PROCESSOR_TIP + cut) {
+  if (amount <= WITHDRAW_RELAYER_TIP + cut) {
     throw new Error("This link holds too little to cover the withdrawal fee")
   }
   const tokenAddress = note.tokenAddress
@@ -189,6 +192,7 @@ async function cashOutLinkFlow(
   const swap =
     planned ?? (await planCashOutSwap(deps, fragment, amount, recipient, receiveAsset, quote))
   assertPaylinkSwapSource(swap, tuple)
+  const withdrawal = await withdrawalOptions(tuple, swap)
 
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const operationId = nextOperationId("paylink-claim")
@@ -203,7 +207,7 @@ async function cashOutLinkFlow(
     paylinkId: paylinkIdentity(params),
     amount: formatUnits(cashOutNet(amount, cut), decimals),
     rawAmount: amount.toString(),
-    processorTip: WITHDRAW_PROCESSOR_TIP.toString(),
+    relayerTip: WITHDRAW_RELAYER_TIP.toString(),
     fpcFundingCut: cut.toString(),
     tokenSymbol: WALLET_TOKEN_SYMBOL,
     phase: "submitting",
@@ -224,7 +228,7 @@ async function cashOutLinkFlow(
       signer,
       // Off the persisted record, so what the burn pays can never drift from what was written.
       l1Recipient: EthAddress.fromString(withdrawalRecipients(record).release),
-      withdrawal: { tuple, ...(swap ? { swap: swap.plan.escrowArgs } : {}) },
+      withdrawal,
       operationId,
       zkProof,
     })
@@ -253,7 +257,7 @@ async function cashOutLinkFlow(
     exit.txHash,
     exit.blockNumber,
     (published?.amount ?? exit.amount).toString(),
-    (published?.processorTip ?? WITHDRAW_PROCESSOR_TIP).toString(),
+    (published?.relayerTip ?? WITHDRAW_RELAYER_TIP).toString(),
   )
   // Mined and irreversible: arming the watcher must not fail the record, and the tracker resumes
   // from `l2_mined` on the next boot if it does.

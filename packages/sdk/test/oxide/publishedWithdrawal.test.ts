@@ -7,11 +7,13 @@ import { BlockHash } from "@aztec/stdlib/block"
 import type { AztecNode } from "@aztec/stdlib/interfaces/client"
 import { SiloedTag, Tag } from "@aztec/stdlib/logs"
 import { TxHash } from "@aztec/stdlib/tx"
+import { getUserPayloadHash } from "@oxide/oxide-lib/content_hash.js"
 import { computeWithdrawMessageHash } from "@oxide/oxide-lib/hash.js"
 import {
   TEE_METADATA_DA_TAG,
   WITHDRAWAL_PUBLISHING_TAG,
 } from "@oxide/oxide-lib/oxide_constants.gen.js"
+import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal.js"
 import type { OutboxWithdrawal, PortalContext } from "@oxide/oxide-lib/types.js"
 import type { Hex } from "viem"
 import { describe, expect, it } from "vitest"
@@ -35,12 +37,17 @@ const CTX: WithdrawalPortalContext = {
 }
 
 const TX_HASH = TxHash.fromString("0x" + "11".repeat(32))
+const EXECUTOR = EthAddress.fromString("0x" + "e0".repeat(20))
+const RECIPIENT = EthAddress.fromString("0x" + "44".repeat(20))
+const RELAYER_TIP = 3n * 10n ** 17n
 
 function makeWithdrawal(overrides: Partial<OutboxWithdrawal> = {}): OutboxWithdrawal {
   return {
-    l1Recipient: EthAddress.fromString("0x" + "44".repeat(20)),
+    executor: EXECUTOR,
+    userPayloadHash: getUserPayloadHash(
+      encodePlainWithdrawalPayload({ recipient: RECIPIENT, relayerTip: RELAYER_TIP }),
+    ),
     amount: 1_000_000n,
-    processorTip: 0n,
     proverTip: 0n,
     randomness: new Fr(0xdeadbeefn),
     ...overrides,
@@ -87,6 +94,19 @@ describe("computeWithdrawalId", () => {
     expect(correct.equals(wrongL2)).toBe(false)
   })
 
+  it("changes with the executor and the user payload the burn commits to", () => {
+    const w = makeWithdrawal()
+    const correct = computeWithdrawalId(CTX, TX_HASH, w).withdrawalId
+    const otherExecutor = makeWithdrawal({
+      executor: EthAddress.fromString("0x" + "e1".repeat(20)),
+    })
+    const otherPayload = makeWithdrawal({ userPayloadHash: new Fr(1n) })
+    expect(correct.equals(computeWithdrawalId(CTX, TX_HASH, otherExecutor).withdrawalId)).toBe(
+      false,
+    )
+    expect(correct.equals(computeWithdrawalId(CTX, TX_HASH, otherPayload).withdrawalId)).toBe(false)
+  })
+
   it("changes when l1ChainId or rollupVersion changes — pins the rest of the mapping", () => {
     const w = makeWithdrawal()
     const correct = computeWithdrawalId(CTX, TX_HASH, w).withdrawalId
@@ -129,21 +149,24 @@ describe("fetchWithdrawalsWithIds", () => {
 
   async function withdrawalLog(w: OutboxWithdrawal) {
     // FieldReader layout consumed by extractWithdrawalMessages: skip the siloed tag, then
-    // EthAddress(1), amount, processorTip, proverTip, randomness, signature (sLo,sHi,rLo,rHi).
+    // executor, userPayloadHash, amount, proverTip, randomness, recipient, relayerTip, signature
+    // (sLo, sHi, rLo, rHi).
     return {
       fields: [
         await siloed(WITHDRAWAL_PUBLISHING_TAG),
-        new Fr(BigInt(w.l1Recipient.toString())),
+        w.executor.toField(),
+        w.userPayloadHash,
         new Fr(w.amount),
-        new Fr(w.processorTip),
         new Fr(w.proverTip),
         w.randomness,
+        RECIPIENT.toField(),
+        new Fr(RELAYER_TIP),
         new Fr(7),
         new Fr(8),
         new Fr(9),
         new Fr(10),
       ],
-      emittedLength: 10,
+      emittedLength: 12,
     }
   }
 
@@ -176,24 +199,41 @@ describe("fetchWithdrawalsWithIds", () => {
   })
 
   it("decodes a published withdrawal and derives a withdrawalId consistent with the pure helper", async () => {
-    const w = makeWithdrawal({ amount: 2_500_000n, randomness: new Fr(0x1234n) })
+    const w = makeWithdrawal({ amount: 2_500_000n, proverTip: 5n, randomness: new Fr(0x1234n) })
     const node = nodeReturning([await metadataLog(), await withdrawalLog(w)])
 
     const res = await fetchWithdrawalsWithIds(node, TX_HASH, CTX)
     expect(res.withdrawals).toHaveLength(1)
 
-    const decoded = res.withdrawals[0]
-    expect(decoded.l1Recipient.toString().toLowerCase()).toBe(
-      w.l1Recipient.toString().toLowerCase(),
-    )
+    const decoded = res.withdrawals[0]!
+    expect(decoded.executor.equals(EXECUTOR)).toBe(true)
+    expect(decoded.userPayloadHash.equals(w.userPayloadHash)).toBe(true)
     expect(decoded.amount).toBe(w.amount)
-    expect(decoded.processorTip).toBe(0n)
-    expect(decoded.proverTip).toBe(0n)
+    expect(decoded.proverTip).toBe(5n)
     expect(decoded.randomness.equals(w.randomness)).toBe(true)
+    expect(decoded.recipient.equals(RECIPIENT)).toBe(true)
+    expect(decoded.relayerTip).toBe(RELAYER_TIP)
+    expect(decoded.signature).toEqual({
+      sLo: new Fr(7),
+      sHi: new Fr(8),
+      rLo: new Fr(9),
+      rHi: new Fr(10),
+    })
 
     // The wrapper's derived id must equal re-deriving from the decoded fields.
     expect(
       decoded.withdrawalId.equals(computeWithdrawalId(CTX, TX_HASH, decoded).withdrawalId),
     ).toBe(true)
+  })
+
+  it("refuses a withdrawal log short of its twelve fields", async () => {
+    const log = await withdrawalLog(makeWithdrawal())
+    const node = nodeReturning([
+      await metadataLog(),
+      { fields: log.fields.slice(0, 10), emittedLength: 10 },
+    ])
+    await expect(fetchWithdrawalsWithIds(node, TX_HASH, CTX)).rejects.toThrow(
+      /Failed to decode withdrawalPublishing log/,
+    )
   })
 })

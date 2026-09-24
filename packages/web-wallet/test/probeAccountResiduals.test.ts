@@ -8,7 +8,7 @@ const h = vi.hoisted(() => ({
   detect: vi.fn(),
   derive: vi.fn(),
   setupSipaDiscovery: vi.fn(),
-  fetchSipaNotes: vi.fn(),
+  fetchSipaEvents: vi.fn(),
   serviceDeps: [] as unknown[],
 }))
 
@@ -30,10 +30,9 @@ vi.mock("@obsidion/front-core", () => ({
 }))
 vi.mock("@obsidion/sdk", () => ({
   IntraRollupMigrationService: { detectHistoricDeployments: h.detect },
-  getSipaBroadcasterArtifact: async () => ({}),
-  fetchSipaNotes: h.fetchSipaNotes,
+  getBroadcasterArtifact: async () => ({}),
+  fetchSipaEvents: h.fetchSipaEvents,
   isSipaDepositClaimed: vi.fn(),
-  SIPABroadcasterContract: { at: vi.fn() },
 }))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ oxideProfile: {}, network: "sandbox", l1ChainId: 1 }),
@@ -60,7 +59,7 @@ const account = {
   getAddress: () => ({ toString: () => "0xacct" }),
   makeDepositSpendMetadataResolver: async () => async () => ({ masterNullifierHidingKey: 1 }),
 } as never
-const tuple = { portal: "0xhistoric", l2Token: "0xtok" }
+const tuple = { portal: "0xhistoric", l2Token: `0x${"0c".repeat(32)}` }
 const current = { portal: "0xcurrent", l2Token: "0xtok2", timestamp: "2026-08-14T10:00:00.000Z" }
 const lockedRow = { txHash: "0xRow", untilClaimable: 1_800_000_000 }
 const lockedSummary = {
@@ -79,7 +78,7 @@ beforeEach(() => {
   h.reconcile.mockResolvedValue([])
   h.recordPending.mockResolvedValue(undefined)
   h.setupSipaDiscovery.mockResolvedValue({ broadcaster: "0xbroadcaster" })
-  h.fetchSipaNotes.mockResolvedValue([])
+  h.fetchSipaEvents.mockResolvedValue([])
   h.derive.mockResolvedValue([])
 })
 
@@ -138,13 +137,21 @@ describe("probeAccountResiduals — historic SIPA derivation", () => {
     h.probe.mockResolvedValue([lockedSummary])
     await probeAccountResiduals(wallet, account)
 
+    h.fetchSipaEvents.mockResolvedValue([
+      { sharedSecretSalt: { toString: () => "0x05" }, resweepable: true, intentHash: "0x00" },
+    ])
     // The probe hands the discovery seam a per-tuple `sources`; run it as the residual scan would.
     await h.probe.mock.calls[0]![0].sipaDiscovery.sources(tuple)
 
+    // The events are the retired token's own, sent to this account.
+    const [, token, recipient] = h.fetchSipaEvents.mock.calls[0]!
+    expect(token.toString()).toBe(tuple.l2Token)
+    expect(recipient.toString()).toBe("0xacct")
     const args = h.derive.mock.calls[0]![0]
     expect(args.tuple).toBe(tuple)
+    expect(args.events).toEqual([{ messageSecret: "0x05", resweepable: true }])
     // The tuple names the generation. The derivation must have no way to reach past it for a live
-    // factory read, which could answer for a different pool than these notes were selected under.
+    // factory read, which could answer for a different portal than these events were selected under.
     expect(args).not.toHaveProperty("readSipaImplementation")
   })
 })

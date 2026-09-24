@@ -99,7 +99,7 @@ export function DepositScreen() {
   // A funding click made while disconnected, waiting on the wallet the picker is asking for.
   const [fundOnConnect, setFundOnConnect] = useState(false)
   // After the wallet broadcasts a deposit the detail sheet tracks it: a client-side `funding` view
-  // until note discovery creates the store record, then that record as it advances.
+  // until event discovery creates the store record, then that record as it advances.
   const [sent, setSent] = useState<SentDeposit>()
   const depositStore = useMemo(() => SIPADepositStore.get(webStorage), [])
   const { records } = useCachedRecords(depositStore)
@@ -117,7 +117,7 @@ export function DepositScreen() {
   const manifestToken = facts?.token
   const sentRecord = sent ? sentDepositRecord(sent, stored, l1ChainId, facts) : undefined
   const { copied, copy } = useCopy()
-  // Without the fee nothing may be funded: the wallet path would charge amount + 0 while the pool
+  // Without the fee nothing may be funded: the wallet path would charge amount + 0 while the sweep
   // still takes the real fee. Show/Copy/Deposit stay disabled until it loads.
   const quoteFailed = fee == null && factsFailed
   const quoteLoading = fee == null && !factsFailed

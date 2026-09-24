@@ -54,7 +54,7 @@ import {
   processIssuer,
   claimFpcPasswordHash,
   getClaimFpcInstance,
-  getSipaBroadcasterArtifact,
+  getBroadcasterArtifact,
 } from "@obsidion/sdk"
 import {
   AZTEC_NODE_URL,
@@ -348,7 +348,7 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       paylinkDirect: paylinkDirectArtifact,
       paylinkEmail: paylinkEmailArtifact,
       account: alphaAccountArtifact,
-      sipaBroadcaster: await getSipaBroadcasterArtifact(),
+      broadcaster: await getBroadcasterArtifact(),
     },
   }
   // ClaimFPC bakes the factory in immutably at configure; a bad manifest value cannot be fixed in

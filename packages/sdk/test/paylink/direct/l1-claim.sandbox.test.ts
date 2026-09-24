@@ -11,6 +11,7 @@
 import { beforeAll, it, describe, expect } from "vitest"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { PaylinkWindow } from "@obsidion/core/types"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecNode } from "@aztec/aztec.js/node"
@@ -44,7 +45,8 @@ import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 
 const L1_RECIPIENT = EthAddress.fromString("0x1111111111111111111111111111111111111111")
-const AMOUNT = 1_000_000n
+// Above WITHDRAW_RELAYER_TIP, which the executor pays out of the burn.
+const AMOUNT = 10n ** 18n
 
 describe("PaylinkDirect: claim_to_l1", () => {
   let sandbox: OxideTokenSandbox
@@ -183,9 +185,9 @@ describe("PaylinkDirect: claim_to_l1", () => {
     const published = await readPublishedL1Claim(node, txHash, token, sandbox.teeSigner)
     expect(published).toHaveLength(1)
     const w = published[0]!
-    expect(w.l1Recipient.toString().toLowerCase()).toBe(L1_RECIPIENT.toString().toLowerCase())
+    expect(w.recipient.toString().toLowerCase()).toBe(L1_RECIPIENT.toString().toLowerCase())
     expect(w.amount).toBe(AMOUNT)
-    expect(w.processorTip).toBe(0n)
+    expect(w.relayerTip).toBe(WITHDRAW_RELAYER_TIP)
     expect(w.proverTip).toBe(0n)
     expect(w.signedByEnclave).toBe(true)
 
@@ -194,13 +196,13 @@ describe("PaylinkDirect: claim_to_l1", () => {
     ).toBe(0n)
   }, 300_000)
 
-  it("carries caller-chosen tips out of the L1 payout", async () => {
+  it("carries a caller-chosen prover tip out of the L1 payout", async () => {
     const params = await createDirectPaylink(await openWindow())
-    const { txHash } = await claimToL1(params, L1_RECIPIENT, { processorTip: 1n, proverTip: 0n })
+    const { txHash } = await claimToL1(params, L1_RECIPIENT, { proverTip: 1n })
     const [w] = await readPublishedL1Claim(node, txHash, token, sandbox.teeSigner)
     expect(w!.amount).toBe(AMOUNT)
-    expect(w!.processorTip).toBe(1n)
-    expect(w!.proverTip).toBe(0n)
+    expect(w!.relayerTip).toBe(WITHDRAW_RELAYER_TIP)
+    expect(w!.proverTip).toBe(1n)
     expect(w!.signedByEnclave).toBe(true)
   }, 300_000)
 
@@ -252,7 +254,7 @@ describe("PaylinkDirect: claim_to_l1", () => {
 
   it("rejects a zero L1 recipient without consuming the note", async () => {
     const params = await createDirectPaylink(await openWindow())
-    await expect(claimToL1(params, EthAddress.ZERO)).rejects.toThrow(/l1 recipient required/)
+    await expect(claimToL1(params, EthAddress.ZERO)).rejects.toThrow(/recipient must not be zero/)
     expect(await isClaimed(params)).toBe(false)
 
     const { txHash } = await claimToL1(params, L1_RECIPIENT)
@@ -260,11 +262,9 @@ describe("PaylinkDirect: claim_to_l1", () => {
     expect(w!.signedByEnclave).toBe(true)
   }, 400_000)
 
-  it("rejects tips above the amount without consuming the note", async () => {
+  it("rejects a prover tip above the amount without consuming the note", async () => {
     const params = await createDirectPaylink(await openWindow())
-    await expect(
-      claimToL1(params, L1_RECIPIENT, { processorTip: AMOUNT, proverTip: 1n }),
-    ).rejects.toThrow()
+    await expect(claimToL1(params, L1_RECIPIENT, { proverTip: AMOUNT + 1n })).rejects.toThrow()
     expect(await isClaimed(params)).toBe(false)
 
     await claimToL1(params, L1_RECIPIENT)

@@ -124,17 +124,17 @@ export function assertProdOxideTuple(
           `(got ${JSON.stringify(tuple.rollupVersion)})`,
       )
     }
-    // a1 / tag resolution reads registry; SIPA wiring reads pool / resolverGatewayUrl /
-    // l2SipaBroadcaster; token/portal/l2Token are the base tuple. All must be well-formed and
-    // non-zero on mainnet.
+    // a1 / tag resolution reads registry; SIPA wiring reads resolverGatewayUrl / l2Broadcaster;
+    // withdrawals settle into plainWithdrawalExecutor; token/portal/l2Token are the base tuple. All
+    // must be well-formed and non-zero on mainnet.
     //
     // The deposit fee is NOT gated here. It is an immutable on the intent implementation the
     // `sipaFactory` serves, and the live mainnet document publishes no `sipaFactory` — gating it
     // would reject prod.json rather than describe it. A mainnet manifest without one has no
     // priceable SIPA rail at all, which the deposit reads report where they run.
     requireNonZeroL1Address(tuple.registry, "registry")
-    requireNonZeroL1Address(tuple.pool, "pool")
-    requireNonZeroL2Address(tuple.l2SipaBroadcaster, "l2SipaBroadcaster")
+    requireNonZeroL1Address(tuple.plainWithdrawalExecutor, "plainWithdrawalExecutor")
+    requireNonZeroL2Address(tuple.l2Broadcaster, "l2Broadcaster")
     requireHttpUrl(tuple.resolverGatewayUrl, "resolverGatewayUrl")
     requireNonZeroL1Address(tuple.token, "token")
     requireNonZeroL1Address(tuple.portal, "portal")
@@ -259,16 +259,16 @@ export function parseDeployment(entry: Record<string, unknown>): {
     ensDomain: optionalString(entry.ensDomain),
     sipaFactory: optionalString(entry.sipaFactory),
     sipaRecoveryProtocol: sipaRecoveryProtocol(entry.sipaRecoveryProtocol),
-    withdrawalProtocol: withdrawalProtocol(entry.withdrawalProtocol),
     sipaResolver: optionalString(entry.sipaResolver),
     resolverProofVerifier: optionalString(entry.resolverProofVerifier),
     resolverGatewayUrl: optionalString(entry.resolverGatewayUrl),
-    pool: optionalString(entry.pool),
     depositSIPAImplementation: optionalString(entry.depositSIPAImplementation),
     registrationSIPAImplementation: optionalString(entry.registrationSIPAImplementation),
-    subsidyManager: optionalString(entry.depositSubsidyManager),
-    withdrawalSubsidyManager: optionalString(entry.withdrawalSubsidyManager),
-    l2SipaBroadcaster: optionalString(entry.l2SipaBroadcaster),
+    depositSubsidy: optionalString(entry.depositSubsidy),
+    withdrawalSubsidy: optionalString(entry.withdrawalSubsidy),
+    proverSubsidy: optionalString(entry.proverSubsidy),
+    plainWithdrawalExecutor: optionalString(entry.plainWithdrawalExecutor),
+    l2Broadcaster: optionalString(entry.l2Broadcaster),
     frozenNotesRefundVerifier: optionalString(entry.frozenNotesRefundVerifier),
     frozenDepositRefundVerifier: optionalString(entry.frozenDepositRefundVerifier),
     unprocessedDepositRefundVerifier: optionalString(entry.unprocessedDepositRefundVerifier),
@@ -283,22 +283,27 @@ export function parseDeployment(entry: Record<string, unknown>): {
   return { tuple: Object.freeze(tuple), timestampMs }
 }
 
-function withdrawalProtocol(value: unknown): "legacy" | "l1-operation" {
-  if (value === undefined || value === "legacy") return "legacy"
-  if (value === "l1-operation") return "l1-operation"
-  throw new Error("Unknown withdrawal protocol")
-}
-
 function sipaRecoveryProtocol(value: unknown): "legacy-eoa" | "account" {
   if (value === undefined || value === "legacy-eoa") return "legacy-eoa"
   if (value === "account") return "account"
   throw new Error("Unknown SIPA recovery protocol")
 }
 
-/** Every other entry on the pinned deployment's rollup: the deployments a user of the pin may still hold funds on. A malformed entry throws. */
+/**
+ * Whether an entry speaks the withdraw-and-execute protocol this wallet builds against. Entries published before it
+ * carry no `plainWithdrawalExecutor`; the wallet cannot burn on their tokens.
+ */
+function isCurrentProtocol(entry: Record<string, unknown>): boolean {
+  return entry.plainWithdrawalExecutor !== undefined
+}
+
+/**
+ * Every other current-protocol entry on the pinned deployment's rollup: the deployments a user of the pin may still
+ * hold funds on. A malformed entry throws.
+ */
 export function migrationSources(manifest: unknown, pinned: OxideEnvTuple): OxideEnvTuple[] {
   return requireDeployments(manifest)
-    .filter((entry) => !samePortal(entry, pinned.portal))
+    .filter((entry) => !samePortal(entry, pinned.portal) && isCurrentProtocol(entry))
     .map((entry) => parseDeployment(entry).tuple)
     .filter((tuple) => tuple.rollupVersion === pinned.rollupVersion)
 }

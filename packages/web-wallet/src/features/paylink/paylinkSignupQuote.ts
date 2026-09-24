@@ -4,7 +4,7 @@
  * the withdrawal's cut and both tips. The rest of the note stays with the new account at once, and
  * the sweep's return deposit lands later.
  */
-import { GOLDEN_TICKET_PROVER_TIP, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { GOLDEN_TICKET_PROVER_TIP, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import { goldenTicketBurn, goldenTicketCoverage, type GoldenTicketCuts } from "@obsidion/front-core"
 import { ticketTagCharge } from "../onboarding/registrationAsk"
@@ -19,7 +19,7 @@ export interface PaylinkSignupQuote {
   tagFee?: bigint
   /** The signed fee is exactly the sweep fee. Undefined until that fee is read. */
   tagWaived?: boolean
-  /** The sweep fee, both portal cuts and the processor tip. */
+  /** The sweep fee, both portal cuts and the relayer tip. */
   networkFee: bigint
   provingFee: bigint
   /** The return deposit the sweep sends back after the fee and its cut. */
@@ -48,7 +48,7 @@ export function paylinkSignupQuote(args: {
     eventual: coverage?.eventual,
     tagFee,
     tagWaived: tagFee === undefined ? undefined : tagFee === 0n,
-    networkFee: sweepPart + cuts.withdrawalCut + cuts.depositCut + WITHDRAW_PROCESSOR_TIP,
+    networkFee: sweepPart + cuts.withdrawalCut + cuts.depositCut + WITHDRAW_RELAYER_TIP,
     provingFee: GOLDEN_TICKET_PROVER_TIP,
     returned: burn.returned,
     burn: burn.burn,

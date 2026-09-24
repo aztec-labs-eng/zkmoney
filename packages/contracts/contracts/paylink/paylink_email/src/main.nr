@@ -155,11 +155,12 @@ pub contract PaylinkEmail {
             .enqueue_view_incognito(self.context);
     }
 
-    /// Email-locked claim straight to an Ethereum address. The proof's `caller` public input is
-    /// verified as `l1_recipient`, so the login nonce commits to the destination and a proof cannot
-    /// be replayed to a different address. Possession of a valid proof is the authorization; there
-    /// is no L2 identity to gate. Consumes the same nullifier as `claim` and the refund, and
-    /// publishes the recipient and amount in the withdrawal log.
+    /// Email-locked claim to L1. The burn goes to `executor`, which runs the user payload that
+    /// `user_payload_hash` commits to. The proof's `caller` public input is verified as the hash of
+    /// both, so the login nonce commits to the executor and the payout, and a proof cannot be
+    /// replayed through a different executor or to a different address. Possession of a valid
+    /// proof is the authorization; there is no L2 identity to gate. Consumes the same nullifier as
+    /// `claim` and the refund, and publishes the payout in the withdrawal log.
     #[external("private")]
     fn claim_to_l1(
         zkjwt_vkey: [Field; VKEY_SIZE],
@@ -170,12 +171,12 @@ pub contract PaylinkEmail {
         iat: Field,
         jwk_id: Field,
         h_iss: Field,
-        l1_recipient: EthAddress,
-        processor_tip: u128,
+        executor: EthAddress,
+        user_payload_hash: Field,
         prover_tip: u128,
     ) {
         assert_is_initialized_private(self.context);
-        assert(!l1_recipient.is_zero(), "l1 recipient required");
+        assert(!executor.is_zero(), "executor required");
 
         let (note, amount, from_claimable_val, until_claimable_val) = get_note_and_unpack_data(
             self.context,
@@ -186,14 +187,22 @@ pub contract PaylinkEmail {
         verify_proof_with_type(
             zkjwt_vkey,
             zkjwt_proof,
-            [l1_recipient.to_field(), email_hash, pre_email_hash, aud_hash, iat, jwk_id, h_iss],
+            [
+                Poseidon2::hash([executor.to_field(), user_payload_hash], 2),
+                email_hash,
+                pre_email_hash,
+                aud_hash,
+                iat,
+                jwk_id,
+                h_iss,
+            ],
             note.vkey_hash,
             HONK_IDENTIFIER,
         );
 
         execute_claim_to_l1(
-            l1_recipient,
-            processor_tip,
+            executor,
+            user_payload_hash,
             prover_tip,
             self.address,
             from_claimable_val,

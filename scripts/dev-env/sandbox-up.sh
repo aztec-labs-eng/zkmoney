@@ -231,6 +231,20 @@ if [ -f "$MANIFEST" ]; then
   fi
 fi
 
+# A deployment without a plain withdrawal executor predates oxide's withdraw-and-execute protocol,
+# which this tree speaks; nothing here can drive it, so it has to be wiped rather than reused.
+if [ -f "$MANIFEST" ]; then
+  executor=$(node -e "const d = require('$MANIFEST').deployments?.at(-1); console.log(d?.plainWithdrawalExecutor ?? '')")
+  if [ -z "$executor" ]; then
+    echo "sandbox.json names a deployment without a plainWithdrawalExecutor (pre withdraw-and-execute)."
+    echo "Wipe and redeploy:"
+    echo ""
+    echo "  pnpm sandbox:down --wipe"
+    echo "  pnpm sandbox:up"
+    exit 1
+  fi
+fi
+
 # A surviving manifest points at a live deployment. The oxide deploy is not safe to replay over it:
 # deterministic L2 accounts collide with their existing initialization nullifiers after the new L1
 # contracts have already been deployed, leaving the sandbox in a partially updated state.
@@ -252,15 +266,15 @@ mkdir -p "$LOG_DIR"
   echo "@obsidion/core build failed (see $LOG_DIR/core-build.log)"; exit 1; }
 (cd "$REPO_ROOT" && node scripts/build-oxide-tee.mjs) > "$LOG_DIR/oxide-vendor.log" 2>&1
 
-# Stamped by vendor SHA: deploySandboxOxide deploys OxideToken/SIPABroadcaster THROUGH this
+# Stamped by vendor SHA: deploySandboxOxide deploys OxideToken/Broadcaster THROUGH this
 # package, so a dest left over from an older pin silently deploys the old contract classes
 # even after a full sandbox wipe.
 NC_STAMP="$VENDOR_YP/noir-contracts.js/dest/.vendor-sha"
 VENDOR_SHA=$(git -C "$REPO_ROOT/vendor/oxide" rev-parse HEAD)
-if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/SIPABroadcaster.js" ] || [ "$(cat "$NC_STAMP" 2>/dev/null)" != "$VENDOR_SHA" ]; then
+if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/Broadcaster.js" ] || [ "$(cat "$NC_STAMP" 2>/dev/null)" != "$VENDOR_SHA" ]; then
   say "materializing @oxide/noir-contracts.js (compile + codegen + tsc)"
   (cd "$REPO_ROOT/vendor/oxide/noir-projects" && \
-    PATH="$AZTEC_BIN_DIR:$PATH" ./bootstrap.sh oxide_token_contract passkey_test_account_contract sipa_broadcaster_contract) \
+    PATH="$AZTEC_BIN_DIR:$PATH" ./bootstrap.sh oxide_token_contract passkey_test_account_contract broadcaster_contract) \
     > "$LOG_DIR/noir-contracts-compile.log" 2>&1 || {
     echo "oxide L2 compile failed (see $LOG_DIR/noir-contracts-compile.log)"; exit 1; }
   # generate-types.sh expects @aztec/builder under yarn-project/node_modules; link the repo's pin.
@@ -342,7 +356,7 @@ if (missing.length) {
 say "obsidion contracts OK"
 
 # ── 4b. Resolver broadcaster fee juice ──────────────────────────────────────
-# resolver-service pays every broadcast_sipa from the resolver's own L2 account, so an empty
+# resolver-service pays every SIPA broadcast from the resolver's own L2 account, so an empty
 # balance stalls the deposit rail silently — the SIPA is discovered, never broadcast, never swept.
 # Idempotent: a no-op once the account is above the floor. Nothing below needs the balance before
 # a deposit, so it runs beside the service launcher, bridging from its own anvil key (index 6) so

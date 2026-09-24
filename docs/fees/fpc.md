@@ -60,11 +60,11 @@ may carry. The broadcast rail is bounded by its allowance alone. A NameClaim sig
 the account-service to hand out and says nothing about whether the user paid for their tag, so it
 buys exactly one batch, ever, with no refill. What that batch carries is deliberately open:
 registration is an evolving flow, and one caps-bounded batch per L1 account is the whole exposure
-whether it dispatches one call or four. Everything the product sponsors afterwards rides the open
+whether it dispatches one call or five. Everything the product sponsors afterwards rides the open
 rail, which refills and whose gate waits for the NamePortal's attestation that the registry actually
 holds a name for the account. See
-[`CLAIM_FPC_RAILS`](../../packages/backend/src/claimFpcConfig.ts#L115) and
-[per-rail entry construction](../../packages/backend/src/claimFpcConfig.ts#L344).
+[`CLAIM_FPC_RAILS`](../../packages/backend/src/claimFpcConfig.ts#L130) and
+[per-rail entry construction](../../packages/backend/src/claimFpcConfig.ts#L408).
 
 The voucher rail has no gate anyone can pass. An open-rail subscriber hands one use to another
 address with `gift_voucher`, and the single-use note lands here; whoever holds that address's keys
@@ -162,7 +162,7 @@ faithful portal for it. See
 
 ### 1.5 General `sponsor` batches
 
-After subscription, `sponsor` is the general fee-sponsorship entrypoint. It accepts up to four
+After subscription, `sponsor` is the general fee-sponsorship entrypoint. It accepts up to five
 private calls, consumes one use of the named rail's subscription, applies the batch's policy-derived
 fee ceiling, sets a one-hour expiration, becomes the fee payer, and dispatches the calls in order. A
 batch consumes one quota use regardless of how many allowed calls it carries. An empty primary call,
@@ -223,7 +223,7 @@ how ClaimFPC checks the call target:
 
 - `BY_ADDRESS` (`kind = 1`): `target` is an exact Aztec contract address. The call's address and
   function selector must match the leaf. This is used for a specific deployed contract, such as the
-  configured token contract or the SIPA broadcaster.
+  configured token contract or the L2 Broadcaster.
 - `BY_CLASS` (`kind = 2`): `target` is a contract class ID. The caller supplies the class ID, salted
   initialization hash, and public keys. ClaimFPC derives the contract instance address from that
   data and requires it to equal the call's address. The function selector must also match the leaf.
@@ -245,7 +245,7 @@ from the calldata preimage rather than trusting the batch's selector field. The 
 matched leaves' marginal fee ceilings with its fixed entrypoint overhead to cap the batch. See
 [Noir policy definitions and verifier](../../packages/contracts/contracts/fee_paying/claim_fpc/src/config.nr#L26),
 [TypeScript tree builder](../../packages/sdk/src/feePaymentMethod/claimSponsoredCall.ts#L22), and
-[deployed policy construction](../../packages/backend/src/claimFpcConfig.ts#L344).
+[deployed policy construction](../../packages/backend/src/claimFpcConfig.ts#L269).
 
 The public policy manifest is not trusted by itself: the SDK parses it, rebuilds each rail's tree,
 and rejects the manifest unless every computed root matches its declared root; the on-chain
@@ -255,36 +255,13 @@ tests are in
 
 ### 1.9 Subscription-gated SIPA self-broadcast
 
-ClaimFPC contains no SIPA code. The self-broadcast is a plain whitelisted call to the deployed
-`SIPABroadcaster` contract's `broadcast_sipa` — a `BY_ADDRESS` policy leaf targeting the broadcaster
-address, exactly like the token's `transfer`. The broadcaster's function is permissionless (no
-msg_sender gate, no authwit, no nullifier), so the leaf needs no class witness and no signature; the
-ClaimFPC entrypoint only pays. A first web receive rides `subscribe` with the SIPA broadcast as
-its one dispatched call — the account itself makes no call, since nothing in the batch needs its
-authorization; later broadcasts use `sponsor`. The web implementation is in
-[`sipaGateway.ts`](../../packages/web-wallet/src/features/deposit/sipaGateway.ts#L10); the call is
-built through the ordinary typed contract-call path.
+ClaimFPC contains no SIPA code. A self-broadcast is a batch of plain whitelisted calls: the token's `notify_sipa_recipient`, which delivers the private `SIPA` event to the recipient, and one Broadcaster `broadcast_l1_operation_*` per funding token, each carrying that token's deploy-and-sweep L1 operation for the relayer. Both functions are permissionless (no msg_sender gate, no authwit, no nullifier), so their per-call leaves are `BY_ADDRESS` entries on the token and the Broadcaster, like the token's `transfer`, and need no class witness and no signature; the ClaimFPC entrypoint only pays. A first web receive rides `subscribe` with these calls as its dispatched batch — the account itself makes no call, since nothing in the batch needs its authorization; later broadcasts use `sponsor`. The web implementation is in [`sipaGateway.ts`](../../packages/web-wallet/src/features/deposit/sipaGateway.ts); the calls come from the sdk's [`buildSipaSweepBroadcasts`](../../packages/sdk/src/services/sipaIntents.ts) through the ordinary typed contract-call path.
 
-`broadcast_sipa` publishes the intent payload through an enqueued public call, so a broadcast tx is
-priced the way any tx with public calls is: the per-tx public overhead plus every side effect at the
-AVM's prices, unlike the other fixed-shape calls, which have no public calls. A per-call policy's
-`broadcast_sipa` leaf is therefore budgeted from the measured whole broadcast tx. The public call's
-own execution gas is read off that measurement, and the first-deposit shape (registration gate
-and broadcast in one tx, `subscribe[registration,sipa_broadcaster.broadcast_sipa]`) must reproduce
-it exactly — see `broadcastMarginal` in
-[`claimFpcGasModel.ts`](../../packages/sdk/src/feePaymentMethod/claimFpcGasModel.ts) and the rows
-`claimFpcSipaBroadcast.sandbox.test.ts` records.
+`notify_sipa_recipient` is a fixed private shape (the event's commitment, which aztec-nr pushes as a nullifier, and one delivery log), priced exactly (`sipaNotifyEffects`). An L1-operation broadcast enqueues a public call, so a tx carrying one pays the per-tx public overhead and every side effect at the AVM's prices. Every per-call entry therefore prices its own call's side effects at AVM rates, whatever else rides the batch, and a call that enqueues public calls also carries the public surcharge: the public overhead over the private one, AVM startup, the call's execution gas, and the AVM rates on the base's and the gate's effects (`publicCallSurcharge`). A broadcast emits nothing privately, so each committed tier (`broadcast_l1_operation_2k`, `_4k`, `_pair_2k`) is its surcharge alone, read off its measured lone broadcast (`sponsor[broadcaster.broadcast_l1_operation_2k]` and its siblings). `publish_da` runs once per TEE-op batch, so its capsule ceiling is its own entry rather than part of each spend. Entries also budget one tagging handshake (a registry note, its delivery log and an announcement log) per delivery to an address the sending wallet holds no keys for: PXE's default tagging strategy opens one for any such pair without a handshake yet. zk.money registers paylink escrows as wallet accounts, so only a transfer's recipient, a gift's recipient and a new escrow's constrained PaylinkNote count. The first-deposit shape (registration gate, notify and broadcast in one tx, `subscribe[registration,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_2k]`) must reproduce its measured row exactly from the lone broadcast's execution gas — see `firstDepositTxGas` in [`claimFpcGasModel.ts`](../../packages/sdk/src/feePaymentMethod/claimFpcGasModel.ts) and the rows `claimFpcSipaBroadcast.sandbox.test.ts` records.
 
-No separate user signature authorizes the broadcast. Authorization comes from the policy witness and
-the dispatching entrypoint's gate: an existing subscription for `sponsor`, or the rail's gate for
-`subscribe` on the first transaction. Nothing dedups re-broadcasts of the same resolution —
-identical notes are deduplicated client-side by the discovery/store layers. See
-[`claimFpcSipaBroadcast.sandbox.test.ts`](../../packages/sdk/test/fpc/claimFpcSipaBroadcast.sandbox.test.ts).
+No separate user signature authorizes the broadcast. Authorization comes from the policy witness and the dispatching entrypoint's gate: an existing subscription for `sponsor`, or the rail's gate for `subscribe` on the first transaction. Nothing dedups re-broadcasts of the same resolution — identical `SIPA` events are deduplicated client-side by the discovery/store layers. See [`claimFpcSipaBroadcast.sandbox.test.ts`](../../packages/sdk/test/fpc/claimFpcSipaBroadcast.sandbox.test.ts).
 
-A SIPA broadcast consumes one use from the rail it rides, like any other sponsored batch. A
-deployment on the per-call shape cannot omit the broadcaster's policy entry: it is built from the
-resolved SIPA pins, and a manifest missing them fails the deploy loudly. See
-[deployment-time SIPA policy construction](../../packages/backend/src/claimFpcConfig.ts#L344).
+A SIPA broadcast consumes one use from the rail it rides, like any other sponsored batch. A deployment on the per-call shape cannot omit the notify and broadcast entries: they are built from the manifest's `l2Token` and `l2Broadcaster`, and a manifest missing them fails the deploy loudly. See [deployment-time SIPA policy construction](../../packages/backend/src/claimFpcConfig.ts#L376) and [`resolveClaimFpcPerCallPins`](../../packages/backend/src/claimFpcConfig.ts#L522).
 
 ### 1.10 Vouchers: a subscription minted by a gift
 
@@ -328,12 +305,12 @@ or registration later spends it on `claim_to_l1` with the escrow as `user`. The 
 `authorize_intents` beside the claim, since `user` only names whose note pays and the
 account call is bound to nothing else. See
 [`gift_voucher`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr),
-[the rail spec](../../packages/backend/src/claimFpcConfig.ts#L115), and the voucher cases in
+[the rail spec](../../packages/backend/src/claimFpcConfig.ts#L130), and the voucher cases in
 [`claimFpc/voucher.sandbox.test.ts`](../../packages/sdk/test/fpc/claimFpc/voucher.sandbox.test.ts).
 
 ## 2. Other sponsorship mechanisms
 
-Email paylinks use the same voucher and registered rails for L1 withdrawal. Their `claim_to_l1` carries the zkJWT proof for the Ethereum destination and enqueues the registry's public `assert_valid` view. This changes metering for the whole transaction to AVM rates; its per-call budget must not reuse the private direct-exit budget. The model derives registry execution from the measured email/direct L2 claim pair and checks coverage against separately recorded voucher and registered email exits. Email creation plus `gift_voucher` is also recorded by `test/fpc/claimFpcPaylinkExit.sandbox.test.ts`.
+Email paylinks use the same voucher and registered rails for L1 withdrawal. Their `claim_to_l1` carries the zkJWT proof for the Ethereum destination and enqueues the registry's public `assert_valid` view. Its per-call budget is the direct exit's side effects plus the registry view's public surcharge, whose execution gas is read off the measured email claim; coverage is checked against separately recorded voucher and registered email exits. Email creation plus `gift_voucher` is also recorded by `test/fpc/claimFpcPaylinkExit.sandbox.test.ts`.
 
 The default open policy and its batch caps are unchanged. Adding a selector to the optional per-call inventory does not alter an already deployed immutable policy; such a deployment needs its own configuration rollout.
 
@@ -367,9 +344,9 @@ as a production fallback. See
 | A gate is dispatched by the rail's configured selector and its receipt binds the subscribed address                                                             | [`main.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L163), [`gate.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/gate.nr#L17)                          | [`claimFpc/nameClaimRail.sandbox.test.ts`](../../packages/sdk/test/fpc/claimFpc/nameClaimRail.sandbox.test.ts), [`claimFpc/railConfig.sandbox.test.ts`](../../packages/sdk/test/fpc/claimFpc/railConfig.sandbox.test.ts)                                                                                                                       |
 | A client resolves a declared rail NAME to its id, and an undeclared name fails loudly                                                                           | [`claimSponsoredCall.ts`](../../packages/sdk/src/feePaymentMethod/claimSponsoredCall.ts#L418)                                                                                                        | [`claimFpcPolicy.test.ts`](../../packages/sdk/test/feePaymentMethod/claimFpcPolicy.test.ts), [`claimSponsorContext.test.ts`](../../packages/web-wallet/test/claimSponsorContext.test.ts) |
 | ClaimFPC fixed depth-6/64-leaf policy                                                                                                                           | [`claim_fpc/src/config.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/config.nr#L10), [`claimSponsoredCall.ts`](../../packages/sdk/src/feePaymentMethod/claimSponsoredCall.ts#L22) | [`claimFpcPolicy.test.ts`](../../packages/sdk/test/feePaymentMethod/claimFpcPolicy.test.ts)                                                                                              |
-| Subscription-gated SIPA self-broadcast is a `BY_ADDRESS` call to the SIPABroadcaster that consumes one quota use                                                | [`claimFpcConfig.ts`](../../packages/backend/src/claimFpcConfig.ts#L344)                                                                                                                             | [`claimFpcSipaBroadcast.sandbox.test.ts`](../../packages/sdk/test/fpc/claimFpcSipaBroadcast.sandbox.test.ts) (skipped: pending the vendor SIPA-intent rework)                                            |
-| The `registration-broadcast` rail is bounded by its allowance, not its call set: `BY_ANY`, one use, no refill                                                   | [`claimFpcConfig.ts`](../../packages/backend/src/claimFpcConfig.ts#L115)                                                                                                                             | [`claimFpcPerCallPolicy.test.ts`](../../packages/backend/test/claimFpcPerCallPolicy.test.ts)                                                                                             |
+| Subscription-gated SIPA self-broadcast is `BY_ADDRESS` calls to the token's `notify_sipa_recipient` and the Broadcaster's L1-operation tiers, consuming one quota use | [`claimFpcConfig.ts`](../../packages/backend/src/claimFpcConfig.ts#L376)                                                                                                                             | [`claimFpcSipaBroadcast.sandbox.test.ts`](../../packages/sdk/test/fpc/claimFpcSipaBroadcast.sandbox.test.ts)                                            |
+| The `registration-broadcast` rail is bounded by its allowance, not its call set: `BY_ANY`, one use, no refill                                                   | [`claimFpcConfig.ts`](../../packages/backend/src/claimFpcConfig.ts#L130)                                                                                                                             | [`claimFpcPerCallPolicy.test.ts`](../../packages/backend/test/claimFpcPerCallPolicy.test.ts)                                                                                             |
 | The open rail admits only a NamePortal message about an OxideAccount the caller's bootstrap key derives, and only with that key's signature over the L2 address | [`registration.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/registration.nr#L14), [`main.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L332)          | [`claimFpc/registrationRail.sandbox.test.ts`](../../packages/sdk/test/fpc/claimFpc/registrationRail.sandbox.test.ts), [`registrationMessage.test.ts`](../../packages/sdk/test/services/registrationMessage.test.ts)                        |
 | A subscription survives a lost device: the witness is public L1 data and the note re-syncs from chain                                                           | [`registrationMessage.ts`](../../packages/sdk/src/services/registrationMessage.ts)                                                                                                                   | [`claimFpc/registrationRail.sandbox.test.ts`](../../packages/sdk/test/fpc/claimFpc/registrationRail.sandbox.test.ts)                                                                                                                       |
 | A gift moves exactly one use: the gifter's note loses it, the recipient's single-use note gains it, and the target rail never refills                           | [`main.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr)                                                                                                                     | [`claimFpc/registrationRail.sandbox.test.ts`](../../packages/sdk/test/fpc/claimFpc/registrationRail.sandbox.test.ts)                                                                                                                       |
-| The voucher rail carries the open rail's own policy, never refills and is never subscribed; every open policy commits the gift leaf at the caps                 | [`claimFpcConfig.ts`](../../packages/backend/src/claimFpcConfig.ts#L115)                                                                                                                             | [`claimFpcPerCallPolicy.test.ts`](../../packages/backend/test/claimFpcPerCallPolicy.test.ts)                                                                                             |
+| The voucher rail carries the open rail's own policy, never refills and is never subscribed; every open policy commits the gift leaf at the caps                 | [`claimFpcConfig.ts`](../../packages/backend/src/claimFpcConfig.ts#L130)                                                                                                                             | [`claimFpcPerCallPolicy.test.ts`](../../packages/backend/test/claimFpcPerCallPolicy.test.ts)                                                                                             |
