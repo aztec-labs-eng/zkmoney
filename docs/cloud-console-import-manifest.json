@@ -403,9 +403,9 @@
         {
           "unit": "W1b",
           "repository": "aztec-labs-eng/obsidion-wallet",
-          "path": "W1b chooses the module location (its preparation proposes iac/modules/app-tier/modules/cloud-console-reader/)",
+          "path": "iac/modules/app-tier/modules/cloud-console-reader/",
           "action": "wallet-reapply",
-          "note": "Reader role per tier trusted by the console task role; cross-account for prod only."
+          "note": "Proposed location from the W1b preparation; W1b chooses the final location. Reader role per tier trusted by the console task role; cross-account for prod only."
         }
       ],
       "baselineBlob": null
