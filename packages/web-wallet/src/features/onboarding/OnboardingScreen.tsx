@@ -79,6 +79,12 @@ import {
   type SponsoredPaylinkDeps,
 } from "../paylink/sponsoredPaylink"
 import { obtainEmailClaimProof } from "../paylink/emailClaim"
+import {
+  EMAIL_PAYLINK_UNAVAILABLE_MESSAGE,
+  assertEmailPaylinkActionAllowed,
+  assertFragmentActionAllowed,
+  fragmentActionsBlocked,
+} from "../paylink/paylinkUiPolicy"
 import type { PaylinkKit } from "../paylink/usePaylinkDeps"
 import { paylinkSignupQuote } from "../paylink/paylinkSignupQuote"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
@@ -752,6 +758,8 @@ export function OnboardingScreen({
       const ticket = fromPaylink ? peekTicketSignup() : null
       if (fromPaylink && !ticket)
         throw new Error("Open your payment link again to continue signup.")
+      // Before the ceremony: an email ticket that cannot be claimed must not buy an account.
+      if (ticket) assertFragmentActionAllowed(ticket.fragment)
       const ticketId = ticket ? linkIdentity(ticket.fragment) : undefined
       if (ticketId) {
         const prior = loadTicketSignupAccount(config.rpId, ticketId)
@@ -1165,6 +1173,7 @@ export function OnboardingScreen({
     if (!live) throw new Error("wallet is still starting, try again in a moment")
     setCreateBusyPhase("paylink")
     const link = await viewLink(live, fragment)
+    assertEmailPaylinkActionAllowed(link.flavor)
     const zkProof =
       link.flavor === "email"
         ? await obtainEmailClaimProof(live.account.getAddress(), {
@@ -1598,6 +1607,10 @@ export function OnboardingScreen({
       return
     }
     const fragment = ticket.stash.fragment
+    if (fragmentActionsBlocked(fragment)) {
+      setInlineNotice(EMAIL_PAYLINK_UNAVAILABLE_MESSAGE)
+      return
+    }
     paylinkSettleRef.current = true
     return run(
       async () => {
@@ -1909,6 +1922,9 @@ export function OnboardingScreen({
   // wizard owns the marker outright; a pending reservation only the link its terms name.
   const ticketStash = fromPaylink ? peekTicketSignup() : boundTicketSignup(terms)
   const paylinkStashed = ticketStash !== null
+  // An email link the wallet no longer claims: the reservation and its binding stay, the claim
+  // controls give way to the notice, and no deposit address is offered in their place.
+  const ticketUnavailable = paylinkStashed && fragmentActionsBlocked(ticketStash.fragment)
   // Bound but refused: no claim, no L1 send, the refusal on the sheet until renewed or abandoned.
   const ticketBlocked = paylinkStashed && terms?.paylinkBlocked === true
   const liveDeductions = useSweepDeductions(
@@ -2404,7 +2420,8 @@ export function OnboardingScreen({
           tokenDecimals={tokenDecimalsForNetwork(config.network)}
           memo={ticketStash?.memo}
           busy={modalBusy}
-          error={modalError}
+          error={ticketUnavailable ? EMAIL_PAYLINK_UNAVAILABLE_MESSAGE : modalError}
+          claimable={!ticketUnavailable}
           onClaim={claimReviewedPaylink}
           onClose={closeReview}
         />
@@ -2569,7 +2586,12 @@ export function OnboardingScreen({
                       onClick={refreshExpiredQuote}
                     />
                   )}
-                  {paylinkPending && !ticketBlocked && busy && (
+                  {paylinkPending && ticketUnavailable && (
+                    <span className="ww-deposit-feedback" role="status">
+                      {EMAIL_PAYLINK_UNAVAILABLE_MESSAGE}
+                    </span>
+                  )}
+                  {paylinkPending && !ticketBlocked && !ticketUnavailable && busy && (
                     <OnboardingSpinnerBody
                       label={
                         busyStage === "passkey"
@@ -2578,7 +2600,7 @@ export function OnboardingScreen({
                       }
                     />
                   )}
-                  {paylinkPending && !ticketBlocked && !busy && (
+                  {paylinkPending && !ticketBlocked && !ticketUnavailable && !busy && (
                     <PrimaryGradientButton
                       title="Claim your payment"
                       isDisabled={

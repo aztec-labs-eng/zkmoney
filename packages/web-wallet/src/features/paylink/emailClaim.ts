@@ -25,6 +25,7 @@ import { getConfig } from "../../config/env"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { MskWebCryptoProvider } from "../../platform/storage/MskWebCryptoProvider"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { assertEmailPaylinkActionAllowed } from "./paylinkUiPolicy"
 import { signInWithGoogleIdToken } from "./googleAuth"
 import { WebZkJwtProver } from "./zkJwtProver"
 
@@ -72,6 +73,7 @@ export async function obtainEmailL1Proof(
   isActive: () => boolean,
   signal?: AbortSignal,
 ): Promise<CachedZkProof> {
+  assertEmailPaylinkActionAllowed("email")
   if (!params.commitment) throw new Error("This link's escrow has not been read yet — try again")
   const clientId = getConfig().googleClientId
   if (!clientId) throw new Error("Google sign-in is not configured here")
@@ -119,6 +121,8 @@ export async function obtainEmailClaimProof(
   onStage?: (stage: EmailClaimStage) => void,
   signal?: AbortSignal,
 ): Promise<CachedZkProof> {
+  // Before the cache: a cached proof would otherwise claim with no Google step to refuse.
+  assertEmailPaylinkActionAllowed("email")
   const commitment = params.commitment
   if (!commitment) throw new Error("This link's escrow has not been read yet — try again")
   const caller = claimerAddress.toString()

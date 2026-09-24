@@ -112,7 +112,7 @@
     {
       "action": "screenshot",
       "file": "email-visitor.png",
-      "state": "email visitor"
+      "state": "email visitor (unavailable)"
     }
   ],
   "finalScreenshot": false,

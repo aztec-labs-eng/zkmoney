@@ -4,12 +4,14 @@ import { AccountServiceError, type AccountServiceClient } from "@obsidion/front-
 const h = vi.hoisted(() => ({
   witness: vi.fn(),
   redeem: vi.fn(),
+  /** What the fragment decodes to; the email test swaps in that flavor. */
+  decoded: {} as { paylinkType?: string },
 }))
 
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   buildGoldenTicketWitness: h.witness,
-  decodePaylinkInline: () => ({}),
+  decodePaylinkInline: () => h.decoded,
   ContractService: { getInstance: () => ({}) },
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
@@ -43,12 +45,32 @@ describe("redeemGoldenTicketForLink", () => {
   beforeEach(() => {
     h.witness.mockReset()
     h.redeem.mockReset()
+    h.decoded = {}
     h.witness.mockResolvedValue({
       amount: 3n * DAI,
       inputs: {},
       publicInputs: { root: { toString: () => "0x1" }, blockNumber: 5 },
       nullifier: { toString: () => "0x2" },
     })
+  })
+
+  it("refuses an email link before the offer read while email paylinks are off", async () => {
+    h.decoded = { paylinkType: "paylinkEmail" }
+    const domainInfo = vi.fn(async () => offer)
+    await expect(
+      redeemGoldenTicketForLink({
+        wallet: {} as never,
+        accountService: {
+          domainInfo,
+          redeemGoldenTicket: h.redeem,
+        } as unknown as AccountServiceClient,
+        secretKey: {} as never,
+        fragment: "email-frag",
+      }),
+    ).rejects.toThrow("Email paylinks are unavailable in this wallet.")
+    expect(domainInfo).not.toHaveBeenCalled()
+    expect(h.witness).not.toHaveBeenCalled()
+    expect(h.redeem).not.toHaveBeenCalled()
   })
 
   it("reads no offer as unavailable before any proof", async () => {

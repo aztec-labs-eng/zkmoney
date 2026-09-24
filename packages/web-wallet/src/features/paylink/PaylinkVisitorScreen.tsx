@@ -15,6 +15,7 @@ import { ticketSignupCommitted } from "./ticketContinuation"
 import { ClaimProgressModal } from "./ClaimProgressModal"
 import { ClaimToL1Modal } from "./ClaimToL1Modal"
 import { cashOutLink, planCashOutSwap } from "./paylinkExit"
+import { EMAIL_PAYLINK_UNAVAILABLE_MESSAGE, emailPaylinkActionsBlocked } from "./paylinkUiPolicy"
 import { useLinkVoucher, useLinkWithdrawal } from "./usePaylinkDeps"
 import type { PaymentLink } from "./types"
 
@@ -26,18 +27,28 @@ import type { PaymentLink } from "./types"
  *
  * Both choices stay visible while funding is checked; the external claim enables once the read
  * succeeds and the signer connects. A failed check offers retry instead of silently selecting signup.
+ *
+ * An email link while email paylinks are off offers neither, for a visitor or a signed-in browser
+ * sent here by `/link`: the page says so and stashes nothing. A cash-out this browser already
+ * submitted, and a spent link, still read as such ahead of that notice.
  */
 export function PaylinkVisitorScreen({
   link,
   statusSettled = true,
+  signedIn = false,
 }: {
   link: PaymentLink
   /** The page's status read is over. The voucher read registers the same escrow, and a PXE
    *  cannot take two registrations of one contract at once; held until the first is done. */
   statusSettled?: boolean
+  /** This browser has an onboarded identity: the unavailable notice leads back to the wallet. */
+  signedIn?: boolean
 }) {
   const navigate = useNavigate()
-  const { uses, deps, error, retry } = useLinkVoucher(link, { enabled: statusSettled })
+  const unavailable = emailPaylinkActionsBlocked(link.flavor)
+  const { uses, deps, error, retry } = useLinkVoucher(link, {
+    enabled: statusSettled && !unavailable,
+  })
   const withdrawal = useLinkWithdrawal(link)
   const [signup, setSignup] = useState(false)
   // Decided once, when signup starts: the claim that ends the ticket signup clears its stash, and
@@ -66,8 +77,8 @@ export function PaylinkVisitorScreen({
   }, [])
 
   useEffect(() => {
-    stashClaimLink(link.fragment)
-  }, [link.fragment])
+    if (!unavailable) stashClaimLink(link.fragment)
+  }, [link.fragment, unavailable])
 
   // Leaving the page (Close, back, another route) before the tag is claimed drops the ticket
   // intent; the link stays stashed for an ordinary claim. Once the ticket bought a registration
@@ -89,7 +100,7 @@ export function PaylinkVisitorScreen({
   const choosing = !tracking && (!signup || ticketSignup) && (!known || canCashOut || cashOut)
 
   const startSignup = () => {
-    if (offer === undefined) return
+    if (offer === undefined || unavailable) return
     fireEvent("paylink_visitor_chose", { choice: "account", ticket: Boolean(offer) })
     if (offer) {
       stashTicketSignup({
@@ -159,6 +170,37 @@ export function PaylinkVisitorScreen({
     return (
       <InvitationChrome>
         <div className="ww-invite__content ww-invite__content--landing">{summary}</div>
+      </InvitationChrome>
+    )
+  }
+
+  if (unavailable) {
+    return (
+      <InvitationChrome>
+        <div className="ww-invite__content ww-invite__content--landing">
+          {summary}
+          <p className="ww-paylink-summary__caption" role="status">
+            {EMAIL_PAYLINK_UNAVAILABLE_MESSAGE}
+          </p>
+          {signedIn ? (
+            <PrimaryGradientButton
+              title="Go to wallet"
+              buttonStyle="dark"
+              onClick={() => navigate("/", { replace: true })}
+            />
+          ) : (
+            <p className="ww-invite-modal-foot">
+              Already have an account?{" "}
+              <button
+                type="button"
+                className="zkm-btn-reset ww-invite__link"
+                onClick={() => navigate("/enter")}
+              >
+                Log in
+              </button>
+            </p>
+          )}
+        </div>
       </InvitationChrome>
     )
   }

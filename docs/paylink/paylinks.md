@@ -34,6 +34,16 @@ Flavours are keyed by `ContractName` (`DEFAULT_CONTRACTS.paylink{Direct,Email}`)
 > The email flavour relies on a zkJWT proof that can be [cached and reused](zkjwt-proof-caching.md),
 > reducing repeat-verification cost.
 
+### Web wallet availability
+
+The email flavor is fully supported by the contracts, the SDK and front-core, but the web wallet ships its product UI off. `packages/web-wallet/src/config/features.ts` holds the switch as a checked-in `false` (not a `VITE_` input, so no build environment re-enables it), and `packages/web-wallet/src/features/paylink/paylinkUiPolicy.ts` applies it. While it is off:
+
+- **Unavailable:** creating an email-locked link (the "Protect payment" controls), copying or sharing an email link from history, claiming an email link into the wallet (Home's prompt, including a cached zkJWT proof), claiming or cashing an email link out to Ethereum (registered and voucher rails, swap routes included), and starting an email-funded signup or redeeming its golden ticket. Every web entry point (`createSponsoredLink` with an email, `claimSponsoredLink`, `claimLinkToL1`, `cashOutLink`, both `obtainEmail*Proof` functions, `redeemGoldenTicketForLink`) refuses before any OAuth popup, proof-cache read, ticket redemption, account creation or transaction. An email link opened on `/link`, pasted, scanned, or resumed from a stash, an activation prompt or a pending registration shows an unavailable notice instead of a claim.
+- **Kept:** history rows and their status, recipient email, expiry and refund transaction; the stored link and fallback secret; claim reconciliation and rescan; submitted claims, burns and ticket registrations, which still reconcile and finalize with their progress visible; the sender's Cancel inside the refund window and Reclaim after the claim window (`creatorLinkActions.ts`), and migration recovery. A pending registration an email link was meant to fund keeps its reservation, terms and account binding; only the claim is withheld.
+- **Unchanged:** direct links (create, share, claim, signup, voucher and registered Ethereum exits, cancel and reclaim) and payment-request links. A direct link shared through an email app is still a direct link. Stored action names (`Pay To Email`, `Claim With Email`, `emailPaymentAction`, `payToEmailSecret`) are shared by both flavors and are not what the policy reads: it reads the decoded `paylinkType` or the normalized row `flavor`.
+
+Disabling recipient claims does not move the refund windows: between the refund window closing and the claim window expiring an unclaimed email escrow waits for expiry, then the sender reclaims it. Retained email behavior is exercised by unit tests that mock the switch; the shared E2E build takes no email opt-in.
+
 ## 2. Lifecycle
 
 ### Web withdrawals to Ethereum

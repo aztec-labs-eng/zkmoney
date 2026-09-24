@@ -23,10 +23,23 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     human: Number(s),
   }),
 }))
+/** The product switch, off as shipped; the stale-intent case flips it on to reach the controls. */
+const policy = vi.hoisted(() => ({ enabled: false }))
+vi.mock("../src/config/features", () => ({
+  get emailPaylinksEnabled() {
+    return policy.enabled
+  },
+}))
 vi.mock("@obsidion/web-ds", () => ({
-  ConfirmationSheetDetailRow: () => null,
+  ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: string }) => (
+    <div data-testid={`row-${label}`}>{value}</div>
+  ),
   GradientSpinner: () => null,
-  GradientToggle: () => null,
+  GradientToggle: ({ isOn, onChange }: { isOn: boolean; onChange: (on: boolean) => void }) => (
+    <button role="switch" aria-checked={isOn} onClick={() => onChange(!isOn)}>
+      toggle
+    </button>
+  ),
   Icon: () => null,
   PrimaryGradientButton: ({
     title,
@@ -51,8 +64,10 @@ const deps = {}
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => deps }))
 vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
 const showReportableError = vi.fn()
+const showErrorModal = vi.fn()
 vi.mock("../src/errors/errorModal", () => ({
   showReportableError: (...a: unknown[]) => showReportableError(...a),
+  showErrorModal: (...a: unknown[]) => showErrorModal(...a),
 }))
 const progress = { stage: vi.fn(), done: vi.fn(), fail: vi.fn(), cancel: vi.fn() }
 const trackCreateProgress = vi.fn((_summary: string) => progress)
@@ -94,6 +109,7 @@ describe("NewLinkScreen", () => {
   let root: Root
 
   beforeEach(async () => {
+    policy.enabled = false
     voucherAvailable.mockResolvedValue(true)
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     container = document.createElement("div")
@@ -294,5 +310,40 @@ describe("NewLinkScreen", () => {
     expect(showReportableError).toHaveBeenCalledWith(error, "paylink:create")
     await act(async () => root.render(null))
     expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
+  })
+
+  describe("email paylinks off", () => {
+    it("offers no protect controls, and creates a bearer link with no email", async () => {
+      await act(async () => setInput("25"))
+      await act(async () => button("Next")?.click())
+      expect(container.textContent).not.toContain("Protect payment")
+      expect(container.textContent).not.toContain("Require email to claim")
+      expect(container.querySelector('[role="switch"]')).toBeNull()
+      await act(async () => button("Confirm")?.click())
+      expect(container.querySelector('[data-testid="row-Validation"]')).toBeNull()
+      await act(async () => button("Create paylink")?.click())
+      expect(createSponsoredLink).toHaveBeenCalledOnce()
+      expect(createSponsoredLink.mock.calls[0]![3]).toMatchObject({ email: undefined })
+    })
+
+    it("refuses an email intent left behind rather than creating a bearer link", async () => {
+      policy.enabled = true
+      await act(async () => setInput("25"))
+      await act(async () => button("Next")?.click())
+      await act(async () => container.querySelector<HTMLButtonElement>('[role="switch"]')!.click())
+      await act(async () => setInput("friend@example.com"))
+      await act(async () => button("Confirm")?.click())
+      expect(container.querySelector('[data-testid="row-Validation"]')?.textContent).toBe(
+        "friend@example.com",
+      )
+      policy.enabled = false
+      await act(async () => button("Create paylink")?.click())
+      expect(createSponsoredLink).not.toHaveBeenCalled()
+      expect(trackCreateProgress).not.toHaveBeenCalled()
+      expect(showErrorModal).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Email paylinks are unavailable" }),
+      )
+      expect(button("Create paylink")).toBeDefined()
+    })
   })
 })

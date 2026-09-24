@@ -12,6 +12,7 @@ import { rowTimestamp, shortAddr } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { useUserFlowActive } from "../provingGate"
 import { formatClaimCountdown } from "./claimWindow"
+import { EMAIL_PAYLINK_UNAVAILABLE_MESSAGE, emailPaylinkActionsBlocked } from "./paylinkUiPolicy"
 import type { CreateStage, PaymentLink } from "./types"
 import type { EmailClaimStage } from "./emailClaim"
 
@@ -29,8 +30,10 @@ const BEAT_LABEL: Record<ClaimBeat, string> = {
 
 /**
  * Claim prompt for an inbound paylink, shown over Home (ULT-671 page 6). Direct flavor offers
- * Decline / Accept; email flavor offers Claim with Google (the zkJWT path). Declining only dismisses the prompt — the link stays claimable from its URL. The claim
- * itself runs through useClaimLinkFlow, which swaps this prompt for ClaimProvingModal.
+ * Decline / Accept; email flavor offers Claim with Google (the zkJWT path) while email paylinks
+ * are on, and only the unavailable notice with Close otherwise. Declining only dismisses the
+ * prompt — the link stays claimable from its URL. The claim itself runs through
+ * useClaimLinkFlow, which swaps this prompt for ClaimProvingModal.
  */
 export function ClaimLinkModal({
   link,
@@ -53,6 +56,7 @@ export function ClaimLinkModal({
 }) {
   const config = getConfig()
   const claimed = link.status === "claimed"
+  const unavailable = emailPaylinkActionsBlocked(link.flavor)
   const busy = useUserFlowActive()
   return (
     <Modal variant="create" label="Claim your payment" onClose={onClose}>
@@ -68,6 +72,8 @@ export function ClaimLinkModal({
             <span className="ww-claim-modal__sub">
               {claimed
                 ? "This link has been used: claimed, or cancelled by the sender. It can't be claimed again."
+                : unavailable
+                ? EMAIL_PAYLINK_UNAVAILABLE_MESSAGE
                 : link.flavor === "email"
                 ? `Confirm ${link.email ?? "your email"} to securely receive funds in your account`
                 : "Accept to receive funds in your account"}
@@ -96,7 +102,7 @@ export function ClaimLinkModal({
           )}
         </div>
 
-        {claimed ? (
+        {claimed || unavailable ? (
           <PrimaryGradientButton title="Go to wallet" buttonStyle="dark" onClick={onClose} />
         ) : claimableInSec != null ? (
           <div className="ww-claim-modal__actions">

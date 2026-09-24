@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, beforeAll } from "vite
 import { CLAIM_STASH_KEY } from "../src/features/paylink/claimStash"
 
 const FRAGMENT = "abc123"
+const EMAIL_FRAGMENT = "email123"
 const BAD_FRAGMENT = "not-a-link"
 
 const navigate = vi.fn()
@@ -33,7 +34,7 @@ const linkShape = (fragment: string, status = "unclaimed") => ({
   fragment,
   amount: "5",
   status,
-  flavor: "direct",
+  flavor: fragment === EMAIL_FRAGMENT ? "email" : "direct",
   createdAt: 0,
 })
 
@@ -54,13 +55,20 @@ vi.mock("../src/features/paylink/PaylinkVisitorScreen", () => ({
   PaylinkVisitorScreen: ({
     link,
     statusSettled,
+    signedIn,
   }: {
-    link: { status: string; amount?: string }
+    link: { status: string; amount?: string; flavor: string }
     statusSettled: boolean
+    signedIn?: boolean
   }) => {
     visitorStatus(link.status)
     return (
-      <div data-testid="visitor" data-settled={statusSettled}>
+      <div
+        data-testid="visitor"
+        data-settled={statusSettled}
+        data-flavor={link.flavor}
+        data-signed-in={String(Boolean(signedIn))}
+      >
         {link.amount}
       </div>
     )
@@ -133,6 +141,24 @@ describe("LinkViewScreen", () => {
     expect(viewLinkMock).not.toHaveBeenCalled()
     // The Home surface emits link_opened; a handoff mount stays silent.
     expect(emitLinkOpened).not.toHaveBeenCalled()
+  })
+
+  it("keeps an onboarded browser on the link page for an email link, with nothing stashed", async () => {
+    identity = { handle: "alice", address: "0x1" }
+    await render(EMAIL_FRAGMENT)
+    expect(navigate).not.toHaveBeenCalled()
+    expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBeNull()
+    expect(visitor()?.getAttribute("data-flavor")).toBe("email")
+    expect(visitor()?.getAttribute("data-signed-in")).toBe("true")
+    expect(container.textContent).not.toContain("malformed")
+  })
+
+  it("shows a visitor the same link page for an email link", async () => {
+    identity = null
+    await render(EMAIL_FRAGMENT)
+    expect(navigate).not.toHaveBeenCalled()
+    expect(visitor()?.getAttribute("data-flavor")).toBe("email")
+    expect(visitor()?.getAttribute("data-signed-in")).toBe("false")
   })
 
   it("keeps a fragment that does not decode on the malformed card", async () => {

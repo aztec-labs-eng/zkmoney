@@ -12,6 +12,10 @@
  * during the grace window, "Reclaim funds" once the claim window has closed (`creatorLinkActions.ts`).
  * The gate reads the refreshed status, so a link the refresh shows claimed offers neither, and stays
  * inert while that refresh is in flight.
+ *
+ * An email row while email paylinks are off keeps its details, status and recovery but loses the
+ * share section: the sheet says so in place of Copy / Share. The row's flavor decides, never its
+ * stored action names, which direct rows share.
  */
 import { useEffect, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
@@ -37,6 +41,10 @@ import {
   type CreatorLinkAction,
 } from "../../features/paylink/creatorLinkActions"
 import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
+import {
+  EMAIL_PAYLINK_SENDER_NOTICE,
+  emailPaylinkActionsBlocked,
+} from "../../features/paylink/paylinkUiPolicy"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
 import { recheckPaylinkClaim } from "../../features/notifications/PaylinkClaimMount"
 import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
@@ -184,6 +192,7 @@ export function TxDetailModal({
     : row.counterparty
 
   const isLink = !!(row.paylink && fragment && linkStatus)
+  const shareable = isLink && !emailPaylinkActionsBlocked(row.paylinkRow?.flavor)
   const nowSec = chainNow ?? Math.floor(Date.now() / 1000)
   const amountFace = row.amount.replace(/^[+-]/, "")
   const note = noteProp ?? row.note
@@ -250,10 +259,17 @@ export function TxDetailModal({
         <div className="ww-txd__notice ww-txd__notice--live" role="status">
           <Spinner size={14} />
           <span>
-            Your link is ready to share. The deposit behind it is still being proved in this tab.
+            {shareable
+              ? "Your link is ready to share. The deposit behind it is still being proved in this tab."
+              : "The deposit behind this link is still being proved in this tab."}{" "}
             Keep the tab open until the status reads sent, or the link will have nothing to pay out.
           </span>
         </div>
+      )}
+      {isLink && !shareable && (
+        <p className="ww-txd__notice" role="status">
+          {EMAIL_PAYLINK_SENDER_NOTICE}
+        </p>
       )}
 
       {isLink ? (
@@ -293,25 +309,27 @@ export function TxDetailModal({
 
       {isLink ? (
         <>
-          <div className="ww-txd__actions">
-            {canShare && phone && (
+          {shareable && (
+            <div className="ww-txd__actions">
+              {canShare && phone && (
+                <PrimaryGradientButton
+                  title="Share"
+                  buttonStyle="dark"
+                  leadingIcon="share"
+                  onClick={() => {
+                    void navigator
+                      .share({ text: `I sent you ${amountFace} on zk.money`, url: row.paylink! })
+                      .catch(() => {})
+                  }}
+                />
+              )}
               <PrimaryGradientButton
-                title="Share"
-                buttonStyle="dark"
-                leadingIcon="share"
-                onClick={() => {
-                  void navigator
-                    .share({ text: `I sent you ${amountFace} on zk.money`, url: row.paylink! })
-                    .catch(() => {})
-                }}
+                title={copied ? "Copied!" : "Copy paylink"}
+                leadingIcon={copied ? "check" : "file-copy"}
+                onClick={() => void copy(row.paylink!)}
               />
-            )}
-            <PrimaryGradientButton
-              title={copied ? "Copied!" : "Copy paylink"}
-              leadingIcon={copied ? "check" : "file-copy"}
-              onClick={() => void copy(row.paylink!)}
-            />
-          </div>
+            </div>
+          )}
           {recovery && fragment && row.paylinkRow && (
             <PrimaryGradientButton
               title={recovery === "reclaim" ? "Reclaim funds" : "Cancel paylink"}

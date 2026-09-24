@@ -38,6 +38,8 @@ import {
 } from "./claimWindow"
 import { clearClaimStash } from "./claimStash"
 import { obtainEmailClaimProof } from "./emailClaim"
+import { EmailPaylinkUnavailableModal } from "./EmailPaylinkUnavailableModal"
+import { emailPaylinkActionsBlocked } from "./paylinkUiPolicy"
 import { GoogleSignInCancelled } from "./googleAuth"
 import { watchLink } from "./linkStatus"
 import { paylinkSignupQuote } from "./paylinkSignupQuote"
@@ -77,6 +79,11 @@ export interface ClaimLinkFlow {
  * published or whose burn already went out shows the review with the reason and no claim: the
  * link is still that signup's, never an ordinary claim, until the signup is renewed, published or
  * abandoned.
+ *
+ * An email link while email paylinks are off prompts with the unavailable notice instead, whether
+ * it came from the stash or an activation surface: no Google step, no cached proof, no claim of
+ * either kind. Closing an ordinary prompt drops that link's stash; closing a signup's keeps it,
+ * and a burn that already went out keeps its progress review.
  */
 
 /** Fragments with a claim in flight. Module-level so a claim outlives the mount that started it. */
@@ -258,8 +265,10 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     )
   }, [statusDeps, fragment])
 
+  const unavailable = link !== null && emailPaylinkActionsBlocked(link.flavor)
   const claim = () => {
     if (!fragment || !link || running.has(fragment) || claimableInSec != null || timingPending) return
+    if (unavailable) return
     if (continuation) {
       const live = readContinuation()
       if (live?.activation.state !== "ready") {
@@ -351,6 +360,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     onStage: (stage: WithdrawStage) => void,
   ): Promise<void> => {
     if (!fragment || !link || running.has(fragment)) return Promise.resolve()
+    if (unavailable) return Promise.reject(new Error("This link is not currently claimable"))
     if (link.status !== "unclaimed" || claimableInSec != null || timingPending) {
       return Promise.reject(new Error("This link is not currently claimable"))
     }
@@ -396,8 +406,18 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     navigate(`/claim/${continuation.record.tag}`)
   }
 
+  // A signup whose burn already went out keeps its progress review below; every other blocked
+  // email claim stops here.
+  const blockedPrompt = unavailable && !claiming && continuation?.activation.state !== "submitted"
   const modal =
-    !fragment || !link ? null : l1Open ? (
+    !fragment || !link ? null : blockedPrompt ? (
+      <EmailPaylinkUnavailableModal
+        link={link}
+        registrationTag={continuation?.record.tag}
+        onCheckRegistration={continuation ? registrationPage : undefined}
+        onClose={continuation ? onDone : dismiss}
+      />
+    ) : l1Open ? (
       <ClaimToL1Modal
         link={link}
         ready={!!claimDeps}

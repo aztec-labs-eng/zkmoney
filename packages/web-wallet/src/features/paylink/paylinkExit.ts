@@ -43,6 +43,7 @@ import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
 import { linkIdentity } from "./linkIdentity"
+import { fragmentRefusal } from "./paylinkUiPolicy"
 import { historicTeeSigner } from "../migration/historicTokenContext"
 import { runUserFlow } from "../provingGate"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
@@ -130,6 +131,8 @@ export function cashOutLink(
 ): Promise<WithdrawalRecord> {
   const live = inFlight.get(fragment)
   if (live) return live
+  const refusal = fragmentRefusal(fragment)
+  if (refusal) return Promise.reject(refusal)
   const run = runUserFlow(() =>
     cashOutLinkFlow(deps, fragment, recipient, onStage, receiveAsset, quote, zkProof, swap),
   ).finally(() => inFlight.delete(fragment))

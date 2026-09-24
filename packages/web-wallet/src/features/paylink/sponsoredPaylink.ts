@@ -89,6 +89,11 @@ import {
   noteSubscribed,
 } from "../onboarding/claimSponsorship"
 import { latestChainSeconds } from "./chainTime"
+import {
+  emailPaylinkActionsBlocked,
+  EmailPaylinkUnavailableError,
+  fragmentRefusal,
+} from "./paylinkUiPolicy"
 import { canCancelAt } from "./claimWindow"
 import { RAIL_REGISTERED, RAIL_VOUCHER } from "../onboarding/rails"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
@@ -520,6 +525,9 @@ export function createSponsoredLink(
   onStage?: (stage: CreateStage) => void,
   opts: CreateLinkOptions = {},
 ): Promise<CreatedLink> {
+  if (opts.email && emailPaylinkActionsBlocked("email")) {
+    return Promise.reject(new EmailPaylinkUnavailableError())
+  }
   return runUserFlow(() => createSponsoredLinkFlow(deps, amountDisplay, onStage, opts))
 }
 
@@ -665,6 +673,8 @@ export function claimSponsoredLink(
   zkProof?: { vkey: string[]; proof: string[]; public_inputs: string[] },
   opts?: ClaimSponsoredLinkOptions,
 ): Promise<string> {
+  const refusal = fragmentRefusal(fragment)
+  if (refusal) return Promise.reject(refusal)
   return runUserFlow(() => claimSponsoredLinkFlow(deps, fragment, onStage, zkProof, opts))
 }
 
@@ -1044,6 +1054,8 @@ export function claimLinkToL1(
 ): Promise<WithdrawalRecord> {
   const live = inFlightL1Claims.get(fragment)
   if (live) return live
+  const refusal = fragmentRefusal(fragment)
+  if (refusal) return Promise.reject(refusal)
   const run = runUserFlow(() =>
     claimLinkToL1Flow(
       deps,

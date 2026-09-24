@@ -3,6 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 
+/** Test-only: the retained email proof path runs with the product switch flipped on. */
+const policy = vi.hoisted(() => ({ enabled: true }))
+vi.mock("../src/config/env", () => ({ getConfig: () => ({ googleClientId: "google-client" }) }))
+vi.mock("../src/config/features", () => ({
+  get emailPaylinksEnabled() {
+    return policy.enabled
+  },
+}))
 const mocks = vi.hoisted(() => ({
   login: vi.fn(),
   generate: vi.fn(),
@@ -14,7 +22,6 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock("../src/features/paylink/googleAuth", () => ({ signInWithGoogleIdToken: mocks.login }))
 vi.mock("../src/features/paylink/zkJwtProver", () => ({ WebZkJwtProver: class {} }))
-vi.mock("../src/config/env", () => ({ getConfig: () => ({ googleClientId: "google-client" }) }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: mocks.auth }))
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 vi.mock("../src/platform/storage/MskWebCryptoProvider", () => ({ MskWebCryptoProvider: class {} }))
@@ -152,5 +159,18 @@ describe("email withdrawal verification", () => {
     await expect(obtainEmailL1Proof(caller, params, vi.fn(), () => true)).rejects.toThrow(
       "Prover failed",
     )
+  })
+
+  it("refuses before the popup while email paylinks are off", async () => {
+    policy.enabled = false
+    try {
+      await expect(obtainEmailL1Proof(caller, params, vi.fn(), () => true)).rejects.toThrow(
+        "Email paylinks are unavailable in this wallet.",
+      )
+      expect(mocks.login).not.toHaveBeenCalled()
+      expect(mocks.generate).not.toHaveBeenCalled()
+    } finally {
+      policy.enabled = true
+    }
   })
 })

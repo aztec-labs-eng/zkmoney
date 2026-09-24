@@ -35,6 +35,8 @@ const link = () => ({
   rollupVersion: 1,
 })
 const linkParams = link()
+/** What the fragment decodes to; a test swaps in the email flavor. */
+let decoded: Omit<ReturnType<typeof link>, "paylinkType"> & { paylinkType: string } = linkParams
 // The escrow note the burn spends; the link itself carries no amount.
 let escrowAmount = parseUnits("120", 18)
 
@@ -90,7 +92,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   PaylinkService: class {
     claimSponsoredPaylinkToL1 = claimToL1
   },
-  decodePaylinkInline: () => linkParams,
+  decodePaylinkInline: () => decoded,
   readPaylinkEscrowNote: async () => ({
     amount: escrowAmount,
     tokenAddress: { toString: () => SWAP_TUPLE.l2Token },
@@ -134,8 +136,20 @@ describe("claimLinkToL1", () => {
     await getWithdrawalStore().clearAll()
     mockTuple.mockReturnValue({ ...PORTAL_ONLY })
     escrowAmount = parseUnits("120", 18)
+    decoded = linkParams
     claimToL1.mockClear()
     publishedBurn.mockResolvedValue(undefined)
+  })
+
+  it("refuses an email link before any screening, record or burn while email paylinks are off", async () => {
+    decoded = { ...link(), paylinkType: DEFAULT_CONTRACTS.paylinkEmail }
+    const screen = vi.fn(async () => ({ compliant: true }))
+    await expect(
+      claimLinkToL1(deps(), "frag-email", RECIPIENT, { screen } as never, vi.fn()),
+    ).rejects.toThrow("Email paylinks are unavailable in this wallet.")
+    expect(screen).not.toHaveBeenCalled()
+    expect(claimToL1).not.toHaveBeenCalled()
+    expect(getWithdrawalStore().list()).toHaveLength(0)
   })
 
   it("burns straight to the recipient with no swap fields on the direct route", async () => {

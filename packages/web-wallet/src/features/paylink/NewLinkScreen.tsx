@@ -12,7 +12,7 @@ import {
   PrimaryGradientButton,
   TextField,
 } from "@obsidion/web-ds"
-import { showReportableError } from "../../errors/errorModal"
+import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { SendScreen } from "../contacts/SendScreen"
 import { PayWorking } from "../contacts/PayWorking"
@@ -30,7 +30,11 @@ import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
 import { useBack, useProvingOutcome } from "../../ui/hooks"
 import { useUserFlowActive } from "../provingGate"
 import { amountError, decimalInput, floorToCents, parseAmount, usd } from "../../ui/format"
-import { emailLockedLinksEnabled } from "../../config/features"
+import {
+  EMAIL_PAYLINK_UNAVAILABLE_TITLE,
+  EmailPaylinkUnavailableError,
+  emailPaylinkUiEnabled,
+} from "./paylinkUiPolicy"
 
 type Phase = "amount" | "options" | "confirm" | "working"
 
@@ -39,6 +43,8 @@ const MIN_AMOUNT = 1
 
 /**
  * Create a payment link as a modal over Send: amount → expiry/protect → review → passkey → share.
+ * The protect (email lock) controls render only while email paylinks are on; an email intent that
+ * reaches review or create while they are off is refused, never quietly created as a bearer link.
  * Sponsored, so the fee row reads free. The link exists
  * before the passkey prompt, so the modal leaves as the ceremony ends: the link's own detail sheet
  * opens over Activity with the URL ready to copy, and the deposit proves behind it as a
@@ -99,6 +105,15 @@ export function NewLinkScreen() {
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail) &&
     new TextEncoder().encode(trimmedEmail).length <= 64
   const emailLocked = protectEnabled && !!trimmedEmail
+  const emailOffered = emailPaylinkUiEnabled()
+  const emailRefused = () => emailLocked && !emailPaylinkUiEnabled()
+  const refuseEmail = () => {
+    showErrorModal({
+      title: EMAIL_PAYLINK_UNAVAILABLE_TITLE,
+      message: new EmailPaylinkUnavailableError().message,
+      context: "paylink:create",
+    })
+  }
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount, and
   // parked deposits are spendable here without ever reaching `assets` (create redeems them itself).
   // Past those, a $0 account blocks too — the escrow it can't fund reverts a minute into proving,
@@ -127,11 +142,13 @@ export function NewLinkScreen() {
 
   // Input complete (amount + options), review sheet next — email_locked is decided by here.
   const toConfirm = () => {
+    if (emailRefused()) return refuseEmail()
     fireEvent("paylink_create_amount_confirmed", { email_locked: emailLocked })
     setPhase("confirm")
   }
 
   const create = async () => {
+    if (emailRefused()) return refuseEmail()
     fireEvent("paylink_create_submitted", { email_locked: emailLocked })
     if (failedOnce) fireEvent("retry_clicked", { flow: "paylink-create" })
     outcome.start("building")
@@ -313,7 +330,7 @@ export function NewLinkScreen() {
                     <Icon name="chevron-down" size={16} color="var(--text-primary)" />
                   </span>
                 </label>
-                {emailLockedLinksEnabled && (
+                {emailOffered && (
                   <div className="zkm-field">
                     <span className="zkm-field__label" title="Only the owner of this email can claim">
                       Protect payment

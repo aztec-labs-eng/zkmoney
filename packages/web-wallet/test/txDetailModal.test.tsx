@@ -24,6 +24,12 @@ vi.mock("../src/lib/explorer", () => ({
 }))
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({ viewLink: vi.fn() }))
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => undefined }))
+/** Chain seconds the recovery gate reads; fixed so a row's windows read the same every run. */
+const NOW_SEC = 1_800_000_000
+vi.mock("../src/features/paylink/chainTime", () => ({ usePolledChainSeconds: () => NOW_SEC }))
+vi.mock("../src/features/notifications/PaylinkClaimMount", () => ({
+  recheckPaylinkClaim: async () => undefined,
+}))
 vi.mock("react-router-dom", () => ({
   useNavigate: () => h.navigate,
   useLocation: () => ({ pathname: h.pathname }),
@@ -198,6 +204,67 @@ describe("TxDetailModal", () => {
     expect(value("Status")).toBe("Sending")
     expect(links()).toEqual([])
     expect(seeAll()).toBeNull()
+  })
+
+  /** A settled creator row past its claim window, refund material intact: Reclaim is on offer. */
+  const expiredCreatorRow = (flavor: "direct" | "email", to?: string): ActivityRowView => ({
+    ...plain,
+    id: "row-link",
+    counterparty: "Sent via paylink",
+    amount: "-$12.00",
+    paylink: "https://wallet/link#frag",
+    paylinkStatus: "expired",
+    paylinkRow: {
+      action: "Pay To Email",
+      emailPaymentAction: "Pay To Email",
+      flavor,
+      status: "success",
+      timestamp: NOW_SEC * 1000,
+      txHash: HASH,
+      paylink: "https://wallet/link#frag",
+      payToEmailSecret: `0x${"44".repeat(32)}`,
+      fallbackSecret: `0x${"55".repeat(32)}`,
+      fromClaimable: 0,
+      untilClaimable: NOW_SEC - 86_400,
+      refundableUntil: NOW_SEC - 86_400,
+      ...(to ? { to } : {}),
+    } as never,
+  })
+
+  it("an email creator row keeps its details, status and reclaim, and loses the share section", async () => {
+    await show(
+      <TxDetailModal row={expiredCreatorRow("email", "friend@example.com")} onClose={vi.fn()} />,
+    )
+    expect(container.textContent).not.toContain("Copy paylink")
+    expect(container.textContent).not.toContain("Share")
+    expect(container.textContent).toContain(
+      "Email sharing and claims are unavailable. You can cancel or reclaim these funds when this link's refund window allows.",
+    )
+    expect(value("Validation")).toBe("friend@example.com")
+    expect(value("Link expiry")).toBe("Expired")
+    expect(container.querySelector("[data-testid='status-badge']")?.textContent).toBe("Expired")
+    expect(container.textContent).toContain("Reclaim funds")
+  })
+
+  it("a direct row under the legacy email-named action still shares", async () => {
+    await show(<TxDetailModal row={expiredCreatorRow("direct")} onClose={vi.fn()} />)
+    expect(container.textContent).toContain("Copy paylink")
+    expect(container.textContent).not.toContain("Email sharing and claims are unavailable")
+    expect(container.textContent).toContain("Reclaim funds")
+  })
+
+  it("a pending email creator row says the proof still runs here without calling the link shareable", async () => {
+    const pendingEmail: ActivityRowView = {
+      ...expiredCreatorRow("email", "friend@example.com"),
+      status: "pending",
+      txHash: undefined,
+      paylinkStatus: "awaitingClaim",
+    }
+    await show(<TxDetailModal row={pendingEmail} onClose={vi.fn()} />)
+    const live = container.querySelector(".ww-txd__notice--live")
+    expect(live?.textContent).toContain("Keep the tab open")
+    expect(live?.textContent).not.toContain("ready to share")
+    expect(container.textContent).not.toContain("Copy paylink")
   })
 
   it("pending creator paylink: the link is copyable and the sheet says the proof still runs here", async () => {

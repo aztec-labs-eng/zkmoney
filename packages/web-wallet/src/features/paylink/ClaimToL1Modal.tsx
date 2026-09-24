@@ -39,6 +39,7 @@ import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { PaymentLink } from "./types"
 import { emailL1Caller, obtainEmailL1Proof, type EmailClaimStage } from "./emailClaim"
+import { EMAIL_PAYLINK_UNAVAILABLE_MESSAGE, emailPaylinkActionsBlocked } from "./paylinkUiPolicy"
 
 /** What the caller needs to run `claimLinkToL1` once the user confirms. */
 export interface ClaimToL1Choice {
@@ -65,6 +66,9 @@ export interface ClaimToL1Choice {
  * a swap route that is the escrow, whose address the plan fixes. So the swap leg is planned here,
  * before the Google popup, once per address and asset, and the burn pays the fee that plan was
  * quoted on. The binding is hashed ahead of the click too: the popup must open before any await.
+ *
+ * An email link while email paylinks are off mounts no form: the sheet carries the unavailable
+ * notice and Close, and verify / confirm refuse even if reached.
  */
 export function ClaimToL1Modal({
   link,
@@ -125,6 +129,7 @@ export function ClaimToL1Modal({
   }>()
   const [emailCaller, setEmailCaller] = useState<{ payee: Address; caller: Fr }>()
   const isEmail = link.flavor === "email"
+  const unavailable = emailPaylinkActionsBlocked(link.flavor)
   const valid = isAddress(recipient)
   const { screener, verdict, cleared, rescreen } = useScreenedAddress(
     valid ? getAddress(recipient) : null,
@@ -151,6 +156,7 @@ export function ClaimToL1Modal({
 
   const verifyEmail = async () => {
     if (
+      unavailable ||
       !caller ||
       !ready ||
       !confirmable ||
@@ -237,7 +243,7 @@ export function ClaimToL1Modal({
 
   // Who the burn pays: the recipient, or the planned escrow on a swap route.
   const emailPayee =
-    isEmail && valid
+    isEmail && !unavailable && valid
       ? swapLeg?.leg.plan.escrow ?? (receiveOption.direct ? getAddress(recipient) : undefined)
       : undefined
   const caller = emailCaller && emailCaller.payee === emailPayee ? emailCaller.caller : undefined
@@ -262,8 +268,8 @@ export function ClaimToL1Modal({
   // A failed plan stays failed until the address or asset changes: re-planning on every quote
   // refresh would loop on a persistent error.
   useEffect(() => {
-    if (!isEmail || receiveOption.direct || !ready || !valid || !cleared || planned.current) return
-    if (!swapCommit || belowSwapFloor || amountAtomic === undefined) return
+    if (!isEmail || unavailable || receiveOption.direct || !ready || !valid || !cleared) return
+    if (planned.current || !swapCommit || belowSwapFloor || amountAtomic === undefined) return
     planned.current = true
     const owned = planningAttempt.current
     const commit = swapCommit
@@ -278,6 +284,7 @@ export function ClaimToL1Modal({
       })
   }, [
     isEmail,
+    unavailable,
     receiveOption.direct,
     ready,
     valid,
@@ -313,6 +320,7 @@ export function ClaimToL1Modal({
 
   const run = async () => {
     if (
+      unavailable ||
       !ready ||
       belowSwapFloor ||
       !confirmable ||
@@ -491,6 +499,36 @@ export function ClaimToL1Modal({
       )}
     </div>
   )
+
+  if (unavailable) {
+    return (
+      <Modal
+        variant="bare"
+        label="Claim to an Ethereum wallet"
+        className="ww-deposit-warning ww-fund"
+        onClose={dismiss}
+      >
+        <div className="ww-deposit-warning__close">
+          <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
+        </div>
+        <span className="ww-deposit__connect-icon">
+          <Icon name="coins" size={24} color="#fff" />
+        </span>
+        <GradientText size={24} weight={700}>
+          Claim to an Ethereum wallet
+        </GradientText>
+        <p className="ww-claim-l1__caption" role="status">
+          {EMAIL_PAYLINK_UNAVAILABLE_MESSAGE}
+        </p>
+        <PrimaryGradientButton
+          title="Close"
+          buttonStyle="dark"
+          onClick={dismiss}
+          style={{ width: "100%", height: 48 }}
+        />
+      </Modal>
+    )
+  }
 
   return (
     <Modal

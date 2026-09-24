@@ -28,6 +28,10 @@ import {
 import { REGISTRATIONS_PAUSED_NOTICE } from "./onboardingErrorCopy"
 import { useDepositWatch } from "./useDepositWatch"
 import { openClaimPrompt } from "../paylink/claimPrompt"
+import {
+  EMAIL_PAYLINK_UNAVAILABLE_MESSAGE,
+  fragmentActionsBlocked,
+} from "../paylink/paylinkUiPolicy"
 import { paylinkSignupQuote } from "../paylink/paylinkSignupQuote"
 import { ticketActivation } from "../paylink/ticketContinuation"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
@@ -156,7 +160,9 @@ export function RegistrationDepositPrompt() {
   // burn in flight, or a way back to its link or renewal, never an external deposit ask.
   const ticket = ticketActivation(record, terms, getWithdrawalStore().list(), nowMs)
   if (ticket) {
-    const ready = ticket.state === "ready"
+    // A bound email link the wallet no longer claims: the reservation stays, the claim does not open.
+    const unavailable = ticket.state === "ready" && fragmentActionsBlocked(ticket.stash.fragment)
+    const ready = ticket.state === "ready" && !unavailable
     const quote =
       ticket.state === "ready" && fpcCut !== undefined
         ? paylinkSignupQuote({
@@ -167,12 +173,12 @@ export function RegistrationDepositPrompt() {
           })
         : undefined
     const claimNow = () => {
-      if (ticket.state !== "ready") return
+      if (!ready || ticket.state !== "ready") return
       openClaimPrompt(ticket.stash.fragment)
       closeActivationPrompt(record)
       if (pathname !== "/") navigate("/")
     }
-    const ticketNote =
+    const stateNote =
       ticket.state === "submitted"
         ? `Payment claimed. @${record.tag} registers once the network sweeps the deposit. Nothing to send.`
         : ticket.state === "blocked"
@@ -184,6 +190,7 @@ export function RegistrationDepositPrompt() {
         : ticket.state === "missing_link"
         ? "The payment link that funds this name is not open here. Open the link you were sent again to claim it."
         : undefined
+    const ticketNote = unavailable ? EMAIL_PAYLINK_UNAVAILABLE_MESSAGE : stateNote
     return (
       <RegistrationSheet
         variant="wallet"
@@ -216,7 +223,8 @@ export function RegistrationDepositPrompt() {
                 onClick={claimNow}
               />
             )}
-            {(ticket.state === "blocked" ||
+            {(unavailable ||
+              ticket.state === "blocked" ||
               ticket.state === "renew" ||
               ticket.state === "unpublished" ||
               ticket.state === "missing_link") && (

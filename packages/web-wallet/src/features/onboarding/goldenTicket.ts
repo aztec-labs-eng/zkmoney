@@ -19,6 +19,7 @@ import {
   type AccountServiceClient,
 } from "@obsidion/front-core"
 import { proveGoldenTicketInBrowser } from "../paylink/goldenTicketProver"
+import { assertFragmentActionAllowed } from "../paylink/paylinkUiPolicy"
 
 export type GoldenTicketOutcome =
   | "created"
@@ -51,6 +52,7 @@ export async function redeemGoldenTicketForLink(args: {
     advertised: RegistrationSchedule | undefined,
   ) => Promise<boolean> | boolean
 }): Promise<GoldenTicketRedeemed> {
+  assertFragmentActionAllowed(args.fragment)
   const info = await args.accountService.domainInfo()
   if (!info.goldenTicket) return { status: "unavailable" }
   const threshold = BigInt(info.goldenTicket.threshold)

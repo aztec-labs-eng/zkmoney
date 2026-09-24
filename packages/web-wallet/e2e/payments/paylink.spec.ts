@@ -3,7 +3,6 @@ import { expect, test, type Page } from "@playwright/test"
 import { mineBlocks, warpChainBy } from "../support/chain"
 import {
   addVirtualAuthenticator,
-  unlockIfLocked,
   FLOW_TIMEOUT,
   forwardBrowserProblems,
   raceErrorModal,
@@ -18,17 +17,15 @@ import { hasCachedNameClaim, onboard } from "../support/onboarding"
 // deposit on a counterfactual escrow, single sim, in-browser proof) and CANCELS it inside its
 // grace window (sponsored, sender-authorized refund) → creates a second direct link, which the
 // creator and a separately onboarded recipient both open into Home's claim modal; the recipient
-// waits out the grace and claims (sponsored claim(recipient), recipient-authorized) → creates an
-// EMAIL-locked link on the same rail (escrow bound to the recipient email's hash; the modal offers
-// the Google claim, which the e2e build cannot run) → waits out the e2e-shortened email claim
-// window and RECLAIMS the escrow from its detail sheet (sponsored, sender-authorized refund).
+// waits out the grace and claims (sponsored claim(recipient), recipient-authorized). The link
+// options offer no email lock: email paylinks are off in every build, and the creator's
+// post-expiry reclaim (which only the e2e-shortened email window made reachable) is covered by
+// the unit suites over the recovery sheet and front-core's refund eligibility.
 // Requires the mock enclave
 // registered (--with-enclave). Reaching "Claimed" proves both sponsored TEE txs mined and the
 // escrow paid.
-// Mirror VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS / VITE_E2E_PAYLINK_GRACE_SECONDS in
-// playwright.config.ts — the windows the e2e build bakes in so the creator's grace cancel and
-// post-expiry reclaim are both reachable inside a test.
-const EMAIL_CLAIM_WINDOW_SECONDS = 1200
+// Mirror VITE_E2E_PAYLINK_GRACE_SECONDS in @obsidion/e2e-harness/build-env — the grace the e2e
+// build bakes in so the creator's cancel is reachable inside a test.
 const GRACE_SECONDS = 600
 // The wallet holds Accept back this long past the grace so a PXE trailing the tip cannot prove early.
 const CLAIM_MARGIN_SECONDS = 30
@@ -134,54 +131,14 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   await raceErrorModal(recipient, "Received")
   await recipientContext.close()
 
-  // ── Email-locked create on the same sponsored rail. The escrow binds the
-  // recipient email's hash + the zkJWT vkey + the OidcKeyRegistry.
+  // ── The link options carry no email lock: expiry is the only choice past the amount.
   await goHome(page)
   await page.getByRole("button", { name: "Create payment link" }).click()
   await page.getByLabel("Amount", { exact: true }).fill("3")
   await page.getByRole("button", { name: "Next" }).click()
-  await page.getByRole("switch").click()
-  await page.getByPlaceholder("recipient@example.com").fill("friend@example.com")
-  await page.getByRole("button", { name: "Confirm" }).click()
-  await expect(page.getByText("Validation")).toBeVisible()
-  await expect(page.getByText("friend@example.com")).toBeVisible()
-  await expect(page.getByTestId("paylink-create")).toBeEnabled({
-    timeout: 180_000,
-  })
-  await page.getByTestId("paylink-create").click()
-  await raceErrorModal(page, "Date created")
-  await raceErrorModal(page, "Paylink created")
-
-  const emailLinkUrl = await copyLink(page)
-  await mineBlocks(PXE_NOTE_LAG_BLOCKS)
-
-  // View: the creator lands on Home's email claim modal; flavor decodes from the fragment alone.
-  // Past the grace it offers the Google claim, which the e2e build (no Google client) cannot run.
-  await warpChainBy(GRACE_SECONDS + CLAIM_MARGIN_SECONDS + 5)
-  await openLink(page, emailLinkUrl)
-  const emailModal = claimModal(page)
-  await expect(emailModal.getByText("$3", { exact: true })).toBeVisible({ timeout: 30_000 })
-  await expect(emailModal.getByText("Unclaimed", { exact: true })).toBeVisible({ timeout: 60_000 })
-  await expect(emailModal.getByRole("button", { name: "Claim with Google" })).toBeVisible({
-    timeout: 60_000,
-  })
-  await emailModal.getByRole("button", { name: "Close" }).click()
-  await expect(emailModal).toHaveCount(0)
-
-  // ── Drive the expiry by warping the chain exactly past the window, rather than mining blocks
-  // and depending on how much clock each one happens to carry.
-  await warpChainBy(EMAIL_CLAIM_WINDOW_SECONDS * 2)
-  // ── Reclaim from the link's own detail sheet: reload (the cached key reopens the wallet), open
-  // the newest feed row, and reclaim the escrow — a ClaimFPC-sponsored, sender-authorized
-  // expired-branch refund.
-  await page.reload()
-  const details = page.getByRole("button", { name: "Open transaction details" }).first()
-  await unlockIfLocked(page, details)
-  await details.click({ timeout: 120_000 })
-  await page.getByRole("button", { name: "Reclaim funds" }).click({ timeout: 120_000 })
-  await expect(page.getByText("Reclaim these funds")).toBeVisible()
-  await page.getByRole("button", { name: "Reclaim funds" }).click()
-  await raceErrorModal(page, "Funds reclaimed")
+  await expect(page.getByText("Link expiry")).toBeVisible()
+  await expect(page.getByRole("switch")).toHaveCount(0)
+  await expect(page.getByText("Protect payment")).toHaveCount(0)
 })
 
 /** Home's claim prompt; the feed behind it carries the same badges, so assertions scope here. */

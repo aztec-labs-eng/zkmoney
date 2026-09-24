@@ -201,6 +201,20 @@ vi.mock("../src/features/identity/ceremonyGate", async (importOriginal) => ({
 }))
 // The DS drags in liquid-glass optics jsdom can't render; these tests are about surface + wiring.
 // Fake fragments never decode; the binding only needs a stable name for one.
+/** The product switch, off as shipped; the retained email ticket cases flip it on explicitly. */
+const policy = vi.hoisted(() => ({ enabled: false }))
+vi.mock("../src/config/features", () => ({
+  get emailPaylinksEnabled() {
+    return policy.enabled
+  },
+}))
+// Fixture fragments are opaque strings: the policy reads a link's flavor off its name here.
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+  decodePaylinkInline: (fragment: string) => ({
+    paylinkType: fragment.includes("email") ? "paylinkEmail" : "paylinkDirect",
+  }),
+}))
 vi.mock("../src/features/paylink/linkIdentity", () => ({
   linkIdentity: (fragment: string) => `id:${fragment}`,
 }))
@@ -683,6 +697,7 @@ beforeEach(async () => {
   h.claimSponsoredLink.mockResolvedValue("0xclaim")
   h.viewLink.mockResolvedValue({ flavor: "direct" })
   h.obtainEmailClaimProof.mockResolvedValue({ vkey: [], proof: [], public_inputs: [] })
+  policy.enabled = false
   h.paylinkDeps = { wallet: true }
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -4525,6 +4540,7 @@ describe("deposit terms step — before any passkey prompt", () => {
     })
 
     it("proves a stashed email link using its resolved commitment before claiming", async () => {
+      policy.enabled = true
       ticketStash({ fragment: "reduced-email-frag" })
       h.viewLink.mockResolvedValue({
         flavor: "email",
@@ -4549,6 +4565,7 @@ describe("deposit terms step — before any passkey prompt", () => {
     })
 
     it("keeps the stashed email link on the review when ownership verification fails", async () => {
+      policy.enabled = true
       ticketStash({ fragment: "reduced-email-frag" })
       h.viewLink.mockResolvedValue({ flavor: "email", commitment: "0x123" })
       h.obtainEmailClaimProof.mockRejectedValueOnce(new Error("email ownership was not proved"))
@@ -4559,6 +4576,51 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe("reduced-email-frag")
       expect(container.textContent).toContain("email ownership was not proved")
       expect(button("Claim")).toBeTruthy()
+    })
+
+    it("refuses an email ticket before any passkey or account work while email paylinks are off", async () => {
+      ticketStash({ fragment: "reduced-email-frag" })
+      pendingClaim(TICKET_CLAIM)
+      await walkToPasskey()
+      expect(container.textContent).toContain("Email paylinks are unavailable in this wallet.")
+      expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
+      expect(h.createAccount).not.toHaveBeenCalled()
+      expect(h.claimTag).not.toHaveBeenCalled()
+      expect(h.claimSponsoredLink).not.toHaveBeenCalled()
+      expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe("reduced-email-frag")
+    })
+
+    it("a pending registration bound to an email link keeps its reservation and offers no claim while email paylinks are off", async () => {
+      screenProps = {}
+      await seedRecord()
+      saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "taga",
+        deadline: Math.floor(Date.now() / 1000) + 7200,
+        fee: (ONE / 2n).toString(),
+        minDeposit: "0",
+        feeWaived: true,
+        paylinkFunded: true,
+        paylinkId: "id:email-frag",
+      })
+      ticketStash({ fragment: "email-frag", amount: 20n * ONE })
+      await render("/claim")
+      await settleReads()
+      expect(container.textContent).toContain(
+        "Email paylinks are unavailable. This link cannot be claimed in this wallet. Contact the sender.",
+      )
+      expect(button("Claim your payment")).toBeUndefined()
+      // Never converted to a deposit-funded signup: no address, no L1 ask.
+      expect(container.textContent).not.toContain("Send 15 DAI")
+      expect(button("Enter now, deposit later")).toBeUndefined()
+      expect(button("Log out")).toBeTruthy()
+      expect(h.claimSponsoredLink).not.toHaveBeenCalled()
+      expect(h.obtainEmailClaimProof).not.toHaveBeenCalled()
+      expect(loadRegistrationTerms(ACCOUNT, "taga")).toMatchObject({
+        paylinkFunded: true,
+        paylinkId: "id:email-frag",
+      })
+      expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe("email-frag")
     })
 
     it("holds the passkey step until the SIPA broadcast lands, then reviews the claim", async () => {
