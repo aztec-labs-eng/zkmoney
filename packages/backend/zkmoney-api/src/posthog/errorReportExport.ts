@@ -64,6 +64,7 @@ const contexts = new Set([
 const titles = new Set([
   "Unexpected error",
   "Finalization failed",
+  "Claim failed",
   "Couldn't verify your waitlist status",
   "PXE failed to start",
   "Sweep failed",
