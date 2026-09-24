@@ -181,8 +181,7 @@ export async function reportButtonServer() {
       const deadline = Date.now() + reportWorkerTickMs * 2
       while (Date.now() < deadline) {
         const match = reportExports().find(
-          (event) =>
-            event.environment === environment && event.properties.report_id === reportUuid,
+          (event) => event.environment === environment && event.properties.report_id === reportUuid,
         )
         if (match) return match
         await sleep(100)
