@@ -100,6 +100,19 @@ The Postgres suite models the administrator as a `NOSUPERUSER CREATEROLE` databa
 
 Running the provisioner against staging or production, storing the reader credential, and opening the network path are operational steps outside this contract.
 
+### Reader password handling
+
+The provisioner never sends the reader password to PostgreSQL. `ALTER ROLE ... PASSWORD` with a plain password would put the password into the SQL text, which the server can write to its log (see the Notes in PostgreSQL's `ALTER ROLE` documentation). The script instead derives a SCRAM-SHA-256 verifier in Python from `CLOUD_CONSOLE_READER_PASSWORD` and sends `ALTER ROLE ... PASSWORD '<verifier>'`. PostgreSQL stores a password in this format as given. The verifier uses a new random 16-byte salt and 4096 iterations, the same values PostgreSQL 16 uses when it hashes a password itself. The script derives the verifier before it prints any SQL, so a failure sends nothing to `psql`. It also turns off shell tracing, which would otherwise print the password.
+
+Before hashing, the script prepares the password as PostgreSQL 16's `pg_saslprep` does:
+
+- An ASCII password is used as given.
+- Otherwise, non-ASCII spaces become a space and characters that are commonly mapped to nothing are removed. If the result is empty, or contains a prohibited, unassigned (Unicode 3.2) or incorrectly mixed right-to-left character, the password is used as given. PostgreSQL checks these conditions before normalization. Otherwise the result is normalized with NFKC.
+
+Python's `stringprep` tables match PostgreSQL's tables for every code point. The password must be valid UTF-8; the script refuses anything else before it prints any SQL. libpq applies the same preparation when it logs in, so `psql` accepts any valid UTF-8 password. Other clients may differ: node-postgres 8.21, the version in this repository, maps spaces and applies NFKC but does not fall back to the unchanged password in the cases above, and older versions apply no preparation. Every client handles an ASCII password the same way, so generate reader passwords from ASCII characters.
+
+The verifier is still sensitive. With a leaked verifier, an attacker can test password guesses offline, and with a leaked verifier and a captured login exchange, an attacker can log in as the reader ([RFC 5802, section 9](https://www.rfc-editor.org/rfc/rfc5802#section-9)). The `ALTER ROLE` statement, and so the verifier, can be recorded wherever the administrator session records statement text: in the server log when `log_statement` includes it, when it runs longer than `log_min_duration_statement` (500 ms in the RDS parameter group), when the statement itself fails, and by extensions or monitoring that capture SQL text. The script does not change the administrator session's logging settings. Use a long random password so that offline guessing is not practical, and rotate the password if a verifier is exposed.
+
 ## Changing the contract
 
 Review any change to the view, the policy table, the index, the provisioner, or the contract file together with the provider tests.
@@ -111,7 +124,7 @@ Review any change to the view, the policy table, the index, the provisioner, or 
 ## Tests
 
 - `pnpm --filter @obsidion/zkmoney-api test` checks that the constants, the contract file, the view SQL and the provisioner agree. It needs no Docker or network.
-- `pnpm --filter @obsidion/zkmoney-api test:pg` starts a disposable Postgres 16 container and needs Docker and `python3`. It covers fresh install, upgrade and replay through the real runner, interrupted and invalid concurrent index builds, the view shape, environment/NULL/expiry visibility, reader privileges and denials against every other relation, and the provisioner's refusals, including a `NOSUPERUSER CREATEROLE` database owner. `ZKMONEY_API_TEST_DB_PORT` (default `5436`) and `ZKMONEY_API_TEST_DB_CONTAINER` (default `zkmoney-api-test-db`) select the host port and container name.
+- `pnpm --filter @obsidion/zkmoney-api test:pg` starts a disposable Postgres 16 container and needs Docker and `python3`. It covers fresh install, upgrade and replay through the real runner, interrupted and invalid concurrent index builds, the view shape, environment/NULL/expiry visibility, reader privileges and denials against every other relation, the provisioner's refusals, including a `NOSUPERUSER CREATEROLE` database owner, and the reader password handling: SCRAM logins from outside the container's trusted loopback with wrong and rotated passwords denied, password preparation checked through libpq, and a server log with statement, duration and error logging that holds no password. `ZKMONEY_API_TEST_DB_PORT` (default `5436`) and `ZKMONEY_API_TEST_DB_CONTAINER` (default `zkmoney-api-test-db`) select the host port and container name.
 - CI runs `test:pg` in the Postgres workflow through `@obsidion/ci-postgres`. A change to the provisioner script selects that suite.
 
 ## Source
@@ -123,7 +136,7 @@ The read model was ported from `aztec-labs-eng/obsidion-wallet` commit `2ac30518
 | `packages/backend/zkmoney-api/src/db/migrations/011_cloud_console_read_model.sql` | `…/migrations/009_cloud_console_read_model.sql` | None (SHA-256 `b3d52b59cee28df56d3773843bcad1ceb1802f9a1878c4a4a0157e7f98b5984d`) |
 | `packages/backend/zkmoney-api/src/db/migrations/011a_cloud_console_index.sql` | `…/migrations/009a_cloud_console_index.sql` | None (SHA-256 `d52af5640d1d5581a52370054754a9abc6b300e820c882b51984a2682581ebbf`) |
 | `packages/backend/zkmoney-api/src/db/migrations/011b_cloud_console_index_check.sql` | `…/migrations/009b_cloud_console_index_check.sql` | None (SHA-256 `671b703b6b08c47882ba69af50ee6d91fc0160dae41fcabc46ded2dd12cd35de`) |
-| `iac/scripts/cloud-console-reader.sh` | same path | Migration number in one comment |
+| `iac/scripts/cloud-console-reader.sh` | same path | Migration number in one comment; sends a SCRAM-SHA-256 verifier instead of the password; turns off shell tracing |
 | `packages/backend/zkmoney-api/test/pg/provision.test.ts` | `packages/backend/cloud-console-api/test/pg/provision.test.ts` | Database names and URL helpers; the role-reuse case now asserts the reservation error |
 | `packages/backend/zkmoney-api/test/pg/index.test.ts` | `packages/backend/cloud-console-api/test/pg/index.test.ts` | Migration file names and URL helper |
 | `packages/backend/zkmoney-api/test/pg/provisioner.ts` | `packages/backend/cloud-console-api/test/pg/provisioner.ts` and `setup.ts` | Uses the zkmoney-api test container; `createReportDatabase` creates the extra databases |

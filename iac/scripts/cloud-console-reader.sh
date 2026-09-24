@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Tracing would print the reader password.
+set +x
 
 # Run as a database administrator after ingest migrations. This command does not infer provenance.
 # The administrator needs CREATEROLE, ownership of the database, and SET privilege on the
@@ -18,9 +20,10 @@ set -euo pipefail
 export PGSSLMODE=verify-full
 case "$VERIFIED_REPORT_ENVIRONMENT" in staging|production) ;; *) exit 2 ;; esac
 
-# Feed the password through stdin; do not put credentials in process arguments or shell tracing.
+# The password stays in the environment: psql receives only a SCRAM-SHA-256 verifier, so the password never
+# appears in SQL text, server logs or process arguments.
 python3 - <<'PY' | psql --no-psqlrc --set ON_ERROR_STOP=1
-import os, re
+import base64, hashlib, hmac, os, re, secrets, stringprep, unicodedata
 def literal(value): return "'" + value.replace("'", "''") + "'"
 role = os.environ['CLOUD_CONSOLE_READER_ROLE']
 if len(role) > 63 or not re.fullmatch(r'cloud-console-error-report-reader-[a-z0-9-]{1,40}', role):
@@ -29,6 +32,41 @@ if not re.fullmatch(r'[a-zA-Z0-9_.-]+', os.environ['PGDATABASE']) or not re.full
     raise SystemExit('Invalid database identity')
 ident = '"' + role + '"'
 database = '"' + os.environ['PGDATABASE'].replace('"', '""') + '"'
+
+def saslprep(password):
+    # PostgreSQL 16's pg_saslprep (src/common/saslprep.c). It checks the mapped characters before NFKC, not the
+    # normalized result. None means PostgreSQL hashes the password unchanged.
+    if password.isascii():
+        return password
+    mapped = ''.join(' ' if stringprep.in_table_c12(c) else '' if stringprep.in_table_b1(c) else c for c in password)
+    if not mapped:
+        return None
+    prohibited = (stringprep.in_table_c12, stringprep.in_table_c21_c22, stringprep.in_table_c3, stringprep.in_table_c4,
+                  stringprep.in_table_c5, stringprep.in_table_c6, stringprep.in_table_c7, stringprep.in_table_c8,
+                  stringprep.in_table_c9, stringprep.in_table_a1)
+    if any(check(c) for c in mapped for check in prohibited):
+        return None
+    if any(stringprep.in_table_d1(c) for c in mapped) and (
+            any(stringprep.in_table_d2(c) for c in mapped)
+            or not (stringprep.in_table_d1(mapped[0]) and stringprep.in_table_d1(mapped[-1]))):
+        return None
+    return unicodedata.normalize('NFKC', mapped)
+
+def scram_sha_256(password, salt, iterations):
+    # PostgreSQL's scram_build_secret (src/common/scram-common.c); ALTER ROLE stores this format as given.
+    salted = hashlib.pbkdf2_hmac('sha256', password, salt, iterations)
+    stored_key = hashlib.sha256(hmac.digest(salted, b'Client Key', 'sha256')).digest()
+    server_key = hmac.digest(salted, b'Server Key', 'sha256')
+    b64 = lambda value: base64.b64encode(value).decode('ascii')
+    return 'SCRAM-SHA-256$%d:%s$%s:%s' % (iterations, b64(salt), b64(stored_key), b64(server_key))
+
+# Derive the verifier before any SQL is printed, so a failure sends nothing to psql.
+try:
+    password = os.environb[b'CLOUD_CONSOLE_READER_PASSWORD'].decode('utf-8')
+except UnicodeDecodeError:
+    raise SystemExit('The reader password must be valid UTF-8')
+prepared = saslprep(password)
+verifier = scram_sha_256((password if prepared is None else prepared).encode('utf-8'), secrets.token_bytes(16), 4096)
 scope = 'cloud-console:' + os.environ['PGHOST'] + ':' + os.environ['PGDATABASE'] + ':' + os.environ['VERIFIED_REPORT_ENVIRONMENT']
 settings = {'default_transaction_read_only': 'on', 'statement_timeout': '3s', 'log_statement': 'none', 'log_min_duration_statement': '-1', 'log_min_error_statement': 'panic', 'log_parameter_max_length': '0', 'log_parameter_max_length_on_error': '0', 'log_min_duration_sample': '-1', 'log_statement_sample_rate': '0'}
 print("SET standard_conforming_strings = on;")
@@ -41,7 +79,7 @@ print("SELECT 'CREATE ROLE " + ident + " LOGIN' WHERE NOT EXISTS (SELECT 1 FROM 
 print("DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname=" + literal(role) + " AND (rolsuper OR rolreplication OR rolbypassrls)) THEN RAISE EXCEPTION 'Reader role has superuser-only attributes'; END IF; END $$;")
 print("DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid=m.member WHERE r.rolname=" + literal(role) + ") OR EXISTS (SELECT 1 FROM pg_shdepend d JOIN pg_roles r ON r.oid=d.refobjid WHERE r.rolname=" + literal(role) + " AND d.deptype='o') THEN RAISE EXCEPTION 'Reader has unexpected memberships or ownership'; END IF; END $$;")
 print('COMMENT ON ROLE ' + ident + ' IS ' + literal(scope) + ';')
-print('ALTER ROLE ' + ident + ' LOGIN NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD ' + literal(os.environ['CLOUD_CONSOLE_READER_PASSWORD']) + ';')
+print('ALTER ROLE ' + ident + ' LOGIN NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD ' + literal(verifier) + ';')
 print('REVOKE CREATE ON SCHEMA public FROM PUBLIC;')
 print('REVOKE TEMP ON DATABASE ' + database + ' FROM PUBLIC;')
 print('REVOKE ALL ON DATABASE ' + database + ' FROM ' + ident + ';')
