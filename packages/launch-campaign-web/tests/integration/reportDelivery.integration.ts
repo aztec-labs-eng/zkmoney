@@ -26,7 +26,7 @@ afterAll(async () => {
       await backend.drain()
       for (const environment of reportEnvironments) {
         for (const row of await backend.rows(environment)) {
-          // Report forwarding is still enabled: the worker delivers every accepted report.
+          // The export worker delivers every accepted report.
           expect(row.posthog_delivered_at).not.toBeNull()
         }
       }

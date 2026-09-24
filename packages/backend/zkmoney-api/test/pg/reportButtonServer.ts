@@ -30,8 +30,8 @@ const viewerAddresses: Record<ReportEnvironment, string> = {
 }
 const metricsKey = "local-report-ingest-key-".repeat(3)
 const reportExportEvent = "error_reported"
-// Longer than the report export worker's 5-second interval.
-const reportWorkerTickMs = 6_000
+// Two 5-second export worker intervals plus slack for a slow runner's timers.
+const reportWorkerWaitMs = 11_000
 const contractFile = new URL("../../src/db/cloud-console-read-contract.v1.json", import.meta.url)
 const contract = JSON.parse(readFileSync(contractFile, "utf8")) as {
   view: { name: string; columns: { name: string }[] }
@@ -186,23 +186,23 @@ export async function reportButtonServer() {
   }
   const reportExports = () => exported().filter((event) => event.event === reportExportEvent)
   /**
-   * Waits one export worker interval after the last report request, so a running worker has
-   * claimed every report before the caller asserts or shuts down.
+   * Waits after the last report request until a running export worker has claimed every report,
+   * so the caller's export assertions see what the worker would send.
    */
-  const drain = () => sleep(lastReportAt + reportWorkerTickMs - Date.now())
+  const drain = () => sleep(lastReportAt + reportWorkerWaitMs - Date.now())
 
   return {
     /** Ingest base URL per environment, as clients configure `VITE_ZKMONEY_API_URL`. */
     urls,
     /** Every event the capture endpoint received. */
     exported,
-    /** Error-report copies; this list must stay empty once report forwarding is removed. */
+    /** Error-report copies sent by the export worker. */
     reportExports,
-    /** Usage and delayed paylink copies, which remain after report forwarding is removed. */
+    /** Usage and delayed paylink copies. */
     analyticsExports: () => exported().filter((event) => event.event !== reportExportEvent),
     /** Resolves with the report copy the running export worker sends for this stored report. */
     async waitForReportExport(environment: ReportEnvironment, reportUuid: string) {
-      const deadline = Date.now() + reportWorkerTickMs * 2
+      const deadline = Date.now() + reportWorkerWaitMs
       while (Date.now() < deadline) {
         const match = reportExports().find(
           (event) => event.environment === environment && event.properties.report_id === reportUuid,
