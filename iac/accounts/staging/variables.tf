@@ -66,3 +66,50 @@ variable "preview_domain_zone" {
   type        = string
   default     = "preview.zk.money"
 }
+
+# ─── cloud-console deployment authority ──────────────────────────────────────
+
+variable "cloud_console" {
+  description = <<-EOT
+    Deployment authority for aztec-labs-eng/cloud-console (cloud-console.tf). Null, the default, creates
+    nothing. Every value comes from the account's verified inventory and the applied reader roles; none has
+    a default.
+
+      vpc_id           — VPC the console security groups are created in.
+      route53_zone_id  — hosted zone that holds the console host record.
+      host             — console host name, lowercase, no trailing dot. The deploy role may change only the
+                         A/AAAA records of this exact name.
+      reader_role_arns — exact database reader roles (obsidion-<tier>-cloud-console-reader) the console task
+                         may assume, staging and prod. Empty until those roles exist.
+  EOT
+  type = object({
+    vpc_id           = string
+    route53_zone_id  = string
+    host             = string
+    reader_role_arns = list(string)
+  })
+  default = null
+
+  validation {
+    condition     = var.cloud_console == null || can(regex("^vpc-([0-9a-f]{8}|[0-9a-f]{17})$", var.cloud_console.vpc_id))
+    error_message = "cloud_console.vpc_id must be a VPC id (vpc- followed by 8 or 17 hex digits)."
+  }
+
+  validation {
+    condition     = var.cloud_console == null || can(regex("^Z[0-9A-Z]{1,31}$", var.cloud_console.route53_zone_id))
+    error_message = "cloud_console.route53_zone_id must be a Route 53 hosted zone id (Z followed by uppercase letters and digits)."
+  }
+
+  validation {
+    condition     = var.cloud_console == null || can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$", var.cloud_console.host))
+    error_message = "cloud_console.host must be a lowercase DNS name without a trailing dot, as Route 53 normalizes it."
+  }
+
+  validation {
+    condition = var.cloud_console == null || try(alltrue([
+      for arn in var.cloud_console.reader_role_arns :
+      can(regex("^arn:aws:iam::[0-9]{12}:role/obsidion-(staging|prod)-cloud-console-reader$", arn))
+    ]), false)
+    error_message = "cloud_console.reader_role_arns entries must be exact arn:aws:iam::<account>:role/obsidion-<staging|prod>-cloud-console-reader ARNs."
+  }
+}
