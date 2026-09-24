@@ -127,11 +127,24 @@ test("portal repoint: proceeds when both portals sit in the v4 document on one r
   assert.equal(slice(h).contracts.claimFpc.address, CLAIM_FPC)
 })
 
-test("portal repoint: refuses a missing pinned portal, a missing live portal, and a rollup mismatch", () => {
+test("portal repoint: a missing live portal starts with no ClaimFPC history", () => {
+  const retired = [{ address: "0x" + "b".repeat(64), policyManifest: { v: 0 } }]
+  const h = harness({
+    profile: (h) => live(v4Oxide(h, V1_PORTAL), { ...POLICY, meta: { ...POLICY.meta, retired } }),
+    manifestDoc: v4([[V2_PORTAL]]),
+  })
+  const r = run(h, { portal: V2_PORTAL })
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stderr, /::warning::seed-envelope: no entry for the live portal/)
+  assert.match(r.stderr, /without previous ClaimFPC history/)
+  assert.deepEqual(slice(h), { contracts: {} })
+})
+
+test("portal repoint: refuses a missing pinned portal or a rollup mismatch", () => {
   for (const [manifestDoc, expected] of [
     [v4([[V1_PORTAL]]), /pinned portal/],
-    [v4([[V2_PORTAL]]), /live portal/],
     [v4([[V1_PORTAL], [V2_PORTAL, "999"]]), /rollup/],
+    [v4([[V2_PORTAL, "999"]]), /rollup/],
   ]) {
     const h = harness({ profile: (h) => live(v4Oxide(h, V1_PORTAL)), manifestDoc })
     const r = run(h, { portal: V2_PORTAL })
