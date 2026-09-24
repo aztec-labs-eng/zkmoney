@@ -1254,16 +1254,10 @@ is already set, it skips deployment and only writes config from those supplied a
           // quote the same min/fee the controller was deployed with, and the earned schedule at
           // the sweep fee the RegistrationSIPA was deployed with.
           registrationTerms: outputs.registrationController ? registrationAmounts() : undefined,
-          goldenTicket: outputs.l2Token
-            ? {
-                threshold: env(
-                  "OXIDE_SANDBOX_GOLDEN_TICKET_THRESHOLD",
-                  SANDBOX_GOLDEN_TICKET_THRESHOLD,
-                ),
-                token: outputs.l2Token,
-                nodeUrl: aztecNodeUrl,
-              }
-            : undefined,
+          goldenTicketThreshold: env(
+            "OXIDE_SANDBOX_GOLDEN_TICKET_THRESHOLD",
+            SANDBOX_GOLDEN_TICKET_THRESHOLD,
+          ),
         }),
       ),
     )

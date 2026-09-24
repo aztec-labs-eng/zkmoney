@@ -31,8 +31,11 @@ export function accountServiceSandboxEnv(values: {
   l1RpcUrl: string
   domainOwnerPrivateKey: string
   registrationTerms?: SandboxRegistrationAmounts
-  /** Paylink golden ticket: all three together, or the route stays unmounted. */
-  goldenTicket?: { threshold: string; token: string; nodeUrl: string }
+  /**
+   * Paylink golden ticket threshold; unset leaves the route unmounted. The service takes the token
+   * and node from the sandbox profile.
+   */
+  goldenTicketThreshold?: string
 }): Record<string, string> {
   return {
     // The claim server mounts only the "domain" sub-service; unknown names fail config at boot.
@@ -58,12 +61,8 @@ export function accountServiceSandboxEnv(values: {
           ACCOUNT_ENTITLEMENTS_TOKEN: SANDBOX_ENTITLEMENTS_TOKEN,
         }
       : {}),
-    ...(values.goldenTicket
-      ? {
-          ACCOUNT_GOLDEN_TICKET_THRESHOLD: values.goldenTicket.threshold,
-          ACCOUNT_GOLDEN_TICKET_TOKEN: values.goldenTicket.token,
-          ACCOUNT_AZTEC_NODE_URL: values.goldenTicket.nodeUrl,
-        }
+    ...(values.goldenTicketThreshold
+      ? { ACCOUNT_GOLDEN_TICKET_THRESHOLD: values.goldenTicketThreshold }
       : {}),
   }
 }
