@@ -107,7 +107,7 @@ describe("startHistoryImporter", () => {
     return { port, calls }
   }
 
-  it("stops listing archives once the SDK keeps rejecting, and keeps syncing", async () => {
+  it("pauses archive listing after repeated failures while device syncing continues", async () => {
     vi.useFakeTimers()
     try {
       const warn = vi.fn()
@@ -141,6 +141,64 @@ describe("startHistoryImporter", () => {
       expect(calls.filter((call) => call === "list").length).toBeGreaterThan(
         ARCHIVE_LIST_FAILURE_LIMIT,
       )
+      stop()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("probes once per cooldown when the timestamp panic persists, and stops cleanly", async () => {
+    vi.useFakeTimers()
+    try {
+      const warn = vi.fn()
+      const list = vi.fn(async (): Promise<string[]> => {
+        throw new Error("1789704007741000000 can't be represented as a JavaScript number")
+      })
+      const { port } = failingListPort(list)
+      const stop = startHistoryImporter(port, { warn }, () => undefined, 1_000)
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(list).toHaveBeenCalledTimes(3)
+      await vi.advanceTimersByTimeAsync(59_000)
+      expect(list).toHaveBeenCalledTimes(3)
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(list).toHaveBeenCalledTimes(4)
+      await vi.advanceTimersByTimeAsync(59_000)
+      expect(list).toHaveBeenCalledTimes(4)
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(list).toHaveBeenCalledTimes(5)
+      expect(warn).toHaveBeenCalledTimes(5)
+      stop()
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(list).toHaveBeenCalledTimes(5)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("imports and requests history replay after recovery, then resets the failure budget", async () => {
+    vi.useFakeTimers()
+    try {
+      let attempt = 0
+      const { port } = failingListPort(async () => {
+        attempt += 1
+        if (attempt <= 3 || (attempt >= 5 && attempt <= 6)) throw new Error("temporary")
+        return ["wallet:other:new", "wallet:self:own", "wallet:other:old"]
+      })
+      const process = vi.fn(async () => {})
+      port.processSyncArchive = process
+      const replay = vi.fn()
+      const stop = startHistoryImporter(port, log, replay, 1_000)
+      await vi.advanceTimersByTimeAsync(61_000)
+      expect(process).not.toHaveBeenCalled()
+      expect(replay).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(process).toHaveBeenCalledTimes(1)
+      expect(process).toHaveBeenCalledWith("wallet:other:new")
+      expect(replay).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(4_000)
+      expect(attempt).toBe(8)
+      expect(process).toHaveBeenCalledTimes(1)
+      expect(replay).toHaveBeenCalledTimes(1)
       stop()
     } finally {
       vi.useRealTimers()

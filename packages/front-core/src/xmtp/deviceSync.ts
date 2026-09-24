@@ -35,10 +35,12 @@ export const ARCHIVE_PUBLISH_INTERVAL_MS = 15 * 60_000
 
 /**
  * A browser SDK whose archive listing always throws would otherwise log a panic on every poll.
- * After this many consecutive failures the importer stops asking and relies on the live sync
- * request, which carries the same replies.
+ * After this many consecutive failures, pause archive listing before probing again. A success
+ * restores normal polling so a temporary failure cannot disable history recovery for the session.
  */
 export const ARCHIVE_LIST_FAILURE_LIMIT = 3
+
+const ARCHIVE_LIST_RETRY_MS = 60_000
 
 /**
  * Pull history into a fresh installation. Must run before the inbox driver starts: archived
@@ -96,18 +98,23 @@ export function startHistoryImporter(
   let timer: ReturnType<typeof setTimeout> | undefined
   let initialized = false
   let listFailures = 0
+  let retryListAt = 0
   const seen = new Set<string>()
   const listPins = async (): Promise<string[] | undefined> => {
-    if (listFailures >= ARCHIVE_LIST_FAILURE_LIMIT) return undefined
+    if (Date.now() < retryListAt) return undefined
     try {
       const pins = await port.listSyncArchivePins()
       listFailures = 0
+      retryListAt = 0
       return pins.filter((pin) => !pin.startsWith(archivePinPrefix(port)))
     } catch (err) {
-      listFailures += 1
+      listFailures = Math.min(listFailures + 1, ARCHIVE_LIST_FAILURE_LIMIT)
+      if (listFailures >= ARCHIVE_LIST_FAILURE_LIMIT) {
+        retryListAt = Date.now() + ARCHIVE_LIST_RETRY_MS
+      }
       log.warn(
         listFailures >= ARCHIVE_LIST_FAILURE_LIMIT
-          ? "[xmtp deviceSync] archive list keeps failing; replies now arrive by live sync only"
+          ? "[xmtp deviceSync] archive list keeps failing; retrying in 60s while device sync continues"
           : "[xmtp deviceSync] archive list failed",
         err,
       )

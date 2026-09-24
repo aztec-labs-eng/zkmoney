@@ -11,6 +11,8 @@ import type { ConnectBackStatus } from "../../src/xmtp/ConnectBackReceiver"
 import type { RequestReceiveStatus } from "../../src/xmtp/requestReceiverTypes"
 import type { IStorageAdapter } from "../../src/core/storages/adapter"
 
+import { startHistoryImporter } from "../../src/xmtp/deviceSync"
+
 const REQUEST_TYPE = "obsidion.xyz/payment-request:1.0"
 const TEXT_TYPE = "xmtp.org/text:1.0"
 const CONNECT_BACK_TYPE = "obsidion.xyz/connect-back:1.0"
@@ -298,6 +300,52 @@ class FakeConnectBackReceiver implements ConnectBackReceiverLike {
 describe("XmtpInboxReceiverDriver", () => {
   beforeEach(() => {
     XmtpInboxReceiverDriver.resetInstance()
+  })
+
+  it("replays an older payment request when archive listing recovers after its cooldown", async () => {
+    vi.useFakeTimers()
+    let stopImporter: (() => void) | undefined
+    const conversation: FakeConversation = { id: "convA", messages: [textMsg("newer", 200)] }
+    const receiver = acceptingRequestReceiver()
+    const driver = buildDriver({
+      xmtp: buildFakeXmtp({ conversations: [conversation] }),
+      requestReceiver: receiver,
+    })
+    try {
+      await driver.pollOnce() // Advance the real driver's cursor beyond the archived request.
+      let attempts = 0
+      stopImporter = startHistoryImporter(
+        {
+          installationId: "self",
+          sendSyncRequest: async () => {},
+          sendSyncArchive: async () => {},
+          syncAllDeviceSyncGroups: async () => {},
+          listSyncArchivePins: async () => {
+            if (++attempts <= 3) throw new Error("archive listing unavailable")
+            return ["wallet:other:history"]
+          },
+          processSyncArchive: async () => {
+            conversation.messages.push(requestMsg("older-request", 100))
+          },
+        },
+        { warn: () => {} },
+        () => driver.requestHistoryReplay(),
+        1_000,
+      )
+      await vi.advanceTimersByTimeAsync(61_000)
+      await driver.pollOnce()
+      expect(fedRequestIds(receiver)).toEqual([])
+      await vi.advanceTimersByTimeAsync(1_000)
+      await driver.pollOnce()
+      expect(fedRequestIds(receiver)).toEqual(["older-request"])
+      await vi.advanceTimersByTimeAsync(5_000)
+      await driver.pollOnce()
+      expect(fedRequestIds(receiver)).toEqual(["older-request"])
+    } finally {
+      stopImporter?.()
+      driver.stop()
+      vi.useRealTimers()
+    }
   })
 
   describe("pollNow", () => {
@@ -624,7 +672,8 @@ describe("XmtpInboxReceiverDriver", () => {
       let attempts = 0
       connectBackReceiver.impl = async () => {
         attempts += 1
-        if (attempts === 1) return { status: "deferred", reason: "claimed-tag-verifier-unavailable" }
+        if (attempts === 1)
+          return { status: "deferred", reason: "claimed-tag-verifier-unavailable" }
         return { status: "accepted", added: true }
       }
       const storage = new InMemoryStorage()
