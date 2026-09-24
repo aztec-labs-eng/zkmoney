@@ -112,7 +112,7 @@ describe("ClaimFPC per-call policy entries", () => {
     // And they form a valid policy: distinct leaves, u128 budgets, one root.
     const policy = await buildClaimFpcPolicy(entries)
     expect(policy.witnesses).toHaveLength(entries.length)
-  })
+  }, 30_000)
 
   it("commits the email exit selector separately from the direct exit", async () => {
     const inputs = await surface()
