@@ -183,6 +183,7 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
 /** `passkey_ceremony` prop values (and platforms) that seeded HogQL quotes. */
 export const KNOWN_VALUES: ReadonlySet<string> = new Set([
   "web",
+  "web-signup",
   "campaign-web",
   "create",
   "sign_in",
@@ -383,7 +384,7 @@ const retention = (event: string): Record<string, unknown> => ({
  * other's volume. One chart per front: splitting a single chart by provider and front at once
  * doubles its series past what the chart draws.
  */
-const creationShareWeekly = (front: "campaign-web" | "web"): Record<string, unknown> =>
+const creationShareWeekly = (front: "campaign-web" | "web-signup"): Record<string, unknown> =>
   hogql(
     `
 select week, provider_group, creations, week_creations,
@@ -1202,7 +1203,7 @@ group by day order by day desc`),
   {
     name: "Passkeys",
     description:
-      "Passkey results from the launch campaign and the web wallet (passkey_ceremony), plus error reports by device (docs/analytics/dashboards.md §7). Counts are attempts, not people: campaign rows carry no identifier and hour precision and arrive in hourly batches once their hour has closed, and wallet rows come only from browsers that opted in to analytics. Filter platform to separate the two. Rate panels hide groups under 5 events; that floor is display-only.",
+      "Passkey results from the launch campaign and the web wallet (passkey_ceremony), plus error reports by device (docs/analytics/dashboards.md §7). Counts are attempts, not people, and they sit on two different footings. campaign-web and web-signup carry no identifier and hour precision, and arrive in hourly batches once their hour has closed — web-signup is the wallet reporting a step its signup flow opened, whoever the person is and whatever they answered about analytics. web rows are everything else the wallet does and come only from browsers that opted in, carrying a per-browser id. Filter platform to separate the three. Rate panels hide groups under 5 events; that floor is display-only.",
     insights: [
       {
         name: "Passkey attempts, last 7 days",
@@ -1259,7 +1260,7 @@ where first_attempts >= 5`,
       {
         name: "Credentials created, last 7 days",
         description:
-          "Headline. Actions whose passkey creation request was answered (credential_created = yes), whatever the action's final outcome. Both fronts. A wallet creation reports only from a browser that agreed to analytics; one made earlier in that visit is sent when the person agrees.",
+          "Headline. Actions whose passkey creation request was answered (credential_created = yes), whatever the action's final outcome. Both fronts. A creation made during signup reports on either front without a consent answer; a creation made anywhere else in the wallet reports only from a browser that agreed to analytics.",
         query: hogql(
           `
 select count() as credentials_created
@@ -1276,10 +1277,10 @@ where event = 'passkey_ceremony' and properties.credential_created = 'yes' and {
         query: creationShareWeekly("campaign-web"),
       },
       {
-        name: "Wallet creation share by provider, weekly",
+        name: "Wallet signup creation share by provider, weekly",
         description:
-          "Provider policy. Weekly share of wallet credentials created (credential_created = yes, any final outcome) by provider, ranked within the wallet's own creations: the four named providers with the most, other (every remaining named provider), not_reported and unknown. not_reported is an all-zero AAGUID that names no provider, so any reading of it is a hypothesis. A wallet creation reports only from a browser that agreed to analytics; one made earlier in that visit is sent when the person agrees. Wallet weeks under 5 creations are hidden; both fronts are in the complete table.",
-        query: creationShareWeekly("web"),
+          "Provider policy. Weekly share of wallet signup credentials created (credential_created = yes, any final outcome) by provider, ranked within the wallet's own creations: the four named providers with the most, other (every remaining named provider), not_reported and unknown. not_reported is an all-zero AAGUID that names no provider, so any reading of it is a hypothesis. These rows carry no identifier and land at one whole UTC hour, so this panel counts creations and cannot be read per person or per session. Wallet weeks under 5 creations are hidden; both fronts are in the complete table.",
+        query: creationShareWeekly("web-signup"),
       },
       {
         name: "Creation share by provider, complete",

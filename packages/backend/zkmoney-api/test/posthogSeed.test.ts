@@ -121,7 +121,7 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
         top: 4,
         extra: ["other", "not_reported", "unknown"],
       },
-      "Wallet creation share by provider, weekly": {
+      "Wallet signup creation share by provider, weekly": {
         top: 4,
         extra: ["other", "not_reported", "unknown"],
       },
@@ -426,7 +426,7 @@ describe("passkeys dashboard", () => {
 
   const WEEKLY_CREATION_PANELS = [
     "Campaign creation share by provider, weekly",
-    "Wallet creation share by provider, weekly",
+    "Wallet signup creation share by provider, weekly",
   ]
 
   it("builds creation share from created credentials, whatever the outcome", () => {
@@ -454,7 +454,7 @@ describe("passkeys dashboard", () => {
     // front's providers — and each front's top four are ranked within its own volume.
     for (const [name, front] of [
       ["Campaign creation share by provider, weekly", "campaign-web"],
-      ["Wallet creation share by provider, weekly", "web"],
+      ["Wallet signup creation share by provider, weekly", "web-signup"],
     ] as const) {
       const fronts = [...queryOf(name).matchAll(/properties\.platform = '([\w-]+)'/g)].map(
         ([, value]) => value,

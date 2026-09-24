@@ -132,12 +132,20 @@ Every passkey action in the launch campaign and the web wallet ends in at most o
 `passkey_ceremony` event: ceremony, outcome and reason, provider, whether a credential was created,
 route, request count (`prompts`), attempt number, last request duration (`elapsed`), device class,
 and OS and browser families with majors. The values are the closed list in
-`packages/passkey-web/src/policy/passkeyTelemetryVocabulary.ts`. The campaign sends identifier-free
-pings, which the API stores at hour precision and sends to PostHog in hourly batches under the
-distinct id `anonymous`; the wallet sends through its consent-gated channel with the device id, and
-its events reach PostHog in real time. Every panel is HogQL and applies the dashboard's date and
-property filters, so filtering `platform` (`campaign-web` or `web`) separates the two fronts; panels
-marked campaign or wallet below filter it already. Rate panels compute a numerator and a denominator
+`packages/passkey-web/src/policy/passkeyTelemetryVocabulary.ts`.
+
+This data sits on two footings, and `platform` is what tells them apart. A passkey step that the
+signup flow opened is identifier-free and no consent is asked for it — `campaign-web` on the
+campaign, `web-signup` in the wallet. Both are stored at hour precision and sent to PostHog in
+hourly batches under the distinct id `anonymous`, once the hour has closed. Every other passkey step
+in the wallet — signing in, unlocking, approving an ordinary transaction — is `web`: it goes through
+the consent-gated channel with the per-browser id, in real time, and only from a browser that
+agreed. The rule is about what opened the attempt, not which screen someone is on: a signup funded
+by a payment link counts as signup even when it finishes on the home screen, and a registration
+deposit swept by hand stays behind the opt-in even though it happens mid-signup.
+
+Every panel is HogQL and applies the dashboard's date and property filters, so filtering `platform`
+separates the three; panels marked campaign or wallet below filter it already. Rate panels compute a numerator and a denominator
 per group, then hide groups whose denominator is under 5 events. A chart draws at most seven series;
 complete results are in a table.
 
@@ -147,8 +155,9 @@ complete results are in a table.
 | Passkey success rate, last 7 days | Big number, headline: `succeeded` / actions with `prompts` ≥ 1, excluding `abandoned` | `passkey_ceremony` |
 | First passkey attempt success, last 7 days | Big number, headline and launch loss: `succeeded` / `attempt = 1` | `passkey_ceremony` |
 | Credentials created, last 7 days | Big number, headline: `credential_created = yes`, whatever the final outcome | `passkey_ceremony` |
-| Creation share by provider, weekly | 100% stacked bar per week, provider policy: campaign `create` actions with `credential_created = yes` (any final outcome) per provider / all providers that week. Seven series: the top four named providers, `other` (every remaining named provider), `not_reported` and `unknown`, which are never folded | `passkey_ceremony` (campaign) |
-| Creation share by provider, complete | Table, provider policy: every provider, including `not_reported` and `unknown`, with count and share per week | `passkey_ceremony` (campaign) |
+| Campaign creation share by provider, weekly | 100% stacked bar per week, provider policy: campaign `create` actions with `credential_created = yes` (any final outcome) per provider / all providers that week. Seven series: the top four named providers, `other` (every remaining named provider), `not_reported` and `unknown`, which are never folded | `passkey_ceremony` (campaign) |
+| Wallet signup creation share by provider, weekly | The same chart for the wallet's own signups, ranked within its own volume. Identifier-free, so it counts creations and cannot be read per person | `passkey_ceremony` (wallet signup) |
+| Creation share by provider, complete | Table, provider policy: every provider, including `not_reported` and `unknown`, with count and share per week **and front**, so one front's volume never sets the other's denominator | `passkey_ceremony` (both fronts) |
 | Refusals by reason and provider | Table, provider policy: `refused` counts, reason rows × provider columns | `passkey_ceremony` |
 | Phone-reach refusals by browser version | Table sorted by rate, browser floors: `reason = phone_unreachable` / laptop `create` and `sign_in` actions per OS × browser × browser major | `passkey_ceremony` |
 | Laptop route share by browser | 100% stacked bar per browser, segmented by route, laptop routes: laptop actions with `prompts` ≥ 1 per route / per browser | `passkey_ceremony` |
@@ -201,9 +210,26 @@ Caveats:
   replaced mid-ceremony keeps its own prompts rather than lending them to the attempt that replaced
   it. Two exceptions, both narrow: a request made with no attempt running is its own `untracked`
   event, and a second unlock that joins an unlock already asking is reported as that first attempt.
-- **Wallet data covers opted-in browsers only.** Consent is asked at the end of onboarding, so
-  first-time creations, sign-ins on a new browser and campaign hand-offs send nothing; creation
-  share is effectively campaign-only.
+- **Who lands in the signup numbers, besides first-time signups.** A browser that turned analytics
+  off in settings is still counted there: the ping carries no identifier of ours, so the switch is
+  not what permits it — but that is not what the person pictured, so read the number as "signup
+  steps", not "people who agreed to be counted". An existing wallet with no `@name` registering one
+  also walks back through signup, so its ceremony lands here. That last one is narrower than it
+  sounds: the creation-share panels count only ceremonies that actually made a credential, and a
+  name registration is an assertion, so it moves attempt counts, the mix of routes and first-attempt
+  success rather than provider share.
+- **What is missing from them.** Three passkey steps happen during signup and are not counted as
+  signup, because of the label their attempt carries — or the absence of one. A signup that cannot
+  find its key recovers through the sign-in screen, labelled `enter`. A registration deposit swept
+  by hand is labelled `deposit`. The registration refund path opens no attempt at all, so its
+  requests are reported separately with no flow, or not at all when it succeeds from material
+  already in hand; if another attempt happens to be open, the request joins that one and is counted
+  wherever it is. The first two are consent-gated, so neither appears unless that person consented.
+- **Three ways into a wallet signup, pooled together.** Starting from the wallet, being handed over
+  from the campaign, and opening a payment link and choosing to receive it into an account. The
+  numbers do not separate them.
+- **The campaign no longer signs anyone in.** Its sign-in sends the person to the wallet, where the
+  account lives, so `campaign-web` rows are creations and every sign-in belongs to the wallet.
 - **The 5-event floor is display-only.** Rate panels hide small groups, but the raw events stay
   queryable by PostHog project members.
 

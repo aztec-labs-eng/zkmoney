@@ -61,11 +61,16 @@ says otherwise.
 
 ### Passkey results
 
-The campaign's passkey step (create and sign-in, including the laptop phone-reach check) sends one
-`passkey_ceremony` ping per attempt. Its panels share the **Passkeys** dashboard with the wallet's
-passkey events; panels, rate definitions and caveats are in
+The campaign's passkey step (creation, including the laptop phone-reach check) sends one
+`passkey_ceremony` ping per attempt. Signing in no longer runs a ceremony here — it sends the person
+to the wallet, where the account lives — so campaign rows are creations. Its panels share the
+**Passkeys** dashboard with the wallet's passkey events; panels, rate definitions and caveats are in
 [dashboards.md §7](./dashboards.md#7-passkeys), and the campaign-only panels filter
 `platform = campaign-web`.
+
+The wallet reports its own signups on the same footing, under `platform = web-signup`: no
+identifier, no consent asked, the same hourly batches. Nothing about the campaign's own collection
+changes.
 
 ## Data-quality caveats (write these into panel descriptions)
 
@@ -90,8 +95,9 @@ passkey events; panels, rate definitions and caveats are in
 - **Passkey pings arrive in hourly batches.** Each closed UTC hour reaches PostHog whole and
   shuffled, every ping at that hour, up to about 80 minutes after it was sent when nothing is
   waiting — a run sends at most 24 hours, so a backlog drains over several runs. Campaign passkey
-  panels never include the current hour, and a resent ping keeps its event id. The wallet's passkey
-  events forward in real time. Details in [dashboards.md §7](./dashboards.md#7-passkeys).
+  panels never include the current hour, and a resent ping keeps its event id. Wallet signup pings
+  ride the same batches; the wallet's consent-gated passkey events forward in real time. Details in
+  [dashboards.md §7](./dashboards.md#7-passkeys).
 
 ## Postgres precision queries (authoritative store)
 
