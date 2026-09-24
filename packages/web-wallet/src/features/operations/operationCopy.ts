@@ -119,6 +119,17 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     // It runs before the burn: one the store ended burned nothing, and the move is offered again.
     causes: { interrupted: null, dropped: null },
   },
+  // Chain-owned from the start: oxide's relayer sweeps the deposit, so the record is `sent` with no
+  // L2 hash and the detection tick ends it. No settled row and no failure row: Home's own
+  // registration rows report the ending.
+  "registration": {
+    live: "Registering",
+    failed: "Registration failed",
+    busy: "Waiting for your name to register",
+    icon: "person.crop.circle.badge.plus",
+    outcome: "operation",
+    causes: causes(false),
+  },
 }
 
 export function flowCopy(flow: string): FlowCopy {

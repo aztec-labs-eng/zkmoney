@@ -45,6 +45,7 @@ import {
   retractPendingWalletIdentity,
   type WalletIdentity,
 } from "../identity/walletIdentity"
+import { syncRegistrationOperations } from "./registrationOperation"
 
 export function getPendingStore(): PendingRegistrationStore {
   return PendingRegistrationStore.get(webStorage)
@@ -257,10 +258,15 @@ export async function runDetectionTick(
       const record = getPendingStore().get(account)
       if (record) applyConfirmedSideEffects(deps, record)
     }
+    await syncRegistrationOperations(getPendingStore().list()).catch(warnOperationSync)
     return outcome
   } finally {
     markDetectionSettled()
   }
+}
+
+function warnOperationSync(err: unknown): void {
+  console.warn("[webRegistration] registration operation write failed; next tick retries:", err)
 }
 
 /**
@@ -379,6 +385,8 @@ export async function runBootDetection(config: WebWalletConfig): Promise<OxideRe
   const store = getPendingStore()
   await store.load()
   reconcilePendingIdentity(store)
+  // A record another tab or an earlier page closed may have left its bell row running.
+  await syncRegistrationOperations(store.list()).catch(warnOperationSync)
   if (!store.current()) {
     markDetectionSettled()
     return "idle"
