@@ -1,5 +1,5 @@
 /**
- * The transaction detail sheet: chrome header, Type / Amount / Note / Date / Tx hash / Status card,
+ * The transaction detail sheet: chrome header, Amount / Note / Date / Tx hash / Status card,
  * and the "See all transactions" jump to the counterparty's chat (hidden inside that chat and on
  * pending rows). The explorer is reachable through the Tx hash row alone.
  */
@@ -60,7 +60,7 @@ const HASH = `0x${"93".repeat(32)}`
 
 const plain: ActivityRowView = {
   id: HASH,
-  counterparty: "Private Money",
+  counterparty: "Unknown sender",
   timestamp: "1 May, 12:00",
   timestampMs: Date.UTC(2026, 4, 1, 12, 0),
   amount: "+$100.00",
@@ -113,14 +113,13 @@ describe("TxDetailModal", () => {
       root.render(node)
     })
 
-  it("plain receive: Received header, five rows, dialog with a working close", async () => {
+  it("plain receive: Received header, four rows, dialog with a working close", async () => {
     const onClose = vi.fn()
     await show(<TxDetailModal row={plain} onClose={onClose} />)
 
     expect(container.querySelector(".ww-pay__title")?.textContent).toBe("Received")
-    expect(container.querySelector(".ww-pay__handle")?.textContent).toBe("Private Money")
-    expect(labels()).toEqual(["Type", "Amount", "Date", "Tx hash", "Status"])
-    expect(value("Type")).toBe("Receive")
+    expect(container.querySelector(".ww-pay__handle")?.textContent).toBe("Unknown sender")
+    expect(labels()).toEqual(["Amount", "Date", "Tx hash", "Status"])
     expect(value("Amount")).toBe("$100.00")
     expect(value("Status")).toBe("Completed")
     expect(links()).toEqual([`https://l2.example/tx/${HASH}`])
@@ -140,7 +139,7 @@ describe("TxDetailModal", () => {
 
     expect(container.querySelector("[data-testid='avatar']")?.textContent).toBe("Cypher Girl")
     expect(container.querySelector(".ww-pay__handle")?.textContent).toBe("cyphergirl.zk.money")
-    expect(labels()).toEqual(["Type", "Amount", "Note", "Date", "Tx hash", "Status"])
+    expect(labels()).toEqual(["Amount", "Note", "Date", "Tx hash", "Status"])
     expect(value("Note")).toBe("Pizza dinner")
 
     expect(seeAll()?.textContent).toBe("See all transactions")
@@ -149,13 +148,26 @@ describe("TxDetailModal", () => {
     expect(h.navigate).toHaveBeenCalledWith("/contacts/c_1")
   })
 
+  it("a send to someone not saved still opens their conversation by tag", async () => {
+    const onClose = vi.fn()
+    await show(
+      <TxDetailModal
+        row={{ ...plain, counterparty: "@pleaswork", counterpartyTag: "pleaswork", amount: "-$1.00" }}
+        onClose={onClose}
+      />,
+    )
+
+    await act(async () => seeAll()!.click())
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(h.navigate).toHaveBeenCalledWith("/contacts/pleaswork")
+  })
+
   it("inside that contact's chat: the row's own note, no See all", async () => {
     h.pathname = "/contacts/c_1"
     await show(
       <TxDetailModal row={{ ...fromContact, amount: "-$45.00", note: "Rent" }} onClose={vi.fn()} />,
     )
 
-    expect(value("Type")).toBe("Send")
     expect(value("Note")).toBe("Rent")
     expect(seeAll()).toBeNull()
   })
@@ -203,7 +215,7 @@ describe("TxDetailModal", () => {
     await show(<TxDetailModal row={pendingLink} onClose={vi.fn()} />)
 
     const live = container.querySelector(".ww-txd__notice--live")
-    expect(live?.textContent).toContain("keep the tab open")
+    expect(live?.textContent).toContain("Keep the tab open")
     expect(container.textContent).toContain("Copy paylink")
     expect(value("Status")).toBe("Pending")
 

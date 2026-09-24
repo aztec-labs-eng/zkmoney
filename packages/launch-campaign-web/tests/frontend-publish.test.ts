@@ -36,6 +36,7 @@ describe("frontend publish plan", () => {
     expect(cacheControl("index.html")).toBe("no-cache, no-store, must-revalidate")
     expect(cacheControl("push-sw.js")).toBe("no-cache, must-revalidate")
     expect(cacheControl("og.png")).toBe("no-cache, must-revalidate")
+    expect(cacheControl("eligibility/0xabc.bin")).toBe("public, max-age=31536000, immutable")
   })
 
   it("maps only staging PR handles into the preview prefix", () => {

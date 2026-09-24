@@ -24,6 +24,7 @@ import { renderSVG } from "uqr"
 import { showReportableError } from "../../errors/errorModal"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
 import { decimalInput, parseAmount, requestAmountLabel } from "../../ui/format"
+import { requestShareText } from "./shareView"
 import { useBack, useLinkSharing } from "../../ui/hooks"
 import {
   DEPOSIT_STAGE_LABEL,
@@ -62,7 +63,11 @@ export function NewRequestLinkScreen() {
   const [stage, setStage] = useState<DepositStage>()
   const [error, setError] = useState<string>()
   const [result, setResult] = useState<MintedRequestLink>()
-  const { copied, copy, share } = useLinkSharing(result?.url)
+  const { copied, copy, share } = useLinkSharing(
+    result?.url,
+    "Payment request",
+    result ? requestShareText(result.row.amount) : undefined,
+  )
 
   const parsedAmount = amount.trim() ? parseAmount(amount) : 0
   const validAmount = !amount.trim() || (Number.isFinite(parsedAmount) && parsedAmount >= 0)
@@ -163,7 +168,7 @@ export function NewRequestLinkScreen() {
 
   return (
     <div className="ww-flow">
-      <ScreenNavBar title="Request money by paylink" onLeading={back} />
+      <ScreenNavBar title="Request funds by paylink" onLeading={back} />
 
       {!result && (
         <>

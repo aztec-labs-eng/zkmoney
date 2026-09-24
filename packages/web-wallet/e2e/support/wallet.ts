@@ -45,6 +45,21 @@ export async function waitForDepositAddress(page: Page) {
   return address
 }
 
+/** Dismiss the first-visit withdrawal privacy sheet, which mounts with the withdraw screen. */
+export async function dismissWithdrawDisclaimer(page: Page) {
+  // The field and the sheet mount in one commit, so wait for the screen before looking for the
+  // sheet — asking earlier finds nothing and leaves it standing over the form.
+  await expect(page.getByPlaceholder("Enter or paste address")).toBeVisible({ timeout: 60_000 })
+  const disclaimer = page.getByRole("dialog", {
+    name: "Withdraw to a fresh address",
+    includeHidden: true,
+  })
+  if (await disclaimer.count()) {
+    await disclaimer.getByRole("button", { name: "Got it!" }).click({ timeout: 15_000 })
+    await expect(disclaimer).toHaveCount(0)
+  }
+}
+
 /** The home screen's balance, in whole dollars. Home is where it renders, so go there first. */
 export async function walletBalance(page: Page): Promise<number> {
   const text = await page.getByTestId("wallet-balance").innerText()
@@ -68,6 +83,10 @@ export function pollBalance(page: Page, timeout = CHAIN_POLL.timeout) {
         lastMined = Date.now()
         await mineBlocks(1)
       }
+      // A fresh-device catch-up deliberately leaves the balance as a skeleton. Do not let the
+      // locator's action timeout escape the poll on its first sample; NaN fails the numeric matcher
+      // and lets expect.poll keep sampling within the chain-specific timeout.
+      if ((await page.getByTestId("wallet-balance").count()) === 0) return Number.NaN
       return walletBalance(page)
     },
     { timeout, intervals: [1_000] },

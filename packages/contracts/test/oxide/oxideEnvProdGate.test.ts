@@ -34,8 +34,8 @@ describe("the mainnet gate on the pinned v4 entry", () => {
   it("rejects a zero or malformed required handle only under the gate", () => {
     for (const [field, value] of [
       ["nameRegistry", ZERO_L1],
-      ["pool", ZERO_L1],
-      ["l2SipaBroadcaster", "0x" + "0".repeat(64)],
+      ["plainWithdrawalExecutor", ZERO_L1],
+      ["l2Broadcaster", "0x" + "0".repeat(64)],
       ["resolverGatewayUrl", "not a url"],
       ["swapEscrowFactory", ZERO_L1],
     ] as const) {
@@ -48,6 +48,15 @@ describe("the mainnet gate on the pinned v4 entry", () => {
     }
   })
 
+  it("rejects an entry that predates withdraw and execute only under the gate", () => {
+    const legacy = clone(fixture)
+    delete entry(legacy).plainWithdrawalExecutor
+    expect(() => extractPinnedOxideEnvTuple(legacy, { portal: PORTAL }, gate)).toThrow(
+      /plainWithdrawalExecutor/,
+    )
+    expect(() => extractPinnedOxideEnvTuple(legacy, { portal: PORTAL })).not.toThrow()
+  })
+
   it("accepts an entry without swapEscrowFactory", () => {
     const noSwap = clone(fixture)
     delete entry(noSwap).swapEscrowFactory
@@ -56,7 +65,11 @@ describe("the mainnet gate on the pinned v4 entry", () => {
 
   it("rejects a gitSha mismatch", () => {
     expect(() =>
-      extractPinnedOxideEnvTuple(fixture, { portal: PORTAL }, { ...gate, expectedGitSha: "0".repeat(40) }),
+      extractPinnedOxideEnvTuple(
+        fixture,
+        { portal: PORTAL },
+        { ...gate, expectedGitSha: "0".repeat(40) },
+      ),
     ).toThrow(/gitSha/)
     const tuple = extractPinnedOxideEnvTuple(fixture, { portal: PORTAL }).tuple
     expect(() => assertProdOxideTuple(tuple, { expectedGitSha: "0".repeat(40) })).toThrow(/gitSha/)

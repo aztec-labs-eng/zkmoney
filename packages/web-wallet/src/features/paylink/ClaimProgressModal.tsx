@@ -43,8 +43,8 @@ export function ClaimProgressModal({
   // Only a finished swap delivered the output asset; every other settled phase holds or moved the
   // DAI the portal released, so that is the asset and amount those sheets name.
   const asset = withdrawalReceiveAsset(delivered && record.swapOutput ? record.swapOutput : "DAI")
-  // A swap escrow holds the burn net of every pre-swap deduction (processor tip, FPC cut, relayer
-  // tip); until those are all on the record there is no honest figure to show.
+  // A swap escrow holds the burn net of every pre-swap deduction (withdrawal relayer tip, FPC cut,
+  // swap relayer tip); until those are all on the record there is no honest figure to show.
   const heldInEscrow =
     swap && !delivered
       ? swap.feeKnown

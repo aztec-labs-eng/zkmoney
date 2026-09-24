@@ -7,11 +7,11 @@
  *
  * The R1 key is NOT derived here — it is the device's real persisted passkey public
  * key (a derived software R1 would fail OxideAccount validation when the passkey
- * later signs). Only the secp256k1 bootstrap + stealth keys are derived.
+ * later signs). Only the secp256k1 bootstrap and stealth keys and the swap-escrow recovery salt
+ * are derived.
  */
 
 import {
-  type Address,
   type Hex,
   type PrivateKeyAccount,
   bytesToHex,
@@ -22,6 +22,7 @@ import {
 } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { secp256k1 } from "@noble/curves/secp256k1"
+import { Fr } from "@aztec/aztec.js/fields"
 import { OXIDE_L1_BOOTSTRAP_KEY_LABEL } from "@obsidion/core/constants"
 
 /** Aztec `Fr` (or any field element); only `.toString()` (0x-hex) is used, matching oxide. */
@@ -81,17 +82,20 @@ export function deriveStealthKey(masterSecret: FieldLike): { scalar: bigint; pub
   }
 }
 
-export function deriveSwapEscrowRecoveryKey(
-  masterSecret: FieldLike,
-  swapNonce: Hex,
-): { scalar: bigint; address: Address } {
+/**
+ * The salt hiding the recovery account in a swap escrow's `recoveryCommitment`. Derived from the
+ * master secret and the escrow nonce, so a wallet restored from its secret recovers the escrow the
+ * way it recovers a SIPA from its shared secret.
+ */
+export function deriveSwapEscrowRecoverySalt(masterSecret: FieldLike, swapNonce: Hex): Fr {
   if (!/^0x[0-9a-fA-F]{64}$/.test(swapNonce)) {
-    throw new Error("deriveSwapEscrowRecoveryKey: swapNonce must be 0x-prefixed 32-byte hex")
+    throw new Error("deriveSwapEscrowRecoverySalt: swapNonce must be 0x-prefixed 32-byte hex")
   }
-  const scalar = deriveScalar(
-    masterSecret,
-    `oxide:swap-escrow-recovery:${swapNonce.toLowerCase()}`,
-    secp256k1.CURVE.n,
+  return new Fr(
+    deriveScalar(
+      masterSecret,
+      `oxide:swap-escrow-recovery-salt:${swapNonce.toLowerCase()}`,
+      Fr.MODULUS,
+    ),
   )
-  return { scalar, address: privateKeyToAccount(bytes32(scalar)).address }
 }

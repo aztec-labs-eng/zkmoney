@@ -15,12 +15,12 @@ import {
 } from "../src/obsidion/stagedExecution.js"
 import { computePublishDaLogEmittedLengths } from "../src/oxide/publishDaLogs.js"
 
-// pnpm test scripts/stagedExecution.test.ts
+// pnpm test -- scripts/stagedExecution.test.ts
 //
 // Sandbox-free unit coverage for the staged-execution gas math. The
 // end-to-end accuracy check (staged single-sim estimate vs the legacy
 // double-sim estimate vs the actually-proven tx) lives in
-// test/token/token.test.ts and needs a running sandbox.
+// test/token/token.sandbox.test.ts and needs a running sandbox.
 
 /** Items that fit in one publish_da chunk log (`DA_COMPONENT_LOG_PAYLOAD_LENGTH` in da.nr). */
 const ITEMS_PER_LOG = PRIVATE_LOG_CIPHERTEXT_LEN
@@ -93,7 +93,14 @@ describe("computePublishDaLogEmittedLengths", () => {
   })
 
   it("conserves items and respects the protocol log-size ceiling for arbitrary counts", () => {
-    for (const n of [1, 3, ITEMS_PER_LOG, ITEMS_PER_LOG + 1, 2 * ITEMS_PER_LOG, 2 * ITEMS_PER_LOG + 5]) {
+    for (const n of [
+      1,
+      3,
+      ITEMS_PER_LOG,
+      ITEMS_PER_LOG + 1,
+      2 * ITEMS_PER_LOG,
+      2 * ITEMS_PER_LOG + 5,
+    ]) {
       const lengths = computePublishDaLogEmittedLengths({
         teeNotes: n,
         requiredNullifiers: 0,

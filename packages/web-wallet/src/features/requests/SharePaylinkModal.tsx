@@ -9,7 +9,8 @@ import {
 import { requestAmountLabel, rowTimestamp } from "../../ui/format"
 import { useLinkSharing } from "../../ui/hooks"
 import { Modal } from "../../ui/Modal"
-import { linkExpiryLabel, requestShareStatus, shareDisplayUrl } from "./shareView"
+import { linkExpiryLabel, requestShareStatus, requestShareText } from "./shareView"
+import { usePhoneLayout } from "../../ui/usePhoneLayout"
 
 /**
  * Share step of the request-paylink flow (ULT-671), doubling as the detail sheet for a persisted
@@ -22,44 +23,40 @@ export function SharePaylinkModal({
   request,
   requesterTag,
   payer,
+  justCreated = false,
   onClose,
 }: {
   request: PaymentRequest
   requesterTag: string
   payer?: { displayName: string }
+  /** Opened straight from the create step: the sheet reads as a result, not a form. */
+  justCreated?: boolean
   onClose: () => void
 }) {
   const url = buildRequestShareUrl(request, requesterTag, location.origin) ?? undefined
-  const { copied, copy, share } = useLinkSharing(url)
+  const { copied, copy, share } = useLinkSharing(url, "Payment request", requestShareText(request.amount))
+  const phone = usePhoneLayout()
   const status = requestShareStatus(request, Date.now())
   const expiry = linkExpiryLabel(request.expiresAt, Date.now())
   const amountLabel = requestAmountLabel(request.amount)
-  // An any-amount link has no figure to promise, so it states who bears the fee and stops there.
-  const quotable = request.amount > 0
+  const heading = justCreated ? "Your request link is ready" : "Request link"
+  const nextStep =
+    request.amount > 0 ? `Share it with whoever owes you ${amountLabel}.` : "Share it with whoever owes you."
 
   return (
     <Modal variant="create" label="Request via paylink" onClose={onClose}>
       <div className="ww-create-modal__body">
         <div className="ww-share-modal__head">
           <span className="ww-share-modal__badge">
-            <Icon name="link" size={32} color="#fff" />
+            <Icon name={justCreated ? "check" : "link"} size={32} color="#fff" />
           </span>
+          <span className="ww-share-modal__title">{heading}</span>
           <div className="ww-share-modal__hero">
             <GradientText size={50} weight={700}>
               {amountLabel}
             </GradientText>
+            {status.active && <span className="ww-share-modal__caption">{nextStep}</span>}
             <div className="ww-share-modal__meta">
-              {url && (
-                <button
-                  type="button"
-                  className="zkm-btn-reset ww-share-modal__link"
-                  aria-label="Copy link"
-                  onClick={() => void copy()}
-                >
-                  {shareDisplayUrl(url)}
-                  <Icon name={copied ? "check" : "copy"} size={16} />
-                </button>
-              )}
               <span className="ww-share-modal__date">{rowTimestamp(request.createdAt)}</span>
             </div>
           </div>
@@ -73,7 +70,7 @@ export function SharePaylinkModal({
                 buttonStyle="dark"
                 onClick={() => void copy()}
               />
-              <PrimaryGradientButton title="Share" onClick={() => void share()} />
+              {phone && <PrimaryGradientButton title="Share" onClick={() => void share()} />}
             </div>
           ) : (
             <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
@@ -93,48 +90,7 @@ export function SharePaylinkModal({
           {payer && request.status === "fulfilled" && (
             <ConfirmationSheetDetailRow label="Paid by" value={payer.displayName} />
           )}
-          {status.active && (
-            <>
-              <ConfirmationSheetDetailRow label="Fee" value="Paid by sender" />
-              {quotable && (
-                <>
-                  <div className="ww-review-card__divider" />
-                  <ConfirmationSheetDetailRow label="Received" value={amountLabel} />
-                </>
-              )}
-            </>
-          )}
         </div>
-
-        {status.active && quotable && (
-          <p className="ww-fee-note">
-            <Icon name="info-circle" size={16} />
-            <span>
-              You receive {amountLabel}. The fee is added to the sender's total if they pay from an
-              external wallet.
-            </span>
-          </p>
-        )}
-
-        {status.active && (
-          <div className="ww-info-section">
-            <GradientText size={16} weight={700}>
-              Additional information
-            </GradientText>
-            <div className="ww-info-card">
-              <span className="ww-info-card__icon">
-                <Icon name="calendar-x" size={24} />
-              </span>
-              <span className="ww-info-card__text">
-                <span className="ww-info-card__title">Link expiry</span>
-                <span className="ww-info-card__body">
-                  After expiry, this paylink can no longer be used. To request again, generate a new
-                  paylink.
-                </span>
-              </span>
-            </div>
-          </div>
-        )}
       </div>
     </Modal>
   )

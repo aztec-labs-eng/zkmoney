@@ -14,6 +14,5 @@ export {
 export {
   buildRecoverErc20Digest,
   buildRecoverEthDigest,
-  buildSwapEscrowRecoverErc20Digest,
   signSipaRecovery,
 } from "./recoverySignature"

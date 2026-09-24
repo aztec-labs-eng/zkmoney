@@ -1,8 +1,7 @@
 ## Scripts
 
-just a collection of useful scripts for testing, debugging, and development
+Just a collection of useful scripts for testing, debugging, and development.
 
-run `pnpm test ./scripts/<file-name>.test.ts`
+Scripts are unit tests unless their name says otherwise: `pnpm test -- scripts/<name>.test.ts` runs one with no sandbox. Scripts that need the sandbox are named `.sandbox.test.ts`, and scripts that read a live network `.live.test.ts`; both run with `pnpm test:sandbox scripts/<name>` once their environment is up, and the live ones never run in CI.
 
-\*run ur local pxe first. \*this is not test but .test.ts cuz .ts doesn't seem to work well with
-aztec.js
+They are Vitest files rather than plain `.ts` because Vitest supplies the Aztec-compatible module transform.

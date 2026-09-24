@@ -39,7 +39,7 @@ import { swapRouteForOutput, type SwapDeductions } from "./swapOnWithdraw.js"
 
 /**
  * Gas the relayer adds on top of its buffered estimate: it estimates with `minPayout = 0` and sends with the
- * real break-even, whose non-zero calldata bytes cost this much more. Mirrors atlatl-js
+ * real break-even, whose non-zero calldata bytes cost this much more. Mirrors oxide-relayer's
  * `EXECUTOR_MIN_PAYOUT_CALLDATA_GAS` (pinned by `swapOnWithdrawSimulator.test.ts`).
  */
 export const EXECUTOR_MIN_PAYOUT_CALLDATA_GAS = 384n
@@ -88,6 +88,10 @@ const BALANCE_PROBE_HOLDER = "0x1111111111111111111111111111111111111111" as Add
  * real nonce is drawn by the gateway when the withdrawal is built.
  */
 const SIMULATION_NONCE = keccak256(new TextEncoder().encode("obsidion.swap-on-withdraw.simulation"))
+/** The execution path never reads the recovery commitment; it only has to be nonzero. */
+const SIMULATION_RECOVERY_COMMITMENT = keccak256(
+  new TextEncoder().encode("obsidion.swap-on-withdraw.simulation-recovery"),
+)
 
 export interface RelayerTipInputs {
   /** Raw `eth_estimateGas` of the relayer's `OperationExecutor.execute`. */
@@ -270,8 +274,8 @@ export class SwapOnWithdrawSimulator {
   ) {}
 
   async simulate(args: SwapSimulationArgs): Promise<SwapSimulation> {
-    const { processorTip, proverTip, fpcFundingCut } = args.deductions
-    const escrowFunding = args.amount - processorTip - proverTip - fpcFundingCut
+    const { withdrawalRelayerTip, proverTip, fpcFundingCut } = args.deductions
+    const escrowFunding = args.amount - withdrawalRelayerTip - proverTip - fpcFundingCut
     if (escrowFunding <= 0n) {
       throw new RangeError("swap-on-withdraw: the amount does not cover the withdrawal fees")
     }
@@ -323,7 +327,7 @@ export class SwapOnWithdrawSimulator {
     return {
       route: swapRouteForOutput(args.output),
       recipient: args.recipient,
-      recoveryAddress: args.recipient,
+      recoveryCommitment: SIMULATION_RECOVERY_COMMITMENT,
       relayerTip,
       nonce: SIMULATION_NONCE,
     }

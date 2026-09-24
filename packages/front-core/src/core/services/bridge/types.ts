@@ -13,18 +13,13 @@ import type { QueueStatus, SwapOnWithdrawOutput } from "@obsidion/sdk"
 import type { Address, Hash, Hex } from "viem"
 
 /**
- * Why a withdrawal terminalized in `failed` phase. `failed` is reachable from a
- * pre-mine local error (validation / WebAuthn / burn throw) or from a
- * reorg-dropped burn (`WithdrawalStorage.demote` with `droppedBurn`, which
- * leaves `cancelReason` unset). Distinguishes user-driven cancels from a
- * generic failure so the activity-row presenter can pick the right copy.
- *
- * - `before-signing`     — user tapped Cancel before the L2 burn was submitted;
- *                          off-chain prove was aborted via `requestLocalCancel`.
- * - `via-on-chain-race`  — on-chain Cancel race won (`mined-as-replacement`); the
- *                          original L2 burn was fenced via nullifier collision.
+ * Why a withdrawal terminalized in `failed` phase, on records written by an
+ * earlier version of the wallet. Nothing writes this any more — a user could
+ * once stop a withdrawal before its burn was signed, and the rows that captured
+ * it are still in people's browsers. Readers keep honouring it so those
+ * withdrawals stay distinguishable from an ordinary pre-mine failure.
  */
-export type WithdrawalCancelReason = "before-signing" | "via-on-chain-race"
+export type WithdrawalCancelReason = "before-signing"
 
 // Defined in the DTO leaf so sdk services share the vocabulary.
 export type { WithdrawalPhase }
@@ -42,37 +37,34 @@ export type WithdrawalProvenance =
  *  deployment rolls, so the tracker reads `$isWithdrawalSpent` here, not on the current tuple. */
 export interface WithdrawalDeployment {
   portal: Hex
-  pool: Hex
   l2Token: string
 }
 
 export interface WithdrawalRecord {
   /**
-   * Locally-generated stable ID, assigned when the user taps Confirm. The
-   * stable persistence key AND the cancel router's pre-submit lookup key (cf.
-   * `cancelPreSubmitByQueueId(localId)`). The `wdraw_*` prefix is a
-   * debug-readable breadcrumb only — never consulted for routing.
+   * Locally-generated stable ID, assigned when the user taps Confirm, and this
+   * store's persistence key. The `wdraw_*` prefix is a debug-readable
+   * breadcrumb only — never consulted for routing.
    */
   localId: string
 
   /**
    * Op-id minted at submit so proving-progress stage events can correlate to
-   * this row before the L2 tx hash is known. Required for the off-chain
-   * pre-submit cancel path.
+   * this row before the L2 tx hash is known.
    */
   operationId?: string
 
   /**
    * Pre-mine in-flight status mirrored from proving-progress: SIMULATING →
-   * PROVING → MINING. Drives the activity-row in-flight bubble copy on the
-   * cancel-eligible window. Cleared once the row reaches a terminal phase.
+   * PROVING → MINING. Drives the activity-row in-flight bubble copy. Cleared
+   * once the row reaches a terminal phase.
    */
   detailedStatus?: QueueStatus
 
   /**
-   * Why a `phase === "failed"` row terminalized. Set only on cancel-driven
-   * failures; a pre-mine burn throw leaves it undefined with a descriptive
-   * `error`.
+   * Why a `phase === "failed"` row terminalized, on rows an earlier version
+   * wrote. Nothing sets it now; a pre-mine burn throw leaves it undefined with
+   * a descriptive `error`.
    */
   cancelReason?: WithdrawalCancelReason
 
@@ -111,17 +103,16 @@ export interface WithdrawalRecord {
   swapEscrow?: Address
 
   /**
-   * Wallet randomness the escrow address commits to and the recovery key derives from. Written
+   * Wallet randomness the escrow address commits to and the recovery salt derives from. Written
    * BEFORE the burn signs, and carried in the burn's `Withdraw` event so a rescan rebuilds it.
    */
   swapNonce?: Hex
 
   /**
-   * The escrow's committed recovery signer, derived from the master secret and `swapNonce`. The
-   * recovery re-derives the key and refuses to sign unless it maps back here. Absent on records
-   * written before escrows carried one; those cannot be recovered.
+   * `deriveRecoveryCommitment(salt, account)`: the account that may recover the escrow, hidden by a
+   * salt. The recovery re-derives both and refuses to sign unless they open this commitment.
    */
-  swapRecoveryAddress?: Address
+  swapRecoveryCommitment?: Hex
 
   /**
    * The `SwapEscrowFactory` the escrow address was derived from. A redeployed factory moves every
@@ -145,6 +136,10 @@ export interface WithdrawalRecord {
    *  skims it on release beside the tips. */
   fpcFundingCut?: string
 
+  /** The prover tip the burn offered (DAI base units as string); the portal deducts it first.
+   *  Absent on burns that offered none. */
+  proverTip?: string
+
   /** Submit-time quote for the swap output, atomic units of `swapOutput` (bigint as string). An
    *  estimate, not a fill. Absent when no quote was available. */
   swapEstimatedOut?: string
@@ -158,9 +153,12 @@ export interface WithdrawalRecord {
   /** The burn spent a paylink escrow (`claim_to_l1`), not the account balance. */
   source?: "paylink"
 
+  /** The burn funded this wallet's own registration SIPA (a ticket signup), not a cash-out. */
+  intent?: "registration"
+
   /**
    * Recreated from the burn's `Withdraw` event by a rescan (`rebuildWithdrawals`), not written at
-   * Confirm: no submit-time quote, no processor tip and no funding cut, and `startTime` is the
+   * Confirm: no submit-time quote, no relayer tip and no funding cut, and `startTime` is the
    * burn's block time.
    */
   rebuilt?: boolean
@@ -182,12 +180,12 @@ export interface WithdrawalRecord {
   rawAmount?: string
 
   /**
-   * Processor tip the burn offered, raw token units. The L1 portal pays it out of `rawAmount` and
-   * then skims `fpcFundingCut` from the remainder; the prover tip is zero. Stamped with the rest
-   * of the mined burn data. Absent where the writer did not record it, which leaves the amount
-   * breakdown unrenderable rather than guessed.
+   * Relayer tip the burn's user payload offered, raw token units. The plain withdrawal executor
+   * pays it out of what the portal releases after the prover tip and `fpcFundingCut`. Stamped with
+   * the rest of the mined burn data. Absent where the writer did not record it, which leaves the
+   * amount breakdown unrenderable rather than guessed.
    */
-  processorTip?: string
+  relayerTip?: string
 
   /** Token ticker for display. */
   tokenSymbol: string

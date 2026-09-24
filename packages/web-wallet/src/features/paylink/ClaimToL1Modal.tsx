@@ -2,6 +2,7 @@ import { Modal } from "../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "viem"
 import { DEFAULT_CONTRACTS, DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import type { Fr } from "@aztec/aztec.js/fields"
 import type { AddressScreener } from "@obsidion/front-core"
 import type { PaylinkL1Proof } from "@obsidion/sdk"
 import { provingProgress } from "@obsidion/proving-progress"
@@ -35,9 +36,9 @@ import {
 } from "../withdraw/withdrawQuote"
 import { paylinkTuple } from "./paylinkSource"
 import { fpcFundingCut } from "../fees/fpcFundingCut"
-import { l1PublicClient } from "../../config/oxideTuple"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { PaymentLink } from "./types"
-import { obtainEmailL1Proof, type EmailClaimStage } from "./emailClaim"
+import { emailL1Caller, obtainEmailL1Proof, type EmailClaimStage } from "./emailClaim"
 
 /** What the caller needs to run `claimLinkToL1` once the user confirms. */
 export interface ClaimToL1Choice {
@@ -60,9 +61,10 @@ export interface ClaimToL1Choice {
  * ceremony is the last beat needing the user: past it the modal closes and pops the notification
  * panel, where the withdrawal record's live row carries the proof (mirrors `WithdrawToWalletModal`).
  *
- * An email link's zkJWT proof names the burn destination, and on a swap route that is the escrow,
- * whose address the plan fixes. So the swap leg is planned here, before the Google popup, once per
- * address and asset, and the burn pays the fee that plan was quoted on.
+ * An email link's zkJWT proof binds the executor and the payload paying the burn destination, and on
+ * a swap route that is the escrow, whose address the plan fixes. So the swap leg is planned here,
+ * before the Google popup, once per address and asset, and the burn pays the fee that plan was
+ * quoted on. The binding is hashed ahead of the click too: the popup must open before any await.
  */
 export function ClaimToL1Modal({
   link,
@@ -121,6 +123,7 @@ export function ClaimToL1Modal({
     quote: SwapCommit
     display: WithdrawalQuoteState
   }>()
+  const [emailCaller, setEmailCaller] = useState<{ payee: Address; caller: Fr }>()
   const isEmail = link.flavor === "email"
   const valid = isAddress(recipient)
   const { screener, verdict, cleared, rescreen } = useScreenedAddress(
@@ -148,6 +151,7 @@ export function ClaimToL1Modal({
 
   const verifyEmail = async () => {
     if (
+      !caller ||
       !ready ||
       !confirmable ||
       !valid ||
@@ -169,7 +173,7 @@ export function ClaimToL1Modal({
     setEmailError(undefined)
     try {
       const proof = await obtainEmailL1Proof(
-        swapLeg?.leg.plan.escrow ?? getAddress(recipient),
+        caller,
         {
           paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
           email: link.email,
@@ -230,6 +234,30 @@ export function ClaimToL1Modal({
       : undefined
   const confirmable =
     receiveOption.direct || (isEmail ? swapLeg !== undefined : swapCommit !== undefined)
+
+  // Who the burn pays: the recipient, or the planned escrow on a swap route.
+  const emailPayee =
+    isEmail && valid
+      ? swapLeg?.leg.plan.escrow ?? (receiveOption.direct ? getAddress(recipient) : undefined)
+      : undefined
+  const caller = emailCaller && emailCaller.payee === emailPayee ? emailCaller.caller : undefined
+  useEffect(() => {
+    if (!emailPayee) return
+    let live = true
+    readSource()
+      .then((tuple) =>
+        emailL1Caller(requireTupleField(tuple, "plainWithdrawalExecutor") as Address, emailPayee),
+      )
+      .then((hashed) => {
+        if (live) setEmailCaller({ payee: emailPayee, caller: hashed })
+      })
+      .catch((e) => {
+        if (live) setEmailError(e instanceof Error ? e.message : "Email verification failed")
+      })
+    return () => {
+      live = false
+    }
+  }, [emailPayee, readSource])
 
   // A failed plan stays failed until the address or asset changes: re-planning on every quote
   // refresh would loop on a persistent error.
@@ -392,9 +420,13 @@ export function ClaimToL1Modal({
       ? amountAtomic - directFeeAtomic
       : 0n
   const gross = link.amount ? usdFigure(link.amount) : undefined
+  // What the button promises: the direct route's exact payout once its fee is priced, else the link
+  // amount (the swap route's output is an estimate in another asset).
+  const payout =
+    receiveOption.direct && received > 0n ? usdFigure(formatUnits(received, DEFAULT_DECIMALS)) : gross
   const fee = withdrawalFeeDisplay(displayQuote)
   const needsEmailProof = isEmail && !zkProof
-  let confirmTitle = gross ? `Confirm and claim ${gross}` : "Confirm and claim"
+  let confirmTitle = payout ? `Confirm and claim ${payout}` : "Confirm and claim"
   // The direct route cannot state a figure before the fee is known; a read that failed for
   // good says so through the fee copy instead of waiting.
   const directFeePending = directFeeUnknown && displayQuote.status !== "unavailable"
@@ -449,7 +481,7 @@ export function ClaimToL1Modal({
       </div>
       <hr className="ww-divider" />
       <div className="ww-deposit__fact">
-        <span>zk.money fee</span>
+        <span>Network fee</span>
         <b>{fee ? usdFigure(fee) : "$--"}</b>
       </div>
       {receiveOption.direct && displayQuote.status === "unavailable" && (
@@ -463,7 +495,7 @@ export function ClaimToL1Modal({
   return (
     <Modal
       variant="bare"
-      label="Claim to an external wallet"
+      label="Claim to an Ethereum wallet"
       className="ww-deposit-warning ww-fund"
       onClose={phase === "working" ? undefined : dismiss}
     >
@@ -476,7 +508,7 @@ export function ClaimToL1Modal({
             <Icon name="coins" size={24} color="#fff" />
           </span>
           <GradientText size={24} weight={700}>
-            {phase === "confirm" ? "Review your claim" : "Claim to an external wallet"}
+            {phase === "confirm" ? "Review your claim" : "Claim to an Ethereum wallet"}
           </GradientText>
         </>
       )}
@@ -534,17 +566,10 @@ export function ClaimToL1Modal({
               </div>
             )}
             {facts}
-            {belowSwapFloor ? (
+            {belowSwapFloor && (
               <span className="ww-pay__error">
                 This link holds too little to cover the swap fees
               </span>
-            ) : (
-              fee &&
-              gross && (
-                <p className="ww-claim-l1__caption">
-                  The {usdFigure(fee)} fee comes out of the {gross} this link holds.
-                </p>
-              )
             )}
             {!isDesktopL1SubmitActive() && (
               <>
@@ -588,7 +613,7 @@ export function ClaimToL1Modal({
             )}
           </div>
           <PrimaryGradientButton
-            title={gross ? `Claim ${gross}` : "Claim"}
+            title={payout ? `Claim ${payout}` : "Claim"}
             isDisabled={!valid || !cleared}
             onClick={() => setPhase("confirm")}
             style={{ width: "100%", height: 48 }}
@@ -641,6 +666,7 @@ export function ClaimToL1Modal({
               !cleared ||
               link.status !== "unclaimed" ||
               !!emailStage ||
+              (needsEmailProof && !caller) ||
               !amountAtomic ||
               directFeeUnknown ||
               belowDirectFloor

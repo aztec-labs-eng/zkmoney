@@ -1,8 +1,8 @@
 /**
  * The withdrawal exit sheet's confirm copy. The three claims it makes are the ones a user acts on,
- * and each is a property of the Pool route rather than of the wording: the submitter pays gas, the
- * burn's processor tip settles to the submitting wallet, and a relayer that wins the race leaves
- * this transaction succeeding without moving anything.
+ * and each is a property of the portal route rather than of the wording: the submitter pays gas,
+ * the burn's relayer tip settles to the submitting wallet, and a relayer that wins the race makes
+ * the portal revert this transaction without moving anything.
  */
 import React, { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -88,18 +88,18 @@ describe("WithdrawalExitModal", () => {
     vi.clearAllMocks()
   })
 
-  it("promises only what the Pool route delivers: gas out, the reserved fee back, no redirect", () => {
+  it("promises only what the portal route delivers: gas out, the reserved fee back, no redirect", () => {
     const text = container.textContent!
     expect(text).toContain("You pay the gas")
     expect(text).toMatch(/comes back to your wallet/)
     expect(text).toMatch(/nobody can redirect them/)
   })
 
-  it("says a lost race costs nothing and still finishes, not that it fails", () => {
+  it("says a lost race fails without moving anything and the withdrawal still finishes", () => {
     const text = container.textContent!
-    expect(text).toMatch(/completes without doing anything/)
+    expect(text).toMatch(/fails without moving anything/)
     expect(text).toMatch(/withdrawal still finishes/)
-    expect(text).not.toMatch(/fails harmlessly/)
+    expect(text).not.toMatch(/completes without doing anything/)
   })
 
   it("shows the two facts the burn already fixed, and finalizes from the button", async () => {

@@ -176,12 +176,13 @@ pub fn execute_claim(
     );
 }
 
-/// Shared L1 claim: enforces the claim window, then burns the escrow's note to `l1_recipient`
-/// through the token's `withdraw`. The escrow is `from`, so no authwit is needed. Tips come out
-/// of the L1 payout at the portal; the token rejects `tips > amount`.
+/// Shared L1 claim: enforces the claim window, then burns the escrow's note through the token's
+/// `withdraw` to `executor`, which runs the user payload that `user_payload_hash` commits to. The
+/// escrow is `from`, so no authwit is needed. The prover tip comes out of the L1 payout at the
+/// portal; the token rejects `prover_tip > amount`.
 pub fn execute_claim_to_l1(
-    l1_recipient: EthAddress,
-    processor_tip: u128,
+    executor: EthAddress,
+    user_payload_hash: Field,
     prover_tip: u128,
     contract_address: AztecAddress,
     from_claimable_val: u64,
@@ -191,16 +192,16 @@ pub fn execute_claim_to_l1(
     context: &mut PrivateContext,
 ) {
     enforce_window(from_claimable_val, until_claimable_val, context);
-    // Neither the token nor the enclave bounds the recipient field; an over-wide value would burn
+    // Neither the token nor the enclave bounds the executor field; an over-wide value would burn
     // to an address L1 can never reconstruct.
-    l1_recipient.validate();
+    executor.validate();
 
     OxideToken::at(token_address)
         .withdraw(
             contract_address,
-            l1_recipient,
+            executor,
+            user_payload_hash,
             amount_val,
-            processor_tip,
             prover_tip,
             [0; OxideToken::WITHDRAW_META_LEN],
             0,

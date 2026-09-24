@@ -23,10 +23,13 @@ the registration fee and minimum deposit for that name.
   oxide manifest carries a controller. The reduced schedule (`ACCOUNT_REGISTRATION_EARNED_MIN`
   mandatory alongside the standard one; `ACCOUNT_REGISTRATION_EARNED_FEE` optional, defaulting to
   the registration sweep fee) is quoted while `ACCOUNT_FREE_WAIVER_MAX` (0 by default) still has
-  room, the standard one (`ACCOUNT_REGISTRATION_FEE` and `_MIN`) after. `terms_grants` persists
-  nonce and amounts per name, so a re-sign reproduces the original quote under a fresh deadline
-  rather than minting a second live nonce — the contract's nonce is single-use and a separate
-  namespace from the domain-auth nonce.
+  room, the standard one (`ACCOUNT_REGISTRATION_FEE` and `_MIN`) after. A redeemed golden ticket
+  buys its own schedule out of the same cap (`ACCOUNT_GOLDEN_TICKET_FEE` / `ACCOUNT_GOLDEN_TICKET_MIN`:
+  the sweep fee and 0 by default); `ACCOUNT_GOLDEN_TICKET_PAUSED=1` stops issuing tickets while
+  redeemed ones keep their schedule. Every signed fee must reach `ACCOUNT_REGISTRATION_SWEEP_FEE` or
+  boot fails. `terms_grants` persists nonce and amounts per name, so a re-sign reproduces the
+  original quote under a fresh deadline rather than minting a second live nonce — the contract's
+  nonce is single-use and a separate namespace from the domain-auth nonce.
 - ✅ **bootstrap-key credential gate** (`src/gating/bootstrapKeyCredential.ts`) — the sole
   `/domain/sign` gate. The wallet's own bootstrap key signs the request preimage directly (a raw
   ECDSA signature recovered with `viem`'s `recoverAddress`); no session mint, no stored key
@@ -42,7 +45,9 @@ tables.
 
 The chain-bound half of the config comes from the config profile `CONFIG_PROFILE_URL` names — the
 only source, on every tier: the chain id from the document's `shared` block, then the `Registry` and
-(when present) `RegistrationController` from the oxide manifest the resolved version points at.
+(when present) `RegistrationController` from the oxide manifest the resolved version points at,
+and the golden-ticket paylink class ids from the resolved version's `paylinkDirect` and
+`paylinkEmail` entries.
 `src/profileBoot.ts` refuses a document whose `network` or `profileId` disagrees with `NETWORK` /
 `CONFIG_EXPECTED_PROFILE_ID`, and a manifest whose chain id disagrees with the profile's. The L1 RPC
 is the one value the env wins on: a non-blank `OXIDE_ACCOUNT_L1_RPC_URL` overrides the profile's
@@ -225,7 +230,7 @@ outside `IS_TEST_MODE` unless `ALLOW_RAW_KEYS=true` — staging/prod use
 ```
 app.ts                              createApp(config) factory + guarded main()
 src/config.ts                       loadConfig(profile): AccountServiceConfig
-src/profileBoot.ts                  the config-profile + oxide-manifest resolver (chain id, Registry, controller)
+src/profileBoot.ts                  the config-profile + oxide-manifest resolver (chain id, Registry, controller, paylink class ids)
 src/clients.ts                      viem L1 client for the domain signer's chain-time clock
 src/signers/OperatorSigner          KMS-or-privkey domainOwner signer
 src/services/domain/                DomainService: NameClaim + SignedTerms signer

@@ -35,7 +35,7 @@ import {
   buildSipaSweepCall,
   EMPTY_SIGNED_TERMS,
   encodeRecoverErc20Call,
-  fetchSipaNotes,
+  fetchSipaEvents,
   isSipaDepositClaimed,
   MULTICALL3_ADDRESS,
   readDepositFee,
@@ -45,7 +45,7 @@ import {
   readSweepEvents,
   TX_AMOUNT_CAP,
 } from "../../src/services/sipaClaim.js"
-import type { SIPABroadcasterContract } from "../../src/index.js"
+import { OxideTokenContract } from "@obsidion/contracts"
 
 const SIPA = "0x1234567890abcdef1234567890abcdef12345678" as Address
 const PORTAL = "0x7992CD55908B19b60bc46926dEb9B1f1DFb6E0A9" as Address
@@ -256,22 +256,22 @@ describe("readSipaFundingStatus", () => {
   /** Same SIPA, on a deployment that skims a funding cut on top of the sweep fee. */
   const withCut = { ...params, fpcFundingCut: 40n }
 
-  it("balance must strictly exceed the fee to be sweepable (Pool.relayedDeposit floor)", async () => {
+  it("balance must strictly exceed the fee to be sweepable", async () => {
     expect((await readSipaFundingStatus(client(100n, 100n), params)).sweepable).toBe(false)
     expect((await readSipaFundingStatus(client(101n, 100n), params)).sweepable).toBe(true)
     expect((await readSipaFundingStatus(client(0n, 100n), params)).sweepable).toBe(false)
   })
 
   it("adds the portal's funding cut to the floor", async () => {
-    // The portal requires what the pool forwards to exceed its cut, so a balance that clears the
-    // sweep fee alone still cannot be swept.
+    // The portal requires the deposit left after the fee to exceed its cut, so a balance that clears
+    // the sweep fee alone still cannot be swept.
     expect((await readSipaFundingStatus(client(120n, 100n), withCut)).sweepable).toBe(false)
     expect((await readSipaFundingStatus(client(140n, 100n), withCut)).sweepable).toBe(false)
     expect((await readSipaFundingStatus(client(141n, 100n), withCut)).sweepable).toBe(true)
   })
 
   it("measures the cap against the amount credited on L2, not the whole balance", async () => {
-    // The pool keeps the fee and the portal keeps the cut, so the window's top sits both above the
+    // The sweep pays the fee and the portal keeps the cut, so the window's top sits both above the
     // cap.
     const at = await readSipaFundingStatus(client(TX_AMOUNT_CAP + 100n, 100n), params)
     const over = await readSipaFundingStatus(client(TX_AMOUNT_CAP + 101n, 100n), params)
@@ -466,40 +466,31 @@ describe("buildRegistrationSweepCall", () => {
   })
 })
 
-describe("fetchSipaNotes", () => {
-  it("pages through get_sipa_notes and coerces every shared_secret_salt to Fr", async () => {
+describe("fetchSipaEvents", () => {
+  it("reads the token's SIPA events in the recipient's scope and joins the intent-hash limbs", async () => {
+    const token = AztecAddress.fromBigIntUnsafe(0x70c3n)
     const recipient = AztecAddress.fromBigIntUnsafe(0xbee0n)
-    const page = (secrets: (Fr | bigint)[]) => ({
-      result: {
-        len: BigInt(secrets.length),
-        storage: secrets.map((shared_secret_salt) => ({
-          shared_secret_salt,
-          resweepable: false,
-          intent_hash_hi: 0n,
-          intent_hash_lo: 0n,
-        })),
-      },
-    })
-    const pages = [
-      page(Array.from({ length: 10 }, (_, i) => BigInt(i + 1))),
-      page([new Fr(11n), 12n]),
-    ]
-    const calls: unknown[][] = []
-    const broadcaster = {
-      methods: {
-        get_sipa_notes: (...args: unknown[]) => {
-          calls.push(args)
-          return { simulate: async () => pages.shift() }
+    const intentHash = `0x${"12".repeat(16)}${"34".repeat(16)}` as Hex
+    const getPrivateEvents = vi.fn(async () => [
+      {
+        event: {
+          shared_secret_salt: 7n,
+          resweepable: true,
+          intent_hash_hi: BigInt(`0x${"12".repeat(16)}`),
+          intent_hash_lo: BigInt(`0x${"34".repeat(16)}`),
         },
       },
-    } as unknown as SIPABroadcasterContract
+    ])
+    const filter = { fromBlock: 3, toBlock: 9 } as never
 
-    const notes = await fetchSipaNotes(broadcaster, recipient)
-    expect(notes).toHaveLength(12)
-    expect(notes.every((note) => note.sharedSecretSalt instanceof Fr)).toBe(true)
-    expect(notes[11].sharedSecretSalt.toBigInt()).toBe(12n)
-    expect(notes.every((note) => note.resweepable === false)).toBe(true)
-    // page offsets follow aztec.nr's view_notes cap
-    expect(calls.map((args) => args[1])).toEqual([0, 10])
+    const events = await fetchSipaEvents({ getPrivateEvents } as never, token, recipient, filter)
+
+    expect(events).toEqual([{ sharedSecretSalt: new Fr(7n), resweepable: true, intentHash }])
+    expect(getPrivateEvents).toHaveBeenCalledWith(OxideTokenContract.events.SIPA, {
+      fromBlock: 3,
+      toBlock: 9,
+      contractAddress: token,
+      scopes: [recipient],
+    })
   })
 })

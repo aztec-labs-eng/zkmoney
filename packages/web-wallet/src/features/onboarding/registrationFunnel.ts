@@ -42,7 +42,7 @@ export function reportRegistrationDepositFunded(sipaAddress: string, sinceStartM
   fireEvent("registration_deposit_funded", { duration_ms: lap(sinceStartMs) })
 }
 
-/** The deposit left the address for the pool (relayer-observed or manual sweep). */
+/** The deposit left the address for the portal (relayer-observed or manual sweep). */
 export function reportRegistrationDepositSwept(account: string, sinceFundedMs: number): void {
   if (!latch(`swept:${account}`)) return
   fireEvent("registration_deposit_swept", { duration_ms: lap(sinceFundedMs) })

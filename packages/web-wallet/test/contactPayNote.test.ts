@@ -16,6 +16,13 @@ const h = vi.hoisted(() => ({
   updateTransaction: vi.fn(async (..._args: unknown[]) => true),
   removeTransaction: vi.fn(async (..._args: unknown[]) => true),
   addEntry: vi.fn(async (_entry: object) => {}),
+  /** Set to a hash to stand for a send the node has already been handed. */
+  survivingHash: undefined as string | undefined,
+  TxInFlightError: class TxInFlightError extends Error {
+    constructor(readonly txHash: string, cause: unknown) {
+      super(cause instanceof Error ? cause.message : String(cause))
+    }
+  },
 }))
 
 vi.mock("@obsidion/front-core", () => ({
@@ -33,6 +40,14 @@ vi.mock("@obsidion/front-core", () => ({
   ContactStorage: { get: () => ({ addEntry: h.addEntry }) },
   getActiveNetworkId: () => "0xrollup",
   resolveAssetConstants: () => ({ DAI: { logo: "", price: 1 } }),
+  trackSubmission: () => ({
+    get txHash() {
+      return h.survivingHash
+    },
+    survived: async () => h.survivingHash ?? null,
+    stop: async () => {},
+  }),
+  TxInFlightError: h.TxInFlightError,
 }))
 vi.mock("@obsidion/sdk", () => ({ nextOperationId: () => "op" }))
 vi.mock("@obsidion/core/constants", async (original) => ({
@@ -116,7 +131,9 @@ describe("contact pay note", () => {
       () => {},
     )
     const args = h.addTokenTransaction.mock.calls[0]
-    expect(args[args.length - 1]).toBe("dinner")
+    expect(args[7]).toBe("dinner")
+    // The tag rides the same write, so a send to someone unsaved still reads as them.
+    expect(args[8]).toBe("alice")
     // Written pending, before the proof — the chat needs a bubble to advance while it runs.
     expect(args[2]).toBe("pending")
     // The note also rides the on-chain meta, with the sender tag.
@@ -244,6 +261,43 @@ describe("contact send cancellation and failure identity", () => {
     const row = { status: "pending" }
     update(row)
     expect(row).toEqual({ status: "failed", detailedStatus: "failed", error: rejection.message })
+  })
+
+  // ULT-876: the wallet emits the submit boundary before handing the tx to the node, so a
+  // rejection after it — a throttled timer, a dropped socket — is not evidence the send failed.
+  // Failing the row here is what told a user to pay twice.
+  it("a rejection after the tx reached the node leaves the row alone", async () => {
+    vi.clearAllMocks()
+    h.survivingHash = "0xsubmitted"
+    try {
+      const rejection = new Error("socket closed while waiting for the mine")
+      h.sendTokenSponsored.mockRejectedValueOnce(rejection)
+      const thrown = await runContactPay(send, () => {}).catch((e: unknown) => e)
+      expect(thrown).toBeInstanceOf(h.TxInFlightError)
+      expect(thrown).toMatchObject({ txHash: "0xsubmitted", message: rejection.message })
+      // Neither failed nor dropped: the chain settles it.
+      expect(h.removeTransaction).not.toHaveBeenCalled()
+      expect(h.updateTransaction).not.toHaveBeenCalled()
+    } finally {
+      h.survivingHash = undefined
+    }
+  })
+
+  // `fulfilled` is terminal, and a send that only reached the node may still be dropped: marking
+  // it here would strand the request paid and unpayable. The pending row speaks for it instead.
+  it("does not mark a request paid while the send is unconfirmed", async () => {
+    vi.clearAllMocks()
+    const requestId = "0x" + "0d".repeat(32)
+    h.survivingHash = "0xsubmitted"
+    try {
+      h.sendTokenSponsored.mockRejectedValueOnce(new Error("socket closed"))
+      await expect(
+        runContactPay({ ...send, request: { id: requestId } }, () => {}),
+      ).rejects.toBeInstanceOf(h.TxInFlightError)
+      expect(h.markRequestPaidById).not.toHaveBeenCalled()
+    } finally {
+      h.survivingHash = undefined
+    }
   })
 
   it("a closed passkey prompt drops the pending row instead of failing it", async () => {

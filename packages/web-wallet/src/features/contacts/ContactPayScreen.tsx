@@ -9,6 +9,7 @@ import {
   useAztecContext,
   useBalance,
   useContractServiceContext,
+  TxInFlightError,
   type Contact,
 } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
@@ -37,6 +38,7 @@ import { trackSendProgress } from "../notifications/txProgress"
 import { runContactPay, type PayStage } from "./contactPay"
 import { useUserFlowActive } from "../provingGate"
 import { findContactEntry } from "./contactsView"
+import { lookUpUnsavedContact } from "./unsavedContact"
 import { PayAmountForm } from "./PayAmountForm"
 import { PayConfirmForm } from "./PayConfirmForm"
 import { PayWorking, type PayWorkingBeat } from "./PayWorking"
@@ -56,18 +58,27 @@ interface PayScreenState {
     source?: "link"
     requesterAddress?: string
     note?: string
+    /** The request link's own hash, so the payer can switch to the Ethereum route on the landing. */
+    hash?: string
   }
   from?: "detail"
 }
 
 type Phase = "amount" | "confirm" | "working" | "sent"
 
-/** Send to / request from a saved contact as a modal over the page it was opened from: amount →
+/** Send to / request from a contact as a modal over the page it was opened from: amount →
  *  confirm → progress, then straight into the contact chat. A fulfilling send (activity-row Send on an
  *  incoming request) also works for an unsaved requester tag — the send rail registry-resolves the
  *  tag itself — starts on confirm with the requested amount, and on success fulfills the request
- *  and saves the requester as a contact (mobile parity). */
+ *  and saves the requester as a contact. A plain send to a tag opened unsaved from search saves
+ *  nothing. */
 export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
+  // A new recipient is a new flow: nothing typed or confirmed for the last one may carry over.
+  const { idOrTag } = useParams()
+  return <ContactPayFlow key={idOrTag} mode={mode} />
+}
+
+function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const navigate = useNavigate()
   const { idOrTag } = useParams()
   const routerState = useLocation().state as PayScreenState | null
@@ -90,10 +101,22 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   const handedOff = useRef(false)
 
   useEffect(() => {
+    let current = true
     ContactStorage.get()
       .getEntries()
-      .then((entries) => setEntry(findContactEntry(entries, idOrTag ?? "") ?? null))
-      .catch(console.warn)
+      .then(async (entries) => {
+        const found = findContactEntry(entries, idOrTag ?? "")
+        const next = found ?? (request ? null : await lookUpUnsavedContact(idOrTag ?? ""))
+        if (current) setEntry(next)
+      })
+      .catch((e) => {
+        console.warn(e)
+        if (current) setEntry(null)
+      })
+    return () => {
+      current = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the request is fixed for this entry
   }, [idOrTag])
 
   // Funnel top: a fulfilling send is the payer opening a request; a plain send starts at the
@@ -261,6 +284,14 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
         setPhase("confirm")
         return
       }
+      // Reached the node, outcome unknown: hand off as for a send that returned and let the chain
+      // settle the row. No error modal — there is no error to report yet.
+      if (e instanceof TxInFlightError) {
+        outcome.finish()
+        progress?.inFlight(e.txHash)
+        handOff()
+        return
+      }
       outcome.finish()
       progress?.fail(e instanceof Error ? e.message : "Something went wrong")
       fireEvent("action_failed", {
@@ -354,6 +385,17 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
                 isSend={isSend}
                 onConfirm={submit}
               />
+            )}
+            {!notFound && phase === "confirm" && request?.source === "link" && request.hash && (
+              <button
+                type="button"
+                className="zkm-btn-reset ww-claim-modal__alt"
+                onClick={() =>
+                  navigate({ pathname: "/request", hash: request.hash }, { state: { external: true } })
+                }
+              >
+                Pay with an Ethereum wallet instead
+              </button>
             )}
           </>
         )}

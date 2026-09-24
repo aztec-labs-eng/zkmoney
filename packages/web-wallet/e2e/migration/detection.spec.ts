@@ -4,7 +4,7 @@ import { mkdirSync, openSync, readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, test } from "@playwright/test"
-import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { createPublicClient, encodeFunctionData, http, parseAbiItem } from "viem"
 import {
   addVirtualAuthenticator,
@@ -17,6 +17,7 @@ import { CHAIN_READ_POLL, pacedMiner } from "../support/chain"
 import { fundSipaAddress, fundWalletBalance } from "../support/l1"
 import { onboard } from "../support/onboarding"
 import {
+  dismissWithdrawDisclaimer,
   navigateTo,
   pollBalance,
   waitForDepositAddress,
@@ -31,7 +32,7 @@ import {
 // Residuals left on A before the roll:
 //   - a private balance (the stored-unclaimed-deposit rail + one $5 link create to redeem it);
 //   - a SIPA published and funded on L1 with no wallet deposit record — the relayer sweeps it
-//     into A, but the app reboots into B seconds later and never claims it, so broadcaster-note +
+//     into A, but the app reboots into B seconds later and never claims it, so SIPA-event +
 //     L1 discovery must keep surfacing it as swept-unclaimed (or in transit) after the roll;
 //   - a withdrawal burned on A and not yet finalized — migration must leave it alone; portal A's
 //     relayer still releases it to the EOA afterwards.
@@ -92,13 +93,13 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     await page.getByLabel("Amount", { exact: true }).fill("5")
     await page.getByRole("button", { name: "Next" }).click()
     await page.getByRole("button", { name: "Confirm" }).click()
-    await expect(page.getByText("Charged amount")).toBeVisible()
+    await expect(page.getByText("Recipient", { exact: true })).toBeVisible()
     // The CTA reads "Connecting…" until the background TEE signer connect lands; bound that wait.
     await expect(page.getByRole("button", { name: "Create paylink" })).toBeEnabled({
       timeout: 180_000,
     })
     await page.getByRole("button", { name: "Create paylink" }).click()
-    await raceErrorModal(page, "Additional information", 600_000)
+    await raceErrorModal(page, "Date created", 600_000)
 
     // The share screen hands off before the create mines, and the redeemed deposit can already
     // satisfy the balance check below. Wait for the create's receipt-backed success so the
@@ -127,7 +128,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
 
     // Publish a genuine SIPA on A, then fund it directly on L1. The wallet's own deposit record
     // is dropped afterwards: the historic probe must rediscover the identity from the retired
-    // broadcaster note alone.
+    // `SIPA` event alone.
     await waitForDepositPool(page)
     await navigateTo(page, "Deposit")
     const addrButton = await waitForDepositAddress(page)
@@ -136,6 +137,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
 
     // Burn a withdrawal on A right before the roll. $95 − $10 leaves $85 on A to migrate.
     await navigateTo(page, "Withdraw")
+    await dismissWithdrawDisclaimer(page)
     await page.getByPlaceholder("e.g. Rainbow").fill("E2E wallet")
     await page.getByPlaceholder("Enter or paste address").fill(WITHDRAW_EOA)
     // Continue stays disabled until the recipient both parses and clears screening.
@@ -143,7 +145,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     await expect(proceed).toBeEnabled({ timeout: 60_000 })
     await proceed.click()
     await page.getByPlaceholder(/^Minimum/).fill(WITHDRAW_AMOUNT)
-    await page.getByRole("button", { name: "Withdraw money" }).click()
+    await page.getByRole("button", { name: "Withdraw funds" }).click()
     // The CTA reads "Connecting…" until the TEE signer connect lands; bound that wait.
     await expect(page.getByRole("button", { name: "Confirm withdrawal" })).toBeEnabled({
       timeout: 180_000,
@@ -184,11 +186,11 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
       // nothing to kill
     }
     // Fund the A SIPA only now: with no relayer alive to sweep it before the roll, the live wallet
-    // cannot claim it on A, and the historic relayer defers it (pool A is out of the shared
-    // resolver's scope once it points at the rolled pool). It stays an in-transit residual.
+    // cannot claim it on A, and the historic relayer defers it (portal A is out of the shared
+    // resolver's scope once it points at the rolled portal). It stays an in-transit residual.
     // Above the deposit-fee floor, in token units, as a real deposit would be.
     await fundSipaAddress(sipa, 300_000_000_000n * 10n ** 18n)
-    // Drop the wallet's own record so the probe's rediscovery runs from the broadcaster note + L1
+    // Drop the wallet's own record so the probe's rediscovery runs from the `SIPA` event + L1
     // alone.
     await page.evaluate(() => {
       const id = localStorage.getItem("webwallet.storageId")
@@ -251,7 +253,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     await modal.getByRole("button", { name: "Close" }).click()
 
     // Value continuity: the one Sweep since Migrate is the migration SIPA entering portal C; what
-    // it forwarded is what the wallet shows. $85 gross less A's processor tip and C's deposit fee
+    // it forwarded is what the wallet shows. $85 gross less A's relayer tip and C's deposit fee
     // is the floor (a funded subsidy manager can credit some back).
     const sweeps = await l1.getLogs({
       event: parseAbiItem("event Sweep(uint256 index, uint256 amount)"),
@@ -263,7 +265,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
       page,
       manifestC.deployments.at(-1).depositSIPAImplementation as string,
     )
-    expect(forwarded).toBeGreaterThanOrEqual(85n * 10n ** 18n - WITHDRAW_PROCESSOR_TIP - depositFee)
+    expect(forwarded).toBeGreaterThanOrEqual(85n * 10n ** 18n - WITHDRAW_RELAYER_TIP - depositFee)
     // The reload restored the Withdraw route the pre-roll burn left the app on.
     await navigateTo(page, "Home")
     await expect(page.getByText(usd(forwarded), { exact: true })).toBeVisible({ timeout: 240_000 })

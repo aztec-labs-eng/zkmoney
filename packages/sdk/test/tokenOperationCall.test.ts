@@ -11,6 +11,8 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import type { Contract } from "@aztec/aztec.js/contracts"
+import { getUserPayloadHash } from "@oxide/oxide-lib/content_hash.js"
+import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal.js"
 
 import { buildTokenOperationCall } from "../src/services/tokenOperationCall.js"
 import type { Operation } from "../src/oxide/index.js"
@@ -65,14 +67,18 @@ describe("buildTokenOperationCall", () => {
     const artifact = await oxideTokenArtifact()
     const { contract, calls } = recordingContract(artifact)
     const from = AztecAddress.fromNumberUnsafe(11)
-    const l1Recipient = EthAddress.fromNumber(22)
+    const executor = EthAddress.fromNumber(22)
+    const userPayload = encodePlainWithdrawalPayload({
+      recipient: EthAddress.fromNumber(33),
+      relayerTip: 40n,
+    })
     const authwitNonce = new Fr(77)
     const op: Operation = {
       kind: "withdraw",
       from,
-      l1Recipient,
+      executor,
+      userPayload,
       amount: 300n,
-      processorTip: 40n,
       proverTip: 5n,
       authwitNonce,
     }
@@ -81,9 +87,9 @@ describe("buildTokenOperationCall", () => {
 
     expectArgsInArtifactOrder(artifact, calls[0]!, {
       from,
-      l1_recipient: l1Recipient,
+      executor,
+      user_payload_hash: getUserPayloadHash(userPayload),
       amount: 300n,
-      processor_tip: 40n,
       prover_tip: 5n,
       meta: Array(metaLength(artifact, "withdraw")).fill(Fr.ZERO),
       authwit_nonce: authwitNonce,
@@ -116,9 +122,12 @@ describe("buildTokenOperationCall", () => {
     const op: Operation = {
       kind: "withdraw",
       from: AztecAddress.fromNumberUnsafe(11),
-      l1Recipient: EthAddress.fromNumber(22),
+      executor: EthAddress.fromNumber(22),
+      userPayload: encodePlainWithdrawalPayload({
+        recipient: EthAddress.fromNumber(33),
+        relayerTip: 0n,
+      }),
       amount: 300n,
-      processorTip: 0n,
       proverTip: 0n,
       meta,
     }

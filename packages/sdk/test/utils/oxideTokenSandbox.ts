@@ -25,18 +25,22 @@ import { deriveKeys } from "@aztec/stdlib/keys"
 import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 import { parseUnits } from "viem"
 import { getContract, createPublicClient, createWalletClient, http } from "viem"
-import type { Address, PublicClient, WalletClient } from "viem"
-import { privateKeyToAccount } from "viem/accounts"
+import type { Address, Hex, PublicClient, WalletClient } from "viem"
+import { sharedStack } from "@obsidion/e2e-harness/suite-client"
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 
 import {
   type OxideTokenContract,
   type ContractService,
+  type WithdrawalOptions,
+  BroadcasterContract,
   DEFAULT_CONTRACTS,
+  getBroadcasterArtifact,
   Network,
+  readPortalWithdrawalState,
   TokenService,
 } from "../../src/index.js"
-import type { WithdrawalBroadcastOptions } from "../../src/services/withdrawalBroadcasts.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import type { ITEESigner } from "./tee/ITEESigner.js"
@@ -63,6 +67,9 @@ export type SandboxTeePortalStack = {
   l1Deployment: Awaited<ReturnType<typeof deploySandboxOxidePortalStack>>
   publicClient: PublicClient
   relayerWallet: WalletClient
+  /** Signs every L1 tx of this stack. Its own key: files run side by side, and the sequencer
+   *  publishes from anvil #0, so a shared signer races on its nonce. */
+  relayerPrivateKey: Hex
 }
 
 export async function tryDeploySandboxTeePortalStack(
@@ -82,8 +89,16 @@ export async function tryDeploySandboxTeePortalStack(
   const l1Wiring = aztecL1WiringFromNodeInfo(nodeInfo)
 
   const publicClient = createPublicClient({ chain: foundry, transport: http(httpUrl) })
+  const relayerPrivateKey = sharedStack()
+    ? (process.env.E2E_L1_PRIVATE_KEY as Hex)
+    : generatePrivateKey()
+  if (!sharedStack())
+    await publicClient.request({
+      method: "anvil_setBalance",
+      params: [privateKeyToAccount(relayerPrivateKey).address, `0x${(10n ** 21n).toString(16)}`],
+    } as never)
   const relayerWallet = createWalletClient({
-    account: privateKeyToAccount(OXIDE_SANDBOX_RELAYER_PRIVATE_KEY),
+    account: privateKeyToAccount(relayerPrivateKey),
     chain: foundry,
     transport: http(httpUrl),
   })
@@ -103,7 +118,7 @@ export async function tryDeploySandboxTeePortalStack(
       encryptionPublicKey: teeSigner.encryptionPublicKey,
     },
     {
-      relayerPrivateKey: OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
+      relayerPrivateKey,
       l1Chain: foundry,
       l1RpcUrl: httpUrl,
       // max(chain, wall): registerTeeSigner warps a lagging chain UP to wall clock before
@@ -115,7 +130,7 @@ export async function tryDeploySandboxTeePortalStack(
     },
   )
 
-  return { l1Deployment, publicClient, relayerWallet }
+  return { l1Deployment, publicClient, relayerWallet, relayerPrivateKey }
 }
 
 /** Minimal ERC20 surface for `approve` beside {@link mintTestTokens}. */
@@ -228,7 +243,7 @@ export async function initializePortalAndRegisterTeeForOxideToken(params: {
 
   const extendedL1Client = createExtendedL1Client(
     [SANDBOX_L1_RPC],
-    OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
+    oxideStack.relayerPrivateKey,
     foundry,
   )
 
@@ -262,7 +277,7 @@ export type OxideTokenSandbox = {
   /** All `setupTest` accounts, ordered as returned by `getInitialTestAccountsData`. */
   accounts: BaseAccount[]
   tokenService: TokenService
-  withdrawal: WithdrawalBroadcastOptions
+  withdrawal: WithdrawalOptions
   tokenContract: OxideTokenContract
   /** TEE signer already `withPortalContext`-ed against the deployed token. */
   teeSigner: LocalTeeSigner
@@ -296,7 +311,7 @@ export type OxideTokenSandboxOptions = {
    * On-chain `name()` value passed to `deployToken`. Default `"BOLD"`.
    *
    * Deliberately NOT the wallet's display symbol: TokenService reports its own identity and
-   * never reads this view, and `token.test.ts` asserts the two differ. Renaming it would turn
+   * never reads this view, and `token.sandbox.test.ts` asserts the two differ. Renaming it would turn
    * that check back into a coincidence.
    */
   tokenName?: string
@@ -454,6 +469,15 @@ export async function setupOxideTokenSandbox(
 
   await fundPrivateBalance({ amount: parseUnits(initialFundHuman, tokenDecimals) })
 
+  const broadcasterArtifact = await getBroadcasterArtifact()
+  const { contract: broadcaster } = await BroadcasterContract.deploy(
+    wallet,
+    broadcasterArtifact,
+  ).send({
+    from: relayerAccount.getAddress(),
+    fee: { paymentMethod: sponsoredFeePaymentMethod },
+  })
+
   return {
     wallet,
     node,
@@ -461,15 +485,18 @@ export async function setupOxideTokenSandbox(
     sponsoredFeePaymentMethod,
     accounts,
     tokenService,
-    // These fixtures finalize burns themselves and do not run an operation relayer.
     withdrawal: {
       tuple: {
         portal: oxideStack.l1Deployment.tokenPortal,
         token: oxideStack.l1Deployment.testToken,
         l2Token: tokenContract.address.toString(),
-        pool: oxideStack.l1Deployment.pool,
-        withdrawalProtocol: "legacy",
+        plainWithdrawalExecutor: oxideStack.l1Deployment.plainWithdrawalExecutor,
+        l2Broadcaster: broadcaster.address.toString(),
       },
+      portal: await readPortalWithdrawalState(
+        oxideStack.publicClient,
+        oxideStack.l1Deployment.tokenPortal,
+      ),
     },
     tokenContract,
     teeSigner,
@@ -511,7 +538,7 @@ export async function registerUnapprovedTeeSigner(
     signer: signer as unknown as ITEESigner,
     portal: oxideStack.l1Deployment.portal,
     fixture,
-    l1Client: createExtendedL1Client([SANDBOX_L1_RPC], OXIDE_SANDBOX_RELAYER_PRIVATE_KEY, foundry),
+    l1Client: createExtendedL1Client([SANDBOX_L1_RPC], oxideStack.relayerPrivateKey, foundry),
     network: Network.SANDBOX,
   })
   return signer

@@ -85,7 +85,7 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
       ) : (
         <>
           <div className="ww-feedback__body">
-            <Field label="How do you find the wallet?" as="div">
+            <Field label="How are you liking zk.money?" as="div">
               <div className="ww-feedback__rate">
                 {(["good", "bad"] as const).map((r) => (
                   <button
@@ -102,10 +102,10 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
                 ))}
               </div>
             </Field>
-            <Field label="Anything else you'd like to share?">
+            <Field label="What other feedback do you have?">
               <textarea
                 className="ww-feedback__textarea"
-                placeholder="e.g. Request a feature"
+                placeholder="A feature you want, something that felt slow or confusing, or anything that would make zk.money better."
                 value={text}
                 onChange={(e) => setText(e.target.value)}
               />
@@ -138,7 +138,7 @@ export function BugReportModal({ onClose }: { onClose: () => void }) {
             <Field label="Describe the bug">
               <textarea
                 className="ww-feedback__textarea"
-                placeholder="e.g. Balance not updating"
+                placeholder="Describe the bug in as much detail as you can: what you were doing, what you expected, and what happened instead."
                 value={text}
                 onChange={(e) => setText(e.target.value)}
               />

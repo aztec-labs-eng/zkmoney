@@ -1,10 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { PublicClient } from "viem"
-import {
-  deploymentScanRange,
-  findBlockAtTime,
-} from "../../src/oxide/deploymentScanRange"
+import { deploymentScanRange, findBlockAtTime } from "../../src/oxide/deploymentScanRange"
 
 const GENESIS_SEC = 1_700_000_000n
 const BLOCK_SEC = 12n
@@ -20,9 +17,12 @@ function chain(head = 25_000n) {
   return { client: { getBlock, getBlockNumber } as unknown as PublicClient, getBlock }
 }
 
+/** The search cache outlives one test, so each tuple takes its own chain unless it says otherwise. */
+let chains = 0
 const tuple = (over: Partial<OxideEnvTuple> = {}): OxideEnvTuple =>
   ({
     portal: "0x" + "aa".repeat(20),
+    chainId: String(++chains),
     deployedAt: iso(12_000n),
     timestamp: iso(24_000n),
     ...over,
@@ -64,14 +64,31 @@ describe("findBlockAtTime", () => {
     await expect(findBlockAtTime(client, at(10n), 25_000n)).rejects.toThrow(/rate limited/)
   })
 
-  it("throws when the head is older than the target", async () => {
+  it("answers undefined when the chain has not reached the target, and does not throw", async () => {
     const { client } = chain()
-    await expect(findBlockAtTime(client, at(30_000n), 25_000n)).rejects.toThrow(/head/)
+    await expect(findBlockAtTime(client, at(30_000n), 25_000n)).resolves.toBeUndefined()
   })
 })
 
 describe("deploymentScanRange", () => {
-  it("starts at the deployment's deployedAt, not at its updatedAt", async () => {
+  it("takes the manifest's deployedAtBlock without reading a single header", async () => {
+    const { client, getBlock } = chain()
+    await expect(
+      deploymentScanRange(client, tuple({ deployedAtBlock: "9876" }), 25_000n),
+    ).resolves.toEqual({ fromBlock: 9_876n, toBlock: 25_000n })
+    expect(getBlock).not.toHaveBeenCalled()
+  })
+
+  it("collapses onto the head rather than inverting when deployedAtBlock is above it", async () => {
+    // An RPC behind a freshly published manifest. An inverted range is skipped whole by
+    // chunkedContractEvents, which reads as a clean scan that found nothing.
+    const { client } = chain()
+    await expect(
+      deploymentScanRange(client, tuple({ deployedAtBlock: "30000" }), 25_000n),
+    ).resolves.toEqual({ fromBlock: 25_000n, toBlock: 25_000n })
+  })
+
+  it("falls back to the block of deployedAt, not of the later updatedAt", async () => {
     const { client } = chain()
     await expect(deploymentScanRange(client, tuple(), 25_000n)).resolves.toEqual({
       fromBlock: 12_000n,
@@ -86,20 +103,41 @@ describe("deploymentScanRange", () => {
     })
   })
 
-  it("searches once per client and deployment", async () => {
-    const { client, getBlock } = chain()
-    await deploymentScanRange(client, tuple(), 25_000n)
-    const afterFirst = getBlock.mock.calls.length
-    await deploymentScanRange(client, tuple(), 25_000n)
-    expect(getBlock.mock.calls.length).toBe(afterFirst)
+  it("searches once per chain and deployment, across separate clients", async () => {
+    const shared = tuple()
+    const first = chain()
+    await deploymentScanRange(first.client, shared, 25_000n)
+    expect(first.getBlock.mock.calls.length).toBeGreaterThan(0)
+
+    const second = chain()
+    await expect(deploymentScanRange(second.client, shared, 25_000n)).resolves.toMatchObject({
+      fromBlock: 12_000n,
+    })
+    expect(second.getBlock).not.toHaveBeenCalled()
   })
 
   it("does not cache a failed search", async () => {
+    const shared = tuple()
     const { client, getBlock } = chain()
     getBlock.mockImplementationOnce(async () => Promise.reject(new Error("rate limited")))
-    await expect(deploymentScanRange(client, tuple(), 25_000n)).rejects.toThrow(/rate limited/)
-    await expect(deploymentScanRange(client, tuple(), 25_000n)).resolves.toMatchObject({
+    await expect(deploymentScanRange(client, shared, 25_000n)).rejects.toThrow(/rate limited/)
+    await expect(deploymentScanRange(client, shared, 25_000n)).resolves.toMatchObject({
       fromBlock: 12_000n,
+    })
+  })
+
+  it("holds only the head while no block has reached deployedAt, and re-searches once one has", async () => {
+    const unborn = tuple({ deployedAt: iso(30_000n) })
+    const early = chain()
+    await expect(deploymentScanRange(early.client, unborn, 25_000n)).resolves.toEqual({
+      fromBlock: 25_000n,
+      toBlock: 25_000n,
+    })
+
+    const later = chain(35_000n)
+    await expect(deploymentScanRange(later.client, unborn)).resolves.toEqual({
+      fromBlock: 30_000n,
+      toBlock: 35_000n,
     })
   })
 })

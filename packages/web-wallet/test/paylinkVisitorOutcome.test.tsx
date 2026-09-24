@@ -89,7 +89,7 @@ vi.mock("../src/features/withdraw/withdrawQuote", () => ({
   useSwapSimulation: () => ({
     status: "ready",
     fee: {
-      processorTip: 100_000_000_000_000_000n,
+      withdrawalRelayerTip: 100_000_000_000_000_000n,
       fpcFundingCut: 250_000_000_000_000_000n,
       swapRelayerTip: 0n,
       floorAtomic: 350_000_000_000_000_000n,
@@ -140,7 +140,7 @@ const outcomes = () =>
   )
 async function startCashOut() {
   await act(async () => root.render(<PaylinkVisitorScreen link={link} />))
-  await click("Claim to an external wallet")
+  await click("Claim to an Ethereum wallet")
   const input = container.querySelector('input[placeholder="Paste an address"]')!
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
@@ -149,8 +149,8 @@ async function startCashOut() {
     )
     input.dispatchEvent(new Event("input", { bubbles: true }))
   })
-  await click("Claim 25")
-  await click("Confirm and claim 25")
+  await click("Claim 24.65")
+  await click("Confirm and claim 24.65")
   expect(m.cashOut).toHaveBeenCalledOnce()
 }
 
@@ -217,7 +217,7 @@ describe("visitor cash-out outcome tracking", () => {
       rejectCashOut(error)
     })
     expect(m.error).toHaveBeenCalledWith(error, "paylink:claim-l1")
-    expect(button("Confirm and claim 25")).toBeDefined()
+    expect(button("Confirm and claim 24.65")).toBeDefined()
     await act(async () => root.render(null))
     expect(outcomes()).toEqual([])
   })

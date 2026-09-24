@@ -14,10 +14,7 @@ import {
 
 const fixture = JSON.parse(
   readFileSync(
-    resolve(
-      dirname(fileURLToPath(import.meta.url)),
-      "../../sdk/scripts/fixtures/mskPrfParity.json",
-    ),
+    resolve(dirname(fileURLToPath(import.meta.url)), "../../../test/fixtures/mskPrfParity.json"),
     "utf8",
   ),
 ) as {

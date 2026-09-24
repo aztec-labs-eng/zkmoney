@@ -10,7 +10,7 @@
 import { execSync } from "node:child_process"
 import { existsSync, readFileSync, writeFileSync, rmSync } from "node:fs"
 import { parseEnv } from "node:util"
-import { checkMetricsArtifact } from "../../../scripts/metrics/build.mjs"
+import { checkMetricsArtifact } from "@obsidion/metrics-policy/build"
 
 const SLOTS = {
   dev: { slot: "preview", target: "", alias: "launch.dev.zk.money" },

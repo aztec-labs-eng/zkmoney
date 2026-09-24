@@ -1,6 +1,6 @@
 /**
  * Paylink activity-row storage: the sponsored create/claim glue writes the same
- * PaylinkTransaction rows as mobile (pending synth row → txHash/paylink patch →
+ * PaylinkTransaction rows (pending synth row → txHash/paylink patch →
  * terminal status), and those rows surface in the activity view.
  */
 
@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it } from "vitest"
 import { PaylinkActionEnum, type PaylinkService } from "@obsidion/sdk"
 import {
   TransactionStorage,
+  TxInFlightError,
   type IStorageAdapter,
   type PaylinkTransaction,
 } from "@obsidion/front-core"
@@ -17,10 +18,11 @@ import {
   finishPaylinkRow,
   markCreateRowClaimed,
   markCreateRowRefunded,
+  paylinkFailure,
   startPaylinkRow,
   type SponsoredPaylinkDeps,
 } from "../src/features/paylink/sponsoredPaylink"
-import { buildActivityRows } from "../src/ui/screens/activityView"
+import { buildActivityRows, isPendingActivityRow } from "../src/ui/screens/activityView"
 
 const TX_HASH = `0x${"ab".repeat(32)}`
 const ACCOUNT = `0x${"22".repeat(32)}`
@@ -82,7 +84,7 @@ describe("paylink activity rows", () => {
   })
 
   it("create: pending synth row → success row with hash + link, visible in the activity view", async () => {
-    const queueId = await startPaylinkRow(
+    const { queueId } = await startPaylinkRow(
       deps,
       svcStub,
       "paylink-create",
@@ -127,7 +129,7 @@ describe("paylink activity rows", () => {
   })
 
   it("claim: success row, and the creator's PAY row flips to claimed", async () => {
-    const createId = await startPaylinkRow(
+    const { queueId: createId } = await startPaylinkRow(
       deps,
       svcStub,
       "paylink-create",
@@ -139,7 +141,7 @@ describe("paylink activity rows", () => {
       paylink: "https://x/l#f",
     })
 
-    const claimId = await startPaylinkRow(
+    const { queueId: claimId } = await startPaylinkRow(
       deps,
       svcStub,
       "paylink-claim",
@@ -169,7 +171,7 @@ describe("paylink activity rows", () => {
   ] as const)(
     "%s: the refund folds into the creator's PAY row, which carries both hashes",
     async (_label, flavor) => {
-      const createId = await startPaylinkRow(
+      const { queueId: createId } = await startPaylinkRow(
         deps,
         svcStub,
         "paylink-create",
@@ -185,7 +187,7 @@ describe("paylink activity rows", () => {
         untilClaimable: 1234,
       })
 
-      const backId = await startPaylinkRow(
+      const { queueId: backId } = await startPaylinkRow(
         deps,
         svcStub,
         "paylink-refund",
@@ -228,27 +230,101 @@ describe("paylink activity rows", () => {
   )
 
   it("failure terminalizes the row as failed", async () => {
-    const queueId = await startPaylinkRow(deps, svcStub, "paylink-create", PaylinkActionEnum.PAY, 5)
+    const { queueId } = await startPaylinkRow(
+      deps,
+      svcStub,
+      "paylink-create",
+      PaylinkActionEnum.PAY,
+      5,
+    )
     await failPaylinkRow(queueId, new Error("prove failed"))
+    await settle()
+    const [row] = await store.getTransactions()
+    expect(row.status).toBe("failed")
+    // No expiry was ever saved: the failed row must not sit under Pending until one passes.
+    const [view] = buildActivityRows([row], emptyDirectory)
+    expect(view.statusLabel).toBe("Failed")
+    expect(isPendingActivityRow(view)).toBe(false)
+  })
+
+  // ULT-876: past the submit boundary the tx may still land, so a rejection is not a failed row —
+  // and the caller has to learn that too, or its screen offers to send the same operation again.
+  it("leaves the row alone and surfaces the in-flight hash when the tx reached the node", async () => {
+    const { queueId } = await startPaylinkRow(
+      deps,
+      svcStub,
+      "paylink-create",
+      PaylinkActionEnum.PAY,
+      5,
+    )
+    const rejection = new Error("socket closed")
+    const submission = { survived: async () => TX_HASH as `0x${string}` }
+    const surfaced = await paylinkFailure(queueId, rejection, submission, {} as never)
+    expect(surfaced).toBeInstanceOf(TxInFlightError)
+    expect(surfaced).toMatchObject({
+      txHash: TX_HASH,
+      message: rejection.message,
+      cause: rejection,
+    })
+    await settle()
+    const [row] = await store.getTransactions()
+    expect(row.status).not.toBe("failed")
+  })
+
+  it("fails the row and keeps the transport error when the boundary was never crossed", async () => {
+    const { queueId } = await startPaylinkRow(
+      deps,
+      svcStub,
+      "paylink-create",
+      PaylinkActionEnum.PAY,
+      5,
+    )
+    const rejection = new Error("prove failed")
+    const submission = { survived: async () => null }
+    expect(await paylinkFailure(queueId, rejection, submission, {} as never)).toBe(rejection)
     await settle()
     const [row] = await store.getTransactions()
     expect(row.status).toBe("failed")
   })
 
-  it.each(["NotAllowedError", "AbortError"])("%s removes only the cancelled paylink row", async (name) => {
-    const retained = await startPaylinkRow(deps, svcStub, "paylink-create", PaylinkActionEnum.PAY, 10)
-    const cancelled = await startPaylinkRow(deps, svcStub, "paylink-claim", PaylinkActionEnum.CLAIM, 5)
-    await failPaylinkRow(cancelled, new DOMException("Prompt closed", name))
-    await settle()
-    expect((await store.getTransactions()).map((row) => row.queueId)).toEqual([retained])
-  })
+  it.each(["NotAllowedError", "AbortError"])(
+    "%s removes only the cancelled paylink row",
+    async (name) => {
+      const { queueId: retained } = await startPaylinkRow(
+        deps,
+        svcStub,
+        "paylink-create",
+        PaylinkActionEnum.PAY,
+        10,
+      )
+      const { queueId: cancelled } = await startPaylinkRow(
+        deps,
+        svcStub,
+        "paylink-claim",
+        PaylinkActionEnum.CLAIM,
+        5,
+      )
+      await failPaylinkRow(cancelled, new DOMException("Prompt closed", name))
+      await settle()
+      expect((await store.getTransactions()).map((row) => row.queueId)).toEqual([retained])
+    },
+  )
 
   it("does not remove or scrub a paylink that already has a transaction hash", async () => {
-    const queueId = await startPaylinkRow(deps, svcStub, "paylink-create", PaylinkActionEnum.PAY, 5)
-    await store.updateTransaction((tx) => tx.queueId === queueId, (tx) => {
-      tx.txHash = TX_HASH
-      ;(tx as PaylinkTransaction).paylink = "https://x/l#f"
-    })
+    const { queueId } = await startPaylinkRow(
+      deps,
+      svcStub,
+      "paylink-create",
+      PaylinkActionEnum.PAY,
+      5,
+    )
+    await store.updateTransaction(
+      (tx) => tx.queueId === queueId,
+      (tx) => {
+        tx.txHash = TX_HASH
+        ;(tx as PaylinkTransaction).paylink = "https://x/l#f"
+      },
+    )
     await failPaylinkRow(queueId, new DOMException("Aborted", "AbortError"))
     await settle()
     expect(await store.getTransactions()).toMatchObject([

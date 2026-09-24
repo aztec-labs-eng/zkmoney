@@ -46,7 +46,7 @@ export interface GenerationStack {
   /**
    * Build the escape-door exit proof + TEE co-signature for the frozen notes.
    * Read-only against L1; returns calldata material only — submission is the
-   * host's job (MigrationService.emitExitL1Operation, then a relayer).
+   * host's job (it broadcasts the exit as an L1 operation for a relayer).
    */
   buildExitProof(request: ExitBundleRequest): Promise<ExitBundleResult>
 }

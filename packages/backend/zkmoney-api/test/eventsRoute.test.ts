@@ -387,6 +387,7 @@ describe("POST /events", () => {
         "bytag_not_reproduced_here",
         "bytag_different_passkey",
         "bytag_inconclusive",
+        "bytag_local_copy_wrong_key",
         "passkey_not_on_device",
         "passkey_wrong_credential",
         "registry_unanchored",

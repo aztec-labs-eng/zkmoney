@@ -1,8 +1,4 @@
-/**
- * One manifest fixture, fed to both this service's loader and front-core's, so the parity test can
- * prove the two produce the same tuple. Shaped after the live staging document: schema v4, one
- * self-contained deployment entry per portal, and `chainId` as a decimal STRING.
- */
+/** Shaped after the live staging document: schema v4, one entry, decimal-string `chainId`. */
 
 export const MANIFEST_ENTRY = {
   schemaVersion: "1",
@@ -15,8 +11,8 @@ export const MANIFEST_ENTRY = {
   enclaveUrl: "http://54.144.26.3:8080/rpc",
   rollupVersion: "4127419662",
   chainId: "11155111",
-  pool: "0x1111111111111111111111111111111111111111",
-  l2SipaBroadcaster: "0x0a5dbd2ca68a79e98182f7fd9103d361361044df646999f20ca6523437fde0c3",
+  plainWithdrawalExecutor: "0x1111111111111111111111111111111111111111",
+  l2Broadcaster: "0x0a5dbd2ca68a79e98182f7fd9103d361361044df646999f20ca6523437fde0c3",
   token: "0x4cf7d9ef6ea6cbd3b008c9eb50bbe63b107b2d2e",
   nameRegistry: "0xf6f71b313ce6b2da11e17c8bd80fb11af9887cec",
   accountMetadataRegistry: "0x6666666666666666666666666666666666666666",

@@ -17,17 +17,12 @@ import type { IStorageAdapter } from "../../storages/adapter"
 import { isHash } from "viem"
 import {
   WITHDRAWAL_TERMINAL_PHASES,
-  type WithdrawalCancelReason,
   type WithdrawalPhase,
   type WithdrawalRecord,
 } from "./types"
 import { RecordStorage } from "./RecordStorage"
 import { getActiveNetworkId } from "../../activeNetworkId"
 
-const CANCEL_REASON_ERROR_MESSAGES: Record<WithdrawalCancelReason, string> = {
-  "before-signing": "Cancelled before signing",
-  "via-on-chain-race": "Cancelled via on-chain race",
-}
 
 const KEY_WITHDRAWALS = "@obsidion/withdrawals/records"
 
@@ -78,7 +73,7 @@ function mergeWithdrawalRecords(
     l2TxHash: incoming.l2TxHash ?? existing.l2TxHash,
     blockNumber: incoming.blockNumber ?? existing.blockNumber,
     rawAmount: incoming.rawAmount ?? existing.rawAmount,
-    processorTip: incoming.processorTip ?? existing.processorTip,
+    relayerTip: incoming.relayerTip ?? existing.relayerTip,
     fpcFundingCut: incoming.fpcFundingCut ?? existing.fpcFundingCut,
     withdrawalId: incoming.withdrawalId ?? existing.withdrawalId,
     l1TxHash: incoming.l1TxHash ?? existing.l1TxHash,
@@ -218,7 +213,7 @@ export class WithdrawalStorage {
   /**
    * Persist the mined L2 burn data while keeping the record keyed by localId.
    *
-   * `processorTip` is the tip the burn offered, in raw token units. It is the deduction only the
+   * `relayerTip` is the tip the burn offered, in raw token units. It is the deduction only the
    * burn knows; the portal's `fpcFundingCut` sits on the record from creation. A caller that does
    * not know the tip leaves it out and the record carries no breakdown.
    */
@@ -227,7 +222,7 @@ export class WithdrawalStorage {
     l2TxHash: string,
     blockNumber: number,
     rawAmount: string,
-    processorTip?: string,
+    relayerTip?: string,
   ): Promise<WithdrawalRecord> {
     // Fail fast on a malformed hash — silently storing a non-0x / non-hex
     // string would trip the tx-effect / receipt lookups later under the guise
@@ -247,48 +242,12 @@ export class WithdrawalStorage {
       l2TxHash,
       blockNumber,
       rawAmount,
-      processorTip: processorTip ?? existing.processorTip,
+      relayerTip: relayerTip ?? existing.relayerTip,
       phase: "l2_mined",
     }
     const stored = await this.store.setRecord(keyForRecord(next), next)
     this.indexReplace(existing.l2TxHash, stored)
     return stored
-  }
-
-  /**
-   * Cancel an in-flight withdrawal by stable `localId`. Patches `phase` to
-   * `"failed"` with `cancelReason` set so the activity-row presenter can
-   * distinguish a user-driven cancel from a generic pre-mine failure.
-   *
-   * Late-event guard: a `cancelByLocalId` firing AFTER the row reached
-   * `done` is silently no-op'd. `patch()` does NOT go through
-   * `mergeWithdrawalRecords`, so without this guard a late race-terminal
-   * subscriber event could flip a completed withdrawal to `"failed"`.
-   */
-  async cancelByLocalId(
-    localId: string,
-    cancelReason: WithdrawalCancelReason,
-  ): Promise<WithdrawalRecord> {
-    await this.load()
-    const existing = this.get(localId)
-    if (!existing) {
-      throw new Error(`WithdrawalStorage.cancelByLocalId: no record for key ${localId}`)
-    }
-    // Late-event guard: a released row outranks any cancel.
-    if (RELEASED_PHASES.has(existing.phase)) return existing
-    // Idempotence guard: the first cancel wins so a stale pre-submit cancel
-    // arriving after a `via-on-chain-race` race-terminal can't clobber the
-    // canonical race cancelReason.
-    if (existing.phase === "failed" && existing.cancelReason !== undefined) {
-      return existing
-    }
-    // Thread the current epoch so a cancel on a demoted record isn't fenced as stale.
-    return this.patch(localId, {
-      phase: "failed",
-      cancelReason,
-      error: CANCEL_REASON_ERROR_MESSAGES[cancelReason],
-      reorgEpoch: existing.reorgEpoch,
-    })
   }
 
   /**

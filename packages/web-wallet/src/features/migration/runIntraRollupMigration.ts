@@ -56,7 +56,7 @@ async function migrateFlow(params: MigrationParams): Promise<IntraRollupMigratio
     await deploymentScanRange(publicClient, params.current),
   )
   const resolver = selectManifestResolverOperator(records, {
-    pool: requireTupleField(params.current, "pool"),
+    portal: requireTupleField(params.current, "portal"),
     resolverGatewayUrl: params.current.resolverGatewayUrl,
     ...resolverSelectionPolicy(config.network),
   })
@@ -86,7 +86,6 @@ async function migrateFlow(params: MigrationParams): Promise<IntraRollupMigratio
       recoveryProtocol: params.current.sipaRecoveryProtocol ?? "legacy-eoa",
       portal: requireTupleField(params.current, "portal") as Hex,
       sipaFactory: requireTupleField(params.current, "sipaFactory") as Hex,
-      pool: requireTupleField(params.current, "pool") as Hex,
     },
     publicClient,
   })

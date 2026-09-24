@@ -26,7 +26,8 @@ import { readDepositFee } from "./sipaClaim.js"
 import { readDepositSIPAImplementation } from "./sipaIntents.js"
 import { SipaSelfResolver, type SelfResolvedSipa } from "./sipaSelfResolve.js"
 import type { TokenService } from "./TokenService.js"
-import type { WithdrawalBroadcastOptions } from "./withdrawalBroadcasts.js"
+import type { WithdrawalDeployment } from "./plainWithdrawal.js"
+import { readPortalWithdrawalState } from "../oxide/plainWithdrawal.js"
 
 const DEFAULT_TIMEOUT_MS = 1_800_000
 
@@ -37,7 +38,7 @@ export interface IntraRollupMigrationDeps {
   /** Pinned to the new deployment's token. */
   toTokenService: TokenService
   /** Retiring deployment for the withdrawal and value-continuity checks. */
-  from: NonNullable<WithdrawalBroadcastOptions["tuple"]>
+  from: WithdrawalDeployment
   /**
    * Self-resolution for the deployment-B SIPA: the account's stealth key × deployment B's
    * resolver public key (same construction as the receive flow's deposit-address derivation).
@@ -48,10 +49,9 @@ export interface IntraRollupMigrationDeps {
   recoveryAccount: Address
   /** New deployment's SIPA wiring (the sweep itself is the relayer's job, so no subsidy manager). */
   to: {
+    /** Also the key the factory serves this deployment's implementations under. */
     portal: Hex
     sipaFactory: Hex
-    /** The pool the factory serves this deployment's implementations under. */
-    pool: Hex
     recoveryProtocol?: "legacy-eoa" | "account"
   }
   /** Read-only L1 client — the service never signs an L1 transaction. */
@@ -103,7 +103,7 @@ export class IntraRollupMigrationError extends Error {
 }
 
 /** Minimal persistence seam for {@link IntraRollupMigrationService.detectMigration} — the sdk owns
- *  no storage, so the app injects its adapter (AsyncStorage, localStorage, a Map in tests). */
+ *  no storage, so the app injects its adapter (localStorage, a Map in tests). */
 export interface MigrationDetectionCache {
   get(key: string): Promise<string | null | undefined> | string | null | undefined
   set(key: string, value: string): Promise<void> | void
@@ -229,7 +229,7 @@ export class IntraRollupMigrationService {
     nonceForDay: (day: number) => number | Promise<number>
     /**
      * Publish the derived SIPA so the relayer learns it exists — in production the receive
-     * flow's ClaimFPC-sponsored `SIPABroadcaster.broadcast_sipa`.
+     * flow's ClaimFPC-sponsored SIPA notification and L1-operation broadcast.
      * Runs before the burn; the service then WAITS for the relayer's sweep rather than sweeping
      * itself. Required because a self-derived SIPA is invisible to the relayer by construction —
      * an unbroadcast one leaves the withdrawal stranded at the SIPA (tests inject their relayer
@@ -241,7 +241,7 @@ export class IntraRollupMigrationService {
      * the RETIRED generation's FPC (the one whose policy pins the burning token). A thunk, built
      * immediately before the burn: `broadcastSipa` may have just initialized the account in its
      * own sponsored tx, and an eagerly built context would still carry the setup leg and revert
-     * the batch. Omitted: the self-paid `exitToL1Private` path (mobile, sdk harness).
+     * the batch. Omitted: the self-paid `exitToL1Private` path (sdk harness).
      */
     sponsor?: () => Promise<ClaimSponsorContext>
     /**
@@ -266,19 +266,19 @@ export class IntraRollupMigrationService {
 
     const amount = args.amount ?? (await fromTokenService.getBalance(args.account))
     // The fee floor and the address must price off the same implementation, so resolve it once
-    // here and hand it to both — the factory read is keyed by the destination pool.
+    // here and hand it to both — the factory read is keyed by the destination portal.
     const rollupVersion = BigInt((await node.getNodeInfo()).rollupVersion)
     const implementation = await readDepositSIPAImplementation(
       publicClient as unknown as PublicClient,
       to.sipaFactory as Address,
-      to.pool as Address,
+      to.portal as Address,
     )
     const underlying = await this.assertMigratable(amount, implementation)
 
     // Self-resolve the deployment-B SIPA — the same helper as the receive flow's deposit
     // addresses, so the address is standard-shaped: derived message secret, derived recovery
     // key, and the resweepable flag self-broadcast commits to. It delegates to B's own deposit
-    // implementation, which bakes in B's pool, so funds arriving there can only enter portal B.
+    // implementation, which bakes in B's portal, so funds arriving there can only enter portal B.
     const block = await node.getBlock("latest" as never)
     if (!block) throw new Error("IntraRollupMigrationService: no L2 block — is the node running?")
     const day = epochDay(block.header.globalVariables.timestamp)
@@ -290,7 +290,7 @@ export class IntraRollupMigrationService {
       nonce: await args.nonceForDay(day),
       publicClient,
       sipaFactory: to.sipaFactory as Address,
-      depositPool: to.pool as Address,
+      portal: to.portal as Address,
       rollupVersion,
     })
     const { sipaAddress, sipaArgs, resolution } = resolved
@@ -303,7 +303,13 @@ export class IntraRollupMigrationService {
     // binding, so the burn can only message portal A. NOT idempotent — never retried.
     const exitOptions = {
       userAccount: args.account,
-      withdrawal: { tuple: this.deps.from },
+      withdrawal: {
+        tuple: this.deps.from,
+        portal: await readPortalWithdrawalState(
+          publicClient as unknown as PublicClient,
+          this.deps.from.portal as Address,
+        ),
+      },
       useRawAmount: true,
       resolveSpendMetadata: args.resolveSpendMetadata,
       resolveDepositSpendMetadata: args.resolveDepositSpendMetadata,
@@ -431,7 +437,7 @@ export class IntraRollupMigrationService {
       new OxidePortalContract(client, to.portal).getUnderlying(),
     ])
     // Both portals escrowing one ERC20 is deployment convention, not contract law — a mismatch
-    // would strand the withdrawal at a SIPA whose pool expects a different asset.
+    // would strand the withdrawal at a SIPA whose portal expects a different asset.
     if (!underlyingA.equals(underlyingB)) {
       throw new Error(
         `IntraRollupMigrationService: portal underlyings differ (${underlyingA} vs ${underlyingB})`,

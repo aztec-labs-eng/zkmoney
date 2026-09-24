@@ -29,7 +29,7 @@ type PolicyInput = Pick<ResolvedWalletProfile, "profile" | "versionId" | "snapsh
 const EPHEMERAL_MANIFEST = /\/(dev|sandbox)(\.v\d+)?\.json([?#]|$)/
 
 /**
- * The version's oxide pointer, held to the release-guard invariants mobile also applies: present,
+ * The version's oxide pointer, held to the release-guard invariants: present,
  * no dev/sandbox manifest on a durable network, a pinned mainnet cut. Returns a copy of the
  * pointer so callers seed one object.
  */

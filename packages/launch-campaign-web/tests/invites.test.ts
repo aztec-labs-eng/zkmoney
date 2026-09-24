@@ -653,14 +653,14 @@ describe("invite domain middleware rewrite", () => {
 describe("basic auth protects invite landing pages", () => {
   afterEach(() => vi.unstubAllEnvs())
 
-  it("gates every invite-link flavor while leaving card images public", () => {
+  it("gates every invite-link flavor while leaving card images public", async () => {
     vi.stubEnv("BASIC_AUTH_USER", "user")
     vi.stubEnv("BASIC_AUTH_PASS", "pass")
     vi.stubEnv("INVITE_LINK_BASE_URL", "https://invite.zk.money")
     vi.stubEnv("CAMPAIGN_API_ORIGIN", "https://api.campaign.zk.money")
 
     // Card images stay reachable by preview crawlers.
-    expect(middleware(new Request("https://zk.money/og.png"))).toBeUndefined()
+    expect(await middleware(new Request("https://zk.money/og.png"))).toBeUndefined()
 
     // Every landing-page mount challenges anonymous visitors.
     for (const url of [
@@ -670,24 +670,26 @@ describe("basic auth protects invite landing pages", () => {
       "https://invite.zk.money/k7mv2xq",
       "https://invite.zk.money/@alice",
     ]) {
-      const res = middleware(new Request(url))
+      const res = await middleware(new Request(url))
       expect(res?.status, url).toBe(401)
       expect(res?.headers.get("WWW-Authenticate"), url).toContain("Basic")
     }
 
     // Correct credentials let both the path flavor through and the dedicated flavor rewrite.
     const authorization = `Basic ${btoa("user:pass")}`
-    expect(
-      middleware(
-        new Request("https://zk.money/invite/k7mv2xq", { headers: { authorization } }),
-      ),
-    ).toBeUndefined()
-    const rewrite = middleware(
+    // Both remember the login with a cookie.
+    const passed = await middleware(
+      new Request("https://zk.money/invite/k7mv2xq", { headers: { authorization } }),
+    )
+    expect(passed?.headers.get("x-middleware-next")).toBe("1")
+    expect(passed?.headers.get("Set-Cookie")).toContain("__Host-basic-auth=")
+    const rewrite = await middleware(
       new Request("https://invite.zk.money/k7mv2xq", { headers: { authorization } }),
     )
     expect(rewrite?.headers.get("x-middleware-rewrite")).toBe(
       "https://api.campaign.zk.money/invite/k7mv2xq",
     )
+    expect(rewrite?.headers.get("Set-Cookie")).toContain("__Host-basic-auth=")
 
     // Everything else still pays the gate.
     for (const url of [
@@ -695,17 +697,17 @@ describe("basic auth protects invite landing pages", () => {
       "https://zk.money/invite/not-a-code",
       "https://zk.money/api/admission",
     ]) {
-      const res = middleware(new Request(url))
+      const res = await middleware(new Request(url))
       expect(res?.status).toBe(401)
       expect(res?.headers.get("WWW-Authenticate")).toContain("Basic")
     }
   })
 
-  it("the root landing page accepts the credentials as query params, and only the root", () => {
+  it("the root landing page accepts the credentials as query params, and only the root", async () => {
     vi.stubEnv("BASIC_AUTH_USER", "user")
     vi.stubEnv("BASIC_AUTH_PASS", "pass")
 
-    expect(middleware(new Request("https://zk.money/?user=user&pass=pass"))).toBeUndefined()
+    expect(await middleware(new Request("https://zk.money/?user=user&pass=pass"))).toBeUndefined()
 
     // Wrong or missing credentials, or any other path: still challenged.
     for (const url of [
@@ -714,7 +716,7 @@ describe("basic auth protects invite landing pages", () => {
       "https://zk.money/queue?user=user&pass=pass",
       "https://zk.money/assets/index.js?user=user&pass=pass",
     ]) {
-      expect(middleware(new Request(url))?.status).toBe(401)
+      expect((await middleware(new Request(url)))?.status).toBe(401)
     }
   })
 

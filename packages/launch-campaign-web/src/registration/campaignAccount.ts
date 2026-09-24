@@ -120,7 +120,7 @@ export function currentCampaignIdentity(): CampaignIdentity | undefined {
 }
 
 /** Test-only seams: a fake ceremony instead of `navigator.credentials`, a fixed posture and a
- * fixed answer on the browser's labelling instead of the user agent's, and provider ids admitted
+ * fixed answer on the browser's labeling instead of the user agent's, and provider ids admitted
  * on top of the measured set. */
 export function __setCeremonyForTests(fake: PasskeyCeremony): void {
   ceremony = fake
@@ -301,11 +301,6 @@ async function signIn(identity: CampaignIdentity): Promise<void> {
   })
   if (!verifyRes.ok) throw new Error(`sign-in failed: ${verifyRes.status}`)
   rememberCampaignSession()
-}
-
-/** Signs the identity selected on this page into the app's session (the landing page's Sign in). */
-export async function signInCurrentIdentity(): Promise<void> {
-  await signIn(requireIdentity())
 }
 
 export type ReserveOutcome =

@@ -1,6 +1,3 @@
-import { Fr } from "@aztec/foundation/curves/bn254"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { ExecutionPayload } from "@aztec/stdlib/tx"
 import { describe, expect, it } from "vitest"
 
 import {
@@ -12,17 +9,8 @@ const HOUR_MS = 60 * 60 * 1000
 
 const sample = (overrides: Partial<PendingTxRecord> = {}): PendingTxRecord => ({
   txHash: overrides.txHash ?? "0xabc123",
-  txNonce: overrides.txNonce ?? Fr.random(),
-  from: overrides.from ?? AztecAddress.random(),
-  executionPayload:
-    overrides.executionPayload ?? new ExecutionPayload([], [], [], []),
-  feeOptions: overrides.feeOptions ?? ({ gasSettings: {} } as never),
   expiresAtMs: overrides.expiresAtMs ?? Date.now() + HOUR_MS,
   submittedAt: overrides.submittedAt ?? Date.now(),
-  kind: overrides.kind ?? "send",
-  ...(overrides.paylinkCiphertext !== undefined
-    ? { paylinkCiphertext: overrides.paylinkCiphertext }
-    : {}),
 })
 
 describe("InMemoryPendingTxStore", () => {
@@ -70,15 +58,16 @@ describe("InMemoryPendingTxStore", () => {
   it("patch updates fields and returns true on hit", async () => {
     const store = new InMemoryPendingTxStore()
     await store.create(sample({ txHash: "0xtx-1" }))
-    const ok = await store.patch("0xtx-1", { paylinkCiphertext: "ct-blob" })
+    const later = Date.now() + 2 * HOUR_MS
+    const ok = await store.patch("0xtx-1", { expiresAtMs: later })
     expect(ok).toBe(true)
     const got = await store.get("0xtx-1")
-    expect(got?.paylinkCiphertext).toBe("ct-blob")
+    expect(got?.expiresAtMs).toBe(later)
   })
 
   it("patch returns false when target record is absent", async () => {
     const store = new InMemoryPendingTxStore()
-    expect(await store.patch("0xnope", { paylinkCiphertext: "x" })).toBe(false)
+    expect(await store.patch("0xnope", { expiresAtMs: Date.now() })).toBe(false)
   })
 
   it("remove deletes the record and fires onUpdated once", async () => {

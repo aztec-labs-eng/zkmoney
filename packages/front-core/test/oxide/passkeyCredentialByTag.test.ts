@@ -125,6 +125,7 @@ describe("readPasskeyCredentialsByTag", () => {
       l2Address: L2,
       candidates: [{ credentialId: toBase64Url(bytesOf(16, 1)), pubkeyHex: expect.any(String) }],
       complete: true,
+      authKeyCount: 1,
     })
     expect(deps.resolveTag).toHaveBeenCalledWith("Alice")
     expect(deps.readAuthKeys).toHaveBeenCalledWith(ACCOUNT)
@@ -151,6 +152,8 @@ describe("readPasskeyCredentialsByTag", () => {
     expect(out.kind).toBe("resolved")
     if (out.kind !== "resolved") return
     expect(out.candidates).toHaveLength(1)
+    // The dropped entry is still one of the account's keys.
+    expect(out.authKeyCount).toBe(2)
   })
 
   it("only ineligible entries → unreadable", async () => {

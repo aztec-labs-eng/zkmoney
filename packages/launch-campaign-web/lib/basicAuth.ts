@@ -65,3 +65,38 @@ export function checkBasicAuth(
 }
 
 export const BASIC_AUTH_CHALLENGE = 'Basic realm="zk.money launch campaign"'
+
+// Same name and attributes as the AWS edge's cookie (iac/launch-campaign/function).
+export const BASIC_AUTH_COOKIE = "__Host-basic-auth"
+const REMEMBER_ATTRIBUTES = "Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000"
+
+function cookieValue(header: string | null | undefined, name: string): string | undefined {
+  for (const part of (header ?? "").split(";")) {
+    const eq = part.indexOf("=")
+    if (eq !== -1 && part.slice(0, eq).trim() === name) return part.slice(eq + 1).trim()
+  }
+  return undefined
+}
+
+// Derived from the credentials, so rotating them revokes every remembered browser.
+async function rememberToken(user: string, pass: string): Promise<string> {
+  const data = new TextEncoder().encode(`${BASIC_AUTH_COOKIE}:${user}:${pass}`)
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data))
+  return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("")
+}
+
+/** The header gate plus its memory. Browsers drop basic-auth credentials when they quit, so a
+ * header login also issues a long-lived cookie the gate accepts on its own and the prompt shows
+ * once per browser. `setCookie` is set when that cookie needs issuing. */
+export async function gateBasicAuth(
+  headers: { authorization?: string | null; cookie?: string | null },
+  env: Record<string, string | undefined> = process.env,
+): Promise<{ verdict: BasicAuthVerdict; setCookie?: string }> {
+  const user = env.BASIC_AUTH_USER
+  if (!user) return { verdict: "off" }
+  const token = await rememberToken(user, env.BASIC_AUTH_PASS ?? "")
+  const remembered = cookieValue(headers.cookie, BASIC_AUTH_COOKIE)
+  if (remembered !== undefined && safeEqual(remembered, token)) return { verdict: "ok" }
+  if (checkBasicAuth(headers.authorization, env) !== "ok") return { verdict: "challenge" }
+  return { verdict: "ok", setCookie: `${BASIC_AUTH_COOKIE}=${token}; ${REMEMBER_ATTRIBUTES}` }
+}

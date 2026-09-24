@@ -39,6 +39,8 @@ export type PasskeyCredentialsByTag =
       candidates: PasskeyCredentialCandidate[]
       /** Whether the read covered every installed key: false when the account has more than were read. */
       complete: boolean
+      /** The account's total installed key count, eligible or not. */
+      authKeyCount: number
     }
   /** Unregistered or invalid tag. */
   | { kind: "notFound" }
@@ -64,7 +66,7 @@ export function metadataToCredentialId(metadata: Hex): string {
   if (!raw || raw.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(raw)) {
     throw new Error("metadataToCredentialId: not a non-empty 0x-hex byte string")
   }
-  // The RN Buffer polyfill lacks the "base64url" encoding, so go through "base64" and swap.
+  // Some Buffer polyfills lack the "base64url" encoding, so go through "base64" and swap.
   return Buffer.from(raw, "hex")
     .toString("base64")
     .replace(/\+/g, "-")
@@ -126,5 +128,12 @@ export async function readPasskeyCredentialsByTag(
     if (candidate) candidates.push(candidate)
   }
   if (candidates.length === 0) return { kind: "unreadable", account, complete }
-  return { kind: "resolved", account, l2Address: resolution.l2Address, candidates, complete }
+  return {
+    kind: "resolved",
+    account,
+    l2Address: resolution.l2Address,
+    candidates,
+    complete,
+    authKeyCount,
+  }
 }

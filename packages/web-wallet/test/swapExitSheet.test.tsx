@@ -109,7 +109,7 @@ const record = {
   swapEscrow: `0x${"e5".repeat(20)}`,
   swapEscrowFactory: `0x${"fa".repeat(20)}`,
   swapNonce: `0x${"77".repeat(32)}`,
-  swapRecoveryAddress: `0x${"5a".repeat(20)}`,
+  swapRecoveryCommitment: `0x${"5a".repeat(32)}`,
   swapRelayerTip: "5000000000000000000",
 } as WithdrawalRecord
 

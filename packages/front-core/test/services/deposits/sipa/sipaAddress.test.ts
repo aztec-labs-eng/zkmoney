@@ -137,7 +137,7 @@ describe.runIf(process.env.LIVE_OXIDE === "1")("live predictSIPA parity", () => 
     if (!LIVE_PORTAL) throw new Error("LIVE_OXIDE=1 needs OXIDE_PORTAL")
     const manifest = await (await fetch(LIVE_MANIFEST_URL)).json()
     const { tuple } = extractPinnedOxideEnvTuple(manifest, { portal: LIVE_PORTAL })
-    if (!tuple.sipaFactory || !tuple.pool) {
+    if (!tuple.sipaFactory || !tuple.portal) {
       throw new Error("live dev.json lacks the SIPA surface")
     }
     const client = createPublicClient({
@@ -147,7 +147,7 @@ describe.runIf(process.env.LIVE_OXIDE === "1")("live predictSIPA parity", () => 
     const implementation = await readDepositSIPAImplementation(
       client,
       tuple.sipaFactory as `0x${string}`,
-      tuple.pool as `0x${string}`,
+      tuple.portal as `0x${string}`,
     )
     const inputs = {
       ...INPUTS,

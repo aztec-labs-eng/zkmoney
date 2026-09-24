@@ -288,6 +288,40 @@ describe("oxide provenance", () => {
 })
 
 describe("readSeedEnvelope", () => {
+  it("replaces an empty seed with a complete envelope and no retired ClaimFPC history", () => {
+    const dir = mkdtempSync(join(tmpdir(), "seed-"))
+    const path = join(dir, "contracts.json")
+    writeFileSync(path, JSON.stringify({ contracts: {} }))
+
+    const retired = carryRetiredClaimFpc(readSeedEnvelope(path), L2(5))
+    expect(retired).toEqual([])
+
+    writeManifestEnvelope(path, {
+      network: "testnet",
+      slot: "0.0.3",
+      gitSha: "a".repeat(40),
+      oxide: {
+        manifestUrl: "https://env-registry.example/staging.json",
+        portal: "0x" + "ab".repeat(20),
+        timestamp: "2026-08-19T12:00:00Z",
+      },
+      ...buildManifestSlice(
+        testnetInput({
+          claimFpcMeta: { configHash: "0xc0ffee", policyManifest: POLICY_MANIFEST, retired },
+        }),
+      ),
+    })
+
+    const fresh = JSON.parse(readFileSync(path, "utf8"))
+    expect(fresh.contracts.claimFpc.meta).toEqual({
+      configHash: "0xc0ffee",
+      policyManifest: POLICY_MANIFEST,
+    })
+    expect(fresh.contracts).toHaveProperty("sponsorFPC")
+    expect(fresh.vkeys).toHaveProperty("zkJwtVkeyHash")
+    rmSync(dir, { recursive: true, force: true })
+  })
+
   it("is undefined when no seed file exists", () => {
     const dir = mkdtempSync(join(tmpdir(), "seed-"))
     expect(readSeedEnvelope(join(dir, "missing.json"))).toBeUndefined()

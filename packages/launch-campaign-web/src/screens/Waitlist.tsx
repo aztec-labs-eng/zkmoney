@@ -100,7 +100,7 @@ export function Waitlist() {
             <hr className="lcw-waitlist__divider" />
             <ActionRow
               title="Share on socials"
-              subtext={`Signup ${FRIENDS_FOR_FREE_TAG} friends for a free tag · ${friendsReserved} of ${FRIENDS_FOR_FREE_TAG} joined`}
+              subtext={`Share for a free tag · ${friendsReserved} of ${FRIENDS_FOR_FREE_TAG} referrals`}
               status={{
                 kind: "cta",
                 label: "Share on",

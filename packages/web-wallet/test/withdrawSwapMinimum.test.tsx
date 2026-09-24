@@ -1,5 +1,5 @@
 /**
- * A swap route has to leave the escrow something to swap after the processor tip, the portal's FPC
+ * A swap route has to leave the escrow something to swap after the withdrawal relayer tip, the FPC
  * cut and the escrow's relayer tip. Below that floor `planSwapOnWithdraw` throws at submit, so the
  * form must refuse the amount instead. The relayer tip comes from a live simulation, so the floor is
  * whatever the simulator answers — here a fake with the sdk's contract — and the boundaries derive
@@ -10,14 +10,14 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { formatUnits } from "viem"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
-import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { usdFigure } from "../src/ui/format"
 import type { FakeSwapControl } from "./fixtures/fakeSwapSimulator"
 
 const RELAYER_TIP = 3n * 10n ** 18n
 // What the mocked portal reads back as FPC_FUNDING_CUT.
 const CUT = 250_000_000_000_000_000n
-const FLOOR = WITHDRAW_PROCESSOR_TIP + CUT + RELAYER_TIP
+const FLOOR = WITHDRAW_RELAYER_TIP + CUT + RELAYER_TIP
 const AT_FLOOR = formatUnits(FLOOR, 18)
 const BELOW_FLOOR = formatUnits(FLOOR - 10n ** 18n, 18)
 const ABOVE_FLOOR = formatUnits(FLOOR + 10n ** 18n, 18)
@@ -153,35 +153,36 @@ describe("WithdrawToWalletModal — swap floor", () => {
 
   it("refuses an amount at or below the floor the escrow needs", async () => {
     await type(BELOW_FLOOR)
-    expect(button("Withdraw money")?.disabled).toBe(true)
+    expect(button("Withdraw funds")?.disabled).toBe(true)
     await type(AT_FLOOR)
-    expect(button("Withdraw money")?.disabled).toBe(true)
+    expect(button("Withdraw funds")?.disabled).toBe(true)
   })
 
   it("accepts an amount that leaves the escrow something to swap", async () => {
     await type(ABOVE_FLOOR)
-    expect(button("Withdraw money")?.disabled).toBe(false)
+    expect(button("Withdraw funds")?.disabled).toBe(false)
   })
 
   it("simulates the burned amount for the typed recipient", async () => {
     await type(ABOVE_FLOOR)
     const last = control.calls.at(-1)!
     expect(last.recipient).toBe(RECIPIENT)
-    expect(last.amount).toBe(FLOOR + 10n ** 18n + WITHDRAW_PROCESSOR_TIP)
+    // The burn is the typed amount: the tip comes out of it, not on top.
+    expect(last.amount).toBe(FLOOR + 10n ** 18n)
     expect(last.deductions).toEqual({
-      processorTip: WITHDRAW_PROCESSOR_TIP,
+      withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
       proverTip: 0n,
       fpcFundingCut: CUT,
     })
   })
 
   // The floor doubles as the swap route's all-in fee; the row must show it whole, not the
-  // portal's deductions alone, and say what the relayer's share is.
+  // portal's deductions alone, as a deduction from the burn, and say what the relayer's share is.
   it("shows the all-in swap fee and the relayer tip inside it", async () => {
     const fee = Array.from(container.querySelectorAll(".ww-deposit__fact")).find(
       (f) => f.querySelector("span")?.textContent === "Fee",
     )
-    expect(fee?.querySelector("b")?.textContent).toBe(usdFigure(formatUnits(FLOOR, 18)))
+    expect(fee?.querySelector("b")?.textContent).toBe(`-${usdFigure(formatUnits(FLOOR, 18))}`)
     expect(container.textContent).toContain("Includes 3 DAI for L1 gas")
   })
 })

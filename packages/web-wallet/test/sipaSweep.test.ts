@@ -17,7 +17,7 @@ const WALLET = `0x${"44".repeat(20)}` as Address
 const TYPED = `0x${"55".repeat(20)}` as Address
 const REGISTRY = `0x${"66".repeat(20)}` as Address
 const SIPA_FACTORY = `0x${"77".repeat(20)}` as Address
-const POOL = `0x${"77".repeat(20)}` as Address
+const PORTAL = `0x${"cc".repeat(20)}` as Address
 const SUBSIDY = `0x${"aa".repeat(20)}` as Address
 const COMMITMENT = `0x${"1f".repeat(32)}` as Hex
 const RECOVERY_ADDRESS = `0x${"bb".repeat(20)}` as Address
@@ -81,7 +81,7 @@ const record = (patch: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
 
 const manifest = {
   sipaFactory: SIPA_FACTORY,
-  pool: POOL,
+  portal: PORTAL,
   rollupVersion: 4127419662n,
   token: TUPLE_TOKEN,
 }
@@ -91,7 +91,7 @@ const tuple = {
   gitSha: "0".repeat(40),
   timestamp: new Date(0).toISOString(),
   deployedAt: new Date(0).toISOString(),
-  portal: `0x${"cc".repeat(20)}`,
+  portal: PORTAL,
   token: TUPLE_TOKEN,
   l2Token: `0x${"dd".repeat(32)}`,
   enclaveUrl: "https://enclave.invalid",
@@ -99,8 +99,7 @@ const tuple = {
   rollupVersion: "4127419662",
   registry: REGISTRY,
   sipaFactory: SIPA_FACTORY,
-  pool: POOL,
-  subsidyManager: SUBSIDY,
+  depositSubsidy: SUBSIDY,
 } satisfies OxideEnvTuple
 
 describe("canSelfSweep", () => {
@@ -116,7 +115,7 @@ describe("canSelfSweep", () => {
   })
 
   it("withholds it from a deposit under the fee floor, where Recover is the only exit", () => {
-    // `Pool.relayedDeposit` hard-reverts at or below the fee, so no sweep can ever land.
+    // The sweep hard-reverts at or below the fee, so none can ever land.
     expect(canSelfSweep(record({ phase: "recoverable", startTime: 0 }), NOW)).toBe(false)
   })
 
@@ -159,10 +158,9 @@ describe("sweepManifestFrom", () => {
     expect(() => sweepManifestFrom(thin)).toThrow(/sipaFactory/)
   })
 
-  // The sweep no longer takes the subsidy manager — the subsidy is claimed by the manager itself
-  // through `sweepForSubsidy`. A deployment that omits it still sweeps.
-  it("builds without the subsidy manager", () => {
-    const { subsidyManager: _dropped, ...thin } = tuple
+  // The self-sweep claims no deposit subsidy, so a deployment that omits it still sweeps.
+  it("builds without the deposit subsidy", () => {
+    const { depositSubsidy: _dropped, ...thin } = tuple
     expect(sweepManifestFrom(thin)).toEqual(manifest)
   })
 
@@ -269,7 +267,7 @@ describe("selfSweepDeposit", () => {
   })
 
   it("blames the cap, not the fee, on a balance topped up past the per-transaction ceiling", async () => {
-    // Over the ceiling by one unit: the pool forwards `balance − fee − cut`, so the window's top is
+    // Over the ceiling by one unit: the portal credits `balance − fee − cut`, so the window's top is
     // the whole floor above the cap.
     const over = deps({ balance: TX_AMOUNT_CAP + FEE + CUT + 1n })
     await expect(selfSweepDeposit(record(), over)).rejects.toThrow(

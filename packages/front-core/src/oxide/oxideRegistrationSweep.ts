@@ -4,7 +4,7 @@
  *
  * It builds the SAME deploy-and-sweep a relayer runs for the RegistrationSIPA, from the broadcast
  * payload the wallet already assembled (`registrationData` + consent/domain/terms proofs), naming
- * the user's own L1 address as the relayer so the pool tip returns to them. The returned call is
+ * the user's own L1 address as the relayer so the deposit fee returns to them. The returned call is
  * submitted over the same L1 channel a plain deposit self-sweep uses; the on-chain registration fee
  * still comes out of the deposit — bypassing the relayer changes who submits, not what is charged.
  */

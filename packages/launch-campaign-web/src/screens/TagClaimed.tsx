@@ -63,7 +63,6 @@ export function TagClaimed() {
         <ShareCard
           handle={user.handle}
           label="I claimed my zk.money tag"
-          chip="Reserve your zk.money tag"
         />
         <div className="lcw-claimed__link">
           <div className="lcw-referral">

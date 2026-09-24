@@ -141,12 +141,12 @@ export class NoWalletForPasskeyError extends PasskeyPolicyError {
   }
 }
 
-/** This browser reports no way to reach a phone, or is too old to have one. */
+/** This browser is below the floor for creating a wallet passkey on a phone. */
 export class PhoneUnreachableError extends PasskeyPolicyError {
   constructor() {
     super(
-      "This browser can't reach your phone to unlock the wallet. Update it, or open zk.money in a " +
-        "current version of Chrome or Safari.",
+      "This browser can't create a wallet passkey with your phone. Update it, or open zk.money in " +
+        "a current version of Chrome or Safari.",
     )
     this.name = "PhoneUnreachableError"
   }

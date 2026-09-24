@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import { accountPersonalSignHash } from "@oxide/l1-contracts"
 import { privateKeyToAccount } from "viem/accounts"
 import { recoverAddress, type Hex } from "viem"
-import { signAccountDigest } from "../../src/oxide/accountSignature"
+import { signAccountDigest, signAccountDigestWithPasskey } from "../../src/oxide/accountSignature"
 
 const bootstrap = privateKeyToAccount(`0x${"42".repeat(32)}`)
 const account = "0x2222222222222222222222222222222222222222"
@@ -91,6 +91,58 @@ describe("account signatures", () => {
         },
       }),
     ).rejects.toThrow("RPC failed")
+    expect(sign).not.toHaveBeenCalled()
+  })
+})
+
+describe("passkey-only account signatures", () => {
+  const installed = (keys: { key: typeof key; metadata: Hex }[]) => ({
+    getCode: async () => "0x01" as Hex,
+    readAuthKeys: async () => keys,
+  })
+
+  it.each(["0x", "0x01"])(
+    "refuses an account with no installed passkey (code=%s)",
+    async (code) => {
+      const sign = vi.fn(async () => auth)
+      await expect(
+        signAccountDigestWithPasskey({
+          account,
+          hash,
+          chainId,
+          passkey: { key, sign },
+          reader: { getCode: async () => code as Hex, readAuthKeys: async () => [] },
+        }),
+      ).rejects.toThrow("Finish setting up your account's passkey, then try again")
+      expect(sign).not.toHaveBeenCalled()
+    },
+  )
+
+  it("signs the wrapped challenge with the matching installed passkey index", async () => {
+    const sign = vi.fn(async () => auth)
+    const signature = await signAccountDigestWithPasskey({
+      account,
+      hash,
+      chainId,
+      passkey: { key, sign },
+      reader: installed([
+        { key: { ...key, qx: auth.r }, metadata: "0x" },
+        { key, metadata: "0x" },
+      ]),
+    })
+    expect(BigInt(signature.slice(0, 66))).toBe(1n)
+    expect(sign).toHaveBeenCalledWith(accountPersonalSignHash(account, chainId, hash))
+  })
+
+  it("refuses a missing or uninstalled passkey", async () => {
+    const sign = vi.fn(async () => auth)
+    const reader = installed([{ key: { ...key, qx: auth.r }, metadata: "0x" }])
+    await expect(signAccountDigestWithPasskey({ account, hash, chainId, reader })).rejects.toThrow(
+      "Unlock the installed account passkey",
+    )
+    await expect(
+      signAccountDigestWithPasskey({ account, hash, chainId, passkey: { key, sign }, reader }),
+    ).rejects.toThrow("not installed")
     expect(sign).not.toHaveBeenCalled()
   })
 })

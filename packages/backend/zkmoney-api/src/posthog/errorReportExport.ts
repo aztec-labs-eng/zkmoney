@@ -55,6 +55,7 @@ const contexts = new Set([
   "paylink:cancel",
   "paylink:status",
   "request-link:create",
+  "request-link:remove",
   "campaign:reserve",
   "campaign:eligibility",
   "campaign:queue",
@@ -63,6 +64,7 @@ const contexts = new Set([
 const titles = new Set([
   "Unexpected error",
   "Finalization failed",
+  "Claim failed",
   "Couldn't verify your waitlist status",
   "PXE failed to start",
   "Sweep failed",

@@ -359,11 +359,11 @@ describe("DepositScreen — claiming gate", () => {
 
     // The wallet picker is open and there is still nothing to fund from.
     expect(l1.connect).toHaveBeenCalledOnce()
-    expect(container.textContent).not.toContain("Deposit money")
+    expect(container.textContent).not.toContain("Deposit funds")
 
     // The account arrives a render later; the held intent opens the sheet with no second click.
     l1.account = ACCOUNT
     await render()
-    expect(container.textContent).toContain("Deposit money")
+    expect(container.textContent).toContain("Deposit funds")
   })
 })

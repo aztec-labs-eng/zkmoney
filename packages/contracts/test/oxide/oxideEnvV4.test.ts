@@ -77,16 +77,16 @@ describe("parseDeployment", () => {
       ensDomain: V1.ensDomain,
       sipaFactory: V1.sipaFactory,
       sipaRecoveryProtocol: "legacy-eoa",
-      withdrawalProtocol: "legacy",
       sipaResolver: V1.sipaResolver,
       resolverProofVerifier: V1.resolverProofVerifier,
       resolverGatewayUrl: V1.resolverGatewayUrl,
-      pool: V1.pool,
       depositSIPAImplementation: V1.depositSIPAImplementation,
       registrationSIPAImplementation: V1.registrationSIPAImplementation,
-      subsidyManager: V1.depositSubsidyManager,
-      withdrawalSubsidyManager: V1.withdrawalSubsidyManager,
-      l2SipaBroadcaster: V1.l2SipaBroadcaster,
+      depositSubsidy: V1.depositSubsidy,
+      withdrawalSubsidy: V1.withdrawalSubsidy,
+      proverSubsidy: V1.proverSubsidy,
+      plainWithdrawalExecutor: V1.plainWithdrawalExecutor,
+      l2Broadcaster: V1.l2Broadcaster,
       frozenNotesRefundVerifier: V1.frozenNotesRefundVerifier,
       frozenDepositRefundVerifier: V1.frozenDepositRefundVerifier,
       unprocessedDepositRefundVerifier: V1.unprocessedDepositRefundVerifier,
@@ -94,6 +94,7 @@ describe("parseDeployment", () => {
       frozenDepositRefundVkSha256: V1.frozenDepositRefundVkSha256,
       swapEscrowFactory: V1.swapEscrowFactory,
       operationExecutor: V1.operationExecutor,
+      fpcFunder: V1.fpcFunder,
       fpcBeneficiary: V1.fpcBeneficiary,
       fpcBeneficiarySalt: V1.fpcBeneficiarySalt,
     })
@@ -121,6 +122,28 @@ describe("parseDeployment", () => {
     expect(() => parseDeployment({ ...clone(V1), chainId: "0" })).toThrow(/chainId/)
     expect(() => parseDeployment({ ...clone(V1), updatedAt: "yesterday" })).toThrow(/updatedAt/)
   })
+
+  it("rejects a deployedAt that is shaped like a date but is not one", () => {
+    expect(() => parseDeployment({ ...clone(V1), deployedAt: "2026-12-01" })).toThrow(/deployedAt/)
+    expect(() => parseDeployment({ ...clone(V1), deployedAt: "2026-12-34T00:00:00Z" })).toThrow(
+      /deployedAt is not parseable/,
+    )
+  })
+
+  it("carries deployedAtBlock as a decimal string, whether the entry wrote one or a number", () => {
+    for (const written of ["1234", 1234]) {
+      expect(
+        parseDeployment({ ...clone(V1), deployedAtBlock: written }).tuple.deployedAtBlock,
+      ).toBe("1234")
+    }
+  })
+
+  it("reads an absent or malformed deployedAtBlock as absent, leaving the header search to bound the scan", () => {
+    for (const written of [undefined, "", "0x4d2", "12.5", -1, "twelve"]) {
+      const entry = { ...clone(V1), deployedAtBlock: written }
+      expect(parseDeployment(entry).tuple.deployedAtBlock, String(written)).toBeUndefined()
+    }
+  })
 })
 
 describe("migrationSources", () => {
@@ -137,9 +160,17 @@ describe("migrationSources", () => {
     expect(migrationSources(fixture, pinned).map((t) => t.portal)).toEqual([V2.portal])
   })
 
+  it("skips entries that predate withdraw and execute", () => {
+    const pinned = parseDeployment(V2).tuple
+    const legacy = entry("v0")
+    expect(legacy.rollupVersion).toBe(V2.rollupVersion)
+    expect(migrationSources(fixture, pinned).map((t) => t.version)).not.toContain("v0")
+  })
+
   it("throws on a malformed known-schema entry instead of dropping it", () => {
     const broken = clone(fixture)
-    broken.deployments[0].rollupVersion = "not-a-number"
+    broken.deployments.find((d: { label: string }) => d.label === "v1").rollupVersion =
+      "not-a-number"
     expect(() => migrationSources(broken, parseDeployment(V2).tuple)).toThrow(/rollupVersion/)
   })
 })

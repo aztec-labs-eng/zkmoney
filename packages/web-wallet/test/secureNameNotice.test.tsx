@@ -33,6 +33,10 @@ vi.mock("react-router-dom", async (importOriginal) => ({
 vi.mock("../src/config/env", () => ({
   getConfig: () => h.config,
 }))
+// Fake fragments never decode; the binding only needs a stable name for one.
+vi.mock("../src/features/paylink/linkIdentity", () => ({
+  linkIdentity: (fragment: string) => `id:${fragment}`,
+}))
 vi.mock("../src/config/oxideTuple", () => ({
   getOxideTuple: async () => ({ registry: "0x00000000000000000000000000000000000000e4" }),
   requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
@@ -103,6 +107,7 @@ const { formatDepositAmount, formatDepositDue } = await import(
 const { REGISTRATIONS_PAUSED_NOTICE } = await import(
   "../src/features/onboarding/onboardingErrorCopy"
 )
+const { stashClaimLink, stashTicketSignup } = await import("../src/features/paylink/claimStash")
 
 /** Figures are built from the formatters the banner prices with, never from its sentences. */
 const usd = (amount: bigint) => formatDepositAmount(amount, 18)
@@ -197,7 +202,7 @@ describe("SecureNameNoticeCard", () => {
     const body = notice("secure-name-notice")!
     expect(body).toContain("Activate account")
     // A live claim deadline is how long the amount stands, so the hero leads with it.
-    expect(body).toContain("Amount held until")
+    expect(body).toContain("Reserved until")
     const earned = askedTotal("earned_tag")
     expect(body).toContain(due(earned))
     // The priced clause is everything the sweep takes: the schedule fee and the funding cut.
@@ -782,7 +787,7 @@ describe("SecureNameNoticeCard — the lead line", () => {
     await settleReads()
     const body = notice("secure-name-notice")!
     expect(body).toContain(
-      `Amount held until ${formatDateLabel(deadline * 1000)}, ${formatTimeLabel(deadline * 1000)}.`,
+      `Reserved until ${formatDateLabel(deadline * 1000)}, ${formatTimeLabel(deadline * 1000)}.`,
     )
     expect(body).not.toContain("to keep @taga")
   })
@@ -798,7 +803,7 @@ describe("SecureNameNoticeCard — the lead line", () => {
     await settleReads()
     const body = notice("secure-name-notice")!
     expect(body).toContain(`Deposit at least ${due(askedTotal("standard"))} to keep @taga.`)
-    expect(body).not.toContain("Amount held until")
+    expect(body).not.toContain("Reserved until")
   })
 
   it("says nothing above the split while the total is still unpriced", async () => {
@@ -815,7 +820,7 @@ describe("SecureNameNoticeCard — the lead line", () => {
     const body = notice("secure-name-notice")!
     expect(body).toContain("Confirming your deposit amount.")
     expect(body).not.toContain("Deposit")
-    expect(body).not.toContain("Amount held until")
+    expect(body).not.toContain("Reserved until")
   })
 })
 
@@ -853,7 +858,7 @@ describe("SecureNameNoticeCard — unpublished registration", () => {
       await settleReads()
       const text = container.textContent!
       expect(text).toContain("Activate account")
-      expect(text).toContain("Amount held until")
+      expect(text).toContain("Reserved until")
       expect(text).toContain("Your deposit address was not published. Check on it to try again.")
       expect(text).not.toContain(`Deposit ${due(askedTotal("standard"))}`)
       await act(async () => container.querySelector("button")!.click())
@@ -991,5 +996,131 @@ describe("SecureNameNoticeCard — required amount", () => {
     // The ask really does land between cents, so the two formatters disagree on it.
     expect(due(total)).not.toBe(usd(total))
     expect(notice("secure-name-notice")).toContain(`Deposit ${due(total)}:`)
+  })
+})
+
+describe("SecureNameNoticeCard — a ticket-funded name", () => {
+  const ONE = 10n ** 18n
+  const pendingName = async (over: Partial<PendingRegistrationRecord> = {}) => {
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, {}, record(over))
+    })
+  }
+  const ticketTerms = (over: Record<string, unknown> = {}) =>
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: Math.floor(Date.now() / 1000) + 7200,
+      fee: (ONE / 2n).toString(),
+      minDeposit: "0",
+      feeWaived: true,
+      paylinkFunded: true,
+      paylinkId: "id:paylink-frag",
+      ...over,
+    })
+  const stash = () =>
+    stashTicketSignup({
+      fragment: "paylink-frag",
+      threshold: (2n * ONE).toString(),
+      schedule: { fee: (ONE / 2n).toString(), minDeposit: "0" },
+      amount: (3n * ONE).toString(),
+    })
+  const state = () =>
+    container.querySelector('[data-testid="secure-name-notice"]')?.getAttribute("data-ticket-state")
+
+  beforeEach(() => {
+    sessionStorage.clear()
+  })
+
+  it("never asks for a deposit: the link's claim funds the name", async () => {
+    await pendingName()
+    ticketTerms()
+    await render()
+    await settleReads()
+    expect(state()).toBe("missing_link")
+    expect(container.textContent).toContain("Open your payment link")
+    expect(container.textContent).not.toContain(due(askedTotal("earned_tag")))
+    expect(container.textContent).not.toContain("Deposit")
+
+    stash()
+    await render()
+    await settleReads()
+    expect(state()).toBe("ready")
+    expect(container.textContent).toContain("Claim your payment")
+    expect(container.textContent).not.toContain("Deposit")
+
+    // The link reopened on a tab that lost its marker is the same link.
+    sessionStorage.clear()
+    stashClaimLink("paylink-frag")
+    await render()
+    await settleReads()
+    expect(state()).toBe("ready")
+    stashClaimLink("another-link")
+    await render()
+    await settleReads()
+    expect(state()).toBe("missing_link")
+  })
+
+  it("shows progress once the burn is submitted, while the address still reads zero", async () => {
+    await pendingName({ fundedAt: Date.now() })
+    ticketTerms()
+    stash()
+    h.balance = 0n
+    await render()
+    await settleReads()
+    expect(state()).toBe("submitted")
+    expect(container.textContent).toContain("Registration pending")
+    expect(container.textContent).toContain("Nothing to send")
+  })
+
+  it("keeps a blocked, lapsed or unpublished binding a ticket, and says what to do", async () => {
+    await pendingName()
+    ticketTerms({ paylinkBlocked: true })
+    stash()
+    await render()
+    await settleReads()
+    expect(state()).toBe("blocked")
+    expect(container.textContent).toContain("cannot fund @taga")
+
+    // A block outlasts every write that does not lift it; lifted, a lapsed quote asks for renewal.
+    ticketTerms({ deadline: Math.floor(Date.now() / 1000) - 60 })
+    await render()
+    await settleReads()
+    expect(state()).toBe("blocked")
+    ticketTerms({ deadline: Math.floor(Date.now() / 1000) - 60, paylinkBlocked: false })
+    await render()
+    await settleReads()
+    expect(state()).toBe("renew")
+    expect(container.textContent).toContain("Refresh your reservation")
+
+    ticketTerms()
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, { broadcast: false })
+    })
+    await render()
+    await settleReads()
+    expect(state()).toBe("unpublished")
+    expect(container.textContent).toContain("was not published")
+  })
+
+  it("leads to the activation prompt when one is offered, else to the pending step", async () => {
+    await pendingName()
+    ticketTerms()
+    stash()
+    const onActivate = vi.fn()
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <SecureNameNoticeCard onActivate={onActivate} />
+        </MemoryRouter>,
+      )
+    })
+    await settleReads()
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="secure-name-notice"]')!.click()
+    })
+    expect(onActivate).toHaveBeenCalledOnce()
+    expect(h.navigate).not.toHaveBeenCalled()
   })
 })

@@ -27,6 +27,10 @@ vi.mock("../src/features/withdraw/WithdrawToWalletModal", () => ({
   WithdrawToWalletModal: () => null,
 }))
 vi.mock("../src/ui/screens/WithdrawalDetailModal", () => ({ WithdrawalDetailModal: () => null }))
+vi.mock("../src/features/withdraw/WithdrawPrivacyDisclaimer", () => ({
+  WithdrawPrivacyDisclaimer: () => null,
+  isWithdrawPrivacyDisclaimerHidden: () => true,
+}))
 vi.mock("../src/ui/screening", () => ({
   ScreeningNotice: () => null,
   useScreenedAddress: () => ({ verdict: "clear", cleared: true, rescreen: vi.fn() }),

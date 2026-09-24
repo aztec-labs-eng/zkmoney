@@ -1,20 +1,17 @@
 #!/usr/bin/env bash
-# Tear down the local sandbox stack brought up by sandbox-up.sh (web) or
-# dev-up.sh (mobile): the service launcher, backend services, oxide relayer,
-# block ticker, aztec local network, anvil, and the socat device forward. Safe
+# Tear down the local sandbox stack brought up by sandbox-up.sh: the service launcher,
+# backend services, oxide relayer, block ticker, aztec local network, and anvil. Safe
 # to run anytime — every step is a no-op when its target is already gone.
 #
 # Kills LISTENERS only (see kill_port in lib.sh): a plain port kill would also
 # reap a browser tab connected to the aztec node / dev server.
 #
-# Default keeps per-sandbox state — both bring-up paths detect a dead chain under
-# a surviving manifest and redeploy, so a warm down→up is fast. Flags:
+# Default keeps per-sandbox state — bring-up detects a dead chain under a surviving
+# manifest and redeploys, so a warm down→up is fast. Flag:
 #   --wipe       also drop postgres volumes + all generated per-sandbox state
 #                (oxide manifest, config profile, generated .env.sandbox files,
 #                relayer sqlite, resolver data dirs, sdk test PXE stores, logs)
 #                for a cold start.
-#   --wipe-app   also uninstall the wallet from the booted iOS simulator, so its
-#                on-device PXE store doesn't reference the torn-down chain.
 set -uo pipefail # no -e: teardown keeps going when a target is already gone
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -26,12 +23,10 @@ LOG_DIR="${SANDBOX_LOG_DIR:-/tmp/webwallet-sandbox-logs}"
 AZTEC_LOG="${TMPDIR:-/tmp}/obsidion-aztec-sandbox.log"
 
 WIPE=0
-WIPE_APP=0
 for arg in "$@"; do
   case "$arg" in
     --wipe) WIPE=1 ;;
-    --wipe-app) WIPE_APP=1 ;;
-    *) echo "Unknown flag: $arg (use --wipe and/or --wipe-app)" >&2; exit 1 ;;
+    *) echo "Unknown flag: $arg (use --wipe)" >&2; exit 1 ;;
   esac
 done
 
@@ -43,7 +38,6 @@ pkill -f "oxide-relayer.js"        2>/dev/null && say "stopped oxide relayer" ||
 pkill -f "driveSandboxBlocks.ts"   2>/dev/null && say "stopped L2 block ticker" || true
 pkill -f "start --local-network"   2>/dev/null && say "stopped aztec local network" || true
 pkill -f "bb msgpack run"          2>/dev/null && say "stopped bb workers" || true
-pkill -f "socat TCP-LISTEN:8545"   2>/dev/null && say "stopped socat L1 forward" || true
 
 for port in "${SANDBOX_PORTS[@]}"; do kill_port "$port"; done
 
@@ -77,18 +71,11 @@ if [ "$WIPE" = "1" ]; then
   rm -rf "$LOG_DIR"
 fi
 
-if [ "$WIPE_APP" = "1" ]; then
-  say "uninstalling the app from the booted simulator"
-  xcrun simctl uninstall booted xyz.obsidion.mobile 2>/dev/null || true
-fi
-
 echo ""
-leftover=""
-for port in "${SANDBOX_PORTS[@]}"; do
-  l=$(lsof -nP -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | awk 'NR==2{print $1}')
-  [ -n "$l" ] && leftover="$leftover $port:$l"
-done
-if [ -z "$leftover" ]; then
+# Grace for the kernel to reap the killed listeners before a still-bound port counts
+# as leftover. Kept well inside the shared E2E runner's cleanup timeout, which has to
+# cover this wait on top of the kill sweeps above.
+if leftover=$(wait_ports_clear "${SANDBOX_PORT_RELEASE_TIMEOUT:-10}" "${SANDBOX_PORTS[@]}"); then
   say "sandbox torn down — all ports clear"
 else
   say "WARNING: still listening:$leftover"

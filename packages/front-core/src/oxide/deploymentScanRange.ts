@@ -4,24 +4,17 @@ import type { PublicClient } from "viem"
 type BlockReader = Pick<PublicClient, "getBlock" | "getBlockNumber">
 
 /**
- * The first block at or after `timestampSec`, from block headers alone. An L1 scan for a
- * deployment starts where the deployment does, and a header search reaches that block on a node
- * that keeps no historical state, which a `getCode` search does not.
- *
- * Every read error propagates. A node that cannot serve the headers cannot bound the scan, and a
- * bound guessed from a failed read is a window that reports "nothing found" for a deployment it
- * never looked at.
+ * Finds the first block at or after `timestampSec`, in whole seconds.
+ * Returns `undefined` if the chain has not reached `timestampSec` yet.
  */
 export async function findBlockAtTime(
   publicClient: BlockReader,
   timestampSec: number,
   head: bigint,
-): Promise<bigint> {
-  const target = BigInt(Math.floor(timestampSec))
+): Promise<bigint | undefined> {
+  const target = BigInt(timestampSec)
   const headBlock = await publicClient.getBlock({ blockNumber: head })
-  if (headBlock.timestamp < target) {
-    throw new Error(`no block at or after ${target}: head ${head} is older`)
-  }
+  if (headBlock.timestamp < target) return undefined
   let low = 0n
   let high = head
   while (low < high) {
@@ -33,27 +26,46 @@ export async function findBlockAtTime(
   return low
 }
 
-/** Deploy blocks are immutable, so one search per client and deployment serves a whole session. */
-const deployBlocks = new WeakMap<object, Map<string, Promise<bigint>>>()
+/**
+ * Maps `chainId:deployedAtMs` to the block a deployment's scans start at.
+ */
+const deploymentStartBlocks = new Map<string, Promise<bigint | undefined>>()
 
-function cached(publicClient: BlockReader, tuple: OxideEnvTuple, search: () => Promise<bigint>) {
-  const byPortal = deployBlocks.get(publicClient) ?? new Map<string, Promise<bigint>>()
-  deployBlocks.set(publicClient, byPortal)
-  const key = tuple.portal.toLowerCase()
-  const known = byPortal.get(key)
+/** Clears the cache - for testing only. */
+export function resetDeploymentScanRangeForTests(): void {
+  deploymentStartBlocks.clear()
+}
+
+/**
+ * Only a found block keeps its entry. A failed read and a chain that has not reached the timestamp
+ * are both statements about now, and an entry holding either would answer for the whole session.
+ */
+function cached(
+  tuple: OxideEnvTuple,
+  search: (deployedAtMs: number) => Promise<bigint | undefined>,
+) {
+  const deployedAtMs = Date.parse(tuple.deployedAt)
+  const key = `${tuple.chainId ?? "?"}:${deployedAtMs}`
+  const known = deploymentStartBlocks.get(key)
   if (known) return known
-  const found = search().catch((error) => {
-    byPortal.delete(key)
-    throw error
-  })
-  byPortal.set(key, found)
+
+  const found = search(deployedAtMs)
+    .then((block) => {
+      if (block === undefined) deploymentStartBlocks.delete(key)
+      return block
+    })
+    .catch((error) => {
+      deploymentStartBlocks.delete(key)
+      throw error
+    })
+  deploymentStartBlocks.set(key, found)
   return found
 }
 
 /**
- * The L1 window that covers a deployment's whole life: from the block of its `deployedAt` to the
- * head. Every log scan about one deployment — its operator records, its sweeps, its funding
- * transfers — is complete inside this window and cannot be complete in a shorter one.
+ * The L1 window that covers a deployment's whole life: from the block its own transactions start
+ * at to the head. Every log scan about one deployment — its operator records, its sweeps, its
+ * funding transfers — is complete inside this window and cannot be complete in a shorter one.
  */
 export async function deploymentScanRange(
   publicClient: BlockReader,
@@ -61,9 +73,19 @@ export async function deploymentScanRange(
   head?: bigint,
 ): Promise<{ fromBlock: bigint; toBlock: bigint }> {
   const toBlock = head ?? (await publicClient.getBlockNumber({ cacheTime: 0 }))
-  const deployedAtSec = Date.parse(tuple.deployedAt) / 1000
-  const fromBlock = await cached(publicClient, tuple, () =>
-    findBlockAtTime(publicClient, deployedAtSec, toBlock),
-  )
+
+  // If the deployment has a known block number, use it.
+  const start =
+    tuple.deployedAtBlock !== undefined
+      ? BigInt(tuple.deployedAtBlock)
+      : await cached(tuple, (deployedAtMs) =>
+          findBlockAtTime(publicClient, Math.floor(deployedAtMs / 1000), toBlock),
+        )
+
+  // The deployment starts above the head — an RPC behind it, or a chain that has not reached
+  // `deployedAt`. Either way nothing about it can be below the head, so the window collapses onto
+  // the head.
+  const fromBlock = start === undefined || start > toBlock ? toBlock : start
+
   return { fromBlock, toBlock }
 }

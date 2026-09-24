@@ -6,7 +6,7 @@ import {
   buildPaidLinkRows,
   buildRequestRows,
   payerForPaidLink,
-  withoutInFlightRequests,
+  withoutAnsweredRequests,
   withoutPaidLinkReceives,
   type PaidLinkSipaDeposit,
 } from "../../src/utils/requestRows"
@@ -322,23 +322,29 @@ describe("withoutPaidLinkReceives", () => {
   })
 })
 
-describe("withoutInFlightRequests", () => {
-  const send = (status: "pending" | "success", requestId?: string) =>
+describe("withoutAnsweredRequests", () => {
+  const send = (status: "pending" | "success" | "failed", requestId?: string) =>
     ({ action: "send", status, requestId } as const)
 
   it("hides a pending incoming request while its send is pending", () => {
-    expect(withoutInFlightRequests([req({})], [send("pending", "REQ-A")])).toEqual([])
+    expect(withoutAnsweredRequests([req({})], [send("pending", "REQ-A")])).toEqual([])
   })
 
-  it("keeps the request once the send is no longer pending, and ignores other sends", () => {
+  // A send the wallet stopped watching mid-flight marks nothing when it lands, so the row is all
+  // that speaks for it; re-offering the payment there is how someone pays twice.
+  it("keeps hiding the request once its send has landed", () => {
+    expect(withoutAnsweredRequests([req({})], [send("success", "req-a")])).toEqual([])
+  })
+
+  it("lets the request reappear when the send failed, and ignores other sends", () => {
     const rows = [req({})]
-    expect(withoutInFlightRequests(rows, [send("success", "req-a")])).toEqual(rows)
-    expect(withoutInFlightRequests(rows, [send("pending", "req-b"), send("pending")])).toEqual(rows)
+    expect(withoutAnsweredRequests(rows, [send("failed", "req-a")])).toEqual(rows)
+    expect(withoutAnsweredRequests(rows, [send("pending", "req-b"), send("pending")])).toEqual(rows)
   })
 
   it("never hides outgoing rows", () => {
     const rows = [req({ direction: "outgoing" })]
-    expect(withoutInFlightRequests(rows, [send("pending", "req-a")])).toEqual(rows)
+    expect(withoutAnsweredRequests(rows, [send("pending", "req-a")])).toEqual(rows)
   })
 })
 

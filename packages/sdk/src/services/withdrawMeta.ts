@@ -1,17 +1,18 @@
 /**
  * The oxide token's `withdraw` carries a 7-Field `meta` passthrough that lands unparsed in the
- * withdrawer's private `Withdraw` event. The event alone re-finds every burn a wallet made — the
- * L1 payee and the amount are its own fields — and for a swap-on-withdraw this stream adds the
- * values the escrow address commits to, so a fresh device rebuilds the record, and with it the
- * self-run swap and the recovery, from chain alone. A direct withdrawal sends it all-zero.
+ * withdrawer's private `Withdraw` event. The event names the executor and the amount but not the
+ * L1 address the executor pays, so this stream carries that address. For a swap-on-withdraw it
+ * also carries the values the escrow address commits to, so a fresh device rebuilds the record,
+ * and with it the self-run swap and the recovery, from chain alone.
  *
  * Same layout as `transferMeta.ts`: one flat 217-byte TLV stream, 31 bytes per field —
  *
  *   byte 0      format version (0x01)
  *   then        [type: u8][len: u8][value: len bytes] entries —
  *               0x01 swap route (1 byte, the escrow's `SwapRoute` id), 0x02 swap recipient
- *               (20 bytes), 0x03 escrow factory (20 bytes), 0x04 recovery address (20 bytes),
- *               0x05 relayer tip (32 bytes, uint256 big-endian), 0x06 escrow nonce (32 bytes)
+ *               (20 bytes), 0x03 escrow factory (20 bytes), 0x04 recovery commitment (32 bytes),
+ *               0x05 relayer tip (32 bytes, uint256 big-endian), 0x06 escrow nonce (32 bytes),
+ *               0x07 recipient the executor pays (20 bytes; the escrow on a swap)
  *   then        0x00 terminator, zero fill
  *
  * Decoding is total — any input yields a (possibly empty) WithdrawMeta, never a throw — and a swap
@@ -35,9 +36,10 @@ const TYPE_END = 0x00
 const TYPE_SWAP_ROUTE = 0x01
 const TYPE_SWAP_RECIPIENT = 0x02
 const TYPE_ESCROW_FACTORY = 0x03
-const TYPE_RECOVERY_ADDRESS = 0x04
+const TYPE_RECOVERY_COMMITMENT = 0x04
 const TYPE_RELAYER_TIP = 0x05
 const TYPE_ESCROW_NONCE = 0x06
+const TYPE_RECIPIENT = 0x07
 
 const ADDRESS_LEN = 20
 const WORD_LEN = 32
@@ -50,12 +52,14 @@ export interface SwapWithdrawMeta {
   recipient: Address
   /** The `SwapEscrowFactory` the escrow address was derived from. */
   factory: Address
-  recoveryAddress: Address
+  recoveryCommitment: Hex
   relayerTip: bigint
   nonce: Hex
 }
 
 export interface WithdrawMeta {
+  /** The L1 address the executor pays: the recipient, or the escrow on a swap. */
+  recipient?: Address
   swap?: SwapWithdrawMeta
 }
 
@@ -74,23 +78,25 @@ export function buildWithdrawMeta(input: WithdrawMeta): Fr[] {
     put(TYPE_SWAP_ROUTE, Buffer.from([swapRouteForOutput(swap.output)]))
     put(TYPE_SWAP_RECIPIENT, addressBytes(swap.recipient, "recipient"))
     put(TYPE_ESCROW_FACTORY, addressBytes(swap.factory, "factory"))
-    put(TYPE_RECOVERY_ADDRESS, addressBytes(swap.recoveryAddress, "recoveryAddress"))
+    put(TYPE_RECOVERY_COMMITMENT, hexBytes(swap.recoveryCommitment, WORD_LEN, "recoveryCommitment"))
     put(TYPE_RELAYER_TIP, wordBytes(swap.relayerTip))
     put(TYPE_ESCROW_NONCE, hexBytes(swap.nonce, WORD_LEN, "nonce"))
   }
+  if (input.recipient) put(TYPE_RECIPIENT, addressBytes(input.recipient, "recipient"))
   return packMetaFields(buf, WITHDRAW_META_LEN)
 }
 
 /**
  * Total decode: a wrong version, a truncated or overrunning entry, a duplicate (first wins), or a
- * malformed value never throws. A swap missing any entry, naming the zero address, or naming a
- * route no output maps to decodes as no swap.
+ * malformed value never throws. A swap missing any entry, naming the zero address or a zero
+ * recovery commitment, or naming a route no output maps to decodes as no swap.
  */
 export function decodeWithdrawMeta(meta: readonly FieldLike[] | undefined): WithdrawMeta {
   const buf = unpackMetaFields(meta, WITHDRAW_META_LEN)
   if (!buf || buf[0] !== TLV_VERSION) return {}
 
   const swap: Partial<SwapWithdrawMeta> = {}
+  let recipient: Address | undefined
   let pos = 1
   while (pos + 1 < META_CAPACITY) {
     const type = buf[pos]!
@@ -110,19 +116,24 @@ export function decodeWithdrawMeta(meta: readonly FieldLike[] | undefined): With
     } else if (type === TYPE_ESCROW_FACTORY && swap.factory === undefined && len === ADDRESS_LEN) {
       swap.factory = nonZeroAddress(value)
     } else if (
-      type === TYPE_RECOVERY_ADDRESS &&
-      swap.recoveryAddress === undefined &&
-      len === ADDRESS_LEN
+      type === TYPE_RECOVERY_COMMITMENT &&
+      swap.recoveryCommitment === undefined &&
+      len === WORD_LEN
     ) {
-      swap.recoveryAddress = nonZeroAddress(value)
+      swap.recoveryCommitment = nonZeroWord(value)
     } else if (type === TYPE_RELAYER_TIP && swap.relayerTip === undefined && len === WORD_LEN) {
       swap.relayerTip = BigInt(`0x${value.toString("hex")}`)
     } else if (type === TYPE_ESCROW_NONCE && swap.nonce === undefined && len === WORD_LEN) {
       swap.nonce = `0x${value.toString("hex")}`
+    } else if (type === TYPE_RECIPIENT && recipient === undefined && len === ADDRESS_LEN) {
+      recipient = nonZeroAddress(value)
     }
     pos = end
   }
-  return isSwapMeta(swap) ? { swap } : {}
+  return {
+    ...(recipient ? { recipient } : {}),
+    ...(isSwapMeta(swap) ? { swap } : {}),
+  }
 }
 
 function isSwapMeta(swap: Partial<SwapWithdrawMeta>): swap is SwapWithdrawMeta {
@@ -130,7 +141,7 @@ function isSwapMeta(swap: Partial<SwapWithdrawMeta>): swap is SwapWithdrawMeta {
     swap.output !== undefined &&
     swap.recipient !== undefined &&
     swap.factory !== undefined &&
-    swap.recoveryAddress !== undefined &&
+    swap.recoveryCommitment !== undefined &&
     swap.relayerTip !== undefined &&
     swap.nonce !== undefined
   )
@@ -139,6 +150,10 @@ function isSwapMeta(swap: Partial<SwapWithdrawMeta>): swap is SwapWithdrawMeta {
 function nonZeroAddress(bytes: Buffer): Address | undefined {
   const hex = `0x${bytes.toString("hex")}`
   return hex === ZERO_ADDRESS ? undefined : getAddress(hex)
+}
+
+function nonZeroWord(bytes: Buffer): Hex | undefined {
+  return bytes.some((byte) => byte !== 0) ? `0x${bytes.toString("hex")}` : undefined
 }
 
 function addressBytes(address: string, what: string): Buffer {

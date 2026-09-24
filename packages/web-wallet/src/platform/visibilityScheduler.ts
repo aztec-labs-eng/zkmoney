@@ -4,7 +4,7 @@
  * Every repeating read the wallet makes is a poll nobody is reading while the tab is hidden, and
  * the node bills for it either way. Rather than teach each loop about `document`, loops take an
  * interval scheduler; these are the two the browser front supplies. Front-core services accept the
- * same shape, so a service stays platform-neutral and mobile can hand it an AppState-driven one.
+ * same shape, so a service stays platform-neutral.
  *
  * Every policy runs a catch-up tick the moment the page is shown, so what a returning user reads is
  * current before they read it rather than up to one interval stale.

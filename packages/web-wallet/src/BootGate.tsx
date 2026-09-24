@@ -50,11 +50,7 @@ export function BootGate({ resolveBoot }: { resolveBoot: () => Promise<WebBootCo
     )
   }
   if (!boot) {
-    return (
-      <div style={{ minHeight: "100dvh", display: "flex", flexDirection: "column" }}>
-        <BootSplash />
-      </div>
-    )
+    return <BootSplash />
   }
   return <App boot={boot} />
 }

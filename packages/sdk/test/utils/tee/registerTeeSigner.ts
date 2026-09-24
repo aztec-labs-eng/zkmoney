@@ -68,6 +68,7 @@ import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 
 import type { ITEESigner } from "./ITEESigner.js"
+import { SANDBOX_URL } from "../constants.js"
 
 export interface RegisterTeeSignerOnL1Params {
   /** The signer whose keys get registered. Must already have its portal context
@@ -141,17 +142,25 @@ export async function registerTeeSignerOnL1(
   // The fixture's certs and COSE timestamp are minted against the wall clock, but the cert
   // manager and staleness checks read L1 block.timestamp — and an idle sandbox chain lags wall
   // time (slot-aligned timestamps advance only when blocks are mined), so fresh certs revert
-  // "certificate not valid yet". One forward warp re-syncs; anvil continues from there. Forward
-  // only: a fresh sandbox can sit slightly ahead, and a backward timestamp wedges anvil.
+  // "certificate not valid yet". The node's warp goes through the automine sequencer, which owns
+  // L1 time, so it cannot race the sequencer's own timestamps or another file's warp, and
+  // "at least" makes it a no-op on a chain already past wall time.
   if (params.network === Network.SANDBOX) {
-    const chainTs = Number((await params.l1Client.getBlock()).timestamp)
     const nowTs = Math.ceil(Date.now() / 1000)
-    if (chainTs < nowTs) {
-      logger.info(`Warping sandbox L1 time forward ${nowTs - chainTs}s to wall clock`)
-      await params.l1Client.request({
-        method: "evm_setNextBlockTimestamp" as never,
-        params: [nowTs] as never,
+    if (Number((await params.l1Client.getBlock()).timestamp) < nowTs) {
+      logger.info(`Warping sandbox time to at least ${nowTs}`)
+      const res = await fetch(SANDBOX_URL, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "nodeDebug_warpL2TimeAtLeastTo",
+          params: [nowTs],
+        }),
       })
+      const body = (await res.json()) as { error?: { message?: string } }
+      if (body.error) throw new Error(`nodeDebug_warpL2TimeAtLeastTo: ${body.error.message}`)
     }
   }
 

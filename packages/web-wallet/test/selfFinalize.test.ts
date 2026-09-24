@@ -1,14 +1,14 @@
 /**
  * The web side of the self-finalize exit: who it refuses, how each classified builder failure is
- * worded, the phase-preserving record patch, and the two submission channels — including that the
- * desktop one asks for no address, because the burn already named the recipient.
+ * worded, who takes the relayer tip, the phase-preserving record patch, and the two submission
+ * channels — including that the desktop one asks for no address, because the burn already named
+ * the recipient.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 
 const PORTAL = `0x${"cc".repeat(20)}` as Address
-const POOL = `0x${"ee".repeat(20)}` as Address
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
 const WALLET = `0x${"44".repeat(20)}` as Address
 const BURN_TX = `0x${"0a".repeat(32)}` as Hex
@@ -58,14 +58,20 @@ describe("selfFinalizeWithdrawal", () => {
   }
   const store = { patch: vi.fn(), get: vi.fn(() => null as WithdrawalRecord | null) }
 
-  const deps = (over: { spent?: boolean; build?: () => Promise<unknown> } = {}) => ({
+  const deps = (
+    over: {
+      spent?: boolean
+      isSpent?: () => Promise<boolean>
+      build?: () => Promise<unknown>
+    } = {},
+  ) => ({
     channel,
     portalContext: PORTAL_CONTEXT,
     l1: {} as never,
     store: store as never,
-    isSpent: vi.fn(async () => over.spent ?? false),
+    isSpent: vi.fn(over.isSpent ?? (async () => over.spent ?? false)),
     build: (over.build ??
-      vi.fn(async () => ({ to: POOL, data: CALLDATA, withdrawalId: WITHDRAWAL_ID }))) as never,
+      vi.fn(async () => ({ to: PORTAL, data: CALLDATA, withdrawalId: WITHDRAWAL_ID }))) as never,
   })
 
   const throwing = (err: unknown) => () => Promise.reject(err)
@@ -114,10 +120,16 @@ describe("selfFinalizeWithdrawal", () => {
     await expect(selfFinalizeWithdrawal(record(), d)).rejects.toThrow(/node unreachable/)
   })
 
-  it("submits the built Pool call and marks it in flight without advancing the phase", async () => {
+  it("names the submitting channel's account as the relayer tip's recipient", async () => {
+    const d = deps()
+    await selfFinalizeWithdrawal(record(), d)
+    expect(d.build).toHaveBeenCalledWith(BURN_TX, WALLET)
+  })
+
+  it("submits the built portal call and marks it in flight without advancing the phase", async () => {
     const d = deps()
     await expect(selfFinalizeWithdrawal(record(), d)).resolves.toBe(L1_TX)
-    expect(channel.sendTransaction).toHaveBeenCalledWith(POOL, CALLDATA)
+    expect(channel.sendTransaction).toHaveBeenCalledWith(PORTAL, CALLDATA)
     // Only the tracker's own `isSpent` pass writes `done` — this receipt is not proof of release.
     expect(store.patch).toHaveBeenCalledWith(BURN_TX, {
       phase: "finalizing_l1",
@@ -144,14 +156,36 @@ describe("selfFinalizeWithdrawal", () => {
   })
 
   it("reports a reverted finalization as having moved nothing, and writes nothing", async () => {
-    // A lost race no longer reverts — the Pool skips the entry and the tx succeeds — so a revert
-    // here is a real failure and must not be worded as one.
     channel.waitForReceipt.mockResolvedValue(false)
-    const message = await selfFinalizeWithdrawal(record(), deps()).catch((e: Error) => e.message)
+    const d = deps()
+    const message = await selfFinalizeWithdrawal(record(), d).catch((e: Error) => e.message)
     expect(message).toMatch(/reverted/)
     expect(message).toMatch(/still finalizable/)
     expect(message).not.toMatch(/relayer/)
+    // Re-read off the id the build derived, not the record's.
+    expect(d.isSpent).toHaveBeenLastCalledWith({}, PORTAL, WITHDRAWAL_ID)
     expect(store.patch).not.toHaveBeenCalled()
+  })
+
+  it("words a revert as a lost race when the withdrawal has since been released", async () => {
+    // The portal reverts a finalize a relayer beat to the release.
+    channel.waitForReceipt.mockResolvedValue(false)
+    let reads = 0
+    const d = deps({ isSpent: async () => reads++ > 0 })
+    await expect(selfFinalizeWithdrawal(record(), d)).rejects.toThrow(/A relayer finalized this/)
+    expect(store.patch).not.toHaveBeenCalled()
+  })
+
+  it("keeps the revert wording when the post-revert read fails", async () => {
+    channel.waitForReceipt.mockResolvedValue(false)
+    let reads = 0
+    const d = deps({
+      isSpent: async () => {
+        if (reads++ > 0) throw new Error("rpc down")
+        return false
+      },
+    })
+    await expect(selfFinalizeWithdrawal(record(), d)).rejects.toThrow(/still finalizable/)
   })
 })
 
@@ -192,10 +226,11 @@ describe("finalizeChannel", () => {
       opts: {},
     })
 
+    // The helper page's account is unknown when the calldata is built, so the recipient is tipped.
     expect(channel.target).toBe(RECIPIENT)
-    await expect(channel.sendTransaction(POOL, CALLDATA)).resolves.toBe(L1_TX)
+    await expect(channel.sendTransaction(PORTAL, CALLDATA)).resolves.toBe(L1_TX)
     const params = bridge.submitViaDesktopBridge.mock.calls[0]![0]
-    expect(params.tx).toEqual({ to: POOL, data: CALLDATA, chainId: 11155111 })
+    expect(params.tx).toEqual({ to: PORTAL, data: CALLDATA, chainId: 11155111 })
     expect(params.display.title).toBe("Finalize your zk.money withdrawal")
     expect(Object.fromEntries(params.display.lines)).toEqual({
       Amount: "210 DAI",
@@ -203,5 +238,17 @@ describe("finalizeChannel", () => {
       Network: "Sepolia",
     })
     await expect(channel.waitForReceipt(L1_TX)).resolves.toBe(true)
+  })
+
+  it("tips a swap's recipient in the desktop launcher, never the escrow the burn pays", async () => {
+    bridge.isDesktopL1SubmitActive.mockReturnValue(true)
+    const escrow = `0x${"e5".repeat(20)}` as Address
+    const channel = await finalizeChannel({
+      config,
+      record: record({ swapOutput: "USDC", swapEscrow: escrow }),
+      publicClient: {} as never,
+      opts: {},
+    })
+    expect(channel.target).toBe(RECIPIENT)
   })
 })

@@ -5,7 +5,6 @@ import {
   PrimaryGradientButton,
   StatusBadge,
 } from "@obsidion/web-ds"
-import appleLogo from "../../assets/paylink/apple-logo.png"
 import googleLogo from "../../assets/paylink/google-logo.png"
 import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
@@ -30,24 +29,25 @@ const BEAT_LABEL: Record<ClaimBeat, string> = {
 
 /**
  * Claim prompt for an inbound paylink, shown over Home (ULT-671 page 6). Direct flavor offers
- * Decline / Accept; email flavor offers Claim with Google (the zkJWT path) and a Claim with Apple
- * stub. Declining only dismisses the prompt — the link stays claimable from its URL. The claim
+ * Decline / Accept; email flavor offers Claim with Google (the zkJWT path). Declining only dismisses the prompt — the link stays claimable from its URL. The claim
  * itself runs through useClaimLinkFlow, which swaps this prompt for ClaimProvingModal.
  */
 export function ClaimLinkModal({
   link,
   claimableInSec,
+  timingPending = false,
   onClose,
   onClaim,
-  onClaimApple,
   onClaimToL1,
 }: {
   link: PaymentLink
   /** Seconds of grace left; while set the claim buttons give way to a countdown. */
   claimableInSec?: number
+  /** The link has a grace window and chain time is not known yet: hold the claim rather than offer
+   *  one the chain may still refuse. */
+  timingPending?: boolean
   onClose: () => void
   onClaim: () => void
-  onClaimApple: () => void
   /** Open the external-wallet claim sheet instead of claiming into the wallet. */
   onClaimToL1?: () => void
 }) {
@@ -67,10 +67,10 @@ export function ClaimLinkModal({
             <span className="ww-claim-modal__title">Claim your payment</span>
             <span className="ww-claim-modal__sub">
               {claimed
-                ? "Someone already claimed these funds — this link can't be claimed again."
+                ? "This link has been used: claimed, or cancelled by the sender. It can't be claimed again."
                 : link.flavor === "email"
                 ? `Confirm ${link.email ?? "your email"} to securely receive funds in your account`
-                : "Accept to receive money in your account"}
+                : "Accept to receive funds in your account"}
             </span>
           </div>
         </div>
@@ -78,10 +78,10 @@ export function ClaimLinkModal({
         <div className="ww-review-card">
           {link.memo && <ConfirmationSheetDetailRow label="Note" value={link.memo} />}
           <ConfirmationSheetDetailRow label="Date" value={rowTimestamp(Date.now())} />
-          <ConfirmationSheetDetailRow
-            label="Tx hash"
-            value={
-              link.txHash ? (
+          {link.txHash && (
+            <ConfirmationSheetDetailRow
+              label="Tx hash"
+              value={
                 <a
                   className="ww-request-detail__hash"
                   href={l2TxUrl(config.network, config.nodeUrl, link.txHash)}
@@ -91,23 +91,23 @@ export function ClaimLinkModal({
                   {shortAddr(link.txHash)}
                   <Icon name="share-box" size={16} color="currentColor" />
                 </a>
-              ) : (
-                <span className="ww-request-detail__hash">
-                  --
-                  <Icon name="share-box" size={16} color="currentColor" />
-                </span>
-              )
-            }
-          />
+              }
+            />
+          )}
         </div>
 
         {claimed ? (
           <PrimaryGradientButton title="Go to wallet" buttonStyle="dark" onClick={onClose} />
         ) : claimableInSec != null ? (
           <div className="ww-claim-modal__actions">
-            <span className="ww-claim-modal__sub">
-              {`Claim available in ${formatClaimCountdown(claimableInSec)}`}
-            </span>
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <span className="ww-claim-modal__sub">
+                {`Ready to claim in ${formatClaimCountdown(claimableInSec)}`}
+              </span>
+              <span className="ww-claim-modal__sub">
+                New links wait a moment so the sender can cancel a mistake.
+              </span>
+            </div>
             <PrimaryGradientButton title="Close" buttonStyle="dark" onClick={onClose} />
           </div>
         ) : link.flavor === "email" ? (
@@ -118,27 +118,17 @@ export function ClaimLinkModal({
                 className="zkm-btn-reset ww-claim-modal__alt"
                 onClick={onClaimToL1}
               >
-                Claim to an external wallet instead
+                Claim to an Ethereum wallet instead
               </button>
             )}
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-brand-claim-btn"
-              disabled={busy}
+              disabled={busy || timingPending || !link.commitment}
               onClick={onClaim}
             >
               <img src={googleLogo} alt="" width={20} height={20} />
-              Claim with Google
-            </button>
-            <span className="ww-claim-modal__or">or</span>
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-pressable ww-brand-claim-btn"
-              disabled={busy}
-              onClick={onClaimApple}
-            >
-              <img src={appleLogo} alt="" width={16} height={20} />
-              Claim with Apple
+              {link.commitment && !timingPending ? "Claim with Google" : "Reading link…"}
             </button>
           </div>
         ) : (
@@ -146,8 +136,8 @@ export function ClaimLinkModal({
             <div className="ww-claim-modal__actions">
               <PrimaryGradientButton title="Decline" buttonStyle="dark" onClick={onClose} />
               <PrimaryGradientButton
-                title={busy ? "Another transaction in progress…" : "Accept"}
-                isDisabled={busy}
+                title={busy ? "Another transaction in progress…" : timingPending ? "Checking…" : "Accept"}
+                isDisabled={busy || timingPending}
                 onClick={onClaim}
               />
             </div>
@@ -157,7 +147,7 @@ export function ClaimLinkModal({
                 className="zkm-btn-reset ww-claim-modal__alt"
                 onClick={onClaimToL1}
               >
-                Claim to an external wallet instead
+                Claim to an Ethereum wallet instead
               </button>
             )}
           </>
@@ -173,7 +163,8 @@ export function ClaimLinkModal({
  * the notification row carries the proof from there. No close control: leaving mid-beat is what
  * the warning is about.
  */
-export function ClaimProvingModal({ beat }: { beat?: ClaimBeat }) {
+/** `onCancel` is offered only while the Google popup is up: nothing has moved yet, so backing out is safe. */
+export function ClaimProvingModal({ beat, onCancel }: { beat?: ClaimBeat; onCancel?: () => void }) {
   return (
     <Modal variant="create" label="Claiming payment">
       <div className="ww-create-modal__body ww-claim-proving">
@@ -181,11 +172,15 @@ export function ClaimProvingModal({ beat }: { beat?: ClaimBeat }) {
           <GradientSpinner size={48} />
           <span className="ww-claim-proving__label">{BEAT_LABEL[beat ?? "building"]}</span>
         </div>
-        <span className="ww-claim-proving__warning">
-          Don't close this screen,
-          <br />
-          your transaction may be lost
-        </span>
+        {onCancel ? (
+          <PrimaryGradientButton title="Cancel" buttonStyle="dark" onClick={onCancel} />
+        ) : (
+          <span className="ww-claim-proving__warning">
+            Don't close this screen,
+            <br />
+            your transaction may be lost
+          </span>
+        )}
       </div>
     </Modal>
   )

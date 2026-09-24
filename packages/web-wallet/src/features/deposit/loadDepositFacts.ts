@@ -36,10 +36,10 @@ const MAINNET_TOKENS: DepositTokenOption[] = [
 ]
 
 /**
- * Picker entries per network. The first entry is always the manifest token the pool settles in: DAI
- * on mainnet, the registry's deployed test ERC-20 elsewhere. USDC/USDT are swapped to DAI via the
- * Curve 3pool in `Pool.sol` on `chainid == 1` only, so no other network offers them — a non-manifest
- * token sent anywhere else strands until `recoverERC20`.
+ * Picker entries per network. The first entry is always the manifest token the portal settles in:
+ * DAI on mainnet, the registry's deployed test ERC-20 elsewhere. USDC/USDT are swapped to DAI via
+ * the Curve 3pool (`ThreePoolLib`) on `chainid == 1` only, so no other network offers them — a
+ * non-manifest token sent anywhere else strands until `recoverERC20`.
  *
  * A dev demo shows the mainnet shape whatever network it booted on, so the picker, the per-token
  * fee copy and the non-DAI Received row are reviewable offline.
@@ -66,8 +66,8 @@ export interface DepositDisplayFacts {
 }
 
 /**
- * Quote a deposit: both halves of what it costs, read live off the pool's deposit implementation
- * and off the portal. The halves are stamped separately on the record a deposit creates, so the
+ * Quote a deposit: both halves of what it costs, read live off the portal's deposit
+ * implementation and off the portal itself. The halves are stamped separately on the record a deposit creates, so the
  * detail sheet can reproduce this same total.
  */
 export async function loadDepositDisplayFacts(): Promise<DepositDisplayFacts> {
@@ -80,7 +80,7 @@ export async function loadDepositDisplayFacts(): Promise<DepositDisplayFacts> {
     depositSipaImplementation(
       publicClient,
       requireTupleField(tuple, "sipaFactory") as Address,
-      requireTupleField(tuple, "pool") as Address,
+      requireTupleField(tuple, "portal") as Address,
     ).then((implementation) => readDepositFee(publicClient, implementation)),
     fpcFundingCut(publicClient, requireTupleField(tuple, "portal") as Address),
   ])

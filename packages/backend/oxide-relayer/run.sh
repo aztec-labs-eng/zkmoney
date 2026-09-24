@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Runs oxide's upstream relayer against the local SANDBOX only. It submits broadcast
-# L1 operations, which complete zero-tip L2->L1 withdrawals via the Atlatl Pool, from
-# source at the vendor/oxide pin (configuration only, no fork). The resolver service
-# sweeps SIPA deposits. Production and
+# L1 operations, which release L2->L1 withdrawals through the portal and the plain
+# withdrawal executor, from source at the vendor/oxide pin (configuration only, no
+# fork). The resolver service sweeps SIPA deposits. Production and
 # staging withdrawal finalization is run by OXIDE's own hosted relayer; this
 # script is sandbox tooling and has no production path.
 #
 # Withdrawals ride --allow-unprofitable: the relayer EOA (a local anvil key)
-# absorbs the finalization gas, so the subsidy managers the relayer reads from
-# the pinned manifest entry need no reward funding.
+# absorbs the finalization gas, so the subsidy contracts the relayer reads from
+# the pinned manifest entry need no funding.
 #
 # The relayer is built and run from a SELF-CONTAINED COPY of
 # vendor/oxide/yarn-project under ./runtime (gitignored). Building it
@@ -95,7 +95,7 @@ if [[ ! -f "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" || "$
   rsync -a --delete --exclude node_modules --exclude dest "$VENDOR/yarn-project" "$WORKDIR/"
   # noir artifacts the yarn build's codegen steps read (built in-tree by
   # `pnpm build-contracts`; the refund-circuit JSONs are the checked-in stubs).
-  for pkg in oxide_token_contract sipa_broadcaster_contract; do
+  for pkg in oxide_token_contract broadcaster_contract; do
     mkdir -p "$WORKDIR/noir-projects/$pkg/target"
     cp "$REPO_ROOT/packages/contracts/src/artifacts/target/$pkg/"*.json "$WORKDIR/noir-projects/$pkg/target/"
   done
@@ -148,10 +148,8 @@ DEPLOYMENT_TAG="$(echo "$L2_TOKEN" | cut -c3-10 | tr '[:upper:]' '[:lower:]')"
 echo "== manifest: $ENV_REGISTRY_URL (portal $PORTAL) =="
 echo "== state db tag: $DEPLOYMENT_TAG =="
 
-# The Pool draws deposit and withdrawal subsidies from distinct manager contracts,
-# both read by the relayer from the pinned manifest entry and left unfunded —
-# --allow-unprofitable covers withdrawals too, so the relayer finalizes exits by
-# absorbing the gas itself instead of drawing a subsidy reward.
+# The sandbox deploys the manifest entry's subsidy contracts unfunded, so --allow-unprofitable
+# lets the relayer sweep deposits and release withdrawals at its own gas cost.
 #
 # The flag also removes the floor for l1-operations, and there it is currently HARMFUL: the
 # submitter accepts a zero-payout quote, so it fires the escrow `deploy` while the withdrawal is

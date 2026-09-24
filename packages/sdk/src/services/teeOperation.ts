@@ -10,6 +10,7 @@ import { type ViemClient } from "@aztec/ethereum/types"
 import type { Hex } from "viem"
 import {
   buildNoteSignatureCapsule,
+  buildPlainExecutorUserPayloadCapsules,
   buildSeedCapsule,
   buildStrictModeCapsule,
   buildTeeMetadataCapsule,
@@ -21,6 +22,8 @@ import {
 import type { Timeouts } from "@oxide/oxide-client/enclave_transport.js"
 import { FleetSigner } from "@oxide/oxide-client/fleet_signer.js"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
+import { assertPlainWithdrawals } from "@oxide/oxide-client/l2_operations.js"
+import { declaredWithdrawals, type PlainWithdrawalContext } from "../oxide/plainWithdrawal.js"
 import { computePublishDaLogEmittedLengths } from "../oxide/publishDaLogs.js"
 import {
   type SpendMetadataResolver,
@@ -41,17 +44,15 @@ import { assertSigningKeyApproved, assertTeeSignerApproved } from "./teeSignerAp
 import { benchNow } from "../obsidion/benchmark/proveTimingExtract.js"
 import { readTimingBenchFlag } from "../obsidion/proving-progress-helpers.js"
 
-// Re-export `TeeSigner` from the SDK barrel so front-core / mobile callers
-// can consume it without depending on `@oxide/oxide-lib` directly. Per the
-// project memory, `sdk-mobile` only forwards the SDK barrel — no subpath
-// imports — so this re-export is the supported integration point.
+// Re-export `TeeSigner` from the SDK barrel so front-core callers can consume
+// it without depending on `@oxide/oxide-lib` directly.
 export type { TeeSigner }
 
 /**
  * Default network timeout for `RemoteTeeSigner.connect()` and subsequent
  * RPCs when callers don't override. The signer holds a single timeout for
  * both the background connect and every signing round-trip, so this must
- * leave headroom for the heavyweight sign RPC on a flaky mobile network —
+ * leave headroom for the heavyweight sign RPC on a flaky network —
  * 10s was observed timing out real claims mid-dispatch. The oxide vendor
  * default is 60s; backend / script callers that want that ceiling can pass
  * `opts.timeoutMs` explicitly.
@@ -198,7 +199,7 @@ export interface BuildTeeOperationSendOpts {
  * capture + gas estimation + the TEE-attestation source, all in the same
  * pass) and invokes `sendOpts.finalize` with the result, then proves and
  * submits the finalized payload. The full pipeline (proving-progress emits,
- * withProvingScope, pendingTxStore, cancel) fires as for any other send.
+ * withProvingScope, pendingTxStore) fires as for any other send.
  */
 export interface BuildTeeOperationResult {
   batchCall: BatchCall
@@ -235,7 +236,7 @@ export function requireSpendMetadataResolver(
  * simulation-shape `BatchCall` plus a {@link PayloadFinalizer} that maps the
  * wallet's pre-simulation result to the production (TEE-signed) payload. The
  * caller owns dispatch (so `wallet.sendTx` runs and the full
- * proving-progress / persist / cancel pipeline fires); the wallet owns the
+ * proving-progress / persist pipeline fires); the wallet owns the
  * single simulation that feeds BOTH the TEE attestation and its own
  * authwit-capture / gas-estimation pass, plus the PXE sync point and the
  * gas pricing of the finalize delta (see `obsidion/stagedExecution.ts`).
@@ -338,6 +339,8 @@ export async function buildTeeOperation(
      *  claimer.account` but the spent notes are owned by `paylink.address`. */
     additionalScopes?: AztecAddress[]
     teeUnsignedInteractions?: ContractFunctionInteraction[]
+    /** The deployment's plain withdrawal executor and portal state. Required when the batch withdraws. */
+    plainWithdrawal?: PlainWithdrawalContext
   },
 ): Promise<BuildTeeOperationResult> {
   const {
@@ -352,6 +355,17 @@ export async function buildTeeOperation(
   if (operations.length === 0) {
     throw new Error("buildTeeOperation called with no operations")
   }
+  const declared = declaredWithdrawals(operations)
+  if (declared.length > 0 && !args.plainWithdrawal) {
+    throw new Error(
+      "buildTeeOperation: a withdrawal needs the deployment's plain withdrawal executor",
+    )
+  }
+  assertPlainWithdrawals(declared, {
+    plainWithdrawalExecutor: args.plainWithdrawal?.executor,
+    fpcFundingCut: args.plainWithdrawal?.fpcFundingCut,
+    portalFrozen: args.plainWithdrawal?.frozen,
+  })
 
   const batchCallCount = operations.length + (args.teeUnsignedInteractions?.length ?? 0) + 1
   if (batchCallCount + 1 > ACCOUNT_MAX_CALLS) {
@@ -558,12 +572,25 @@ export async function buildTeeOperation(
       ),
     )
 
+    // The relayer rebuilds each withdrawal's user payload from the recipient and relayer tip these
+    // capsules publish (TEMPORARY upstream, OX-1700).
+    if (declared.length === 0 && withdrawals.length > 0) {
+      throw new Error("buildTeeOperation: the batch withdraws without declaring its user payloads")
+    }
+    const userPayloadCapsules = await buildPlainExecutorUserPayloadCapsules(
+      tokenContract.address,
+      withdrawals,
+      declared.map((withdrawal) => withdrawal.userPayload),
+      args.plainWithdrawal?.executor,
+    )
+
     const realCallCapsules = [
       seedCapsule,
       buildStrictModeCapsule(tokenContract.address),
       ...sigCapsules,
       ...dummyCapsules,
       ...withdrawalSigCapsules,
+      ...userPayloadCapsules,
     ]
 
     const teeMetadata = TEEMetadata.fromPublicKey(signerPublicKey, await opAnchorBlockHeader.hash())

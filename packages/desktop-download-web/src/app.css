@@ -73,13 +73,6 @@ body {
   text-align: center;
 }
 
-.dlw-hero__eyebrow {
-  margin: 0 0 var(--space-12, 12px);
-  color: var(--text-secondary, #bfc2d7);
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-
 .dlw-hero__title {
   margin: 0;
 }
@@ -116,17 +109,10 @@ body {
   max-width: 380px;
 }
 
-.dlw-primary-alt {
-  color: var(--text-secondary, #bfc2d7);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
 .dlw-primary {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 2px;
+  justify-content: center;
   width: 100%;
   max-width: 380px;
   padding: 14px var(--space-24, 24px);
@@ -145,8 +131,10 @@ body {
   transform: scale(0.98);
 }
 
+/* Sits under the button now, so it takes the secondary colour rather than the button's own. */
 .dlw-primary__meta {
-  opacity: 0.8;
+  margin: 0;
+  color: var(--text-secondary, #bfc2d7);
 }
 
 .dlw-others {

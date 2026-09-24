@@ -1,24 +1,24 @@
-// Eligibility domain state. The tree JSON below is the single trust anchor: GET
-// /api/eligibility/tree hands the exact same tree to the client (which checks addresses and
-// builds Merkle paths locally, so no address ever reaches this server), and POST
-// /api/eligibility/claim (src/api/app.ts) only verifies proofs against that tree's root.
-// Regenerating the tree (pnpm generate:eligibility-tree) and redeploying rotates the one valid
-// root for both sides at once.
+// Eligibility domain state. The committed tree metadata (lib/eligibility/anchor.ts) is the single
+// trust anchor: its root is what GET /api/eligibility/root publishes and the only one
+// POST /api/eligibility/claim (src/api/app.ts) verifies proofs against. The leaf hashes the client
+// checks addresses against are not served from here — they are a static file named by this root
+// (scripts/lib/eligibility-artifact.ts) — so no address ever reaches this server and nothing the
+// client needs about the list does either. Regenerating the tree (pnpm generate:eligibility-tree)
+// and redeploying rotates the one valid root for both sides at once.
 
 import { randomUUID } from "node:crypto"
-import { toHex, type Hex } from "viem"
+import type { Hex } from "viem"
 import {
   ELIGIBLE_ADDRESS_CATEGORY_ID,
   type EligibleAddressCategoryId,
 } from "../../lib/eligibility/constants"
-import type { EligibleAddressTreeJson } from "../../lib/eligibility/tree"
-import treeJson from "../../lib/eligibility/data/eligible-addresses-tree.json"
+import { ELIGIBILITY_ROOT_HEX, ELIGIBILITY_TREE_META } from "../../lib/eligibility/anchor"
 import { dbGet, type Db } from "./db"
 
-export const ELIGIBILITY_TREE = treeJson as EligibleAddressTreeJson
+export const ELIGIBILITY_TREE = ELIGIBILITY_TREE_META
 
 /** The only Merkle root a submitted proof is accepted against. */
-export const ELIGIBILITY_ROOT: Hex = toHex(BigInt(ELIGIBILITY_TREE.root), { size: 32 })
+export const ELIGIBILITY_ROOT: Hex = ELIGIBILITY_ROOT_HEX as Hex
 
 /** True when inserted; false when this (category, nullifier) was already claimed. */
 export async function insertClaim(

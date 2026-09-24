@@ -1,6 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { configResolvedEvent, resolveBootConfig } from "../app.js"
-import { configProfile, routedFetch } from "./fixtures/configProfile.js"
+import {
+  PAYLINK_DIRECT_CLASS_ID,
+  PAYLINK_EMAIL_CLASS_ID,
+  configProfile,
+  routedFetch,
+} from "./fixtures/configProfile.js"
 import { MANIFEST_ENTRY, oxideManifest } from "./fixtures/oxideManifest.js"
 
 const PROFILE_URL = "https://config.example/profiles/staging.json"
@@ -71,6 +76,75 @@ describe("resolveBootConfig", () => {
     const fetchImpl = (async () => new Response("nope", { status: 404 })) as unknown as typeof fetch
 
     await expect(resolveBootConfig(env, { fetchImpl })).rejects.toThrow()
+  })
+})
+
+describe("resolveBootConfig — golden ticket", () => {
+  const PINNED_DIRECT_CLASS_ID = `0x${"1".repeat(64)}`
+  const PINNED_EMAIL_CLASS_ID = `0x${"2".repeat(64)}`
+  const TICKET_ENV = {
+    ACCOUNT_FREE_WAIVER_MAX: "500",
+    ACCOUNT_GOLDEN_TICKET_THRESHOLD: "3000000000000000000",
+    ACCOUNT_GOLDEN_TICKET_TOKEN: `0x${"ab".repeat(32)}`,
+    ACCOUNT_AZTEC_NODE_URL: "http://localhost:8080",
+    // A parameter an older deployment left in SSM; the loader still puts it in the env.
+    ACCOUNT_GOLDEN_TICKET_CLASS_IDS: `0x${"33".repeat(32)},0x${"44".repeat(32)}`,
+  }
+  const bootEnv = (overrides: Record<string, string> = {}) => ({
+    ...process.env,
+    CONFIG_PROFILE_URL: PROFILE_URL,
+    CONFIG_EXPECTED_PROFILE_ID: "staging-v5",
+    NETWORK: "testnet",
+    ...overrides,
+  })
+
+  beforeEach(() => {
+    Object.assign(process.env, TICKET_ENV)
+  })
+  afterEach(() => {
+    for (const key of Object.keys(TICKET_ENV)) delete process.env[key]
+  })
+
+  it("verifies against the paylink classes of the version CONFIG_VERSION pins", async () => {
+    const profile = configProfile()
+    const current = profile.versions["0.0.2"]
+    profile.versions["0.0.1"] = {
+      ...current,
+      contracts: {
+        ...current.contracts,
+        paylinkDirect: { classId: PINNED_DIRECT_CLASS_ID },
+        paylinkEmail: { classId: PINNED_EMAIL_CLASS_ID },
+      },
+    } as typeof current
+
+    const { config, provenance } = await resolveBootConfig(bootEnv({ CONFIG_VERSION: "0.0.1" }), {
+      fetchImpl: routedFetch({ "config.example": profile, "manifest.example": oxideManifest() }),
+    })
+
+    expect(provenance.versionId).toBe("0.0.1")
+    expect(config.goldenTicket?.classIds).toEqual([PINNED_DIRECT_CLASS_ID, PINNED_EMAIL_CLASS_ID])
+    expect(configResolvedEvent(config, provenance).goldenTicketClassIds).toEqual([
+      PINNED_DIRECT_CLASS_ID,
+      PINNED_EMAIL_CLASS_ID,
+    ])
+  })
+
+  it("takes the current version's paylink classes without a pin", async () => {
+    const { config } = await resolveBootConfig(bootEnv(), { fetchImpl: bothDocuments() })
+
+    expect(config.goldenTicket?.classIds).toEqual([PAYLINK_DIRECT_CLASS_ID, PAYLINK_EMAIL_CLASS_ID])
+  })
+
+  it("refuses to boot when the selected version states no paylink classes", async () => {
+    const profile = configProfile({
+      version: { contracts: { oidcKeyRegistry: { classId: `0x${"b".repeat(64)}` } } },
+    })
+
+    await expect(
+      resolveBootConfig(bootEnv(), {
+        fetchImpl: routedFetch({ "config.example": profile, "manifest.example": oxideManifest() }),
+      }),
+    ).rejects.toThrow(/paylinkDirect and paylinkEmail in the selected config profile version/)
   })
 })
 

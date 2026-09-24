@@ -10,19 +10,22 @@
  * however many txs a helper happened to send.
  */
 
+import { fixtureRequest, sharedProgress, sharedStack } from "@obsidion/e2e-harness/suite-client"
+
 const NODE_URL = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
 
 /**
  * Waiting on a chain-driven phase change — the relayer's deposit poll, its sweep, and the L1→L2
  * credit ripening in a mined block. The interval is wide on purpose: each mined block costs a slot
  * of chain time ({@link CHAIN_SECONDS_PER_BLOCK}), so a tight poll would warp the chain by hours
- * over a suite run and walk the App Attest FPC into the next UTC day.
+ * over a suite run and walk the chain into the next UTC day.
  */
 /**
  * How often a paced miner mines, and the budget it spends from.
  *
- * The App Attest FPC takes a date within a day of the anchor block's, so a run may drift the chain
- * about {@link SECONDS_IN_DAY} before a quote is refused — roughly 1200 blocks at
+ * Day-scoped values are derived from either clock (`epochDay` over chain time for SIPA addresses,
+ * over wall time for paylink keys), so a run may drift the chain about {@link SECONDS_IN_DAY} before
+ * the two can disagree — roughly 1200 blocks at
  * {@link CHAIN_SECONDS_PER_BLOCK}. A shard mining every two seconds for twenty minutes spends
  * about half of that, which leaves room for a retry but not for much more. Raise this before
  * lengthening a suite, and remember that repeats draw on the same budget.
@@ -55,8 +58,8 @@ export function pacedMiner(): () => Promise<void> {
  * Chain seconds one mined block costs — one slot on the local network. Measured against a running
  * sandbox, not assumed.
  *
- * Blocks are near-free in wall time but never free in chain time, and the App Attest FPC rejects a
- * quote once the chain clock crosses UTC midnight. So mine what a step needs and no more: a poll
+ * Blocks are near-free in wall time but never free in chain time, and every block pushes the chain
+ * clock further from wall time. So mine what a step needs and no more: a poll
  * that mines every couple of seconds will drift the chain by hours over a suite run.
  */
 export const CHAIN_SECONDS_PER_BLOCK = 72
@@ -90,6 +93,7 @@ async function nodeDebug(method: string, params: unknown[] = []): Promise<void> 
 
 /** Mines `count` empty L2 blocks, so pending L1→L2 messages ripen. */
 export async function mineBlocks(count = 1): Promise<void> {
+  if (sharedStack()) return sharedProgress(count)
   for (let i = 0; i < count; i++) {
     // The debug builder loses a race with the automine sequencer now and then ("buildEmptyBlock:
     // runBuild returned undefined"); one block later it wins, so retry briefly before failing.
@@ -111,10 +115,15 @@ export async function mineBlocks(count = 1): Promise<void> {
  * happens to move.
  */
 export async function warpChainBy(seconds: number): Promise<void> {
+  if (sharedStack()) {
+    await fixtureRequest("warp", { seconds })
+    return
+  }
   await nodeDebug("warpL2TimeAtLeastBy", [seconds])
 }
 
 /** Advances L1 and L2 time to at least `unixSeconds` — see {@link ./global-setup.ts}. */
 export async function warpChainTo(unixSeconds: number): Promise<void> {
+  if (sharedStack()) throw new Error("Shared chain time is initialized once by its host")
   await nodeDebug("warpL2TimeAtLeastTo", [unixSeconds])
 }

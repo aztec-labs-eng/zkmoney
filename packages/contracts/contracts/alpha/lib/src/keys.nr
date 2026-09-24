@@ -24,7 +24,7 @@ pub fn compute_key_commitment(pub_key_x: [u8; 32], pub_key_y: [u8; 32]) -> Field
     )
 }
 
-// Shared with the SDK parity test (`alphaKeyCommitment.test.ts`): x[i] = i + 1, y[i] = 0xff - i.
+// Shared with the SDK parity test (`alphaKeyCommitment.sandbox.test.ts`): x[i] = i + 1, y[i] = 0xff - i.
 global KEY_COMMITMENT_VECTOR: Field =
     0x2ec7aa3dafb41e9b61288d8d83d3e22f82b044ac7ad4ad606f1bf7a110e3dc49;
 
