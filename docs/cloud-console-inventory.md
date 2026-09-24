@@ -120,7 +120,7 @@ This selection depends on blocking prerequisite B4: a read-only check in both wa
 
 The user selected the wallet staging account in `eu-west-2` (release `hosting-staging-1`, recorded by the manager in `releases/hosting-staging-1.json`). The account ID in current wallet configuration is `482881544723`. W0 works in `iac/accounts/staging`. The existing staging tier VPC is the first VPC candidate. Its live VPC and subnet IDs and CIDRs are unverified (B5).
 
-This decision does not approve a live apply. Missing identities, the network proof and operational owners remain open.
+This decision does not approve a live apply. Missing identities, the network proof and operational owners remain open. The decision also does not accept the shared-account read capability in B8.
 
 ### Accounts
 
@@ -190,7 +190,7 @@ If the design is selected, W1b implements the provider side in wallet `iac`: the
 
 Reader secrets must not use the `/obsidion/` SSM path. The tier ECS execution role reads `/obsidion/*` (`iac/modules/app-tier/modules/core/ecs.tf`), the bastion reads and writes `/obsidion/*` (`iac/modules/lib/bastion`), and every `lib/ecs-service` task role reads `/obsidion/<env>/common/*` and its own service path. All of them hold SSM-scoped `kms:Decrypt` on `*`, so any of them with a matching `ssm:GetParameter` grant can decrypt a `/obsidion/` secret encrypted with `aws/ssm`.
 
-Use a dedicated path, such as the W1b proposal `/cloud-console-reader/<tier>/error-reports`, and a customer-managed KMS key per tier. The key policy grants `kms:Decrypt` only to the reader role. The account principal in the key policy receives key administration actions but not `kms:Decrypt`, so the existing IAM grants of `kms:Decrypt` on `*` do not apply to this key. The key policy also grants SSM-scoped `kms:Encrypt` and `kms:GenerateDataKey` to the operator principal that writes the parameter. The value includes an RDS CA bundle. Use the regional bundle for the database's region; the global bundle does not fit in one parameter. The regional bundle plus the serialized credential can exceed the 4 KB limit of the SSM standard tier, so the parameter may need the advanced tier, which allows 8 KB, has a charge and cannot be changed back to standard ([parameter tiers](https://docs.aws.amazon.com/systems-manager/latest/userguide/parameter-store-advanced-parameters.html)). The W1b writer, `iac/scripts/cloud-console-reader-secret.sh` in W1b commit `7b110a16a`, stores the parameter with Intelligent-Tiering and rejects a serialized UTF-8 value over 8,192 bytes before the provisioner changes the database password.
+Use a dedicated path, such as the W1b proposal `/cloud-console-reader/<tier>/error-reports`, and a customer-managed KMS key per tier. The key policy grants `kms:Decrypt` only to the reader role. The account principal in the key policy receives key administration actions but not `kms:Decrypt`, so the existing IAM grants of `kms:Decrypt` on `*` do not apply to this key. The key policy also grants SSM-scoped `kms:Encrypt` and `kms:GenerateDataKey` to the operator principal that writes the parameter. The value includes an RDS CA bundle. Use the regional bundle for the database's region; the global bundle does not fit in one parameter. The regional bundle plus the serialized credential can exceed the 4 KB limit of the SSM standard tier, so the parameter may need the advanced tier, which allows 8 KB, has a charge and cannot be changed back to standard ([parameter tiers](https://docs.aws.amazon.com/systems-manager/latest/userguide/parameter-store-advanced-parameters.html)). The W1b writer, `iac/scripts/cloud-console-reader-secret.sh` at W1b commit `0979aaac1` (draft PR #1963), stores the parameter with Intelligent-Tiering and rejects a serialized UTF-8 value over 8,192 bytes before the provisioner changes the database password.
 
 ## Terraform state and release authority
 
@@ -210,6 +210,14 @@ Two administrator paths exist:
 - Company accounts: add an entry to `aztec-labs-eng/iac` `terraform/oidc/roles.tf`. The root creates `gha-<org>-<repo>` with `AztecPermissionBoundary`. `aztec-labs-eng` repositories are allowed in all accounts, but the root configures providers only for the Labs, `aurelius` and `aureliusops` accounts. CODEOWNERS for that repository is `@charlielye`.
 
 With the staging account selected, W0 uses the wallet path in `iac/accounts/staging`. "Destination repository" records how that module handles the console's immutable OIDC subject. The console needs a new state location in the staging account, with encryption and access limited to the console plan and deploy roles. The wallet plan role `github-actions-plan-staging` can list `obsidion-tfstate-staging` and read the app state key in it, so a console state object in that shared bucket needs a separate access decision.
+
+### Shared-account read capability
+
+The console plan and deploy roles in W0 commit `d5855b564` (draft PR #1962, `iac/accounts/staging/cloud-console.tf`) need `elasticloadbalancing:DescribeRules` and `ecs:DescribeTaskDefinition`. AWS gives neither action a resource type, so both roles can read every listener rule and every task definition's container settings in the staging account.
+
+In checked-in configuration, `iac/zkmoney-app/environment.tf` sets `origin_verify_enabled` to `true` only for prod, and the prod tier runs in the separate account `478111025638`. The staging wallet listener rules in source therefore contain no origin-header value. This is a source fact: the live staging configuration is unverified.
+
+Two reads remain regardless. Wallet roles that hold `DescribeRules` can read the origin-header condition on the console's listener rule. Task-definition container settings are readable by both wallet and console roles that hold `DescribeTaskDefinition`.
 
 ## Owners
 
@@ -237,12 +245,13 @@ No operational owner is recorded for any console responsibility. CODEOWNERS entr
 | B5 | Read live VPC CIDRs, route tables, RDS endpoint names and security groups for both tiers | Wallet infrastructure owner | Live values replace the checked-in values in this record |
 | B6 | Set the access policy for `aztec-labs-eng/cloud-console` | User | Admin and write teams recorded |
 | B7 | Name owners for retention cadence, backup policy and PostHog history | User | Names recorded; the PostHog decision may stay open |
+| B8 | Check the live staging listener rules and task definitions against "Shared-account read capability" before the console plan and deploy roles are enabled | Account-root and network owners (B3), using the B4 and B5 reads | No live staging listener rule contains a wallet origin-header value, or a mitigation or owner decision is recorded. Repeat if staging enables origin verification |
 
 ## Handoff by unit
 
-- **C1** has started and created the repository. It has the manifest and the access requirements. It does not need B1–B5 or B7.
+- **C1** has started and created the repository. It has the manifest and the access requirements. It does not need B1–B5, B7 or B8.
 - **W1** can start. It lands the read-model migrations under the numbers in "Source provenance", reapplies the reader provisioner, moves the provisioner and index tests into `zkmoney-api`, and replaces the console retention import with a provider-owned constant.
-- **W0** can prepare code in `iac/accounts/staging`: scoped plan and deploy roles that trust the immutable subject in "Destination repository", and a console state location. An account administrator applies it from a workstation; that apply is held.
+- **W0** can prepare code in `iac/accounts/staging`: scoped plan and deploy roles that trust the immutable subject in "Destination repository", and a console state location. An account administrator applies it from a workstation; that apply is held. Enabling the roles also waits on B8.
 - **C3** bootstraps with `deployment_ready = false` and zero tasks in the staging account, takes the staging tier VPC and subnet IDs as inputs, and publishes the task role and task security group for W1b. It needs the live IDs from B1, the B4 check and W0 outputs. It performs no adoption.
 - **W1b** can prepare topology-neutral IAM and secret code now: a reader role per tier trusted only by the console task role, with the secret location in "Reader secret location". The staging ingress rule in "Network constraints" needs the C3 task security group. The production path needs B2 and B5. Each reader parameter holds SecureString JSON `{ "connectionString", "ca" }`.
 - **W2a**, **W2b** and **W3** take their paths from the manifest.
