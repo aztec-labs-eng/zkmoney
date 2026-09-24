@@ -35,6 +35,7 @@ import {
   runBootDetection,
   startDetectionLoop,
   syncPendingStoreAcrossTabs,
+  watchRegistrationOperations,
 } from "./features/onboarding/webRegistration"
 import { walletResumeExtras } from "./features/onboarding/registrationResume"
 import { useSponsoredRailPending } from "./features/onboarding/sponsoredRailReadiness"
@@ -171,6 +172,7 @@ function RegistrationDetectionMount() {
     void runBootDetection(getConfig()).catch(() => {})
   }, [])
   useEffect(() => syncPendingStoreAcrossTabs(), [])
+  useEffect(() => watchRegistrationOperations(), [])
   useEffect(() => {
     const config = getConfig()
     return startDetectionLoop(

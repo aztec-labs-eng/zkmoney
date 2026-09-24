@@ -119,6 +119,17 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     // It runs before the burn: one the store ended burned nothing, and the move is offered again.
     causes: { interrupted: null, dropped: null },
   },
+  // This tab proves and sends the broadcast that publishes the deposit address; the row ends the
+  // moment the bundler holds it. A failed attempt is re-sent by the detection tick.
+  "registration-broadcast": {
+    live: "Sending registration",
+    settled: "Registration sent",
+    failed: "Registration not sent",
+    busy: "Waiting for your registration to be sent",
+    icon: "person.crop.circle.badge.plus",
+    outcome: "operation",
+    causes: causes(false),
+  },
   // Chain-owned from the start: oxide's relayer sweeps the deposit, so the record is `sent` with no
   // L2 hash and the detection tick ends it. No settled row and no failure row: Home's own
   // registration rows report the ending.

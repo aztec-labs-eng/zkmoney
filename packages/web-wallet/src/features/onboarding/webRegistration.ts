@@ -51,6 +51,17 @@ export function getPendingStore(): PendingRegistrationStore {
   return PendingRegistrationStore.get(webStorage)
 }
 
+/**
+ * Keeps the bell's registration rows in step with the record between ticks: a broadcast begins,
+ * lands or fails in the store before any tick sees it.
+ */
+export function watchRegistrationOperations(): () => void {
+  const store = getPendingStore()
+  return store.onListChanged(() => {
+    void syncRegistrationOperations(store.list()).catch(warnOperationSync)
+  })
+}
+
 /** Keeps this tab's pending store current with claims another tab starts or settles. */
 export function syncPendingStoreAcrossTabs(): () => void {
   return webStorage.watch(PENDING_REGISTRATION_STORAGE_KEY, () => {

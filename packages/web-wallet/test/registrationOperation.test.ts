@@ -1,6 +1,8 @@
 /**
- * The bell carries a funded registration as one chain-owned operation: the detection tick starts it
- * when the deposit lands, a reload leaves it alone, and the tick ends it with the record.
+ * The bell carries a registration as two operations. The broadcast is this tab's: it runs while the
+ * address is proved and sent, and its row ends when the bundler holds it or the attempt dies. The
+ * funded registration is chain-owned: the detection tick starts it when the deposit lands, a reload
+ * leaves it alone, and the tick ends it with the record.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { zeroAddress, type Address, type Hex } from "viem"
@@ -32,6 +34,8 @@ import {
   type WebDetectionDeps,
 } from "../src/features/onboarding/webRegistration"
 import {
+  BROADCAST_NOT_SENT,
+  registrationBroadcastOperationId,
   registrationOperationId,
   syncRegistrationOperations,
 } from "../src/features/onboarding/registrationOperation"
@@ -226,5 +230,87 @@ describe("a funded registration in the bell", () => {
     }
     await syncRegistrationOperations([])
     expect(ops.list().map((r) => r.scope)).toEqual(["another-account"])
+  })
+})
+
+describe("the registration broadcast in the bell", () => {
+  const BROADCAST_ID = registrationBroadcastOperationId(SIPA)
+  const T = 1_800_000_000_000
+  const broadcasts = () =>
+    getOperationStore()
+      .list()
+      .filter((r) => r.flow === "registration-broadcast")
+
+  it("runs while this tab proves and sends it, then settles the moment it lands", async () => {
+    const store = resetStores()
+    await store.upsert(ACCOUNT, { broadcastStartedAt: T }, record({ broadcast: false }))
+    await syncRegistrationOperations(store.list(), T - 1)
+    const ops = getOperationStore()
+    expect(ops.get(BROADCAST_ID)).toMatchObject({
+      flow: "registration-broadcast",
+      summary: "@alice",
+      state: "local",
+      startedAt: T,
+      provingStartedAt: T,
+    })
+    // This tab is proving it: leaving the page would lose the attempt.
+    expect(tabBoundOperation(ops.list())?.operationId).toBe(BROADCAST_ID)
+    expect(ops.get(OPERATION_ID)).toBeNull()
+
+    await store.upsert(ACCOUNT, { broadcast: true, broadcastStartedAt: undefined })
+    await syncRegistrationOperations(store.list(), T - 1)
+    const landed = ops.get(BROADCAST_ID)
+    expect(landed?.state).toBe("settled")
+    expect(operationEntry(landed!)?.title).toBe("Registration sent")
+    // The deposit is still awaited: the registration's own row waits for the funds.
+    expect(ops.get(OPERATION_ID)).toBeNull()
+  })
+
+  it("fails the row when the attempt ends without landing, and the next attempt replaces it", async () => {
+    const store = resetStores()
+    await store.upsert(ACCOUNT, { broadcastStartedAt: T }, record({ broadcast: false }))
+    await syncRegistrationOperations(store.list(), T - 1)
+    await store.upsert(ACCOUNT, { broadcastStartedAt: undefined })
+    await syncRegistrationOperations(store.list(), T - 1)
+    const ops = getOperationStore()
+    const failed = ops.get(BROADCAST_ID)
+    expect(failed).toMatchObject({ state: "failed", error: BROADCAST_NOT_SENT })
+    expect(operationEntry(failed!)?.title).toBe("Registration not sent")
+    // Seen again, the same ending adds nothing.
+    await syncRegistrationOperations(store.list(), T - 1)
+    expect(broadcasts()).toHaveLength(1)
+
+    await store.upsert(ACCOUNT, { broadcastStartedAt: T + 60_000 })
+    await syncRegistrationOperations(store.list(), T - 1)
+    expect(ops.get(BROADCAST_ID)).toMatchObject({ state: "local", startedAt: T + 60_000 })
+    expect(broadcasts()).toHaveLength(1)
+  })
+
+  it("an attempt begun by a page that is gone is interrupted, not shown running", async () => {
+    const store = resetStores()
+    await store.upsert(ACCOUNT, { broadcastStartedAt: T - 5_000 }, record({ broadcast: false }))
+    await syncRegistrationOperations(store.list(), T)
+    expect(getOperationStore().get(BROADCAST_ID)).toMatchObject({
+      state: "failed",
+      cause: "interrupted",
+    })
+    await syncRegistrationOperations(store.list(), T)
+    expect(broadcasts()).toHaveLength(1)
+  })
+
+  it("a broadcast that landed before this tab saw it shows nothing", async () => {
+    const store = resetStores()
+    await store.upsert(ACCOUNT, {}, record())
+    await syncRegistrationOperations(store.list())
+    expect(getOperationStore().list()).toHaveLength(0)
+  })
+
+  it("goes with the record when the name is lost", async () => {
+    const store = resetStores()
+    await store.upsert(ACCOUNT, { broadcastStartedAt: T }, record({ broadcast: false }))
+    await syncRegistrationOperations(store.list(), T - 1)
+    await store.close(ACCOUNT, "failed_taken")
+    await syncRegistrationOperations(store.list(), T - 1)
+    expect(broadcasts()).toHaveLength(0)
   })
 })
