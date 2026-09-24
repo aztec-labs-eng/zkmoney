@@ -176,7 +176,7 @@ describe("laptop preflight", () => {
     await signUp()
     const pane = container.querySelector('[data-testid="passkey-refused"]')
     expect(pane).not.toBeNull()
-    expect(pane?.textContent).toContain("can't reach your phone")
+    expect(pane?.textContent).toContain("can't create a wallet passkey")
     expect(account.select).not.toHaveBeenCalled()
   })
 
