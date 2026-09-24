@@ -35,7 +35,7 @@ Assumptions:
 
 ## Writing and rotating the credential
 
-Prerequisites: this module is applied, the report migrations have run on the database, and the operator can reach RDS through the bastion port forward described in `iac/docs/staging-deploy-runbook.md`.
+Prerequisites: this module is applied, the report migrations have run on the database, and the operator can reach RDS through the bastion port forward described in `iac/docs/staging-deploy-runbook.md`. The workstation needs `aws`, `jq`, `openssl`, `psql` and `python3`; the script checks for them before its first AWS call.
 
 The operator uses two credentials from their own environment. The script reads neither credential into a file or argument.
 

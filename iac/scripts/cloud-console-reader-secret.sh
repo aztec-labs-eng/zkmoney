@@ -38,6 +38,8 @@
 #        cloud-console-reader-secret.sh --rotate    new password for an existing parameter
 
 set -euo pipefail
+# Tracing would print the reader password and the connection string.
+set +x
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
@@ -94,7 +96,7 @@ if [ ! -r "${READER_CA_FILE}" ] || ! grep -q -- "-----BEGIN CERTIFICATE-----" "$
 fi
 [ -r "${PROVISIONER}" ] || fail "provisioner not found: ${PROVISIONER}"
 
-for cmd in aws jq openssl; do
+for cmd in aws jq openssl psql python3; do
   command -v "${cmd}" >/dev/null || fail "required tool not found: ${cmd}"
 done
 
