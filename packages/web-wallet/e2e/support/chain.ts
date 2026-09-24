@@ -18,13 +18,14 @@ const NODE_URL = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
  * Waiting on a chain-driven phase change — the relayer's deposit poll, its sweep, and the L1→L2
  * credit ripening in a mined block. The interval is wide on purpose: each mined block costs a slot
  * of chain time ({@link CHAIN_SECONDS_PER_BLOCK}), so a tight poll would warp the chain by hours
- * over a suite run and walk the App Attest FPC into the next UTC day.
+ * over a suite run and walk the chain into the next UTC day.
  */
 /**
  * How often a paced miner mines, and the budget it spends from.
  *
- * The App Attest FPC takes a date within a day of the anchor block's, so a run may drift the chain
- * about {@link SECONDS_IN_DAY} before a quote is refused — roughly 1200 blocks at
+ * Day-scoped values are derived from either clock (`epochDay` over chain time for SIPA addresses,
+ * over wall time for paylink keys), so a run may drift the chain about {@link SECONDS_IN_DAY} before
+ * the two can disagree — roughly 1200 blocks at
  * {@link CHAIN_SECONDS_PER_BLOCK}. A shard mining every two seconds for twenty minutes spends
  * about half of that, which leaves room for a retry but not for much more. Raise this before
  * lengthening a suite, and remember that repeats draw on the same budget.
@@ -57,8 +58,8 @@ export function pacedMiner(): () => Promise<void> {
  * Chain seconds one mined block costs — one slot on the local network. Measured against a running
  * sandbox, not assumed.
  *
- * Blocks are near-free in wall time but never free in chain time, and the App Attest FPC rejects a
- * quote once the chain clock crosses UTC midnight. So mine what a step needs and no more: a poll
+ * Blocks are near-free in wall time but never free in chain time, and every block pushes the chain
+ * clock further from wall time. So mine what a step needs and no more: a poll
  * that mines every couple of seconds will drift the chain by hours over a suite run.
  */
 export const CHAIN_SECONDS_PER_BLOCK = 72

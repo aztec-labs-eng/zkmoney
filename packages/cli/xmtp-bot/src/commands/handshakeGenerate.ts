@@ -26,7 +26,7 @@ export interface HandshakeGenerateOptions {
  * Act as the *sharer* in the QR contact handshake: build a fresh
  * inline packet, print its `…zk.money/connect#<packet>` link, render a scannable
  * QR in the terminal, and (unless `--no-wait`) listen for the scanner's XMTP
- * connect-back — exactly what the mobile generate-side does. This lets you test
+ * connect-back — exactly what the wallet's generate side does. This lets you test
  * the phone's *scanner* path (scan → add contact → connect back) with no second
  * device.
  */

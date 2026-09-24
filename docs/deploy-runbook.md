@@ -131,8 +131,7 @@ token + portal are **oxide-deployed** — the deployer doesn't touch them; consu
 oxide's env-registry manifest at runtime.
 
 - **`sponsorFPC` deploys but stays unfunded on mainnet** — it is an ungated (drainable) FPC, and
-  nothing on device pays through it, so mainnet bridges no float into it. Mobile has no fee payer
-  on a deployment cut from this tree: `obsidionFPC` is not deployed.
+  no wallet pays through it, so mainnet bridges no float into it.
 - **`passwordFPC`** pays for the deploy itself and funds the oidc-jwk-cron JWK sync. It is
   bootstrapped before the step graph rather than deployed by it. Its bridge record
   (`.deploy-state/<network>/passwordFpcBootstrap.json`, round-tripped through S3) is a marker

@@ -1,7 +1,5 @@
 /* ============================================================
    zk.money / Obsidion — Web design system
-   Re-created from the SwiftUI mobile app (modules/native-ui).
-   Source of truth: Theme/AppTheme.swift + Theme/Typography.swift.
    Dark-only. Sen = all text (display and body tokens).
    ============================================================ */
 
@@ -39,7 +37,7 @@
 
   /* ---- Gradients ---- */
   --gradient-brand: linear-gradient(90deg, #a000ff 0%, #0099ff 100%); /* purpleCyanGradient */
-  --gradient-title: linear-gradient(52deg, #ffffff 30.5%, #f0f0f0 69.5%); /* titleTextGradient, tail softened from SwiftUI's #cacaca */
+  --gradient-title: linear-gradient(52deg, #ffffff 30.5%, #f0f0f0 69.5%); /* titleTextGradient */
   --gradient-icon: linear-gradient(to top, #ffffff 0%, #cacaca 71.2%); /* iconGradient */
   --gradient-bg: linear-gradient(
     to top,

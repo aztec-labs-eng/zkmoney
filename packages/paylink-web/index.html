@@ -22,10 +22,9 @@
     </style>
   </head>
   <body>
-    <!-- Its real job is serving the apple-app-site-association file so iOS opens
-         paylinks (/claim, /request) in the app. Browsers land here instead: hop
-         to the web wallet, preserving the fragment (which never reaches any
-         server — only a client-side redirect can carry it). -->
+    <!-- Paylinks (/claim, /request) land here: hop to the web wallet, preserving
+         the fragment (which never reaches any server — only a client-side
+         redirect can carry it). -->
     <script>
       // TODO: point at the wallet's real domain once DNS lands.
       var WALLET = "https://wallet.zk.money"

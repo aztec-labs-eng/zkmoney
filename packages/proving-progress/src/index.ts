@@ -195,7 +195,7 @@ class ProvingProgressEmitter extends EventEmitter {
   }
 
   /**
-   * Bracket a manual signing ceremony — emitted around the native passkey /
+   * Bracket a manual signing ceremony — emitted around the passkey /
    * WebAuthn assertion (a system modal whose duration depends on the user, not
    * the prover). UIs that show a time-based proving affordance (e.g. a fixed
    * "Cancel (Ns)" countdown) should PAUSE it between `signing-start` and
@@ -325,11 +325,11 @@ class ProvingProgressEmitter extends EventEmitter {
 
 // ─── Hot-reload-safe singleton ───────────────────────────────────────────────
 //
-// Metro hot-reload re-evaluates this module, which would orphan any context
+// Hot-reload re-evaluates this module, which would orphan any context
 // registered by the prior module instance. Pin the singleton to globalThis so
-// it survives re-evaluation; in RN dev the dispose hook clears any stale
-// context before the next module instance boots. Production builds skip the
-// dispose hook entirely.
+// it survives re-evaluation; where `module.hot` exists the dispose hook clears
+// any stale context before the next module instance boots. Production builds
+// skip the dispose hook entirely.
 
 const GLOBAL_KEY = "__obsidionProvingProgress" as const
 
@@ -344,7 +344,7 @@ export const provingProgress: ProvingProgressEmitter =
   (globalWithProvingProgress[GLOBAL_KEY] = new ProvingProgressEmitter())
 
 // Best-effort hot-reload safety. `module.hot` is only present under bundlers
-// that expose the HMR API (Metro / webpack dev); production builds skip this.
+// that expose the `module.hot` HMR API (webpack dev); production builds skip this.
 const maybeModule = (globalThis as unknown as { module?: { hot?: { dispose?: (cb: () => void) => void } } }).module
 if (maybeModule?.hot?.dispose) {
   maybeModule.hot.dispose(() => {

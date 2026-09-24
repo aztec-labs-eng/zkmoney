@@ -148,8 +148,7 @@ export class RecordStorage<TRecord> {
 
   /**
    * Serialize the JSON write via persistChain so concurrent callers can't
-   * interleave setItem calls (which would last-write-win against each other
-   * on AsyncStorage).
+   * interleave setItem calls (which would last-write-win against each other).
    */
   private persist(): Promise<void> {
     const next = this.persistChain.catch(() => {}).then(() => this.doPersist())

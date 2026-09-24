@@ -5,7 +5,7 @@ import { parseEscrowAmount } from "../../src/utils/escrowAmount"
 // The single amount-parse the direct/email paylink hooks and the request-link
 // mint (useReceiveMoneyLink) all delegate to. These amounts become on-chain
 // escrow / request atomic values, so they must be exact at 18 dp for every shape
-// the native amount field can forward — including a comma decimal separator,
+// an amount field can forward — including a comma decimal separator,
 // which raw parseUnits rejects.
 describe("parseEscrowAmount (18-dp)", () => {
   const D = 18

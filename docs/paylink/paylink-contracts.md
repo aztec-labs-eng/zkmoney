@@ -221,7 +221,7 @@ fn claim(
   bounded-vector `len` do not affect the final partial chunk.
 - `assert_valid(h_iss, aud_hash, jwk_id, iat)` checks the issuer-scoped signing key and OAuth client
   against the on-chain `OidcKeyRegistry`, then asserts `now <= iat + 14 days`. The proof binds
-  `iat`, so the contract rejects the proof after `iat + 14 days`. The mobile cache checks the
+  `iat`, so the contract rejects the proof after `iat + 14 days`. The client cache can check the
   allowlists before reuse — see [zkjwt-proof-caching.md](zkjwt-proof-caching.md).
 
 ## 5b. Claim to L1
@@ -251,7 +251,7 @@ fn claim_to_l1(..., l1_recipient: EthAddress, processor_tip: u128, prover_tip: u
   link its creator gifted a voucher to pays for itself: the escrow spends its own single-use note on
   the FPC's `voucher` rail, as the batch's `user`, with no account call in the batch
   (`exitPaylinkWithVoucher`; see
-  [Fee sponsorship §2.10](../fees/fpc.md#210-vouchers-a-subscription-minted-by-a-gift)).
+  [Fee sponsorship §1.10](../fees/fpc.md#110-vouchers-a-subscription-minted-by-a-gift)).
 - **Same nullifier.** An L1 claim consumes the escrow nullifier from §3, so any later `claim`,
   `claim_to_l1`, or refund fails, and `isPaylinkClaimed` reports it the same way.
 - **Tips are caller parameters.** The token asserts `processor_tip + prover_tip <= amount` and the

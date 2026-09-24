@@ -125,7 +125,7 @@ const NETWORK_DEFAULTS = {
 
 // Generous per-tx fee ceiling for the FPCs' immutable max_fee constructor arg: it must clear the
 // inflated gas limits of the wallet's fee-estimation pass, so it is a sanity ceiling rather than a
-// tight drain bound. Drain protection rests on each FPC's own gate (App Attest, password).
+// tight drain bound. Drain protection rests on each FPC's own gate.
 const FPC_MAX_FEE = 1000000000000000000000n // 1e21
 
 // FPC float: bridged into each FPC when its public balance drops below the threshold.

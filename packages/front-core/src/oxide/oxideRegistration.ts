@@ -18,7 +18,7 @@ import type { LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
  * never heard about the SIPA. The record exists before the claim, so no crash strands a registration.
  *
  * Pure over injected collaborators (claim server client, L1 reader, SIPA deriver, broadcaster,
- * deposit reader) so the full sequence is testable without HTTP/RPC/native passkeys. Deterministic
+ * deposit reader) so the full sequence is testable without HTTP/RPC/real passkeys. Deterministic
  * key material makes it resumable: a crash mid-flow re-derives the SAME account and SIPA.
  */
 

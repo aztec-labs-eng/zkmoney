@@ -2,7 +2,7 @@ import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
 /**
  * Web glue for direct and email-locked ClaimFPC-sponsored paylinks.
  * The sponsored create/claim/view orchestration lives in the
- * shared `PaylinkService` (converged with mobile); this module only supplies
+ * shared `PaylinkService`; this module only supplies
  * the web-specific inputs: the ClaimFPC sponsor context (via
  * `claimSponsorContext`), the localStorage-parked
  * funding-deposit redemption, and the amount/link formatting. Screens build
@@ -206,7 +206,7 @@ async function redeemPendingDeposits(deps: SponsoredPaylinkDeps): Promise<void> 
 }
 
 /**
- * Activity rows ride the same TxLifecycleService → TransactionStorage path as mobile: a
+ * Activity rows ride the shared TxLifecycleService → TransactionStorage path: a
  * Pending PaylinkTransaction row before sign/prove, txHash (+ paylink fields) patched after
  * submit. No lifecycle poller runs on web, so the row is terminalized here as soon as the
  * sponsored call resolves.
@@ -312,7 +312,7 @@ function createRowMatcher(secret: string, flavor: LinkFlavor, account?: string) 
   }
 }
 
-/** When this account created the link, flip its PAY row to claimed (mobile's markTransactionAsClaimed). */
+/** When this account created the link, flip its PAY row to claimed. */
 export async function markCreateRowClaimed(
   secret: string,
   flavor: LinkFlavor,
@@ -333,7 +333,7 @@ export async function markCreateRowClaimed(
 }
 
 /**
- * Flip the creator's PAY row to refunded (mobile's markTransactionAsRefunded), stamping the refund
+ * Flip the creator's PAY row to refunded, stamping the refund
  * transaction on it — that row is the only record of the round trip, so it carries both hashes.
  */
 export async function markCreateRowRefunded(

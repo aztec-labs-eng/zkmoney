@@ -208,8 +208,8 @@ jobs:
             zk.money is an Aztec-based privacy wallet monorepo: Noir L2 contracts and a
             TS service layer (packages/contracts), a wallet SDK (packages/sdk), shared
             front-end logic (packages/front-core), Express/Bun backend services
-            (packages/backend), and an iOS React Native app that runs a full PXE
-            on-device with native ZK proving (packages/mobile).
+            (packages/backend), and a browser wallet that runs a full PXE in the
+            browser (packages/web-wallet).
 
             Base commit:
             ${{ github.event.pull_request.base.sha }}
@@ -253,7 +253,7 @@ jobs:
             - Token amounts are bigint or field values. Flag floating-point
               arithmetic or locale-sensitive parsing on amounts.
             - Package imports must only point downward through the layering:
-              core → contracts → sdk → front-core → wallet-mobile.
+              core → contracts → sdk → front-core → web-wallet.
 
             Do not report:
 
@@ -261,8 +261,6 @@ jobs:
             - Requests for more comments or doc comments; the repo convention is
               deliberately terse comments.
             - Broad refactoring suggestions unrelated to the PR.
-            - Divergence of the mobile forks under packages/mobile/ from upstream
-              Aztec; replacing WASM with native JSI is the point of those forks.
             - Generated output: contract codegen artifacts, lockfiles.
             - Hypothetical issues without a plausible execution path.
 

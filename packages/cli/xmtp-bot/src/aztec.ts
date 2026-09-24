@@ -154,7 +154,7 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
   const backend = await ObsidionWalletBackend.create(aztecNode, { proverEnabled })
   log.info(`PXE created (prover: ${proverEnabled ? "enabled" : "disabled"})`)
 
-  // Fresh ContractService scoped to this run. The mobile path uses a singleton;
+  // Fresh ContractService scoped to this run. The wallet uses a singleton;
   // ours is local so we don't pollute global state if multiple wallets share a
   // process.
   ContractService.resetInstance()
@@ -195,7 +195,7 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
   }
 
   // TokenService owns contract registration, artifact lookup, decimal
-  // handling, AND the L1<->L2 bridge surface. The mobile
+  // handling, AND the L1<->L2 bridge surface. The
   // wallet uses the same service, so the bot stays in lock-step with the
   // deployed token's actual ABI.
   const tokenService = await TokenService.create(backend, account)

@@ -103,7 +103,7 @@ export function signSipaRecovery(innerDigest: Buffer, recoveryPrivateKey: bigint
   }
   const prefixed = keccak256(Buffer.concat([ETH_SIGNED_MESSAGE_PREFIX, innerDigest]))
   // Plain Uint8Arrays: noble type-checks its byte inputs, and a polyfilled
-  // Buffer (jsdom / React Native) can fail its cross-realm instanceof check.
+  // Buffer (e.g. jsdom) can fail its cross-realm instanceof check.
   const signature = secp256k1.sign(
     Uint8Array.from(prefixed),
     Uint8Array.from(toBufferBE(recoveryPrivateKey, 32)),

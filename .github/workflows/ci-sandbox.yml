@@ -184,13 +184,13 @@ jobs:
       - name: Wait for sandbox readiness
         run: .github/scripts/wait-for-sandbox.sh 120
 
-      # test/fpc runs on the FPC job below, test/migration through its own runner script, and
-      # `.live` files read a live network and stay manual. Everything else with the suffix runs here.
+      # test/fpc runs on the FPC job below, and `.live` files read a live network and stay manual.
+      # Everything else with the suffix runs here.
       - name: Run sandbox tests
         run: >-
           cd packages/sdk && pnpm test:sandbox:parallel --shard=${{ matrix.index }}/4 --maxWorkers=3
           --exclude 'test/fpc/**'
-          --exclude 'test/migration/**' --exclude '**/*.live.test.ts'
+          --exclude '**/*.live.test.ts'
 
       - name: Stop background processes
         if: always()

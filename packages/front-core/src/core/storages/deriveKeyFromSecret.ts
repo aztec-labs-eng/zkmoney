@@ -10,9 +10,8 @@ import { DOMAIN_SEPARATORS } from "./derived-key-domains"
  * `poseidon2HashWithSeparator([secret], separator)` returns an `Fr` (a BN254
  * field element); `toBuffer()` always yields exactly 32 bytes (the top ~2 bits
  * are structurally zero, ~2^253.6 of key space — cryptographically irrelevant
- * for a local symmetric key). Both `AlphaAuthService.getDerivedKey`
- * implementations (`MobileAlphaAuthService`, `TestAlphaAuthService`) and the
- * XMTP DB-key path delegate here so the derived bytes are identical by
+ * for a local symmetric key). `AlphaAuthService.getDerivedKey`
+ * implementations and the XMTP DB-key path delegate here so the derived bytes are identical by
  * construction rather than by copied conversion.
  *
  * The `domain` is looked up against {@link DOMAIN_SEPARATORS}; an unknown domain

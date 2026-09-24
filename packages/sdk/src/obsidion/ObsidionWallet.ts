@@ -8,8 +8,6 @@ import {
 import {
   ContractService,
   DEFAULT_CONTRACTS,
-  FPCPaymentType,
-  getFPCContractName,
   getSimulatedAlphaAccountArtifact,
   ContractName,
 } from "@obsidion/contracts"
@@ -68,7 +66,6 @@ import {
 import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { assertProvenGasWithinLimits, type PayloadFinalizer } from "./stagedExecution.js"
 import { ObsidionFeeJuicePaymentMethod } from "../feePaymentMethod/index.js"
-import { ClientFeeService } from "../services/ClientFeeService.js"
 import { FeeUnavailableError } from "./FeeUnavailableError.js"
 import {
   ProvingStage,
@@ -121,7 +118,7 @@ export interface FeePaymentOptions {
 }
 
 export interface ObsidionWalletOptions {
-  /** Defaults to in-memory. Mobile injects the encrypted front-core `PendingTxStore`. */
+  /** Defaults to in-memory; a platform may inject the encrypted front-core `PendingTxStore`. */
   pendingTxStore?: IPendingTxStore
 }
 
@@ -168,7 +165,6 @@ export class ObsidionWallet extends BaseWallet {
   public readonly defaultWaitOpts: WaitOpts = DEFAULT_WAIT_OPTS
   /** address -> account type, for stub selection. Missing addresses default to `'alpha'`. */
   public accountTypes: Map<string, AlphaAccountType> = new Map()
-  public feeService: ClientFeeService | null = null
 
   /** Public so tests can introspect; the store API is the only mutation path. */
   public readonly pendingTxStore: IPendingTxStore
@@ -176,10 +172,6 @@ export class ObsidionWallet extends BaseWallet {
   constructor(public pxe: PXE, public node: AztecNode, opts?: ObsidionWalletOptions) {
     super(pxe, node)
     this.pendingTxStore = opts?.pendingTxStore ?? new InMemoryPendingTxStore()
-  }
-
-  setFeeService(service: ClientFeeService | null): void {
-    this.feeService = service
   }
 
   static async create(
@@ -330,27 +322,12 @@ export class ObsidionWallet extends BaseWallet {
     return build
   }
 
+  /** Fails closed: no default fee payer (a sponsor FPC is drainable on mainnet). */
   async getDefaultSendOptions(
-    from: AztecAddress,
-    options?: FeePaymentOptions,
+    _from: AztecAddress,
+    _options?: FeePaymentOptions,
   ): Promise<SendInteractionOptions> {
-    // Fail closed: no fallback to a sponsor FPC fee juice method (drainable on mainnet).
-    if (!this.feeService) {
-      throw new FeeUnavailableError("feeService-not-configured")
-    }
-
-    const contractService = ContractService.getInstance()
-    const gas = options?.gasSettings || (await this.getGasSettings())
-
-    const fpcAddress = await contractService.getContractAddress(
-      getFPCContractName(FPCPaymentType.OBSIDION_FPC),
-    )
-    if (!fpcAddress) {
-      throw new FeeUnavailableError("feeService-not-configured")
-    }
-
-    const paymentMethod = await this.feeService.getFeePaymentMethod(from, fpcAddress, gas)
-    return { from, fee: { paymentMethod } }
+    throw new FeeUnavailableError()
   }
 
   // TODO: use this with the simulation results
@@ -611,7 +588,7 @@ export class ObsidionWallet extends BaseWallet {
    * Drives provingProgress events and the cancel model around the upstream send.
    *
    * Emits: reset on entry; Simulating right before `pxe.proveTx` (inside `proveTxWithProgress`;
-   * Witgen/Proving come from the mobile prover, or not at all on web/backend); Mining after
+   * Witgen/Proving come only from an injected prover that emits them); Mining after
    * `toTx()` and right before `aztecNode.sendTx`.
    *
    * Builds, proves and submits inside `withProvingScope`. Persist happens after a successful
@@ -1055,7 +1032,7 @@ export class ObsidionWallet extends BaseWallet {
       }
       throw err
     } finally {
-      // Also covers a `wait`-ful caller's `waitForTx`; mobile sends NO_WAIT.
+      // Also covers a `wait`-ful caller's `waitForTx`.
       releaseAnchorPin()
       buckets?.unsubscribe()
     }

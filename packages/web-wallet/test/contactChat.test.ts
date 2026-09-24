@@ -268,7 +268,7 @@ describe("bubbleViewOf", () => {
     expect(bubbleViewOf("request-out").side).toBe("right")
   })
 
-  it("labels each role like mobile's bubbles", () => {
+  it("labels each role", () => {
     expect(bubbleViewOf("received-confirmed").label).toBe("Received")
     expect(bubbleViewOf("sent-confirmed").label).toBe("Sent")
     expect(bubbleViewOf("request-out").label).toBe("Owes you")

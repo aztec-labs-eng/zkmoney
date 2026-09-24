@@ -4,7 +4,6 @@ import {
   APP_NOTIFICATION_LIMIT,
   APP_NOTIFICATION_STORAGE_KEY,
   AppNotificationStore,
-  toNativeNotificationDTO,
   type CreateAppNotificationInput,
 } from "../../../src/index.js"
 
@@ -197,19 +196,10 @@ describe("AppNotificationStore", () => {
     expect(persisted["legacy-1"]).toBeUndefined()
   })
 
-  it("preserves target metadata while keeping native DTOs presentation-only", async () => {
+  it("preserves target metadata", async () => {
     const { entry } = await store.createIfAbsent(notification())
 
     expect(entry.target).toEqual(BASE_NOTIFICATION.target)
-    expect(toNativeNotificationDTO(entry)).toEqual({
-      id: entry.id,
-      title: entry.title,
-      description: entry.description,
-      timestampMs: entry.timestampMs,
-      systemIcon: entry.systemIcon,
-      isUnread: true,
-    })
-    expect(toNativeNotificationDTO(entry)).not.toHaveProperty("target")
   })
 
   it("upserts a live entry in place, keeping read state", async () => {

@@ -213,8 +213,8 @@ function inputForItem(
 export interface BridgeNotificationOptions {
   /**
    * Also mint a live row per in-flight record, retired when it settles. Opt-in: a retired row is
-   * dismissed rather than deleted, so a client whose list does not filter `dismissedAt` (mobile's
-   * `useHomeAppNotifications`) would keep it forever beside the completion row.
+   * dismissed rather than deleted, so a client whose list does not filter `dismissedAt` would keep
+   * it forever beside the completion row.
    */
   liveRows?: boolean
 }

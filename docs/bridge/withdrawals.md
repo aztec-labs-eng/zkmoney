@@ -186,9 +186,7 @@ and
 for the exact witness fields and checks. The
 [`tipped_withdrawal.md` “Oxide-Style Portal” section](https://github.com/aztec-labs-eng/oxide/blob/a1294664791d86a3b5b3e9a9da30e4140908cbfd/engineering-design-docs/tipped_withdrawal.md#oxide-style-portal)
 on the `v4` branch provides historical context. Its separate `refundWithdrawal` path does not exist
-at the committed v5 pin. See
-[the mobile migration integration doc](../state-migration/mobile-migration-integration.md) for the
-wallet migration design.
+at the committed v5 pin.
 
 ## Portal caps and launch verification
 

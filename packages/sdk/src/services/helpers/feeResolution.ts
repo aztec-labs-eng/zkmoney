@@ -27,9 +27,7 @@ import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
  * NOT used by `TokenService.sendToken` / `exitToL1Private`. Those paths read
  * `paymentMethod` directly from the `sendOptions` already resolved by
  * `ServiceBase.getSendOptions`, which avoids invoking
- * `wallet.getDefaultSendOptions` a second time — important because the
- * sponsor-zk fee-payment method generates a fresh proof per call, so a
- * duplicate resolution would burn quota or fail single-use providers.
+ * `wallet.getDefaultSendOptions` a second time.
  */
 export async function resolveFeePaymentMethod(
   options: { sendOptions?: { fee?: { paymentMethod?: FeePaymentMethod } } } | undefined,

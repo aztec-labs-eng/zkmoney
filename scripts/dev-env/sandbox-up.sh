@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Bring up the full local sandbox stack (headless) for the web wallet or a
-# non-interactive mobile/CI run. Idempotent: every step checks before acting, so
+# non-interactive CI run. Idempotent: every step checks before acting, so
 # re-runs are cheap and a partially-up stack is completed rather than restarted.
 #
 #   1. Anvil on 8545 with the P256 precompile (Odyssey flag on foundry ≤1.3,
 #      `--hardfork osaka` on newer anvils — EIP-7951 puts P256VERIFY at 0x100).
 #   2. Aztec local network on 8080, pointed at that anvil (never the embedded
-#      one — see docs/mobile/sandbox.md "embedded-Anvil trap").
+#      one).
 #   3. Vendored @oxide/* build + the generated @oxide/noir-contracts.js package
 #      (compile the L2 contracts, codegen via the repo's @aztec/builder,
 #      tsc) — deploySandboxOxide.ts imports its dest/ output by path.

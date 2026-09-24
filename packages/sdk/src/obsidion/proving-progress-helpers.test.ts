@@ -11,17 +11,13 @@ import {
 beforeEach(() => {
   provingProgress.removeAllListeners()
   delete process.env.OBSIDION_PROVE_TX_PERF_LOGS
-  delete process.env.EXPO_PUBLIC_OBSIDION_PROVE_TX_PERF_LOGS
   delete process.env.OBSIDION_TX_TIMING_BENCH
-  delete process.env.EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH
 })
 
 afterEach(() => {
   provingProgress.removeAllListeners()
   delete process.env.OBSIDION_PROVE_TX_PERF_LOGS
-  delete process.env.EXPO_PUBLIC_OBSIDION_PROVE_TX_PERF_LOGS
   delete process.env.OBSIDION_TX_TIMING_BENCH
-  delete process.env.EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH
 })
 
 describe("proveTxWithProgress", () => {
@@ -185,11 +181,6 @@ describe("readPerfLogFlag", () => {
     expect(readPerfLogFlag()).toBe(true)
   })
 
-  it("returns true when EXPO_PUBLIC_OBSIDION_PROVE_TX_PERF_LOGS=true", () => {
-    process.env.EXPO_PUBLIC_OBSIDION_PROVE_TX_PERF_LOGS = "true"
-    expect(readPerfLogFlag()).toBe(true)
-  })
-
   it("does not match arbitrary truthy values like 'TRUE' or '1'", () => {
     process.env.OBSIDION_PROVE_TX_PERF_LOGS = "1"
     expect(readPerfLogFlag()).toBe(false)
@@ -205,11 +196,6 @@ describe("readTimingBenchFlag", () => {
 
   it("returns true when OBSIDION_TX_TIMING_BENCH=true", () => {
     process.env.OBSIDION_TX_TIMING_BENCH = "true"
-    expect(readTimingBenchFlag()).toBe(true)
-  })
-
-  it("returns true when EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH=true", () => {
-    process.env.EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH = "true"
     expect(readTimingBenchFlag()).toBe(true)
   })
 

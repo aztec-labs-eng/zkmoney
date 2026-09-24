@@ -511,7 +511,7 @@ describe("activity scenario", () => {
     // The published-but-never-paid address is the one record the feed drops.
     const visible = records.filter((r) => !isUnfundedSipaDeposit(r))
     expect(records.length - visible.length).toBe(1)
-    // `failed` is mobile-only (a reverted funding tx), so the web feed never draws it.
+    // `failed` (a reverted funding tx) is never written on web, so the feed never draws it.
     expect(new Set(visible.map((r) => r.phase))).toEqual(
       new Set(["claimed", "pendingClaim", "sweeping", "recoverable", "recovered"]),
     )
@@ -570,11 +570,11 @@ describe("activity scenario", () => {
     // Two pre-mine rows: one still proving, one a closed tab left behind two hours ago.
     expect(records.filter((r) => r.phase === "submitting")).toHaveLength(2)
     // Every conditional row of the detail modal is on at least one record. `recipientAlias` is
-    // absent by design: only mobile's withdraw flow writes it, and the records are device-local.
+    // absent by design: the web withdraw flow never writes it.
     expect(records.some((r) => r.endTime)).toBe(true)
     expect(records.some((r) => r.l2TxHash)).toBe(true)
     expect(records.some((r) => r.l1TxHash)).toBe(true)
-    // `cancelReason` and `walletProvider` are mobile-only: web has no cancel affordance and no
+    // `cancelReason` and `walletProvider` are never set on web: no cancel affordance and no
     // wallet-provider attribution on the destination.
     expect(records.some((r) => r.cancelReason || r.walletProvider)).toBe(false)
   })

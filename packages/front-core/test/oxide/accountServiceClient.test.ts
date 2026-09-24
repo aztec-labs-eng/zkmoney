@@ -22,7 +22,7 @@ import {
   type UserOpJson,
 } from "../../src/oxide/accountServiceClient"
 
-// Stands in for the platform attestation (App Attest on mobile); returns a fixed
+// Stands in for the platform attestation; returns a fixed
 // assertion so the gated-route header can be asserted.
 const assertionProvider = { generateAssertion: vi.fn(async () => "test-assertion") }
 

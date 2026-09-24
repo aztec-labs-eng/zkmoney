@@ -15,7 +15,7 @@ loads compiled artifacts into PXE. Specifically:
   consumers that pull them from `@obsidion/contracts` keep working.
 
 This package depends only on `@obsidion/core` (its leaf). It never
-depends on sdk / front-core / wallet-mobile.
+depends on sdk / front-core / web-wallet.
 
 What does NOT belong here:
 
@@ -26,8 +26,7 @@ What does NOT belong here:
   drive contract methods, not artifact loading.
 - Storage classes, HTTP services, or business logic that doesn't load
   artifacts → `@obsidion/front-core`.
-- Mobile-only runtime adapters (RN/Expo/JSI/SwiftUI) →
-  `wallet-mobile/src/`.
+- Browser-only runtime adapters → `web-wallet/src/`.
 - Pure type aliases or runtime-free constants used by 2+ packages →
   `@obsidion/core` (the leaf).
 

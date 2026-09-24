@@ -5,8 +5,8 @@
  * The Aztec codegen produces TS files that hardcode the contract artifact via a JSON
  * import. This script rewrites the constructor / at() / deploy() / deployWithOpts()
  * methods to take a `ContractArtifact` parameter instead, so the same generated TS can
- * be reused at runtime against artifacts loaded from elsewhere (the mobile injectable
- * artifact pattern).
+ * be reused at runtime against artifacts loaded from elsewhere (the injectable artifact
+ * pattern).
  *
  * Targets the codegen template shipped with aztec-packages from the deploy-API
  * refactor onwards (DeployMethod.create + DeployInstantiationOptions + args-as-array).
