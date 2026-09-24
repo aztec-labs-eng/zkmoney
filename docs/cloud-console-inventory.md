@@ -53,8 +53,8 @@ Facts that the manifest also records:
 - The source image is `node:22-trixie-slim`, runs as the `node` user and exposes port 8086. Source CI uses Node 22 and pnpm 9.14.4.
 - Seven lib module files are copied from the source SHA. Five of them differ from the same paths on wallet baseline `517dbba75`; `cloudfront-origin/outputs.tf` and `ecs-service/README.md` are identical. The current wallet versions are not interchangeable with the source versions.
 - The source web app imports `Card`, `PrimaryGradientButton` and `ZkMoneyRoot` from `@obsidion/web-ds` in `src/App.tsx` and the design-system CSS in `src/main.tsx`. C1 replaces both with console-owned components and tokens.
-- The source maintenance CLI imports `../environment.js`. PR #1639 created that file by moving `src/posthog/environment.ts`. On the wallet baseline, `metricsEnvironment` is still in `src/posthog/environment.ts`, so W2a must either move it or import it from there.
-- Wallet baseline migrations end at `008_error_report_delivery.sql`. The numbers 009, 009a and 009b are free.
+- The source maintenance CLI imports `metricsEnvironment` from `../environment.js`, which PR #1639 created. On the wallet baseline, `metricsEnvironment` is in `src/posthog/environment.ts` with the PostHog helpers. W2a extracts only `metricsEnvironment` into `src/environment.ts` and updates its call sites. The other helpers stay in `src/posthog/environment.ts`.
+- Wallet baseline migrations end at `008_error_report_delivery.sql`. Open PR #1768 adds `009_error_report_env.sql` and `010_posthog_passkey_cursor.sql`, so W1 lands the source migrations 009, 009a and 009b as 011, 011a and 011b. The provider fixtures keep the source names until C2 re-pins them to the landed W1 SHA.
 
 ## Destination repository
 
@@ -104,32 +104,36 @@ Expected names come from the source Terraform module. Only the stack's own confi
 | ECR and image digests | Repository `cloud-console` | No AWS access; no workflow ever published an image | Unverified; no known digest |
 | Terraform state | Root `iac/cloud-console` uses `backend "s3" {}` with no committed bucket or key | No backend configuration in source; no AWS access | No known state |
 | Reader logins and parameters | `cloud-console-error-report-reader-<database-id>`; registry `parameter` per environment | No database access | Unverified |
-| Read model on live databases | Migrations 009, 009a, 009b | Wallet `next` has no 009 migration, so no image built from `next` applies it | Unverified for any image built from the stack |
+| Read model on live databases | Source migrations 009, 009a, 009b | Wallet `next` has no cloud-console read-model migration, so no image built from `next` applies it | Unverified for any image built from the stack |
 
 The PR #1636 description states that no live deployment or secret change was made. That is an author statement, not a live check.
 
 ## Selected implementation path
 
-C3 bootstraps new resources. No adoption work is planned. The GitHub evidence shows that no deployment path for the console ever existed, and the source defines no host, backend key or state location.
+C3 bootstraps new resources. No adoption work is planned. GitHub evidence shows that the stack's deploy workflow never ran and that its GitHub environment, secret and variable were never created. The source defines no host, backend key or state location. AWS and Google state is unknown: a manual apply from a workstation would leave no GitHub record.
 
-This selection depends on blocking prerequisite B4: a read-only check in the selected hosting account, and in both wallet accounts, that finds none of the resources listed above. If that check finds any of them, P0 reopens to record the exact resources and one adoption plan before C3 starts. C3 must not carry both paths.
+This selection depends on blocking prerequisite B4: a read-only check in both wallet accounts that finds none of the resources listed above. If that check finds any of them, P0 reopens to record the exact resources and one adoption plan before C3 starts. C3 must not carry both paths.
 
 ## Hosting account, region and network
+
+### Decision
+
+The user selected the wallet staging account in `eu-west-2` (release `hosting-staging-1`, recorded by the manager in `releases/hosting-staging-1.json`). The account ID in current wallet configuration is `482881544723`. W0 works in `iac/accounts/staging`. The existing staging tier VPC is the first VPC candidate. Its live VPC and subnet IDs and CIDRs are unverified (B5).
+
+This decision does not approve a live apply. Missing identities, the network proof and operational owners remain open.
 
 ### Accounts
 
 | Account | ID | Source | Notes |
 | --- | --- | --- | --- |
 | Company management ("Labs", SSO name `aztec`) | `278380418400` | `aztec-labs-eng/iac` `terraform/sso`, `terraform/oidc` | Hosts the company OIDC role factory |
-| Wallet staging tier (company SSO name `obsidionnonprod`) | `482881544723` | `iac/zkmoney-app/environment.tf`; company `terraform/sso` | Staging `zkmoney-api` database |
+| Wallet staging tier (company SSO name `obsidionnonprod`) | `482881544723` | `iac/zkmoney-app/environment.tf`; company `terraform/sso` | Selected hosting account. Staging `zkmoney-api` database |
 | Wallet prod tier | `478111025638` | `iac/zkmoney-app/environment.tf` | Production `zkmoney-api` database. Not listed in the company SSO or account-baseline account lists |
 | Other company members | `identity`, `enclave`, `aurelius`, `aureliusops`, `oxide`, `rpcs` | `aztec-labs-eng/iac` `terraform/account-baseline` | None is a tooling or shared-services account |
 
-No established company tooling account exists in the company account lists. The hosting account must therefore be an existing account with explicit console ownership. Staging is an option, not a permanent default. No new AWS account is part of this work.
-
 ### Region
 
-All wallet tier and account roots run in `eu-west-2`, and `iac/zkmoney-app` rejects any other region. CloudFront certificates use `us-east-1`. The company `setup` VPC and the OIDC state are also in `eu-west-2`.
+All wallet tier and account roots run in `eu-west-2`, and `iac/zkmoney-app` rejects any other region. CloudFront certificates use `us-east-1`.
 
 ### Network ranges from checked-in configuration
 
@@ -147,40 +151,40 @@ Live CIDRs, route tables and endpoint DNS names are unverified (B5).
 
 | Environment | RDS instance | Database | Class | Multi-AZ | Ingress rule | Backup retention |
 | --- | --- | --- | --- | --- | --- | --- |
-| Staging | `obsidion-staging-db` | `zkmoney_api` | `db.t4g.micro` | No | TCP 5432 only from the tier ECS task security group | 7 days (module default) |
+| Staging | `obsidion-staging-db` | `zkmoney_api` | `db.t4g.micro` | No | TCP 5432 from the tier ECS task security group and the bastion security group | 7 days (module default) |
 | Production | `obsidion-prod-db` | `zkmoney_api` | `db.t4g.small` | Yes | Same | 7 days (module default) |
 
 Values are from `iac/modules/app-tier` and `iac/zkmoney-app` with `name_prefix = "obsidion-<env>"`, and from `iac/scripts/rds-bootstrap.sh`. Database administrators reach RDS through the tier bastion over SSM. The RDS instances use a managed master password in Secrets Manager.
 
 ### Network constraints
 
-- The staging and prod tier VPCs have the same checked-in CIDR and the same private subnet ranges. One console VPC cannot use VPC peering or transit routing to reach both databases, because both destinations use the same addresses.
-- A new console VPC with a non-overlapping range can reach at most one of the two tier VPCs through ordinary routing.
-- The company `setup` VPC overlaps both tier VPCs.
-- The console reader verifies the RDS certificate chain and the exact configured hostname. The network design must keep a connection hostname that matches the RDS certificate identity.
-- The RDS security groups allow only each tier's own ECS tasks. W1b adds scoped 5432 ingress for the selected path.
+- If the console tasks run in the staging tier VPC, the staging database is in the same VPC. W1b adds an RDS ingress rule on 5432 that references the console task security group. No gateway or endpoint is needed for staging.
+- The staging and prod tier VPCs have the same checked-in CIDR and the same private subnet ranges. If the live ranges also overlap, the staging tier VPC cannot reach the production database through VPC peering or a transit gateway.
+- The console reader verifies the RDS certificate chain and the exact configured hostname. The production path must keep a connection hostname that matches the RDS certificate identity.
+- The RDS security groups allow only each tier's own ECS tasks and the bastion. W1b adds scoped 5432 ingress for the selected path.
+- The staging tier VPC is managed by the wallet `iac/zkmoney-app` staging state. C3 takes its VPC and subnet IDs as inputs and does not manage them.
 
-### Candidate network designs
+### Production path candidates
 
-This comparison assumes that the live tier ranges match the checked-in ranges. If B5 finds non-overlapping live ranges, ordinary routing becomes an option again and this comparison must be repeated.
+This comparison assumes that the live tier ranges match the checked-in ranges. If B5 finds non-overlapping live ranges, peering becomes possible and this comparison must be repeated. Peering would also give every staging workload a network route to the prod VPC, limited only by security groups.
 
 | Design | Overlapping ranges | Multi-AZ failover | TLS hostname | Assessment |
 | --- | --- | --- | --- | --- |
-| VPC Lattice resource gateway in each tier VPC, ARN-type resource configuration for the RDS instance, shared through AWS RAM; resource endpoint or service-network endpoint in the console VPC (the W1b proposal in `tasks/ULT-1104/preparation.md`) | Not affected | The ARN-type configuration tracks the RDS instance; confirm in staging | Needs private DNS on the endpoint, or a private hosted zone, so the RDS endpoint name resolves to the endpoint | Preferred candidate |
+| VPC Lattice resource gateway in the prod tier VPC, ARN-type resource configuration for the prod RDS instance, shared through AWS RAM to the staging account; resource endpoint in the staging tier VPC | Not affected | The ARN-type configuration tracks the RDS instance; confirm in a test | Needs private DNS on the endpoint, or a private hosted zone, so the RDS endpoint name resolves to the endpoint | Preferred candidate |
 | Network Load Balancer with IP targets and a PrivateLink endpoint service | Not affected | RDS IP changes need a target updater | Needs a private hosted zone | Rejected: failover needs extra automation |
 | Private NAT gateway with a routable secondary CIDR | Handled by address translation | Follows DNS | The RDS name resolves to an overlapping address; needs a DNS override | Rejected: more components and DNS overrides |
-| VPC peering or transit gateway | Blocked | Follows DNS | Works | Works for at most one tier |
-| One console per tier, or re-addressing a tier VPC | Not applicable | Not applicable | Not applicable | Conflicts with the one-console design |
+| VPC peering or transit gateway | Blocked | Follows DNS | Works | Only if B5 finds non-overlapping ranges |
 
-The Lattice design becomes the selected design (B2) only after these checks pass:
+The W1b preparation in `tasks/ULT-1104/preparation.md` proposed a resource gateway in both tier VPCs. With the console in the staging tier VPC, the staging gateway is not needed, so this record keeps only the production gateway.
 
-- B5 confirms that the live tier ranges overlap.
-- A staging test connects with `verify-full` TLS to the RDS endpoint name through the console-side endpoint.
+The Lattice design becomes the selected production path (B2) only after these checks pass:
+
+- B5 confirms the live VPC IDs, subnet IDs and CIDRs of both tiers, and that the prod range overlaps the staging range.
+- A test connects with `verify-full` TLS to the prod RDS endpoint name through the endpoint in the staging tier VPC.
 - A read through the endpoint continues after an RDS failover or reboot.
-- The prod account `478111025638` can share the resource configuration with the hosting account. That account is not in the company account lists, so RAM may need an external-account invitation.
-- The hosting account is in `eu-west-2`.
+- The prod account `478111025638` can share the resource configuration with `482881544723`. The prod account is not in the company account lists, so RAM may need an external-account invitation.
 
-If the design is selected, W1b implements the provider side in wallet `iac`: resource gateway, resource configuration, RAM share, and RDS ingress from the resource gateway security group. C3 implements the consumer side in the console repository: endpoint, private DNS or hosted zone, and task security group egress.
+If the design is selected, W1b implements the provider side in wallet `iac`: the prod resource gateway, resource configuration, RAM share, and prod RDS ingress from the resource gateway security group. C3 implements the consumer side in the console repository: the resource endpoint, private DNS or hosted zone, and task security group egress. W1b, C3 and P0 confirm the final design together against AWS documentation and the live inventory.
 
 ### Reader secret location
 
@@ -205,7 +209,7 @@ Two administrator paths exist:
 - Wallet accounts: add roles in `iac/accounts/<account>` with `iac/modules/lib/github-oidc-role`. An account administrator applies it from a workstation. CODEOWNERS for `/iac/` lists `@randyquaye`, `@michaelelliot`, `@porco-rosso-j` and `@madztheo` as reviewers.
 - Company accounts: add an entry to `aztec-labs-eng/iac` `terraform/oidc/roles.tf`. The root creates `gha-<org>-<repo>` with `AztecPermissionBoundary`. `aztec-labs-eng` repositories are allowed in all accounts, but the root configures providers only for the Labs, `aurelius` and `aureliusops` accounts. CODEOWNERS for that repository is `@charlielye`.
 
-"Destination repository" records how each path handles the console's immutable OIDC subject. The console needs a new state location owned by the hosting account root, with encryption and access limited to the console plan and deploy roles. The hosting decision (B1) selects which path W0 uses.
+With the staging account selected, W0 uses the wallet path in `iac/accounts/staging`. "Destination repository" records how that module handles the console's immutable OIDC subject. The console needs a new state location in the staging account, with encryption and access limited to the console plan and deploy roles. The wallet plan role `github-actions-plan-staging` can read `obsidion-tfstate-staging`, so a console state object in that bucket needs a separate access decision.
 
 ## Owners
 
@@ -214,7 +218,7 @@ No operational owner is recorded for any console responsibility. CODEOWNERS entr
 | Responsibility | Status | What the owner records |
 | --- | --- | --- |
 | Console application and releases | Unassigned (B3) | Host, release approvals, known-good image |
-| Hosting account root and backend | Unassigned (B1, B3) | Account, backend, plan and deploy roles, allowed GitHub subjects |
+| Hosting account root and backend (`iac/accounts/staging`) | Unassigned (B3) | Backend, plan and deploy roles, allowed GitHub subjects |
 | Network | Unassigned (B2, B3) | Private path per environment, routes or endpoints, security rules |
 | Databases (`zkmoney_api` in both tiers) | Unassigned (B3) | Reader provisioning, connection budget, grant audits, rotation |
 | Google Workspace and OAuth client | Unassigned (B3) | Hosted domain `aztec-labs.com`, Internal consent, app access, MFA, client and callback |
@@ -226,10 +230,10 @@ No operational owner is recorded for any console responsibility. CODEOWNERS entr
 
 | ID | Prerequisite | Decided or done by | Closes when |
 | --- | --- | --- | --- |
-| B1 | Select the hosting account, confirm `eu-west-2`, and select the VPC and subnets | Company infrastructure owner, with the user | Account ID, region, VPC and subnet IDs recorded here |
-| B2 | Select the private network design to each database | Network owner | The Lattice candidate passes the checks in "Candidate network designs", or another design is recorded with the same evidence |
+| B1 | Select the hosting account, region, VPC and subnets | User; wallet infrastructure owner for live IDs | Account `482881544723` and `eu-west-2` are selected (`hosting-staging-1`). Open: the live VPC and subnet IDs of the staging tier VPC |
+| B2 | Select the private network path to the production database | Network owner, with W1b and C3 | The Lattice candidate passes the checks in "Production path candidates", or another design is recorded with the same evidence |
 | B3 | Name the console, account-root, network, database, Workspace and source-access owners | User | Names recorded in the owner table |
-| B4 | Read-only AWS absence check for every resource in "Existing console resources", in the hosting account and both wallet accounts; Google check for an existing console OAuth client | Holders of read access to those accounts and to the Google project | Command output summaries attached with dates; the bootstrap path is confirmed or P0 reopens |
+| B4 | Read-only AWS absence check for every resource in "Existing console resources", in both wallet accounts; Google check for an existing console OAuth client | Holders of read access to those accounts and to the Google project | Command output summaries attached with dates; the bootstrap path is confirmed or P0 reopens |
 | B5 | Read live VPC CIDRs, route tables, RDS endpoint names and security groups for both tiers | Wallet infrastructure owner | Live values replace the checked-in values in this record |
 | B6 | Set the access policy for `aztec-labs-eng/cloud-console` | User | Admin and write teams recorded |
 | B7 | Name owners for retention cadence, backup policy and PostHog history | User | Names recorded; the PostHog decision may stay open |
@@ -237,10 +241,10 @@ No operational owner is recorded for any console responsibility. CODEOWNERS entr
 ## Handoff by unit
 
 - **C1** has started and created the repository. It has the manifest and the access requirements. It does not need B1–B5 or B7.
-- **W1** can start. Migration numbers are free. It reapplies migrations 009–009b and the reader provisioner, moves the provisioner and index tests into `zkmoney-api`, and replaces the console retention import with a provider-owned constant.
-- **W0** can prepare once B1 and B3 are answered. It needs the hosting account, the administrator path above and a new backend location. The OIDC subject prefix is recorded in "Destination repository".
-- **C3** bootstraps with `deployment_ready = false` and zero tasks, and publishes the task role and task security group for W1b. It needs B1, B4 and W0 outputs. It performs no adoption.
-- **W1b** can prepare topology-neutral IAM and secret code now: a reader role per tier trusted only by the console task role, a dedicated SSM path outside `/obsidion/`, and a customer-managed key per tier. Network resources need B2 and B5, and the role trust needs the C3 task role. Each reader parameter holds SecureString JSON `{ "connectionString", "ca" }`.
+- **W1** can start. It lands the source migrations 009–009b as 011–011b, reapplies the reader provisioner, moves the provisioner and index tests into `zkmoney-api`, and replaces the console retention import with a provider-owned constant.
+- **W0** can prepare code in `iac/accounts/staging`: scoped plan and deploy roles that trust the immutable subject in "Destination repository", and a console state location. An account administrator applies it from a workstation; that apply is held.
+- **C3** bootstraps with `deployment_ready = false` and zero tasks in the staging account, takes the staging tier VPC and subnet IDs as inputs, and publishes the task role and task security group for W1b. It needs the live IDs from B1, the B4 check and W0 outputs. It performs no adoption.
+- **W1b** can prepare topology-neutral IAM and secret code now: a reader role per tier trusted only by the console task role, a dedicated SSM path outside `/obsidion/`, and a customer-managed key per tier. The staging RDS ingress rule needs the C3 task security group. The production path needs B2 and B5. Each reader parameter holds SecureString JSON `{ "connectionString", "ca" }`.
 - **W2a**, **W2b** and **W3** take their paths from the manifest.
 
 ## Settled choices
@@ -257,6 +261,6 @@ These choices are fixed for v1 and are not reopened by this inventory:
 | Criterion | Status |
 | --- | --- |
 | Durable Markdown inventory and extraction manifest, with dates and evidence, without credentials or report contents | This record and the manifest. Attaching them to the Linear issue is pending |
-| Destination, account, region, VPC, network design, state owner and bootstrap or adoption path selected | Destination created by C1; bootstrap path selected pending B4. Account, VPC, network design and state owner are open (B1, B2, B3, B4) |
-| W0, C1, C3 and W1b requirements recorded | Recorded above. W0, C3 and W1b values depend on B1, B2 and B5 |
+| Destination, account, region, VPC, network design, state owner and bootstrap or adoption path selected | Destination created by C1. Account and region selected (`hosting-staging-1`). Staging tier VPC is the first candidate; live IDs open (B1, B5). Bootstrap path selected pending B4. Production network path and state owner open (B2, B3) |
+| W0, C1, C3 and W1b requirements recorded | Recorded above. Live values for C3 and W1b depend on B1, B2 and B5 |
 | Retention, backup and PostHog history owners named | Open (B7) |

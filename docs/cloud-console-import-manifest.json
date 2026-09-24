@@ -47,16 +47,16 @@
     "status": "created",
     "evidence": "GET /repos/aztec-labs-eng/cloud-console returned 404 earlier on 2026-09-24; C1 created it at 2026-09-24T15:47:44Z. A later read returned private, id 1385837775, owner id 278675722, default branch main, allow_forking false.",
     "createdBy": "C1 (ULT-1100)",
+    "repositoryId": 1385837775,
+    "ownerId": 278675722,
+    "defaultBranch": "main",
+    "oidcSubClaimPrefix": "repo:aztec-labs-eng@278675722/cloud-console@1385837775",
     "packages": {
       "apps/web": "@cloud-console/web",
       "apps/api": "@cloud-console/api",
       "packages/protocol": "@cloud-console/protocol",
       "packages/client": "@cloud-console/client"
-    },
-    "repositoryId": 1385837775,
-    "ownerId": 278675722,
-    "defaultBranch": "main",
-    "oidcSubClaimPrefix": "repo:aztec-labs-eng@278675722/cloud-console@1385837775"
+    }
   },
   "notices": {
     "licenseFiles": "The source repository has no root LICENSE or NOTICE file, and no license file exists in any imported path.",
@@ -1221,16 +1221,16 @@
         {
           "unit": "W1",
           "repository": "aztec-labs-eng/obsidion-wallet",
-          "path": "packages/backend/zkmoney-api/src/db/migrations/009_cloud_console_read_model.sql",
+          "path": "packages/backend/zkmoney-api/src/db/migrations/011_cloud_console_read_model.sql",
           "action": "wallet-reapply",
-          "note": "Numbers 009/009a/009b were free on the baseline; recheck at implementation."
+          "note": "Renumbered to 011/011a/011b: open PR #1768 adds 009_error_report_env.sql and 010_posthog_passkey_cursor.sql. Update the 009a path in the moved index test."
         },
         {
           "unit": "C1",
           "repository": "aztec-labs-eng/cloud-console",
           "path": "tests/fixtures/provider/packages/backend/zkmoney-api/src/db/migrations/009_cloud_console_read_model.sql",
           "action": "provider-fixture",
-          "note": "Initial fixture with SOURCE.json provenance; C2 re-pins to the landed W1 SHA."
+          "note": "Initial fixture from the source SHA with SOURCE.json provenance; C2 re-pins it to the landed W1 SHA and 011 file names."
         }
       ],
       "baselineBlob": null
@@ -1244,16 +1244,16 @@
         {
           "unit": "W1",
           "repository": "aztec-labs-eng/obsidion-wallet",
-          "path": "packages/backend/zkmoney-api/src/db/migrations/009a_cloud_console_index.sql",
+          "path": "packages/backend/zkmoney-api/src/db/migrations/011a_cloud_console_index.sql",
           "action": "wallet-reapply",
-          "note": "Numbers 009/009a/009b were free on the baseline; recheck at implementation."
+          "note": "Renumbered to 011/011a/011b: open PR #1768 adds 009_error_report_env.sql and 010_posthog_passkey_cursor.sql. Update the 009a path in the moved index test."
         },
         {
           "unit": "C1",
           "repository": "aztec-labs-eng/cloud-console",
           "path": "tests/fixtures/provider/packages/backend/zkmoney-api/src/db/migrations/009a_cloud_console_index.sql",
           "action": "provider-fixture",
-          "note": "Initial fixture with SOURCE.json provenance; C2 re-pins to the landed W1 SHA."
+          "note": "Initial fixture from the source SHA with SOURCE.json provenance; C2 re-pins it to the landed W1 SHA and 011 file names."
         }
       ],
       "baselineBlob": null
@@ -1267,16 +1267,16 @@
         {
           "unit": "W1",
           "repository": "aztec-labs-eng/obsidion-wallet",
-          "path": "packages/backend/zkmoney-api/src/db/migrations/009b_cloud_console_index_check.sql",
+          "path": "packages/backend/zkmoney-api/src/db/migrations/011b_cloud_console_index_check.sql",
           "action": "wallet-reapply",
-          "note": "Numbers 009/009a/009b were free on the baseline; recheck at implementation."
+          "note": "Renumbered to 011/011a/011b: open PR #1768 adds 009_error_report_env.sql and 010_posthog_passkey_cursor.sql. Update the 009a path in the moved index test."
         },
         {
           "unit": "C1",
           "repository": "aztec-labs-eng/cloud-console",
           "path": "tests/fixtures/provider/packages/backend/zkmoney-api/src/db/migrations/009b_cloud_console_index_check.sql",
           "action": "provider-fixture",
-          "note": "Initial fixture with SOURCE.json provenance; C2 re-pins to the landed W1 SHA."
+          "note": "Initial fixture from the source SHA with SOURCE.json provenance; C2 re-pins it to the landed W1 SHA and 011 file names."
         }
       ],
       "baselineBlob": null
@@ -1292,13 +1292,7 @@
           "repository": "aztec-labs-eng/obsidion-wallet",
           "path": "packages/backend/zkmoney-api/src/environment.ts",
           "action": "wallet-reapply",
-          "note": "Needed by the maintenance CLI; W2a either moves it or imports the baseline location."
-        },
-        {
-          "unit": "W3",
-          "repository": "aztec-labs-eng/obsidion-wallet",
-          "path": "packages/backend/zkmoney-api/src/environment.ts",
-          "action": "wallet-reapply-after-readiness"
+          "note": "Extract only metricsEnvironment from src/posthog/environment.ts into this neutral module and update its call sites. The other analytics helpers stay in src/posthog/environment.ts."
         }
       ],
       "baselineBlob": null
@@ -1330,7 +1324,7 @@
           "repository": "aztec-labs-eng/obsidion-wallet",
           "path": "packages/backend/zkmoney-api/src/maintenance/errorReportsCli.ts",
           "action": "wallet-reapply",
-          "note": "Replace the CLOUD_CONSOLE_LIMITS import with the W1 provider retention constant. Imports ../environment.js, which PR #1639 created by moving src/posthog/environment.ts; on the baseline the function is still in src/posthog/environment.ts."
+          "note": "Replace the CLOUD_CONSOLE_LIMITS import with the W1 provider retention constant. Imports metricsEnvironment from ../environment.js; W2a extracts that function into src/environment.ts."
         }
       ],
       "baselineBlob": null
