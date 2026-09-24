@@ -192,6 +192,18 @@ run "enabled" {
   }
 
   assert {
+    condition = toset([
+      for a in flatten([for s in jsondecode(aws_iam_policy.cloud_console["read"].policy).Statement : s.Action]) : a
+      if startswith(a, "ec2:")
+      ]) == toset([
+      "ec2:DescribeSecurityGroups", "ec2:DescribeSecurityGroupRules", "ec2:DescribeNetworkInterfaces",
+      "ec2:DescribeVpcs", "ec2:DescribeSubnets", "ec2:DescribeManagedPrefixLists", "ec2:GetManagedPrefixListEntries",
+      "ec2:DescribeAccountAttributes", "ec2:DescribeAddresses", "ec2:DescribeInternetGateways",
+    ])
+    error_message = "EC2 reads are an explicit list: the console root's own lookups plus those Elastic Load Balancing makes as the caller."
+  }
+
+  assert {
     condition = {
       for s in jsondecode(aws_iam_policy.cloud_console["read"].policy).Statement : s.Sid => [s.Action, s.Resource, s.Condition]
       if contains(["ReadConsoleDistribution", "ReadConsoleScalingTags"], s.Sid)

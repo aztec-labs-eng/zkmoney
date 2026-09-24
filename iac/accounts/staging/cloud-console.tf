@@ -214,6 +214,9 @@ locals {
             "ec2:DescribeSecurityGroups", "ec2:DescribeSecurityGroupRules", "ec2:DescribeNetworkInterfaces",
             "ec2:DescribeVpcs", "ec2:DescribeSubnets", "ec2:DescribeManagedPrefixLists",
             "ec2:GetManagedPrefixListEntries",
+            # Elastic Load Balancing checks these with the caller's permissions when it creates the load
+            # balancer and target group.
+            "ec2:DescribeAccountAttributes", "ec2:DescribeAddresses", "ec2:DescribeInternetGateways",
             "elasticloadbalancing:Describe*",
             "ecs:Describe*", "ecs:List*",
             "application-autoscaling:Describe*",
