@@ -41,8 +41,9 @@ flow). Prerequisite reading: [`paylinks.md`](./paylinks.md) for the escrow lifec
    registration SIPA.
 5. Review the claim (11118:54014): the payment, its memo, the tag price waived, the network fee, the
    proving fee and what opens the wallet, priced from the note the witness read. Claim runs one
-   voucher batch of four calls: the account authorizes the two intents, the escrow claims, the token
-   withdraws the slice to the SIPA, and the batch publishes. The account's address commits to its
+   voucher batch of five calls: the account authorizes the two intents, the escrow claims, the token
+   withdraws the slice to the SIPA, the Broadcaster publishes the withdrawal's release operation, and
+   the token publishes the batch's DA. The account's address commits to its
    passkey, so it authorizes with that key and needs no setup call. An email link proves its
    claimer-bound zkJWT here. The stash is cleared and the wallet opens. Close enters the wallet with
    the payment unclaimed; Home leads back to the claim.
@@ -64,20 +65,20 @@ dropped.
 can lower both figures for an entitled subject but a fee below the floor reverts with
 `RegistrationController__FeeBelowRelayerFee`, so the cheapest registration is a SIPA holding 0.5
 token that all goes to the relayer. The balance check beside it is `balance >= minDeposit + fee`.
-Two further strict checks sit behind the sweep: the pool sweeps only above the fee, and the portal
-credits only what exceeds its FPC funding cut. A SIPA holding exactly the floor therefore never
+Two further strict checks sit behind the sweep: the SIPA sweeps only a balance above the fee, and
+the portal credits only what exceeds its FPC funding cut. A SIPA holding exactly the floor therefore never
 registers.
 
 The ticket schedule is `fee = 0.5` (the sweep fee) and `minDeposit = 0` (`ACCOUNT_GOLDEN_TICKET_FEE` / `ACCOUNT_GOLDEN_TICKET_MIN`, those by default). It is not the earned schedule a campaign entitlement buys (`ACCOUNT_REGISTRATION_EARNED_FEE` / `_MIN`: the sweep fee plus a positive opening balance, 4.9 in total, asked for as 5): both come out of the one `ACCOUNT_FREE_WAIVER_MAX` cap, and the standard schedule (`fee 4.9`, `min 9.5`, asked for as 15) applies after it. The signed terms carry `ticket` beside `reduced`, and the wallet stores the ticket binding (`paylinkFunded`, the secret-free `paylinkId`, `paylinkBlocked`) with the terms: a reduced flag alone is an earned tag whose deposit is asked for, never a ticket whose burn is taken from the link. "Waived" means the signed fee equals the live sweep fee; a fee above it is shown as the tag's price.
 
 ## 3. The burn
 
-The link's note pays two portal cuts: `OxidePortal` takes `FPC_FUNDING_CUT` off the withdrawal that funds the SIPA (after the tips) and again off the return deposit the sweep bridges back. `goldenTicketQuote` in `@obsidion/core/constants` prices it from the signed schedule and both cuts; front-core's `goldenTicketCoverage` adds the tips and the note:
+The link's note pays two portal cuts: `OxidePortal` takes `FPC_FUNDING_CUT` off the withdrawal that funds the SIPA (after the prover tip, before the executor pays the relayer tip) and again off the return deposit the sweep bridges back. `goldenTicketQuote` in `@obsidion/core/constants` prices it from the signed schedule and both cuts; front-core's `goldenTicketCoverage` adds the tips and the note:
 
 ```
 floor      = registrationFloor({ fee, min }, depositCut)           // fee + max(min, depositCut + 1 wei)
 sipaTarget = max(floor, fee + depositCut + bridgeRemainder)
-burn       = sipaTarget + withdrawalCut + processorTip + proverTip
+burn       = sipaTarget + withdrawalCut + relayerTip + proverTip
 returned   = sipaTarget - fee - depositCut
 immediate  = noteAmount - burn                                      // must be positive
 eventual   = immediate + returned
@@ -89,7 +90,7 @@ eventual   = immediate + returned
 | Return-deposit cut | `FPC_FUNDING_CUT`, read on chain                             | The FPC funder, when the sweep deposits the remainder          |
 | Bridge remainder   | 0.01 (`GOLDEN_TICKET_BRIDGE_REMAINDER`), or what a minimum above the cut leaves | The recipient, as the L2 deposit the sweep bridges |
 | Withdrawal cut     | `FPC_FUNDING_CUT`, read on chain                             | The FPC funder, when the withdrawal is finalized               |
-| Processor tip      | 0.1 (`WITHDRAW_PROCESSOR_TIP`)                               | The withdrawal processor, deducted at finalization             |
+| Relayer tip        | 0.1 (`WITHDRAW_RELAYER_TIP`)                                 | The relayer that releases the withdrawal, paid by the plain withdrawal executor |
 | Prover tip         | 1 (`GOLDEN_TICKET_PROVER_TIP`)                               | Whichever prover proves the partial epoch, deducted at finalization |
 
 With a 0.1 cut on each leg the burn is 1.81: the SIPA receives 0.61 after the tips and the first cut, the sweep pays 0.5 to the relayer, the portal takes 0.1 more and 0.01 comes back to L2. A 3 DAI link leaves 1.19 in the wallet at once and 1.20 once the return lands. A signed minimum above the cut moves the SIPA target to `fee + min` and is funded once, never on top of the cut: at `min = 1` the burn is 2.70 and 0.90 returns. On the sandbox harness the cut is set to 0.1 for the ticket fixture and 0 elsewhere; at 0 the burn is 1.61.
@@ -100,12 +101,7 @@ Every price a ticket surface shows or acts on needs the live cut and, for the ta
 
 ### 4.1 The claim batch
 
-`claimSponsoredPaylink(params, sponsor, { voucher: { withdraw }, withdraw })` runs
-`[account.authorize_intents, escrow.claim, token.withdraw, token.publish_da]` on the voucher rail
-with the escrow as the ClaimFPC user. That is four calls, which is `MAX_SPONSORED_CALLS`, so the
-batch is full. The recipient's account contributes the first call, authorizing both intents under
-one passkey signature: its address commits to that key, so it can sign before it is initialized and
-the separate setup call the batch once carried is gone. The rail's policy is open (a single `ByAny`
+`claimSponsoredPaylink(params, sponsor, { voucher: { withdraw }, withdraw })` runs `[account.authorize_intents, escrow.claim, token.withdraw, broadcaster.broadcast_l1_operation_2k, token.publish_da]` on the voucher rail with the escrow as the ClaimFPC user. That is five calls, which is `MAX_SPONSORED_CALLS`, so the batch is full. The burn settles into the plain withdrawal executor with the SIPA as the payload's recipient, and the broadcast is its release operation (see [Withdrawals](../bridge/withdrawals.md)). The recipient's account contributes the first call, authorizing both intents under one passkey signature: its address commits to that key, so it can sign before it is initialized and the batch needs no setup call. The rail's policy is open (a single `ByAny`
 entry), so no policy leaf changes. The claim's note is spent in the same transaction and oxide's
 collector squashes it as transient, so the TEE attests the escrow spend and the burn. `withdraw` may
 also ride a non-voucher claim, though a paylink signup always has a voucher because the account is
@@ -328,8 +324,9 @@ forwarded email link may redeem its ticket (the funds stay behind the zkJWT); on
 `batch mined → checkpoint proven → withdrawal finalized → SIPA holds 0.51 → relayer sweeps → registered → remainder claimed on L2`
 
 Provers are independent and prove what pays; the prover tip is the only lever for a partial-epoch
-proof, and without a taker the withdrawal waits for the epoch proof. The hosted processor finalizes
-and deducts the tips. The relayer deploys and sweeps the SIPA, `register` runs, `NamePortal.notify`
+proof, and without a taker the withdrawal waits for the epoch proof. Oxide's relayer releases the
+withdrawal from the broadcast the batch carried: the portal keeps the prover tip and its cut, and the
+executor pays the relayer tip and sends the rest to the SIPA. The relayer deploys and sweeps the SIPA, `register` runs, `NamePortal.notify`
 fires and the registered rail opens on the watch the wallet already runs. The remainder's L1→L2
 message settles a couple of L2 blocks later; until the wallet claims it the hidden deposit record
 sits at `pendingClaim`.
@@ -377,7 +374,7 @@ sits at `pendingClaim`.
   the actual note against the burn at the live cut on both legs before spending the ticket, and again
   before the burn.
 - **Cost per recipient.** One voucher use from the creator, 0.5 to the relayer, 0.1 to the
-  processor, 1 to a prover, the portal's cut twice, and 0.01 back. Our marginal cost is zero.
+  withdrawal's relayer, 1 to a prover, the portal's cut twice, and 0.01 back. Our marginal cost is zero.
 
 ## 8. Alternatives considered
 

@@ -392,7 +392,7 @@ vi.mock("../src/features/paylink/goldenTicketOffer", () => ({
   useGoldenTicketOffer: () => h.offer,
 }))
 // The real buildRetrySignDeps (below) fetches the registration env; stub it so the unit test needs
-// no L1. The tuple carries pool/sipaFactory/token/accountMetadataRegistry so the SIPA deriver
+// no L1. The tuple carries portal/sipaFactory/token/accountMetadataRegistry so the SIPA deriver
 // constructs offline.
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
@@ -410,7 +410,7 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   }),
   oxideEnvFor: vi.fn(async () => ({
     tuple: {
-      pool: "0x00000000000000000000000000000000000000e1",
+      portal: "0x00000000000000000000000000000000000000e1",
       token: "0x00000000000000000000000000000000000000e3",
       registry: "0x00000000000000000000000000000000000000e4",
       accountMetadataRegistry: "0x00000000000000000000000000000000000000e8",
@@ -4468,7 +4468,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(text).toContain("20 DAI")
       expect(text).toContain("Pizza dinner")
       expect(text).toContain("Tag priceWaived")
-      // The mocked portal cut (0.25) is paid on both legs: 0.5 sweep + 0.25 + 0.25 + 0.1 processor.
+      // The mocked portal cut (0.25) is paid on both legs: 0.5 sweep + 0.25 + 0.25 + 0.1 relayer.
       expect(text).toContain("Network fee1.1 DAI")
       expect(text).toContain("Proving fee1 DAI")
       expect(text).toContain("Returned after registration0.01 DAI")

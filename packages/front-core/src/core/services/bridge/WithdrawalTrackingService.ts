@@ -57,7 +57,6 @@ import type { Hex } from "viem"
 
 import { WithdrawalStorage } from "./WithdrawalStorage"
 import { swapEscrowTarget } from "./swapEscrowArgs"
-import { withdrawalAmounts } from "./withdrawalAmounts"
 import { withdrawalRecipients } from "./withdrawalRecipients"
 import type { WithdrawalDeployment, WithdrawalPhase, WithdrawalRecord } from "./types"
 import { logger } from "src/utils/logger"
@@ -510,7 +509,7 @@ export class WithdrawalTrackingService {
             l2TxHash,
             receipt.blockNumber,
             withdrawal.amount.toString(),
-            withdrawal.processorTip.toString(),
+            withdrawal.relayerTip.toString(),
           )
         }
       } catch (err) {
@@ -542,13 +541,7 @@ export class WithdrawalTrackingService {
       const spent = await reader.isSpent(withdrawalId)
       if (!spent) return
       // Best-effort explorer link — never blocks `done`, omitted when ambiguous.
-      const l1TxHash = await reader
-        .resolveL1TxHash(
-          withdrawalId,
-          withdrawalRecipients(record).release,
-          this.recipientAmount(record),
-        )
-        .catch(() => undefined)
+      const l1TxHash = await reader.resolveL1TxHash(withdrawalId).catch(() => undefined)
       const phase =
         withdrawalRecipients(record).viaEscrow && this.swapEscrowReader ? "swapping" : "done"
       const endTime =
@@ -630,18 +623,5 @@ export class WithdrawalTrackingService {
       phaseEnteredAt: this.now(),
       reorgEpoch: record.reorgEpoch,
     })
-  }
-
-  /**
-   * The amount `WithdrawFromAztec` carries, for the release-tx disambiguation. The portal emits the
-   * burn amount minus both tips minus its funding cut, and the reader matches on exact equality, so
-   * the gross burn never matches.
-   */
-  private recipientAmount(record: WithdrawalRecord): bigint {
-    try {
-      return withdrawalAmounts(record).netAtomic
-    } catch {
-      return 0n
-    }
   }
 }

@@ -2,7 +2,8 @@
 /**
  * Tops up the fee juice the resolver-service's SIPA broadcaster spends.
  *
- * The broadcaster pays every `broadcast_sipa` from the resolver's own L2 account — no FPC — and an
+ * The broadcaster pays every SIPA notify-and-broadcast tx from the resolver's own L2 account — no
+ * FPC — and an
  * empty balance stalls the whole deposit rail: the SIPA is discovered, never broadcast, never
  * swept, and the wallet's deposit sits pending forever. Upstream that balance comes from oxide's
  * resolver cutover; sandbox parity has no equivalent, so it comes from here.

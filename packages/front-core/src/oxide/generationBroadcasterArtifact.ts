@@ -1,4 +1,4 @@
-// Generation-aware SIPABroadcaster artifact.
+// Generation-aware Broadcaster artifact.
 //
 // The broadcaster's compiled artifact carries per-function verification keys,
 // and noir emits a different VK size per version (v4 4064 / v5 4576 fields).
@@ -6,18 +6,18 @@
 // fails registration into a v4 PXE with
 // `mega_vk_as_fields: wrong size expected 4064 got 4576`.
 //
-// The sdk barrel's getSipaBroadcasterArtifact bundles only the v5 artifact. On a
-// v4-canonical build the platform registers the v4 blob (registerGenerationArtifact);
-// here we pick it by canonical stack, else the v5 default.
+// The sdk barrel's getBroadcasterArtifact bundles only the v5 artifact. On a
+// v4-canonical build the platform registers the v4 blob (registerGenerationArtifact,
+// under "sipaBroadcaster"); here we pick it by canonical stack, else the v5 default.
 
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
-import { getSipaBroadcasterArtifact } from "@obsidion/sdk"
+import { getBroadcasterArtifact } from "@obsidion/sdk"
 import { canonicalGenerationStack, getRegisteredGenerationArtifact } from "src/core"
 
 let _cached: Promise<ContractArtifact> | null = null
 
-export function getGenerationSipaBroadcasterArtifact(): Promise<ContractArtifact> {
+export function getGenerationBroadcasterArtifact(): Promise<ContractArtifact> {
   _cached ??= (async () => {
     if (canonicalGenerationStack() === "v4") {
       const v4 = getRegisteredGenerationArtifact("v4", "sipaBroadcaster")
@@ -28,7 +28,7 @@ export function getGenerationSipaBroadcasterArtifact(): Promise<ContractArtifact
       }
       return loadContractArtifact(v4)
     }
-    return getSipaBroadcasterArtifact()
+    return getBroadcasterArtifact()
   })().catch((e) => {
     // Not cached: a v4 device that hasn't registered its blob yet may retry after boot completes.
     _cached = null

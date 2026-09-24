@@ -4,7 +4,7 @@ import {
   GOLDEN_TICKET_BRIDGE_REMAINDER,
   GOLDEN_TICKET_PROVER_TIP,
   goldenTicketQuote,
-  WITHDRAW_PROCESSOR_TIP,
+  WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
 import { REGISTRATION_SWEEP_FEE } from "@oxide/l1-contracts"
 
@@ -294,14 +294,14 @@ describe("loadConfig — golden ticket", () => {
       withdrawalCut: 0n,
       depositCut: 0n,
       bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
-      processorTip: WITHDRAW_PROCESSOR_TIP,
+      relayerTip: WITHDRAW_RELAYER_TIP,
       proverTip: GOLDEN_TICKET_PROVER_TIP,
     },
   ).burn
   expect(SLICE).toBe(
     REGISTRATION_SWEEP_FEE +
       GOLDEN_TICKET_BRIDGE_REMAINDER +
-      WITHDRAW_PROCESSOR_TIP +
+      WITHDRAW_RELAYER_TIP +
       GOLDEN_TICKET_PROVER_TIP,
   )
 

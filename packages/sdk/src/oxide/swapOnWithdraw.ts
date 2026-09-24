@@ -1,5 +1,3 @@
-import type { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
-import { EthAddress } from "@aztec/foundation/eth-address"
 import {
   OxidePortalAbi,
   SwapEscrowAbi,
@@ -9,14 +7,8 @@ import {
   predictSwapEscrowAddressLocally,
   type SwapEscrowArgs,
 } from "@oxide/l1-contracts"
-import {
-  type BroadcastL1Operation,
-  L1OperationCondition,
-} from "@oxide/oxide-lib/l1_operation_calldata.js"
-import { broadcastL1Operation } from "@oxide/oxide-client/broadcaster_calls.js"
 import { encodeFunctionData, multicall3Abi } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
-import type { SIPABroadcasterContract } from "@obsidion/contracts"
 import type { SwapOnWithdrawOutput } from "@obsidion/core/types"
 import { MULTICALL3_ADDRESS } from "../services/sipaClaim.js"
 
@@ -26,17 +18,10 @@ export { SWAP_ON_WITHDRAW_OUTPUTS } from "@obsidion/core/constants"
 export type { SwapOnWithdrawOutput } from "@obsidion/core/types"
 
 /**
- * The two halves of oxide's swap-on-withdraw, planned client-side: the withdrawal burns to a
- * counterfactual `SwapEscrow` whose CREATE2 address commits to `(route, recipient, recoveryAddress,
- * relayerTip, nonce)`, and a SIPABroadcaster L1-operation broadcast tells relayers to deploy that escrow and
- * run the swap once the withdrawal lands on L1.
- *
- * Port of oxide-client's `buildSwapOnWithdraw` over the wallet's own SIPABroadcaster binding —
- * the vendored original imports `@oxide/noir-contracts.js`, which the wallet build excludes
- * (see `scripts/build-oxide-tee.mjs`). Like the original, both halves ride ONE L2 tx: the
- * broadcast joins the sponsored burn batch as a TEE-unsigned call — `[authorize_intents,
- * withdraw, broadcast, publish_da]` fills `MAX_SPONSORED_CALLS` exactly (see `withdrawGateway`
- * in web-wallet).
+ * A swap-on-withdraw, planned before the burn: the withdrawal pays a counterfactual `SwapEscrow`
+ * whose CREATE2 address commits to `(route, recipient, recoveryAddress, relayerTip, nonce)`. The
+ * burn and the broadcast that tells relayers to run the swap are built from `escrowArgs` by
+ * `planWithdrawal`, through oxide-client's `buildSwapOnWithdraw`, and ride one L2 tx.
  */
 export interface SwapOnWithdrawPlan {
   /** The counterfactual escrow the withdrawal must burn to. */
@@ -66,9 +51,10 @@ export function swapOutputForRoute(route: number): SwapOnWithdrawOutput | undefi
   )
 }
 
-/** Everything the portal and the escrow take out of a burn before the swap runs. */
+/** Everything the portal, the executor and the escrow take out of a burn before the swap runs. */
 export interface SwapDeductions {
-  processorTip: bigint
+  /** The relayer tip the plain withdrawal executor pays out of the burn. */
+  withdrawalRelayerTip: bigint
   proverTip: bigint
   /**
    * `OxidePortal.FPC_FUNDING_CUT` — skimmed to `FPC_FUNDER` on release, so the escrow never sees
@@ -81,15 +67,15 @@ export interface SwapDeductions {
 }
 
 /**
- * What the escrow actually swaps: the burn minus every deduction ahead of it. The portal pays the
- * tips and the FPC cut out of the burned amount, then the escrow holds back its relayer tip, so
- * this — not the typed amount — is the quote's exact input and the amount the route must be able
- * to fill.
+ * What the escrow actually swaps: the burn minus every deduction ahead of it. The portal takes the
+ * prover tip and the FPC cut, the executor pays the withdrawal relayer tip, then the escrow holds
+ * back its own relayer tip, so this — not the typed amount — is the quote's exact input and the
+ * amount the route must be able to fill.
  */
 export function swapInputAmount(amount: bigint, deductions: SwapDeductions): bigint {
   return (
     amount -
-    deductions.processorTip -
+    deductions.withdrawalRelayerTip -
     deductions.proverTip -
     deductions.fpcFundingCut -
     deductions.relayerTip
@@ -108,7 +94,7 @@ export function planSwapOnWithdraw(args: {
   recoveryAddress: Address
   /** The gross burn amount, raw token units. */
   amount: bigint
-  processorTip: bigint
+  withdrawalRelayerTip: bigint
   proverTip: bigint
   fpcFundingCut: bigint
   /** DAI the escrow pays whoever completes the swap. */
@@ -124,8 +110,8 @@ export function planSwapOnWithdraw(args: {
   const swapInput = swapInputAmount(args.amount, args)
   if (swapInput <= 0n) {
     throw new Error(
-      `planSwapOnWithdraw: nothing left to swap — amount ${args.amount} minus processorTip ` +
-        `${args.processorTip}, proverTip ${args.proverTip}, fpcFundingCut ${args.fpcFundingCut} ` +
+      `planSwapOnWithdraw: nothing left to swap — amount ${args.amount} minus withdrawalRelayerTip ` +
+        `${args.withdrawalRelayerTip}, proverTip ${args.proverTip}, fpcFundingCut ${args.fpcFundingCut} ` +
         `and relayerTip ${args.relayerTip} leaves ${swapInput}`,
     )
   }
@@ -215,34 +201,4 @@ export async function readFpcFundingCut(
     abi: OxidePortalAbi,
     functionName: "FPC_FUNDING_CUT",
   })) as bigint
-}
-
-/**
- * The L1-operation broadcast completing a swap plan: `SwapEscrowFactory` is the target, the
- * withdrawn token is the relayer's payout, the escrow `deployAndExecute` calldata is the payload,
- * executable once the escrow has a token balance. The encoder
- * owns the tier→method mapping; dispatching on `tier.method` is the same call oxide-client's
- * `broadcastL1Operation` makes.
- */
-export function swapBroadcastCall(
-  broadcaster: SIPABroadcasterContract,
-  plan: Pick<SwapOnWithdrawPlan, "deployCalldata" | "escrow">,
-  addresses: { swapEscrowFactory: Address; dai: Address },
-): ContractFunctionInteraction {
-  return broadcastL1Operation(broadcaster, swapL1Operation(plan, addresses))
-}
-
-export function swapL1Operation(
-  plan: Pick<SwapOnWithdrawPlan, "deployCalldata" | "escrow">,
-  addresses: { swapEscrowFactory: Address; dai: Address },
-): BroadcastL1Operation {
-  return {
-    target: EthAddress.fromString(addresses.swapEscrowFactory),
-    payoutToken: EthAddress.fromString(addresses.dai),
-    calldata: Buffer.from(plan.deployCalldata.slice(2), "hex"),
-    condition: L1OperationCondition.balance(
-      EthAddress.fromString(addresses.dai),
-      EthAddress.fromString(plan.escrow),
-    ),
-  }
 }

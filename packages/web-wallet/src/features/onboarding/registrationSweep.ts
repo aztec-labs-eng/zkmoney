@@ -88,7 +88,7 @@ export async function assertScreened(
 export interface ManualRegistrationSweepOptions {
   /** Recovered account keys — the caller runs the passkey assertion so the prompt has UI context. */
   keys: Pick<OnboardingKeys, "secretKey" | "account">
-  /** Bridge mode: the address the pool tip is paid to. */
+  /** Bridge mode: the address the deposit fee is paid to. */
   destination?: Address
   /** Injected-wallet mode: pins the submitting account. */
   from?: Hex

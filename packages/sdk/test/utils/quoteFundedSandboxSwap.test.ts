@@ -10,7 +10,7 @@ import {
 import { quoteFundedSandboxSwap } from "./quoteFundedSandboxSwap.js"
 
 const DAI = 10n ** 18n
-const deductions = { processorTip: DAI / 10n, proverTip: 0n, fpcFundingCut: 0n }
+const deductions = { withdrawalRelayerTip: DAI / 10n, proverTip: 0n, fpcFundingCut: 0n }
 const args: SwapSimulationArgs = {
   output: "USDC",
   amount: 20n * DAI,
@@ -60,7 +60,7 @@ describe("quoteFundedSandboxSwap", () => {
 
     const result = await quoteFundedSandboxSwap(fakeSimulator(simulate), args)
 
-    const fundedAmount = deductions.processorTip + convergedTip + 20n * DAI
+    const fundedAmount = deductions.withdrawalRelayerTip + convergedTip + 20n * DAI
     expect(result).toEqual({ amount: fundedAmount, quote: quote(convergedTip) })
     expect(simulate).toHaveBeenNthCalledWith(
       3,

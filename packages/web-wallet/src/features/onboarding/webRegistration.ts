@@ -199,7 +199,7 @@ export async function buildWebDetectionDeps(
       registrationImplementation: await registrationSipaImplementation(
         publicClient,
         requireTupleField(tuple, "sipaFactory") as `0x${string}`,
-        requireTupleField(tuple, "pool") as `0x${string}`,
+        requireTupleField(tuple, "portal") as `0x${string}`,
       ),
       registry: requireTupleField(tuple, "registry") as `0x${string}`,
       portal: requireTupleField(tuple, "portal") as `0x${string}`,

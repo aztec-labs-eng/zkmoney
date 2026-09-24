@@ -1,15 +1,8 @@
 import { expect } from "vitest"
-import { EthAddress } from "@aztec/foundation/eth-address"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
-import { deployL1Contract } from "@aztec/ethereum/deploy-l1-contract"
 import { foundry } from "viem/chains"
 import { type Address, type Hex } from "viem"
-import {
-  deployWithdrawalSubsidyManager,
-  MockV3AggregatorAbi,
-  MockV3AggregatorBytecode,
-  TestERC20Abi,
-} from "@oxide/l1-contracts"
+import { TestERC20Abi } from "@oxide/l1-contracts"
 import { L1_RPC_URL } from "@obsidion/core/constants"
 import {
   buildWithdrawFinalizationCall,
@@ -18,7 +11,7 @@ import {
 import { sendEmptyTx } from "../../src/utils/helper.js"
 import { type OxideTokenSandbox } from "./oxideTokenSandbox.js"
 
-/** Exercise the production finalization builder and real Pool; assert actual ERC20 delivery. */
+/** Exercise the production finalization builder against the real portal; assert actual ERC20 delivery. */
 export async function finalizePaylinkWithdrawal(
   sandbox: OxideTokenSandbox,
   burnTxHash: Hex,
@@ -31,16 +24,9 @@ export async function finalizePaylinkWithdrawal(
     sandbox.oxideStack.relayerPrivateKey,
     foundry,
   )
-  const feed = await deployL1Contract(client, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
-    8,
-    3000n * 10n ** 8n,
-  ])
-  const manager = await deployWithdrawalSubsidyManager(
-    client,
-    EthAddress.fromString(client.account.address),
-    EthAddress.fromString(deployment.tokenPortal),
-    feed.address,
-  )
+  const executor = sandbox.withdrawal.tuple?.plainWithdrawalExecutor
+  if (!executor)
+    throw new Error("The sandbox withdrawal deployment has no plain withdrawal executor")
   const balance = () =>
     publicClient.readContract({
       address: deployment.testToken,
@@ -61,11 +47,10 @@ export async function finalizePaylinkWithdrawal(
             rollupVersion: sandbox.rollupVersion,
             l1ChainId: 31337n,
           },
-          pool: deployment.pool,
-          withdrawalSubsidyManager: manager.toString(),
+          plainWithdrawalExecutor: executor as Hex,
           l1: publicClient,
         },
-        { burnTxHash },
+        { burnTxHash, tipRecipient: client.account.address },
       )
       const hash = await client.sendTransaction({ to: call.to, data: call.data })
       const receipt = await publicClient.waitForTransactionReceipt({ hash })

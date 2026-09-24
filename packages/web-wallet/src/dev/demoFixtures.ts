@@ -19,7 +19,7 @@ import type {
   Transaction,
   WithdrawalRecord,
 } from "@obsidion/front-core"
-import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { getAddress, parseUnits, type Address, type Hash, type Hex } from "viem"
 import { STUCK_SWEEP_MS } from "../features/deposit/sipaRecovery"
@@ -64,10 +64,11 @@ export const DEMO_OXIDE_TUPLE: OxideEnvTuple = {
   // The self-sweep binds its CREATE2 args and its deploy call to the factory.
   sipaFactory: "0x5117a0000000000000000000000000000000fac7",
   sipaResolver: "0x8e50100000000000000000000000000000005e12",
-  pool: "0x9001000000000000000000000000000000000001",
   registry: "0x1e61000000000000000000000000000000015ada",
-  subsidyManager: "0x5ab500000000000000000000000000000000d1da",
-  withdrawalSubsidyManager: "0x5ab500000000000000000000000000000000d1db",
+  depositSubsidy: "0x5ab500000000000000000000000000000000d1da",
+  withdrawalSubsidy: "0x5ab500000000000000000000000000000000d1db",
+  // Every burn settles into it; the withdrawal rails resolve only when it is present.
+  plainWithdrawalExecutor: "0xe8ec000000000000000000000000000000000e8c",
 }
 
 const MINUTE = 60_000
@@ -490,7 +491,7 @@ export function demoTransactions(now: number): Transaction[] {
 }
 
 /**
- * One record per phase. Every record carries `rawAmount`, `processorTip` and `fpcFundingCut`,
+ * One record per phase. Every record carries `rawAmount`, `relayerTip` and `fpcFundingCut`,
  * written at the seed because all three are fixed when the burn is built; post-mine records add
  * `l2TxHash` and `blockNumber`, which `markMined` writes with them. `withdrawalId` joins them from
  * `awaiting_proven` on: the tracker derives it at the top of a tick and cannot advance a record
@@ -500,9 +501,9 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
   const base = {
     tokenSymbol: WALLET_TOKEN_SYMBOL,
     recipientProvenance: "saved-recipient" as const,
-    // The portal pays the tip out of the burn and skims the cut from what is left, so the fee row
-    // renders on every record.
-    processorTip: WITHDRAW_PROCESSOR_TIP.toString(),
+    // The portal skims the cut from the burn and the executor pays the tip out of the rest, so the
+    // fee row renders on every record.
+    relayerTip: WITHDRAW_RELAYER_TIP.toString(),
     fpcFundingCut: DEMO_CUT,
   }
   return [

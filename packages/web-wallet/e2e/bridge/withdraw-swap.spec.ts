@@ -38,7 +38,7 @@ const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../b
 // sweep's own cut is carved out of, and less the portal's funding cut, zero in the sandbox — ≈$10.
 // `webwallet.pendingDeposits` is redeemed by the paylink rail only, so a parked portal deposit would
 // never reach a withdrawal.
-// 10 plus the processor tip does not fit that balance, so enabling this spec needs a funding step
+// 10 plus the relayer tip does not fit that balance, so enabling this spec needs a funding step
 // like the one in `withdraw.spec.ts` first.
 const WITHDRAW_AMOUNT = "10"
 // The second deterministic Anvil account is a valid, distinct L1 withdrawal recipient.
@@ -118,7 +118,7 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   await expect(amountDialog.locator('[data-quote-state="ready"]')).toBeVisible({ timeout: 60_000 })
   await expect(amountDialog.locator('[data-quote-state="ready"]')).toContainText("USDC")
 
-  // The registration change is credited by note discovery after onboarding settles, so the
+  // The registration change is credited by event discovery after onboarding settles, so the
   // overspend gate can still be up when the amount goes in; under --no-ticker (CI) the credit only
   // ripens with mined L2 blocks, so drive between checks.
   const withdrawMoney = amountDialog.getByRole("button", { name: "Withdraw funds" })

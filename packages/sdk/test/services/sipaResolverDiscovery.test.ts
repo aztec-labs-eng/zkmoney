@@ -23,14 +23,19 @@ const OWNER_LIVE = "0xf902DF6c3d057230ac8c2FbD7a86aD03AFf2F871"
 const OWNER_STALE = "0x1111111111111111111111111111111111111111"
 const L2_LIVE = "0x2589c51355cabd0722def6dabd818a309c4a8fc2d4cbc3ce2bf2eaaf59318456"
 const L2_STALE = "0x1e3946ea94b923f81e234eae1f8428873771588422e4f1002e6cea39162a04db"
-const POOL_LIVE = "0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF"
-const POOL_STALE = "0xe49aBA0d10B72b11bd39a2E204f4d3aA9C466f78"
+const PORTAL_LIVE = "0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF"
+const PORTAL_STALE = "0xe49aBA0d10B72b11bd39a2E204f4d3aA9C466f78"
 const ZERO = "0x0000000000000000000000000000000000000000"
 
 /** resolverOperators(owner) tuple as the AccountMetadataRegistry ABI returns it (positional). */
 const RECORDS: Record<string, [unknown, string, string, string]> = {
-  [OWNER_LIVE]: [{ x: 1n, y: 2n }, L2_LIVE, "https://gw.live/{sender}/{data}.json", POOL_LIVE],
-  [OWNER_STALE]: [{ x: 3n, y: 4n }, L2_STALE, "https://gw.stale/{sender}/{data}.json", POOL_STALE],
+  [OWNER_LIVE]: [{ x: 1n, y: 2n }, L2_LIVE, "https://gw.live/{sender}/{data}.json", PORTAL_LIVE],
+  [OWNER_STALE]: [
+    { x: 3n, y: 4n },
+    L2_STALE,
+    "https://gw.stale/{sender}/{data}.json",
+    PORTAL_STALE,
+  ],
 }
 
 /** What a rate-limited RPC enforces: a numeric window, capped, with no earliest/latest strings. */
@@ -54,7 +59,11 @@ function assertServedRange(args: { fromBlock?: unknown; toBlock?: unknown }): vo
 function stubClient(owners: string[], head = 11_670_012n): PublicClient {
   return {
     getBlockNumber: async () => head,
-    getContractEvents: async (args: { eventName: string; fromBlock?: unknown; toBlock?: unknown }) => {
+    getContractEvents: async (args: {
+      eventName: string
+      fromBlock?: unknown
+      toBlock?: unknown
+    }) => {
       if (args.eventName !== "ResolverOperatorUpdated") {
         throw new Error(`unexpected event scan: ${args.eventName}`)
       }
@@ -84,7 +93,7 @@ describe("fetchSipaResolverOperators", () => {
       owner: OWNER_LIVE,
       l2Address: L2_LIVE,
       url: "https://gw.live/{sender}/{data}.json",
-      oxidePortal: POOL_LIVE,
+      oxidePortal: PORTAL_LIVE,
       // The self-resolve ECDH counterparty; the FPC pins these limbs in its config.
       resolverPublicKey: { x: 1n, y: 2n },
     })
@@ -133,31 +142,31 @@ describe("selectManifestResolverOperator", () => {
       owner: OWNER_STALE,
       l2Address: L2_STALE,
       url: "https://gw.stale/{sender}/{data}.json",
-      oxidePortal: POOL_STALE,
+      oxidePortal: PORTAL_STALE,
     },
     {
       owner: OWNER_LIVE,
       l2Address: L2_LIVE,
       url: "https://gw.live/{sender}/{data}.json",
-      oxidePortal: POOL_LIVE,
+      oxidePortal: PORTAL_LIVE,
     },
   ] as SipaResolverOperatorRecord[]
 
-  it("picks the record matching the manifest pool, skipping stale ones", () => {
-    const chosen = selectManifestResolverOperator(records, { pool: POOL_LIVE })
+  it("picks the record matching the manifest portal, skipping stale ones", () => {
+    const chosen = selectManifestResolverOperator(records, { portal: PORTAL_LIVE })
     expect(chosen.owner).toBe(OWNER_LIVE)
     expect(chosen.l2Address).toBe(L2_LIVE)
   })
 
   it("matches case-insensitively (manifest vs checksummed record casing)", () => {
-    const chosen = selectManifestResolverOperator(records, { pool: POOL_LIVE.toLowerCase() })
+    const chosen = selectManifestResolverOperator(records, { portal: PORTAL_LIVE.toLowerCase() })
     expect(chosen.owner).toBe(OWNER_LIVE)
   })
 
   it("throws when no record matches the live deployment", () => {
     expect(() =>
       selectManifestResolverOperator(records, {
-        pool: "0x9999999999999999999999999999999999999999",
+        portal: "0x9999999999999999999999999999999999999999",
       }),
     ).toThrow(/no resolver-operator record matches/)
   })
@@ -165,12 +174,12 @@ describe("selectManifestResolverOperator", () => {
   it("also matches the gateway URL when the manifest carries one", () => {
     expect(() =>
       selectManifestResolverOperator(records, {
-        pool: POOL_LIVE,
+        portal: PORTAL_LIVE,
         resolverGatewayUrl: "https://gw.other/{sender}/{data}.json",
       }),
     ).toThrow(/no resolver-operator record matches/)
     const chosen = selectManifestResolverOperator(records, {
-      pool: POOL_LIVE,
+      portal: PORTAL_LIVE,
       resolverGatewayUrl: "https://gw.live/{sender}/{data}.json",
     })
     expect(chosen.owner).toBe(OWNER_LIVE)
@@ -181,16 +190,16 @@ describe("selectManifestResolverOperator", () => {
       owner: "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0",
       l2Address: L2_STALE,
       url: "https://gw.live/{sender}/{data}.json",
-      oxidePortal: POOL_LIVE,
+      oxidePortal: PORTAL_LIVE,
     } as SipaResolverOperatorRecord
     const chosen = selectManifestResolverOperator([squatter, ...records], {
-      pool: POOL_LIVE,
+      portal: PORTAL_LIVE,
       preferredOwner: OWNER_LIVE.toLowerCase(),
     })
     expect(chosen.owner).toBe(OWNER_LIVE)
     // without the preference, ordering would have picked the squatter
     const unpreferred = selectManifestResolverOperator([squatter, ...records], {
-      pool: POOL_LIVE,
+      portal: PORTAL_LIVE,
     })
     expect(unpreferred.owner).toBe(squatter.owner)
   })
@@ -202,20 +211,20 @@ describe("selectManifestResolverOperator — failOnAmbiguousMatch (mainnet fail-
       owner: OWNER_LIVE,
       l2Address: L2_LIVE,
       url: "https://gw.live/{sender}/{data}.json",
-      oxidePortal: POOL_LIVE,
+      oxidePortal: PORTAL_LIVE,
     },
     {
       owner: "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0",
       l2Address: L2_STALE,
       url: "https://gw.live/{sender}/{data}.json",
-      oxidePortal: POOL_LIVE,
+      oxidePortal: PORTAL_LIVE,
     },
   ] as SipaResolverOperatorRecord[]
 
   it("fails closed on multiple manifest-matching candidates with no preferred owner", () => {
     expect(() =>
       selectManifestResolverOperator(twoMatching, {
-        pool: POOL_LIVE,
+        portal: PORTAL_LIVE,
         failOnAmbiguousMatch: true,
       }),
     ).toThrow(/anti-squatter fail-closed/)
@@ -223,7 +232,7 @@ describe("selectManifestResolverOperator — failOnAmbiguousMatch (mainnet fail-
 
   it("returns the sole candidate under failOnAmbiguousMatch when unambiguous", () => {
     const chosen = selectManifestResolverOperator([twoMatching[0]!], {
-      pool: POOL_LIVE,
+      portal: PORTAL_LIVE,
       failOnAmbiguousMatch: true,
     })
     expect(chosen.owner).toBe(OWNER_LIVE)
@@ -231,7 +240,7 @@ describe("selectManifestResolverOperator — failOnAmbiguousMatch (mainnet fail-
 
   it("still honors a matching preferred owner even with failOnAmbiguousMatch set", () => {
     const chosen = selectManifestResolverOperator(twoMatching, {
-      pool: POOL_LIVE,
+      portal: PORTAL_LIVE,
       preferredOwner: OWNER_LIVE,
       failOnAmbiguousMatch: true,
     })
@@ -240,7 +249,7 @@ describe("selectManifestResolverOperator — failOnAmbiguousMatch (mainnet fail-
 
   it("first-matches (no throw) when failOnAmbiguousMatch is off — testnet behavior", () => {
     const chosen = selectManifestResolverOperator(twoMatching, {
-      pool: POOL_LIVE,
+      portal: PORTAL_LIVE,
     })
     expect(chosen.owner).toBe(OWNER_LIVE)
   })
@@ -250,7 +259,7 @@ describe.runIf(process.env.LIVE_OXIDE === "1")("live dev.json resolver-operator 
   it("selects the Labs operator record consistent with the live manifest", async () => {
     const manifest = await (await fetch(LIVE_MANIFEST_URL)).json()
     const { tuple } = extractPinnedOxideEnvTuple(manifest, { portal: LIVE_PORTAL })
-    if (!tuple.accountMetadataRegistry || !tuple.pool) {
+    if (!tuple.accountMetadataRegistry) {
       throw new Error("live dev.json lacks the SIPA surface")
     }
 
@@ -265,7 +274,7 @@ describe.runIf(process.env.LIVE_OXIDE === "1")("live dev.json resolver-operator 
       tuple.accountMetadataRegistry as never,
       { fromBlock, toBlock: head },
     )
-    const chosen = selectManifestResolverOperator(records, { pool: tuple.pool })
+    const chosen = selectManifestResolverOperator(records, { portal: tuple.portal })
     // The operator's L2 broadcast account — the registerSender target.
     expect(chosen.l2Address).toBe(L2_LIVE)
     expect(chosen.url).toBe(tuple.resolverGatewayUrl)

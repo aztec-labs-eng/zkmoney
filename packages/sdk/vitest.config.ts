@@ -27,7 +27,6 @@ export default defineConfig({
       "scripts/computeBridgeAddress.test.ts", // reads an artifact file that no longer exists
       "scripts/getArtifactHashByArtifact.test.ts", // same
       "scripts/getContractClass.test.ts", // "Contract not found"
-      "test/oxide/swapOnWithdraw.test.ts", // tier-dispatch assertion fails
       "test/utils/customizableFetchInterceptorExample.test.ts", // log-capture assertion fails
     ],
     setupFiles: ["test/setup/noNetwork.ts"],

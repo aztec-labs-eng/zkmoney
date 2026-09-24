@@ -29,7 +29,7 @@ const plan = planSwapOnWithdraw({
   l1Recipient: RECIPIENT,
   recoveryAddress: RECOVERY,
   amount: 100n * 10n ** 18n,
-  processorTip: 0n,
+  withdrawalRelayerTip: 0n,
   proverTip: 0n,
   fpcFundingCut: 0n,
   relayerTip: TIP,
@@ -170,6 +170,20 @@ describe("rebuildWithdrawals", () => {
       escrow: plan.escrow,
       args: plan.escrowArgs,
     })
+  })
+
+  it("skips a burn whose meta names no L1 address", async () => {
+    const store = await newStore()
+    const NO_RECIPIENT_TX = `0x${"44".repeat(32)}` as Hash
+    const source = makeSource([
+      { txHash: NO_RECIPIENT_TX, blockNumber: 15, amount: 10n ** 18n },
+      EVENTS[1]!,
+    ])
+
+    const rebuilt = await rebuildWithdrawals({ source, store, tokenSymbol: "DAI" })
+
+    expect(rebuilt.map((r) => r.l2TxHash)).toEqual([DIRECT_TX])
+    expect(store.getByL2TxHash(NO_RECIPIENT_TX)).toBeNull()
   })
 
   it("stamps the fallback time on a burn whose block cannot be read, and creates nothing twice", async () => {

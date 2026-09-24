@@ -157,10 +157,9 @@ export interface OxideEnvTuple {
   paymaster?: string
   entryPoint?: string
   ensDomain?: string
-  /** SIPA stealth-deposit surface; `pool`, `subsidyManager`, `l2SipaBroadcaster` roll per deployment. */
+  /** SIPA stealth-deposit surface; the implementations, `depositSubsidy` and `l2Broadcaster` roll per deployment. */
   sipaFactory?: string
   sipaRecoveryProtocol?: "legacy-eoa" | "account"
-  withdrawalProtocol?: "legacy" | "l1-operation"
   /** The latest CCIP resolution module (`NameRegistry.resolver`) — the `resolve` target. */
   sipaResolver?: string
   /** The blessed RegistrationController — the payment-policy contract holding the registration
@@ -173,11 +172,10 @@ export interface OxideEnvTuple {
   namePortal?: string
   resolverProofVerifier?: string
   resolverGatewayUrl?: string
-  pool?: string
   /**
    * The generation's blessed SIPA implementations, one per intent family. Deployment-coupled
    * (`current` only), and the word every SIPA address commits to: each bakes in this generation's
-   * pool and its own `depositFee()`, which is why a registration sweep prices higher than a plain
+   * portal and its own `depositFee()`, which is why a registration sweep prices higher than a plain
    * deposit's. `SIPAFactory` keeps only one forward pointer per rollup version, and every
    * generation deployed against that version overwrites it, so a retired generation's SIPAs are
    * derivable from these alone. Absent on generations that predate version-scoped implementations —
@@ -185,9 +183,15 @@ export interface OxideEnvTuple {
    */
   depositSIPAImplementation?: string
   registrationSIPAImplementation?: string
-  subsidyManager?: string
-  withdrawalSubsidyManager?: string
-  l2SipaBroadcaster?: string
+  depositSubsidy?: string
+  /** Pays a relayer that finalizes a withdrawal or refund through the plain withdrawal executor. */
+  withdrawalSubsidy?: string
+  proverSubsidy?: string
+  /** L1 executor every wallet withdrawal settles into; it pays the relayer tip and forwards the rest to the
+   *  recipient named in the user payload. */
+  plainWithdrawalExecutor?: string
+  /** L2 Broadcaster the wallet broadcasts L1 operations through. */
+  l2Broadcaster?: string
   frozenNotesRefundVerifier?: string
   frozenDepositRefundVerifier?: string
   unprocessedDepositRefundVerifier?: string

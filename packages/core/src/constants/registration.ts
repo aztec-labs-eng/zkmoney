@@ -33,7 +33,7 @@ export const REGISTRATION_ASK_DEPOSIT_TOTAL: Record<RegistrationKind, bigint> = 
  * portal's `FPC_FUNDING_CUT` `C`:
  *
  * - `RegistrationController._checkPayment` requires `D >= M + F`
- * - `Pool.relayedDeposit` requires `D > F`, the sweep fee being carved out of `F`
+ * - the SIPA sweep requires `D > F`, the sweep fee being carved out of `F`
  * - `OxidePortal.deposit` requires `D - F > C`
  *
  * So a deposit is accepted exactly when it reaches `F + max(M, C + 1)`.
@@ -46,12 +46,12 @@ export function registrationFloor(schedule: RegistrationSchedule, fpcFundingCut:
 /**
  * The deductions a golden-ticket registration pays beyond its schedule. The link's note is burned
  * to L1 through the registration SIPA, and Oxide takes a portal cut on that withdrawal and a
- * second one on the return deposit; the tips pay the withdrawal's processor and prover.
+ * second one on the return deposit; the tips pay the withdrawal's relayer and prover.
  */
 export interface GoldenTicketDeductions {
   withdrawalCut: bigint
   depositCut: bigint
-  processorTip: bigint
+  relayerTip: bigint
   proverTip: bigint
   bridgeRemainder: bigint
 }
@@ -81,7 +81,7 @@ export function goldenTicketQuote(
   const sipaTarget = floor > withRemainder ? floor : withRemainder
   return {
     sipaTarget,
-    burn: sipaTarget + deductions.withdrawalCut + deductions.processorTip + deductions.proverTip,
+    burn: sipaTarget + deductions.withdrawalCut + deductions.relayerTip + deductions.proverTip,
     returned: sipaTarget - schedule.fee - deductions.depositCut,
   }
 }

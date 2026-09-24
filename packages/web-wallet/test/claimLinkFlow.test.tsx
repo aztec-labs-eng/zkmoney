@@ -31,7 +31,7 @@ vi.mock("@obsidion/front-core", async () => {
     GOLDEN_TICKET_BRIDGE_REMAINDER,
     GOLDEN_TICKET_PROVER_TIP,
     goldenTicketQuote,
-    WITHDRAW_PROCESSOR_TIP,
+    WITHDRAW_RELAYER_TIP,
   } = await import("@obsidion/core/constants")
   const goldenTicketBurn = (
     schedule: { fee: bigint; min: bigint },
@@ -39,7 +39,7 @@ vi.mock("@obsidion/front-core", async () => {
   ) =>
     goldenTicketQuote(schedule, {
       ...cuts,
-      processorTip: WITHDRAW_PROCESSOR_TIP,
+      relayerTip: WITHDRAW_RELAYER_TIP,
       proverTip: GOLDEN_TICKET_PROVER_TIP,
       bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
     })
@@ -66,10 +66,7 @@ vi.mock("@obsidion/front-core", async () => {
     formatDateLabel: () => "Today",
     formatTimeLabel: () => "14:32",
     TxInFlightError: class TxInFlightError extends Error {
-      constructor(
-        readonly txHash: string,
-        cause?: unknown,
-      ) {
+      constructor(readonly txHash: string, cause?: unknown) {
         super(cause instanceof Error ? cause.message : String(cause))
       }
     },
@@ -671,7 +668,7 @@ describe("useClaimLinkFlow", () => {
       expect(container.querySelector('[data-testid="claim-review"]')).not.toBeNull()
       expect(container.textContent).toContain("Pizza dinner")
       // 20 - (0.5 fee + 10 wei return-deposit cut + 0.01 remainder + 10 wei withdrawal cut + 0.1
-      // processor + 1 prover)
+      // relayer + 1 prover)
       expect(container.textContent).toContain(`receive ${18_390_000_000_000_000_000n - 20n}`)
       expect(container.textContent).not.toContain("Accept to receive funds")
 

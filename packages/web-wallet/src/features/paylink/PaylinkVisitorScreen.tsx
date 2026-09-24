@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { currentFpcFundingCut } from "../fees/fpcFundingCut"
 import { fireEvent } from "../../lib/analytics"
@@ -49,7 +49,7 @@ export function PaylinkVisitorScreen({
   // account (the three-step signup), or an ordinary signup with the link claimed on Home after. A
   // read that failed decides neither, so the choice retries it instead.
   const { offer, failed: offerFailed, retry: retryOffer } = useGoldenTicketOffer()
-  // An external claim pays the processor tip and the portal's cut. The figure waits on the cut.
+  // An external claim pays the relayer tip and the portal's cut. The figure waits on the cut.
   const [feeDisplay, setFeeDisplay] = useState<string>()
 
   useEffect(() => {
@@ -57,7 +57,7 @@ export function PaylinkVisitorScreen({
     void currentFpcFundingCut()
       .then((cut) => {
         if (live)
-          setFeeDisplay(usdFigure(formatUnits(WITHDRAW_PROCESSOR_TIP + cut, DEFAULT_DECIMALS)))
+          setFeeDisplay(usdFigure(formatUnits(WITHDRAW_RELAYER_TIP + cut, DEFAULT_DECIMALS)))
       })
       .catch(() => {})
     return () => {

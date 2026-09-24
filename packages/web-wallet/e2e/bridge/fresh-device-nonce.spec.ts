@@ -21,7 +21,7 @@ import {
 /**
  * Self-resolved deposit addresses take per-day nonce slots counting down from the top of the nonce
  * space, and a device with no local counter reads its floor off the chain: the wallet's own
- * broadcast SIPA notes. So a second device must never re-derive an address the first one already
+ * `SIPA` events. So a second device must never re-derive an address the first one already
  * broadcast today.
  *
  * "Second device" here is the same passkey with every byte of origin storage wiped (localStorage,

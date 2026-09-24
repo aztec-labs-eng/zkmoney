@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
 import type { Hex } from "viem"
 import { parseUnits } from "viem"
-import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 
 vi.mock("../src/config/env", async (importOriginal) => ({
@@ -47,7 +47,7 @@ declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 
-const TIP = WITHDRAW_PROCESSOR_TIP.toString()
+const TIP = WITHDRAW_RELAYER_TIP.toString()
 // The portal's cut: the other half of every withdrawal's fee.
 const CUT = parseUnits("0.25", 18).toString()
 
@@ -57,7 +57,7 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
   recipientProvenance: "saved-recipient",
   amount: "120",
   rawAmount: parseUnits("120", 18).toString(),
-  processorTip: TIP,
+  relayerTip: TIP,
   fpcFundingCut: CUT,
   tokenSymbol: "DAI",
   phase: "done",
@@ -129,7 +129,7 @@ describe("WithdrawalDetailModal amount breakdown", () => {
   })
 
   it("shows no breakdown for a record written without the fee", async () => {
-    await show(record({ processorTip: undefined }))
+    await show(record({ relayerTip: undefined }))
 
     expect(labels()).not.toContain("Fee")
     expect(labels()).not.toContain("Recipient receives")

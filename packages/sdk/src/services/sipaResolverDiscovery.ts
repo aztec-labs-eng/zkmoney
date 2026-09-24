@@ -41,7 +41,7 @@ export interface SipaResolverOperatorRecord {
  * `range` is required and has no default: selection here is an anti-squatter decision, and a window
  * that hides the legitimate operator while showing a recent impostor turns the preferred-owner
  * tie-break and the mainnet ambiguity check into a silent first-match. Pass a window that starts
- * at or before the deployment whose pool you will select for — its record cannot predate its pool.
+ * at or before the deployment whose portal you will select for — its record cannot predate it.
  */
 export async function fetchSipaResolverOperators(
   publicClient: PublicClient,
@@ -116,12 +116,12 @@ export function resolverSelectionPolicy(network: Network): {
 }
 
 /**
- * Pick the operator whose record matches the manifest's pool + fee store (+
- * gateway URL when the manifest carries one) — i.e. the operator publishing
- * for the CURRENT deployment. Operator records survive deployment rolls, so
- * a multi-record array can contain stale entries pointing at retired pools;
+ * Pick the operator whose record matches the manifest's portal (+ gateway URL
+ * when the manifest carries one) — i.e. the operator publishing for the
+ * CURRENT deployment. Operator records survive deployment rolls, so a
+ * multi-record array can contain stale entries pointing at retired portals;
  * selecting one of those would register a sender that never broadcasts for
- * deposits on the live pool. `setResolverOperator` is permissionless, so a
+ * deposits on the live portal. `setResolverOperator` is permissionless, so a
  * squatter can also register manifest-matching values — callers that know
  * the operator's EOA pass it as `preferredOwner`, which wins over any other
  * candidate (a squatter can copy every record field except the owner key).
@@ -132,7 +132,7 @@ export function resolverSelectionPolicy(network: Network): {
 export function selectManifestResolverOperator(
   records: SipaResolverOperatorRecord[],
   manifest: {
-    pool: string
+    portal: string
     resolverGatewayUrl?: string
     preferredOwner?: string
     failOnAmbiguousMatch?: boolean
@@ -140,12 +140,12 @@ export function selectManifestResolverOperator(
 ): SipaResolverOperatorRecord {
   const candidates = records.filter(
     (record) =>
-      record.oxidePortal.toLowerCase() === manifest.pool.toLowerCase() &&
+      record.oxidePortal.toLowerCase() === manifest.portal.toLowerCase() &&
       (!manifest.resolverGatewayUrl || record.url === manifest.resolverGatewayUrl),
   )
   if (candidates.length === 0) {
     throw new Error(
-      `no resolver-operator record matches the manifest pool ${manifest.pool} ` +
+      `no resolver-operator record matches the manifest portal ${manifest.portal} ` +
         `(${records.length} registered operator(s))`,
     )
   }
@@ -157,7 +157,7 @@ export function selectManifestResolverOperator(
   if (preferred) return preferred
   if (manifest.failOnAmbiguousMatch && candidates.length > 1) {
     throw new Error(
-      `${candidates.length} resolver-operator records match the manifest pool ${manifest.pool} ` +
+      `${candidates.length} resolver-operator records match the manifest portal ${manifest.portal} ` +
         `and no preferred owner disambiguates them — refusing to first-match ` +
         `(anti-squatter fail-closed).`,
     )

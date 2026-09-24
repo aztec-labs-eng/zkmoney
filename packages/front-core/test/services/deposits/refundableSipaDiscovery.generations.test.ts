@@ -2,7 +2,7 @@
 /**
  * The historic residual probe's derivation, unmocked, over two generations of ONE rollup version —
  * the shape a sandbox portal roll produces and the shape that hid a funded deposit: the two
- * generations share a factory, a rollup version and a note set, and differ only in the deposit
+ * generations share a factory, a rollup version and an event set, and differ only in the deposit
  * implementation they published. Deriving both against a single implementation collapses them onto
  * the same addresses, which is what taking one generation's implementation for the other would do.
  */
@@ -15,7 +15,7 @@ import { deriveStealthKey } from "../../../src/oxide/oxideAccountKeys"
 
 const RECIPIENT = AztecAddress.fromStringUnsafe("0x" + "00".repeat(30) + "1234")
 const STEALTH_KEY = deriveStealthKey(new Fr(5)).publicKey
-const NOTES = [
+const EVENTS = [
   { messageSecret: new Fr(11).toString(), resweepable: true },
   { messageSecret: new Fr(12).toString(), resweepable: false },
 ]
@@ -38,7 +38,7 @@ const generation = (depositSIPAImplementation: string): OxideEnvTuple =>
 
 const derive = (tuple: OxideEnvTuple) =>
   deriveRefundableSipaSources({
-    notes: NOTES,
+    events: EVENTS,
     recipientL2Address: RECIPIENT.toString(),
     stealthPublicKey: STEALTH_KEY,
     tuple,
@@ -49,14 +49,14 @@ describe("deriveRefundableSipaSources across a portal roll", () => {
     const a = await derive(generation("0x7969c5ed335650692bc04293b07f5bf2e7a673c0"))
     const c = await derive(generation("0x02df3a3f960393f5b349e40a599feda91a7cc1a7"))
 
-    expect(a.map((s) => s.sipaAddress)).toHaveLength(NOTES.length)
+    expect(a.map((s) => s.sipaAddress)).toHaveLength(EVENTS.length)
     expect(a.map((s) => s.sipaAddress)).not.toEqual(c.map((s) => s.sipaAddress))
     for (const source of a) {
       expect(c.map((s) => s.sipaAddress)).not.toContain(source.sipaAddress)
     }
   })
 
-  it("is stable for one generation — the same notes derive the same addresses", async () => {
+  it("is stable for one generation — the same events derive the same addresses", async () => {
     const impl = "0x7969c5ed335650692bc04293b07f5bf2e7a673c0"
     expect((await derive(generation(impl))).map((s) => s.sipaAddress)).toEqual(
       (await derive(generation(impl))).map((s) => s.sipaAddress),

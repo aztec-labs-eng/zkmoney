@@ -23,7 +23,7 @@ import {
   KIND_BY_SELF,
   buildClaimFpcPolicy,
   gateSelector,
-  getSipaBroadcasterArtifact,
+  getBroadcasterArtifact,
 } from "@obsidion/sdk"
 import {
   CLAIM_FPC_RAILS,
@@ -79,7 +79,7 @@ async function surface() {
       paylinkDirect: await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkDirect),
       paylinkEmail: await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkEmail),
       account: await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlpha),
-      sipaBroadcaster: await getSipaBroadcasterArtifact(),
+      broadcaster: await getBroadcasterArtifact(),
     },
   }
 }

@@ -1,9 +1,9 @@
 /**
  * The oxide token's `withdraw` carries a 7-Field `meta` passthrough that lands unparsed in the
- * withdrawer's private `Withdraw` event. The event alone re-finds every burn a wallet made — the
- * L1 payee and the amount are its own fields — and for a swap-on-withdraw this stream adds the
- * values the escrow address commits to, so a fresh device rebuilds the record, and with it the
- * self-run swap and the recovery, from chain alone. A direct withdrawal sends it all-zero.
+ * withdrawer's private `Withdraw` event. The event names the executor and the amount but not the
+ * L1 address the executor pays, so this stream carries that address. For a swap-on-withdraw it
+ * also carries the values the escrow address commits to, so a fresh device rebuilds the record,
+ * and with it the self-run swap and the recovery, from chain alone.
  *
  * Same layout as `transferMeta.ts`: one flat 217-byte TLV stream, 31 bytes per field —
  *
@@ -11,7 +11,8 @@
  *   then        [type: u8][len: u8][value: len bytes] entries —
  *               0x01 swap route (1 byte, the escrow's `SwapRoute` id), 0x02 swap recipient
  *               (20 bytes), 0x03 escrow factory (20 bytes), 0x04 recovery address (20 bytes),
- *               0x05 relayer tip (32 bytes, uint256 big-endian), 0x06 escrow nonce (32 bytes)
+ *               0x05 relayer tip (32 bytes, uint256 big-endian), 0x06 escrow nonce (32 bytes),
+ *               0x07 recipient the executor pays (20 bytes; the escrow on a swap)
  *   then        0x00 terminator, zero fill
  *
  * Decoding is total — any input yields a (possibly empty) WithdrawMeta, never a throw — and a swap
@@ -38,6 +39,7 @@ const TYPE_ESCROW_FACTORY = 0x03
 const TYPE_RECOVERY_ADDRESS = 0x04
 const TYPE_RELAYER_TIP = 0x05
 const TYPE_ESCROW_NONCE = 0x06
+const TYPE_RECIPIENT = 0x07
 
 const ADDRESS_LEN = 20
 const WORD_LEN = 32
@@ -56,6 +58,8 @@ export interface SwapWithdrawMeta {
 }
 
 export interface WithdrawMeta {
+  /** The L1 address the executor pays: the recipient, or the escrow on a swap. */
+  recipient?: Address
   swap?: SwapWithdrawMeta
 }
 
@@ -78,6 +82,7 @@ export function buildWithdrawMeta(input: WithdrawMeta): Fr[] {
     put(TYPE_RELAYER_TIP, wordBytes(swap.relayerTip))
     put(TYPE_ESCROW_NONCE, hexBytes(swap.nonce, WORD_LEN, "nonce"))
   }
+  if (input.recipient) put(TYPE_RECIPIENT, addressBytes(input.recipient, "recipient"))
   return packMetaFields(buf, WITHDRAW_META_LEN)
 }
 
@@ -91,6 +96,7 @@ export function decodeWithdrawMeta(meta: readonly FieldLike[] | undefined): With
   if (!buf || buf[0] !== TLV_VERSION) return {}
 
   const swap: Partial<SwapWithdrawMeta> = {}
+  let recipient: Address | undefined
   let pos = 1
   while (pos + 1 < META_CAPACITY) {
     const type = buf[pos]!
@@ -119,10 +125,15 @@ export function decodeWithdrawMeta(meta: readonly FieldLike[] | undefined): With
       swap.relayerTip = BigInt(`0x${value.toString("hex")}`)
     } else if (type === TYPE_ESCROW_NONCE && swap.nonce === undefined && len === WORD_LEN) {
       swap.nonce = `0x${value.toString("hex")}`
+    } else if (type === TYPE_RECIPIENT && recipient === undefined && len === ADDRESS_LEN) {
+      recipient = nonZeroAddress(value)
     }
     pos = end
   }
-  return isSwapMeta(swap) ? { swap } : {}
+  return {
+    ...(recipient ? { recipient } : {}),
+    ...(isSwapMeta(swap) ? { swap } : {}),
+  }
 }
 
 function isSwapMeta(swap: Partial<SwapWithdrawMeta>): swap is SwapWithdrawMeta {

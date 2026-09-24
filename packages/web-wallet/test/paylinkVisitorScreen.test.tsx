@@ -394,7 +394,7 @@ describe("PaylinkVisitorScreen — the external claim's price", () => {
     expect(container.textContent).toContain("Slower and pays a network fee.")
 
     await act(async () => landed(250_000_000_000_000_000n))
-    // The processor tip (0.1) plus the cut (0.25) — what the claim actually costs.
+    // The relayer tip (0.1) plus the cut (0.25) — what the claim actually costs.
     expect(container.textContent).toContain("Slower and pays a $0.35 fee.")
   })
 })

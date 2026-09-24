@@ -77,7 +77,7 @@ function mergeWithdrawalRecords(
     l2TxHash: incoming.l2TxHash ?? existing.l2TxHash,
     blockNumber: incoming.blockNumber ?? existing.blockNumber,
     rawAmount: incoming.rawAmount ?? existing.rawAmount,
-    processorTip: incoming.processorTip ?? existing.processorTip,
+    relayerTip: incoming.relayerTip ?? existing.relayerTip,
     fpcFundingCut: incoming.fpcFundingCut ?? existing.fpcFundingCut,
     withdrawalId: incoming.withdrawalId ?? existing.withdrawalId,
     l1TxHash: incoming.l1TxHash ?? existing.l1TxHash,
@@ -217,7 +217,7 @@ export class WithdrawalStorage {
   /**
    * Persist the mined L2 burn data while keeping the record keyed by localId.
    *
-   * `processorTip` is the tip the burn offered, in raw token units. It is the deduction only the
+   * `relayerTip` is the tip the burn offered, in raw token units. It is the deduction only the
    * burn knows; the portal's `fpcFundingCut` sits on the record from creation. A caller that does
    * not know the tip leaves it out and the record carries no breakdown.
    */
@@ -226,7 +226,7 @@ export class WithdrawalStorage {
     l2TxHash: string,
     blockNumber: number,
     rawAmount: string,
-    processorTip?: string,
+    relayerTip?: string,
   ): Promise<WithdrawalRecord> {
     // Fail fast on a malformed hash — silently storing a non-0x / non-hex
     // string would trip the tx-effect / receipt lookups later under the guise
@@ -246,7 +246,7 @@ export class WithdrawalStorage {
       l2TxHash,
       blockNumber,
       rawAmount,
-      processorTip: processorTip ?? existing.processorTip,
+      relayerTip: relayerTip ?? existing.relayerTip,
       phase: "l2_mined",
     }
     const stored = await this.store.setRecord(keyForRecord(next), next)

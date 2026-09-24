@@ -9,7 +9,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { formatUnits, parseUnits } from "viem"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
-import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { SWAP_UNAVAILABLE_COPY } from "../src/features/withdraw/withdrawQuote"
 import type { FakeSwapControl } from "./fixtures/fakeSwapSimulator"
 
@@ -186,8 +186,8 @@ describe("WithdrawToWalletModal — swap fee note", () => {
     // The burn is what was typed; the tip comes out of it rather than on top.
     expect(charged).toBe("50")
     expect(receiveAsset).toBe("USDC")
-    // The fake pays (burn - processor tip - portal cut - relayer tip) * 0.99 in 6-dp USDC.
-    const swapInput = parseUnits("50", 18) - WITHDRAW_PROCESSOR_TIP - CUT - 3n * 10n ** 18n
+    // The fake pays (burn - withdrawal tip - portal cut - swap tip) * 0.99 in 6-dp USDC.
+    const swapInput = parseUnits("50", 18) - WITHDRAW_RELAYER_TIP - CUT - 3n * 10n ** 18n
     expect(swapCommit).toEqual({
       relayerTip: 3n * 10n ** 18n,
       amountOut: (swapInput * 99n) / 100n / 10n ** 12n,

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { getAddress, type Address, type Hex } from "viem"
 import { WITHDRAW_META_LEN, emptyWithdrawMeta } from "@obsidion/core/constants"
@@ -8,7 +8,11 @@ import {
   decodeWithdrawMeta,
   type SwapWithdrawMeta,
 } from "../src/services/withdrawMeta.js"
-import { swapMetaForEscrow } from "../src/services/withdrawEventSource.js"
+import {
+  createWithdrawEventSource,
+  swapMetaForEscrow,
+} from "../src/services/withdrawEventSource.js"
+import type { ObsidionWallet } from "../src/obsidion/ObsidionWallet.js"
 
 const CAPACITY = WITHDRAW_META_LEN * 31
 
@@ -21,6 +25,8 @@ const packRaw = (bytes: Uint8Array): Fr[] => {
   }
   return meta
 }
+
+const RECIPIENT = getAddress(`0x${"e5".repeat(20)}`)
 
 const SWAP: SwapWithdrawMeta = {
   output: "USDC",
@@ -50,6 +56,21 @@ function swapStream(): Uint8Array {
   put(0x05, hex(`0x${SWAP.relayerTip.toString(16).padStart(64, "0")}`))
   put(0x06, hex(SWAP.nonce))
   return buf
+}
+
+/** `stream` with a recipient entry appended after its last entry. */
+function withRecipient(stream: Uint8Array, recipient: string, pos = 1 + 3 + 22 * 3 + 34 * 2) {
+  const bytes = stream.slice()
+  bytes[pos] = 0x07
+  bytes[pos + 1] = 20
+  bytes.set(Buffer.from(recipient.slice(2), "hex"), pos + 2)
+  return bytes
+}
+
+function emptyStream(): Uint8Array {
+  const bytes = new Uint8Array(CAPACITY)
+  bytes[0] = 0x01
+  return bytes
 }
 
 describe("withdrawMeta", () => {
@@ -127,12 +148,45 @@ describe("withdrawMeta", () => {
     expect(decodeWithdrawMeta(packRaw(bytes))).toEqual({ swap: SWAP })
   })
 
+  it("round-trips the recipient alone, laid out as a 0x07 entry", () => {
+    const meta = buildWithdrawMeta({ recipient: RECIPIENT })
+    expect(meta).toEqual(packRaw(withRecipient(emptyStream(), RECIPIENT, 1)))
+    expect(decodeWithdrawMeta(meta)).toEqual({ recipient: RECIPIENT })
+    expect(
+      decodeWithdrawMeta(buildWithdrawMeta({ recipient: RECIPIENT.toLowerCase() as Address })),
+    ).toEqual({ recipient: RECIPIENT })
+  })
+
+  it("round-trips the recipient after the swap entries", () => {
+    const meta = buildWithdrawMeta({ recipient: RECIPIENT, swap: SWAP })
+    expect(meta).toEqual(packRaw(withRecipient(swapStream(), RECIPIENT)))
+    expect(decodeWithdrawMeta(meta)).toEqual({ recipient: RECIPIENT, swap: SWAP })
+  })
+
+  it("decodes the recipient independently of the swap", () => {
+    const partialSwap = withRecipient(swapStream(), RECIPIENT)
+    partialSwap[3] = 9
+    expect(decodeWithdrawMeta(packRaw(partialSwap))).toEqual({ recipient: RECIPIENT })
+
+    const zeroRecipient = withRecipient(swapStream(), `0x${"00".repeat(20)}`)
+    expect(decodeWithdrawMeta(packRaw(zeroRecipient))).toEqual({ swap: SWAP })
+
+    const shortRecipient = withRecipient(emptyStream(), RECIPIENT, 1)
+    shortRecipient[2] = 19
+    expect(decodeWithdrawMeta(packRaw(shortRecipient))).toEqual({})
+
+    const other = getAddress(`0x${"d4".repeat(20)}`)
+    const duplicate = withRecipient(withRecipient(emptyStream(), RECIPIENT, 1), other, 23)
+    expect(decodeWithdrawMeta(packRaw(duplicate))).toEqual({ recipient: RECIPIENT })
+  })
+
   it("refuses to encode a malformed swap", () => {
     expect(() => buildWithdrawMeta({ swap: { ...SWAP, recipient: "0x12" as Address } })).toThrow(
       /recipient/,
     )
     expect(() => buildWithdrawMeta({ swap: { ...SWAP, nonce: "0x77" as Hex } })).toThrow(/nonce/)
     expect(() => buildWithdrawMeta({ swap: { ...SWAP, relayerTip: -1n } })).toThrow(/tip/)
+    expect(() => buildWithdrawMeta({ recipient: "0x12" as Address })).toThrow(/recipient/)
   })
 })
 
@@ -143,7 +197,7 @@ describe("swapMetaForEscrow", () => {
     l1Recipient: SWAP.recipient,
     recoveryAddress: SWAP.recoveryAddress,
     amount: 100n * 10n ** 18n,
-    processorTip: 0n,
+    withdrawalRelayerTip: 0n,
     proverTip: 0n,
     fpcFundingCut: 0n,
     relayerTip: SWAP.relayerTip,
@@ -161,5 +215,55 @@ describe("swapMetaForEscrow", () => {
     )
     expect(swapMetaForEscrow(SWAP, SWAP.factory)).toBe(undefined)
     expect(swapMetaForEscrow(undefined, plan.escrow)).toBe(undefined)
+  })
+})
+
+describe("createWithdrawEventSource", () => {
+  const plan = planSwapOnWithdraw({
+    swapEscrowFactory: SWAP.factory,
+    output: SWAP.output,
+    l1Recipient: SWAP.recipient,
+    recoveryAddress: SWAP.recoveryAddress,
+    amount: 100n * 10n ** 18n,
+    withdrawalRelayerTip: 0n,
+    proverTip: 0n,
+    fpcFundingCut: 0n,
+    relayerTip: SWAP.relayerTip,
+    nonce: SWAP.nonce,
+  })
+
+  function listed(meta: Fr[]) {
+    const wallet = {
+      getPrivateEvents: vi.fn(async () => [
+        {
+          event: { meta, amount: 42n },
+          metadata: { txHash: { toString: () => "0xburn" }, l2BlockNumber: 7 },
+        },
+      ]),
+    } as unknown as ObsidionWallet
+    return createWithdrawEventSource({
+      wallet,
+      tokenAddress: `0x${"0a".repeat(32)}`,
+      accountAddress: `0x${"0b".repeat(32)}`,
+    }).listWithdrawals(0, 10)
+  }
+
+  it("reads the L1 payee off the meta", async () => {
+    expect(await listed(buildWithdrawMeta({ recipient: RECIPIENT }))).toEqual([
+      { txHash: "0xburn", blockNumber: 7, l1Recipient: RECIPIENT, amount: 42n, swap: undefined },
+    ])
+  })
+
+  it("keeps the swap only when its args derive the escrow the meta names", async () => {
+    const [swap] = await listed(buildWithdrawMeta({ recipient: plan.escrow, swap: SWAP }))
+    expect(swap).toMatchObject({ l1Recipient: getAddress(plan.escrow), swap: SWAP })
+
+    const [other] = await listed(buildWithdrawMeta({ recipient: RECIPIENT, swap: SWAP }))
+    expect(other).toMatchObject({ l1Recipient: RECIPIENT, swap: undefined })
+  })
+
+  it("leaves the payee and the swap out when the meta names no recipient", async () => {
+    const [event] = await listed(buildWithdrawMeta({ swap: SWAP }))
+    expect(event).toMatchObject({ l1Recipient: undefined, swap: undefined, amount: 42n })
   })
 })

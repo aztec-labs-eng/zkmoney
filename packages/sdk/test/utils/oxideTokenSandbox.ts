@@ -33,11 +33,14 @@ import { foundry } from "viem/chains"
 import {
   type OxideTokenContract,
   type ContractService,
+  type WithdrawalOptions,
+  BroadcasterContract,
   DEFAULT_CONTRACTS,
+  getBroadcasterArtifact,
   Network,
+  readPortalWithdrawalState,
   TokenService,
 } from "../../src/index.js"
-import type { WithdrawalBroadcastOptions } from "../../src/services/withdrawalBroadcasts.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import type { ITEESigner } from "./tee/ITEESigner.js"
@@ -274,7 +277,7 @@ export type OxideTokenSandbox = {
   /** All `setupTest` accounts, ordered as returned by `getInitialTestAccountsData`. */
   accounts: BaseAccount[]
   tokenService: TokenService
-  withdrawal: WithdrawalBroadcastOptions
+  withdrawal: WithdrawalOptions
   tokenContract: OxideTokenContract
   /** TEE signer already `withPortalContext`-ed against the deployed token. */
   teeSigner: LocalTeeSigner
@@ -466,6 +469,15 @@ export async function setupOxideTokenSandbox(
 
   await fundPrivateBalance({ amount: parseUnits(initialFundHuman, tokenDecimals) })
 
+  const broadcasterArtifact = await getBroadcasterArtifact()
+  const { contract: broadcaster } = await BroadcasterContract.deploy(
+    wallet,
+    broadcasterArtifact,
+  ).send({
+    from: relayerAccount.getAddress(),
+    fee: { paymentMethod: sponsoredFeePaymentMethod },
+  })
+
   return {
     wallet,
     node,
@@ -473,15 +485,18 @@ export async function setupOxideTokenSandbox(
     sponsoredFeePaymentMethod,
     accounts,
     tokenService,
-    // These fixtures finalize burns themselves and do not run an operation relayer.
     withdrawal: {
       tuple: {
         portal: oxideStack.l1Deployment.tokenPortal,
         token: oxideStack.l1Deployment.testToken,
         l2Token: tokenContract.address.toString(),
-        pool: oxideStack.l1Deployment.pool,
-        withdrawalProtocol: "legacy",
+        plainWithdrawalExecutor: oxideStack.l1Deployment.plainWithdrawalExecutor,
+        l2Broadcaster: broadcaster.address.toString(),
       },
+      portal: await readPortalWithdrawalState(
+        oxideStack.publicClient,
+        oxideStack.l1Deployment.tokenPortal,
+      ),
     },
     tokenContract,
     teeSigner,

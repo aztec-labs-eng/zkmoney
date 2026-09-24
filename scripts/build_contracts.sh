@@ -160,13 +160,13 @@ echo "Compiled contract outputs will be copied to: $COMPILED_TARGET_DIR"
 
 # 1) Find each folder that has Nargo.toml under contracts/ and circuits/.
 # Also include the vendored oxide contracts the wallet bundles artifacts for:
-# oxide_token_contract (the canonical L2 bridge) and sipa_broadcaster_contract
-# (the SIPA note Publisher the PXE registers for deposit discovery).
+# oxide_token_contract (the canonical L2 bridge) and broadcaster_contract
+# (the L2 Broadcaster the wallet sends L1 operations through).
 SEARCH_ROOTS=()
 [[ -d "packages/contracts/contracts" ]] && SEARCH_ROOTS+=("packages/contracts/contracts")
 [[ -d "packages/contracts/circuits" ]] && SEARCH_ROOTS+=("packages/contracts/circuits")
 [[ -d "vendor/oxide/noir-projects/oxide_token_contract" ]] && SEARCH_ROOTS+=("vendor/oxide/noir-projects/oxide_token_contract")
-[[ -d "vendor/oxide/noir-projects/sipa_broadcaster_contract" ]] && SEARCH_ROOTS+=("vendor/oxide/noir-projects/sipa_broadcaster_contract")
+[[ -d "vendor/oxide/noir-projects/broadcaster_contract" ]] && SEARCH_ROOTS+=("vendor/oxide/noir-projects/broadcaster_contract")
 
 for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -path '*/node_modules/*' -not -path '*/libs/*' -not -path '*/lib/*' -not -path '*/.git/*'); do
   CONTRACT_DIR=$(dirname "$NARGO_FILE")
@@ -222,7 +222,7 @@ for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -p
     # on-chain instances deployed by oxide's pipeline. oxide compiles every
     # contract with `--inliner-aggressiveness 0` (`build_contract` in
     # vendor/oxide/noir-projects/bootstrap.sh, invoked by deploy/build.sh).
-    if [[ "$CONTRACT_NAME" == "oxide_token_contract" || "$CONTRACT_NAME" == "sipa_broadcaster_contract" ]]; then
+    if [[ "$CONTRACT_NAME" == "oxide_token_contract" || "$CONTRACT_NAME" == "broadcaster_contract" ]]; then
       with_retry env VERSION=$VERSION aztec compile --silence-warnings --inliner-aggressiveness 0
     else
       with_retry env VERSION=$VERSION aztec compile --silence-warnings

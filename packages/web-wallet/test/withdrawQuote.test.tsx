@@ -7,7 +7,7 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { formatUnits, parseUnits, type Address } from "viem"
-import { Network, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { Network, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   SWAP_QUOTE_REFRESH_MS,
   SwapFeeNote,
@@ -25,10 +25,10 @@ import type { WithdrawalReceiveAsset } from "../src/features/withdraw/withdrawAs
 const TIP = 3n * 10n ** 18n
 const CUT = 250_000_000_000_000_000n
 const fee = (swapRelayerTip = TIP) => ({
-  processorTip: WITHDRAW_PROCESSOR_TIP,
+  withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
   fpcFundingCut: CUT,
   swapRelayerTip,
-  floorAtomic: WITHDRAW_PROCESSOR_TIP + CUT + swapRelayerTip,
+  floorAtomic: WITHDRAW_RELAYER_TIP + CUT + swapRelayerTip,
 })
 const usdc = (amountOut: bigint): SwapQuote => ({
   fee: fee(),
@@ -148,7 +148,7 @@ describe("useSwapSimulation", () => {
     expect(container.textContent).toContain("1.99912 USDC")
     expect(container.textContent).toContain("current pool state")
     expect(container.textContent).toContain("Includes 3 DAI for L1 gas")
-    expect(floor()).toBe(WITHDRAW_PROCESSOR_TIP + CUT + TIP)
+    expect(floor()).toBe(WITHDRAW_RELAYER_TIP + CUT + TIP)
   })
 
   it("prices the direct DAI route off the portal's cut, with no simulation", async () => {
@@ -156,12 +156,12 @@ describe("useSwapSimulation", () => {
     await render({ receiveAsset: "DAI", simulate })
     // The route is priced before an amount exists: the fee does not depend on one.
     expect(state()).toBe("ready")
-    expect(floor()).toBe(WITHDRAW_PROCESSOR_TIP + CUT)
+    expect(floor()).toBe(WITHDRAW_RELAYER_TIP + CUT)
 
     await render({ receiveAsset: "DAI", amountAtomic: parseUnits("2", 18), simulate })
     expect(state()).toBe("ready")
     expect(container.textContent).toContain("2 DAI")
-    expect(floor()).toBe(WITHDRAW_PROCESSOR_TIP + CUT)
+    expect(floor()).toBe(WITHDRAW_RELAYER_TIP + CUT)
     expect(simulate).not.toHaveBeenCalled()
   })
 
@@ -193,7 +193,7 @@ describe("useSwapSimulation", () => {
     expect(floor()).toBe(0n)
 
     await act(async () => cut.resolve(CUT))
-    expect(floor()).toBe(WITHDRAW_PROCESSOR_TIP + CUT)
+    expect(floor()).toBe(WITHDRAW_RELAYER_TIP + CUT)
 
     // A new amount re-keys the hook, and the direct route answers the new one outright.
     seen.length = 0
@@ -292,7 +292,7 @@ describe("useSwapSimulation", () => {
     expect(state()).toBe("ready")
     expect(container.textContent).toContain("0.9 USDC")
     expect(container.textContent).toContain("Includes 4 DAI")
-    expect(floor()).toBe(WITHDRAW_PROCESSOR_TIP + CUT + TIP + 10n ** 18n)
+    expect(floor()).toBe(WITHDRAW_RELAYER_TIP + CUT + TIP + 10n ** 18n)
   })
 
   it("carries the fee through a reload, so the floor never flickers away while the amount changes", async () => {
@@ -303,7 +303,7 @@ describe("useSwapSimulation", () => {
 
     await render({ receiveAsset: "USDC", amountAtomic: parseUnits("6", 18), simulate })
     expect(state()).toBe("loading")
-    expect(floor()).toBe(WITHDRAW_PROCESSOR_TIP + CUT + TIP)
+    expect(floor()).toBe(WITHDRAW_RELAYER_TIP + CUT + TIP)
     expect(container.textContent).toContain("Includes 3 DAI")
     // The last tip seeds the next estimate.
     await tick(300)
@@ -314,7 +314,7 @@ describe("useSwapSimulation", () => {
     const simulate = vi.fn(async () => usdc(1_000_000n))
     await render({ receiveAsset: "USDC", amountAtomic: parseUnits("5", 18), simulate })
     await tick(300)
-    expect(floor()).toBe(WITHDRAW_PROCESSOR_TIP + CUT + TIP)
+    expect(floor()).toBe(WITHDRAW_RELAYER_TIP + CUT + TIP)
 
     const cut = deferred<bigint>()
     const seen: WithdrawalQuoteState[] = []
@@ -332,14 +332,14 @@ describe("useSwapSimulation", () => {
     expect(seen.some((s) => s.fee !== undefined)).toBe(false)
 
     await act(async () => cut.resolve(CUT))
-    expect(floor()).toBe(WITHDRAW_PROCESSOR_TIP + CUT)
+    expect(floor()).toBe(WITHDRAW_RELAYER_TIP + CUT)
   })
 
   it("prices a swap route afresh after the direct route, with no fee or tip carried over", async () => {
     const pending = deferred<SwapQuote>()
     const simulate = vi.fn(() => pending.promise)
     await render({ receiveAsset: "DAI", amountAtomic: parseUnits("5", 18), simulate })
-    expect(floor()).toBe(WITHDRAW_PROCESSOR_TIP + CUT)
+    expect(floor()).toBe(WITHDRAW_RELAYER_TIP + CUT)
 
     const seen: WithdrawalQuoteState[] = []
     await render({
@@ -357,7 +357,7 @@ describe("useSwapSimulation", () => {
     expect(simulate).toHaveBeenLastCalledWith(expect.objectContaining({ previousTip: undefined }))
     await act(async () => pending.resolve(usdc(4_990_000n)))
     expect(state()).toBe("ready")
-    expect(floor()).toBe(WITHDRAW_PROCESSOR_TIP + CUT + TIP)
+    expect(floor()).toBe(WITHDRAW_RELAYER_TIP + CUT + TIP)
   })
 
   it("shows the fee without an estimate for an amount the tip leaves nothing of", async () => {
@@ -366,7 +366,7 @@ describe("useSwapSimulation", () => {
     await tick(300)
     expect(state()).toBe("ready")
     expect(container.querySelector(".ww-withdraw__estimate b")?.textContent).toBe("—")
-    expect(floor()).toBe(WITHDRAW_PROCESSOR_TIP + CUT + TIP)
+    expect(floor()).toBe(WITHDRAW_RELAYER_TIP + CUT + TIP)
   })
 
   it("warns when the tip would eat more than a fifth of the amount", async () => {
@@ -388,7 +388,7 @@ describe("swap fee helpers", () => {
     expect(withdrawalFeeDisplay({ status: "idle" })).toBeUndefined()
     expect(withdrawalFeeDisplay({ status: "loading" })).toBeUndefined()
     expect(withdrawalFeeDisplay({ status: "unavailable" })).toBeUndefined()
-    expect(withdrawalFeeDisplay(priced)).toBe(formatUnits(WITHDRAW_PROCESSOR_TIP + CUT + TIP, 18))
+    expect(withdrawalFeeDisplay(priced)).toBe(formatUnits(WITHDRAW_RELAYER_TIP + CUT + TIP, 18))
   })
 
   it("flags a tip above 20% of the amount, and only with both figures known", () => {

@@ -129,7 +129,7 @@ function notificationTimestamp(item: BridgeActivityItem): number | undefined {
  */
 function amountLabel(item: BridgeActivityItem): string {
   const amount = item.kind === "bridge.withdrawal" ? item.record.amount : depositFigure(item.record)
-  // At cents like the activity row; a sweep is stamped at the pool token's full precision.
+  // At cents like the activity row; a sweep is stamped at the deposit token's full precision.
   const cents = formatUnits(parseUnits(amount, AMOUNT_MAX_DECIMALS), AMOUNT_MAX_DECIMALS)
   return `${cents} ${item.record.tokenSymbol}`
 }

@@ -111,11 +111,11 @@ export const MSK_PRF_SALT: Uint8Array = new Uint8Array([
 export const PASSKEY_RP_NAME = "zk.money"
 
 export const WEB_PASSKEY_RP_IDS = {
-  production: "auth.zk.money",
-  staging: "staging.zk.money",
-  preview: "staging.zk.money",
+  "production": "auth.zk.money",
+  "staging": "staging.zk.money",
+  "preview": "staging.zk.money",
   "prod-preview": "preview.zk.money",
-  local: "localhost",
+  "local": "localhost",
 } as const
 
 export const WEB_PASSKEY_PRODUCTION_ORIGINS = [
@@ -377,18 +377,18 @@ export function tokenDecimalsForNetwork(network: Network): number {
 export const WALLET_TOKEN_SYMBOL = "DAI"
 
 /**
- * What every withdrawal offers the processor that settles it on L1, in the 18-dec token above.
+ * What every withdrawal offers the relayer that settles it on L1, in the 18-dec token above.
  *
- * The L1 portal deducts this from the withdrawn amount, then skims its own `FPC_FUNDING_CUT` from
- * what is left, so the recipient lands `amount - tips - cut`. `OxideToken.withdraw` asserts
- * `processor_tip + prover_tip <= amount`, so a withdrawal below the tip reverts with "tips exceed
- * amount". Flat rather than proportional at oxide's request.
+ * It rides the withdrawal's user payload. The portal takes the prover tip and its `FPC_FUNDING_CUT`,
+ * then the plain withdrawal executor pays this tip out of the rest, so the recipient lands
+ * `amount - tips - cut`. A tip above what reaches the executor makes the L1 release revert, so the
+ * wallet checks it before the burn. Flat rather than proportional at oxide's request.
  */
-export const WITHDRAW_PROCESSOR_TIP = 100_000_000_000_000_000n
+export const WITHDRAW_RELAYER_TIP = 100_000_000_000_000_000n
 
 /**
  * What a golden-ticket registration withdrawal offers the prover for faster proving. Hardcoded ~$1
- * until live pricing exists. The portal deducts it with the processor tip; SIPA receives the rest.
+ * until live pricing exists. The portal deducts it before the relayer tip; SIPA receives the rest.
  */
 export const GOLDEN_TICKET_PROVER_TIP = 10n ** 18n
 
@@ -396,8 +396,8 @@ export const GOLDEN_TICKET_PROVER_TIP = 10n ** 18n
 export const DOM_SEP__GOLDEN_TICKET = 0x474f4c44
 
 /**
- * Dust a golden-ticket SIPA burn keeps above the signed floor, the processor tip, the prover tip
- * and the portal's FPC funding cut. The pool sweeps only above the fee and the portal credits only
+ * Dust a golden-ticket SIPA burn keeps above the signed floor, the relayer tip, the prover tip
+ * and the portal's FPC funding cut. The SIPA sweeps only above the fee and the portal credits only
  * above its cut, so this is the slice that actually bridges back to the recipient.
  */
 export const GOLDEN_TICKET_BRIDGE_REMAINDER = 10n ** 16n

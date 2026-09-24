@@ -21,6 +21,7 @@ const { capsules, sponsoredPayloads } = vi.hoisted(() => ({
   sponsoredPayloads: [] as { innerCalls: unknown[] }[],
   capsules: {
     buildNoteSignatureCapsule: vi.fn(async () => "sig-capsule"),
+    buildPlainExecutorUserPayloadCapsules: vi.fn(async () => [] as unknown[]),
     buildSeedCapsule: vi.fn(() => ({ contractAddress: "token", storageSlot: "seed" })),
     buildStrictModeCapsule: vi.fn(() => ({ contractAddress: "token", storageSlot: "strict" })),
     buildTeeMetadataCapsule: vi.fn(() => ({ contractAddress: "token", storageSlot: "meta" })),
@@ -223,5 +224,21 @@ describe("buildSponsoredTeeOperation approval gate", () => {
     expect(metadata.publicKey().y.equals(KEY.y)).toBe(true)
     expect(sponsoredPayloads).toHaveLength(2)
     expect(sponsoredPayloads[1]!.innerCalls).toEqual(["op-call", "publish_da"])
+  })
+
+  it("refuses a batch that withdraws without declaring its user payloads", async () => {
+    const slot = await computeSignerApprovalLeafSlot(TOKEN, KEY)
+    vi.mocked(fetchSignerApprovalWitness).mockResolvedValue(witness(slot, new Fr(1)))
+    vi.mocked(buildTokenOperation).mockResolvedValue({
+      createdNotes: [],
+      withdrawals: [{ burn: 1 }],
+      anchorBlockHeader: anchorHeader,
+    } as never)
+
+    const { error } = await buildAndFinalize(makeSigner().signer)
+
+    expect((error as Error).message).toMatch(/withdraws without declaring its user payloads/)
+    expect(capsules.buildPlainExecutorUserPayloadCapsules).not.toHaveBeenCalled()
+    expect(sponsoredPayloads).toHaveLength(1)
   })
 })

@@ -1,8 +1,8 @@
 /**
  * The email flavor of `paylinkSwap.relayer.test.ts`: an email-locked paylink claimed as USDC
- * through the running relayer. The zkJWT proof names the burn destination, and on a swap route
- * that is the escrow, so the leg is planned first and the proof is bound to its address — the
- * order the web wallet follows before its Google popup. The zkJWT prove is the extra cost; its
+ * through the running relayer. The zkJWT proof binds the burn's payout, which names the burn
+ * destination, and on a swap route that is the escrow, so the leg is planned first and the proof is
+ * bound to it — the order the web wallet follows before its Google popup. The zkJWT prove is the extra cost; its
  * proof is never persisted, so the shared fixture stays bound to its account.
  *
  * Requires `pnpm sandbox:up --no-ticker` in web-wallet, including mock TEE and the real
@@ -27,10 +27,14 @@ import {
   TokenService,
   PaylinkService,
   loadTeeSigner,
+  paylinkL1Caller,
+  plainUserPayload,
   planSwapOnWithdraw,
   readFpcFundingCut,
+  readPortalWithdrawalState,
   SwapOnWithdrawSimulator,
 } from "../../src/index.js"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   setupTest,
   getChainTimestamp,
@@ -70,7 +74,7 @@ it("account holder claims an email paylink as USDC through the running relayer",
   const { wallet, node, accounts, contractService, sponsoredFeePaymentMethod } = await setupTest()
   try {
     const tokenAddress = AztecAddress.fromStringUnsafe(tuple.l2Token)
-    const broadcasterAddress = AztecAddress.fromStringUnsafe(tuple.l2SipaBroadcaster!)
+    const broadcasterAddress = AztecAddress.fromStringUnsafe(tuple.l2Broadcaster!)
     await contractService.setContractAddress(DEFAULT_CONTRACTS.oxideToken, tokenAddress)
     const signerClient = createPublicClient({
       chain: foundry,
@@ -147,7 +151,7 @@ it("account holder claims an email paylink as USDC through the running relayer",
       (process.env.E2E_L1_RECIPIENT as `0x${string}` | undefined) ??
       privateKeyToAccount(generatePrivateKey()).address
     const deductions = {
-      processorTip: 10n ** 17n,
+      withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
       proverTip: 0n,
       fpcFundingCut: await readFpcFundingCut(client, portal),
     }
@@ -170,13 +174,15 @@ it("account holder claims an email paylink as USDC through the running relayer",
       ...deductions,
       relayerTip: quote.relayerTip,
     })
-    const proof = await generateZkJwtFixtureForCaller(plan.escrow, {
+    const caller = await paylinkL1Caller({
+      executor: EthAddress.fromString(tuple.plainWithdrawalExecutor!),
+      userPayload: plainUserPayload(EthAddress.fromString(plan.escrow)),
+    })
+    const proof = await generateZkJwtFixtureForCaller(caller.toString(), {
       persist: false,
       ...(sharedStack() ? { iatSeconds: await getChainTimestamp(node) } : {}),
     })
-    expect(Fr.fromHexString(proof.public_inputs[0]!).toBigInt()).toBe(
-      EthAddress.fromString(plan.escrow).toField().toBigInt(),
-    )
+    expect(Fr.fromHexString(proof.public_inputs[0]!).toBigInt()).toBe(caller.toBigInt())
     await registerFixtureRegistryEntries({
       registryServer,
       contractService,
@@ -218,7 +224,7 @@ it("account holder claims an email paylink as USDC through the running relayer",
     )
     await waitForPaylinkDepositMined(node, link)
     const { zkProof } = toZkProofClaimInput(proof)
-    const tips = { processorTip: deductions.processorTip, proverTip: deductions.proverTip }
+    const portalState = await readPortalWithdrawalState(client, portal)
     const isClaimed = () => recipient.paylink.isPaylinkClaimed(link)
 
     // Bound to the escrow, the proof authorizes no other destination — not even the wallet the
@@ -227,11 +233,11 @@ it("account holder claims an email paylink as USDC through the running relayer",
       recipient.paylink.claimSponsoredPaylinkToL1(
         link,
         EthAddress.fromString(l1Recipient),
-        tips,
+        { proverTip: deductions.proverTip, withdrawal: { tuple, portal: portalState } },
         recipient.sponsor,
         { zkProof },
       ),
-    ).rejects.toThrow(/not bound to the withdrawal destination/)
+    ).rejects.toThrow(/not bound to the withdrawal payout/)
     expect(await isClaimed()).toBe(false)
 
     const before = await balance(usdc, l1Recipient)
@@ -239,8 +245,8 @@ it("account holder claims an email paylink as USDC through the running relayer",
       link,
       EthAddress.fromString(plan.escrow),
       {
-        ...tips,
-        withdrawal: { tuple, swap: plan.escrowArgs },
+        proverTip: deductions.proverTip,
+        withdrawal: { tuple, portal: portalState, swap: plan.escrowArgs },
       },
       recipient.sponsor,
       { zkProof },
@@ -251,9 +257,9 @@ it("account holder claims an email paylink as USDC through the running relayer",
       tokenAddress,
     )
     expect(published).toHaveLength(1)
-    expect(published[0]!.l1Recipient.toString().toLowerCase()).toBe(plan.escrow.toLowerCase())
+    expect(published[0]!.recipient.toString().toLowerCase()).toBe(plan.escrow.toLowerCase())
     expect(published[0]!.amount).toBe(amount)
-    expect(published[0]!.processorTip).toBe(deductions.processorTip)
+    expect(published[0]!.relayerTip).toBe(WITHDRAW_RELAYER_TIP)
     expect(published[0]!.proverTip).toBe(0n)
     const effect = await node.getTxEffect(TxHash.fromString(sent.txHash))
     expect(

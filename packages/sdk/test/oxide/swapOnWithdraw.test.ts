@@ -1,10 +1,9 @@
 /**
  * The plan is what the burn and the broadcast both commit to: the escrow address must be the
  * CREATE2 image of the exact args the deploy calldata carries, or the withdrawal funds an address
- * the factory can never deploy to. These tests pin that internal consistency plus the argument
- * order of the broadcast call.
+ * the factory can never deploy to.
  */
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import { decodeFunctionData, multicall3Abi, zeroAddress } from "viem"
 import {
   predictSwapEscrowAddressLocally,
@@ -12,17 +11,11 @@ import {
   SwapEscrowFactoryAbi,
   SwapRoute,
 } from "@oxide/l1-contracts"
-import {
-  type L1OperationCondition,
-  L1OperationConditionKind,
-} from "@oxide/oxide-lib/l1_operation_calldata.js"
-import type { SIPABroadcasterContract } from "@obsidion/contracts"
 import { MULTICALL3_ADDRESS } from "../../src/services/sipaClaim.js"
 import {
   buildSwapEscrowExecuteCall,
   buildSwapEscrowRecoverCall,
   planSwapOnWithdraw,
-  swapBroadcastCall,
   swapRouteForOutput,
 } from "../../src/oxide/swapOnWithdraw.js"
 
@@ -40,7 +33,7 @@ const plan = (overrides: Partial<Parameters<typeof planSwapOnWithdraw>[0]> = {})
     l1Recipient: RECIPIENT,
     recoveryAddress: RECOVERY,
     amount: 100n * 10n ** 18n,
-    processorTip: 10n ** 17n,
+    withdrawalRelayerTip: 10n ** 17n,
     proverTip: 0n,
     fpcFundingCut: 0n,
     relayerTip: 0n,
@@ -166,34 +159,5 @@ describe("swap escrow self-execution and recovery calls", () => {
     expect(
       decodeFunctionData({ abi: SwapEscrowAbi, data: recoverLeg!.callData }).functionName,
     ).toBe("recoverERC20")
-  })
-})
-
-describe("swapBroadcastCall", () => {
-  it("dispatches the smallest tier with (factory, dai, bytesLen, fields, condition)", () => {
-    const broadcast2k = vi.fn(() => "interaction")
-    const broadcaster = {
-      methods: { broadcast_l1_operation_2k: broadcast2k },
-    } as unknown as SIPABroadcasterContract
-    const result = plan({ nonce: NONCE })
-
-    const interaction = swapBroadcastCall(broadcaster, result, {
-      swapEscrowFactory: FACTORY,
-      dai: DAI,
-    })
-
-    expect(interaction).toBe("interaction")
-    expect(broadcast2k).toHaveBeenCalledTimes(1)
-    const [target, payoutToken, bytesLen, fields, condition] = broadcast2k.mock
-      .calls[0]! as unknown[]
-    expect(String(target)).toBe(FACTORY)
-    expect(String(payoutToken)).toBe(DAI)
-    // The deploy call is selector + (uint8, address, address, uint256, bytes32) head/tuple encoding.
-    expect(bytesLen).toBe((result.deployCalldata.length - 2) / 2)
-    expect(Array.isArray(fields)).toBe(true)
-    // The escrow deploy spends the withdrawn funds, which reach L1 only once the block is proven.
-    expect((condition as L1OperationCondition).kind).toBe(
-      L1OperationConditionKind.BroadcastBlockProven,
-    )
   })
 })

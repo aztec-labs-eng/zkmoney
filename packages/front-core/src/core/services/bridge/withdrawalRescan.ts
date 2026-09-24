@@ -1,8 +1,9 @@
 /**
  * Rebuild the withdrawal records a store lost from the account's own `Withdraw` events. Every
- * burn the account made delivered one to it, and a swap's carries the escrow args in `meta`, so a
- * fresh device gets its history back — and with it a stuck or unswappable escrow's exits — from
- * chain alone. Records the store already holds (by burn tx hash) are left as they are; the rest
+ * burn the account made delivered one to it, its `meta` names the L1 address the burn pays, and a
+ * swap's also carries the escrow args, so a fresh device gets its history back — and with it a
+ * stuck or unswappable escrow's exits — from chain alone. A burn whose meta names no address is
+ * skipped. Records the store already holds (by burn tx hash) are left as they are; the rest
  * are created at `l2_mined` for the tracker to walk forward like any mined burn. Pure over
  * injected collaborators.
  */
@@ -32,7 +33,10 @@ export async function rebuildWithdrawals(deps: WithdrawalRescanDeps): Promise<Wi
   const head = await deps.source.headBlock()
   const events = await deps.source.listWithdrawals(deps.fromBlock ?? 1, head + 1)
   const missing = events
-    .filter((event) => !deps.store.getByL2TxHash(event.txHash))
+    .filter(
+      (event): event is ScannedWithdrawEvent & { l1Recipient: Hash } =>
+        event.l1Recipient !== undefined && !deps.store.getByL2TxHash(event.txHash),
+    )
     .sort((a, b) => a.blockNumber - b.blockNumber)
   // Rebuilt rows join an in-progress chain catch-up so they land behind the activity skeleton.
   const end =
@@ -53,7 +57,7 @@ export async function rebuildWithdrawals(deps: WithdrawalRescanDeps): Promise<Wi
 }
 
 function rebuiltRecord(
-  event: ScannedWithdrawEvent,
+  event: ScannedWithdrawEvent & { l1Recipient: Hash },
   startTime: number,
   deps: WithdrawalRescanDeps,
 ): WithdrawalRecord {

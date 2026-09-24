@@ -24,7 +24,9 @@ import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import {
   deployContract,
-  deployMockDepositPool,
+  deployMockLegacyDepositPool,
+  deployMockPortal,
+  deployNameRegistry,
   deploySIPAFactory,
   deploySIPAImplementations,
   deployOxideAccountFactory,
@@ -58,7 +60,6 @@ let token: Address
 let accountFactory: Address
 let factory: Address
 let implementation: Address
-let pool: Address
 
 beforeAll(async () => {
   const anvil = await startAnvil({ port: 0, hardfork: "osaka" })
@@ -75,12 +76,14 @@ beforeAll(async () => {
     deployer.address,
   ])
   accountFactory = await deployOxideAccountFactory(wallet, client)
-  pool = await deployMockDepositPool(wallet, client, rollupVersion)
+  // Recovery never reaches the portal; the mock only gives the implementations a version to pin.
+  const portal = await deployMockPortal(wallet, client, token, rollupVersion)
+  const nameRegistry = await deployNameRegistry(wallet, client, deployer.address, deployer.address)
   factory = await deploySIPAFactory(wallet, client, deployer.address)
   ;({ depositSIPAImplementation: implementation } = await deploySIPAImplementations(
     wallet,
     client,
-    { sipaFactory: factory, depositPool: pool },
+    { sipaFactory: factory, portal, nameRegistry },
   ))
 }, 120_000)
 afterAll(async () => {
@@ -215,6 +218,7 @@ describe.each([false, true])("historical persisted deposit (resweepable=%s)", (r
         "utf8",
       ),
     )
+    const pool = await deployMockLegacyDepositPool(wallet, client, rollupVersion)
     const legacyFactory = await deployContract(
       wallet,
       client,
@@ -279,7 +283,6 @@ describe.each([false, true])("historical persisted deposit (resweepable=%s)", (r
             {
               sipaFactory: legacyFactory,
               implementation: legacyImplementation,
-              pool,
               rollupVersion,
             },
           ]),

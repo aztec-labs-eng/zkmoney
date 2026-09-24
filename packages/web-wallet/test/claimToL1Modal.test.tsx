@@ -10,6 +10,8 @@ vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn(
 
 const m = vi.hoisted(() => ({
   verify: vi.fn(),
+  caller: vi.fn(async (_executor: string, payee: string) => ({ bound: payee })),
+  executor: "0xe8ec000000000000000000000000000000000e8c",
   confirm: vi.fn(),
   close: vi.fn(),
   handOff: vi.fn(),
@@ -38,7 +40,13 @@ vi.mock("@obsidion/web-ds", () => ({
     <button aria-label={ariaLabel} onClick={onClick} />
   ),
 }))
-vi.mock("../src/features/paylink/emailClaim", () => ({ obtainEmailL1Proof: m.verify }))
+vi.mock("../src/features/paylink/emailClaim", () => ({
+  obtainEmailL1Proof: m.verify,
+  emailL1Caller: m.caller,
+}))
+vi.mock("../src/features/paylink/paylinkSource", () => ({
+  paylinkTuple: async () => ({ plainWithdrawalExecutor: m.executor }),
+}))
 vi.mock("../src/config/env", () => ({ getConfig: () => m.config }))
 vi.mock("../src/ui/screening", () => ({
   useScreenedAddress: () => m.screening,
@@ -46,7 +54,7 @@ vi.mock("../src/ui/screening", () => ({
 }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => ({}) }))
 vi.mock("../src/features/withdraw/WithdrawScreen", () => ({ useSavedL1Wallets: () => [] }))
-// A priced direct route: the processor tip plus the portal's cut, and no swap. `route` switches it
+// A priced direct route: the withdrawal relayer tip plus the portal's cut, and no swap. `route` switches it
 // to the two states where the fee is missing — still being read, and reported as unreadable.
 const DIRECT_FEE = vi.hoisted(() => 350_000_000_000_000_000n)
 const route = vi.hoisted(() => ({ state: "ready" as "ready" | "pending" | "unavailable" }))
@@ -59,7 +67,7 @@ vi.mock("../src/features/withdraw/withdrawQuote", () => ({
       ? {
           status: "ready",
           fee: {
-            processorTip: 100_000_000_000_000_000n,
+            withdrawalRelayerTip: 100_000_000_000_000_000n,
             fpcFundingCut: 250_000_000_000_000_000n,
             swapRelayerTip: 0n,
             floorAtomic: DIRECT_FEE,
@@ -125,7 +133,14 @@ beforeEach(() => {
   route.state = "ready"
   m.verify.mockResolvedValue(proof)
   m.confirm.mockReturnValue(new Promise(() => {}))
-  link = { fragment: "fragment", url: "", amount: "25", status: "unclaimed", flavor: "email" }
+  link = {
+    fragment: "fragment",
+    url: "",
+    amount: "25",
+    status: "unclaimed",
+    flavor: "email",
+    tokenAddress: `0x${"5c".repeat(32)}`,
+  }
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -140,6 +155,9 @@ describe("email external-wallet claim modal", () => {
     await review()
     expect(button("Confirm and claim 24.65")).toBeUndefined()
     await click("Verify email with Google")
+    // The proof binds the source deployment's executor and the payload paying the recipient.
+    expect(m.caller).toHaveBeenCalledWith(m.executor, address)
+    expect(m.verify.mock.calls[0]![0]).toEqual({ bound: address })
     expect(m.confirm).not.toHaveBeenCalled()
     const confirm = button("Confirm and claim 24.65")
     await act(async () => {
@@ -151,6 +169,15 @@ describe("email external-wallet claim modal", () => {
       expect.objectContaining({ recipient: address, zkProof: proof }),
       expect.any(Function),
     )
+  })
+
+  it("holds verification until the proof's caller is hashed", async () => {
+    let finish!: (caller: { bound: string }) => void
+    m.caller.mockReturnValueOnce(new Promise((r) => (finish = r)))
+    await review()
+    expect(button("Verify email with Google").disabled).toBe(true)
+    await act(async () => finish({ bound: address }))
+    expect(button("Verify email with Google").disabled).toBe(false)
   })
 
   it("discards verification when returning to edit the address", async () => {

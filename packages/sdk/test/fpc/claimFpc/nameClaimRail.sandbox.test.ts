@@ -188,7 +188,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         gate: nameClaimGate(witness),
       })
 
-      // Not recorded: the shipped NameClaim rail admits `broadcast_sipa` alone, so a NameClaim
+      // Not recorded: the shipped NameClaim rail admits the SIPA publish alone, so a NameClaim
       // subscribe carrying a transfer is a fixture convenience, not a shape the table should
       // price. The registration-gated cases below record the real first-tx shapes.
       await wallet.sendTx(payload, {

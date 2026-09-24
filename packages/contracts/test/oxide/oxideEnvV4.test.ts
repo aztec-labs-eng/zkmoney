@@ -77,16 +77,16 @@ describe("parseDeployment", () => {
       ensDomain: V1.ensDomain,
       sipaFactory: V1.sipaFactory,
       sipaRecoveryProtocol: "legacy-eoa",
-      withdrawalProtocol: "legacy",
       sipaResolver: V1.sipaResolver,
       resolverProofVerifier: V1.resolverProofVerifier,
       resolverGatewayUrl: V1.resolverGatewayUrl,
-      pool: V1.pool,
       depositSIPAImplementation: V1.depositSIPAImplementation,
       registrationSIPAImplementation: V1.registrationSIPAImplementation,
-      subsidyManager: V1.depositSubsidyManager,
-      withdrawalSubsidyManager: V1.withdrawalSubsidyManager,
-      l2SipaBroadcaster: V1.l2SipaBroadcaster,
+      depositSubsidy: V1.depositSubsidy,
+      withdrawalSubsidy: V1.withdrawalSubsidy,
+      proverSubsidy: V1.proverSubsidy,
+      plainWithdrawalExecutor: V1.plainWithdrawalExecutor,
+      l2Broadcaster: V1.l2Broadcaster,
       frozenNotesRefundVerifier: V1.frozenNotesRefundVerifier,
       frozenDepositRefundVerifier: V1.frozenDepositRefundVerifier,
       unprocessedDepositRefundVerifier: V1.unprocessedDepositRefundVerifier,
@@ -138,9 +138,17 @@ describe("migrationSources", () => {
     expect(migrationSources(fixture, pinned).map((t) => t.portal)).toEqual([V2.portal])
   })
 
+  it("skips entries that predate withdraw and execute", () => {
+    const pinned = parseDeployment(V2).tuple
+    const legacy = entry("v0")
+    expect(legacy.rollupVersion).toBe(V2.rollupVersion)
+    expect(migrationSources(fixture, pinned).map((t) => t.version)).not.toContain("v0")
+  })
+
   it("throws on a malformed known-schema entry instead of dropping it", () => {
     const broken = clone(fixture)
-    broken.deployments[0].rollupVersion = "not-a-number"
+    broken.deployments.find((d: { label: string }) => d.label === "v1").rollupVersion =
+      "not-a-number"
     expect(() => migrationSources(broken, parseDeployment(V2).tuple)).toThrow(/rollupVersion/)
   })
 })

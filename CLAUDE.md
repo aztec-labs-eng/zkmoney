@@ -119,7 +119,7 @@ Always use `pnpm` (not `npm`) for all package operations in this project.
 
 ```shell
 cd packages/backend/config-service && pnpm start    # Config profiles + sandbox oxide manifest (localhost:8083)
-cd packages/backend/oxide-relayer && pnpm start     # SANDBOX-ONLY runner for oxide's upstream relayer at the vendor pin (production SIPA sweeping + withdrawal finalization is oxide-hosted). Sweeps SIPA deposits AND finalizes zero-tip L2->L1 withdrawals via the Atlatl Pool under --allow-unprofitable (relayer EOA absorbs the gas; the relayer reads the pinned entry's deposit/withdrawal SubsidyManagers itself — both unfunded). Reads OXIDE_ENV_REGISTRY_URL and OXIDE_PORTAL from .env.sandbox (no defaults; fails loudly without them); `pnpm start:dry` never signs. NOT a pnpm workspace member — see its run.sh.
+cd packages/backend/oxide-relayer && pnpm start     # SANDBOX-ONLY runner for oxide's upstream relayer at the vendor pin (production SIPA sweeping + withdrawal finalization is oxide-hosted). Executes broadcast L1 operations (`l1-operations` mode) — SIPA deposit sweeps AND L2->L1 withdrawal releases through the portal and the plain withdrawal executor — under --allow-unprofitable (relayer EOA absorbs the gas; the relayer reads the pinned entry's deposit/withdrawal subsidy contracts itself — all unfunded). Reads OXIDE_ENV_REGISTRY_URL and OXIDE_PORTAL from .env.sandbox (no defaults; fails loudly without them); `pnpm start:dry` never signs. NOT a pnpm workspace member — see its run.sh.
 ```
 
 ### Sandbox
@@ -158,7 +158,7 @@ packages/
     config-service/   — Host for the @obsidion/config-client leaf: the profile documents plus serve/validate/publish CLIs. Imports the leaf like any other consumer.
     mock-oxide-tee/   — Sandbox-only mock Oxide TEE and proxy
     oidc-jwk-cron/    — Scheduled OIDC JWK/AUD updater; no HTTP service
-    oxide-relayer/    — Sandbox-only SIPA deposit sweeper + L2->L1 withdrawal finalizer (production is oxide-hosted; out-of-tree; run.sh; not a pnpm workspace member)
+    oxide-relayer/    — Sandbox-only executor of broadcast L1 operations: SIPA deposit sweeps + L2->L1 withdrawal releases (production is oxide-hosted; out-of-tree; run.sh; not a pnpm workspace member)
     resolver-service/ — Sandbox-only Oxide CCIP deposit-address resolver and SIPA watcher
     zkmoney-api/      — Receives analytics events and user-submitted error reports
   proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + web wallet UI)

@@ -39,7 +39,7 @@ import { swapRouteForOutput, type SwapDeductions } from "./swapOnWithdraw.js"
 
 /**
  * Gas the relayer adds on top of its buffered estimate: it estimates with `minPayout = 0` and sends with the
- * real break-even, whose non-zero calldata bytes cost this much more. Mirrors atlatl-js
+ * real break-even, whose non-zero calldata bytes cost this much more. Mirrors oxide-relayer's
  * `EXECUTOR_MIN_PAYOUT_CALLDATA_GAS` (pinned by `swapOnWithdrawSimulator.test.ts`).
  */
 export const EXECUTOR_MIN_PAYOUT_CALLDATA_GAS = 384n
@@ -270,8 +270,8 @@ export class SwapOnWithdrawSimulator {
   ) {}
 
   async simulate(args: SwapSimulationArgs): Promise<SwapSimulation> {
-    const { processorTip, proverTip, fpcFundingCut } = args.deductions
-    const escrowFunding = args.amount - processorTip - proverTip - fpcFundingCut
+    const { withdrawalRelayerTip, proverTip, fpcFundingCut } = args.deductions
+    const escrowFunding = args.amount - withdrawalRelayerTip - proverTip - fpcFundingCut
     if (escrowFunding <= 0n) {
       throw new RangeError("swap-on-withdraw: the amount does not cover the withdrawal fees")
     }

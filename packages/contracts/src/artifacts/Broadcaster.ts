@@ -15,9 +15,9 @@ import type { Wallet } from '@aztec/aztec.js/wallet';
     
 
 /**
- * Type-safe interface for contract SIPABroadcaster;
+ * Type-safe interface for contract Broadcaster;
  */
-export class SIPABroadcasterContract extends ContractBase {
+export class BroadcasterContract extends ContractBase {
   
   private constructor(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
     super(address, artifact, wallet);
@@ -31,8 +31,8 @@ export class SIPABroadcasterContract extends ContractBase {
    * @param wallet - The wallet to use when interacting with the contract.
    * @returns A new Contract instance.
    */
-  public static at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet): SIPABroadcasterContract {
-    return Contract.at(address, artifact, wallet) as SIPABroadcasterContract;
+  public static at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet): BroadcasterContract {
+    return Contract.at(address, artifact, wallet) as BroadcasterContract;
   }
 
   
@@ -42,11 +42,11 @@ export class SIPABroadcasterContract extends ContractBase {
    *                       Salt defaults to a random value; the deployer is locked lazily from the first send-time `from`.
    */
   public static deploy(wallet: Wallet, artifact: ContractArtifact, instantiation?: DeployInstantiationOptions) {
-    return DeployMethod.create<SIPABroadcasterContract>(
+    return DeployMethod.create<BroadcasterContract>(
       wallet,
       {
         artifact,
-        postDeployCtor: (instance, wallet) => SIPABroadcasterContract.at(instance.address, artifact, wallet),
+        postDeployCtor: (instance, wallet) => BroadcasterContract.at(instance.address, artifact, wallet),
         args: [],
       },
       instantiation,
@@ -56,15 +56,15 @@ export class SIPABroadcasterContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract using the specified constructor method.
    */
-  public static deployWithOpts<M extends keyof SIPABroadcasterContract["methods"]>(
+  public static deployWithOpts<M extends keyof BroadcasterContract["methods"]>(
     opts: { method?: M; wallet: Wallet; instantiation?: DeployInstantiationOptions; artifact: ContractArtifact },
-    ...args: Parameters<SIPABroadcasterContract["methods"][M]>
+    ...args: Parameters<BroadcasterContract["methods"][M]>
   ) {
-    return DeployMethod.create<SIPABroadcasterContract>(
+    return DeployMethod.create<BroadcasterContract>(
       opts.wallet,
       {
         artifact: opts.artifact,
-        postDeployCtor: (instance, wallet) => SIPABroadcasterContract.at(instance.address, opts.artifact, wallet),
+        postDeployCtor: (instance, wallet) => BroadcasterContract.at(instance.address, opts.artifact, wallet),
         args,
         constructorNameOrArtifact: opts.method ?? "constructor",
       },
@@ -73,14 +73,7 @@ export class SIPABroadcasterContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'notes'> {
-      return {
-        notes: {
-      slot: new Fr(1n),
-    }
-      } as ContractStorageLayout<'notes'>;
-    }
-    
+  
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
@@ -106,12 +99,6 @@ export class SIPABroadcasterContract extends ContractBase {
     /** broadcast_l1_operation_pair_2k(targets: array, payout_tokens: array, l1_calldata_bytes_lens: array, l1_calldatas: array, conditions: array) */
     broadcast_l1_operation_pair_2k: ((targets: EthAddressLike[], payout_tokens: EthAddressLike[], l1_calldata_bytes_lens: (bigint | number)[], l1_calldatas: FieldLike[][], conditions: { kind: (bigint | number), token: EthAddressLike, recipient: EthAddressLike }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** broadcast_sipa(recipient: struct, shared_secret_salt: field, resweepable: boolean, intent_hash_hi: integer, intent_hash_lo: integer, target: struct, payout_token: struct, l1_calldata_bytes_len: integer, l1_calldata: array, condition: struct) */
-    broadcast_sipa: ((recipient: AztecAddressLike, shared_secret_salt: FieldLike, resweepable: boolean, intent_hash_hi: (bigint | number), intent_hash_lo: (bigint | number), target: EthAddressLike, payout_token: EthAddressLike, l1_calldata_bytes_len: (bigint | number), l1_calldata: FieldLike[], condition: { kind: (bigint | number), token: EthAddressLike, recipient: EthAddressLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** get_sipa_notes(recipient: struct, offset: integer) */
-    get_sipa_notes: ((recipient: AztecAddressLike, offset: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
     /** l1_operation_event() */
     l1_operation_event: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
@@ -132,7 +119,7 @@ export class SIPABroadcasterContract extends ContractBase {
         abiType: {
     "kind": "struct",
     "fields": [],
-    "path": "SIPABroadcaster::L1Operation"
+    "path": "Broadcaster::L1Operation"
 },
         eventSelector: EventSelector.fromString("0x103c3e90"),
         fieldNames: [],

@@ -65,15 +65,15 @@ export const CLAIM_FPC_BATCH_CAPS: ClaimFpcMeasuredTx = {
 const MARGINAL_BY_FUNCTION: Record<string, keyof ReturnType<typeof deriveClaimFpcGasBudgets>> = {
   authorize_intents: "mAuth",
   gift_voucher: "mGift",
-  broadcast_sipa: "mSipa",
+  notify_sipa_recipient: "mSipaNotify",
   broadcast_l1_operation_2k: "mL1Operation",
+  broadcast_l1_operation_4k: "mL1Operation4k",
   broadcast_l1_operation_pair_2k: "mL1OperationPair",
   transfer: "mTransfer",
   withdraw: "mWithdraw",
   deposit: "mPaylinkDeposit",
   claim: "mPaylinkClaim",
-  // Refund reuses the claim budget (same escrow-note spend + payout, at most two timestamp
-  // checks and no registry view).
+  // Refund reuses the claim budget (same escrow-note spend and payout, no registry view).
   refund: "mPaylinkClaim",
   // The email flavor is selected from the proof-bearing arguments below.
   claim_to_l1: "mPaylinkClaimToL1",

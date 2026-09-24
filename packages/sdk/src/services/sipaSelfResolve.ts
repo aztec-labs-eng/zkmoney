@@ -3,9 +3,9 @@ import { predictLegacySIPA, type LegacySipaDeployArgs } from "@oxide/l1-contract
  * SIPA self-resolution — the recipient plays resolver against the resolver's registry public
  * key using its own stealth private key (the ECDH is symmetric, so both sides derive the same
  * message secret). Pure derivation — no gateway, no RPC — except `resolveAddress`, which adds
- * the one Registry CREATE2-predict read on top. A self-resolved address is broadcast on L2 via
- * ClaimFPC's `broadcast_sipa`, with no user signature and no resolver involvement — eligibility
- * is the sponsoring entrypoint's subscription.
+ * the one Registry CREATE2-predict read on top. A self-resolved address is announced on L2 through
+ * a ClaimFPC-sponsored `OxideToken.notify_sipa_recipient`, with no user signature and no resolver
+ * involvement — eligibility is the sponsoring entrypoint's subscription.
  */
 
 import type { Fr } from "@aztec/foundation/curves/bn254"
@@ -29,7 +29,7 @@ import {
 } from "./sipaStealth.js"
 
 /**
- * The `resweepable` flag self-broadcast clients pass to `SIPABroadcaster.broadcast_sipa` and
+ * The `resweepable` flag self-broadcast clients pass to `OxideToken.notify_sipa_recipient` and
  * predict the address with. Part of the SIPA's CREATE2 commitment, so an address predicted with a
  * different value is not the address the broadcast publishes.
  */
@@ -38,7 +38,7 @@ export const SELF_BROADCAST_RESWEEPABLE = true
 export interface SipaSelfResolution {
   day: number
   nonce: number
-  /** The ECDH shared secret — the broadcast SIPANote's `shared_secret_salt`. */
+  /** The ECDH shared secret — the SIPA event's `shared_secret_salt`. */
   messageSecret: Fr
   recipientHash: Fr
   recoveryCommitment: Fr
@@ -91,7 +91,7 @@ export class SipaSelfResolver {
 
   /**
    * {@link resolve} + the SIPAFactory's CREATE2 prediction in one step — the standard self-generated
-   * deposit address, shaped exactly as `SIPABroadcaster.broadcast_sipa` publishes it (resweepable,
+   * deposit address, shaped exactly as `OxideToken.notify_sipa_recipient` announces it (resweepable,
    * account recovery commitment). The one method here that reads L1. Deterministic in `(day, nonce)`,
    * so callers re-derive rather than persisting the secret.
    */
@@ -105,8 +105,8 @@ export class SipaSelfResolver {
     publicClient: PublicClient
     /** The permanent CREATE2 deployer every SIPA address commits to. */
     sipaFactory: Address
-    /** The pool the factory serves this generation's implementations under. */
-    depositPool: Address
+    /** The portal the factory serves this generation's implementations under. */
+    portal: Address
     rollupVersion: bigint
   }): Promise<SelfResolvedSipa> {
     const resolution = await this.resolve(
@@ -119,7 +119,7 @@ export class SipaSelfResolver {
     const implementation = await readDepositSIPAImplementation(
       args.publicClient,
       args.sipaFactory,
-      args.depositPool,
+      args.portal,
     )
     const intent = buildDepositIntent({
       implementation,

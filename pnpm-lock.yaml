@@ -1671,6 +1671,9 @@ importers:
       '@hpke/core':
         specifier: ^1.9.0
         version: 1.9.0
+      viem:
+        specifier: npm:@aztec/viem@2.38.2
+        version: '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)'
       zod:
         specifier: ^4.4.3
         version: 4.4.3

@@ -29,7 +29,7 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
 | `current` | [`bridge/sipa-deposits.md`](bridge/sipa-deposits.md) | Current L1→L2 SIPA deposits: fresh counterfactual addresses, resolution and proof checks, sweeping, lazy deposit consumption, phase tracking, recovery, and trust boundaries. |
-| `current` | [`bridge/withdrawals.md`](bridge/withdrawals.md) | Current L2→L1 withdrawals: private burn, proven-message lifecycle, Oxide-hosted and permissionless Pool finalization, client tracking, delays, and freeze/refund paths. |
+| `current` | [`bridge/withdrawals.md`](bridge/withdrawals.md) | Current L2→L1 withdrawals: private burn into the plain withdrawal executor, release broadcast, proven-message lifecycle, Oxide-hosted relaying and permissionless self-finalization, client tracking, delays, and freeze/refund paths. |
 
 ## Fees and sponsorship
 

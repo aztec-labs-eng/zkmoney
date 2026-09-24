@@ -29,7 +29,7 @@ describe("TokenService — exitToL1Private", () => {
   })
 
   it("should exit tokens to L1 and reduce private balance", async () => {
-    // 1 token at 18 decimals. Must stay above WITHDRAW_PROCESSOR_TIP — the circuit
+    // 1 token at 18 decimals. Must stay above WITHDRAW_RELAYER_TIP — the circuit
     // asserts `processor_tip + prover_tip <= amount`.
     const exitRawAmount = 1_000_000_000_000_000_000n
 

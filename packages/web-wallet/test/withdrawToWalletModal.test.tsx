@@ -1,6 +1,6 @@
 /**
  * The withdraw modal's money path: the typed amount is what lands, so the burn is charged that plus
- * the whole fee (the processor tip and the portal's cut), MAX leaves room for that fee in exact
+ * the whole fee (the relayer tip and the portal's cut), MAX leaves room for that fee in exact
  * token units, and only amounts the decimal-safe parse accepts can reach the gateway. Plus the
  * hand-off: the modal holds the user through the prepare and sign beats, then closes and lets the
  * burn finish without it.
@@ -205,7 +205,7 @@ describe("WithdrawToWalletModal", () => {
     expect(row("You receive")).toBe("$1.65")
   })
 
-  // A swap escrow's simulation nets the processor tip off its own input, so it is handed the burn.
+  // A swap escrow's simulation nets the relayer tip off its own input, so it is handed the burn.
   // Simulate the typed amount instead and the tip comes off twice, under-stating every estimate.
   it("simulates the amount that is burned", async () => {
     await renderSwapRoute()

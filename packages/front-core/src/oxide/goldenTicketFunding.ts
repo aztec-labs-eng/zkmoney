@@ -7,7 +7,7 @@ import {
   GOLDEN_TICKET_BRIDGE_REMAINDER,
   GOLDEN_TICKET_PROVER_TIP,
   goldenTicketQuote,
-  WITHDRAW_PROCESSOR_TIP,
+  WITHDRAW_RELAYER_TIP,
   type GoldenTicketQuote,
 } from "@obsidion/core/constants"
 import type { RegistrationSchedule } from "@obsidion/core/types"
@@ -29,7 +29,7 @@ export function goldenTicketBurn(
   return goldenTicketQuote(schedule, {
     withdrawalCut: cuts.withdrawalCut,
     depositCut: cuts.depositCut,
-    processorTip: WITHDRAW_PROCESSOR_TIP,
+    relayerTip: WITHDRAW_RELAYER_TIP,
     proverTip: GOLDEN_TICKET_PROVER_TIP,
     bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
   })

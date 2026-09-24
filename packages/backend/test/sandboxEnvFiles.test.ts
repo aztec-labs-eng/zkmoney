@@ -4,7 +4,7 @@ import {
   GOLDEN_TICKET_BRIDGE_REMAINDER,
   GOLDEN_TICKET_PROVER_TIP,
   goldenTicketQuote,
-  WITHDRAW_PROCESSOR_TIP,
+  WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
 import { SANDBOX_FPC_FUNDING_CUT } from "../scripts/sandboxRegistration.js"
 import {
@@ -91,7 +91,7 @@ describe("accountServiceSandboxEnv", () => {
         withdrawalCut: SANDBOX_FPC_FUNDING_CUT,
         depositCut: SANDBOX_FPC_FUNDING_CUT,
         bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
-        processorTip: WITHDRAW_PROCESSOR_TIP,
+        relayerTip: WITHDRAW_RELAYER_TIP,
         proverTip: GOLDEN_TICKET_PROVER_TIP,
       },
     )

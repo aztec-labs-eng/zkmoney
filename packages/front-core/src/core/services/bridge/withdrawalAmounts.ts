@@ -5,23 +5,23 @@ import type { WithdrawalRecord } from "./types"
 /**
  * Gross / fee / net for an L2→L1 withdrawal, in exact base units plus display strings.
  *
- * Gross is what the burn removed from the L2 balance and what the row shows; net is what the L1
- * portal releases to the recipient. The fee is everything the recipient does not receive: the
- * processor tip the portal pays the finalizer, the prover tip where the burn offered one, plus the
- * portal's own funding cut, which it caps at whatever the tips leave behind.
+ * Gross is what the burn removed from the L2 balance and what the row shows; net is what reaches
+ * the recipient on L1. The fee is everything the recipient does not receive: the prover tip where
+ * the burn offered one, the portal's funding cut, which it caps at what the prover tip leaves, and
+ * the relayer tip the plain withdrawal executor pays out of the rest.
  *
- * Encoding is per-field: `amount` is a human-decimal string, `rawAmount`, `processorTip`,
+ * Encoding is per-field: `amount` is a human-decimal string, `rawAmount`, `relayerTip`,
  * `proverTip` and `fpcFundingCut` are raw base-unit strings.
  */
 export interface WithdrawalAmounts {
   grossAtomic: bigint
-  /** Processor tip, 0 where the record does not carry one. */
+  /** Relayer tip, 0 where the record does not carry one. */
   tipAtomic: bigint
   /** Prover tip, 0 where the burn offered none. */
   proverTipAtomic: bigint
   /** The portal's funding cut as recorded, before the cap the portal applies. */
   cutAtomic: bigint
-  /** `tipAtomic` plus the capped cut — the whole deduction. */
+  /** Both tips plus the capped cut — the whole deduction. */
   feeAtomic: bigint
   netAtomic: bigint
   /** False on records written without a tip or a cut — hide the breakdown. */
@@ -33,22 +33,23 @@ export interface WithdrawalAmounts {
 
 type WithdrawalAmountFields = Pick<
   WithdrawalRecord,
-  "amount" | "rawAmount" | "processorTip" | "proverTip" | "fpcFundingCut"
+  "amount" | "rawAmount" | "relayerTip" | "proverTip" | "fpcFundingCut"
 >
 
 export function withdrawalAmounts(record: WithdrawalAmountFields): WithdrawalAmounts {
-  const feeKnown = record.processorTip != null && record.fpcFundingCut != null
-  const tipAtomic = feeKnown ? BigInt(record.processorTip as string) : 0n
+  const feeKnown = record.relayerTip != null && record.fpcFundingCut != null
+  const tipAtomic = feeKnown ? BigInt(record.relayerTip as string) : 0n
   const proverTipAtomic = feeKnown && record.proverTip != null ? BigInt(record.proverTip) : 0n
   const cutAtomic = feeKnown ? BigInt(record.fpcFundingCut as string) : 0n
 
   const grossAtomic =
     record.rawAmount != null ? BigInt(record.rawAmount) : parseAmount(record.amount)
 
-  // The portal takes the tips first, then skims its cut from whatever is left.
-  const afterTip = grossAtomic - tipAtomic - proverTipAtomic
-  const room = afterTip > 0n ? afterTip : 0n
-  const feeAtomic = tipAtomic + proverTipAtomic + (cutAtomic < room ? cutAtomic : room)
+  // The portal takes the prover tip, then its cut from what is left; the executor pays the relayer
+  // tip out of the rest.
+  const afterProverTip = grossAtomic - proverTipAtomic
+  const room = afterProverTip > 0n ? afterProverTip : 0n
+  const feeAtomic = proverTipAtomic + (cutAtomic < room ? cutAtomic : room) + tipAtomic
   const diff = grossAtomic - feeAtomic
   const netAtomic = diff > 0n ? diff : 0n
 
@@ -68,7 +69,7 @@ export function withdrawalAmounts(record: WithdrawalAmountFields): WithdrawalAmo
 
 /** Swap-on-withdraw view of a record: the DAI deductions ahead of the swap, the escrow's swap
  *  input, and the submit-time output estimate where recorded. The direct deductions come through
- *  {@link withdrawalAmounts}, so the portal's cut stays capped at what the tips leave. */
+ *  {@link withdrawalAmounts}, so the portal's cut stays capped at what the prover tip leaves. */
 export interface SwapWithdrawalAmounts {
   grossAtomic: bigint
   /** All DAI deductions ahead of the swap. */
@@ -104,7 +105,7 @@ export function swapWithdrawalAmounts(
 
   const feeAtomic =
     directFeeAtomic + (record.swapRelayerTip != null ? BigInt(record.swapRelayerTip) : 0n)
-  const feeKnown = record.processorTip != null && record.fpcFundingCut != null
+  const feeKnown = record.relayerTip != null && record.fpcFundingCut != null
   const diff = grossAtomic - feeAtomic
   const swapInputAtomic = diff > 0n ? diff : 0n
 
