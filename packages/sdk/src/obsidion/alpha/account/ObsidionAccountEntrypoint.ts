@@ -106,8 +106,8 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     const signedMessage = await this.signedMessageHash(chainInfo, payloadHash)
 
     // Last cancel checkpoint before the passkey sign. Every awaited pre-sign step
-    // (node round-trips, account checks, and the native hashing above — which can
-    // init Barretenberg on mobile) sits behind this line; the sign itself is the OS
+    // (node round-trips, account checks, and the hashing above — which can
+    // init Barretenberg) sits behind this line; the sign itself is the OS
     // sheet inside `createAuthWit`, un-abortable once up. A cancel landing in the
     // confirm→sign window throws the marked pre-dispatch AbortError here, so no
     // sheet appears for an already-cancelled tx.

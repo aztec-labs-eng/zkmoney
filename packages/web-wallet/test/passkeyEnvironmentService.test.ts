@@ -111,7 +111,7 @@ describe("passkey environment collection in the auth service", () => {
     expect(last()?.aaguid).toBe(ICLOUD)
   })
 
-  it("the identity-map record carries the manager id the way mobile records it", async () => {
+  it("the identity-map record carries the manager id", async () => {
     stubBrowser()
     const storage = new MemoryStorage()
     const ceremony = new FakePasskeyCeremony({ route: "cross-device", aaguid: ICLOUD })

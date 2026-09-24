@@ -61,6 +61,7 @@ const OXIDE_CHAIN = {
   frozenDepositRefundVerifier: "L1",
   unprocessedDepositRefundVerifier: "L1",
   l2SipaBroadcaster: "L2",
+  fpcFunder: "L1",
   fpcBeneficiary: "L2",
 } satisfies Record<Exclude<keyof OxideEnvTuple, TupleNonAddress>, Chain>
 

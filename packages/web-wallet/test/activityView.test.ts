@@ -113,11 +113,12 @@ describe("buildActivityRows — counterparty enrichment", () => {
   })
 })
 
-describe("buildActivityRows — unsaved fallbacks (mobile parity)", () => {
+describe("buildActivityRows — unsaved fallbacks", () => {
   it("names an unsaved send by the tag it was sent to", () => {
     const [row] = buildActivityRows([send(OTHER_L2, { toTag: "pleaswork" })], directory([]))
     expect(row.counterparty).toBe("@pleaswork")
   })
+
 
   it("truncates an unsaved send address and passes an unsaved tag through raw", () => {
     const dir = directory([])
@@ -161,7 +162,7 @@ describe("txNoteFor", () => {
 })
 
 describe("buildActivityRows — row projection", () => {
-  it("labels paylink and faucet rows and signs their amounts like mobile", () => {
+  it("labels paylink and faucet rows and signs their amounts", () => {
     const rows = buildActivityRows(
       [
         send(L2_ADDR, {

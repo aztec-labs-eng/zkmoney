@@ -4,10 +4,7 @@
 # fresh (or --force-deploy). Pass --with-enclave to also start the mock TEE/enclave and register
 # it on-chain, enabling withdrawals/TEE-signed sends; without it, deposits (which need no enclave)
 # still work.
-# Against the dual-rollup harness, pass --v4 (alpha worktree stack on :8080) or --v5 (this tree on
-# :8081); no flag = plain sandbox on :8080.
-# Requires: docker (for postgres) and a running aztec node for the selected mode (sandbox-up.sh
-# brings one up on :8080; the dual-rollup harness serves :8081 for --v5).
+# Requires: docker (for postgres) and a running aztec node on :8080 (sandbox-up.sh brings one up).
 
 set -e
 
@@ -17,13 +14,10 @@ NETWORK="sandbox"
 
 WITH_ENCLAVE=0
 FORCE_DEPLOY=0
-GEN=""
 for arg in "$@"; do
   case "$arg" in
     --with-enclave) WITH_ENCLAVE=1 ;;
     --force-deploy) FORCE_DEPLOY=1 ;;
-    --v4) GEN=v4 ;;
-    --v5) GEN=v5 ;;
   esac
 done
 
@@ -31,36 +25,6 @@ done
 # version slot every ContractService stamps locally, so a slot deployed under anything else is
 # invisible to the wallet. Override for a one-off.
 CONTRACT_VERSION="${CONTRACT_VERSION:-}"
-
-# Dual-rollup harness modes (packages/sdk/test/migration/harness). This tree's Aztec pin can't speak to
-# the 4.3.0 node-v4, so --v4 delegates to the alpha worktree's launcher against :8080; --v5 targets
-# harness node-v5 on :8081. Run them sequentially — both stacks use the same backend ports.
-if [ "$GEN" = "v4" ]; then
-  V4_TREE="${V4_TREE:-$REPO_ROOT/../obsidion-wallet-migration-v4}"
-  V4_LAUNCHER="$V4_TREE/packages/mobile/wallet-mobile/scripts/start-servers-sandbox.sh"
-  if [ ! -f "$V4_LAUNCHER" ]; then
-    echo "v4 launcher not found at $V4_LAUNCHER — create the alpha worktree first (scripts/snapshot-v4.sh)"
-    exit 1
-  fi
-  PASS_ARGS=()
-  for arg in "$@"; do [ "$arg" != "--v4" ] && PASS_ARGS+=("$arg"); done
-  # Pre-upgrade v4 is canonical → base ports (its hardcoded SERVICE_PORTS clients work). PORT_OFFSET=0.
-  # (Flips to the offset band once `make upgrade` demotes v4 to frozen; see GENERATIONS[v4].services.)
-  export PORT_OFFSET="${PORT_OFFSET:-0}"
-  exec "$V4_LAUNCHER" "${PASS_ARGS[@]}"
-fi
-if [ "$GEN" = "v5" ]; then
-  export AZTEC_NODE_URL="${AZTEC_NODE_URL:-http://localhost:8081}"
-  # Pre-upgrade v5 is frozen (non-canonical) → offset band so it coexists with the canonical v4 stack
-  # on base ports. Must match GENERATIONS[v5].services (@obsidion/core).
-  export PORT_OFFSET="${PORT_OFFSET:-100}"
-  # Adopt the v4 band's shared L1 contracts (token/registry/factories) so both bands share one set —
-  # the migration reclaim needs the exited v4 token to be the v5 portal's underlying. The v4 band
-  # serves its manifest at base port 8082; deploySandboxOxide reads shared.* from it and deploys only
-  # the per-generation v5 contracts. Unset it for a standalone v5 band that deploys everything fresh.
-  export OXIDE_SANDBOX_ADOPT_SHARED_FROM="${OXIDE_SANDBOX_ADOPT_SHARED_FROM:-http://localhost:8082/oxide/sandbox.json}"
-  echo "Harness v5 mode: AZTEC_NODE_URL=$AZTEC_NODE_URL PORT_OFFSET=$PORT_OFFSET ADOPT_SHARED_FROM=$OXIDE_SANDBOX_ADOPT_SHARED_FROM"
-fi
 
 prepend_path_dir() {
   case ":$PATH:" in
@@ -108,17 +72,6 @@ resolve_node
 resolve_pnpm
 
 : "${CONTRACT_VERSION:=$(cd "$BACKEND_DIR" && node -e "import('@obsidion/core/constants').then(m => console.log(m.CONTRACT_SERVICE_VERSION))")}"
-
-if [ "$GEN" = "v5" ] && [ -z "${FEE_ASSET_HANDLER:-}" ]; then
-  HARNESS_ADDRS="$REPO_ROOT/packages/sdk/test/migration/harness/state/addresses.json"
-  if [ -f "$HARNESS_ADDRS" ]; then
-    FEE_ASSET_HANDLER="$(node -e "const fs=require('fs'); const v=JSON.parse(fs.readFileSync(process.argv[1], 'utf8')).feeAssetHandler; if (v) process.stdout.write(v)" "$HARNESS_ADDRS")"
-    if [ -n "$FEE_ASSET_HANDLER" ]; then
-      export FEE_ASSET_HANDLER
-      echo "Harness v5 mode: FEE_ASSET_HANDLER=$FEE_ASSET_HANDLER"
-    fi
-  fi
-fi
 
 echo "Starting backend services for $NETWORK..."
 echo "Backend dir: $BACKEND_DIR"
@@ -457,8 +410,6 @@ if [ -n "$PID_ENCLAVE" ]; then
   echo "  Mock TEE Enclave  PID: $PID_ENCLAVE"
 fi
 echo "  Oxide Relayer     PID: $PID_RELAYER"
-echo ""
-echo "Mobile env: EXPO_PUBLIC_NETWORK=sandbox EXPO_PUBLIC_OXIDE_ENV=local"
 echo ""
 echo "Press Ctrl+C to stop all services"
 

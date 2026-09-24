@@ -1,6 +1,6 @@
 /**
  * Paylink activity-row storage: the sponsored create/claim glue writes the same
- * PaylinkTransaction rows as mobile (pending synth row → txHash/paylink patch →
+ * PaylinkTransaction rows (pending synth row → txHash/paylink patch →
  * terminal status), and those rows surface in the activity view.
  */
 

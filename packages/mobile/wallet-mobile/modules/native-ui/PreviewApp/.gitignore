@@ -1,8 +1,0 @@
-## User-specific Xcode state
-**/xcuserdata/
-**/*.xcuserstate
-
-## Build artifacts
-build/
-DerivedData/
-*.xcuserdatad/

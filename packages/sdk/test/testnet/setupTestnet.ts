@@ -132,7 +132,7 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
   // test prover's fake proofs with `Invalid proof`. Mirrors
   // `packages/backend/scripts/bridgeFeeJuice.ts` which sets
   // `proverEnabled = !isSandbox`. (Server-side PXE proving for testnet
-  // is several seconds per circuit — no native JSI, just WASM via bb.js.)
+  // is several seconds per circuit — WASM via bb.js.)
   const wallet = await ObsidionWalletTest.create(node, {
     proverEnabled: true,
     dataDirectory: options?.dataDirectory,
@@ -378,7 +378,7 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
         "[setupTestnet] attachTeeSigner: oxide manifest tuple unavailable after initialize()",
       )
     }
-    const l1RpcUrl = process.env.TESTNET_L1_RPC_URL ?? process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET
+    const l1RpcUrl = process.env.TESTNET_L1_RPC_URL
     if (!l1RpcUrl) {
       throw new Error(
         "[setupTestnet] attachTeeSigner needs TESTNET_L1_RPC_URL (L1 JSON-RPC for the testnet binding)",

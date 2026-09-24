@@ -34,7 +34,7 @@ export type ChatMessageRole =
   | "request-paid"
   | "request-declined"
 
-/** One chat bubble. Structurally identical to mobile's SwiftUI `NativeContactChatMessageDTO`. */
+/** One chat bubble. */
 export interface ChatMessage {
   id: string
   /** Date label used as the section separator, e.g. "03 February". */
@@ -49,7 +49,7 @@ export interface ChatMessage {
   explorerUrl?: string
 }
 
-/** Chat-header identity. Structurally identical to mobile's SwiftUI `NativeContactPayload`. */
+/** Chat-header identity. */
 export interface ContactChatPayload {
   id: string
   name: string

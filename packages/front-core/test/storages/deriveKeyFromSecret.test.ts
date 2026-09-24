@@ -1,10 +1,9 @@
 /**
  * Unit tests for `deriveKeyFromSecret` — the single source of truth for
- * poseidon2 domain-separated key derivation shared by both
+ * poseidon2 domain-separated key derivation shared by the
  * `AlphaAuthService.getDerivedKey` implementations and the XMTP DB-key path.
  *
- * Pattern reference: TestAlphaAuthService.test.ts — mocks
- * `@aztec/foundation/crypto/poseidon` (bb.js/Barretenberg is unreliable under
+ * Mocks `@aztec/foundation/crypto/poseidon` (bb.js/Barretenberg is unreliable under
  * jsdom/vitest) with a deterministic fake; real `Fr` is used because only the
  * hashing path is unreliable. The mock is deterministic so the tests assert the
  * correct (secret, separator) tuple flows in.

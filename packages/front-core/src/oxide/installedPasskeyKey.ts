@@ -23,7 +23,6 @@ export async function readInstalledPasskeyKey(
   },
 ): Promise<string | undefined> {
   const wanted = new Set(pubkeyCandidates.map(normalized))
-  // Not `throwIfAborted`: React Native's AbortSignal polyfill lacks it.
   const throwIfStopped = () => {
     if (deps.stop?.aborted) throw new Error("installed passkey key read stopped")
   }

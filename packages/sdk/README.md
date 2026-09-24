@@ -18,7 +18,7 @@ What does NOT belong here:
 - Storage classes, HTTP services, in-memory aggregators, or any persistence-/orchestration-layer
   code → `@obsidion/front-core`. All current storage classes including `NetworkStorage` live in
   front-core; this package no longer hosts persistence.
-- Mobile-only runtime adapters → `wallet-mobile/src/`.
+- Browser-only runtime adapters → `web-wallet/src/`.
 - Noir source or codegen pipeline → `@obsidion/contracts`.
 
 ### Run All Tests

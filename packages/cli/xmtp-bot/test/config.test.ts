@@ -8,8 +8,6 @@ const ENV_KEYS = [
   "ROLLUP_ID",
   "NETWORK",
   "XMTP_BOT_HOME",
-  "EXPO_PUBLIC_ENS_GATEWAY_URL",
-  "EXPO_PUBLIC_AZTEC_NODE_URL",
   "VITE_ENS_GATEWAY_URL",
   "VITE_AZTEC_NODE_URL",
   // Without clearing these a developer or runner that exports one turns the fixture-fed cases
@@ -146,7 +144,7 @@ describe("resolveConfig", () => {
       expectedGitSha: undefined,
     })
     // Empty default — CLI auto-fetches rollup address from the Aztec node at runtime
-    // so it stays in sync with the mobile app's convention.
+    // so it stays in sync with the wallet's convention.
     expect(cfg.rollupId).toBe("")
   })
 
@@ -179,8 +177,8 @@ describe("resolveConfig", () => {
   })
 
   test("frontend public env vars are used as fallbacks", async () => {
-    process.env.EXPO_PUBLIC_ENS_GATEWAY_URL = "https://ens.staging.zk.money"
-    process.env.EXPO_PUBLIC_AZTEC_NODE_URL = "https://node.staging.zk.money"
+    process.env.VITE_ENS_GATEWAY_URL = "https://ens.staging.zk.money"
+    process.env.VITE_AZTEC_NODE_URL = "https://node.staging.zk.money"
 
     const cfg = await resolve()
 
@@ -190,7 +188,7 @@ describe("resolveConfig", () => {
 
   test("unprefixed env vars beat frontend public env vars", async () => {
     process.env.ENS_GATEWAY_URL = "https://ens.override"
-    process.env.EXPO_PUBLIC_ENS_GATEWAY_URL = "https://ens.frontend"
+    process.env.VITE_ENS_GATEWAY_URL = "https://ens.frontend"
 
     const cfg = await resolve()
 

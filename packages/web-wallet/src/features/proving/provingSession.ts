@@ -14,7 +14,7 @@ export type ProvingFlow = "send" | "withdraw"
  * (`building`/`resolving` → `proving` → `submitting`) and the prover's `stage-start` events.
  * The two vocabularies overlap only on `proving`, which means the same thing in each.
  *
- * On web the prover reports `mining` alone — `witgen` comes from the mobile JSI prover — so the
+ * The web prover reports `mining` alone, so the
  * flow stages carry most of this bar. Nothing moves between milestones: every position it shows
  * is one the flow or the prover actually reached.
  */

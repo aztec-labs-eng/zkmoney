@@ -60,14 +60,12 @@ const AMOUNT = 100n // raw atomic units; creator must hold at least this
 process.env.OBSIDION_TX_TIMING_BENCH = "true"
 const BRIDGE_RELAYER_URL =
   process.env.TESTNET_BRIDGE_RELAYER_URL ?? "https://relayer.staging.zk.money"
-// Mirrors the mobile app's RELAYER_HEADERS. The staging relayer's edge gate
+// The staging relayer's edge gate
 // requires X-Obsidion-Client; without it the /relayer-address probe (used to
 // register the relayer's L2 account as a PXE sender) is rejected and bridge-
 // minted notes stay invisible, so balances read 0.
 const RELAYER_CLIENT_SECRET =
-  process.env.TESTNET_RELAYER_CLIENT_SECRET ??
-  process.env.RELAYER_CLIENT_SECRET ??
-  process.env.EXPO_PUBLIC_RELAYER_CLIENT_SECRET
+  process.env.TESTNET_RELAYER_CLIENT_SECRET ?? process.env.RELAYER_CLIENT_SECRET
 console.log("RELAYER_CLIENT_SECRET", RELAYER_CLIENT_SECRET)
 const RELAYER_HEADERS: Record<string, string> | undefined = RELAYER_CLIENT_SECRET
   ? { "X-Obsidion-Client": RELAYER_CLIENT_SECRET }
@@ -165,8 +163,8 @@ describe.skipIf(skip)("direct paylink TEE smoke — testnet de-risk gate", () =>
     async () => {
       // Register the oxide relayer's L2 account as a PXE sender so the
       // oxideToken notes it mints (funding + claim) become visible to
-      // balance_of_private — the same side effect the mobile app gets from
-      // TokenService.create(relayerUrl, relayerHeaders). Idempotent; re-run
+      // balance_of_private — the same side effect TokenService.create(relayerUrl,
+      // relayerHeaders) has. Idempotent; re-run
       // here in case the relayer wasn't reachable at create() time.
       await creatorToken.ensureRelayerSenderRegistered()
       await claimerToken.ensureRelayerSenderRegistered()

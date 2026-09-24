@@ -13,7 +13,7 @@ import { WebAlphaAuthService, type StoredAccountSnapshot } from "./WebAlphaAuthS
 
 let singleton: WebAlphaAuthService | undefined
 
-/** Process-wide auth-service singleton (mirrors mobile's `MobileAlphaAuthService.get()`). */
+/** Process-wide auth-service singleton. */
 export function getAuthService(): WebAlphaAuthService {
   if (!singleton) {
     const config = getConfig()

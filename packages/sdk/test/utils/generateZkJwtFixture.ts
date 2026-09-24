@@ -6,7 +6,7 @@
  *      the repo's mocked JWKS (test/fixtures/jwks.json).
  *   2. Run it through `prepareJwtFromProvider` to produce a JwtInput.
  *   3. Write Prover.toml for circuits/zkJWT and call the prove script
- *      (which uses @aztec/bb.js UltraHonkBackend — same FFI path as mobile).
+ *      (which uses @aztec/bb.js UltraHonkBackend).
  *   4. Pack {proof, public_inputs, vk_base64} into test/fixtures/zkjwt/fixture.json.
  *
  * The helper installs a global fetch interceptor (setupJwtMocking) so that

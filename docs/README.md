@@ -4,8 +4,6 @@ title: zk.money Documentation Index
 
 # zk.money documentation index
 
-For mobile build and package documentation, start with [`mobile/README.md`](mobile/README.md).
-
 This index covers every tracked human-authored document in `docs/`: the Markdown files other than this index. Files under `docs/.obsidian/` are editor configuration or plugin metadata, not human-authored docs, and are excluded. This index does not list package-local READMEs, generated design-system documentation, or plugin metadata.
 
 Lifecycle labels:
@@ -17,12 +15,6 @@ Lifecycle labels:
 - `contributor` — setup, implementation, upgrade, or authoring guidance.
 
 Product naming is mid-transition from Obsidion to zk.money to Ultra, so all three names still appear in docs and code.
-
-## Read first
-
-| Lifecycle | Document | Scope |
-| --- | --- | --- |
-| `contributor` | [`mobile/README.md`](mobile/README.md) | Mobile documentation hub for the React Native workspace, native JSI replacements, wrappers, build guides, and package-specific references. |
 
 ## Accounts and private state
 
@@ -43,7 +35,7 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
-| `current` | [`fees/fpc.md`](fees/fpc.md) | ObsidionFPC App-Attest sponsorship and ClaimFPC NameClaim subscriptions, quotas, and immutable Merkle policies. Also covers subscription-gated SIPA self-broadcast sponsorship and distinguishes the L1 onboarding paymaster from the development-only SponsorFPC. |
+| `current` | [`fees/fpc.md`](fees/fpc.md) | ClaimFPC NameClaim subscriptions, quotas, and immutable Merkle policies. Also covers subscription-gated SIPA self-broadcast sponsorship and distinguishes the L1 onboarding paymaster from the development-only SponsorFPC. |
 
 ## Paylinks and messaging
 
@@ -55,49 +47,24 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | `current` | [`paylink/golden-ticket.md`](paylink/golden-ticket.md) | Paylink golden ticket: the link pays for the recipient's registration, the Noir proof and account-service entitlement behind the ticket schedule, the two-cut burn, and the signup, activation and recovery flows. |
 | `current` | [`messaging/xmtp.md`](messaging/xmtp.md) | XMTP identity and client lifecycle, signed Registry binding, transfer notifications, payment requests, and ConnectBack delivery and verification. |
 
-## Protocol migration
-
-| Lifecycle | Document | Scope |
-| --- | --- | --- |
-| `current` | [`state-migration/mobile-migration-integration.md`](state-migration/mobile-migration-integration.md) | Mobile v4→v5 migration architecture, on-device phases, separate frozen and current toolchains, harness status, and install-over verification. |
-
 ## Operations and verification
 
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
 | `ops` | [`deploy-runbook.md`](deploy-runbook.md) | Mainnet operator procedure for deploying the L2 Obsidion contracts, funding, validating, and handing off registry state (the L1 `OxideAccountFactory` is oxide's, read from their manifest — not a deploy step). |
-| `ops` | [`mainnet-migration-checklist.md`](mainnet-migration-checklist.md) | Mainnet activation checklist: owner/value matrix, runtime and build configuration, dry-run limits, sequencing, smoke tests, and rollback expectations. |
+| `ops` | [`mainnet-migration-checklist.md`](mainnet-migration-checklist.md) | Mainnet activation checklist: owner/value matrix, runtime configuration, cutover blockers, and what only the staged-mainnet smoke can validate. |
 | `ops` | [`reorg-verification.md`](reorg-verification.md) | Automated and manual procedures for forcing reorgs and verifying wallet demotion, recovery, and epoch-prune behavior. |
 | `ops` | [`sandbox-e2e-runbook.md`](sandbox-e2e-runbook.md) | Exercising a wallet feature against the real local sandbox rather than demo fixtures: bring-up, health assertion, onboarding, DAI funding, swap-on-withdraw as the worked example, teardown, and the failure modes that surface as silence. |
 | `ops` | [`ci-shared-e2e.md`](ci-shared-e2e.md) | Single-job shared E2E stack, native parallel lanes, suite isolation and reporting. |
-| `ops` | [`mobile/sandbox.md`](mobile/sandbox.md) | Local mobile sandbox setup with the same Oxide manifest structure as hosted environments, including contract and service deployment, funding, app configuration, smoke checks, and troubleshooting. |
 | `ops` | [`analytics/environments.md`](analytics/environments.md) | Staging/production metrics routing, project credentials, dashboard seeding, and release verification. |
 | `ops` | [`analytics/dashboards.md`](analytics/dashboards.md) | Usage-metrics reporting layer: the ULT-719 outcome → PostHog panel / k=5 view mapping, five funnel dashboards, cross-cutting panels, the gated Postgres precision views, and durable error-report dashboards and operations. |
-
-## Mobile implementation and contributor guides
-
-| Lifecycle | Document | Scope |
-| --- | --- | --- |
-| `contributor` | [`mobile/QUICKSTART.md`](mobile/QUICKSTART.md) | Requirements and steps for initial setup, native builds, CocoaPods, and device launch. |
-| `current` | [`mobile/generations.md`](mobile/generations.md) | Current v4/v5 architecture: separate frozen v4 and active v5 native trees, wrappers, Metro resolution, and boot paths. |
-| `contributor` | [`mobile/FOUNDATION.md`](mobile/FOUNDATION.md) | React Native `@aztec/foundation` fork differences, dependencies, upgrade procedure, and usage. |
-| `contributor` | [`mobile/PXE.md`](mobile/PXE.md) | Use of upstream PXE, mobile prover/store/simulator injection, and upgrades. |
-| `contributor` | [`mobile/proving-progress.md`](mobile/proving-progress.md) | Where each proving stage is emitted (the wallet's `proveTx` boundary and the injected prover), the `ProvingStage` union, perf logs, and package layout. |
-| `contributor` | [`mobile/acvm_rn_js.md`](mobile/acvm_rn_js.md) | Native ACVM JSI module architecture, API, build steps, and performance. |
-| `contributor` | [`mobile/bb-rn-js.md`](mobile/bb-rn-js.md) | Native Barretenberg replacement architecture, API, upstream divergence, integration, build, and performance. |
-| `contributor` | [`mobile/noirc_abi_rn.md`](mobile/noirc_abi_rn.md) | Native Noir ABI JSI module architecture, API, limitations, and build steps. |
-| `contributor` | [`mobile/circuit-simulator.md`](mobile/circuit-simulator.md) | Standalone React Native circuit simulator, ACVM-backed API, upstream differences, and performance notes. |
-| `contributor` | [`mobile/native-prover.md`](mobile/native-prover.md) | Standalone React Native private-kernel prover, architecture, upstream differences, dependencies, and upgrade procedure. |
-| `contributor` | [`mobile/sqlite-store.md`](mobile/sqlite-store.md) | OP-SQLite PXE key-value store implementation, API, schema, performance configuration, and storage layout. |
-| `contributor` | [`mobile/metro-polyfills.md`](mobile/metro-polyfills.md) | Metro aliases, custom resolution, polyfills, mocks, block list, workspace handling, and debugging. |
-| `contributor` | [`mobile/sign-in-with-google.md`](mobile/sign-in-with-google.md) | iOS Google OAuth client configuration, authorization and nonce flow, OIDC registry audiences, and dependencies. |
 
 ## Conventions
 
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
 | `contributor` | [`conventions/sequence-diagrams.md`](conventions/sequence-diagrams.md) | Repository rules and preflight checklist for GitHub-renderable Mermaid sequence diagrams. |
-| `contributor` | [`conventions/package-graph.md`](conventions/package-graph.md)         | pnpm-owned non-mobile task graph, atomic package scripts, the Oxide build adapter, graph checks, and affected-task commands. |
+| `contributor` | [`conventions/package-graph.md`](conventions/package-graph.md)         | pnpm-owned task graph, atomic package scripts, the Oxide build adapter, graph checks, and affected-task commands. |
 
 ## Historical retired bridge stack
 

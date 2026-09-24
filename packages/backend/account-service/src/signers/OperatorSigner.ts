@@ -9,7 +9,7 @@
 
 import { privateKeyToAccount } from "viem/accounts"
 import type { Address, Hex, LocalAccount } from "viem"
-import { createKmsAccount } from "./kmsAccount.js"
+import { createKmsAccount } from "@obsidion/service-runtime/signers/kmsAccount"
 
 type SignTypedDataArg = Parameters<LocalAccount["signTypedData"]>[0]
 

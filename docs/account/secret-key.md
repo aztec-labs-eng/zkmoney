@@ -14,9 +14,7 @@ the secret-key half of the account model; the contract / signing / recovery mach
 **Audience:** internal engineers working on the web wallet. Assumes the account-model basics in
 [`README.md`](./README.md#the-secret-key-msk) (MSK → `deriveKeys`, plus the passkey's committed
 public key → address; the MSK _is_ your private state, the passkey signs and is part of the
-address). The mobile app sends the same two salts but
-binds a slot by provider AAGUID, so which slot it binds differs from the web's; that rule is not
-covered here.
+address).
 
 **Source of truth this summarizes:** the [`prf-compat`](https://github.com/obsidionlabs/prf-compat)
 research harness (`prf-compat/docs/*`) and its second study,

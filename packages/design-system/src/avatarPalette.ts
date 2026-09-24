@@ -1,7 +1,6 @@
 /**
  * Deterministic avatar-gradient palette. The same tag must produce the same
- * gradient on every surface — the hash is bit-identical to the mobile app's
- * (JS-style `(h << 5) - h + charCode` with 32-bit wrap over the lowercased key).
+ * gradient on every surface — the hash is JS-style `(h << 5) - h + charCode` with 32-bit wrap over the lowercased key.
  */
 export const AVATAR_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ["#A000FF", "#FE708B"],

@@ -387,24 +387,6 @@ importers:
         specifier: workspace:*
         version: link:../../launch-campaign-web
 
-  packages/ci/mobile-unit:
-    dependencies:
-      '@obsidion/config-client':
-        specifier: workspace:*
-        version: link:../../config-client
-      '@obsidion/core':
-        specifier: workspace:*
-        version: link:../../core
-      '@obsidion/front-core':
-        specifier: workspace:*
-        version: link:../../front-core
-      '@obsidion/proving-progress':
-        specifier: workspace:*
-        version: link:../../proving-progress
-      '@obsidion/sdk':
-        specifier: workspace:*
-        version: link:../../sdk
-
   packages/ci/postgres:
     dependencies:
       '@obsidion/account-service':
@@ -1283,9 +1265,15 @@ importers:
 
   packages/service-runtime:
     dependencies:
+      '@aws-sdk/client-kms':
+        specifier: ^3.658.0
+        version: 3.1063.0
       '@aws-sdk/client-ssm':
         specifier: ^3.620.0
         version: 3.1063.0
+      viem:
+        specifier: npm:@aztec/viem@2.38.2
+        version: '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)'
     devDependencies:
       '@types/node':
         specifier: ^22.19.6

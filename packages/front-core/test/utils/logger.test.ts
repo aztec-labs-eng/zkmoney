@@ -7,7 +7,7 @@ describe("logger", () => {
     vi.restoreAllMocks()
   })
 
-  it("defaults to enabled outside React Native", () => {
+  it("defaults to enabled", () => {
     expect(isLoggingEnabled()).toBe(true)
   })
 

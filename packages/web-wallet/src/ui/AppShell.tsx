@@ -422,7 +422,7 @@ export function SidebarLayout({
   )
 }
 
-/** Bell + dropdown. Closing by any route marks everything read (mobile parity). */
+/** Bell + dropdown. Closing by any route marks everything read. */
 function NotificationsBell() {
   const phone = usePhoneLayout()
   const navigate = useNavigate()

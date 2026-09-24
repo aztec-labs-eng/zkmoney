@@ -25,7 +25,7 @@ const REQUEST_FRAGMENT = encodeRequestInline({
 })
 
 describe("pastedLinkRoute", () => {
-  it("routes a mobile claim URL, a web link URL, and a bare fragment", () => {
+  it("routes a claim URL, a web link URL, and a bare fragment", () => {
     for (const text of [
       `https://paylink.zk.money/claim#${VALID}`,
       `https://wallet.zk.money/link#${VALID}`,

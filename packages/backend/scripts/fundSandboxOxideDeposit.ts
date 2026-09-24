@@ -3,7 +3,7 @@
  * stored-unclaimed-deposit rail: L1 mint to the deployer, then the sdk's portal deposit rail,
  * driving L2 blocks with filler txs until the L1→L2 message is consumable. Prints the STORE PARAMS
  * the recipient's own PXE needs (`store_deposit` is a free utility sim there; the next transfer
- * claims the deposit lazily in-tx). Mirrors the sdk's `u9-fund-live.ts` for the local sandbox.
+ * claims the deposit lazily in-tx).
  *
  * Usage: tsx scripts/fundSandboxOxideDeposit.ts <recipientL2Address> <amountWei>
  * Output line to parse: `DEPOSIT_PARAMS: {"leafIndex":..,"amount":..,"recipient":..,"messageSecret":..}`

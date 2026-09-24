@@ -103,7 +103,7 @@ export class IntraRollupMigrationError extends Error {
 }
 
 /** Minimal persistence seam for {@link IntraRollupMigrationService.detectMigration} — the sdk owns
- *  no storage, so the app injects its adapter (AsyncStorage, localStorage, a Map in tests). */
+ *  no storage, so the app injects its adapter (localStorage, a Map in tests). */
 export interface MigrationDetectionCache {
   get(key: string): Promise<string | null | undefined> | string | null | undefined
   set(key: string, value: string): Promise<void> | void
@@ -241,7 +241,7 @@ export class IntraRollupMigrationService {
      * the RETIRED generation's FPC (the one whose policy pins the burning token). A thunk, built
      * immediately before the burn: `broadcastSipa` may have just initialized the account in its
      * own sponsored tx, and an eagerly built context would still carry the setup leg and revert
-     * the batch. Omitted: the self-paid `exitToL1Private` path (mobile, sdk harness).
+     * the batch. Omitted: the self-paid `exitToL1Private` path (sdk harness).
      */
     sponsor?: () => Promise<ClaimSponsorContext>
     /**

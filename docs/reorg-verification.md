@@ -4,7 +4,7 @@ title: Reorg Verification Recipe
 
 # Reorg Verification Recipe
 
-Scripted, repeatable recipe for proving the wallet's reorg-handling layer (ReorgMonitor, epoch-guarded store demotes, ReorgBootMount wiring) against real forced reorgs on a local network. The automated harness below has a CI shard (`ci-reorg-e2e.yml` → `reorg-e2e` job); the manual scenarios further down remain app-in-the-loop and are not CI-runnable.
+Scripted, repeatable recipe for proving the wallet's reorg-handling layer (ReorgMonitor, epoch-guarded store demotes, the web wallet's monitor mount) against real forced reorgs on a local network. The automated harness below has a CI shard (`ci-reorg-e2e.yml` → `reorg-e2e` job); the manual scenarios further down remain app-in-the-loop and are not CI-runnable.
 
 ## Automated harness
 
@@ -56,9 +56,8 @@ Exercises: demote on receipt regression, grace-window self-heal, no alert on re-
 drop.
 
 1. `aztec start --local-network`; wait for the health check to pass.
-2. Backend services up per `packages/mobile/wallet-mobile/scripts/start-servers-testnet.sh` (or the
-   sandbox subset you normally run). Launch the app (simulator; `IS_TEST_ACCOUNT = true` in
-   `src/config.ts` avoids biometric prompts) with a funded account.
+2. Backend services up per `scripts/dev-env/start-servers-sandbox.sh` (or the sandbox subset you
+   normally run). Open the web wallet with a funded account.
 3. Send a payment. Wait for the row to reach **confirmed** — the ReorgMonitor is now polling the
    txHash receipt with its block anchor stamped on the row.
 4. Force the reorg: `node scripts/reorg-l1.mjs 3`. Expected: script prints
@@ -129,8 +128,7 @@ receipt walk as any reorg, exercised here at prune-like depth.
   re-confirm that had alerted; freeze routes to the exit flow instead of a retry alert.
 - **Logs**: the happy path is silent by design — the services log via `console.warn` on error paths
   only. Grep-able tags: `[ReorgMonitor]` (pass/record/listener/L1-re-check/PXE-kick failures),
-  `[runFreezeSweep]`, and `[ReorgBootMount]` in the boot wiring. Visible in the Metro console (Debug
-  builds).
+  and `[runFreezeSweep]`. Visible in the browser console.
 - **Coverage split**: Scenario A covers demote/self-heal with no false alert (plus the backgrounded
   variant), drops best-effort; Scenario B covers the app-closed reconcile and the deep-unwind path.
   Deterministic drops and the remaining edges (recipient rows, migrated rows, foreign networks,
@@ -148,5 +146,5 @@ receipt walk as any reorg, exercised here at prune-like depth.
   deterministically exercises the grace-expired alert path instead; dropped-to-failed remains
   covered by the front-core unit suite.
 - **TXE has no reorgs** — nothing is asserted from Noir tests.
-- **iOS steps are manual**: launching the app, sending the payment, and observing rows/alerts happen
-  by hand in the simulator or on device.
+- **Wallet steps are manual**: opening the wallet, sending the payment, and observing rows/alerts
+  happen by hand in the browser.

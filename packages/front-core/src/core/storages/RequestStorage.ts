@@ -63,9 +63,8 @@ function canApply(current: RequestStatus, next: RequestStatus): boolean {
 }
 
 /**
- * `IStorageAdapter`-backed store for P2P payment requests. Same row shape,
- * storage-key shape, and monotonic status guard as mobile's AsyncStorage
- * request store; used by web. Change listeners fire after every successful
+ * `IStorageAdapter`-backed store for P2P payment requests, with a monotonic
+ * status guard. Change listeners fire after every successful
  * write so request lists react without polling.
  */
 export class RequestStorage {
@@ -91,7 +90,7 @@ export class RequestStorage {
 
   constructor(
     private storage: IStorageAdapter,
-    /** Cross-context write mutex (web: navigator.locks). Absent = writes run directly (mobile). */
+    /** Cross-context write mutex (web: navigator.locks). Absent = writes run directly. */
     private lock?: StorageLock,
   ) {}
 

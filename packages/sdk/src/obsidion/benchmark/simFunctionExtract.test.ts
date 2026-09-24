@@ -54,7 +54,6 @@ const EXPECTED_ALLOWLIST = [
   "SponsorFPC:fee_entrypoint_private",
   "SponsorFPC:fee_entrypoint_public",
   "PasswordFPC:fee_entrypoint_private",
-  "ObsidionFPC:fee_entrypoint_sponsor_zk",
 ]
 
 describe("extractSimFunctions", () => {

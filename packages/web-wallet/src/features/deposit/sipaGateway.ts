@@ -2,9 +2,8 @@ import { getWebSipaBroadcasterArtifact } from "../../config/classArtifacts"
 /**
  * The SIPA deposit rail for the browser — the realistic L1→L2 funding path
  * (oxide's Segregated Incoming Payment Addresses), composing the front-core
- * wiring (`setupSipaDiscovery` / `syncSipaDeposits`) over a browser PXE. It is
- * the web counterpart of mobile's `useSIPADepositFlow`: discovery and sync ride
- * front-core, while this file owns the address-derivation cache, publish
+ * wiring (`setupSipaDiscovery` / `syncSipaDeposits`) over a browser PXE.
+ * Discovery and sync ride front-core, while this file owns the address-derivation cache, publish
  * deduplication, the sponsored broadcast batch, and the L1 transfer. The
  * wallet, the `ContractService` and the `TokenService` are INJECTED per call
  * from the shared front-core contexts — the gateway never builds its own.

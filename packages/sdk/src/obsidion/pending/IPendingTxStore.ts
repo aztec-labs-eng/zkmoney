@@ -6,7 +6,7 @@
  *     encryption, no persistence. Used by tests, web/Node, and any callsite
  *     that doesn't inject a persistent store.
  *   - `PendingTxStore` (in `@obsidion/front-core`) — encrypted on-disk
- *     persistent variant. Mobile injects this at construction.
+ *     persistent variant, injected at construction.
  *
  * Design note: the wallet imports only this interface (and `PendingTxRecord`
  * from `./types`); it never imports front-core. SDK→front-core layering is

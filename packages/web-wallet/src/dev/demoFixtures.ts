@@ -755,8 +755,8 @@ export function demoRequests(now: number, networkId: string): PaymentRequest[] {
 
 /**
  * Every deposit row the feed can draw: credited, in flight, both exits on offer, a completed
- * recovery, and an unfunded address that must stay out of the feed. `failed` is absent because only
- * mobile ever writes it (a reverted funding tx).
+ * recovery, and an unfunded address that must stay out of the feed. `failed` (a reverted funding tx)
+ * is absent because the web wallet never writes it.
  */
 export function activityDeposits(now: number): SIPADepositRecord[] {
   return [

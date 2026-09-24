@@ -5,7 +5,7 @@ import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
  * (account-service), the ClaimFPC eligibility witness every sponsored rail batches its
  * subscription with, and the returning-user recovery flows (reuse a passkey for a new
  * tag; fresh-device enter via on-chain lookup). Fresh passkey-account creation runs
- * through front-core's `useAccount().createAccount`, same as mobile.
+ * through front-core's `useAccount().createAccount`.
  *
  * Onboarding's account-service gate accepts a synthetic keyId against an `IS_TEST_MODE`
  * deployment (sandbox, the e2e); a real deployment still needs a credential provider wired

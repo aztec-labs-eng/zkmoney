@@ -41,14 +41,14 @@ You can override any of these with CLI options (e.g., `--nodeUrl`, `--l1RpcUrl`,
 
 For real zkmoney-on-sandbox parity, oxide-owned contracts are deployed/configured by
 `pnpm oxide:sandbox:deploy`, which writes `config-service/generated/oxide/sandbox.json`, generated `.env.sandbox`
-files, and the local Oxide `Registry` resolver record that mobile uses before account-service
+files, and the local Oxide `Registry` resolver record that the wallet uses before account-service
 registration. If all `OXIDE_SANDBOX_*` output env vars are
 already supplied, the command skips deployment and only writes config from those addresses. The
 normal `run:deploy` command is only for Obsidion-owned contracts and never deploys local L1/token
 infrastructure; on sandbox it pays deploys through Aztec's canonical SponsoredFPC, while the
 `sponsorFPC` registry slot is still Obsidion's custom FPC artifact/deployment.
 
-For phone smoke funding, `pnpm oxide:sandbox:fund-sipa --sipa <address> --amount <tokens>` mints the
+For deposit smoke funding, `pnpm oxide:sandbox:fund-sipa --sipa <address> --amount <tokens>` mints the
 local `TestERC20` to the sandbox token-owner EOA, transfers it to the provided SIPA address, and
 verifies the amount is above the manifest `depositSIPAImplementation`'s `depositFee()` floor. It
 uses the generated sandbox manifest to find the token and implementation addresses, so no MetaMask
@@ -145,7 +145,7 @@ pnpm oxide:sandbox:deploy
 GOOGLE_CLIENT_ID_SANDBOX=local-sandbox-google-client-id \
 pnpm run:deploy -n sandbox
 
-# Fund a SIPA deposit address shown by the mobile app
+# Fund a SIPA deposit address shown by the wallet
 pnpm oxide:sandbox:fund-sipa --sipa 0xSipaAddress --amount 1000
 ```
 
@@ -217,11 +217,11 @@ pnpm run:deploy -n testnet
 ### "GOOGLE_CLIENT_ID is not set"
 
 The oidcKeyRegistry deploy requires Google OAuth setup. Google issues one client id per application
-type, so list every client whose id_tokens must claim — the iOS client for mobile, the Web client
-for the web wallet:
+type, so list every client whose id_tokens must claim, comma-separated — the web wallet's Web
+client at least:
 
 ```bash
-export GOOGLE_CLIENT_ID="<ios-client-id>,<web-client-id>"
+export GOOGLE_CLIENT_ID="<web-client-id>"
 ```
 
 ### Contract Already Deployed

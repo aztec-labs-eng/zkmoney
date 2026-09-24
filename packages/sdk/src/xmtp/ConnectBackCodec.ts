@@ -32,7 +32,7 @@ export const ConnectBackContentTypeId = new ContentTypeId({
 /**
  * Codec for `ConnectBackContent`. Implements XMTP's `ContentCodec`
  * interface so it can be registered with `Client.create({ codecs: [...] })`
- * in any XMTP SDK (browser / node / react-native).
+ * in any XMTP SDK (browser / node).
  */
 export class ConnectBackCodec implements ContentCodec<ConnectBackContent> {
   readonly contentType = ConnectBackContentTypeId

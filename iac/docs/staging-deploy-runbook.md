@@ -393,7 +393,7 @@ curl -fsS -o /dev/null -w '%{http_code}\n' https://account.staging.zk.money/heal
 ```
 
 Every mutating route is gated by the wallet's own bootstrap-key signature
-(`x-obsidion-bootstrap-signature`) — browsers and iOS alike, so there is no
+(`x-obsidion-bootstrap-signature`) on every platform, so there is no
 per-platform credential to enable. The CloudFront origin-request policy forwards
 that header; a 401 `missing credentials` on a gated call through the edge means the
 whitelist and the service's `CREDENTIAL_HEADERS` disagree.

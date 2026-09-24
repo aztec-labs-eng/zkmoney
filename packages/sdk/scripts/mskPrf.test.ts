@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 
 // Minimal Fr: fromBufferReduce passes bytes through so tests can assert the
-// exact derivation input. Mirrors the mock in MobileAlphaAuthService.cache.test.ts.
+// exact derivation input.
 vi.mock("@aztec/aztec.js/fields", () => {
   class Fr {
     constructor(public readonly bytes: Uint8Array) {}
@@ -171,9 +171,8 @@ describe("deriveMskFromPrfOutput", () => {
   })
 })
 
-// Core owns the salt constants; this fixture pins the contextualization and provider-slot behavior
-// that wallet-mobile duplicates in its own copy of this module.
-describe("golden-fixture parity (shared with wallet-mobile)", () => {
+// Core owns the salt constants; this fixture pins the contextualization and provider-slot behavior.
+describe("golden-fixture parity", () => {
   const fixture = JSON.parse(
     readFileSync(resolve(__dirname, "../../../test/fixtures/mskPrfParity.json"), "utf8"),
   ) as {

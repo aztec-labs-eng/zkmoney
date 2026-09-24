@@ -131,8 +131,7 @@ token + portal are **oxide-deployed** — the deployer doesn't touch them; consu
 oxide's env-registry manifest at runtime.
 
 - **`sponsorFPC` deploys but stays unfunded on mainnet** — it is an ungated (drainable) FPC, and
-  nothing on device pays through it, so mainnet bridges no float into it. Mobile has no fee payer
-  on a deployment cut from this tree: `obsidionFPC` is not deployed.
+  no wallet pays through it, so mainnet bridges no float into it.
 - **`passwordFPC`** pays for the deploy itself and funds the oidc-jwk-cron JWK sync. It is
   bootstrapped before the step graph rather than deployed by it. Its bridge record
   (`.deploy-state/<network>/passwordFpcBootstrap.json`, round-tripped through S3) is a marker
@@ -180,6 +179,13 @@ Two failure modes stop a deploy by design:
   the manifest — oxide moved the factory — the deploy FAILS naming both addresses; the remediation
   is a coordinated roll: a fresh ClaimFPC salt from oxide, an FPCFunderDAI redeploy, and a new
   ClaimFPC instance. There is no adoption input and no tiebreaker.
+
+After the steps land, the deploy reads `NameRegistry.registrationController()` and checks
+`isBeneficiary(fpcFunder)` for the pinned oxide tuple's funder. A missing funder is added with
+`addBeneficiary` as the domainOwner: the tier's KMS key (`CLAIM_FPC_DOMAIN_OWNER_KMS_KEY_ARN`, so
+the deploy role needs `kms:Sign` on it) or the sandbox private key. A manifest without a funder
+skips the step. Without a signer the deploy fails and prints the `cast send` call for the domain
+owner.
 
 ---
 

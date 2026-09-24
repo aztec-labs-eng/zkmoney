@@ -38,7 +38,7 @@ export async function resolveSipaAddress(
 
 /**
  * The SIPAFactory's on-chain CREATE2 predictor, re-exported so front-core
- * parity tests and mobile cross-checks consume the contract read through
+ * parity tests consume the contract read through
  * sdk instead of originating it themselves.
  */
 export { predictSIPA } from "@oxide/l1-contracts"

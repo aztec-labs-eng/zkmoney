@@ -66,7 +66,7 @@ export function metadataToCredentialId(metadata: Hex): string {
   if (!raw || raw.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(raw)) {
     throw new Error("metadataToCredentialId: not a non-empty 0x-hex byte string")
   }
-  // The RN Buffer polyfill lacks the "base64url" encoding, so go through "base64" and swap.
+  // Some Buffer polyfills lack the "base64url" encoding, so go through "base64" and swap.
   return Buffer.from(raw, "hex")
     .toString("base64")
     .replace(/\+/g, "-")

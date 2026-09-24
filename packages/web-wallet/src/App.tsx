@@ -129,7 +129,7 @@ function createAppServices() {
     // TEE co-signer for oxide-token operations. Portal comes from the oxide
     // tuple; an empty `config.enclaveUrl` dials the manifest's own enclaveUrl.
     assetOptions: {
-      // Same seed as mobile: without it TokenStorage stays empty on web and
+      // Without this seed TokenStorage stays empty and
       // every loadAssets short-circuits to an empty asset list — no balance.
       initialTokensToLoad: [WALLET_TOKEN_SYMBOL],
       teeSignerSource: createOxideTeeSignerSource({
@@ -187,7 +187,7 @@ function RegistrationDetectionMount() {
 /**
  * PXE boot gate + AccountProvider for every surface. Waits for the PXE and the
  * contract service, then mounts AccountProvider so onboarding, paylink and
- * wallet screens all drive the SAME front-core hooks as mobile (useAccount,
+ * wallet screens all drive the shared front-core hooks (useAccount,
  * usePaylink, PaylinkService).
  */
 function AccountGate() {

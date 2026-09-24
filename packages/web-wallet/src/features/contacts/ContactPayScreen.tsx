@@ -70,8 +70,8 @@ type Phase = "amount" | "confirm" | "working" | "sent"
  *  confirm → progress, then straight into the contact chat. A fulfilling send (activity-row Send on an
  *  incoming request) also works for an unsaved requester tag — the send rail registry-resolves the
  *  tag itself — starts on confirm with the requested amount, and on success fulfills the request
- *  and saves the requester as a contact (mobile parity). A plain send to a tag opened unsaved from
- *  search saves nothing. */
+ *  and saves the requester as a contact. A plain send to a tag opened unsaved from search saves
+ *  nothing. */
 export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   // A new recipient is a new flow: nothing typed or confirmed for the last one may carry over.
   const { idOrTag } = useParams()

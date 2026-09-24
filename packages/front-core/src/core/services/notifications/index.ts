@@ -2,7 +2,6 @@ export {
   APP_NOTIFICATION_LIMIT,
   APP_NOTIFICATION_STORAGE_KEY,
   AppNotificationStore,
-  toNativeNotificationDTO,
 } from "./AppNotificationStore"
 export type {
   AppNotificationEntry,
@@ -11,7 +10,6 @@ export type {
   BridgeNotificationTarget,
   CreateAppNotificationInput,
   CreateAppNotificationResult,
-  NativeNotificationProjection,
   TransferNotificationTarget,
   PaylinkClaimedNotificationTarget,
   PaylinkReclaimableNotificationTarget,

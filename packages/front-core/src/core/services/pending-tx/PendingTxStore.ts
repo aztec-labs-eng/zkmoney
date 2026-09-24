@@ -2,9 +2,9 @@
  * PendingTxStore — encrypted, persistent `IPendingTxStore` for the wallet.
  *
  * Implements the SDK-side `IPendingTxStore` contract; the wallet sees only
- * that interface. Mobile injects this concrete impl at construction so a
+ * that interface. A platform injects this concrete impl at construction so a
  * record submitted before a cold launch is still there for the lifecycle to
- * resolve. Web/Node/test consumers fall back to `InMemoryPendingTxStore`
+ * resolve. Other consumers fall back to `InMemoryPendingTxStore`
  * (lives in SDK) which has identical semantics minus encryption + persistence.
  *
  * Backed by `RecordStorage<PendingTxRecord>` (the same primitive
