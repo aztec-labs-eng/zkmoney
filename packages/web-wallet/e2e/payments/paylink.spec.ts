@@ -3,11 +3,13 @@ import { expect, test, type Page } from "@playwright/test"
 import { mineBlocks, warpChainBy } from "../support/chain"
 import {
   addVirtualAuthenticator,
+  unlockIfLocked,
   FLOW_TIMEOUT,
   forwardBrowserProblems,
   raceErrorModal,
 } from "../support/browser"
 import { fundWalletBalance } from "../support/l1"
+import { LegacyEmailEscrow, seedLegacyEmailRow } from "../support/legacyEmailEscrow"
 import { hasCachedNameClaim, onboard } from "../support/onboarding"
 
 // The paylink rail on the REAL (oxide/asserted) token, end to end, between two onboarded
@@ -18,15 +20,25 @@ import { hasCachedNameClaim, onboard } from "../support/onboarding"
 // grace window (sponsored, sender-authorized refund) → creates a second direct link, which the
 // creator and a separately onboarded recipient both open into Home's claim modal; the recipient
 // waits out the grace and claims (sponsored claim(recipient), recipient-authorized). The link
-// options offer no email lock: email paylinks are off in every build, and the creator's
-// post-expiry reclaim (which only the e2e-shortened email window made reachable) is covered by
-// the unit suites over the recovery sheet and front-core's refund eligibility.
+// options offer no email lock: email paylinks are off in every build. Then a LEGACY email-locked
+// escrow, seeded by its own SDK account (`support/legacyEmailEscrow.ts`), stands in for what an
+// older build left behind: the signed-in browser and a visitor both get the unavailable page with
+// nothing to claim and nothing stashed; the creator's stored row for it keeps its details and
+// loses Copy / Share; past the claim window the row offers Reclaim; the sender reclaims through
+// the SDK and the row reads claimed on its next open.
 // Requires the mock enclave
 // registered (--with-enclave). Reaching "Claimed" proves both sponsored TEE txs mined and the
 // escrow paid.
 // Mirror VITE_E2E_PAYLINK_GRACE_SECONDS in @obsidion/e2e-harness/build-env — the grace the e2e
 // build bakes in so the creator's cancel is reachable inside a test.
 const GRACE_SECONDS = 600
+// The seeded escrow's claim window (legacyEmailEscrow.ts CLAIM_WINDOW_SECONDS); the warp past it
+// stays under the coordinator's two-hour ceiling.
+const LEGACY_EMAIL_CLAIM_WINDOW_SECONDS = 1200
+// The wallet's copy, as `features/paylink/paylinkUiPolicy.ts` ships it.
+const EMAIL_UNAVAILABLE =
+  "Email paylinks are unavailable. This link cannot be claimed in this wallet. Contact the sender."
+const EMAIL_SENDER_NOTICE = "Email sharing and claims are unavailable in this wallet."
 // The wallet holds Accept back this long past the grace so a PXE trailing the tip cannot prove early.
 const CLAIM_MARGIN_SECONDS = 30
 // The browser PXE reads a note only once the chain tip is this many blocks past the block that
@@ -35,8 +47,9 @@ const PXE_NOTE_LAG_BLOCKS = 2
 const FUND_AMOUNT = 100n * 10n ** 18n
 
 test("paylink: sponsored create → sponsored claim", async ({ browser, context, page }) => {
-  // Two onboardings (creator + recipient), each a full registration round trip.
-  test.setTimeout(2 * FLOW_TIMEOUT)
+  // Two onboardings (creator + recipient), each a full registration round trip, then the seeded
+  // legacy escrow: an SDK account funded through the coordinator and one sponsored deposit.
+  test.setTimeout(3 * FLOW_TIMEOUT)
   const handle = suiteHandle("pl")
   forwardBrowserProblems(page, "creator")
   await addVirtualAuthenticator(context, page)
@@ -139,6 +152,87 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   await expect(page.getByText("Link expiry")).toBeVisible()
   await expect(page.getByRole("switch")).toHaveCount(0)
   await expect(page.getByText("Protect payment")).toHaveCount(0)
+  await goHome(page)
+
+  // ── A legacy email-locked escrow, seeded by its own SDK account: what an older build left on
+  // chain. The wallet only reads it.
+  const seeded = await LegacyEmailEscrow.seed()
+  try {
+    const { escrow } = seeded
+    const emailUrl = `${new URL(page.url()).origin}/link#${escrow.fragment}`
+
+    // Signed-in browser: the link page keeps it, offers no claim, stashes nothing for Home.
+    await openLink(page, emailUrl)
+    await expect(page.getByText(EMAIL_UNAVAILABLE)).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByText(`$${escrow.amount}`, { exact: true })).toBeVisible({
+      timeout: 120_000,
+    })
+    await expect(page.getByRole("button", { name: "Claim with Google" })).toHaveCount(0)
+    await expect(claimModal(page)).toHaveCount(0)
+    expect(await page.evaluate(() => sessionStorage.getItem("obsidion.pending-claim"))).toBeNull()
+    await page.getByRole("button", { name: "Go to wallet" }).click()
+    await expect(page.getByRole("button", { name: "Create payment link" })).toBeVisible({
+      timeout: 30_000,
+    })
+    await expect(claimModal(page)).toHaveCount(0)
+
+    // Visitor: the same page, signup and cash-out withheld.
+    const visitorContext = await browser.newContext()
+    const visitor = await visitorContext.newPage()
+    forwardBrowserProblems(visitor, "visitor")
+    await visitor.goto(emailUrl)
+    await expect(visitor.getByText(EMAIL_UNAVAILABLE)).toBeVisible({ timeout: 120_000 })
+    await expect(visitor.getByRole("button", { name: "Receive to zk.money" })).toHaveCount(0)
+    await expect(visitor.getByRole("button", { name: "Claim to an Ethereum wallet" })).toHaveCount(
+      0,
+    )
+    await expect(visitor.getByRole("button", { name: "Log in" })).toBeVisible()
+    await visitorContext.close()
+
+    // History: the row an older build stored for this escrow keeps its details, loses sharing.
+    await seedLegacyEmailRow(page, escrow)
+    await page.reload()
+    const details = page.getByRole("button", { name: "Open transaction details" }).first()
+    await unlockIfLocked(page, details)
+    await details.click({ timeout: 120_000 })
+    const sheet = page.getByRole("dialog", { name: /Send via paylink/ })
+    await expect(sheet.getByText(EMAIL_SENDER_NOTICE)).toBeVisible()
+    await expect(sheet.getByText(escrow.email)).toBeVisible()
+    await expect(sheet.getByRole("button", { name: "Copy paylink" })).toHaveCount(0)
+    await expect(sheet.getByRole("button", { name: "Share" })).toHaveCount(0)
+    await expect(sheet.getByRole("button", { name: "Reclaim funds" })).toHaveCount(0)
+    await page.keyboard.press("Escape")
+    await expect(sheet).toHaveCount(0)
+
+    // Past the claim window the row offers the sender's reclaim. This wallet is not the escrow's
+    // sender, so the offer is as far as the row can take it; the sender reclaims below.
+    await warpChainBy(LEGACY_EMAIL_CLAIM_WINDOW_SECONDS * 2)
+    await details.click({ timeout: 120_000 })
+    await expect(sheet.getByText("Expired", { exact: true }).first()).toBeVisible({
+      timeout: 120_000,
+    })
+    await expect(sheet.getByRole("button", { name: "Reclaim funds" })).toBeVisible({
+      timeout: 120_000,
+    })
+    await expect(sheet.getByRole("button", { name: "Copy paylink" })).toHaveCount(0)
+    await page.keyboard.press("Escape")
+    await expect(sheet).toHaveCount(0)
+
+    // The sender's post-expiry reclaim through the SDK; the row's on-open recheck sees the spent
+    // escrow and the reclaim offer goes with it.
+    await seeded.refund()
+    await details.click({ timeout: 120_000 })
+    await expect(
+      page.getByRole("dialog").getByText("Claimed", { exact: true }).first(),
+    ).toBeVisible({
+      timeout: 120_000,
+    })
+    await expect(
+      page.getByRole("dialog").getByRole("button", { name: "Reclaim funds" }),
+    ).toHaveCount(0)
+  } finally {
+    await seeded.close()
+  }
 })
 
 /** Home's claim prompt; the feed behind it carries the same badges, so assertions scope here. */
