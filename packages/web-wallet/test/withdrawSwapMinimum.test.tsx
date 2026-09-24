@@ -177,12 +177,12 @@ describe("WithdrawToWalletModal — swap floor", () => {
   })
 
   // The floor doubles as the swap route's all-in fee; the row must show it whole, not the
-  // portal's deductions alone, and say what the relayer's share is.
+  // portal's deductions alone, as a deduction from the burn, and say what the relayer's share is.
   it("shows the all-in swap fee and the relayer tip inside it", async () => {
     const fee = Array.from(container.querySelectorAll(".ww-deposit__fact")).find(
       (f) => f.querySelector("span")?.textContent === "Fee",
     )
-    expect(fee?.querySelector("b")?.textContent).toBe(usdFigure(formatUnits(FLOOR, 18)))
+    expect(fee?.querySelector("b")?.textContent).toBe(`-${usdFigure(formatUnits(FLOOR, 18))}`)
     expect(container.textContent).toContain("Includes 3 DAI for L1 gas")
   })
 })
