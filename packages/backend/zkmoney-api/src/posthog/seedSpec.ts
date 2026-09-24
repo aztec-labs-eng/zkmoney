@@ -1143,7 +1143,7 @@ group by day order by day desc`),
   {
     name: "Passkeys",
     description:
-      "Passkey results from the launch campaign and the web wallet (passkey_ceremony), plus error reports by device (docs/analytics/dashboards.md §7). Counts are attempts, not people, and they sit on two different footings. campaign-web and web-signup carry no identifier and hour precision, and arrive in hourly batches once their hour has closed — web-signup is the wallet reporting a step its signup flow opened, whoever the person is and whatever they answered about analytics. web rows are everything else the wallet does and come only from browsers that opted in, carrying a per-browser id. Filter platform to separate the three. Rate panels hide groups under 5 events; that floor is display-only.",
+      "Passkey results from the launch campaign and the web wallet (passkey_ceremony; docs/analytics/dashboards.md §7). Counts are attempts, not people, and they sit on two different footings. campaign-web and web-signup carry no identifier and hour precision, and arrive in hourly batches once their hour has closed — web-signup is the wallet reporting a step its signup flow opened, whoever the person is and whatever they answered about analytics. web rows are everything else the wallet does and come only from browsers that opted in, carrying a per-browser id. Filter platform to separate the three. Rate panels hide groups under 5 events; that floor is display-only.",
     insights: [
       {
         name: "Passkey attempts, last 7 days",

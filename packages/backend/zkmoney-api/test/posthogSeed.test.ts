@@ -114,6 +114,7 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
       expect(names).not.toContain(name)
     }
     expect(JSON.stringify(DASHBOARDS)).not.toContain("error_reported")
+    expect(JSON.stringify(DASHBOARDS).toLowerCase()).not.toContain("error report")
   })
 
   it("gives every funnel at least two steps", () => {
