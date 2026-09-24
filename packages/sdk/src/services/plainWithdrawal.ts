@@ -2,7 +2,7 @@ import { AztecAddress } from "@aztec/aztec.js/addresses"
 import type { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import type { Fr } from "@aztec/aztec.js/fields"
 import { EthAddress } from "@aztec/foundation/eth-address"
-import { encodeWithdrawalBroadcast, type SwapEscrowArgs } from "@oxide/l1-contracts"
+import { encodeWithdrawalBroadcast } from "@oxide/l1-contracts"
 import {
   broadcastL1Operation,
   broadcastL1OperationPair,
@@ -28,7 +28,7 @@ import type {
   PortalWithdrawalState,
   WithdrawOperation,
 } from "../oxide/plainWithdrawal.js"
-import { swapOutputForRoute } from "../oxide/swapOnWithdraw.js"
+import { swapOutputForRoute, type SwapOnWithdrawPlan } from "../oxide/swapOnWithdraw.js"
 import { buildWithdrawMeta } from "./withdrawMeta.js"
 
 export type WithdrawalDeployment = Pick<
@@ -42,7 +42,7 @@ export interface WithdrawalOptions {
   /** The portal state at the burn; the relayer-tip check reads it. */
   portal: PortalWithdrawalState
   /** Swap-on-withdraw: the burn pays this escrow, and the escrow's swap broadcast rides the burn tx. */
-  swap?: SwapEscrowArgs
+  swap?: Pick<SwapOnWithdrawPlan, "escrowArgs" | "recovery">
 }
 
 /** Where a burn settles and what rides its tx; the burn itself is a direct withdraw or a nested one. */
@@ -113,7 +113,7 @@ export async function planPayout(
     }
   }
 
-  const { swap } = options
+  const { escrowArgs: swap, recovery } = options.swap
   if (!tuple.swapEscrowFactory) throw new Error("The source deployment has no swap factory")
   const output = swapOutputForRoute(swap.route)
   if (!output) throw new Error(`Unknown swap route ${swap.route}`)
@@ -128,9 +128,10 @@ export async function planPayout(
     proverTip: burn.proverTip ?? 0n,
     route: swap.route,
     l1Recipient: EthAddress.fromString(swap.recipient),
-    recoveryAddress: EthAddress.fromString(swap.recoveryAddress),
+    recoveryAccount: EthAddress.fromString(recovery.account),
     relayerTip: swap.relayerTip,
     nonce: swap.nonce,
+    recoverySalt: recovery.salt,
   })
   if (!built.escrow.equals(burn.recipient)) {
     throw new Error("The swap escrow differs from the withdrawal destination")
@@ -145,7 +146,7 @@ export async function planPayout(
         output,
         recipient: getAddress(swap.recipient),
         factory: getAddress(tuple.swapEscrowFactory),
-        recoveryAddress: getAddress(swap.recoveryAddress),
+        recoveryCommitment: swap.recoveryCommitment,
         relayerTip: swap.relayerTip,
         nonce: swap.nonce,
       },

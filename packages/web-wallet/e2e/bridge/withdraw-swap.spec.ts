@@ -148,7 +148,7 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
             swapOutput?: string
             swapEscrow?: string
             swapNonce?: string
-            swapRecoveryAddress?: string
+            swapRecoveryCommitment?: string
             swapRelayerTip?: string
             swapEstimatedOut?: string
             swapExecuteTxHash?: string
@@ -171,7 +171,7 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   expect(released(swap!.phase)).toBe(true)
   expect(swap!.swapEscrow).toBeTruthy()
   expect(swap!.swapNonce).toBeTruthy()
-  expect(swap!.swapRecoveryAddress).toBeTruthy()
+  expect(swap!.swapRecoveryCommitment).toBeTruthy()
   // Both figures come from the confirm-time simulation and are what L1 is held to below.
   expect(swap!.swapRelayerTip).toMatch(/^[1-9]\d*$/)
   expect(swap!.swapEstimatedOut).toMatch(/^[1-9]\d*$/)
@@ -179,7 +179,7 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   if (swap!.phase === "swapping") {
     const out = execSync(
       `pnpm exec tsx scripts/executeSandboxSwapEscrow.ts ${swap!.swapOutput} ${swap!.recipient} ` +
-        `${swap!.swapRecoveryAddress} ${swap!.swapRelayerTip} ${swap!.swapNonce}`,
+        `${swap!.swapRecoveryCommitment} ${swap!.swapRelayerTip} ${swap!.swapNonce}`,
       { cwd: BACKEND_DIR, stdio: "pipe", timeout: 300_000 },
     ).toString()
 

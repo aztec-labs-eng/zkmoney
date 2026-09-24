@@ -48,7 +48,8 @@ vi.mock("../src/features/migration/historicTokenContext", () => ({
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: vi.fn() }))
 
 const SWAP_ESCROW = `0x${"ee".repeat(20)}` as Address
-const { planSwapLeg } = vi.hoisted(() => ({
+const COMMITMENT = `0x${"c0".repeat(32)}` as Hex
+const { planSwapLeg, linkSecret } = vi.hoisted(() => ({
   planSwapLeg: vi.fn(async (_wallet: unknown, receiveAsset: string) =>
     receiveAsset === "DAI"
       ? undefined
@@ -59,12 +60,14 @@ const { planSwapLeg } = vi.hoisted(() => ({
             escrow: `0x${"ee".repeat(20)}`,
             escrowArgs: {
               nonce: `0x${"07".repeat(32)}`,
-              recoveryAddress: `0x${"dd".repeat(20)}`,
+              recoveryCommitment: `0x${"c0".repeat(32)}`,
               relayerTip: 5n,
             },
+            recovery: { account: `0x${"dd".repeat(20)}`, salt: { toString: () => "0x5a" } },
           },
         },
   ),
+  linkSecret: { toString: () => "test-secret" },
 }))
 vi.mock("../src/features/withdraw/withdrawGateway", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/withdraw/withdrawGateway")>()),
@@ -88,7 +91,7 @@ const { exitPaylinkWithVoucher, paylinkVoucherUses, readPaylinkEscrowNote } = vi
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   decodePaylinkInline: () => ({
-    secret: { toString: () => "test-secret" },
+    secret: linkSecret,
     paylinkType: "paylink_direct",
     classId: { toString: () => "0xclass" },
     chainId: 31337,
@@ -122,13 +125,14 @@ describe("cashOutLink", () => {
   it("burns a swap cash-out to the planned escrow, with its escrow args for the sdk's broadcast", async () => {
     const quote = { relayerTip: 5n, amountOut: 24_500_000n, decimals: 6 as const }
     const record = await cashOutLink(deps(), "fragment", RECIPIENT, undefined, "USDC", quote)
+    // A bearer has no account: recovery commits to the destination, salted from the link secret.
     expect(planSwapLeg).toHaveBeenCalledWith(
       expect.anything(),
       "USDC",
       RECIPIENT,
       ESCROW,
       quote,
-      RECIPIENT,
+      { account: RECIPIENT, secret: linkSecret },
       SOURCE,
     )
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
@@ -139,12 +143,16 @@ describe("cashOutLink", () => {
     expect(args.withdrawal).toEqual({
       tuple: SOURCE,
       portal: PORTAL_STATE,
-      swap: expect.objectContaining({ relayerTip: 5n }),
+      swap: expect.objectContaining({
+        escrowArgs: expect.objectContaining({ relayerTip: 5n }),
+        recovery: expect.objectContaining({ account: RECIPIENT }),
+      }),
     })
     expect(record).toMatchObject({
       recipient: RECIPIENT,
       swapOutput: "USDC",
       swapEscrow: SWAP_ESCROW,
+      swapRecoveryCommitment: COMMITMENT,
       swapEstimatedOut: "24500000",
     })
   })
@@ -155,7 +163,8 @@ describe("cashOutLink", () => {
       source: SOURCE,
       plan: {
         escrow: SWAP_ESCROW,
-        escrowArgs: { nonce: "0x01", recoveryAddress: RECIPIENT, relayerTip: 5n },
+        escrowArgs: { nonce: "0x01", recoveryCommitment: COMMITMENT, relayerTip: 5n },
+        recovery: { account: RECIPIENT, salt: { toString: () => "0x5a" } },
       },
     } as never
     const record = await cashOutLink(
@@ -177,9 +186,10 @@ describe("cashOutLink", () => {
     expect(args.withdrawal).toEqual({
       tuple: SOURCE,
       portal: PORTAL_STATE,
-      swap: expect.objectContaining({ nonce: "0x01" }),
+      swap: expect.objectContaining({ escrowArgs: expect.objectContaining({ nonce: "0x01" }) }),
     })
     expect(record.swapEscrow).toBe(SWAP_ESCROW)
+    expect(record.swapRecoveryCommitment).toBe(COMMITMENT)
   })
 
   it("burns a DAI cash-out straight to the recipient, with no swap and no meta", async () => {

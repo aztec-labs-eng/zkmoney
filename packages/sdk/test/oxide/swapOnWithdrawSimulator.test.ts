@@ -325,7 +325,9 @@ describe("SwapOnWithdrawSimulator", () => {
     const seedArgs = executedEscrowArgs(estimate.data)
     expect(seedArgs.route).toBe(SwapRoute.USDC)
     expect(seedArgs.recipient.toLowerCase()).toBe(RECIPIENT)
-    expect(seedArgs.recoveryAddress.toLowerCase()).toBe(RECIPIENT)
+    // The factory refuses a zero commitment; the execute path never opens it.
+    expect(seedArgs.recoveryCommitment).toMatch(/^0x[0-9a-f]{64}$/)
+    expect(BigInt(seedArgs.recoveryCommitment)).not.toBe(0n)
     expect(seedArgs.relayerTip).toBe(0n)
     // The counterfactual escrow holds exactly what the portal will release to it.
     const escrow = predictSwapEscrowAddressLocally(FACTORY, seedArgs)

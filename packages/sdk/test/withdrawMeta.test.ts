@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
+import { EthAddress } from "@aztec/foundation/eth-address"
 import { getAddress, type Address, type Hex } from "viem"
+import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { WITHDRAW_META_LEN, emptyWithdrawMeta } from "@obsidion/core/constants"
 import { planSwapOnWithdraw } from "../src/oxide/swapOnWithdraw.js"
 import {
@@ -27,18 +29,27 @@ const packRaw = (bytes: Uint8Array): Fr[] => {
 }
 
 const RECIPIENT = getAddress(`0x${"e5".repeat(20)}`)
+const RECOVERY = { account: getAddress(`0x${"5a".repeat(20)}`), salt: new Fr(9n) }
 
 const SWAP: SwapWithdrawMeta = {
   output: "USDC",
   recipient: getAddress(`0x${"b0".repeat(20)}`),
   factory: getAddress(`0x${"fa".repeat(20)}`),
-  recoveryAddress: getAddress(`0x${"5a".repeat(20)}`),
+  recoveryCommitment: deriveRecoveryCommitment(
+    RECOVERY.salt,
+    EthAddress.fromString(RECOVERY.account),
+  ).toString(),
   relayerTip: 5n * 10n ** 18n,
   nonce: `0x${"77".repeat(32)}` as Hex,
 }
 
-/** The stream `buildWithdrawMeta(SWAP)` lays out, as raw bytes. */
-function swapStream(): Uint8Array {
+const hex = (s: string) => [...Buffer.from(s.slice(2), "hex")]
+
+/** Byte length of the swap entries `buildWithdrawMeta(SWAP)` lays out after the version byte. */
+const SWAP_ENTRIES_LEN = 3 + 22 * 2 + 34 * 3
+
+/** The stream `buildWithdrawMeta(SWAP)` lays out, as raw bytes; `commitment` overrides entry 0x04. */
+function swapStream(commitment = hex(SWAP.recoveryCommitment)): Uint8Array {
   const buf = new Uint8Array(CAPACITY)
   let pos = 0
   const put = (type: number, value: number[]) => {
@@ -48,18 +59,17 @@ function swapStream(): Uint8Array {
     pos += 2 + value.length
   }
   buf[pos++] = 0x01
-  const hex = (s: string) => [...Buffer.from(s.slice(2), "hex")]
   put(0x01, [0])
   put(0x02, hex(SWAP.recipient))
   put(0x03, hex(SWAP.factory))
-  put(0x04, hex(SWAP.recoveryAddress))
+  put(0x04, commitment)
   put(0x05, hex(`0x${SWAP.relayerTip.toString(16).padStart(64, "0")}`))
   put(0x06, hex(SWAP.nonce))
   return buf
 }
 
 /** `stream` with a recipient entry appended after its last entry. */
-function withRecipient(stream: Uint8Array, recipient: string, pos = 1 + 3 + 22 * 3 + 34 * 2) {
+function withRecipient(stream: Uint8Array, recipient: string, pos = 1 + SWAP_ENTRIES_LEN) {
   const bytes = stream.slice()
   bytes[pos] = 0x07
   bytes[pos + 1] = 20
@@ -119,13 +129,15 @@ describe("withdrawMeta", () => {
     for (const type of [0x01, 0x02, 0x03, 0x04, 0x05, 0x06]) {
       expect(decodeWithdrawMeta(dropEntry(type))).toEqual({})
     }
-    // Unknown route id, zero address, wrong version.
+    // Unknown route id, zero address, zero or 20-byte recovery commitment, wrong version.
     const badRoute = swapStream()
     badRoute[3] = 9
     expect(decodeWithdrawMeta(packRaw(badRoute))).toEqual({})
     const zeroRecipient = swapStream()
     zeroRecipient.fill(0, 6, 26)
     expect(decodeWithdrawMeta(packRaw(zeroRecipient))).toEqual({})
+    expect(decodeWithdrawMeta(packRaw(swapStream(Array(32).fill(0))))).toEqual({})
+    expect(decodeWithdrawMeta(packRaw(swapStream(hex(RECOVERY.account))))).toEqual({})
     const badVersion = swapStream()
     badVersion[0] = 0x02
     expect(decodeWithdrawMeta(packRaw(badVersion))).toEqual({})
@@ -140,8 +152,8 @@ describe("withdrawMeta", () => {
     bytes[2] = 2
     bytes[3] = 0xaa
     bytes[4] = 0xbb
-    bytes.set(known.subarray(1, 1 + 3 + 22 * 3 + 34 * 2), 5)
-    let pos = 5 + 3 + 22 * 3 + 34 * 2
+    bytes.set(known.subarray(1, 1 + SWAP_ENTRIES_LEN), 5)
+    let pos = 5 + SWAP_ENTRIES_LEN
     bytes[pos] = 0x01
     bytes[pos + 1] = 1
     bytes[pos + 2] = 2
@@ -185,6 +197,9 @@ describe("withdrawMeta", () => {
       /recipient/,
     )
     expect(() => buildWithdrawMeta({ swap: { ...SWAP, nonce: "0x77" as Hex } })).toThrow(/nonce/)
+    expect(() =>
+      buildWithdrawMeta({ swap: { ...SWAP, recoveryCommitment: RECOVERY.account } }),
+    ).toThrow(/recoveryCommitment/)
     expect(() => buildWithdrawMeta({ swap: { ...SWAP, relayerTip: -1n } })).toThrow(/tip/)
     expect(() => buildWithdrawMeta({ recipient: "0x12" as Address })).toThrow(/recipient/)
   })
@@ -195,7 +210,7 @@ describe("swapMetaForEscrow", () => {
     swapEscrowFactory: SWAP.factory,
     output: SWAP.output,
     l1Recipient: SWAP.recipient,
-    recoveryAddress: SWAP.recoveryAddress,
+    recovery: RECOVERY,
     amount: 100n * 10n ** 18n,
     withdrawalRelayerTip: 0n,
     proverTip: 0n,
@@ -210,7 +225,9 @@ describe("swapMetaForEscrow", () => {
   })
 
   it("drops a meta that does not, and no meta at all", () => {
-    expect(swapMetaForEscrow({ ...SWAP, recipient: SWAP.recoveryAddress }, plan.escrow)).toBe(
+    expect(swapMetaForEscrow({ ...SWAP, recipient: RECOVERY.account }, plan.escrow)).toBe(undefined)
+    const otherCommitment = `0x${"5b".repeat(32)}` as Hex
+    expect(swapMetaForEscrow({ ...SWAP, recoveryCommitment: otherCommitment }, plan.escrow)).toBe(
       undefined,
     )
     expect(swapMetaForEscrow(SWAP, SWAP.factory)).toBe(undefined)
@@ -223,7 +240,7 @@ describe("createWithdrawEventSource", () => {
     swapEscrowFactory: SWAP.factory,
     output: SWAP.output,
     l1Recipient: SWAP.recipient,
-    recoveryAddress: SWAP.recoveryAddress,
+    recovery: RECOVERY,
     amount: 100n * 10n ** 18n,
     withdrawalRelayerTip: 0n,
     proverTip: 0n,

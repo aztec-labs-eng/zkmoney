@@ -1057,7 +1057,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         swapEscrowFactory,
         output: "ETH",
         nonce: Fr.random().toString() as `0x${string}`,
-        recoveryAddress: marker("ab"),
+        recovery: { account: marker("ab"), salt: Fr.random() },
         l1Recipient: L1_RECIPIENT.toString() as Address,
         amount: PAYLINK_AMOUNT,
         withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
@@ -1076,7 +1076,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
               withdrawal: {
                 ...sandbox.withdrawal,
                 tuple: { ...sandbox.withdrawal.tuple!, swapEscrowFactory },
-                swap: plan.escrowArgs,
+                swap: plan,
               },
             },
             sponsor,

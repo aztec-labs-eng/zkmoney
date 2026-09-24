@@ -81,7 +81,7 @@ function rebuiltRecord(
           swapEscrow: event.l1Recipient,
           swapEscrowFactory: swap.factory,
           swapNonce: swap.nonce,
-          swapRecoveryAddress: swap.recoveryAddress,
+          swapRecoveryCommitment: swap.recoveryCommitment,
           swapRelayerTip: swap.relayerTip.toString(),
         }
       : {}),

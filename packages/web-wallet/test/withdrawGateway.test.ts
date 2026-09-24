@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { getAddress, parseUnits, type Address, type Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { ScannedWithdrawEvent } from "@obsidion/sdk"
-import { deriveSwapEscrowRecoveryKey } from "@obsidion/front-core"
+import { deriveBootstrapKey, deriveSwapEscrowRecoverySalt } from "@obsidion/front-core"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 // What the stubbed portal reads back as FPC_FUNDING_CUT — every route records it.
@@ -16,8 +16,11 @@ const CUT = 250_000_000_000_000_000n
 const RELAYER_TIP = 3n * 10n ** 18n
 const SWAP_COMMIT = { relayerTip: RELAYER_TIP, amountOut: 96_000_000n, decimals: 6 }
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
+// The wallet's Oxide account, as the stubbed account factory predicts it.
+const ACCOUNT = getAddress(`0x${"ac".repeat(20)}`)
 const SWAP_TUPLE = {
   swapEscrowFactory: `0x${"fa".repeat(20)}`,
+  accountFactory: `0x${"af".repeat(20)}`,
   portal: `0x${"70".repeat(20)}`,
   token: `0x${"da".repeat(20)}`,
   // Leading byte below the BN254 modulus — AztecAddress rejects anything at or above the field.
@@ -37,21 +40,23 @@ const PORTAL_ONLY = { portal: `0x${"70".repeat(20)}` }
 const mockTuple = vi.fn<() => Record<string, string>>(() => ({ ...PORTAL_ONLY }))
 // Only the seams that would dial the network are stubbed; `requireTupleField` stays REAL, so the
 // thin-manifest tests below assert the message and the rejection rule production actually has.
-// Every route reads the portal's FPC funding cut and whether it is frozen.
+// Every route reads the portal's FPC funding cut and whether it is frozen; a swap also asks the
+// account factory for the wallet's account.
+const readContract = vi.fn(async ({ functionName }: { functionName: string }) =>
+  functionName === "$frozen" ? false : functionName === "predictAccountAddress" ? ACCOUNT : CUT,
+)
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
   getOxideTuple: async () => mockTuple(),
-  l1PublicClient: () => ({
-    readContract: async ({ functionName }: { functionName: string }) =>
-      functionName === "$frozen" ? false : CUT,
-  }),
+  l1PublicClient: () => ({ readContract }),
 }))
 vi.mock("../src/features/onboarding/claimSponsorship", () => ({
   claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),
   noteSubscribed: vi.fn(),
 }))
 vi.mock("../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
-// The escrow's recovery signer derives from the passkey secret; an unlocked session answers it.
+// The escrow's recovery account and salt derive from the passkey secret; an unlocked session
+// answers it.
 const MASTER_SECRET = { toString: () => `0x${"11".repeat(32)}` }
 const mockSecretKey = vi.fn(async () => MASTER_SECRET as never)
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
@@ -70,9 +75,8 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   })),
 }))
 
-const { getWithdrawalStore, rescanWithdrawals, submitSponsoredWithdrawal } = await import(
-  "../src/features/withdraw/withdrawGateway"
-)
+const { getWithdrawalStore, planSwapLeg, rescanWithdrawals, submitSponsoredWithdrawal } =
+  await import("../src/features/withdraw/withdrawGateway")
 
 const deps = () =>
   ({
@@ -227,11 +231,17 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     expect(record.swapRelayerTip).toBe(RELAYER_TIP.toString())
     expect(record.phase).toBe("l2_mined")
 
-    // The escrow commits to a recovery signer only this wallet can re-derive, and to the factory
-    // its address came from — both stored, so a later recovery targets the same escrow.
-    expect(record.swapRecoveryAddress).toBe(
-      deriveSwapEscrowRecoveryKey(MASTER_SECRET, record.swapNonce!).address,
+    // The escrow commits to this wallet's Oxide account under a salt only its secret re-derives,
+    // and to the factory its address came from — both stored, so a later recovery targets the same
+    // escrow.
+    expect(readContract).toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: SWAP_TUPLE.accountFactory,
+        functionName: "predictAccountAddress",
+        args: [deriveBootstrapKey(MASTER_SECRET).address],
+      }),
     )
+    expect(record.swapRecoveryCommitment).toMatch(/^0x[0-9a-f]{64}$/i)
     expect(record.swapEscrowFactory).toBe(SWAP_TUPLE.swapEscrowFactory)
 
     // The sdk pairs the escrow's swap with the release, and writes the escrow args into the meta
@@ -239,13 +249,20 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     expect((exitCall[3] as { withdrawal?: unknown }).withdrawal).toEqual({
       tuple: SWAP_TUPLE,
       portal: PORTAL_STATE,
-      swap: {
-        route: expect.any(Number),
-        recipient: RECIPIENT,
-        recoveryAddress: record.swapRecoveryAddress,
-        relayerTip: RELAYER_TIP,
-        nonce: record.swapNonce,
-      },
+      swap: expect.objectContaining({
+        escrow: record.swapEscrow,
+        escrowArgs: {
+          route: expect.any(Number),
+          recipient: RECIPIENT,
+          recoveryCommitment: record.swapRecoveryCommitment,
+          relayerTip: RELAYER_TIP,
+          nonce: record.swapNonce,
+        },
+        recovery: {
+          account: ACCOUNT,
+          salt: deriveSwapEscrowRecoverySalt(MASTER_SECRET, record.swapNonce!),
+        },
+      }),
     })
     expect((exitCall[3] as { meta?: unknown }).meta).toBeUndefined()
   })
@@ -281,7 +298,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
           output: "USDC",
           recipient: RECIPIENT,
           factory: getAddress(SWAP_TUPLE.swapEscrowFactory),
-          recoveryAddress: known.swapRecoveryAddress!,
+          recoveryCommitment: known.swapRecoveryCommitment!,
           relayerTip: RELAYER_TIP,
           nonce: known.swapNonce!,
         },
@@ -298,7 +315,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
       recipient: RECIPIENT,
       swapEscrow: known.swapEscrow,
       swapNonce: known.swapNonce,
-      swapRecoveryAddress: known.swapRecoveryAddress,
+      swapRecoveryCommitment: known.swapRecoveryCommitment,
       startTime: 1_234_000,
       rebuilt: true,
     })
@@ -340,11 +357,19 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     expect(getWithdrawalStore().list()).toHaveLength(0)
   })
 
-  it("fails before any record exists while the wallet is locked — no signer, no escrow", async () => {
+  it("fails before any record exists while the wallet is locked — no recoverer, no escrow", async () => {
     mockSecretKey.mockResolvedValueOnce(undefined as never)
     await expect(
       submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn(), undefined, "USDC", SWAP_COMMIT),
     ).rejects.toThrow(/Unlock your wallet/)
+    expect(getWithdrawalStore().list()).toHaveLength(0)
+  })
+
+  it("fails before any record exists when the manifest names no account factory", async () => {
+    mockTuple.mockReturnValue({ ...SWAP_TUPLE, accountFactory: "" })
+    await expect(
+      submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn(), undefined, "USDC", SWAP_COMMIT),
+    ).rejects.toThrow(/accountFactory/)
     expect(getWithdrawalStore().list()).toHaveLength(0)
   })
 
@@ -354,5 +379,31 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
       submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn(), undefined, "USDT", SWAP_COMMIT),
     ).rejects.toThrow(/l2Broadcaster/)
     expect(getWithdrawalStore().list()).toHaveLength(0)
+  })
+})
+
+describe("planSwapLeg", () => {
+  it("commits to a given recoverer, salted from its secret, without the wallet's", async () => {
+    mockTuple.mockReturnValue(SWAP_TUPLE)
+    mockSecretKey.mockClear()
+    readContract.mockClear()
+    const secret = { toString: () => `0x${"22".repeat(32)}` }
+    const leg = await planSwapLeg(
+      {} as never,
+      "USDC",
+      RECIPIENT,
+      parseUnits("120", 18),
+      SWAP_COMMIT,
+      { account: RECIPIENT, secret },
+    )
+
+    expect(leg!.plan.recovery).toEqual({
+      account: RECIPIENT,
+      salt: deriveSwapEscrowRecoverySalt(secret, leg!.plan.escrowArgs.nonce),
+    })
+    expect(mockSecretKey).not.toHaveBeenCalled()
+    expect(readContract).not.toHaveBeenCalledWith(
+      expect.objectContaining({ functionName: "predictAccountAddress" }),
+    )
   })
 })

@@ -105,7 +105,7 @@ function swapFields(): Partial<WithdrawalRecord> {
     swapEscrow: ESCROW,
     swapEscrowFactory: FACTORY,
     swapNonce: ("0x" + "77".repeat(32)) as Hex,
-    swapRecoveryAddress: `0x${"5a".repeat(20)}` as Address,
+    swapRecoveryCommitment: `0x${"5a".repeat(32)}` as Hex,
     swapRelayerTip: "5000000000000000000",
   }
 }
@@ -898,11 +898,11 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
       expect(store.get("w1")?.swapExecuteTxHash).toBe(EXEC_TX)
     })
 
-    it("a record without a recovery address cannot be simulated: it waits on a relayer", async () => {
+    it("a record without a recovery commitment cannot be simulated: it waits on a relayer", async () => {
       const store = await seedStore()
       const reader = makeEscrowReader({ deploySimulates: vi.fn(async () => false) })
-      const { swapRecoveryAddress: _omitted, ...legacy } = swapFields()
-      await releasedSwap(store, reader, legacy)
+      const { swapRecoveryCommitment: _omitted, ...incomplete } = swapFields()
+      await releasedSwap(store, reader, incomplete)
       expect(store.get("w1")?.phase).toBe("swapping")
       expect(reader.deploySimulates).not.toHaveBeenCalled()
     })
@@ -950,7 +950,9 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
 
     it("withholds the self-run while one is in flight, and from records that cannot rebuild args", () => {
       expect(canSelfExecuteSwap({ ...swapping(), swapExecuteTxHash: EXEC_TX }, now)).toBe(false)
-      expect(canSelfExecuteSwap({ ...swapping(), swapRecoveryAddress: undefined }, now)).toBe(false)
+      expect(canSelfExecuteSwap({ ...swapping(), swapRecoveryCommitment: undefined }, now)).toBe(
+        false,
+      )
       expect(canSelfExecuteSwap({ ...swapping(), phase: "finalizing_l1" }, now)).toBe(false)
     })
 

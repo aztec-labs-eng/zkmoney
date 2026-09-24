@@ -159,11 +159,11 @@ The relayer can only do that because the sandbox deploy etches a mock ETH/USD fe
 
 A no-op tells you the escrow was not funded when you called: `ESCROW_DAI: 0`, no swap, and on the ETH route a negative `SWAP_OUTPUT_DELTA` that is just the gas you spent. Either the release has not landed yet, or the relayer already swept it.
 
-Read the escrow arguments the wallet committed to — DevTools → Application → Local Storage → `obsidion.<id>.@obsidion/withdrawals/records` — and take `recipient`, `swapRecoveryAddress`, `swapNonce`, `swapRelayerTip` and `swapOutput` from the record. The tip is the record's, not a constant: the escrow address commits to it, so any other value derives a different, unfunded escrow. Then:
+Read the escrow arguments the wallet committed to — DevTools → Application → Local Storage → `obsidion.<id>.@obsidion/withdrawals/records` — and take `recipient`, `swapRecoveryCommitment`, `swapNonce`, `swapRelayerTip` and `swapOutput` from the record. The tip is the record's, not a constant: the escrow address commits to it, so any other value derives a different, unfunded escrow. Then:
 
 ```shell
 cd packages/backend
-pnpm exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryAddress> <swapRelayerTip> <swapNonce>
+pnpm exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryCommitment> <swapRelayerTip> <swapNonce>
 ```
 
 The arguments are the record's fields under their own names, so they transcribe straight across — `swapOutput` is `USDC`, `USDT` or `ETH`. Run it through `pnpm exec`: `tsx` is a `packages/backend` dependency, not a global binary.

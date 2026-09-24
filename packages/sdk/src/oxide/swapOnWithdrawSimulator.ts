@@ -88,6 +88,10 @@ const BALANCE_PROBE_HOLDER = "0x1111111111111111111111111111111111111111" as Add
  * real nonce is drawn by the gateway when the withdrawal is built.
  */
 const SIMULATION_NONCE = keccak256(new TextEncoder().encode("obsidion.swap-on-withdraw.simulation"))
+/** The execution path never reads the recovery commitment; it only has to be nonzero. */
+const SIMULATION_RECOVERY_COMMITMENT = keccak256(
+  new TextEncoder().encode("obsidion.swap-on-withdraw.simulation-recovery"),
+)
 
 export interface RelayerTipInputs {
   /** Raw `eth_estimateGas` of the relayer's `OperationExecutor.execute`. */
@@ -323,7 +327,7 @@ export class SwapOnWithdrawSimulator {
     return {
       route: swapRouteForOutput(args.output),
       recipient: args.recipient,
-      recoveryAddress: args.recipient,
+      recoveryCommitment: SIMULATION_RECOVERY_COMMITMENT,
       relayerTip,
       nonce: SIMULATION_NONCE,
     }

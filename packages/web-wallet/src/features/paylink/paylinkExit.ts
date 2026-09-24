@@ -139,7 +139,8 @@ export function cashOutLink(
 
 /**
  * The swap leg of a bearer cash-out, sized off the escrow note's `amount` (the link carries none).
- * A bearer has no passkey secret; its destination wallet owns escrow recovery.
+ * A bearer has no wallet: the escrow's recovery commits to the destination, salted from the link's
+ * secret, so only a destination that signs ERC-1271 can take back a swap the route cannot deliver.
  */
 export async function planCashOutSwap(
   deps: Pick<PaylinkExitDeps, "wallet" | "contractService">,
@@ -149,9 +150,10 @@ export async function planCashOutSwap(
   receiveAsset: WithdrawalReceiveAsset,
   quote?: SwapCommit,
 ): Promise<SwapLeg | undefined> {
-  const { note, tuple } = await readPaylinkSource(deps, fragment)
+  const { params, note, tuple } = await readPaylinkSource(deps, fragment)
   if (note.amount !== amount) throw new Error("The link balance changed; reopen the withdrawal")
-  return planSwapLeg(deps.wallet, receiveAsset, recipient, amount, quote, recipient, tuple)
+  const recoverer = { account: recipient, secret: params.secret }
+  return planSwapLeg(deps.wallet, receiveAsset, recipient, amount, quote, recoverer, tuple)
 }
 
 async function cashOutLinkFlow(

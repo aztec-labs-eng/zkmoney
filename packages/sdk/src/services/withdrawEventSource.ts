@@ -47,7 +47,7 @@ export function swapMetaForEscrow(
   const predicted = predictSwapEscrowAddressLocally(swap.factory, {
     route: swapRouteForOutput(swap.output),
     recipient: swap.recipient,
-    recoveryAddress: swap.recoveryAddress,
+    recoveryCommitment: swap.recoveryCommitment,
     relayerTip: swap.relayerTip,
     nonce: swap.nonce,
   })

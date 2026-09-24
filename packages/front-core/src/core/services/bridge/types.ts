@@ -108,17 +108,16 @@ export interface WithdrawalRecord {
   swapEscrow?: Address
 
   /**
-   * Wallet randomness the escrow address commits to and the recovery key derives from. Written
+   * Wallet randomness the escrow address commits to and the recovery salt derives from. Written
    * BEFORE the burn signs, and carried in the burn's `Withdraw` event so a rescan rebuilds it.
    */
   swapNonce?: Hex
 
   /**
-   * The escrow's committed recovery signer, derived from the master secret and `swapNonce`. The
-   * recovery re-derives the key and refuses to sign unless it maps back here. Absent on records
-   * written before escrows carried one; those cannot be recovered.
+   * `deriveRecoveryCommitment(salt, account)`: the account that may recover the escrow, hidden by a
+   * salt. The recovery re-derives both and refuses to sign unless they open this commitment.
    */
-  swapRecoveryAddress?: Address
+  swapRecoveryCommitment?: Hex
 
   /**
    * The `SwapEscrowFactory` the escrow address was derived from. A redeployed factory moves every

@@ -26,6 +26,7 @@ import {
   L1WithdrawalFinalizationReader,
   nextOperationId,
   planSwapOnWithdraw,
+  predictAccountAddress,
   readPortalWithdrawalState,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -36,7 +37,8 @@ import {
   type WithdrawalOptions,
 } from "@obsidion/sdk"
 import {
-  deriveSwapEscrowRecoveryKey,
+  deriveBootstrapKey,
+  deriveSwapEscrowRecoverySalt,
   newWithdrawalLocalId,
   rebuildWithdrawals,
   resolveWithdrawalWiring,
@@ -45,6 +47,7 @@ import {
   WithdrawalStorage,
   WithdrawalTrackingService,
   type AddressScreener,
+  type FieldLike,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { getConfig, l1Transport } from "../../config/env"
@@ -246,6 +249,15 @@ export interface SwapLeg {
 }
 
 /**
+ * Who may recover a swap escrow the route cannot deliver, and the secret its recovery salt derives
+ * from. A signed-in wallet's own Oxide account by default.
+ */
+export interface SwapRecoverer {
+  account: Address
+  secret: FieldLike
+}
+
+/**
  * Plan the swap leg of a burn. A non-DAI output burns to oxide's counterfactual SwapEscrow instead
  * of the recipient; the sdk pairs the escrow's swap with the release in the Broadcaster call riding
  * the burn tx, so a mined burn implies a mined broadcast. Call it before the record exists, so a
@@ -258,7 +270,7 @@ export async function planSwapLeg(
   recipient: Address,
   amount: bigint,
   commit?: SwapCommit,
-  recoveryAddress?: Address,
+  recoverer?: SwapRecoverer,
   source?: OxideEnvTuple,
 ): Promise<SwapLeg | undefined> {
   if (receiveAsset === "DAI") return undefined
@@ -268,7 +280,7 @@ export async function planSwapLeg(
   const swapEscrowFactory = requireTupleField(tuple, "swapEscrowFactory") as Address
   const cut = await fpcFundingCut(l1PublicClient(getConfig()), tuple.portal as Address)
   const nonce = Fr.random().toString() as Hex
-  const recovery = recoveryAddress ?? (await swapRecoveryAddress(nonce))
+  const { account, secret } = recoverer ?? (await ownSwapRecoverer(tuple))
   const plan = planSwapOnWithdraw({
     swapEscrowFactory,
     output: receiveAsset,
@@ -278,7 +290,7 @@ export async function planSwapLeg(
     proverTip: 0n,
     fpcFundingCut: cut,
     relayerTip: commit.relayerTip,
-    recoveryAddress: recovery,
+    recovery: { account, salt: deriveSwapEscrowRecoverySalt(secret, nonce) },
     nonce,
   })
 
@@ -303,7 +315,7 @@ export async function withdrawalOptions(
     l1PublicClient(getConfig()),
     requireTupleField(tuple, "portal") as Address,
   )
-  return { tuple, portal, ...(swap ? { swap: swap.plan.escrowArgs } : {}) }
+  return { tuple, portal, ...(swap ? { swap: swap.plan } : {}) }
 }
 
 /** What a swap leg writes on the record pre-sign, plus the confirm-time quote for the detail sheet. */
@@ -316,7 +328,7 @@ export function swapRecordFields(
     swapOutput: swap.output,
     swapEscrow: swap.plan.escrow,
     swapEscrowFactory: swap.factory,
-    swapRecoveryAddress: swap.plan.escrowArgs.recoveryAddress,
+    swapRecoveryCommitment: swap.plan.escrowArgs.recoveryCommitment,
     swapNonce: swap.plan.escrowArgs.nonce,
     swapRelayerTip: swap.plan.escrowArgs.relayerTip.toString(),
     swapEstimatedOut: quote?.amountOut.toString(),
@@ -430,9 +442,14 @@ async function submitSponsoredWithdrawalFlow(
   }
 }
 
-/** The escrow's recovery signer for `nonce`; needs the unlocked passkey secret. */
-async function swapRecoveryAddress(nonce: Hex): Promise<Address> {
+/** This wallet's Oxide account and its secret; needs the unlocked passkey secret. */
+export async function ownSwapRecoverer(tuple: OxideEnvTuple): Promise<SwapRecoverer> {
   const msk = await getAuthService().getSecretKey()
   if (!msk) throw new Error("Unlock your wallet with your passkey and try again.")
-  return deriveSwapEscrowRecoveryKey(msk, nonce).address
+  const account = await predictAccountAddress(
+    l1PublicClient(getConfig()),
+    requireTupleField(tuple, "accountFactory") as Address,
+    deriveBootstrapKey(msk).address,
+  )
+  return { account, secret: msk }
 }

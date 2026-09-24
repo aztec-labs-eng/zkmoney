@@ -13,6 +13,7 @@ import {
 import { unpackFieldsToBytes } from "@oxide/oxide-lib/field_bytes.js"
 import { L1OperationConditionKind } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { decodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal.js"
+import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
@@ -63,15 +64,20 @@ const portal = { fpcFundingCut: 7n, frozen: false }
 const options: WithdrawalOptions = { tuple, portal }
 const wallet = { pxe: {}, node: {} } as never
 const service = { getOxideClient: () => null, getArtifactForInstance: async () => ({}) } as never
-const swap: SwapEscrowArgs = {
+const recovery = { account: `0x${"88".repeat(20)}` as const, salt: new Fr(42n) }
+const escrowArgs: SwapEscrowArgs = {
   route: SwapRoute.USDT,
   recipient: `0x${"77".repeat(20)}`,
-  recoveryAddress: `0x${"88".repeat(20)}`,
+  recoveryCommitment: deriveRecoveryCommitment(
+    recovery.salt,
+    EthAddress.fromString(recovery.account),
+  ).toString(),
   relayerTip: 1n,
   nonce: `0x${"99".repeat(32)}`,
 }
+const swap = { escrowArgs, recovery }
 const escrow = EthAddress.fromString(
-  predictSwapEscrowAddressLocally(tuple.swapEscrowFactory as `0x${string}`, swap),
+  predictSwapEscrowAddressLocally(tuple.swapEscrowFactory as `0x${string}`, escrowArgs),
 )
 const burn = { from, recipient, amount: 1_000n * 10n ** 18n }
 
@@ -130,11 +136,11 @@ describe("planPayout", () => {
       recipient: getAddress(escrow.toString()),
       swap: {
         output: "USDT",
-        recipient: getAddress(swap.recipient),
+        recipient: getAddress(escrowArgs.recipient),
         factory: getAddress(tuple.swapEscrowFactory!),
-        recoveryAddress: getAddress(swap.recoveryAddress),
-        relayerTip: swap.relayerTip,
-        nonce: swap.nonce,
+        recoveryCommitment: escrowArgs.recoveryCommitment,
+        relayerTip: escrowArgs.relayerTip,
+        nonce: escrowArgs.nonce,
       },
     })
 
@@ -145,7 +151,9 @@ describe("planPayout", () => {
     expect(targets.map(String)).toEqual([tuple.portal, tuple.swapEscrowFactory])
     expect(payoutTokens.map(String)).toEqual([tuple.token, tuple.token])
     expect(hex(unpackFieldsToBytes(bytesLens[0], fields[0]))).toBe(encodeWithdrawalBroadcast())
-    expect(hex(unpackFieldsToBytes(bytesLens[1], fields[1]))).toBe(encodeSwapEscrowDeploy(swap))
+    expect(hex(unpackFieldsToBytes(bytesLens[1], fields[1]))).toBe(
+      encodeSwapEscrowDeploy(escrowArgs),
+    )
     expect(conditions.map((c: { kind: number }) => c.kind)).toEqual([
       L1OperationConditionKind.MessageInOutbox,
       L1OperationConditionKind.Balance,
@@ -193,6 +201,21 @@ describe("planPayout", () => {
     await expect(planPayout(wallet, service, token, burn, { ...options, swap })).rejects.toThrow(
       "swap escrow differs from the withdrawal destination",
     )
+    // A recovery that does not open the args' commitment builds a different escrow.
+    for (const other of [
+      { ...recovery, salt: new Fr(43n) },
+      { ...recovery, account: `0x${"89".repeat(20)}` as const },
+    ]) {
+      await expect(
+        planPayout(
+          wallet,
+          service,
+          token,
+          { ...burn, recipient: escrow },
+          { ...options, swap: { escrowArgs, recovery: other } },
+        ),
+      ).rejects.toThrow("swap escrow differs from the withdrawal destination")
+    }
     await expect(
       planPayout(
         wallet,

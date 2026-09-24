@@ -11,11 +11,14 @@ const RELAYER_TIP = 5n * 10n ** 18n
 const SWAP_COMMIT = { relayerTip: RELAYER_TIP, amountOut: 1n, decimals: 18 }
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
+// The claimer's Oxide account, as the stubbed account factory predicts it.
+const ACCOUNT = `0x${"ac".repeat(20)}` as Address
 // What the stubbed portal reads back as FPC_FUNDING_CUT — half the fee on every route.
 const CUT = 250_000_000_000_000_000n
 const SWAP_TUPLE = {
   l2Token: `0x${"11".repeat(32)}`,
   swapEscrowFactory: `0x${"fa".repeat(20)}`,
+  accountFactory: `0x${"af".repeat(20)}`,
   portal: `0x${"70".repeat(20)}`,
   token: `0x${"da".repeat(20)}`,
   // Leading byte below the BN254 modulus — AztecAddress rejects anything at or above the field.
@@ -41,7 +44,8 @@ vi.mock("../src/config/env", async (importOriginal) => ({
   l1Transport: () => ({}),
 }))
 // The portal alone resolves no withdrawal wiring, so the chain watcher is skipped, and it is what
-// every route's FPC-cut read needs; swap tests override the tuple.
+// every route's FPC-cut read needs; swap tests override the tuple. A swap also asks the account
+// factory for the claimer's account, which recovers the escrow.
 const PORTAL_ONLY = { portal: `0x${"70".repeat(20)}`, l2Token: SWAP_TUPLE.l2Token }
 const mockTuple = vi.fn<() => Record<string, string>>(() => ({ ...PORTAL_ONLY }))
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
@@ -49,7 +53,7 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   getOxideTuple: async () => mockTuple(),
   l1PublicClient: () => ({
     readContract: async ({ functionName }: { functionName: string }) =>
-      functionName === "$frozen" ? false : CUT,
+      functionName === "$frozen" ? false : functionName === "predictAccountAddress" ? ACCOUNT : CUT,
   }),
 }))
 vi.mock("../src/features/onboarding/claimSponsorship", () => ({
@@ -192,15 +196,20 @@ describe("claimLinkToL1", () => {
     expect(record.recipientAlias).toBe("Rainbow")
     expect(record.swapEscrow?.toLowerCase()).toBe(recipient)
     expect(recipient).not.toBe(RECIPIENT.toLowerCase())
+    // The claimer's own account recovers the escrow, not the link's destination.
     expect(opts.withdrawal).toEqual({
       tuple: SWAP_TUPLE,
       portal: PORTAL_STATE,
-      swap: expect.objectContaining({ relayerTip: RELAYER_TIP }),
+      swap: expect.objectContaining({
+        escrowArgs: expect.objectContaining({ relayerTip: RELAYER_TIP }),
+        recovery: expect.objectContaining({ account: ACCOUNT }),
+      }),
     })
 
     const stored = getWithdrawalStore().get(record.localId)
     expect(stored?.swapOutput).toBe("USDC")
     expect(stored?.swapNonce).toMatch(/^0x[0-9a-f]{64}$/i)
+    expect(stored?.swapRecoveryCommitment).toMatch(/^0x[0-9a-f]{64}$/i)
     expect(stored?.swapRelayerTip).toBe(RELAYER_TIP.toString())
     expect(stored?.fpcFundingCut).toBe(CUT.toString()) // the stubbed portal read
     expect(stored?.swapEstimatedOut).toBe(parseUnits("119", 6).toString())
@@ -217,9 +226,10 @@ describe("claimLinkToL1", () => {
         escrow,
         escrowArgs: {
           nonce: `0x${"07".repeat(32)}`,
-          recoveryAddress: RECIPIENT,
+          recoveryCommitment: `0x${"c0".repeat(32)}`,
           relayerTip: RELAYER_TIP,
         },
+        recovery: { account: ACCOUNT, salt: { toString: () => "0x5a" } },
       },
       factory: SWAP_TUPLE.swapEscrowFactory,
     } as never
@@ -241,7 +251,9 @@ describe("claimLinkToL1", () => {
     expect(opts.withdrawal).toEqual({
       tuple: PORTAL_ONLY,
       portal: PORTAL_STATE,
-      swap: expect.objectContaining({ relayerTip: RELAYER_TIP }),
+      swap: expect.objectContaining({
+        escrowArgs: expect.objectContaining({ relayerTip: RELAYER_TIP }),
+      }),
     })
     expect(record.swapEscrow).toBe(escrow)
     expect(record.swapOutput).toBe("USDC")
