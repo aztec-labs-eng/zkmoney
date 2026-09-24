@@ -1474,7 +1474,7 @@ order by attempts desc`,
       {
         name: "Campaign passkey step outcome split",
         description:
-          "Launch loss. Campaign create and sign-in actions per day by final outcome, including those that ended before any request (phone unreachable, cancelled while checking the phone). Days under 5 actions are hidden.",
+          "Launch loss. Campaign passkey actions per day by final outcome, including those that ended before any request (phone unreachable, cancelled while checking the phone). The campaign creates passkeys and no longer signs anyone in — it sends them to the wallet — so recent days are creations, and the sign-in filter is kept only for days before that change. Days under 5 actions are hidden.",
         query: hogql(
           `
 select toStartOfDay(timestamp) as day,
@@ -1520,7 +1520,7 @@ order by week`,
       {
         name: "Sign-in second-request rate",
         description:
-          "Launch loss. Share of sign-ins that showed two or more passkey requests, over sign-ins that showed at least one. Both fronts. Weeks under 5 sign-ins are hidden.",
+          "Launch loss. Share of sign-ins that showed two or more passkey requests, over sign-ins that showed at least one. Sign-ins belong to the wallet now — the campaign sends people there — so this reads the wallet's, on both its footings, plus campaign sign-ins from before that change. Weeks under 5 sign-ins are hidden.",
         query: hogql(
           `
 select toStartOfWeek(timestamp) as week,

@@ -164,7 +164,7 @@ complete results are in a table.
 | Laptop outcome by browser and route | Table, laptop routes: success, cancel, refusal and failure rates with counts per browser × route / laptop actions with `prompts` ≥ 1 | `passkey_ceremony` |
 | Success rate by OS and browser, weekly | Line per OS × browser pair for the seven pairs with the most actions, breakage detection: `succeeded` / actions with `prompts` ≥ 1, excluding `abandoned` | `passkey_ceremony` |
 | Success rate by OS and browser, current week | Table, breakage detection: the same rate for every pair this week | `passkey_ceremony` |
-| Campaign passkey step outcome split | Stacked bar per day by outcome, launch loss: campaign `create` and `sign_in` actions, including those that ended before a request | `passkey_ceremony` (campaign) |
+| Campaign passkey step outcome split | Stacked bar per day by outcome, launch loss: campaign passkey actions, including those that ended before a request. Recent days are creations — the campaign no longer signs anyone in — and the `sign_in` filter only reaches days before that change | `passkey_ceremony` (campaign) |
 | First passkey attempt success, weekly | Line, launch loss: `succeeded` / `attempt = 1` | `passkey_ceremony` |
 | Sign-in second-request rate | Weekly line, launch loss: `sign_in` with `prompts = 2+` / `sign_in` with `prompts` ≥ 1 | `passkey_ceremony` |
 | Last request duration by route | Stacked bar of `elapsed` buckets per route × outcome, breakage detection: `prompts = 1` actions only, because `route` describes the first answered request and `elapsed` the last | `passkey_ceremony` |
@@ -187,7 +187,8 @@ Caveats:
   visit, which matters most in a sparse hour. Campaign panels do not include the current hour. A
   ping sent again after an unacknowledged delivery keeps its event id, hour, event name and distinct
   id; PostHog treats such copies as duplicates but merges them only eventually, so a count can
-  include both for a while. Wallet events arrive in real time.
+  include both for a while. Wallet signup rows (`web-signup`) ride those same batches; only the
+  consent-gated `web` rows arrive in real time.
 - **Only `in_app_cancel` is certainly the user's choice.** `prompt_closed` is the browser's
   `NotAllowedError`, which covers a user dismissal, a timeout and "no eligible passkey" alike.
 - **Provider is reported only on creation.** Assertions carry no AAGUID, so sign-in, unlock and
@@ -233,8 +234,7 @@ Caveats:
 - **The 5-event floor is display-only.** Rate panels hide small groups, but the raw events stay
   queryable by PostHog project members.
 
-Staging check (operator, not CI): after seeding (`pnpm posthog:seed --env staging`, see
-[Metrics environments](./environments.md#dashboards)), send a fixture set to the staging `/events`
+Staging check (operator, not CI): seed with `pnpm posthog:seed --env staging --dry --prune` first and read what it would remove, then `pnpm posthog:seed --env staging --prune` (see [Metrics environments](./environments.md#dashboards)). The seeder matches insights by name, so without `--prune` a renamed panel — the wallet creation chart among them — leaves its predecessor published beside the new one. Then send a fixture set to the staging `/events`
 endpoint that includes a `SecurityError` creation, a created credential followed by a cancelled
 chained assertion, a failed create followed by a successful sign-in in one page load, a group under
 5 events, more than seven provider groups, and deliberately unequal route volumes (for example 990

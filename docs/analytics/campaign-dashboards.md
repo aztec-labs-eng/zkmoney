@@ -61,16 +61,9 @@ says otherwise.
 
 ### Passkey results
 
-The campaign's passkey step (creation, including the laptop phone-reach check) sends one
-`passkey_ceremony` ping per attempt. Signing in no longer runs a ceremony here — it sends the person
-to the wallet, where the account lives — so campaign rows are creations. Its panels share the
-**Passkeys** dashboard with the wallet's passkey events; panels, rate definitions and caveats are in
-[dashboards.md §7](./dashboards.md#7-passkeys), and the campaign-only panels filter
-`platform = campaign-web`.
+The campaign's passkey step (creation, including the laptop phone-reach check) sends one `passkey_ceremony` ping per attempt. Signing in no longer runs a ceremony here — it sends the person to the wallet, where the account lives — so campaign rows are creations. Its panels share the **Passkeys** dashboard with the wallet's passkey events; panels, rate definitions and caveats are in [dashboards.md §7](./dashboards.md#7-passkeys), and the campaign-only panels filter `platform = campaign-web`.
 
-The wallet reports its own signups on the same footing, under `platform = web-signup`: no
-identifier, no consent asked, the same hourly batches. Nothing about the campaign's own collection
-changes.
+The wallet reports its own signups on the same footing, under `platform = web-signup`: no identifier, no consent asked, the same hourly batches. Nothing about the campaign's own collection changes.
 
 ## Data-quality caveats (write these into panel descriptions)
 
