@@ -140,7 +140,7 @@ export function cashOutLink(
 /**
  * The swap leg of a bearer cash-out, sized off the escrow note's `amount` (the link carries none).
  * A bearer has no wallet: the escrow's recovery commits to the destination, salted from the link's
- * secret, so only a destination that signs ERC-1271 can take back a swap the route cannot deliver.
+ * secret, so the destination can take back a swap the route cannot deliver.
  */
 export async function planCashOutSwap(
   deps: Pick<PaylinkExitDeps, "wallet" | "contractService">,
