@@ -710,7 +710,7 @@ export async function ensureSandboxResolver(params: {
 /**
  * Node-publish the canonical SponsoredFPC so services that resolve it via `node.getContract` find
  * it — the resolver-service's broadcaster builds an ephemeral PXE and fetches the FPC instance from
- * the node, exactly as it does for the SIPABroadcaster/l2Token this script already publishes.
+ * the node, exactly as it does for the Broadcaster/l2Token this script already publishes.
  * `aztec start --local-network` does not publish it (the stock sandbox does), and a PXE-only
  * registration isn't node-visible. Idempotent: skips when the instance already has node code.
  */

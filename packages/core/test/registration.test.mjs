@@ -20,7 +20,7 @@ test("a minimum one wei over the cut is the one that binds", () => {
   assert.equal(registrationFloor({ min, fee: dai(0.5) }, CUT), dai(0.5) + min)
 })
 
-const TIPS = { processorTip: dai(0.1), proverTip: dai(1), bridgeRemainder: dai(0.01) }
+const TIPS = { relayerTip: dai(0.1), proverTip: dai(1), bridgeRemainder: dai(0.01) }
 const ticket = (min, withdrawalCut, depositCut) =>
   goldenTicketQuote({ min, fee: dai(0.5) }, { ...TIPS, withdrawalCut, depositCut })
 
