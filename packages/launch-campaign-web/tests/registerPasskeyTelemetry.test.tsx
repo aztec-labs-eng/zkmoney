@@ -249,7 +249,7 @@ describe("the register screen reports each passkey attempt once", () => {
     await signUp()
     await until(() => phoneSteps() !== null)
     await act(async () =>
-      container.querySelector<HTMLElement>('[data-testid="phone-steps-cancel"]')!.click(),
+      container.querySelector<HTMLElement>('button[aria-label="Close"]')!.click(),
     )
 
     expect(passkeyProps(pings)).toEqual([

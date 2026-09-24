@@ -1307,45 +1307,40 @@ button {
   width: 100%;
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 16px;
 }
 
-.lcw-phone-steps__hero {
+/* What the passkey gives, as two lines on one card. */
+.lcw-phone-steps__points {
+  box-sizing: border-box;
+  width: 100%;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  padding-top: 4px;
+  gap: 14px;
+  margin: 0;
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.06);
+  list-style: none;
+  text-align: left;
 }
 
-.lcw-phone-steps__hero > svg {
-  width: 77px;
-  height: 88px;
+.lcw-phone-steps__point {
+  display: flex;
+  gap: 12px;
+  font-size: 14px;
+  line-height: 1.4;
   color: var(--text-primary);
 }
 
-.lcw-phone-steps__hero-title svg {
-  width: 19px;
-  height: 19px;
-  vertical-align: -3px;
-  margin-right: 7px;
-}
-
-.lcw-phone-steps__hero-title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 700;
-  line-height: 1.3;
-  text-align: center;
-  text-wrap: balance;
+.lcw-phone-steps__point img,
+.lcw-phone-steps__point svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
   color: var(--text-primary);
-}
-
-.lcw-phone-steps__caption {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--text-secondary);
 }
 
 .lcw-phone-steps .lcw-btn-gradient {
@@ -1353,24 +1348,13 @@ button {
   margin-top: 4px;
 }
 
-/* The second route under the gradient CTA: the same pill, carrying secondary weight. */
-.lcw-phone-steps__alt {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  min-height: 48px;
-  padding: 12px 24px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--text-primary);
-  font-size: 16px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.lcw-phone-steps__alt:hover {
-  background: rgba(255, 255, 255, 0.12);
+/* The routes the one button opens on, under it. */
+.lcw-phone-steps__hint {
+  margin: -6px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--text-secondary);
 }
 
 .lcw-ios-notice {
@@ -2310,7 +2294,7 @@ button {
 
   .lcw-waitlist__content {
     padding: 100px 16px 24px;
-  justify-content: flex-start;
+    justify-content: flex-start;
   }
 
   .lcw-queue__content {

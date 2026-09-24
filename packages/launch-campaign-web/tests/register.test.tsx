@@ -146,33 +146,27 @@ async function signUp() {
 }
 
 describe("laptop preflight", () => {
-  it("shows the phone steps before any ceremony, and runs it only on a route click", async () => {
+  it("shows the passkey sheet before any ceremony, and runs it only on its button", async () => {
     await render()
     await signUp()
-    expect(container.querySelector('[data-testid="phone-steps"]')).not.toBeNull()
+    const steps = container.querySelector('[data-testid="phone-steps"]')
+    expect(steps).not.toBeNull()
+    expect(steps?.textContent).toContain("Welcome alice!")
+    expect(steps?.textContent).toContain("Use your phone or security key")
     expect(account.select).not.toHaveBeenCalled()
 
-    await act(async () => clickText("Scan a QR code with my phone"))
+    await act(async () => clickText("Sign up with passkey"))
     await flush()
     await flush()
-    // The picked route rides into the ceremony, so the browser's sheet opens on that device.
-    expect(account.select).toHaveBeenCalledWith("create", "alice", ["hybrid"], expect.any(Function))
-    expect(account.reserve).toHaveBeenCalled()
-    expect(join).toHaveBeenCalled()
-  })
-
-  it("the security-key button runs the same ceremony on the key's route", async () => {
-    await render()
-    await signUp()
-    await act(async () => clickTestId("phone-steps-security-key"))
-    await flush()
-    await flush()
+    // Both routes ride into the ceremony, so the browser's sheet offers the phone and the key.
     expect(account.select).toHaveBeenCalledWith(
       "create",
       "alice",
-      ["security-key"],
+      ["hybrid", "security-key"],
       expect.any(Function),
     )
+    expect(account.reserve).toHaveBeenCalled()
+    expect(join).toHaveBeenCalled()
   })
 
   it("refuses a browser below the floor, without a ceremony", async () => {
@@ -192,10 +186,11 @@ describe("laptop preflight", () => {
     expect(container.querySelector('[data-testid="passkey-refused"]')).toBeNull()
     const steps = container.querySelector('[data-testid="phone-steps"]')!.textContent ?? ""
     expect(steps).toMatch(/security key/i)
-    // The route this browser lacks may be explained, never given as the instruction.
-    expect(steps).not.toMatch(/scan|QR/i)
+    // The route this browser lacks may be explained, never given as the instruction; and a key
+    // keeps the only copy, so nothing here promises a backup.
+    expect(steps).not.toMatch(/scan|QR|phone|backed up/i)
 
-    await act(async () => clickText("Continue with my security key"))
+    await act(async () => clickText("Sign up with passkey"))
     await flush()
     await flush()
     expect(account.select).toHaveBeenCalledWith(
@@ -206,10 +201,12 @@ describe("laptop preflight", () => {
     )
   })
 
-  it("a cancel during the phone steps returns to the name entry", async () => {
+  it("closing the passkey sheet returns to the name entry", async () => {
     await render()
     await signUp()
-    await act(async () => clickTestId("phone-steps-cancel"))
+    await act(async () =>
+      container.querySelector<HTMLElement>('button[aria-label="Close"]')!.click(),
+    )
     await flush()
     expect(container.querySelector('[data-testid="phone-steps"]')).toBeNull()
     expect(container.textContent).toContain("Choose your zk.money")
@@ -324,7 +321,7 @@ describe("refusals and cancels", () => {
     account.select.mockRejectedValueOnce(new PhoneRequiredError())
     await render()
     await signUp()
-    await act(async () => clickText("Continue with my security key"))
+    await act(async () => clickText("Sign up with passkey"))
     await flush()
     await flush()
     const pane = container.querySelector('[data-testid="passkey-refused"]')

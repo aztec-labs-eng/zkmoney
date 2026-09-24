@@ -39,7 +39,7 @@ type Entry = { entry: IdentityEntry; handle: string; passkey: PasskeyAttemptHand
 
 type Step =
   | { id: "pick" }
-  | { id: "phoneSteps"; reach: PhoneReach }
+  | { id: "phoneSteps"; reach: PhoneReach; handle: string }
   | { id: "busy"; label: string; cancellable?: boolean }
   | { id: "taken"; handle: string }
   | { id: "blocked"; handle: string }
@@ -260,7 +260,7 @@ export function Register({ onClose }: { onClose: () => void }) {
       setStep({ id: "refused", reason: { name: err.name, message: err.message } })
       return
     }
-    setStep({ id: "phoneSteps", reach })
+    setStep({ id: "phoneSteps", reach, handle: normalizeHandle(handle) })
   }
 
   /** The user backed out before any passkey request. */
@@ -298,9 +298,9 @@ export function Register({ onClose }: { onClose: () => void }) {
       <Modal onClose={back}>
         <div className="lcw-sheet-form">
           <PhoneSteps
-            onChoose={(hint) => void runSelectAndReserve([hint])}
-            onCancel={back}
+            handle={step.handle}
             reach={step.reach}
+            onChoose={(hints) => void runSelectAndReserve(hints)}
           />
         </div>
       </Modal>
