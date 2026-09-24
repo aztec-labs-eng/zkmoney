@@ -114,6 +114,7 @@ import { registrationBroadcastSeen } from "./registrationResume"
 import { AnalyticsConsentModal } from "./AnalyticsConsentModal"
 import { InvitationChrome } from "./InvitationChrome"
 import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
+import { ConnectPendingNotice } from "../contacts/ConnectPendingNotice"
 import { OnboardingSpinnerBody } from "./OnboardingCard"
 import {
   claimErrorMessage,
@@ -2628,7 +2629,10 @@ export function OnboardingScreen({
   const invitation = fromPaylink ? null : (
     <>
       {step === "invite" && (
-        <LostRegistrationNoticeCard onlyTag={passkeyEntry ? routeHandle : undefined} />
+        <>
+          <ConnectPendingNotice />
+          <LostRegistrationNoticeCard onlyTag={passkeyEntry ? routeHandle : undefined} />
+        </>
       )}
       <InvitationStep
         initialHandle={routeHandle ?? openRecord?.tag ?? undefined}

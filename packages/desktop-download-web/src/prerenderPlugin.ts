@@ -2,8 +2,13 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import type { Plugin } from "vite"
 
-/** Where the site is served. Used for canonical links and the sitemap. */
-export const SITE_ORIGIN = process.env.VITE_SITE_ORIGIN ?? "https://download.zk.money"
+/**
+ * Where each half of the site is served. One deploy answers both hosts, and `/` is a different
+ * page on each — the download page on the download host, the docs index on the docs host — so a
+ * single origin would declare those two equivalent. Each canonical names its own host.
+ */
+export const DOWNLOAD_ORIGIN = process.env.VITE_DOWNLOAD_ORIGIN ?? "https://download.zk.money"
+export const SITE_ORIGIN = process.env.VITE_SITE_ORIGIN ?? "https://docs.zk.money"
 
 const HOME_DESCRIPTION =
   "Run the zk.money wallet on your own computer. Same passkey, same accounts — reachable even if " +
@@ -93,7 +98,7 @@ export function prerender(): Plugin {
           renderShell(template, {
             title: "Download zk.money Desktop",
             description: HOME_DESCRIPTION,
-            canonical: `${SITE_ORIGIN}/`,
+            canonical: `${DOWNLOAD_ORIGIN}/`,
             body: mod.prerenderHome(),
           }),
         )
@@ -129,9 +134,11 @@ export function prerender(): Plugin {
           ["User-agent: *", "Allow: /", "", `Sitemap: ${SITE_ORIGIN}/sitemap.xml`, ""].join("\n"),
         )
 
-        const urls = ["/", ...routes.map((r) => r.path)]
-          .map((p) => `  <url><loc>${SITE_ORIGIN}${p}</loc></url>`)
-          .join("\n")
+        // The download page is its own host's root; everything else is a docs page.
+        const urls = [
+          `  <url><loc>${DOWNLOAD_ORIGIN}/</loc></url>`,
+          ...routes.map((r) => `  <url><loc>${SITE_ORIGIN}${r.path}</loc></url>`),
+        ].join("\n")
         write(
           outDir,
           "sitemap.xml",

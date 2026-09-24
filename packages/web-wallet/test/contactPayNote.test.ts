@@ -131,7 +131,9 @@ describe("contact pay note", () => {
       () => {},
     )
     const args = h.addTokenTransaction.mock.calls[0]
-    expect(args[args.length - 1]).toBe("dinner")
+    expect(args[7]).toBe("dinner")
+    // The tag rides the same write, so a send to someone unsaved still reads as them.
+    expect(args[8]).toBe("alice")
     // Written pending, before the proof — the chat needs a bubble to advance while it runs.
     expect(args[2]).toBe("pending")
     // The note also rides the on-chain meta, with the sender tag.

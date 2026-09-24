@@ -5,8 +5,7 @@ import logoMark from "../assets/logo-mark.svg"
 import bgGradient from "../assets/bg-gradient.svg"
 import { DEV_TOOLS_ENABLED, type WaitlistUser } from "../mocks"
 import { useApp } from "../state/app"
-
-const DOCS_URL = "https://download.zk.money/docs"
+import { DOCS_URL } from "../links"
 
 /** Purple/blue glow anchored to the bottom of the viewport, per the Figma gradient frame. */
 export function Backdrop({ dim = false }: { dim?: boolean }) {
