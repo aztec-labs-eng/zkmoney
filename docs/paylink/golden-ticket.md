@@ -210,25 +210,14 @@ otherwise, refuses the sign with `reduced_schedule_invalid` (503) if an older ro
 schedule, and never swaps it for the paid quote. Each signed terms object carries `reduced`, so the
 wallet reads which schedule it got rather than inferring it from the amounts.
 
-`GET /domain/info` advertises `goldenTicket.threshold` and `goldenTicket.schedule` (the ticket
-schedule's `fee` and `minDeposit`, base units) so the wallet can size the slice before spending a
-ticket. Signed terms say `ticket: true` beside `reduced` when a ticket bought them. Config is
-all-or-none: `ACCOUNT_GOLDEN_TICKET_THRESHOLD`, `ACCOUNT_GOLDEN_TICKET_TOKEN`,
-`ACCOUNT_GOLDEN_TICKET_CLASS_IDS` (direct then email) and `ACCOUNT_AZTEC_NODE_URL`; boot also
-requires a RegistrationController, the manifest's `accountFactory` (the reduced sign predicts the
-holder's OxideAccount against it, so a ticket redeemed without one could never be spent), a cap
-above 0 and a threshold above the slice (see section 7).
+`GET /domain/info` advertises `goldenTicket.threshold` and `goldenTicket.schedule` (the ticket schedule's `fee` and `minDeposit`, base units) so the wallet can size the slice before spending a ticket. Signed terms say `ticket: true` beside `reduced` when a ticket bought them. Config is all-or-none: `ACCOUNT_GOLDEN_TICKET_THRESHOLD`, `ACCOUNT_GOLDEN_TICKET_TOKEN` and `ACCOUNT_AZTEC_NODE_URL`. The two class ids, direct then email, are the `paylinkDirect` and `paylinkEmail` `classId` entries of the config profile version the service boots on: the version `CONFIG_VERSION` pins, or `current`. No environment variable sets them. With tickets on, boot fails if either entry is missing or is not a 32-byte hex value; with tickets off, the service does not require them. Boot also requires a RegistrationController, the manifest's `accountFactory` (the reduced sign predicts the holder's OxideAccount against it, so a ticket redeemed without one could never be spent), a cap above 0 and a threshold above the slice (see section 7).
 The node reads use the pinned Aztec client. For a gateway that requires authentication, set the shared `AZTEC_NODE_API_KEY` (`/obsidion/<tier>/common/AZTEC_NODE_API_KEY` in SSM); account-service loads it at startup and sends it on both the block-number and block-data requests. An open sandbox node needs no key.
 
-`ACCOUNT_GOLDEN_TICKET_PAUSED=1` is the kill switch: the quartet and its boot guards stay, `/domain/info`
+`ACCOUNT_GOLDEN_TICKET_PAUSED=1` is the kill switch: the ticket variables and their boot guards stay, `/domain/info`
 advertises `goldenTicket: null` and the route answers `503 ticket_paused` before it reads or spends
 anything, while tickets already redeemed keep pricing their claims (the ticket store is built whether
 or not tickets are accepted).
-The deploy script computes the two class ids from the artifacts its own binary bundles; the wallet's
-`paylinkClassIds` derives them from whatever artifacts its contract service serves. A deployment
-whose profile serves different paylink artifacts than the configuring binary bundled therefore
-quotes ids the proof cannot match, and every ticket is refused as `ticket_invalid` until the config
-is regenerated.
+The wallet's `paylinkClassIds` reads the class ids from the paylink artifacts its contract service resolves by the same profile entries, so the proof and the verifier use the same ids. The service reads the profile once, at boot, and keeps a `CONFIG_VERSION` pin across restarts; the wallet follows `current`. After a version change that moves a paylink class, move any pin to the new version and restart the service. Until then, the wallet's proofs commit to the new class ids and the service refuses every ticket as `ticket_invalid`. The `account-service.config.resolved` boot event logs the ids in force as `goldenTicketClassIds`.
 
 Policy assumptions behind the binding, recorded here because they are not approved product
 decisions: a bounded discounted offer; self-funded links are permitted; the first holder of a
@@ -349,7 +338,8 @@ sits at `pendingClaim`.
 - **Sandbox.** `deploySandboxOxide` writes the earned schedule (`ACCOUNT_REGISTRATION_EARNED_FEE`
   at the sweep fee, `_MIN` at 4.4), `ACCOUNT_REGISTRATION_SWEEP_FEE`, `ACCOUNT_FREE_WAIVER_MAX=500`,
   the ticket schedule (`ACCOUNT_GOLDEN_TICKET_FEE` at the sweep fee, `_MIN=0`) and the golden ticket
-  quartet into `account-service/.env.sandbox`. The service does not migrate at
+  threshold, token and node URL into `account-service/.env.sandbox`; the paylink class ids come from
+  the generated sandbox profile. The service does not migrate at
   boot: run `pnpm db:migrate` in `packages/backend/account-service` (migrations 021 and 022) and
   restart it after regenerating the env. Vite reads `ACCOUNT_SERVICE_TARGET` from `.env.local` so
   the sandbox service on 5060 is reachable through `/svc/account`.

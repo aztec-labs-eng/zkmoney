@@ -292,6 +292,8 @@ export interface ProfileSuppliedConfig {
   registry: Address
   registrationController?: Address
   accountFactory?: Address
+  paylinkDirectClassId?: string
+  paylinkEmailClassId?: string
 }
 
 /**
@@ -445,7 +447,7 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
     l1RpcUrl,
     l1RpcSource: envL1RpcUrl ? "env" : "profile",
     acceptedCredentials,
-    goldenTicket: parseGoldenTicketEnv(),
+    goldenTicket: parseGoldenTicket(profile),
   }
   assertTicketScheduleRegistrable(config)
   assertGoldenTicketFundable(config)
@@ -453,32 +455,38 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
 }
 
 /**
- * All four variables or none: a half-configured ticket must not mount a route that fails open.
+ * All three variables or none: a half-configured ticket must not mount a route that fails open.
+ * The proof commits to both paylink classes, so tickets need the class ids of the profile version
+ * the service booted on; the wallet resolves its paylink artifacts by the same entries.
  * ACCOUNT_GOLDEN_TICKET_PAUSED=1 keeps the config (and its boot guards) but stops issuing tickets.
  */
-function parseGoldenTicketEnv(): GoldenTicketConfig | undefined {
+function parseGoldenTicket(profile: ProfileSuppliedConfig): GoldenTicketConfig | undefined {
   const threshold = process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD?.trim()
   const token = process.env.ACCOUNT_GOLDEN_TICKET_TOKEN?.trim()
-  const classIds = process.env.ACCOUNT_GOLDEN_TICKET_CLASS_IDS?.trim()
   const nodeUrl = process.env.ACCOUNT_AZTEC_NODE_URL?.trim()
-  const present = [threshold, token, classIds, nodeUrl].filter(Boolean).length
+  const present = [threshold, token, nodeUrl].filter(Boolean).length
   if (present === 0) return undefined
-  if (present < 4) {
+  if (present < 3) {
     throw new Error(
-      "ACCOUNT_GOLDEN_TICKET_THRESHOLD, ACCOUNT_GOLDEN_TICKET_TOKEN, ACCOUNT_GOLDEN_TICKET_CLASS_IDS and ACCOUNT_AZTEC_NODE_URL must be set together",
+      "ACCOUNT_GOLDEN_TICKET_THRESHOLD, ACCOUNT_GOLDEN_TICKET_TOKEN and ACCOUNT_AZTEC_NODE_URL must be set together",
     )
   }
   const field = /^0x[0-9a-fA-F]{64}$/
-  const ids = classIds!.split(",").map((id) => id.trim())
-  if (ids.length !== 2 || !ids.every((id) => field.test(id)) || !field.test(token!)) {
+  if (!field.test(token!)) throw new Error("ACCOUNT_GOLDEN_TICKET_TOKEN must be 0x 32-byte hex")
+  const classIds = [profile.paylinkDirectClassId, profile.paylinkEmailClassId]
+  const invalid = (["paylinkDirect", "paylinkEmail"] as const).filter(
+    (_, i) => !field.test(classIds[i] ?? ""),
+  )
+  if (invalid.length > 0) {
     throw new Error(
-      "ACCOUNT_GOLDEN_TICKET_TOKEN and the two ACCOUNT_GOLDEN_TICKET_CLASS_IDS must be 0x 32-byte hex",
+      `golden tickets need a 0x 32-byte class id for ${invalid.join(" and ")} in the selected ` +
+        "config profile version",
     )
   }
   return {
     threshold: parseBigIntEnv("ACCOUNT_GOLDEN_TICKET_THRESHOLD"),
     token: token as Hex,
-    classIds: [ids[0] as Hex, ids[1] as Hex],
+    classIds: classIds as [Hex, Hex],
     nodeUrl: nodeUrl!,
     nodeApiKey: process.env.AZTEC_NODE_API_KEY?.trim() || undefined,
     rootWindowBlocks: parseCountEnv("ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW", 200),
