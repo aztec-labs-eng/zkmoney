@@ -1,9 +1,10 @@
 /**
- * Local-pipeline cancel tests for `ObsidionWallet`.
+ * Send-pipeline tests for `ObsidionWallet`: single-flight enforcement, sequential
+ * sends, and recovery after a failed prove.
  *
  * These exercise the wallet boundary using mock PXE / mock node — no sandbox
- * required. The mock `proveTx` resolves on a controllable trigger so we can
- * inject `requestLocalCancel` mid-prove and observe the resulting state machine.
+ * required. The mock `proveTx` resolves on a controllable trigger, so a second
+ * send can be started at a chosen point in the first one's lifetime.
  */
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { NO_WAIT } from "@aztec/aztec.js/contracts"
@@ -161,7 +162,7 @@ afterEach(() => {
 
 // ─── Tests ─────────────────────────────────────────────────────────────────
 
-describe("ObsidionWallet — local-pipeline cancel", () => {
+describe("ObsidionWallet — send pipeline", () => {
   it("happy path: sendTx with no cancel completes normally and persists the record", async () => {
     const { wallet, stubNode, store, proveTxDeferreds } = buildStubWallet()
     const from = await AztecAddress.random()
@@ -176,92 +177,6 @@ describe("ObsidionWallet — local-pipeline cancel", () => {
     const list = await store.list()
     expect(list.length).toBe(1)
     void result
-  })
-
-  it("requestLocalCancel returns 'no-active-prove' when no scope is in-flight", () => {
-    const { wallet } = buildStubWallet()
-    expect(wallet.requestLocalCancel().phase).toBe("no-active-prove")
-  })
-
-  it("requestLocalCancel during pre-prove → throws AbortError, never calls node.sendTx", async () => {
-    const { wallet, stubNode, store, proveTxDeferreds } = buildStubWallet()
-    const from = await AztecAddress.random()
-
-    // Drive the cancel via the first stage-start event — fires when scope opens.
-    let cancelInvoked = false
-    provingProgress.on("stage-start", () => {
-      // Fired by proveTxWithProgress before pxe.proveTx — perfect cancel seam.
-      if (cancelInvoked) return
-      cancelInvoked = true
-      const phase = wallet.requestLocalCancel().phase
-      expect(phase).toBe("aborted-local")
-    })
-
-    const p = wallet.sendTx(new ExecutionPayload([], [], [], []), {
-      from,
-      wait: NO_WAIT,
-    } as any)
-
-    await expect(p).rejects.toThrow(/AbortError/)
-    expect(stubNode.sendTx).not.toHaveBeenCalled()
-    // No record should have been written.
-    expect((await store.list()).length).toBe(0)
-    // proveTxDeferreds may or may not have been pushed depending on whether
-    // the abort fired pre- or post-pxe.proveTx. Tolerate both: the key
-    // invariants are that node.sendTx wasn't called and the call rejected.
-    void proveTxDeferreds
-  })
-
-  it("requestLocalCancel during prove (post-prove abort seam) throws AbortError", async () => {
-    const { wallet, stubNode, store, proveTxDeferreds } = buildStubWallet()
-    const from = await AztecAddress.random()
-    const p = wallet.sendTx(new ExecutionPayload([], [], [], []), {
-      from,
-      wait: NO_WAIT,
-    } as any)
-    await settleUntil(() => proveTxDeferreds.length === 1)
-    // Fire the cancel BEFORE resolving the prove — the post-prove
-    // throwIfCancelled seam must catch it.
-    expect(wallet.requestLocalCancel().phase).toBe("aborted-local")
-    proveTxDeferreds[0]!.resolve(undefined)
-    await expect(p).rejects.toThrow(/AbortError/)
-    expect(stubNode.sendTx).not.toHaveBeenCalled()
-    expect((await store.list()).length).toBe(0)
-  })
-
-  it("requestLocalCancel after node.sendTx is too-late → call resolves OK", async () => {
-    const { wallet, store, proveTxDeferreds, stubNode } = buildStubWallet()
-    const from = await AztecAddress.random()
-
-    // Have node.sendTx flip a flag we can observe to time the cancel.
-    let sendTxResolve!: () => void
-    const sendTxBlocker = new Promise<void>((res) => {
-      sendTxResolve = res
-    })
-    let cancelObservedPhase: string | undefined
-    stubNode.sendTx = vi.fn(async () => {
-      // Cancel arrives mid-submit — `requestLocalCancel` must NOT abort here.
-      // Either `'too-late'` if we tightened the timing, or whatever the
-      // wallet returns once `ctx.submitStarted` is true. We assert the
-      // important invariant: it does NOT return 'aborted-local'.
-      cancelObservedPhase = wallet.requestLocalCancel().phase
-      await sendTxBlocker
-    })
-
-    const p = wallet.sendTx(new ExecutionPayload([], [], [], []), {
-      from,
-      wait: NO_WAIT,
-    } as any)
-    await settleUntil(() => proveTxDeferreds.length === 1)
-    proveTxDeferreds[0]!.resolve(undefined)
-    // Let the wallet enter sendTx; then unblock.
-    await settleUntil(() => (stubNode.sendTx as any).mock.calls.length === 1)
-    sendTxResolve()
-
-    await expect(p).resolves.toBeDefined()
-    expect((await store.list()).length).toBe(1)
-    // The cancel landed mid-submit — it must NOT have aborted (we're past the seam).
-    expect(cancelObservedPhase).not.toBe("aborted-local")
   })
 
   it("second send while the first proves throws LocalProvingInFlight", async () => {

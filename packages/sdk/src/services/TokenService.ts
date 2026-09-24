@@ -31,7 +31,6 @@ import {
   WITHDRAW_PROCESSOR_TIP,
 } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { assertNotCancelled } from "../obsidion/cancel/abort.js"
 import { buildTransferMetaForSend, decodeTransferMeta } from "./transferMeta.js"
 import type {
   DepositSpendMetadataResolver,
@@ -391,7 +390,7 @@ export class TokenService extends ServiceContractBase {
     // Merge caller-supplied operationId onto sendOptions. With the U4 dispatch
     // path (`buildTeeOperation` + `sendAndWait`), the final `BatchCall.send`
     // routes back through `wallet.sendTx`, so op-id minting / withProvingScope
-    // / persistPendingRecord / cancelled-local emits fire as expected.
+    // / persistPendingRecord fire as expected.
     const sendOptionsBase = await this.getSendOptions(userAccount.getAddress(), options)
     const sendOptions =
       options?.operationId !== undefined
@@ -399,13 +398,6 @@ export class TokenService extends ServiceContractBase {
         : sendOptionsBase
 
     const humanReadableAmount = await this.formatAmount(rawAmount)
-
-    // Pre-dispatch cancel gate (immediate-cancel-dismiss plan, 2026-05-12).
-    // Closes the post-prep / pre-dispatch window. Caller
-    // (`useTokenAction.sendToken` → `usePaymentFlow.handleConfirmSend`)
-    // discriminates the resulting AbortError via `isPaylinkPreDispatchAbortError`
-    // and owns the synth-row terminalize. Fires before `buildTeeOperation` runs.
-    assertNotCancelled(options)
 
     const resolveSpendMetadata = requireSpendMetadataResolver(
       options ?? {},
@@ -495,16 +487,14 @@ export class TokenService extends ServiceContractBase {
         profile: options?.profile,
         operationId: options?.operationId,
         kind: options?.kind,
-        // Lazy-start / cancel: the sendAndWait third-arg options bag is
-        // cherry-picked (not the full `options`), so `confirmGate`, `isCancelled`,
+        // Lazy-start: the sendAndWait third-arg options bag is
+        // cherry-picked (not the full `options`), so `confirmGate`
         // and `silent` must be listed explicitly or they never reach
         // wallet.sendTx / sendAndWait. `silent` keeps the speculative pre-confirm
         // leg from emitting PROVING/FAILED status; `confirmGate` blocks
-        // signing/prove/submit until the user confirms; `isCancelled` reaches the
-        // pre-sign guard so a confirm→sign-window cancel aborts before the passkey.
+        // signing/prove/submit until the user confirms.
         // All undefined for non-lazy callers (inert).
         confirmGate: options?.confirmGate,
-        isCancelled: options?.isCancelled,
         silent: options?.silent,
       },
     )
@@ -577,7 +567,7 @@ export class TokenService extends ServiceContractBase {
    *
    * Routed through `buildTeeOperation + sendAndWait`, so the final
    * `BatchCall.send` flows back through `wallet.sendTx` and the
-   * proving-progress + persist + cancel pipeline fires.
+   * proving-progress + persist pipeline fires.
    */
   public async exitToL1Private(
     l1Recipient: EthAddress,
@@ -609,7 +599,7 @@ export class TokenService extends ServiceContractBase {
     // Merge caller-supplied operationId / kind onto sendOptions. With the U4
     // dispatch path (`buildTeeOperation` + `sendAndWait`), the final
     // `BatchCall.send` routes back through `wallet.sendTx`, so op-id minting /
-    // withProvingScope / persistPendingRecord / cancelled-local emits fire as
+    // withProvingScope / persistPendingRecord fire as
     // expected.
     const sendOptionsBase = await this.getSendOptions(userAccount.getAddress(), options)
     const sendOptions =
@@ -624,15 +614,6 @@ export class TokenService extends ServiceContractBase {
     this.emitInit()
 
     const humanReadableAmount = await this.formatAmount(rawAmount)
-
-    // Pre-dispatch cancel gate (immediate-cancel-dismiss plan, 2026-05-12).
-    // Closes the post-prep / pre-dispatch window. Mirrors the gate in
-    // `TokenService.sendToken` and `PaylinkService.claimPaylink` /
-    // `refundPaylink`. Caller (`useWithdrawFlow.submit`) discriminates the
-    // resulting AbortError via `isPaylinkPreDispatchAbortError` and owns the
-    // seed-record teardown. Fires before `buildTeeOperation` runs so a tap
-    // during simulate/sign is still honored at the boundary.
-    assertNotCancelled(options)
 
     const resolveSpendMetadata = requireSpendMetadataResolver(
       options ?? {},
@@ -719,16 +700,14 @@ export class TokenService extends ServiceContractBase {
         profile: options?.profile,
         operationId: options?.operationId,
         kind: options?.kind,
-        // Lazy-start / cancel: the sendAndWait third-arg options bag is
-        // cherry-picked (not the full `options`), so `confirmGate`, `isCancelled`,
+        // Lazy-start: the sendAndWait third-arg options bag is
+        // cherry-picked (not the full `options`), so `confirmGate`
         // and `silent` must be listed explicitly or they never reach
         // wallet.sendTx / sendAndWait. `silent` keeps the speculative pre-confirm
         // leg from emitting PROVING/FAILED status; `confirmGate` blocks
-        // signing/prove/submit until the user confirms; `isCancelled` reaches the
-        // pre-sign guard so a confirm→sign-window cancel aborts before the passkey.
+        // signing/prove/submit until the user confirms.
         // All undefined for non-lazy callers (inert).
         confirmGate: options?.confirmGate,
-        isCancelled: options?.isCancelled,
         silent: options?.silent,
       },
     )
@@ -781,7 +760,6 @@ export class TokenService extends ServiceContractBase {
 
     this.emitInit()
     const humanReadableAmount = await this.formatAmount(rawAmount)
-    assertNotCancelled(options)
 
     const resolveSpendMetadata =
       options?.resolveSpendMetadata ?? (await userAccount.makeSpendMetadataResolver())
@@ -850,7 +828,6 @@ export class TokenService extends ServiceContractBase {
       operationId: options?.operationId,
       kind: options?.kind ?? "send",
       confirmGate: options?.confirmGate,
-      isCancelled: options?.isCancelled,
     })
     const receipt = (
       sent as { receipt?: { txHash?: { toString(): string }; blockNumber?: number } }
@@ -911,7 +888,6 @@ export class TokenService extends ServiceContractBase {
 
     this.emitInit()
     const humanReadableAmount = await this.formatAmount(rawAmount)
-    assertNotCancelled(options)
 
     const resolveSpendMetadata =
       options?.resolveSpendMetadata ?? (await userAccount.makeSpendMetadataResolver())
@@ -995,7 +971,6 @@ export class TokenService extends ServiceContractBase {
       fee: op.sendOpts.fee,
       operationId: options?.operationId,
       kind: "withdraw",
-      isCancelled: options?.isCancelled,
     })
     const receipt = (
       sent as { receipt?: { txHash?: { toString(): string }; blockNumber?: number } }
