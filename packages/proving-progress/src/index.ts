@@ -1,30 +1,8 @@
 import { EventEmitter } from "eventemitter3"
 
-import type { OriginalFlowKind, TerminalStateEvent, TxKind } from "./race.js"
+import type { TxKind } from "./race.js"
 
-export {
-  type CancelledLocalPhase,
-  type OriginalFlowKind,
-  type TerminalStateEvent,
-  type TxKind,
-  type TxRaceTerminalState,
-} from "./race.js"
-
-const ORIGINAL_FLOW_KINDS: ReadonlySet<OriginalFlowKind> = new Set<OriginalFlowKind>([
-  "send",
-  "withdraw",
-  "paylink-create",
-  "paylink-claim",
-  "paylink-refund",
-])
-
-// `ORIGINAL_FLOW_KINDS.has(value)` requires `value: OriginalFlowKind` under
-// strict TS lib settings; the runtime guard receives `string` from the erased
-// event payload. Use a typed predicate so the Set stays the narrow source of
-// truth and the call site narrows correctly without spreading casts.
-function isOriginalFlowKind(value: string): value is OriginalFlowKind {
-  return (ORIGINAL_FLOW_KINDS as ReadonlySet<string>).has(value)
-}
+export { type OriginalFlowKind, type TxKind } from "./race.js"
 
 // ─── Stages (existing) ────────────────────────────────────────────────────────
 
@@ -56,17 +34,11 @@ export interface ProvingProgressEvent {
 
 /**
  * The wallet-process-wide single-flight registry for in-flight local proves.
- *
- * `submitStarted` flips true once `node.sendTx` is dispatched and stays
- * true until the post-submit persist write resolves. Scope-scoped, not
- * wallet-instance-scoped: a stale prior scope finishing concurrently with a
- * new scope cannot stomp this flag.
+ * The id correlates stage events with the operation that produced them.
  */
 export interface ProvingOperationContext {
-  abortController: AbortController
   operationId: string
   kind: TxKind
-  submitStarted: boolean
 }
 
 /** Payload for the `operation-context-change` event. `context: undefined` signals the registry was cleared. */
@@ -94,8 +66,6 @@ const emptyCompletedStages = (): Record<ProvingStage, boolean> => ({
   [ProvingStage.Mining]: false,
 })
 
-const STAGE_SNAPSHOT_TERMINAL_TTL_MS = 5 * 60 * 1000
-
 class ProvingProgressEmitter extends EventEmitter {
   // ─── Per-op stage snapshot map ──────────────────────────────────────────────
   //
@@ -105,7 +75,6 @@ class ProvingProgressEmitter extends EventEmitter {
   //   - `emitStageStart(stage, opId)`     → updates snapshot[opId].stage
   //   - `emitStageComplete(stage, opId)`  → updates snapshot[opId].completed
   //   - `registerOperationContext({...})` → resets snapshot for that op id
-  //   - `emitTerminalState({operationId})`→ marks the snapshot for TTL eviction
   //   - `emitReset()`                     → clears all snapshots
   //   - `clearOperationContext()`         → does NOT clear the snapshot. The
   //     normal-path `withProvingScope.finally` clears the registry context
@@ -113,11 +82,10 @@ class ProvingProgressEmitter extends EventEmitter {
   //     here would lose the user-visible stage history while the wallet is
   //     still progressing.
   //
-  // Eviction policy: pin snapshots whose op id has no terminal-state emit yet
-  // (active prove); apply 5-min TTL only to terminal snapshots. Memory is
-  // bounded by the wallet's single-flight invariant.
+  // `emitReset` and a re-registration of the same op id are the only ways a
+  // snapshot is dropped. Memory is bounded by the wallet's single-flight
+  // invariant.
   private stageSnapshots: Map<string, StageSnapshot> = new Map()
-  private terminalSnapshotEvictAt: Map<string, number> = new Map()
 
   private getOrCreateSnapshot(operationId: string): StageSnapshot {
     let snap = this.stageSnapshots.get(operationId)
@@ -128,31 +96,13 @@ class ProvingProgressEmitter extends EventEmitter {
     return snap
   }
 
-  private gcExpiredSnapshots(now: number): void {
-    if (this.terminalSnapshotEvictAt.size === 0) return
-    for (const [opId, evictAt] of this.terminalSnapshotEvictAt.entries()) {
-      if (evictAt <= now) {
-        this.stageSnapshots.delete(opId)
-        this.terminalSnapshotEvictAt.delete(opId)
-        // Dedupe keys are compound `cancelled-local:${kind}:${opId}`, so a
-        // bare `delete(opId)` would no-op and leak. Iterate possible
-        // original-flow kinds — the at-most-one entry is removed regardless
-        // of which kind fired the cancelled-local emission.
-        for (const kind of ORIGINAL_FLOW_KINDS) {
-          this.terminalEmissions.delete(`cancelled-local:${kind}:${opId}`)
-        }
-      }
-    }
-  }
-
   /**
    * Read a per-op-id stage snapshot for hook re-mount continuity. Returns
    * `null` if no snapshot exists for this op id (no stage events have fired
-   * yet, or the snapshot was evicted post-terminal). Callers should fall back
-   * to reading the synth row's persisted `detailedStatus` in that case.
+   * yet). Callers should fall back to reading the synth row's persisted
+   * `detailedStatus` in that case.
    */
   getCurrentStageSnapshot(operationId: string): StageSnapshot | null {
-    this.gcExpiredSnapshots(Date.now())
     const snap = this.stageSnapshots.get(operationId)
     if (snap === undefined) return null
     return { stage: snap.stage, completed: { ...snap.completed } }
@@ -183,15 +133,7 @@ class ProvingProgressEmitter extends EventEmitter {
 
   emitReset() {
     this.stageSnapshots.clear()
-    this.terminalSnapshotEvictAt.clear()
-    this.terminalEmissions.clear()
     this.emit("reset")
-  }
-
-  // ─── New ───────────────────────────────────────────────────────────────────
-
-  emitCancelRequested(operationId?: string) {
-    this.emit("cancel-requested", { operationId })
   }
 
   /**
@@ -211,61 +153,9 @@ class ProvingProgressEmitter extends EventEmitter {
     this.emit("signing-end", { operationId, failed })
   }
 
-  /**
-   * Per-op-id terminal emission tracker for `cancelled-local` dedupe.
-   * The activity-row pre-submit cancel-router emits `cancelled-local` first
-   * (with `phase: 'pre-submit'`); the wallet's `sendTx` AbortError catch then
-   * emits a second `cancelled-local` (without `phase`) for the same op id.
-   * Without dedupe, subscribers that pick up the second event lose the
-   * `phase` discriminator.
-   */
-  private terminalEmissions: Set<string> = new Set()
-
-  /**
-   * Emit a terminal-state event. Validated at runtime against the event shape
-   * to defend against any caller that bypassed TS narrowing.
-   *
-   * Dedupes by `(kind, operationId)` — the first emission for a given op id
-   * wins. Subsequent identical emissions are dropped.
-   *
-   * The per-op stage snapshot is marked for TTL eviction (5 minutes); it
-   * stays readable so detail sheets opened immediately after terminal still
-   * show the full timeline.
-   */
-  emitTerminalState(event: TerminalStateEvent) {
-    // Runtime guard reads the erased payload, since JS callers can pass any shape.
-    const erased = event as { state: string; kind: string; operationId?: string }
-    if (!isOriginalFlowKind(erased.kind)) {
-      throw new Error(
-        `terminal-state guard: cancelled-local is only valid for original-flow kinds (send | withdraw | paylink-create | paylink-claim | paylink-refund), got '${erased.kind}'`,
-      )
-    }
-    if (erased.operationId === undefined) {
-      throw new Error("terminal-state guard: cancelled-local requires operationId")
-    }
-    // Dedupe key includes kind so an emission for the same operationId under
-    // a different kind cannot collide.
-    const dedupeKey = `cancelled-local:${erased.kind}:${erased.operationId}`
-    if (this.terminalEmissions.has(dedupeKey)) {
-      // Drop the duplicate so a later wallet-catch emission can't erase the
-      // activity-row router's `phase: 'pre-submit'` discriminator.
-      return
-    }
-    this.terminalEmissions.add(dedupeKey)
-
-    // Mark snapshot for eviction post-terminal. The snapshot itself stays
-    // readable — only the TTL is set.
-    this.terminalSnapshotEvictAt.set(
-      erased.operationId,
-      Date.now() + STAGE_SNAPSHOT_TERMINAL_TTL_MS,
-    )
-    this.emit("terminal-state", event)
-  }
-
   // ─── Operation-context registry ────────────────────────────────────────────
   //
-  // Single-flight enforcement for local proves. Replaces the earlier
-  // free-floating setAbortSignal that any caller could stomp.
+  // Single-flight enforcement for local proves.
 
   private operationContext: ProvingOperationContext | undefined
 
@@ -288,11 +178,6 @@ class ProvingProgressEmitter extends EventEmitter {
     // starts fresh. Normal usage mints a new id every send, but a caller
     // could in theory reuse one across retries.
     this.stageSnapshots.delete(ctx.operationId)
-    this.terminalSnapshotEvictAt.delete(ctx.operationId)
-    // Clear any prior dedupe entry for this (kind, opId) — kind comes from
-    // the registered context so withdraw / paylink-create reuses don't
-    // collide with a stale `cancelled-local:send:<id>` entry.
-    this.terminalEmissions.delete(`cancelled-local:${ctx.kind}:${ctx.operationId}`)
     this.emit("operation-context-change", { context: ctx })
   }
 
@@ -314,7 +199,7 @@ class ProvingProgressEmitter extends EventEmitter {
    * (wallet's `withProvingScope` finally) calls this in its cleanup path.
    *
    * Emits `operation-context-change` with `context: undefined` once the prove
-   * has fully unwound, so a cancelled flow can wait for the prove to drain before releasing.
+   * has fully unwound, so a caller can wait for it to drain before releasing.
    */
   clearOperationContext(): void {
     if (this.operationContext === undefined) return

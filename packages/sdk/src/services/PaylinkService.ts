@@ -74,7 +74,6 @@ import {
 } from "./paylink/paylinkInlineCodec.js"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { PaylinkDirectClaimService, PaylinkEmailClaimService } from "./index.js"
-import { assertNotCancelled } from "../obsidion/cancel/abort.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../oxide/index.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
@@ -491,15 +490,6 @@ export class PaylinkService extends ServiceBase {
       depositTxHash,
     } = await this.reconstructPaylinkContract(claimParams)
 
-    // Pre-leaf cancel gate. Closes the seconds-long window between
-    // `consumeNote` (node RPCs + PXE simulation) and leaf dispatch where
-    // `withProvingScope` finally opens. An ids-first Back during this window
-    // calls `useInFlowCancel.cancel()` → `'no-active-prove'`; without this
-    // gate the hook silent-no-ops while the leaf continues and submits.
-    // Throws the MARKED variant so the hook catch can distinguish
-    // hook-owned terminalize from orchestrator-owned terminalize.
-    assertNotCancelled(options)
-
     // Prepare the proof data using the processor
     const preparedProof = await this.prepareClaimInputs(paylinkType, proof)
 
@@ -551,7 +541,6 @@ export class PaylinkService extends ServiceBase {
       keys,
       depositTxHash,
     } = await this.reconstructPaylinkContract(claimParams)
-    assertNotCancelled(options)
 
     const { amount } = await this.readEscrowNote(escrow)
     const token = (await this.tokenService.getTokenContract()).address
@@ -599,7 +588,6 @@ export class PaylinkService extends ServiceBase {
       profile: options?.profile,
       operationId: options?.operationId,
       kind: options?.kind,
-      isCancelled: options?.isCancelled,
     })
   }
 
@@ -691,12 +679,6 @@ export class PaylinkService extends ServiceBase {
       depositTxHash,
     } = await this.reconstructPaylinkContract(params)
 
-    // Pre-leaf cancel gate. PaylinkService is both router AND leaf for
-    // refund (no per-flavor service). Same gate semantics as `claimPaylink`:
-    // throw the MARKED AbortError so the hook catch routes the
-    // terminalize through the hook-owned path.
-    assertNotCancelled(options)
-
     // Both flavors take an explicit sender + authwit nonce (sponsorable treatment);
     // a self-refund on the fee-paying path authorizes itself, so the nonce is 0.
     // The refund pays the creator back; its meta is their own memo, off the local row.
@@ -725,9 +707,6 @@ export class PaylinkService extends ServiceBase {
       profile: options?.profile,
       operationId: options?.operationId,
       kind: options?.kind,
-      // Forward the cancel predicate so a confirm→sign-window cancel on refund
-      // aborts before the passkey sheet (mirrors createPaylinkContract / send).
-      isCancelled: options?.isCancelled,
     })
   }
 
@@ -816,19 +795,6 @@ export class PaylinkService extends ServiceBase {
       },
     })
 
-    // Pre-dispatch cancel gate #2 (immediate-cancel-dismiss plan, 2026-05-12).
-    // Closes the post-prep / pre-`sendAndWait` window — the last seam before
-    // sim + TEE sign + prove start inside `wallet.sendTx`. Mirrors the gate
-    // in every other TEE dispatch path. Gate #1 fires inside
-    // `prepareDepositSubmit` before the staged batch is assembled.
-    //
-    // A cancel arriving AFTER this gate is still honored up to the passkey sign:
-    // `isCancelled` is forwarded through `sendAndWait` into `wallet.sendTx`, where
-    // the pre-sign guard (before `createAuthWit`) aborts before the OS sheet. Two
-    // narrow residuals remain, both inherent and pre-existing: a tiny post-sign,
-    // pre-proving-scope window, and the un-abortable OS sheet once it is up.
-    assertNotCancelled(options)
-
     // Route the staged deposit (sim-shape batch + `sendOpts.finalize`, which
     // carries the TEE pipeline) through the shared `sendAndWait` seam
     // (NO_WAIT under the hood — exactly like the legacy direct
@@ -867,9 +833,6 @@ export class PaylinkService extends ServiceBase {
         // sign/prove/submit until the UI resolves it. Already on
         // `BaseServiceMethodOptions`; behavior-neutral when absent.
         confirmGate: options?.confirmGate,
-        // Forward the cancel predicate to `wallet.sendTx`'s pre-sign guard so a
-        // confirm→sign-window cancel aborts before the passkey sheet.
-        isCancelled: options?.isCancelled,
       },
     )
 

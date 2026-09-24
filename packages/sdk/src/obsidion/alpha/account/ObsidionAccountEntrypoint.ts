@@ -14,7 +14,6 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { encodeArguments, FunctionAbi, FunctionCall, FunctionSelector } from "@aztec/stdlib/abi"
 import { AlphaAuthProvider } from "../auth/AlphaAuthProvider.js"
-import { assertNotCancelled } from "../../cancel/abort.js"
 import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 import { DomainSeparator } from "@aztec/constants"
 import { computeOuterAuthWitHash } from "@aztec/stdlib/auth-witness"
@@ -23,15 +22,7 @@ const INTENT_HASHES_LEN = 4
 
 type EntrypointType = "entrypoint" | "entrypoint_with_intent"
 
-export interface AlphaEntrypointOptions extends DefaultAccountEntrypointOptions {
-  /**
-   * Cancel predicate, threaded from `ObsidionWallet.sendTx` via `executionOptions`.
-   * Checked immediately before the passkey sign so an off-chain cancel in the
-   * confirm→sign window aborts before the OS sheet. Undefined for callers that
-   * don't wire cancellation — the guard is then a no-op.
-   */
-  isCancelled?: () => boolean
-}
+export type AlphaEntrypointOptions = DefaultAccountEntrypointOptions
 
 export class ObsidionAccountEntrypoint implements EntrypointInterface {
   constructor(private address: AztecAddress, private authProvider: AlphaAuthProvider) {}
@@ -104,14 +95,6 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     }
 
     const signedMessage = await this.signedMessageHash(chainInfo, payloadHash)
-
-    // Last cancel checkpoint before the passkey sign. Every awaited pre-sign step
-    // (node round-trips, account checks, and the hashing above — which can
-    // init Barretenberg) sits behind this line; the sign itself is the OS
-    // sheet inside `createAuthWit`, un-abortable once up. A cancel landing in the
-    // confirm→sign window throws the marked pre-dispatch AbortError here, so no
-    // sheet appears for an already-cancelled tx.
-    assertNotCancelled({ isCancelled: options.isCancelled })
 
     const combinedPayloadAuthWitness = await this.authProvider.createAuthWit(signedMessage)
 

@@ -33,8 +33,7 @@ const refundablePayRow = (overrides: Partial<PaylinkTransaction> = {}): PaylinkT
     ...overrides,
   } as PaylinkTransaction)
 
-// Mirror of `usePaylink.matchesEmailPayment` — the predicate the real
-// `markTransactionAsRefunded` write uses to find the row.
+// Finds the row by the same fields a refund write matches on.
 const matchesEmailPayment = (payToEmailSecret: string, account: string) => (tx: Transaction) => {
   const p = tx as PaylinkTransaction
   return (
@@ -69,8 +68,10 @@ describe("paylink refund eligibility re-read after a refund write (R11)", () => 
     const before = (await storage.getTransactions())[0] as PaylinkTransaction
     expect(paylinkRefundEligibility(before, 3000)).toEqual({ eligible: true })
 
-    // The real terminal-success refund write (mirrors
-    // `usePaylink.markTransactionAsRefunded`): set `isRefunded`, scrub `paylink`.
+    // Stand in for a refund write: set `isRefunded`, scrub `paylink`. This
+    // suite covers `paylinkRefundEligibility`, not the writer — the browser
+    // wallet's `markCreateRowRefunded` is the live one, and its own suite
+    // covers that it performs this mutation.
     const wrote = await storage.updateTransaction(matchesEmailPayment(SECRET, ACCOUNT), (tx) => {
       const p = tx as PaylinkTransaction
       p.isRefunded = true

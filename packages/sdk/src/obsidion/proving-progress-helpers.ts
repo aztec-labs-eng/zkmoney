@@ -8,24 +8,6 @@ import {
   type ProvingProgressEvent,
 } from "@obsidion/proving-progress"
 
-import { makeAbortError } from "./cancel/abort.js"
-
-/**
- * Defensive abort-check helper used by the wallet's `withProvingScope` body
- * and by `proveTxWithProgress` at the pre/post `pxe.proveTx` seams.
- *
- * If the registered `ProvingOperationContext`'s abort signal fired, throws an
- * `AbortError` (via {@link makeAbortError}). The wallet's outer `sendTx` catch
- * recognizes this by `(err as Error).name === "AbortError"` and emits
- * `terminal-state: cancelled-local` for the `send` kind.
- */
-export function throwIfCancelled(): void {
-  const ctx = provingProgress.getCurrentOperationContext()
-  if (ctx?.abortController.signal.aborted) {
-    throw makeAbortError()
-  }
-}
-
 /**
  * Wraps a PXE proveTx call to emit proving progress. PXE reports no progress
  * itself, so the stages come from our own call boundaries.
@@ -33,11 +15,6 @@ export function throwIfCancelled(): void {
  * Emits `simulating` start immediately before `pxe.proveTx`. The matching
  * `simulating` complete + `witgen` + `proving` events fire only from an injected
  * prover that emits them. The upstream WASM prover does not, so progression is partial.
- *
- * Emits an explicit pre- and post-`pxe.proveTx` abort check. The
- * pre-check rejects the cooperative cancel before any expensive work begins;
- * the post-check rejects the cancel that arrived during proving so the
- * caller's submit path is not entered.
  */
 export async function proveTxWithProgress(
   pxe: Pick<PXE, "proveTx" | "sync">, // Only list the functions we use to make stubbing in tests easy
@@ -63,19 +40,12 @@ export async function proveTxWithProgress(
   const opId = provingProgress.getCurrentOperationContext()?.operationId
   provingProgress.emitStageStart(ProvingStage.Simulating, opId)
   try {
-    // Pre-prove abort seam. Must run AFTER the stage emit so a UI that
-    // briefly shows "Simulating…" before cancel detection still clears via
-    // the catch-block's `emitReset`.
-    throwIfCancelled()
     if (opts?.sync) {
-      // Inside the try so a failure (or a cancel that lands during the sync
-      // wait) clears the Simulating stage via the catch-block's `emitReset`.
+      // Inside the try so a failure clears the Simulating stage via the
+      // catch-block's `emitReset`.
       await pxe.sync()
     }
-    const result = await pxe.proveTx(txRequest, proveOpts)
-    // Post-prove abort seam for a cancel that arrived during proving.
-    throwIfCancelled()
-    return result
+    return await pxe.proveTx(txRequest, proveOpts)
   } catch (err) {
     provingProgress.emitReset()
     throw err

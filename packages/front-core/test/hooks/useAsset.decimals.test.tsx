@@ -189,7 +189,7 @@ describe("useAsset persisted token-row refresh", () => {
   })
 })
 
-// The escrow constructors in usePaylink/usePaylinkEmail build the on-chain amount
+// A paylink escrow builds its on-chain amount
 // as parseUnits(amount, selectedAsset.decimals). Once the refresh makes decimals
 // 18, a $5 intent escrows 5e18 (not 5e6). parseUnits also keeps full precision at
 // 18-dp, which parseFloat * 10 ** 18 cannot for large amounts.

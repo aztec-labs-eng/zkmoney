@@ -27,8 +27,8 @@
  *   - on a swap record, poll the escrow's DAI balance and code, and simulate `deployAndExecute`
  *     while it stays funded.
  *
- * `failed` is reachable from a pre-mine local error (owned by the hook /
- * `cancelByLocalId`), from a rejected/reverted paylink submission verified by its receipt,
+ * `failed` is reachable from a pre-mine local error (owned by the flow),
+ * from a rejected/reverted paylink submission verified by its receipt,
  * or from a reorg-dropped burn (`WithdrawalStorage.demote`
  * with `droppedBurn`, owned by the reorg layer). A post-mine stall (relayer not running, dry subsidy reserve,
  * gas spike) surfaces as the derived, non-terminal `delayed` presentation (see

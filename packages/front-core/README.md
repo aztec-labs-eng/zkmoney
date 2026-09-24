@@ -17,7 +17,7 @@ Concrete examples already in this package:
   kernel.
 - `BridgeActivityFeed` — in-memory aggregator projecting the store into a
   unified subscribe-able feed.
-- `useAccount`, `useTokenAction`, `usePaylink`, `useFaucet` etc. —
+- `useAccount`, `useAsset`, `useBalance`, `useTransactions` etc. —
   React hooks over front-core storage and services.
 
 What does NOT belong here:
@@ -30,8 +30,8 @@ What does NOT belong here:
 
 This package depends on `@obsidion/sdk` for shared types (account /
 wallet / address / network shapes) and for a small number of utility
-helpers and service entry points that hooks like `useFaucet`,
-`usePaylink`, and the asset/account flows compose against at runtime.
+helpers and service entry points that the asset and account flows
+compose against at runtime.
 What it does NOT do is originate contract method calls of its own —
 no `contract.methods.X()` lives in this package. If a future PR adds
 one, that code belongs in `@obsidion/sdk`, not here.

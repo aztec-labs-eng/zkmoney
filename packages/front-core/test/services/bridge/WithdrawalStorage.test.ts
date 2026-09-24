@@ -284,41 +284,6 @@ describe("WithdrawalStorage", () => {
     })
   })
 
-  describe("cancelByLocalId", () => {
-    it("patches phase=failed with cancelReason and a descriptive error message", async () => {
-      const store = await newStore()
-      await store.create(makeRecord({ phase: "submitting" }))
-
-      const patched = await store.cancelByLocalId("local-1", "before-signing")
-
-      expect(patched.phase).toBe("failed")
-      expect(patched.cancelReason).toBe("before-signing")
-      expect(patched.error).toBe("Cancelled before signing")
-      // Stamps endTime since the row reaches a terminal phase.
-      expect(patched.endTime).toBeGreaterThan(0)
-    })
-
-    it("late-event guard silently keeps a 'done' row when a late cancel fires", async () => {
-      const store = await newStore()
-      // Row already released on L1 — a late cancel must not retroactively
-      // flip a completed withdrawal.
-      await store.create(
-        makeRecord({ phase: "done", endTime: 999, l2TxHash: VALID_TX, l1TxHash: "0xabc" }),
-      )
-
-      const patched = await store.cancelByLocalId("local-1", "before-signing")
-
-      expect(patched.phase).toBe("done")
-      expect(patched.cancelReason).toBeUndefined()
-      expect(patched.l1TxHash).toBe("0xabc")
-    })
-
-    it("throws when called with an unknown localId", async () => {
-      const store = await newStore()
-
-      await expect(store.cancelByLocalId("nope", "before-signing")).rejects.toThrow(/no record/)
-    })
-  })
 
   describe("delegation smoke", () => {
     it("remove deletes an existing record", async () => {
@@ -424,17 +389,6 @@ describe("WithdrawalStorage", () => {
       expect(advanced.reorgEpoch).toBe(1)
     })
 
-    it("cancelByLocalId still cancels after a demote (threads the current epoch)", async () => {
-      const store = await newStore()
-      await store.create(makeRecord({ phase: "awaiting_proven", l2TxHash: VALID_TX }))
-      await store.demote("local-1") // → l2_mined, epoch 1
-
-      const cancelled = await store.cancelByLocalId("local-1", "before-signing")
-
-      expect(cancelled.phase).toBe("failed")
-      expect(cancelled.cancelReason).toBe("before-signing")
-      expect(cancelled.reorgEpoch).toBe(1)
-    })
   })
 })
 

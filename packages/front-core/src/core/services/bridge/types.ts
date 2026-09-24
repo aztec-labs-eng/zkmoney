@@ -13,14 +13,11 @@ import type { QueueStatus, SwapOnWithdrawOutput } from "@obsidion/sdk"
 import type { Address, Hash, Hex } from "viem"
 
 /**
- * Why a withdrawal terminalized in `failed` phase. `failed` is reachable from a
- * pre-mine local error (validation / WebAuthn / burn throw) or from a
- * reorg-dropped burn (`WithdrawalStorage.demote` with `droppedBurn`, which
- * leaves `cancelReason` unset). Distinguishes user-driven cancels from a
- * generic failure so the activity-row presenter can pick the right copy.
- *
- * - `before-signing`     — user tapped Cancel before the L2 burn was submitted;
- *                          off-chain prove was aborted via `requestLocalCancel`.
+ * Why a withdrawal terminalized in `failed` phase, on records written by an
+ * earlier version of the wallet. Nothing writes this any more — a user could
+ * once stop a withdrawal before its burn was signed, and the rows that captured
+ * it are still in people's browsers. Readers keep honouring it so those
+ * withdrawals stay distinguishable from an ordinary pre-mine failure.
  */
 export type WithdrawalCancelReason = "before-signing"
 
@@ -45,31 +42,29 @@ export interface WithdrawalDeployment {
 
 export interface WithdrawalRecord {
   /**
-   * Locally-generated stable ID, assigned when the user taps Confirm. The
-   * stable persistence key AND the cancel router's pre-submit lookup key (cf.
-   * `cancelPreSubmitByQueueId(localId)`). The `wdraw_*` prefix is a
-   * debug-readable breadcrumb only — never consulted for routing.
+   * Locally-generated stable ID, assigned when the user taps Confirm, and this
+   * store's persistence key. The `wdraw_*` prefix is a debug-readable
+   * breadcrumb only — never consulted for routing.
    */
   localId: string
 
   /**
    * Op-id minted at submit so proving-progress stage events can correlate to
-   * this row before the L2 tx hash is known. Required for the off-chain
-   * pre-submit cancel path.
+   * this row before the L2 tx hash is known.
    */
   operationId?: string
 
   /**
    * Pre-mine in-flight status mirrored from proving-progress: SIMULATING →
-   * PROVING → MINING. Drives the activity-row in-flight bubble copy on the
-   * cancel-eligible window. Cleared once the row reaches a terminal phase.
+   * PROVING → MINING. Drives the activity-row in-flight bubble copy. Cleared
+   * once the row reaches a terminal phase.
    */
   detailedStatus?: QueueStatus
 
   /**
-   * Why a `phase === "failed"` row terminalized. Set only on cancel-driven
-   * failures; a pre-mine burn throw leaves it undefined with a descriptive
-   * `error`.
+   * Why a `phase === "failed"` row terminalized, on rows an earlier version
+   * wrote. Nothing sets it now; a pre-mine burn throw leaves it undefined with
+   * a descriptive `error`.
    */
   cancelReason?: WithdrawalCancelReason
 

@@ -6,7 +6,6 @@ import type { AztecNode } from "@aztec/aztec.js/node"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
-import { assertNotCancelled } from "../../obsidion/cancel/abort.js"
 import { type MethodOptions } from "../ServiceBase.js"
 import {
   type BuildTeeOperationSendOpts,
@@ -51,23 +50,8 @@ export interface PreparedDepositSubmit {
  * noir `deposit` initializer ships with the TEE capsules required for
  * `validate_note` to accept the paylink-owned balance note.
  *
- * Cancel gates (two-gate design):
- *   - Gate #1 (THIS helper, pre-buildTeeOperation): if the caller flagged
- *     cancellation while we were waiting on async setup (artifact load,
- *     authwit construction, etc.), bail before assembling the staged batch.
- *     (`buildTeeOperation` no longer simulates or signs — the single sim and
- *     the TEE sign both happen inside `wallet.sendTx`, so the expensive work
- *     this gate used to head off now sits behind Gate #2 instead.)
- *   - Gate #2 (caller, pre-`sendAndWait`): mirrors the gate every other
- *     dispatch path uses (`sendToken`, `exitToL1Private`, `claimPaylink`,
- *     `refundPaylink`). Closes the post-prep / pre-dispatch window — the last
- *     seam before sim + TEE sign + prove start inside `wallet.sendTx`.
- *
- * A cancel arriving after gate #2 is still honored up to the passkey sign:
- * `isCancelled` threads through `sendAndWait` into `wallet.sendTx`, whose
- * pre-sign guard (before `createAuthWit`) aborts before the OS sheet. Two narrow
- * residuals remain, both inherent and pre-existing: a tiny post-sign,
- * pre-proving-scope window, and the un-abortable OS sheet once it is up.
+ * `buildTeeOperation` neither simulates nor signs: the single sim and the TEE
+ * sign both happen inside `wallet.sendTx`.
  *
  * The nullified note belongs to the SENDER (deposit transfers
  * `sender -> paylink`), so the spend-metadata resolver is the caller-
@@ -101,10 +85,6 @@ export async function prepareDepositSubmit(args: {
     authwit,
     options,
   } = args
-
-  // Gate #1: cancel before assembling the staged batch (sim + TEE sign now
-  // happen later, inside `wallet.sendTx`).
-  assertNotCancelled(options)
 
   const feePaymentMethod = await resolveFeePaymentMethod(options, undefined, wallet, sender)
   const resolveSpendMetadata = requireSpendMetadataResolver(

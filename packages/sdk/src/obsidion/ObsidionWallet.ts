@@ -79,7 +79,6 @@ import {
   proveTxWithProgress,
   readPerfLogFlag,
   readTimingBenchFlag,
-  throwIfCancelled,
 } from "./proving-progress-helpers.js"
 import { benchmarkRegistry } from "./benchmark/benchmarkRegistry.js"
 import { benchNow, extractProveTimings } from "./benchmark/proveTimingExtract.js"
@@ -121,9 +120,6 @@ export interface ObsidionWalletOptions {
   /** Defaults to in-memory; a platform may inject the encrypted front-core `PendingTxStore`. */
   pendingTxStore?: IPendingTxStore
 }
-
-/** Request-local-cancel return shape. */
-export type RequestLocalCancelPhase = "aborted-local" | "too-late" | "no-active-prove"
 
 /**
  * `aztecNode.sendTx` succeeded but the pending record did not persist. Carries `txHash` so the
@@ -585,7 +581,7 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
-   * Drives provingProgress events and the cancel model around the upstream send.
+   * Drives provingProgress events around the upstream send.
    *
    * Emits: reset on entry; Simulating right before `pxe.proveTx` (inside `proveTxWithProgress`;
    * Witgen/Proving come only from an injected prover that emits them); Mining after
@@ -598,7 +594,7 @@ export class ObsidionWallet extends BaseWallet {
     executionPayload: ExecutionPayload,
     opts: SendOptions<W> & {
       operationId?: string
-      /** Flow that originated the tx; threaded to op-id minting, scope, pending record, cancel emit. Defaults to `"send"`. */
+      /** Flow that originated the tx; threaded to op-id minting, scope and pending record. Defaults to `"send"`. */
       kind?: OriginalFlowKind
       /**
        * Staged execution (`stagedExecution.ts`): the given payload is only simulated; the
@@ -613,8 +609,6 @@ export class ObsidionWallet extends BaseWallet {
        * blocks on it. Reject with an AbortError to abort before signing.
        */
       confirmGate?: Promise<unknown>
-      /** Read right before the passkey sign in the entrypoint, so a late cancel aborts before the OS sheet. */
-      isCancelled?: () => boolean
     },
   ): Promise<SendReturn<W>> {
     // Read before the entry sync: the sync is the first timed phase.
@@ -665,12 +659,10 @@ export class ObsidionWallet extends BaseWallet {
     buckets?.subscribe()
     const t_total_start = Date.now()
 
-    // Resolved outside withProvingScope so the AbortError catch has it after the scope cleared
-    // its context. A caller-supplied id wins so the UI row and the wallet emit the same id.
+    // Resolved before the scope so the stage emits below and the scope itself share one id.
+    // A caller-supplied id wins, so the UI row and the wallet emit the same one.
     const flowKind: OriginalFlowKind = opts.kind ?? "send"
     const opId: string = opts.operationId ?? _nextOperationId(flowKind)
-    // A prelude AbortError (before withProvingScope) has nothing to terminalize.
-    let provingScopeEntered = false
 
     try {
       // Inside the try: a throwing listener must not leak the pin.
@@ -846,14 +838,11 @@ export class ObsidionWallet extends BaseWallet {
         opts.from,
         feeOptions,
         txNonce,
-        opts.isCancelled,
       )
       const pre_prove_ms = Date.now() - t_pre_prove_start
 
       const scopeResult = await this.withProvingScope(
-        async (ctx) => {
-          throwIfCancelled()
-
+        async () => {
           const provenTx = await proveTxWithProgress(
             this.pxe,
             txRequest,
@@ -876,9 +865,6 @@ export class ObsidionWallet extends BaseWallet {
               benchProveScalars = null
             }
           }
-
-          // Submit + persist stay inside the scope so `ctx.submitStarted` is visible to
-          // `requestLocalCancel`: a tap during submit is 'too-late', not 'no-active-prove'.
 
           // The sequencer would reject an over-limit tx anyway; failing here is free and the
           // message says whether to suspect the finalizer or estimation drift.
@@ -929,16 +915,9 @@ export class ObsidionWallet extends BaseWallet {
             throw new Error(`A settled tx with equal hash ${txHash.toString()} exists.`)
           }
 
-          // Last abort seam; after this `requestLocalCancel` returns 'too-late'.
-          throwIfCancelled()
-
-          // Set before `aztecNode.sendTx`: nothing below checks the abort signal, so a cancel must
-          // return 'too-late' rather than fire it.
-          ctx.submitStarted = true
-
           // The op id and the client-side txHash let `TxLifecycleService` flip the row to MINING
-          // and stamp the real hash before submit, giving the cancel router a clean pre/post-submit
-          // boundary without waiting for the caller's post-mining patch.
+          // and stamp the real hash before submit, without waiting for the caller's post-mining
+          // patch.
           provingProgress.emitStageStart(ProvingStage.Mining, opId, txHash.toString())
           this.log.debug(`Sending transaction ${txHash}`)
 
@@ -983,12 +962,7 @@ export class ObsidionWallet extends BaseWallet {
           return { txHash, offchainOutput }
         },
         flowKind,
-        {
-          operationId: opId,
-          onScopeEntered: () => {
-            provingScopeEntered = true
-          },
-        },
+        { operationId: opId },
       )
 
       const { txHash, offchainOutput } = scopeResult
@@ -1018,18 +992,7 @@ export class ObsidionWallet extends BaseWallet {
 
       return { receipt, ...offchainOutput } as SendReturn<W>
     } catch (err) {
-      // A prelude AbortError has no context to terminalize.
-      if ((err as Error)?.name === "AbortError") {
-        if (provingScopeEntered) {
-          provingProgress.emitTerminalState({
-            state: "cancelled-local",
-            kind: flowKind,
-            operationId: opId,
-          })
-        }
-      } else {
-        provingProgress.emitReset()
-      }
+      provingProgress.emitReset()
       throw err
     } finally {
       // Also covers a `wait`-ful caller's `waitForTx`.
@@ -1039,27 +1002,23 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   // ────────────────────────────────────────────────────────────────────────
-  // Local-abort scope: one registered proving operation at a time, abortable until submit starts
+  // Proving scope: one registered proving operation at a time
   // ────────────────────────────────────────────────────────────────────────
 
   /**
-   * Run `fn` in a fresh `ProvingOperationContext`. Throws `LocalProvingInFlight` if one is already
-   * registered. The context is cleared on exit.
+   * Run `fn` in a fresh `ProvingOperationContext`, so stage events carry this operation's id.
+   * Throws `LocalProvingInFlight` if one is already registered. The context is cleared on exit.
    */
   public async withProvingScope<T>(
     fn: (ctx: ProvingOperationContext) => Promise<T>,
     kind: TxKind,
-    opts?: { operationId?: string; onScopeEntered?: () => void },
+    opts?: { operationId?: string },
   ): Promise<T> {
     const ctx: ProvingOperationContext = {
-      abortController: new AbortController(),
       operationId: opts?.operationId ?? _nextOperationId(kind),
       kind,
-      submitStarted: false,
     }
     provingProgress.registerOperationContext(ctx)
-    // Before `fn`: an AbortError from the registered-but-not-running window is scope-entered too.
-    opts?.onScopeEntered?.()
     try {
       return await fn(ctx)
     } finally {
@@ -1070,20 +1029,6 @@ export class ObsidionWallet extends BaseWallet {
     }
   }
 
-  /**
-   * Hard-abort the active local prove (in-flow modal Cancel). Once `submitStarted`, returns
-   * 'too-late' without firing: nothing between `aztecNode.sendTx` and `persistPendingRecord`
-   * checks the signal, and the caller must skip its CANCELLED writeback.
-   */
-  public requestLocalCancel(): { phase: RequestLocalCancelPhase } {
-    const ctx = provingProgress.getCurrentOperationContext()
-    if (!ctx) return { phase: "no-active-prove" }
-    if (ctx.submitStarted) return { phase: "too-late" }
-    provingProgress.emitCancelRequested(ctx.operationId)
-    ctx.abortController.abort()
-    return { phase: "aborted-local" }
-  }
-
   // ────────────────────────────────────────────────────────────────────────
   // sendTx helpers
   // ────────────────────────────────────────────────────────────────────────
@@ -1091,15 +1036,13 @@ export class ObsidionWallet extends BaseWallet {
   /**
    * Builds the tx request for `sendTx`. NO_FROM (FPC-sponsored batches, signerless deploys)
    * delegates to upstream: no account means no txNonce option. The account path mirrors upstream
-   * with an explicit `txNonce` (upstream hard-codes `Fr.random()`) and the pre-sign `isCancelled`
-   * guard.
+   * with an explicit `txNonce` (upstream hard-codes `Fr.random()`).
    */
   private async buildSendRequest(
     executionPayload: ExecutionPayload,
     from: AztecAddress | typeof NO_FROM,
     feeOptions: FeeOptions,
     txNonce: Fr,
-    isCancelled?: () => boolean,
   ): Promise<TxExecutionRequest> {
     if (from === NO_FROM) {
       const txRequest = await super.createTxExecutionRequestFromPayloadAndFee(
@@ -1117,12 +1060,10 @@ export class ObsidionWallet extends BaseWallet {
     const chainInfo = await this.getChainInfo()
 
     const fromAccount = await this.getAccountFromAddress(from)
-    // `isCancelled` is a runtime field `ObsidionAccountEntrypoint` reads via `AlphaEntrypointOptions`.
-    const executionOptions: DefaultAccountEntrypointOptions & { isCancelled?: () => boolean } = {
+    const executionOptions: DefaultAccountEntrypointOptions = {
       txNonce,
       feePaymentMethodOptions:
         feeOptions.accountFeePaymentMethodOptions ?? AccountFeePaymentMethodOptions.EXTERNAL,
-      isCancelled,
     }
     return await fromAccount.createTxExecutionRequest(
       finalExecutionPayload,

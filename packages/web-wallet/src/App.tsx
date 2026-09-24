@@ -187,8 +187,8 @@ function RegistrationDetectionMount() {
 /**
  * PXE boot gate + AccountProvider for every surface. Waits for the PXE and the
  * contract service, then mounts AccountProvider so onboarding, paylink and
- * wallet screens all drive the shared front-core hooks (useAccount,
- * usePaylink, PaylinkService).
+ * wallet screens all drive the shared front-core contexts (useAccount,
+ * useAssetContext).
  */
 function AccountGate() {
   const { bootStatus, retryBoot } = usePxeBoot()
