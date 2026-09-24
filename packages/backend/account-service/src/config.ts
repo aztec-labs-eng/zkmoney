@@ -17,6 +17,7 @@ import {
   SERVICE_PORTS,
   WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
+import { isAllZeroHex } from "@obsidion/core/oxide"
 import type { RegistrationKind } from "@obsidion/core/types"
 import { REGISTRATION_SWEEP_FEE } from "@oxide/l1-contracts"
 import type { Address, Hex } from "viem"
@@ -292,6 +293,8 @@ export interface ProfileSuppliedConfig {
   registry: Address
   registrationController?: Address
   accountFactory?: Address
+  l2Token: string
+  nodeUrl: string
   paylinkDirectClassId?: string
   paylinkEmailClassId?: string
 }
@@ -455,24 +458,22 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
 }
 
 /**
- * All three variables or none: a half-configured ticket must not mount a route that fails open.
- * The proof commits to both paylink classes, so tickets need the class ids of the profile version
- * the service booted on; the wallet resolves its paylink artifacts by the same entries.
+ * ACCOUNT_GOLDEN_TICKET_THRESHOLD turns tickets on. Everything else the proof commits to comes from
+ * the deployment the service booted on, the same profile version and oxide entry the wallet reads:
+ * the pinned entry's l2Token, and the version's paylink class ids and Aztec node.
  * ACCOUNT_GOLDEN_TICKET_PAUSED=1 keeps the config (and its boot guards) but stops issuing tickets.
  */
 function parseGoldenTicket(profile: ProfileSuppliedConfig): GoldenTicketConfig | undefined {
-  const threshold = process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD?.trim()
-  const token = process.env.ACCOUNT_GOLDEN_TICKET_TOKEN?.trim()
-  const nodeUrl = process.env.ACCOUNT_AZTEC_NODE_URL?.trim()
-  const present = [threshold, token, nodeUrl].filter(Boolean).length
-  if (present === 0) return undefined
-  if (present < 3) {
+  if (!process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD?.trim()) return undefined
+  const field = /^0x[0-9a-fA-F]{64}$/
+  if (!field.test(profile.l2Token) || isAllZeroHex(profile.l2Token)) {
     throw new Error(
-      "ACCOUNT_GOLDEN_TICKET_THRESHOLD, ACCOUNT_GOLDEN_TICKET_TOKEN and ACCOUNT_AZTEC_NODE_URL must be set together",
+      "golden tickets need a non-zero 0x 32-byte l2Token in the selected oxide deployment",
     )
   }
-  const field = /^0x[0-9a-fA-F]{64}$/
-  if (!field.test(token!)) throw new Error("ACCOUNT_GOLDEN_TICKET_TOKEN must be 0x 32-byte hex")
+  if (!profile.nodeUrl) {
+    throw new Error("golden tickets need a nodeUrl in the selected config profile version")
+  }
   const classIds = [profile.paylinkDirectClassId, profile.paylinkEmailClassId]
   const invalid = (["paylinkDirect", "paylinkEmail"] as const).filter(
     (_, i) => !field.test(classIds[i] ?? ""),
@@ -485,9 +486,9 @@ function parseGoldenTicket(profile: ProfileSuppliedConfig): GoldenTicketConfig |
   }
   return {
     threshold: parseBigIntEnv("ACCOUNT_GOLDEN_TICKET_THRESHOLD"),
-    token: token as Hex,
+    token: profile.l2Token as Hex,
     classIds: classIds as [Hex, Hex],
-    nodeUrl: nodeUrl!,
+    nodeUrl: profile.nodeUrl,
     nodeApiKey: process.env.AZTEC_NODE_API_KEY?.trim() || undefined,
     rootWindowBlocks: parseCountEnv("ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW", 200),
     paused: ["1", "true"].includes(process.env.ACCOUNT_GOLDEN_TICKET_PAUSED?.trim() ?? ""),

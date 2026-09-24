@@ -210,14 +210,14 @@ otherwise, refuses the sign with `reduced_schedule_invalid` (503) if an older ro
 schedule, and never swaps it for the paid quote. Each signed terms object carries `reduced`, so the
 wallet reads which schedule it got rather than inferring it from the amounts.
 
-`GET /domain/info` advertises `goldenTicket.threshold` and `goldenTicket.schedule` (the ticket schedule's `fee` and `minDeposit`, base units) so the wallet can size the slice before spending a ticket. Signed terms say `ticket: true` beside `reduced` when a ticket bought them. Config is all-or-none: `ACCOUNT_GOLDEN_TICKET_THRESHOLD`, `ACCOUNT_GOLDEN_TICKET_TOKEN` and `ACCOUNT_AZTEC_NODE_URL`. The two class ids, direct then email, are the `paylinkDirect` and `paylinkEmail` `classId` entries of the config profile version the service boots on: the version `CONFIG_VERSION` pins, or `current`. No environment variable sets them. With tickets on, boot fails if either entry is missing or is not a 32-byte hex value; with tickets off, the service does not require them. Boot also requires a RegistrationController, the manifest's `accountFactory` (the reduced sign predicts the holder's OxideAccount against it, so a ticket redeemed without one could never be spent), a cap above 0 and a threshold above the slice (see section 7).
-The node reads use the pinned Aztec client. For a gateway that requires authentication, set the shared `AZTEC_NODE_API_KEY` (`/obsidion/<tier>/common/AZTEC_NODE_API_KEY` in SSM); account-service loads it at startup and sends it on both the block-number and block-data requests. An open sandbox node needs no key.
+`GET /domain/info` advertises `goldenTicket.threshold` and `goldenTicket.schedule` (the ticket schedule's `fee` and `minDeposit`, base units) so the wallet can size the slice before spending a ticket. Signed terms say `ticket: true` beside `reduced` when a ticket bought them. `ACCOUNT_GOLDEN_TICKET_THRESHOLD` turns tickets on; unset or blank, the route stays unmounted. Every other value the proof is checked against comes from the config profile version the service boots on (the version `CONFIG_VERSION` pins, or `current`) and from the oxide deployment that version's `oxide` pointer selects: the token is that deployment's `l2Token`, the node is the version's `nodeUrl`, and the two class ids, direct then email, are the version's `paylinkDirect` and `paylinkEmail` `classId` entries. No environment variable sets them. With tickets on, including while paused, boot fails if the `l2Token` is zero or either class id entry is missing or is not a 32-byte hex value; with tickets off, the service does not require them. Boot also requires a RegistrationController, the manifest's `accountFactory` (the reduced sign predicts the holder's OxideAccount against it, so a ticket redeemed without one could never be spent), a cap above 0 and a threshold above the slice (see section 7).
+The node reads use the pinned Aztec client. For a gateway that requires authentication, set `AZTEC_NODE_API_KEY` (`/obsidion/<tier>/account-service/AZTEC_NODE_API_KEY` in SSM, mirrored from `deploy/AZTEC_NODE_API_KEY`); account-service loads it at startup and sends it as a request header on both the block-number and block-data requests. The public profile never carries it, and the boot event does not log it. An open sandbox node needs no key.
 
-`ACCOUNT_GOLDEN_TICKET_PAUSED=1` is the kill switch: the ticket variables and their boot guards stay, `/domain/info`
+`ACCOUNT_GOLDEN_TICKET_PAUSED=1` is the kill switch: the ticket config and its boot guards stay, `/domain/info`
 advertises `goldenTicket: null` and the route answers `503 ticket_paused` before it reads or spends
 anything, while tickets already redeemed keep pricing their claims (the ticket store is built whether
 or not tickets are accepted).
-The wallet's `paylinkClassIds` reads the class ids from the paylink artifacts its contract service resolves by the same profile entries, so the proof and the verifier use the same ids. The service reads the profile once, at boot, and keeps a `CONFIG_VERSION` pin across restarts; the wallet follows `current`. After a version change that moves a paylink class, move any pin to the new version and restart the service. Until then, the wallet's proofs commit to the new class ids and the service refuses every ticket as `ticket_invalid`. The `account-service.config.resolved` boot event logs the ids in force as `goldenTicketClassIds`.
+The wallet's `paylinkClassIds` reads the class ids from the paylink artifacts its contract service resolves by the same profile entries, so the proof and the verifier use the same ids. The service reads the profile once, at boot, and keeps a `CONFIG_VERSION` pin across restarts; the wallet follows `current`. After a version change that moves a paylink class or the oxide deployment, move any pin to the new version and restart the service. Until then, the wallet's proofs commit to the new class ids or token and the service refuses every ticket as `ticket_invalid`. The `account-service.config.resolved` boot event logs the values in force: `goldenTicketToken`, `goldenTicketNode` (the node's host and a digest of its URL) and `goldenTicketClassIds`.
 
 Policy assumptions behind the binding, recorded here because they are not approved product
 decisions: a bounded discounted offer; self-funded links are permitted; the first holder of a
@@ -338,8 +338,8 @@ sits at `pendingClaim`.
 - **Sandbox.** `deploySandboxOxide` writes the earned schedule (`ACCOUNT_REGISTRATION_EARNED_FEE`
   at the sweep fee, `_MIN` at 4.4), `ACCOUNT_REGISTRATION_SWEEP_FEE`, `ACCOUNT_FREE_WAIVER_MAX=500`,
   the ticket schedule (`ACCOUNT_GOLDEN_TICKET_FEE` at the sweep fee, `_MIN=0`) and the golden ticket
-  threshold, token and node URL into `account-service/.env.sandbox`; the paylink class ids come from
-  the generated sandbox profile. The service does not migrate at
+  threshold into `account-service/.env.sandbox`; the token, node URL and paylink class ids come from
+  the generated sandbox profile and the sandbox oxide manifest. The service does not migrate at
   boot: run `pnpm db:migrate` in `packages/backend/account-service` (migrations 021 and 022) and
   restart it after regenerating the env. Vite reads `ACCOUNT_SERVICE_TARGET` from `.env.local` so
   the sandbox service on 5060 is reachable through `/svc/account`.
@@ -357,6 +357,14 @@ sits at `pendingClaim`.
   with an inline notice (`paylink_ticket_paused`), its ticket marker dropped and the link kept
   stashed for Home; one whose ticket was redeemed before the pause keeps the ticket schedule, and
   one that already burnt is unaffected. Earned tags are untouched: they share the cap, not the gate.
+- **Retired variables.** The service does not read `ACCOUNT_GOLDEN_TICKET_TOKEN`,
+  `ACCOUNT_AZTEC_NODE_URL` or `ACCOUNT_GOLDEN_TICKET_CLASS_IDS`. The SSM loader still copies them
+  into the environment when they exist, and the service ignores them; they cannot turn tickets on.
+  Delete them from `/obsidion/<tier>/account-service/` once every running account-service task is on
+  an image that does not read them: an older image with the threshold set refuses to boot without
+  its token and node variables. Before setting the threshold on a tier, check that the profile
+  version the service boots on has a `nodeUrl` the service can reach and `paylinkDirect` and
+  `paylinkEmail` entries, and that its oxide deployment has a non-zero `l2Token`.
 - **Threshold.** 3 token on the sandbox (`OXIDE_SANDBOX_GOLDEN_TICKET_THRESHOLD`). Boot fails unless
   it exceeds the burn `goldenTicketQuote` prices at a zero cut (1.61 with the default schedule; the
   portal cut is read on chain by the wallet, not by the service). Boot also fails when tickets are

@@ -18,6 +18,13 @@ const ADDR = {
 const KMS_ARN = "arn:aws:kms:us-east-1:0:key/domain"
 const DIRECT_CLASS_ID = `0x${"11".repeat(32)}`
 const EMAIL_CLASS_ID = `0x${"22".repeat(32)}`
+const PROFILE_L2_TOKEN = `0x${"ab".repeat(32)}`
+const PROFILE_NODE_URL = "https://node.profile.example"
+// Values an older deployment left in SSM; the loader still puts them in the env.
+const STALE_TICKET_ENV = {
+  ACCOUNT_GOLDEN_TICKET_TOKEN: `0x${"cd".repeat(32)}`,
+  ACCOUNT_AZTEC_NODE_URL: "http://stale-node.example:8080",
+}
 
 const ORIGINAL_ENV = { ...process.env }
 
@@ -44,6 +51,8 @@ function profileFixture(overrides: Partial<ProfileSuppliedConfig> = {}): Profile
     chainId: 11155111n,
     l1RpcUrl: "https://profile.example/rpc",
     registry: ADDR.registry as ProfileSuppliedConfig["registry"],
+    l2Token: PROFILE_L2_TOKEN,
+    nodeUrl: PROFILE_NODE_URL,
     ...overrides,
   }
 }
@@ -51,8 +60,9 @@ function profileFixture(overrides: Partial<ProfileSuppliedConfig> = {}): Profile
 const withController = () =>
   profileFixture({ registrationController: ADDR.controller as ProfileSuppliedConfig["registry"] })
 /**
- * What a ticket needs of the profile: terms issuance, the factory the reduced sign predicts against,
- * and the paylink classes the proof commits to.
+ * What a ticket needs of the profile beyond the token and node every profile carries: terms
+ * issuance, the factory the reduced sign predicts against, and the paylink classes the proof
+ * commits to.
  */
 const withTicketProfile = (overrides: Partial<ProfileSuppliedConfig> = {}) =>
   profileFixture({
@@ -247,8 +257,6 @@ describe("loadConfig — the ticket schedule must register", () => {
     ACCOUNT_REGISTRATION_EARNED_MIN: "4400000000000000000",
     ACCOUNT_FREE_WAIVER_MAX: "500",
     ACCOUNT_GOLDEN_TICKET_THRESHOLD: "3000000000000000000",
-    ACCOUNT_GOLDEN_TICKET_TOKEN: `0x${"ab".repeat(32)}`,
-    ACCOUNT_AZTEC_NODE_URL: "http://localhost:8080",
   }
   function setTicketFeeEnv(fee: string) {
     setDevLiveEnv()
@@ -320,8 +328,6 @@ describe("loadConfig — golden ticket", () => {
       ACCOUNT_REGISTRATION_EARNED_MIN: "4400000000000000000",
       ACCOUNT_FREE_WAIVER_MAX: "500",
       ACCOUNT_GOLDEN_TICKET_THRESHOLD: String(threshold),
-      ACCOUNT_GOLDEN_TICKET_TOKEN: `0x${"ab".repeat(32)}`,
-      ACCOUNT_AZTEC_NODE_URL: "http://localhost:8080",
     })
   }
 
@@ -347,21 +353,52 @@ describe("loadConfig — golden ticket", () => {
       EMAIL_CLASS_ID,
     ])
     delete process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD
-    delete process.env.ACCOUNT_GOLDEN_TICKET_TOKEN
-    delete process.env.ACCOUNT_AZTEC_NODE_URL
     expect(loadConfig(withTicketProfile()).goldenTicket).toBeUndefined()
   })
 
-  it("refuses a ticket config missing any of its three variables", () => {
-    for (const key of [
-      "ACCOUNT_GOLDEN_TICKET_THRESHOLD",
-      "ACCOUNT_GOLDEN_TICKET_TOKEN",
-      "ACCOUNT_AZTEC_NODE_URL",
-    ]) {
+  it("takes the token and node from the profile, ignoring stale env values", () => {
+    setTicketEnv(SLICE + 1n)
+    Object.assign(process.env, STALE_TICKET_ENV)
+    const ticket = loadConfig(withTicketProfile()).goldenTicket
+    expect(ticket?.token).toBe(PROFILE_L2_TOKEN)
+    expect(ticket?.nodeUrl).toBe(PROFILE_NODE_URL)
+  })
+
+  it.each([
+    ["unset", undefined],
+    ["blank", "  "],
+  ])(
+    "stays off with the threshold %s, whatever stale token and node values say",
+    (_label, value) => {
       setTicketEnv(SLICE + 1n)
-      delete process.env[key]
-      expect(() => loadConfig(withTicketProfile())).toThrow(/must be set together/)
-    }
+      Object.assign(process.env, STALE_TICKET_ENV)
+      if (value === undefined) delete process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD
+      else process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD = value
+      process.env.ACCOUNT_GOLDEN_TICKET_PAUSED = "1"
+      // Off means no ticket boot guard runs either: no class ids, factory or controller needed.
+      expect(loadConfig(profileFixture()).goldenTicket).toBeUndefined()
+    },
+  )
+
+  it.each([
+    ["a zero l2Token", { l2Token: `0x${"0".repeat(64)}` }, /non-zero 0x 32-byte l2Token/],
+    ["a malformed l2Token", { l2Token: "0x1234" }, /non-zero 0x 32-byte l2Token/],
+    ["a blank l2Token", { l2Token: "" }, /non-zero 0x 32-byte l2Token/],
+    ["no nodeUrl", { nodeUrl: "" }, /need a nodeUrl in the selected config profile version/],
+  ])("refuses tickets when the deployment has %s, paused or not", (_label, overrides, pattern) => {
+    setTicketEnv(SLICE + 1n)
+    Object.assign(process.env, STALE_TICKET_ENV)
+    expect(() => loadConfig(withTicketProfile(overrides))).toThrow(pattern)
+    process.env.ACCOUNT_GOLDEN_TICKET_PAUSED = "1"
+    expect(() => loadConfig(withTicketProfile(overrides))).toThrow(pattern)
+  })
+
+  it("refuses a malformed threshold", () => {
+    setTicketEnv(SLICE + 1n)
+    process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD = "3e18"
+    expect(() => loadConfig(withTicketProfile())).toThrow(
+      /ACCOUNT_GOLDEN_TICKET_THRESHOLD must be a base-10 integer/,
+    )
   })
 
   it.each([
@@ -452,8 +489,6 @@ describe("loadConfig — golden ticket", () => {
     expect(loadConfig(withTicketProfile()).accountFactory).toBe(ADDR.factory)
     // Without tickets the factory stays optional, as it is for every other route.
     delete process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD
-    delete process.env.ACCOUNT_GOLDEN_TICKET_TOKEN
-    delete process.env.ACCOUNT_AZTEC_NODE_URL
     expect(loadConfig(withController()).goldenTicket).toBeUndefined()
   })
 
