@@ -39,10 +39,12 @@ async function setPolicy(environment: "staging" | "production" | null) {
     await pool.query("INSERT INTO cloud_console_policy VALUES (true, $1)", [environment])
 }
 
+// A non-null env lets the snapshots show that maintenance leaves that column unchanged.
 async function insert(title: string, environment: string | null, age: string, count = 1) {
   const { rows } = await pool.query<{ id: string }>(
-    `INSERT INTO error_reports(title, message, report_environment, created_at)
-     SELECT $1::text, 'x', $2::text, statement_timestamp() - $3::interval FROM generate_series(1, $4::int)
+    `INSERT INTO error_reports(title, message, report_environment, created_at, env)
+     SELECT $1::text, 'x', $2::text, statement_timestamp() - $3::interval, '{"os":"macos"}'::jsonb
+     FROM generate_series(1, $4::int)
      RETURNING id::text`,
     [title, environment, age, count],
   )
