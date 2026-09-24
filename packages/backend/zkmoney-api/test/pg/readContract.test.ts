@@ -89,6 +89,34 @@ describe("projection shape", () => {
     expect(relation.rows).toEqual([{ relkind: "v", reloptions: ["security_barrier=true"] }])
   })
 
+  it("keeps storage-only report columns such as env out of the reader's reach", async () => {
+    const pool = admin("staging")
+    const stored = await pool.query(
+      `SELECT attname FROM pg_attribute
+       WHERE attrelid = 'public.error_reports'::regclass AND attnum > 0 AND NOT attisdropped`,
+    )
+    const projected = new Set(contract.view.columns.map(({ name }) => name))
+    const storageOnly = stored.rows.map(({ attname }) => attname).filter((c) => !projected.has(c))
+    expect(storageOnly).toEqual(expect.arrayContaining(["env", "posthog_payload"]))
+    const { role } = reader("staging")
+    for (const column of storageOnly) {
+      const privilege = await pool.query(
+        "SELECT has_column_privilege($1, 'public.error_reports', $2, 'SELECT') AS held",
+        [role, column],
+      )
+      expect([column, privilege.rows[0].held]).toEqual([column, false])
+    }
+    await asReader("staging", async (client) => {
+      for (const column of storageOnly) {
+        const error = await client.query(`SELECT ${column} FROM ${view}`).then(
+          () => undefined,
+          (e: { code?: string }) => e.code,
+        )
+        expect([column, error]).toEqual([column, "42703"])
+      }
+    })
+  })
+
   it("matches each column's nullability to the base table, except the policy join column", async () => {
     const base = await admin("staging").query(
       `SELECT attname, attnotnull FROM pg_attribute

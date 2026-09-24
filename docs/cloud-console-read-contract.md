@@ -28,7 +28,7 @@ The view lists these columns in this order:
 
 PostgreSQL reports every view column as nullable. The Nullable column above describes the values. `report_environment` is nullable in `error_reports`, but the view's join with the policy row removes NULL values.
 
-The view is defined `WITH (security_barrier = true)`. It excludes the forwarding columns (`posthog_*`) and any column that a later migration adds to `error_reports`. A new column is visible to consumers only after a contract change.
+The view is defined `WITH (security_barrier = true)`. It excludes the forwarding columns (`posthog_*`), the reporting device description `env` that migration 009 stores, and any column that a migration adds to `error_reports` in the future. A new column is visible to consumers only after a contract change.
 
 `error_reports_environment_created_id_idx` indexes `error_reports (report_environment, created_at DESC, id DESC)` for newest-first pages within one environment.
 
@@ -129,7 +129,7 @@ Review any change to the view, the policy table, the index, the provisioner, or 
 
 ## Source
 
-The read model was ported from `aztec-labs-eng/obsidion-wallet` commit `2ac305189938b885808c9c496ee9951868a585c3`. The migrations were renumbered from 009 to 011 because another pending change uses 009 and 010.
+The read model was ported from `aztec-labs-eng/obsidion-wallet` commit `2ac305189938b885808c9c496ee9951868a585c3`. The migrations were renumbered from 009 to 011 because the passkey telemetry migrations use 009 and 010.
 
 | Path | Source path | Change |
 | --- | --- | --- |

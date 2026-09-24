@@ -58,7 +58,12 @@ describe("migration runner", () => {
       `INSERT INTO error_reports (title, message, report_environment) VALUES
          ('staging', 'x', 'staging'), ('legacy', 'x', NULL)`,
     )
-    const reports = "SELECT row_to_json(r) FROM error_reports r ORDER BY id"
+    // Later migrations add columns; the upgrade must leave the values that already exist unchanged.
+    const columns = query(
+      "runner_upgrade",
+      "SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) FROM pg_attribute WHERE attrelid = 'error_reports'::regclass AND attnum > 0 AND NOT attisdropped",
+    )
+    const reports = `SELECT row_to_json(r) FROM (SELECT ${columns} FROM error_reports ORDER BY id) r`
     const before = query("runner_upgrade", reports)
     expect(await migrate("runner_upgrade")).toMatchObject({ code: 0 })
     expect(query("runner_upgrade", reports)).toBe(before)

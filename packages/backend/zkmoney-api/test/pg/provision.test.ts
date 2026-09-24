@@ -274,7 +274,13 @@ describe("reader provisioner", () => {
         "scoped",
         "INSERT INTO error_reports (title, message, report_environment) VALUES ('scoped', 'x', 'staging')",
       )
-      const reports = "COPY (SELECT row_to_json(r) FROM error_reports r ORDER BY id) TO STDOUT"
+      // Later migrations add columns; the upgrade must leave the values that already exist unchanged.
+      const columns = psql(
+        "scoped_ingest",
+        "scoped",
+        "COPY (SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) FROM pg_attribute WHERE attrelid = 'error_reports'::regclass AND attnum > 0 AND NOT attisdropped) TO STDOUT",
+      ).trim()
+      const reports = `COPY (SELECT row_to_json(r) FROM (SELECT ${columns} FROM error_reports ORDER BY id) r) TO STDOUT`
       const beforeUpgrade = psql("scoped_ingest", "scoped", reports)
       expect(
         psql(
