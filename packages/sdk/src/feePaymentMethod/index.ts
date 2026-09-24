@@ -1,7 +1,5 @@
 export * from "./obsidion_feepayment_method.js"
 export * from "./sponsored_fpc.js"
-export * from "./zk_app_attest_fee_payment_method.js"
-export * from "./app_attest_vkey.js"
 export * from "./password_fpc_payment_method.js"
 export * from "./password_fpc_bootstrap_payment_method.js"
 export * from "./password_fpc_hash.js"

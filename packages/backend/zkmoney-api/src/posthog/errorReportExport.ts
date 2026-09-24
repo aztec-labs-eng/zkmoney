@@ -73,6 +73,7 @@ const contexts = new Set([
   "paylink:cancel",
   "paylink:status",
   "request-link:create",
+  "request-link:remove",
   "campaign:reserve",
   "campaign:eligibility",
   "campaign:queue",

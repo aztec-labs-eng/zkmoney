@@ -18,6 +18,7 @@ import {
   isAddressKnownClaimed,
   isNullifierClaimed,
   lookupEligibleRoles,
+  prefetchEligibilityTree,
   rememberClaimedAddress,
   submitClaim,
 } from "../eligibility"
@@ -75,6 +76,13 @@ export function VerifyFlow() {
   const { address: connectedAddress, isConnected } = useAccount()
   const { signMessageAsync } = useSignMessage()
   const { open } = useAppKit()
+
+  // The tree answers every check in this sheet and nothing outside it, and at the real list's size
+  // it is megabytes of leaf hashes: it starts on open, so it is ready by the time an address is
+  // pasted, and a visitor who never verifies never pays for it.
+  useEffect(() => {
+    prefetchEligibilityTree()
+  }, [])
 
   // The check beat: the button's indicator turns into a check, holds a moment, then the sheet
   // gives way to the success page.

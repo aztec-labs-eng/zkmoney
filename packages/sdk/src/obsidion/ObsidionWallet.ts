@@ -8,8 +8,6 @@ import {
 import {
   ContractService,
   DEFAULT_CONTRACTS,
-  FPCPaymentType,
-  getFPCContractName,
   getSimulatedAlphaAccountArtifact,
   ContractName,
 } from "@obsidion/contracts"
@@ -68,7 +66,6 @@ import {
 import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { assertProvenGasWithinLimits, type PayloadFinalizer } from "./stagedExecution.js"
 import { ObsidionFeeJuicePaymentMethod } from "../feePaymentMethod/index.js"
-import { ClientFeeService } from "../services/ClientFeeService.js"
 import { FeeUnavailableError } from "./FeeUnavailableError.js"
 import {
   ProvingStage,
@@ -101,11 +98,10 @@ import { displayDebugLogs } from "@aztec/pxe/client/lazy"
 import { inspect } from "util"
 import {
   InMemoryPendingTxStore,
+  MAX_TX_LIFETIME_MS,
   type IPendingTxStore,
   type PendingTxRecord,
 } from "./pending/index.js"
-import { buildCancelTxRequest, type MasterKeyProvider } from "./cancel/buildCancelTxRequest.js"
-import { ProvenTx } from "./ProvenTx.js"
 
 export type CreateObsidionAccountWalletOptions = {
   timeout?: number
@@ -122,10 +118,8 @@ export interface FeePaymentOptions {
 }
 
 export interface ObsidionWalletOptions {
-  /** Defaults to in-memory. Mobile injects the encrypted front-core `PendingTxStore`. */
+  /** Defaults to in-memory; a platform may inject the encrypted front-core `PendingTxStore`. */
   pendingTxStore?: IPendingTxStore
-  /** Only `proveCancel` needs it (ovsk/tsk for `entrypoint_cancel`'s auth check). */
-  masterKeyProvider?: MasterKeyProvider
 }
 
 /** Request-local-cancel return shape. */
@@ -171,23 +165,13 @@ export class ObsidionWallet extends BaseWallet {
   public readonly defaultWaitOpts: WaitOpts = DEFAULT_WAIT_OPTS
   /** address -> account type, for stub selection. Missing addresses default to `'alpha'`. */
   public accountTypes: Map<string, AlphaAccountType> = new Map()
-  public feeService: ClientFeeService | null = null
-
-  protected override cancellableTransactions = true
 
   /** Public so tests can introspect; the store API is the only mutation path. */
   public readonly pendingTxStore: IPendingTxStore
 
-  public readonly masterKeyProvider: MasterKeyProvider | undefined
-
   constructor(public pxe: PXE, public node: AztecNode, opts?: ObsidionWalletOptions) {
     super(pxe, node)
     this.pendingTxStore = opts?.pendingTxStore ?? new InMemoryPendingTxStore()
-    this.masterKeyProvider = opts?.masterKeyProvider
-  }
-
-  setFeeService(service: ClientFeeService | null): void {
-    this.feeService = service
   }
 
   static async create(
@@ -338,27 +322,12 @@ export class ObsidionWallet extends BaseWallet {
     return build
   }
 
+  /** Fails closed: no default fee payer (a sponsor FPC is drainable on mainnet). */
   async getDefaultSendOptions(
-    from: AztecAddress,
-    options?: FeePaymentOptions,
+    _from: AztecAddress,
+    _options?: FeePaymentOptions,
   ): Promise<SendInteractionOptions> {
-    // Fail closed: no fallback to a sponsor FPC fee juice method (drainable on mainnet).
-    if (!this.feeService) {
-      throw new FeeUnavailableError("feeService-not-configured")
-    }
-
-    const contractService = ContractService.getInstance()
-    const gas = options?.gasSettings || (await this.getGasSettings())
-
-    const fpcAddress = await contractService.getContractAddress(
-      getFPCContractName(FPCPaymentType.OBSIDION_FPC),
-    )
-    if (!fpcAddress) {
-      throw new FeeUnavailableError("feeService-not-configured")
-    }
-
-    const paymentMethod = await this.feeService.getFeePaymentMethod(from, fpcAddress, gas)
-    return { from, fee: { paymentMethod } }
+    throw new FeeUnavailableError()
   }
 
   // TODO: use this with the simulation results
@@ -513,7 +482,6 @@ export class ObsidionWallet extends BaseWallet {
     const stubAccount = await this.createStubAccount(from)
     const executionOptions: DefaultAccountEntrypointOptions = {
       txNonce: Fr.random(),
-      cancellable: this.cancellableTransactions,
       feePaymentMethodOptions:
         feeOptions.accountFeePaymentMethodOptions ?? AccountFeePaymentMethodOptions.EXTERNAL,
     }
@@ -543,7 +511,7 @@ export class ObsidionWallet extends BaseWallet {
   // The PXE runs with `autoSync: false`; the wallet syncs on demand:
   //   - `sendTx`: one sync covering pre-simulation, finalize and proving.
   //   - `simulateTx` and the read paths below: one sync on entry, unless a send is in flight.
-  //   - proves outside `sendTx` (cancel, test wallets): `proveTxWithProgress`'s `sync` flag.
+  //   - proves outside `sendTx` (test wallets): `proveTxWithProgress`'s `sync` flag.
   // No boot-time sync.
   //
   // ANCHOR PIN: adopting a newer anchor block wipes the PXE's contract-sync cache and forces the
@@ -620,7 +588,7 @@ export class ObsidionWallet extends BaseWallet {
    * Drives provingProgress events and the cancel model around the upstream send.
    *
    * Emits: reset on entry; Simulating right before `pxe.proveTx` (inside `proveTxWithProgress`;
-   * Witgen/Proving come from the mobile prover, or not at all on web/backend); Mining after
+   * Witgen/Proving come only from an injected prover that emits them); Mining after
    * `toTx()` and right before `aztecNode.sendTx`.
    *
    * Builds, proves and submits inside `withProvingScope`. Persist happens after a successful
@@ -996,19 +964,14 @@ export class ObsidionWallet extends BaseWallet {
             })
           }
 
-          // NO_FROM skips tracking: cancel rebuilds through the account entrypoint, and a sponsored
-          // batch has no user fee leg to bump.
+          // The record is what lets the lifecycle flip the activity row to mined or dropped. NO_FROM
+          // (sponsored batches, signerless deploys) has no activity row to flip.
           if (opts.from !== NO_FROM) {
             try {
-              await this.persistPendingRecord({
-                txHash: txHash.toString(),
-                txNonce,
-                from: opts.from,
-                executionPayload: effectivePayload,
-                feeOptions,
-                kind: flowKind,
-                kernelExpirationTimestamp: provenTx.publicInputs.expirationTimestamp,
-              })
+              await this.persistPendingRecord(
+                txHash.toString(),
+                provenTx.publicInputs.expirationTimestamp,
+              )
             } catch (persistErr) {
               throw new SubmittedPendingRecordPersistError(
                 txHash.toString(),
@@ -1069,14 +1032,14 @@ export class ObsidionWallet extends BaseWallet {
       }
       throw err
     } finally {
-      // Also covers a `wait`-ful caller's `waitForTx`; mobile sends NO_WAIT.
+      // Also covers a `wait`-ful caller's `waitForTx`.
       releaseAnchorPin()
       buckets?.unsubscribe()
     }
   }
 
   // ────────────────────────────────────────────────────────────────────────
-  // Cancel primitives
+  // Local-abort scope: one registered proving operation at a time, abortable until submit starts
   // ────────────────────────────────────────────────────────────────────────
 
   /**
@@ -1108,92 +1071,6 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
-   * Prove a Cancel for an in-flight tx from its persisted `PendingTxRecord`. Submission is the
-   * caller's (`TxLifecycleService`). Skips only on positive mined evidence; every other receipt
-   * shape or RPC error proceeds, since the node may not have seen the original yet.
-   */
-  public async proveCancel(
-    originalTxHash: string,
-  ): Promise<{ skipped: "already-mined" } | { provenCancelTx: ProvenTx; cancelTxHash: string }> {
-    // `undefined` covers both never-stored and TTL-expired: "too old to cancel".
-    const record = await this.pendingTxStore.get(originalTxHash)
-    if (!record) {
-      throw new Error("NoPendingTxRecord")
-    }
-
-    try {
-      const receipt = await this.aztecNode.getTxReceipt(originalTxHash as any)
-      if (receipt?.isMined?.() === true) {
-        return { skipped: "already-mined" }
-      }
-    } catch {
-      // Not mined yet as far as we know; continue.
-    }
-
-    // Mempool replace-by-fee gates on `min(maxFee, maxPriority)`. Scaling an empty priority keeps
-    // it at 0 and the replacement is rejected, so pin it to the bumped max.
-    const CANCEL_FEE_MULTIPLIER = 2.5
-    const originalFee = record.feeOptions
-    const bumpedMaxFees = originalFee.gasSettings.maxFeesPerGas.mul(CANCEL_FEE_MULTIPLIER)
-    const bumpedGasSettings = GasSettings.from({
-      gasLimits: originalFee.gasSettings.gasLimits,
-      teardownGasLimits: originalFee.gasSettings.teardownGasLimits,
-      maxFeesPerGas: bumpedMaxFees,
-      maxPriorityFeesPerGas: originalFee.gasSettings.maxPriorityFeesPerGas.isEmpty()
-        ? bumpedMaxFees
-        : originalFee.gasSettings.maxPriorityFeesPerGas.mul(CANCEL_FEE_MULTIPLIER),
-    })
-    const bumpedFee: FeeOptions = {
-      ...originalFee,
-      gasSettings: bumpedGasSettings,
-    }
-
-    if (!this.masterKeyProvider) {
-      throw new Error("MasterKeyProviderRequired")
-    }
-    const ovsk = await this.masterKeyProvider.getOvsk()
-    const tsk = await this.masterKeyProvider.getTsk()
-
-    // The persisted `feeSetupCall` stands in for `walletFeePaymentMethod`, dropped at encode time.
-    const chainInfo = await this.getChainInfo()
-    const txRequest = await buildCancelTxRequest({
-      from: record.from,
-      txNonce: record.txNonce,
-      fee: bumpedFee,
-      feeSetupCall: record.feeSetupCall,
-      masterKey: { ovsk, tsk },
-      chainInfo,
-    })
-
-    const txProvingResult = await this.withProvingScope(async () => {
-      return await proveTxWithProgress(
-        this.pxe,
-        txRequest,
-        {
-          scopes: this.scopesFrom(record.from, [], undefined),
-          // Cancel emits no balance note, so no sendMessagesAs override.
-          senderForTags: this.senderForTagsFrom(record.from),
-        },
-        // Outside sendTx: owns its sync.
-        { sync: true },
-      )
-    }, "cancel")
-
-    const tx = await txProvingResult.toTx()
-    const provenCancelTx = new ProvenTx(
-      this.aztecNode,
-      tx,
-      txProvingResult.getOffchainEffects(),
-      txProvingResult.stats,
-      this.defaultWaitOpts,
-    )
-    return {
-      provenCancelTx,
-      cancelTxHash: tx.getTxHash().toString(),
-    }
-  }
-
-  /**
    * Hard-abort the active local prove (in-flow modal Cancel). Once `submitStarted`, returns
    * 'too-late' without firing: nothing between `aztecNode.sendTx` and `persistPendingRecord`
    * checks the signal, and the caller must skip its CANCELLED writeback.
@@ -1213,9 +1090,9 @@ export class ObsidionWallet extends BaseWallet {
 
   /**
    * Builds the tx request for `sendTx`. NO_FROM (FPC-sponsored batches, signerless deploys)
-   * delegates to upstream: no account means no txNonce/cancellable options and no cancel leg. The
-   * account path mirrors upstream with an explicit `txNonce` (upstream hard-codes `Fr.random()`)
-   * and the pre-sign `isCancelled` guard.
+   * delegates to upstream: no account means no txNonce option. The account path mirrors upstream
+   * with an explicit `txNonce` (upstream hard-codes `Fr.random()`) and the pre-sign `isCancelled`
+   * guard.
    */
   private async buildSendRequest(
     executionPayload: ExecutionPayload,
@@ -1243,7 +1120,6 @@ export class ObsidionWallet extends BaseWallet {
     // `isCancelled` is a runtime field `ObsidionAccountEntrypoint` reads via `AlphaEntrypointOptions`.
     const executionOptions: DefaultAccountEntrypointOptions & { isCancelled?: () => boolean } = {
       txNonce,
-      cancellable: this.cancellableTransactions,
       feePaymentMethodOptions:
         feeOptions.accountFeePaymentMethodOptions ?? AccountFeePaymentMethodOptions.EXTERNAL,
       isCancelled,
@@ -1258,53 +1134,25 @@ export class ObsidionWallet extends BaseWallet {
 
   /**
    * `expiresAtMs` = kernel `expirationTimestamp` capped at 24h; once the kernel expiry lapses the
-   * tx is dead on chain and the record (and its Cancel affordance) must go too. Missing or absurd
-   * kernel values fall back to the cap.
+   * tx is dead on chain and the record must go too. Missing or absurd kernel values fall back to
+   * the cap. `kernelExpirationTimestamp` is UInt64 seconds since epoch.
    */
-  private async persistPendingRecord(params: {
-    txHash: string
-    txNonce: Fr
-    from: AztecAddress
-    executionPayload: ExecutionPayload
-    feeOptions: FeeOptions
-    kind: TxKind
-    /** Kernel `expirationTimestamp`, UInt64 seconds since epoch. */
-    kernelExpirationTimestamp?: bigint
-  }): Promise<void> {
+  private async persistPendingRecord(
+    txHash: string,
+    kernelExpirationTimestamp?: bigint,
+  ): Promise<void> {
     const submittedAt = Date.now()
-    const MAX_TX_LIFETIME_MS = 24 * 60 * 60 * 1000
     const ceilingMs = submittedAt + MAX_TX_LIFETIME_MS
 
     let expiresAtMs = ceilingMs
-    const kernelSeconds = params.kernelExpirationTimestamp
-    if (kernelSeconds !== undefined && kernelSeconds > 0n) {
-      const kernelMs = Number(kernelSeconds) * 1000
+    if (kernelExpirationTimestamp !== undefined && kernelExpirationTimestamp > 0n) {
+      const kernelMs = Number(kernelExpirationTimestamp) * 1000
       if (Number.isFinite(kernelMs) && kernelMs > 0) {
         expiresAtMs = Math.min(kernelMs, ceilingMs)
       }
     }
 
-    // aztec.js merges the fee payment method's payload in before `wallet.sendTx`, so the FPC fee
-    // call is `calls[0]` whenever its target equals `feePayer`; `walletFeePaymentMethod` is always
-    // undefined here. Otherwise (no FPC) `feeSetupCall` stays undefined.
-    let feeSetupCall: FunctionCall | undefined
-    const firstCall = params.executionPayload.calls?.[0]
-    const feePayer = params.executionPayload.feePayer
-    if (firstCall && feePayer && firstCall.to.equals(feePayer)) {
-      feeSetupCall = firstCall
-    }
-
-    const record: PendingTxRecord = {
-      txHash: params.txHash,
-      txNonce: params.txNonce,
-      from: params.from,
-      executionPayload: params.executionPayload,
-      feeOptions: params.feeOptions,
-      expiresAtMs,
-      submittedAt,
-      kind: params.kind,
-      feeSetupCall,
-    }
+    const record: PendingTxRecord = { txHash, expiresAtMs, submittedAt }
     await this.pendingTxStore.create(record)
   }
 
@@ -1401,14 +1249,8 @@ export class ObsidionWallet extends BaseWallet {
     const type = this.accountTypes.get(from.toString()) ?? "alpha"
 
     if (type === "alpha") {
-      const nodeInfo = await this.node.getNodeInfo()
       const stubAuth = new StubAlphaAuthProvider()
-      const entrypoint = new ObsidionAccountEntrypoint(
-        from,
-        stubAuth,
-        nodeInfo.l1ChainId,
-        nodeInfo.rollupVersion,
-      )
+      const entrypoint = new ObsidionAccountEntrypoint(from, stubAuth)
       return new BaseAccount(entrypoint, stubAuth, completeAddress)
     }
     if (type === "schnorr") {

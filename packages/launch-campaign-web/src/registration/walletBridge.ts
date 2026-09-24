@@ -7,7 +7,12 @@
  */
 
 import { currentCampaignIdentity, rpId, type CampaignIdentity } from "./campaignAccount"
-import { BRIDGE_VERSION, MATERIAL_TYPE, isBridgeAck, type BridgeMessage } from "./bridgeProtocol"
+import {
+  BRIDGE_VERSION,
+  MATERIAL_TYPE,
+  isBridgeAck,
+  type BridgeMessage,
+} from "@obsidion/passkey-web"
 import { walletHandoffUrl, walletOrigin } from "./handoff"
 
 const BRIDGE_PATH = "/bridge.html"
@@ -114,7 +119,7 @@ function postToWalletBridge(identity: CampaignIdentity): boolean {
  *
  * Asked for during the hand-off tap, resolved after it: the wallet opens in a new tab, so this page
  * and its frame outlive the click and can post again once the grant lands. Everything here fails
- * open — no API, a refusal, or a throw leaves the behaviour exactly as it was.
+ * open — no API, a refusal, or a throw leaves the behavior exactly as it was.
  */
 function postAgainWithStorageAccess(identity: CampaignIdentity): void {
   const request = (

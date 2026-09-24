@@ -264,7 +264,7 @@ export async function planSwapLeg(
   source?: OxideEnvTuple,
 ): Promise<SwapLeg | undefined> {
   if (receiveAsset === "DAI") return undefined
-  if (!commit) throw new Error("Swap fee unavailable, withdraw DAI instead.")
+  if (!commit) throw new Error("Swap fee unavailable. Withdraw DAI instead.")
   const tuple = source ?? (await getOxideTuple(getConfig()))
   requireTupleField(tuple, "l2SipaBroadcaster")
   const swapEscrowFactory = requireTupleField(tuple, "swapEscrowFactory") as Address

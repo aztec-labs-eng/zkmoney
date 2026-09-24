@@ -20,6 +20,8 @@ import {
   getActiveNetworkId,
   RequestBroadcaster,
   TransactionStorage,
+  trackSubmission,
+  TxInFlightError,
   resolveAssetConstants,
   type TokenTransaction,
   type Transaction,
@@ -27,11 +29,6 @@ import {
 import { parseUnits } from "viem"
 import { QueueStatus } from "@obsidion/core/constants"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import {
-  ProvingStage,
-  provingProgress,
-  type ProvingProgressEvent,
-} from "@obsidion/proving-progress"
 import { getConfig } from "../../config/env"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import {
@@ -56,7 +53,7 @@ export interface ContactPayDeps {
 }
 
 /**
- * The rollup address front-core published at boot — the wire value mobile compares on receive
+ * The rollup address front-core published at boot — the wire value a receiver compares
  * (`packet.networkId !== rollupAddress` drops the packet). Every pay surface mounts post-boot.
  */
 function networkId(): string {
@@ -94,7 +91,7 @@ export function sendToContact(
     amountDisplay: string
     expectedL2Address?: string
     note?: string
-    /** Payment request this send fulfils; rides the on-chain `Transfer.meta`. */
+    /** Payment request this send fulfills; rides the on-chain `Transfer.meta`. */
     requestId?: string
     /** Save the resolved tag as a contact before the row is written, so the send shows its name. */
     saveContact?: boolean
@@ -112,7 +109,7 @@ async function sendToContactFlow(
     amountDisplay: string
     expectedL2Address?: string
     note?: string
-    /** Payment request this send fulfils; rides the on-chain `Transfer.meta`. */
+    /** Payment request this send fulfills; rides the on-chain `Transfer.meta`. */
     requestId?: string
     saveContact?: boolean
   },
@@ -166,6 +163,7 @@ async function sendToContactFlow(
     operationId,
     undefined,
     args.note,
+    args.tag,
   )
   // Lets the feed hide the request this send pays while the row is pending.
   if (args.requestId) {
@@ -174,16 +172,12 @@ async function sendToContactFlow(
       ;(tx as TokenTransaction).requestId = requestId
     })
   }
-  const onMining = (event: ProvingProgressEvent) => {
-    if (event.stage !== ProvingStage.Mining || event.operationId !== operationId) return
-    const minedHash = event.txHash
-    if (!minedHash) return
-    void patchRow((tx) => {
-      tx.txHash = minedHash
+  const submission = trackSubmission(operationId, (txHash) =>
+    patchRow((tx) => {
+      tx.txHash = txHash
       tx.detailedStatus = QueueStatus.MINING
-    })
-  }
-  provingProgress.on("stage-start", onMining)
+    }),
+  )
 
   // Resolves on the L2 receipt: the sponsored rail owns simulate/attest/prove/submit as one step,
   // so there is no pre-mine handle to broadcast against.
@@ -204,6 +198,10 @@ async function sendToContactFlow(
       },
     )
   } catch (err) {
+    // Failed only if the send never reached the node or a receipt says so; past the submit boundary
+    // the row stays at MINING for ReorgMonitor to settle from the chain.
+    const inFlight = await submission.survived(deps.wallet.node)
+    if (inFlight) throw new TxInFlightError(inFlight, err)
     // A closed passkey prompt sent nothing: drop the row rather than leave a failed send behind.
     if (isPasskeyCancelled(err)) {
       await store.removeTransaction((tx) => tx.queueId === operationId).catch(() => {})
@@ -216,7 +214,7 @@ async function sendToContactFlow(
     }
     throw err
   } finally {
-    provingProgress.off("stage-start", onMining)
+    await submission.stop()
   }
   if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
   maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
@@ -325,8 +323,9 @@ export async function runContactPay(
       },
       onStage,
     )
-    // Fire-and-forget, mirroring mobile: flip the local row (a link request has none). The
-    // requester's row flips from the on-chain meta.
+    // Fire-and-forget: flip the local row (a link request has none). The
+    // requester's row flips from the on-chain meta. An in-flight send throws past this on purpose:
+    // `fulfilled` is terminal, so only a landed send may write it.
     if (args.request) void markRequestPaidById(args.request.id, txHash).catch(console.warn)
     return { txHash }
   }

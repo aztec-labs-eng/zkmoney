@@ -1,6 +1,6 @@
 /**
  * The rungs a withdrawal climbs, one per phase, in order. One table so every
- * presenter — mobile's tx-detail ladder, the web detail sheet — names the same
+ * presenter names the same
  * steps and advances them on the same phase transitions.
  */
 

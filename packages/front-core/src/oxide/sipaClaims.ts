@@ -26,9 +26,10 @@
  *
  * Addresses are single-use and permanent, so the watched set only grows. Scan
  * work is rationed against that: each SIPA resumes from the block it was last
- * scanned through, and one whose next event is not imminent (settled, or old
- * and never funded) drops to a slow lane. `SipaDepositSyncResult.active`
- * reports what is left on the fast lane, so the caller's poll interval follows.
+ * scanned through, and one whose next event is not imminent (settled, replayed
+ * onto this device and never funded, or old and never funded) drops to a slow
+ * lane. `SipaDepositSyncResult.active` reports what is left on the fast lane,
+ * so the caller's poll interval follows.
  *
  * Per-note failures are isolated: one bad SIPA must not stall the rest.
  * Pure over injected collaborators; shared by every wallet front end.
@@ -103,13 +104,15 @@ const SLOW_SCAN_INTERVAL_MS = 5 * 60_000
 
 /**
  * Whether `record`'s next event is imminent enough to spend a scan on this tick.
- * A missing record is a note discovered just now, which always is.
+ * A missing record is a note discovered just now, which always is. A replayed one is
+ * history replayed onto this device, so nothing is due on it either.
  */
 function isFastLane(record: SIPADepositRecord | null, now: number): boolean {
   if (!record) return true
   // A sweep or an L1->L2 settlement is in flight; both land in minutes.
   if (record.phase === "sweeping" || record.phase === "pendingClaim") return true
   if (isSettledSipaPhase(record.phase)) return false
+  if (record.replayed) return false
   return now - record.startTime < FRESH_SCAN_WINDOW_MS
 }
 
@@ -168,6 +171,11 @@ export interface SipaDepositSyncDeps {
   /** Publisher handle at the manifest `l2SipaBroadcaster` (bundled artifact). */
   broadcaster: SIPABroadcasterContract
   tokenService: Pick<TokenService, "claimSweptDeposit">
+  /**
+   * Syncs the wallet's chain view after a claim lands in the PXE; called once per claim without
+   * blocking the pass, and the pass waits for the last call before ending its catch-up hold.
+   */
+  refreshBalance?: () => Promise<void>
   store: Pick<SIPADepositStore, "get" | "upsert" | "list">
   tuple: OxideEnvTuple
   /** The recipient account this PXE discovers notes for. */
@@ -333,6 +341,7 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     return cutRead
   }
   const fundingTokens = deps.fundingTokens?.length ? deps.fundingTokens : [deps.token]
+  const refreshes: Promise<void>[] = []
   const run: SyncRunContext = {
     head,
     now,
@@ -340,12 +349,24 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     registrationImplementation,
     fpcFundingCut,
     fundingTokens,
+    claimed: () => {
+      const refresh = deps.refreshBalance?.()
+      if (refresh) {
+        refreshes.push(
+          refresh.catch((err) => logger.warn("[sipaClaims] balance refresh failed:", err)),
+        )
+      }
+    },
   }
 
-  // Records written here join an in-progress chain catch-up so they land behind the activity skeleton.
-  const end = globalEventEmitter.isSyncCatchingUp()
-    ? globalEventEmitter.beginSyncCatchUp()
-    : undefined
+  const replaying = notes.some((n) => !localBySalt.has(n.sharedSecretSalt.toString().toLowerCase()))
+  // A pass that discovers notes with no local record is replaying history onto this device, so it
+  // holds the balance and activity placeholders until its claims have refreshed the chain view.
+  // Otherwise it only joins a catch-up already in progress.
+  const end =
+    replaying || globalEventEmitter.isSyncCatchingUp()
+      ? globalEventEmitter.beginSyncCatchUp()
+      : undefined
   try {
     for (const note of notes) {
       const secretHex = note.sharedSecretSalt.toString()
@@ -382,6 +403,7 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
       }
     }
   } finally {
+    await Promise.all(refreshes)
     end?.()
   }
 
@@ -404,20 +426,25 @@ async function attributeFunding(
 ): Promise<bigint | undefined> {
   // Earliest transfer across every accepted funding token — a SIPA is single-use, so the first
   // transfer in is the deposit whatever token carried it.
+  const perToken = await Promise.all(
+    fundingTokens.map((fundingToken) =>
+      readFundingTransfers(
+        deps.publicClient as never,
+        fundingToken.address as never,
+        sipaAddress as never,
+        fromBlock,
+        toBlock,
+      ),
+    ),
+  )
   let first: SipaFundingTransfer | undefined
   let fundedWith: SipaFundingToken | undefined
-  for (const fundingToken of fundingTokens) {
-    const transfers = await readFundingTransfers(
-      deps.publicClient as never,
-      fundingToken.address as never,
-      sipaAddress as never,
-      fromBlock,
-      toBlock,
-    )
-    const candidate = transfers[0]
+  // List order breaks a tie on block number.
+  for (let i = 0; i < perToken.length; i++) {
+    const candidate = perToken[i][0]
     if (candidate && (!first || candidate.blockNumber < first.blockNumber)) {
       first = candidate
-      fundedWith = fundingToken
+      fundedWith = fundingTokens[i]
     }
   }
   if (!first || !fundedWith) return undefined
@@ -480,6 +507,8 @@ interface SyncRunContext {
   fpcFundingCut: () => Promise<bigint>
   /** Non-empty; `[deps.token]` when the caller passed no wider list. */
   fundingTokens: SipaFundingToken[]
+  /** Called once per claim; starts a chain-view refresh the pass waits for at the end. */
+  claimed: () => void
 }
 
 /** `local` is the recorded address of a self-initiated SIPA; it overrides the note's derivation. */
@@ -569,7 +598,7 @@ async function syncOneNote(
   // until its funding or sweep block is read below.
   const discovered = !existing
   if (discovered) {
-    await deps.store.upsert(sipaAddress, { phase: "broadcast" }, fallback)
+    await deps.store.upsert(sipaAddress, { phase: "broadcast", replayed: true }, fallback)
   } else {
     // Self-initiated records are created pre-discovery with empty derived
     // fields — backfill them so the deposit is enumerable. Monotonic: never
@@ -587,7 +616,8 @@ async function syncOneNote(
 
   const record = deps.store.get(sipaAddress)
   const phase = record?.phase ?? "broadcast"
-  if (isFastLane(record, run.now)) {
+  // Judged on the record as it stood before this pass wrote it: a note discovered now is due.
+  if (isFastLane(existing, run.now)) {
     result.active += 1
   } else if (run.now - (record?.lastScanAt ?? 0) < SLOW_SCAN_INTERVAL_MS) {
     result.skipped += 1
@@ -603,32 +633,23 @@ async function syncOneNote(
       : bigMax(scannedThrough - SCAN_REORG_OVERLAP_BLOCKS, 0n)
 
   // Funding attribution: the token-level sender of the first Transfer into the
-  // SIPA — the data the retired gateway's Transfer scan used to report. Shares
-  // the sweep scan's window and stops reading once stamped, so it costs one
-  // extra getLogs per unattributed SIPA and nothing at steady state. Isolated:
-  // attribution is auxiliary and must not fail the claim path.
-  let fundingBlock: bigint | undefined
-  if (!record?.fundingFromAddress) {
-    try {
-      fundingBlock = await attributeFunding(
-        deps,
-        sipaAddress,
-        fallback,
-        fromBlock,
-        run.head,
-        run.fundingTokens,
+  // SIPA — the data the retired gateway's Transfer scan used to report. Runs
+  // alongside the sweep scan on its window and stops reading once stamped, so it
+  // costs one extra getLogs per unattributed SIPA and nothing at steady state.
+  // Isolated: attribution is auxiliary and must not fail the claim path.
+  const funding = record?.fundingFromAddress
+    ? undefined
+    : attributeFunding(deps, sipaAddress, fallback, fromBlock, run.head, run.fundingTokens).catch(
+        (err) => {
+          logger.warn("[sipaClaims] funding attribution failed (will retry next sync):", err)
+          return undefined
+        },
       )
-    } catch (err) {
-      logger.warn("[sipaClaims] funding attribution failed (will retry next sync):", err)
-    }
-  }
 
-  const windowSweeps = await readSweepEvents(
-    deps.publicClient as never,
-    sipaAddress as never,
-    fromBlock,
-    run.head,
-  )
+  const [fundingBlock, windowSweeps] = await Promise.all([
+    funding,
+    readSweepEvents(deps.publicClient as never, sipaAddress as never, fromBlock, run.head),
+  ])
 
   // A sweep an earlier tick left unresolved sits below this window — the cursor moved past it — so
   // it is re-read at its own block and merged back in, dedup'd against the window by inbox index.
@@ -891,6 +912,7 @@ async function syncOneNote(
         // Thread the current epoch so a re-claim after a reorg demote isn't fenced as stale.
         reorgEpoch: deps.store.get(sipaAddress)?.reorgEpoch,
       })
+      run.claimed()
     }
 
     try {

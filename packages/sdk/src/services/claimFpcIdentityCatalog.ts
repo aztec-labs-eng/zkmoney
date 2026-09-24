@@ -26,7 +26,14 @@ export interface ClaimFpcIdentityBinding {
 export interface ClaimFpcConfigFields {
   factory_address: bigint
   implementation_address: bigint
-  name_portal_address: bigint
+  /** Absent on a class deployed before the name portal joined the config. */
+  name_portal_address?: bigint
+}
+
+/** One FPC's `get_config()` answer, as the chain returned it. */
+export interface ClaimFpcReadConfig {
+  fpcAddress: string
+  config: ClaimFpcConfigFields
 }
 
 const L1_ADDRESS_HEX_DIGITS = 40
@@ -39,15 +46,41 @@ export function fieldToL1Address(value: bigint): string {
   return `0x${hex.padStart(L1_ADDRESS_HEX_DIGITS, "0")}`
 }
 
+function requiredL1Address(
+  fpcAddress: string,
+  config: ClaimFpcConfigFields,
+  key: "factory_address" | "implementation_address",
+): string {
+  const value = config[key]
+  if (typeof value !== "bigint") {
+    throw new ClaimFpcCatalogUnavailableError(`${fpcAddress} config has no ${key}`)
+  }
+  return fieldToL1Address(value)
+}
+
+/**
+ * A config without `name_portal_address` predates the field; `fallbackNamePortal` is the current
+ * FPC's portal, which stands in for it. With neither, the generation cannot be bound.
+ */
 export function identityBindingFromConfig(
   fpcAddress: string,
   config: ClaimFpcConfigFields,
+  fallbackNamePortal?: string,
 ): ClaimFpcIdentityBinding {
+  const namePortal =
+    config.name_portal_address === undefined
+      ? fallbackNamePortal
+      : fieldToL1Address(config.name_portal_address)
+  if (namePortal === undefined) {
+    throw new ClaimFpcCatalogUnavailableError(
+      `${fpcAddress} config has no name_portal_address and no current ClaimFPC lends one`,
+    )
+  }
   return {
     fpcAddress,
-    accountFactory: fieldToL1Address(config.factory_address),
-    implementation: fieldToL1Address(config.implementation_address),
-    namePortal: fieldToL1Address(config.name_portal_address),
+    accountFactory: requiredL1Address(fpcAddress, config, "factory_address"),
+    implementation: requiredL1Address(fpcAddress, config, "implementation_address"),
+    namePortal,
   }
 }
 
@@ -89,13 +122,10 @@ export function claimFpcCatalogAddresses(
   return distinct
 }
 
-export async function readClaimFpcIdentityBinding(
-  wallet: ObsidionWallet,
-  contractService: ContractService,
-  fpcAddress: string,
-): Promise<ClaimFpcIdentityBinding> {
+/** Every failure inside `step` is reported against `fpcAddress`, so no generation fails anonymously. */
+async function answering<T>(fpcAddress: string, step: () => Promise<T>): Promise<T> {
   try {
-    return await readConfig(wallet, contractService, fpcAddress)
+    return await step()
   } catch (error) {
     if (error instanceof ClaimFpcCatalogUnavailableError) throw error
     const reason = error instanceof Error ? error.message : String(error)
@@ -103,11 +133,26 @@ export async function readClaimFpcIdentityBinding(
   }
 }
 
+export async function readClaimFpcIdentityBinding(
+  wallet: ObsidionWallet,
+  contractService: ContractService,
+  fpcAddress: string,
+  fallbackNamePortal?: string,
+): Promise<ClaimFpcIdentityBinding> {
+  return answering(fpcAddress, async () =>
+    identityBindingFromConfig(
+      fpcAddress,
+      await readConfig(wallet, contractService, fpcAddress),
+      fallbackNamePortal,
+    ),
+  )
+}
+
 async function readConfig(
   wallet: ObsidionWallet,
   contractService: ContractService,
   fpcAddress: string,
-): Promise<ClaimFpcIdentityBinding> {
+): Promise<ClaimFpcConfigFields> {
   const address = AztecAddress.fromStringUnsafe(fpcAddress)
   const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc, address)
   await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, address, () =>
@@ -116,7 +161,34 @@ async function readConfig(
   const sim = await Contract.at(address, artifact, wallet).methods.get_config!().simulate({
     from: NO_FROM,
   })
-  return identityBindingFromConfig(fpcAddress, sim.result as ClaimFpcConfigFields)
+  return sim.result as ClaimFpcConfigFields
+}
+
+/**
+ * Bind every read config. The current FPC (`currentAddress`, matched case-insensitively) binds on
+ * its own config alone and lends its name portal to any other entry whose config has none.
+ */
+export async function bindClaimFpcCatalog(
+  currentAddress: string | undefined,
+  configs: readonly ClaimFpcReadConfig[],
+): Promise<ClaimFpcIdentityBinding[]> {
+  const isCurrent = (fpcAddress: string) =>
+    currentAddress !== undefined && fpcAddress.toLowerCase() === currentAddress.toLowerCase()
+  const current = configs.find((entry) => isCurrent(entry.fpcAddress))
+  const fallback =
+    current === undefined
+      ? undefined
+      : await answering(current.fpcAddress, async () => {
+          const lent = current.config.name_portal_address
+          return lent === undefined ? undefined : fieldToL1Address(lent)
+        })
+  return Promise.all(
+    configs.map(({ fpcAddress, config }) =>
+      answering(fpcAddress, async () =>
+        identityBindingFromConfig(fpcAddress, config, isCurrent(fpcAddress) ? undefined : fallback),
+      ),
+    ),
+  )
 }
 
 export async function readClaimFpcIdentityCatalog(
@@ -130,7 +202,11 @@ export async function readClaimFpcIdentityCatalog(
       throw new ClaimFpcCatalogUnavailableError(`the profile's ClaimFPC record: ${reason}`)
     })
   const addresses = claimFpcCatalogAddresses(address, meta)
-  return Promise.all(
-    addresses.map((fpcAddress) => readClaimFpcIdentityBinding(wallet, contractService, fpcAddress)),
+  const configs = await Promise.all(
+    addresses.map(async (fpcAddress) => ({
+      fpcAddress,
+      config: await answering(fpcAddress, () => readConfig(wallet, contractService, fpcAddress)),
+    })),
   )
+  return bindClaimFpcCatalog(address?.toString(), configs)
 }

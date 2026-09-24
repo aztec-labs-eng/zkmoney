@@ -1,3 +1,4 @@
+import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { devices, expect, test, type Page } from "@playwright/test"
 import {
   addVirtualAuthenticator,
@@ -130,7 +131,7 @@ test.describe("local route", () => {
     page,
   }) => {
     test.setTimeout(FLOW_TIMEOUT)
-    const handle = `ls${Date.now().toString(36)}`
+    const handle = suiteHandle("ls")
     const authenticator = await addVirtualAuthenticator(context, page, "phone")
     forwardBrowserProblems(page)
     await onboard(page, handle, FLOW_TIMEOUT, { posture: "phone" })

@@ -37,6 +37,8 @@ export interface TxProgressNotification<Stage extends string> {
   stage: (stage: Stage) => void
   done: (txHash: string) => void
   fail: (message: string) => void
+  /** Submitted, outcome not yet known: keep the row pending rather than failing it. */
+  inFlight: (txHash: string) => void
   /** Nothing was sent: hide the row instead of failing it. */
   cancel: () => void
 }
@@ -47,6 +49,8 @@ interface RowCopy<Stage extends string> {
   live: string
   settled: string
   failed: string
+  /** Shown once it is on its way and the wallet stopped watching. */
+  unsettled: string
   icon: string
 }
 
@@ -56,6 +60,7 @@ const SEND: RowCopy<PayStage> = {
   live: "Sending",
   settled: "Sent",
   failed: "Send failed",
+  unsettled: "Still confirming",
   icon: "arrow.up.right",
 }
 
@@ -65,6 +70,7 @@ const CREATE: RowCopy<CreateStage> = {
   live: "Creating paylink",
   settled: "Paylink created",
   failed: "Paylink failed",
+  unsettled: "Still confirming",
   icon: "link",
 }
 
@@ -74,6 +80,7 @@ const CLAIM: RowCopy<ClaimStage> = {
   live: "Receiving",
   settled: "Received",
   failed: "Claim failed",
+  unsettled: "Still confirming",
   icon: "arrow.down.left",
 }
 
@@ -126,6 +133,15 @@ function track<Stage extends string>(
         systemIcon: "exclamationmark.triangle.fill",
         severity: "error",
         target: { type: "transfer.pending" },
+      }),
+    inFlight: (txHash) =>
+      write({
+        title: copy.unsettled,
+        description: `${summary} · sent, waiting for the network`,
+        systemIcon: "clock.arrow.circlepath",
+        severity: "info",
+        pending: true,
+        target: { type: "transfer.txDetail", txHash },
       }),
     cancel: () => void store.dismiss(id).catch(console.warn),
   }

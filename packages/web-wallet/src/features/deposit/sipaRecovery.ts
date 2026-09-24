@@ -23,10 +23,12 @@ import {
   createRegistrationSipaDeriver,
   depositAmounts,
   deriveStealthKey,
+  isStuckSweep,
   deriveBootstrapKey,
   createOxideL1Reader,
   signAccountDigest,
   runSipaRecovery,
+  STUCK_SWEEP_MS,
   sipaDeployArgCandidates,
   SIPADepositStore,
   type SIPADepositRecord,
@@ -57,32 +59,14 @@ import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { getL1Clients } from "./l1Wallet"
 import { readSipaDeployed } from "./sipaSweep"
 
-/** How long a `sweeping` record has to sit before it offers recovery. Anchored on `startTime`. */
-export const STUCK_SWEEP_MS = 4 * 60_000
+/** The stuck-sweep clock the activity feed and both exits share. */
+export { isStuckSweep, STUCK_SWEEP_MS }
 
 /** Why a record offers the exit: `unsweepable` can never be swept, `stuck` still can. */
 export type RecoveryReason = "unsweepable" | "stuck" | "registration-quote"
 
 /** Progress of one L1 submission — shared by both exits. */
 export type L1ExitStage = "signing" | "awaiting-browser" | "confirming"
-
-/**
- * A `sweeping` or `broadcast` record nothing has moved for `STUCK_SWEEP_MS` — the state both exits
- * are offered from. A `broadcast` record this old means no relayer ever acknowledged the deposit
- * (e.g. it was funded on a since-retired deployment); the funding read in each exit still gates an
- * unfunded one. `sweepTxHash` here is a confirmed self-sweep: the funds are already in the portal
- * and the next sync scan advances the record, so it is waiting, not stuck.
- */
-export function isStuckSweep(
-  record: Pick<SIPADepositRecord, "phase" | "startTime" | "sweepTxHash">,
-  now: number = Date.now(),
-): boolean {
-  return (
-    (record.phase === "sweeping" || record.phase === "broadcast") &&
-    !record.sweepTxHash &&
-    now - record.startTime >= STUCK_SWEEP_MS
-  )
-}
 
 /**
  * Whether `record` offers the recovery exit, and on which grounds. The note's message secret is
@@ -147,7 +131,7 @@ export async function recoverSipaDeposit(
     throw new Error(
       record.tokenAddress
         ? "This deposit has already been swept. It will appear in your balance shortly."
-        : "This deposit reads as already swept, but it predates token tracking — if it was made on an older deployment, contact support before assuming the funds moved.",
+        : "This deposit reads as already swept, but it predates token tracking — if it was made on an older deployment, report it from Settings before assuming the funds moved.",
     )
   }
   const hash = await (deps.run ?? runSipaRecovery)({
@@ -277,7 +261,7 @@ export async function recoverDeposit(
 ): Promise<Hex> {
   const config = getConfig()
   if (record.l1ChainId !== config.l1ChainId)
-    throw new Error("Switch to the deposit’s original chain before recovery")
+    throw new Error("Switch to the deposit's original chain before recovery")
   const publicClient = l1PublicClient(config)
   const tuple = await getOxideTuple(config)
   const token = requireTupleField(tuple, "token") as Address
@@ -322,7 +306,7 @@ export async function recoverDeposit(
       bootstrap.address,
     )
     if (predicted.toLowerCase() !== record.origin.recoveryAccount.toLowerCase())
-      throw new Error("Wallet keys do not match this deposit’s recovery account")
+      throw new Error("Wallet keys do not match this deposit's recovery account")
     const code = await reader.getCode(predicted)
     if (!code || code === "0x")
       accountInitCode = encodeAccountInitCode(record.origin.accountFactory, bootstrap.address)

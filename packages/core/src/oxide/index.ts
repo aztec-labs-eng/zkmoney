@@ -1,9 +1,9 @@
-// Pure validation + extraction for oxide's hosted deployment-env manifest (schema v4: one
-// self-contained `Deployment` entry per portal). Lives in the leaf package so every consumer
-// shares ONE canonical validator with zero `@aztec/*` runtime weight:
+// Dependency-free validation, extraction and acquisition for oxide's hosted deployment-env
+// manifest (schema v4: one self-contained `Deployment` entry per portal). Lives in the leaf
+// package so every consumer shares one canonical path with zero `@aztec/*` runtime weight:
 //   - `@obsidion/contracts` OxideEnvRegistryClient (the runtime tuple client)
-//   - front-core's loadOxideManifestTuple (wallet-side fetch seam)
-//   - account-service's own loader (backend-side; cannot take front-core's weight)
+//   - front-core's compatibility export (wallet-side fetch seam)
+//   - account-service's loader (backend-side; cannot take front-core's weight)
 //
 // The pinned entry carries the ATOMIC attestation triple `enclaveUrl` ↔ `portal` ↔ `pcr0`
 // (the enclave is verified against the on-chain portal binding), so consumers never mix that
@@ -11,7 +11,7 @@
 // deployment a user may still hold funds on AND supplies the enclave the migration burn is
 // co-signed against.
 
-import { Network } from "../constants/index.js"
+import { MAINNET_ENS_DOMAIN, MAINNET_ENTRY_POINT, Network } from "../constants/index.js"
 import type { OxideEnvProfile, OxideEnvTuple } from "../types/index.js"
 
 // L1 (EVM) addresses are 20 bytes; L2 (Aztec field) addresses are 32 bytes.
@@ -276,6 +276,7 @@ export function parseDeployment(entry: Record<string, unknown>): {
     frozenDepositRefundVkSha256: optionalString(entry.frozenDepositRefundVkSha256),
     swapEscrowFactory: optionalString(entry.swapEscrowFactory),
     operationExecutor: optionalString(entry.operationExecutor),
+    fpcFunder: optionalString(entry.fpcFunder),
     fpcBeneficiary: optionalString(entry.fpcBeneficiary),
     fpcBeneficiarySalt: optionalString(entry.fpcBeneficiarySalt),
   }
@@ -311,4 +312,33 @@ export function extractPinnedOxideEnvTuple(
   const parsed = parseDeployment(selectDeployment(manifest, { portal: profile.portal }))
   if (opts) assertProdOxideTuple(parsed.tuple, opts)
   return parsed
+}
+
+export interface LoadOxideManifestOpts {
+  /** The pinned manifest URL to fetch. */
+  manifestUrl: string
+  portal: string
+  /** MAINNET applies the prod-schema gate + entryPoint/ensDomain overlay; other networks bare-extract. */
+  network: Network
+  /** Required on MAINNET: the manifest gitSha must match (fatal on mismatch). */
+  expectedGitSha?: string
+  /** Injectable fetch implementation; defaults to global fetch. */
+  fetchImpl?: typeof fetch
+}
+
+/** Fetch and validate a pinned Oxide manifest into the tuple every direct consumer shares. */
+export async function loadOxideManifestTuple(opts: LoadOxideManifestOpts): Promise<OxideEnvTuple> {
+  const response = await (opts.fetchImpl ?? fetch)(opts.manifestUrl)
+  if (!response.ok) {
+    throw new Error(`oxide manifest HTTP ${response.status} (${opts.manifestUrl})`)
+  }
+  const { tuple } = extractPinnedOxideEnvTuple(await response.json(), opts, pinnedEntryPolicy(opts))
+  if (opts.network === Network.MAINNET) {
+    return Object.freeze({
+      ...tuple,
+      entryPoint: MAINNET_ENTRY_POINT,
+      ensDomain: MAINNET_ENS_DOMAIN,
+    })
+  }
+  return tuple
 }

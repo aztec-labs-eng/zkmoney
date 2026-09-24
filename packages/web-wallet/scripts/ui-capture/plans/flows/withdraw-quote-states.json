@@ -129,7 +129,7 @@
     {
       "action": "click",
       "role": "button",
-      "name": "Withdraw money",
+      "name": "Withdraw funds",
       "exact": true
     },
     {
@@ -140,7 +140,7 @@
     {
       "action": "reachable",
       "role": "button",
-      "name": "Confirm Withdrawal",
+      "name": "Confirm withdrawal",
       "exact": true
     },
     {

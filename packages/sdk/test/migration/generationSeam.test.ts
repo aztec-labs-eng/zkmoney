@@ -12,8 +12,7 @@ import { MigrationService } from "../../src/services/MigrationService.js"
 /**
  * MigrationService.exitFrozenGeneration drives a frozen generation entirely
  * through the GenerationStack DTO seam — no Aztec types cross, no exit context
- * needed, no L1 submission. Pure unit test; the live E2E goes through the
- * dual-rollup harness.
+ * needed, no L1 submission. Pure unit test.
  */
 
 const REQUEST = { protocolVersion: 4, type: "exit-request" } as ExitBundleRequest

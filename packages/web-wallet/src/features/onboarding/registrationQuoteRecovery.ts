@@ -519,7 +519,7 @@ export async function assertRegistrationRefunded(
     throw new Error("Recover the original deposit before requesting a new address.")
   }
   const client = l1PublicClient(config)
-  // A receipt the chain no longer serves (a refund reorganised away) counts for nothing; the
+  // A receipt the chain no longer serves (a refund reorganized away) counts for nothing; the
   // others still do.
   const [receipts, balance] = await Promise.all([
     Promise.allSettled(hashes.map((hash) => client.getTransactionReceipt({ hash }))),

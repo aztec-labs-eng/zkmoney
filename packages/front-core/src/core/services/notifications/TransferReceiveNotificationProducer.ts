@@ -67,9 +67,17 @@ function isAddress(value: string | undefined | null): boolean {
 export function displayReceiveFrom(tx: TokenTransaction): string {
   if (isZeroAddress(tx.from) || isZeroAddress(tx.senderL2Address)) return "Faucet"
   const from = tx.from
-  if (from && !isAddress(from)) return from
+  // Only an L1 address passes `isAddress`; an Aztec address is hex too and must not read as a tag.
+  if (from && !isAddress(from) && !HEX.test(from)) return from
   const addr = tx.senderL2Address ?? from
   return addr ? truncateMiddle(addr, 15) : "Unknown"
+}
+
+const HEX = /^0x[0-9a-fA-F]+$/
+
+/** "$5" or "$2.50": the wallet quotes every figure in dollars. */
+export function dollars(amount: number): string {
+  return `$${Number.isInteger(amount) ? amount : amount.toFixed(2)}`
 }
 
 export function isReceiveTransaction(tx: Transaction): tx is TokenTransaction {
@@ -87,7 +95,7 @@ function notificationInputForReceive(tx: TokenTransaction): CreateAppNotificatio
     domain: "transfer",
     sourceId: tx.txHash.toLowerCase(),
     title: "Transfer received",
-    description: `+${tx.token.amount} ${tx.token.symbol} from ${displayReceiveFrom(tx)}`,
+    description: `+${dollars(tx.token.amount)} from ${displayReceiveFrom(tx)}`,
     timestampMs: tx.timestamp,
     systemIcon: "arrow.down.left",
     severity: "success",

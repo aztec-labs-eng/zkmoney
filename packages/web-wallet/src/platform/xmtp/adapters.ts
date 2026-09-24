@@ -18,7 +18,7 @@ import {
 import { verifyTag } from "../../features/contacts/registryResolution"
 
 /**
- * Contact lookup + auto-add for transfer attribution. `registerL2` mirrors mobile: a first-time
+ * Contact lookup + auto-add for transfer attribution. `registerL2`: a first-time
  * verified sender (tag registry-resolved and proven against the on-chain event) is added to the
  * contact book via the idempotent `addOrMergeContact` — an existing colliding row wins unchanged,
  * EXCEPT a `pending-handshake` row, which that method replaces outright. This path skips those, so

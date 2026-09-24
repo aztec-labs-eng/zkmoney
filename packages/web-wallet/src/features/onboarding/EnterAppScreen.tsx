@@ -23,6 +23,11 @@ import { peekAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { checkAdmission, type AdmissionCheck } from "../identity/admission"
+import {
+  campaignSignInState,
+  campaignSignedInUrl,
+  campaignSignedOutUrl,
+} from "../identity/campaignReturn"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
 import {
@@ -54,6 +59,7 @@ import {
 } from "../../platform/auth/WebPasskeyIdentityMap"
 import { resolveTagViaRegistry } from "../contacts/registryResolution"
 import { peekClaimStash } from "../paylink/claimStash"
+import { hasConnectStash } from "../contacts/connectReceive"
 import {
   BY_TAG_FAILURE_CODES,
   diagnoseMiss,
@@ -82,7 +88,7 @@ type Found = {
   tag: string
   candidate: PasskeyCredentialCandidate
   l2Address: string
-  /** The L1 read found more keys than the one pinned (a remembered account carries none). */
+  /** The L1 read found more keys than the one pinned; unset on a remembered account, which had no read. */
   moreKeys?: boolean
 }
 
@@ -95,6 +101,8 @@ type Entry = {
   action: "enter" | "enter:by-tag"
   /** The tag's account, on the pinned path only. */
   l2Address?: string
+  /** The L1 read found keys beyond the one pinned, on the pinned path only; unset when there was no read. */
+  moreKeys?: boolean
 }
 
 /** The campaign's answer for a nameless account, once the caller's operation is still running. */
@@ -171,7 +179,7 @@ function missDiagnosisCard(diagnosis: MissDiagnosis, tag: string): Refusal | und
 type Reserved = { nameHashes: Hex[]; ensDomain: string; tag: string }
 
 /** The refusal row (by error name) each reading of a pinned `unknown` shows. */
-const DIAGNOSIS_ROWS: Record<UnknownDiagnosis, string> = {
+const DIAGNOSIS_ROWS: Record<Exclude<UnknownDiagnosis, "LOCAL_COPY_WRONG_KEY">, string> = {
   REGISTRY_UNANCHORED,
   PASSKEY_KEY_MISMATCH,
 }
@@ -193,7 +201,7 @@ function walletPath(raw: string | undefined): string | undefined {
   if (!raw?.startsWith("/")) return undefined
   try {
     const url = new URL(raw, location.origin)
-    // A normalised path can still start `//` (via `..` or `%2e`), which a later navigation would
+    // A normalized path can still start `//` (via `..` or `%2e`), which a later navigation would
     // read as protocol-relative.
     if (url.origin !== location.origin || url.pathname.startsWith("//")) return undefined
     return `${url.pathname}${url.search}${url.hash}`
@@ -232,6 +240,9 @@ export function EnterAppScreen() {
   const handle = normalizeTag(params.get("handle") ?? "") ?? ""
   // `strict=1`: a by-tag entry reloaded after switching accounts; only the URL's tag names the claim.
   const strict = params.get("strict") === "1"
+  // `?campaign=<state>`: the campaign opened this sign-in. A nameless account goes back there
+  // signed in, where its reservation lives; a named one enters the wallet as ever.
+  const campaignState = campaignSignInState(params)
   // `?choose=1`: the user asked for a different passkey, so no cached key answers and Show passkeys
   // leads the screen; `avoid` names a credential whose row the screen hides (it just failed).
   const chooser = params.get("choose") === "1"
@@ -242,6 +253,7 @@ export function EnterAppScreen() {
   // A stashed paylink is why most visitors reach this screen. Say so, so the passkey prompt reads
   // as the step between them and the money rather than an unexplained interruption.
   const [claimPending] = useState(() => !!peekClaimStash())
+  const [connectPending] = useState(() => hasConnectStash())
   const [error, setError] = useState<string>()
   // `name` is the error's stable name (`"error"` for anything the policy did not raise).
   const [refusal, setRefusal] = useState<Refusal>()
@@ -618,14 +630,24 @@ export function EnterAppScreen() {
           setRefusal({ name: STORED_ADDRESS_MISMATCH, message: "", verdict: result.verdict })
           return
         }
-        const diagnosis = diagnoseUnknown(result, entry.l2Address)
+        // A sole key is proven only by a read that found one; an entry with no read proves nothing.
+        const diagnosis = diagnoseUnknown(result, entry.l2Address, {
+          laptop: currentDevicePosture() === "laptop",
+          moreKeys: entry.moreKeys !== false,
+        })
         failByTag(diagnosis)
+        // This computer's copy of the account's one key answered with the wrong value: the same card
+        // as a record mismatch, whose way on is another device.
+        if (diagnosis === "LOCAL_COPY_WRONG_KEY") {
+          setRefusal({ name: STORED_ADDRESS_MISMATCH, message: "", verdict: "wrong-key" })
+          return
+        }
         setRefusal({
           name: DIAGNOSIS_ROWS[diagnosis],
           message:
             diagnosis === "REGISTRY_UNANCHORED"
               ? `Your passkey reproduces @${entry.tag}'s account, but its record couldn't be confirmed. Try again.`
-              : `This passkey's key doesn't reproduce @${entry.tag}'s account. Go back and check the tag, or choose Show passkeys to use the passkey you registered with.`,
+              : `This passkey's key doesn't reproduce @${entry.tag}'s account. Go back and check the tag, or choose Show passkeys and pick your phone (scan the QR code with it) or your security key in the browser's prompt.`,
         })
         return
       }
@@ -639,10 +661,21 @@ export function EnterAppScreen() {
       setReserved(undefined)
       setConfirming(true)
     } else {
+      // The campaign asked for this sign-in: its reservation screens are the way on for a nameless
+      // account, and only its origin can open the session they need, so the proof goes back with
+      // the user. A build with no campaign settles the account here as ever.
+      if (campaignState) {
+        const back = await campaignSignedInUrl(result.bootstrap, campaignState)
+        if (!live()) return
+        if (back) {
+          window.location.assign(back)
+          return
+        }
+      }
       // A recovered account with no name has nothing to open — every route that moves money sits
       // behind a registered name — so the way on is always the signup. The waitlist is asked to
       // decide which of these is true, not whether to admit anyone, which is also why nothing
-      // here reads which probe recognised the key.
+      // here reads which probe recognized the key.
       const check = await checkAdmission(
         result.bootstrap,
         result.account.getAddress().toString(),
@@ -813,6 +846,7 @@ export function EnterAppScreen() {
           tag: target.tag,
           action: "enter:by-tag",
           l2Address: target.l2Address,
+          moreKeys: target.moreKeys,
         })
       },
       "enter:by-tag",
@@ -913,7 +947,15 @@ export function EnterAppScreen() {
     abortOp()
     cancelGate()
     dropResolve()
-    toClaim()
+    // A visitor who came from a link goes back to it; otherwise back where the sign-in was opened
+    // from, signed out of the campaign too: a cancelled sign-in that leaves the campaign's own
+    // session standing is what strands people half in.
+    const stashed = peekClaimStash()
+    const leaving = campaignSignedOutUrl()
+    if (stashed) navigate(`/link#${stashed}`, { replace: true })
+    else if (next) navigate(next, { replace: true })
+    else if (leaving) window.location.assign(leaving)
+    else toClaim()
   }
   // The same for a committed account whose signup may hold a tag, where the signup picks it back up.
   const continueSignup = () => {
@@ -1061,6 +1103,11 @@ export function EnterAppScreen() {
             <IosFloorNotice />
             {claimPending && (
               <p className="ww-paylink-summary__caption">Your payment is waiting to be claimed.</p>
+            )}
+            {connectPending && (
+              <p className="ww-paylink-summary__caption">
+                Once you're in, you can add the contact someone shared with you.
+              </p>
             )}
             <OnboardingSpinnerBody
               label="Signing in with passkey..."

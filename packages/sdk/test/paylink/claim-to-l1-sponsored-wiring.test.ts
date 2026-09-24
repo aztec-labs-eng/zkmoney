@@ -81,7 +81,7 @@ vi.mock("../../src/services/sponsoredTeeOperation.js", () => ({
 }))
 
 vi.mock("../../src/feePaymentMethod/sponsoredCall.js", () => ({
-  computeIntentsOnlySignatureHash: vi.fn(async () => Fr.ZERO),
+  computeIntentsOnlyAuthWitHash: vi.fn(async () => Fr.ZERO),
 }))
 
 vi.mock("@aztec/aztec.js/authorization", () => ({

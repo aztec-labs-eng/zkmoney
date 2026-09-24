@@ -46,7 +46,9 @@ terraform init \
   terraform validate || exit 1
 
 status=0
-terraform plan -input=false -lock-timeout=120s -no-color -var "environment=${ENV}" -out=tfplan 2>&1 |
+# PR plans are advisory and never applied; the deploy path replans with locking. Avoid taking a
+# remote lock here because superseded CI runs are cancellable and can strand an S3 lock file.
+terraform plan -input=false -lock=false -no-color -var "environment=${ENV}" -out=tfplan 2>&1 |
   tee plan_output.txt || status=$?
 
 outcome=success

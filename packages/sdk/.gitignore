@@ -7,5 +7,4 @@ tsconfig.tsbuildinfo
 codegenCache.json
 pxe-*
 .bak
-circuits/app_attest_chain/target
 test-results/

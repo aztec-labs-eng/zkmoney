@@ -1,3 +1,4 @@
+import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { execSync } from "node:child_process"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -13,6 +14,7 @@ import {
   type Hex,
 } from "viem"
 import { mineBlocks } from "../support/chain"
+import { dismissWithdrawDisclaimer } from "../support/wallet"
 import { addVirtualAuthenticator, forwardBrowserProblems } from "../support/browser"
 import { L1_RPC, pinnedDeployment } from "../support/l1"
 import { onboard } from "../support/onboarding"
@@ -40,7 +42,8 @@ const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../b
 // like the one in `withdraw.spec.ts` first.
 const WITHDRAW_AMOUNT = "10"
 // The second deterministic Anvil account is a valid, distinct L1 withdrawal recipient.
-const RECIPIENT = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+const RECIPIENT = (process.env.E2E_L1_RECIPIENT ??
+  "0x70997970C51812dc3A010C7d01b50e0d17dc79C8") as Address
 
 const SWAP_ESCROW_FACTORY_ABI = parseAbi([
   "function IMPLEMENTATION() view returns (address)",
@@ -87,10 +90,11 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
     l1.readContract({ address: usdc, abi: erc20Abi, functionName: "balanceOf", args: [RECIPIENT] })
   const usdcBefore = await usdcBalance()
 
-  const handle = `ws${Date.now().toString(36)}`
+  const handle = suiteHandle("ws")
   await onboard(page, handle, FLOW_TIMEOUT)
 
   await page.getByRole("navigation").getByRole("button", { name: "Withdraw" }).click()
+  await dismissWithdrawDisclaimer(page)
   await page.getByPlaceholder("Enter or paste address").fill(RECIPIENT)
   await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled({ timeout: 30_000 })
 
@@ -117,14 +121,14 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   // The registration change is credited by note discovery after onboarding settles, so the
   // overspend gate can still be up when the amount goes in; under --no-ticker (CI) the credit only
   // ripens with mined L2 blocks, so drive between checks.
-  const withdrawMoney = amountDialog.getByRole("button", { name: "Withdraw money" })
+  const withdrawMoney = amountDialog.getByRole("button", { name: "Withdraw funds" })
   for (let i = 0; i < 12 && !(await withdrawMoney.isEnabled()); i++) {
     await mineBlocks(2)
     await page.waitForTimeout(30_000)
   }
   await expect(withdrawMoney).toBeEnabled({ timeout: 60_000 })
   await withdrawMoney.click()
-  const confirm = amountDialog.getByRole("button", { name: "Confirm Withdrawal" })
+  const confirm = amountDialog.getByRole("button", { name: "Confirm withdrawal" })
   await expect(confirm).toBeEnabled({ timeout: 180_000 })
   await confirm.click()
 

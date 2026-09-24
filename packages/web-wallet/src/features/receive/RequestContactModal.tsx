@@ -96,7 +96,7 @@ export function RequestContactModal({
               onChange={setNote}
             />
             <PrimaryGradientButton
-              title="Request money"
+              title="Request funds"
               isDisabled={parsedAmount === null}
               onClick={() => setStep("review")}
             />

@@ -8,13 +8,11 @@ How to exercise a wallet feature against the local sandbox — a real Anvil L1, 
 
 Swap-on-withdraw is the worked example in §6 because it touches every layer at once (browser PXE → L2 burn → portal → L1 escrow → Uniswap). Any other feature reuses §1–§5 and swaps in its own §6.
 
-The mobile equivalent of this stack is [`mobile/sandbox.md`](mobile/sandbox.md), which also documents the ports, services and manifest structure the two share.
-
 ## 1. Prerequisites
 
 ### Email paylink withdrawals
 
-Run `CLAIMFPC_GAS_REPORT=1 pnpm test test/fpc/claimFpcPaylinkExit.test.ts` from `packages/sdk` to exercise direct/email voucher creation, account-free email cash-out and registered email withdrawal. Both email burns are finalized through the production finalization builder and real Pool, with exact recipient ERC20 balance deltas asserted. The gas recorder updates the measured table from actual sponsored sends. Run `pnpm test test/paylink/email/l1-claim.test.ts` separately: its recipient PXE enables real proving and tests a genuine proof for address A against destination B through a low-level interaction that bypasses the SDK guard.
+Run `CLAIMFPC_GAS_REPORT=1 pnpm test:sandbox test/fpc/claimFpcPaylinkExit.sandbox.test.ts` from `packages/sdk` to exercise direct/email voucher creation, account-free email cash-out and registered email withdrawal. Both email burns are finalized through the production finalization builder and real Pool, with exact recipient ERC20 balance deltas asserted. The gas recorder updates the measured table from actual sponsored sends. Run `pnpm test:sandbox test/paylink/email/l1-claim.sandbox.test.ts` separately: its recipient PXE enables real proving and tests a genuine proof for address A against destination B through a low-level interaction that bypasses the SDK guard.
 
 For the browser smoke, use a permitted Google account and a client ID accepted by the link's bound registry. Create a vouchered email link, open it in a browser without a zk.money account, enter an Ethereum address, verify with Google and confirm. Observe the withdrawal reach `done` and compare the recipient's ERC20 balance before/after: the delta must equal escrow amount minus tips. Repeat with a signed-in recipient and an unvouchered email link. A mocked OAuth result, successful unit test or L2 burn log alone does not establish Ethereum delivery.
 
@@ -56,6 +54,7 @@ What comes up:
 | 5079 | resolver redis | the gateway's rate limiter; no redis, no resolves |
 | 5071 | mock TEE enclave | TEE-signed sends, withdrawal finalization |
 | 5090 | zkmoney-api | analytics ingest |
+| 5097 | sanctions fixture | a one-address OFAC SDN list the relayer and resolver screen against instead of downloading the real 29MB one; set `OXIDE_RELAYER_SDN_URL` / `OXIDE_RESOLVER_SDN_URL` to override |
 | — | oxide-relayer | SIPA sweeps, withdrawal finalization, L1-operation broadcast |
 
 ## 2b. Testing a branch: rebuild before you bring the stack up
@@ -212,6 +211,8 @@ pnpm sandbox:down --wipe     # drops the manifest, generated .env.sandbox files,
                              # resolver data, postgres volumes and logs
 ```
 
+Teardown exits non-zero when a sandbox port still has a listener, so a shared E2E run reports a stack it could not clean. The check polls for `SANDBOX_PORT_RELEASE_TIMEOUT` seconds (default 10) first, because a killed listener holds its port until the kernel reaps it.
+
 ## 8. Troubleshooting
 
 | Symptom | Cause | Fix |
@@ -227,5 +228,3 @@ pnpm sandbox:down --wipe     # drops the manifest, generated .env.sandbox files,
 | Onboarding reverts `AA23` | anvil without the P256 precompile at `0x100` | restart anvil with `--odyssey` (Foundry ≤1.3) or `--hardfork osaka` |
 | Services point at dead contracts after a chain restart | stale `sandbox.json` | `pnpm sandbox:down --wipe && pnpm sandbox:up` |
 | Registration deposit stuck "Waiting to be swept"; relayer logs `deposit_sweep_deferred` / `gas_estimate_failed` every 30s | the sweep reverts with `RegistrationController__TermsExpired()`: claim deadlines are signed against the chain clock, which the ticker warps ~7x wall speed, so the claim expires minutes after onboarding | the launcher now signs claims with a 24h window (`OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS`, ≈3.4h wall); on an older stack, restart it and re-onboard — an expired claim's SIPA cannot be swept |
-
-Sandbox caveat worth knowing before you chase a phantom bug: `aztec start --local-network` warps the chain clock about 72s per block, so a long-running block ticker drifts past UTC midnight within minutes and trips the App-Attest FPC's day-freshness check. `pnpm sandbox:up --no-ticker` avoids it for flows that mine their own blocks.

@@ -7,7 +7,6 @@ import {
   ObsidionAlphaTestWallet,
   Network,
   type IPendingTxStore,
-  type MasterKeyProvider,
 } from "@obsidion/sdk"
 import { l1ChainIdForNetwork } from "@obsidion/core/constants"
 import {
@@ -45,7 +44,7 @@ interface CommonInitializePXEOptions {
 /**
  * Adopt a pre-built wallet instead of constructing one here; its node came with it. The generation
  * seam: when the canonical generation's `stack` is "v4", the platform layer builds the wallet from
- * the v4-origin sdk create path (sdk-mobile-v4, whose @aztec/* resolve to 4.3.0) and hands it in —
+ * the v4-origin sdk create path (whose @aztec/* resolve to 4.3.0) and hands it in —
  * this module's own runtime imports are the current (5.0.1) stack and must not touch a v4 node.
  */
 interface AdoptWalletOptions extends CommonInitializePXEOptions {
@@ -56,7 +55,6 @@ interface AdoptWalletOptions extends CommonInitializePXEOptions {
   store?: never
   simulator?: never
   pendingTxStore?: never
-  masterKeyProvider?: never
 }
 
 /** Build the wallet here, over the node the caller owns. */
@@ -68,15 +66,10 @@ interface BuildWalletOptions extends CommonInitializePXEOptions {
   store?: AztecAsyncKVStore
   simulator?: CircuitSimulator
   /**
-   * Encrypted persistent `PendingTxStore`, constructed in mobile boot. Unset leaves the wallet on
+   * Encrypted persistent `PendingTxStore`, constructed by the platform. Unset leaves the wallet on
    * its `InMemoryPendingTxStore` default.
    */
   pendingTxStore?: IPendingTxStore
-  /**
-   * Required by `wallet.proveCancel`. Mobile wires a `MobileAlphaAuthService`-backed provider;
-   * tests and non-mobile leave it unset.
-   */
-  masterKeyProvider?: MasterKeyProvider
 }
 
 interface AztecContextProps {
@@ -135,7 +128,6 @@ export const AztecProvider = ({
     const customStore = opts.store
     const customSimulator = opts.simulator
     const customPendingTxStore = opts.pendingTxStore
-    const customMasterKeyProvider = opts.masterKeyProvider
     // if (pxe) return // Already initialized
 
     if (obsidionWallet) return // Already initialized
@@ -148,7 +140,7 @@ export const AztecProvider = ({
     // const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
     // const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
 
-    // Prod = not the local sandbox (testnet AND mainnet enable the native prover
+    // Prod = not the local sandbox (testnet AND mainnet enable the prover
     // and the production tx timeout). Per-network `l1ChainId` comes from
     // `l1ChainIdForNetwork` below rather than off this flag.
     const isProd = network.type !== Network.SANDBOX
@@ -181,15 +173,13 @@ export const AztecProvider = ({
       {
         // Create browser-compatible PXE using client/lazy (imported at top).
         // An explicit override wins (the web wallet proves for real against
-        // sandbox); otherwise enable proving for prod or whenever a native prover
-        // is injected (mobile), so sandbox boots exercise the native chonk prover
-        // instead of submitting an empty proof.
+        // sandbox); otherwise enable proving for prod or whenever a prover is
+        // injected, so sandbox boots exercise it instead of submitting an empty proof.
         const proverEnabled = opts.proverEnabled ?? (isProd || !!customProver)
 
         const pxeConfig = Object.assign(getPXEConfig(), {
           proverEnabled,
-          // wallet-mobile injects a native prover/store/simulator through initializePXE,
-          // so enable proveTx perf logs for that runtime only.
+          // proveTx perf logs only when a prover/store/simulator is injected.
           proveTxPerfLogs: !!customProver || !!customStore || !!customSimulator,
           // Store keyed by generation×network — each generation runs its own
           // PXE store. Boot uses the manifest's canonical version; detection
@@ -198,15 +188,9 @@ export const AztecProvider = ({
           l1ChainId: l1ChainIdForNetwork(network.type),
         })
 
-        // Enable loggers to see detailed timing information
-        // For mobile:
-        // - customProver should be BBRNPrivateKernelProver from @obsidion/aztec-react-native-prover
-        // - customStore should be OPSqliteKVStore from @obsidion/aztec-sqlite-store
         const WalletClass = isTestAccount ? ObsidionAlphaTestWallet : ObsidionWallet
-        // C1 + C2 (cancel-tx review): forward the persistent pendingTxStore
-        // and the masterKeyProvider (when supplied) into the wallet so
-        // `sendTx` writes records into the same store the
-        // `TxLifecycleService` reads, and `proveCancel` can derive ovsk / tsk.
+        // Forward the persistent pendingTxStore into the wallet so `sendTx`
+        // writes records into the same store the `TxLifecycleService` reads.
         const obsidionWallet = await WalletClass.create(
           node,
           pxeConfig,
@@ -220,10 +204,7 @@ export const AztecProvider = ({
             store: customStore,
             simulator: customSimulator,
           },
-          {
-            pendingTxStore: customPendingTxStore,
-            masterKeyProvider: customMasterKeyProvider,
-          },
+          { pendingTxStore: customPendingTxStore },
         )
         newPxe = obsidionWallet.pxe
         setObsidionWallet(obsidionWallet)

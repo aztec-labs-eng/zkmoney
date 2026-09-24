@@ -2,7 +2,7 @@
  * Shared helpers for tests that claim PaylinkEmail via a pre-generated zkJWT
  * proof. Each helper pulls straight from test/fixtures/zkjwt/fixture.json and
  * centralizes the Fr conversions + registry registration so call sites stay
- * short and identical across happy-path-zk / failures / fpc-benchmark.
+ * short and identical across happy-path-zk / failures.
  */
 
 import { readFileSync } from "fs"

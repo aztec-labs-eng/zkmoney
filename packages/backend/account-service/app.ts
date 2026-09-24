@@ -34,6 +34,8 @@ import {
 import { BootstrapKeyCredential } from "./src/gating/bootstrapKeyCredential.js"
 import { PgClaimStore } from "./src/stores/PgClaimStore.js"
 import { PgNamePolicyStore } from "./src/stores/PgNamePolicyStore.js"
+import { PgGoldenTicketStore } from "./src/stores/PgGoldenTicketStore.js"
+import { aztecNodeChain } from "./src/goldenTicket/verifier.js"
 import { IdentityHasher, INSECURE_TEST_PEPPER } from "./src/stores/identityHash.js"
 import { OperatorSigner } from "./src/signers/OperatorSigner.js"
 import { DomainService } from "./src/services/domain/domain_service.js"
@@ -41,7 +43,7 @@ import { domainConfigFrom } from "./src/services/domain/config.js"
 import { createDomainRouter } from "./src/services/domain/router.js"
 import { createLimiters } from "./src/gating/rateLimiting.js"
 
-import { createL1PublicClient } from "./src/clients.js"
+import { createL1PublicClient, createTermsConsumedReader } from "./src/clients.js"
 import { freezeGate } from "./src/gating/freeze.js"
 
 dotenv.config({ path: [".env", "../.env"] })
@@ -56,6 +58,7 @@ const ACCOUNT_ROUTES = new Set([
   "/domain/sign",
   "/domain/reservation",
   "/domain/entitlements",
+  "/domain/golden-ticket",
 ])
 
 function safeAccountRoute(path: string): string {
@@ -72,11 +75,7 @@ function safeAccountRoute(path: string): string {
  * filters match on `$.event`.
  */
 export function createAccountServiceRequestLog(identityHasher: IdentityHasher) {
-  return function accountServiceRequestLog(
-    req: Request,
-    res: Response,
-    next: NextFunction,
-  ): void {
+  return function accountServiceRequestLog(req: Request, res: Response, next: NextFunction): void {
     if (!/^\/domain(\/|$)/i.test(req.path)) {
       next()
       return
@@ -172,6 +171,9 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   const limiters = createLimiters(rateLimitStore, config.IS_TEST_MODE, config.trustedProxyToken)
   const claimStore = new PgClaimStore(pool, identityHasher)
   const namePolicyStore = new PgNamePolicyStore(pool)
+  // Built whether or not tickets are accepted: a redeemed ticket keeps binding its holder's
+  // reduced grant after the route is unmounted.
+  const goldenTicketStore = new PgGoldenTicketStore(pool)
 
   // The sole credential this tier accepts: a bootstrap-key signature over the request preimage.
   const credentialVerifiers: CredentialVerifier[] = config.acceptedCredentials.map(
@@ -196,16 +198,34 @@ export async function createApp(config: AccountServiceConfig): Promise<{
     const chainNow = publicClient
       ? async () => Number((await publicClient.getBlock({ blockTag: "latest" })).timestamp)
       : undefined
+    // The terms ledger releases a lapsed reduced grant only once the controller shows its nonce
+    // unspent; without this read it keeps every lapsed grant charged.
+    const termsConsumed =
+      publicClient && config.registrationController
+        ? createTermsConsumedReader(publicClient, config.registrationController)
+        : undefined
     domainService = new DomainService(
       domainConfigFrom(config),
       signer,
       claimStore,
       namePolicyStore,
       chainNow,
+      goldenTicketStore,
+      termsConsumed,
     )
     app.use(
       "/domain",
-      createDomainRouter(domainService, gateDeps, limiters, config.entitlementsToken),
+      createDomainRouter(
+        domainService,
+        gateDeps,
+        limiters,
+        config.entitlementsToken,
+        config.goldenTicket && {
+          config: config.goldenTicket,
+          store: goldenTicketStore,
+          chain: aztecNodeChain(config.goldenTicket.nodeUrl, config.goldenTicket.nodeApiKey),
+        },
+      ),
     )
   }
 

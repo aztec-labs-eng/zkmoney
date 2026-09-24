@@ -83,6 +83,8 @@ export interface SponsoredTeeOperationArgs {
   railId: number
   policy: ClaimFpcPolicy
   user: AztecAddress
+  /** Owner of the intent capsule when the account authorizing the ops is not the paying `user`. */
+  intentsAccount?: AztecAddress
   tokenContract: Contract
   signer: TeeSigner
   operations: Operation[]
@@ -217,6 +219,7 @@ export async function buildSponsoredTeeOperation(
       railId: args.railId,
       policy: args.policy,
       user,
+      intentsAccount: args.intentsAccount,
       innerCalls,
       classWitnesses,
       intentHashes: args.intentHashes,

@@ -130,13 +130,21 @@ export async function onboard(
     .poll(async () => (await pendingRegistrationRecord(page))?.broadcast, { timeout: 180_000 })
     .toBe(true)
   await (opts?.fund ?? fundRegistrationDeposit)(depositAddress)
-  // The deposit covers the quote, so entry is instant — before the relayer's sweep.
-  await expect(page.getByTestId("all-set")).toBeVisible({ timeout: 180_000 })
-  // Onboarding carousel: two Next slides, then "Let's go!" opens the analytics consent
-  // prompt — the last gate before Home. Decline by default so other specs send nothing.
-  await page.getByRole("button", { name: /^Next/ }).click()
-  await page.getByRole("button", { name: /^Next/ }).click()
-  await page.getByRole("button", { name: /Let's go!/ }).click()
+  // The deposit covers the quote, so entry is instant — before the relayer's sweep. "All set!"
+  // is deliberately transient (1.4s), so synchronize on the durable carousel instead of racing
+  // that card. The carousel also advances on a timer; continue from whichever slide is current.
+  await expect(page.getByTestId(/^onboarding-slide-/)).toBeVisible({ timeout: 180_000 })
+  const letsGo = page.getByRole("button", { name: /Let's go!/ })
+  for (
+    let remainingSlides = 2;
+    remainingSlides > 0 && !(await letsGo.isVisible());
+    remainingSlides--
+  ) {
+    await page.getByRole("button", { name: /^Next/ }).click()
+  }
+  // "Let's go!" opens the analytics consent prompt — the last gate before Home. Decline by
+  // default so other specs send nothing.
+  await letsGo.click()
   await expect(page.getByRole("heading", { name: "Help improve zk.money" })).toBeVisible()
   await page
     .getByRole("button", {

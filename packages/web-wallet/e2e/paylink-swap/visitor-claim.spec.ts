@@ -1,3 +1,4 @@
+import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test } from "@playwright/test"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import type { Address } from "viem"
@@ -26,7 +27,7 @@ test("visitor with no account withdraws a direct paylink as USDC through the rel
   await addVirtualAuthenticator(context, page)
   await context.grantPermissions(["clipboard-read", "clipboard-write"])
   forwardBrowserProblems(page, "creator")
-  const handle = `pv${Date.now().toString(36)}`
+  const handle = suiteHandle("pv")
   const creatorAddress = await onboard(page, handle, FLOW_TIMEOUT)
   await fundWalletBalance(page, creatorAddress, 50n * 10n ** 18n)
   await page.getByRole("button", { name: "Create payment link" }).click()
@@ -35,7 +36,7 @@ test("visitor with no account withdraws a direct paylink as USDC through the rel
   await page.getByRole("button", { name: "Confirm", exact: true }).click()
   await expect(page.getByTestId("paylink-create")).toBeEnabled({ timeout: 180_000 })
   await page.getByTestId("paylink-create").click()
-  await raceErrorModal(page, "Additional information")
+  await raceErrorModal(page, "Date created")
   await page.getByRole("button", { name: "Copy paylink" }).click()
   const link = await page.evaluate(() => navigator.clipboard.readText())
   expect(link).toContain("/link#")
@@ -48,7 +49,7 @@ test("visitor with no account withdraws a direct paylink as USDC through the rel
     forwardBrowserProblems(visitor, "visitor")
     await visitor.goto(link)
     await visitor
-      .getByRole("button", { name: "Claim to an external wallet" })
+      .getByRole("button", { name: "Claim to an Ethereum wallet" })
       .click({ timeout: 120_000 })
     await visitor.getByPlaceholder("Paste an address").fill(payout)
     await visitor.getByRole("button", { name: "Token" }).click()

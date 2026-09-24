@@ -25,7 +25,6 @@ const NETWORKS: Record<ProfileNetwork, Network> = {
 const KNOWN: ReadonlySet<string> = new Set<string>([
   "oidcKeyRegistry",
   "sponsorFPC",
-  "obsidionFPC",
   "claimFpc",
   "obsidionAccountAlpha",
   "obsidionAccountAlphaTest",

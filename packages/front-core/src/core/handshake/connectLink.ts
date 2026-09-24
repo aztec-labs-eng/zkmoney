@@ -29,7 +29,7 @@ export function qrPayloadDisplayLabel(payload: string): string {
  *
  * Tag chars match `normalizeTag` upstream (alphanum + `_-`). The result
  * is lowercased for canonical lookup against `ContactStorage`. Returns
- * `null` for anything unrecognised so the caller can ignore foreign QR
+ * `null` for anything unrecognized so the caller can ignore foreign QR
  * codes without crashing.
  */
 export function parseUserTagFromQRPayload(payload: string): string | null {

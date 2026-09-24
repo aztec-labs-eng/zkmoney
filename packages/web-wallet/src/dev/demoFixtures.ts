@@ -250,8 +250,8 @@ export function demoContacts(): Contact[] {
     { name: "Bo", address: CONTACT_ADDRESSES[1]!, tag: "bo", verified: true },
     { name: "Cleo", address: CONTACT_ADDRESSES[2]!, tag: "cleo", verified: true },
     { name: "Dmitri", address: CONTACT_ADDRESSES[3]!, tag: "dmitri" },
-    // L1 wallets: a user-labelled one (the deposit funder, so its chat shows the deposits) and an
-    // unlabelled one that renders as its truncated address.
+    // L1 wallets: a user-labeled one (the deposit funder, so its chat shows the deposits) and an
+    // unlabeled one that renders as its truncated address.
     {
       name: "Rainbow",
       address: DEMO_L1_FUNDER,
@@ -755,8 +755,8 @@ export function demoRequests(now: number, networkId: string): PaymentRequest[] {
 
 /**
  * Every deposit row the feed can draw: credited, in flight, both exits on offer, a completed
- * recovery, and an unfunded address that must stay out of the feed. `failed` is absent because only
- * mobile ever writes it (a reverted funding tx).
+ * recovery, and an unfunded address that must stay out of the feed. `failed` (a reverted funding tx)
+ * is absent because the web wallet never writes it.
  */
 export function activityDeposits(now: number): SIPADepositRecord[] {
   return [

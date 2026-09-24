@@ -15,8 +15,8 @@ import type { PasskeyProvider } from "./passkeyTelemetryVocabulary.js"
 /**
  * Which passkey providers may create a wallet, and what to call the ones that may not.
  *
- * Only providers measured on the routes the wallet uses are admitted, the same set the mobile app
- * accepts, and every other reported id is refused at creation even when it returns key material:
+ * Only providers measured on the routes the wallet uses are admitted, and every other reported id
+ * is refused at creation even when it returns key material:
  * how an unmeasured provider derives that material is unknown, and a wallet bound to it may be one
  * no other browser can ever reproduce. A security key is checked against the key set and a phone
  * passkey against the managers, so a class and an id that contradict each other are refused too.
@@ -37,8 +37,7 @@ export const CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID = "01020304-0506-0708-0102-03
 
 /**
  * The providers a refusal might have to name, and the slug telemetry counts each under.
- * Best-effort: an id absent here yields generic copy rather than an invented name. The mobile app
- * keeps its own copy of the names until the two are merged.
+ * Best-effort: an id absent here yields generic copy rather than an invented name.
  */
 const PROVIDERS: Readonly<Record<string, { name: string; slug: PasskeyProvider }>> = {
   "adce0002-35bc-c60a-648b-0b25f1f05503": { name: "Chrome", slug: "chrome_profile" },

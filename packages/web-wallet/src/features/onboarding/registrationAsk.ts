@@ -201,3 +201,72 @@ export function registrationQuote(
   }
   return { total, fee: schedule.fee, floor }
 }
+
+/**
+ * What funds one registration. An external deposit at its kind's ask, or the paylink whose golden
+ * ticket bought it. Read before any price is quoted: a ticket has a burn, not an ask, and a reduced
+ * flag alone cannot tell the two apart.
+ */
+export type RegistrationOffer =
+  | { kind: RegistrationKind; funding: "external_deposit" }
+  | {
+      kind: "golden_ticket"
+      funding: "paylink"
+      /** The link, secret-free, as `linkIdentity` names it. */
+      paylinkId: string
+      /** The last re-sign quoted terms the link cannot pay; nothing claims it until renewed. */
+      blocked: boolean
+    }
+
+/** The stored terms' funding. The ticket binding outranks the reduced flag. */
+export function registrationOffer(
+  terms:
+    | {
+        fee?: string
+        minDeposit?: string
+        feeWaived?: boolean
+        paylinkFunded?: boolean
+        paylinkId?: string
+        paylinkBlocked?: boolean
+      }
+    | null
+    | undefined,
+): RegistrationOffer {
+  if (terms?.paylinkFunded === true && terms.paylinkId) {
+    return {
+      kind: "golden_ticket",
+      funding: "paylink",
+      paylinkId: terms.paylinkId,
+      blocked: terms.paylinkBlocked === true,
+    }
+  }
+  const waived = !termsUnpriced(terms) && terms?.feeWaived === true
+  return { kind: registrationKind(waived), funding: "external_deposit" }
+}
+
+/**
+ * Wire terms a paylink can pay for: the signer marked them a ticket and they price a sweep. A zero
+ * fee never sweeps, and a reduced flag alone is an earned tag, not a ticket.
+ */
+export function wireTermsFundTicket(
+  terms:
+    | { fee?: string; minDeposit?: string; reduced?: boolean; ticket?: boolean }
+    | null
+    | undefined,
+): boolean {
+  if (terms?.ticket !== true || terms.fee === undefined) return false
+  return !termsUnpriced(terms) && BigInt(terms.fee) > 0n
+}
+
+/**
+ * What a ticket's signed fee charges for the tag itself: the part above the live sweep fee.
+ * Waived means exactly the sweep fee. Undefined until that fee is read, so an unread figure is
+ * never shown as free.
+ */
+export function ticketTagCharge(
+  schedule: RegistrationSchedule,
+  sweepFee: bigint | undefined,
+): bigint | undefined {
+  if (sweepFee === undefined) return undefined
+  return schedule.fee > sweepFee ? schedule.fee - sweepFee : 0n
+}

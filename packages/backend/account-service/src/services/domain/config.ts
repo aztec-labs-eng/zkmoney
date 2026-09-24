@@ -21,7 +21,10 @@ export interface DomainConfig {
   /** Earned-tag schedule: the relayer fee plus a positive opening balance, for entitled subjects. */
   earnedFee: bigint
   earnedMin: bigint
-  /** Total earned-tag grants ever issued ("first Y names free", env ACCOUNT_FREE_WAIVER_MAX). 0 disables the earned schedule. */
+  /** What a golden ticket buys out of the same cap: the relayer fee and, by default, no opening minimum. */
+  ticketFee: bigint
+  ticketMin: bigint
+  /** Total reduced-schedule grants ever issued, earned tags and tickets together ("first Y names free", env ACCOUNT_FREE_WAIVER_MAX). 0 disables both. */
   earnedTagMax: number
 }
 
@@ -40,6 +43,8 @@ export function domainConfigFrom(config: AccountServiceConfig): DomainConfig {
     registrationSweepFee: config.registrationSweepFee,
     earnedFee: config.earnedFee,
     earnedMin: config.earnedMin,
+    ticketFee: config.ticketFee,
+    ticketMin: config.ticketMin,
     earnedTagMax: config.earnedTagMax,
   }
 }

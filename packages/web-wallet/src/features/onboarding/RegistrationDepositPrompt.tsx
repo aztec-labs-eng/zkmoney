@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useState, useSyncExternalStore } from "react"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import type { Address } from "viem"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
@@ -12,6 +12,7 @@ import { awaitingDepositKey, awaitingDepositRecord } from "./SecureNameNoticeCar
 import { registrationRecoveryNeeded, useRegistrationRefunded } from "./registrationQuoteRecovery"
 import {
   depositChainLabel,
+  loadRegistrationTerms,
   quotedRegistrationKind,
   registrationKind,
   registrationQuote,
@@ -26,6 +27,10 @@ import {
 } from "./registrationTerms"
 import { REGISTRATIONS_PAUSED_NOTICE } from "./onboardingErrorCopy"
 import { useDepositWatch } from "./useDepositWatch"
+import { openClaimPrompt } from "../paylink/claimPrompt"
+import { paylinkSignupQuote } from "../paylink/paylinkSignupQuote"
+import { ticketActivation } from "../paylink/ticketContinuation"
+import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import {
   getPendingStore,
   registrationSwept,
@@ -51,12 +56,22 @@ export function useAwaitingDepositRecord(): PendingRegistrationRecord | null {
 
 export function RegistrationDepositPrompt() {
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const config = getConfig()
   const record = useAwaitingDepositRecord()
   const open = useActivationPromptOpen()
-  // Asked once per tab and record: the moment the name is waiting, unless this tab already said later.
+  // Asked once per tab and record: the moment the name is waiting, unless this tab already said
+  // later. A ticket-funded name whose bound link is on this tab is left to Home's claim review,
+  // which owns that claim; raising this sheet beside it would be a second prompt for one action.
   useEffect(() => {
-    if (record && !activationPromptDismissed(record)) openActivationPrompt()
+    if (!record || activationPromptDismissed(record)) return
+    const ticket = ticketActivation(
+      record,
+      loadRegistrationTerms(record.account, record.tag),
+      getWithdrawalStore().list(),
+    )
+    if (ticket?.state === "ready" && pathname === "/") return
+    openActivationPrompt()
   }, [record?.account])
   const onClose = () => closeActivationPrompt(record)
   const terms = useRegistrationTerms(record?.account, record?.tag)
@@ -136,6 +151,90 @@ export function RegistrationDepositPrompt() {
   const stalled = publishStalled && !swept && !wrongChain && !recovery && !expired
   const claimPage = () => navigate(`/claim/${record.tag}`)
   const recoveryPage = () => navigate(`/claim/${record.tag}?recovery=1`)
+
+  // The funding decides the sheet before any price: a ticket-funded registration has a claim, a
+  // burn in flight, or a way back to its link or renewal, never an external deposit ask.
+  const ticket = ticketActivation(record, terms, getWithdrawalStore().list(), nowMs)
+  if (ticket) {
+    const ready = ticket.state === "ready"
+    const quote =
+      ticket.state === "ready" && fpcCut !== undefined
+        ? paylinkSignupQuote({
+            ...(ticket.stash.amount !== undefined ? { paylink: BigInt(ticket.stash.amount) } : {}),
+            schedule: ticket.schedule,
+            cuts: { withdrawalCut: fpcCut, depositCut: fpcCut },
+            sweepFee: sweepFee || undefined,
+          })
+        : undefined
+    const claimNow = () => {
+      if (ticket.state !== "ready") return
+      openClaimPrompt(ticket.stash.fragment)
+      closeActivationPrompt(record)
+      if (pathname !== "/") navigate("/")
+    }
+    const ticketNote =
+      ticket.state === "submitted"
+        ? `Payment claimed. @${record.tag} registers once the network sweeps the deposit. Nothing to send.`
+        : ticket.state === "blocked"
+        ? "The renewed price is not one this payment covers. Check on the registration; the link stays with it."
+        : ticket.state === "renew"
+        ? `The reservation for @${record.tag} needs a fresh quote before the payment can fund it.`
+        : ticket.state === "unpublished"
+        ? "Your deposit address was not published, so the payment cannot fund it yet. Check on the registration to try again."
+        : ticket.state === "missing_link"
+        ? "The payment link that funds this name is not open here. Open the link you were sent again to claim it."
+        : undefined
+    return (
+      <RegistrationSheet
+        variant="wallet"
+        tag={record.tag}
+        title={
+          ticket.state === "submitted"
+            ? "Registration pending"
+            : ready
+            ? "Claim your payment"
+            : "Activate account"
+        }
+        deadline={expired ? undefined : deadline}
+        note={ticketNote}
+        onClose={onClose}
+        settlement={
+          ready
+            ? {
+                quote,
+                tokenSymbol: WALLET_TOKEN_SYMBOL,
+                tokenDecimals: tokenDecimalsForNetwork(config.network),
+              }
+            : undefined
+        }
+        actions={
+          <div className="ww-deposit-actions">
+            {ready && (
+              <PrimaryGradientButton
+                title="Claim your payment"
+                isDisabled={quote === undefined || quote.covers === false}
+                onClick={claimNow}
+              />
+            )}
+            {(ticket.state === "blocked" ||
+              ticket.state === "renew" ||
+              ticket.state === "unpublished" ||
+              ticket.state === "missing_link") && (
+              <PrimaryGradientButton title="Check registration" onClick={claimPage} />
+            )}
+            <button
+              type="button"
+              className="zkm-btn-reset ww-deposit-actions__link"
+              data-testid="deposit-prompt-later"
+              onClick={onClose}
+            >
+              Later
+            </button>
+          </div>
+        }
+      />
+    )
+  }
 
   const note = wrongChain
     ? "This claim was started on a different network. Open the wallet on that network to finish it."

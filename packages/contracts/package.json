@@ -12,7 +12,7 @@
     }
   },
   "scripts": {
-    "build": "pnpm --filter @obsidion/core build && rm -rf dist && tsc -b",
+    "build": "rm -rf dist && tsc -b",
     "clean": "rm -rf ./dist .tsbuildinfo",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage"
@@ -27,6 +27,7 @@
     "@obsidion/core": "workspace:*"
   },
   "devDependencies": {
+    "@obsidion/oxide-build": "workspace:*",
     "@vitest/coverage-v8": "^2.1.5",
     "typescript": "5.7.3",
     "vitest": "^2.1.5"

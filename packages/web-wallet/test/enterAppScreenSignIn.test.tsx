@@ -268,6 +268,10 @@ const submitField = async () => {
 }
 const navigatedTo = (route: string) =>
   h.navigate.mock.calls.some((call) => (call as unknown[])[0] === route)
+const leaveAssign = vi.fn()
+/** Cancelling hands back to the campaign, which ends its own session on arrival. */
+const leftForCampaign = () =>
+  leaveAssign.mock.calls.some((call) => call[0] === "https://launch.test.invalid/?signedout=1")
 const lastOptions = () => {
   const calls = h.enterWithPasskey.mock.calls
   return calls[calls.length - 1][3] as EnterOptions
@@ -347,6 +351,8 @@ const fetchMock = vi.fn()
 
 beforeEach(() => {
   vi.resetModules()
+  leaveAssign.mockClear()
+  vi.stubGlobal("location", { assign: leaveAssign, origin: "https://wallet.test" })
   h.navigate.mockClear()
   h.enterWithPasskey.mockReset()
   h.confirmTag.mockReset()
@@ -681,6 +687,21 @@ describe("the field", () => {
 })
 
 describe("the remembered accounts", () => {
+  it("a row's miss on both slots is the plain mismatch, never the wrong-key card: no read proved the key sole", async () => {
+    remember("cred-alice", "alice")
+    await arrive()
+    h.enterWithPasskey.mockResolvedValueOnce({
+      entered: false,
+      reason: "unknown",
+      credentialId: "cred-alice",
+      addresses: [OTHER, `0x${"ce".repeat(32)}`],
+      observed: { credentialId: "cred-alice", attachment: "platform" },
+    })
+    await click("sign-in-account")
+    expect(refused()?.dataset.reason).toBe("PasskeyKeyMismatchError")
+    expect(failures().at(-1)).toEqual(["enter:by-tag", "passkey_key_mismatch"])
+  })
+
   it("Back forgets the row's tag: Show passkeys then runs the open chooser unnamed", async () => {
     remember("cred-alice", "alice")
     await arrive()
@@ -784,10 +805,10 @@ describe("Show passkeys and the cancels", () => {
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
-  it("the screen's close leaves for /claim", async () => {
+  it("the screen's close hands back to the campaign, signed out of it", async () => {
     await arrive()
     await click("sign-in-close")
-    expect(navigatedTo("/claim")).toBe(true)
+    expect(leftForCampaign()).toBe(true)
   })
 
   it("cancel during a sign-in ends the attempt and the operation", async () => {
@@ -805,7 +826,7 @@ describe("Show passkeys and the cancels", () => {
     await click("spinner-cancel")
     expect(attempt?.aborted).toBe(true)
     expect(signal.aborted).toBe(true)
-    expect(navigatedTo("/claim")).toBe(true)
+    expect(leftForCampaign()).toBe(true)
   })
 })
 
@@ -894,9 +915,46 @@ describe("the pinned sign-in", () => {
     await click("sign-in-login")
     expect(refused()?.dataset.reason).toBe("PasskeyKeyMismatchError")
     expect(container.textContent).toContain("Go back and check the tag")
+    // The way to the registered passkey is named: the phone over QR, or the key.
+    expect(container.textContent).toContain("scan the QR code")
     expect(byTestId("enter-retry")).toBeNull()
     expect(byTestId("enter-cancel")).not.toBeNull()
     expect(byTestId("enter-back")).not.toBeNull()
+    expect(failures().at(-1)).toEqual(["enter:by-tag", "passkey_key_mismatch"])
+  })
+
+  it("on a laptop, this computer's copy of the account's one key missing on both slots is the wrong-key card, with its own code", async () => {
+    await reachFound()
+    h.enterWithPasskey.mockResolvedValueOnce({
+      entered: false,
+      reason: "unknown",
+      credentialId: CANDIDATE.credentialId,
+      addresses: [OTHER, `0x${"ce".repeat(32)}`],
+      observed: { credentialId: CANDIDATE.credentialId, attachment: "platform" },
+    })
+    await click("sign-in-login")
+    expect(refused()?.dataset.reason).toBe("StoredAddressMismatchError")
+    expect(container.textContent).toMatch(/wrong key/i)
+    expect(container.textContent).toContain("scan the QR code")
+    expect(byTestId("enter-retry")).toBeNull()
+    expect(byTestId("enter-show-passkeys")).not.toBeNull()
+    expect(byTestId("enter-back")).not.toBeNull()
+    expect(failures().at(-1)).toEqual(["enter:by-tag", "bytag_local_copy_wrong_key"])
+  })
+
+  it("the same miss stays the plain mismatch when the account holds more keys than the one pinned", async () => {
+    resolvedLookup("alice", true)
+    await arrive("/enter?handle=alice")
+    expect(login().disabled).toBe(false)
+    h.enterWithPasskey.mockResolvedValueOnce({
+      entered: false,
+      reason: "unknown",
+      credentialId: CANDIDATE.credentialId,
+      addresses: [OTHER, `0x${"ce".repeat(32)}`],
+      observed: { credentialId: CANDIDATE.credentialId, attachment: "platform" },
+    })
+    await click("sign-in-login")
+    expect(refused()?.dataset.reason).toBe("PasskeyKeyMismatchError")
     expect(failures().at(-1)).toEqual(["enter:by-tag", "passkey_key_mismatch"])
   })
 
@@ -1058,7 +1116,7 @@ describe("the pinned sign-in", () => {
     const signal = lastOptions().signal!
     await click("confirm-tag-close")
     expect(signal.aborted).toBe(true)
-    expect(navigatedTo("/claim")).toBe(true)
+    expect(leftForCampaign()).toBe(true)
   })
 
   it("Back ends the pinned attempt behind its prompt and returns to the screen", async () => {
@@ -1136,7 +1194,7 @@ describe("the completion writes", () => {
     h.enterWithPasskey.mockReturnValueOnce(new Promise((r) => (release = r)))
     await click("sign-in-login")
     await click("spinner-cancel")
-    expect(navigatedTo("/claim")).toBe(true)
+    expect(leftForCampaign()).toBe(true)
     await act(async () => release(named()))
     await flush()
     // The account it names is committed; the identity record, the passkey hint and the move into
@@ -1178,6 +1236,88 @@ describe("the completion writes", () => {
     expect(h.showReportableError).not.toHaveBeenCalled()
     expect(h.fireEvent).not.toHaveBeenCalled()
     expect(refused()).toBeNull()
+  })
+})
+
+describe("a sign-in the campaign opened", () => {
+  const STATE = "c2lnbi1pbi1pbnRlbnQtc3RhdGUtMzItYnl0ZXM"
+  /** The proof the return carries, decoded from the fragment of the campaign URL assigned. */
+  const returnedProof = () => {
+    const call = leaveAssign.mock.calls.find((c) =>
+      String(c[0]).startsWith("https://launch.test.invalid/#signin="),
+    )
+    if (!call) return undefined
+    const encoded = new URL(call[0] as string).hash.slice("#signin=".length)
+    const padded = encoded
+      .replace(/-/g, "+")
+      .replace(/_/g, "/")
+      .padEnd(Math.ceil(encoded.length / 4) * 4, "=")
+    return JSON.parse(atob(padded)) as {
+      address: string
+      state: string
+      timestamp: number
+      signature: string
+    }
+  }
+
+  it("a nameless account goes back to the campaign signed in, with no admission check or card", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    await render(`/enter?campaign=${STATE}`)
+    const proof = returnedProof()
+    expect(proof).toMatchObject({
+      address: "0xE0A0000000000000000000000000000000000001",
+      state: STATE,
+      signature: "0xsig",
+    })
+    expect(Math.abs(proof!.timestamp - Date.now() / 1000)).toBeLessThan(5)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(refused()).toBeNull()
+    expect(h.navigate).not.toHaveBeenCalled()
+  })
+
+  it("a named account enters the wallet as ever", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce(named())
+    await render(`/enter?campaign=${STATE}`)
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+    expect(returnedProof()).toBeUndefined()
+  })
+
+  it("with no campaign configured the account settles here as ever", async () => {
+    h.getConfig.mockReturnValue({
+      rpId: "localhost",
+      campaignUrl: "",
+      admissionGate: true,
+      accountServiceTestMode: false,
+    })
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ status: "queued", queuePosition: 7 }),
+    })
+    await render(`/enter?campaign=${STATE}`)
+    expect(returnedProof()).toBeUndefined()
+    expect(refused()?.dataset.reason).toBe("QueuedRegistrationError")
+  })
+
+  it("a malformed intent is not the campaign's, and is ignored", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ status: "queued", queuePosition: 7 }),
+    })
+    await render("/enter?campaign=1")
+    expect(returnedProof()).toBeUndefined()
+    expect(refused()?.dataset.reason).toBe("QueuedRegistrationError")
+  })
+
+  it("the cancel still lands on the campaign signed out", async () => {
+    h.enterWithPasskey.mockReturnValueOnce(new Promise(() => {}))
+    await render(`/enter?campaign=${STATE}`)
+    await click("spinner-cancel")
+    expect(leftForCampaign()).toBe(true)
+    expect(returnedProof()).toBeUndefined()
   })
 })
 
@@ -1226,8 +1366,11 @@ describe("the reload guard", () => {
 
   it("an ordinary entry that switched accounts reloads without strict, dropping the chooser flags", async () => {
     switchesTo("storage-b", named())
-    await render("/enter?handle=alice")
-    expect(assign).toHaveBeenCalledWith("/enter?handle=alice")
+    await render("/enter?handle=alice&campaign=c2lnbi1pbi1pbnRlbnQtc3RhdGUtMzItYnl0ZXM")
+    // The campaign's intent rides the reload: the remount still answers the sign-in it opened.
+    expect(assign).toHaveBeenCalledWith(
+      "/enter?handle=alice&campaign=c2lnbi1pbi1pbnRlbnQtc3RhdGUtMzItYnl0ZXM",
+    )
 
     act(() => root.unmount())
     root = createRoot(container)
@@ -1247,7 +1390,7 @@ describe("the reload guard", () => {
     const signal = lastOptions().signal!
     await click("spinner-cancel")
     expect(signal.aborted).toBe(true)
-    expect(navigatedTo("/claim")).toBe(true)
+    expect(assign).toHaveBeenCalledWith("https://launch.test.invalid/?signedout=1")
     await act(async () => release({ entered: false, reason: "unknown" }))
     await flush()
     expect(refused()).toBeNull()
@@ -1263,7 +1406,7 @@ describe("the reload guard", () => {
     })
     await render("/enter?handle=bob")
     await click("spinner-cancel")
-    expect(navigatedTo("/claim")).toBe(true)
+    expect(assign).toHaveBeenCalledWith("https://launch.test.invalid/?signedout=1")
     await act(async () => release(named("bob")))
     await flush()
     expect(assign).toHaveBeenCalledWith("/enter?handle=bob")

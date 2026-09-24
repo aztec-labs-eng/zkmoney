@@ -155,10 +155,11 @@ module "app_tier" {
   zkmoney_api_track_deployed_image = coalesce(var.zkmoney_api_track_deployed_image, true)
 
   web_wallet_proxy_lambda_zip_path = var.web_wallet_proxy_lambda_zip_path
-  # The launch campaign that may frame the wallet's /bridge.html to hand a key over. Staging's
-  # alias exists; prod stays null until the campaign has a prod alias. Must equal the origin of the
-  # WEB_WALLET_CAMPAIGN_URL the wallet build bakes for the tier (docs/deploy-runbook.md §3.4 checks).
-  web_wallet_campaign_origin = var.environment == "prod" ? null : "https://launch.staging.zk.money"
+  # The launch campaign that may frame the wallet's /bridge.html to hand a key over. Must equal the
+  # origin of the WEB_WALLET_CAMPAIGN_URL the wallet build bakes for the tier (docs/deploy-runbook.md
+  # §3.4 checks). Null would leave the bridge page gated and unframeable, so every hand-off falls
+  # back to a second passkey prompt.
+  web_wallet_campaign_origin = var.environment == "prod" ? "https://launch.zk.money" : "https://launch.staging.zk.money"
 
   observability_enabled                     = true
   observability_actions_enabled             = var.environment == "prod"

@@ -187,8 +187,8 @@ export const usePaylink = () => {
    * **Caller-pre-mint contract:** the caller MUST pre-mint `queueId`
    * (from `txLifecycleService.startTrackingTx(PaylinkActionEnum.PAY, ...)`)
    * and `operationId` (from `nextOperationId("paylink-create")`) and pass
-   * them in. This eliminates the race window where `handleBack` on the
-   * SendFundsLinkNative side could fire before this hook had minted the
+   * them in. This eliminates the race window where a caller's back handler
+   * could fire before this hook had minted the
    * ids — without ids, the cancel router can't route a CANCELLED writeback
    * to the right row. Re-using ids across calls produces duplicate-row
    * collisions in `recordPreSubmitPaylinkRow`, so each call site MUST
@@ -210,9 +210,8 @@ export const usePaylink = () => {
         isCancelled?: () => boolean
         /**
          * Callback fired when the create's pre-dispatch abort gate fires
-         * (discriminated via `isPaylinkPreDispatchAbortError`). Consumer
-         * (e.g. `SendFundsLinkNative.handleSendTap`) owns the synth-row
-         * terminalize via this callback.
+         * (discriminated via `isPaylinkPreDispatchAbortError`). The consumer
+         * owns the synth-row terminalize via this callback.
          */
         onPreDispatchAbortTerminalized?: () => void
         /**
@@ -371,15 +370,10 @@ export const usePaylink = () => {
         await txLifecycleService.patchPaylinkSynthRow(queueId, {
           paylink: paymentLink,
         })
-        // Do NOT eagerly mark the row SUCCESS here.
-        // `wallet.sendTx({ wait: NO_WAIT })` returns post-submit but
-        // pre-mining (`ObsidionWallet.ts:911-912`); writing SUCCESS now
-        // would clear `queueId` and flip `canShowCancel = false`, blocking
-        // the post-submit on-chain cancel race for the entire mempool
-        // window. The terminal SUCCESS write is owned by
-        // `TxLifecycleService`'s pending-resolved listener, driven by the
-        // polling loop's `node.getTxReceipt` probe of the pending record
-        // the wallet wrote. The activity row stays MINING until that lands.
+        // Do NOT mark the row SUCCESS here: `wallet.sendTx({ wait: NO_WAIT })`
+        // returns post-submit but pre-mining. `TxLifecycleService` owns the
+        // terminal write, driven by the polling loop's receipt probe of the
+        // pending record the wallet wrote. The row stays MINING until then.
 
         return {
           success: true,
@@ -601,9 +595,8 @@ export const usePaylink = () => {
         await txLifecycleService.patchTxHashForQueue(queueId, txHash)
 
         const txResult = await result.txPromise
-        // NOTE: do NOT eagerly `completeTransaction(SUCCESS)` here — eager
-        // SUCCESS clears `queueId` + flips canShowCancel=false, defeating
-        // the mempool cancel window. The polling-loop owns terminal SUCCESS.
+        // Do NOT `completeTransaction(SUCCESS)` here — the polling loop owns
+        // the terminal write.
 
         if (paylinkParams.secret) {
           markTransactionAsClaimed(

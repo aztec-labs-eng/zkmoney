@@ -63,12 +63,24 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Build declared workspace dependencies
+        run: pnpm build:launch-deps
+
       - name: Export the environment's build variables
         env:
           ENV_VARS: ${{ toJSON(vars) }}
         run: |
           echo "$ENV_VARS" | jq -r 'to_entries[] | select((.key | startswith("VITE_")) and .key != "VITE_PASSKEY_RP_ID" and .key != "VITE_PASSKEY_ENVIRONMENT") | "\(.key)=\(.value)"' >> "$GITHUB_ENV"
           echo "$ENV_VARS" | jq -r 'to_entries[] | select((.key | startswith("VITE_")) and .key != "VITE_PASSKEY_RP_ID" and .key != "VITE_PASSKEY_ENVIRONMENT") | .key' | sed 's/^/  /'
+
+      # Hashing the real list is minutes of Poseidon and the list rarely changes, so a build
+      # whose eligibility inputs are unchanged restores the artifact instead of recomputing it.
+      # The generator still checks what it restored against the committed anchor.
+      - name: Cache the eligibility artifact
+        uses: actions/cache@v4
+        with:
+          path: packages/launch-campaign-web/public/eligibility
+          key: eligibility-artifact-${{ hashFiles('packages/launch-campaign-web/lib/eligibility/data/**') }}
 
       - name: Build
         env:
@@ -86,6 +98,7 @@ jobs:
           baked "$VITE_SITE_ORIGIN" VITE_SITE_ORIGIN
           baked "$VITE_WALLET_URL" VITE_WALLET_URL
           [ -z "${VITE_ENS_DOMAIN:-}" ] || baked "$VITE_ENS_DOMAIN" VITE_ENS_DOMAIN
+          pnpm --filter "$PKG_NAME" assert:eligibility-artifact
 
       - name: Assume the deploy role
         uses: aws-actions/configure-aws-credentials@v4

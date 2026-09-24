@@ -49,6 +49,11 @@ vi.mock("../src/features/contacts/requestActions", () => ({
   cancelRequestById: (id: string) => cancelRequestById(id),
 }))
 const showErrorModal = vi.fn()
+const layout = vi.hoisted(() => ({ phone: false }))
+vi.mock("../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => layout.phone }))
+afterEach(() => {
+  layout.phone = false
+})
 vi.mock("../src/errors/errorModal", () => ({
   showErrorModal: (...a: unknown[]) => showErrorModal(...a),
   showReportableError: vi.fn(),
@@ -125,6 +130,19 @@ describe("SharePaylinkModal", () => {
     })
   }
 
+  it("reads as a result when opened from the create step, and as the link otherwise", async () => {
+    await act(async () => {
+      root.render(
+        <SharePaylinkModal request={request} requesterTag="renamed" justCreated onClose={() => {}} />,
+      )
+    })
+    expect(container.textContent).toContain("Your request link is ready")
+    expect(container.textContent).toContain("Share it with whoever owes you $1,250.00.")
+    await render()
+    expect(container.textContent).toContain("Request link")
+    expect(container.textContent).not.toContain("is ready")
+  })
+
   it("reopens a stored link request and copies its reconstructed URL", async () => {
     await render()
     const copy = [...container.querySelectorAll("button")].find(
@@ -144,21 +162,22 @@ describe("SharePaylinkModal", () => {
     expect(container.textContent).not.toContain("Type")
     expect(container.textContent).not.toContain("Requested amount")
     expect(container.textContent).not.toContain("Date created")
-    // Who bears the deposit fee, and what the requester nets if the sender covers it.
-    expect(container.textContent).toContain("Paid by sender")
-    expect(container.textContent).toContain("Received")
-    expect(container.textContent).toContain("You receive $1,250.00.")
+    // The fee is the sender's concern: the requester sees no fee row and no net figure.
+    expect(container.textContent).not.toContain("Paid by sender")
+    expect(container.textContent).not.toContain("Received")
+    expect(container.textContent).not.toContain("You receive")
   })
 
   it("promises no figure on an any-amount link", async () => {
-    // "You receive Any amount" says nothing; only who pays the fee survives.
     await render({ amount: 0, amountAtomic: "0" })
-    expect(container.textContent).toContain("Paid by sender")
+    expect(container.textContent).not.toContain("Paid by sender")
     expect(container.textContent).not.toContain("Received")
     expect(container.textContent).not.toContain("You receive")
   })
 
   it("shares the reconstructed URL through the Web Share API", async () => {
+    // Share is a phone affordance; desktop offers Copy link alone.
+    layout.phone = true
     await render()
     const shareButton = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === "Share",
@@ -168,6 +187,7 @@ describe("SharePaylinkModal", () => {
 
     expect(share).toHaveBeenCalledWith({
       title: "Payment request",
+      text: "Requesting $1,250.00 on zk.money",
       url: expect.stringContaining(`${location.origin}/request#`),
     })
   })
@@ -200,6 +220,7 @@ describe("SharePaylinkModal", () => {
   })
 
   it("copies the URL when the browser has no Web Share API", async () => {
+    layout.phone = true
     Object.defineProperty(navigator, "share", { configurable: true, value: undefined })
     await render()
     const shareButton = [...container.querySelectorAll("button")].find(

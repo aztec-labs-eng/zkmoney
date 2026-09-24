@@ -361,7 +361,7 @@ export class TokenService extends ServiceContractBase {
       useRawAmount?: boolean
       /**
        * Resolves spend metadata for each nullified note the TEE will sign
-       * over. Production (mobile/web) callers obtain this via
+       * over. Production callers obtain this via
        * `ObsidionAccountContractManager.makeSpendMetadataResolver()`. Test
        * fixtures bind it directly to `buildSpendMetadata` from
        * `@oxide/oxide-client` for Schnorr-fixture accounts. Required because
@@ -370,7 +370,7 @@ export class TokenService extends ServiceContractBase {
       resolveSpendMetadata?: SpendMetadataResolver
       /** Metadata for deposits this batch may spend; defaults from the ObsidionAccount. */
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
-      /** Payment request this send fulfils; rides the `Transfer` event meta as its reference entry. */
+      /** Payment request this send fulfills; rides the `Transfer` event meta as its reference entry. */
       requestId?: string
       /** Sender's bare tag, carried in `meta` for recipient-side attribution. */
       senderTag?: string
@@ -419,10 +419,8 @@ export class TokenService extends ServiceContractBase {
     // Reuse the already-resolved fee payment method from `sendOptionsBase` —
     // `getSendOptions` returned either the caller's `sendOptions` or the wallet
     // default. Calling `resolveFeePaymentMethod` again here would invoke
-    // `wallet.getDefaultSendOptions` a second time (e.g. on the sponsor-zk path
-    // that creates a fresh proof each call, burning quota or failing single-use
-    // providers). The non-paylink TokenService paths have no `submitContext`
-    // and therefore don't need the 3-step chain.
+    // `wallet.getDefaultSendOptions` a second time. The non-paylink TokenService
+    // paths have no `submitContext` and therefore don't need the 3-step chain.
     const paymentMethod = sendOptions.fee?.paymentMethod
 
     return this.sendAndWait(
@@ -590,7 +588,7 @@ export class TokenService extends ServiceContractBase {
       useRawAmount?: boolean
       /**
        * Resolves spend metadata for each nullified note the TEE will sign
-       * over. Production (mobile/web) callers obtain this via
+       * over. Production callers obtain this via
        * `ObsidionAccountContractManager.makeSpendMetadataResolver()`. Test
        * fixtures bind it directly to `buildSpendMetadata` from
        * `@oxide/oxide-client` for Schnorr-fixture accounts. Required because
@@ -647,8 +645,7 @@ export class TokenService extends ServiceContractBase {
 
     // See `sendToken` for the same rationale: reuse the already-resolved fee
     // payment method from `sendOptionsBase` to avoid a duplicate
-    // `wallet.getDefaultSendOptions` call (which would create a second
-    // sponsor-zk payment-method proof on that path).
+    // `wallet.getDefaultSendOptions` call.
     const paymentMethod = sendOptions.fee?.paymentMethod
 
     return this.sendAndWait(
@@ -756,7 +753,7 @@ export class TokenService extends ServiceContractBase {
       useRawAmount?: boolean
       resolveSpendMetadata?: SpendMetadataResolver
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
-      /** Payment request this send fulfils; rides the `Transfer` event meta as its reference entry. */
+      /** Payment request this send fulfills; rides the `Transfer` event meta as its reference entry. */
       requestId?: string
       /** Sender's bare tag, carried in `meta` for recipient-side attribution. */
       senderTag?: string
@@ -820,6 +817,7 @@ export class TokenService extends ServiceContractBase {
       user,
       userAccount.getAuthProvider(),
       [intentHash],
+      { chainId, version },
     )
 
     const op = await buildSponsoredTeeOperation(
@@ -952,6 +950,7 @@ export class TokenService extends ServiceContractBase {
       user,
       userAccount.getAuthProvider(),
       [intentHash],
+      { chainId, version },
     )
 
     const op = await buildSponsoredTeeOperation(

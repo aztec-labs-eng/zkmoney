@@ -24,7 +24,7 @@ export interface HandshakeScanOptions {
 /**
  * Act as the *scanner* in the QR contact handshake: decode a link the app
  * generated (locally — no server), then send the connect-back over XMTP to the
- * sharer's handle — exactly what the mobile scanner does. This lets you test the
+ * sharer's handle — exactly what the wallet's scanner does. This lets you test the
  * phone's *generate* path + `ConnectBackReceiver` (the phone should add this bot
  * as a contact) with no second device.
  *

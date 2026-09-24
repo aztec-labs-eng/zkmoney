@@ -132,9 +132,11 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "contact:request-cancel",
     "contact:send",
     "create_account",
+    "deposit:facts",
     "deposit:recover",
     "deposit:self-sweep",
     "deposit:send",
+    "deposit:sync",
     // Returning-user passkey entry (EnterAppScreen); distinct from the onboarding hand-off's enter_passkey.
     "enter",
     // The pinned sign-in behind "Find my passkey by tag" (EnterAppScreen).
@@ -146,9 +148,11 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "paylink:create",
     "paylink:reclaim",
     "paylink:signin",
+    "paylink_settle",
     "pending_retry",
     // ULT-777: the feed-side manual registration sweep.
     "registration_deposit",
+    "request-link:remove",
     "reregister_check",
     "unlock_access",
     "withdraw:submit",
@@ -178,6 +182,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "user_not_registered",
     "reservation_lapsed",
     "deposit_below_minimum",
+    "note_sync_failed",
     "admission_unreachable",
     // Passkey policy refusals on sign-in (analytics.ts POLICY_REFUSAL_CODES).
     "passkey_wrong_device",
@@ -195,6 +200,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "bytag_not_reproduced_here",
     "bytag_different_passkey",
     "bytag_inconclusive",
+    "bytag_local_copy_wrong_key",
     "passkey_not_on_device",
     "passkey_wrong_credential",
     "registry_unanchored",

@@ -22,6 +22,7 @@ vi.mock("../src/features/onboarding/RegistrationDepositPrompt", () => ({
 }))
 vi.mock("@obsidion/front-core", () => ({
   useAccountContext: () => ({ obsidionAccount: state.unlocked ? {} : undefined }),
+  useAztecContext: () => ({ obsidionWallet: undefined }),
   useAppNotifications: () => ({
     entries: [],
     hydrated: false,
@@ -43,10 +44,14 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
   loadOnboardedIdentity: () => state.onboarded ? { handle: state.handle, address: "0x123", pending: state.pending } : null,
 }))
 vi.mock("../src/features/identity/admission", () => ({ hasWalletEntry: () => state.admitted }))
+vi.mock("../src/platform/auth/useAuthenticator", () => ({
+  getAuthService: () => ({ getSecretKey: async () => new Uint8Array([1]) }),
+}))
 vi.mock("../src/platform/desktopBridge", () => ({ getDesktopL1Bridge: () => state.launcher ? { l1SubmitPath: "/bridge" } : null }))
 vi.mock("../src/features/scan/ScannerModal", () => ({
   ScannerModal: ({ onClose }: { onClose: () => void }) => <div role="dialog" aria-label="Scan QR code"><button onClick={onClose}>Close scanner</button></div>,
 }))
+vi.mock("../src/features/scan/scanPayload", () => ({ scanPayload: vi.fn() }))
 vi.mock("../src/features/identity/logout", () => ({ logout: state.logout }))
 vi.mock("../src/features/onboarding/webRegistration", () => ({
   isLogoutBlockedByRegistration: () => state.blocked,

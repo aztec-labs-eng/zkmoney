@@ -1,3 +1,4 @@
+import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test, type Page } from "@playwright/test"
 import { CHAIN_READ_POLL, pacedMiner } from "../support/chain"
 import {
@@ -8,15 +9,21 @@ import {
 } from "../support/browser"
 import { erc20Balance, L1_RECIPIENT } from "../support/l1"
 import { onboard } from "../support/onboarding"
-import { depositIntoWallet, navigateTo, pollBalance, walletBalance } from "../support/wallet"
+import {
+  depositIntoWallet,
+  dismissWithdrawDisclaimer,
+  navigateTo,
+  pollBalance,
+  walletBalance,
+} from "../support/wallet"
 
 /**
  * L2→L1 the whole way: a deposited balance is burned to an L1 address over the sponsored rail, and
  * the sandbox relayer finalizes it through the Atlatl Pool. The L1 token balance of a recipient
  * nothing else in the suite touches is the only assertion that cannot be faked by local state.
  *
- * The burn hands off at the passkey ceremony — the modal closes and the record's own row carries
- * the rest — so everything after `Confirm Withdrawal` is asserted on the durable record, not the UI.
+ * After the passkey ceremony, the proving overlay stays visible until the burn mines. The detail
+ * sheet then tracks finalization; the durable record and L1 balance verify that it completed.
  */
 const DEPOSIT_TOKENS = 40n
 const WITHDRAW_AMOUNT = "10"
@@ -36,12 +43,13 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
   await addVirtualAuthenticator(context, page)
   forwardBrowserProblems(page)
 
-  await onboard(page, `wd${Date.now().toString(36)}`, FLOW_TIMEOUT)
+  await onboard(page, suiteHandle("wd"), FLOW_TIMEOUT)
   await depositIntoWallet(page, DEPOSIT_TOKENS)
   const funded = await walletBalance(page)
   const l1Before = await erc20Balance(L1_RECIPIENT)
 
   await navigateTo(page, "Withdraw")
+  await dismissWithdrawDisclaimer(page)
   await page.getByPlaceholder("e.g. Rainbow").fill("E2E wallet")
   await page.getByPlaceholder("Enter or paste address").fill(L1_RECIPIENT)
   // Continue stays disabled until the recipient both parses and clears screening.
@@ -51,9 +59,9 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
 
   // Amount sheet: the typed figure is what lands, and the processor tip is charged on top.
   await page.getByPlaceholder(/^Minimum/).fill(WITHDRAW_AMOUNT)
-  await page.getByRole("button", { name: "Withdraw money" }).click()
+  await page.getByRole("button", { name: "Withdraw funds" }).click()
   await expect(page.getByText("To", { exact: true })).toBeVisible()
-  const confirm = page.getByRole("button", { name: "Confirm Withdrawal" })
+  const confirm = page.getByRole("button", { name: "Confirm withdrawal" })
   await expect(confirm).toBeEnabled({ timeout: 120_000 })
   await confirm.click()
 
@@ -81,6 +89,11 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
     )
     .toBe(true)
   await expect.poll(async () => (await withdrawals(page))[0]?.phase, CHAIN_READ_POLL).toBe("done")
+
+  const details = page.getByRole("dialog", { name: "Withdrawal details", exact: true })
+  await expect(details.getByText("Paid", { exact: true })).toBeVisible()
+  await details.getByRole("button", { name: "Close", exact: true }).click()
+  await expect(details).toBeHidden()
 
   // The burn came out of the wallet, not out of thin air.
   await navigateTo(page, "Home")

@@ -16,6 +16,7 @@ vi.mock("@obsidion/front-core", () => ({
   useAztecContext: () => ({ obsidionWallet: {} }),
   useContractServiceContext: () => ({ contractService: {} }),
   useBalance: () => ({ walletBalance: "100", assetsLoaded: false }),
+  TxInFlightError: class TxInFlightError extends Error {},
 }))
 vi.mock("@obsidion/web-ds", () => ({ Icon: () => null, GradientSpinner: () => null }))
 vi.mock("../src/lib/analytics", () => ({
@@ -34,6 +35,9 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
   loadWalletIdentity: () => ({ handle: "me" }),
 }))
 vi.mock("../src/features/contacts/contactsView", () => ({ findContactEntry: () => undefined }))
+vi.mock("../src/features/contacts/unsavedContact", () => ({
+  lookUpUnsavedContact: async () => null,
+}))
 vi.mock("../src/features/contacts/contactPay", () => ({ runContactPay: m.pay }))
 vi.mock("../src/features/contacts/SendScreen", () => ({ SendScreen: () => null }))
 vi.mock("../src/features/contacts/ContactDetailScreen", () => ({ ContactDetailScreen: () => null }))

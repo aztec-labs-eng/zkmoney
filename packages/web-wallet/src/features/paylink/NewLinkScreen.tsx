@@ -1,7 +1,7 @@
 import { Modal } from "../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useBalance, parseEscrowAmount } from "@obsidion/front-core"
+import { useBalance, parseEscrowAmount, TxInFlightError } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { PAYLINK_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
@@ -30,6 +30,7 @@ import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
 import { useBack, useProvingOutcome } from "../../ui/hooks"
 import { useUserFlowActive } from "../provingGate"
 import { amountError, decimalInput, floorToCents, parseAmount, usd } from "../../ui/format"
+import { emailLockedLinksEnabled } from "../../config/features"
 
 type Phase = "amount" | "options" | "confirm" | "working"
 
@@ -38,7 +39,7 @@ const MIN_AMOUNT = 1
 
 /**
  * Create a payment link as a modal over Send: amount → expiry/protect → review → passkey → share.
- * Sponsored, so the fee rows read free and the charged amount is the amount itself. The link exists
+ * Sponsored, so the fee row reads free. The link exists
  * before the passkey prompt, so the modal leaves as the ceremony ends: the link's own detail sheet
  * opens over Activity with the URL ready to copy, and the deposit proves behind it as a
  * notification row — the same hand-off a send makes.
@@ -91,6 +92,7 @@ export function NewLinkScreen() {
 
   const parsed = parseAmount(amount)
   const validAmount = Number.isFinite(parsed) && parsed >= MIN_AMOUNT
+  const belowMin = Number.isFinite(parsed) && parsed < MIN_AMOUNT
   const trimmedEmail = email.trim()
   // Minimal address-shape check; the SDK enforces the 64-byte cap at create.
   const validEmail =
@@ -176,6 +178,14 @@ export function NewLinkScreen() {
         setPhase("confirm")
         return
       }
+      // Reached the node: the chain settles the row. A failure here would put a retry under a
+      // link that may well exist.
+      if (e instanceof TxInFlightError) {
+        outcome.finish()
+        progress.inFlight(e.txHash)
+        handOff()
+        return
+      }
       outcome.finish()
       progress.fail(e instanceof Error ? e.message : "Something went wrong")
       fireEvent("action_failed", { action: "paylink:create", code: failureCode(e) })
@@ -189,11 +199,6 @@ export function NewLinkScreen() {
   const feeRows = (
     <div className="ww-pay__summary">
       <ConfirmationSheetDetailRow label="Fee" value="Free" />
-      <hr className="ww-divider" />
-      <ConfirmationSheetDetailRow
-        label="Charged amount"
-        value={validAmount ? usd(parsed) : "$--"}
-      />
     </div>
   )
 
@@ -246,7 +251,12 @@ export function NewLinkScreen() {
                     value={amount}
                     onChange={(v) => setAmount(decimalInput(v))}
                     onSubmit={() => canNext && setPhase("options")}
-                    error={overspent ? "Balance not enough" : amountError(amount)}
+                    error={
+                      overspent
+                        ? "Balance not enough"
+                        : (amountError(amount) ??
+                          (belowMin ? `Amount too small (minimum $${MIN_AMOUNT})` : undefined))
+                    }
                     trailing={
                       <button
                         type="button"
@@ -303,31 +313,39 @@ export function NewLinkScreen() {
                     <Icon name="chevron-down" size={16} color="var(--text-primary)" />
                   </span>
                 </label>
-                <div className="zkm-field">
-                  <span className="zkm-field__label" title="Only the owner of this email can claim">
-                    Protect payment
-                  </span>
-                  <div className="ww-pay__summary">
-                    <div className="ww-pay__protect">
-                      <span>Require email to claim</span>
-                      <GradientToggle isOn={protectEnabled} onChange={setProtectEnabled} />
+                {emailLockedLinksEnabled && (
+                  <div className="zkm-field">
+                    <span className="zkm-field__label" title="Only the owner of this email can claim">
+                      Protect payment
+                    </span>
+                    <div className="ww-pay__summary">
+                      <div className="ww-pay__protect">
+                        <span>Require email to claim</span>
+                        <GradientToggle isOn={protectEnabled} onChange={setProtectEnabled} />
+                      </div>
+                      {protectEnabled && (
+                        <TextField
+                          placeholder="recipient@example.com"
+                          type="email"
+                          inputMode="email"
+                          autoFocus
+                          value={email}
+                          onChange={setEmail}
+                          error={
+                            trimmedEmail && !validEmail ? "Enter a valid email address" : undefined
+                          }
+                          onSubmit={() => canConfirm && toConfirm()}
+                        />
+                      )}
+                      {protectEnabled && (
+                        <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
+                          This address needs a Google account: the recipient claims by signing in with
+                          Google as this exact email.
+                        </span>
+                      )}
                     </div>
-                    {protectEnabled && (
-                      <TextField
-                        placeholder="recipient@example.com"
-                        type="email"
-                        inputMode="email"
-                        autoFocus
-                        value={email}
-                        onChange={setEmail}
-                        error={
-                          trimmedEmail && !validEmail ? "Enter a valid email address" : undefined
-                        }
-                        onSubmit={() => canConfirm && toConfirm()}
-                      />
-                    )}
                   </div>
-                </div>
+                )}
                 <PrimaryGradientButton
                   title="Confirm"
                   isDisabled={!canConfirm}
@@ -339,7 +357,6 @@ export function NewLinkScreen() {
             {phase === "confirm" && (
               <div className="ww-pay__form">
                 <div className="ww-pay__summary">
-                  <ConfirmationSheetDetailRow label="Type" value="Send" />
                   <ConfirmationSheetDetailRow label="Amount" value={usd(parsed)} />
                   <ConfirmationSheetDetailRow label="Fee" value="Free" />
                   <ConfirmationSheetDetailRow
@@ -351,17 +368,15 @@ export function NewLinkScreen() {
                   )}
                   {note.trim() && <ConfirmationSheetDetailRow label="Note" value={note.trim()} />}
                   <ConfirmationSheetDetailRow
-                    label="Cash out to Ethereum"
+                    label="Recipient"
                     value={
                       voucher === undefined
                         ? "Checking…"
                         : voucher
                         ? "No account needed"
-                        : "Not on this link"
+                        : "Needs a zk.money account"
                     }
                   />
-                  <hr className="ww-divider" />
-                  <ConfirmationSheetDetailRow label="Charged amount" value={usd(parsed)} />
                 </div>
                 {/* Reachable when the balance lands after Next — the CTA is dead without this. */}
                 {overspent && <span className="ww-pay__error">Balance not enough</span>}
