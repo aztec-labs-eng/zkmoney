@@ -1,24 +1,27 @@
 /**
- * A legacy email-locked escrow for the browser suite, seeded and later reclaimed by its own SDK
- * account through `packages/sdk/test/sandbox/legacyEmailEscrow.ts`. The wallet under test only
- * reads the escrow: email paylinks are off, so the suite seeds what an older build left behind
- * rather than creating one through the product.
+ * A legacy email-locked escrow for the browser suite, seeded through
+ * `packages/sdk/test/sandbox/legacyEmailEscrow.ts` as the browser wallet's OWN account. The suite
+ * hands the helper what the wallet keeps in this browser — the cached master secret key and the
+ * virtual authenticator's passkey private key — so the SDK rebuilds the same account and funds
+ * the escrow from it. Email paylinks are off, so the wallet only reads the escrow and, past the
+ * claim window, reclaims it through its own history sheet; the helper never refunds.
  */
 import { spawn, type ChildProcess } from "node:child_process"
 import { createInterface } from "node:readline"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { Page } from "@playwright/test"
+import { readAccountStorage, type VirtualAuthenticator } from "./browser"
 
 const SDK_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../sdk")
 const EVENT_PREFIX = "E2E_EVENT "
 /**
- * The seed funds an account through the coordinator and proves a sponsored deposit; the refund is
- * one more sponsored transaction. Both sit inside what the payments suite has left after its
- * direct legs, under the shared-stack runner's per-suite kill.
+ * The seed funds the account through the coordinator and proves a sponsored deposit. Sized to fit
+ * inside what the payments suite has left after its direct legs, under the shared-stack runner's
+ * per-suite kill.
  */
 const SEED_TIMEOUT_MS = 420_000
-const REFUND_TIMEOUT_MS = 300_000
+const STATUS_TIMEOUT_MS = 60_000
 
 export interface SeededLegacyEmailEscrow {
   fragment: string
@@ -31,14 +34,30 @@ export interface SeededLegacyEmailEscrow {
   fromClaimable: number
   untilClaimable: number
   refundableUntil: number
+  /** The escrow's bound sender: the browser wallet's account. */
   sender: string
   tokenAddress: string
 }
 
 type HelperEvent =
   | ({ event: "seeded" } & SeededLegacyEmailEscrow)
-  | { event: "refunded"; txHash: string }
+  | { event: "status"; spent: boolean }
   | { event: "error"; message: string }
+
+/** The wallet's own key material, read out of the browser it was onboarded in. */
+async function walletMaterial(page: Page, authenticator: VirtualAuthenticator) {
+  const cache = await page.evaluate(() => {
+    const raw = localStorage.getItem("webwallet.msk")
+    return raw ? (JSON.parse(raw) as { msk: string }) : null
+  })
+  if (!cache?.msk) throw new Error("The wallet has no cached master secret key to seed with")
+  const { credentials } = await authenticator.cdp.send("WebAuthn.getCredentials", {
+    authenticatorId: authenticator.authenticatorId,
+  })
+  const credential = credentials.find((c) => c.privateKey)
+  if (!credential) throw new Error("The virtual authenticator holds no passkey to seed with")
+  return { msk: cache.msk, passkeyPrivateKeyPkcs8: credential.privateKey }
+}
 
 export class LegacyEmailEscrow {
   private constructor(
@@ -47,8 +66,16 @@ export class LegacyEmailEscrow {
     readonly escrow: SeededLegacyEmailEscrow,
   ) {}
 
-  /** Seed the escrow; resolves once its deposit mined. */
-  static async seed(): Promise<LegacyEmailEscrow> {
+  /**
+   * Seed the escrow from the wallet's own account; resolves once its deposit mined. `address` is
+   * the wallet's address, which the rebuilt account must derive exactly.
+   */
+  static async seed(
+    page: Page,
+    authenticator: VirtualAuthenticator,
+    address: string,
+  ): Promise<LegacyEmailEscrow> {
+    const material = await walletMaterial(page, authenticator)
     const child = spawn("pnpm", ["exec", "tsx", "test/sandbox/legacyEmailEscrow.ts"], {
       cwd: SDK_DIR,
       env: process.env,
@@ -57,6 +84,7 @@ export class LegacyEmailEscrow {
     const events = readEvents(child)
     let seeded: Extract<HelperEvent, { event: "seeded" }>
     try {
+      child.stdin!.write(`${JSON.stringify({ ...material, expectedAddress: address })}\n`)
       seeded = await nextEvent(events, "seeded", SEED_TIMEOUT_MS)
     } catch (error) {
       // No instance exists yet to close it: a seed that failed or stalled must not outlive the test.
@@ -64,14 +92,17 @@ export class LegacyEmailEscrow {
       throw error
     }
     const { event: _event, ...escrow } = seeded
+    if (escrow.sender.toLowerCase() !== address.toLowerCase()) {
+      child.kill("SIGKILL")
+      throw new Error(`Seeded escrow is bound to ${escrow.sender}, not the wallet's ${address}`)
+    }
     return new LegacyEmailEscrow(child, events, escrow)
   }
 
-  /** The sender reclaims the escrow; valid only once its claim window has closed. */
-  async refund(): Promise<{ txHash: string }> {
-    this.child.stdin!.write("refund\n")
-    const refunded = await nextEvent(this.events, "refunded", REFUND_TIMEOUT_MS)
-    return { txHash: refunded.txHash }
+  /** Whether the escrow's single spend has happened, read from the nullifier tree. */
+  async spent(): Promise<boolean> {
+    this.child.stdin!.write("status\n")
+    return (await nextEvent(this.events, "status", STATUS_TIMEOUT_MS)).spent
   }
 
   async close(): Promise<void> {
@@ -111,15 +142,17 @@ async function nextEvent<K extends HelperEvent["event"]>(
   const { value, done } = await Promise.race([events.next(), timeout])
   if (done || !value) throw new Error(`Legacy email escrow helper ended before ${kind}`)
   if (value.event === "error") throw new Error(`Legacy email escrow: ${value.message}`)
-  if (value.event !== kind)
+  if (value.event !== kind) {
     throw new Error(`Legacy email escrow: expected ${kind}, got ${value.event}`)
+  }
   return value as Extract<HelperEvent, { event: K }>
 }
 
 /**
- * The row an older build stored for this escrow on the creator's device: the sent-paylink row with
- * its link, secret and fallback secret, written straight into the account-scoped transaction
- * storage the way `TransactionStorage` persists it. Read back on the next load.
+ * The row an older build stored for this escrow on the creator's device: the sent-paylink row
+ * with its link, secret, fallback secret and the creator's own account, written straight into
+ * the account-scoped transaction storage the way `TransactionStorage` persists it. Read back on
+ * the next load.
  */
 export async function seedLegacyEmailRow(
   page: Page,
@@ -142,6 +175,7 @@ export async function seedLegacyEmailRow(
       paylink: `${location.origin}/link#${e.fragment}`,
       payToEmailSecret: e.secret,
       fallbackSecret: e.fallbackSecret,
+      obsidionAccountAddress: e.sender,
       tokenAddress: e.tokenAddress,
       fromClaimable: e.fromClaimable,
       untilClaimable: e.untilClaimable,
@@ -159,4 +193,16 @@ export async function seedLegacyEmailRow(
     })
     localStorage.setItem(key, JSON.stringify(rows))
   }, escrow)
+}
+
+/** The stored row for the escrow, by its funding tx, as the wallet persists it now. */
+export async function legacyEmailRow(
+  page: Page,
+  txHash: string,
+): Promise<{ isRefunded?: boolean; refundTxHash?: string; paylink?: string } | null> {
+  return readAccountStorage<
+    { txHash?: string; isRefunded?: boolean; refundTxHash?: string; paylink?: string }[]
+  >(page, "obsidion_transactions").then(
+    (rows) => rows?.find((row) => row.txHash === txHash) ?? null,
+  )
 }
