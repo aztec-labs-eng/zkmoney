@@ -232,14 +232,20 @@ export class AppNotificationStore {
     })
   }
 
-  dismissAll(dismissedAt: number = Date.now()): Promise<void> {
+  /** `keepPending` leaves live rows, which their producer retires when the work settles. */
+  dismissAll(
+    dismissedAt: number = Date.now(),
+    { keepPending = false }: { keepPending?: boolean } = {},
+  ): Promise<void> {
     return this.serialized(async () => {
       await this.load()
       const entries = this.store.list()
-      if (entries.every((entry) => entry.dismissedAt)) return
+      const kept = (entry: AppNotificationEntry) =>
+        !!entry.dismissedAt || (keepPending && !!entry.pending)
+      if (entries.every(kept)) return
       await this.store.replaceAll(
         entries.map((entry) =>
-          entry.dismissedAt
+          kept(entry)
             ? entry
             : { ...entry, read: true, readAt: entry.readAt ?? dismissedAt, dismissedAt },
         ),

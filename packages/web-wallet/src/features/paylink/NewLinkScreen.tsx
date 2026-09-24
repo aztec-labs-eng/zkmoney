@@ -1,8 +1,7 @@
 import { Modal } from "../../ui/Modal"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useBalance, parseEscrowAmount, TxInFlightError } from "@obsidion/front-core"
-import { provingProgress } from "@obsidion/proving-progress"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { PAYLINK_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
@@ -15,8 +14,6 @@ import {
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { SendScreen } from "../contacts/SendScreen"
-import { PayWorking } from "../contacts/PayWorking"
-import { trackCreateProgress } from "../notifications/txProgress"
 import type { CreateStage, PaymentLink } from "./types"
 import {
   DEFAULT_CLAIM_WINDOW_DAYS,
@@ -31,6 +28,8 @@ import { useBack, useProvingOutcome } from "../../ui/hooks"
 import { useUserFlowActive } from "../provingGate"
 import { amountError, decimalInput, floorToCents, parseAmount, usd } from "../../ui/format"
 import { emailLockedLinksEnabled } from "../../config/features"
+import { useBusyLabel } from "../operations/operations"
+import { OperationHandOff } from "../operations/OperationHandOff"
 
 type Phase = "amount" | "options" | "confirm" | "working"
 
@@ -39,10 +38,9 @@ const MIN_AMOUNT = 1
 
 /**
  * Create a payment link as a modal over Send: amount → expiry/protect → review → passkey → share.
- * Sponsored, so the fee row reads free. The link exists
- * before the passkey prompt, so the modal leaves as the ceremony ends: the link's own detail sheet
- * opens over Activity with the URL ready to copy, and the deposit proves behind it as a
- * notification row — the same hand-off a send makes.
+ * Sponsored, so the fee row reads free. The link exists before the passkey prompt, so as the
+ * ceremony ends the link's own detail sheet opens over Activity with the URL ready to copy, and the
+ * deposit proves under the bell.
  */
 export function NewLinkScreen() {
   const navigate = useNavigate()
@@ -57,38 +55,23 @@ export function NewLinkScreen() {
   const [protectEnabled, setProtectEnabled] = useState(false)
   const [email, setEmail] = useState("")
   const [stage, setStage] = useState<CreateStage>("building")
-  const [signing, setSigning] = useState(false)
   const [failedOnce, setFailedOnce] = useState(false)
   // Whether the link will carry a cash-out voucher; undefined while the allowance read is in flight.
   const [voucher, setVoucher] = useState<boolean>()
   // Cancel is honoured only before proving starts; the sponsored rail can't abort a proof.
   const cancelled = useRef(false)
-  const handedOff = useRef(false)
+  const left = useRef(false)
   const link = useRef<PaymentLink | null>(null)
 
   useEffect(() => fireEvent("paylink_create_opened"), [])
   const outcome = useProvingOutcome("paylink-create")
 
-  // Also the exit for a create that never signs (an already-authorized session). Nothing to show
-  // until the link exists, so an early signing-end just leaves the flow on screen.
-  const handOff = useCallback(() => {
-    if (handedOff.current || !link.current) return
-    handedOff.current = true
+  const leave = () => {
+    left.current = true
     outcome.finish()
-    navigate("/activity", { replace: true, state: { openPaylink: link.current.url } })
-  }, [navigate, outcome])
-
-  useEffect(() => {
-    if (phase !== "working") return
-    const onSigning = () => setSigning(true)
-    const onSigned = (e: { failed?: boolean }) => !e.failed && handOff()
-    provingProgress.on("signing-start", onSigning)
-    provingProgress.on("signing-end", onSigned)
-    return () => {
-      provingProgress.off("signing-start", onSigning)
-      provingProgress.off("signing-end", onSigned)
-    }
-  }, [phase, handOff])
+    const state = link.current ? { openPaylink: link.current.url } : undefined
+    navigate("/activity", { replace: true, state })
+  }
 
   const parsed = parseAmount(amount)
   const validAmount = Number.isFinite(parsed) && parsed >= MIN_AMOUNT
@@ -113,6 +96,7 @@ export function NewLinkScreen() {
   // The asset layer connects async after mount; the CTA waits for the full deps set.
   const ready = !!deps
   const busy = useUserFlowActive()
+  const busyLabel = useBusyLabel()
   // Resolved on the review sheet, so the row promises exactly what the create will do.
   useEffect(() => {
     if (phase !== "confirm" || !deps) return
@@ -137,25 +121,19 @@ export function NewLinkScreen() {
     outcome.start("building")
     setPhase("working")
     setStage("building")
-    setSigning(false)
     const cancellation = new Error("Cancelled")
     cancelled.current = false
-    handedOff.current = false
     link.current = null
-    // Past the hand-off the create outlives this screen; every branch below has to reach the user
-    // through the notification row, not component state.
-    const progress = trackCreateProgress(`${usd(parsed)} paylink`)
     try {
       // The raw string goes through — parseEscrowAmount keeps full precision
       // at the token's decimals. The CTA gates on `ready`, so deps is present here.
-      const created = await createSponsoredLink(
+      await createSponsoredLink(
         deps!,
         amount,
         (s) => {
           if (s === "proving" && cancelled.current) throw cancellation
           outcome.updateStage(s)
           setStage(s)
-          progress.stage(s)
         },
         {
           email: emailLocked ? trimmedEmail : undefined,
@@ -168,28 +146,22 @@ export function NewLinkScreen() {
         },
       )
       outcome.finish()
-      progress.done(created.txHash)
-      link.current ??= created
-      handOff()
     } catch (e) {
       if (e === cancellation || isPasskeyCancelled(e)) {
         outcome.cancel()
-        progress.cancel()
         setPhase("confirm")
         return
       }
-      // Reached the node: the chain settles the row. A failure here would put a retry under a
+      // Reached the node: the chain settles the operation. A failure here would put a retry under a
       // link that may well exist.
       if (e instanceof TxInFlightError) {
         outcome.finish()
-        progress.inFlight(e.txHash)
-        handOff()
         return
       }
       outcome.finish()
-      progress.fail(e instanceof Error ? e.message : "Something went wrong")
       fireEvent("action_failed", { action: "paylink:create", code: failureCode(e) })
-      if (handedOff.current) return
+      // Past the hand-off the create's operation row reports it.
+      if (left.current) return
       showReportableError(e, "paylink:create")
       setFailedOnce(true)
       setPhase("confirm")
@@ -212,8 +184,8 @@ export function NewLinkScreen() {
         onClose={phase === "working" ? undefined : back}
       >
         {phase === "working" ? (
-          <PayWorking
-            beat={signing ? "signing" : "preparing"}
+          <OperationHandOff
+            onLeave={leave}
             onCancel={
               stage === "building"
                 ? () => {
@@ -383,11 +355,7 @@ export function NewLinkScreen() {
                 <PrimaryGradientButton
                   testId="paylink-create"
                   title={
-                    busy
-                      ? "Another transaction in progress…"
-                      : ready && voucherKnown
-                      ? "Create paylink"
-                      : "Connecting…"
+                    busy ? busyLabel : ready && voucherKnown ? "Create paylink" : "Connecting…"
                   }
                   isDisabled={!ready || !voucherKnown || overspent || busy}
                   onClick={create}

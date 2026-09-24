@@ -1,22 +1,26 @@
 import { Icon, Spinner, TopNavIconButton } from "@obsidion/web-ds"
-import { useSyncExternalStore } from "react"
+import { useCallback, useMemo, useSyncExternalStore } from "react"
 import { useNavigate } from "react-router-dom"
-import { useAppNotifications, type AppNotificationEntry } from "@obsidion/front-core"
+import {
+  useAppNotifications,
+  type AppNotificationEntry,
+  type OperationRecord,
+} from "@obsidion/front-core"
 import { createExternalState } from "../lib/externalState"
+import { getActiveStorageId } from "../platform/storage/activeStorage"
 import { webStorage } from "../platform/storage/WebStorageAdapter"
 import { rowTimestamp } from "./format"
 import { Modal } from "./Modal"
 import { usePhoneLayout } from "./usePhoneLayout"
+import { flowCopy } from "../features/operations/operationCopy"
+import { operationEntry, operationIdOf } from "../features/operations/operationEntries"
+import {
+  getOperationStore,
+  useEndedOperations,
+  useOperationsInProgress,
+} from "../features/operations/operations"
 
 const panelOpen = createExternalState(false)
-
-/**
- * Pop the panel from outside the shell. A flow that hands work off mid-flight (send, withdraw)
- * calls this as it closes, so the live row it just minted is the next thing the user sees.
- */
-export function openNotificationsPanel(): void {
-  panelOpen.set(true)
-}
 
 /** Panel visibility, shared so any flow can open what the bell owns. */
 export function useNotificationsPanelOpen(): [boolean, (open: boolean) => void] {
@@ -76,11 +80,7 @@ export function toastKey(entry: AppNotificationEntry): string {
   return entry.pending ? `${entry.id}:pending` : entry.id
 }
 
-/**
- * Entries the bell should toast: unread, not yet shown, and settled. A live row is status rather
- * than news, and the flow that starts one pops the panel itself once the user has signed — a toast
- * would otherwise land over the passkey sheet, before they have committed to anything.
- */
+/** Entries the bell should toast: unread, not yet shown, and settled. A live row is status. */
 export function freshToasts(
   entries: AppNotificationEntry[],
   seen: Set<string>,
@@ -88,14 +88,74 @@ export function freshToasts(
   return entries.filter((e) => !e.read && !e.pending && !seen.has(toastKey(e)))
 }
 
+/**
+ * What the bell lists: the notification store's entries and this scope's ended operations, read off
+ * their records, newest first. Actions route an operation's entry to its record.
+ */
+export function useNotificationList() {
+  const app = useAppNotifications(webStorage)
+  const { ended, loaded } = useEndedOperations()
+  const entries = useMemo(
+    () =>
+      [...app.entries, ...ended.map(operationEntry).filter((e) => e !== null)].sort(
+        (a, b) => b.timestampMs - a.timestampMs,
+      ),
+    [app.entries, ended],
+  )
+  const { dismiss: dismissEntry, dismissAll, markAllRead: markEntriesRead } = app
+  const dismiss = useCallback(
+    (id: string) => {
+      const operationId = operationIdOf(id)
+      if (!operationId) return dismissEntry(id)
+      return getOperationStore().dismiss(operationId).catch(console.warn)
+    },
+    [dismissEntry],
+  )
+  /** Opening an entry: an operation's is marked read, any other is cleared. */
+  const opened = useCallback(
+    (entry: AppNotificationEntry) => {
+      const operationId = operationIdOf(entry.id)
+      if (operationId) void getOperationStore().markRead([operationId]).catch(console.warn)
+      else if (!entry.pending) void dismissEntry(entry.id)
+    },
+    [dismissEntry],
+  )
+  const markAllRead = useCallback(() => {
+    void markEntriesRead()
+    const unread = ended.filter((r) => r.readAt === undefined).map((r) => r.operationId)
+    if (unread.length) void getOperationStore().markRead(unread).catch(console.warn)
+  }, [markEntriesRead, ended])
+  // Running operations and live rows stay: their work has not ended.
+  const clearAll = useCallback(() => {
+    void dismissAll({ keepPending: true })
+    void getOperationStore().dismissEnded(getActiveStorageId()).catch(console.warn)
+  }, [dismissAll])
+  return {
+    entries,
+    hydrated: app.hydrated && loaded,
+    unreadCount: entries.filter((e) => !e.read).length,
+    dismiss,
+    opened,
+    markAllRead,
+    clearAll,
+  }
+}
+
 export function NotificationsPanel({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate()
   const phone = usePhoneLayout()
-  const { entries, unreadCount, dismiss, dismissAll } = useAppNotifications(webStorage)
+  const { entries, unreadCount, dismiss, opened, clearAll } = useNotificationList()
+  // A sent withdrawal is already its own record's live row.
+  const running = useOperationsInProgress().filter(
+    (op) => op.state !== "sent" || flowCopy(op.flow).outcome !== "record",
+  )
+  const rows = [
+    ...running.map((op) => ({ key: op.operationId, time: op.startedAt, op, entry: undefined })),
+    ...entries.map((entry) => ({ key: entry.id, time: entry.timestampMs, op: undefined, entry })),
+  ].sort((a, b) => b.time - a.time)
 
   const open = (entry: AppNotificationEntry) => {
-    // A live row is not the user's to clear — its producer retires it when the work settles.
-    if (!entry.pending) void dismiss(entry.id)
+    opened(entry)
     onClose()
     const route = notificationRoute(entry)
     if (route) navigate(route.to, route.state ? { state: route.state } : undefined)
@@ -107,11 +167,11 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
         <span>Notifications</span>
         <span className="ww-notifications__head-actions">
           {unreadCount > 0 && <span className="ww-notifications__new">{unreadCount} new</span>}
-          {entries.length > 0 && (
+          {entries.some((e) => !e.pending) && (
             <button
               type="button"
               className="zkm-btn-reset ww-notifications__clear"
-              onClick={() => void dismissAll()}
+              onClick={clearAll}
             >
               Clear all
             </button>
@@ -120,39 +180,19 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
         </span>
       </div>
       <div className="ww-notifications__list">
-        {entries.length === 0 && <p className="ww-notifications__empty">No notifications yet</p>}
-        {entries.map((entry) => (
-          <div key={entry.id} className="ww-notifications__item">
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-pressable ww-notifications__row"
-              onClick={() => open(entry)}
-            >
-              <div className="zkm-avatar__disc zkm-activity-row__glyph">
-                <Icon name={ICON[entry.systemIcon] ?? "bell"} size={20} color="#fff" />
-              </div>
-              <span className="ww-notifications__body">
-                <span className="ww-notifications__title">{entry.title}</span>
-                <span className="ww-notifications__desc">{entry.description}</span>
-              </span>
-              <span className="ww-notifications__time">
-                {entry.pending ? <Spinner size={14} /> : rowTimestamp(entry.timestampMs)}
-              </span>
-              {!entry.read && <span className="ww-notifications__dot" aria-label="Unread" />}
-            </button>
-            {/* Live rows have no dismiss: their producer retires them when the work settles. */}
-            {!entry.pending && (
-              <button
-                type="button"
-                aria-label="Dismiss"
-                className="zkm-btn-reset ww-notifications__dismiss"
-                onClick={() => void dismiss(entry.id)}
-              >
-                <Icon name="x" size={14} strokeWidth={2.5} />
-              </button>
-            )}
-          </div>
-        ))}
+        {rows.length === 0 && <p className="ww-notifications__empty">No notifications yet</p>}
+        {rows.map(({ key, op, entry }) =>
+          op ? (
+            <OperationRow key={key} operation={op} />
+          ) : (
+            <EntryRow
+              key={key}
+              entry={entry!}
+              onOpen={open}
+              onDismiss={(id) => void dismiss(id)}
+            />
+          ),
+        )}
       </div>
     </>
   )
@@ -162,5 +202,69 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
     </Modal>
   ) : (
     <div className="ww-notifications" role="dialog" aria-label="Notifications">{content}</div>
+  )
+}
+
+function EntryRow({
+  entry,
+  onOpen,
+  onDismiss,
+}: {
+  entry: AppNotificationEntry
+  onOpen: (entry: AppNotificationEntry) => void
+  onDismiss: (id: string) => void
+}) {
+  return (
+    <div className="ww-notifications__item">
+      <button
+        type="button"
+        className="zkm-btn-reset zkm-pressable ww-notifications__row"
+        onClick={() => onOpen(entry)}
+      >
+        <div className="zkm-avatar__disc zkm-activity-row__glyph">
+          <Icon name={ICON[entry.systemIcon] ?? "bell"} size={20} color="#fff" />
+        </div>
+        <span className="ww-notifications__body">
+          <span className="ww-notifications__title">{entry.title}</span>
+          <span className="ww-notifications__desc">{entry.description}</span>
+        </span>
+        <span className="ww-notifications__time">
+          {entry.pending ? <Spinner size={14} /> : rowTimestamp(entry.timestampMs)}
+        </span>
+        {!entry.read && <span className="ww-notifications__dot" aria-label="Unread" />}
+      </button>
+      {/* Live rows have no dismiss: their producer retires them when the work settles. */}
+      {!entry.pending && (
+        <button
+          type="button"
+          aria-label="Dismiss"
+          className="zkm-btn-reset ww-notifications__dismiss"
+          onClick={() => onDismiss(entry.id)}
+        >
+          <Icon name="x" size={14} strokeWidth={2.5} />
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** A transaction still in progress, read off its operation. */
+function OperationRow({ operation }: { operation: OperationRecord }) {
+  const copy = flowCopy(operation.flow)
+  return (
+    <div className="ww-notifications__item" role="status">
+      <div className="ww-notifications__row">
+        <div className="zkm-avatar__disc zkm-activity-row__glyph">
+          <Icon name={ICON[copy.icon] ?? "bell"} size={20} color="#fff" />
+        </div>
+        <span className="ww-notifications__body">
+          <span className="ww-notifications__title">{copy.live}</span>
+          <span className="ww-notifications__desc">{operation.summary}</span>
+        </span>
+        <span className="ww-notifications__time">
+          <Spinner size={14} />
+        </span>
+      </div>
+    </div>
   )
 }

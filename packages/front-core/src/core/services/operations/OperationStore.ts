@@ -1,7 +1,8 @@
 /**
  * The one record of a user-started transaction, from its first proof to its fate on chain. Every
- * surface that says whether the tab may close (the flow's sheet, the notifications panel, the bell,
- * the leave guard) reads it, and one boot pass settles it after a reload.
+ * surface that says whether the tab may close (the flow's modal, the bell, the leave guard) reads
+ * it, the notifications panel lists it running and ended, and one boot pass settles it after a
+ * reload.
  *
  * `local`: proving or submitting in this tab, which closing loses. `sent`: the hash is on the flow's
  * own record, so the chain decides from here and the tab may close. Only a page that is still
@@ -50,12 +51,16 @@ export interface OperationRecord {
   error?: string
   cause?: OperationFailureCause
   endedAt?: number
+  /** The notifications panel showed its ending. */
+  readAt?: number
+  /** Cleared from the notifications panel. */
+  dismissedAt?: number
 }
 
 export const OPERATIONS_STORAGE_KEY = "@obsidion/operations"
 
-/** Ended records older than this are dropped at boot. */
-const ENDED_RETENTION_MS = 24 * 60 * 60 * 1000
+/** Ended records older than this are dropped at boot; until then the notifications panel lists them. */
+const ENDED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 
 export class OperationStore {
   private static instance: OperationStore | null = null
@@ -184,6 +189,33 @@ export class OperationStore {
 
   async fail(operationId: string, error: string, now: number = Date.now()): Promise<void> {
     await this.end(operationId, { state: "failed", error }, now)
+  }
+
+  /** The notifications panel showed these endings. */
+  async markRead(operationIds: readonly string[], now: number = Date.now()): Promise<void> {
+    for (const operationId of operationIds) {
+      await this.store.updateRecord(operationId, (r) =>
+        r?.endedAt !== undefined && r.readAt === undefined ? { ...r, readAt: now } : null,
+      )
+    }
+  }
+
+  /** Clear an ending from the notifications panel. */
+  async dismiss(operationId: string, now: number = Date.now()): Promise<void> {
+    await this.store.updateRecord(operationId, (r) =>
+      r?.endedAt !== undefined && r.dismissedAt === undefined
+        ? { ...r, readAt: r.readAt ?? now, dismissedAt: now }
+        : null,
+    )
+  }
+
+  /** Clear every ending of `scope` from the notifications panel; running operations stay. */
+  async dismissEnded(scope: string | null, now: number = Date.now()): Promise<void> {
+    await this.store.load()
+    for (const record of this.list()) {
+      if (record.scope !== scope || record.endedAt === undefined || record.dismissedAt) continue
+      await this.dismiss(record.operationId, now)
+    }
   }
 
   /** Nothing was sent and nothing is worth reporting, e.g. the passkey prompt was closed. */

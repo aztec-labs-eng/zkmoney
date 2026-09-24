@@ -138,8 +138,27 @@ it("keeps the first outcome and drops ended records past retention", async () =>
   await store.settle("op", hash, 10_000)
   await store.fail("op", "late", 11_000)
   expect(store.get("op")?.state).toBe("settled")
-  await store.failInterrupted(0, 10_000 + 25 * 60 * 60 * 1000)
+  await store.failInterrupted(0, 10_000 + 29 * 24 * 60 * 60 * 1000)
+  expect(store.get("op")?.state).toBe("settled")
+  await store.failInterrupted(0, 10_000 + 31 * 24 * 60 * 60 * 1000)
   expect(store.get("op")).toBeNull()
+})
+
+it("marks endings read and cleared, leaving running operations and other scopes alone", async () => {
+  await begin("done")
+  await store.settle("done", hash, 2_000)
+  await begin("running")
+  await begin("other", "acct-b")
+  await store.settle("other", hash, 2_000)
+  await store.markRead(["done", "running"], 3_000)
+  expect(store.get("done")?.readAt).toBe(3_000)
+  expect(store.get("running")?.readAt).toBeUndefined()
+  await store.dismissEnded("acct", 4_000)
+  expect(store.get("done")).toMatchObject({ readAt: 3_000, dismissedAt: 4_000 })
+  expect(store.get("running")?.dismissedAt).toBeUndefined()
+  expect(store.get("other")?.dismissedAt).toBeUndefined()
+  await store.dismiss("other", 5_000)
+  expect(store.get("other")).toMatchObject({ readAt: 5_000, dismissedAt: 5_000 })
 })
 
 it("survives a reload: the next store reads what this one wrote", async () => {

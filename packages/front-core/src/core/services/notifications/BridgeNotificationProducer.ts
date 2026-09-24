@@ -64,8 +64,16 @@ const SIPA_INFLIGHT: Partial<Record<SIPADepositPhase, string>> = {
   pendingClaim: "Crediting balance",
 }
 
+/**
+ * A withdrawal's burn before it mines is the front's own operation, which the front shows with
+ * whether the tab may close; the live row starts once the chain has it.
+ */
 function inflightLabel(item: BridgeActivityItem): string | undefined {
-  if (item.kind === "bridge.withdrawal") return WITHDRAWAL_PHASE_COPY[item.record.phase].live
+  if (item.kind === "bridge.withdrawal") {
+    return item.record.phase === "submitting"
+      ? undefined
+      : WITHDRAWAL_PHASE_COPY[item.record.phase].live
+  }
   return isUnfundedSipaDeposit(item.record) ? undefined : SIPA_INFLIGHT[item.record.phase]
 }
 

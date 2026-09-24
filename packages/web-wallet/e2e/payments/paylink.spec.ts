@@ -88,8 +88,14 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   await mineBlocks(PXE_NOTE_LAG_BLOCKS)
   await page.getByRole("button", { name: "Cancel paylink" }).click({ timeout: 120_000 })
   await page.getByRole("button", { name: "Cancel link" }).click()
-  await raceErrorModal(page, "Link cancelled")
-  await page.getByRole("button", { name: "Done" }).click()
+  // The modal hands the refund to the bell as the passkey ceremony ends; the refund's outcome is
+  // the "Paylink recovered" entry there.
+  await expect(page.getByRole("dialog", { name: "Recover payment" })).toBeHidden({
+    timeout: 300_000,
+  })
+  await page.getByRole("button", { name: "Notifications" }).click()
+  await raceErrorModal(page, "Paylink recovered")
+  await page.getByRole("button", { name: "Notifications" }).click()
   await goHome(page)
 
   // ── A second direct link, this time claimed by someone else. /link hands every signed-in
@@ -181,7 +187,12 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   await page.getByRole("button", { name: "Reclaim funds" }).click({ timeout: 120_000 })
   await expect(page.getByText("Reclaim these funds")).toBeVisible()
   await page.getByRole("button", { name: "Reclaim funds" }).click()
-  await raceErrorModal(page, "Funds reclaimed")
+  // As with the cancel above: the modal leaves at the passkey, the bell reports the refund.
+  await expect(page.getByRole("dialog", { name: "Recover payment" })).toBeHidden({
+    timeout: 300_000,
+  })
+  await page.getByRole("button", { name: "Notifications" }).click()
+  await raceErrorModal(page, "Paylink recovered")
 })
 
 /** Home's claim prompt; the feed behind it carries the same badges, so assertions scope here. */

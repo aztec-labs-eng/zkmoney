@@ -1,5 +1,5 @@
 import { Modal } from "../../ui/Modal"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import { formatUnits, parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
@@ -9,9 +9,7 @@ import {
   useAztecContext,
   useBalance,
   useContractServiceContext,
-  type WithdrawalRecord,
 } from "@obsidion/front-core"
-import { provingProgress } from "@obsidion/proving-progress"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { chargedAmount } from "../deposit/DepositFromWalletModal"
@@ -27,12 +25,8 @@ import {
 } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
 import { useUserFlowActive } from "../provingGate"
-import {
-  advanceProvingSession,
-  endProvingSession,
-  startProvingSession,
-} from "../proving/provingSession"
-import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
+import { useBusyLabel } from "../operations/operations"
+import { OperationHandOff } from "../operations/OperationHandOff"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
@@ -54,11 +48,10 @@ const bigIntMax = (a: bigint, b: bigint) => (a > b ? a : b)
  * Amount entry → confirmation → sponsored L2 burn to the given L1 recipient.
  *
  * The passkey ceremony is the last beat needing the user: the modal holds them through the prepare
- * and sign beats, then hands off — it closes and the proof carries on in the shell's proving
- * overlay (`startProvingSession`), which offers no cancel since the burn is away. Cancel is only
- * honoured while the burn is still building; past that the passkey sheet's own dismiss is the way
- * out, and it fails the withdrawal pre-mine. `onDone` fires for every burn that mines, handed off
- * or not — the screen opens the tracking sheet from it.
+ * and sign beats, then `OperationHandOff` closes it while the burn carries on under the bell, with
+ * no cancel since the burn is away. Cancel is only honoured while
+ * the burn is still building; past that the passkey sheet's own dismiss is the way out, and it fails
+ * the withdrawal pre-mine. `onDone` fires once per burn: at the hand-off, or when it mines first.
  */
 export function WithdrawToWalletModal({
   recipient,
@@ -74,7 +67,7 @@ export function WithdrawToWalletModal({
    *  swap escrow (see `submitSponsoredWithdrawal`). */
   receiveAsset: WithdrawalReceiveAsset
   onClose: () => void
-  onDone: (record: WithdrawalRecord) => void
+  onDone: () => void
 }) {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
@@ -85,37 +78,18 @@ export function WithdrawToWalletModal({
 
   const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
   const [stage, setStage] = useState<WithdrawStage>("building")
-  const [beat, setBeat] = useState<PayWorkingBeat>("preparing")
   const [amount, setAmount] = useState("")
   const [failedOnce, setFailedOnce] = useState(false)
   const cancelled = useRef(false)
-  const handedOff = useRef(false)
+  const left = useRef(false)
 
   const outcome = useProvingOutcome("withdraw")
 
-  // Also the fallback exit for a burn that never signs (an already-authorized session), so the
-  // modal can never sit on a spinner nothing will clear.
-  const handOff = useCallback(() => {
-    if (handedOff.current) return
-    handedOff.current = true
+  const leave = () => {
+    left.current = true
     outcome.finish()
-    // The proof outlives this sheet, so it moves to the shell's overlay rather than going
-    // headless. No cancel: the hand-off is at `signing-end`, by which point the burn is away.
-    startProvingSession("withdraw")
-    onClose()
-  }, [onClose, outcome])
-
-  useEffect(() => {
-    if (phase !== "working") return
-    const onSigning = () => setBeat("signing")
-    const onSigned = (e: { failed?: boolean }) => !e.failed && handOff()
-    provingProgress.on("signing-start", onSigning)
-    provingProgress.on("signing-end", onSigned)
-    return () => {
-      provingProgress.off("signing-start", onSigning)
-      provingProgress.off("signing-end", onSigned)
-    }
-  }, [phase, handOff])
+    onDone()
+  }
 
   const symbol = walletAsset?.symbol ?? "zkUSD"
   const parsed = parseAmount(amount)
@@ -180,6 +154,7 @@ export function WithdrawToWalletModal({
     : undefined
   const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const busy = useUserFlowActive()
+  const busyLabel = useBusyLabel()
   const destination = walletName ? `${walletName} · ${shortAddr(recipient)}` : shortAddr(recipient)
 
   const run = async () => {
@@ -188,10 +163,8 @@ export function WithdrawToWalletModal({
     outcome.start("building")
     setPhase("working")
     setStage("building")
-    setBeat("preparing")
     const cancellation = new Error("Cancelled")
     cancelled.current = false
-    handedOff.current = false
     fireEvent("withdraw_confirmed")
     const elapsed = lapTimer()
     try {
@@ -212,7 +185,6 @@ export function WithdrawToWalletModal({
           if (s === "proving" && cancelled.current) throw cancellation
           outcome.updateStage(s)
           setStage(s)
-          advanceProvingSession(s)
         },
         walletName,
         receiveAsset,
@@ -226,8 +198,7 @@ export function WithdrawToWalletModal({
         amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
       })
       void upsertSavedL1WalletContact({ address: recipient, name: walletName })
-      // The proof landing is the end of the flow, handed off or not: show what it produced.
-      onDone(record)
+      if (!left.current) onDone()
     } catch (e) {
       if (e === cancellation || isPasskeyCancelled(e)) {
         outcome.cancel()
@@ -236,11 +207,10 @@ export function WithdrawToWalletModal({
       }
       outcome.finish()
       fireEvent("action_failed", { action: "withdraw:submit", code: failureCode(e) })
+      if (left.current) return
       showReportableError(e, "withdraw:submit")
       setFailedOnce(true)
       setPhase("confirm")
-    } finally {
-      endProvingSession()
     }
   }
 
@@ -394,13 +364,7 @@ export function WithdrawToWalletModal({
             {overspent && <span className="ww-pay__error">Balance not enough</span>}
           </div>
           <PrimaryGradientButton
-            title={
-              busy
-                ? "Another transaction in progress…"
-                : ready
-                ? "Confirm withdrawal"
-                : "Connecting…"
-            }
+            title={busy ? busyLabel : ready ? "Confirm withdrawal" : "Connecting…"}
             isDisabled={!ready || !valid || overspent || !confirmable || busy}
             onClick={run}
             style={{ width: "100%", height: 48 }}
@@ -409,8 +373,8 @@ export function WithdrawToWalletModal({
       )}
 
       {phase === "working" && (
-        <PayWorking
-          beat={beat}
+        <OperationHandOff
+          onLeave={leave}
           onCancel={
             stage === "building"
               ? () => {
