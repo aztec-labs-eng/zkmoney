@@ -182,8 +182,11 @@ export const PASSKEY_REPORT_ENV_KEYS = [
 /** The part of a report's `env` that leaves Postgres; majors stay behind. */
 export const PASSKEY_REPORT_EXPORT_KEYS = ["device_class", "os", "browser", "provider"] as const
 
-/** The only `platform` values the event is stored under. */
-export const PASSKEY_TELEMETRY_PLATFORMS = ["web", "campaign-web"] as const
+/**
+ * The only `platform` values the event is stored under. `web` is the wallet with a consent answer
+ * behind it; `web-signup` is the same wallet reporting a signup step, carrying no identifier.
+ */
+export const PASSKEY_TELEMETRY_PLATFORMS = ["web", "web-signup", "campaign-web"] as const
 export type PasskeyTelemetryPlatform = (typeof PASSKEY_TELEMETRY_PLATFORMS)[number]
 
 /** The campaign's one `app_version`. */

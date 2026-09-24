@@ -355,6 +355,7 @@ export function sanitizeForwardedProps(
 const FORWARDED_DISTINCT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const FORWARDED_PLATFORMS: ReadonlySet<string> = new Set([
   "web",
+  "web-signup",
   "paylink-web",
   "campaign-web",
   "ios",
@@ -479,7 +480,9 @@ export const PASSKEY_CEREMONY_MAJOR_PROPS: ReadonlySet<string> = new Set([
   "browser_major",
 ])
 
-const PASSKEY_PLATFORMS: ReadonlySet<string> = new Set(["web", "campaign-web"])
+const PASSKEY_PLATFORMS: ReadonlySet<string> = new Set(["web", "web-signup", "campaign-web"])
+/** The wallet front that carries no identifier: its build version is stored and never exported. */
+export const PASSKEY_SIGNUP_PLATFORM = "web-signup"
 const PASSKEY_CAMPAIGN_APP_VERSION = "1"
 
 /** Takes envelope values of any type; the projection keeps only the valid ones. */
@@ -535,7 +538,9 @@ export function projectPasskeyEnvelope(
   const kept = typeof platform === "string" && PASSKEY_PLATFORMS.has(platform) ? platform : null
   const version = typeof appVersion === "string" ? appVersion : null
   const keepVersion =
-    (kept === "web" && version !== null && APP_VERSION_PATTERN.test(version)) ||
+    ((kept === "web" || kept === PASSKEY_SIGNUP_PLATFORM) &&
+      version !== null &&
+      APP_VERSION_PATTERN.test(version)) ||
     (kept === "campaign-web" && version === PASSKEY_CAMPAIGN_APP_VERSION)
   return { platform: kept, app_version: keepVersion ? version : null }
 }

@@ -443,6 +443,36 @@ describe("forwardPasskeyEvents", () => {
     expect(JSON.stringify(posts())).not.toContain(sha)
   })
 
+  it("leaves the signup front's build version behind, dev included", async () => {
+    const sha = "0123456789abcdef0123456789abcdef01234567"
+    table = [
+      row({ platform: "web-signup", app_version: sha, payload: { ...props, os: "ios" } }),
+      row({ platform: "web-signup", app_version: "dev", payload: { ...props, os: "android" } }),
+      // The campaign keeps its own version on the same send, so this is not a blanket strip.
+      row({ app_version: "1", payload: { ...props, os: "macos" } }),
+    ]
+    await run()
+
+    const byOs = Object.fromEntries(
+      posts()[0].map((event) => [event.properties.os as string, event]),
+    )
+    expect(byOs.ios.properties).toEqual({ ...props, os: "ios", platform: "web-signup", ...flags })
+    expect(byOs.android.properties).toEqual({
+      ...props,
+      os: "android",
+      platform: "web-signup",
+      ...flags,
+    })
+    expect(byOs.macos.properties).toEqual({
+      ...props,
+      os: "macos",
+      platform: "campaign-web",
+      app_version: "1",
+      ...flags,
+    })
+    expect(JSON.stringify(posts())).not.toContain(sha)
+  })
+
   it("generates the uuid key once and never sends it", async () => {
     table = [row()]
     await run()

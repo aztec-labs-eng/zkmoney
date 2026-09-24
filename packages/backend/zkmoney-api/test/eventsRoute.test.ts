@@ -554,6 +554,52 @@ describe("POST /events", () => {
       expect(await sentBatch()).toEqual([])
     })
 
+    it("stores a signup result at one UTC hour, keeping its build version and no ids", async () => {
+      const props = {
+        ceremony: "create",
+        outcome: "succeeded",
+        provider: "icloud_keychain",
+        credential_created: "yes",
+        backup_eligible: "yes",
+        route: "same_device",
+        prompts: "1",
+        attempt: "1",
+        elapsed: "1_10s",
+        device_class: "phone",
+        os: "ios",
+        os_major: 18,
+        browser: "safari",
+        browser_major: 26,
+        // The signup front sends a flow; the projection drops it, as it does for the campaign.
+        flow: "onboarding",
+      }
+      const res = await postPasskey({
+        platform: "web-signup",
+        app_version: sha,
+        session_id: sid,
+        props,
+      })
+      expect(res.status).toBe(204)
+      const [sql] = query.mock.calls[0] as unknown as [string]
+      expect(sql).toContain(
+        "date_trunc('hour', COALESCE($7::timestamptz, now()) AT TIME ZONE 'UTC')",
+      )
+      const [params] = insertParams()
+      expect(params).toEqual([
+        "passkey_ceremony",
+        null,
+        "web-signup",
+        sha,
+        null,
+        expect.any(String),
+        clock,
+      ])
+      const { flow, ...withoutFlow } = props
+      expect(JSON.parse(params[5] as string)).toEqual(withoutFlow)
+      expect(capture).not.toHaveBeenCalled()
+      expect(await sentBatch()).toEqual([])
+    })
+
     it("keeps the wallet session id and the default time, and exports no commit SHA", async () => {
       const props = {
         ceremony: "approve_tx",
@@ -625,6 +671,24 @@ describe("POST /events", () => {
         name: "a wallet version as the campaign version",
         body: { platform: "campaign-web", app_version: "dev" },
         stored: [null, "campaign-web", null],
+        forwarded: null,
+      },
+      {
+        name: "a session id sent with a signup row",
+        body: { platform: "web-signup", session_id: sid, app_version: sha },
+        stored: [null, "web-signup", sha],
+        forwarded: null,
+      },
+      {
+        name: "a signup dev build",
+        body: { platform: "web-signup", app_version: "dev" },
+        stored: [null, "web-signup", "dev"],
+        forwarded: null,
+      },
+      {
+        name: "a malformed signup version",
+        body: { platform: "web-signup", app_version: credentialId },
+        stored: [null, "web-signup", null],
         forwarded: null,
       },
       {

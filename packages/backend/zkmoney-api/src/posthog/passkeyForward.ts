@@ -18,6 +18,7 @@ import type { Pool } from "../db/pool.js"
 import {
   FORWARDED_EVENTS,
   PASSKEY_CEREMONY_EVENT,
+  PASSKEY_SIGNUP_PLATFORM,
   forwardedEnvelope,
   projectPasskeyEnvelope,
   projectPasskeyProps,
@@ -121,6 +122,9 @@ function rowUuid(key: string, id: string): string {
 // Projected again, so a row an older API stored raw leaves in the ingest form.
 function toPosthogEvent(row: PasskeyRow, hour: Date, key: string): PosthogEvent {
   const envelope = projectPasskeyEnvelope(row.platform, row.app_version)
+  // The signup front's build version stays in Postgres. `dev` would otherwise pass the shared rule.
+  const version =
+    envelope.platform === PASSKEY_SIGNUP_PLATFORM ? null : envelope.app_version
   return {
     uuid: rowUuid(key, String(row.id)),
     event: PASSKEY_CEREMONY_EVENT,
@@ -128,7 +132,7 @@ function toPosthogEvent(row: PasskeyRow, hour: Date, key: string): PosthogEvent 
     timestamp: hour.toISOString(),
     properties: {
       ...projectPasskeyProps(row.payload, envelope.platform),
-      ...forwardedEnvelope(envelope.platform ?? undefined, envelope.app_version ?? undefined),
+      ...forwardedEnvelope(envelope.platform ?? undefined, version ?? undefined),
     },
   }
 }

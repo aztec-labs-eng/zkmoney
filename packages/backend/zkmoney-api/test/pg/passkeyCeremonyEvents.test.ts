@@ -38,8 +38,9 @@ interface SentEvent {
 }
 
 describe("passkey_ceremony hour precision", () => {
-  it("stores campaign rows at one UTC hour and sends each closed hour whole", async () => {
+  it("stores campaign and signup rows at one UTC hour and sends each closed hour whole", async () => {
     const sid = "3b9f2c1a-4d5e-4f60-8a7b-9c0d1e2f3a4b"
+    const sha = "0123456789abcdef0123456789abcdef01234567"
     let clock = new Date("2026-09-16T10:59:59.900Z")
     let reply = '{"status":1}'
     const fetchFn = vi.fn(
@@ -88,6 +89,10 @@ describe("passkey_ceremony hour precision", () => {
       // A slow request that read its hour before the boundary lands after a current-hour row.
       clock = new Date("2026-09-16T10:59:59.950Z")
       expect((await post({ ...campaign, platform: undefined })).status).toBe(204)
+      // A wallet signup in the same hour: it waits for the hour alongside the campaign's rows.
+      expect(
+        (await post({ platform: "web-signup", app_version: sha, props: campaign.props })).status,
+      ).toBe(204)
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()))
     }
@@ -101,6 +106,7 @@ describe("passkey_ceremony hour precision", () => {
       ["1", "2026-09-16 10:00:00.000"],
       ["2", "2026-09-16 11:00:00.000"],
       ["4", "2026-09-16 10:00:00.000"],
+      ["5", "2026-09-16 10:00:00.000"],
     ])
     const hourOf = (id: string) =>
       (rows.find((row) => row.id === id)!.created_at as Date).toISOString()
@@ -146,18 +152,18 @@ describe("passkey_ceremony hour precision", () => {
     const unacknowledged = sent()
     fetchFn.mockClear()
 
-    // The 10:00 hour holds rows 1 and 4, whatever row 2's id says.
+    // The 10:00 hour holds rows 1, 4 and 5, whatever row 2's id says.
     reply = '{"status":1}'
-    expect(await runAt("2026-09-16T11:05:00Z")).toBe(2)
+    expect(await runAt("2026-09-16T11:05:00Z")).toBe(3)
     expect(await state()).toEqual({
       next_hour: "2026-09-16 11:00",
-      last_id: "4",
+      last_id: "5",
       uuid_key: key,
       attempts: 0,
       last_error: null,
     })
     const tenOClock = sent()
-    expect(tenOClock).toHaveLength(2)
+    expect(tenOClock).toHaveLength(3)
     for (const event of tenOClock) {
       expect(event).toEqual({
         uuid: expect.stringMatching(UUID_V4),
@@ -168,9 +174,12 @@ describe("passkey_ceremony hour precision", () => {
       })
     }
     expect(hourOf("4")).toBe(hourOf("1"))
+    expect(hourOf("5")).toBe(hourOf("1"))
     const uuids = (events: SentEvent[]) => events.map((event) => event.uuid).sort()
+    // The resend is the same hour under the same logical identity, not a second set of events.
     expect(uuids(tenOClock)).toEqual(uuids(unacknowledged))
-    expect(new Set(uuids(tenOClock)).size).toBe(2)
+    expect(new Set(uuids(tenOClock)).size).toBe(3)
+    expect(tenOClock.filter((event) => event.properties.platform === "web-signup")).toHaveLength(1)
     fetchFn.mockClear()
 
     expect(await runAt("2026-09-16T12:05:00Z")).toBe(1)
@@ -182,6 +191,7 @@ describe("passkey_ceremony hour precision", () => {
     const everything = JSON.stringify([...unacknowledged, ...tenOClock, ...elevenOClock])
     expect(everything).not.toContain(sid)
     expect(everything).not.toContain(key)
+    expect(everything).not.toContain(sha)
 
     fetchFn.mockClear()
     expect(await runAt("2026-09-16T13:05:00Z")).toBe(0)
