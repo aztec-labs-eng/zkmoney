@@ -40,7 +40,7 @@ Prerequisites: this module is applied, the report migrations have run on the dat
 The operator uses two credentials from their own environment. The script reads neither credential into a file or argument.
 
 - AWS credentials for the tier account that allow `ssm:GetParameter` and `ssm:PutParameter` on the parameter, and `kms:DescribeKey`, `kms:Encrypt` and `kms:GenerateDataKey` on the reader key. The key policy allows the two encryption actions only through SSM for this parameter.
-- A Postgres administrator, as described in `cloud-console-reader.sh`.
+- A Postgres administrator with the privileges listed in [Provisioning a reader](../../../../../docs/cloud-console-read-contract.md#provisioning-a-reader).
 
 ```sh
 export TIER=staging AWS_REGION=eu-west-2
@@ -56,6 +56,8 @@ iac/scripts/cloud-console-reader-secret.sh --rotate   # new password for an exis
 ```
 
 The script checks the parameter, the key and the size of the value before it changes the database. It then generates a password, runs `cloud-console-reader.sh` with it, and writes `{"connectionString", "ca"}` as a SecureString with the reader key. It prints the new parameter version and no secret. Without `--rotate` it refuses to replace an existing parameter.
+
+[Reader login](../../../../../docs/cloud-console-read-contract.md#reader-login) defines the reader role name. `cloud-console-reader.sh` refuses any other name before it produces SQL, and the script then writes nothing to SSM. The script itself checks only that the name uses `[a-z0-9-]`, because it writes the name into the connection URL without encoding.
 
 `PGHOST` must be the RDS endpoint name. The stored connection string uses it, and the console verifies the RDS certificate against it. `READER_DATABASE_PORT` (default 5432) sets the port in the stored connection string.
 
@@ -73,4 +75,4 @@ Record the results without secret values:
 - The reader role cannot read another parameter or decrypt outside SSM.
 - A tier task role, the bastion role and the staging plan role cannot decrypt the reader parameter.
 - The parameter's `KeyId` is the reader key.
-- The reader login can connect with verified TLS and select only from the view. Its other access is denied, as described in `cloud-console-reader.sh`.
+- The reader login can connect with verified TLS and select only from the view. Its other access is denied, as listed in [Reader login](../../../../../docs/cloud-console-read-contract.md#reader-login).

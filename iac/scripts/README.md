@@ -87,6 +87,10 @@ zkmoney-api migrations.
 [docs/cloud-console-read-contract.md](../../docs/cloud-console-read-contract.md#provisioning-a-reader)
 lists the required administrator privileges, inputs and database-wide effects.
 
+## cloud-console-reader-secret.sh
+
+Creates or rotates one tier's cloud-console reader login and writes its credential to SSM. It generates the password, runs `cloud-console-reader.sh`, and writes the SecureString with the reader KMS key. Run it from a workstation through the bastion port forward, with the operator's own AWS and Postgres administrator credentials. Inputs and the rotation procedure are in `iac/modules/app-tier/modules/cloud-console-reader/README.md`.
+
 ## kms-eoa-address.mjs
 
 Derives the Ethereum address of a KMS-backed EOA from its `kms-signing-key` ARN. Run after
@@ -156,7 +160,3 @@ These scripts work under an operator's admin credentials. A running service need
 - **BYOK material lifecycle.** A BYOK key whose imported material is deleted reverts to
   `PendingImport` and can't sign until re-imported from the offline PEM. AWS-generated keys can't
   hit this.
-
-## cloud-console-reader-secret.sh
-
-Creates or rotates one tier's cloud-console reader login and writes its credential to SSM. It generates the password, runs `cloud-console-reader.sh`, and writes the SecureString with the reader KMS key. Run it from a workstation through the bastion port forward, with the operator's own AWS and Postgres administrator credentials. Inputs and the rotation procedure are in `iac/modules/app-tier/modules/cloud-console-reader/README.md`.

@@ -24,7 +24,7 @@
 #   READER_PARAMETER     exact parameter name (module input parameter_name)
 #   READER_KMS_KEY_ID    reader key alias or ARN (module output kms_key_alias)
 #   VERIFIED_REPORT_ENVIRONMENT PGHOST PGDATABASE PGUSER PGSSLROOTCERT CLOUD_CONSOLE_READER_ROLE
-#                        passed to cloud-console-reader.sh
+#                        passed to cloud-console-reader.sh, which defines the reader role name rules
 # Optional environment:
 #   READER_CA_FILE       CA bundle stored with the credential (default PGSSLROOTCERT). The console
 #                        verifies the RDS certificate with it. Use the regional bundle
@@ -82,9 +82,9 @@ case "${first_segment}" in
   aws* | ssm*) fail "READER_PARAMETER must not start with the reserved prefix aws or ssm" ;;
 esac
 
-# These values are written into the connection URL without encoding.
-[[ "${CLOUD_CONSOLE_READER_ROLE}" =~ ^cloud-console-error-report-reader-[a-z0-9-]{1,40}$ ]] ||
-  fail "CLOUD_CONSOLE_READER_ROLE must match cloud-console-error-report-reader-<database-id>"
+# These values are written into the connection URL without encoding. cloud-console-reader.sh checks
+# the role prefix, pattern and 63-character limit before it produces any SQL.
+[[ "${CLOUD_CONSOLE_READER_ROLE}" =~ ^[a-z0-9-]+$ ]] || fail "CLOUD_CONSOLE_READER_ROLE must contain only [a-z0-9-]"
 [[ "${PGHOST}" =~ ^[A-Za-z0-9.-]+$ ]] || fail "PGHOST must be the RDS endpoint DNS name"
 [[ "${PGDATABASE}" =~ ^[A-Za-z0-9_.-]+$ ]] || fail "PGDATABASE is not a plain database name"
 [[ "${READER_DATABASE_PORT}" =~ ^[0-9]{1,5}$ ]] || fail "READER_DATABASE_PORT must be a port number"
@@ -145,7 +145,9 @@ value_bytes="$(jq -r '.Value | utf8bytelength' "${work}/put-parameter.json")"
 
 # The database changes after every local and AWS check above. If the SSM write then fails, the
 # stored credential no longer matches the database, and a rerun in the same mode repairs it.
-CLOUD_CONSOLE_READER_PASSWORD="${password}" bash "${PROVISIONER}"
+if ! CLOUD_CONSOLE_READER_PASSWORD="${password}" bash "${PROVISIONER}"; then
+  fail "cloud-console-reader.sh failed; ${READER_PARAMETER} was not written."
+fi
 
 if ! version="$(aws ssm put-parameter --cli-input-json "file://${work}/put-parameter.json" \
   --query Version --output text)"; then
