@@ -87,6 +87,7 @@ const titles = new Set([
   "Sweep failed",
   "Swap failed",
   "Recovery failed",
+  "Claim failed",
   "Reserve failed",
   "Sign in failed",
   "Eligibility claim failed",
