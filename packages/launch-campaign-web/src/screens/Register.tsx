@@ -466,7 +466,7 @@ export function Register({ onClose }: { onClose: () => void }) {
             onClick={() => void beginEntry("create")}
             disabled={!validFormat || liveTaken}
           >
-            Sign up with passkey
+            Continue
           </GradientButton>
           <p className="lcw-sheet-form__alt">
             Already have an account?{" "}

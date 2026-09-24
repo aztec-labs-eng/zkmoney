@@ -140,7 +140,7 @@ function clickTestId(id: string) {
 /** Type a name and click the CTA. On a phone the ceremony runs from this click; a laptop is probed. */
 async function signUp() {
   await act(async () => type("alice"))
-  await act(async () => clickText("Sign up with passkey"))
+  await act(async () => clickText("Continue"))
   await flush()
   await flush()
 }

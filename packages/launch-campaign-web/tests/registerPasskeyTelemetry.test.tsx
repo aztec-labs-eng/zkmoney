@@ -153,8 +153,8 @@ async function toName(name = "alice") {
   await act(async () => type(name))
   await until(() => container.querySelector(".lcw-field__ok, .lcw-field__info") !== null)
 }
-/** "Sign up with passkey": the screen's one creation. */
-const signUp = () => act(async () => clickText("Sign up with passkey"))
+/** "Continue": the screen's one creation. */
+const signUp = () => act(async () => clickText("Continue"))
 
 describe("the register screen reports each passkey attempt once", () => {
   it("a phone creation sends one create result before the name is reserved", async () => {
