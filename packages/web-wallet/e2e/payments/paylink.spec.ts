@@ -48,8 +48,9 @@ const FUND_AMOUNT = 100n * 10n ** 18n
 
 test("paylink: sponsored create → sponsored claim", async ({ browser, context, page }) => {
   // Two onboardings (creator + recipient), each a full registration round trip, then the seeded
-  // legacy escrow: an SDK account funded through the coordinator and one sponsored deposit.
-  test.setTimeout(3 * FLOW_TIMEOUT)
+  // legacy escrow. Stays under the shared-stack runner's per-suite kill (22 minutes), which would
+  // otherwise end the run with no report of the slow step.
+  test.setTimeout(2 * FLOW_TIMEOUT)
   const handle = suiteHandle("pl")
   forwardBrowserProblems(page, "creator")
   await addVirtualAuthenticator(context, page)
@@ -160,6 +161,8 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   try {
     const { escrow } = seeded
     const emailUrl = `${new URL(page.url()).origin}/link#${escrow.fragment}`
+    // The browser reads the escrow note only once the tip is past the deposit's block.
+    await mineBlocks(PXE_NOTE_LAG_BLOCKS)
 
     // Signed-in browser: the link page keeps it, offers no claim, stashes nothing for Home.
     await openLink(page, emailUrl)

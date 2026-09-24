@@ -12,9 +12,13 @@ import type { Page } from "@playwright/test"
 
 const SDK_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../sdk")
 const EVENT_PREFIX = "E2E_EVENT "
-/** The seed funds an account through the coordinator and proves a sponsored deposit. */
-const SEED_TIMEOUT_MS = 900_000
-const REFUND_TIMEOUT_MS = 600_000
+/**
+ * The seed funds an account through the coordinator and proves a sponsored deposit; the refund is
+ * one more sponsored transaction. Both sit inside what the payments suite has left after its
+ * direct legs, under the shared-stack runner's per-suite kill.
+ */
+const SEED_TIMEOUT_MS = 420_000
+const REFUND_TIMEOUT_MS = 300_000
 
 export interface SeededLegacyEmailEscrow {
   fragment: string
@@ -51,7 +55,14 @@ export class LegacyEmailEscrow {
       stdio: ["pipe", "pipe", "inherit"],
     })
     const events = readEvents(child)
-    const seeded = await nextEvent(events, "seeded", SEED_TIMEOUT_MS)
+    let seeded: Extract<HelperEvent, { event: "seeded" }>
+    try {
+      seeded = await nextEvent(events, "seeded", SEED_TIMEOUT_MS)
+    } catch (error) {
+      // No instance exists yet to close it: a seed that failed or stalled must not outlive the test.
+      child.kill("SIGKILL")
+      throw error
+    }
     const { event: _event, ...escrow } = seeded
     return new LegacyEmailEscrow(child, events, escrow)
   }
