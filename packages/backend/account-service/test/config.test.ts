@@ -16,6 +16,8 @@ const ADDR = {
   factory: `0x${"55".repeat(20)}`,
 }
 const KMS_ARN = "arn:aws:kms:us-east-1:0:key/domain"
+const DIRECT_CLASS_ID = `0x${"11".repeat(32)}`
+const EMAIL_CLASS_ID = `0x${"22".repeat(32)}`
 
 const ORIGINAL_ENV = { ...process.env }
 
@@ -48,11 +50,17 @@ function profileFixture(overrides: Partial<ProfileSuppliedConfig> = {}): Profile
 
 const withController = () =>
   profileFixture({ registrationController: ADDR.controller as ProfileSuppliedConfig["registry"] })
-/** What a ticket needs of the profile: terms issuance, and the factory the reduced sign predicts against. */
-const withTicketProfile = () =>
+/**
+ * What a ticket needs of the profile: terms issuance, the factory the reduced sign predicts against,
+ * and the paylink classes the proof commits to.
+ */
+const withTicketProfile = (overrides: Partial<ProfileSuppliedConfig> = {}) =>
   profileFixture({
     registrationController: ADDR.controller as ProfileSuppliedConfig["registry"],
     accountFactory: ADDR.factory as ProfileSuppliedConfig["registry"],
+    paylinkDirectClassId: DIRECT_CLASS_ID,
+    paylinkEmailClassId: EMAIL_CLASS_ID,
+    ...overrides,
   })
 
 // The env half of a live-dev (Sepolia) tier — the production-shaped happy path: no raw keys, not
@@ -240,7 +248,6 @@ describe("loadConfig — the ticket schedule must register", () => {
     ACCOUNT_FREE_WAIVER_MAX: "500",
     ACCOUNT_GOLDEN_TICKET_THRESHOLD: "3000000000000000000",
     ACCOUNT_GOLDEN_TICKET_TOKEN: `0x${"ab".repeat(32)}`,
-    ACCOUNT_GOLDEN_TICKET_CLASS_IDS: `0x${"11".repeat(32)},0x${"22".repeat(32)}`,
     ACCOUNT_AZTEC_NODE_URL: "http://localhost:8080",
   }
   function setTicketFeeEnv(fee: string) {
@@ -314,7 +321,6 @@ describe("loadConfig — golden ticket", () => {
       ACCOUNT_FREE_WAIVER_MAX: "500",
       ACCOUNT_GOLDEN_TICKET_THRESHOLD: String(threshold),
       ACCOUNT_GOLDEN_TICKET_TOKEN: `0x${"ab".repeat(32)}`,
-      ACCOUNT_GOLDEN_TICKET_CLASS_IDS: `0x${"11".repeat(32)},0x${"22".repeat(32)}`,
       ACCOUNT_AZTEC_NODE_URL: "http://localhost:8080",
     })
   }
@@ -323,6 +329,74 @@ describe("loadConfig — golden ticket", () => {
     setTicketEnv(SLICE + 1n)
     const config = loadConfig(withTicketProfile())
     expect(config.goldenTicket?.threshold).toBe(SLICE + 1n)
+  })
+
+  it("verifies against the profile's paylink class ids, direct then email", () => {
+    setTicketEnv(SLICE + 1n)
+    expect(loadConfig(withTicketProfile()).goldenTicket?.classIds).toEqual([
+      DIRECT_CLASS_ID,
+      EMAIL_CLASS_ID,
+    ])
+  })
+
+  it("ignores a stale ACCOUNT_GOLDEN_TICKET_CLASS_IDS, enabled or not", () => {
+    setTicketEnv(SLICE + 1n)
+    process.env.ACCOUNT_GOLDEN_TICKET_CLASS_IDS = `0x${"33".repeat(32)},0x${"44".repeat(32)}`
+    expect(loadConfig(withTicketProfile()).goldenTicket?.classIds).toEqual([
+      DIRECT_CLASS_ID,
+      EMAIL_CLASS_ID,
+    ])
+    delete process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD
+    delete process.env.ACCOUNT_GOLDEN_TICKET_TOKEN
+    delete process.env.ACCOUNT_AZTEC_NODE_URL
+    expect(loadConfig(withTicketProfile()).goldenTicket).toBeUndefined()
+  })
+
+  it("refuses a ticket config missing any of its three variables", () => {
+    for (const key of [
+      "ACCOUNT_GOLDEN_TICKET_THRESHOLD",
+      "ACCOUNT_GOLDEN_TICKET_TOKEN",
+      "ACCOUNT_AZTEC_NODE_URL",
+    ]) {
+      setTicketEnv(SLICE + 1n)
+      delete process.env[key]
+      expect(() => loadConfig(withTicketProfile())).toThrow(/must be set together/)
+    }
+  })
+
+  it.each([
+    ["no paylinkDirect entry", { paylinkDirectClassId: undefined }, /for paylinkDirect in/],
+    ["no paylinkEmail entry", { paylinkEmailClassId: undefined }, /for paylinkEmail in/],
+    [
+      "neither entry",
+      { paylinkDirectClassId: undefined, paylinkEmailClassId: undefined },
+      /for paylinkDirect and paylinkEmail in/,
+    ],
+    ["a malformed paylinkDirect class id", { paylinkDirectClassId: "0x1234" }, /paylinkDirect/],
+    [
+      "a malformed paylinkEmail class id",
+      { paylinkEmailClassId: `${EMAIL_CLASS_ID}00` },
+      /paylinkEmail/,
+    ],
+  ])("refuses tickets when the profile version has %s", (_label, overrides, pattern) => {
+    setTicketEnv(SLICE + 1n)
+    expect(() => loadConfig(withTicketProfile(overrides))).toThrow(pattern)
+    // Pausing keeps the boot guards.
+    process.env.ACCOUNT_GOLDEN_TICKET_PAUSED = "1"
+    expect(() => loadConfig(withTicketProfile(overrides))).toThrow(pattern)
+  })
+
+  it("needs no paylink class ids while tickets are off", () => {
+    setDevLiveEnv()
+    Object.assign(process.env, {
+      ACCOUNT_REGISTRATION_FEE: "10000000000000000000",
+      ACCOUNT_REGISTRATION_MIN: "5000000000000000000",
+      ACCOUNT_REGISTRATION_EARNED_MIN: "4400000000000000000",
+    })
+    const config = loadConfig(
+      withTicketProfile({ paylinkDirectClassId: undefined, paylinkEmailClassId: undefined }),
+    )
+    expect(config.goldenTicket).toBeUndefined()
   })
 
   it("loads the shared node gateway key at configuration time", () => {
@@ -363,19 +437,22 @@ describe("loadConfig — golden ticket", () => {
 
   it("refuses tickets without terms issuance or without a reduced cap", () => {
     setTicketEnv(SLICE + 1n)
-    expect(() => loadConfig(profileFixture())).toThrow(/golden tickets need terms issuance/)
+    expect(() => loadConfig(withTicketProfile({ registrationController: undefined }))).toThrow(
+      /golden tickets need terms issuance/,
+    )
     process.env.ACCOUNT_FREE_WAIVER_MAX = "0"
     expect(() => loadConfig(withTicketProfile())).toThrow(/ACCOUNT_FREE_WAIVER_MAX above 0/)
   })
 
   it("refuses tickets without the account factory the reduced sign predicts against", () => {
     setTicketEnv(SLICE + 1n)
-    expect(() => loadConfig(withController())).toThrow(/golden tickets need an accountFactory/)
+    expect(() => loadConfig(withTicketProfile({ accountFactory: undefined }))).toThrow(
+      /golden tickets need an accountFactory/,
+    )
     expect(loadConfig(withTicketProfile()).accountFactory).toBe(ADDR.factory)
     // Without tickets the factory stays optional, as it is for every other route.
     delete process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD
     delete process.env.ACCOUNT_GOLDEN_TICKET_TOKEN
-    delete process.env.ACCOUNT_GOLDEN_TICKET_CLASS_IDS
     delete process.env.ACCOUNT_AZTEC_NODE_URL
     expect(loadConfig(withController()).goldenTicket).toBeUndefined()
   })

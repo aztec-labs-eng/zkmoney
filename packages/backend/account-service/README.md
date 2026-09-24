@@ -45,7 +45,9 @@ tables.
 
 The chain-bound half of the config comes from the config profile `CONFIG_PROFILE_URL` names — the
 only source, on every tier: the chain id from the document's `shared` block, then the `Registry` and
-(when present) `RegistrationController` from the oxide manifest the resolved version points at.
+(when present) `RegistrationController` from the oxide manifest the resolved version points at,
+and the golden-ticket paylink class ids from the resolved version's `paylinkDirect` and
+`paylinkEmail` entries.
 `src/profileBoot.ts` refuses a document whose `network` or `profileId` disagrees with `NETWORK` /
 `CONFIG_EXPECTED_PROFILE_ID`, and a manifest whose chain id disagrees with the profile's. The L1 RPC
 is the one value the env wins on: a non-blank `OXIDE_ACCOUNT_L1_RPC_URL` overrides the profile's
@@ -228,7 +230,7 @@ outside `IS_TEST_MODE` unless `ALLOW_RAW_KEYS=true` — staging/prod use
 ```
 app.ts                              createApp(config) factory + guarded main()
 src/config.ts                       loadConfig(profile): AccountServiceConfig
-src/profileBoot.ts                  the config-profile + oxide-manifest resolver (chain id, Registry, controller)
+src/profileBoot.ts                  the config-profile + oxide-manifest resolver (chain id, Registry, controller, paylink class ids)
 src/clients.ts                      viem L1 client for the domain signer's chain-time clock
 src/signers/OperatorSigner          KMS-or-privkey domainOwner signer
 src/services/domain/                DomainService: NameClaim + SignedTerms signer

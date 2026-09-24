@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest"
 import { resolveProfileConfig } from "../src/profileBoot.js"
-import { configProfile, routedFetch } from "./fixtures/configProfile.js"
+import {
+  PAYLINK_DIRECT_CLASS_ID,
+  PAYLINK_EMAIL_CLASS_ID,
+  configProfile,
+  routedFetch,
+} from "./fixtures/configProfile.js"
 import { MANIFEST_ENTRY, oxideManifest } from "./fixtures/oxideManifest.js"
 
 const PROFILE_URL = "https://config.example/profiles/v5/current.json"
@@ -21,6 +26,8 @@ const registryAnswers =
     controller
 const noController = registryAnswers(undefined)
 const ONCHAIN_CONTROLLER = "0x5E10F73e7a4E7c319C5916249Fa0dD3152EE508B" as const
+const PINNED_DIRECT_CLASS_ID = `0x${"1".repeat(64)}`
+const PINNED_EMAIL_CLASS_ID = `0x${"2".repeat(64)}`
 
 describe("resolveProfileConfig", () => {
   it("takes registry and controller from the manifest and chain id from the profile", async () => {
@@ -125,10 +132,16 @@ describe("resolveProfileConfig", () => {
 
   it("pins a version through CONFIG_VERSION while current points elsewhere", async () => {
     const profile = configProfile()
+    const current = profile.versions["0.0.2"]
     profile.versions["0.0.1"] = {
-      ...profile.versions["0.0.2"],
+      ...current,
       l1RpcUrl: "https://pinned.staging.example/rpc",
-    } as (typeof profile.versions)["0.0.2"]
+      contracts: {
+        ...current.contracts,
+        paylinkDirect: { classId: PINNED_DIRECT_CLASS_ID },
+        paylinkEmail: { classId: PINNED_EMAIL_CLASS_ID },
+      },
+    } as typeof current
 
     const fetchImpl = vi.fn(bothDocuments(profile))
     const config = await resolveProfileConfig(env({ CONFIG_VERSION: "0.0.1" }), { fetchImpl })
@@ -136,6 +149,32 @@ describe("resolveProfileConfig", () => {
     expect(fetchImpl.mock.calls[0][0]).toBe("https://config.example/profiles/v5/0.0.1.json")
     expect(config.provenance.versionId).toBe("0.0.1")
     expect(config.l1RpcUrl).toBe("https://pinned.staging.example/rpc")
+    expect(config.paylinkDirectClassId).toBe(PINNED_DIRECT_CLASS_ID)
+    expect(config.paylinkEmailClassId).toBe(PINNED_EMAIL_CLASS_ID)
+  })
+
+  it("carries the resolved version's paylinkDirect and paylinkEmail class ids", async () => {
+    const config = await resolveProfileConfig(env(), {
+      fetchImpl: bothDocuments(),
+      readRegistrationController: noController,
+    })
+
+    expect(config.paylinkDirectClassId).toBe(PAYLINK_DIRECT_CLASS_ID)
+    expect(config.paylinkEmailClassId).toBe(PAYLINK_EMAIL_CLASS_ID)
+  })
+
+  it("boots without paylink class ids when the version states no paylink entries", async () => {
+    const profile = configProfile({
+      version: { contracts: { oidcKeyRegistry: { classId: `0x${"b".repeat(64)}` } } },
+    })
+
+    const config = await resolveProfileConfig(env(), {
+      fetchImpl: bothDocuments(profile),
+      readRegistrationController: noController,
+    })
+
+    expect(config.paylinkDirectClassId).toBeUndefined()
+    expect(config.paylinkEmailClassId).toBeUndefined()
   })
 })
 

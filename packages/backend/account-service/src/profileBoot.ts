@@ -6,8 +6,13 @@
  * one-line diagnosis.
  */
 
-import { fetchConfigProfile, pinnedProfileUrl, resolveVersion } from "@obsidion/config-client"
-import type { ConfigProfile } from "@obsidion/config-client"
+import {
+  fetchConfigProfile,
+  isL2ContractEntry,
+  pinnedProfileUrl,
+  resolveVersion,
+} from "@obsidion/config-client"
+import type { ConfigProfile, ConfigVersion } from "@obsidion/config-client"
 import { Network } from "@obsidion/core/constants"
 import { isAllZeroHex, requireNonZeroL1Address } from "@obsidion/core/oxide"
 import { type Address, parseAbi } from "viem"
@@ -75,7 +80,15 @@ export interface ResolvedProfileConfig {
   accountFactory?: Address
   /** The wire domain names register under (`namehash(<tag>.<ensDomain>)`); absent on a sandbox manifest. */
   ensDomain?: string
+  /** From the resolved version; absent where it states no such entry. */
+  paylinkDirectClassId?: string
+  paylinkEmailClassId?: string
   provenance: ProfileProvenance
+}
+
+function l2ClassId(version: ConfigVersion, name: string): string | undefined {
+  const entry = version.contracts[name]
+  return entry && isL2ContractEntry(entry) ? entry.classId : undefined
 }
 
 function required(env: ProfileBootEnv, key: keyof ProfileBootEnv): string {
@@ -185,6 +198,8 @@ export async function resolveProfileConfig(
     registrationController,
     accountFactory,
     ensDomain: tuple.ensDomain?.trim() || undefined,
+    paylinkDirectClassId: l2ClassId(version, "paylinkDirect"),
+    paylinkEmailClassId: l2ClassId(version, "paylinkEmail"),
     provenance: Object.freeze({
       profileId: profile.profileId,
       versionId,
