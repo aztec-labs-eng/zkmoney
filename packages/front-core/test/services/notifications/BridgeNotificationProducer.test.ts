@@ -240,7 +240,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     expect(notifications.list()).toMatchObject([
       {
         title: "Withdrawal in progress",
-        description: "4 DAI · Waiting for proof",
+        description: "4 DAI · Releasing to Ethereum",
         pending: true,
       },
     ])

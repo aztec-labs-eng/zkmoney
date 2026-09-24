@@ -8,6 +8,7 @@
  */
 import {
   swapWithdrawalAmounts,
+  WITHDRAWAL_PHASE_COPY,
   withdrawalAmounts,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
@@ -24,19 +25,17 @@ import { DepositFact } from "./DepositFact"
 import { DepositHashFact } from "./DepositHashFact"
 import { DepositStatusValue } from "./DepositStatusValue"
 
-/** Per-phase sheet status: the leg in flight, then Paid / Recovered / Failed. */
-const PHASE_STATUS: Record<WithdrawalRecord["phase"], { label: string; badge: StatusBadgeStyle }> =
-  {
-    submitting: { label: "Waiting for Aztec confirmation", badge: "pending" },
-    l2_mined: { label: "Waiting to be proven", badge: "pending" },
-    awaiting_proven: { label: "Waiting to be proven", badge: "pending" },
-    finalizing_l1: { label: "Releasing on Ethereum", badge: "pending" },
-    swapping: { label: "Waiting for the swap", badge: "pending" },
-    recoverable: { label: "Needs recovery", badge: "failed" },
-    recovered: { label: "Recovered", badge: "cancelled" },
-    done: { label: "Paid", badge: "awaitingClaim" },
-    failed: { label: "Failed", badge: "failed" },
-  }
+const PHASE_BADGE: Record<WithdrawalRecord["phase"], StatusBadgeStyle> = {
+  submitting: "pending",
+  l2_mined: "pending",
+  awaiting_proven: "pending",
+  finalizing_l1: "pending",
+  swapping: "pending",
+  recoverable: "failed",
+  recovered: "cancelled",
+  done: "awaitingClaim",
+  failed: "failed",
+}
 
 export function withdrawalStatus(
   record: Pick<
@@ -47,7 +46,10 @@ export function withdrawalStatus(
   label: string
   badge: StatusBadgeStyle
 } {
-  const status = PHASE_STATUS[record.phase]
+  const status = {
+    label: WITHDRAWAL_PHASE_COPY[record.phase].status,
+    badge: PHASE_BADGE[record.phase],
+  }
   if (record.phase === "finalizing_l1" && record.finalizeTxHash) {
     return { ...status, label: "Waiting for your finalization" }
   }

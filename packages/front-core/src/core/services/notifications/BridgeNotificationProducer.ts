@@ -6,7 +6,8 @@ import {
   type WithdrawalRecord,
 } from "../bridge"
 import { depositAmounts } from "../deposits/depositAmounts"
-import type { SIPADepositPhase, WithdrawalPhase } from "@obsidion/core/types"
+import { WITHDRAWAL_PHASE_COPY } from "../bridge/withdrawalCopy"
+import type { SIPADepositPhase } from "@obsidion/core/types"
 import { isUnfundedSipaDeposit, type SIPADepositRecord } from "../deposits/SIPADepositStore"
 import { AppNotificationStore } from "./AppNotificationStore"
 import type {
@@ -63,16 +64,8 @@ const SIPA_INFLIGHT: Partial<Record<SIPADepositPhase, string>> = {
   pendingClaim: "Crediting balance",
 }
 
-const WITHDRAWAL_INFLIGHT: Partial<Record<WithdrawalPhase, string>> = {
-  submitting: "Proving privately",
-  l2_mined: "Confirming on Aztec",
-  awaiting_proven: "Waiting for proof",
-  finalizing_l1: "Releasing on L1",
-  swapping: "Swapping on L1",
-}
-
 function inflightLabel(item: BridgeActivityItem): string | undefined {
-  if (item.kind === "bridge.withdrawal") return WITHDRAWAL_INFLIGHT[item.record.phase]
+  if (item.kind === "bridge.withdrawal") return WITHDRAWAL_PHASE_COPY[item.record.phase].live
   return isUnfundedSipaDeposit(item.record) ? undefined : SIPA_INFLIGHT[item.record.phase]
 }
 

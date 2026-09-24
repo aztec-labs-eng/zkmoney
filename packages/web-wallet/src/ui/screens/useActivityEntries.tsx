@@ -34,6 +34,7 @@ import {
   type Transaction,
   type WithdrawalRecord,
   useSyncCatchingUp,
+  WITHDRAWAL_PHASE_COPY,
 } from "@obsidion/front-core"
 import { declineRequestById, remindRequestById } from "../../features/contacts/requestActions"
 import { RequestDetailModal } from "../../features/contacts/RequestDetailModal"
@@ -85,18 +86,10 @@ import { DepositDetailModal } from "./DepositDetailModal"
 import { TxDetailModal } from "./TxDetailModal"
 import { WithdrawalDetailModal, withdrawalHeroAmount } from "./WithdrawalDetailModal"
 
-/** Feed-row wording per phase; a `done` withdrawal carries no status at all. */
-export const WITHDRAWAL_PHASE_LABEL: Record<WithdrawalRecord["phase"], StatusLabel | undefined> = {
-  submitting: "Pending",
-  l2_mined: "Mined",
-  awaiting_proven: "Proving",
-  finalizing_l1: "Finalizing",
-  swapping: "Swapping",
-  recoverable: "Needs recovery",
-  recovered: "Recovered",
-  done: undefined,
-  failed: "Failed",
-}
+/** Feed-row wording per phase, from the shared copy table; a `done` withdrawal carries no status. */
+export const WITHDRAWAL_PHASE_LABEL = Object.fromEntries(
+  Object.entries(WITHDRAWAL_PHASE_COPY).map(([phase, copy]) => [phase, copy.pill]),
+) as Record<WithdrawalRecord["phase"], StatusLabel | undefined>
 
 /** One feed instance per page load, unioning SIPA deposits + withdrawals. */
 function getActivityFeed(): ActivityFeed {
