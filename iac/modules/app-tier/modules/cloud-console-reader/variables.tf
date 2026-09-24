@@ -17,13 +17,15 @@ variable "parameter_name" {
   description = "Exact SSM parameter name that holds the reader credential JSON. An operator writes the value; Terraform does not create the parameter."
   type        = string
 
-  # The shared ECS execution role, the bastion and the staging plan role can read /obsidion/*.
+  # The shared ECS execution role, the bastion and the staging plan role can read /obsidion/*. SSM
+  # reserves names whose first segment starts with aws or ssm, in any case.
   validation {
     condition = (
       can(regex("^(/[A-Za-z0-9_-]+)+$", var.parameter_name)) &&
-      !startswith(var.parameter_name, "/obsidion/")
+      !startswith(var.parameter_name, "/obsidion/") &&
+      !can(regex("(?i)^/(aws|ssm)", var.parameter_name))
     )
-    error_message = "parameter_name must be an absolute SSM path of [A-Za-z0-9_-] segments outside /obsidion/."
+    error_message = "parameter_name must be an absolute SSM path of [A-Za-z0-9_-] segments, outside /obsidion/ and not starting with aws or ssm."
   }
 }
 

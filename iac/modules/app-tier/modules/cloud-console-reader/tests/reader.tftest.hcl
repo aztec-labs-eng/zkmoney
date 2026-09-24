@@ -202,6 +202,26 @@ run "rejects_trailing_slash" {
   expect_failures = [var.parameter_name]
 }
 
+run "rejects_reserved_aws_prefix" {
+  command = plan
+
+  variables {
+    parameter_name = "/AWS/cloud-console-reader"
+  }
+
+  expect_failures = [var.parameter_name]
+}
+
+run "rejects_reserved_ssm_prefix" {
+  command = plan
+
+  variables {
+    parameter_name = "/ssm-reader/staging"
+  }
+
+  expect_failures = [var.parameter_name]
+}
+
 run "rejects_invalid_environment_id" {
   command = plan
 

@@ -3,9 +3,10 @@
 #
 # An operator runs this from a workstation. It needs two credentials, both from the operator's own
 # environment; the script does not read or store either one:
-#   - AWS credentials for the tier account that allow ssm:DescribeParameters and ssm:PutParameter on
-#     READER_PARAMETER. The reader key policy (iac/modules/app-tier/modules/cloud-console-reader)
-#     lets account principals encrypt through SSM for that parameter only.
+#   - AWS credentials for the tier account that allow ssm:GetParameter and ssm:PutParameter on
+#     READER_PARAMETER, and kms:DescribeKey, kms:Encrypt and kms:GenerateDataKey on the reader key.
+#     The reader key policy (iac/modules/app-tier/modules/cloud-console-reader) allows the two
+#     encryption actions only through SSM for that parameter.
 #   - A Postgres administrator for cloud-console-reader.sh (PGPASSWORD or ~/.pgpass). That script
 #     lists the privileges the administrator needs.
 # Reach RDS through the bastion port forward (iac/docs/staging-deploy-runbook.md). Set PGHOSTADDR to
@@ -15,6 +16,7 @@
 # The script generates the reader password, runs cloud-console-reader.sh with it, and then writes
 # {"connectionString", "ca"} as a SecureString encrypted with the reader key. The password is passed
 # only through child process environments and one 0600 temporary file, never through arguments.
+# Every check that does not need the database runs before the password changes.
 #
 # Required environment:
 #   TIER                 staging | prod
@@ -25,7 +27,9 @@
 #                        passed to cloud-console-reader.sh
 # Optional environment:
 #   READER_CA_FILE       CA bundle stored with the credential (default PGSSLROOTCERT). The console
-#                        verifies the RDS certificate with it.
+#                        verifies the RDS certificate with it. Use the regional bundle
+#                        (https://truststore.pki.rds.amazonaws.com/<region>/<region>-bundle.pem): the
+#                        global bundle exceeds the 8 KB SSM value limit.
 #   READER_DATABASE_PORT RDS port in the stored connection string (default 5432). PGPORT is the
 #                        port the operator connects to, which differs when tunneling.
 #   CLOUD_CONSOLE_READER_PROVISIONER  provisioner path (default: cloud-console-reader.sh beside this script)
@@ -72,6 +76,11 @@ esac
 # The console registry accepts only this path shape, and several wallet roles can read /obsidion/*.
 [[ "${READER_PARAMETER}" =~ ^(/[A-Za-z0-9_-]+)+$ ]] || fail "READER_PARAMETER must be an absolute SSM path of [A-Za-z0-9_-] segments"
 [[ "${READER_PARAMETER}" != /obsidion/* ]] || fail "READER_PARAMETER must be outside /obsidion/"
+# SSM reserves names whose first segment starts with aws or ssm, in any case.
+first_segment="$(printf '%s' "${READER_PARAMETER#/}" | cut -d/ -f1 | tr '[:upper:]' '[:lower:]')"
+case "${first_segment}" in
+  aws* | ssm*) fail "READER_PARAMETER must not start with the reserved prefix aws or ssm" ;;
+esac
 
 # These values are written into the connection URL without encoding.
 [[ "${CLOUD_CONSOLE_READER_ROLE}" =~ ^cloud-console-error-report-reader-[a-z0-9-]{1,40}$ ]] ||
@@ -89,24 +98,30 @@ for cmd in aws jq openssl; do
   command -v "${cmd}" >/dev/null || fail "required tool not found: ${cmd}"
 done
 
-current_version="$(aws ssm describe-parameters \
-  --parameter-filters "Key=Name,Option=Equals,Values=${READER_PARAMETER}" \
-  --query 'Parameters[0].Version' --output text)"
-if [ "${current_version}" = None ] && "${rotate}"; then
-  fail "${READER_PARAMETER} does not exist; run without --rotate to provision it"
-elif [ "${current_version}" != None ] && ! "${rotate}"; then
-  fail "${READER_PARAMETER} already exists (version ${current_version}); use --rotate to replace it"
-fi
-
 umask 077
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 
-password="$(openssl rand -hex 32)"
+# Without --with-decryption, GetParameter returns metadata and ciphertext and makes no KMS call.
+if current_version="$(aws ssm get-parameter --name "${READER_PARAMETER}" \
+  --query Parameter.Version --output text 2>"${work}/get-parameter.err")"; then
+  exists=true
+elif grep -q ParameterNotFound "${work}/get-parameter.err"; then
+  exists=false
+else
+  cat "${work}/get-parameter.err" >&2
+  fail "could not read ${READER_PARAMETER}"
+fi
+if ! "${exists}" && "${rotate}"; then
+  fail "${READER_PARAMETER} does not exist; run without --rotate to provision it"
+elif "${exists}" && ! "${rotate}"; then
+  fail "${READER_PARAMETER} already exists (version ${current_version}); use --rotate to replace it"
+fi
 
-# The database changes first: the provisioner is the step most likely to refuse. If the SSM write
-# then fails, the console keeps the old credential and a rerun in the same mode repairs it.
-CLOUD_CONSOLE_READER_PASSWORD="${password}" bash "${PROVISIONER}"
+key_state="$(aws kms describe-key --key-id "${READER_KMS_KEY_ID}" --query KeyMetadata.KeyState --output text)"
+[ "${key_state}" = Enabled ] || fail "reader key ${READER_KMS_KEY_ID} is ${key_state}, not Enabled"
+
+password="$(openssl rand -hex 32)"
 
 READER_CONNECTION_STRING="postgresql://${CLOUD_CONSOLE_READER_ROLE}:${password}@${PGHOST}:${READER_DATABASE_PORT}/${PGDATABASE}" \
   jq -n \
@@ -123,6 +138,14 @@ READER_CONNECTION_STRING="postgresql://${CLOUD_CONSOLE_READER_ROLE}:${password}@
     Overwrite: $overwrite,
     Value: ({connectionString: $ENV.READER_CONNECTION_STRING, ca: $ca} | tojson)
   }' >"${work}/put-parameter.json"
+
+value_bytes="$(jq -r '.Value | utf8bytelength' "${work}/put-parameter.json")"
+[ "${value_bytes}" -le 8192 ] ||
+  fail "The credential value is ${value_bytes} bytes; SSM allows 8192. Use the regional RDS CA bundle as READER_CA_FILE."
+
+# The database changes after every local and AWS check above. If the SSM write then fails, the
+# stored credential no longer matches the database, and a rerun in the same mode repairs it.
+CLOUD_CONSOLE_READER_PASSWORD="${password}" bash "${PROVISIONER}"
 
 if ! version="$(aws ssm put-parameter --cli-input-json "file://${work}/put-parameter.json" \
   --query Version --output text)"; then
