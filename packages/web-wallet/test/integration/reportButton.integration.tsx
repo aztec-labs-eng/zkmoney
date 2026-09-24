@@ -19,12 +19,24 @@ vi.mock("@obsidion/web-ds", () => ({
   TopNavIconButton: ({ ariaLabel, onClick }: any) => <button onClick={onClick}>{ariaLabel}</button>,
 }))
 
+const IPHONE =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1"
+const iphoneEnv = {
+  device_class: "phone",
+  os: "ios",
+  os_major: 18,
+  browser: "safari",
+  browser_major: 26,
+  provider: "unknown",
+}
+
 let backend: Awaited<ReturnType<typeof reportButtonServer>>
 let root: Root
 let container: HTMLDivElement
 const accepted: [ReportEnvironment, string][] = []
 
 beforeAll(async () => {
+  Object.defineProperty(navigator, "userAgent", { value: IPHONE, configurable: true })
   backend = await reportButtonServer()
 })
 afterAll(async () => {
@@ -125,6 +137,9 @@ describe("Report button through real ingest, Postgres and the export worker", ()
         "deposit:send",
       ),
     )
+    expect(container.textContent).toContain(
+      "The report includes your device type, OS, browser and passkey provider.",
+    )
     expect(await clickReport()).toBe(1)
     const rows = await backend.rows(environment)
     expect(rows).toHaveLength(before.length + 1)
@@ -142,6 +157,8 @@ describe("Report button through real ingest, Postgres and the export worker", ()
     })
     expect(stored.detail).toContain("TypeError: Failed to fetch alice@private.example")
     expect(stored.user_agent).toEqual(expect.any(String))
+    expect(stored.env).toEqual(iphoneEnv)
+    // The reader sees only the contract columns; the stored env is not among them.
     const visible = (await backend.visible(environment)).find((row) => row.id === stored.id)
     expect(Object.keys(visible ?? {}).sort()).toEqual([...contractColumns].sort())
     expect(visible).toMatchObject({
@@ -165,7 +182,14 @@ describe("Report button through real ingest, Postgres and the export worker", ()
       platform: "web",
       app_version: "1.2.3",
       context: "deposit:send",
+      export_version: 2,
+      device_class: iphoneEnv.device_class,
+      os: iphoneEnv.os,
+      browser: iphoneEnv.browser,
+      provider: iphoneEnv.provider,
     })
+    expect(exported.properties).not.toHaveProperty("os_major")
+    expect(exported.properties).not.toHaveProperty("browser_major")
     expect(exported.distinct_id).toBe(`error-report:${stored.posthog_uuid}`)
     expect(exported.timestamp).toBe(stored.created_at.toISOString())
     for (const secret of [

@@ -6,17 +6,33 @@ import {
   reportEnvironments,
   type ReportEnvironment,
 } from "../../../backend/zkmoney-api/test/pg/reportButtonServer"
-import { sendCampaignErrorReport } from "../../src/lib/errorReport"
-import { ping } from "../../src/lib/metrics"
+
+const IPHONE =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1"
+const iphoneEnv = {
+  device_class: "phone",
+  os: "ios",
+  os_major: 18,
+  browser: "safari",
+  browser_major: 26,
+  provider: "unknown",
+}
 
 let backend: Awaited<ReturnType<typeof reportButtonServer>>
+let sendCampaignErrorReport: typeof import("../../src/lib/errorReport").sendCampaignErrorReport
+let ping: typeof import("../../src/lib/metrics").ping
 const dom = new JSDOM("", { url: "https://launch.staging.zk.money" })
 const accepted: [ReportEnvironment, string][] = []
 
 beforeAll(async () => {
-  // The campaign keeps its report id in localStorage. Only that global is replaced: ingest needs
-  // Node's fetch.
+  // The campaign keeps its report id in localStorage and reads the device from navigator. Only
+  // those globals are replaced: ingest needs Node's fetch.
+  Object.defineProperty(dom.window.navigator, "userAgent", { value: IPHONE, configurable: true })
   vi.stubGlobal("localStorage", dom.window.localStorage)
+  vi.stubGlobal("navigator", dom.window.navigator)
+  // The passkey tracker samples the device when its module loads, so import after the stubs.
+  sendCampaignErrorReport = (await import("../../src/lib/errorReport")).sendCampaignErrorReport
+  ping = (await import("../../src/lib/metrics")).ping
   backend = await reportButtonServer()
 })
 afterAll(async () => {
@@ -108,6 +124,7 @@ describe("campaign reports through real ingest, Postgres and the export worker",
       app_version: "1",
       report_environment: environment,
     })
+    expect(stored.env).toEqual(iphoneEnv)
     const visible = (await backend.visible(environment)).find((row) => row.id === stored.id)
     expect(Object.keys(visible ?? {}).sort()).toEqual([...contractColumns].sort())
     expect(visible).toMatchObject({
@@ -129,7 +146,14 @@ describe("campaign reports through real ingest, Postgres and the export worker",
       app_version: "1",
       context: "campaign:reserve",
       title: "Reserve failed",
+      export_version: 2,
+      device_class: iphoneEnv.device_class,
+      os: iphoneEnv.os,
+      browser: iphoneEnv.browser,
+      provider: iphoneEnv.provider,
     })
+    expect(exported.properties).not.toHaveProperty("os_major")
+    expect(exported.properties).not.toHaveProperty("browser_major")
     for (const secret of ["alice", "private.example", stored.session_id]) {
       expect(JSON.stringify(exported)).not.toContain(secret)
     }
