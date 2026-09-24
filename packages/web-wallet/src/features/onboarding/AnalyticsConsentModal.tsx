@@ -3,7 +3,7 @@ import { Card, PrimaryGradientButton } from "@obsidion/web-ds"
 import { ANALYTICS_CONSENT_COPY } from "../../lib/analytics"
 
 /**
- * One-time opt-in prompt for anonymous usage analytics. Choice persists in local config.
+ * One-time opt-in prompt for usage analytics. Choice persists in local config.
  * `showModal()` supplies the backdrop, the focus trap, and inert background content; the cancel
  * handler makes Esc a decline rather than a dismissal that leaves the question unanswered.
  */
@@ -45,10 +45,10 @@ export function AnalyticsConsentModal({ onChoose }: { onChoose: (granted: boolea
           className="zkm-type-body"
           style={{ margin: "0 0 20px", color: "var(--text-secondary)", lineHeight: 1.5 }}
         >
-          {ANALYTICS_CONSENT_COPY}
+          {ANALYTICS_CONSENT_COPY} You can change your usage-data choice in Settings.
         </p>
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <PrimaryGradientButton title="Share anonymous data" onClick={() => onChoose(true)} />
+          <PrimaryGradientButton title="Share usage data" onClick={() => onChoose(true)} />
           <PrimaryGradientButton
             title="No thanks"
             buttonStyle="dark"

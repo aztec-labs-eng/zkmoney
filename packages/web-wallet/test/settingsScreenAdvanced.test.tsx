@@ -18,7 +18,10 @@ vi.mock("@obsidion/front-core", () => ({
 }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
 vi.mock("../src/features/identity/walletIdentity", () => ({ loadWalletIdentity: () => undefined }))
-vi.mock("../src/lib/analytics", () => ({ appVersion: "0.0.0" }))
+vi.mock("../src/lib/analytics", () => ({
+  appVersion: "0.0.0",
+  ANALYTICS_CONSENT_COPY: "what the switch shares",
+}))
 vi.mock("../src/ui/prefs", () => ({ useHideBalances: () => [false, vi.fn()] }))
 vi.mock("../src/ui/FeedbackModals", () => ({
   BugReportModal: () => null,
@@ -51,6 +54,17 @@ afterEach(async () => {
 
 const button = (label: string) =>
   [...container.querySelectorAll("button")].find((el) => el.textContent === label)
+
+describe("SettingsScreen usage-data switch", () => {
+  it("labels the switch honestly and shows the disclosure right under it", () => {
+    expect(container.textContent).toContain("Share usage data")
+    expect(container.textContent).not.toContain("Share anonymous usage data")
+    const notes = container.querySelectorAll("#analytics-disclosure")
+    expect(notes).toHaveLength(1)
+    expect(notes[0].textContent).toBe("what the switch shares")
+    expect(notes[0].previousElementSibling?.textContent).toContain("Share usage data")
+  })
+})
 
 describe("SettingsScreen Advanced section", () => {
   it("opens and closes the contract addresses sheet", async () => {

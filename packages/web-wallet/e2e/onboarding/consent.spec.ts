@@ -70,7 +70,7 @@ test("consent declined: only the identifier-free signup ping is sent, and the de
     })
 
   await onboard(page, suiteHandle("ad"), FLOW_TIMEOUT, { consent: "decline" })
-  const share = page.getByRole("button", { name: "Share anonymous data" })
+  const share = page.getByRole("button", { name: "Share usage data" })
   await expect(share).toHaveCount(0)
   // The signup's own creation reports, and nothing else does.
   await expect.poll(() => posts.length).toBeGreaterThan(0)

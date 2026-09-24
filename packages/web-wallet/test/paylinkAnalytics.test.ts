@@ -10,12 +10,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Buffer } from "buffer"
 import { Fr } from "@aztec/aztec.js/fields"
-import {
-  amountBucket,
-  ANALYTICS_CONSENT_COPY,
-  ANALYTICS_SETTINGS_COPY,
-  paylinkPh,
-} from "../src/lib/analytics"
+import { amountBucket, ANALYTICS_CONSENT_COPY, paylinkPh } from "../src/lib/analytics"
 
 const atomic = (human: string, decimals: number): bigint => {
   const [int, frac = ""] = human.split(".")
@@ -203,12 +198,29 @@ describe("firePaylinkEvent", () => {
   })
 })
 
+// Concept-level on purpose: legal may reword, and only the substance is pinned.
 describe("consent disclosure copy", () => {
   it("discloses ranged amount buckets instead of claiming amounts are never sent", () => {
-    for (const copy of [ANALYTICS_CONSENT_COPY, ANALYTICS_SETTINGS_COPY]) {
-      expect(copy).toMatch(/range/i)
-      expect(copy).toMatch(/exact amounts/i)
-      expect(copy).not.toMatch(/never addresses, tags, amounts/i)
-    }
+    expect(ANALYTICS_CONSENT_COPY).toMatch(/range/i)
+    expect(ANALYTICS_CONSENT_COPY).toMatch(/exact amounts/i)
+    expect(ANALYTICS_CONSENT_COPY).not.toMatch(/never addresses, tags, amounts/i)
+  })
+
+  it("names the per-browser id, the passkey device fields and the link code", () => {
+    expect(ANALYTICS_CONSENT_COPY).toMatch(/random (ID|identifier)/i)
+    expect(ANALYTICS_CONSENT_COPY).toMatch(/operating system/i)
+    expect(ANALYTICS_CONSENT_COPY).toMatch(/browser/i)
+    expect(ANALYTICS_CONSENT_COPY).toMatch(/passkey provider/i)
+    expect(ANALYTICS_CONSENT_COPY).toMatch(/code[^.]{0,40}link|link[^.]{0,40}(code|identifier)/i)
+  })
+
+  it("says sign-up passkey steps are reported without an id, whatever the choice", () => {
+    expect(ANALYTICS_CONSENT_COPY).toMatch(/sign[- ]?up/i)
+    expect(ANALYTICS_CONSENT_COPY).toMatch(/(with no|without any) (ID|identifier)/i)
+    expect(ANALYTICS_CONSENT_COPY).toMatch(/whether or not|regardless|whichever/i)
+  })
+
+  it("never calls the data anonymous — it carries a per-browser id", () => {
+    expect(ANALYTICS_CONSENT_COPY).not.toMatch(/anonym/i)
   })
 })

@@ -146,9 +146,15 @@ export async function onboard(
   // default so other specs send nothing.
   await letsGo.click()
   await expect(page.getByRole("heading", { name: "Help improve zk.money" })).toBeVisible()
+  if (opts?.consent === "grant") {
+    // The real prompt discloses the per-browser id and the sign-up exception before the answer.
+    const dialog = page.getByRole("dialog")
+    await expect(dialog).toContainText(/random ID/i)
+    await expect(dialog).toContainText(/sign-up/i)
+  }
   await page
     .getByRole("button", {
-      name: (opts?.consent ?? "decline") === "grant" ? "Share anonymous data" : "No thanks",
+      name: (opts?.consent ?? "decline") === "grant" ? "Share usage data" : "No thanks",
     })
     .click()
   await expect(page.getByText("Balance", { exact: true })).toBeVisible({ timeout: flowTimeout })

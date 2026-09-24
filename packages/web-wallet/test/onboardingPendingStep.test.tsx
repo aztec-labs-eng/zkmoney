@@ -287,7 +287,7 @@ vi.mock("@obsidion/web-ds", () => ({
 vi.mock("../src/features/onboarding/AnalyticsConsentModal", () => ({
   AnalyticsConsentModal: ({ onChoose }: { onChoose: (granted: boolean) => void }) => (
     <div>
-      <button onClick={() => onChoose(true)}>Share anonymous data</button>
+      <button onClick={() => onChoose(true)}>Share usage data</button>
       <button onClick={() => onChoose(false)}>No thanks</button>
     </div>
   ),
@@ -1253,7 +1253,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     })
     await click("Let's go!")
     expect(h.navigate).not.toHaveBeenCalled()
-    await click("Share anonymous data")
+    await click("Share usage data")
     await act(async () => {
       await Promise.resolve()
       await Promise.resolve()

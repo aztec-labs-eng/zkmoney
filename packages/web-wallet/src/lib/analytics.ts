@@ -136,16 +136,15 @@ export function analyticsEnabled(): boolean {
 }
 
 /**
- * Consent disclosure, shared by the onboarding modal and the Settings caption so the two can't
- * drift. Paylink events carry amount ranges and a hashed link identifier (derived from the link's
- * tagging public key), so neither may promise that amounts are never sent — "anonymized link
- * identifier" is the honest phrasing.
+ * Consent disclosure, rendered by the onboarding prompt and as the Settings caption. Events behind
+ * the switch carry a per-browser id, the link-creation funnel included; the separate link lifecycle
+ * reports carry a one-way link code and no browser id; sign-up passkey steps report the same device
+ * fields with no id whatever the answer. So the text may not call any of it anonymous, keeps the two
+ * identifiers apart, and — since amounts travel as ranges — may not promise that amounts are never
+ * sent.
  */
 export const ANALYTICS_CONSENT_COPY =
-  "Share anonymous data on usage events — like onboarding progress, timings, and paylink activity shown in amount ranges (e.g., “under $50”) linked to an anonymized ID. Exact amounts, addresses, or tags are never shared. You can update this anytime in settings."
-
-export const ANALYTICS_SETTINGS_COPY =
-  "Anonymous events only — onboarding progress, timings, and payment-link activity as amount ranges tied to an anonymized link identifier. Never exact amounts, addresses, or tags."
+  "Share usage data tied to a random ID for this browser — like onboarding progress, timings, payment activity as amount ranges (e.g., “under $50”), and passkey results with your device type, operating system, browser and passkey provider. If you share, separate reports of a payment link being created, opened, claimed or refunded carry amount ranges and a code derived from the link, and no browser ID. Never exact amounts, addresses, or tags. Sign-up passkey steps are reported with no ID — device type, operating system, browser and passkey provider — whether or not you choose to share usage data."
 
 const BASE_ID_KEY = "zkm_bid"
 /** Storage keys of the pre-base independent random ids; unread now, deleted when the base is minted. */

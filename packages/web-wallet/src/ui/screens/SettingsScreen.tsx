@@ -12,7 +12,7 @@ import {
 import { useConfigValue } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
-import { appVersion } from "../../lib/analytics"
+import { ANALYTICS_CONSENT_COPY, appVersion } from "../../lib/analytics"
 import { BugReportModal, FeedbackModal } from "../FeedbackModals"
 import { ContractAddressesModal } from "../ContractAddressesModal"
 import { useHideBalances } from "../prefs"
@@ -103,9 +103,12 @@ export function SettingsScreen() {
           />
           <SettingsRow
             icon="database"
-            label="Share anonymous usage data"
+            label="Share usage data"
             trailing={<GradientToggle isOn={consent} onChange={(on) => void setConsent(on)} />}
           />
+          <p id="analytics-disclosure" className="ww-settings__note">
+            {ANALYTICS_CONSENT_COPY}
+          </p>
           <SettingsRow
             icon="at"
             label="Tag"

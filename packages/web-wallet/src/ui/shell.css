@@ -4063,6 +4063,14 @@
   font-size: 16px;
   font-weight: 500;
 }
+/* Caption under the usage-data switch, aligned to its label (icon circle + gap). */
+.ww-settings__note {
+  margin: -8px 0 0;
+  padding-left: 56px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+}
 /* .ww-shell scope outranks .zkm-btn-reset's background: none. */
 .ww-shell .ww-settings__banner {
   display: flex;
