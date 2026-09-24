@@ -127,20 +127,20 @@ export function PxeBootProvider({ node, children }: { node: AztecNode; children:
  * The wait before any screen exists. Several gates can show it in turn on one cold load, so it
  * owns its surface and fills the viewport itself: identical in each, on the same background the
  * document already paints, which is what makes the hand-offs read as one spinner rather than
- * several on moving ground.
+ * several on moving ground. `inShell` is the same wait inside a mounted shell, whose canvas is
+ * already on screen: it fills the content column and paints no surface of its own.
  */
-export function BootSplash() {
+export function BootSplash({ inShell = false }: { inShell?: boolean }) {
   return (
     <div
       style={{
         flex: 1,
-        minHeight: "100dvh",
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
         justifyContent: "center",
         gap: 16,
-        background: "var(--surface-dark)",
+        ...(inShell ? {} : { minHeight: "100dvh", background: "var(--surface-dark)" }),
       }}
     >
       <Spinner size={28} />
