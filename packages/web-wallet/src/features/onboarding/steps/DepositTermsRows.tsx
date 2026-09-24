@@ -55,8 +55,8 @@ export const DEPOSIT_TERMS_PENDING = "Checking…"
 export interface DepositTerms {
   /** The deposit to send. Unknown while the schedule it is quoted on is still being settled. */
   total?: bigint
-  /** The schedule fee owed out of the total: the tag price on a standard schedule, the network fee
-   *  on a free one. Unknown until the schedule is read. */
+  /** The schedule fee owed out of the total: the tag price on a standard schedule, the relayer's
+   *  sweep fee on a free one, where it shows as network funding. Unknown until the schedule is read. */
   fee?: bigint
   /** Portal funding deduction, unknown until the deployed contract is read. */
   fpcCut?: bigint
@@ -98,6 +98,8 @@ export function DepositTermsRows({
     spent === undefined || total === undefined ? undefined : total > spent ? total - spent : 0n
   const priced = !scheduleUnavailable
   const free = kind === "earned_tag"
+  // A free tag's fee is the relayer's sweep fee, which is network funding too: one row names both.
+  const funding = free ? spent : fpcCut
   return (
     <div className="ww-deposit-terms">
       <TermsRow
@@ -126,18 +128,11 @@ export function DepositTermsRows({
           }
         />
       )}
-      {priced && free && fee !== 0n && (
-        <TermsRow
-          id="network-fee"
-          label="Network fee"
-          value={fee === undefined ? DEPOSIT_TERMS_PENDING : amount(fee)}
-        />
-      )}
       {priced && (
         <TermsRow
           id="network-funding"
           label="Network funding"
-          value={fpcCut === undefined ? DEPOSIT_TERMS_PENDING : amount(fpcCut)}
+          value={funding === undefined ? DEPOSIT_TERMS_PENDING : amount(funding)}
         />
       )}
       {priced && (

@@ -2512,13 +2512,13 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
 
     expect(container.textContent).toContain("@taga is reserved for you")
     expect(container.textContent).toContain("Tag priceWaived")
-    // The schedule fee is what the free tag still costs, and the total carries it.
-    expect(termsValue("network-fee")).toBe(usd(5n * 10n ** 17n))
+    // The schedule fee is what the free tag still costs: it funds the network with the portal's cut.
+    expect(termsValue("network-funding")).toBe(usd(75n * 10n ** 16n))
     expect(termsValue("total")).toBe(ask("earned_tag"))
     expect(summary()).toContain(
       `Send at least ${ask("earned_tag")} to activate your account. The tag is free, and ${usd(
-        5n * 10n ** 17n,
-      )} covers the network fee.`,
+        75n * 10n ** 16n,
+      )} is network funding.`,
     )
     expect(button("Enter now, deposit later")).toBeTruthy()
     expect(container.textContent).not.toContain("all-set")
@@ -2582,14 +2582,14 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     await render()
     const text = container.textContent!
     expect(text).toContain("Tag priceWaived")
-    expect(termsValue("network-fee")).toBe(usd(5n * 10n ** 17n))
-    expect(termsValue("network-funding")).toBe(usd(25n * 10n ** 16n))
+    expect(termsValue("network-fee")).toBeUndefined()
+    expect(termsValue("network-funding")).toBe(usd(75n * 10n ** 16n))
     expect(termsValue("opening-balance")).toBe(usd(425n * 10n ** 16n))
     expect(termsValue("total")).toBe(ask("earned_tag"))
     expect(summary()).toContain(
       `Send at least ${ask("earned_tag")} to activate your account. The tag is free, and ${usd(
-        5n * 10n ** 17n,
-      )} covers the network fee.`,
+        75n * 10n ** 16n,
+      )} is network funding.`,
     )
     // The ask, never the signed floor.
     expect(termsValue("total")).not.toBe(due(45n * 10n ** 17n))
@@ -2607,8 +2607,8 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     })
     await render()
     expect(container.textContent).toContain("Tag priceWaived")
-    expect(container.textContent).toContain("Network fee$0.50")
-    expect(container.textContent).toContain("The tag is free, and $0.50 covers the network fee.")
+    expect(container.textContent).toContain("Network funding$0.75")
+    expect(container.textContent).toContain("The tag is free, and $0.75 is network funding.")
     expect(button("Enter now, deposit later")).toBeTruthy()
 
     await click("Enter now, deposit later")
@@ -2763,7 +2763,7 @@ describe("pending step — a reload with no signed quote left", () => {
     await settleReads()
     expect(termsValue("total")).toBe(ask("standard"))
     expect(h.scheduleReads).toBe(0)
-    for (const row of ["tag-price", "network-fee", "network-funding", "opening-balance"]) {
+    for (const row of ["tag-price", "network-funding", "opening-balance"]) {
       expect(termsValue(row)).toBeUndefined()
     }
   })
@@ -3883,7 +3883,7 @@ describe("deposit terms step — before any passkey prompt", () => {
     await settleReads()
     expect(termsValue("total")).toBe(ask("standard"))
     expect(h.scheduleReads).toBe(0)
-    for (const row of ["tag-price", "network-fee", "network-funding", "opening-balance"]) {
+    for (const row of ["tag-price", "network-funding", "opening-balance"]) {
       expect(termsValue(row)).toBeUndefined()
     }
     expect(container.textContent).not.toContain(DEPOSIT_TERMS_PENDING)

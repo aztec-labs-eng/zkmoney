@@ -136,8 +136,10 @@ function RegistrationSheetPayment({
   floor,
   ...terms
 }: NonNullable<RegistrationSheetProps["payment"]>) {
-  const { total, fee, tokenSymbol, tokenDecimals, kind, scheduleUnavailable } = terms
+  const { total, fee, fpcCut, tokenSymbol, tokenDecimals, kind, scheduleUnavailable } = terms
   const free = kind === "earned_tag"
+  // A free tag's fee is the relayer's sweep fee, network funding like the portal's cut: one figure.
+  const funding = fee === undefined || fpcCut === undefined ? undefined : fee + fpcCut
   const fmt = (v: bigint) => formatDepositAmount(v, tokenDecimals)
   const due = (v: bigint) => formatDepositDue(v, tokenDecimals)
   const got = (v: bigint) => formatDepositSeen(v, tokenDecimals)
@@ -204,7 +206,10 @@ function RegistrationSheetPayment({
           ) : free ? (
             <>
               Send at least {due(total)} to activate your account. The tag is free
-              {fee !== undefined && fee > 0n ? `, and ${fmt(fee)} covers the network fee` : ""}.
+              {funding !== undefined && funding > 0n
+                ? `, and ${fmt(funding)} is network funding`
+                : ""}
+              .
             </>
           ) : (
             <>Send at least {due(total)} to claim your tag and activate your account.</>
