@@ -226,4 +226,15 @@ describe("an ended operation's entry", () => {
       description: "$25 to @alice. The network turned it down.",
     })
   })
+
+  // The publish runs before the burn: one the store ended moved nothing, and the move comes back.
+  it("lists nothing for an arrival publish the store ended, and the flow's own failure", () => {
+    const arrival = { flow: "migration-arrival", state: "failed" as const, summary: "$85.00" }
+    expect(operationEntry(record({ ...arrival, cause: "interrupted" }))).toBeNull()
+    expect(operationEntry(record({ ...arrival, cause: "dropped" }))).toBeNull()
+    expect(operationEntry(record({ ...arrival, error: "node down" }))).toMatchObject({
+      title: "Couldn't publish your new address",
+      description: "node down",
+    })
+  })
 })

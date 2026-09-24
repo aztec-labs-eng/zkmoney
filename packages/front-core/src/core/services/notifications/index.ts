@@ -15,6 +15,7 @@ export type {
   PaylinkReclaimableNotificationTarget,
   ReorgNotificationTarget,
   ContactAddedNotificationTarget,
+  MigrationResidualsNotificationTarget,
 } from "./AppNotificationStore"
 export { NotificationProducerRegistry, SnapshotNotificationProducer } from "./NotificationProducer"
 export type { NotificationFeed, NotificationProducer } from "./NotificationProducer"

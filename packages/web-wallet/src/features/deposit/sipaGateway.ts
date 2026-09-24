@@ -436,16 +436,18 @@ export interface SipaDepositGateway {
   /** The current local deposit records (feed). */
   records(): SIPADepositRecord[]
   subscribe(listener: (records: SIPADepositRecord[]) => void): () => void
+  /** The nonce for this wallet's next self-resolution on `day`; see `nextSelfSipaNonce`. */
+  nextSelfNonce(wallet: ObsidionWallet, day: number): Promise<number>
   /**
    * Publish a SIPA the caller already self-resolved (intra-rollup migrate). Same ClaimFPC-sponsored
    * broadcast as Receive; re-derives from `(day, nonce)` and refuses if the address moved.
+   * `operationId` tags its proving events with the caller's operation.
    */
-  /** The nonce for this wallet's next self-resolution on `day`; see `nextSelfSipaNonce`. */
-  nextSelfNonce(wallet: ObsidionWallet, day: number): Promise<number>
   broadcastResolvedSipa(
     wallet: ObsidionWallet,
     contractService: ContractService,
     sipa: SelfResolvedSipa,
+    operationId?: string,
   ): Promise<void>
 }
 
@@ -1105,17 +1107,25 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     wallet: ObsidionWallet,
     contractService: ContractService,
     sipa: SelfResolvedSipa,
+    operationId?: string,
   ): Promise<void> {
     this.bind(wallet)
     const tuple = await getOxideTuple(this.config)
     const keys = await this.unlockedKeys(wallet)
     if (!keys) throw new Error("no account for this session — enter with your passkey first")
-    await this.broadcastSipa(wallet, contractService, tuple, keys, {
-      address: sipa.sipaAddress,
-      day: sipa.resolution.day,
-      nonce: sipa.resolution.nonce,
-      published: false,
-    })
+    await this.broadcastSipa(
+      wallet,
+      contractService,
+      tuple,
+      keys,
+      {
+        address: sipa.sipaAddress,
+        day: sipa.resolution.day,
+        nonce: sipa.resolution.nonce,
+        published: false,
+      },
+      { operationId },
+    )
   }
 
   async deposit(

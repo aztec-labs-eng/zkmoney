@@ -15,6 +15,7 @@ import {
 import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { getConfig } from "../../config/env"
+import { migrationAmounts } from "../../features/migration/migrationFee"
 import { waitingNote } from "../../features/withdraw/waitingNote"
 import { withdrawalReceiveAsset } from "../../features/withdraw/withdrawAssets"
 import { l2TxUrl } from "../../lib/explorer"
@@ -62,11 +63,15 @@ export function withdrawalStatus(
   return status
 }
 
-/** Detail-sheet hero: a swap withdrawal leads with the dollar figure — its Token row names the output asset. */
+/**
+ * Detail-sheet hero. A swap withdrawal leads with the dollar figure — its Token row names the
+ * output asset. A migration moves the wallet's dollars between versions, so it reads in dollars
+ * like its rows.
+ */
 export function withdrawalHeroAmount(
-  record: Pick<WithdrawalRecord, "amount" | "tokenSymbol" | "swapOutput">,
+  record: Pick<WithdrawalRecord, "amount" | "tokenSymbol" | "swapOutput" | "intent">,
 ): string {
-  return record.swapOutput
+  return record.swapOutput || record.intent === "migration"
     ? `-${usdFigure(record.amount)}`
     : `-${record.amount} ${record.tokenSymbol}`
 }
@@ -101,7 +106,11 @@ export function WithdrawalDetailModal({
   // A failed exit released nothing, and a recovered one swapped nothing, so neither names a fee or
   // an output figure.
   const unpaid = record.phase === "failed" || record.phase === "recovered"
-  const showBreakdown = !swap && amounts.feeKnown && amounts.netAtomic > 0n && !unpaid
+  // A migration's recipient is the new balance, which also pays the arrival's fee.
+  const migration = record.intent === "migration" ? migrationAmounts(record) : undefined
+  const showBreakdown =
+    !swap && record.intent !== "migration" && amounts.feeKnown && amounts.netAtomic > 0n && !unpaid
+  const showMigration = migration && migration.netAtomic > 0n && !unpaid
   const showSwapFee = swap && swap.feeKnown && swap.swapInputAtomic > 0n && !unpaid
   const estimate = !unpaid ? swap?.estimate : undefined
   const recipientUrl = l1AddressUrl(record.recipient)
@@ -130,16 +139,21 @@ export function WithdrawalDetailModal({
           <DepositStatusValue {...withdrawalStatus(record)} />
         </DepositFact>
         <DepositFact label="To">
-          <b>
-            {record.recipientAlias && `${record.recipientAlias} · `}
-            {recipientUrl ? (
-              <a href={recipientUrl} target="_blank" rel="noreferrer">
-                {shortAddr(record.recipient)}
-              </a>
-            ) : (
-              shortAddr(record.recipient)
-            )}
-          </b>
+          {/* A migration pays this wallet's own arrival address, which means nothing to a user. */}
+          {record.intent === "migration" ? (
+            <b>{record.recipientAlias}</b>
+          ) : (
+            <b>
+              {record.recipientAlias && `${record.recipientAlias} · `}
+              {recipientUrl ? (
+                <a href={recipientUrl} target="_blank" rel="noreferrer">
+                  {shortAddr(record.recipient)}
+                </a>
+              ) : (
+                shortAddr(record.recipient)
+              )}
+            </b>
+          )}
         </DepositFact>
         {record.l2TxHash ? (
           <DepositHashFact
@@ -182,6 +196,16 @@ export function WithdrawalDetailModal({
             <b>-{usdFigure(amounts.feeDisplay)}</b>
           </DepositFact>
         )}
+        {showMigration && (
+          <>
+            <DepositFact label="Old version fee">
+              <b>-{usdFigure(migration.exitFeeDisplay)}</b>
+            </DepositFact>
+            <DepositFact label="New version fee">
+              <b>-{usdFigure(migration.arrivalFeeDisplay)}</b>
+            </DepositFact>
+          </>
+        )}
         {showSwapFee && (
           <DepositFact label="Fee">
             <b>-{usdFigure(swap.feeDisplay)}</b>
@@ -221,6 +245,14 @@ export function WithdrawalDetailModal({
             <hr className="ww-divider" />
             <DepositFact label="Recipient receives">
               <b>{usdFigure(amounts.netDisplay)}</b>
+            </DepositFact>
+          </>
+        )}
+        {showMigration && (
+          <>
+            <hr className="ww-divider" />
+            <DepositFact label="You'll receive">
+              <b>~{usdFigure(migration.netDisplay)}</b>
             </DepositFact>
           </>
         )}

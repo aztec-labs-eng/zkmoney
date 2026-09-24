@@ -230,6 +230,7 @@ export class RecordStorage<TRecord> {
   async updateRecord(
     key: string,
     update: (current: TRecord | null) => TRecord | null,
+    opts?: { strict?: boolean },
   ): Promise<TRecord | null> {
     await this.load()
     const current = this.records.get(key) ?? null
@@ -237,7 +238,7 @@ export class RecordStorage<TRecord> {
     if (!next) return current
     this.records.set(key, next)
     try {
-      await this.persist()
+      await this.persist(opts?.strict || this.strict)
     } catch (err) {
       this.rollback(key, next)
       throw err

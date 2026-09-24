@@ -50,6 +50,11 @@ export type ContactAddedNotificationTarget = {
   contactId: string
 }
 
+/** Funds on a retired deployment with nothing to do yet: the Activity screen, where they show. */
+export type MigrationResidualsNotificationTarget = {
+  type: "migration.residuals"
+}
+
 export type AppNotificationTarget =
   | BridgeNotificationTarget
   | TransferNotificationTarget
@@ -57,6 +62,7 @@ export type AppNotificationTarget =
   | PaylinkReclaimableNotificationTarget
   | ReorgNotificationTarget
   | ContactAddedNotificationTarget
+  | MigrationResidualsNotificationTarget
   | {
       type: string
       [key: string]: unknown
