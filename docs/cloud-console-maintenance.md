@@ -104,7 +104,7 @@ Before the first purge in an environment, run the classification preview for the
 
 ## Legacy classification
 
-Rows stored before migration `008_error_report_delivery.sql` added `report_environment` have NULL in that column. The read view never shows them. Classification assigns an environment only to NULL rows inside a time range and at or below a maximum ID that database and deployment records prove belong to that environment. Do not guess an environment. Do not use a default. Do not use the PostHog export backfill (`posthog:backfill-reports`) to classify rows. Rows whose origin is uncertain stay NULL and hidden.
+Rows stored before migration `008_error_report_delivery.sql` added `report_environment` have NULL in that column. The read view never shows them. Classification assigns an environment only to NULL rows inside a time range and at or below a maximum ID that database and deployment records prove belong to that environment. Do not guess an environment. Do not use a default. Rows whose origin is uncertain stay NULL and hidden.
 
 Preview:
 
@@ -118,11 +118,11 @@ Execution also needs `--execute --evidence <path>`. Passing `--evidence` without
 
 - `verifiedBy`: the person who verified the provenance.
 - `evidenceReferences`: non-empty list of change records or other references.
-- `workersStoppedAt`: when the last error-report export worker stopped. It must not be in the future.
+- `workersStoppedAt`: when the last task running a build with the report export worker stopped, as recorded in the environment's [cutover record](cloud-console-cutover.md#deploy-and-wait-for-the-old-tasks-to-stop). It must not be in the future.
 
 The CLI checks that the evidence matches the scope and that the database policy row names the same environment. It cannot check the deployment facts behind the evidence. The person in `verifiedBy` is responsible for them.
 
-Classification must wait until every report export worker has stopped (ULT-1108). The export worker sends reports whose `report_environment` matches its tier and that are less than 90 days old and not yet delivered. If a worker is still running, it would export the rows that classification just labeled.
+Classification must wait until every task running a build with the report export worker has stopped. Current builds do not contain the worker. An earlier build's worker sends reports whose `report_environment` matches its tier and that are less than 90 days old and not yet delivered, so a running one would export the rows that classification labels. Take `workersStoppedAt` from the environment's [cutover record](cloud-console-cutover.md#per-environment-cutover-record).
 
 In a Fargate task, pass the evidence as an environment override and write it to a file inside the container. Set `ARGS` to the full `classify … --execute` arguments, build the overrides as below, then run the same `run-task` commands as above. Keep secrets and report text out of the evidence, because task overrides are visible to anyone who can describe the task. ECS limits all overrides of one task to 8192 characters, so keep `evidenceReferences` to short identifiers such as change-record IDs:
 
@@ -155,7 +155,7 @@ Each batch is a separate statement and commits on its own. If a task stops, lose
 ## Effects on other database users
 
 - **Ingest.** Report inserts continue during a run. New reports are never expired, so the purge does not touch them. Batches lock only the rows they change and skip rows locked elsewhere.
-- **Report export worker (until ULT-1108 removes it).** It claims only reports newer than 90 days, but it commits the claim before it sends. A purge can delete a report that the worker claimed near the 90-day edge, and the worker can still send that report. `FOR UPDATE SKIP LOCKED` does not prevent this. Classification changes which rows it can export; see [Legacy classification](#legacy-classification).
+- **Report export.** Current builds do not export reports to PostHog. Tasks from earlier builds do until the environment's `workersStoppedAt`, and [Legacy classification](#legacy-classification) waits for that time. While such a task runs, a purge can delete a report that the task has claimed near the 90-day edge, and the task can still send that report.
 - **Cloud console readers.** Expired reports are already hidden, so a purge does not change what readers see. Classification makes the classified rows visible if they are newer than 90 days.
 - **Other tables.** Maintenance reads `cloud_console_policy` and changes only `error_reports`. It does not touch usage events, paylink events, or their views and exports.
 - **Connections.** A run uses at most two connections from the zkmoney-api database user, next to the running service's pool. Include it in the database connection budget.

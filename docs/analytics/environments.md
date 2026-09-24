@@ -23,8 +23,8 @@ The API derives its destination from `OBSIDION_TIER`: only `prod` selects produc
 
 | Variable | Use |
 | --- | --- |
-| `POSTHOG_STAGING_API_KEY` | Capture token for dev and staging deployments. Unset disables staging usage and paylink forwarding. |
-| `POSTHOG_PRODUCTION_API_KEY` | Capture token for production deployments. Unset disables production usage and paylink forwarding. |
+| `POSTHOG_STAGING_API_KEY` | Capture token for dev and staging deployments. Unset disables staging forwarding. |
+| `POSTHOG_PRODUCTION_API_KEY` | Capture token for production deployments. Unset disables production forwarding. |
 | `POSTHOG_HOST` | Capture host for this deployment, normally `https://us.i.posthog.com` or `https://eu.i.posthog.com`. Defaults to US. |
 | `POSTHOG_STAGING_HOST`, `POSTHOG_PRODUCTION_HOST` | Optional environment-specific overrides of the capture host. |
 | `POSTHOG_STAGING_PROJECT_ID` | Staging project ID for verification and dashboard seeding. |
@@ -143,6 +143,6 @@ pnpm posthog:seed --env production
 
 Provide `POSTHOG_PERSONAL_API_KEY` with dashboard/insight read and write permissions restricted to the intended projects. Environment-specific `POSTHOG_STAGING_PERSONAL_API_KEY` and `POSTHOG_PRODUCTION_PERSONAL_API_KEY` override it. The private API uses `POSTHOG_API_HOST` (`https://us.posthog.com` by default), or `POSTHOG_STAGING_API_HOST` / `POSTHOG_PRODUCTION_API_HOST`. Match the projects' regions. Personal keys are operator credentials and do not belong in the application secrets.
 
-## Pause usage and paylink forwarding
+## Pause forwarding
 
-Unset the selected environment’s capture token to stop usage and paylink PostHog exports while retaining Postgres ingestion. Preserve database contents, peppers, and cursors. Restoring the token resumes those exports. Error reports do not use this token.
+Unset the selected environment’s capture token to stop PostHog exports while retaining Postgres ingestion. Preserve database contents, peppers, and cursors. Restoring the token resumes normal forwarding. Error reports are not exported with or without the token.

@@ -14,12 +14,12 @@ The forwarding-free `zkmoney-api` build does not start the report export worker 
 
 The cutover keeps these unchanged:
 
-- `POST /v1/usage/error-reports`, its validation, consent behavior, metadata and `report_environment`;
+- `POST /v1/usage/error-reports`, its validation, consent behavior, metadata, `env` storage and `report_environment`;
 - the `error_reports` table, all migrations and the dormant `posthog_*` columns;
-- the PostHog capture keys, hosts, project IDs and peppers, which usage forwarding and the delayed paylink export use;
+- the PostHog capture keys, hosts, project IDs and peppers, which usage forwarding, the hourly passkey result export and the delayed paylink export use;
 - the `error_reported` events already in PostHog, until the [history decision](#historical-report-events) is recorded.
 
-Do not unset a capture key to stop report exports. That also stops usage and paylink exports.
+Do not unset a capture key to stop report exports. That also stops usage, passkey result and paylink exports.
 
 ## Release order
 
@@ -30,8 +30,9 @@ Cut over staging and production separately. A ready staging environment does not
 
 ## Prerequisites for each environment
 
-- The console readiness record (ULT-1107) marks the environment ready. Copy its readiness time, console commit and image digest, provider contract version, deployed wallet migration revision and the synthetic report ID that was read in the console.
-- The forwarding-free commit has passed `pnpm --filter @obsidion/zkmoney-api test`, `pnpm --filter @obsidion/zkmoney-api test:pg` and `pnpm --filter @obsidion/web-wallet test:reports`. Those suites assert zero report exports and positive usage and paylink exports.
+- The environment's readiness row (ULT-1107) in the cloud-console repository, `docs/readiness/matrix.md`, has `decision: "ready"` and an explicit `w3Release` with `releasedAt` at or after `decidedAt` and a named `releasedBy`. A ready decision without `w3Release` does not release the cutover. Production also needs a ready staging row that was decided earlier.
+- Copy these row fields into the cutover record: `decidedAt`, `w3Release`, `revisions.console.commit`, `revisions.console.imageDigest`, `revisions.provider.contractVersion`, `revisions.database.walletCommit`, `revisions.database.lastMigration` and `syntheticReport.reportId`. That report ID belongs to the readiness check; the cutover submits its own report after `workersStoppedAt`.
+- The forwarding-free commit has passed `pnpm --filter @obsidion/zkmoney-api test`, `pnpm --filter @obsidion/zkmoney-api test:pg`, `pnpm --filter @obsidion/web-wallet test:reports` and `pnpm --filter @obsidion/launch-campaign-web test:reports`. Those suites assert zero report exports and positive usage and paylink exports.
 - [Report maintenance](cloud-console-maintenance.md) names the maintenance operator and the backup owner.
 - The backend operations owner approves the cutover for this environment.
 
@@ -84,7 +85,7 @@ Any other process that runs an earlier build with this environment's capture key
 
    Expected: `reports` is at least 1 and `export_activity` is 0.
 
-3. Open the report in the cloud-console under the same environment and record the detail result. Confirm that the other environment does not show it.
+3. Open the report in the cloud-console under the readiness row's `consoleEnvironmentId`, whose `registryEntry.reportEnvironment` must equal this environment, and record the detail result. Confirm that the other environment does not show it.
 4. In the environment's PostHog project, allow for ingestion delay, then confirm that no `error_reported` event has a timestamp after `workersStoppedAt`. Exported events carry the original submission time. Events that old tasks sent before they stopped can arrive late, but their timestamps are earlier than `workersStoppedAt`.
 
    ```sql
@@ -100,13 +101,14 @@ Any other process that runs an earlier build with this environment's capture key
 
 | Field | Staging | Production |
 | --- | --- | --- |
-| Readiness record (ULT-1107): link, decision time | Pending | Pending |
-| Console commit and image digest; provider contract version | Pending | Pending |
-| Deployed wallet migration revision | Pending | Pending |
+| Readiness row: link, `decidedAt`, `w3Release.releasedAt` and `releasedBy` | Pending | Pending |
+| `revisions.console.commit`, `revisions.console.imageDigest`, `revisions.provider.contractVersion` | Pending | Pending |
+| `revisions.database`: wallet commit and last migration | Pending | Pending |
+| Readiness report ID (`syntheticReport.reportId`) | Pending | Pending |
 | Forwarding-free wallet commit, image digest and task definition revision | Pending | Pending |
 | Last worker-enabled task definition revision and image digest | Pending | Pending |
 | Old task ARNs and `workersStoppedAt` | Pending | Pending |
-| Synthetic report: submission time, row ID, persistence check | Pending | Pending |
+| Cutover report: submission time, row ID, persistence check | Pending | Pending |
 | Console detail result in the selected environment | Pending | Pending |
 | Report export activity after `workersStoppedAt` (database and PostHog) | Pending | Pending |
 | Usage and paylink exports after cutover | Pending | Pending |
@@ -126,7 +128,7 @@ aws ecs update-service --region eu-west-2 --cluster "$CLUSTER" --service "$SERVI
 
 Do not roll back to a worker-enabled revision. A worker-enabled task claims every undelivered report for its environment from the last 90 days, including reports submitted after the cutover, and exports them.
 
-**Failed first deployment.** The first forwarding-free deployment in a tier has only worker-enabled predecessors. The ECS deployment circuit breaker rolls a failed deployment back to the previous revision, which starts the worker again. If that happens, record the time. To stop all PostHog exports until a forwarding-free revision runs, unset the tier's capture key and restart the service. This also stops usage and paylink exports. Deploy a forwarding-free revision, then restore the key. Record the affected report range for the [history decision](#historical-report-events).
+**Failed first deployment.** The first forwarding-free deployment in a tier has only worker-enabled predecessors. The ECS deployment circuit breaker rolls a failed deployment back to the previous revision, which starts the worker again. If that happens, record the time. To stop all PostHog exports until a forwarding-free revision runs, unset the tier's capture key and restart the service. This also stops usage, passkey result and paylink exports. Do not run a purge or a classification while a worker-enabled task runs: it can send a report that a purge deletes near the 90-day edge, and it exports rows that classification labels. Deploy a forwarding-free revision, record the new `workersStoppedAt`, then restore the key. Record the affected report range for the [history decision](#historical-report-events).
 
 **Console regression.** Roll back the console from its own repository. Console rollback does not change ingest.
 
@@ -142,6 +144,7 @@ Deployments that ran the export worker seeded these objects in each project. The
 | Insight | Latest error reports |
 | Insight | Error reports per day |
 | Insight | Common reported error categories |
+| Insight on the **Passkeys** dashboard | Error reports by provider and browser |
 
 Retire them in each project after that environment's cutover:
 
@@ -156,8 +159,8 @@ Retire them in each project after that environment's cutover:
    The dry run lists every seeded insight that the specification no longer defines. It can include unrelated insights. It never lists dashboards, because the seeder does not delete dashboards.
 
 2. For each object in the table, record the project ID, object ID, URL and `seeded` tag.
-3. Delete exactly those objects by ID in PostHog. Do not run a mutating `--prune`: it deletes every seeded insight that the specification no longer defines, not only these three.
-4. Confirm that the usage and paylink dashboards and their insights are unchanged.
+3. Delete exactly those objects by ID in PostHog. Keep the Passkeys dashboard and its other insights. Do not run a mutating `--prune`: it deletes every seeded insight that the specification no longer defines, not only these four.
+4. Confirm that the usage, Passkeys and paylink dashboards and their remaining insights are unchanged.
 
 Retiring these objects does not delete historical events.
 
@@ -174,15 +177,14 @@ The PostHog project owner decides, for each project, whether to keep historical 
 
 ## Ownership and handover
 
+Each readiness row's `owners` name the console-deployment, infrastructure-state, network, database, reader-secrets, workspace, maintenance-backup and source-access-policy owners for that environment. The [inventory owner table](cloud-console-inventory.md#owners) tracks the same responsibilities. This runbook adds two roles:
+
 | Responsibility | Owner | Record |
 | --- | --- | --- |
 | `zkmoney-api` deployment and wallet Terraform state | Pending | Deploy path, state location, known-good forwarding-free digests |
-| Report maintenance, backups and recovery | Pending | Operator, cadence and backup retention from [report maintenance](cloud-console-maintenance.md) |
-| Database readers and network access | Pending | Reader logins, secret paths and rotation, from the [inventory](cloud-console-inventory.md) |
-| Cloud-console deployment and access | Pending | Console repository, release commit and digest, Workspace access policy |
 | PostHog projects | Pending | Retired object IDs and the historical event decision |
 
-The handover is complete when both environments have a cutover record, each owner above is named, and the final record links:
+The handover is complete when both environments have a cutover record, the readiness owners and the two roles above are named, and the final record links:
 
 - the cloud-console repository, release commit and image digest;
 - the wallet commits for the read contract, report maintenance, the report tests and this cutover;
