@@ -171,38 +171,6 @@ describe("TxLifecycleService — async-send synth-row + bridge", () => {
     })
   })
 
-  describe("cancelPreSubmitByQueueId", () => {
-    it("writes CANCELLED to the synth row", async () => {
-      const { lifecycle, transactions } = setup()
-      await lifecycle.recordPreSubmitSendRow("q-cancel", "op-cancel", {
-        token: sampleToken(),
-        recipient: "0xr",
-      })
-
-      await lifecycle.cancelPreSubmitByQueueId("q-cancel")
-
-      const txs = await transactions.getTransactions()
-      expect(txs[0].detailedStatus).toBe(QueueStatus.CANCELLED)
-      expect(txs[0].status).toBe("failed")
-    })
-
-    it("a later FAILED write does not clobber CANCELLED (monotonicity)", async () => {
-      const { lifecycle, transactions } = setup()
-      await lifecycle.recordPreSubmitSendRow("q-mono", "op-mono", {
-        token: sampleToken(),
-        recipient: "0xr",
-      })
-
-      await lifecycle.cancelPreSubmitByQueueId("q-mono")
-      // The cancel router clears the queueId on completion; a later
-      // FAILED write keyed by the same queueId is a no-op.
-      lifecycle.completeTransaction("q-mono", QueueStatus.FAILED, "")
-
-      const txs = await transactions.getTransactions()
-      expect(txs[0].detailedStatus).toBe(QueueStatus.CANCELLED)
-    })
-  })
-
   describe("queue → storage write-through (async)", () => {
     it("tracker.updateStatus eventually patches the persisted detailedStatus", async () => {
       const { lifecycle, transactions } = setup()

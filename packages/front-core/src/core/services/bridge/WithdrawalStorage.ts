@@ -17,16 +17,12 @@ import type { IStorageAdapter } from "../../storages/adapter"
 import { isHash } from "viem"
 import {
   WITHDRAWAL_TERMINAL_PHASES,
-  type WithdrawalCancelReason,
   type WithdrawalPhase,
   type WithdrawalRecord,
 } from "./types"
 import { RecordStorage } from "./RecordStorage"
 import { getActiveNetworkId } from "../../activeNetworkId"
 
-const CANCEL_REASON_ERROR_MESSAGES: Record<WithdrawalCancelReason, string> = {
-  "before-signing": "Cancelled before signing",
-}
 
 const KEY_WITHDRAWALS = "@obsidion/withdrawals/records"
 
@@ -252,40 +248,6 @@ export class WithdrawalStorage {
     const stored = await this.store.setRecord(keyForRecord(next), next)
     this.indexReplace(existing.l2TxHash, stored)
     return stored
-  }
-
-  /**
-   * Cancel an in-flight withdrawal by stable `localId`. Patches `phase` to
-   * `"failed"` with `cancelReason` set so the activity-row presenter can
-   * distinguish a user-driven cancel from a generic pre-mine failure.
-   *
-   * Late-event guard: a `cancelByLocalId` firing AFTER the row reached
-   * `done` is silently no-op'd. `patch()` does NOT go through
-   * `mergeWithdrawalRecords`, so without this guard a late cancel could flip
-   * a completed withdrawal to `"failed"`.
-   */
-  async cancelByLocalId(
-    localId: string,
-    cancelReason: WithdrawalCancelReason,
-  ): Promise<WithdrawalRecord> {
-    await this.load()
-    const existing = this.get(localId)
-    if (!existing) {
-      throw new Error(`WithdrawalStorage.cancelByLocalId: no record for key ${localId}`)
-    }
-    // Late-event guard: a released row outranks any cancel.
-    if (RELEASED_PHASES.has(existing.phase)) return existing
-    // Idempotence guard: the first cancel wins.
-    if (existing.phase === "failed" && existing.cancelReason !== undefined) {
-      return existing
-    }
-    // Thread the current epoch so a cancel on a demoted record isn't fenced as stale.
-    return this.patch(localId, {
-      phase: "failed",
-      cancelReason,
-      error: CANCEL_REASON_ERROR_MESSAGES[cancelReason],
-      reorgEpoch: existing.reorgEpoch,
-    })
   }
 
   /**
