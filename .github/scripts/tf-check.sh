@@ -29,8 +29,10 @@ for root in iac/zkmoney-app iac/accounts/dev iac/accounts/staging iac/accounts/p
   (cd "${root}" && terraform init -backend=false -input=false && terraform validate)
 done
 
-# .terraform* holds downloaded modules, which can ship their own tests.
+# .terraform* holds downloaded modules, which can ship their own tests. Assigned first so a find failure
+# stops the script instead of running no suites.
+tests_dirs="$(find iac -name '.terraform*' -prune -o -type d -name tests -print | sort)"
 while IFS= read -r tests_dir; do
-  compgen -G "${tests_dir}/*.tftest.hcl" >/dev/null || continue
+  [[ -n "${tests_dir}" ]] && compgen -G "${tests_dir}/*.tftest.hcl" >/dev/null || continue
   (cd "$(dirname "${tests_dir}")" && terraform init -backend=false -input=false && terraform test)
-done < <(find iac -name '.terraform*' -prune -o -type d -name tests -print | sort)
+done <<<"${tests_dirs}"

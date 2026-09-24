@@ -161,13 +161,13 @@ run "enabled" {
 
   assert {
     condition = [
-      for s in jsondecode(aws_iam_policy.cloud_console["state_write"].policy).Statement : s.Resource
-      if s.Sid == "StateAndLockObjects"
-      ] == [[
-        "arn:aws:s3:::cloud-console-tfstate-482881544723/infra/console/terraform.tfstate",
-        "arn:aws:s3:::cloud-console-tfstate-482881544723/infra/console/terraform.tfstate.tflock",
-    ]]
-    error_message = "The deploy role may write only the state object and its lock file."
+      for s in jsondecode(aws_iam_policy.cloud_console["state_write"].policy).Statement : [s.Action, s.Resource]
+      if contains(["StateObject", "LockObject"], s.Sid)
+      ] == [
+      [["s3:GetObject", "s3:PutObject"], "arn:aws:s3:::cloud-console-tfstate-482881544723/infra/console/terraform.tfstate"],
+      [["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], "arn:aws:s3:::cloud-console-tfstate-482881544723/infra/console/terraform.tfstate.tflock"],
+    ]
+    error_message = "The deploy role may write the state object and its lock file, and delete only the lock file."
   }
 
   # Plan-role reads are read-only.
@@ -180,6 +180,36 @@ run "enabled" {
     error_message = "The read policy may contain only Describe, List and Get actions."
   }
 
+  # Distribution configs hold origin custom header values, and describing EC2 broadly exposes other
+  # projects' configuration, so neither is granted account-wide.
+  assert {
+    condition = !anytrue(flatten([
+      for s in jsondecode(aws_iam_policy.cloud_console["read"].policy).Statement : [
+        for a in flatten([s.Action]) : startswith(a, "cloudfront:") || a == "ec2:Describe*" || a == "ec2:Get*"
+      ] if contains(flatten([s.Resource]), "*")
+    ]))
+    error_message = "The read policy must not grant CloudFront reads or EC2 wildcards on every resource."
+  }
+
+  assert {
+    condition = {
+      for s in jsondecode(aws_iam_policy.cloud_console["read"].policy).Statement : s.Sid => [s.Action, s.Resource, s.Condition]
+      if contains(["ReadConsoleDistribution", "ReadConsoleScalingTags"], s.Sid)
+      } == {
+      ReadConsoleDistribution = [
+        ["cloudfront:GetDistribution", "cloudfront:GetDistributionConfig", "cloudfront:ListTagsForResource"],
+        "arn:aws:cloudfront::482881544723:distribution/*",
+        { StringEquals = { "aws:ResourceTag/project" = "cloud-console" } },
+      ]
+      ReadConsoleScalingTags = [
+        "application-autoscaling:ListTagsForResource",
+        "arn:aws:application-autoscaling:eu-west-2:482881544723:scalable-target/*",
+        { StringEquals = { "aws:ResourceTag/project" = "cloud-console" } },
+      ]
+    }
+    error_message = "Distribution reads and scalable target tag reads must be limited to console-tagged resources."
+  }
+
   # Deploy: the only statements without a cloud-console resource name are the VPC, the zone, tag- or
   # create-action-conditioned EC2, scaling and CloudFront grants, and security group rule resources.
   assert {
@@ -189,7 +219,8 @@ run "enabled" {
       ]) == toset([
       "CreateSecurityGroupInConsoleVpc", "CreateTaggedSecurityGroup", "TagSecurityGroupOnCreate",
       "ManageConsoleSecurityGroups", "ConsoleSecurityGroupRules", "TagSecurityGroupRuleOnCreate",
-      "RegisterTaggedScalableTarget", "ManageConsoleScaling",
+      "ManageConsoleSecurityGroupRuleTags",
+      "RegisterTaggedScalableTarget", "TagNewScalableTarget", "ManageConsoleScaling",
       "CreateTaggedDistribution", "TagNewDistribution", "ManageConsoleDistribution", "ConsoleHostRecord",
     ])
     error_message = "A new deploy statement outside cloud-console resource names needs review here."
@@ -202,6 +233,27 @@ run "enabled" {
       if !contains(["CreateSecurityGroupInConsoleVpc", "ConsoleSecurityGroupRules", "ConsoleHostRecord"], s.Sid) && s.Effect == "Allow" && !alltrue([for r in flatten([s.Resource]) : strcontains(r, "cloud-console")])
     ])
     error_message = "Statements on opaque ARNs must be conditioned on the project tag or the creating action."
+  }
+
+  # A request tag alone does not scope an action that also updates existing resources: the caller could
+  # relabel another project's resource. Only create-only actions may rely on it.
+  assert {
+    condition = alltrue([
+      for s in flatten([for k in ["deploy_runtime", "deploy_network", "deploy_guardrails"] : jsondecode(aws_iam_policy.cloud_console[k].policy).Statement]) :
+      try(s.Condition.Null["aws:ResourceTag/project"], "") == "true"
+      if s.Effect == "Allow" && try(s.Condition.StringEquals["aws:RequestTag/project"], "") != "" && length(setsubtract(flatten([s.Action]), ["ec2:CreateSecurityGroup", "cloudfront:CreateDistribution"])) > 0
+    ])
+    error_message = "A request-tag-scoped statement with update-capable actions must also require that the resource has no project tag."
+  }
+
+  assert {
+    condition = [
+      for s in flatten([for k in ["deploy_runtime", "deploy_network", "deploy_guardrails"] : jsondecode(aws_iam_policy.cloud_console[k].policy).Statement]) : s.Condition if s.Sid == "RegisterTaggedScalableTarget"
+      ] == [{
+        StringEquals = { "aws:RequestTag/project" = "cloud-console", "application-autoscaling:service-namespace" = "ecs" }
+        Null         = { "aws:ResourceTag/project" = "true" }
+    }]
+    error_message = "Scalable target registration on * must be limited to new ECS targets tagged for the console."
   }
 
   assert {
@@ -246,6 +298,22 @@ run "enabled" {
       if s.Sid == "ManageBoundedConsoleRoles"
     ] == [{ StringEquals = { "iam:PermissionsBoundary" = "arn:aws:iam::482881544723:policy/github-actions-cloud-console-workload-boundary" } }]
     error_message = "Console roles may be created, changed or deleted only when they carry the workload boundary."
+  }
+
+  assert {
+    condition = [
+      for s in flatten([for k in ["deploy_runtime", "deploy_network", "deploy_guardrails"] : jsondecode(aws_iam_policy.cloud_console[k].policy).Statement]) : s.Action
+      if s.Effect == "Allow" && anytrue([for a in flatten([s.Action]) : startswith(a, "iam:") && a != "iam:PassRole"]) && try(s.Condition.StringEquals["iam:PermissionsBoundary"], "") == ""
+    ] == [["iam:TagRole", "iam:UntagRole"]]
+    error_message = "Only TagRole and UntagRole, which lack the iam:PermissionsBoundary key, may skip the boundary condition."
+  }
+
+  assert {
+    condition = [
+      for s in jsondecode(aws_iam_policy.cloud_console["deploy_guardrails"].policy).Statement : [s.Action, s.Resource]
+      if s.Sid == "DenyAssumeConsoleRoles"
+    ] == [["sts:AssumeRole", "arn:aws:iam::482881544723:role/cloud-console-*"]]
+    error_message = "The deploy role must be denied assuming console roles, whatever their trust policy says."
   }
 
   assert {
@@ -303,10 +371,11 @@ run "enabled" {
     condition = alltrue([
       for doc in [aws_iam_policy.cloud_console["deploy_guardrails"].policy, aws_iam_policy.cloud_console_workload_boundary[0].policy] :
       toset([for s in jsondecode(doc).Statement : s.Sid if s.Effect == "Deny"]) == toset([
-        "DenyWalletAndAuthorityIam", "DenyBoundaryChange", "DenyReaderParameters", "DenyReaderKeys",
+        "DenyWalletAndAuthorityIam", "DenyAssumeConsoleRoles", "DenyBoundaryChange", "DenyReaderParameters",
+        "DenyReaderKeys",
       ])
     ])
-    error_message = "Deploy and boundary must deny wallet/authority IAM, boundary changes and reader SSM/KMS."
+    error_message = "Deploy and boundary must deny wallet/authority IAM, assuming console roles, boundary changes and reader SSM/KMS."
   }
 
   # Boundary.
@@ -365,7 +434,7 @@ run "enabled_without_readers" {
   assert {
     condition = !anytrue([
       for s in jsondecode(aws_iam_policy.cloud_console_workload_boundary[0].policy).Statement :
-      contains(flatten([s.Action]), "sts:AssumeRole")
+      s.Effect == "Allow" && contains(flatten([s.Action]), "sts:AssumeRole")
     ])
     error_message = "Without reader roles the boundary must not allow sts:AssumeRole."
   }

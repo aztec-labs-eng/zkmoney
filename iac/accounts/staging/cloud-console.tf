@@ -56,6 +56,14 @@ locals {
       ]
     },
     {
+      # The deploy role can rewrite a console role's trust policy or create a role that trusts it; an explicit
+      # deny here overrides such a same-account trust grant.
+      Sid      = "DenyAssumeConsoleRoles"
+      Effect   = "Deny"
+      Action   = "sts:AssumeRole"
+      Resource = local.cloud_console_arn.roles
+    },
+    {
       Sid      = "DenyBoundaryChange"
       Effect   = "Deny"
       Action   = ["iam:DeleteRolePermissionsBoundary", "iam:PutRolePermissionsBoundary"]
@@ -195,7 +203,7 @@ locals {
   # Managed policies hold at most 6,144 characters, so the deploy role's grants are split in three.
   cloud_console_policies = local.cloud_console_enabled ? {
     # Refresh reads for every resource type infra/console manages. The actions on "*" have no resource type
-    # or enumerate the account.
+    # or enumerate the account; README.md lists what they expose.
     read = jsonencode({
       Version = "2012-10-17"
       Statement = [
@@ -203,16 +211,32 @@ locals {
           Sid    = "DescribeAccountWide"
           Effect = "Allow"
           Action = [
-            "ec2:Describe*", "ec2:GetManagedPrefixListEntries",
+            "ec2:DescribeSecurityGroups", "ec2:DescribeSecurityGroupRules", "ec2:DescribeNetworkInterfaces",
+            "ec2:DescribeVpcs", "ec2:DescribeSubnets", "ec2:DescribeManagedPrefixLists",
+            "ec2:GetManagedPrefixListEntries",
             "elasticloadbalancing:Describe*",
             "ecs:Describe*", "ecs:List*",
             "application-autoscaling:Describe*",
             "cloudwatch:DescribeAlarms",
             "logs:DescribeLogGroups",
-            "cloudfront:Get*", "cloudfront:List*",
             "route53:GetChange",
           ]
           Resource = "*"
+        },
+        {
+          # Distribution configs carry origin custom header values, such as other projects' origin gates.
+          Sid       = "ReadConsoleDistribution"
+          Effect    = "Allow"
+          Action    = ["cloudfront:GetDistribution", "cloudfront:GetDistributionConfig", "cloudfront:ListTagsForResource"]
+          Resource  = "arn:aws:cloudfront::${local.cloud_console_account}:distribution/*"
+          Condition = { StringEquals = { "aws:ResourceTag/project" = "cloud-console" } }
+        },
+        {
+          Sid       = "ReadConsoleScalingTags"
+          Effect    = "Allow"
+          Action    = "application-autoscaling:ListTagsForResource"
+          Resource  = "arn:aws:application-autoscaling:${local.cloud_console_region}:${local.cloud_console_account}:scalable-target/*"
+          Condition = { StringEquals = { "aws:ResourceTag/project" = "cloud-console" } }
         },
         {
           Sid    = "ReadConsoleEcr"
@@ -285,10 +309,16 @@ locals {
           Resource = "arn:aws:s3:::${local.cloud_console_state_bucket}"
         },
         {
-          Sid      = "StateAndLockObjects"
+          Sid      = "StateObject"
+          Effect   = "Allow"
+          Action   = ["s3:GetObject", "s3:PutObject"]
+          Resource = local.cloud_console_state_arns[0]
+        },
+        {
+          Sid      = "LockObject"
           Effect   = "Allow"
           Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-          Resource = local.cloud_console_state_arns
+          Resource = local.cloud_console_state_arns[1]
         },
         merge({ Sid = "StateKey", Effect = "Allow", Action = ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey"] }, local.cloud_console_state_key_scope),
       ]
@@ -340,27 +370,41 @@ locals {
           Sid    = "ManageBoundedConsoleRoles"
           Effect = "Allow"
           Action = [
-            "iam:CreateRole", "iam:DeleteRole", "iam:UpdateAssumeRolePolicy", "iam:PutRolePolicy",
-            "iam:DeleteRolePolicy",
+            "iam:CreateRole", "iam:DeleteRole", "iam:UpdateAssumeRolePolicy", "iam:UpdateRole",
+            "iam:UpdateRoleDescription", "iam:PutRolePolicy", "iam:DeleteRolePolicy",
           ]
           Resource  = local.cloud_console_arn.roles
           Condition = { StringEquals = { "iam:PermissionsBoundary" = local.cloud_console_boundary_arn } }
         },
         {
-          # These actions do not support iam:PermissionsBoundary.
-          Sid      = "UpdateConsoleRoles"
+          # TagRole and UntagRole do not support iam:PermissionsBoundary.
+          Sid      = "TagConsoleRoles"
           Effect   = "Allow"
-          Action   = ["iam:UpdateRole", "iam:UpdateRoleDescription", "iam:TagRole", "iam:UntagRole"]
+          Action   = ["iam:TagRole", "iam:UntagRole"]
           Resource = local.cloud_console_arn.roles
         },
         {
-          Sid    = "RegisterTaggedScalableTarget"
-          Effect = "Allow"
-          Action = [
-            "application-autoscaling:RegisterScalableTarget", "application-autoscaling:TagResource",
-          ]
-          Resource  = "*"
-          Condition = { StringEquals = { "aws:RequestTag/project" = "cloud-console" } }
+          # RegisterScalableTarget and TagResource also update existing targets, so the request tag alone would
+          # let the deploy role relabel another project's target. The Null guard limits both to targets that
+          # have no project tag, which on creation is the new console target.
+          Sid      = "RegisterTaggedScalableTarget"
+          Effect   = "Allow"
+          Action   = "application-autoscaling:RegisterScalableTarget"
+          Resource = "*"
+          Condition = {
+            StringEquals = { "aws:RequestTag/project" = "cloud-console", "application-autoscaling:service-namespace" = "ecs" }
+            Null         = { "aws:ResourceTag/project" = "true" }
+          }
+        },
+        {
+          Sid      = "TagNewScalableTarget"
+          Effect   = "Allow"
+          Action   = "application-autoscaling:TagResource"
+          Resource = "*"
+          Condition = {
+            StringEquals = { "aws:RequestTag/project" = "cloud-console" }
+            Null         = { "aws:ResourceTag/project" = "true" }
+          }
         },
         {
           Sid    = "ManageConsoleScaling"
@@ -446,14 +490,18 @@ locals {
           Condition = { StringEquals = { "aws:ResourceTag/project" = "cloud-console" } }
         },
         {
-          # Rule resources are checked only alongside their security group, which the statement above limits
-          # to console groups.
+          # Rule and prefix-list resources are checked only alongside the rule's security group, which the
+          # statement above limits to console groups.
           Sid    = "ConsoleSecurityGroupRules"
           Effect = "Allow"
           Action = [
             "ec2:AuthorizeSecurityGroupIngress", "ec2:AuthorizeSecurityGroupEgress", "ec2:ModifySecurityGroupRules",
           ]
-          Resource = "${local.cloud_console_ec2}:security-group-rule/*"
+          Resource = [
+            "${local.cloud_console_ec2}:security-group-rule/*",
+            # ModifySecurityGroupRules checks the AWS-managed CloudFront prefix list an ALB rule references.
+            "arn:aws:ec2:${local.cloud_console_region}:aws:prefix-list/*",
+          ]
         },
         {
           Sid       = "TagSecurityGroupRuleOnCreate"
@@ -461,6 +509,13 @@ locals {
           Action    = "ec2:CreateTags"
           Resource  = "${local.cloud_console_ec2}:security-group-rule/*"
           Condition = { StringEquals = { "ec2:CreateAction" = ["AuthorizeSecurityGroupIngress", "AuthorizeSecurityGroupEgress"] } }
+        },
+        {
+          Sid       = "ManageConsoleSecurityGroupRuleTags"
+          Effect    = "Allow"
+          Action    = ["ec2:CreateTags", "ec2:DeleteTags"]
+          Resource  = "${local.cloud_console_ec2}:security-group-rule/*"
+          Condition = { StringEquals = { "aws:ResourceTag/project" = "cloud-console" } }
         },
         {
           Sid    = "ManageConsoleLoadBalancer"
