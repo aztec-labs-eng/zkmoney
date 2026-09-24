@@ -10,6 +10,7 @@ import {
 } from "viem"
 import { sepolia } from "viem/chains"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { resetDeploymentScanRangeForTests } from "@obsidion/front-core"
 import type { HistoricResidualSummary } from "../src/features/migration/historicResiduals"
 
 const HEAD = 25_000n
@@ -230,6 +231,8 @@ async function boot(
 
 beforeEach(() => {
   vi.clearAllMocks()
+  // Every row here is the cost of a COLD boot; the deployment-block cache spans a session.
+  resetDeploymentScanRangeForTests()
 })
 
 const ARTIFACT = "test-artifacts/migration-scan-budget.json"
@@ -280,10 +283,23 @@ describe("migration sweep-scan budget of one wallet boot", () => {
     expect(l1.calls.eth_getLogs).toBe(5 * chunksFrom(12_000n))
   })
 
-  it("second boot in the same session: nothing is persisted, the cost repeats", async () => {
+  it("second boot in the same session: the sweep scan repeats, the deployment-block search does not", async () => {
     const first = await boot("second-boot-a-sources-5", [tuple(1)], 5)
     const second = await boot("second-boot-b-sources-5", [tuple(1)], 5)
-    expect(second.l1.calls).toEqual(first.l1.calls)
+    // No finding is persisted, so every log and balance read is paid again.
+    expect(second.l1.calls.eth_getLogs).toBe(first.l1.calls.eth_getLogs)
+    expect(second.l1.calls.eth_call).toBe(first.l1.calls.eth_call)
+    // A deployment's first block cannot change, so the header search is paid once per session.
+    expect(first.l1.calls.eth_getBlockByNumber).toBeGreaterThan(0)
+    expect(second.l1.calls.eth_getBlockByNumber).toBeUndefined()
+  })
+
+  it("a published deployedAtBlock buys the same window for no header reads at all", async () => {
+    const pinned = { ...tuple(1), deployedAtBlock: String(DEPLOY_BLOCKS[1]) } as OxideEnvTuple
+    const { l1 } = await boot("deployed-at-block-sources-5", [pinned], 5)
+    expect(l1.calls.eth_getBlockByNumber).toBeUndefined()
+    expect(l1.calls.eth_getLogs).toBe(5 * chunksFrom(12_000n))
+    expect(l1.getLogs[0]).toMatchObject({ fromBlock: toHex(12_000n) })
   })
 
   it("a sweep at exactly the deploy block is inside the bound and reported as swept", async () => {
@@ -334,7 +350,7 @@ describe("migration sweep-scan budget of one wallet boot", () => {
   })
 
   it("writes the budget artifact once every condition has run", () => {
-    expect(rows).toHaveLength(15)
+    expect(rows).toHaveLength(16)
     mkdirSync("test-artifacts", { recursive: true })
     writeFileSync(
       ARTIFACT,

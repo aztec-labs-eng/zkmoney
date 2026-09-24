@@ -135,6 +135,32 @@ describe("setupSipaDiscovery", () => {
     expect(result.broadcaster.toString()).toBe(TUPLE.l2Broadcaster)
   })
 
+  it("bounds the operator scan by the caller's head, so one probe reads against one tip", async () => {
+    const getBlockNumber = vi.fn(async () => HEAD)
+    const client = {
+      readContract: vi.fn(),
+      getBlockNumber,
+      getBlock: async ({ blockNumber }: { blockNumber: bigint }) => ({
+        timestamp: BigInt(blockNumber) * BigInt(BLOCK_SEC),
+      }),
+    } as never
+
+    await setupSipaDiscovery({
+      pxe: makePxe(),
+      node: makeNode(),
+      publicClient: client,
+      tuple: TUPLE,
+      network: SANDBOX,
+      scanHead: 980n,
+    })
+
+    expect(fetchRecordsMock).toHaveBeenCalledWith(client, TUPLE.accountMetadataRegistry, {
+      fromBlock: DEPLOY_BLOCK,
+      toBlock: 980n,
+    })
+    expect(getBlockNumber).not.toHaveBeenCalled()
+  })
+
   it("falls back to the live tuple's resolver when none matches a retired tuple", async () => {
     const live = { ...TUPLE, portal: "0x" + "bb".repeat(20) } as unknown as OxideEnvTuple
     selectResolverMock

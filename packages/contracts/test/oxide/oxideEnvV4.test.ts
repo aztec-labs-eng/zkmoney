@@ -122,6 +122,28 @@ describe("parseDeployment", () => {
     expect(() => parseDeployment({ ...clone(V1), chainId: "0" })).toThrow(/chainId/)
     expect(() => parseDeployment({ ...clone(V1), updatedAt: "yesterday" })).toThrow(/updatedAt/)
   })
+
+  it("rejects a deployedAt that is shaped like a date but is not one", () => {
+    expect(() => parseDeployment({ ...clone(V1), deployedAt: "2026-12-01" })).toThrow(/deployedAt/)
+    expect(() => parseDeployment({ ...clone(V1), deployedAt: "2026-12-34T00:00:00Z" })).toThrow(
+      /deployedAt is not parseable/,
+    )
+  })
+
+  it("carries deployedAtBlock as a decimal string, whether the entry wrote one or a number", () => {
+    for (const written of ["1234", 1234]) {
+      expect(
+        parseDeployment({ ...clone(V1), deployedAtBlock: written }).tuple.deployedAtBlock,
+      ).toBe("1234")
+    }
+  })
+
+  it("reads an absent or malformed deployedAtBlock as absent, leaving the header search to bound the scan", () => {
+    for (const written of [undefined, "", "0x4d2", "12.5", -1, "twelve"]) {
+      const entry = { ...clone(V1), deployedAtBlock: written }
+      expect(parseDeployment(entry).tuple.deployedAtBlock, String(written)).toBeUndefined()
+    }
+  })
 })
 
 describe("migrationSources", () => {
