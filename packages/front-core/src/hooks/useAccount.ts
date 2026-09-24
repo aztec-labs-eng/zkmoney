@@ -95,8 +95,8 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
 
       const secretKey = await service.getSecretKey()
       if (!isDefined(secretKey, "secretKey")) {
-        // Mobile auth service returns `undefined` (not throws) when Face ID
-        // is cancelled or fails — surface a retryable error so the UI can
+        // An auth service may return `undefined` (not throw) when the
+        // authenticator is cancelled or fails — surface a retryable error so the UI can
         // prompt the user to try again instead of getting stuck.
         setUnlockError("Authentication failed. Tap retry to unlock your account.")
         return
@@ -260,9 +260,9 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       return obsidionAccount
     } else {
       try {
-        // The MSK comes out of credential creation, never in: mobile derives
-        // it from the passkey's PRF output (regenerable at login from the
-        // credential itself); the test-mode service mints its own.
+        // The MSK comes out of credential creation, never in: it derives from
+        // the passkey's PRF output (regenerable at login from the credential
+        // itself).
         const {
           authProvider,
           credentialId,

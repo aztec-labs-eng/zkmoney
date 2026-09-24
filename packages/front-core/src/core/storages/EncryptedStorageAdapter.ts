@@ -4,9 +4,8 @@
  * `PendingTxStore` and `ZkJwtStorage`, which share one MSK-derived adapter.
  *
  * The actual encryption primitive is supplied by the injected
- * `CryptoProvider` so the layering rule (front-core doesn't import RN
- * `SecureKeys`) is preserved. Mobile injects `MskDerivedCryptoProvider`;
- * tests inject a fake AES-256-GCM provider with a hardcoded key.
+ * `CryptoProvider` so front-core never imports a platform key store. Web
+ * injects `MskWebCryptoProvider`; tests inject a fake AES-256-GCM provider with a hardcoded key.
  *
  * Brand check: `PendingTxStore.get(storage)` calls
  * `EncryptedStorageAdapter.isEncrypted(storage)` to enforce that consumers

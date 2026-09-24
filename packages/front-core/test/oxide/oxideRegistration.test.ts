@@ -2,7 +2,7 @@
 /**
  * Deposit-gated registration machine (registration-fee.md) + the D2 registration-SIPA payload
  * encoding. Every collaborator is injected, so the full session/detection sequence runs without
- * HTTP / RPC / native passkeys.
+ * HTTP / RPC / real passkeys.
  */
 
 import { describe, expect, it, vi } from "vitest"

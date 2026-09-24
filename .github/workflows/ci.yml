@@ -50,8 +50,6 @@ jobs:
       sandbox_fpc: ${{ steps.plan.outputs.sandbox_fpc }}
       sandbox_e2e: ${{ steps.plan.outputs.sandbox_e2e }}
       sandbox_front_core: ${{ steps.plan.outputs.sandbox_front_core }}
-      mobile_unit: ${{ steps.plan.outputs.mobile_unit }}
-      mobile_native: ${{ steps.plan.outputs.mobile_native }}
       iac: ${{ steps.plan.outputs.iac }}
       desktop: ${{ steps.plan.outputs.desktop }}
     steps:
@@ -87,16 +85,6 @@ jobs:
       run_repo_checks: ${{ needs.plan.outputs.repo_checks == 'true' }}
       requires_oxide: ${{ needs.plan.outputs.requires_oxide == 'true' }}
       requires_contract_artifacts: ${{ needs.plan.outputs.requires_contract_artifacts == 'true' }}
-    secrets:
-      OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-
-  # Mobile is a nested workspace with its own lockfile, so it remains the one unit-test exception
-  # until its graph is normalized independently.
-  unit-tests:
-    name: Mobile Unit Tests
-    needs: plan
-    if: needs.plan.outputs.mobile_unit == 'true'
-    uses: ./.github/workflows/ci-unit.yml
     secrets:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
 
@@ -154,13 +142,6 @@ jobs:
       AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN: ${{ secrets.AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN }}
       AWS_LAUNCH_CAMPAIGN_PLAN_ROLE_STAGING: ${{ secrets.AWS_LAUNCH_CAMPAIGN_PLAN_ROLE_STAGING }}
 
-  # ── Stage 2: bb-rn.js parity (iOS simulator) ──────────────────────────────
-  mobile-tests:
-    name: Mobile Tests (bb-rn)
-    needs: plan
-    if: needs.plan.outputs.mobile_native == 'true'
-    uses: ./.github/workflows/ci-bb-rn.yml
-
   # ── Stage 2: Desktop launcher fast checks ─────────────────────────────────
   # Syntax + the electron-free smoke test only: the package is not a pnpm workspace 
   # member, so no other suite reaches it. Installer builds are deliberately NOT run
@@ -201,11 +182,9 @@ jobs:
     needs:
       - plan
       - package-tasks
-      - unit-tests
       - postgres-tests
       - launch-campaign-tests
       - sandbox-tests
-      - mobile-tests
       - infra-checks
       - desktop-checks
     runs-on: ubuntu-latest
@@ -225,11 +204,9 @@ jobs:
           RESULTS: |
             plan            ${{ needs.plan.result }}
             package-tasks   ${{ needs.package-tasks.result }}
-            unit-tests     ${{ needs.unit-tests.result }}
             postgres-tests ${{ needs.postgres-tests.result }}
             launch-campaign-tests ${{ needs.launch-campaign-tests.result }}
             sandbox-tests  ${{ needs.sandbox-tests.result }}
-            mobile-tests   ${{ needs.mobile-tests.result }}
             infra-checks   ${{ needs.infra-checks.result }}
             desktop-checks ${{ needs.desktop-checks.result }}
         run: .github/scripts/ci-gate-check.sh <<<"$RESULTS"

@@ -28,7 +28,7 @@ export const validateEthereumAddress = (address: string): boolean => {
   return ETHEREUM_ADDRESS_REGEX.test(address)
 }
 
-/** Amounts are dollars: cents are the finest unit a user may type, matching the mobile numpad. */
+/** Amounts are dollars: cents are the finest unit a user may type. */
 export const AMOUNT_MAX_DECIMALS = 2
 
 /**

@@ -1,6 +1,6 @@
 /**
  * Request-row actions shared by the contact chat and the activity feed, wired to the web
- * singletons. Mirrors mobile's useRequestRowActions dispatch: decline signals the requester over
+ * singletons. Decline signals the requester over
  * XMTP, remind re-announces the stored row, cancel is a local status flip.
  */
 import { getActiveNetworkId, RequestStorage, resolveAssetConstants } from "@obsidion/front-core"

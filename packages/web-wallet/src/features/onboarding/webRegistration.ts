@@ -395,7 +395,7 @@ export async function runBootDetection(config: WebWalletConfig): Promise<OxideRe
   return runDetectionTick(deps)
 }
 
-// ── Foreground detection loop (parity with mobile's RegistrationResumeMount) ───
+// ── Foreground detection loop ───
 
 const FAST_POLL_MS = 5_000
 const SLOW_POLL_MS = 45_000

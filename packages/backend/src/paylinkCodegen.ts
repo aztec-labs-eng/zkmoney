@@ -141,9 +141,9 @@ export async function refreshZkJwtVkeyHash(): Promise<ZkJwtVkeyHashRefreshResult
 
   // 1a. Sync the freshly-compiled zkJWT artifact into src/artifacts/target/zkJWT/.
   //     `nargo compile` only writes to circuits/zkJWT/target/, but every consumer
-  //     (mobile bb-rn, sdk, contracts service) loads from src/artifacts/target/.
+  //     (sdk, contracts service) loads from src/artifacts/target/.
   //     Without this copy the two diverge: paylink_email gets compiled against the
-  //     fresh VKEY_HASH while mobile generates proofs against the stale artifact,
+  //     fresh VKEY_HASH while clients generate proofs against the stale artifact,
   //     causing `Recursive Ultra Verifier: VK Hash Mismatch` at claim time.
   //     `bash scripts/build_contracts.sh` does an equivalent copy for paylinks
   //     ("Copying compiled outputs … to src/artifacts/target/paylink_*"); this

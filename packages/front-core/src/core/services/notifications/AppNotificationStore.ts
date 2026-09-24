@@ -89,32 +89,12 @@ export interface CreateAppNotificationResult {
   created: boolean
 }
 
-export interface NativeNotificationProjection {
-  id: string
-  title: string
-  description: string
-  timestampMs: number
-  systemIcon: string
-  isUnread?: boolean
-}
-
 function normalizeEntry(input: CreateAppNotificationInput): AppNotificationEntry {
   const read = input.read ?? false
   return {
     ...input,
     read,
     readAt: read ? input.readAt : undefined,
-  }
-}
-
-export function toNativeNotificationDTO(entry: AppNotificationEntry): NativeNotificationProjection {
-  return {
-    id: entry.id,
-    title: entry.title,
-    description: entry.description,
-    timestampMs: entry.timestampMs,
-    systemIcon: entry.systemIcon,
-    isUnread: !entry.read,
   }
 }
 

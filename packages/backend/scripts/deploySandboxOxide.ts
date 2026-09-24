@@ -1371,7 +1371,6 @@ is already set, it skips deployment and only writes config from those supplied a
     `Manifest URL (once config-service serves it): ` +
       `${hostUrl}:${SERVICE_PORTS.configService}/oxide/sandbox.json`,
   )
-  console.log(`Mobile env: EXPO_PUBLIC_NETWORK=sandbox EXPO_PUBLIC_OXIDE_ENV=local`)
 }
 
 // Run only when executed directly (`tsx scripts/deploySandboxOxide.ts`), not when imported for its

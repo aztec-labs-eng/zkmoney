@@ -15,8 +15,7 @@
  *   target/proof/proof.json        — { proof: string[] hex }
  *   target/proof/public_inputs.json — { public_inputs: string[] hex }
  *
- * Proving goes through @aztec/bb.js UltraHonkBackend (same msgpack FFI that
- * mobile's bb-rn.js uses). The `bb` CLI's on-disk proof serializer in
+ * Proving goes through @aztec/bb.js UltraHonkBackend (msgpack FFI). The `bb` CLI's on-disk proof serializer in
  * 4.3.0-nightly.20260421 trips `field_conversion.hpp` bigfield-limb asserts
  * for these circuits; the direct bbapi path returns raw field bytes and works.
  */
@@ -53,7 +52,7 @@ async function proveViaBbjs(circuitName, targetDir) {
   const bytecode = acir.bytecode
   const compressedWitness = readFileSync(witnessFile)
 
-  // Match mobile's ultra_honk_settings: poseidon2 + ZK + no IPA.
+  // ultra_honk_settings: poseidon2 + ZK + no IPA.
   const api = await Barretenberg.new({})
   const backend = new UltraHonkBackend(bytecode, api)
   try {

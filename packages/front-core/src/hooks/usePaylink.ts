@@ -187,8 +187,8 @@ export const usePaylink = () => {
    * **Caller-pre-mint contract:** the caller MUST pre-mint `queueId`
    * (from `txLifecycleService.startTrackingTx(PaylinkActionEnum.PAY, ...)`)
    * and `operationId` (from `nextOperationId("paylink-create")`) and pass
-   * them in. This eliminates the race window where `handleBack` on the
-   * SendFundsLinkNative side could fire before this hook had minted the
+   * them in. This eliminates the race window where a caller's back handler
+   * could fire before this hook had minted the
    * ids — without ids, the cancel router can't route a CANCELLED writeback
    * to the right row. Re-using ids across calls produces duplicate-row
    * collisions in `recordPreSubmitPaylinkRow`, so each call site MUST
@@ -210,9 +210,8 @@ export const usePaylink = () => {
         isCancelled?: () => boolean
         /**
          * Callback fired when the create's pre-dispatch abort gate fires
-         * (discriminated via `isPaylinkPreDispatchAbortError`). Consumer
-         * (e.g. `SendFundsLinkNative.handleSendTap`) owns the synth-row
-         * terminalize via this callback.
+         * (discriminated via `isPaylinkPreDispatchAbortError`). The consumer
+         * owns the synth-row terminalize via this callback.
          */
         onPreDispatchAbortTerminalized?: () => void
         /**

@@ -34,7 +34,7 @@ These are load-bearing — the CI guardrail at `scripts/verify-core-isolation.mj
 
 1. **No transitive imports of contract artifacts.** Resolution from every public subpath (`dist/types/index.js`, `dist/constants/index.js`, and `dist/oxide/index.js`) must never reach `@obsidion/contracts/dist/`, `@obsidion/sdk/dist/`, or `@aztec/*/dest/`.
 2. **`@aztec/*` references are type-only.** Compiled output strips them. They are `devDependencies` used to typecheck this package, not dependencies imposed on consumers.
-3. **`process.env` reads stay verbatim.** The `process.env.X || "fallback"` evaluation timing is what mobile env-bridging in `wallet-mobile/src/config.ts` depends on — do not memoize, lazy-getter, or convert to a getter property. The `_env()` helper guards `typeof process` for browser/worker contexts that lack a polyfill, but the eager-at-module-load semantics are preserved.
+3. **`process.env` reads stay verbatim.** The `process.env.X || "fallback"` evaluation timing is what consumers that write to `process.env` at module load depend on — do not memoize, lazy-getter, or convert to a getter property. The `_env()` helper guards `typeof process` for browser/worker contexts that lack a polyfill, but the eager-at-module-load semantics are preserved.
 
 ## Build
 

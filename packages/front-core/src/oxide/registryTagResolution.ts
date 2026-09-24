@@ -29,7 +29,7 @@ export interface RegistryTagResolutionOpts {
  * Recipient-side forward tag resolution against the oxide Registry — the shared wiring behind every
  * send / add-contact / QR / incoming-transfer lookup. Loads the a1 env tuple, constructs
  * `RegistryTagResolver` with the live rollup version baked in, so every recipient-side caller
- * (mobile and web) resolves identically instead of re-deriving it. Config comes in as opts so the
+ * resolves identically instead of re-deriving it. Config comes in as opts so the
  * platform supplies its own manifest URL / L1 client / chain.
  */
 async function buildResolver(

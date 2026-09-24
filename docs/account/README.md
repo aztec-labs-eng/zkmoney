@@ -361,7 +361,7 @@ work.
 | Contract | Signature check | Purpose |
 | --- | --- | --- |
 | `alpha_account` (`ObsidionAccountAlpha`) | Inline P-256 WebAuthn (`verify_webauthn_p256`) against the committed key | **Production.** What real accounts run and what real proving uses. |
-| `alpha_account_test` (`ObsidionAccountAlphaTest`) | Inline **ECDSA K256** against the committed key | **Automated testing** (Maestro/CI). Selected when `IS_TEST_ACCOUNT` is set, so flows run without biometric/passkey prompts. The K256 key is committed into the address by the same `compute_key_commitment`; same `intents_hashes` storage and entrypoints; only the signature scheme differs. |
+| `alpha_account_test` (`ObsidionAccountAlphaTest`) | Inline **ECDSA K256** against the committed key | **Automated testing**. Selected when the composition root passes `isTestAccount` to the front-core providers, so flows run without biometric/passkey prompts. The K256 key is committed into the address by the same `compute_key_commitment`; same `intents_hashes` storage and entrypoints; only the signature scheme differs. |
 | `alpha_account_simulated` (`ObsidionAccountAlphaSimulated`) | **None** (stub) | **Kernelless gas estimation** during simulation. Never proven or registered as a real account. |
 
 ### The simulated stub (`alpha_account_simulated`)

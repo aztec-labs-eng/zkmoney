@@ -53,7 +53,7 @@ export interface ContactPayDeps {
 }
 
 /**
- * The rollup address front-core published at boot — the wire value mobile compares on receive
+ * The rollup address front-core published at boot — the wire value a receiver compares
  * (`packet.networkId !== rollupAddress` drops the packet). Every pay surface mounts post-boot.
  */
 function networkId(): string {
@@ -322,7 +322,7 @@ export async function runContactPay(
       },
       onStage,
     )
-    // Fire-and-forget, mirroring mobile: flip the local row (a link request has none). The
+    // Fire-and-forget: flip the local row (a link request has none). The
     // requester's row flips from the on-chain meta. An in-flight send throws past this on purpose:
     // `fulfilled` is terminal, so only a landed send may write it.
     if (args.request) void markRequestPaidById(args.request.id, txHash).catch(console.warn)

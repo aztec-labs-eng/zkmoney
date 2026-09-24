@@ -269,14 +269,8 @@ export const retryTransactionWait = async <T>(
   return undefined
 }
 
-// Check for React Native or browser environments first, since process can be polyfilled
-// TODO: this is ugly, need to find a better way to detect the environment
-export const isNodeJS = () => {
-  const isReactNative = typeof navigator !== "undefined" && navigator.product === "ReactNative"
-  const isBrowser = typeof window !== "undefined" && !isReactNative
-  const isNodeJS = !isReactNative && !isBrowser
-  return isNodeJS
-}
+// Checks `window`, not `process`: browser bundles polyfill `process`.
+export const isNodeJS = () => typeof window === "undefined"
 
 /**
  * Hash encrypted data and truncate to 112 bits (14 bytes)

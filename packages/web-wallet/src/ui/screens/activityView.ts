@@ -1,7 +1,7 @@
 /**
  * Pure view logic for the activity list: transaction admission, counterparty→contact enrichment
- * (address-first, then bare-tag, then raw — front-core's shared resolver), and mobile-parity
- * fallback labels. Kept UI-free so vitest covers it.
+ * (address-first, then bare-tag, then raw — front-core's shared resolver), and fallback labels.
+ * Kept UI-free so vitest covers it.
  */
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import type { StatusLabel } from "@obsidion/web-ds"
@@ -41,7 +41,7 @@ export { DETECTING_AMOUNT }
 
 export interface ActivityRowView {
   id: string
-  /** Saved-contact name when the counterparty resolves; mobile-parity fallback label otherwise. */
+  /** Saved-contact name when the counterparty resolves; fallback label otherwise. */
   counterparty: string
   /** Attached when the counterparty resolves — drives the gradient-initial avatar. */
   contact?: ContactRow
@@ -70,7 +70,7 @@ export interface ActivityRowView {
   note?: string
   /** Stored claim URL — creator paylink rows only; drives the detail modal's share section. */
   paylink?: string
-  /** Row-derived claim-lifecycle state for creator paylink rows (mobile's status pill). */
+  /** Row-derived claim-lifecycle state for creator paylink rows (the status pill). */
   paylinkStatus?: PaylinkStatusKind
   /** The refund that returned this link's escrow, on a refunded creator row. */
   refundTxHash?: string

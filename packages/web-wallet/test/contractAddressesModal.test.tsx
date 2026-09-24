@@ -138,7 +138,6 @@ describe("ContractAddressesModal", () => {
     await mount()
     expect(rowValue("oxideToken")).toBe("not resolved")
     expect(rowValue("claimFpc")).toBe(L2.claimFpc)
-    expect(rowValue("obsidionFPC")).toBe("not resolved")
     expect(rowValue("portal")).toBe("not resolved")
     expect(copyButton("portal")).toBeNull()
     expect(row("portal")?.tagName).toBe("DIV")

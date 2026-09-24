@@ -11,13 +11,12 @@ time-to-mine.
 | File | Validates | Default |
 |---|---|---|
 | `pending-record-resume.testnet.test.ts` | (Scaffold — `it.todo`.) Process-death recovery: NO_WAIT submit → wallet discarded → fresh wallet + TxLifecycleService over same `IPendingTxStore` → `resumeAll()` reconciles. Lives here but will likely move to front-core (TxLifecycleService is front-core, SDK can't import upward). | n/a — scaffold |
-| `packages/mobile/wallet-mobile/test/testnet/xmtp-transfer-lifecycle.testnet.test.ts` | Mobile receiver lifecycle over real Aztec testnet + XMTP dev: sender submits a private token transfer, broadcasts the pre-mine XMTP payload, receiver stores a pending hint, waits for the mined receipt, consumes the offchain event, and promotes the receive row. | gated on `TESTNET_XMTP_TRANSFER_LIFECYCLE=1`; wallet-mobile manual run only |
 
 ## Funding model — Obsidion `sponsorFPC`, NOT Aztec `SponsoredFPC`
 
 The test account does NOT need a pre-funded fee-juice balance. All txs
 go through the Obsidion-deployed `sponsorFPC`, the same fee path the
-mobile wallet uses on testnet. Seeded from the committed staging profile
+wallet uses on testnet. Seeded from the committed staging profile
 document's live version — so nothing has to be running.
 
 The oxide manifest pointer is required env: the token overlay and the
@@ -48,9 +47,6 @@ its first tx is an ordinary `entrypoint` paid through the sponsor FPC.
 Pre-req: `OXIDE_MANIFEST_URL` + `OXIDE_PORTAL` exported (see above).
 
 ```bash
-# Full mobile XMTP transfer lifecycle (~10-20 min; deploys token + two PXEs + XMTP dev)
-TESTNET_XMTP_TRANSFER_LIFECYCLE=1 pnpm --prefix packages/mobile/wallet-mobile exec vitest run test/testnet/xmtp-transfer-lifecycle.testnet.test.ts
-
 # CI / no-network skip
 TESTNET_SKIP=1 pnpm --prefix packages/sdk test
 ```
@@ -70,15 +66,8 @@ forks / staging. `TESTNET_PROFILE_PATH` overrides the profile document
 | `TESTNET_NODE_URL_OVERRIDE` | unset | Override the canonical testnet node URL (forks, staging). |
 | `TESTNET_PROFILE_PATH` | the committed staging document | Override the profile document path. |
 | `TESTNET_L1_RPC_URL` | unset | L1 JSON-RPC for the TEE binding (`attachTeeSigner`). |
-| `TESTNET_XMTP_TRANSFER_LIFECYCLE` | unset | `1` opts into the wallet-mobile XMTP transfer lifecycle E2E. Uses XMTP `dev` and real Aztec testnet; not part of normal SDK or mobile CI. |
 
 ## Variance
 
 Testnet variance is intentional, not a flaw. Per-run JSON output lives under `test-results/testnet/`
 (gitignored).
-
-The mobile XMTP lifecycle test has two extra sources of variance: XMTP dev
-delivery and the receiver PXE scan catching up after the testnet receipt has a
-block number. It intentionally covers only the happy path so failures point at
-the transaction/XMTP lifecycle rather than tag-service, ENS, or negative-case
-behavior. The sender tag is resolved locally inside the test.

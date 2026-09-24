@@ -1,5 +1,5 @@
 /**
- * Payment-request → activity-feed row projection shared by mobile and web. Platforms decorate the
+ * Payment-request → activity-feed row projection. Platforms decorate the
  * rows with their own action sets and avatars. Fulfilled outgoing links keep a paid-link row;
  * the matching verified receive is omitted from Activity and resolved only for "Paid by".
  */

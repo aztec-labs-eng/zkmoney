@@ -393,8 +393,8 @@ without the flag carries none of it. Caveats and how to read a report:
 - **Claim X tag** → a name on oxide's L1 `Registry`, gasless via account-service; the X OAuth
   session gates the existing domain-owner `NameClaim` signature, and the claimed tag is the
   session's server-verified X handle.
-- **Account** → same `ObsidionAccountAlpha` accounts as mobile; the MSK derives from the passkey's
-  WebAuthn PRF, so browser and iOS produce the same address from the same synced passkey.
+- **Account** → `ObsidionAccountAlpha` accounts; the MSK derives from the passkey's WebAuthn PRF, so
+  every browser produces the same address from the same synced passkey.
 - **Balances / sends / receives** → full PXE in the browser (WASM proving), oxide token + TEE
   co-signing + SIPA deposits.
 - **Gasless txs** → `ClaimFPC`, a separate top-of-callstack FPC whose eligibility witness is the

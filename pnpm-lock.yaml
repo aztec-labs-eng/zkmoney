@@ -387,24 +387,6 @@ importers:
         specifier: workspace:*
         version: link:../../launch-campaign-web
 
-  packages/ci/mobile-unit:
-    dependencies:
-      '@obsidion/config-client':
-        specifier: workspace:*
-        version: link:../../config-client
-      '@obsidion/core':
-        specifier: workspace:*
-        version: link:../../core
-      '@obsidion/front-core':
-        specifier: workspace:*
-        version: link:../../front-core
-      '@obsidion/proving-progress':
-        specifier: workspace:*
-        version: link:../../proving-progress
-      '@obsidion/sdk':
-        specifier: workspace:*
-        version: link:../../sdk
-
   packages/ci/postgres:
     dependencies:
       '@obsidion/account-service':

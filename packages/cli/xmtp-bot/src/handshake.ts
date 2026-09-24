@@ -2,7 +2,7 @@
  * QR / link contact-handshake leaf helpers for the CLI (serverless v2).
  *
  * These MIRROR the canonical implementations:
- *   - link plumbing  → `packages/mobile/wallet-mobile/src/utils/qrPayload.ts`
+ *   - link plumbing  → `packages/front-core/src/core/handshake/connectLink.ts`
  *     (`buildHandshakeLink` / `parseConnectLink`)
  *   - the inline codec → `packages/front-core/src/core/handshake/handshakeInlineCodec.ts`
  *     (`encodeInline` / `decodeInline`)

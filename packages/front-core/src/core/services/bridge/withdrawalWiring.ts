@@ -1,6 +1,5 @@
 /**
- * Pure resolver for the withdrawal boot wiring, shared by every wallet front end (mobile boot,
- * web withdraw gateway).
+ * Pure resolver for the withdrawal boot wiring, shared by every wallet front end.
  *
  * The mapping from the oxide env tuple to the `WithdrawalPortalContext` is the single most
  * critical invariant in the withdrawal path: `withdrawalId = sha256(burnTxHash ‖

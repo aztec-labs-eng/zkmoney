@@ -102,7 +102,7 @@ function getActivityFeed(): ActivityFeed {
   return ActivityFeed.get(SIPADepositStore.get(webStorage), getWithdrawalStore())
 }
 
-/** What a row still waiting on a relayer says in the timestamp slot, mobile-style. */
+/** What a row still waiting on a relayer says in the timestamp slot. */
 const STUCK_SUBLINE = "Taking longer than usual"
 
 /**

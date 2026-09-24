@@ -1,6 +1,3 @@
-// Web asset exports using ES6 imports
-// For React Native, Metro bundler will automatically use index.native.ts instead
-
 import img from "./qrcode.png"
 import ethLogo from "./eth.png"
 import daiLogo from "./dai.png"

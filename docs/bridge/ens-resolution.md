@@ -13,8 +13,8 @@ title: "ENS Resolution on Sepolia: Architecture & Integration Guide"
 ## Overview
 
 This document explains how ENS name resolution works end-to-end for the zk.money wallet
-on Sepolia, what contracts are involved, and how to integrate resolution into frontend
-and mobile clients.
+on Sepolia, what contracts are involved, and how to integrate resolution into wallet
+clients.
 
 ## Do I Need to Deploy My Own ENS Registry?
 
@@ -209,7 +209,7 @@ The zk.money wallet has two different ways to resolve a recipient:
 | **Contract** | ObsidionStealthResolver on Sepolia | None (direct API call) |
 | **Frontend code** | `client.readContract({ resolve(...) })` | `tagService.resolveL2(tag)` |
 
-The **mobile app currently uses L2 tags** for the payment flow (via `TagService.resolveL2()`).
+The **wallet used L2 tags** for the payment flow (via `TagService.resolveL2()`).
 L1 stealth resolution via ENS is for the deposit/bridging flow where external wallets send
 funds to a stealth address on L1.
 

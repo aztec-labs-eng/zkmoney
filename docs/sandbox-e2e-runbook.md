@@ -8,8 +8,6 @@ How to exercise a wallet feature against the local sandbox — a real Anvil L1, 
 
 Swap-on-withdraw is the worked example in §6 because it touches every layer at once (browser PXE → L2 burn → portal → L1 escrow → Uniswap). Any other feature reuses §1–§5 and swaps in its own §6.
 
-The mobile equivalent of this stack is [`mobile/sandbox.md`](mobile/sandbox.md), which also documents the ports, services and manifest structure the two share.
-
 ## 1. Prerequisites
 
 ### Email paylink withdrawals
@@ -230,5 +228,3 @@ Teardown exits non-zero when a sandbox port still has a listener, so a shared E2
 | Onboarding reverts `AA23` | anvil without the P256 precompile at `0x100` | restart anvil with `--odyssey` (Foundry ≤1.3) or `--hardfork osaka` |
 | Services point at dead contracts after a chain restart | stale `sandbox.json` | `pnpm sandbox:down --wipe && pnpm sandbox:up` |
 | Registration deposit stuck "Waiting to be swept"; relayer logs `deposit_sweep_deferred` / `gas_estimate_failed` every 30s | the sweep reverts with `RegistrationController__TermsExpired()`: claim deadlines are signed against the chain clock, which the ticker warps ~7x wall speed, so the claim expires minutes after onboarding | the launcher now signs claims with a 24h window (`OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS`, ≈3.4h wall); on an older stack, restart it and re-onboard — an expired claim's SIPA cannot be swept |
-
-Sandbox caveat worth knowing before you chase a phantom bug: `aztec start --local-network` warps the chain clock about 72s per block, so a long-running block ticker drifts past UTC midnight within minutes and trips the App-Attest FPC's day-freshness check. `pnpm sandbox:up --no-ticker` avoids it for flows that mine their own blocks.

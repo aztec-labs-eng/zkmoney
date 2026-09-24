@@ -1,8 +1,8 @@
 /**
  * Web `CryptoProvider` over WebCrypto AES-256-GCM, keyed by
  * `WebAlphaAuthService.getDerivedKey(domain)` (MSK-derived; the MSK itself never crosses
- * this module). Mirrors mobile's `MskDerivedCryptoProvider`, including the printable envelope
- * `<iv-hex>:<ciphertext-hex>:<auth-tag-hex>`. Callers pick the domain (`zkjwt-store`,
+ * this module). Printable envelope: `<iv-hex>:<ciphertext-hex>:<auth-tag-hex>`. Callers pick the
+ * domain (`zkjwt-store`,
  * `pending-store`, …) so each encrypted blob family has its own key.
  */
 import type { AlphaAuthService } from "@obsidion/sdk"
@@ -51,7 +51,7 @@ export class MskWebCryptoProvider implements CryptoProvider {
         new TextEncoder().encode(plaintext),
       ),
     )
-    // WebCrypto appends the tag to the ciphertext; split it out to match mobile's envelope.
+    // WebCrypto appends the tag to the ciphertext; split it out for the envelope.
     const ciphertext = sealed.subarray(0, sealed.length - TAG_BYTES)
     const tag = sealed.subarray(sealed.length - TAG_BYTES)
     return `${toHex(iv)}:${toHex(ciphertext)}:${toHex(tag)}`
@@ -75,7 +75,7 @@ export class MskWebCryptoProvider implements CryptoProvider {
 
   keyAvailable(): boolean {
     // `getDerivedKey` throws while the MSK is locked; callers gate on the unlocked account
-    // before constructing the claim flow, so an optimistic true is safe here (mirrors mobile).
+    // before constructing the claim flow, so an optimistic true is safe here.
     return true
   }
 

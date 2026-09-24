@@ -1,13 +1,13 @@
 /**
  * Alpha Account + PaylinkEmail Deposit test.
  *
- * Replicates the exact mobile wallet flow:
+ * Replicates the wallet flow:
  *   - ObsidionAccountAlphaTest (K256) as sender
  *   - OxideToken as the token
  *   - PaylinkEmail.deposit as the deposit method (with authwit)
  *
- * This isolates whether the PaylinkEmail deposit + alpha account authwit
- * interaction works in Node.js (WASM ACVM) vs failing on mobile (native JSI ACVM).
+ * This isolates the PaylinkEmail deposit + alpha account authwit interaction
+ * in Node.js (WASM ACVM).
  *
  * Uses `setupOxideTokenSandbox` to provision the L1 portal + TEE
  * registration + oxide-token contract (same fixture as paylink/email
@@ -75,7 +75,7 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
     deployerAccount = sandbox.accounts[DEFAULT_ACCOUNT_INDEX]!
     token = sandbox.tokenContract.address
 
-    // 2. Create alpha account (K256) — same as mobile's test account mode.
+    // 2. Create alpha account (K256).
     const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
     const authProvider = new EcdsaK256AlphaAuthProvider(signingKey)
     const secretKey = Fr.random()

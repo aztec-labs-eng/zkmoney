@@ -18,8 +18,8 @@
 //
 // This module stops at the calldata; who signs and broadcasts it is the caller's business.
 //
-// Narrow subpath imports only — the `@oxide/*` barrels re-export node-only modules that break the
-// Metro bundle.
+// Narrow subpath imports only — the `@oxide/*` barrels re-export node-only modules that break
+// browser bundles.
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import { TxHash } from "@aztec/stdlib/tx"

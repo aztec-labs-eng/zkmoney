@@ -4,7 +4,7 @@
 // the client's finalization watcher) key on.
 //
 // Narrow subpath imports only — the `@oxide/oxide-client` and `@oxide/oxide-lib`
-// barrels re-export node/backend-only modules that break the Metro bundle.
+// barrels re-export node/backend-only modules that break browser bundles.
 import { Buffer32 } from "@aztec/foundation/buffer"
 import { sha256 } from "@aztec/foundation/crypto/sha256"
 import type { Fr } from "@aztec/foundation/curves/bn254"

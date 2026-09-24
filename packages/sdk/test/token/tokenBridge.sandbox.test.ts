@@ -51,10 +51,8 @@ describe("TokenService — exitToL1Private", () => {
     expect(typeof settled.blockNumber).toBe("number")
     expect(settled.blockNumber).toBeGreaterThan(0)
 
-    // The mobile hook also depends on `amount` / `humanReadableAmount` /
-    // `l1Recipient` on the settled result — a silent SDK regression that
-    // dropped any of these would surface on-device as "upgrade the sdk
-    // patch" runtime errors. Lock the full shape here.
+    // Callers depend on `amount` / `humanReadableAmount` / `l1Recipient` on
+    // the settled result. Lock the full shape here.
     expect(typeof settled.amount).toBe("bigint")
     expect(settled.amount).toBe(exitRawAmount)
     expect(typeof settled.humanReadableAmount).toBe("string")

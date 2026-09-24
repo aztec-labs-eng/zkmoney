@@ -2,7 +2,7 @@
  * SIPA resolver-operator discovery — the L1 `AccountMetadataRegistry` reads that locate
  * the Labs operator's L2 broadcast account. The env manifest does not carry that address;
  * the on-chain `ResolverOperator` record is the only source. The caller
- * (wallet-mobile discovery setup) feeds `l2Address` to `pxe.registerSender`
+ * feeds `l2Address` to `pxe.registerSender`
  * so the PXE can discover the operator's broadcast SIPA notes.
  *
  * The registry keeps no operator enumeration, so the candidate set comes from the
