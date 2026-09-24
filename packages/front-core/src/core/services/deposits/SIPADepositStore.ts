@@ -100,6 +100,11 @@ export interface SIPADepositRecord {
   fpcFundingCut?: string
   /** L1 deploy-and-sweep tx hash. */
   sweepTxHash?: Hash
+  /**
+   * This device's L2 broadcast of the address, held until FINALIZED: a reorg can drop it after
+   * inclusion, and `(day, nonce)` re-derive the same address to broadcast again.
+   */
+  broadcastTx?: { txHash: string; day: number; nonce: number }
   /** L2 claim (store_deposit consumer) tx hash, once one exists. */
   claimTxHash?: string
   /** L1 recoverERC20/recoverETH tx hash. */

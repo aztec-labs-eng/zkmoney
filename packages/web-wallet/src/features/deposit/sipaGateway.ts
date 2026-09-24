@@ -24,7 +24,7 @@ import { getWebBroadcasterArtifact, getWebOxideToken } from "../../config/classA
 import { NO_FROM } from "@aztec/aztec.js/account"
 import type { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { TxHash } from "@aztec/stdlib/tx"
+import { TxHash, TxStatus } from "@aztec/stdlib/tx"
 import {
   encodeFunctionData,
   erc20Abi,
@@ -224,6 +224,17 @@ export async function broadcastState(
   } catch {
     return "pending"
   }
+}
+
+/**
+ * What a watched broadcast's receipt calls for. Only FINALIZED is safe to forget; a reorged tx
+ * back in the mempool reads PENDING and may land again.
+ */
+export function broadcastWatchAction(
+  receipt: Parameters<typeof isFailedSubmission>[0],
+): "done" | "rebroadcast" | "wait" {
+  if (receipt.status === TxStatus.FINALIZED) return "done"
+  return isFailedSubmission(receipt) ? "rebroadcast" : "wait"
 }
 
 interface BroadcastWait {
@@ -792,6 +803,58 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     }
   }
 
+  private async patchRecord(address: Address, patch: Partial<SIPADepositRecord>): Promise<void> {
+    await this.store.load()
+    const record = this.store.get(address)
+    if (!record) return
+    await this.store.upsert(address, {
+      ...patch,
+      phase: record.phase,
+      reorgEpoch: record.reorgEpoch,
+    })
+  }
+
+  private rewatching = false
+
+  /**
+   * Re-broadcast any address whose broadcast a reorg dropped after inclusion. Nothing else notices:
+   * the address was already handed out as published, and the relayer only sweeps what it was told.
+   * A reorged tx that returns to the mempool reads as pending and is left to land again.
+   */
+  private async rewatchBroadcasts(
+    wallet: ObsidionWallet,
+    contractService: ContractService,
+    tuple: OxideEnvTuple,
+    cacheKey: string,
+  ): Promise<void> {
+    if (this.rewatching) return
+    this.rewatching = true
+    try {
+      await this.store.load()
+      const sipaFactory = requireTupleField(tuple, "sipaFactory").toLowerCase()
+      const watched = this.store
+        .list()
+        .filter((r) => r.broadcastTx && r.origin?.sipaFactory.toLowerCase() === sipaFactory)
+      for (const record of watched) {
+        const { txHash, day, nonce } = record.broadcastTx!
+        const receipt = await wallet.node.getTxReceipt(TxHash.fromString(txHash)).catch(() => null)
+        const action = receipt ? broadcastWatchAction(receipt) : "wait"
+        if (action === "done") {
+          await this.patchRecord(record.sipaAddress, { broadcastTx: undefined })
+          continue
+        }
+        if (action === "wait") continue
+        if (this.publishing.size > 0 || userFlowActive()) return
+        const entry: CachedSipa = { address: record.sipaAddress, day, nonce, published: false }
+        await this.publish(wallet, contractService, tuple, entry, cacheKey).catch((err) =>
+          console.warn("[sipaGateway] re-broadcast after reorg failed", err),
+        )
+      }
+    } finally {
+      this.rewatching = false
+    }
+  }
+
   private refilling = false
   private refillBlockedUntil = 0
 
@@ -1092,13 +1155,17 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
     // NO_FROM: the entrypoint's subscription is the eligibility — no user signature at all. The
     // `SIPA` event is sent to this account, so this PXE discovers what it just broadcast.
-    await wallet.sendTx(payload, {
+    const { receipt } = await wallet.sendTx(payload, {
       from: NO_FROM,
       sendMessagesAs: user,
       additionalScopes: [user],
       fee: claimFpcSponsoredFee(policy, common.innerCalls),
       operationId,
     })
+    // The broadcast is out: a failed stamp only costs the reorg watch, never a second send.
+    await this.patchRecord(address, {
+      broadcastTx: { txHash: receipt.txHash.toString(), day, nonce: entry.nonce },
+    }).catch((err) => console.warn("[sipaGateway] could not record the broadcast", err))
     if (subscribe) noteSubscribed(keys.account, fpcAddress, railId)
     maybeRefuelFpc({ wallet, contractService, fpc: { address: fpcAddress, artifact: fpcArtifact } })
   }
@@ -1313,12 +1380,11 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // retries failed fills. No-ops while full, locked, or pre-claim (no handle yet).
     const tag = loadWalletIdentity()?.handle
     if (tag) {
-      void this.refillPool(
-        wallet,
-        ContractService.getInstance(),
-        tuple,
-        this.addressCacheKey(tuple, tag),
-      )
+      const contractService = ContractService.getInstance()
+      const cacheKey = this.addressCacheKey(tuple, tag)
+      void this.rewatchBroadcasts(wallet, contractService, tuple, cacheKey)
+        .catch((err) => console.warn("[sipaGateway] broadcast rewatch failed", err))
+        .then(() => this.refillPool(wallet, contractService, tuple, cacheKey))
     }
     return result
   }
