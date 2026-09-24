@@ -25,9 +25,7 @@ is idempotent — it completes a partially-up stack, detects a wiped chain under
 
 ### What the suite covers
 
-Specs live under `e2e/` in one folder per rail, and the folders are what CI shards on
-(`e2e/support/shards.json`). Everything shared — chain control, L1 funding, the onboarding walk,
-balance reads — lives in `e2e/support/` and holds no specs of its own.
+Specs live under `e2e/` in one folder per rail. CI schedules them through [`packages/e2e-harness/suites.json`](../e2e-harness/suites.json): a provider-neutral runner sends ordinary suites through a configurable local lane pool against one shared sandbox, expiry suites run sequentially afterward, and migration has its own stack. See the [shared E2E runbook](../../docs/ci-shared-e2e.md). Shared helpers for chain control, L1 funding, onboarding and balance reads live in `e2e/support/` and hold no specs of their own.
 
 | Folder        | Rail                                                                                                   |
 | ------------- | ------------------------------------------------------------------------------------------------------ |
@@ -60,19 +58,12 @@ pnpm test:e2e:debug                     # Playwright Inspector, step through
 pnpm test:e2e:report                    # open the HTML report from the last run
 ```
 
-Every run leaves an HTML report in `playwright-report/`; a failing test additionally keeps a
-trace, a video and a screenshot under `test-results/` (open one with
-`pnpm exec playwright show-trace <trace.zip>`). CI uploads both as the `web-wallet-e2e-report`
-artifact. Retries are deliberately off — a red is a bug to fix, so the first failure has to carry
-enough evidence to diagnose it.
+Local runs leave an HTML report in `playwright-report/`; a failing test additionally keeps a trace, a video and a screenshot under `test-results/` (open one with `pnpm exec playwright show-trace <trace.zip>`). Shared CI runs keep separate report directories for each suite in the `shared-e2e-<run>-<attempt>` artifact; migration uploads `web-wallet-e2e-report-migration`. Retries are deliberately off — a red is a bug to fix, so the first failure has to carry enough evidence to diagnose it.
 
 `PW_REUSE_SERVER=1` reuses whatever already serves the port instead of rebuilding — worth it while
 iterating on a spec, wrong the moment you touch app source or a contract artifact.
 
-A sandbox that has been up a while has a chain clock behind wall time (it only advances when a
-block is mined), which makes every registration open already expired. The suite's global setup
-warps the chain up to now before the first spec, so a long-lived local stack behaves like a fresh
-CI one.
+A sandbox that has been up a while has a chain clock behind wall time (it only advances when a block is mined), which makes every registration open already expired. Local global setup warps the chain up to now before the first spec. Shared CI initializes the clock once on the host and coordinates subsequent mining and expiry warps across suites.
 
 ## Pointing it at another network
 
@@ -220,16 +211,20 @@ no proxy.
 ### Who can see the deployment
 
 The whole site — SPA, assets and the `/svc/*` behaviors — sits behind HTTP basic auth in the same
-viewer-request function, with one exception: `/bridge.html` on any host that serves a wallet —
-the canonical one and the `wallet-pr-<n>` previews — the page the launch campaign frames, which a
-frame could never answer a challenge for. The credential lives in the distribution's CloudFront KeyValueStore (key
+viewer-request function, with two exceptions on any host that serves a wallet — the canonical one
+and the `wallet-pr-<n>` previews. `/bridge.html` is the page the launch campaign frames, which a
+frame could never answer a challenge for. `GET` and `HEAD` of exactly `/og.png`, `/link` and
+`/request` serve the chat-app crawler behind a shared link's card (`index.html`'s Open Graph tags
+and the image they name); the app's scripts, `/claim`, everything under those paths and every
+other method stay gated. The credential lives in the distribution's CloudFront KeyValueStore (key
 `basic-auth`, value `Basic <base64(user:pass)>`; write it with
 `aws cloudfront-keyvaluestore update-keys --kvs-arn <web_wallet_auth_kvs_arn output>`). An absent
 key disarms the gate — that is the public-launch state, and it means the KVS entry is the
 load-bearing part, never a build input. Rotation is a KVS write; no deploy.
 
-The vite dev/preview server keeps the same gate through [basicAuth.ts](./basicAuth.ts)
-(`BASIC_AUTH_USER=… BASIC_AUTH_PASS=… pnpm preview`), so a local build can rehearse the challenge.
+Browsers forget basic-auth credentials when they quit. The distribution's viewer-response function answers a header login with a one-year `__Host-basic-auth` cookie (`HttpOnly`, a SHA-256 of the credential). The viewer-request function accepts that cookie in place of the header. The cookie is only compared while a credential exists: the public-launch state ignores it, a missing required key still fails closed, and rotating the key revokes every remembered browser. It is host-only, so each preview host remembers its own login.
+
+The vite dev/preview server keeps the same gate, cookie and exemptions through [basicAuth.ts](./basicAuth.ts) (`BASIC_AUTH_USER=… BASIC_AUTH_PASS=… pnpm preview`), so a local build can rehearse the challenge.
 
 ### Pointing a deployment at its tier
 
@@ -398,8 +393,8 @@ without the flag carries none of it. Caveats and how to read a report:
 - **Claim X tag** → a name on oxide's L1 `Registry`, gasless via account-service; the X OAuth
   session gates the existing domain-owner `NameClaim` signature, and the claimed tag is the
   session's server-verified X handle.
-- **Account** → same `ObsidionAccountAlpha` accounts as mobile; the MSK derives from the passkey's
-  WebAuthn PRF, so browser and iOS produce the same address from the same synced passkey.
+- **Account** → `ObsidionAccountAlpha` accounts; the MSK derives from the passkey's WebAuthn PRF, so
+  every browser produces the same address from the same synced passkey.
 - **Balances / sends / receives** → full PXE in the browser (WASM proving), oxide token + TEE
   co-signing + SIPA deposits.
 - **Gasless txs** → `ClaimFPC`, a separate top-of-callstack FPC whose eligibility witness is the

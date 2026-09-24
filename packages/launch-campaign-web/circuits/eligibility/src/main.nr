@@ -22,7 +22,7 @@ use keccak256::keccak256;
 use poseidon::poseidon2::Poseidon2;
 use std::ecdsa_secp256k1::verify_signature;
 
-global TREE_DEPTH: u32 = 16;
+global TREE_DEPTH: u32 = 19;
 
 // keccak256("zkmoney.eligibility.nullifier.v1") mod p_bn254.
 global DOMAIN_SEPARATOR: Field =

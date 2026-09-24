@@ -1,9 +1,8 @@
 import { parseAmount } from "../../ui/format"
 /**
  * Pure logic for the contact payment-request flow (U12): outgoing-row construction, best-effort
- * XMTP announce, and the decline transition. Mirrors mobile's `usePaymentRequests.addOutgoing`,
- * `RequestDeliveryAdapter`, and `useDeclineRequest`; deps are injected so vitest covers it without
- * a client. Delivery never blocks or invalidates the local row — the store is authoritative.
+ * XMTP announce, and the decline transition. Deps are injected so vitest covers it without a
+ * client. Delivery never blocks or invalidates the local row — the store is authoritative.
  */
 import { Fr } from "@aztec/aztec.js/fields"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"

@@ -35,6 +35,7 @@ vi.mock("../src/eligibility", () => ({
   isAddressKnownClaimed: () => false,
   isNullifierClaimed: eligibility.isNullifierClaimed,
   lookupEligibleRoles: eligibility.lookupEligibleRoles,
+  prefetchEligibilityTree: vi.fn(),
   rememberClaimedAddress: vi.fn(),
   submitClaim: eligibility.submitClaim,
 }))

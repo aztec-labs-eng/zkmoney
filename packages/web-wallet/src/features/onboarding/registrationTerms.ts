@@ -13,13 +13,26 @@ export {
   floorExceedsAsk,
   quotedRegistrationKind,
   registrationKind,
+  registrationOffer,
   registrationQuote,
   scheduleForRecord,
   signedSchedule,
   signedWithoutSchedule,
   termsUnpriced,
+  ticketTagCharge,
+  wireTermsFundTicket,
+  type RegistrationOffer,
   type RegistrationQuote,
 } from "./registrationAsk"
+import { registrationOffer, wireTermsFundTicket } from "./registrationAsk"
+
+/** Why a ticket signup cannot go on: its renewed quote is not one the link can pay. */
+export const PAYLINK_TICKET_REFUSED_MESSAGE =
+  "this payment's ticket did not waive the tag price, so the deposit is still the paid schedule"
+
+/** A ticket signup that goes on without its ticket: the network paused them before it was redeemed. */
+export const PAYLINK_TICKET_PAUSED_MESSAGE =
+  "paylink tickets are paused right now, so the tag is at its usual price. Your payment is claimed once you enter the wallet."
 
 /**
  * What a fresh NameClaim told the user about their reservation: the deadline and the signed
@@ -41,6 +54,15 @@ export interface RegistrationTerms {
    *  sweep fee. Stored, not derived, so pre-terms records stay readable. Absent where no signed
    *  schedule has named a kind, which is not the same as one signed on the standard schedule. */
   feeWaived?: boolean
+  /** A paylink's golden ticket bought this schedule; the link's claim funds the SIPA. */
+  paylinkFunded?: boolean
+  /** That link, as `linkIdentity` names it: never the fragment, whose secret spends the link. Only
+   *  a stashed marker for this link continues the signup, on Home or on the pending step. */
+  paylinkId?: string
+  /** The last re-sign quoted a schedule the link cannot pay. The link stays this registration's,
+   *  and nothing claims it, until a re-sign quotes a ticket again or the registration is
+   *  abandoned. */
+  paylinkBlocked?: boolean
   /** Campaign expectation, distinct from the signer's authoritative waiver. Survives reopening. */
   earnedExpected?: boolean
   /** The deposit seen at the SIPA, base units as a decimal string; the sweep empties the address
@@ -77,13 +99,38 @@ function legacyTerms(account: string, tag?: string): RegistrationTerms | null {
   return terms
 }
 
+/**
+ * The ticket binding one write carries forward. A write that does not name the funding keeps
+ * what the registration had; `paylinkFunded: false` is the one lifecycle transition that drops
+ * it. `paylinkBlocked` is kept unless the write says true or false.
+ */
+function ticketBinding(
+  previous: RegistrationTerms | null,
+  terms: RegistrationTerms,
+): Pick<RegistrationTerms, "paylinkFunded" | "paylinkId" | "paylinkBlocked"> {
+  if (terms.paylinkFunded === false) return {}
+  const funded = terms.paylinkFunded === true || previous?.paylinkFunded === true
+  if (!funded) return {}
+  const blocked = terms.paylinkBlocked ?? previous?.paylinkBlocked
+  return {
+    paylinkFunded: true,
+    paylinkId: terms.paylinkId ?? previous?.paylinkId,
+    ...(blocked === true ? { paylinkBlocked: true } : {}),
+  }
+}
+
 export function saveRegistrationTerms(terms: RegistrationTerms): void {
   const previous = loadRegistrationTerms(terms.account, terms.tag)
+  const { paylinkFunded, paylinkId, paylinkBlocked, ...rest } = terms
+  void paylinkFunded
+  void paylinkId
+  void paylinkBlocked
   localStorage.setItem(
     termsKey(terms.account, terms.tag),
     JSON.stringify({
-      ...terms,
+      ...rest,
       ...(previous?.earnedExpected || terms.earnedExpected ? { earnedExpected: true } : {}),
+      ...ticketBinding(previous, terms),
     }),
   )
   if (legacyTerms(terms.account, terms.tag)) localStorage.removeItem(LEGACY_TERMS_KEY)
@@ -120,14 +167,26 @@ export function loadRegistrationTerms(
  * record's address committed to. One priced otherwise cannot register that address, and is left for
  * the caller to refuse. A claim carrying no schedule is no evidence the signed one was wrong, so it
  * refreshes the deadline and leaves the schedule standing.
+ *
+ * A ticket-funded registration keeps its link either way. Renewed terms the link cannot pay, or
+ * that price another fee, block it (`ticketRefused`); terms it can pay lift the block; terms that
+ * carry no schedule leave it as it was.
  */
 export function rememberReissuedClaim(
   record: { account: string; tag: string; fee?: string },
   claim: Pick<NameClaimResponse, "deadline" | "terms">,
-): void {
-  if (record.fee !== undefined && claim.terms && BigInt(claim.terms.fee) !== BigInt(record.fee))
-    return
+): { ticketRefused: boolean } {
   const stored = loadRegistrationTerms(record.account, record.tag)
+  const funded = registrationOffer(stored).funding === "paylink"
+  const fundable = wireTermsFundTicket(claim.terms)
+  if (record.fee !== undefined && claim.terms && BigInt(claim.terms.fee) !== BigInt(record.fee)) {
+    // Terms priced for another fee cannot register this address, so the stored quote stands; a
+    // link-funded registration is blocked on them all the same, since its link cannot pay them.
+    if (funded && stored && !stored.paylinkBlocked) {
+      saveRegistrationTerms({ ...stored, paylinkBlocked: true })
+    }
+    return { ticketRefused: funded }
+  }
   const schedule = claim.terms
     ? {
         fee: claim.terms.fee,
@@ -141,7 +200,9 @@ export function rememberReissuedClaim(
     deadline: Number(claim.deadline),
     ...schedule,
     depositAmount: stored?.depositAmount,
+    ...(funded && claim.terms ? { paylinkBlocked: !fundable } : {}),
   })
+  return { ticketRefused: funded && claim.terms !== undefined && !fundable }
 }
 
 /** Stamp the deposit the L1 watcher saw onto the account's terms (a missing terms record gets a bare one). */

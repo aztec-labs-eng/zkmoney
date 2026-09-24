@@ -5,8 +5,7 @@ import logoMark from "../assets/logo-mark.svg"
 import bgGradient from "../assets/bg-gradient.svg"
 import { DEV_TOOLS_ENABLED, type WaitlistUser } from "../mocks"
 import { useApp } from "../state/app"
-
-const DOCS_URL = "https://download.zk.money/docs"
+import { DOCS_URL } from "../links"
 
 /** Purple/blue glow anchored to the bottom of the viewport, per the Figma gradient frame. */
 export function Backdrop({ dim = false }: { dim?: boolean }) {
@@ -17,7 +16,7 @@ export function Backdrop({ dim = false }: { dim?: boolean }) {
   )
 }
 
-/** Static confetti from the Figma success frames, anchored top-centre-right behind the content. */
+/** Static confetti from the Figma success frames, anchored top-center-right behind the content. */
 export function ConfettiBackdrop() {
   return <img className="lcw-confetti-static" src={confetti} alt="" aria-hidden />
 }

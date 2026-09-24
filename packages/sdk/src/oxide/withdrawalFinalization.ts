@@ -19,7 +19,7 @@ import { readBlockTimeMs } from "../services/sipaClaim.js"
  * Minimal mirror of the Atlatl `Pool` withdrawal-settlement functions the relayer
  * submits to (`vendor/oxide/l1-contracts/src/periphery/Pool.sol`). Only what's
  * needed to decode calldata — the `@oxide/l1-contracts` barrel is not imported
- * (Metro-safety + realm decoupling).
+ * (browser-bundle safety + realm decoupling).
  *
  * Four Pool process-entrypoint eras are carried: the current one (3-arg, no floor
  * argument — skip-on-failure is the only behavior, so there is no `AllowingSkip`

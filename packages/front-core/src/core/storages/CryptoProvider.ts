@@ -1,9 +1,9 @@
 /**
  * `CryptoProvider` — interface boundary between `EncryptedStorageAdapter`
  * (which lives in front-core) and the platform-specific key holder (e.g.
- * mobile's `MskDerivedCryptoProvider`).
+ * web's `MskWebCryptoProvider`).
  *
- * front-core cannot import RN-specific modules or the SDK's MSK plumbing, so
+ * front-core cannot import platform key stores or the SDK's MSK plumbing, so
  * this 4-method shape lets the platform layer own everything key-related —
  * derivation, caching, invalidation — and front-core is just a consumer of
  * `encrypt(plaintext) → ciphertext` / `decrypt(ciphertext) → plaintext`.

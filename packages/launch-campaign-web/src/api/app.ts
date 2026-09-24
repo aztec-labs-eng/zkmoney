@@ -37,7 +37,6 @@ import {
   claimedCategories,
   claimExists,
   ELIGIBILITY_ROOT,
-  ELIGIBILITY_TREE,
   insertClaim,
   setUserCategoryFlag,
 } from "./eligibility"
@@ -238,7 +237,6 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
    */
   const limiter = createRateLimiter(db, ctx.rateLimitPepper, (c) => clientAddress(c, originTrust))
   app.use("/api/auth/*", limiter.limit("auth", { limit: 15, windowMs: MINUTE }))
-  app.use("/api/eligibility/tree", limiter.limit("tree", { limit: 5, windowMs: MINUTE }))
   app.use("/api/eligibility/claim", limiter.limit("claim", { limit: 3, windowMs: 60 * MINUTE }))
   app.use(
     "/api/registration/available",
@@ -464,16 +462,9 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     return c.json(result.body as object, result.status as ContentfulStatusCode)
   })
 
-  /** The full tree, downloaded by the client for local (address-never-leaves-the-browser)
-   * checks. Cacheable because the client keys its fetch URL by the current root (below), so a
-   * cached tree can never be paired with a rotated root. */
-  app.get("/api/eligibility/tree", (c) => {
-    c.header("Cache-Control", "public, max-age=300")
-    return c.json(ELIGIBILITY_TREE)
-  })
-
-  /** The current trust-anchor root, never cached: the client compares it on every page load and
-   * again right after the wallet signs, rebuilding its checker when a deploy rotated the tree. */
+  /** The current trust-anchor root, never cached: the client names the leaf-hash artifact with it
+   * (a static file, not served from here), compares it on every page load and again right after the
+   * wallet signs, rebuilding its checker when a deploy rotated the tree. */
   app.get("/api/eligibility/root", (c) => {
     c.header("Cache-Control", "no-store")
     return c.json({ root: ELIGIBILITY_ROOT })

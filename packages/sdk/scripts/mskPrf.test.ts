@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 
 // Minimal Fr: fromBufferReduce passes bytes through so tests can assert the
-// exact derivation input. Mirrors the mock in MobileAlphaAuthService.cache.test.ts.
+// exact derivation input.
 vi.mock("@aztec/aztec.js/fields", () => {
   class Fr {
     constructor(public readonly bytes: Uint8Array) {}
@@ -50,7 +50,9 @@ describe("contextualize (K(x))", () => {
   it("computes SHA-256('WebAuthn PRF' || 0x00 || x), pinned against K(C)", async () => {
     const C = MSK_PRF_SALT
     const expected = createHash("sha256")
-      .update(Buffer.concat([Buffer.from("WebAuthn PRF", "utf8"), Buffer.from([0x00]), Buffer.from(C)]))
+      .update(
+        Buffer.concat([Buffer.from("WebAuthn PRF", "utf8"), Buffer.from([0x00]), Buffer.from(C)]),
+      )
       .digest()
     const got = await contextualize(C)
     expect(got.length).toBe(32)
@@ -169,11 +171,10 @@ describe("deriveMskFromPrfOutput", () => {
   })
 })
 
-// Core owns the salt constants; this fixture pins the contextualization and provider-slot behavior
-// that wallet-mobile duplicates in its own copy of this module.
-describe("golden-fixture parity (shared with wallet-mobile)", () => {
+// Core owns the salt constants; this fixture pins the contextualization and provider-slot behavior.
+describe("golden-fixture parity", () => {
   const fixture = JSON.parse(
-    readFileSync(resolve(__dirname, "fixtures/mskPrfParity.json"), "utf8"),
+    readFileSync(resolve(__dirname, "../../../test/fixtures/mskPrfParity.json"), "utf8"),
   ) as {
     saltLabel: string
     saltHex: string

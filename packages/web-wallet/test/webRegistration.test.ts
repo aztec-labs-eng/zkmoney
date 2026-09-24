@@ -394,6 +394,44 @@ describe("boot reconcile — the record close and the identity write are not one
 })
 
 describe("runDetectionTick — identity consequences + settle", () => {
+  it("a pinned confirmation preserves a newer account's identity and caches the selected account", async () => {
+    const store = resetStore()
+    await store.upsert(ACCOUNT, {}, record({ startTime: Date.now() - 60000 }))
+    await store.upsert(OTHER, {}, record({ tag: "bob", l2Address: `0x${"ef".repeat(32)}` }))
+    const identity: WalletIdentity = {
+      handle: "bob",
+      address: `0x${"ef".repeat(32)}`,
+      claimedAt: 1,
+      pending: true,
+    }
+    await saveWalletIdentity(identity)
+    const deps = detectionDeps(store, { readUserAddress: vi.fn(async () => ACCOUNT) })
+    expect(
+      await runDetectionTick(deps, { expectedRecord: { account: ACCOUNT, nameHash: NAME_HASH } }),
+    ).toBe("confirmed")
+    expect(loadWalletIdentity()).toEqual(identity)
+    expect(store.get(OTHER)?.phase).toBe("awaiting_deposit")
+    await vi.waitFor(() => expect(readNameClaimLog).toHaveBeenCalled())
+    expect(readNameClaimLog.mock.calls[0][2]).toBe(ACCOUNT)
+  })
+
+  it("abandoning a selected registration leaves the newer registration and identity intact", async () => {
+    const store = resetStore()
+    await store.upsert(ACCOUNT, {}, record({ startTime: Date.now() - 60000 }))
+    await store.upsert(OTHER, {}, record({ tag: "bob", l2Address: `0x${"ef".repeat(32)}` }))
+    const identity: WalletIdentity = {
+      handle: "bob",
+      address: `0x${"ef".repeat(32)}`,
+      claimedAt: 1,
+      pending: true,
+    }
+    await saveWalletIdentity(identity)
+    expect(await abandonPendingRegistration(ACCOUNT)).toBe(true)
+    expect(store.get(ACCOUNT)?.phase).toBe("failed_terminal")
+    expect(store.get(OTHER)?.phase).toBe("awaiting_deposit")
+    expect(loadWalletIdentity()).toEqual(identity)
+  })
+
   it("a lost race retracts the pending identity and marks detection settled", async () => {
     const store = resetStore()
     await store.upsert(ACCOUNT, {}, record())

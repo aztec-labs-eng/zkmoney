@@ -1,5 +1,5 @@
 [package]
-name = "app_attest_lib"
+name = "fpc_lib"
 type = "lib"
 authors = [""]
 

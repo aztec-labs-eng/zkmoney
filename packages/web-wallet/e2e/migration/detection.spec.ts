@@ -17,6 +17,7 @@ import { CHAIN_READ_POLL, pacedMiner } from "../support/chain"
 import { fundSipaAddress, fundWalletBalance } from "../support/l1"
 import { onboard } from "../support/onboarding"
 import {
+  dismissWithdrawDisclaimer,
   navigateTo,
   pollBalance,
   waitForDepositAddress,
@@ -92,13 +93,13 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     await page.getByLabel("Amount", { exact: true }).fill("5")
     await page.getByRole("button", { name: "Next" }).click()
     await page.getByRole("button", { name: "Confirm" }).click()
-    await expect(page.getByText("Charged amount")).toBeVisible()
+    await expect(page.getByText("Recipient", { exact: true })).toBeVisible()
     // The CTA reads "Connecting…" until the background TEE signer connect lands; bound that wait.
     await expect(page.getByRole("button", { name: "Create paylink" })).toBeEnabled({
       timeout: 180_000,
     })
     await page.getByRole("button", { name: "Create paylink" }).click()
-    await raceErrorModal(page, "Additional information", 600_000)
+    await raceErrorModal(page, "Date created", 600_000)
 
     // The share screen hands off before the create mines, and the redeemed deposit can already
     // satisfy the balance check below. Wait for the create's receipt-backed success so the
@@ -136,6 +137,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
 
     // Burn a withdrawal on A right before the roll. $95 − $10 leaves $85 on A to migrate.
     await navigateTo(page, "Withdraw")
+    await dismissWithdrawDisclaimer(page)
     await page.getByPlaceholder("e.g. Rainbow").fill("E2E wallet")
     await page.getByPlaceholder("Enter or paste address").fill(WITHDRAW_EOA)
     // Continue stays disabled until the recipient both parses and clears screening.
@@ -143,12 +145,12 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     await expect(proceed).toBeEnabled({ timeout: 60_000 })
     await proceed.click()
     await page.getByPlaceholder(/^Minimum/).fill(WITHDRAW_AMOUNT)
-    await page.getByRole("button", { name: "Withdraw money" }).click()
+    await page.getByRole("button", { name: "Withdraw funds" }).click()
     // The CTA reads "Connecting…" until the TEE signer connect lands; bound that wait.
-    await expect(page.getByRole("button", { name: "Confirm Withdrawal" })).toBeEnabled({
+    await expect(page.getByRole("button", { name: "Confirm withdrawal" })).toBeEnabled({
       timeout: 180_000,
     })
-    await page.getByRole("button", { name: "Confirm Withdrawal" }).click()
+    await page.getByRole("button", { name: "Confirm withdrawal" }).click()
     // The burn hands off at the passkey ceremony — no sheet follows — so the stored record's
     // phase is the signal that it mined. Both no record and a record stuck pre-mine read as not-yet.
     await expect

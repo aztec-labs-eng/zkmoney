@@ -31,17 +31,13 @@ export function throwIfCancelled(): void {
  * itself, so the stages come from our own call boundaries.
  *
  * Emits `simulating` start immediately before `pxe.proveTx`. The matching
- * `simulating` complete + `witgen` + `proving` events fire from the injected
- * prover (BBRNPrivateKernelProver on mobile). On non-mobile, the upstream
- * WASM prover does not emit, so progression is intentionally partial.
+ * `simulating` complete + `witgen` + `proving` events fire only from an injected
+ * prover that emits them. The upstream WASM prover does not, so progression is partial.
  *
  * Emits an explicit pre- and post-`pxe.proveTx` abort check. The
  * pre-check rejects the cooperative cancel before any expensive work begins;
  * the post-check rejects the cancel that arrived during proving so the
- * caller's submit path is not entered. The mobile prover/simulator
- * also throws `AbortError` from inside `proveTx` itself when the signal
- * fires mid-circuit; this helper handles the cooperative-abort case
- * (no native injection) symmetrically.
+ * caller's submit path is not entered.
  */
 export async function proveTxWithProgress(
   pxe: Pick<PXE, "proveTx" | "sync">, // Only list the functions we use to make stubbing in tests easy
@@ -52,11 +48,9 @@ export async function proveTxWithProgress(
     logger?: Logger
     /**
      * Sync the PXE before proving.
-     * Prove paths that run OUTSIDE `ObsidionWallet.sendTx` — cancel and
-     * test wallets — pass `true`: with `autoSync: false` the PXE does not
-     * sync inside `proveTx`, and settled-state reads (e.g. the account's
-     * init-nullifier membership witness) fail against a stale anchor
-     * block. `sendTx`'s internal call omits it — its single
+     * Prove paths that run OUTSIDE `ObsidionWallet.sendTx` (test wallets)
+     * pass `true`: with `autoSync: false` the PXE does not sync inside
+     * `proveTx`, and settled-state reads fail against a stale anchor block. `sendTx`'s internal call omits it — its single
      * top-of-send sync already covers simulation, finalize, and proving.
      */
     sync?: boolean
@@ -79,8 +73,7 @@ export async function proveTxWithProgress(
       await pxe.sync()
     }
     const result = await pxe.proveTx(txRequest, proveOpts)
-    // Post-prove abort seam. The native prover may have already thrown
-    // its own AbortError; if not, the cooperative-cancel path lands here.
+    // Post-prove abort seam for a cancel that arrived during proving.
     throwIfCancelled()
     return result
   } catch (err) {
@@ -139,17 +132,10 @@ function durationOf(start: number | undefined, end: number | undefined): number 
   return Math.max(0, end - start)
 }
 
-/**
- * Reads the `proveTxPerfLogs` flag from environment variables:
- *   1. process.env.OBSIDION_PROVE_TX_PERF_LOGS  (Node / backend)
- *   2. process.env.EXPO_PUBLIC_OBSIDION_PROVE_TX_PERF_LOGS  (Expo public env, inlined at build time)
- *
- * Default: false. Mobile users opt in via EXPO_PUBLIC_*.
- */
+/** Reads the `proveTxPerfLogs` flag from `process.env.OBSIDION_PROVE_TX_PERF_LOGS`. Default: false. */
 export function readPerfLogFlag(): boolean {
   if (typeof process !== "undefined" && process.env) {
     if (process.env.OBSIDION_PROVE_TX_PERF_LOGS === "true") return true
-    if (process.env.EXPO_PUBLIC_OBSIDION_PROVE_TX_PERF_LOGS === "true") return true
   }
   return false
 }
@@ -169,13 +155,10 @@ export function setTimingBenchFlag(on: boolean | (() => boolean) | undefined): v
  * Reads the dedicated time-performance benchmark flag (docs/plans/2026-06-03-001):
  *   1. the {@link setTimingBenchFlag} runtime override, when set
  *   2. process.env.OBSIDION_TX_TIMING_BENCH  (Node / tests)
- *   3. process.env.EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH  (Expo public env, inlined at build time)
  *
  * Independent of {@link readPerfLogFlag}. Default: false. When off, the
  * benchmark instrumentation in `ObsidionWallet.sendTx` / `buildTeeOperation`
- * is fully bypassed (no spans, no registry writes). A HARD release-build guard
- * (wallet-mobile `config.ts`) prevents this flag shipping active in a
- * non-benchmark production build.
+ * is fully bypassed (no spans, no registry writes).
  */
 export function readTimingBenchFlag(): boolean {
   if (typeof timingBenchOverride === "function") {
@@ -188,7 +171,6 @@ export function readTimingBenchFlag(): boolean {
   if (timingBenchOverride !== undefined) return timingBenchOverride
   if (typeof process !== "undefined" && process.env) {
     if (process.env.OBSIDION_TX_TIMING_BENCH === "true") return true
-    if (process.env.EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH === "true") return true
   }
   return false
 }

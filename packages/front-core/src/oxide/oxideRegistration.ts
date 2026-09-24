@@ -18,7 +18,7 @@ import type { LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
  * never heard about the SIPA. The record exists before the claim, so no crash strands a registration.
  *
  * Pure over injected collaborators (claim server client, L1 reader, SIPA deriver, broadcaster,
- * deposit reader) so the full sequence is testable without HTTP/RPC/native passkeys. Deterministic
+ * deposit reader) so the full sequence is testable without HTTP/RPC/real passkeys. Deterministic
  * key material makes it resumable: a crash mid-flow re-derives the SAME account and SIPA.
  */
 
@@ -747,8 +747,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
 
 // ── Resume / detection tick ─────────────────────────────────────────────────────
 
-/** Options carry the record identity `deps` were built for so a queued tick can't apply them to
- *  a different registration that became current while it waited its turn. */
+/** Select the record `deps` were built for and refuse it if its name changed while queued. */
 export interface ResumeOptions {
   force?: boolean
   expectedRecord?: { account: string; nameHash: string }
@@ -763,8 +762,11 @@ export function resumeOxideRegistration(
 
 async function resumeTick(deps: OxideResumeDeps, opts: ResumeOptions): Promise<OxideResumeOutcome> {
   const now = deps.now ?? Date.now
-  const record = deps.pendingStore.current()
-  if (!record) return "idle"
+  const record = opts.expectedRecord
+    ? deps.pendingStore.get(opts.expectedRecord.account)
+    : deps.pendingStore.current()
+  if (!record) return opts.expectedRecord ? "pending" : "idle"
+  if (isTerminalRegistrationPhase(record.phase)) return "idle"
   const t0 = Date.now()
   try {
     const outcome = await resumeTickBody(deps, opts, record)

@@ -28,7 +28,6 @@ describe("PaylinkService Encryption and URL Tests", () => {
     paylinkType: "email",
     amount: BigInt(1000000),
     ciphertext: [Fr.fromString("0x111"), Fr.fromString("0x222")],
-    appAttest: "attestData",
   }
 
   beforeEach(() => {

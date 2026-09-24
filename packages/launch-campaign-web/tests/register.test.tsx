@@ -49,8 +49,9 @@ vi.mock("../src/registration/campaignAccount", () => ({
   reserveName: account.reserve,
   completeReservation: account.complete,
 }))
+const availability = vi.hoisted(() => ({ check: vi.fn(async () => "available") }))
 vi.mock("../src/registration/accountServiceClient", () => ({
-  checkNameAvailability: vi.fn(async () => "available"),
+  checkNameAvailability: availability.check,
 }))
 vi.mock("../src/registration/handoff", () => ({ rememberReservation: vi.fn() }))
 const metrics = vi.hoisted(() => ({ ping: vi.fn(), pingOncePerVisit: vi.fn() }))
@@ -71,6 +72,7 @@ beforeEach(() => {
   posture.iosBelow = false
   posture.reach = "ok"
   posture.deferred = undefined
+  availability.check.mockReset().mockResolvedValue("available")
   account.select.mockReset().mockResolvedValue({ address: "0xabc" })
   account.reserve.mockReset().mockResolvedValue({
     kind: "reserved",
@@ -174,7 +176,7 @@ describe("laptop preflight", () => {
     await signUp()
     const pane = container.querySelector('[data-testid="passkey-refused"]')
     expect(pane).not.toBeNull()
-    expect(pane?.textContent).toContain("can't reach your phone")
+    expect(pane?.textContent).toContain("can't create a wallet passkey")
     expect(account.select).not.toHaveBeenCalled()
   })
 
@@ -251,6 +253,20 @@ describe("phone posture", () => {
     await render()
     await signUp()
     expect(account.select).toHaveBeenCalled()
+  })
+
+  it("a reserved tag's sign-in hands over too, rather than minting a campaign session", async () => {
+    availability.check.mockResolvedValue("reserved")
+    await render()
+    await act(async () => type("alice"))
+    // Past the availability debounce, so the reserved-tag line is on screen.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 500))
+    })
+    expect(container.textContent).toContain("Tag found.")
+    await act(async () => clickText("Sign in"))
+    expect(onSignIn).toHaveBeenCalled()
+    expect(account.select).not.toHaveBeenCalled()
   })
 
   it("the sign-in helper hands over to the sign-in flow", async () => {

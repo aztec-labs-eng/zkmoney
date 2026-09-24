@@ -432,9 +432,9 @@ export function Register({ onClose, onSignIn }: { onClose: () => void; onSignIn:
           {live.status === "reserved" && (
             <p className="lcw-field__info">
               Tag found.{" "}
-              {/* The holder (no session: expired, cleared, another browser) refreshes it with the
-                  same passkey; the claim server only refuses a DIFFERENT key. */}
-              <button className="lcw-field__link" onClick={() => void beginEntry("passkey")}>
+              {/* The tag's holder signs in at the wallet, where the account lives; the campaign
+                  mints no session of its own. */}
+              <button className="lcw-field__link" onClick={onSignIn}>
                 Sign in
               </button>
             </p>

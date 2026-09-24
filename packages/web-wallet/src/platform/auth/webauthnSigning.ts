@@ -50,8 +50,8 @@ export interface SigningSteering {
  * the signature is checked against `pubkey` here, so a wrong recorded key fails before anything
  * is proven or sent.
  *
- * The ceremony is bracketed by `signing-start` / `signing-end` (mobile does the same around its
- * native sheet): it is a user-paced system modal, and it is the last beat a send or withdrawal
+ * The ceremony is bracketed by `signing-start` / `signing-end`: it is a user-paced system modal,
+ * and it is the last beat a send or withdrawal
  * needs the user for. The pay and withdraw modals hand off to the notification bar on `signing-end`
  * and let the proof finish in the background. A cancelled or failed assertion ends the bracket with
  * `failed`, so those modals stay for the error.

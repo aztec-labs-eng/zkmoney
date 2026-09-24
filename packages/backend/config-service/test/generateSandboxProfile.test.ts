@@ -287,13 +287,6 @@ describe("contract entries", () => {
     expect(warn.mock.calls.flat().join("\n")).toContain("passwordFPC")
   })
 
-  it("omits obsidionFPC and warns, since the envelope does not carry it", async () => {
-    const warn = vi.fn()
-    const { contracts } = liveVersion(await build({ warn }))
-    expect(contracts.obsidionFPC).toBeUndefined()
-    expect(warn.mock.calls.flat().join("\n")).toContain("obsidionFPC")
-  })
-
   it("serves ClaimFPC's config meta verbatim from the envelope", async () => {
     const { contracts } = liveVersion(await build())
     const claimFpc = contracts.claimFpc

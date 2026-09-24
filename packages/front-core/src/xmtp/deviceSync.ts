@@ -59,7 +59,7 @@ export function startArchivePublisher(
   intervalMs = ARCHIVE_PUBLISH_INTERVAL_MS,
 ): () => void {
   // ponytail: full-history archive each time; add a time window if it grows past what the
-  // history server tolerates (RN takes startNs/endNs, browser-sdk does not yet).
+  // history server tolerates (browser-sdk takes no startNs/endNs yet).
   const publish = () =>
     port
       .sendSyncArchive(`${archivePinPrefix(port)}${Date.now()}`)
@@ -69,7 +69,7 @@ export function startArchivePublisher(
   return () => clearInterval(timer)
 }
 
-// Mark our own publications: native iOS archive listings expose only pins, not sender ids.
+// Mark our own publications: archive listings can expose only pins, not sender ids.
 function archivePinPrefix(port: DeviceSyncPort): string {
   return `wallet:${port.installationId}:`
 }

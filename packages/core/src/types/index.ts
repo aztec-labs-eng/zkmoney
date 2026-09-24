@@ -61,7 +61,7 @@ export interface ContractServiceOptions {
   /**
    * Generation seam for hardcoded artifacts: return the canonical generation's
    * compiled artifact JSON for a contract, or null to use this branch's
-   * compilation (the dual-stack mobile app supplies its vendored v4 set).
+   * compilation.
    */
   resolveGenerationArtifact?: (contract: ContractName) => unknown | null
   resolveClassArtifact?: (classId: string) => Promise<ContractArtifact>
@@ -202,6 +202,7 @@ export interface OxideEnvTuple {
   /** The ClaimFPC counterfactual oxide's FPCFunder deposits to, and the deploy salt it was derived
    *  with. Oxide derives both from the seeded ClaimFPC inputs at its L1 deploy; our deploy rederives
    *  the address from the salt and refuses to land anywhere else. */
+  fpcFunder?: string
   fpcBeneficiary?: string
   fpcBeneficiarySalt?: string
 }
@@ -237,13 +238,13 @@ export { AUTH_TYPE } from "../constants/index.js"
 /**
  * Which WebAuthn PRF output slot a credential's MSK is derived from.
  *
- * iOS native passkey providers contextualize the PRF salt differently:
+ * Passkey providers contextualize the PRF salt differently:
  * iCloud Keychain (and Apple's security-key path) produce the
  * browser-reproducible value in `eval.first`; Google Password Manager
  * produces it in `eval.second`. The slot is decided once at credential
  * creation (from the attestation AAGUID) and persisted, because an
- * assertion carries no AAGUID. Shared here so the SDK auth contract and
- * the mobile PRF layer agree on the same union.
+ * assertion carries no AAGUID. Shared here so every consumer agrees on
+ * the same union.
  */
 export type PrfSlot = "first" | "second"
 
@@ -354,6 +355,21 @@ export type AccountTransactionResult = {
   txHash: Promise<string>
 }
 
+// ── Pending tx record ────────────────────────────────────────────────
+
+/**
+ * The lifecycle's receipt probe. The wallet writes one right after a successful node submit so the
+ * activity row can flip to mined or dropped, and it survives restarts. Evicted at
+ * `min(expiresAtMs, submittedAt + MAX_TX_LIFETIME_MS)` plus the read-side clock-skew margin.
+ */
+export interface PendingTxRecord {
+  readonly txHash: string
+  /** Kernel `expirationTimestamp` in ms, capped at `MAX_TX_LIFETIME_MS` past submit. */
+  readonly expiresAtMs: number
+  /** Wall-clock at submission. */
+  readonly submittedAt: number
+}
+
 // ── Pure-data paylink commitment / claim types ─
 // Types whose import chains stay clean (only @aztec/* in type position) live
 // here. Types carrying SDK-local runtime references stay in @obsidion/sdk's
@@ -460,16 +476,11 @@ export type { LocalConfig } from "../constants/index.js"
 // ── Benchmark DTOs ───────────────────────────────────────────────────
 // Time-performance benchmark schema (docs/plans/2026-06-03-001). Pure data.
 export type {
-  ThermalState,
   BenchmarkFlow,
   BenchmarkSampleStatus,
   PhaseDurations,
   SimFunctionTiming,
   BenchmarkSample,
-  BenchmarkProvenance,
-  PhaseStat,
-  FlowSummary,
-  BenchmarkReport,
 } from "./benchmark.js"
 
 // ── Bridge lifecycle phases ──────────────────────────────────────────

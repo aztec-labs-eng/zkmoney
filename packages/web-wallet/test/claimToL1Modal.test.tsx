@@ -103,6 +103,9 @@ async function click(label: string) {
 function button(label: string) {
   return Array.from(container.querySelectorAll("button")).find((b) => b.textContent === label)!
 }
+// What the CTA promises on the direct route: the escrow less the 0.35 fee once it is priced, else the
+// escrow itself.
+const payout = (amount?: string) => (amount === "25" && route.state === "ready" ? "24.65" : amount)
 async function review() {
   render()
   const input = container.querySelector('input[placeholder="Paste an address"]')!
@@ -110,7 +113,7 @@ async function review() {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, address)
     input.dispatchEvent(new Event("input", { bubbles: true }))
   })
-  await click(link.amount ? `Claim ${link.amount}` : "Claim")
+  await click(link.amount ? `Claim ${payout(link.amount)}` : "Claim")
 }
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -135,10 +138,10 @@ afterEach(() => {
 describe("email external-wallet claim modal", () => {
   it("verifies before confirmation and submits only once with the proof", async () => {
     await review()
-    expect(button("Confirm and claim 25")).toBeUndefined()
+    expect(button("Confirm and claim 24.65")).toBeUndefined()
     await click("Verify email with Google")
     expect(m.confirm).not.toHaveBeenCalled()
-    const confirm = button("Confirm and claim 25")
+    const confirm = button("Confirm and claim 24.65")
     await act(async () => {
       confirm.click()
       confirm.click()
@@ -155,9 +158,9 @@ describe("email external-wallet claim modal", () => {
     await click("Verify email with Google")
     await click("Cancel")
     expect((m.verify.mock.calls[0]![4] as AbortSignal).aborted).toBe(true)
-    await click("Claim 25")
+    await click("Claim 24.65")
     expect(button("Verify email with Google")).toBeTruthy()
-    expect(button("Confirm and claim 25")).toBeUndefined()
+    expect(button("Confirm and claim 24.65")).toBeUndefined()
   })
 
   it("ignores a late proof after close and prevents duplicate verification", async () => {
@@ -177,7 +180,7 @@ describe("email external-wallet claim modal", () => {
     expect((m.verify.mock.calls[0]![4] as AbortSignal).aborted).toBe(true)
     await act(async () => finish(proof))
     expect(m.confirm).not.toHaveBeenCalled()
-    expect(button("Confirm and claim 25")).toBeUndefined()
+    expect(button("Confirm and claim 24.65")).toBeUndefined()
   })
 
   it("invalidates a proof on network change and permits retry after a popup error", async () => {
@@ -188,7 +191,7 @@ describe("email external-wallet claim modal", () => {
     await click("Verify email with Google")
     m.config.network = "testnet"
     render()
-    expect(button("Confirm and claim 25")).toBeUndefined()
+    expect(button("Confirm and claim 24.65")).toBeUndefined()
   })
 
   it("does not submit when screening changes after review", async () => {
@@ -196,7 +199,7 @@ describe("email external-wallet claim modal", () => {
     await click("Verify email with Google")
     m.screening.cleared = false
     render()
-    expect(button("Confirm and claim 25").disabled).toBe(true)
+    expect(button("Confirm and claim 24.65").disabled).toBe(true)
     expect(m.confirm).not.toHaveBeenCalled()
   })
 
@@ -214,10 +217,10 @@ describe("email external-wallet claim modal", () => {
 
       link.amount = "25"
       render()
-      const title = flavor === "email" ? "Verify email with Google" : "Confirm and claim 25"
+      const title = flavor === "email" ? "Verify email with Google" : "Confirm and claim 24.65"
       expect(button(title).disabled).toBe(false)
       await click(title)
-      if (flavor === "email") await click("Confirm and claim 25")
+      if (flavor === "email") await click("Confirm and claim 24.65")
       expect(m.confirm).toHaveBeenCalledTimes(1)
     },
   )
@@ -225,7 +228,7 @@ describe("email external-wallet claim modal", () => {
   it("keeps direct links free of email verification", async () => {
     link.flavor = "direct"
     await review()
-    await click("Confirm and claim 25")
+    await click("Confirm and claim 24.65")
     expect(m.verify).not.toHaveBeenCalled()
     expect(m.confirm).toHaveBeenCalledTimes(1)
   })
@@ -244,7 +247,7 @@ describe("email external-wallet claim modal", () => {
       m.handOff.mockImplementation(() => root.render(null))
       link.flavor = "direct"
       await review()
-      await click("Confirm and claim 25")
+      await click("Confirm and claim 24.65")
       if (signing) await act(async () => provingProgress.emitSigningEnd())
       await act(async () => settle())
       expect(container.textContent).toBe("")
@@ -262,10 +265,10 @@ describe("email external-wallet claim modal", () => {
     })
     link.flavor = "direct"
     await review()
-    await click("Confirm and claim 25")
+    await click("Confirm and claim 24.65")
     await click("Cancel")
     await act(async () => continueClaim())
-    expect(button("Confirm and claim 25")).toBeDefined()
+    expect(button("Confirm and claim 24.65")).toBeDefined()
     expect(m.error).not.toHaveBeenCalled()
     expect(m.close).not.toHaveBeenCalled()
     await act(async () => root.render(null))
@@ -285,7 +288,7 @@ describe("email external-wallet claim modal", () => {
     })
     link.flavor = "direct"
     await review()
-    await click("Confirm and claim 25")
+    await click("Confirm and claim 24.65")
     const cancel = button("Cancel")
     expect(cancel.disabled).toBe(false)
     const error = new Error("Claim failed")

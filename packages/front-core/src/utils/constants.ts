@@ -1,6 +1,6 @@
 import { DEFAULT_DECIMALS, tokenDecimalsForNetwork, type Network } from "@obsidion/sdk"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import { daiLogo, unknownLogo, walletLogo } from "src/assets"
+import { daiLogo, unknownLogo } from "src/assets"
 
 // Transaction Toast Constants
 export const AUTO_COLLAPSE_TIME = 5000 // 5 seconds
@@ -37,18 +37,5 @@ export const resolveAssetConstants = (network: Network) => ({
 
 export type AssetConstants = ReturnType<typeof resolveAssetConstants>
 
-/**
- * Gets the wallet logo URL in a platform-agnostic way
- * For web: returns a public URL path
- * For mobile: returns the imported asset reference
- */
-export const getWalletLogoUrl = (): string => {
-  // Check if we're in a React Native environment
-  if (typeof window === "undefined" || !window.location) {
-    // We're in React Native, return the imported asset
-    return walletLogo as string
-  }
-
-  // We're in a web environment, return the public URL
-  return window.location.origin + "/wallet-logo.png"
-}
+/** Public URL of the wallet logo. */
+export const getWalletLogoUrl = (): string => window.location.origin + "/wallet-logo.png"

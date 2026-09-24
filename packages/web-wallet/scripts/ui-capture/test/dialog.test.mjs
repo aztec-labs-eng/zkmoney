@@ -185,7 +185,7 @@ test("shared dialog traps focus, keeps nested Escape local, and restores focus a
       await page.getByRole("button", { name: "MAX", exact: true }).evaluate((node) => node.click())
       assert.equal(await amount.evaluate((node) => node === document.activeElement), false, "ordinary form updates must not refocus a deliberately blurred field")
       await amount.fill("24")
-      await page.getByRole("button", { name: "Send money", exact: true }).click()
+      await page.getByRole("button", { name: "Send funds", exact: true }).click()
       const send = page.locator('dialog[aria-label="Send"]')
       await page.locator(".ww-pay__summary").waitFor()
       await send.evaluate((node) => node.close())

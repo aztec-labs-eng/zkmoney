@@ -5,7 +5,7 @@ import type { PaylinkService } from "@obsidion/sdk"
 // address / init hash) is version-sensitive: the v5 stdlib hashes a v4
 // artifact to a class id neither chain accepts ("Unexpected class ID for
 // paylinkDirect"). On a v4-canonical device the platform layer registers a
-// factory that builds the v4-origin sdk's PaylinkService (sdk-mobile-v4);
+// factory that builds the v4-origin sdk's PaylinkService;
 // unset (v5 / single-generation) callers construct the live one. Mirrors
 // setActiveGenerationNode. Covers every flavor — direct and email hooks both
 // construct through this seam.

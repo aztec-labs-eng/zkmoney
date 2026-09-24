@@ -1475,7 +1475,7 @@ describe("multi-context write safety (web lock + subscribe seam)", () => {
     expect((await storage.getEntries()).map((e) => e.name)).toEqual(["Bob"])
   })
 
-  it("without a lock, writes never re-read persisted state (mobile path)", async () => {
+  it("without a lock, writes never re-read persisted state", async () => {
     let getItemCalls = 0
     class CountingAdapter extends InMemoryStorage {
       override async getItem(key: string): Promise<string | null> {

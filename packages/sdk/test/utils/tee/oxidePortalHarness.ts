@@ -105,6 +105,11 @@ export type RegistrationDeployOpts = {
   feeBeneficiary: Address
   registrationMin: bigint
   registrationFee: bigint
+  /**
+   * The portal's `FPC_FUNDING_CUT`, skimmed off every deposit and withdrawal. Zero by default so
+   * amounts arrive whole; a suite that prices the cut sets it, and the deployer receives it.
+   */
+  fpcFundingCut?: bigint
 }
 
 export interface DeploymentResultWithNitro {
@@ -275,10 +280,11 @@ export async function deploySandboxOxidePortalStack(
     owner,
     pool: poolEth,
     // The portal skims a cut of deposits/withdrawals to an L1 FPCFunder that tops up the ClaimFPC.
-    // A zero cut keeps deposited amounts whole, which is what the balance assertions here expect,
-    // and leaves the funder inert -- the payout is guarded on `cut > 0`.
-    fpcFunder: EthAddress.ZERO,
-    fpcFundingCut: 0n,
+    // A zero cut keeps deposited amounts whole, which is what most balance assertions here expect,
+    // and leaves the funder inert -- the payout is guarded on `cut > 0`. A suite that sets a cut
+    // has it paid to the deployer.
+    fpcFunder: reg?.fpcFundingCut ? owner : EthAddress.ZERO,
+    fpcFundingCut: reg?.fpcFundingCut ?? 0n,
     certManager: certManagerEth,
     nitroValidator: nitroValidatorEth,
     underlying: EthAddress.fromString(testToken),

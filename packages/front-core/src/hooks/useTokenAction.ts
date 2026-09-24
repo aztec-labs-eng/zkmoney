@@ -91,7 +91,7 @@ export const useTokenAction = (tokenService: TokenService | null) => {
        * synth-row bridge instead. Undefined/false = current behavior.
        */
       silent?: boolean
-      /** Payment request this send fulfils; carried in the on-chain `Transfer.meta`. */
+      /** Payment request this send fulfills; carried in the on-chain `Transfer.meta`. */
       requestId?: string
       /** Sender's bare tag, carried in the meta for recipient-side attribution. */
       senderTag?: string

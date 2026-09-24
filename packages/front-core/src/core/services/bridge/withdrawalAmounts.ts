@@ -7,16 +7,18 @@ import type { WithdrawalRecord } from "./types"
  *
  * Gross is what the burn removed from the L2 balance and what the row shows; net is what the L1
  * portal releases to the recipient. The fee is everything the recipient does not receive: the
- * processor tip the portal pays the finalizer plus the portal's own funding cut, which it caps at
- * whatever the tips leave behind.
+ * processor tip the portal pays the finalizer, the prover tip where the burn offered one, plus the
+ * portal's own funding cut, which it caps at whatever the tips leave behind.
  *
- * Encoding is per-field: `amount` is a human-decimal string, `rawAmount`, `processorTip` and
- * `fpcFundingCut` are raw base-unit strings.
+ * Encoding is per-field: `amount` is a human-decimal string, `rawAmount`, `processorTip`,
+ * `proverTip` and `fpcFundingCut` are raw base-unit strings.
  */
 export interface WithdrawalAmounts {
   grossAtomic: bigint
   /** Processor tip, 0 where the record does not carry one. */
   tipAtomic: bigint
+  /** Prover tip, 0 where the burn offered none. */
+  proverTipAtomic: bigint
   /** The portal's funding cut as recorded, before the cap the portal applies. */
   cutAtomic: bigint
   /** `tipAtomic` plus the capped cut — the whole deduction. */
@@ -31,27 +33,29 @@ export interface WithdrawalAmounts {
 
 type WithdrawalAmountFields = Pick<
   WithdrawalRecord,
-  "amount" | "rawAmount" | "processorTip" | "fpcFundingCut"
+  "amount" | "rawAmount" | "processorTip" | "proverTip" | "fpcFundingCut"
 >
 
 export function withdrawalAmounts(record: WithdrawalAmountFields): WithdrawalAmounts {
   const feeKnown = record.processorTip != null && record.fpcFundingCut != null
   const tipAtomic = feeKnown ? BigInt(record.processorTip as string) : 0n
+  const proverTipAtomic = feeKnown && record.proverTip != null ? BigInt(record.proverTip) : 0n
   const cutAtomic = feeKnown ? BigInt(record.fpcFundingCut as string) : 0n
 
   const grossAtomic =
     record.rawAmount != null ? BigInt(record.rawAmount) : parseAmount(record.amount)
 
   // The portal takes the tips first, then skims its cut from whatever is left.
-  const afterTip = grossAtomic - tipAtomic
+  const afterTip = grossAtomic - tipAtomic - proverTipAtomic
   const room = afterTip > 0n ? afterTip : 0n
-  const feeAtomic = tipAtomic + (cutAtomic < room ? cutAtomic : room)
+  const feeAtomic = tipAtomic + proverTipAtomic + (cutAtomic < room ? cutAtomic : room)
   const diff = grossAtomic - feeAtomic
   const netAtomic = diff > 0n ? diff : 0n
 
   return {
     grossAtomic,
     tipAtomic,
+    proverTipAtomic,
     cutAtomic,
     feeAtomic,
     netAtomic,

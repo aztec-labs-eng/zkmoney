@@ -444,12 +444,12 @@ describe("activity scenario", () => {
     expect(rows.length).toBeGreaterThan(0)
     for (const row of rows) {
       // The receiver resolves a display name and persists that; the proven sender rides along
-      // separately. An address in `from` would draw as "Private Money".
+      // separately. An address in `from` would draw as "Unknown sender".
       expect(validateAddress(row.from!)).toBe(false)
       expect(row.senderL2Address).toMatch(/^0x[0-9a-f]{64}$/)
     }
     // Including the one whose sender is a stranger to this device's contacts, whose address would
-    // otherwise parse — the row draws the tag, not the "Private Money" fallback.
+    // otherwise parse — the row draws the tag, not the "Unknown sender" fallback.
     const { STRANGER_ADDRESS, STRANGER_TAG } = await import("../src/dev/demoFixtures")
     const stranger = rows.find((row) => row.senderL2Address === STRANGER_ADDRESS)!
     expect(validateAddress(STRANGER_ADDRESS)).toBe(true)
@@ -511,7 +511,7 @@ describe("activity scenario", () => {
     // The published-but-never-paid address is the one record the feed drops.
     const visible = records.filter((r) => !isUnfundedSipaDeposit(r))
     expect(records.length - visible.length).toBe(1)
-    // `failed` is mobile-only (a reverted funding tx), so the web feed never draws it.
+    // `failed` (a reverted funding tx) is never written on web, so the feed never draws it.
     expect(new Set(visible.map((r) => r.phase))).toEqual(
       new Set(["claimed", "pendingClaim", "sweeping", "recoverable", "recovered"]),
     )
@@ -570,11 +570,11 @@ describe("activity scenario", () => {
     // Two pre-mine rows: one still proving, one a closed tab left behind two hours ago.
     expect(records.filter((r) => r.phase === "submitting")).toHaveLength(2)
     // Every conditional row of the detail modal is on at least one record. `recipientAlias` is
-    // absent by design: only mobile's withdraw flow writes it, and the records are device-local.
+    // absent by design: the web withdraw flow never writes it.
     expect(records.some((r) => r.endTime)).toBe(true)
     expect(records.some((r) => r.l2TxHash)).toBe(true)
     expect(records.some((r) => r.l1TxHash)).toBe(true)
-    // `cancelReason` and `walletProvider` are mobile-only: web has no cancel affordance and no
+    // `cancelReason` and `walletProvider` are never set on web: no cancel affordance and no
     // wallet-provider attribution on the destination.
     expect(records.some((r) => r.cancelReason || r.walletProvider)).toBe(false)
   })

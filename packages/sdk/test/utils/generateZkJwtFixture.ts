@@ -6,7 +6,7 @@
  *      the repo's mocked JWKS (test/fixtures/jwks.json).
  *   2. Run it through `prepareJwtFromProvider` to produce a JwtInput.
  *   3. Write Prover.toml for circuits/zkJWT and call the prove script
- *      (which uses @aztec/bb.js UltraHonkBackend — same FFI path as mobile).
+ *      (which uses @aztec/bb.js UltraHonkBackend).
  *   4. Pack {proof, public_inputs, vk_base64} into test/fixtures/zkjwt/fixture.json.
  *
  * The helper installs a global fetch interceptor (setupJwtMocking) so that
@@ -15,7 +15,16 @@
  * calling restoreFetch() in afterAll.
  */
 
-import { readFileSync, writeFileSync, existsSync } from "fs"
+import {
+  readFileSync,
+  writeFileSync,
+  existsSync,
+  mkdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+} from "fs"
+import { tmpdir } from "os"
 import { resolve, dirname } from "path"
 import { fileURLToPath } from "url"
 import { execSync } from "child_process"
@@ -35,6 +44,30 @@ const TARGET_VK_DIR = resolve(CIRCUIT_DIR, "target/vk")
 const FIXTURE_PATH = resolve(__dirname, "../fixtures/zkjwt/fixture.json")
 const PROVE_SCRIPT = resolve(SDK_ROOT, "scripts/jwt/generate-zkjwt-proof.mjs")
 const ZKJWT_PUBLIC_INPUT_COUNT = 7
+/** Proving writes fixed paths under CIRCUIT_DIR, so files running side by side take turns. */
+const PROVE_LOCK = resolve(tmpdir(), "obsidion-zkjwt-prove.lock")
+/** Longer than any prove; a lock this old was left by a killed run. */
+const PROVE_LOCK_STALE_MS = 15 * 60_000
+
+async function withProveLock<T>(work: () => Promise<T>): Promise<T> {
+  for (;;) {
+    try {
+      mkdirSync(PROVE_LOCK)
+      break
+    } catch {
+      try {
+        if (Date.now() - statSync(PROVE_LOCK).mtimeMs > PROVE_LOCK_STALE_MS)
+          rmSync(PROVE_LOCK, { recursive: true })
+      } catch {}
+      await new Promise((r) => setTimeout(r, 500))
+    }
+  }
+  try {
+    return await work()
+  } finally {
+    rmSync(PROVE_LOCK, { recursive: true, force: true })
+  }
+}
 
 function normalizeCaller(callerHex: string): string {
   // Canonicalise to 0x-prefixed 64-char lowercase so string compare is meaningful.
@@ -76,7 +109,14 @@ async function buildJwtInputForCaller(
  */
 export async function generateZkJwtFixtureForCaller(
   callerHex: string,
-  { iatSeconds, persist = true }: { iatSeconds?: number; persist?: boolean } = {},
+  opts: { iatSeconds?: number; persist?: boolean } = {},
+): Promise<ZkJwtFixture> {
+  return withProveLock(() => proveForCaller(callerHex, opts))
+}
+
+async function proveForCaller(
+  callerHex: string,
+  { iatSeconds, persist = true }: { iatSeconds?: number; persist?: boolean },
 ): Promise<ZkJwtFixture> {
   const input = await buildJwtInputForCaller(callerHex, iatSeconds)
   writeZkJwtProverToml(PROVER_TOML, input, callerHex)
@@ -105,7 +145,11 @@ export async function generateZkJwtFixtureForCaller(
     public_inputs: publicInputsJson.public_inputs,
     vk_base64: vkBytes.toString("base64"),
   }
-  if (persist) writeFileSync(FIXTURE_PATH, JSON.stringify(fixture, null, 2))
+  if (persist) {
+    // Renamed into place: a reader never sees a half-written fixture.
+    writeFileSync(`${FIXTURE_PATH}.${process.pid}`, JSON.stringify(fixture, null, 2))
+    renameSync(`${FIXTURE_PATH}.${process.pid}`, FIXTURE_PATH)
+  }
   return fixture
 }
 
@@ -128,6 +172,10 @@ const FIXTURE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
  * otherwise returns the on-disk fixture as-is.
  */
 export async function ensureZkJwtFixtureForCaller(callerHex: string): Promise<ZkJwtFixture> {
+  return withProveLock(() => ensureUnlocked(callerHex))
+}
+
+async function ensureUnlocked(callerHex: string): Promise<ZkJwtFixture> {
   const want = normalizeCaller(callerHex)
   if (existsSync(FIXTURE_PATH)) {
     const existing = JSON.parse(readFileSync(FIXTURE_PATH, "utf-8")) as ZkJwtFixture
@@ -135,7 +183,7 @@ export async function ensureZkJwtFixtureForCaller(callerHex: string): Promise<Zk
       console.log(
         `[zkJWT fixture] public input layout changed (have=${existing.public_inputs.length}, want=${ZKJWT_PUBLIC_INPUT_COUNT}); regenerating`,
       )
-      return regenerateZkJwtFixture(callerHex)
+      return proveForCaller(callerHex, {})
     }
     const have = normalizeCaller(existing.public_inputs[0]!)
     const iat = Number(BigInt(existing.public_inputs[4]!))
@@ -144,10 +192,12 @@ export async function ensureZkJwtFixtureForCaller(callerHex: string): Promise<Zk
     if (have !== want) {
       console.log(`[zkJWT fixture] caller mismatch (have=${have}, want=${want}); regenerating`)
     } else {
-      console.log(`[zkJWT fixture] iat stale (age=${ageSeconds}s >= ${FIXTURE_MAX_AGE_SECONDS}s); regenerating`)
+      console.log(
+        `[zkJWT fixture] iat stale (age=${ageSeconds}s >= ${FIXTURE_MAX_AGE_SECONDS}s); regenerating`,
+      )
     }
   } else {
     console.log(`[zkJWT fixture] no fixture on disk; generating for ${want}`)
   }
-  return regenerateZkJwtFixture(callerHex)
+  return proveForCaller(callerHex, {})
 }

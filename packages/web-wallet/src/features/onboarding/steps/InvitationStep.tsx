@@ -1,19 +1,18 @@
 import { useState, type ReactNode } from "react"
 import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { normalizeTag } from "@obsidion/front-core"
-import { tagError } from "../tagError"
-import { useNameAvailability } from "../nameAvailability"
+import { nameIsUnavailable, useNameAvailability } from "../nameAvailability"
+import { TagAvailabilityNotes, type InviteNotice } from "./TagAvailabilityNotes"
 
-export type InviteNotice = { kind: "taken"; handle: string } | { kind: "error"; message: string }
+export type { InviteNotice } from "./TagAvailabilityNotes"
 
 /**
- * Invitation page content (ULT-667): heading, the joined handle input +
- * "Activate account" control with the valid-handle check, the error states, and
- * the log-in footer for returning users.
+ * Invitation page content (ULT-667): heading, the tag input + "Activate account" control with the
+ * validity check, the error states, and the log-in footer for returning users.
  *
- * With `header` it switches to the landing layout: that content sits where the
- * heading would, above a stacked "Your tag" field and a full-width CTA. Both
- * layouts run the same handle check and hand the same handle to `onUnlock`.
+ * With `header` it switches to the landing layout: that content sits where the heading would,
+ * above a stacked tag field and a full-width CTA. Both layouts run the same check and hand the
+ * same tag to `onUnlock`.
  */
 export function InvitationStep({
   initialHandle,
@@ -21,6 +20,7 @@ export function InvitationStep({
   notice,
   header,
   checkAvailability = false,
+  allowBlocked = false,
   resuming = false,
   onUnlock,
   onLogIn,
@@ -34,6 +34,8 @@ export function InvitationStep({
   header?: ReactNode
   /** Probe account-service for the typed tag. Off where the step renders as inert chrome. */
   checkAvailability?: boolean
+  /** A route grant may pass the blocklist; it never bypasses a live reservation. */
+  allowBlocked?: boolean
   /**
    * The user is picking a signup back up rather than starting one, so an existing reservation is
    * no longer a reason to stop them: it may well be their own, and only the claim server can say.
@@ -48,57 +50,25 @@ export function InvitationStep({
   const [typed, setTyped] = useState(normalizeTag(initialHandle ?? "") ?? "")
   const valid = normalizeTag(typed) !== null
   const { status: availability, checking } = useNameAvailability(typed, checkAvailability)
-  // The probe answers anonymously: it knows a name is held, never by whom. Resuming, that is not
-  // enough to refuse — a blocked name is, because no key can take it.
-  const taken = availability === "blocked" || (availability === "reserved" && !resuming)
-  const submittable = valid && !taken
+  // The probe knows a name is held, never by whom. A resume may continue through its own hold;
+  // only a route grant may continue through the blocklist.
+  const taken = nameIsUnavailable(availability, { resuming, allowBlocked })
+  const submittable = valid && !taken && !checking
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
     if (submittable && !busy) onUnlock(typed)
   }
   const errors = (
-    <>
-      {typed && !valid && !notice && (
-        <p className="ww-invite__error" role="alert">
-          {tagError(typed)}
-        </p>
-      )}
-      {!notice && taken && (
-        <p className="ww-invite__error" role="alert">
-          {availability === "reserved"
-            ? `@${typed} is being claimed by someone else.`
-            : `@${typed} isn't available.`}
-        </p>
-      )}
-      {!notice && resuming && availability === "reserved" && (
-        <p className="ww-invite__checking">
-          @{typed} is reserved. Continue with your passkey to pick it back up.
-        </p>
-      )}
-      {!notice && availability === "available" && (
-        <p className="ww-invite__ok">@{typed} is available.</p>
-      )}
-      {notice?.kind === "error" && (
-        <p className="ww-invite__error" role="alert">
-          {notice.message}
-        </p>
-      )}
-      {notice?.kind === "taken" && (
-        <p className="ww-invite__error" role="alert">
-          @{notice.handle} has already been claimed.
-          {onLogIn && (
-            <>
-              {" "}
-              If it's yours,{" "}
-              <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
-                log in with your passkey
-              </button>
-              .
-            </>
-          )}
-        </p>
-      )}
-    </>
+    <TagAvailabilityNotes
+      typed={typed}
+      valid={valid}
+      availability={availability}
+      checking={false}
+      resuming={resuming}
+      allowBlocked={allowBlocked}
+      notice={notice}
+      onLogIn={onLogIn}
+    />
   )
 
   if (header) {
@@ -146,7 +116,7 @@ export function InvitationStep({
           <p className="ww-invite-modal-foot">
             Already have an account?{" "}
             <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
-              Show passkeys
+              Log in
             </button>
           </p>
         )}
@@ -163,8 +133,8 @@ export function InvitationStep({
       <form className="ww-invite__inputrow" onSubmit={submit}>
         <input
           className="ww-invite__input"
-          aria-label="Your handle"
-          placeholder="Your handle"
+          aria-label="Your tag"
+          placeholder="Your tag"
           value={typed}
           autoFocus={!initialHandle}
           onChange={(e) => setTyped(e.target.value.replace(/^@/, "").toLowerCase())}
@@ -202,7 +172,7 @@ export function InvitationStep({
       )}
       {onLogIn && (
         <p className="ww-invite__footer">
-          Already have an account,{" "}
+          Already have an account?{" "}
           <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
             Log in
           </button>

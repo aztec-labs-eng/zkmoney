@@ -22,13 +22,17 @@ export type PhoneReachInput = {
   capabilities?: Record<string, boolean>
 }
 
-/** Desktop browsers below these versions have no working cross-device route. */
+/**
+ * Desktop browsers below these versions cannot create a wallet passkey on a phone. Safari 18
+ * returns no PRF from a creation over QR, and labels the follow-up assertion as this computer's
+ * own, which a phone's answer cannot be told apart from (measured on 18.6).
+ */
 const DESKTOP_FLOORS: {
   os: UserAgentInfo["osFamily"]
   browser: UserAgentInfo["browserFamily"]
   floor: string
 }[] = [
-  { os: "macos", browser: "safari", floor: "18" },
+  { os: "macos", browser: "safari", floor: "26" },
   { os: "macos", browser: "firefox", floor: "139" },
 ]
 

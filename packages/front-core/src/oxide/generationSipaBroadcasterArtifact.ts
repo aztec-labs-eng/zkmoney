@@ -2,12 +2,12 @@
 //
 // The broadcaster's compiled artifact carries per-function verification keys,
 // and noir emits a different VK size per version (v4 4064 / v5 4576 fields).
-// registerContractClass validates those VKs against the seamed bb (BBRNV4 on a
-// v4-canonical device), so a v5 artifact fails registration into a v4 PXE with
+// registerContractClass validates those VKs against the generation's bb, so a v5 artifact
+// fails registration into a v4 PXE with
 // `mega_vk_as_fields: wrong size expected 4064 got 4576`.
 //
 // The sdk barrel's getSipaBroadcasterArtifact bundles only the v5 artifact. On a
-// v4-canonical device the platform registers the v4 blob (registerGenerationArtifact);
+// v4-canonical build the platform registers the v4 blob (registerGenerationArtifact);
 // here we pick it by canonical stack, else the v5 default.
 
 import { loadContractArtifact } from "@aztec/stdlib/abi"

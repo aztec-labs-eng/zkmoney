@@ -215,6 +215,6 @@ describe("DepositDetailModal on a just-sent deposit", () => {
     expect(valueOf("Sent")).toBe(usdFigure("100.35"))
     expect(valueOf("Fee")).toBe(usdFigure("0.35"))
     expect(valueOf("Received")).toBe(usdFigure("100"))
-    expect(valueOf("Tx Hash")).not.toBe("--")
+    expect(valueOf("Tx hash")).not.toBe("--")
   })
 })
