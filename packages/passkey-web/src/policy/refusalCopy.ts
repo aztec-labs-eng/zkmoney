@@ -27,7 +27,7 @@ export const REFUSAL_ROWS: Readonly<Record<string, RefusalRow>> = {
   SecurityKeyNoPrfError: { title: "This device can't use that security key", retry: true },
   SingleSaltProviderError: { title: "Try a different passkey manager", retry: true },
   UnsupportedProviderError: { title: "That passkey provider isn't supported", retry: true },
-  PhoneUnreachableError: { title: "This browser can't reach your phone", retry: true },
+  PhoneUnreachableError: { title: "Update this browser to continue", retry: true },
   NoWalletForPasskeyError: { title: "No wallet for this passkey", retry: true },
   RotatedCredentialError: { title: "This passkey's key changed", retry: false },
   AmbiguousPasskeyError: { title: "Contact support", retry: false },

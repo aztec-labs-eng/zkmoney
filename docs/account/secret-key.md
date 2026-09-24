@@ -365,7 +365,7 @@ the bound slot empty.
 Before any of that, a laptop is asked whether this browser can reach another device. A browser that
 reports no route to a phone still starts the ceremony, because it can reach a security key over USB,
 and the steps name the key instead of showing a QR code. Only a browser below the desktop floor
-(Safari before 18, Firefox before 139) is refused outright, and only at creation: a sign-in there
+(Safari before 26, Firefox before 139) is refused outright, and only at creation: a sign-in there
 still runs, and the browser's prompt offers this computer's own copy or a security key. These
 rules, the gates, the refusals and the WebAuthn wrapper live in
 [`@obsidion/passkey-web`](../../packages/passkey-web/README.md) (`src/policy/`, `src/ceremony/`),
@@ -472,7 +472,7 @@ laptop, that an iPhone in "request desktop site" mode and an Android tablet are 
 (their own passkey is refused at creation; another device or a security key is accepted), and on the
 synced-copy cells which device the browser's prompt offered first.
 
-The Safari mislabel correction has its own gate, pending: on a Mac Safari inside the 18.6–26 window with an iPhone on iCloud Keychain, (1) whether the signup sheet offers this Mac's own passkey; (2) a signup over QR with exactly one prompt, the environment record showing the phone provider's id, `hybrid` among the transports and a label other than `cross-platform`, and the stored slot `first`; (3) a sign-in in a fresh Chrome profile over QR that opens the same account with the recovery committed on `first`; (4) the same from the phone's own browser; (5) an uncached Safari sign-in over QR that opens the same account, with the first assertion's raw label; (6) a campaign hand-off whose material has expired, whose fallback assertion adopts the hinted account; (7) steps 2 to 5 again with 1Password, and with Google Password Manager, as the phone's provider; (8) on macOS Safari, the sign-in screen's two taps — a remembered account's row, and a typed tag's Login — each opening exactly one prompt, with no read between the tap and the prompt. Record Safari, macOS and iOS versions and the provider chosen on the phone. Cells not run are marked so.
+The Safari mislabel correction has its own gate, pending: on a Mac Safari inside the 18.6–26 window with an iPhone on iCloud Keychain, (1) whether the signup sheet offers this Mac's own passkey; (2) a signup over QR with exactly one prompt, the environment record showing the phone provider's id, `hybrid` among the transports and a label other than `cross-platform`, and the stored slot `first`; (3) a sign-in in a fresh Chrome profile over QR that opens the same account with the recovery committed on `first`; (4) the same from the phone's own browser; (5) an uncached Safari sign-in over QR that opens the same account, with the first assertion's raw label; (6) a campaign hand-off whose material has expired, whose fallback assertion adopts the hinted account; (7) steps 2 to 5 again with 1Password, and with Google Password Manager, as the phone's provider; (8) on macOS Safari, the sign-in screen's two taps — a remembered account's row, and a typed tag's Login — each opening exactly one prompt, with no read between the tap and the prompt. Record Safari, macOS and iOS versions and the provider chosen on the phone. Cells not run are marked so. Steps 1, 2 and 7's signups no longer apply: a laptop Safari below 26 is refused before creating (Floors, below), since 18.6 was measured to return no PRF at creation and to label the follow-up assertion `platform`; the sign-in steps still do, for accounts made elsewhere.
 
 ---
 
@@ -638,9 +638,12 @@ PRF support can only be known by **attempting creation** — so by the time you 
 client-side delete** (only the best-effort `signalUnknownCredential` hint a few authenticators act
 on).
 
-- **Floors.** A laptop browser below the desktop floor (Safari before 18, Firefox before 139 on
-  macOS) has no working cross-device route and is refused before any creation ceremony; a sign-in
-  still runs, and the browser's prompt offers this computer's own copy or a security key. A phone browser that
+- **Floors.** A laptop browser below the desktop floor (Safari before 26, Firefox before 139 on
+  macOS) cannot create a wallet passkey on a phone and is refused before any creation ceremony.
+  Safari 18 (measured on 18.6, 2026-09-23/24) returns no PRF from a creation over QR; a follow-up
+  assertion over QR returns it but is labelled `platform`, which an answer from this Mac's synced
+  copy also carries, so nothing at creation could rule that copy out. Safari 26.4 returns both
+  slots at creation, labelled `cross-platform`. A sign-in still runs, and the browser's prompt offers this computer's own copy or a security key. A phone browser that
   reports an iOS below 18.4 gets a warning, not a block: PRF is absent below iOS 18 and divergent
   over hybrid on 18.0–18.3, but the reported version is unreliable (Safari 26 freezes it), so the
   PRF-absent check and the anchors are the enforcement.
