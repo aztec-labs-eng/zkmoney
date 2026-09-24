@@ -445,10 +445,8 @@ export async function buildSponsoredTeeOperation(
     return { payload: finalizedPayload, gasDelta }
   }
 
-  // The finalized batch appends `publish_da`, which the flat caps cover and whose inventory
-  // marginal is zero (the operation entries budget their own DA leg), so the simulated calls
-  // price the whole tx under either policy shape.
-  const fee = claimFpcSponsoredFee(args.policy, innerCalls)
+  // Priced as sent: the finalized batch appends `publish_da`.
+  const fee = claimFpcSponsoredFee(args.policy, [...innerCalls, { name: "publish_da" }])
 
   return { payload, sendOpts: { additionalScopes, finalize, fee } }
 }

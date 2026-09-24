@@ -57,11 +57,7 @@ export const CLAIM_FPC_BATCH_CAPS: ClaimFpcMeasuredTx = {
   l2Gas: CLAIM_FPC_MAX_BATCH_L2_GAS,
 }
 
-/**
- * The sponsorable calls a per-call policy can commit, keyed by the function name it matches on.
- * `publish_da` is zero: it only ever rides beside the operation whose DA it publishes, and that
- * operation's entry budgets the leg (matching the zero `max_fee` such a policy commits for it).
- */
+/** The sponsorable calls a per-call policy can commit, keyed by the function name it matches on. */
 const MARGINAL_BY_FUNCTION: Record<string, keyof ReturnType<typeof deriveClaimFpcGasBudgets>> = {
   authorize_intents: "mAuth",
   gift_voucher: "mGift",
@@ -69,6 +65,7 @@ const MARGINAL_BY_FUNCTION: Record<string, keyof ReturnType<typeof deriveClaimFp
   broadcast_l1_operation_2k: "mL1Operation",
   broadcast_l1_operation_4k: "mL1Operation4k",
   broadcast_l1_operation_pair_2k: "mL1OperationPair",
+  publish_da: "mPublishDa",
   transfer: "mTransfer",
   withdraw: "mWithdraw",
   deposit: "mPaylinkDeposit",
@@ -78,8 +75,6 @@ const MARGINAL_BY_FUNCTION: Record<string, keyof ReturnType<typeof deriveClaimFp
   // The email flavor is selected from the proof-bearing arguments below.
   claim_to_l1: "mPaylinkClaimToL1",
 }
-
-const ZERO_MARGINAL_FUNCTIONS = new Set(["publish_da"])
 
 /**
  * What each gate's self-call adds to a `subscribe`, on top of the entrypoint overhead — the
@@ -123,7 +118,6 @@ const budgets = () => (cached ??= deriveClaimFpcGasBudgets())
  * declares the caps, and any call it dispatches is by definition outside the inventory.
  */
 export function claimFpcCallGas(call: SponsorableCall): ClaimFpcMeasuredTx {
-  if (ZERO_MARGINAL_FUNCTIONS.has(call.name)) return { daGas: 0, l2Gas: 0 }
   if (call.name === "claim_to_l1" && carriesZkJwt(call)) {
     return budgets().mPaylinkEmailClaimToL1
   }
@@ -132,7 +126,7 @@ export function claimFpcCallGas(call: SponsorableCall): ClaimFpcMeasuredTx {
     throw new Error(
       `ClaimFPC has no per-call gas budget for "${call.name}", so a per-call policy cannot ` +
         "sponsor it. Budgeted calls: " +
-        [...Object.keys(MARGINAL_BY_FUNCTION), ...ZERO_MARGINAL_FUNCTIONS].join(", "),
+        Object.keys(MARGINAL_BY_FUNCTION).join(", "),
     )
   }
   return budgets()[key]
@@ -180,10 +174,8 @@ export function claimFpcDeclaredGas(
  * Teardown is zero: no sponsorable call registers a public teardown function, and the assert sums
  * both dimensions, so the whole allowance rides `gasLimits`.
  *
- * Pass the calls of the SIMULATED batch. A staged send that appends `publish_da` while finalizing
- * needs no adjustment: under the caps the appended leg is inside the flat budget, and under an
- * inventory declaration its marginal is zero because the operation entry that pays for it already
- * budgets the DA leg at its capsule ceiling.
+ * Pass every call the sent batch carries, including a `publish_da` a staged send appends while
+ * finalizing.
  */
 export function claimFpcSponsoredFee(
   policy: ClaimFpcPolicy,

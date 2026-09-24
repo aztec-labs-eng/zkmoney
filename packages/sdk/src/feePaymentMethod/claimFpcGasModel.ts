@@ -16,14 +16,21 @@
  *     rates and the public call's own execution costs gas too. That last part cannot be derived
  *     from counts, so it is read off a measured tx and carried as a constant.
  *
+ * The FPC budgets a batch as the base plus one entry per call, so every entry has to hold whatever
+ * else rides the batch. Once any call enqueues a public call the whole tx pays AVM rates, and each
+ * AVM rate is at least its private one. So every entry prices its own call's side effects at AVM
+ * rates, and a call that enqueues public calls also carries the public surcharge (see
+ * `publicCallSurcharge`). publish_da runs once per batch, so its capsule ceiling is its own entry.
+ * Two public-call entries in one batch both carry the surcharge's per-tx part; nothing else is
+ * counted twice.
+ *
  * Shapes fall in three groups:
- *   - Fixed private shapes (authorize_intents, the registration gate): the model must equal the
- *     measured table to the gas, and their budgets carry no headroom.
+ *   - Fixed private shapes (authorize_intents, the registration gate, gift_voucher, the SIPA
+ *     notify): the side-effect model must equal the measured table to the gas.
  *   - Spends (transfer, withdraw, paylink deposit): the oxide token spends notes through a recursion
- *     ladder, so these are budgeted at the ladder's sponsored maximum plus publish_da at its cap.
- *   - Txs with public calls (L1-operation broadcasts, the email paylink's registry view): priced as
- *     whole txs at AVM rates plus the measured AVM execution gas; the entry then covers whatever the
- *     base and the other entries in the batch do not.
+ *     ladder, so these are budgeted at the ladder's sponsored maximum.
+ *   - Public calls (L1-operation broadcasts, the email paylink's registry view): their execution gas
+ *     is read off a measured tx.
  */
 import {
   AVM_EMITNOTEHASH_BASE_L2_GAS,
@@ -102,6 +109,19 @@ export function privateSideEffectGas(effects: SideEffects): ClaimFpcMeasuredTx {
   }
 }
 
+/** Gas of side effects in a tx with public calls, at the AVM's rates. No per-tx overhead. This is
+ * what an entry budgets, since it cannot know whether its batch has a public call. */
+export function publicSideEffectGas(effects: SideEffects): ClaimFpcMeasuredTx {
+  return {
+    daGas: daFields(effects) * DA_GAS_PER_FIELD,
+    l2Gas:
+      effects.nullifiers * AVM_EMITNULLIFIER_BASE_L2_GAS +
+      effects.noteHashes * AVM_EMITNOTEHASH_BASE_L2_GAS +
+      effects.l2ToL1Msgs * AVM_SENDL2TOL1MSG_BASE_L2_GAS +
+      effects.privateLogEmittedLengths.length * L2_GAS_PER_PRIVATE_LOG,
+  }
+}
+
 /**
  * Gas of a whole tx that enqueues `publicCalls` public calls: the public per-tx overhead, a fixed
  * AVM startup per call, and every side effect at the AVM's rates. The public calls' own execution
@@ -112,19 +132,14 @@ export function txGasWithPublicCalls(
   effects: SideEffects,
   publicCalls: number,
 ): ClaimFpcMeasuredTx {
+  const sideEffects = publicSideEffectGas(effects)
   return {
-    daGas: daFields(effects) * DA_GAS_PER_FIELD,
-    l2Gas:
-      PUBLIC_TX_L2_GAS_OVERHEAD +
-      publicCalls * FIXED_AVM_STARTUP_L2_GAS +
-      effects.nullifiers * AVM_EMITNULLIFIER_BASE_L2_GAS +
-      effects.noteHashes * AVM_EMITNOTEHASH_BASE_L2_GAS +
-      effects.l2ToL1Msgs * AVM_SENDL2TOL1MSG_BASE_L2_GAS +
-      effects.privateLogEmittedLengths.length * L2_GAS_PER_PRIVATE_LOG,
+    daGas: sideEffects.daGas,
+    l2Gas: PUBLIC_TX_L2_GAS_OVERHEAD + publicCalls * FIXED_AVM_STARTUP_L2_GAS + sideEffects.l2Gas,
   }
 }
 
-const mergeEffects = (...parts: SideEffects[]): SideEffects => ({
+export const mergeEffects = (...parts: SideEffects[]): SideEffects => ({
   nullifiers: parts.reduce((a, p) => a + p.nullifiers, 0),
   noteHashes: parts.reduce((a, p) => a + p.noteHashes, 0),
   privateLogEmittedLengths: parts.flatMap((p) => p.privateLogEmittedLengths),
@@ -214,11 +229,30 @@ const eventEffects = (deliveries: number): SideEffects => ({
   privateLogEmittedLengths: Array.from({ length: deliveries }, () => DELIVERY_LOG_LENGTH),
 })
 
+/**
+ * Handshakes a call may open. Delivering to an address the sending wallet holds no keys for, with no
+ * handshake yet for the pair, makes the PXE's default tagging strategy open a non-interactive one:
+ * the registry's note (a nullifier, a note hash, its delivery log) and an announcement log. Budgets
+ * count one per such delivery; a measured tx may open none. zk.money registers paylink escrows as
+ * wallet accounts, so an unconstrained delivery to one opens none.
+ */
+const handshakeEffects = (count: number): SideEffects => ({
+  nullifiers: count,
+  noteHashes: count,
+  privateLogEmittedLengths: Array.from({ length: 2 * count }, () => DELIVERY_LOG_LENGTH),
+  l2ToL1Msgs: 0,
+})
+
 /** The token's `Transfer` event, delivered to both parties. */
 const transferEventEffects = () => eventEffects(2)
 
 /** notify_sipa_recipient: the `SIPA` event, delivered to the recipient. */
 export const sipaNotifyEffects = () => eventEffects(1)
+
+/** Worst-case gift_voucher marginal: the voucher goes to another user. */
+export function worstGiftVoucherMarginal(): ClaimFpcMeasuredTx {
+  return publicSideEffectGas(mergeEffects(giftVoucherEffects(), handshakeEffects(1)))
+}
 
 /** The one public call an L1-operation broadcast enqueues (two for the pair). */
 const OPERATION_PUBLIC_CALLS = 1
@@ -236,27 +270,42 @@ export function operationAvmExecutionGas(
   )
 }
 
+/**
+ * What enqueuing `publicCalls` public calls adds to a batch whose calls already price their own
+ * effects at AVM rates: the public per-tx overhead and AVM startup, the calls' execution, and the
+ * AVM rates on the base's and the gate's effects, which the contract charges at private rates. The
+ * registration gate is the dearest gate. DA is floored at zero: the base's DA covers a public tx's.
+ */
+function publicCallSurcharge(
+  execution: ClaimFpcMeasuredTx,
+  publicCalls: number,
+  budgetedBase: ClaimFpcMeasuredTx,
+): ClaimFpcMeasuredTx {
+  const surcharge = subGas(
+    addGas(
+      txGasWithPublicCalls(
+        mergeEffects(entrypointEffects(), registrationGateEffects()),
+        publicCalls,
+      ),
+      execution,
+    ),
+    budgetedBase,
+    privateSideEffectGas(registrationGateEffects()),
+  )
+  return { daGas: Math.max(0, surcharge.daGas), l2Gas: surcharge.l2Gas }
+}
+
+/** An L1-operation broadcast emits nothing privately, so its entry is the surcharge alone. */
 export function operationBroadcastMarginal(
   measured: ClaimFpcMeasuredTx,
   publicCalls: 1 | 2,
   budgetedBase: ClaimFpcMeasuredTx,
 ): ClaimFpcMeasuredTx {
-  const execution = operationAvmExecutionGas(measured, publicCalls)
-  const effects = mergeEffects(
-    entrypointEffects(),
-    authorizeIntentsEffects(),
-    registrationGateEffects(),
-    paylinkExitWorstEffects(),
+  return publicCallSurcharge(
+    operationAvmExecutionGas(measured, publicCalls),
+    publicCalls,
+    budgetedBase,
   )
-  const publicGas = txGasWithPublicCalls(effects, publicCalls)
-  const privateGas = privateSideEffectGas(effects)
-  const baseEffects = privateSideEffectGas(entrypointEffects())
-  const marginal = subGas(
-    addGas(publicGas, execution),
-    privateGas,
-    subGas(budgetedBase, baseEffects),
-  )
-  return { daGas: Math.max(0, marginal.daGas), l2Gas: Math.max(0, marginal.l2Gas) }
 }
 
 /**
@@ -303,6 +352,11 @@ export const publishDaCeilingEffects = (): SideEffects =>
     withdrawalMessageHashes: MAX_L2_TO_L1_MSGS_PER_TX,
   })
 
+/** Worst-case publish_da entry: the capsule ceiling. One runs per TEE-op batch. */
+export function worstPublishDaMarginal(): ClaimFpcMeasuredTx {
+  return publicSideEffectGas(publishDaCeilingEffects())
+}
+
 /** A token spend at the full sponsored ladder: the authwit nullifier, one nullifier per input note
  * and consumed deposit, and a change note plus an optional recipient note with a delivery log each. */
 const spendEffects = (opts: { recipientNote: boolean }): SideEffects => {
@@ -315,13 +369,14 @@ const spendEffects = (opts: { recipientNote: boolean }): SideEffects => {
   }
 }
 
-/** Worst-case oxide_token.transfer marginal, publish_da included. */
+/** Worst-case oxide_token.transfer marginal: the recipient's note and Transfer copy may each open a
+ * handshake. */
 export function worstTransferMarginal(): ClaimFpcMeasuredTx {
-  return privateSideEffectGas(
+  return publicSideEffectGas(
     mergeEffects(
       spendEffects({ recipientNote: true }),
       transferEventEffects(),
-      publishDaCeilingEffects(),
+      handshakeEffects(2),
     ),
   )
 }
@@ -334,63 +389,41 @@ const withdrawEffects = (): SideEffects =>
     eventEffects(1),
   )
 
-/** Worst-case oxide_token.withdraw marginal: a ladder spend with a change note only, the burn's
- * emissions, publish_da included. */
+/** Worst-case oxide_token.withdraw marginal: a ladder spend with a change note only, and the
+ * burn's emissions. */
 export function worstWithdrawMarginal(): ClaimFpcMeasuredTx {
-  return privateSideEffectGas(
-    mergeEffects(
-      spendEffects({ recipientNote: false }),
-      withdrawEffects(),
-      publishDaCeilingEffects(),
-    ),
+  return publicSideEffectGas(
+    mergeEffects(spendEffects({ recipientNote: false }), withdrawEffects()),
   )
 }
 
-/** Worst-case paylink_direct.claim_to_l1 marginal: the escrow note's nullifier, then the burn a
- * withdraw makes -- a ladder spend with a change note only and the burn's emissions -- and
- * publish_da at its cap. */
-export function worstPaylinkClaimToL1Marginal(): ClaimFpcMeasuredTx {
-  return privateSideEffectGas(paylinkExitWorstEffects())
-}
-
+/** A paylink exit: the escrow note's nullifier, then the burn a withdraw makes. */
 const paylinkExitWorstEffects = (): SideEffects =>
   mergeEffects(
     { ...NO_EFFECTS, nullifiers: 1 },
     spendEffects({ recipientNote: false }),
     withdrawEffects(),
-    publishDaCeilingEffects(),
   )
 
-/** Email exits enqueue only the registry view: its execution, read off the measured email claim,
- * plus the entire exit at AVM rates. Covers both escrow-only and account-authorized sponsorship. */
+/** Worst-case paylink_direct.claim_to_l1 marginal. */
+export function worstPaylinkClaimToL1Marginal(): ClaimFpcMeasuredTx {
+  return publicSideEffectGas(paylinkExitWorstEffects())
+}
+
+/** Worst-case paylink_email.claim_to_l1 marginal: the exit plus the registry view it enqueues,
+ * whose execution is read off the measured email claim. */
 export function worstPaylinkEmailClaimToL1Marginal(
   measuredEmailClaim: ClaimFpcMeasuredTx,
   budgetedBase: ClaimFpcMeasuredTx,
-  budgetedAuth: ClaimFpcMeasuredTx,
 ): ClaimFpcMeasuredTx {
-  const registryExecution = emailClaimAvmExecutionGas(measuredEmailClaim)
-  const visitor = subGas(
-    addGas(
-      txGasWithPublicCalls(mergeEffects(entrypointEffects(), paylinkExitWorstEffects()), 1),
-      registryExecution,
+  return addGas(
+    publicSideEffectGas(paylinkExitWorstEffects()),
+    publicCallSurcharge(
+      emailClaimAvmExecutionGas(measuredEmailClaim),
+      EMAIL_CLAIM_PUBLIC_CALLS,
+      budgetedBase,
     ),
-    budgetedBase,
   )
-  const registered = subGas(
-    addGas(
-      txGasWithPublicCalls(
-        mergeEffects(entrypointEffects(), authorizeIntentsEffects(), paylinkExitWorstEffects()),
-        1,
-      ),
-      registryExecution,
-    ),
-    budgetedBase,
-    budgetedAuth,
-  )
-  return {
-    daGas: Math.max(visitor.daGas, registered.daGas),
-    l2Gas: Math.max(visitor.l2Gas, registered.l2Gas),
-  }
 }
 
 /** Creating a PaylinkNote: init nullifier, note hash, delivery log. */
@@ -402,14 +435,16 @@ const paylinkNoteEffects = (): SideEffects => ({
 })
 
 /** Worst-case paylink_direct.deposit marginal: the PaylinkNote plus a full ladder transfer into
- * the escrow, publish_da included. */
+ * the escrow. The PaylinkNote's constrained delivery adds its sequence nullifier and, for the fresh
+ * escrow, opens a handshake. */
 export function worstPaylinkDepositMarginal(): ClaimFpcMeasuredTx {
-  return privateSideEffectGas(
+  return publicSideEffectGas(
     mergeEffects(
       paylinkNoteEffects(),
+      { ...NO_EFFECTS, nullifiers: 1 },
       spendEffects({ recipientNote: true }),
       transferEventEffects(),
-      publishDaCeilingEffects(),
+      handshakeEffects(1),
     ),
   )
 }
@@ -433,13 +468,12 @@ const claimPublishDaEffects = () =>
   publishDaEffects({ teeNotes: 1, requiredNullifiers: 1, withdrawalMessageHashes: 0 })
 
 /** A direct claim's whole tx: the claim window is checked privately, so it has no public calls. */
-export function paylinkClaimTxGas(
-  budgetedBase: ClaimFpcMeasuredTx,
-  budgetedAuth: ClaimFpcMeasuredTx,
-): ClaimFpcMeasuredTx {
+export function paylinkClaimTxGas(base: ClaimFpcMeasuredTx): ClaimFpcMeasuredTx {
   return addGas(
-    addGas(budgetedBase, budgetedAuth),
-    privateSideEffectGas(mergeEffects(claimStructuralEffects(), claimPublishDaEffects())),
+    base,
+    privateSideEffectGas(
+      mergeEffects(authorizeIntentsEffects(), claimStructuralEffects(), claimPublishDaEffects()),
+    ),
   )
 }
 
@@ -472,31 +506,24 @@ function emailClaimAvmExecutionGas(measuredEmailClaimTx: ClaimFpcMeasuredTx): Cl
 }
 
 const worstClaimEffects = (): SideEffects =>
-  mergeEffects(claimStructuralEffects(), claimWorstExtraEffects(), publishDaCeilingEffects())
+  mergeEffects(claimStructuralEffects(), claimWorstExtraEffects())
 
-/** Worst-case paylink_direct.claim marginal, publish_da included. */
+/** Worst-case paylink_direct.claim marginal. */
 export function worstPaylinkClaimMarginal(): ClaimFpcMeasuredTx {
-  return privateSideEffectGas(worstClaimEffects())
+  return publicSideEffectGas(worstClaimEffects())
 }
 
-/**
- * Worst-case paylink_email.claim entry budget. The FPC charges the base and authorize_intents at
- * their private prices even though the registry view makes the whole tx cost AVM prices, so this
- * entry pays the difference: the worst whole claim tx (every effect at AVM prices, the measured
- * execution gas, publish_da at its cap) minus what the base and auth entries already budget.
- */
+/** Worst-case paylink_email.claim marginal: the claim plus the registry view it enqueues. */
 export function worstPaylinkEmailClaimMarginal(
   measuredEmailClaimTx: ClaimFpcMeasuredTx,
   budgetedBase: ClaimFpcMeasuredTx,
-  budgetedAuth: ClaimFpcMeasuredTx,
 ): ClaimFpcMeasuredTx {
-  const worstTx = txGasWithPublicCalls(
-    mergeEffects(entrypointEffects(), authorizeIntentsEffects(), worstClaimEffects()),
-    EMAIL_CLAIM_PUBLIC_CALLS,
-  )
-  return subGas(
-    addGas(worstTx, emailClaimAvmExecutionGas(measuredEmailClaimTx)),
-    budgetedBase,
-    budgetedAuth,
+  return addGas(
+    publicSideEffectGas(worstClaimEffects()),
+    publicCallSurcharge(
+      emailClaimAvmExecutionGas(measuredEmailClaimTx),
+      EMAIL_CLAIM_PUBLIC_CALLS,
+      budgetedBase,
+    ),
   )
 }

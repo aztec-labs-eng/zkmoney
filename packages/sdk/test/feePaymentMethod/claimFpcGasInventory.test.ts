@@ -36,7 +36,11 @@ import {
 } from "../../src/feePaymentMethod/claimFpcBatchGas.js"
 import { claimFpcRefuelFee } from "../../src/feePaymentMethod/claimFpcRefuel.js"
 import { deriveClaimFpcGasBudgets } from "../../src/feePaymentMethod/claimFpcGasBudgets.js"
-import { SPEND_LADDER } from "../../src/feePaymentMethod/claimFpcGasModel.js"
+import {
+  SPEND_LADDER,
+  authorizeIntentsEffects,
+  privateSideEffectGas,
+} from "../../src/feePaymentMethod/claimFpcGasModel.js"
 import { CLAIM_FPC_GAS_TABLE } from "../../src/feePaymentMethod/claimFpcGasTable.js"
 import { meterClaimFpcOverheadGas } from "../../src/feePaymentMethod/claimFpcOverhead.js"
 import {
@@ -88,20 +92,6 @@ const perCallPolicy = () =>
 /** Bracketed keys are sponsored-batch shapes; `refuel` is the FPC's own entrypoint tx. */
 const batchFlavors = Object.entries(CLAIM_FPC_GAS_TABLE).filter(([key]) => key.includes("["))
 
-/**
- * Burn batches whose per-call inventory sum exceeds the flat caps, though their measured gas fits.
- * Each per-call budget is its call's own worst case, and these batches stack worst cases one tx
- * cannot hit together: the release broadcast's budget prices the batch as a public tx and the email
- * claim's (its public registry lookup) prices it again, and the claim + withdraw batch counts two
- * publish_da maxima. A per-call rail cannot sponsor them under the caps until the model stops
- * double-counting.
- */
-const INVENTORY_OVER_CAPS = [
-  "sponsor[authorize_intents,paylink_direct.claim,oxide_token.withdraw,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
-  "sponsor[authorize_intents,paylink_email.claim_to_l1,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
-  "sponsor[paylink_email.claim_to_l1,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
-]
-
 describe("ClaimFPC gas derivation", () => {
   it("charges the overhead the metering constants derive", () => {
     expect(claimFpcOverheadGas()).toEqual(meterClaimFpcOverheadGas())
@@ -128,7 +118,8 @@ describe("ClaimFPC gas derivation", () => {
     const gate = claimFpcGateGas("registration")
     expect(gate).toEqual(claimFpcGateMarginal("registration"))
 
-    const { base, mAuth } = deriveClaimFpcGasBudgets()
+    const { base } = deriveClaimFpcGasBudgets()
+    const mAuth = privateSideEffectGas(authorizeIntentsEffects())
     const measured = CLAIM_FPC_GAS_TABLE["subscribe[registration,authorize_intents]"]!
     expect({
       daGas: measured.daGas - mAuth.daGas,
@@ -212,8 +203,7 @@ describe("ClaimFPC per-call inventory", () => {
       budgets.mPaylinkEmailClaim,
     )
     expect(budgets.mPaylinkEmailClaim.l2Gas).toBeGreaterThan(budgets.mPaylinkClaim.l2Gas)
-    // The DA leg rides its operation's budget, so it adds nothing of its own.
-    expect(claimFpcCallGas({ name: "publish_da" })).toEqual({ daGas: 0, l2Gas: 0 })
+    expect(claimFpcCallGas({ name: "publish_da" })).toEqual(budgets.mPublishDa)
     expect(() => claimFpcCallGas({ name: "mint_to_private" })).toThrow(/no per-call gas budget/)
   })
 
@@ -269,22 +259,12 @@ describe("ClaimFPC flat batch caps", () => {
   })
 
   it("covers every measured shape and every per-call inventory sum", () => {
-    expect(INVENTORY_OVER_CAPS.filter((key) => !(key in CLAIM_FPC_GAS_TABLE))).toEqual([])
     for (const [tableKey, measured] of batchFlavors) {
       expect(CLAIM_FPC_BATCH_CAPS.daGas, `${tableKey} daGas`).toBeGreaterThanOrEqual(measured.daGas)
       expect(CLAIM_FPC_BATCH_CAPS.l2Gas, `${tableKey} l2Gas`).toBeGreaterThanOrEqual(measured.l2Gas)
       // The worst-case per-call budgets sit above their measured shapes, so covering them is the
       // stronger statement: a per-call policy could be swapped in without moving the caps.
       const inventory = claimFpcBatchGas(callsOf(tableKey))
-      if (INVENTORY_OVER_CAPS.includes(tableKey)) {
-        // Once the sum fits, the key comes off the list.
-        expect(
-          inventory.daGas > CLAIM_FPC_BATCH_CAPS.daGas ||
-            inventory.l2Gas > CLAIM_FPC_BATCH_CAPS.l2Gas,
-          `${tableKey} inventory fits the caps`,
-        ).toBe(true)
-        continue
-      }
       expect(CLAIM_FPC_BATCH_CAPS.daGas, `${tableKey} inventory daGas`).toBeGreaterThanOrEqual(
         inventory.daGas,
       )
@@ -298,8 +278,8 @@ describe("ClaimFPC flat batch caps", () => {
     // The circuit's cap for an open batch: the entrypoint overhead plus the ByAny budget, both at
     // the config's price. Why declare at all — left to default, the gas-estimation simulation
     // declares three times MAX_PROCESSABLE_L2_GAS (GasSettings.forEstimation), already past the
-    // ceiling, and a real send the network's per-tx admission limit, which fits today's testnet fee
-    // with ~1% to spare and so breaks on the first uptick. Declaring the caps keeps 3x.
+    // ceiling, and a real send the network's per-tx admission limit, which leaves under 1.5x fee
+    // headroom at today's testnet fee. Declaring the caps keeps 3x.
     // Numbers are testnet's (txsLimits.gas l2 6_540_000).
     const ceiling =
       maxPossibleFee(claimFpcOverheadGas(), CONFIG_FEE_PER_GAS, CONFIG_FEE_PER_GAS) + BY_ANY_BUDGET
@@ -311,7 +291,7 @@ describe("ClaimFPC flat batch caps", () => {
       maxPossibleFee(CLAIM_FPC_BATCH_CAPS, CONFIG_FEE_PER_GAS, CONFIG_FEE_PER_GAS),
     ).toBeLessThanOrEqual(ceiling)
     expect(atTestnetFees(3 * 6_540_000)).toBeGreaterThan(ceiling)
-    expect(atTestnetFees(6_540_000 + 6_540_000 / 8)).toBeGreaterThan((ceiling * 95n) / 100n)
+    expect((atTestnetFees(6_540_000) * 3n) / 2n).toBeGreaterThan(ceiling)
   })
 })
 

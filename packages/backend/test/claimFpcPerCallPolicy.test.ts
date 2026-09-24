@@ -94,12 +94,10 @@ describe("ClaimFPC per-call policy entries", () => {
   it("prices every sponsorable call from the artifacts and the gas inventory", async () => {
     const entries = await buildClaimFpcPerCallEntries(await surface())
 
-    // Committed calls only: nothing open, and every budget derived (publish_da is the one zero —
-    // its DA leg rides the operation entry that pays for it).
+    // Committed calls only: nothing open, and every budget derived.
     expect(entries.every((e) => e.kind === KIND_BY_ADDRESS || e.kind === KIND_BY_CLASS)).toBe(true)
     expect(entries.some((e) => e.kind === KIND_BY_ANY)).toBe(false)
-    expect(entries.filter((e) => e.max_fee === 0n)).toHaveLength(1)
-    expect(entries.filter((e) => e.max_fee > 0n).length).toBe(entries.length - 1)
+    expect(entries.every((e) => e.max_fee > 0n)).toBe(true)
 
     // The oxide-bound entries name the addresses the deploy pinned, so a roll invalidates them.
     const byAddressTargets = entries

@@ -281,6 +281,7 @@ export async function buildClaimFpcPerCallEntries(
     mL1Operation,
     mL1Operation4k,
     mL1OperationPair,
+    mPublishDa,
     mTransfer,
     mWithdraw,
     mPaylinkDeposit,
@@ -307,10 +308,7 @@ export async function buildClaimFpcPerCallEntries(
       kind: KIND_BY_ADDRESS,
       target: tokenField,
       selector: await selectorField(artifacts.token, "publish_da"),
-      // Zero: publish_da only ever rides a batch beside the op whose DA it publishes (it cannot
-      // even simulate alone — the TEE metadata capsule is mandatory), and every op entry above
-      // already budgets its own publish_da leg. Padding a batch with publish_da adds nothing.
-      max_fee: 0n,
+      max_fee: pricedFee(mPublishDa),
     },
     {
       kind: KIND_BY_CLASS,

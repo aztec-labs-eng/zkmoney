@@ -11,27 +11,31 @@
  *
  * The base — the entrypoint's own overhead — is the contract's `CLAIM_FPC_OVERHEAD_GAS`, charged
  * once per batch. Each entry budgets the worst case of its call from the side-effect model
- * (claimFpcGasModel.ts): fixed shapes exactly, spends at the full recursion ladder with publish_da
- * at its cap. The table is the check on the model: fixed shapes must match it to the gas, worst
- * cases must cover it, and the publish_da chunking must reproduce the measured direct claim. A
+ * (claimFpcGasModel.ts). The table is the check on the model: fixed shapes must match it to the gas,
+ * worst-case batches must cover it, and the publish_da chunking must reproduce the measured direct
+ * claim. A
  * missing row or a failed check throws wherever the numbers are used; the fix is to re-measure
  * (CLAIMFPC_GAS_REPORT=1, the sdk fpc suites) and correct the model, never to guess.
  */
 import {
   authorizeIntentsEffects,
-  operationAvmExecutionGas,
-  operationBroadcastMarginal,
   firstDepositTxGas,
   giftVoucherEffects,
-  sipaNotifyEffects,
+  mergeEffects,
+  operationAvmExecutionGas,
+  operationBroadcastMarginal,
   paylinkClaimTxGas,
   privateSideEffectGas,
+  publicSideEffectGas,
   registrationGateEffects,
+  sipaNotifyEffects,
   worstPaylinkClaimMarginal,
-  worstPaylinkEmailClaimMarginal,
   worstPaylinkClaimToL1Marginal,
-  worstPaylinkEmailClaimToL1Marginal,
   worstPaylinkDepositMarginal,
+  worstPaylinkEmailClaimMarginal,
+  worstPaylinkEmailClaimToL1Marginal,
+  worstGiftVoucherMarginal,
+  worstPublishDaMarginal,
   worstTransferMarginal,
   worstWithdrawMarginal,
 } from "./claimFpcGasModel.js"
@@ -116,127 +120,113 @@ function verifiedOverheadGas(declared: ClaimFpcMeasuredTx): ClaimFpcMeasuredTx {
 }
 
 /**
- * Every budget a per-call policy is built from: the checked base, the fixed-shape marginals (equal
- * to their measurements) and the worst-case spend budgets (covering theirs). A per-call deploy
- * prices these into its entries' `max_fee`; a client under it declares them as a batch's gas limits.
+ * Every budget a per-call policy is built from: the checked base and one worst-case entry per
+ * sponsorable call. A per-call deploy prices these into its entries' `max_fee`; a client under it
+ * declares their sum as a batch's gas limits.
  */
 export function deriveClaimFpcGasBudgets(
   overheadGas: ClaimFpcMeasuredTx = meterClaimFpcOverheadGas(),
 ) {
   const base = verifiedOverheadGas(overheadGas)
+  /** What a batch of these entries declares: the base plus each entry. */
+  const batch = (...entries: ClaimFpcMeasuredTx[]) => entries.reduce(gasAdd, base)
 
-  // Fixed shapes: the model must equal the measurement.
-  const mAuth = privateSideEffectGas(authorizeIntentsEffects())
+  // Fixed shapes: the side-effect model must equal the measurement at the rates it ran at.
   assertModelExact(
     "authorize_intents",
-    mAuth,
+    privateSideEffectGas(authorizeIntentsEffects()),
     gasSub(measuredTx("sponsor[authorize_intents]"), base, "authorize_intents"),
   )
-  // The registration gate is a fixed private shape too: read off a registration-gated subscribe
-  // that carries only `authorize_intents`, less the base and that call. A private pair, so the
-  // private rates apply; a broadcast row would price the gate at AVM rates.
-  const mRegistrationGate = privateSideEffectGas(registrationGateEffects())
+  // The gate is read off a registration-gated subscribe that carries only `authorize_intents`.
   assertModelExact(
     "registration gate",
-    mRegistrationGate,
-    gasSub(
-      gasSub(measuredTx("subscribe[registration,authorize_intents]"), base, "registration gate"),
-      mAuth,
-      "registration gate (authorize_intents)",
-    ),
+    privateSideEffectGas(mergeEffects(authorizeIntentsEffects(), registrationGateEffects())),
+    gasSub(measuredTx("subscribe[registration,authorize_intents]"), base, "registration gate"),
   )
-  // A SIPA publish is the token's private notify plus an L1-operation broadcast. The broadcast
-  // enqueues a public call, so its rows are whole txs at AVM prices; its execution gas, read off the
-  // lone broadcast, has to reproduce the first-deposit row exactly.
-  const mSipaNotify = privateSideEffectGas(sipaNotifyEffects())
+  assertModelExact(
+    "gift_voucher",
+    privateSideEffectGas(giftVoucherEffects()),
+    gasSub(measuredTx("sponsor[claim_fpc.gift_voucher]"), base, "gift_voucher"),
+  )
+  // The broadcast's execution gas, read off the lone broadcast, has to reproduce the first
+  // deposit, which is the check that the public-call pricing is right.
   const bareOperation = measuredTx(`sponsor[${RELEASE}]`)
-  const mL1Operation = operationBroadcastMarginal(bareOperation, 1, base)
   assertModelExact(
     "registration + notify_sipa_recipient + broadcast_l1_operation_2k",
     firstDepositTxGas(operationAvmExecutionGas(bareOperation, 1), registrationGateEffects()),
     measuredTx(`subscribe[registration,oxide_token.notify_sipa_recipient,${RELEASE}]`),
   )
-  // The gift is a fixed private shape; a batch made of it alone is the base plus this marginal.
-  const mGift = privateSideEffectGas(giftVoucherEffects())
-  assertModelExact(
-    "gift_voucher",
-    mGift,
-    gasSub(measuredTx("sponsor[claim_fpc.gift_voucher]"), base, "gift_voucher"),
-  )
-  // Every burn broadcasts its release in the same tx, so a burn row is checked against the burn's
-  // budget plus the broadcast's.
-  const withRelease = (burn: ClaimFpcMeasuredTx) => gasAdd(burn, mL1Operation)
-
-  // The bearer exit rides the voucher rail with no account call, so its row is the base plus the
-  // calls alone; the budget is the withdraw's worst case, one nullifier dearer.
-  const mPaylinkClaimToL1 = worstPaylinkClaimToL1Marginal()
-  assertBudgetCovers(
-    "paylink_direct.claim_to_l1",
-    withRelease(mPaylinkClaimToL1),
-    gasSub(
-      measuredTx(`sponsor[paylink_direct.claim_to_l1,${RELEASE},oxide_token.publish_da]`),
-      base,
-      "claim_to_l1",
-    ),
-  )
-
-  // A direct claim is a fixed private shape, publish_da's chunking included: the whole tx must
-  // match its measurement.
+  // A direct claim is a fixed private shape, publish_da's chunking included.
   const claimRow = "sponsor[authorize_intents,paylink_direct.claim,oxide_token.publish_da]"
-  assertModelExact("paylink_direct.claim tx", paylinkClaimTxGas(base, mAuth), measuredTx(claimRow))
+  assertModelExact("paylink_direct.claim tx", paylinkClaimTxGas(base), measuredTx(claimRow))
 
-  // Spends: worst-case budgets with publish_da included (it never runs apart from the operation
-  // feeding it, so the pair is one budget and publish_da's own entry is zero). Each must cover the
-  // measured shape of the same batch.
-  const teeOpMeasured = (key: string) => gasSub(gasSub(measuredTx(key), base, key), mAuth, key)
-  const mTransfer = worstTransferMarginal()
-  assertBudgetCovers(
-    "oxide_token.transfer",
-    mTransfer,
-    teeOpMeasured("sponsor[authorize_intents,oxide_token.transfer,oxide_token.publish_da]"),
-  )
-  const mWithdraw = worstWithdrawMarginal()
-  assertBudgetCovers(
-    "oxide_token.withdraw",
-    withRelease(mWithdraw),
-    teeOpMeasured(
-      `sponsor[authorize_intents,oxide_token.withdraw,${RELEASE},oxide_token.publish_da]`,
-    ),
-  )
-  const mPaylinkDeposit = worstPaylinkDepositMarginal()
-  assertBudgetCovers(
-    "paylink_direct.deposit",
-    mPaylinkDeposit,
-    teeOpMeasured("sponsor[authorize_intents,paylink_direct.deposit,oxide_token.publish_da]"),
-  )
-  const mPaylinkClaim = worstPaylinkClaimMarginal()
-  assertBudgetCovers("paylink_direct.claim", mPaylinkClaim, teeOpMeasured(claimRow))
-  // Email claim: the same spend plus the enqueued registry view (assert_valid), whose execution
-  // gas is read off the measured email claim tx.
-  const emailClaimRow = "sponsor[authorize_intents,paylink_email.claim,oxide_token.publish_da]"
-  const mPaylinkEmailClaim = worstPaylinkEmailClaimMarginal(measuredTx(emailClaimRow), base, mAuth)
-  assertBudgetCovers("paylink_email.claim", mPaylinkEmailClaim, teeOpMeasured(emailClaimRow))
-
-  const mPaylinkEmailClaimToL1 = worstPaylinkEmailClaimToL1Marginal(
-    measuredTx(emailClaimRow),
+  const mAuth = publicSideEffectGas(authorizeIntentsEffects())
+  const mGift = worstGiftVoucherMarginal()
+  const mSipaNotify = publicSideEffectGas(sipaNotifyEffects())
+  const mL1Operation = operationBroadcastMarginal(bareOperation, 1, base)
+  const mL1Operation4k = operationBroadcastMarginal(
+    measuredTx("sponsor[broadcaster.broadcast_l1_operation_4k]"),
+    1,
     base,
+  )
+  const mL1OperationPair = operationBroadcastMarginal(
+    measuredTx("sponsor[broadcaster.broadcast_l1_operation_pair_2k]"),
+    2,
+    base,
+  )
+  const mPublishDa = worstPublishDaMarginal()
+  const mTransfer = worstTransferMarginal()
+  const mWithdraw = worstWithdrawMarginal()
+  const mPaylinkDeposit = worstPaylinkDepositMarginal()
+  const mPaylinkClaim = worstPaylinkClaimMarginal()
+  const mPaylinkClaimToL1 = worstPaylinkClaimToL1Marginal()
+  const emailClaimRow = "sponsor[authorize_intents,paylink_email.claim,oxide_token.publish_da]"
+  const mPaylinkEmailClaim = worstPaylinkEmailClaimMarginal(measuredTx(emailClaimRow), base)
+  const mPaylinkEmailClaimToL1 = worstPaylinkEmailClaimToL1Marginal(measuredTx(emailClaimRow), base)
+
+  // Each worst-case batch must cover the measured tx of the same shape.
+  const covers = (row: string, ...entries: ClaimFpcMeasuredTx[]) =>
+    assertBudgetCovers(row, batch(...entries), measuredTx(row))
+  covers(`sponsor[oxide_token.notify_sipa_recipient,${RELEASE}]`, mSipaNotify, mL1Operation)
+  covers(
+    "sponsor[authorize_intents,oxide_token.transfer,oxide_token.publish_da]",
     mAuth,
+    mTransfer,
+    mPublishDa,
   )
-  assertBudgetCovers(
-    "paylink_email.claim_to_l1 (voucher)",
-    withRelease(mPaylinkEmailClaimToL1),
-    gasSub(
-      measuredTx(`sponsor[paylink_email.claim_to_l1,${RELEASE},oxide_token.publish_da]`),
-      base,
-      "email exit",
-    ),
+  covers(
+    `sponsor[authorize_intents,oxide_token.withdraw,${RELEASE},oxide_token.publish_da]`,
+    mAuth,
+    mWithdraw,
+    mL1Operation,
+    mPublishDa,
   )
-  assertBudgetCovers(
-    "paylink_email.claim_to_l1 (registered)",
-    withRelease(mPaylinkEmailClaimToL1),
-    teeOpMeasured(
-      `sponsor[authorize_intents,paylink_email.claim_to_l1,${RELEASE},oxide_token.publish_da]`,
-    ),
+  covers(
+    "sponsor[authorize_intents,paylink_direct.deposit,oxide_token.publish_da]",
+    mAuth,
+    mPaylinkDeposit,
+    mPublishDa,
+  )
+  covers(claimRow, mAuth, mPaylinkClaim, mPublishDa)
+  covers(emailClaimRow, mAuth, mPaylinkEmailClaim, mPublishDa)
+  covers(
+    `sponsor[paylink_direct.claim_to_l1,${RELEASE},oxide_token.publish_da]`,
+    mPaylinkClaimToL1,
+    mL1Operation,
+    mPublishDa,
+  )
+  covers(
+    `sponsor[paylink_email.claim_to_l1,${RELEASE},oxide_token.publish_da]`,
+    mPaylinkEmailClaimToL1,
+    mL1Operation,
+    mPublishDa,
+  )
+  covers(
+    `sponsor[authorize_intents,paylink_email.claim_to_l1,${RELEASE},oxide_token.publish_da]`,
+    mAuth,
+    mPaylinkEmailClaimToL1,
+    mL1Operation,
+    mPublishDa,
   )
 
   return {
@@ -245,16 +235,9 @@ export function deriveClaimFpcGasBudgets(
     mGift,
     mSipaNotify,
     mL1Operation,
-    mL1Operation4k: operationBroadcastMarginal(
-      measuredTx("sponsor[broadcaster.broadcast_l1_operation_4k]"),
-      1,
-      base,
-    ),
-    mL1OperationPair: operationBroadcastMarginal(
-      measuredTx("sponsor[broadcaster.broadcast_l1_operation_pair_2k]"),
-      2,
-      base,
-    ),
+    mL1Operation4k,
+    mL1OperationPair,
+    mPublishDa,
     mTransfer,
     mWithdraw,
     mPaylinkDeposit,
