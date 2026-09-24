@@ -1,11 +1,12 @@
 /**
- * Something the wipe could not clear: held by another tab or page, or refused by the browser.
- * `item` is the entry's name, or `*` when the whole kind could not be reached.
+ * Something the wipe could not clear: held by another tab or page, queued behind another tab's open
+ * connection (a delete can't be cancelled, so it lands when that tab closes), or refused by the
+ * browser. `item` is the entry's name, or `*` when the whole kind could not be reached.
  */
 export type Leftover = {
   kind: "files" | "databases" | "localStorage" | "sessionStorage"
   item: string
-  reason: "busy" | "unavailable"
+  reason: "busy" | "pending" | "unavailable"
 }
 
 type Outcome = "cleared" | Leftover["reason"]
@@ -40,8 +41,19 @@ const TRANSIENT = new Set([
 const RETRIES = 8
 const RETRY_MS = 250
 export const DB_DELETE_DEADLINE_MS = 3_000
+export const FILES_DEADLINE_MS = 15_000
 
 const errorName = (e: unknown) => (e as { name?: unknown } | null)?.name
+
+async function withDeadline<T>(work: Promise<T>, ms: number): Promise<T | "timeout"> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<"timeout">((resolve) => (timer = setTimeout(resolve, ms, "timeout")))
+  try {
+    return await Promise.race([work, timeout])
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 async function withRetry(remove: () => Promise<void>): Promise<Outcome> {
   for (let attempt = 0; ; attempt++) {
@@ -69,7 +81,7 @@ function deleteDatabase(idb: IDBFactory, name: string): Promise<Outcome> {
       if (request) request.onsuccess = request.onerror = null
       resolve(outcome)
     }
-    const timer = setTimeout(() => settle("busy"), DB_DELETE_DEADLINE_MS)
+    const timer = setTimeout(() => settle("pending"), DB_DELETE_DEADLINE_MS)
     try {
       request = idb.deleteDatabase(name)
     } catch {
@@ -117,11 +129,16 @@ async function clearIndexedDb(deps: ClearSiteDataDeps, left: Leftover[]): Promis
  */
 export async function clearSiteData(deps: ClearSiteDataDeps = browserDeps): Promise<Leftover[]> {
   const left: Leftover[] = []
+  // Bounded so a hung import or removal can't hold the spinner forever; a late finish is ignored.
+  const files: Leftover[] = []
   try {
-    await clearOpfs(deps, left)
+    if ((await withDeadline(clearOpfs(deps, files), FILES_DEADLINE_MS)) === "timeout") {
+      files.push({ kind: "files", item: "*", reason: "busy" })
+    }
   } catch {
-    left.push({ kind: "files", item: "*", reason: "unavailable" })
+    files.push({ kind: "files", item: "*", reason: "unavailable" })
   }
+  left.push(...files)
   try {
     await clearIndexedDb(deps, left)
   } catch {

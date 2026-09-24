@@ -203,6 +203,23 @@ describe("clearSiteData", () => {
     expect(localStorage.length).toBe(0)
   })
 
+  it.each([
+    ["the pool module never loads", { loadPools: () => new Promise<never>(() => {}) }],
+    [
+      "a removal never settles",
+      { opfsRoot: async () => fakeRoot(["stuck"], () => new Promise<never>(() => {})).root },
+    ],
+  ])(
+    "gives up on files at the deadline when %s, and still clears the rest",
+    async (_, override) => {
+      const { idb, deleted } = fakeIdb(["a"])
+      const left = await run(deps({ ...override, indexedDB: () => idb }))
+      expect(left).toEqual([{ kind: "files", item: "*", reason: "busy" }])
+      expect(deleted).toEqual(["a"])
+      expect(localStorage.length).toBe(0)
+    },
+  )
+
   it("marks files unavailable when the browser has no private file storage", async () => {
     const left = await run(
       deps({
@@ -214,10 +231,10 @@ describe("clearSiteData", () => {
     expect(left).toEqual([{ kind: "files", item: "*", reason: "unavailable" }])
   })
 
-  it("reports a database held open as busy at the deadline", async () => {
+  it("reports a database held open as pending at the deadline", async () => {
     const { idb } = fakeIdb(["held"], () => "silent")
     expect(await run(deps({ indexedDB: () => idb }))).toEqual([
-      { kind: "databases", item: "held", reason: "busy" },
+      { kind: "databases", item: "held", reason: "pending" },
     ])
     expect(sessionStorage.length).toBe(0)
   })
@@ -225,7 +242,7 @@ describe("clearSiteData", () => {
   it("ignores a success that arrives after the deadline", async () => {
     const { idb, requests } = fakeIdb(["late"], () => "silent")
     const left = await run(deps({ indexedDB: () => idb }))
-    expect(left).toEqual([{ kind: "databases", item: "late", reason: "busy" }])
+    expect(left).toEqual([{ kind: "databases", item: "late", reason: "pending" }])
     expect(requests[0].onsuccess).toBeNull()
     expect(vi.getTimerCount()).toBe(0)
   })
@@ -235,8 +252,8 @@ describe("clearSiteData", () => {
     const first = clearSiteData(deps({ indexedDB: () => idb }))
     const second = clearSiteData(deps({ indexedDB: () => idb }))
     await vi.advanceTimersByTimeAsync(DB_DELETE_DEADLINE_MS)
-    expect(await first).toEqual([{ kind: "databases", item: "held", reason: "busy" }])
-    expect(await second).toEqual([{ kind: "databases", item: "held", reason: "busy" }])
+    expect(await first).toEqual([{ kind: "databases", item: "held", reason: "pending" }])
+    expect(await second).toEqual([{ kind: "databases", item: "held", reason: "pending" }])
   })
 
   it("reports a failed or refused database delete as unavailable", async () => {

@@ -35,6 +35,7 @@ const KIND_LABEL: Record<Leftover["kind"], string> = {
 }
 const REASON_LABEL: Record<Leftover["reason"], string> = {
   busy: "in use by another tab",
+  pending: "will be removed when other tabs close",
   unavailable: "blocked by this browser",
 }
 const buttonBase: CSSProperties = {
@@ -116,7 +117,7 @@ export function ResetScreen({ clear = clearSiteData }: { clear?: () => Promise<L
               ),
             )}
           </ul>
-          {left.some((l) => l.reason === "busy") && (
+          {left.some((l) => l.reason !== "unavailable") && (
             <p style={body}>Close other zk.money tabs and windows, then try again.</p>
           )}
           <div style={actions}>

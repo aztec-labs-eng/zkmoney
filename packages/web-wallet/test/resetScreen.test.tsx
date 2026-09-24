@@ -132,6 +132,19 @@ describe("ResetScreen", () => {
     expect(replace).toHaveBeenCalledWith("/")
   })
 
+  it("says a queued database delete lands once other tabs close", async () => {
+    const clear = vi.fn(
+      async (): Promise<Leftover[]> => [{ kind: "databases", item: "held", reason: "pending" }],
+    )
+    await renderScreen(clear)
+
+    await act(async () => button("Clear data")!.click())
+    expect(container.textContent).toContain(
+      "Browser databases: will be removed when other tabs close",
+    )
+    expect(container.textContent).toContain("Close other zk.money tabs and windows")
+  })
+
   it("names each kind the browser refused, and can continue", async () => {
     const clear = vi.fn(
       async (): Promise<Leftover[]> => [
