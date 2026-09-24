@@ -444,12 +444,12 @@ describe("activity scenario", () => {
     expect(rows.length).toBeGreaterThan(0)
     for (const row of rows) {
       // The receiver resolves a display name and persists that; the proven sender rides along
-      // separately. An address in `from` would draw as "Private Money".
+      // separately. An address in `from` would draw as "Unknown sender".
       expect(validateAddress(row.from!)).toBe(false)
       expect(row.senderL2Address).toMatch(/^0x[0-9a-f]{64}$/)
     }
     // Including the one whose sender is a stranger to this device's contacts, whose address would
-    // otherwise parse — the row draws the tag, not the "Private Money" fallback.
+    // otherwise parse — the row draws the tag, not the "Unknown sender" fallback.
     const { STRANGER_ADDRESS, STRANGER_TAG } = await import("../src/dev/demoFixtures")
     const stranger = rows.find((row) => row.senderL2Address === STRANGER_ADDRESS)!
     expect(validateAddress(STRANGER_ADDRESS)).toBe(true)

@@ -115,6 +115,15 @@ jobs:
       - name: Typecheck
         run: pnpm --filter @obsidion/launch-campaign-web typecheck
 
+      # Hashing the real list is minutes of Poseidon and the list rarely changes, so a build
+      # whose eligibility inputs are unchanged restores the artifact instead of recomputing it.
+      # The generator still checks what it restored against the committed anchor.
+      - name: Cache the eligibility artifact
+        uses: actions/cache@v4
+        with:
+          path: packages/launch-campaign-web/public/eligibility
+          key: eligibility-artifact-${{ hashFiles('packages/launch-campaign-web/lib/eligibility/data/**') }}
+
       - name: Build
         run: |
           pnpm --filter @obsidion/launch-campaign-web build

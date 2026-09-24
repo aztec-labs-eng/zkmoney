@@ -24,7 +24,6 @@ vi.mock("../src/ui/FeedbackModals", () => ({
   BugReportModal: () => null,
   FeedbackModal: () => null,
 }))
-vi.mock("../src/ui/SupportIdModal", () => ({ SupportIdModal: () => null }))
 vi.mock("../src/ui/ContractAddressesModal", () => ({
   ContractAddressesModal: ({ onClose }: { onClose: () => void }) => (
     <div data-testid="contract-addresses">

@@ -95,7 +95,7 @@ export function LinkViewScreen() {
         <ScreenNavBar title="Payment link" onLeading={() => navigate("/")} />
         <Card style={{ marginTop: 24 }}>
           <div style={{ textAlign: "center", padding: "18px 8px", color: "var(--text-secondary)" }}>
-            This link is malformed or incomplete — check that the full URL was copied.
+            This link is malformed or incomplete. Check that the full URL was copied.
           </div>
         </Card>
       </div>

@@ -89,7 +89,7 @@ export interface QRHandshakeScanDeps {
    * Persist a connect-back whose send FAILED (peer unreachable at scan time, or
    * a `dm.send` throw) so a later foreground/connectivity flush can resend it.
    * Optional — when absent, a failed send is simply logged-and-dropped (the
-   * pre-outbox behaviour). A successful send never enqueues.
+   * pre-outbox behavior). A successful send never enqueues.
    */
   enqueueFailedConnectBack?: (entry: {
     peerXmtp: string

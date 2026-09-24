@@ -86,7 +86,7 @@ describe("PendingPaylinkMigrationService", () => {
     const list = notifications.list()
     expect(list).toHaveLength(1)
     expect(list[0]!.title).toBe("Paylink ready to reclaim")
-    expect(list[0]!.description).toContain("5 DAI")
+    expect(list[0]!.description).toContain("$5")
     expect(list[0]!.target).toEqual({ type: "paylink.reclaimable", txHash: "0xRow" })
   })
 

@@ -263,7 +263,7 @@ describe("useClaimLinkFlow", () => {
     expect(container.textContent).toContain("Unclaimed")
     expect(container.textContent).toContain("$100")
     expect(container.textContent).toContain("Claim your payment")
-    expect(container.textContent).toContain("Accept to receive money in your account")
+    expect(container.textContent).toContain("Accept to receive funds in your account")
     expect(button("Decline")).toBeDefined()
     expect(button("Accept")).toBeDefined()
     expect(container.textContent).toContain("Today, 14:32")
@@ -290,18 +290,29 @@ describe("useClaimLinkFlow", () => {
     chainNowRef.now = 1_800_000_000
     decodeLink.mockReturnValue({ ...directLink, claimableFrom: 1_800_000_100 })
     await render()
-    expect(container.textContent).toContain("Claim available in 1:40")
+    expect(container.textContent).toContain("Ready to claim in 2:10")
     expect(button("Accept")).toBeUndefined()
     expect(claimSponsoredLink).not.toHaveBeenCalled()
   })
 
-  it("offers Accept once chain time reaches from_claimable", async () => {
+  it("holds Accept until chain time is known on a link with a grace window", async () => {
     paylinkDeps = { account: { getAddress: () => "0xme" } }
-    chainNowRef.now = 1_800_000_100
+    chainNowRef.now = undefined
+    decodeLink.mockReturnValue({ ...directLink, claimableFrom: 1_800_000_100 })
+    await render()
+    expect(button("Accept")).toBeUndefined()
+    expect(button("Checking…")).toBeDefined()
+    await act(async () => button("Checking…")?.click())
+    expect(claimSponsoredLink).not.toHaveBeenCalled()
+  })
+
+  it("offers Accept once chain time clears from_claimable plus the margin", async () => {
+    paylinkDeps = { account: { getAddress: () => "0xme" } }
+    chainNowRef.now = 1_800_000_130
     decodeLink.mockReturnValue({ ...directLink, claimableFrom: 1_800_000_100 })
     await render()
     expect(button("Accept")).toBeDefined()
-    expect(container.textContent).not.toContain("Claim available in")
+    expect(container.textContent).not.toContain("Ready to claim in")
   })
 
   it("Decline clears the stash and hands control back without claiming", async () => {
@@ -312,18 +323,21 @@ describe("useClaimLinkFlow", () => {
     expect(claimSponsoredLink).not.toHaveBeenCalled()
   })
 
-  it("renders the email flavor with Google and a stubbed Apple claim", async () => {
-    decodeLink.mockReturnValue({ ...directLink, flavor: "email", email: "satoshi@gmail.com" })
+  it("renders the email flavor with Google as the only sign-in", async () => {
+    decodeLink.mockReturnValue({
+      ...directLink,
+      flavor: "email",
+      email: "satoshi@gmail.com",
+      // The Google button waits for the escrow read; a commitment marks it done.
+      commitment: "0x1",
+    })
     await render()
     expect(container.textContent).toContain(
       "Confirm satoshi@gmail.com to securely receive funds in your account",
     )
-    expect(container.textContent).toContain("or")
     expect(button("Claim with Google")).toBeDefined()
-    await act(async () => button("Claim with Apple")?.click())
-    expect(showErrorModal).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Not available yet" }),
-    )
+    // Apple sign-in has no web flow yet; a button that can only say "not available" is not offered.
+    expect(button("Claim with Apple")).toBeUndefined()
     expect(claimSponsoredLink).not.toHaveBeenCalled()
   })
 
@@ -451,7 +465,7 @@ describe("useClaimLinkFlow", () => {
     decodeLink.mockReturnValue({ ...directLink, fragment: "fragB", amount: "7" })
     await render("fragB")
     expect(container.textContent).toContain("$7")
-    expect(container.textContent).toContain("Accept to receive money")
+    expect(container.textContent).toContain("Accept to receive funds")
 
     await act(async () => resolveClaim("0xclaimtx"))
     expect(clearClaimStash).toHaveBeenCalledWith("fragA")
@@ -469,7 +483,8 @@ describe("useClaimLinkFlow", () => {
     await act(async () => button("Accept")?.click())
     expect(progress.fail).toHaveBeenCalledWith("boom")
     expect(button("Accept")).toBeDefined()
-    expect(showReportableError).not.toHaveBeenCalled()
+    // Every failure reaches the screen, not only the notification row.
+    expect(showReportableError).toHaveBeenCalledWith(expect.any(Error), "paylink:claim")
     expect(clearClaimStash).not.toHaveBeenCalled()
     expect(onDone).not.toHaveBeenCalled()
   })
@@ -505,7 +520,7 @@ describe("useClaimLinkFlow", () => {
       // 20 - (0.5 fee + 10 wei return-deposit cut + 0.01 remainder + 10 wei withdrawal cut + 0.1
       // processor + 1 prover)
       expect(container.textContent).toContain(`receive ${18_390_000_000_000_000_000n - 20n}`)
-      expect(container.textContent).not.toContain("Accept to receive money")
+      expect(container.textContent).not.toContain("Accept to receive funds")
 
       await act(async () => button("Claim")!.click())
       expect(claimSponsoredLink).toHaveBeenCalledWith(
@@ -623,7 +638,7 @@ describe("useClaimLinkFlow", () => {
   it("an already-claimed link offers no claim actions", async () => {
     decodeLink.mockReturnValue({ ...directLink, status: "claimed" })
     await render()
-    expect(container.textContent).toContain("Someone already claimed these funds")
+    expect(container.textContent).toContain("This link has been used")
     expect(button("Accept")).toBeUndefined()
     expect(button("Go to wallet")).toBeDefined()
   })

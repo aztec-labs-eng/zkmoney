@@ -23,7 +23,6 @@ import {
   floorToCents,
   parseAmount,
   shortAddr,
-  usd,
   usdFigure,
 } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
@@ -122,10 +121,9 @@ export function WithdrawToWalletModal({
   const parsed = parseAmount(amount)
   const receiveOption = withdrawalReceiveAsset(receiveAsset)
   const tipDisplay = formatUnits(WITHDRAW_PROCESSOR_TIP, DEFAULT_DECIMALS)
-  // A swap simulation nets the processor tip off its own input, so it is priced on the burn:
-  // simulating the typed amount would subtract that tip twice and under-state every estimate. The
-  // direct route is not simulated, and there the typed amount is what lands.
-  const quoted = chargedAmount(amount, receiveOption.direct ? "0" : tipDisplay, DEFAULT_DECIMALS)
+  // A swap simulation nets its own fees off its input, so it is priced on the burn — the typed
+  // amount.
+  const quoted = chargedAmount(amount, "0", DEFAULT_DECIMALS)
   const quote = useSwapSimulation({
     receiveAsset,
     amountAtomic: quoted !== undefined ? parseUnits(quoted, DEFAULT_DECIMALS) : undefined,
@@ -133,25 +131,36 @@ export function WithdrawToWalletModal({
     network: getConfig().network,
   })
   const feeDisplay = withdrawalFeeDisplay(quote)
-  // The typed amount is what lands, so the direct route charges the whole fee on top of it. A swap
-  // escrow takes its remaining fees out of the burn, so only the processor tip is added there.
+  // What the recipient loses to the fee on a direct route. A swap escrow takes its remaining fees
+  // out of the burn itself, so only the processor tip comes off here.
   const chargeDisplay = receiveOption.direct ? feeDisplay : tipDisplay
-  // `charged` is the decimal-safe parse, so it is undefined for anything the burn would reject —
-  // and it gates the exact-units comparisons below, which would otherwise throw on bad input.
-  const charged =
-    chargeDisplay !== undefined ? chargedAmount(amount, chargeDisplay, DEFAULT_DECIMALS) : undefined
+  // The typed amount is what leaves the balance, so it is the burn. `charged` is its decimal-safe
+  // parse: undefined for anything the burn would reject, which gates the exact-units comparisons
+  // below that would otherwise throw on bad input.
+  const charged = chargedAmount(amount, "0", DEFAULT_DECIMALS)
   const chargedAtomic = charged !== undefined ? parseUnits(charged, DEFAULT_DECIMALS) : undefined
+  // The fee comes out of the burn; the recipient is paid what is left.
+  const receivesAtomic =
+    chargedAtomic !== undefined && chargeDisplay !== undefined
+      ? bigIntMax(chargedAtomic - parseUnits(chargeDisplay, DEFAULT_DECIMALS), 0n)
+      : undefined
+  const receives =
+    receivesAtomic !== undefined ? formatUnits(receivesAtomic, DEFAULT_DECIMALS) : undefined
   // A swap route must leave the escrow something to swap once the tips and the portal's FPC cut come
   // out, or the plan throws at submit. That floor is priced live, off the relayer's simulated gas.
-  // The direct route charges its fee on top of the typed amount, so the flat $1 is its whole
-  // minimum. A route that cannot be priced has no fee to charge and no tip to commit to, so it
-  // never validates.
+  // A route that cannot be priced has no fee to charge and no tip to commit to, so it never
+  // validates.
   const swapMinimumAtomic = receiveOption.direct ? 0n : swapFloorAtomic(quote)
-  const minimum = Math.max(1, Number(formatUnits(swapMinimumAtomic, DEFAULT_DECIMALS)))
+  // The fee comes out of the burn, so a withdrawal at or below it would pay the recipient nothing.
+  const chargeAtomic =
+    chargeDisplay !== undefined ? parseUnits(chargeDisplay, DEFAULT_DECIMALS) : undefined
+  const floorAtomic = bigIntMax(swapMinimumAtomic, chargeAtomic ?? 0n)
+  const minimum = Math.max(1, Number(formatUnits(floorAtomic, DEFAULT_DECIMALS)))
   const valid =
     charged !== undefined &&
+    chargeAtomic !== undefined &&
     parsed >= 1 &&
-    parseUnits(amount, DEFAULT_DECIMALS) > swapMinimumAtomic &&
+    parseUnits(amount, DEFAULT_DECIMALS) > floorAtomic &&
     quote.fee !== undefined
   // The tip the burn commits to is the one on screen: a swap confirms only off a settled simulation.
   const swapCommit =
@@ -165,13 +174,10 @@ export function WithdrawToWalletModal({
     valid &&
     chargedAtomic !== undefined &&
     chargedAtomic > (walletAsset?.balanceAtomic ?? 0n)
-  const maxAmount =
-    walletAsset && chargeDisplay !== undefined
-      ? floorToCents(
-          bigIntMax(walletAsset.balanceAtomic - parseUnits(chargeDisplay, DEFAULT_DECIMALS), 0n),
-          DEFAULT_DECIMALS,
-        )
-      : undefined
+  // The fee comes out of what is typed, so the whole balance can be withdrawn.
+  const maxAmount = walletAsset
+    ? floorToCents(walletAsset.balanceAtomic, DEFAULT_DECIMALS)
+    : undefined
   const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const busy = useUserFlowActive()
   const destination = walletName ? `${walletName} · ${shortAddr(recipient)}` : shortAddr(recipient)
@@ -271,22 +277,16 @@ export function WithdrawToWalletModal({
           {receiveOption.symbol}
         </b>
       </div>
-      <WithdrawalEstimate receiveAsset={receiveAsset} state={quote} />
-      {receiveOption.direct && (
-        <div className="ww-deposit__fact">
-          <span>You receive</span>
-          <b>{valid ? usd(parsed) : "$--"}</b>
-        </div>
-      )}
-      {/* The direct route's fee is charged on top of the typed amount; a swap route's comes out of
-          the burn, so its figure carries no leading plus. */}
+      {/* The direct route's "estimate" echoes the burn, which is the gross; its exact net is the
+          You receive row below. Only a swapped payout needs an estimate. */}
+      {!receiveOption.direct && <WithdrawalEstimate receiveAsset={receiveAsset} state={quote} />}
+      <div className="ww-deposit__fact">
+        <span>Total withdrawn</span>
+        <b>{charged ? usdFigure(charged) : "$--"}</b>
+      </div>
       <div className="ww-deposit__fact">
         <span>Fee</span>
-        <b>
-          {feeDisplay === undefined
-            ? "$--"
-            : `${receiveOption.direct ? "+" : ""}${usdFigure(feeDisplay)}`}
-        </b>
+        <b>{feeDisplay === undefined ? "$--" : `-${usdFigure(feeDisplay)}`}</b>
       </div>
       {receiveOption.direct ? (
         quote.status === "unavailable" && (
@@ -298,10 +298,12 @@ export function WithdrawToWalletModal({
         <SwapFeeNote state={quote} amountAtomic={chargedAtomic} />
       )}
       <hr className="ww-divider" />
-      <div className="ww-deposit__fact">
-        <span>Total</span>
-        <b>{charged ? usdFigure(charged) : "$--"}</b>
-      </div>
+      {receiveOption.direct && (
+        <div className="ww-deposit__fact">
+          <span>You receive</span>
+          <b>{valid && receives !== undefined ? usdFigure(receives) : "$--"}</b>
+        </div>
+      )}
     </div>
   )
 
@@ -334,7 +336,6 @@ export function WithdrawToWalletModal({
         <>
           <div className="ww-fund__fields">
             <span className="ww-fund__label ww-withdraw__amount-label">
-              Amount
               <span>
                 Available: <b>${walletBalance}</b>
               </span>
@@ -377,7 +378,7 @@ export function WithdrawToWalletModal({
             )}
           </div>
           <PrimaryGradientButton
-            title="Withdraw money"
+            title="Withdraw funds"
             isDisabled={!valid || overspent || !cleared}
             onClick={() => setPhase("confirm")}
             style={{ width: "100%", height: 48 }}

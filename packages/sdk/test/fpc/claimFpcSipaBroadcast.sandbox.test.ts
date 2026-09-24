@@ -10,7 +10,7 @@
  *  2b. The STRICT rail, on its own FPC, sponsors the registration broadcast and nothing else: its
  *     policy commits the broadcast payload tiers and nothing else, and its one use never refills.
  *     Its entries are priced from the per-call budgets, which the open rail's rows here and in
- *     claimFpc.sandbox.test.ts feed (scripts/record-claimfpc-gas.sh records them first).
+ *     claimFpc/*.sandbox.test.ts feed (scripts/record-claimfpc-gas.sh records them first).
  *  3. Either way there is no user signature over the broadcast itself — eligibility is the
  *     dispatching entrypoint's SubscriptionNote — and the minted SIPANote is self-tagged
  *     (sendMessagesAs = user), so it is discoverable.
@@ -30,10 +30,8 @@ import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Contract } from "@aztec/aztec.js/contracts"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
-import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { keccak256, parseUnits, toBytes, type Address, type Hex } from "viem"
-import { foundry } from "viem/chains"
 import {
   buildSipaDeployAndSweepOperation,
   encodeDeploySIPA,
@@ -66,12 +64,8 @@ import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccoun
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import { TIMEOUT, getChainTimestamp } from "../utils/index.js"
-import { DEFAULT_CONTRACTS, L1_RPC_URL } from "@obsidion/core/constants"
-import {
-  OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
-  setupOxideTokenSandbox,
-  type OxideTokenSandbox,
-} from "../utils/oxideTokenSandbox.js"
+import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
 import { mintTestTokens } from "../utils/tee/oxidePortalHarness.js"
 import { withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
 import { sponsoredFeeFor } from "../utils/claimFpcShapes.js"
@@ -240,11 +234,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
     const { relayerWallet, l1Deployment } = sandbox.oxideStack
     const relayerAddress = relayerWallet.account!.address
     sipaFactory = l1Deployment.sipaFactory
-    const extendedClient = createExtendedL1Client(
-      [L1_RPC_URL.LOCAL],
-      OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
-      foundry,
-    )
     // The portal harness already deployed the reward Pool and registered the portal on it.
     pool = l1Deployment.pool
 

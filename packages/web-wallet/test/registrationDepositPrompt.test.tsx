@@ -259,8 +259,8 @@ describe("RegistrationDepositPrompt", () => {
     const text = container.textContent!
     expect(text).toContain("Activate account")
     expect(text).toContain("@taga")
-    expect(text).toContain("Amount held until")
-    expect(text).toContain(`Send ${ask("standard")} or more`)
+    expect(text).toContain("Reserved until")
+    expect(text).toContain(`Send at least ${ask("standard")} to claim your tag and activate your account.`)
     expect(text).toContain(`Tag price${usd(10n * 10n ** 18n)}`)
     expect(text).toContain(`Opening balance${usd(5n * 10n ** 18n)}`)
     expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
@@ -304,7 +304,7 @@ describe("RegistrationDepositPrompt", () => {
     await settleReads()
     await settleReads()
     expect(container.textContent).toContain("Deposit received")
-    expect(container.textContent).not.toContain(`Send ${ask("standard")} or more`)
+    expect(container.textContent).not.toContain(`Send at least ${ask("standard")} to claim your tag and activate your account.`)
   })
 
   it("an earned deposit against a quote the earned price cannot use is recovered, never topped up", async () => {
@@ -391,7 +391,7 @@ describe("RegistrationDepositPrompt", () => {
       })
       await render()
       await settleReads()
-      expect(container.textContent).toContain(`Send ${ask("standard")} or more`)
+      expect(container.textContent).toContain(`Send at least ${ask("standard")} to claim your tag and activate your account.`)
       await act(async () => closeActivationPrompt(getPendingStore().current()))
       expect(container.textContent).toBe("")
 
@@ -399,7 +399,7 @@ describe("RegistrationDepositPrompt", () => {
       vi.setSystemTime(start + 3_600_000)
       await act(async () => openActivationPrompt())
       expect(container.textContent).toContain("Your reservation for @taga ended")
-      expect(container.textContent).not.toContain(`Send ${ask("standard")} or more`)
+      expect(container.textContent).not.toContain(`Send at least ${ask("standard")} to claim your tag and activate your account.`)
       expect(container.querySelector('[aria-label^="Copy deposit address"]')).toBeNull()
       expect(button("Register @taga again")).toBeDefined()
     } finally {
@@ -445,9 +445,9 @@ describe("RegistrationDepositPrompt — unpublished registration", () => {
     await settleReads()
     const text = container.textContent!
     expect(text).toContain("Activate account")
-    expect(text).toContain("Amount held until")
+    expect(text).toContain("Reserved until")
     expect(text).toContain("Your deposit address was not published")
-    expect(text).not.toContain(`Send ${ask("standard")} or more`)
+    expect(text).not.toContain(`Send at least ${ask("standard")} to claim your tag and activate your account.`)
     expect(container.querySelector('[aria-label^="Copy deposit address"]')).toBeNull()
     expect(button("Connect your wallet")).toBeUndefined()
     await act(async () => button("Check registration")!.click())
@@ -459,7 +459,7 @@ describe("RegistrationDepositPrompt — unpublished registration", () => {
     paidTerms()
     await render()
     await settleReads()
-    expect(container.textContent).toContain(`Send ${ask("standard")} or more`)
+    expect(container.textContent).toContain(`Send at least ${ask("standard")} to claim your tag and activate your account.`)
     expect(container.textContent).not.toContain("was not published")
     expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
     expect(button("Check registration")).toBeUndefined()
@@ -508,7 +508,7 @@ describe("RegistrationDepositPrompt — swept deposit", () => {
     await settleReads()
     await settleReads()
     expectReported()
-    expect(container.textContent).toContain("Amount held until")
+    expect(container.textContent).toContain("Reserved until")
   })
 
   it("a sheet already open stops asking the moment the sweep is recorded", async () => {
@@ -517,7 +517,7 @@ describe("RegistrationDepositPrompt — swept deposit", () => {
     await render()
     await settleReads()
     await settleReads()
-    expect(container.textContent).toContain(`Send ${ask("standard")} or more`)
+    expect(container.textContent).toContain(`Send at least ${ask("standard")} to claim your tag and activate your account.`)
     expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
     await sweepObserved()
     expectReported()
@@ -552,7 +552,7 @@ describe("RegistrationDepositPrompt — swept deposit", () => {
     await render()
     await settleReads()
     await settleReads()
-    expect(container.textContent).toContain(`Send ${ask("standard")} or more`)
+    expect(container.textContent).toContain(`Send at least ${ask("standard")} to claim your tag and activate your account.`)
     expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
     expect(container.querySelector(".ww-deposit__connect")).not.toBeNull()
     expect(container.textContent).not.toContain("Deposit received")
@@ -609,7 +609,7 @@ describe("RegistrationDepositPrompt — required amounts", () => {
     await render()
     await settleReads()
     const text = container.textContent!
-    expect(text).toContain("Send $15.01 or more")
+    expect(text).toContain("Send at least $15.01 to claim your tag and activate your account.")
     expect(text).toContain("Total to send$15.01")
     expect(text).toContain("Opening balance$5.00")
   })

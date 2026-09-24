@@ -219,7 +219,7 @@ export function HomeScreen() {
               onClick={() => navigate("/links/new")}
             >
               <span className="ww-banner__text">
-                <span className="ww-banner__title">Send money via paylink</span>
+                <span className="ww-banner__title">Send funds via paylink</span>
                 <span className="ww-banner__body">
                   Generate a shareable paylink. You can pay anyone, no account needed.
                 </span>
@@ -238,7 +238,7 @@ export function HomeScreen() {
                 <span className="ww-banner__body">Let your friend find you directly.</span>
               </span>
               <span className="ww-banner__chevron">
-                <Icon name="chevron-right" size={12} color="#fff" />
+                <Icon name="chevron-right" size={8.5} color="#fff" />
               </span>
             </button>
 

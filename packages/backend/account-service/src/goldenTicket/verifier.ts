@@ -18,7 +18,7 @@ export interface GoldenTicketConfig {
   /** Direct then email paylink class ids, 32-byte fields. */
   classIds: [Hex, Hex]
   nodeUrl: string
-  /** Gateway credential loaded from the tier's shared AZTEC_NODE_API_KEY. */
+  /** Gateway credential loaded from account-service's scoped AZTEC_NODE_API_KEY. */
   nodeApiKey?: string
   /** How many blocks behind the tip a proof's root may be. */
   rootWindowBlocks: number

@@ -44,19 +44,21 @@ describe("blocklist seed", () => {
     expect(first.inserted).toBe(first.names)
     expect(first.names).toBeGreaterThan(3000)
 
-    expect(await store.checkAvailability(composeWireNameHash("admin", ENS_DOMAIN), NOW)).toBe(
-      "blocked",
-    )
+    expect(await store.checkAvailability(composeWireNameHash("admin", ENS_DOMAIN), NOW)).toEqual({
+      status: "blocked",
+      blocked: true,
+    })
     expect(
       await store.checkAvailability(composeWireNameHash("vitalikbuterin", ENS_DOMAIN), NOW),
-    ).toBe("blocked")
+    ).toEqual({ status: "blocked", blocked: true })
     expect(
       await store.checkAvailability(composeWireNameHash("unseeded-tag-7", ENS_DOMAIN), NOW),
-    ).toBe("available")
+    ).toEqual({ status: "available", blocked: false })
     // A row under another domain never matches this deployment's claims.
-    expect(await store.checkAvailability(composeWireNameHash("admin", "zk.money"), NOW)).toBe(
-      "available",
-    )
+    expect(await store.checkAvailability(composeWireNameHash("admin", "zk.money"), NOW)).toEqual({
+      status: "available",
+      blocked: false,
+    })
 
     const again = await seedBlocklist(pool, ENS_DOMAIN)
     expect(again.inserted).toBe(0)

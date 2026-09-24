@@ -498,7 +498,7 @@ export function ContactDetailScreen() {
             No transactions yet
           </GradientText>
           <span>
-            {payable ? "Send or request money" : isL1 ? "Send or receive money" : "No activity yet"}
+            {payable ? "Send or request funds" : isL1 ? "Send or receive funds" : "No activity yet"}
           </span>
         </div>
       ) : (

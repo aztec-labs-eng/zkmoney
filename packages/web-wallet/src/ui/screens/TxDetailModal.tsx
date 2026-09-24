@@ -20,7 +20,6 @@ import {
   ConfirmationSheetDetailRow,
   GradientInitialAvatar,
   Icon,
-  IconCircle,
   PrimaryGradientButton,
   Spinner,
   StatusBadge,
@@ -28,7 +27,9 @@ import {
   type StatusBadgeStyle,
 } from "@obsidion/web-ds"
 import { PayModalChrome } from "../PayModalChrome"
+import { usePhoneLayout } from "../usePhoneLayout"
 import { Modal } from "../Modal"
+import { usdFigure } from "../format"
 import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
 import {
@@ -74,6 +75,7 @@ export function TxDetailModal({
   onClose: () => void
 }) {
   const { copied, copy } = useCopy()
+  const phone = usePhoneLayout()
   const navigate = useNavigate()
   const pathname = useLocation().pathname
   const deps = usePaylinkDeps()
@@ -215,16 +217,7 @@ export function TxDetailModal({
       <PayModalChrome
         title={isLink ? "Send via paylink" : title}
         subtitle={
-          isLink ? (
-            <button
-              type="button"
-              className="zkm-btn-reset ww-txd__link"
-              onClick={() => void copy(row.paylink!)}
-            >
-              {truncateMiddle(row.paylink!.replace(/^https?:\/\//, ""), 28)}
-              <Icon name={copied ? "check" : "copy"} size={12} color="currentColor" />
-            </button>
-          ) : openContact ? (
+          isLink ? null : openContact ? (
             <button type="button" className="zkm-btn-reset ww-txd__link" onClick={openContact}>
               {subtitle}
               <Icon name="chevron-right" size={12} color="currentColor" />
@@ -257,16 +250,14 @@ export function TxDetailModal({
         <div className="ww-txd__notice ww-txd__notice--live" role="status">
           <Spinner size={14} />
           <span>
-            Your link is ready to share. The deposit behind it is still being proved in this tab —
-            keep the tab open until the status reads sent, or the link will have nothing to pay out.
+            Your link is ready to share. The deposit behind it is still being proved in this tab.
+            Keep the tab open until the status reads sent, or the link will have nothing to pay out.
           </span>
         </div>
       )}
 
       {isLink ? (
         <div className="ww-txd__card">
-          <ConfirmationSheetDetailRow label="Type" value="Send" />
-          <ConfirmationSheetDetailRow label="Charged amount" value={amountFace} />
           {note && <ConfirmationSheetDetailRow label="Note" value={note} />}
           {row.paylinkRow?.to && (
             <ConfirmationSheetDetailRow label="Validation" value={row.paylinkRow.to} />
@@ -287,7 +278,6 @@ export function TxDetailModal({
         </div>
       ) : (
         <div className="ww-txd__card">
-          <ConfirmationSheetDetailRow label="Type" value={type} />
           <ConfirmationSheetDetailRow label="Amount" value={row.amount.replace(/^[+-]/, "")} />
           {note && <ConfirmationSheetDetailRow label="Note" value={note} />}
           <ConfirmationSheetDetailRow label="Date" value={pending ? "--" : row.timestamp} />
@@ -304,13 +294,15 @@ export function TxDetailModal({
       {isLink ? (
         <>
           <div className="ww-txd__actions">
-            {canShare && (
+            {canShare && phone && (
               <PrimaryGradientButton
                 title="Share"
                 buttonStyle="dark"
                 leadingIcon="share"
                 onClick={() => {
-                  void navigator.share({ url: row.paylink! }).catch(() => {})
+                  void navigator
+                    .share({ text: `I sent you ${amountFace} on zk.money`, url: row.paylink! })
+                    .catch(() => {})
                 }}
               />
             )}
@@ -319,19 +311,6 @@ export function TxDetailModal({
               leadingIcon={copied ? "check" : "file-copy"}
               onClick={() => void copy(row.paylink!)}
             />
-          </div>
-          <div className="ww-txd__info">
-            <span className="ww-txd__info-title">Additional information</span>
-            <div className="ww-send-option">
-              <IconCircle name="clock-outline" size={40} glyphSize={18} />
-              <span className="ww-send-option__text">
-                <span>Link expiry</span>
-                <span>
-                  After expiry, this paylink can no longer be used. To send again, generate a new
-                  paylink.
-                </span>
-              </span>
-            </div>
           </div>
           {recovery && fragment && row.paylinkRow && (
             <PrimaryGradientButton
@@ -344,7 +323,7 @@ export function TxDetailModal({
                   action: recovery,
                   fragment,
                   paylinkRow: row.paylinkRow!,
-                  amount: token ? `${token.amount} ${token.symbol}` : row.amount,
+                  amount: token ? usdFigure(String(token.amount)) : row.amount.replace(/^[+-]/, ""),
                   createdMs: row.timestampMs,
                 })
               }}

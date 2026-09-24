@@ -676,7 +676,7 @@ export class TransactionStorage {
 
   /**
    * Look up a `receive` row by the payment-request id its `Transfer.meta` carried. Used by the
-   * request-fulfilment reconciler's reverse join when the request row lands after the receive.
+   * request-fulfillment reconciler's reverse join when the request row lands after the receive.
    */
   public async findReceivesByRequestId(requestId: string): Promise<TokenTransaction[]> {
     const target = requestId.toLowerCase()

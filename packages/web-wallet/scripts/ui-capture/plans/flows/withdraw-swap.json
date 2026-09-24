@@ -51,7 +51,7 @@
     {
       "action": "click",
       "role": "button",
-      "name": "Withdraw money",
+      "name": "Withdraw funds",
       "exact": true
     },
     {

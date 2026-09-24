@@ -154,19 +154,31 @@ describe("PgNamePolicyStore.markIssued / issuedHoldsFor", () => {
 
 describe("PgNamePolicyStore.availability", () => {
   it("is available for an unknown name", async () => {
-    expect(await store.checkAvailability(NAME, NOW)).toBe("available")
+    expect(await store.checkAvailability(NAME, NOW)).toEqual({ status: "available", blocked: false })
   })
 
   it("is reserved while any key_id holds a live reservation, available once it lapses", async () => {
     await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)
-    expect(await store.checkAvailability(NAME, NOW)).toBe("reserved")
-    expect(await store.checkAvailability(NAME, Number(FRESH_DEADLINE) + 1)).toBe("available")
-    expect(await store.checkAvailability(OTHER_NAME, NOW)).toBe("available")
+    expect(await store.checkAvailability(NAME, NOW)).toEqual({ status: "reserved", blocked: false })
+    expect(await store.checkAvailability(NAME, Number(FRESH_DEADLINE) + 1)).toEqual({
+      status: "available",
+      blocked: false,
+    })
+    expect(await store.checkAvailability(OTHER_NAME, NOW)).toEqual({
+      status: "available",
+      blocked: false,
+    })
   })
 
-  it("is blocked for a blocklisted name, reservation or not", async () => {
+  it("is blocked for a blocklisted name without a live reservation", async () => {
     await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [buf(NAME)])
-    expect(await store.checkAvailability(NAME, NOW)).toBe("blocked")
+    expect(await store.checkAvailability(NAME, NOW)).toEqual({ status: "blocked", blocked: true })
+  })
+
+  it("reports both a live reservation and the blocklist", async () => {
+    await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)
+    await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [buf(NAME)])
+    expect(await store.checkAvailability(NAME, NOW)).toEqual({ status: "reserved", blocked: true })
   })
 })
 

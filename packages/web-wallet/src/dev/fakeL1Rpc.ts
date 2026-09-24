@@ -96,7 +96,7 @@ function randomHex(bytes: number): Hex {
 
 /**
  * The reads the exits and the deposit screens make, dispatched on the selector and, for a picker
- * token, on the address it was sent to. An unrecognised one answers the SIPA balance, which is a
+ * token, on the address it was sent to. An unrecognized one answers the SIPA balance, which is a
  * harmless default for a bare `uint256` and wrong for anything else, so every non-`uint256` return
  * has to be dispatched explicitly.
  */

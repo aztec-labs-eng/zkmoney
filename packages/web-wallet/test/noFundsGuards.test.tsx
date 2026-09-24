@@ -183,8 +183,6 @@ describe.each([
   },
   {
     name: "WithdrawScreen",
-    // The processor tip is charged on top of the typed amount, so the ceiling is balance - tip.
-    feeOnTop: 0.1,
     render: () => (
       <MemoryRouter>
         <ScreeningProvider screener={passThroughScreener}>
@@ -195,7 +193,7 @@ describe.each([
     // Wallet name, recipient, then the amount inside the modal Continue opens.
     amountInput: (c: HTMLDivElement) => c.querySelectorAll("input")[2] as HTMLInputElement,
     cta: (c: HTMLDivElement) =>
-      Array.from(c.querySelectorAll("button")).find((b) => b.textContent === "Withdraw money")!,
+      Array.from(c.querySelectorAll("button")).find((b) => b.textContent === "Withdraw funds")!,
     prep: async (c: HTMLDivElement) => {
       await act(async () => {
         typeInto(

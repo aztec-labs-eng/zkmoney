@@ -96,6 +96,9 @@ res
 
 # seed-{staging,prod}-secrets.sh key backups — NEVER commit (fresh private keys)
 *-secrets-backup-*.txt
+# name-grant output — bearer tokens for reserved names
+*name-grants*.json
+*grants*.json
 
 # obsidian
 docs/.obsidian/workspace.json

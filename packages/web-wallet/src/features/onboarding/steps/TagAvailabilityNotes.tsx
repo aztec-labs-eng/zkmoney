@@ -1,6 +1,6 @@
 import { Spinner } from "@obsidion/web-ds"
 import { tagError } from "../tagError"
-import type { NameAvailability } from "../nameAvailability"
+import { nameIsUnavailable, type NameAvailability } from "../nameAvailability"
 
 export type InviteNotice = { kind: "taken"; handle: string } | { kind: "error"; message: string }
 
@@ -14,6 +14,7 @@ export function TagAvailabilityNotes({
   availability,
   checking,
   resuming,
+  allowBlocked = false,
   notice,
   onLogIn,
 }: {
@@ -22,10 +23,13 @@ export function TagAvailabilityNotes({
   availability: NameAvailability
   checking: boolean
   resuming: boolean
+  allowBlocked?: boolean
   notice?: InviteNotice
   onLogIn?: () => void
 }) {
-  const taken = availability === "blocked" || (availability === "reserved" && !resuming)
+  const blocked = availability === "blocked" || availability === "blocked-reserved"
+  const reserved = availability === "reserved" || availability === "blocked-reserved"
+  const taken = nameIsUnavailable(availability, { resuming, allowBlocked })
   return (
     <>
       {checking && (
@@ -41,12 +45,12 @@ export function TagAvailabilityNotes({
       )}
       {!notice && taken && (
         <p className="ww-invite__error" role="alert">
-          {availability === "reserved"
+          {reserved && (!blocked || allowBlocked)
             ? `@${typed} is being claimed by someone else.`
             : `@${typed} isn't available.`}
         </p>
       )}
-      {!notice && resuming && availability === "reserved" && (
+      {!notice && resuming && reserved && !taken && (
         <p className="ww-invite__checking">
           @{typed} is reserved. Continue with your passkey to pick it back up.
         </p>

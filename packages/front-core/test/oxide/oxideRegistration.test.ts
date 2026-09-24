@@ -508,6 +508,55 @@ function signDepsWith(broadcast: ReturnType<typeof vi.fn>) {
 }
 
 describe("resumeOxideRegistration", () => {
+  it("resumes the selected registration even when another record is current", async () => {
+    const { deps, store, l1 } = resumeDeps({})
+    const other = { ...store.get(OWNER)!, account: FACTORY, tag: "bob", nameHash: NO_NAME }
+    store.records.set(FACTORY.toLowerCase(), other)
+    vi.spyOn(store, "current").mockReturnValue(other)
+    l1.readUserAddress.mockResolvedValue(OWNER)
+    expect(
+      await resumeOxideRegistration(deps, {
+        expectedRecord: { account: OWNER, nameHash: RECORD.nameHash },
+      }),
+    ).toBe("confirmed")
+    expect(store.get(OWNER)?.phase).toBe("confirmed")
+    expect(store.get(FACTORY)?.phase).toBe("awaiting_deposit")
+    expect(l1.readUserAddress).toHaveBeenCalledWith(REGISTRY, RECORD.nameHash)
+  })
+
+  it("does not fall back to the current registration when the selected one is absent", async () => {
+    const { deps, store, l1 } = resumeDeps({})
+    expect(
+      await resumeOxideRegistration(deps, {
+        expectedRecord: { account: FACTORY, nameHash: RECORD.nameHash },
+      }),
+    ).toBe("pending")
+    expect(l1.readUserAddress).not.toHaveBeenCalled()
+    expect(store.get(OWNER)?.phase).toBe("awaiting_deposit")
+  })
+
+  it("does not resume a selected record whose name changed while the tick was queued", async () => {
+    const { deps, store, l1 } = resumeDeps({})
+    expect(
+      await resumeOxideRegistration(deps, {
+        expectedRecord: { account: OWNER, nameHash: NO_NAME },
+      }),
+    ).toBe("pending")
+    expect(l1.readUserAddress).not.toHaveBeenCalled()
+    expect(store.get(OWNER)?.phase).toBe("awaiting_deposit")
+  })
+
+  it("leaves a terminal selected record closed", async () => {
+    const { deps, store, l1 } = resumeDeps({ phase: "failed_terminal" })
+    expect(
+      await resumeOxideRegistration(deps, {
+        expectedRecord: { account: OWNER, nameHash: RECORD.nameHash },
+      }),
+    ).toBe("idle")
+    expect(l1.readUserAddress).not.toHaveBeenCalled()
+    expect(store.get(OWNER)?.phase).toBe("failed_terminal")
+  })
+
   it("confirms when the Registry resolves the name to our account", async () => {
     const { deps, store, l1 } = resumeDeps({})
     l1.readUserAddress.mockResolvedValue(OWNER)

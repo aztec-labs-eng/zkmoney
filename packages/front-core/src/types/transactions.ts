@@ -74,7 +74,7 @@ export type TokenTransaction = BaseTransaction & {
   senderL2Address?: string
   /** Recipient's @tag on an outgoing send, so a send to someone not saved still reads as them. */
   toTag?: string
-  /** Payment request this transfer fulfils (from the on-chain `Transfer.meta`). */
+  /** Payment request this transfer fulfills (from the on-chain `Transfer.meta`). */
   requestId?: string
   /** Verifier-attested raw amount in base units (scanned rows only). Trusted, unlike `token.amount`'s wire-decimals display. */
   amountAtomic?: string

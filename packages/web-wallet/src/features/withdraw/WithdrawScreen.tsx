@@ -14,6 +14,10 @@ import { shortAddr, tokenAmount, usd } from "../../ui/format"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { WithdrawalDetailModal } from "../../ui/screens/WithdrawalDetailModal"
 import { useL1Wallet } from "../deposit/l1Wallet"
+import {
+  WithdrawPrivacyDisclaimer,
+  isWithdrawPrivacyDisclaimerHidden,
+} from "./WithdrawPrivacyDisclaimer"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { useWithdrawals } from "./useWithdrawals"
 import { WithdrawToWalletModal } from "./WithdrawToWalletModal"
@@ -119,6 +123,8 @@ export function WithdrawScreen() {
     setWalletName((n) => n || l1.walletName || "")
   }, [connected])
 
+  const [disclaimer, setDisclaimer] = useState(() => !isWithdrawPrivacyDisclaimerHidden())
+
   const pick = (wallet: SavedL1Wallet) => {
     setRecipient(wallet.address)
     setWalletName(wallet.name === L1_PLACEHOLDER_NAME ? "" : wallet.name)
@@ -140,6 +146,10 @@ export function WithdrawScreen() {
         </GradientText>
 
         <div className="ww-deposit__fields">
+          <p className="ww-withdraw__warning" role="note">
+            Use a fresh withdrawal address each time. Withdrawing to the same Ethereum address
+            repeatedly will link your withdrawals together.
+          </p>
           <label className="ww-withdraw__field">
             <span>Wallet name (optional)</span>
             <span className="ww-withdraw__box">
@@ -309,6 +319,8 @@ export function WithdrawScreen() {
           onClose={() => setDone(undefined)}
         />
       )}
+
+      {disclaimer && <WithdrawPrivacyDisclaimer onClose={() => setDisclaimer(false)} />}
     </div>
   )
 }

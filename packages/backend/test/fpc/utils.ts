@@ -32,6 +32,12 @@ import {
 import { FPCDeployer } from "../../src/fpc/FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "../../src/fpc/FeeJuiceBridgeHandler.js"
 
+/**
+ * The L1 key these suites bridge and mint with. Not anvil #0: the sandbox sequencer publishes from
+ * it, and the sdk FPC files run beside these suites.
+ */
+export const FPC_TEST_L1_ACCOUNT_INDEX = 3
+
 export interface FeesTestHarnessOptions {
   sponsoredFpcAddress?: string
 }
@@ -142,7 +148,7 @@ export async function setupFeesTestHarnessWithBridge(
   const l1ChainId = L1_CHAIN_ID.LOCAL
   const l1Client = FeeJuiceBridgeHandler.createL1ClientFromMnemonic(
     ANVIL_TEST_MNEMONIC,
-    0,
+    FPC_TEST_L1_ACCOUNT_INDEX,
     l1RpcUrl,
     l1ChainId,
   )

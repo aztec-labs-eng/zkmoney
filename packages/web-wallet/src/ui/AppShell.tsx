@@ -503,7 +503,7 @@ function NotificationsBell() {
         <Toast
           className="ww-notifications__toast"
           kind={toast.severity === "error" ? "error" : "success"}
-          message={`${toast.title} — ${toast.description}`}
+          message={`${toast.title}: ${toast.description}`}
           actionLabel={notificationRoute(toast) ? "Open" : undefined}
           onAction={openToast}
           onDismiss={dropToast}

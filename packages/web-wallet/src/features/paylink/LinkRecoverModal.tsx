@@ -64,7 +64,7 @@ const COPY: Record<
     doneTitle: "Link cancelled",
     sentTitle: "Cancellation sent",
     explainer:
-      "Nobody has claimed this link yet. Cancel it and the funds come back to your balance. If a claim lands first, this fails harmlessly and those funds stay with whoever claimed them.",
+      "Nobody has claimed this link yet. Cancel it and the funds come back to your balance.",
     cta: "Cancel link",
     windowLabel: "Cancellable until",
   },
@@ -89,7 +89,7 @@ export function LinkRecoverModal({
   /** Undefined until the wallet finishes loading; submitting then refuses before anything moves. */
   deps: SponsoredPaylinkDeps | undefined
   fragment: string
-  /** Display amount with its symbol, e.g. "30 DAI". */
+  /** Display amount in dollars, e.g. "$30". */
   amount: string
   createdMs: number
   untilClaimableSec?: number

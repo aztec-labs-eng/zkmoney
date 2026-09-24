@@ -57,7 +57,7 @@ export interface ContactChatPayload {
   address?: string
   addressKind?: "aztec-l2" | "ethereum-l1"
   provenance?: "deposit-attested" | "saved-recipient"
-  /** Two hex colours for the gradient avatar (top-leading → bottom-trailing). */
+  /** Two hex colors for the gradient avatar (top-leading → bottom-trailing). */
   avatarColorHex: [string, string]
 }
 
@@ -213,7 +213,7 @@ export function buildChatMessages(
 
     // Map the request's lifecycle to a bubble. Outgoing requests (the ones the
     // user creates) render pending + terminal states, driven by RequestStorage
-    // status: a decline arrives over XMTP; a fulfilment is joined from the verified
+    // status: a decline arrives over XMTP; a fulfillment is joined from the verified
     // transfer's on-chain `meta`. Incoming requests render only while
     // pending — once the user pays, the send transaction itself renders the
     // payment (so a fulfilled incoming row would double-show), and a declined

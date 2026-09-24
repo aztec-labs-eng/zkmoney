@@ -203,7 +203,7 @@ export function DepositFromWalletModal({
       />
     ) : phase === "form" ? (
       <PrimaryGradientButton
-        title="Deposit money"
+        title="Deposit funds"
         isDisabled={!canSubmit}
         onClick={() => setPhase("confirm")}
         style={{ width: "100%", height: 48 }}

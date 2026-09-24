@@ -201,7 +201,7 @@ function walletPath(raw: string | undefined): string | undefined {
   if (!raw?.startsWith("/")) return undefined
   try {
     const url = new URL(raw, location.origin)
-    // A normalised path can still start `//` (via `..` or `%2e`), which a later navigation would
+    // A normalized path can still start `//` (via `..` or `%2e`), which a later navigation would
     // read as protocol-relative.
     if (url.origin !== location.origin || url.pathname.startsWith("//")) return undefined
     return `${url.pathname}${url.search}${url.hash}`
@@ -675,7 +675,7 @@ export function EnterAppScreen() {
       // A recovered account with no name has nothing to open — every route that moves money sits
       // behind a registered name — so the way on is always the signup. The waitlist is asked to
       // decide which of these is true, not whether to admit anyone, which is also why nothing
-      // here reads which probe recognised the key.
+      // here reads which probe recognized the key.
       const check = await checkAdmission(
         result.bootstrap,
         result.account.getAddress().toString(),
@@ -947,10 +947,14 @@ export function EnterAppScreen() {
     abortOp()
     cancelGate()
     dropResolve()
-    // Back where the sign-in was opened from, signed out of the campaign too: a cancelled sign-in
-    // that leaves the campaign's own session standing is what strands people half in.
+    // A visitor who came from a link goes back to it; otherwise back where the sign-in was opened
+    // from, signed out of the campaign too: a cancelled sign-in that leaves the campaign's own
+    // session standing is what strands people half in.
+    const stashed = peekClaimStash()
     const leaving = campaignSignedOutUrl()
-    if (leaving) window.location.assign(leaving)
+    if (stashed) navigate(`/link#${stashed}`, { replace: true })
+    else if (next) navigate(next, { replace: true })
+    else if (leaving) window.location.assign(leaving)
     else toClaim()
   }
   // The same for a committed account whose signup may hold a tag, where the signup picks it back up.

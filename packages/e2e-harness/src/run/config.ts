@@ -26,7 +26,7 @@ export const timeouts = {
   preview: 30_000,
   preflight: 3 * 60_000,
   suite: 22 * 60_000,
-  // sandbox-down.sh kills nine ports with a grace period each and then polls them for
+  // sandbox-down.sh kills ten ports with a grace period each and then polls them for
   // SANDBOX_PORT_RELEASE_TIMEOUT seconds; truncating that wait would fail an otherwise clean run.
   cleanup: 60_000,
 } as const
@@ -34,7 +34,7 @@ export const timeouts = {
 /** Consecutive failed liveness probes (15s apart) that mean the shared stack is really gone. */
 export const healthFailuresBeforeAbort = 3
 
-export const requiredPorts = [8080, 8081, 8083, 8545, 5001, 5060, 5070, 5071, 5090, 5499]
+export const requiredPorts = [8080, 8081, 8083, 8545, 5001, 5060, 5070, 5071, 5090, 5097, 5499]
 
 const usage = "Usage: run.mts [shared|ordinary|expiry|canary] [--lanes <1-32>]"
 

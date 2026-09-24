@@ -9,7 +9,13 @@ import {
 } from "../support/browser"
 import { erc20Balance, L1_RECIPIENT } from "../support/l1"
 import { onboard } from "../support/onboarding"
-import { depositIntoWallet, navigateTo, pollBalance, walletBalance } from "../support/wallet"
+import {
+  depositIntoWallet,
+  dismissWithdrawDisclaimer,
+  navigateTo,
+  pollBalance,
+  walletBalance,
+} from "../support/wallet"
 
 /**
  * L2→L1 the whole way: a deposited balance is burned to an L1 address over the sponsored rail, and
@@ -43,6 +49,7 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
   const l1Before = await erc20Balance(L1_RECIPIENT)
 
   await navigateTo(page, "Withdraw")
+  await dismissWithdrawDisclaimer(page)
   await page.getByPlaceholder("e.g. Rainbow").fill("E2E wallet")
   await page.getByPlaceholder("Enter or paste address").fill(L1_RECIPIENT)
   // Continue stays disabled until the recipient both parses and clears screening.
@@ -52,7 +59,7 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
 
   // Amount sheet: the typed figure is what lands, and the processor tip is charged on top.
   await page.getByPlaceholder(/^Minimum/).fill(WITHDRAW_AMOUNT)
-  await page.getByRole("button", { name: "Withdraw money" }).click()
+  await page.getByRole("button", { name: "Withdraw funds" }).click()
   await expect(page.getByText("To", { exact: true })).toBeVisible()
   const confirm = page.getByRole("button", { name: "Confirm withdrawal" })
   await expect(confirm).toBeEnabled({ timeout: 120_000 })

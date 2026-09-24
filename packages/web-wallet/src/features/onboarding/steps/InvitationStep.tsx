@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react"
 import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { normalizeTag } from "@obsidion/front-core"
-import { useNameAvailability } from "../nameAvailability"
+import { nameIsUnavailable, useNameAvailability } from "../nameAvailability"
 import { TagAvailabilityNotes, type InviteNotice } from "./TagAvailabilityNotes"
 
 export type { InviteNotice } from "./TagAvailabilityNotes"
@@ -20,6 +20,7 @@ export function InvitationStep({
   notice,
   header,
   checkAvailability = false,
+  allowBlocked = false,
   resuming = false,
   onUnlock,
   onLogIn,
@@ -33,6 +34,8 @@ export function InvitationStep({
   header?: ReactNode
   /** Probe account-service for the typed tag. Off where the step renders as inert chrome. */
   checkAvailability?: boolean
+  /** A route grant may pass the blocklist; it never bypasses a live reservation. */
+  allowBlocked?: boolean
   /**
    * The user is picking a signup back up rather than starting one, so an existing reservation is
    * no longer a reason to stop them: it may well be their own, and only the claim server can say.
@@ -47,10 +50,10 @@ export function InvitationStep({
   const [typed, setTyped] = useState(normalizeTag(initialHandle ?? "") ?? "")
   const valid = normalizeTag(typed) !== null
   const { status: availability, checking } = useNameAvailability(typed, checkAvailability)
-  // The probe answers anonymously: it knows a name is held, never by whom. Resuming, that is not
-  // enough to refuse — a blocked name is, because no key can take it.
-  const taken = availability === "blocked" || (availability === "reserved" && !resuming)
-  const submittable = valid && !taken
+  // The probe knows a name is held, never by whom. A resume may continue through its own hold;
+  // only a route grant may continue through the blocklist.
+  const taken = nameIsUnavailable(availability, { resuming, allowBlocked })
+  const submittable = valid && !taken && !checking
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
     if (submittable && !busy) onUnlock(typed)
@@ -62,6 +65,7 @@ export function InvitationStep({
       availability={availability}
       checking={false}
       resuming={resuming}
+      allowBlocked={allowBlocked}
       notice={notice}
       onLogIn={onLogIn}
     />
