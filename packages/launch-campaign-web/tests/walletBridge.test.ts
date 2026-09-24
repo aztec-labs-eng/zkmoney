@@ -246,6 +246,7 @@ describe("openWalletHandoff", () => {
       credentialId: identity.passkey.credentialId,
       pubkeyHex: identity.passkey.pubkeyHex,
       candidates: identity.candidates,
+      slot: identity.slot,
     })
     expect(message.nonce).toMatch(/^[A-Za-z0-9_-]{1,64}$/)
   })
@@ -260,7 +261,17 @@ describe("openWalletHandoff", () => {
 
     expect(validateBridgeMessage(message, { rpId: "localhost" })).toMatchObject({ ok: true })
     expect(Object.keys(message).sort()).toEqual(
-      ["candidates", "credentialId", "derivedAt", "nonce", "pubkeyHex", "rpId", "type", "v"].sort(),
+      [
+        "candidates",
+        "credentialId",
+        "derivedAt",
+        "nonce",
+        "pubkeyHex",
+        "rpId",
+        "slot",
+        "type",
+        "v",
+      ].sort(),
     )
     expect(Object.keys(message.candidates as object).sort()).toEqual(["first", "second"])
   })
@@ -286,6 +297,7 @@ describe("openWalletHandoff", () => {
         "nonce",
         "pubkeyHex",
         "rpId",
+        "slot",
         "transports",
         "type",
         "v",
