@@ -139,6 +139,12 @@ vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
   getConfig: () => h.config,
 }))
+// Availability has its own suite. Pending-registration walks start with a claimable tag, so keep
+// their tag step independent of the probe's debounce and network response.
+vi.mock("../src/features/onboarding/nameAvailability", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/onboarding/nameAvailability")>()),
+  useNameAvailability: () => ({ status: "available" as const, checking: false }),
+}))
 vi.mock("../src/platform/auth/WebPasskeyIdentityMap", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/platform/auth/WebPasskeyIdentityMap")>()),
   hasMskRootBreadcrumb: () => h.hasRootBreadcrumb,

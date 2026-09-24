@@ -37,6 +37,7 @@ export type ReservationOutcome =
   | { kind: "blocked" }
   | { kind: "held-by-other" }
 export type AvailabilityStatus = "available" | "reserved" | "blocked"
+export type AvailabilityResult = { status: AvailabilityStatus; blocked: boolean }
 export type TermsSchedule = { fee: bigint; minDeposit: bigint }
 /** `ticket` marks a reduced grant a golden ticket bought; an earned grant leaves it unset. */
 export type TermsGrant = {
@@ -189,13 +190,6 @@ export class PgNamePolicyStore {
     return held ? { kind: "ok", deadline: BigInt(held.deadline) } : { kind: "held-by-other" }
   }
 
-  /**
-   * Read-only sibling of checkAndReserve for the unauthenticated availability probe
-   * (GET /domain/available): the SAME blocklist + live-reservation reads, but no upsert and no
-   * key_id — it answers only the global "is this name taken by anyone right now". A reservation
-   * counts only while its deadline (chain time) is still ahead of nowSeconds; a lapsed row reads
-   * `available`, exactly as checkAndReserve would let it be re-taken.
-   */
   /** Records that `keyId`'s claim of the name it holds was signed; the first stamp stands. */
   async markIssued(nameHash: Hex, keyId: string): Promise<void> {
     await this.pool.query(
@@ -219,17 +213,26 @@ export class PgNamePolicyStore {
     }))
   }
 
-  async checkAvailability(nameHash: Hex, nowSeconds: number): Promise<AvailabilityStatus> {
-    const blocked = await this.pool.query(`SELECT 1 FROM name_blocklist WHERE name_hash = $1`, [
-      hexToBuf(nameHash),
-    ])
-    if (blocked.rows.length > 0) return "blocked"
-
+  /**
+   * Read-only sibling of checkAndReserve for the unauthenticated availability probe
+   * (GET /domain/available): returns both blocklist and live-reservation state without an upsert or
+   * key_id. A reservation counts only while its deadline (chain time) is still ahead of nowSeconds.
+   */
+  async checkAvailability(nameHash: Hex, nowSeconds: number): Promise<AvailabilityResult> {
+    // Reservation remains the primary status for grant links. Report the blocklist separately so
+    // an ungranted resume cannot mistake a blocked, reserved name for one it may reclaim.
     const reserved = await this.pool.query(
       `SELECT 1 FROM name_reservations WHERE name_hash = $1 AND deadline >= $2`,
       [hexToBuf(nameHash), nowSeconds],
     )
-    return reserved.rows.length > 0 ? "reserved" : "available"
+    const blocked = await this.pool.query(`SELECT 1 FROM name_blocklist WHERE name_hash = $1`, [
+      hexToBuf(nameHash),
+    ])
+    const isBlocked = blocked.rows.length > 0
+    return {
+      status: reserved.rows.length > 0 ? "reserved" : isBlocked ? "blocked" : "available",
+      blocked: isBlocked,
+    }
   }
 
   /** Binds an unused grant to `usedBy`; later presentations by that same identity remain valid.
