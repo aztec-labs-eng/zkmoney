@@ -8,6 +8,9 @@
 
 set -e
 
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=lib.sh
+. "$HERE/lib.sh"
 BACKEND_DIR="$(cd "$(dirname "$0")/../../packages/backend" && pwd)"
 REPO_ROOT="$(cd "$BACKEND_DIR/../.." && pwd)"
 NETWORK="sandbox"
@@ -376,6 +379,10 @@ fi
 # 6. Oxide relayer — broadcast L1 operations (withdrawal completion, swap-on-withdraw escrow
 # deploys). Withdrawal completion needs the registered enclave. The resolver service sweeps deposits.
 RELAYER_MODES="l1-operations"
+stop_services() {
+  kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE $PID_RELAYER 2>/dev/null || true
+}
+
 # Pin the deposit poll rather than inheriting the upstream default: the e2e sizes its sweep waits
 # against this number, and a wait tuned to a value nobody set silently changes on a vendor bump.
 (
@@ -397,9 +404,38 @@ RELAYER_BIN="$BACKEND_DIR/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/
 echo "Oxide relayer starting in the background..."
 for _ in $(seq 1 6); do
   pgrep -f "$RELAYER_BIN" > /dev/null 2>&1 && break
-  kill -0 "$PID_RELAYER" 2>/dev/null || { echo "oxide-relayer runner exited during startup" >&2; exit 1; }
+  kill -0 "$PID_RELAYER" 2>/dev/null || {
+    echo "oxide-relayer runner exited during startup" >&2
+    stop_services
+    exit 1
+  }
   sleep 5
 done
+
+# run.sh builds the resolver runtime before the process exists, so a refused connection means
+# "still building" or "died" and only the pid separates them. sandbox-up.sh derives this deadline
+# from its own, so this wait always expires first.
+RESOLVER_READY_SECS="${RESOLVER_READY_SECS:-420}"
+# A caller that shrinks the outer budget below the 60s sandbox-up.sh subtracts would hand us a
+# useless deadline. Take the floor instead of failing a bring-up over it.
+[ "$RESOLVER_READY_SECS" -ge 60 ] 2>/dev/null || RESOLVER_READY_SECS=60
+echo "Waiting for the resolver on $RESOLVER_PORT (up to ${RESOLVER_READY_SECS}s)..."
+RESOLVER_WAIT=0
+wait_until_pid "$PID_RESOLVER" "$RESOLVER_READY_SECS" \
+  curl -sf -m 3 "http://localhost:$RESOLVER_PORT/health" || RESOLVER_WAIT=$?
+case $RESOLVER_WAIT in
+  0) ;;
+  2)
+    echo "resolver-service exited during startup" >&2
+    stop_services
+    exit 1
+    ;;
+  *)
+    echo "resolver-service did not answer $RESOLVER_PORT within ${RESOLVER_READY_SECS}s" >&2
+    stop_services
+    exit 1
+    ;;
+esac
 
 echo ""
 echo "All services started ($NETWORK)"
@@ -413,10 +449,11 @@ echo "  Oxide Relayer     PID: $PID_RELAYER"
 echo ""
 echo "Press Ctrl+C to stop all services"
 
-trap "echo 'Stopping...'; kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE $PID_RELAYER 2>/dev/null; exit" SIGINT SIGTERM
+trap "echo 'Stopping...'; stop_services; exit" SIGINT SIGTERM
 
-# Steady state: every service is started and no start-up path above can still tear them down. A
-# supervising sandbox-up.sh waits on this before it trusts the ports.
+# Steady state: every service is started, the resolver answered /health once, and no start-up path
+# above can still tear them down. A supervising sandbox-up.sh waits on this before it trusts the
+# ports.
 if [ -n "${LAUNCHER_READY_FILE:-}" ]; then
   : > "$LAUNCHER_READY_FILE"
 fi

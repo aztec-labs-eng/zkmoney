@@ -391,6 +391,11 @@ fi
 
 # ── 5. Backend services ─────────────────────────────────────────────────────
 LAUNCHER_READY_FILE="$LOG_DIR/launcher-ready"
+# This side owns the bring-up budget: the launcher's own resolver deadline is derived from it, so
+# the inner wait always expires first and reports which service is late. The budget covers a cold
+# resolver runtime build, measured just under 4 minutes on a CI runner. A service that dies is
+# caught by its pid in seconds, so this number only has to be too large to hit by accident.
+LAUNCHER_READY_SECS="${LAUNCHER_READY_SECS:-480}"
 LAUNCHER_PID=""
 if wait_http http://localhost:8083/health 1 && wait_http http://localhost:5060/health 2; then
   say "backend services already up"
@@ -398,26 +403,23 @@ else
   wait "$DATASTORES_PID" 2>/dev/null || true
   say "starting backend services launcher (${SERVER_ARGS[*]})"
   rm -f "$LAUNCHER_READY_FILE"
-  LAUNCHER_READY_FILE="$LAUNCHER_READY_FILE" nohup "$HERE/start-servers-sandbox.sh" "${SERVER_ARGS[@]}" > "$LOG_DIR/servers.log" 2>&1 &
+  LAUNCHER_READY_FILE="$LAUNCHER_READY_FILE" RESOLVER_READY_SECS="$((LAUNCHER_READY_SECS - 60))" \
+    nohup "$HERE/start-servers-sandbox.sh" "${SERVER_ARGS[@]}" > "$LOG_DIR/servers.log" 2>&1 &
   LAUNCHER_PID=$!
   # The launcher exits on a failed precondition — account-service's postgres never accepting a
   # connection, say — minutes before either port would bind. Give up the moment it dies rather
   # than spending the whole budget and then blaming whichever service was waited on first.
   wait_launcher_http() {
-    local url="$1" tries="$2"
-    for _ in $(seq 1 "$tries"); do
-      curl -sf -m 3 "$url" >/dev/null 2>&1 && return 0
-      if ! kill -0 "$LAUNCHER_PID" 2>/dev/null; then
-        echo "services launcher exited early — its last output:"
-        tail -20 "$LOG_DIR/servers.log"
-        return 1
-      fi
-      sleep 2
-    done
-    return 1
+    local url="$1" secs="$2" rc=0
+    wait_until_pid "$LAUNCHER_PID" "$secs" curl -sf -m 3 "$url" || rc=$?
+    if [ "$rc" = "2" ]; then
+      echo "services launcher exited early — its last output:"
+      tail -20 "$LOG_DIR/servers.log"
+    fi
+    return "$rc"
   }
-  wait_launcher_http http://localhost:8083/health 120 || { echo "config-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
-  wait_launcher_http http://localhost:5060/health 60 || { echo "account-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
+  wait_launcher_http http://localhost:8083/health 240 || { echo "config-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
+  wait_launcher_http http://localhost:5060/health 120 || { echo "account-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
   # The relayer needs no user before a deposit is funded, and the specs spend their first minute
   # building the app and booting PXE — so its startup overlaps that instead of preceding it. The
   # sweeper is still a hard requirement: e2e/support/global-setup.ts blocks on it before any spec
@@ -492,20 +494,14 @@ echo ""
 # before it reaches steady state reports ports that are killed seconds later.
 if [ -n "$LAUNCHER_PID" ]; then
   say "waiting for the services launcher to reach steady state"
-  for _ in $(seq 1 150); do
-    [ -f "$LAUNCHER_READY_FILE" ] && break
-    kill -0 "$LAUNCHER_PID" 2>/dev/null || break
-    sleep 2
-  done
-  [ -f "$LAUNCHER_READY_FILE" ] || { echo "services launcher exited before steady state (see $LOG_DIR/servers.log)"; exit 1; }
+  LAUNCHER_RC=0
+  wait_until_pid "$LAUNCHER_PID" "$LAUNCHER_READY_SECS" test -f "$LAUNCHER_READY_FILE" || LAUNCHER_RC=$?
+  case "$LAUNCHER_RC" in
+    0) ;;
+    2) echo "services launcher exited before steady state (see $LOG_DIR/servers.log)"; exit 1 ;;
+    *) echo "services launcher did not reach steady state within ${LAUNCHER_READY_SECS}s (see $LOG_DIR/servers.log)"; exit 1 ;;
+  esac
 fi
-
-# resolver-service compiles its runtime on first launch, so give it a bounded wait rather than an
-# exemption below — a resolver that is merely slow and one that died both read as "000" otherwise.
-# The budget covers a cold build: yarn install plus native bcrypto/lmdb/secp256k1 measured just
-# under 4 minutes on a CI runner, against which 60s reported a healthy service as dead. A warm
-# runtime answers in seconds and never spends this.
-wait_http http://localhost:5070/health "${RESOLVER_BOOT_SECS:-420}" >/dev/null 2>&1 || true
 
 # The delete has had the whole bring-up to run; collect it before the e2e fills the disk it
 # frees, so a failure is reported here and `df` shows what the run actually starts from.
