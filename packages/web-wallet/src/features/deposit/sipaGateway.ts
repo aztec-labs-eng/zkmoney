@@ -24,6 +24,7 @@ import { getWebBroadcasterArtifact, getWebOxideToken } from "../../config/classA
 import { NO_FROM } from "@aztec/aztec.js/account"
 import type { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { TxHash } from "@aztec/stdlib/tx"
 import {
   encodeFunctionData,
   erc20Abi,
@@ -67,9 +68,11 @@ import {
   depositSipaImplementation,
   deriveStealthKey,
   deriveBootstrapKey,
+  isFailedSubmission,
   setupSipaDiscovery,
   syncSipaDeposits,
   SIPADepositStore,
+  trackSubmission,
   upsertDepositL1WalletContact,
   WalletSyncCoordinator,
   type SIPADepositRecord,
@@ -124,11 +127,28 @@ export interface DepositAddress {
   /** The wallet's name, e.g. "alice.sandbox.oxide" — display only; nothing derives from it. */
   name: string
   /**
-   * Settles when the L2 broadcast that makes this address sweepable has landed. Absent once the
-   * address is known published. Funds sent before it settles are not lost — they sit at the
-   * counterfactual address until the relayer is told about it — but they are not swept either.
+   * Proves and sends the L2 broadcast that makes this address sweepable; settles once it landed.
+   * Absent when the address is known published. Runs once: later calls share the first run. Funds
+   * sent before it settles are not lost — they sit at the counterfactual address until the relayer
+   * is told about it — but they are not swept either.
    */
-  published?: Promise<void>
+  publish?: (opts?: SipaPublishOptions) => Promise<void>
+}
+
+interface PublishRun extends SipaPublishOptions {
+  onStage?: (stage: DepositStage) => void
+  /** A sponsor context the refill already built. */
+  sponsor?: ClaimSponsorContext
+}
+
+export interface SipaPublishOptions {
+  /** The user operation the caller runs this proof as. */
+  operationId?: string
+  /**
+   * Stamp the broadcast's hash on the cached address at submit, so a reload skips a second
+   * broadcast and the operation counts as sent. Leave unset while the caller has more to write.
+   */
+  saveHash?: boolean
 }
 
 /**
@@ -140,6 +160,8 @@ interface CachedSipa {
   day: number
   nonce: number
   published: boolean
+  /** The broadcast reached the node under this hash; the chain decides whether it landed. */
+  broadcastTxHash?: string
 }
 
 // Every field is checked `nonce` is what regenerates the
@@ -168,6 +190,83 @@ export function readCachedSipa(key: string): CachedSipa | null {
   } catch {
     return null
   }
+}
+
+function isPublished(cacheKey: string, entry: CachedSipa): boolean {
+  const current = readCachedSipa(cacheKey)
+  return !!current?.published && current.day === entry.day && current.nonce === entry.nonce
+}
+
+/**
+ * Only stamp the entry this publish actually broadcast. A slower publish finishing after a newer
+ * derivation replaced it would otherwise mark the NEW address published without ever having told
+ * the relayer about it.
+ */
+function markPublished(cacheKey: string, entry: CachedSipa): void {
+  const current = readCachedSipa(cacheKey)
+  if (current?.day === entry.day && current?.nonce === entry.nonce) {
+    writeCachedSipa(cacheKey, { ...entry, published: true, broadcastTxHash: undefined })
+  }
+}
+
+/** Where a broadcast already sent stands. Only `dropped` calls for a second one. */
+export type BroadcastState = "included" | "pending" | "dropped"
+
+/** An unreachable node reads as `pending`: nothing is repeated, and nothing is marked, on a guess. */
+export async function broadcastState(
+  wallet: Pick<ObsidionWallet, "node">,
+  txHash: string,
+): Promise<BroadcastState> {
+  try {
+    const receipt = await wallet.node.getTxReceipt(TxHash.fromString(txHash))
+    if (isFailedSubmission(receipt)) return "dropped"
+    return receipt.blockNumber !== undefined ? "included" : "pending"
+  } catch {
+    return "pending"
+  }
+}
+
+interface BroadcastWait {
+  intervalMs: number
+  timeoutMs: number
+  sleep?: (ms: number) => Promise<void>
+}
+
+/** How long a `publish` waits on a broadcast an earlier page sent before giving up. */
+const BROADCAST_WAIT: BroadcastWait = { intervalMs: 5_000, timeoutMs: 5 * 60_000 }
+
+/**
+ * An address's `publish`, run once however often it is called. One another view has published
+ * since sends nothing. One whose earlier broadcast is `pending` waits for the chain: included, it
+ * is marked published; dropped, it is sent again.
+ */
+export function makePublish(deps: {
+  published: () => boolean
+  send: (opts?: SipaPublishOptions) => Promise<void>
+  pending?: { state: () => Promise<BroadcastState>; markPublished: () => void }
+  wait?: BroadcastWait
+}): (opts?: SipaPublishOptions) => Promise<void> {
+  let run: Promise<void> | undefined
+  const { intervalMs, timeoutMs, sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)) } =
+    deps.wait ?? BROADCAST_WAIT
+  const awaitPending = async (
+    pending: NonNullable<typeof deps.pending>,
+    opts?: SipaPublishOptions,
+  ) => {
+    for (let waited = 0; ; waited += intervalMs) {
+      const state = await pending.state()
+      if (state === "included") return pending.markPublished()
+      if (state === "dropped") return deps.send(opts)
+      if (waited >= timeoutMs) throw new Error("The address is still being published. Try again.")
+      await sleep(intervalMs)
+    }
+  }
+  const once = async (opts?: SipaPublishOptions) => {
+    if (deps.published()) return
+    if (deps.pending) return awaitPending(deps.pending, opts)
+    return deps.send(opts)
+  }
+  return (opts) => (run ??= once(opts))
 }
 
 export function writeCachedSipa(key: string, entry: CachedSipa): void {
@@ -287,7 +386,8 @@ export interface SipaDepositGateway {
    * A single-use deposit address for THIS wallet. Pops a pooled pre-broadcast entry when one is
    * ready (no proof). An empty pool derives and publishes — that path needs an unlocked session
    * and costs a proof plus one sponsored-broadcast slot. `fresh` skips finishing an unpublished
-   * slot and still prefers the pool. Callers resolve once per view rather than per render.
+   * slot and still prefers the pool. Callers resolve once per view rather than per render. A
+   * proof runs only when the caller calls `publish`, inside its own operation.
    */
   depositAddress(
     wallet: ObsidionWallet,
@@ -582,12 +682,37 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const cacheKey = this.addressCacheKey(tuple, tag)
     const cached = readCachedSipa(cacheKey)
 
+    // The sync loop tops the pool up; a refill started here would only meet the caller's gate.
+    const publisher = (entry: CachedSipa, pendingHash?: string) =>
+      makePublish({
+        published: () => isPublished(cacheKey, entry),
+        send: (publishOpts) =>
+          this.publish(wallet, contractService, tuple, entry, cacheKey, {
+            ...publishOpts,
+            onStage: opts?.onStage,
+          }),
+        pending: pendingHash
+          ? {
+              state: () => broadcastState(wallet, pendingHash),
+              markPublished: () => markPublished(cacheKey, entry),
+            }
+          : undefined,
+      })
+
     const result = await (async (): Promise<DepositAddress> => {
       if (cached && decideSipaCache(cached, opts?.fresh ?? false) === "republish") {
+        // A broadcast an earlier page sent needs no second one unless the chain turned it down.
+        // Included, it is published; still pending, `publish` waits for the chain to decide.
+        const sent = cached.broadcastTxHash
+        const state = sent ? await broadcastState(wallet, sent) : "dropped"
+        if (state === "included") {
+          markPublished(cacheKey, cached)
+          return { address: cached.address, name }
+        }
         return {
           address: cached.address,
           name,
-          published: this.publish(wallet, contractService, tuple, cached, cacheKey, opts?.onStage),
+          publish: publisher(cached, state === "pending" ? sent : undefined),
         }
       }
 
@@ -618,17 +743,10 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       // The address is fully determined by the derivation — the proof and broadcast only tell the
       // relayer it exists — so hand it back now and publish behind it. Funds sent before that
       // lands sit at the counterfactual address (not lost) but are not swept until the relayer is
-      // told. Callers that show or fund the address wait on `published`.
-      return {
-        address,
-        name,
-        published: this.publish(wallet, contractService, tuple, entry, cacheKey, opts?.onStage),
-      }
+      // told. Callers that show or fund the address publish it first.
+      return { address, name, publish: publisher(entry) }
     })()
 
-    // Top the pool back up behind the answer. When this call started its own publish, the refill
-    // defers to it (one proof at a time) and the sync loop retries later.
-    void this.refillPool(wallet, contractService, tuple, cacheKey)
     return result
   }
 
@@ -716,7 +834,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         // Same synchronous block as the publish below — a user flow starting during the derive
         // above bails here, before a proof is committed to.
         if (userFlowActive()) return
-        await this.publish(wallet, contractService, tuple, entry, cacheKey, undefined, sponsor)
+        await this.publish(wallet, contractService, tuple, entry, cacheKey, { sponsor })
         appendToSipaPool(cacheKey, { ...entry, published: true })
       }
     } catch (err) {
@@ -834,17 +952,17 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     tuple: OxideEnvTuple,
     entry: CachedSipa,
     cacheKey: string,
-    onStage?: (stage: DepositStage) => void,
-    sponsor?: ClaimSponsorContext,
+    opts: PublishRun = {},
   ): Promise<void> {
     const key = publishKey(cacheKey, entry)
     const inflight = this.publishing.get(key)
     if (inflight) return inflight
     // Every publish — user-facing or refill — registers as a background proof so a send/withdraw
-    // starting mid-broadcast waits it out instead of dying on the proving single-flight.
+    // starting mid-broadcast waits it out instead of dying on the proving single-flight. So it must
+    // never enter `runOperation` itself: that gate would wait on this very proof.
     const run = trackBackgroundProve(() =>
-      this.runPublish(wallet, contractService, tuple, entry, cacheKey, onStage, sponsor).finally(
-        () => this.publishing.delete(key),
+      this.runPublish(wallet, contractService, tuple, entry, cacheKey, opts).finally(() =>
+        this.publishing.delete(key),
       ),
     )
     this.publishing.set(key, run)
@@ -857,19 +975,27 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     tuple: OxideEnvTuple,
     entry: CachedSipa,
     cacheKey: string,
-    onStage?: (stage: DepositStage) => void,
-    sponsor?: ClaimSponsorContext,
+    opts: PublishRun,
   ): Promise<void> {
     const keys = await this.unlockedKeys(wallet)
     if (!keys) throw new Error("no account for this session — enter with your passkey first")
-    await this.broadcastSipa(wallet, contractService, tuple, keys, entry, onStage, sponsor)
-    // Only stamp the entry this publish actually broadcast. A slower publish finishing after a
-    // newer derivation replaced it would otherwise mark the NEW address published without ever
-    // having told the relayer about it.
-    const current = readCachedSipa(cacheKey)
-    if (current?.day === entry.day && current?.nonce === entry.nonce) {
-      writeCachedSipa(cacheKey, { ...entry, published: true })
+    const { operationId } = opts
+    const submission =
+      operationId && opts.saveHash
+        ? trackSubmission(operationId, (txHash) =>
+            writeCachedSipa(cacheKey, { ...entry, broadcastTxHash: txHash }),
+          )
+        : undefined
+    try {
+      await this.broadcastSipa(wallet, contractService, tuple, keys, entry, {
+        onStage: opts.onStage,
+        sponsor: opts.sponsor,
+        operationId,
+      })
+    } finally {
+      await submission?.stop()
     }
+    markPublished(cacheKey, entry)
   }
 
   /**
@@ -884,9 +1010,13 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     tuple: OxideEnvTuple,
     keys: { account: ObsidionAccount; msk: Fr },
     entry: CachedSipa,
-    onStage?: (stage: DepositStage) => void,
-    prebuiltSponsor?: ClaimSponsorContext,
+    opts: {
+      onStage?: (stage: DepositStage) => void
+      sponsor?: ClaimSponsorContext
+      operationId?: string
+    } = {},
   ): Promise<void> {
+    const { onStage, sponsor: prebuiltSponsor, operationId } = opts
     const { day } = entry
     const { address, resolution, user, intent, sipaArgs } = await this.deriveSipa(
       wallet,
@@ -965,6 +1095,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       sendMessagesAs: user,
       additionalScopes: [user],
       fee: claimFpcSponsoredFee(policy, common.innerCalls),
+      operationId,
     })
     if (subscribe) noteSubscribed(keys.account, fpcAddress, railId)
     maybeRefuelFpc({ wallet, contractService, fpc: { address: fpcAddress, artifact: fpcArtifact } })
@@ -993,7 +1124,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const onStage = params.onStage ?? (() => {})
     // Funds the address the caller is already showing. Deriving one here would send to an address
     // the user never saw — and, since each derivation is single-use, burn a second proof.
-    const { address, name, published } = params.target
+    const { address, name, publish } = params.target
     const [meta, tuple] = await Promise.all([this.tokenMeta(), getOxideTuple(this.config)])
     const token = params.token?.address ?? (requireTupleField(tuple, "token") as Address)
     const decimals = params.token?.decimals ?? meta.decimals
@@ -1018,9 +1149,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     }
 
     // Unlike a displayed address — which is safe to hand out early, since an unswept SIPA just
-    // waits — this path is about to MOVE money, so it waits for the broadcast to land rather than
-    // funding an address the relayer might never hear about.
-    if (published) await published
+    // waits — this path is about to MOVE money, so it funds only an address whose broadcast landed.
+    if (publish) throw new Error("Publish this deposit address before funding it")
 
     // Desktop launcher: no injected wallet exists in the dedicated Chrome profile, so the prepared
     // transfer is handed to a helper page in the user's DEFAULT browser (where their wallet lives)

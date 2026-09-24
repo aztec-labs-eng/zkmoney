@@ -81,6 +81,7 @@ const { claimSponsoredLink, RegistrationFundingError } = await import(
   "../src/features/paylink/sponsoredPaylink"
 )
 const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
+const { getOperationStore } = await import("../src/features/operations/operations")
 
 const account = `0x${"aa".repeat(20)}`
 const l2Address = `0x${"bb".repeat(32)}` as const
@@ -248,10 +249,41 @@ describe("a registration-funding claim's burn record", () => {
       throw new Error("Receipt timed out")
     })
     h.getTxReceipt.mockRejectedValue(new Error("node away"))
-    expect(await fund()).toBe(HASH)
+    await expect(fund()).rejects.toMatchObject({ name: "TxInFlightError", txHash: HASH })
     expect(withdrawals()[0]).toMatchObject({ phase: "submitting", l2TxHash: HASH })
     expect(withdrawals()[0]?.error).toBeUndefined()
     expect(h.watch).toHaveBeenCalled()
+    // Both stamps saved, so the claim's operation is left to the chain.
+    expect(getOperationStore().get(sdkOptions().operationId)).toMatchObject({
+      state: "sent",
+      txHash: HASH,
+    })
+  })
+
+  it("keeps the claim tab-bound when the burn's hash stamp did not persist", async () => {
+    const setItem = Storage.prototype.setItem
+    const failing = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      if (key.includes("@obsidion/withdrawals/records") && value.includes(HASH)) {
+        throw new Error("quota")
+      }
+      return setItem.call(this, key, value)
+    })
+    h.claimSdk.mockImplementation(async (_params, _sponsor, options) => {
+      const { operationId } = options as { operationId: string }
+      provingProgress.emitStageStart(ProvingStage.Mining, operationId, HASH)
+      await new Promise((r) => setTimeout(r, 0))
+      expect(getOperationStore().get(operationId)?.state).toBe("local")
+      return HASH
+    })
+    try {
+      expect(await fund()).toBe(HASH)
+    } finally {
+      failing.mockRestore()
+    }
   })
 
   it("fails the record when the node reports the broadcast dropped", async () => {

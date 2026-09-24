@@ -106,6 +106,7 @@ const { cashOutLink, cashOutNet, linkVoucherUses } = await import(
   "../src/features/paylink/paylinkExit"
 )
 const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
+const { getOperationStore } = await import("../src/features/operations/operations")
 
 const deps = (compliant = true) =>
   ({
@@ -254,8 +255,14 @@ describe("cashOutLink", () => {
     const mark = vi
       .spyOn(store, "markMined")
       .mockRejectedValueOnce(new Error("Storage unavailable"))
-    await expect(cashOutLink(deps(), "fragment", RECIPIENT)).rejects.toThrow("Storage unavailable")
+    const record = await cashOutLink(deps(), "fragment", RECIPIENT)
+    expect(record.phase).toBe("submitting")
     expect(store.list()[0]!.phase).toBe("submitting")
+    // Left to the chain under the mined hash.
+    expect(getOperationStore().get(record.operationId!)).toMatchObject({
+      state: "sent",
+      txHash: L2_TX,
+    })
     mark.mockRestore()
   })
 
@@ -268,6 +275,9 @@ describe("cashOutLink", () => {
     expect(record.phase).toBe("submitting")
     expect(record.l2TxHash).toBe(L2_TX)
     expect(record.error).toBeUndefined()
+    const op = getOperationStore().get(record.operationId!)
+    expect(op).toMatchObject({ state: "sent", txHash: L2_TX, flow: "paylink-claim-l1" })
+    expect(getOperationStore().isLive(record.operationId!)).toBe(false)
   })
 
   it("makes a rejected broadcast retryable instead of returning a pending withdrawal", async () => {

@@ -36,6 +36,8 @@ import { useTagPresentationPending } from "../onboarding/webRegistration"
 import { useAwaitingDepositRecord } from "../onboarding/RegistrationDepositPrompt"
 import { openActivationPrompt } from "../onboarding/activationPrompt"
 import { createAndStoreRequestLink } from "./requestLinkCreation"
+import { runUserFlow, useUserFlowActive } from "../provingGate"
+import { runOperation } from "../operations/operations"
 
 const MS_PER_DAY = 86_400_000
 
@@ -60,6 +62,7 @@ export function NewRequestLinkScreen() {
   const [note, setNote] = useState("")
   const [expirationDays, setExpirationDays] = useState("7")
   const [busy, setBusy] = useState(false)
+  const otherFlow = useUserFlowActive() && !busy
   const [stage, setStage] = useState<DepositStage>()
   const [error, setError] = useState<string>()
   const [result, setResult] = useState<MintedRequestLink>()
@@ -103,19 +106,31 @@ export function NewRequestLinkScreen() {
 
   const create = async () => {
     // Enter in the amount field can fire this while a mint is already deriving a SIPA.
-    if (!deps || !validDays || busy) return
+    if (!deps || !validDays || busy || otherFlow) return
     setBusy(true)
     setStage(undefined)
     setError(undefined)
     try {
       const token = await deps.tokenService.fetchTokenInformation()
-      const { address, published } = await getSipaDepositGateway().depositAddress(
-        deps.obsidionWallet,
-        deps.contractService,
-        deps.handle,
-        { fresh: true, onStage: setStage },
-      )
-      if (published) await published
+      // The gate covers the derive too, so a refill proof cannot start under it.
+      const { address } = await runUserFlow(async () => {
+        const next = await getSipaDepositGateway().depositAddress(
+          deps.obsidionWallet,
+          deps.contractService,
+          deps.handle,
+          { fresh: true, onStage: setStage },
+        )
+        // The link is written only once the address is live, so the broadcast's hash is not saved
+        // and the operation stays tab-bound until it lands.
+        const { publish } = next
+        if (publish) {
+          const operationId = `request-link_${crypto.randomUUID()}`
+          await runOperation({ operationId, flow: "request-link", summary: "Request link" }, () =>
+            publish({ operationId }),
+          )
+        }
+        return next
+      })
       const minted = await createAndStoreRequestLink(
         {
           requestId: Fr.random().toString(),
@@ -158,6 +173,8 @@ export function NewRequestLinkScreen() {
     ? "Activate account"
     : claiming
       ? "Tag still registering…"
+    : otherFlow
+      ? "Another transaction in progress…"
     : busy
       ? (STAGE_LABEL[stage ?? "resolving"] ?? "Creating request link")
       : ready
@@ -258,7 +275,9 @@ export function NewRequestLinkScreen() {
               title={createTitle}
               isLoading={busy}
               isDisabled={
-                awaitingActivation || showRetry ? false : !ready || !validAmount || !validDays
+                awaitingActivation || showRetry
+                  ? false
+                  : !ready || !validAmount || !validDays || otherFlow
               }
               onClick={() =>
                 awaitingActivation

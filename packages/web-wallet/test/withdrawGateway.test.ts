@@ -8,6 +8,7 @@ import { getAddress, parseUnits, type Address, type Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { ScannedWithdrawEvent } from "@obsidion/sdk"
 import { deriveBootstrapKey, deriveSwapEscrowRecoverySalt } from "@obsidion/front-core"
+import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 // What the stubbed portal reads back as FPC_FUNDING_CUT — every route records it.
@@ -78,6 +79,8 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 const { getWithdrawalStore, planSwapLeg, rescanWithdrawals, submitSponsoredWithdrawal } =
   await import("../src/features/withdraw/withdrawGateway")
 
+const { getOperationStore } = await import("../src/features/operations/operations")
+
 const deps = () =>
   ({
     wallet: { node: { getContract: async () => ({}) }, pxe: {} },
@@ -133,6 +136,49 @@ describe("submitSponsoredWithdrawal", () => {
     const [record] = getWithdrawalStore().list()
     expect(record?.phase).toBe("failed")
     expect(record?.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
+  })
+
+  it("writes the burn's hash onto the record at submit, so a reload can still track it", async () => {
+    const d = deps()
+    let atSubmit: string | undefined
+    d.tokenService.exitToL1PrivateSponsored = (async (
+      _to: unknown,
+      _amount: unknown,
+      _sponsor: unknown,
+      opts: { operationId: string },
+    ) => {
+      provingProgress.emitStageStart(ProvingStage.Mining, opts.operationId, L2_TX)
+      await new Promise((r) => setTimeout(r, 0))
+      atSubmit = getWithdrawalStore().list()[0]?.l2TxHash
+      return { txHash: L2_TX, blockNumber: 42, amount: parseUnits("120", 18) }
+    }) as never
+
+    await submitSponsoredWithdrawal(d, RECIPIENT, "120", vi.fn())
+    expect(atSubmit).toBe(L2_TX)
+  })
+
+  it("keeps a burn that reached the node when the call then fails", async () => {
+    const d = deps()
+    ;(d.wallet as unknown as { node: object }).node = {
+      getTxReceipt: vi.fn(async () => ({ status: "pending" })),
+    }
+    d.tokenService.exitToL1PrivateSponsored = (async (
+      _to: unknown,
+      _amount: unknown,
+      _sponsor: unknown,
+      opts: { operationId: string },
+    ) => {
+      provingProgress.emitStageStart(ProvingStage.Mining, opts.operationId, L2_TX)
+      throw new Error("fetch failed")
+    }) as never
+
+    const record = await submitSponsoredWithdrawal(d, RECIPIENT, "120", vi.fn())
+    expect(record).toMatchObject({ phase: "submitting", l2TxHash: L2_TX })
+    expect(getWithdrawalStore().get(record.localId)?.error).toBeUndefined()
+    // Left to the chain: the operation is sent, and no flow owns it any more.
+    const ops = getOperationStore()
+    expect(ops.get(record.operationId!)).toMatchObject({ state: "sent", txHash: L2_TX })
+    expect(ops.isLive(record.operationId!)).toBe(false)
   })
 
   it("keeps a mined burn at l2_mined when the watcher boot rejects after markMined", async () => {

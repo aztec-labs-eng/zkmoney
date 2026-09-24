@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   account: { obsidionAccount: {} },
   asset: { current: { tokenService: undefined as unknown, loadAssets: async () => {} } },
   contracts: { contractService: {} },
+  losing: undefined as { set(v: boolean): void } | undefined,
 }))
 
 vi.mock("@obsidion/front-core", () => ({
@@ -27,6 +28,15 @@ vi.mock("@obsidion/sdk", () => ({
   PaylinkService: class {},
   IntraRollupMigrationError: class extends Error {},
 }))
+vi.mock("../src/features/operations/operations", async () => {
+  const { useSyncExternalStore } = await import("react")
+  const { createExternalState } = await import("../src/lib/externalState")
+  const losing = createExternalState(false)
+  h.losing = losing
+  return {
+    useLeavingLosesTransaction: () => useSyncExternalStore(losing.subscribe, losing.get),
+  }
+})
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ oxideProfile: { portal: "0x" + "AA".repeat(20) } }),
@@ -228,6 +238,16 @@ describe("MigrationDetectionMount — profile repoint", () => {
     expect(h.live).toHaveBeenCalledTimes(2)
     expect(repointModal()).toBeNull()
     await poll()
+    expect(repointModal()?.textContent).toContain("Reload")
+  })
+
+  it("holds the prompt while its Reload would lose a running proof", async () => {
+    h.live.mockResolvedValue("0x" + "bb".repeat(20))
+    h.losing!.set(true)
+    await render()
+    await poll()
+    expect(repointModal()).toBeNull()
+    await act(async () => h.losing!.set(false))
     expect(repointModal()?.textContent).toContain("Reload")
   })
 

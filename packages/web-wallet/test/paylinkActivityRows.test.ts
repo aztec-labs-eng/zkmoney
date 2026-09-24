@@ -18,11 +18,13 @@ import {
   finishPaylinkRow,
   markCreateRowClaimed,
   markCreateRowRefunded,
+  markCreateRowRefundSubmitted,
   paylinkFailure,
   startPaylinkRow,
   type SponsoredPaylinkDeps,
 } from "../src/features/paylink/sponsoredPaylink"
 import { buildActivityRows, isPendingActivityRow } from "../src/ui/screens/activityView"
+import { PaylinkClaimReconciler } from "@obsidion/front-core"
 
 const TX_HASH = `0x${"ab".repeat(32)}`
 const ACCOUNT = `0x${"22".repeat(32)}`
@@ -330,5 +332,35 @@ describe("paylink activity rows", () => {
     expect(await store.getTransactions()).toMatchObject([
       { txHash: TX_HASH, paylink: "https://x/l#f" },
     ])
+  })
+
+  // The tab closes after the refund reaches the node: no finish, no refunded flag, only the hash.
+  it("a refund submitted before a reload is never read as a recipient's claim", async () => {
+    const { queueId: createId } = await startPaylinkRow(
+      deps,
+      svcStub,
+      "paylink-create",
+      PaylinkActionEnum.PAY,
+      25,
+      { flavor: "direct" },
+    )
+    await finishPaylinkRow(createId, TX_HASH, {
+      payToEmailSecret: SECRET,
+      paylink: "https://x/l#f",
+      fallbackSecret: `0x${"55".repeat(32)}`,
+      fromClaimable: 0,
+      untilClaimable: 1234,
+    })
+    await settle()
+    await markCreateRowRefundSubmitted(SECRET, "direct", ACCOUNT, `0x${"ef".repeat(32)}`)
+
+    const spent = async (rows: PaylinkTransaction[]) => new Map(rows.map((r) => [r.txHash, true]))
+    await new PaylinkClaimReconciler({ checkSpent: spent, storage: store }).reconcile()
+
+    const create = ((await store.getTransactions()) as PaylinkTransaction[]).find(
+      (r) => r.emailPaymentAction === PaylinkActionEnum.PAY,
+    )!
+    expect(create.isClaimed).toBeFalsy()
+    expect(create.refundTxHash).toBe(`0x${"ef".repeat(32)}`)
   })
 })

@@ -93,6 +93,8 @@ import { ActivityScreen } from "./ui/screens/ActivityScreen"
 import { HomeScreen } from "./ui/screens/HomeScreen"
 import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
 import { SettingsScreen } from "./ui/screens/SettingsScreen"
+import { LeaveGuardMount } from "./features/operations/LeaveGuardMount"
+import { OperationsMount } from "./features/operations/OperationsMount"
 
 /**
  * Everything the provider tree needs, created on the App's first render (not
@@ -353,12 +355,14 @@ export function App({ boot }: { boot: WebBootConfig }) {
                 contractServiceOptions={boot.contractServiceOptions}
               >
                 <RegistrationDetectionMount />
+                <LeaveGuardMount />
                 {ProfilePanel && (
                   <Suspense fallback={null}>
                     <ProfilePanel />
                   </Suspense>
                 )}
                 <PxeBootProvider node={services.node}>
+                  <OperationsMount node={services.node} />
                   <BrowserRouter>
                     {/* L1 address screening (withdraw recipient, deposit EOA, registration payer) on every route. */}
                     <ScanNavigationProvider>

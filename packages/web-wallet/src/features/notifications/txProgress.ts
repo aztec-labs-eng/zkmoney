@@ -134,13 +134,13 @@ function track<Stage extends string>(
         severity: "error",
         target: { type: "transfer.pending" },
       }),
+    // Not a live row: nothing in this tab advances it. The transaction's own row settles on chain.
     inFlight: (txHash) =>
       write({
         title: copy.unsettled,
         description: `${summary} · sent, waiting for the network`,
         systemIcon: "clock.arrow.circlepath",
         severity: "info",
-        pending: true,
         target: { type: "transfer.txDetail", txHash },
       }),
     cancel: () => void store.dismiss(id).catch(console.warn),

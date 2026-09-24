@@ -68,23 +68,33 @@ const liveSubmissions = new Set<string>()
 /**
  * {@link trackSubmission} over a withdrawal record: stamps the hash onto the record at the submit
  * boundary, and answers a rejection with the record itself whenever the burn may still land, so a
- * lost connection never fails a withdrawal that is already on chain.
+ * lost connection never fails a withdrawal that is already on chain. The stamp is strict: a hash
+ * that did not persist is never announced. `announce: false` for a record riding another's tx.
  */
 export function trackWithdrawalSubmission(
   store: WithdrawalStorage,
   localId: string,
   operationId: string,
+  opts: { announce?: boolean } = {},
 ) {
   liveSubmissions.add(localId)
-  const submission = trackSubmission(operationId, (txHash) =>
-    store.patch(localId, { phase: "submitting", l2TxHash: txHash }),
+  const submission = trackSubmission(
+    operationId,
+    (txHash) => store.patch(localId, { phase: "submitting", l2TxHash: txHash }, { strict: true }),
+    opts,
   )
   return {
+    /** The hash emitted at the submit boundary; undefined until then. */
+    get txHash() {
+      return submission.txHash
+    },
     /** The record while the burn may still land, else null. */
     async recover(node: Pick<AztecNode, "getTxReceipt">) {
       if (!(await submission.survived(node))) return null
       return store.get(localId)
     },
+    /** Whether the hash stamp persisted. */
+    saved: () => submission.saved(),
     async stop() {
       try {
         await submission.stop()
@@ -478,7 +488,7 @@ export class WithdrawalTrackingService {
     const txHash = TxHash.fromString(l2TxHash)
     const { reader, portalContext } = this.bindingsFor(record)
 
-    if (record.phase === "submitting" && record.source === "paylink") {
+    if (record.phase === "submitting") {
       // Mining publishes the hash before sendTx; don't race the live submission.
       if (liveSubmissions.has(record.localId)) return
       const receipt = await this.node.getTxReceipt(txHash)
@@ -487,7 +497,9 @@ export class WithdrawalTrackingService {
           phase: "failed",
           error:
             receipt.error ||
-            "The withdrawal transaction was dropped or reverted. You can retry the link.",
+            (record.source === "paylink"
+              ? "The withdrawal transaction was dropped or reverted. You can retry the link."
+              : "The withdrawal transaction was dropped or reverted. You can try again."),
         })
         return
       }

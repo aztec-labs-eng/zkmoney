@@ -28,8 +28,8 @@ import {
 } from "@obsidion/front-core"
 import { parseUnits } from "viem"
 import { QueueStatus } from "@obsidion/core/constants"
-import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { getConfig } from "../../config/env"
+import { isFlowCancelled, runOperation } from "../operations/operations"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import {
   getXmtpSender,
@@ -39,7 +39,6 @@ import {
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
-import { runUserFlow } from "../provingGate"
 import { resolveTagForCommit } from "./registryResolution"
 import { markRequestPaidById } from "./requestActions"
 
@@ -78,10 +77,10 @@ async function resolveContact(tag: string) {
  * `Transfer.meta`.
  *
  * The transaction row is written before the proof rather than after the mine, and advanced in
- * place, because the flow hands off to the notification bar mid-flight and the contact chat is
- * where the user lands. Its three states are the tx's own: no hash while proving, the real hash the
- * wallet emits at `Mining` (computed from the proven tx just before submission) once it is in the
- * mempool, then `success`. The chat draws them as a spinner, one tick, two ticks.
+ * place, because the screen can close mid-flight and the contact chat is where the user lands. Its
+ * three states are the tx's own: no hash while proving, the real hash the wallet emits at `Mining`
+ * (computed from the proven tx just before submission) once it is in the mempool, then `success`.
+ * The chat draws them as a spinner, one tick, two ticks.
  */
 export function sendToContact(
   deps: ContactPayDeps,
@@ -98,10 +97,18 @@ export function sendToContact(
   },
   onStage: (stage: PayStage) => void,
 ): Promise<{ txHash: string }> {
-  return runUserFlow(() => sendToContactFlow(deps, args, onStage))
+  // Correlates the TEE and prove benchmark legs → one tx_timing analytics event, and keys the row
+  // this send advances (there is no txHash to key it by until the wallet reaches Mining).
+  const operationId = nextOperationId("send")
+  return runOperation(
+    { operationId, flow: "send", summary: `$${args.amountDisplay} to @${args.tag}` },
+    () => sendToContactFlow(operationId, deps, args, onStage),
+    (r) => r.txHash,
+  )
 }
 
 async function sendToContactFlow(
+  operationId: string,
   deps: ContactPayDeps,
   args: {
     tag: string
@@ -137,9 +144,6 @@ async function sendToContactFlow(
   ])
 
   onStage("proving")
-  // Correlates the TEE and prove benchmark legs → one tx_timing analytics event, and keys the row
-  // this send advances (there is no txHash to key it by until the wallet reaches Mining).
-  const operationId = nextOperationId("send")
   const store = TransactionStorage.get(webStorage)
   const walletAsset = resolveAssetConstants(getConfig().network).DAI
   const rowToken = {
@@ -172,12 +176,14 @@ async function sendToContactFlow(
       ;(tx as TokenTransaction).requestId = requestId
     })
   }
-  const submission = trackSubmission(operationId, (txHash) =>
-    patchRow((tx) => {
+  // A missing row saved nothing, so it must not read as saved.
+  const submission = trackSubmission(operationId, async (txHash) => {
+    const saved = await patchRow((tx) => {
       tx.txHash = txHash
       tx.detailedStatus = QueueStatus.MINING
-    }),
-  )
+    })
+    if (!saved) throw new Error("send row missing")
+  })
 
   // Resolves on the L2 receipt: the sponsored rail owns simulate/attest/prove/submit as one step,
   // so there is no pre-mine handle to broadcast against.
@@ -203,7 +209,7 @@ async function sendToContactFlow(
     const inFlight = await submission.survived(deps.wallet.node)
     if (inFlight) throw new TxInFlightError(inFlight, err)
     // A closed passkey prompt sent nothing: drop the row rather than leave a failed send behind.
-    if (isPasskeyCancelled(err)) {
+    if (isFlowCancelled(err)) {
       await store.removeTransaction((tx) => tx.queueId === operationId).catch(() => {})
     } else {
       await patchRow((tx) => {
@@ -221,11 +227,12 @@ async function sendToContactFlow(
   const txHash = result.txHash
   onStage("submitting")
 
+  // Mined: a failed write leaves the row at its hash for the chain to settle, not the send failed.
   await patchRow((tx) => {
     tx.status = "success"
     tx.txHash = txHash
     tx.detailedStatus = QueueStatus.SUCCESS
-  })
+  }).catch(console.warn)
   return { txHash }
 }
 
