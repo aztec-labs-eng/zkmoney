@@ -56,8 +56,10 @@ export interface DepositTerms {
   /** The deposit to send. Unknown while the schedule it is quoted on is still being settled. */
   total?: bigint
   /** The schedule fee owed out of the total: the tag price on a standard schedule, the relayer's
-   *  sweep fee on a free one, where it shows as network funding. Unknown until the schedule is read. */
+   *  sweep fee alone on a free one. Unknown until the schedule is read. */
   fee?: bigint
+  /** The relayer's sweep fee, paid out of the schedule fee. Unknown until the deployment is read. */
+  sweepFee?: bigint
   /** Portal funding deduction, unknown until the deployed contract is read. */
   fpcCut?: bigint
   tokenSymbol: string
@@ -91,15 +93,18 @@ export function DepositTermsRows({
   /** The chain the deposit is sent on, e.g. "Ethereum (ERC20)". */
   networkLabel?: string
 }) {
-  const { total, fee, tokenDecimals, kind, fpcCut, scheduleUnavailable } = terms
+  const { total, fee, sweepFee, tokenDecimals, kind, fpcCut, scheduleUnavailable } = terms
   const amount = (v: bigint) => formatDepositAmount(v, tokenDecimals)
   const spent = fee === undefined || fpcCut === undefined ? undefined : fee + fpcCut
   const opening =
     spent === undefined || total === undefined ? undefined : total > spent ? total - spent : 0n
   const priced = !scheduleUnavailable
   const free = kind === "earned_tag"
-  // A free tag's fee is the relayer's sweep fee, which is network funding too: one row names both.
-  const funding = free ? spent : fpcCut
+  // The relayer's sweep fee funds the network like the portal's cut, on every schedule: one row
+  // names both, and the tag price is what the fee carries above the sweep.
+  const funding = sweepFee === undefined || fpcCut === undefined ? undefined : sweepFee + fpcCut
+  const price =
+    fee === undefined || sweepFee === undefined ? undefined : fee > sweepFee ? fee - sweepFee : 0n
   return (
     <div className="ww-deposit-terms">
       <TermsRow
@@ -120,10 +125,10 @@ export function DepositTermsRows({
           value={
             free ? (
               <span style={{ color: "var(--accent-green)" }}>Waived</span>
-            ) : fee === undefined ? (
+            ) : price === undefined ? (
               DEPOSIT_TERMS_PENDING
             ) : (
-              amount(fee)
+              amount(price)
             )
           }
         />

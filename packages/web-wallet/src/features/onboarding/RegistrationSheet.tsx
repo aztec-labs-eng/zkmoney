@@ -31,6 +31,7 @@ export interface RegistrationSheetProps {
     total?: bigint
     fpcCut?: bigint
     fee?: bigint
+    sweepFee?: bigint
     /** The least deposit the chain accepts; at or above it the sheet stops asking. */
     floor?: bigint
     /** No schedule is being read: the sheet asks the total alone, with no fee or balance rows. */
@@ -102,8 +103,7 @@ export function RegistrationSheet({
           </span>
           {deadline !== undefined && deadline > 0 && (
             <span className="ww-reserved-until">
-              Reserved until {formatDateLabel(deadline * 1000)},{" "}
-              {formatTimeLabel(deadline * 1000)}
+              Reserved until {formatDateLabel(deadline * 1000)}, {formatTimeLabel(deadline * 1000)}
             </span>
           )}
         </div>
@@ -136,10 +136,10 @@ function RegistrationSheetPayment({
   floor,
   ...terms
 }: NonNullable<RegistrationSheetProps["payment"]>) {
-  const { total, fee, fpcCut, tokenSymbol, tokenDecimals, kind, scheduleUnavailable } = terms
+  const { total, sweepFee, fpcCut, tokenSymbol, tokenDecimals, kind, scheduleUnavailable } = terms
   const free = kind === "earned_tag"
-  // A free tag's fee is the relayer's sweep fee, network funding like the portal's cut: one figure.
-  const funding = fee === undefined || fpcCut === undefined ? undefined : fee + fpcCut
+  // The relayer's sweep fee and the portal's cut are the network's, on every schedule: one figure.
+  const funding = sweepFee === undefined || fpcCut === undefined ? undefined : sweepFee + fpcCut
   const fmt = (v: bigint) => formatDepositAmount(v, tokenDecimals)
   const due = (v: bigint) => formatDepositDue(v, tokenDecimals)
   const got = (v: bigint) => formatDepositSeen(v, tokenDecimals)

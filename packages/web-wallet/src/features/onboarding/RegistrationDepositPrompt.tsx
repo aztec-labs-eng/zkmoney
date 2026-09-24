@@ -274,6 +274,7 @@ export function RegistrationDepositPrompt() {
               chainLabel: depositChainLabel(config),
               total: quote?.total,
               fee: quote?.fee,
+              sweepFee,
               floor: quote?.floor,
               fpcCut,
               scheduleUnavailable,

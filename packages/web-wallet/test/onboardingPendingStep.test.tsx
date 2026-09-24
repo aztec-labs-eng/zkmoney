@@ -2626,7 +2626,10 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       expect(text).toContain("Send at least $15.00 to claim your tag and activate your account.")
       expect(text).toContain("NetworkSepolia")
       expect(termsValue("opening-balance")).toBe(usd(475n * 10n ** 16n))
-      expect(termsValue("tag-price")).toBe(usd(10n * 10n ** 18n))
+      // The tag price is what the fee carries above the relayer's sweep; the sweep and the portal's
+      // cut are network funding, the same figure a free schedule quotes.
+      expect(termsValue("tag-price")).toBe(usd(95n * 10n ** 17n))
+      expect(termsValue("network-funding")).toBe(usd(75n * 10n ** 16n))
       expect(termsValue("total")).toBe(ask("standard"))
       expect(text).toContain("Reserved until")
       expect(checkControl()).toBeTruthy()
@@ -2807,7 +2810,7 @@ describe("pending step — a reload with no signed quote left", () => {
     expect(termsValue("total")).toBe(ask("standard"))
     // The claim carried no schedule, so the controller's immutables are what price it.
     expect(h.scheduleReads).toBeGreaterThan(0)
-    expect(termsValue("tag-price")).toBe(usd(10n * 10n ** 18n))
+    expect(termsValue("tag-price")).toBe(usd(95n * 10n ** 17n))
   })
 
   it("drops the split once the controller answers a fee this address is not committed to", async () => {
@@ -2896,7 +2899,7 @@ describe("pending step — a reload with no signed quote left", () => {
     h.scheduleFails = false
     await tick(CHAIN_READ_RETRY_MS + 1_000)
     expect(h.scheduleReads).toBeGreaterThan(reads)
-    expect(termsValue("tag-price")).toBe(usd(10n * 10n ** 18n))
+    expect(termsValue("tag-price")).toBe(usd(95n * 10n ** 17n))
   })
 })
 
@@ -2925,7 +2928,9 @@ describe("pending step — a quote past its deadline", () => {
     expect(container.textContent).toContain(`Refresh the deposit for @taga`)
     // The deadline is the claim signature's; the 7-day hold is not what ran out.
     expect(container.textContent).not.toContain("reservation")
-    expect(container.textContent).not.toContain(`Send at least ${ask("standard")} to claim your tag`)
+    expect(container.textContent).not.toContain(
+      `Send at least ${ask("standard")} to claim your tag`,
+    )
     expect(button("Refresh deposit amount")).toBeTruthy()
     expect(button("Register @taga")).toBeUndefined()
   })
@@ -2954,7 +2959,9 @@ describe("pending step — a quote past its deadline", () => {
     expect(loadRegistrationTerms(ACCOUNT)?.deadline).toBe(Number(freshDeadline))
     expect(getPendingStore().current()?.broadcast).toBe(true)
     expect(container.textContent).not.toContain(`Refresh the deposit for @taga`)
-    expect(summary()).toContain(`Send at least ${ask("standard")} to claim your tag and activate your account.`)
+    expect(summary()).toContain(
+      `Send at least ${ask("standard")} to claim your tag and activate your account.`,
+    )
   })
 
   it("a spent-rail replacement renews its reservation through the forced tick and keeps its manual sweep", async () => {
@@ -3456,7 +3463,9 @@ describe("pending step — passkey telemetry", () => {
     // A fresh page load: its own tracker, so attempt numbers and once-per-page events start over.
     vi.resetModules()
     const { OnboardingScreen: Screen } = await import("../src/features/onboarding/OnboardingScreen")
-    ;({ getPendingStore: pendingStore } = await import("../src/features/onboarding/webRegistration"))
+    ;({ getPendingStore: pendingStore } = await import(
+      "../src/features/onboarding/webRegistration"
+    ))
     await pendingStore().load()
     harness = await passkeyTelemetryHarness()
     renderPage = () => render("/claim", Screen)
