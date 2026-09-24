@@ -11,6 +11,7 @@ import {
   formatTimeLabel,
   isSettledSipaPhase,
   isZeroAddress,
+  normalizeTag,
   PAYLINK_STATUS_LABEL,
   paylinkStatusFor,
   resolveContactByCounterparty,
@@ -36,6 +37,7 @@ import {
   type CreatorLinkAction,
 } from "../../features/paylink/creatorLinkActions"
 import { usdFigure } from "../format"
+import { contactDisplayName } from "../../features/contacts/contactsView"
 
 export { DETECTING_AMOUNT }
 
@@ -45,6 +47,8 @@ export interface ActivityRowView {
   counterparty: string
   /** Attached when the counterparty resolves — drives the gradient-initial avatar. */
   contact?: ContactRow
+  /** The counterparty's @tag when the row knows it, saved or not: its conversation opens by it. */
+  counterpartyTag?: string
   /** Chain-link glyph for paylink rows. */
   avatarIcon?: string
   timestamp: string
@@ -232,14 +236,15 @@ function paylinkLabel(action: string): string {
   return action === PaylinkActionEnum.PAY ? "Sent via paylink" : "Received via paylink"
 }
 
-function sendLabel(to: string | undefined, contact: ContactRow | undefined): string {
-  if (contact) return contact.name
+function sendLabel(to: string | undefined, contact: ContactRow | undefined, toTag?: string): string {
+  if (contact) return contactDisplayName(contact)
+  if (toTag) return `@${toTag}`
   if (!to) return "Unknown"
   return validateAddress(to) ? truncateMiddle(to, 15) : to
 }
 
 function receiveLabel(from: string | undefined, contact: ContactRow | undefined): string {
-  if (contact) return contact.name
+  if (contact) return contactDisplayName(contact)
   if (isZeroAddress(from)) return "Faucet"
   if (!from || validateAddress(from)) return "Unknown sender"
   return from
@@ -284,17 +289,21 @@ export function buildActivityRows(
 
       let contact: ContactRow | undefined
       let counterparty: string
+      let counterpartyTag: string | undefined
       if (isPaylink) {
         counterparty = paylinkLabel(tx.action)
       } else if (isFaucet) {
         counterparty = "Faucet drip"
       } else if (isSend) {
         contact = to ? resolveContactByCounterparty(to, directory) : undefined
-        counterparty = sendLabel(to, contact)
+        const toTag = "toTag" in tx ? tx.toTag : undefined
+        counterparty = sendLabel(to, contact, toTag)
+        counterpartyTag = toTag
       } else {
         contact =
           from || senderL2 ? resolveContactForTx(from ?? "", senderL2, directory) : undefined
         counterparty = receiveLabel(from, contact)
+        counterpartyTag = from && !validateAddress(from) ? (normalizeTag(from) ?? undefined) : undefined
       }
 
       const paylinkStatus = isPaylinkCreate
@@ -309,6 +318,7 @@ export function buildActivityRows(
         id: tx.txHash || tx.queueId || String(tx.timestamp),
         counterparty,
         contact,
+        counterpartyTag: contact?.addressKind === "aztec-l2" ? contact.tag : counterpartyTag,
         avatarIcon: isPaylink ? "link" : tx.status === "pending" ? "clock-outline" : undefined,
         // A tx still waiting for the network says so where its time will go.
         timestamp:

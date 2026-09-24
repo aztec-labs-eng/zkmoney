@@ -163,6 +163,7 @@ async function sendToContactFlow(
     operationId,
     undefined,
     args.note,
+    args.tag,
   )
   // Lets the feed hide the request this send pays while the row is pending.
   if (args.requestId) {

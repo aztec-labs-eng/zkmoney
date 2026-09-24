@@ -2225,6 +2225,26 @@
   padding: 40px 40px 0;
   text-align: center;
 }
+.ww-contacts__head {
+  position: relative;
+}
+.ww-shell .ww-contacts__add {
+  position: absolute;
+  top: 36px;
+  right: 40px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.1);
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 600;
+  color: #fff;
+}
 .ww-panel__scroll {
   flex: 1;
   min-height: 0;
@@ -2542,6 +2562,39 @@
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.ww-chat__unsaved {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 40px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.ww-shell .ww-chat__unsaved-add {
+  flex-shrink: 0;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.1);
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 600;
+  color: #fff;
+}
+.ww-shell .ww-chat__unsaved-add:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ww-chat__unsaved-error {
+  margin: 8px 40px 0;
+  color: var(--accent-pink);
+  font-size: 13px;
+  line-height: 1.5;
 }
 .ww-chat__catchup {
   display: flex;
