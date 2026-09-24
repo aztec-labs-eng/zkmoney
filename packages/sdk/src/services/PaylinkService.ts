@@ -730,7 +730,6 @@ export class PaylinkService extends ServiceBase {
       profile: options?.profile,
       operationId: options?.operationId,
       kind: options?.kind,
-      // aborts before the passkey sheet (mirrors createPaylinkContract / send).
     })
   }
 

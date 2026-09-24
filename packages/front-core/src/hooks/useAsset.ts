@@ -471,8 +471,8 @@ export const useAsset = (options?: UseAssetOptions) => {
     /**
      * Connected TEE signer or `undefined` while loading / on connect
      * failure. Consumers that need to drive TEE-signed flows from a
-     * separately-constructed service (e.g. `PaylinkService` in
-     * `usePaylink`) should subscribe to this via `useAssetContext()` and
+     * separately-constructed `PaylinkService` should subscribe to this
+     * via `useAssetContext()` and
      * call `service.setTeeSigner(teeSigner)` reactively — passing
      * `undefined` clears any stale signer when the underlying config
      * changes (network / account / portal switch).

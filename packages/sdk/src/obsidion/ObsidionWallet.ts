@@ -581,7 +581,7 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
-   * Drives provingProgress events and the cancel model around the upstream send.
+   * Drives provingProgress events around the upstream send.
    *
    * Emits: reset on entry; Simulating right before `pxe.proveTx` (inside `proveTxWithProgress`;
    * Witgen/Proving come only from an injected prover that emits them); Mining after
@@ -594,7 +594,7 @@ export class ObsidionWallet extends BaseWallet {
     executionPayload: ExecutionPayload,
     opts: SendOptions<W> & {
       operationId?: string
-      /** Flow that originated the tx; threaded to op-id minting, scope, pending record, cancel emit. Defaults to `"send"`. */
+      /** Flow that originated the tx; threaded to op-id minting, scope and pending record. Defaults to `"send"`. */
       kind?: OriginalFlowKind
       /**
        * Staged execution (`stagedExecution.ts`): the given payload is only simulated; the

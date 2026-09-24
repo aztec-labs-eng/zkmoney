@@ -710,14 +710,12 @@ export class TxLifecycleService {
    *    flips `TransactionTracker.updateStatus(queueId, mappedStatus)` for the
    *    queue id matching the event's `operationId`. The wallet emits
    *    `Mining` synchronously **before** `aztecNode.sendTx` runs, so the
-   *    detail sheet pill / cancel-router `getQueueItem(queueId).status` reads
-   *    `MINING` atomically with submit.
+   *    detail sheet pill reads `MINING` atomically with submit.
    *
    * 2. `TransactionTracker.QUEUE_UPDATE_EVENT` — async write-through so the
    *    persisted `TransactionStorage` row's `detailedStatus` catches up. The
    *    activity feed re-renders on the `transactionsUpdated` event from the
-   *    storage save. Eventually-consistent vs the in-memory tracker; the
-   *    cancel router does NOT read from this path.
+   *    storage save. Eventually-consistent vs the in-memory tracker.
    *
    * Stage → QueueStatus mapping:
    *   Simulating → SIMULATING
@@ -746,8 +744,7 @@ export class TxLifecycleService {
       if (mapped === undefined) return
 
       // Always update the in-memory tracker so the queue snapshot reflects
-      // the new stage (drives `QUEUE_UPDATE_EVENT` consumers + cancel
-      // router state checks).
+      // the new stage (drives `QUEUE_UPDATE_EVENT` consumers).
       TransactionTracker.getInstance().updateStatus(queueId, mapped)
 
       // For the MINING + real-txHash event (the wallet emits this BEFORE
@@ -1049,8 +1046,7 @@ export class TxLifecycleService {
  * because the activity-feed pill / detail-sheet stage feed treats witness
  * generation as part of the prove step from the user's perspective. `Mining`
  * is the post-submit stage — emitted by `wallet.sendTx` synchronously before
- * `aztecNode.sendTx` runs — so the cancel router's pre/post-submit
- * discriminator flips on the same tick.
+ * `aztecNode.sendTx` runs.
  */
 function mapProvingStageToQueueStatus(stage: ProvingStage): QueueStatus | undefined {
   switch (stage) {
