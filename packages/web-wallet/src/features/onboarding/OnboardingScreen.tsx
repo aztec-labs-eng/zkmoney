@@ -118,6 +118,7 @@ import {
   runDetectionTick,
 } from "./webRegistration"
 import { registrationBroadcastSeen } from "./registrationResume"
+import { activationPromptDismissed, openActivationPrompt } from "./activationPrompt"
 import { AnalyticsConsentModal } from "./AnalyticsConsentModal"
 import { InvitationChrome } from "./InvitationChrome"
 import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
@@ -313,7 +314,22 @@ export function OnboardingScreen({
   // Omit empty `next` so a direct /claim visit doesn't write `{ next: undefined }` into history.
   const go = (to: string) => navigate(to, { replace: true, ...(next ? { state: { next } } : {}) })
   // A leftover inbound stash still claims on Home; a paylink signup settles the claim before entry.
-  const intoWallet = () => go(peekClaimStash() ? "/" : next ?? "/")
+  /**
+   * The wallet first, the proof behind it: Home paints, a name still owed its deposit raises the
+   * activation sheet on arrival, and only then does a deferred broadcast start proving.
+   */
+  const intoWallet = () => {
+    go(peekClaimStash() ? "/" : next ?? "/")
+    const rec = getPendingStore().current()
+    if (
+      rec &&
+      (rec.phase === "awaiting_deposit" || rec.phase === "funded") &&
+      !activationPromptDismissed(rec)
+    ) {
+      openActivationPrompt()
+    }
+    setTimeout(startDeferredBroadcast, 0)
+  }
 
   // Any open record lands on the pending step, whether or not its op reached the bundler: the tag
   // is unconfirmed either way, and this step is where web offers the retry, the status check, and
@@ -1048,6 +1064,7 @@ export function OnboardingScreen({
     }
     if (rec) {
       setQueuedNote(waitlistNote(position))
+      startDeferredBroadcast()
       setStep("pending")
     } else {
       markAttempts("superseded")
@@ -1278,6 +1295,7 @@ export function OnboardingScreen({
     if (ticket) {
       if (outcome.broadcastDone) {
         setCreateBusyPhase("broadcast")
+        void outcome.startBroadcast?.()
         const published = await outcome.broadcastDone
         if (!published) {
           setStep("pending")
@@ -1291,11 +1309,13 @@ export function OnboardingScreen({
       setStep("review")
       return
     }
-    watchDeferredBroadcast(outcome.broadcastDone)
+    watchDeferredBroadcast(outcome.broadcastDone, outcome.startBroadcast)
     if (passkeyEntry || (outcome.claim.terms?.reduced === true && !depositIntentRef.current)) {
       await finishSignup(handle)
       return
     }
+    // The pending step shows the address and reports its publishing, so the proof runs now.
+    startDeferredBroadcast()
     setStep("pending")
   }
 
@@ -1337,10 +1357,24 @@ export function OnboardingScreen({
    * transient failure before the manual pill takes over.
    */
   const broadcastDoneRef = useRef<Promise<boolean> | undefined>(undefined)
-  const watchDeferredBroadcast = (done?: Promise<boolean>) => {
+  /** A deferred broadcast not yet proving: the screen starts it at the moment it picks. */
+  const startBroadcastRef = useRef<(() => Promise<boolean>) | undefined>(undefined)
+  const startDeferredBroadcast = () => {
+    const start = startBroadcastRef.current
+    if (!start) return
+    startBroadcastRef.current = undefined
+    setBroadcastInFlight(true)
+    void start()
+  }
+  // Leaving the screen by any route starts it too: the proof must not wait on a page that is gone.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- reads a ref and a stable setter
+  useEffect(() => () => startDeferredBroadcast(), [])
+  const watchDeferredBroadcast = (done?: Promise<boolean>, start?: () => Promise<boolean>) => {
     if (!done) return
     broadcastDoneRef.current = done
-    setBroadcastInFlight(true)
+    // Without a start it is already proving; with one, it proves from the moment the screen picks.
+    if (start) startBroadcastRef.current = start
+    else setBroadcastInFlight(true)
     const settled = () => {
       if (broadcastDoneRef.current === done) broadcastDoneRef.current = undefined
       setBroadcastInFlight(false)

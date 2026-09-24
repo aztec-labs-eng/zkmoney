@@ -942,12 +942,14 @@ export type ClaimTagOutcome =
   | { kind: "custody"; confirmed: boolean; oxideAccount: string }
   /** `claim` is the fresh NameClaim (+ optional fee waiver) the deposit screen renders — in memory
    *  only, same as the session result it comes from; a resumed record has no claim to show.
-   *  `broadcastDone` resolves when the deferred broadcast lands (true) or fails (false). */
+   *  `broadcastDone` resolves when the deferred broadcast lands (true) or fails (false), and only
+   *  once `startBroadcast` has run it: the screen picks when the proof costs the page. */
   | {
       kind: "pending"
       oxideAccount: string
       claim: NameClaimResponse
       broadcastDone?: Promise<boolean>
+      startBroadcast?: () => Promise<boolean>
       /** The network paused paylink tickets before this signup's was redeemed; `claim.terms` say
        *  whether one redeemed earlier still priced it. */
       ticketUnavailable?: true
@@ -1289,6 +1291,7 @@ export async function claimTag(
         oxideAccount: result.oxideAccount,
         claim: result.claim,
         broadcastDone: result.broadcastDone,
+        startBroadcast: result.startBroadcast,
         ...(ticketUnavailable ? { ticketUnavailable: true as const } : {}),
       }
     }

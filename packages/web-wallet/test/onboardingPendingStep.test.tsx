@@ -462,6 +462,9 @@ const { loadRegistrationTerms, saveRegistrationTerms } = await import(
   "../src/features/onboarding/registrationTerms"
 )
 const { GateCancelledError } = await import("../src/features/identity/ceremonyGate")
+const { isActivationPromptOpen, resetActivationPrompt } = await import(
+  "../src/features/onboarding/activationPrompt"
+)
 const { CLAIM_STASH_KEY, TICKET_STASH_KEY, stashTicketSignup } = await import(
   "../src/features/paylink/claimStash"
 )
@@ -517,6 +520,15 @@ const seedRecord = (over: Partial<PendingRegistrationRecord> = {}) =>
 
 /** The reduced schedule an earned tag signs: the tag price waived, the relayer's 0.5 cut kept. */
 const REDUCED_FEE = String(5n * 10n ** 17n)
+/** The reduced schedule a waived claim carries. */
+const TERMS = {
+  fee: REDUCED_FEE,
+  minDeposit: "10000000000000000000",
+  nonce: "1",
+  deadline: "9999999999",
+  signature: "0x00",
+  reduced: true,
+}
 
 /** A live claim the service signed without a schedule — the one state the controller prices. */
 const unsignedTerms = () =>
@@ -1067,6 +1079,72 @@ describe("pending step — deferred broadcast behind the revealed address", () =
     })
     expect(container.textContent).not.toContain("Publishing your deposit address…")
     expect(h.buildRetrySignDeps).not.toHaveBeenCalled()
+  })
+
+  it("a signup that chose the deposit starts its proof on the pending step, not before", async () => {
+    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    const start = vi.fn(async () => true)
+    h.claimTag.mockImplementation(async (tag: string) => {
+      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag, broadcast: false }))
+      return {
+        kind: "pending",
+        claim: CLAIM,
+        oxideAccount: ACCOUNT,
+        broadcastDone: new Promise<boolean>(() => {}),
+        startBroadcast: start,
+      }
+    })
+    await render("/claim/taga")
+    await click("landing-signin")
+    await act(async () =>
+      buttons()
+        .find((b) => b.textContent?.startsWith("Deposit"))!
+        .click(),
+    )
+    // The address is on screen and the proof behind it has begun: the step reports the publishing.
+    expect(container.textContent).toContain("0x000000...0000c3")
+    expect(start).toHaveBeenCalledTimes(1)
+    expect(container.textContent).toContain("Publishing your deposit address…")
+  })
+
+  it("a free name entering first lands on the wallet with the activation sheet before its proof starts", async () => {
+    resetActivationPrompt()
+    const start = vi.fn(async () => true)
+    h.claimTag.mockImplementation(async (tag: string) => {
+      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag, broadcast: false }))
+      return {
+        kind: "pending",
+        claim: {
+          ...CLAIM,
+          deadline: "4102444800",
+          terms: { ...TERMS, minDeposit: "4500000000000000000" },
+        },
+        oxideAccount: ACCOUNT,
+        broadcastDone: new Promise<boolean>(() => {}),
+        startBroadcast: start,
+      }
+    })
+    try {
+      await render("/claim/taga?fee=waived")
+      await click("landing-signin")
+      await click("I'll do this later")
+      expect(container.textContent).toContain("all-set")
+      // Nothing proves while the intro plays: the page is the user's.
+      expect(start).not.toHaveBeenCalled()
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1_600))
+      })
+      await click("Let's go!")
+      expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+      // Home is up with the activation sheet raised; only now does the proof start behind them.
+      expect(isActivationPromptOpen()).toBe(true)
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      })
+      expect(start).toHaveBeenCalledTimes(1)
+    } finally {
+      resetActivationPrompt()
+    }
   })
 
   it("a failed deferred broadcast retries once in-session without a prompt", async () => {
@@ -1850,15 +1928,6 @@ describe("buildRetrySignDeps — re-broadcast half", () => {
 describe("pending step — the deposit gate (registration-fee.md Campaign)", () => {
   // The reduced schedule: the fee is the relayer's cut, and `reduced` — not a zero fee — is what
   // makes it a free tag.
-  const TERMS = {
-    fee: REDUCED_FEE,
-    minDeposit: "10000000000000000000",
-    nonce: "1",
-    deadline: "9999999999",
-    signature: "0x00",
-    reduced: true,
-  }
-
   const claimWithWaiver = () =>
     h.claimTag.mockImplementation(async (tag: string) => {
       await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
