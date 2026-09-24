@@ -123,10 +123,12 @@ const ticketSignupContinuation = vi.fn(
 )
 /** The pending registration a link funds on this browser, readable with no account. */
 const boundRegistration: { value: { tag: string } | null } = { value: null }
+const rememberBoundLinkFlavor = vi.fn()
 vi.mock("../src/features/paylink/ticketContinuation", () => ({
   ticketSignupContinuation: (f: string, l2: string | undefined, w: unknown) =>
     ticketSignupContinuation(f, l2, w),
   ticketSignupRegistration: () => boundRegistration.value,
+  rememberBoundLinkFlavor: (f: string) => rememberBoundLinkFlavor(f),
   ticketHoldNotice: (state: string, tag: string) =>
     state === "blocked"
       ? "this payment's ticket did not waive the tag price"
@@ -705,6 +707,7 @@ describe("useClaimLinkFlow", () => {
       boundRegistration.value = { tag: "taga" }
       await render()
       expect(container.textContent).toContain("@taga stays reserved for you")
+      expect(rememberBoundLinkFlavor).toHaveBeenCalledWith("frag")
       await act(async () => button("Close")?.click())
       expect(clearClaimStash).not.toHaveBeenCalled()
       expect(onDone).toHaveBeenCalledOnce()

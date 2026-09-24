@@ -53,6 +53,7 @@ import {
   type ViewLinkDeps,
 } from "./sponsoredPaylink"
 import {
+  rememberBoundLinkFlavor,
   ticketHoldNotice,
   ticketSignupContinuation,
   ticketSignupRegistration,
@@ -275,6 +276,10 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   const boundTag =
     continuation?.record.tag ??
     (fragment && unavailable ? ticketSignupRegistration(fragment)?.tag : undefined)
+  // A stash left by an older build reaches Home without passing the link page: stamp the flavor here too.
+  useEffect(() => {
+    if (fragment && unavailable) rememberBoundLinkFlavor(fragment)
+  }, [fragment, unavailable])
   const claim = () => {
     if (!fragment || !link || running.has(fragment) || claimableInSec != null || timingPending) return
     if (unavailable) return

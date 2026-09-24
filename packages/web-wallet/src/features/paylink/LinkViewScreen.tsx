@@ -9,7 +9,7 @@ import { stashClaimLink } from "./claimStash"
 import { PaylinkVisitorScreen } from "./PaylinkVisitorScreen"
 import { emailPaylinkActionsBlocked } from "./paylinkUiPolicy"
 import { decodeLink, emitLinkOpened, type ViewLinkDeps } from "./sponsoredPaylink"
-import { ticketSignupCommitted } from "./ticketContinuation"
+import { rememberBoundLinkFlavor, ticketSignupCommitted } from "./ticketContinuation"
 import { watchLink } from "./linkStatus"
 import type { PaymentLink } from "./types"
 
@@ -47,6 +47,11 @@ export function LinkViewScreen() {
     stashClaimLink(fragment)
     navigate("/", { replace: true })
   }, [handoff, fragment, navigate])
+
+  // Terms checkpointed before the flavor was recorded learn it from the reopened link.
+  useEffect(() => {
+    if (decoded) rememberBoundLinkFlavor(fragment)
+  }, [decoded, fragment])
 
   // Claim-funnel top for the visitor page; a handoff mount stays silent — useClaimLinkFlow emits.
   const openedFragment = useRef<string>(undefined)

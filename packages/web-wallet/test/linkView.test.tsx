@@ -53,8 +53,10 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
 }))
 /** Whether the link funds a pending registration this browser holds. */
 const committed = { value: false }
+const rememberBoundLinkFlavor = vi.fn()
 vi.mock("../src/features/paylink/ticketContinuation", () => ({
   ticketSignupCommitted: () => committed.value,
+  rememberBoundLinkFlavor: (fragment: string) => rememberBoundLinkFlavor(fragment),
 }))
 vi.mock("../src/features/paylink/PaylinkVisitorScreen", () => ({
   PaylinkVisitorScreen: ({
@@ -166,6 +168,8 @@ describe("LinkViewScreen", () => {
     expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe(EMAIL_FRAGMENT)
     expect(navigate).toHaveBeenCalledWith("/", { replace: true })
     expect(visitor()).toBeNull()
+    // Terms checkpointed before the flavor was recorded learn it from this reopen.
+    expect(rememberBoundLinkFlavor).toHaveBeenCalledWith(EMAIL_FRAGMENT)
   })
 
   it("shows a visitor the same link page for an email link", async () => {

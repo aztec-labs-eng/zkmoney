@@ -2509,7 +2509,7 @@ export function OnboardingScreen({
               : undefined
           }
           settlement={
-            paylinkPending && !ticketBlocked
+            paylinkPending && !ticketBlocked && !ticketUnavailable
               ? {
                   quote: paylinkQuote,
                   tokenSymbol: WALLET_TOKEN_SYMBOL,

@@ -4611,6 +4611,8 @@ describe("deposit terms step — before any passkey prompt", () => {
         "Email paylinks are unavailable. This link cannot be claimed in this wallet. Contact the sender.",
       )
       expect(button("Claim your payment")).toBeUndefined()
+      expect(container.textContent).not.toContain("This payment covers your account")
+      expect(container.textContent).not.toContain("Checking…")
       // Never converted to a deposit-funded signup: no address, no L1 ask.
       expect(container.textContent).not.toContain("Send 15 DAI")
       expect(button("Enter now, deposit later")).toBeUndefined()
@@ -4645,6 +4647,8 @@ describe("deposit terms step — before any passkey prompt", () => {
         "Email paylinks are unavailable. This link cannot be claimed in this wallet. Contact the sender.",
       )
       expect(button("Claim your payment")).toBeUndefined()
+      expect(container.textContent).not.toContain("This payment covers your account")
+      expect(container.textContent).not.toContain("Checking…")
       expect(container.textContent).not.toContain("Send 15 DAI")
       expect(button("Enter now, deposit later")).toBeUndefined()
       expect(button("Log out")).toBeTruthy()
