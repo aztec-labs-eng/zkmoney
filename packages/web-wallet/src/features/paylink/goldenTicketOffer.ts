@@ -30,7 +30,10 @@ export interface GoldenTicketOfferRead {
   retry: () => void
 }
 
-export function useGoldenTicketOffer(): GoldenTicketOfferRead {
+/** `enabled: false` holds the read: a page with no signup to offer fetches nothing. */
+export function useGoldenTicketOffer({
+  enabled = true,
+}: { enabled?: boolean } = {}): GoldenTicketOfferRead {
   const [offer, setOffer] = useState<GoldenTicketOffer | null>()
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -38,6 +41,7 @@ export function useGoldenTicketOffer(): GoldenTicketOfferRead {
     let live = true
     setOffer(undefined)
     setFailed(false)
+    if (!enabled) return
     fetchGoldenTicketOffer().then(
       (result) => {
         if (live) setOffer(result)
@@ -49,7 +53,7 @@ export function useGoldenTicketOffer(): GoldenTicketOfferRead {
     return () => {
       live = false
     }
-  }, [attempt])
+  }, [attempt, enabled])
   const retry = useCallback(() => setAttempt((n) => n + 1), [])
   return { offer, failed, retry }
 }

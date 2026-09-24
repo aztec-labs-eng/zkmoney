@@ -9,6 +9,7 @@ import { stashClaimLink } from "./claimStash"
 import { PaylinkVisitorScreen } from "./PaylinkVisitorScreen"
 import { emailPaylinkActionsBlocked } from "./paylinkUiPolicy"
 import { decodeLink, emitLinkOpened, type ViewLinkDeps } from "./sponsoredPaylink"
+import { ticketSignupCommitted } from "./ticketContinuation"
 import { watchLink } from "./linkStatus"
 import type { PaymentLink } from "./types"
 
@@ -16,8 +17,9 @@ import type { PaymentLink } from "./types"
  * `/link#fragment`. A signed-in browser claims on Home (ClaimLinkModal), the link's creator
  * included — a creator's recoveries live on the row's detail sheet. No account: the signup page
  * with the amount above it. An email link while email paylinks are off stays on the link page for
- * everyone, unavailable to claim and never stashed for Home. Only a fragment that does not decode
- * renders here.
+ * everyone, unavailable to claim and never stashed for Home — unless it funds this browser's own
+ * pending registration, which hands off to Home like any link so the continuation prompt can name
+ * the reservation and keep the link for it. Only a fragment that does not decode renders here.
  */
 export function LinkViewScreen() {
   const navigate = useNavigate()
@@ -35,7 +37,10 @@ export function LinkViewScreen() {
   }, [fragment])
   // Pinned to this mount: the signup wizard writing an identity must not unmount itself.
   const [visitor] = useState(() => !loadOnboardedIdentity())
-  const handoff = !visitor && decoded !== null && !emailPaylinkActionsBlocked(decoded.flavor)
+  const handoff =
+    !visitor &&
+    decoded !== null &&
+    (!emailPaylinkActionsBlocked(decoded.flavor) || ticketSignupCommitted(fragment))
 
   useEffect(() => {
     if (!handoff) return

@@ -81,9 +81,12 @@ import {
 import { obtainEmailClaimProof } from "../paylink/emailClaim"
 import {
   EMAIL_PAYLINK_UNAVAILABLE_MESSAGE,
+  EmailPaylinkUnavailableError,
   assertEmailPaylinkActionAllowed,
   assertFragmentActionAllowed,
+  emailPaylinkActionsBlocked,
   fragmentActionsBlocked,
+  fragmentFlavor,
 } from "../paylink/paylinkUiPolicy"
 import type { PaylinkKit } from "../paylink/usePaylinkDeps"
 import { paylinkSignupQuote } from "../paylink/paylinkSignupQuote"
@@ -149,6 +152,7 @@ import { useDepositWatch } from "./useDepositWatch"
 import {
   depositChainLabel,
   loadRegistrationTerms,
+  registrationOffer,
   PAYLINK_TICKET_PAUSED_MESSAGE,
   PAYLINK_TICKET_REFUSED_MESSAGE,
   wireTermsFundTicket,
@@ -728,7 +732,13 @@ export function OnboardingScreen({
         if (isPasskeyPolicyError(err)) {
           setModalRefusal({ name: err.name, message: err.message })
         } else {
-          setModalError(mode === "create" ? passkeyErrorMessage(err) : enterErrorMessage(err))
+          setModalError(
+            err instanceof EmailPaylinkUnavailableError
+              ? err.message
+              : mode === "create"
+              ? passkeyErrorMessage(err)
+              : enterErrorMessage(err),
+          )
         }
       }
     } finally {
@@ -1226,7 +1236,13 @@ export function OnboardingScreen({
         : {}),
       feeWaived: outcome.claim.terms?.reduced === true,
       earnedExpected: expectedEarned,
-      ...(ticket ? { paylinkFunded: true, paylinkId: linkIdentity(ticket.fragment) } : {}),
+      ...(ticket
+        ? {
+            paylinkFunded: true,
+            paylinkId: linkIdentity(ticket.fragment),
+            paylinkFlavor: fragmentFlavor(ticket.fragment),
+          }
+        : {}),
     })
     setFreshClaim(outcome.claim)
     if (ticket) {
@@ -1922,9 +1938,13 @@ export function OnboardingScreen({
   // wizard owns the marker outright; a pending reservation only the link its terms name.
   const ticketStash = fromPaylink ? peekTicketSignup() : boundTicketSignup(terms)
   const paylinkStashed = ticketStash !== null
-  // An email link the wallet no longer claims: the reservation and its binding stay, the claim
-  // controls give way to the notice, and no deposit address is offered in their place.
-  const ticketUnavailable = paylinkStashed && fragmentActionsBlocked(ticketStash.fragment)
+  // An email link the wallet no longer claims, on this tab or only named by the terms its ticket
+  // bought: the reservation and its binding stay, the claim controls give way to the notice, and
+  // no deposit address is offered in their place.
+  const ticketUnavailable = paylinkStashed
+    ? fragmentActionsBlocked(ticketStash.fragment)
+    : registrationOffer(terms).funding === "paylink" &&
+      emailPaylinkActionsBlocked(terms?.paylinkFlavor)
   // Bound but refused: no claim, no L1 send, the refusal on the sheet until renewed or abandoned.
   const ticketBlocked = paylinkStashed && terms?.paylinkBlocked === true
   const liveDeductions = useSweepDeductions(
@@ -2077,7 +2097,8 @@ export function OnboardingScreen({
     lapseReportedRef.current = true
     fireEvent("registration_lapsed", { phase: record?.phase ?? "none" })
   }, [quoteExpired, record, mock])
-  const paylinkPending = paylinkStashed && awaitingDeposit && !wrongChain && !quoteExpired
+  const paylinkPending =
+    (paylinkStashed || ticketUnavailable) && awaitingDeposit && !wrongChain && !quoteExpired
   const pendingTitle = (() => {
     if (needsRefund && !wrongChain) return `Recover deposit for @${pendingTag}`
     if (depositAdmitted && !wrongChain) return `Deposit received for @${pendingTag}`
@@ -2087,7 +2108,7 @@ export function OnboardingScreen({
     // A waived tag is being activated, not bought; a paid one is buying its way off the waitlist.
     // A paylink-funded reservation is claimed, not bought with an L1 send.
     if (awaitingDeposit && !wrongChain) {
-      return paylinkStashed || feeWaived ? "Activate account" : "Get instant access"
+      return paylinkPending || feeWaived ? "Activate account" : "Get instant access"
     }
     return `Claiming @${pendingTag}…`
   })()
@@ -2122,6 +2143,9 @@ export function OnboardingScreen({
     }
     if (registrationsPaused) {
       return `@${pendingTag} is held for you. No deposit is needed right now.`
+    }
+    if (awaitingDeposit && ticketUnavailable) {
+      return `@${pendingTag} is reserved. The payment link that funds it cannot be claimed in this wallet.`
     }
     if (awaitingDeposit && paylinkStashed && record?.broadcast === false) {
       return `@${pendingTag} is reserved. Your deposit address is being published; the payment claims once it is.`
@@ -2446,7 +2470,7 @@ export function OnboardingScreen({
           onClose={
             depositAdmitted || refundedFrom || alreadyEntered
               ? intoWallet
-              : gateDismissible || paylinkStashed
+              : gateDismissible || paylinkPending
               ? () => steerToInvite()
               : undefined
           }
@@ -2629,7 +2653,7 @@ export function OnboardingScreen({
                 </>
               )}
               {/* A paid tag is mid-purchase: leaving strands it. A free or paylink-funded one can walk away. */}
-              {(feeWaived || paylinkStashed) && (
+              {(feeWaived || paylinkPending) && (
                 <button
                   type="button"
                   className="zkm-btn-reset ww-deposit-actions__link"

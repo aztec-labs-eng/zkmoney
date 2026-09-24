@@ -19,7 +19,10 @@ export const EMAIL_PAYLINK_UNAVAILABLE_MESSAGE =
   "Email paylinks are unavailable. This link cannot be claimed in this wallet. Contact the sender."
 /** Copy for the sender's own email link in history. */
 export const EMAIL_PAYLINK_SENDER_NOTICE =
-  "Email sharing and claims are unavailable. You can cancel or reclaim these funds when this link's refund window allows."
+  "Email sharing and claims are unavailable in this wallet."
+/** Added while the escrow is still the sender's to recover. */
+export const EMAIL_PAYLINK_SENDER_RECOVERY_NOTE =
+  "You can cancel or reclaim these funds when this link's refund window allows."
 
 export class EmailPaylinkUnavailableError extends Error {
   constructor() {

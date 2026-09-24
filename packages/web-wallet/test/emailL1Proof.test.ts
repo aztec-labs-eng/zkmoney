@@ -41,7 +41,9 @@ vi.mock("@obsidion/front-core", () => ({
   ZkJwtService: class {},
   ZkJwtStorage: class {},
 }))
-const { emailL1Caller, obtainEmailL1Proof } = await import("../src/features/paylink/emailClaim")
+const { emailL1Caller, obtainEmailClaimProof, obtainEmailL1Proof } = await import(
+  "../src/features/paylink/emailClaim"
+)
 const { paylinkL1Caller, plainUserPayload } = await vi.importActual<typeof import("@obsidion/sdk")>(
   "@obsidion/sdk",
 )
@@ -169,6 +171,20 @@ describe("email withdrawal verification", () => {
       )
       expect(mocks.login).not.toHaveBeenCalled()
       expect(mocks.generate).not.toHaveBeenCalled()
+    } finally {
+      policy.enabled = true
+    }
+  })
+
+  it("the wallet claim proof refuses ahead of the proof cache while email paylinks are off", async () => {
+    // The cache rides an MSK-derived store: reaching it would call the (forbidding) auth service.
+    policy.enabled = false
+    try {
+      await expect(
+        obtainEmailClaimProof({ toString: () => "0xme", toBigInt: () => 1n }, params),
+      ).rejects.toThrow("Email paylinks are unavailable in this wallet.")
+      expect(mocks.auth).not.toHaveBeenCalled()
+      expect(mocks.login).not.toHaveBeenCalled()
     } finally {
       policy.enabled = true
     }

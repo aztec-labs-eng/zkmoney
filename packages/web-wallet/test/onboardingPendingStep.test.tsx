@@ -4583,6 +4583,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       pendingClaim(TICKET_CLAIM)
       await walkToPasskey()
       expect(container.textContent).toContain("Email paylinks are unavailable in this wallet.")
+      expect(container.textContent).not.toContain("Couldn't create your passkey")
       expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
       expect(h.createAccount).not.toHaveBeenCalled()
       expect(h.claimTag).not.toHaveBeenCalled()
@@ -4621,6 +4622,49 @@ describe("deposit terms step — before any passkey prompt", () => {
         paylinkId: "id:email-frag",
       })
       expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe("email-frag")
+    })
+
+    it("a fresh tab with no link on it still knows an email-funded reservation cannot be claimed here, and asks for no deposit", async () => {
+      screenProps = {}
+      await seedRecord()
+      saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "taga",
+        deadline: Math.floor(Date.now() / 1000) + 7200,
+        fee: (ONE / 2n).toString(),
+        minDeposit: "0",
+        feeWaived: true,
+        paylinkFunded: true,
+        paylinkId: "id:email-frag",
+        paylinkFlavor: "email",
+      })
+      expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBeNull()
+      await render("/claim")
+      await settleReads()
+      expect(container.textContent).toContain(
+        "Email paylinks are unavailable. This link cannot be claimed in this wallet. Contact the sender.",
+      )
+      expect(button("Claim your payment")).toBeUndefined()
+      expect(container.textContent).not.toContain("Send 15 DAI")
+      expect(button("Enter now, deposit later")).toBeUndefined()
+      expect(button("Log out")).toBeTruthy()
+      expect(h.claimSponsoredLink).not.toHaveBeenCalled()
+      expect(loadRegistrationTerms(ACCOUNT, "taga")).toMatchObject({
+        paylinkFunded: true,
+        paylinkId: "id:email-frag",
+        paylinkFlavor: "email",
+      })
+    })
+
+    it("a ticket signup records the funding link's flavor in its terms", async () => {
+      ticketStash({ fragment: "reduced-email-frag" })
+      pendingClaim(TICKET_CLAIM)
+      policy.enabled = true
+      await walkToPasskey()
+      expect(loadRegistrationTerms(ACCOUNT, "taga")).toMatchObject({
+        paylinkFunded: true,
+        paylinkFlavor: "email",
+      })
     })
 
     it("holds the passkey step until the SIPA broadcast lands, then reviews the claim", async () => {

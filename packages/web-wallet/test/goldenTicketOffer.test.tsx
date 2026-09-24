@@ -51,7 +51,18 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+function HeldProbe() {
+  const read = useGoldenTicketOffer({ enabled: false })
+  return <span data-testid="read">{read.offer === undefined ? "loading" : "read"}</span>
+}
+
 describe("useGoldenTicketOffer", () => {
+  it("fetches nothing while held, and reports no offer either way", async () => {
+    await act(async () => root.render(<HeldProbe />))
+    expect(state()).toBe("loading")
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it("reads the public offer before the visitor has any credentials", async () => {
     fetchMock.mockResolvedValueOnce(response({ goldenTicket: OFFER }))
     await mount()

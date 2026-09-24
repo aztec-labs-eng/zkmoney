@@ -11,7 +11,7 @@ import { InvitationChrome } from "../onboarding/InvitationChrome"
 import { clearTicketSignup, stashClaimLink, stashTicketSignup } from "./claimStash"
 import { useGoldenTicketOffer } from "./goldenTicketOffer"
 import { PaylinkOnboardingScreen } from "./PaylinkOnboardingScreen"
-import { ticketSignupCommitted } from "./ticketContinuation"
+import { ticketSignupCommitted, ticketSignupRegistration } from "./ticketContinuation"
 import { ClaimProgressModal } from "./ClaimProgressModal"
 import { ClaimToL1Modal } from "./ClaimToL1Modal"
 import { cashOutLink, planCashOutSwap } from "./paylinkExit"
@@ -29,8 +29,10 @@ import type { PaymentLink } from "./types"
  * succeeds and the signer connects. A failed check offers retry instead of silently selecting signup.
  *
  * An email link while email paylinks are off offers neither, for a visitor or a signed-in browser
- * sent here by `/link`: the page says so and stashes nothing. A cash-out this browser already
- * submitted, and a spent link, still read as such ahead of that notice.
+ * sent here by `/link`: the page says so and stashes nothing — except a link that funds this
+ * browser's pending registration, which is kept for it and leads to its registration page. A
+ * cash-out this browser already submitted, and a spent link, still read as such ahead of that
+ * notice.
  */
 export function PaylinkVisitorScreen({
   link,
@@ -46,6 +48,7 @@ export function PaylinkVisitorScreen({
 }) {
   const navigate = useNavigate()
   const unavailable = emailPaylinkActionsBlocked(link.flavor)
+  const boundTag = unavailable ? ticketSignupRegistration(link.fragment)?.tag : undefined
   const { uses, deps, error, retry } = useLinkVoucher(link, {
     enabled: statusSettled && !unavailable,
   })
@@ -59,7 +62,11 @@ export function PaylinkVisitorScreen({
   // The network's ticket offer decides what "Receive to zk.money" means: the link paying for the
   // account (the three-step signup), or an ordinary signup with the link claimed on Home after. A
   // read that failed decides neither, so the choice retries it instead.
-  const { offer, failed: offerFailed, retry: retryOffer } = useGoldenTicketOffer()
+  const {
+    offer,
+    failed: offerFailed,
+    retry: retryOffer,
+  } = useGoldenTicketOffer({ enabled: !unavailable })
   // An external claim pays the relayer tip and the portal's cut. The figure waits on the cut.
   const [feeDisplay, setFeeDisplay] = useState<string>()
 
@@ -77,8 +84,8 @@ export function PaylinkVisitorScreen({
   }, [])
 
   useEffect(() => {
-    if (!unavailable) stashClaimLink(link.fragment)
-  }, [link.fragment, unavailable])
+    if (!unavailable || boundTag) stashClaimLink(link.fragment)
+  }, [link.fragment, unavailable, boundTag])
 
   // Leaving the page (Close, back, another route) before the tag is claimed drops the ticket
   // intent; the link stays stashed for an ordinary claim. Once the ticket bought a registration
@@ -182,6 +189,17 @@ export function PaylinkVisitorScreen({
           <p className="ww-paylink-summary__caption" role="status">
             {EMAIL_PAYLINK_UNAVAILABLE_MESSAGE}
           </p>
+          {boundTag && (
+            <>
+              <p className="ww-paylink-summary__caption">
+                @{boundTag} stays reserved for you and still needs its deposit.
+              </p>
+              <PrimaryGradientButton
+                title="Check registration"
+                onClick={() => navigate(`/claim/${boundTag}`)}
+              />
+            </>
+          )}
           {signedIn ? (
             <PrimaryGradientButton
               title="Go to wallet"

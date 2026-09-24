@@ -30,6 +30,7 @@ import { useDepositWatch } from "./useDepositWatch"
 import { openClaimPrompt } from "../paylink/claimPrompt"
 import {
   EMAIL_PAYLINK_UNAVAILABLE_MESSAGE,
+  emailPaylinkActionsBlocked,
   fragmentActionsBlocked,
 } from "../paylink/paylinkUiPolicy"
 import { paylinkSignupQuote } from "../paylink/paylinkSignupQuote"
@@ -160,8 +161,12 @@ export function RegistrationDepositPrompt() {
   // burn in flight, or a way back to its link or renewal, never an external deposit ask.
   const ticket = ticketActivation(record, terms, getWithdrawalStore().list(), nowMs)
   if (ticket) {
-    // A bound email link the wallet no longer claims: the reservation stays, the claim does not open.
-    const unavailable = ticket.state === "ready" && fragmentActionsBlocked(ticket.stash.fragment)
+    // A bound email link the wallet no longer claims, on this tab or only named by the terms: the
+    // reservation stays, the claim does not open. A burn already out keeps its own state.
+    const unavailable =
+      ticket.state !== "submitted" &&
+      ((ticket.state === "ready" && fragmentActionsBlocked(ticket.stash.fragment)) ||
+        emailPaylinkActionsBlocked(terms?.paylinkFlavor))
     const ready = ticket.state === "ready" && !unavailable
     const quote =
       ticket.state === "ready" && fpcCut !== undefined

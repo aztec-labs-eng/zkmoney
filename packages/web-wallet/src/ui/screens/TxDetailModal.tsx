@@ -38,11 +38,13 @@ import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
 import {
   creatorLinkAction,
+  paylinkStatusIsUnspent,
   type CreatorLinkAction,
 } from "../../features/paylink/creatorLinkActions"
 import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
 import {
   EMAIL_PAYLINK_SENDER_NOTICE,
+  EMAIL_PAYLINK_SENDER_RECOVERY_NOTE,
   emailPaylinkActionsBlocked,
 } from "../../features/paylink/paylinkUiPolicy"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
@@ -269,6 +271,9 @@ export function TxDetailModal({
       {isLink && !shareable && (
         <p className="ww-txd__notice" role="status">
           {EMAIL_PAYLINK_SENDER_NOTICE}
+          {linkStatus && paylinkStatusIsUnspent(linkStatus)
+            ? ` ${EMAIL_PAYLINK_SENDER_RECOVERY_NOTE}`
+            : ""}
         </p>
       )}
 

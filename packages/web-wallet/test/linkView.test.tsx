@@ -51,6 +51,11 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 vi.mock("../src/features/identity/walletIdentity", () => ({
   loadOnboardedIdentity: () => identity,
 }))
+/** Whether the link funds a pending registration this browser holds. */
+const committed = { value: false }
+vi.mock("../src/features/paylink/ticketContinuation", () => ({
+  ticketSignupCommitted: () => committed.value,
+}))
 vi.mock("../src/features/paylink/PaylinkVisitorScreen", () => ({
   PaylinkVisitorScreen: ({
     link,
@@ -115,6 +120,7 @@ describe("LinkViewScreen", () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    committed.value = false
     sessionStorage.clear()
     resolveViewLink = undefined
     identity = { handle: "creator", address: "0xself" }
@@ -151,6 +157,15 @@ describe("LinkViewScreen", () => {
     expect(visitor()?.getAttribute("data-flavor")).toBe("email")
     expect(visitor()?.getAttribute("data-signed-in")).toBe("true")
     expect(container.textContent).not.toContain("malformed")
+  })
+
+  it("hands an email link that funds this browser's pending registration to Home, stashed", async () => {
+    identity = { handle: "alice", address: "0x1" }
+    committed.value = true
+    await render(EMAIL_FRAGMENT)
+    expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe(EMAIL_FRAGMENT)
+    expect(navigate).toHaveBeenCalledWith("/", { replace: true })
+    expect(visitor()).toBeNull()
   })
 
   it("shows a visitor the same link page for an email link", async () => {

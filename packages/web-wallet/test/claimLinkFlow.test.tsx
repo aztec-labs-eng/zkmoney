@@ -121,9 +121,12 @@ const continuation: { value: unknown } = { value: null }
 const ticketSignupContinuation = vi.fn(
   (_fragment: string, _l2: string | undefined, _withdrawals: unknown) => continuation.value,
 )
+/** The pending registration a link funds on this browser, readable with no account. */
+const boundRegistration: { value: { tag: string } | null } = { value: null }
 vi.mock("../src/features/paylink/ticketContinuation", () => ({
   ticketSignupContinuation: (f: string, l2: string | undefined, w: unknown) =>
     ticketSignupContinuation(f, l2, w),
+  ticketSignupRegistration: () => boundRegistration.value,
   ticketHoldNotice: (state: string, tag: string) =>
     state === "blocked"
       ? "this payment's ticket did not waive the tag price"
@@ -259,6 +262,7 @@ describe("useClaimLinkFlow", () => {
     chainNowRef.now = undefined
     isWindowRevert.mockReturnValue(false)
     continuation.value = null
+    boundRegistration.value = null
     policy.enabled = false
     resetRunningClaimsForTests()
   })
@@ -693,6 +697,20 @@ describe("useClaimLinkFlow", () => {
       await act(async () => button("Check registration")?.click())
       expect(navigate).toHaveBeenCalledWith("/claim/taga")
       expect(clearClaimStash).not.toHaveBeenCalled()
+    })
+
+    it("names the reservation and keeps the stash before the claim deps are live", async () => {
+      paylinkDeps = undefined
+      decodeLink.mockReturnValue(emailLink)
+      boundRegistration.value = { tag: "taga" }
+      await render()
+      expect(container.textContent).toContain("@taga stays reserved for you")
+      await act(async () => button("Close")?.click())
+      expect(clearClaimStash).not.toHaveBeenCalled()
+      expect(onDone).toHaveBeenCalledOnce()
+      await render()
+      await act(async () => button("Check registration")?.click())
+      expect(navigate).toHaveBeenCalledWith("/claim/taga")
     })
 
     it("a signup whose burn already went out keeps its progress review", async () => {

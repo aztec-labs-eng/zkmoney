@@ -52,7 +52,11 @@ import {
   type SponsoredPaylinkDeps,
   type ViewLinkDeps,
 } from "./sponsoredPaylink"
-import { ticketHoldNotice, ticketSignupContinuation } from "./ticketContinuation"
+import {
+  ticketHoldNotice,
+  ticketSignupContinuation,
+  ticketSignupRegistration,
+} from "./ticketContinuation"
 import type { PaymentLink } from "./types"
 import { usePaylinkDeps } from "./usePaylinkDeps"
 
@@ -266,6 +270,11 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   }, [statusDeps, fragment])
 
   const unavailable = link !== null && emailPaylinkActionsBlocked(link.flavor)
+  // The pending registration an unavailable link funds, read without the account: the prompt
+  // names it, and keeps the link for it, before the claim deps are live.
+  const boundTag =
+    continuation?.record.tag ??
+    (fragment && unavailable ? ticketSignupRegistration(fragment)?.tag : undefined)
   const claim = () => {
     if (!fragment || !link || running.has(fragment) || claimableInSec != null || timingPending) return
     if (unavailable) return
@@ -401,9 +410,9 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       ? parseUnits(link.amount, tokenDecimalsForNetwork(config.network))
       : undefined
   const registrationPage = () => {
-    if (!continuation) return
+    if (!boundTag) return
     onDone()
-    navigate(`/claim/${continuation.record.tag}`)
+    navigate(`/claim/${boundTag}`)
   }
 
   // A signup whose burn already went out keeps its progress review below; every other blocked
@@ -413,9 +422,9 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     !fragment || !link ? null : blockedPrompt ? (
       <EmailPaylinkUnavailableModal
         link={link}
-        registrationTag={continuation?.record.tag}
-        onCheckRegistration={continuation ? registrationPage : undefined}
-        onClose={continuation ? onDone : dismiss}
+        registrationTag={boundTag}
+        onCheckRegistration={boundTag ? registrationPage : undefined}
+        onClose={boundTag ? onDone : dismiss}
       />
     ) : l1Open ? (
       <ClaimToL1Modal

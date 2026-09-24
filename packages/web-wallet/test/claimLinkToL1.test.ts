@@ -58,8 +58,9 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
       functionName === "$frozen" ? false : functionName === "predictAccountAddress" ? ACCOUNT : CUT,
   }),
 }))
+const claimSponsorContext = vi.fn(async () => ({ fpcAddress: {}, policy: {} }))
 vi.mock("../src/features/onboarding/claimSponsorship", () => ({
-  claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),
+  claimSponsorContext: (...a: unknown[]) => claimSponsorContext(...(a as [])),
   noteSubscribed: vi.fn(),
 }))
 vi.mock("../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
@@ -107,7 +108,9 @@ vi.mock("../src/features/withdraw/withdrawGateway", async (importOriginal) => ({
   publishedBurn: () => publishedBurn(),
 }))
 
-const { claimLinkToL1 } = await import("../src/features/paylink/sponsoredPaylink")
+const { claimLinkToL1, claimSponsoredLink, createSponsoredLink } = await import(
+  "../src/features/paylink/sponsoredPaylink"
+)
 const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
 
 const deps = () =>
@@ -139,6 +142,19 @@ describe("claimLinkToL1", () => {
     decoded = linkParams
     claimToL1.mockClear()
     publishedBurn.mockResolvedValue(undefined)
+  })
+
+  it("create with an email lock and the wallet claim of an email link refuse before any sponsor read while email paylinks are off", async () => {
+    claimSponsorContext.mockClear()
+    await expect(
+      createSponsoredLink(deps(), "5", vi.fn(), { email: "friend@example.com" }),
+    ).rejects.toThrow("Email paylinks are unavailable in this wallet.")
+    decoded = { ...link(), paylinkType: DEFAULT_CONTRACTS.paylinkEmail }
+    await expect(claimSponsoredLink(deps(), "frag-email", vi.fn(), undefined)).rejects.toThrow(
+      "Email paylinks are unavailable in this wallet.",
+    )
+    expect(claimSponsorContext).not.toHaveBeenCalled()
+    expect(claimToL1).not.toHaveBeenCalled()
   })
 
   it("refuses an email link before any screening, record or burn while email paylinks are off", async () => {

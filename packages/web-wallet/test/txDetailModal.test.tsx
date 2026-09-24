@@ -238,12 +238,27 @@ describe("TxDetailModal", () => {
     expect(container.textContent).not.toContain("Copy paylink")
     expect(container.textContent).not.toContain("Share")
     expect(container.textContent).toContain(
-      "Email sharing and claims are unavailable. You can cancel or reclaim these funds when this link's refund window allows.",
+      "Email sharing and claims are unavailable in this wallet. You can cancel or reclaim these funds when this link's refund window allows.",
     )
     expect(value("Validation")).toBe("friend@example.com")
     expect(value("Link expiry")).toBe("Expired")
     expect(container.querySelector("[data-testid='status-badge']")?.textContent).toBe("Expired")
     expect(container.textContent).toContain("Reclaim funds")
+  })
+
+  it("a claimed email row keeps the notice but promises no recovery", async () => {
+    const claimed: ActivityRowView = {
+      ...expiredCreatorRow("email", "friend@example.com"),
+      paylinkStatus: "claimed",
+      paylinkRow: { ...expiredCreatorRow("email").paylinkRow!, isClaimed: true } as never,
+    }
+    await show(<TxDetailModal row={claimed} onClose={vi.fn()} />)
+    expect(container.textContent).toContain(
+      "Email sharing and claims are unavailable in this wallet.",
+    )
+    expect(container.textContent).not.toContain("cancel or reclaim")
+    expect(container.textContent).not.toContain("Copy paylink")
+    expect(container.textContent).not.toContain("Reclaim funds")
   })
 
   it("a direct row under the legacy email-named action still shares", async () => {

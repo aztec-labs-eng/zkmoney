@@ -115,11 +115,6 @@ import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 
 /** How long a fresh link stays claimable when the creator picks no expiry. */
 export const DEFAULT_CLAIM_WINDOW_DAYS = 30
-/** E2e-only: shortens EMAIL links' claim window so the post-expiry reclaim is testable
- * without waiting out the real window. Production builds leave it unset. */
-const EMAIL_CLAIM_WINDOW_OVERRIDE = import.meta.env.VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS as
-  | string
-  | undefined
 /** E2e-only: opens a `from_claimable` grace window (seconds after chain now). Unset = {@link PAYLINK_GRACE_PERIOD_SECONDS}. */
 const GRACE_PERIOD_OVERRIDE = import.meta.env.VITE_E2E_PAYLINK_GRACE_SECONDS as string | undefined
 const PENDING_DEPOSITS_KEY = "webwallet.pendingDeposits"
@@ -575,10 +570,7 @@ async function createSponsoredLinkFlow(
   const chainNow = BigInt(await latestChainSeconds(deps.wallet.node))
   // The escrow address derives from the `(day, n, flavor)` nonce, not the deposit params, so a
   // block-quantised claim window is collision-free.
-  const windowSeconds =
-    email && EMAIL_CLAIM_WINDOW_OVERRIDE
-      ? BigInt(EMAIL_CLAIM_WINDOW_OVERRIDE)
-      : BigInt(expiryDays) * SECONDS_IN_A_DAY
+  const windowSeconds = BigInt(expiryDays) * SECONDS_IN_A_DAY
   const graceSeconds = GRACE_PERIOD_OVERRIDE
     ? BigInt(GRACE_PERIOD_OVERRIDE)
     : PAYLINK_GRACE_PERIOD_SECONDS

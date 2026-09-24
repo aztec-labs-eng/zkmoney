@@ -55,8 +55,11 @@ vi.mock("../src/features/paylink/goldenTicketOffer", () => ({
 }))
 /** Whether the link's ticket already bought a registration on this tab. */
 const committed = { value: false }
+/** The pending registration the link funds on this browser, if any. */
+const bound: { value: { tag: string } | null } = { value: null }
 vi.mock("../src/features/paylink/ticketContinuation", () => ({
   ticketSignupCommitted: () => committed.value,
+  ticketSignupRegistration: () => bound.value,
 }))
 vi.mock("../src/features/fees/fpcFundingCut", () => ({ currentFpcFundingCut: () => cut.read() }))
 const navigate = vi.fn()
@@ -145,6 +148,7 @@ beforeEach(() => {
   policy.enabled = false
   ticketStashed = false
   committed.value = false
+  bound.value = null
   offer.value = null
   offer.failed = false
   voucher.error = undefined
@@ -428,6 +432,17 @@ describe("PaylinkVisitorScreen — an email link while email paylinks are off", 
     act(() => button("Go to wallet")!.click())
     expect(navigate).toHaveBeenCalledWith("/", { replace: true })
     expect(stashClaimLink).not.toHaveBeenCalled()
+  })
+
+  it("keeps a link that funds this browser's pending registration, and leads to it", () => {
+    bound.value = { tag: "taga" }
+    render({ link: emailLink() })
+    expect(container.textContent).toContain(UNAVAILABLE)
+    expect(container.textContent).toContain("@taga stays reserved for you")
+    expect(stashClaimLink).toHaveBeenCalledWith("frag")
+    expect(button("Receive to zk.money")).toBeUndefined()
+    act(() => button("Check registration")!.click())
+    expect(navigate).toHaveBeenCalledWith("/claim/taga")
   })
 
   it("a cash-out this browser already submitted still shows its progress", () => {
