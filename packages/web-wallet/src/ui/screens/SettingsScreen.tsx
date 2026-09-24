@@ -16,6 +16,7 @@ import { appVersion } from "../../lib/analytics"
 import { BugReportModal, FeedbackModal } from "../FeedbackModals"
 import { SupportIdModal } from "../SupportIdModal"
 import { ContractAddressesModal } from "../ContractAddressesModal"
+import { RESET_PATH } from "../ResetScreen"
 import { useHideBalances } from "../prefs"
 
 // ponytail: mirrors wallet-mobile PROFILE_EXTERNAL_URLS; hoist to config once a FAQ page exists.
@@ -136,6 +137,12 @@ export function SettingsScreen() {
             icon="file-copy"
             label="Contract addresses"
             onClick={() => setModal("contracts")}
+            trailing={<RowChevron />}
+          />
+          <SettingsRow
+            icon="trash"
+            label="Clear local data"
+            onClick={() => location.replace(RESET_PATH)}
             trailing={<RowChevron />}
           />
         </Section>
