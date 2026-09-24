@@ -58,6 +58,7 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | `ops` | [`ci-shared-e2e.md`](ci-shared-e2e.md) | Single-job shared E2E stack, native parallel lanes, suite isolation and reporting. |
 | `ops` | [`analytics/environments.md`](analytics/environments.md) | Staging/production metrics routing, project credentials, dashboard seeding, and release verification. |
 | `ops` | [`analytics/dashboards.md`](analytics/dashboards.md) | Usage-metrics reporting layer: the ULT-719 outcome → PostHog panel / k=5 view mapping, five funnel dashboards, cross-cutting panels, the gated Postgres precision views, and durable error-report dashboards and operations. |
+| `ops` | [`cloud-console-inventory.md`](cloud-console-inventory.md) | Cloud console P0 inventory: import source and path manifest, destination repository, existing and absent resources, hosting and network facts, owners, and blocking prerequisites. |
 
 ## Conventions
 

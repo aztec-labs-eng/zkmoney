@@ -1,0 +1,2213 @@
+{
+  "schemaVersion": 1,
+  "observedOn": "2026-09-24",
+  "description": "Path-level extraction manifest for the cloud-console import. Generated from the pinned source tree; blob and sha256 identify the exact source bytes. baselineBlob is the same path on the wallet baseline (null when absent).",
+  "source": {
+    "repository": "aztec-labs-eng/obsidion-wallet",
+    "sha": "2ac305189938b885808c9c496ee9951868a585c3",
+    "pullRequest": 1640,
+    "headRef": "theo/ult-927-cloud-console-phase-5-add-retention-and-complete-operational",
+    "state": "closed, unmerged (closedAt 2026-09-24T11:04:10Z)",
+    "stack": [
+      {
+        "pullRequest": 1635,
+        "headSha": "2c9e2cf06",
+        "issue": "ULT-923"
+      },
+      {
+        "pullRequest": 1636,
+        "headSha": "6e6887fe5",
+        "issue": "ULT-924"
+      },
+      {
+        "pullRequest": 1638,
+        "headSha": "163043daf",
+        "issue": "ULT-925"
+      },
+      {
+        "pullRequest": 1639,
+        "headSha": "03d3ded06",
+        "issue": "ULT-926"
+      },
+      {
+        "pullRequest": 1640,
+        "headSha": "2ac305189",
+        "issue": "ULT-927"
+      }
+    ],
+    "pathSet": "Union of the files changed by PRs #1635, #1636, #1638, #1639 and #1640 (GitHub pull request file lists), plus the unchanged files of the two copied lib module directories."
+  },
+  "walletBaseline": {
+    "branch": "next",
+    "sha": "517dbba75adc8899c97b4c61de63718b2afda0e5"
+  },
+  "destination": {
+    "repository": "aztec-labs-eng/cloud-console",
+    "visibility": "private",
+    "status": "created",
+    "evidence": "GET /repos/aztec-labs-eng/cloud-console returned 404 earlier on 2026-09-24; C1 created it at 2026-09-24T15:47:44Z. A later read returned private, id 1385837775, owner id 278675722, default branch main, allow_forking false.",
+    "createdBy": "C1 (ULT-1100)",
+    "packages": {
+      "apps/web": "@cloud-console/web",
+      "apps/api": "@cloud-console/api",
+      "packages/protocol": "@cloud-console/protocol",
+      "packages/client": "@cloud-console/client"
+    },
+    "repositoryId": 1385837775,
+    "ownerId": 278675722,
+    "defaultBranch": "main",
+    "oidcSubClaimPrefix": "repo:aztec-labs-eng@278675722/cloud-console@1385837775"
+  },
+  "notices": {
+    "licenseFiles": "The source repository has no root LICENSE or NOTICE file, and no license file exists in any imported path.",
+    "attribution": "Record source repository, SHA and path for every imported file in the console import commit and in tests/fixtures/provider/SOURCE.json."
+  },
+  "toolchain": {
+    "node": "22 (Dockerfile.cloud-console FROM node:22-trixie-slim; ci-cloud-console.yml node-version 22)",
+    "pnpm": "9.14.4 (source root packageManager)",
+    "typescript": "5.7.3",
+    "lockfileVersion": "9.0"
+  },
+  "resolvedVersions": {
+    "note": "Resolved in the source pnpm-lock.yaml. The source workspace overrides react and react-dom to 19.2.0; the web manifest declares 19.1.0.",
+    "apps/web": {
+      "react": "19.2.0",
+      "react-dom": "19.2.0",
+      "dev": {
+        "@playwright/test": "1.61.1",
+        "@types/node": "18.19.130",
+        "@types/react": "19.1.17",
+        "@types/react-dom": "19.1.11",
+        "@vitejs/plugin-react": "6.0.4",
+        "tsx": "4.22.4",
+        "typescript": "5.7.3",
+        "vite": "8.1.5"
+      }
+    },
+    "apps/api": {
+      "@aws-sdk/client-dynamodb": "3.1130.0",
+      "@aws-sdk/client-ssm": "3.1063.0",
+      "@aws-sdk/credential-providers": "3.1109.0",
+      "express": "4.22.2",
+      "express-rate-limit": "7.5.1",
+      "jose": "6.2.8",
+      "openid-client": "6.8.8",
+      "pg": "8.23.0",
+      "tsx": "4.22.4",
+      "dev": {
+        "@types/express": "5.0.6",
+        "@types/node": "22.19.20",
+        "@types/pg": "8.20.0",
+        "esbuild": "0.25.12",
+        "typescript": "5.7.3",
+        "vitest": "3.2.6"
+      }
+    },
+    "packages/client": {
+      "note": "Source client tests ran in @obsidion/front-core with these resolutions.",
+      "react": "19.2.0",
+      "react-dom": "19.2.0",
+      "dev": {
+        "@testing-library/react": "16.3.2",
+        "@types/react": "19.1.17",
+        "jsdom": "25.0.1",
+        "vitest": "2.1.9"
+      }
+    },
+    "forbiddenInResolvedGraph": ["@obsidion/*", "@aztec/*", "@oxide/*"]
+  },
+  "entries": [
+    {
+      "source": ".github/scripts/detect-domains.mjs",
+      "blob": "a054af1c716cefee38a99f8f36a4f16210c2ec39",
+      "sha256": "01fa71a6286e65f3a744d241ed48cdb2842f19f8f8163b1aec41724a4f60fff4",
+      "bytes": 17276,
+      "targets": [
+        {
+          "unit": "-",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": ".github/scripts/detect-domains.mjs",
+          "action": "exclude",
+          "note": "Obsolete CI domain detector. Do not restore it."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": ".github/scripts/detect-domains.test.mjs",
+      "blob": "c951025fcec998f1f11882c3ba6a700a8699d14d",
+      "sha256": "a8948eccc81d7f450ca731c1b9cc9401f601dd179f6580163117582b3892857b",
+      "bytes": 7073,
+      "targets": [
+        {
+          "unit": "-",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": ".github/scripts/detect-domains.test.mjs",
+          "action": "exclude",
+          "note": "Obsolete CI domain detector. Do not restore it."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": ".github/scripts/tf-check.sh",
+      "blob": "aec81cd36d1f894c3900df29f57313da3b5577a6",
+      "sha256": "189e2bd6dd828750415c883fb3822589413506cb7463709bb03cca9db3cc13e6",
+      "bytes": 1334,
+      "targets": [
+        {
+          "unit": "-",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": ".github/scripts/tf-check.sh",
+          "action": "exclude",
+          "note": "Old monorepo wiring. Not imported; the console writes its own manifests, and wallet follow-ups use current graph rules."
+        }
+      ],
+      "baselineBlob": "0cc32ba6879c5bb7d0c671eab12cb2b8a41b0d9f"
+    },
+    {
+      "source": ".github/workflows/ci-cloud-console.yml",
+      "blob": "ed6e6f2579f3285acbe6fa9d4ffcd3b83ed15533",
+      "sha256": "1437b75118bb27d4264bccdceb27ccb0846c22352a94668b85026a846c3ce0b4",
+      "bytes": 3828,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": ".github/workflows/",
+          "action": "rewrite",
+          "note": "Remove Oxide PAT, Aztec and Foundry setup, contract build, backend aggregate build and sibling paths."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": ".github/workflows/ci-postgres.yml",
+      "blob": "55de662d047312f7f9af42e50fbfa49cad63094d",
+      "sha256": "1c86b42bcc38d962e115ecfb2ca6bbca150f419d2556a7c088bbead31f7dff44",
+      "bytes": 4089,
+      "targets": [
+        {
+          "unit": "-",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": ".github/workflows/ci-postgres.yml",
+          "action": "exclude",
+          "note": "Old monorepo wiring. Not imported; the console writes its own manifests, and wallet follow-ups use current graph rules."
+        }
+      ],
+      "baselineBlob": "2286ce0741e1f81be036fd0a5a537bc674ab595b"
+    },
+    {
+      "source": ".github/workflows/ci-unit.yml",
+      "blob": "e4aac3081e8f7db98098a04b9713a4e0a9e19a16",
+      "sha256": "886f184c2850531ee425614ddeb1e47c6ddd8246ac2709812ac0c449d5ecb31c",
+      "bytes": 7630,
+      "targets": [
+        {
+          "unit": "-",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": ".github/workflows/ci-unit.yml",
+          "action": "exclude",
+          "note": "Old monorepo wiring. Not imported; the console writes its own manifests, and wallet follow-ups use current graph rules."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": ".github/workflows/ci.yml",
+      "blob": "b9dc30bd9a610e83f81309ef7a303624611e1d0d",
+      "sha256": "27dcede8b697156c56d95c4456a5d523c84833be2e98b83fb39759c7fb25f001",
+      "bytes": 12838,
+      "targets": [
+        {
+          "unit": "-",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": ".github/workflows/ci.yml",
+          "action": "exclude",
+          "note": "Old monorepo wiring. Not imported; the console writes its own manifests, and wallet follow-ups use current graph rules."
+        }
+      ],
+      "baselineBlob": "c2e7ea899ac5f09a84cc03acdee049aff941e60c"
+    },
+    {
+      "source": ".github/workflows/deploy-cloud-console.yml",
+      "blob": "5839ec1bd6ef25c97477e1c34f479775001d0827",
+      "sha256": "650dbfa12420e8cefbc10badebb6e72b47169177bca8669d981a2343a40c26ae",
+      "bytes": 3167,
+      "targets": [
+        {
+          "unit": "C3",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": ".github/workflows/",
+          "action": "rewrite",
+          "note": "Release publishes an immutable image; Terraform applies the pinned digest as the only task-definition update path."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "docs/README.md",
+      "blob": "159551fea1a2739b35b3de58026b8062f684eb9f",
+      "sha256": "5c0280f16703cdff2237884f8045fc3f6c575613b53d1d88dbbe21f1d69c7870",
+      "bytes": 11028,
+      "targets": [
+        {
+          "unit": "-",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "docs/README.md",
+          "action": "exclude",
+          "note": "Old monorepo wiring. Not imported; the console writes its own manifests, and wallet follow-ups use current graph rules."
+        }
+      ],
+      "baselineBlob": "9eda0200317b5bbe91f48aaf6f39d493858dda49"
+    },
+    {
+      "source": "docs/analytics/dashboards.md",
+      "blob": "ed96ce38d7893d0fb00f8f9a020321e5dde16f5c",
+      "sha256": "fcdd9a78cbf63e1485e7b097ec26e33bfc83b7eeeb6acd56809764b1877e1fc5",
+      "bytes": 39166,
+      "targets": [
+        {
+          "unit": "W3",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "docs/analytics/dashboards.md",
+          "action": "wallet-reapply-after-readiness",
+          "note": "Forwarding and report-panel documentation."
+        }
+      ],
+      "baselineBlob": "adc741124965d4e86f439b99cd4182e31a53d9e4"
+    },
+    {
+      "source": "docs/analytics/environments.md",
+      "blob": "3ae17c049a623e2542f762ca826586c0e6526c8d",
+      "sha256": "fd9abaaed5c8f99385f549954f33e929042d30707aef5fb416412a68a6eb0fac",
+      "bytes": 10775,
+      "targets": [
+        {
+          "unit": "W3",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "docs/analytics/environments.md",
+          "action": "wallet-reapply-after-readiness",
+          "note": "Forwarding and report-panel documentation."
+        }
+      ],
+      "baselineBlob": "63a17f22b43bb1e473750fd938ca952048185d55"
+    },
+    {
+      "source": "docs/cloud-console.md",
+      "blob": "e43150d7bbfbe52f2b413e9c88019420e59fbea4",
+      "sha256": "711ccd26cc0afe0a9ac25cc0dbbbd738f9034222c4cc2615eb660ed61f64dbf1",
+      "bytes": 13432,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "docs/",
+          "action": "split",
+          "note": "Console sections: staff access, UI, source health, infrastructure and release."
+        },
+        {
+          "unit": "W1",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "docs/cloud-console-read-contract.md",
+          "action": "split",
+          "note": "Provider sections: schema, grants, reader provisioning."
+        },
+        {
+          "unit": "W2a",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "docs/",
+          "action": "split",
+          "note": "Retention and legacy classification sections."
+        },
+        {
+          "unit": "W3",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "docs/",
+          "action": "split",
+          "note": "Cutover, PostHog history and recovery sections."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "iac/cloud-console/README.md",
+      "blob": "d1342a363116efaf7a965eb9ca0ffe0289c47242",
+      "sha256": "37e5565ce9b94f1a3134a33cf0940d79b565f739b3b02a0123f4d502160f686b",
+      "bytes": 5494,
+      "targets": [
+        {
+          "unit": "C3",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "infra/console/README.md",
+          "action": "import-adapt",
+          "note": "Bootstrap path selected by P0; backend and outputs assigned by C3."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "iac/cloud-console/main.tf",
+      "blob": "e35f7b96679f339d05710bfd8f6d6fbe3d7f61fb",
+      "sha256": "0792f3e849c8c87a28ee76d9b24a8b589efe1c2efc539a779764c947d65e48d1",
+      "bytes": 1064,
+      "targets": [
+        {
+          "unit": "C3",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "infra/console/main.tf",
+          "action": "import-adapt",
+          "note": "Bootstrap path selected by P0; backend and outputs assigned by C3."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "iac/cloud-console/tests/plan.tftest.hcl",
+      "blob": "92032e82b7d755c52ffd514c62d2377a8e6c6de7",
+      "sha256": "1ab3879b51429478d9e191d5b02bc67633bccf237da27cce6544bb03edd0e15c",
+      "bytes": 1605,
+      "targets": [
+        {
+          "unit": "C3",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "infra/console/tests/plan.tftest.hcl",
+          "action": "import-adapt",
+          "note": "Bootstrap path selected by P0; backend and outputs assigned by C3."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "iac/cloud-console/variables.tf",
+      "blob": "44aae8ad4e3f6fd624bf4c09828fc3ec98a891a1",
+      "sha256": "32f3e6ce7801fb932eadcca605eb78e241aa86d69636e5aa9331e8552b2452aa",
+      "bytes": 1483,
+      "targets": [
+        {
+          "unit": "C3",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "infra/console/variables.tf",
+          "action": "import-adapt",
+          "note": "Bootstrap path selected by P0; backend and outputs assigned by C3."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "iac/modules/cloud-console-reader-access/main.tf",
+      "blob": "d54d6150f07634a06f638c33c6a2c811d81d0645",
+      "sha256": "6e788dd24d0c4739e9cc297dcae989212b03bbd33b28226faf601e5f4b0c184f",
+      "bytes": 1050,
+      "targets": [
+        {
+          "unit": "W1b",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "iac/modules/cloud-console-reader-access/main.tf",
+          "action": "wallet-reapply",
+          "note": "Instantiate in the database account for cross-account reader parameter access."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "iac/modules/cloud-console/main.tf",
+      "blob": "a4e84d845be1ae8eb4b46e7e14340c086a87115e",
+      "sha256": "73adfa01c00a8a4a774e4dfb0f6708b00803d1459423b7a5fb6da16da9248505",
+      "bytes": 7179,
+      "targets": [
+        {
+          "unit": "C3",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "infra/modules/cloud-console/main.tf",
+          "action": "import-adapt"
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "iac/modules/cloud-console/outputs.tf",
+      "blob": "4e12779c1619b7fdb57bdee3999a1f89ac6b910c",
+      "sha256": "02916b3538586262f99d1a852be6429e29f178c423d9d30834f6918da04630a4",
+      "bytes": 509,
+      "targets": [
+        {
+          "unit": "C3",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "infra/modules/cloud-console/outputs.tf",
+          "action": "import-adapt"
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "iac/modules/cloud-console/variables.tf",
+      "blob": "44aae8ad4e3f6fd624bf4c09828fc3ec98a891a1",
+      "sha256": "32f3e6ce7801fb932eadcca605eb78e241aa86d69636e5aa9331e8552b2452aa",
+      "bytes": 1483,
+      "targets": [
+        {
+          "unit": "C3",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "infra/modules/cloud-console/variables.tf",
+          "action": "import-adapt"
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "iac/modules/lib/cloudfront-origin/main.tf",
+      "blob": "e3bb41c75eadfa2ac7bda9ab627b7906b7feacd6",
+      "sha256": "b2a782a6528d9f8ac1a8917a02c64e3dc231307e3cf70cf26f1c3a25ef1f7516",
+      "bytes": 4286,
+      "targets": [
+        {
+          "unit": "C3",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "infra/modules/cloudfront-origin/main.tf",
+          "action": "import-template",
+          "note": "Copy this file from the source SHA, not from current wallet HEAD. The console owns it after import; wallet modules stay unchanged."
+        }
+      ],
+      "baselineBlob": "9198a6aa34da78db6aa6a576663f16f0449b09e0"
+    },
+    {
+      "source": "iac/modules/lib/cloudfront-origin/outputs.tf",
+      "blob": "b3b50a5953197d1902504c012c835cc1da60c72c",
+      "sha256": "ed6f46a92c1fe65f38b92390b1a8dd056358585eec039439459cfc896ff7b374",
+      "bytes": 555,
+      "targets": [
+        {
+          "unit": "C3",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "infra/modules/cloudfront-origin/outputs.tf",
+          "action": "import-template",
+          "note": "Copy this file from the source SHA, not from current wallet HEAD. The console owns it after import; wallet modules stay unchanged."
+        }
+      ],
+      "baselineBlob": "b3b50a5953197d1902504c012c835cc1da60c72c"
+    },
+    {
+      "source": "iac/modules/lib/cloudfront-origin/variables.tf",
+      "blob": "cf61514476a5091a07e5d2d31b2ad09a0a76080a",
+      "sha256": "04836ec27c4d3ff7da791238fd2a0d166b513e44a47855a6a712d77fc08fb37f",
+      "bytes": 4594,
+      "targets": [
+        {
+          "unit": "C3",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "infra/modules/cloudfront-origin/variables.tf",
+          "action": "import-template",
+          "note": "Copy this file from the source SHA, not from current wallet HEAD. The console owns it after import; wallet modules stay unchanged."
+        }
+      ],
+      "baselineBlob": "7a33ff689aaf0ccbcfa39e80807335d331603d00"
+    },
+    {
+      "source": "iac/modules/lib/ecs-service/README.md",
+      "blob": "b946dd0d1e53e855a6b17b4c261288b281755dcc",
+      "sha256": "cc94475a405bd7f0f544402f10781ef1de63c5ff43e0e865bced5f3a9034b457",
+      "bytes": 1930,
+      "targets": [
+        {
+          "unit": "C3",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "infra/modules/ecs-service/README.md",
+          "action": "import-template",
+          "note": "Copy this file from the source SHA, not from current wallet HEAD. The console owns it after import; wallet modules stay unchanged."
+        }
+      ],
+      "baselineBlob": "b946dd0d1e53e855a6b17b4c261288b281755dcc"
+    },
+    {
+      "source": "iac/modules/lib/ecs-service/main.tf",
+      "blob": "8e12dd93da047703a7981f7bf6d6b1707a73544f",
+      "sha256": "0fb8c40ee28c21a609fb12a9ef92c45047761f5d567609327488e6d085875022",
+      "bytes": 10139,
+      "targets": [
+        {
+          "unit": "C3",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "infra/modules/ecs-service/main.tf",
+          "action": "import-template",
+          "note": "Copy this file from the source SHA, not from current wallet HEAD. The console owns it after import; wallet modules stay unchanged."
+        }
+      ],
+      "baselineBlob": "4656536163ac52fdf7be741724da22acc404f868"
+    },
+    {
+      "source": "iac/modules/lib/ecs-service/outputs.tf",
+      "blob": "1b0fd2b9bb5686786dde56c50889793f240fa28a",
+      "sha256": "4d6f465c82c6f1388163d4ee51c68cad132605162e05671720b6f64126e70248",
+      "bytes": 992,
+      "targets": [
+        {
+          "unit": "C3",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "infra/modules/ecs-service/outputs.tf",
+          "action": "import-template",
+          "note": "Copy this file from the source SHA, not from current wallet HEAD. The console owns it after import; wallet modules stay unchanged."
+        }
+      ],
+      "baselineBlob": "135716310c56053a8f5eb7814095d161e1b29211"
+    },
+    {
+      "source": "iac/modules/lib/ecs-service/variables.tf",
+      "blob": "5dd948fe9d1f17b8abded77ddb791c5010fdb33d",
+      "sha256": "a5aee41cf7752e8f62ebcfe4e00830f58605ec189cbaa41e8967f7a15bc38bb2",
+      "bytes": 5819,
+      "targets": [
+        {
+          "unit": "C3",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "infra/modules/ecs-service/variables.tf",
+          "action": "import-template",
+          "note": "Copy this file from the source SHA, not from current wallet HEAD. The console owns it after import; wallet modules stay unchanged."
+        }
+      ],
+      "baselineBlob": "d97079e81afca5a68cfa9817d676edccdf7331c8"
+    },
+    {
+      "source": "iac/scripts/README.md",
+      "blob": "61df36f5d527e686353ef00cfe345d0d8049e31c",
+      "sha256": "9a8e668de592a3ba79836d85471c27b1abaca00afd5acc73316d1b7e06587fb3",
+      "bytes": 7460,
+      "targets": [
+        {
+          "unit": "W1",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "iac/scripts/README.md",
+          "action": "wallet-reapply",
+          "note": "Reader provisioner documentation lines only."
+        }
+      ],
+      "baselineBlob": "dbe9a64f9f45c05f762b19ee912a9169faf1c64b"
+    },
+    {
+      "source": "iac/scripts/cloud-console-reader.sh",
+      "blob": "5e53def949bba1430633b081d0c85ed802b5e730",
+      "sha256": "7898f156c9f03d28e3134465b86ea164ee07ca1a68832f566e2ce8f44c8a7bdd",
+      "bytes": 7761,
+      "targets": [
+        {
+          "unit": "W1",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "iac/scripts/cloud-console-reader.sh",
+          "action": "wallet-reapply",
+          "note": "Provider-owned reader provisioner."
+        },
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "tests/fixtures/provider/iac/scripts/cloud-console-reader.sh",
+          "action": "provider-fixture",
+          "note": "Initial fixture with SOURCE.json provenance; C2 re-pins to the landed W1 SHA."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/Dockerfile.cloud-console",
+      "blob": "1991dffbe87f2c7f8bb13a2994646e80b456cbc0",
+      "sha256": "7f317dc089fb737159547e3bdd334554a0c82a08a38255a30b93aeffc4111e6e",
+      "bytes": 588,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "deploy/Dockerfile",
+          "action": "rewrite",
+          "note": "Combined web and API image on node:22-trixie-slim as a non-root user; remove wallet workspace build steps."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/README.md",
+      "blob": "eda5438dbe0f845161d39378480c546253c123bc",
+      "sha256": "aca6dbf9721e514cfd1268e710979d444ad243ee01093f184ef414694eb12f5a",
+      "bytes": 14495,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/README.md",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core imports with @cloud-console/protocol; adjust static asset paths."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/app.ts",
+      "blob": "157e1a59e6be782f26713b264964457ccd6d5298",
+      "sha256": "41fc4fa6e2f7aee0e82377c6ce527901890636629f4045cd8caf2047b14fd7ee",
+      "bytes": 3734,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/app.ts",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core imports with @cloud-console/protocol; adjust static asset paths."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/package.json",
+      "blob": "e49073e986cf3a6b506f69f8bc14a94ad0015ba6",
+      "sha256": "49b1d3602d5457203b484ba13f8d56f860e04a7c7693c1fe28a07fad2b0b8a5a",
+      "bytes": 1037,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/package.json",
+          "action": "rewrite",
+          "note": "Rename to @cloud-console/api; replace @obsidion/core with @cloud-console/protocol; package-local build."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/scripts/build.mjs",
+      "blob": "3d290a596c8c540c16ee8c8aee6812adb2cc8fb0",
+      "sha256": "0a45fc2041a5365ae2d03b69e283511c0fe77db3601ca4283204f3a4ffd02111",
+      "bytes": 552,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/scripts/build.mjs",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core imports with @cloud-console/protocol; adjust static asset paths."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/scripts/bundle.test.mjs",
+      "blob": "23b58c633ea910383f902416592bf264c48c1c77",
+      "sha256": "15099e87a50a7378632cd52defe3cfb930465de4d5fa2e17f2c12ab922985580",
+      "bytes": 5025,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/scripts/bundle.test.mjs",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core imports with @cloud-console/protocol; adjust static asset paths."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/src/auth/google.ts",
+      "blob": "2b5bfda1f46a86586b447289ad595bc5e30201a3",
+      "sha256": "caf53f1fb9ebf768a29fc21928c3d59f688c92ed884afc9046ec876e91c034b8",
+      "bytes": 2582,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/src/auth/google.ts",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core imports with @cloud-console/protocol; adjust static asset paths."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/src/auth/session.ts",
+      "blob": "3419e9dce22bd8056d0e2df1bc0bab3d7a8d8e25",
+      "sha256": "4c26b60162e9164c430576ccaa4bfd9836c307ba3bc1027bc893b5a00200f574",
+      "bytes": 5757,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/src/auth/session.ts",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core imports with @cloud-console/protocol; adjust static asset paths."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/src/auth/transactions.ts",
+      "blob": "f4c06133728289d6b6104fd68007bf82f5290b1c",
+      "sha256": "6c7806c9f3e6a9104582fae2f3178879c1935599a91e4e99f7cb692db0334c65",
+      "bytes": 950,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/src/auth/transactions.ts",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core imports with @cloud-console/protocol; adjust static asset paths."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/src/registry.ts",
+      "blob": "02d5a554dce511ec1cd9b1178a7ef7c307e6e21a",
+      "sha256": "7c36a46aeaa38220cb1e8c8dd472b90b81953081b0e7dcac2db7f36ed77b3bee",
+      "bytes": 9640,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/src/registry.ts",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core imports with @cloud-console/protocol; adjust static asset paths."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/src/secrets.ts",
+      "blob": "02fcbfb675edaf3037f79e3e6375b8799940ea1f",
+      "sha256": "d93c06c46cb6fceacf8a46d2c6a04f34c1f98d0881b45e71669cc600e9eddf9e",
+      "bytes": 3547,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/src/secrets.ts",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core imports with @cloud-console/protocol; adjust static asset paths."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/src/server.ts",
+      "blob": "42f54745206f36a971ba877208a16b78f89bfc33",
+      "sha256": "7037230155bd01337cdaef6616569799ca460fcf55d4ebfaa8eedfaab38dd1ce",
+      "bytes": 10211,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/src/server.ts",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core imports with @cloud-console/protocol; adjust static asset paths."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/src/sources/errorReports.ts",
+      "blob": "db3be32ea2f525b9d939d6e5113e813da8e616ff",
+      "sha256": "7d2cee8385de7ffbf8f736b1bb3a803bfa0d632c0138117e442cc1b115feffc5",
+      "bytes": 4861,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/src/sources/errorReports.ts",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core imports with @cloud-console/protocol; adjust static asset paths."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/src/sources/query.ts",
+      "blob": "6686abe3df3b57c5db3175744e1401edda1b94c0",
+      "sha256": "33ea2b05ea512c225367083874a2e2c39fae56e7e71a7044c0bbaa0f0e18eaf0",
+      "bytes": 5528,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/src/sources/query.ts",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core imports with @cloud-console/protocol; adjust static asset paths."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/src/sources/types.ts",
+      "blob": "6e1791460c37f9eacfb62ca08d8aca2141108cb6",
+      "sha256": "8dfd0ff04ff9c4c4032311110693d17387529a0dc4e902223cb6f12e2c0a959f",
+      "bytes": 665,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/src/sources/types.ts",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core imports with @cloud-console/protocol; adjust static asset paths."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/test/auth.test.ts",
+      "blob": "d34c7612f601fc3e0692d6cd0c58aef31b7b77f6",
+      "sha256": "8fbcf4ba43a488f861947c6e1a4d73ced6ff3ea21bc116778d2873b9155980e9",
+      "bytes": 14057,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/test/auth.test.ts",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core imports with @cloud-console/protocol; adjust static asset paths."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/test/authFixture.ts",
+      "blob": "e00e2681fcd710f5b569687e22da90b234d381e4",
+      "sha256": "b3de3c6756c178a7822b51589adb947948c0420cd721293a89ff8f251355739e",
+      "bytes": 3025,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/test/authFixture.ts",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core imports with @cloud-console/protocol; adjust static asset paths."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/test/fakeSource.test.ts",
+      "blob": "64cbe2c9ec87c25e5665ef09bf39b34d0261c872",
+      "sha256": "324b76fac45e67f35e4da03156ad6fc82a05b7109b67016a06eda4337958ad29",
+      "bytes": 1121,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/test/fakeSource.test.ts",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core imports with @cloud-console/protocol; adjust static asset paths."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/test/pg/index.test.ts",
+      "blob": "b96f2680c5198d0566a709135b4e2f1fe8a3f528",
+      "sha256": "84ca5f94a378798b6a852cd80cb3d08e570f3ac195503754e8d282213f4a1715",
+      "bytes": 3063,
+      "targets": [
+        {
+          "unit": "W1",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/test/pg/",
+          "action": "wallet-move",
+          "note": "Provider test: provisioner grants and concurrent-index behavior belong to the wallet."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/test/pg/provision.test.ts",
+      "blob": "97be73d85d4a066acf8ee8b8670718f1a1203b3d",
+      "sha256": "c41c7d71a242682ac1d036e0cf616cb5cf34621fa6b2516c46cebba8c434d216",
+      "bytes": 12747,
+      "targets": [
+        {
+          "unit": "W1",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/test/pg/",
+          "action": "wallet-move",
+          "note": "Provider test: provisioner grants and concurrent-index behavior belong to the wallet."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/test/pg/provisioner.ts",
+      "blob": "9f42dc48729b3009de03d5309da29e397d406476",
+      "sha256": "66b4896b5cde5b1a31449b627d610dd37a61a0f204b79bf262e578f82aa773b3",
+      "bytes": 2369,
+      "targets": [
+        {
+          "unit": "W1",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/test/pg/",
+          "action": "wallet-move",
+          "note": "Helper for the provider tests; reads wallet SQL by relative path."
+        },
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/test/pg/provisioner.ts",
+          "action": "import-adapt",
+          "note": "Read SQL and provisioner from tests/fixtures/provider/ instead of wallet paths."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/test/pg/reports.test.ts",
+      "blob": "bf84821665f099fa08fe7b087a861bdc5bef0aa9",
+      "sha256": "98c3ccd42faebe27d395ab64aea24eaaf334f3e9a907b3823c8208ee61e0757f",
+      "bytes": 11232,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/test/pg/reports.test.ts",
+          "action": "import-adapt",
+          "note": "Consumer test against checked-in provider fixtures; C2 re-pins them to the landed W1 contract."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/test/pg/setup.ts",
+      "blob": "8485ee49d055e040c58e700c9c9ff8cb35f06061",
+      "sha256": "a7fe2b33744887e128f0bf8cf9f0759b444aa0aa613ca589702f0bf2fdc393ea",
+      "bytes": 2687,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/test/pg/setup.ts",
+          "action": "import-adapt",
+          "note": "Consumer test against checked-in provider fixtures; C2 re-pins them to the landed W1 contract."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/test/pgSetup.test.ts",
+      "blob": "f55715864271d42c3bd6418e456dedfd9388c4ec",
+      "sha256": "49bccfb4c4dd4267138a1b50f3559d0963d1e5a4e1e0db12e975638782099cfb",
+      "bytes": 2252,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/test/pgSetup.test.ts",
+          "action": "import-adapt",
+          "note": "Consumer test against checked-in provider fixtures; C2 re-pins them to the landed W1 contract."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/test/query.test.ts",
+      "blob": "0f6fd54445aa7150179d045396bb327018f464e2",
+      "sha256": "a9efd1dca2a88513173d80126074dce291027a37a4e0096e51e732781117904f",
+      "bytes": 2359,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/test/query.test.ts",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core imports with @cloud-console/protocol; adjust static asset paths."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/test/registry.test.ts",
+      "blob": "d8d611d5a352889d5065be91f3d689d4e2b8837e",
+      "sha256": "7e46672a9ccda2b70eb5090a166a5d848600b4745febcd0bedecb44dc9f038eb",
+      "bytes": 7998,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/test/registry.test.ts",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core imports with @cloud-console/protocol; adjust static asset paths."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/test/secrets.test.ts",
+      "blob": "9dfd5b2b4f5f5f0ec5dba297f94a4a3e9478416c",
+      "sha256": "31dc3cbe0fa6c0bb969a724a9814ee45567d43c84718c14fe01b8a963814d0f0",
+      "bytes": 4060,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/test/secrets.test.ts",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core imports with @cloud-console/protocol; adjust static asset paths."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/test/sourceContract.ts",
+      "blob": "64a532e3d4e11e774ddbcc42d6fe5aac14e1fdd9",
+      "sha256": "6ee27683ba096da9a15ae23bda989f2e198a1bf6173269411aca1e78a8a52c00",
+      "bytes": 1179,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/test/sourceContract.ts",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core imports with @cloud-console/protocol; adjust static asset paths."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/test/tls/lifecycle.test.ts",
+      "blob": "837bef89591a74f19dd8df1124e9427a3a70459f",
+      "sha256": "c1686020270a361aabe4a7fc70be25ff53dcc5688dbaf7e885d4419d735e1f18",
+      "bytes": 6260,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/test/tls/lifecycle.test.ts",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core imports with @cloud-console/protocol; adjust static asset paths."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/tsconfig.json",
+      "blob": "e8b726ad3086fe5af4793571f60aedb4c8f590b8",
+      "sha256": "210e7fa8053b11431a9af11d8d3c27fbc4d1e496598ec6a3499b9b7853898d64",
+      "bytes": 267,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/tsconfig.json",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core imports with @cloud-console/protocol; adjust static asset paths."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/vitest.config.ts",
+      "blob": "b79e64f3b9022ada38a08d88b601c220a9e81564",
+      "sha256": "c804beebe87d717d6020fa931925a41c06fa315de11e4dd5f737aaf7545dcdc5",
+      "bytes": 160,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/vitest.config.ts",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core imports with @cloud-console/protocol; adjust static asset paths."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/vitest.pg.config.ts",
+      "blob": "0879774c9519af6a3990b02e66c64f54ecb2f72a",
+      "sha256": "103c27f269a5332fa635535e548207023ad795b5c6189687234875c9668431f9",
+      "bytes": 200,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/vitest.pg.config.ts",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core imports with @cloud-console/protocol; adjust static asset paths."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/cloud-console-api/vitest.tls.config.ts",
+      "blob": "74eb219328bc1b33dbf41ffc64ab4f60cb79c506",
+      "sha256": "5a8b0d5054aef532acf1197dc4b7299ebef906164a8d77c9dc707937a51dde2d",
+      "bytes": 211,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/api/vitest.tls.config.ts",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core imports with @cloud-console/protocol; adjust static asset paths."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/images.json",
+      "blob": "536f5ad1ae12e3b116d8b401c6fe8937100e960a",
+      "sha256": "cee0108a625e79ff5a7f871ae4d723176b4a13ed2292609003f15339da113def",
+      "bytes": 671,
+      "targets": [
+        {
+          "unit": "-",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/images.json",
+          "action": "exclude",
+          "note": "Old monorepo wiring. Not imported; the console writes its own manifests, and wallet follow-ups use current graph rules."
+        }
+      ],
+      "baselineBlob": "108cc73167862c6e7fadab1aaa37a872bceedf02"
+    },
+    {
+      "source": "packages/backend/package.json",
+      "blob": "f49e0cce07b108ff5e322f683b8b748ae25e7c7a",
+      "sha256": "e6e6d546244d30838bc94fa7eec3c38fe019d7ca0ccb4fd32c154788748828dc",
+      "bytes": 3348,
+      "targets": [
+        {
+          "unit": "-",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/package.json",
+          "action": "exclude",
+          "note": "Old monorepo wiring. Not imported; the console writes its own manifests, and wallet follow-ups use current graph rules."
+        }
+      ],
+      "baselineBlob": "7b5ce9eec491b578070e2cea1ce49b9fa5c8a8e5"
+    },
+    {
+      "source": "packages/backend/zkmoney-api/app.ts",
+      "blob": "d7624b2f441923c3dbdc97d843a132c9cbdfcb43",
+      "sha256": "cc0235bd995f5cad69957717c8e4d2b9abac1911737fb686e0e515fb8c2ea67c",
+      "bytes": 6001,
+      "targets": [
+        {
+          "unit": "W3",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/app.ts",
+          "action": "wallet-reapply-after-readiness",
+          "note": "Report forwarding removal; preserve ingestion and other analytics."
+        }
+      ],
+      "baselineBlob": "3cef0bd58263d18ddbc89d8e61b2a9fe55d6fb12"
+    },
+    {
+      "source": "packages/backend/zkmoney-api/package.json",
+      "blob": "c91c340581a7dde51352263de4805d3ab66259a2",
+      "sha256": "622dcae55b4618773c619ecfe107277aaf68a419905c4ea35000459312f200f3",
+      "bytes": 973,
+      "targets": [
+        {
+          "unit": "W2a",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/package.json",
+          "action": "wallet-reapply",
+          "note": "PR #1640: add the reports:maintenance script."
+        },
+        {
+          "unit": "W3",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/package.json",
+          "action": "wallet-reapply-after-readiness",
+          "note": "PR #1639: remove the posthog:backfill-reports script."
+        }
+      ],
+      "baselineBlob": "763d89bb6e29c392b8fa971776a25aa7874e96ef"
+    },
+    {
+      "source": "packages/backend/zkmoney-api/src/db/migrations/009_cloud_console_read_model.sql",
+      "blob": "720b188a0436ce1d05ae71fbc6761d45323dc2c8",
+      "sha256": "b3d52b59cee28df56d3773843bcad1ceb1802f9a1878c4a4a0157e7f98b5984d",
+      "bytes": 962,
+      "targets": [
+        {
+          "unit": "W1",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/src/db/migrations/009_cloud_console_read_model.sql",
+          "action": "wallet-reapply",
+          "note": "Numbers 009/009a/009b were free on the baseline; recheck at implementation."
+        },
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "tests/fixtures/provider/packages/backend/zkmoney-api/src/db/migrations/009_cloud_console_read_model.sql",
+          "action": "provider-fixture",
+          "note": "Initial fixture with SOURCE.json provenance; C2 re-pins to the landed W1 SHA."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/zkmoney-api/src/db/migrations/009a_cloud_console_index.sql",
+      "blob": "1f41d06f2db450c65933d890d9654f7d1cc0f09d",
+      "sha256": "d52af5640d1d5581a52370054754a9abc6b300e820c882b51984a2682581ebbf",
+      "bytes": 246,
+      "targets": [
+        {
+          "unit": "W1",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/src/db/migrations/009a_cloud_console_index.sql",
+          "action": "wallet-reapply",
+          "note": "Numbers 009/009a/009b were free on the baseline; recheck at implementation."
+        },
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "tests/fixtures/provider/packages/backend/zkmoney-api/src/db/migrations/009a_cloud_console_index.sql",
+          "action": "provider-fixture",
+          "note": "Initial fixture with SOURCE.json provenance; C2 re-pins to the landed W1 SHA."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/zkmoney-api/src/db/migrations/009b_cloud_console_index_check.sql",
+      "blob": "e24a7a6761eb6e645870802dc64e3dd93356c2ce",
+      "sha256": "671b703b6b08c47882ba69af50ee6d91fc0160dae41fcabc46ded2dd12cd35de",
+      "bytes": 513,
+      "targets": [
+        {
+          "unit": "W1",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/src/db/migrations/009b_cloud_console_index_check.sql",
+          "action": "wallet-reapply",
+          "note": "Numbers 009/009a/009b were free on the baseline; recheck at implementation."
+        },
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "tests/fixtures/provider/packages/backend/zkmoney-api/src/db/migrations/009b_cloud_console_index_check.sql",
+          "action": "provider-fixture",
+          "note": "Initial fixture with SOURCE.json provenance; C2 re-pins to the landed W1 SHA."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/zkmoney-api/src/environment.ts",
+      "blob": "3522b8d37de600f8d9d6a1eb469bc83463b363dc",
+      "sha256": "ee388f28a03222bf038c6c236dd9a4bb60167dd94bb3dc50f87626e9eff24b2f",
+      "bytes": 320,
+      "targets": [
+        {
+          "unit": "W2a",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/src/environment.ts",
+          "action": "wallet-reapply",
+          "note": "Needed by the maintenance CLI; W2a either moves it or imports the baseline location."
+        },
+        {
+          "unit": "W3",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/src/environment.ts",
+          "action": "wallet-reapply-after-readiness"
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/zkmoney-api/src/maintenance/errorReports.ts",
+      "blob": "4f70bbcc9cb2b6321b71e57cd4957a7b486524b8",
+      "sha256": "56e42b74d3abccfe5b6b827ea1317cfc980f6d99a5fd2d8a62b7a6ec134b3597",
+      "bytes": 8010,
+      "targets": [
+        {
+          "unit": "W2a",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/src/maintenance/errorReports.ts",
+          "action": "wallet-reapply",
+          "note": "Replace the CLOUD_CONSOLE_LIMITS import with the W1 provider retention constant."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/zkmoney-api/src/maintenance/errorReportsCli.ts",
+      "blob": "1f2b3fd5c15c37f48dd3d87b6edfcb145a21214f",
+      "sha256": "adf7e93dec345e00b9dec85dc37ea13b176e2d8f63b9b45f60d4051d879d7c1c",
+      "bytes": 5667,
+      "targets": [
+        {
+          "unit": "W2a",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/src/maintenance/errorReportsCli.ts",
+          "action": "wallet-reapply",
+          "note": "Replace the CLOUD_CONSOLE_LIMITS import with the W1 provider retention constant. Imports ../environment.js, which PR #1639 created by moving src/posthog/environment.ts; on the baseline the function is still in src/posthog/environment.ts."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/zkmoney-api/src/posthog/environment.ts",
+      "blob": "dd4a4c3bfcb5ab4112f406e9d2095962eeac354b",
+      "sha256": "21735d6f926366387c7c48911e639c94ec856566d156f399207b977750d305e8",
+      "bytes": 2669,
+      "targets": [
+        {
+          "unit": "W3",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/src/posthog/environment.ts",
+          "action": "wallet-reapply-after-readiness",
+          "note": "Report forwarding removal; preserve ingestion and other analytics."
+        }
+      ],
+      "baselineBlob": "f8d0d86a75d563fe5a60444e968c79cf377fb469"
+    },
+    {
+      "source": "packages/backend/zkmoney-api/src/posthog/seedSpec.ts",
+      "blob": "1a46271ede611f32f58e4f00e0d270ee57bbe681",
+      "sha256": "0c1dda027a0b37288e4817a52389febefed0fb5de2fe53a2b39b69174d1787ef",
+      "bytes": 35828,
+      "targets": [
+        {
+          "unit": "W3",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/src/posthog/seedSpec.ts",
+          "action": "wallet-reapply-after-readiness",
+          "note": "Report forwarding removal; preserve ingestion and other analytics."
+        }
+      ],
+      "baselineBlob": "c47ebfece56f40628588d17e304bdb21d99f7c63"
+    },
+    {
+      "source": "packages/backend/zkmoney-api/src/routes/errorReports.ts",
+      "blob": "890a4170fbcbaa954c560dc1fc431a821d177c28",
+      "sha256": "67fc8bbf75620084c8a8208496717f99850defc10c54eb28d234dc4fdfc0f2ae",
+      "bytes": 2665,
+      "targets": [
+        {
+          "unit": "W3",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/src/routes/errorReports.ts",
+          "action": "wallet-reapply-after-readiness",
+          "note": "Report forwarding removal; preserve ingestion and other analytics."
+        }
+      ],
+      "baselineBlob": "48a5ffb867d3f616f552c569422b3011392070ef"
+    },
+    {
+      "source": "packages/backend/zkmoney-api/test/errorReportMaintenance.test.ts",
+      "blob": "45e26acdf4587b12c5d40595ca0983de9666ff40",
+      "sha256": "7d10c4040e0905dc478a2145979bb5e292a92e01d223340071055be0a5e0bd82",
+      "bytes": 12010,
+      "targets": [
+        {
+          "unit": "W2a",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/test/errorReportMaintenance.test.ts",
+          "action": "wallet-reapply"
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/zkmoney-api/test/pg/errorReportPersistence.test.ts",
+      "blob": "ac0d4b5cf6ff4a673d0d8391ed56d3d6104d9146",
+      "sha256": "3746d739a32c419a733709ea85f4bb22630fa14ee2ca50394181086fdcbc21b8",
+      "bytes": 6680,
+      "targets": [
+        {
+          "unit": "W2b",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/test/pg/errorReportPersistence.test.ts",
+          "action": "wallet-reapply",
+          "note": "End wallet report tests at the restricted provider view; remove console imports and the console jose/openid-client aliases."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/zkmoney-api/test/pg/errorReportRetention.test.ts",
+      "blob": "6eb6b0ac526b420fc6b5ee87b1abb57a0de5e150",
+      "sha256": "2bdbf70bbe51faf8406e154ef41cbf94aecc6995ce78bc5f0bb98be7381039dc",
+      "bytes": 3576,
+      "targets": [
+        {
+          "unit": "W2a",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/test/pg/errorReportRetention.test.ts",
+          "action": "wallet-reapply"
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/backend/zkmoney-api/test/pg/reportButtonServer.ts",
+      "blob": "fd087050e203bf50b1d75576985d13f000634bae",
+      "sha256": "8f64742a4da0275694df978e279b5675e7b1ca0d632b4cdcdc3d5fc89fafdd36",
+      "bytes": 8776,
+      "targets": [
+        {
+          "unit": "W2b",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/test/pg/reportButtonServer.ts",
+          "action": "wallet-reapply",
+          "note": "End wallet report tests at the restricted provider view; remove console imports and the console jose/openid-client aliases."
+        }
+      ],
+      "baselineBlob": "69542e9b8d727ac50517f10410d4b84fb619c661"
+    },
+    {
+      "source": "packages/backend/zkmoney-api/test/posthogSeed.test.ts",
+      "blob": "658c9bb530ec2284a682a79368e9023c07a5803b",
+      "sha256": "fc6ead326cc80c9b91ad01b659d9493c067423ca6f6210cb3e21a636c0aa49a9",
+      "bytes": 10314,
+      "targets": [
+        {
+          "unit": "W3",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/test/posthogSeed.test.ts",
+          "action": "wallet-reapply-after-readiness",
+          "note": "Report forwarding removal; preserve ingestion and other analytics."
+        }
+      ],
+      "baselineBlob": "e3b9d6c7e5cbbc53ca528737afeff2cf047e3761"
+    },
+    {
+      "source": "packages/cloud-console/.gitignore",
+      "blob": "8166d595ac62611e7dbbec5020a9a720203ac5b1",
+      "sha256": "3230afe645e59e7dba47eaca2886cde7949d01dfdc2189438ff5b835a98d4c56",
+      "bytes": 53,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/web/.gitignore",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core and @obsidion/front-core imports with @cloud-console/protocol and @cloud-console/client where present."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/cloud-console/README.md",
+      "blob": "0d163006487bb97a35b595c0ae9a0e718bdbeecf",
+      "sha256": "6d4ab6f6bf4bf6ff8f9ee5bf18e1e6c2e08ff3724294a3438e5009c8221ceda6",
+      "bytes": 4318,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/web/README.md",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core and @obsidion/front-core imports with @cloud-console/protocol and @cloud-console/client where present."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/cloud-console/index.html",
+      "blob": "ca96a742cd8fab69d398a14a81d641e1f31dd173",
+      "sha256": "d46975faee857c33f79ea740923716641ed8a472077ba9b22d84eb24bf4ab374",
+      "bytes": 362,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/web/index.html",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core and @obsidion/front-core imports with @cloud-console/protocol and @cloud-console/client where present."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/cloud-console/package.json",
+      "blob": "505e6c9544160e8037091c33f37ded1cbd3f3431",
+      "sha256": "dbe087f77db0c60e7dd06c74a09bf2c6bc520bc93971288d88b7a3519bfa802e",
+      "bytes": 1037,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/web/package.json",
+          "action": "rewrite",
+          "note": "Rename to @cloud-console/web; drop @obsidion/core, @obsidion/front-core and @obsidion/web-ds; replace the recursive build script with a package-local build."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/cloud-console/playwright.config.ts",
+      "blob": "bb1bd9af7d2c7da2b5acdc144b174c66537d71de",
+      "sha256": "c366a5b15873978da0cb25513beead56e257a41cc2ab431a67bd7212126c3e3d",
+      "bytes": 405,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/web/playwright.config.ts",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core and @obsidion/front-core imports with @cloud-console/protocol and @cloud-console/client where present."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/cloud-console/scripts/api-smoke.mts",
+      "blob": "65785baf6a18d470a266b3bb22e2ad3a2ee77c36",
+      "sha256": "6b08791c6bad86f79e46b23003b4df859de6978c815d372fd719caaad961bacf",
+      "bytes": 9077,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/web/scripts/api-smoke.mts",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core and @obsidion/front-core imports with @cloud-console/protocol and @cloud-console/client where present."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/cloud-console/src/App.tsx",
+      "blob": "31e8c487c82a6d96d6b4dc5e0bc048dd02070fa6",
+      "sha256": "4b5f06aaf0c234c54006714d7143f5896528af7e90e64c20513ebd6389845545",
+      "bytes": 10848,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/web/src/App.tsx",
+          "action": "import-adapt",
+          "note": "Replace Card, PrimaryGradientButton and ZkMoneyRoot from @obsidion/web-ds with console-owned components; replace core and front-core imports."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/cloud-console/src/Filters.tsx",
+      "blob": "cbcfc31646a82b45e9e1fec2d144920c59245c70",
+      "sha256": "83540bf5a0ab1757c5294092158bdb4b9ccbe9bd3c7a168dc0fd42b9b8e3ddee",
+      "bytes": 8480,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/web/src/Filters.tsx",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core and @obsidion/front-core imports with @cloud-console/protocol and @cloud-console/client where present."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/cloud-console/src/Motion.tsx",
+      "blob": "80bbc3f2095d371c864f50ae494b1f91d435e1a8",
+      "sha256": "2321c493ea28fda37915cad4efc632dae42690fca89bd9beeb90f13332c13488",
+      "bytes": 1751,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/web/src/Motion.tsx",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core and @obsidion/front-core imports with @cloud-console/protocol and @cloud-console/client where present."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/cloud-console/src/ReportDetail.tsx",
+      "blob": "3ef14a028a94cbf9624cebabbe739b1f2a32ce2c",
+      "sha256": "bb476df93c983b82af0c03fce8028c959e361819549004081898925b0f824c38",
+      "bytes": 8928,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/web/src/ReportDetail.tsx",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core and @obsidion/front-core imports with @cloud-console/protocol and @cloud-console/client where present."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/cloud-console/src/ReportWorkspace.tsx",
+      "blob": "eff1a1c0d3a393a32c9c3f542eca1e315b1b367b",
+      "sha256": "deb9cbce10ef5697607147c83ace9dbbeac29f19526897eb5d144949cc300013",
+      "bytes": 16725,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/web/src/ReportWorkspace.tsx",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core and @obsidion/front-core imports with @cloud-console/protocol and @cloud-console/client where present."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/cloud-console/src/States.tsx",
+      "blob": "cc0f0e22c93882bbc0a68be2b31bbb085d367dbe",
+      "sha256": "771d998b160cb37cbd251f8d3a63116cdf503982a519c62b53f0ad74aecac7f9",
+      "bytes": 2300,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/web/src/States.tsx",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core and @obsidion/front-core imports with @cloud-console/protocol and @cloud-console/client where present."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/cloud-console/src/Summary.tsx",
+      "blob": "4058eba699d4cc0563cbd0bb0f238986f5b69dce",
+      "sha256": "f72c0430313dd27caf88e4d1dbcf6d5d1dd6c309d6a2de442601eac85851b272",
+      "bytes": 6926,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/web/src/Summary.tsx",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core and @obsidion/front-core imports with @cloud-console/protocol and @cloud-console/client where present."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/cloud-console/src/Visuals.tsx",
+      "blob": "815f58ce89a02f8077f15c79a728c7ae8895e0bb",
+      "sha256": "8972fa2aed414ce50d79b9a2e9f1b90d0227497267aa6cf383170517c6441ac8",
+      "bytes": 1051,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/web/src/Visuals.tsx",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core and @obsidion/front-core imports with @cloud-console/protocol and @cloud-console/client where present."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/cloud-console/src/main.tsx",
+      "blob": "b2bcd650bbfc2eea2e46394b384cbcbb84e49034",
+      "sha256": "b9c7ebc982cd171ff206c5c42a4751f9c4a331758868bbea4dd48763c64a9149",
+      "bytes": 273,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/web/src/main.tsx",
+          "action": "import-adapt",
+          "note": "Remove the @obsidion/web-ds/dist/styles.css import."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/cloud-console/src/navigation.ts",
+      "blob": "612f491bbff4a23f04e6a1d67a533f18004d579d",
+      "sha256": "f567d5ab14eaccae22358979bd5aabe6e7d53f0c700e16cffb116db50e2a6941",
+      "bytes": 2639,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/web/src/navigation.ts",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core and @obsidion/front-core imports with @cloud-console/protocol and @cloud-console/client where present."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/cloud-console/src/styles.css",
+      "blob": "8b474e0ed493a3f47fb6acbf67d2b04c987a678f",
+      "sha256": "93b680ef49937e671a33cc90b345617868e902b3ef9f54c14f9e068eca92facd",
+      "bytes": 35108,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/web/src/styles.css",
+          "action": "import-adapt",
+          "note": "Local styles; define console-owned typography, color, spacing, focus and motion tokens."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/cloud-console/test/console.spec.ts",
+      "blob": "d769aa32f464532201c1e6cc643c360418fe5d53",
+      "sha256": "6902e64cd6eebc1f094881af518f11673d2d228e922c498d0c018f1bf2a24158",
+      "bytes": 21763,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/web/test/console.spec.ts",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core and @obsidion/front-core imports with @cloud-console/protocol and @cloud-console/client where present."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/cloud-console/test/design.spec.ts",
+      "blob": "674b69f0cf1215334db8996bdd027573dc682bb7",
+      "sha256": "6d793d6c7e07de69593775bdda81dc332e52e50ff52501af1021e9c1f35bfb67",
+      "bytes": 9414,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/web/test/design.spec.ts",
+          "action": "import-adapt",
+          "note": "Keep interaction checks; establish new visual baselines for the console-owned design."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/cloud-console/test/fixtures.ts",
+      "blob": "6cc056977aa9d0b3bee34edc0a495a28c9c5269f",
+      "sha256": "05773a20be18659974201041d987cb899bb5a82722d5f6f7f1e37366f7051fba",
+      "bytes": 8521,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/web/test/fixtures.ts",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core and @obsidion/front-core imports with @cloud-console/protocol and @cloud-console/client where present."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/cloud-console/test/motion.spec.ts",
+      "blob": "efb9c3c87605e79804e8a619449819e18ca6bc1d",
+      "sha256": "fe2f5610f1ad5d8c9fc0ee4f20344a37ec00d90f05d67c62e1557ba10d68419b",
+      "bytes": 10470,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/web/test/motion.spec.ts",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core and @obsidion/front-core imports with @cloud-console/protocol and @cloud-console/client where present."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/cloud-console/tsconfig.json",
+      "blob": "d2ef1704e734f1ea6baa07681e0f87ab20c9d961",
+      "sha256": "2a75ec7ddae4078882103a753c06492cb5e88288ae4ff4439ae04ed16a35dc91",
+      "bytes": 302,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/web/tsconfig.json",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core and @obsidion/front-core imports with @cloud-console/protocol and @cloud-console/client where present."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/cloud-console/vite.config.ts",
+      "blob": "ccb0658d10a6a16441517690549d925b5e2c5177",
+      "sha256": "2bfe22b99c7f79dd1474db3942b46898bf4561ab11ea0cc2fd9adf49ceae53e2",
+      "bytes": 862,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "apps/web/vite.config.ts",
+          "action": "import-adapt",
+          "note": "Replace @obsidion/core and @obsidion/front-core imports with @cloud-console/protocol and @cloud-console/client where present."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/core/src/constants/cloudConsole.ts",
+      "blob": "0d4fec1ed430dac5db3d76545d3fcc5393b2d2c9",
+      "sha256": "1c7c65459274d7316758f19e37c37831aa68d8b1700e65f41225ad31a37d9d8f",
+      "bytes": 227,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "packages/protocol/src/limits.ts",
+          "action": "import-split",
+          "note": "Client/query limits only."
+        },
+        {
+          "unit": "W1",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/src/errorReportPolicy.ts",
+          "action": "wallet-split",
+          "note": "Report retention (90 days) becomes a provider-owned constant; the wallet must not import console limits."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/core/src/constants/index.ts",
+      "blob": "55a98c53b142024795323b3ba3b155f6af0a0e16",
+      "sha256": "0fc69c8765ed01e7f5cd4c1a44bbc99c7d6affee4bbb7e3c0d0c89996d35e788",
+      "bytes": 42055,
+      "targets": [
+        {
+          "unit": "-",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/core/src/constants/index.ts",
+          "action": "exclude",
+          "note": "Export and dependency wiring for the monorepo placement; no wallet change is needed."
+        }
+      ],
+      "baselineBlob": "829863aa8cb2c29f670e479a0537090003261080"
+    },
+    {
+      "source": "packages/core/src/types/cloudConsole.ts",
+      "blob": "e10a34dc1e200ccd8f0012fd7c9b6681065fcf61",
+      "sha256": "0540d79c3e93ed6dc9f18addaa5b96bf0dc6453961ca930fd5a433f3c7b800a6",
+      "bytes": 1984,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "packages/protocol/src/types.ts",
+          "action": "import-split",
+          "note": "Console DTOs only."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/core/src/types/index.ts",
+      "blob": "97aaa9768822aadcd372d365e48b7be60bf34a14",
+      "sha256": "af7c7d4d419b633ab26da442a77a8caf13e5330b5a1aac7eb95d2cd9390240a7",
+      "bytes": 20858,
+      "targets": [
+        {
+          "unit": "-",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/core/src/types/index.ts",
+          "action": "exclude",
+          "note": "Export and dependency wiring for the monorepo placement; no wallet change is needed."
+        }
+      ],
+      "baselineBlob": "86c2f7347f3d0767b3c4ff9c030a89d272f1a45e"
+    },
+    {
+      "source": "packages/front-core/package.json",
+      "blob": "454b0464c1ab196173e4894c7775739ab85cdc23",
+      "sha256": "2c397b9cca6fdd691eb0f28ca1e94e19ec5dfcd21c792d37d5ab30a06c3fee0c",
+      "bytes": 3164,
+      "targets": [
+        {
+          "unit": "-",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/front-core/package.json",
+          "action": "exclude",
+          "note": "Export and dependency wiring for the monorepo placement; no wallet change is needed."
+        }
+      ],
+      "baselineBlob": "0ad362bdd38a921848bd84f4eef2932206a81ea1"
+    },
+    {
+      "source": "packages/front-core/src/cloud-console/client.ts",
+      "blob": "465707ea551c81edc53aa2ce1bdd9fffee279468",
+      "sha256": "dd085ea0ad6e8a8e51e38209702e4823e27ec15bcd3d87064287a731f4ad9339",
+      "bytes": 5598,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "packages/client/src/client.ts",
+          "action": "import-adapt",
+          "note": "Import types from @cloud-console/protocol."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/front-core/src/cloud-console/index.ts",
+      "blob": "19e4a535b3122c69540b80d457dbbfa3b96ad254",
+      "sha256": "078355fb8043323dbc88a81544f552216a7b42d7655a174295e9a80fe8ac902f",
+      "bytes": 346,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "packages/client/src/index.ts",
+          "action": "import-adapt",
+          "note": "Import types from @cloud-console/protocol."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/front-core/src/cloud-console/useCloudConsoleResource.ts",
+      "blob": "e1397bf8bab0b783fd18d817281be88c5e37f915",
+      "sha256": "39a9b158350dbfd113b0cc903e1e51dc2deb632abef52fc056e72e922eb90f76",
+      "bytes": 1073,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "packages/client/src/useCloudConsoleResource.ts",
+          "action": "import-adapt",
+          "note": "Import types from @cloud-console/protocol."
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/front-core/test/cloud-console/client.test.tsx",
+      "blob": "c30ab7b43da7b54f12a50f889c725c98d9b58f48",
+      "sha256": "233b6043210375b2fb40be29f50d8f9926e68bfaefa13291de4c2c2ce5d3f22c",
+      "bytes": 6502,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "packages/client/test/client.test.tsx",
+          "action": "import-adapt"
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/front-core/vitest.cloud-console.config.ts",
+      "blob": "371b76914e643a031ac1960d6bd4a22f165744c0",
+      "sha256": "953eae5846a5989e5192487cbece672b506bd59cb9ba4dba8de5391c412d6423",
+      "bytes": 237,
+      "targets": [
+        {
+          "unit": "C1",
+          "repository": "aztec-labs-eng/cloud-console",
+          "path": "packages/client/vitest.config.ts",
+          "action": "import-adapt"
+        }
+      ],
+      "baselineBlob": null
+    },
+    {
+      "source": "packages/launch-campaign-web/README.md",
+      "blob": "c9cc6543c1cd1cba8f83438f61d92db37b136879",
+      "sha256": "85746b781caa1a852125923b60d4f025346b48979864077b102c4f5edd0d7f71",
+      "bytes": 53126,
+      "targets": [
+        {
+          "unit": "W3",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/launch-campaign-web/README.md",
+          "action": "wallet-reapply-after-readiness",
+          "note": "Forwarding and report-panel documentation."
+        }
+      ],
+      "baselineBlob": "9f71d03c00a240bcd635924caaf15ec9de1ac951"
+    },
+    {
+      "source": "packages/web-wallet/test/integration/reportButton.integration.tsx",
+      "blob": "71c81abff03bd0e14dc8bfe5d8af82dad571ce1d",
+      "sha256": "da524249bb56eaffb19139fa2586f5f0a0c71780df3f6dc95f702d6f38b3a237",
+      "bytes": 7121,
+      "targets": [
+        {
+          "unit": "W2b",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/web-wallet/test/integration/reportButton.integration.tsx",
+          "action": "wallet-reapply",
+          "note": "End wallet report tests at the restricted provider view; remove console imports and the console jose/openid-client aliases."
+        }
+      ],
+      "baselineBlob": "68acfc92d0831dca477be10ecca1d4b4fc5b485f"
+    },
+    {
+      "source": "packages/web-wallet/test/integration/reportSetup.ts",
+      "blob": "309d3b122600a36b758155efe89a779f1075e310",
+      "sha256": "b21480243fa0ecb034aaf55bdb7bb5a6d77a81fe86ff0bf16d6781b25b1fc5f0",
+      "bytes": 516,
+      "targets": [
+        {
+          "unit": "W2b",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/web-wallet/test/integration/reportSetup.ts",
+          "action": "wallet-reapply",
+          "note": "End wallet report tests at the restricted provider view; remove console imports and the console jose/openid-client aliases."
+        }
+      ],
+      "baselineBlob": "4c60570042b3febf9c69996a2c3d6396f68820a5"
+    },
+    {
+      "source": "packages/web-wallet/vitest.reports.config.ts",
+      "blob": "cbcf0f17daf3cede6e929e157cf602330eeab1b3",
+      "sha256": "710755f188e408c197016b75162276dbf0656a82c47bb27dc9281668078794b2",
+      "bytes": 1184,
+      "targets": [
+        {
+          "unit": "W2b",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/web-wallet/vitest.reports.config.ts",
+          "action": "wallet-reapply",
+          "note": "End wallet report tests at the restricted provider view; remove console imports and the console jose/openid-client aliases."
+        }
+      ],
+      "baselineBlob": "e4478cc5f261d3263c7000bb5a53eddd65fe1447"
+    },
+    {
+      "source": "pnpm-lock.yaml",
+      "blob": "87b730656ab2accb4f261939626ac045df9df1f0",
+      "sha256": "70e00890e808c91efbae32ceaf614ca8425a9baa470ce224cd7d9d39da572874",
+      "bytes": 1099854,
+      "targets": [
+        {
+          "unit": "-",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "pnpm-lock.yaml",
+          "action": "exclude",
+          "note": "Resolution source only. C1 builds a minimal lockfile from the versions recorded in resolvedVersions."
+        }
+      ],
+      "baselineBlob": "9c09ca68de702e2cd6af82a0f8c0c7a76dafdd63"
+    },
+    {
+      "source": "pnpm-workspace.yaml",
+      "blob": "5c71f8eedb7cf34d9130c4d145ec836d65f754b0",
+      "sha256": "118a09606496ee8b7033e61902cd636935fe4fd2657257fa5da5be0f72d30265",
+      "bytes": 3512,
+      "targets": [
+        {
+          "unit": "-",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "pnpm-workspace.yaml",
+          "action": "exclude",
+          "note": "Old monorepo wiring. Not imported; the console writes its own manifests, and wallet follow-ups use current graph rules."
+        }
+      ],
+      "baselineBlob": "813f31dc6a94d12c692ca2bac7bca9dc50a6cd2f"
+    }
+  ],
+  "removedByStack": [
+    {
+      "path": "packages/backend/zkmoney-api/src/posthog/errorReportBackfill.ts",
+      "removedBy": "PR #1639",
+      "targets": [
+        {
+          "unit": "W3",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/src/posthog/errorReportBackfill.ts",
+          "action": "wallet-reapply-after-readiness",
+          "note": "Report forwarding removal; preserve ingestion and other analytics."
+        }
+      ]
+    },
+    {
+      "path": "packages/backend/zkmoney-api/src/posthog/errorReportBackfillCli.ts",
+      "removedBy": "PR #1639",
+      "targets": [
+        {
+          "unit": "W3",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/src/posthog/errorReportBackfillCli.ts",
+          "action": "wallet-reapply-after-readiness",
+          "note": "Report forwarding removal; preserve ingestion and other analytics."
+        }
+      ]
+    },
+    {
+      "path": "packages/backend/zkmoney-api/src/posthog/errorReportExport.ts",
+      "removedBy": "PR #1639",
+      "targets": [
+        {
+          "unit": "W3",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/src/posthog/errorReportExport.ts",
+          "action": "wallet-reapply-after-readiness",
+          "note": "Report forwarding removal; preserve ingestion and other analytics."
+        }
+      ]
+    },
+    {
+      "path": "packages/backend/zkmoney-api/src/posthog/errorReportForward.ts",
+      "removedBy": "PR #1639",
+      "targets": [
+        {
+          "unit": "W3",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/src/posthog/errorReportForward.ts",
+          "action": "wallet-reapply-after-readiness",
+          "note": "Report forwarding removal; preserve ingestion and other analytics."
+        }
+      ]
+    },
+    {
+      "path": "packages/backend/zkmoney-api/test/errorReportBackfill.test.ts",
+      "removedBy": "PR #1639",
+      "targets": [
+        {
+          "unit": "W3",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/test/errorReportBackfill.test.ts",
+          "action": "wallet-reapply-after-readiness",
+          "note": "Report forwarding removal; preserve ingestion and other analytics."
+        }
+      ]
+    },
+    {
+      "path": "packages/backend/zkmoney-api/test/errorReportExport.test.ts",
+      "removedBy": "PR #1639",
+      "targets": [
+        {
+          "unit": "W3",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/test/errorReportExport.test.ts",
+          "action": "wallet-reapply-after-readiness",
+          "note": "Report forwarding removal; preserve ingestion and other analytics."
+        }
+      ]
+    },
+    {
+      "path": "packages/backend/zkmoney-api/test/errorReportForward.test.ts",
+      "removedBy": "PR #1639",
+      "targets": [
+        {
+          "unit": "W3",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/test/errorReportForward.test.ts",
+          "action": "wallet-reapply-after-readiness",
+          "note": "Report forwarding removal; preserve ingestion and other analytics."
+        }
+      ]
+    },
+    {
+      "path": "packages/backend/zkmoney-api/test/errorReportVocabulary.test.ts",
+      "removedBy": "PR #1639",
+      "targets": [
+        {
+          "unit": "W3",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/test/errorReportVocabulary.test.ts",
+          "action": "wallet-reapply-after-readiness",
+          "note": "Report forwarding removal; preserve ingestion and other analytics."
+        }
+      ]
+    },
+    {
+      "path": "packages/backend/zkmoney-api/test/pg/errorReportForward.test.ts",
+      "removedBy": "PR #1639",
+      "targets": [
+        {
+          "unit": "W3",
+          "repository": "aztec-labs-eng/obsidion-wallet",
+          "path": "packages/backend/zkmoney-api/test/pg/errorReportForward.test.ts",
+          "action": "wallet-reapply-after-readiness",
+          "note": "Report forwarding removal; preserve ingestion and other analytics."
+        }
+      ]
+    }
+  ]
+}
