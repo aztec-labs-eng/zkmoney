@@ -40,6 +40,7 @@
   "reader": {
     "provisioner": "iac/scripts/cloud-console-reader.sh",
     "rolePattern": "cloud-console-error-report-reader-[a-z0-9-]{1,40}",
+    "roleMaxLength": 63,
     "attributes": {
       "rolcanlogin": true,
       "rolsuper": false,

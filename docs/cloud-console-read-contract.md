@@ -44,7 +44,7 @@ The 90-day window controls read visibility only. Expired rows stay in `error_rep
 
 ## Reader login
 
-Each database gets its own login named `cloud-console-error-report-reader-<database-id>`, where `<database-id>` is 1–40 characters of `a-z`, `0-9` and `-`. The login is separate from the `zkmoney_api` ingest role and the `zkmoney_reporting` paylink reporting role.
+Each database gets its own login named `cloud-console-error-report-reader-<database-id>`, where `<database-id>` uses `a-z`, `0-9` and `-`. PostgreSQL limits role names to 63 bytes and the provisioner rejects longer names, so `<database-id>` is 1–29 characters. The login is separate from the `zkmoney_api` ingest role and the `zkmoney_reporting` paylink reporting role.
 
 The reader holds exactly these privileges:
 
@@ -95,6 +95,8 @@ The script runs one transaction. It refuses to:
 - continue when the administrator cannot set the logging settings.
 
 It commits only if the final privilege check passes. It removes a view grant option that the administrator granted. A grant option granted by the view owner must be revoked by that owner before the script is run again. Reclassifying a database is a separate manual operation.
+
+The Postgres suite models the administrator as a `NOSUPERUSER CREATEROLE` database owner that a superuser granted `SET` on the logging parameters. On RDS, `iac/scripts/rds-bootstrap.sh` creates the database as the master user, so the master user owns it. The master user has `rds_superuser`, not superuser, and whether it can set those parameters on RDS PostgreSQL 16 has not been verified. The first provisioner run as the master user in each environment is therefore an external acceptance check. If the privilege is missing, the script stops with `Administrator cannot set reader logging defaults` and changes nothing.
 
 Running the provisioner against staging or production, storing the reader credential, and opening the network path are operational steps outside this contract.
 

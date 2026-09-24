@@ -16,6 +16,7 @@ interface ReadContract {
   index: { name: string; table: string; columns: string[] }
   reader: {
     rolePattern: string
+    roleMaxLength: number
     attributes: Record<string, boolean>
     privileges: {
       database: string[]
@@ -249,6 +250,7 @@ describe("provisioned reader", () => {
       const { privileges } = contract.reader
       const pool = admin(environment)
       expect(role).toMatch(new RegExp(`^${contract.reader.rolePattern}$`))
+      expect(role.length).toBeLessThanOrEqual(contract.reader.roleMaxLength)
 
       const attributes = Object.keys(contract.reader.attributes)
       const roleRow = await pool.query(

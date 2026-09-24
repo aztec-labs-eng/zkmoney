@@ -194,6 +194,25 @@ describe("reader provisioner", () => {
     ).toBe(`cloud-console-error-report-reader-race-${winner}\n`)
   })
 
+  it("accepts the longest database id the role name limit allows and refuses a longer one", () => {
+    const reader = (idLength: number) => ({
+      database: "provision_staging",
+      environment: "staging",
+      role: `cloud-console-error-report-reader-${"a".repeat(idLength)}`,
+      password: "long-reader",
+    })
+    expect(reader(29).role).toHaveLength(63)
+    const stderr = (() => {
+      try {
+        provisionerSql(reader(30))
+      } catch (error) {
+        return String((error as { stderr?: Buffer }).stderr)
+      }
+    })()
+    expect(stderr).toContain("Invalid per-database reader role name")
+    expect(() => psql("postgres", "provision_staging", provisionerSql(reader(29)))).not.toThrow()
+  })
+
   it("replays the actual reader SQL and refuses role reuse for another database", () => {
     const reader = {
       database: "provision_staging",

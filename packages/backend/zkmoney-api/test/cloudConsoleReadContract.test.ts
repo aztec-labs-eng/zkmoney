@@ -42,7 +42,9 @@ describe("cloud-console read contract v1", () => {
 
   it("names the provisioner that enforces its reader role pattern, and its documentation", () => {
     const provisioner = new URL(contract.reader.provisioner, repoRoot)
-    expect(readFileSync(provisioner, "utf8")).toContain(`r'${contract.reader.rolePattern}'`)
+    const script = readFileSync(provisioner, "utf8")
+    expect(script).toContain(`r'${contract.reader.rolePattern}'`)
+    expect(script).toContain(`len(role) > ${contract.reader.roleMaxLength}`)
     expect(existsSync(new URL(contract.documentation, repoRoot))).toBe(true)
   })
 })

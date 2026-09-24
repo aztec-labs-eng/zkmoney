@@ -21,7 +21,7 @@ const HOST_PORT = Number(process.env.ZKMONEY_API_TEST_DB_PORT ?? 5436)
 const DB_USER = "postgres"
 const DB_PASS = "postgres"
 const DB_NAME = "zkmoney_api_test"
-const DATABASE_URL = `postgres://${DB_USER}:${DB_PASS}@localhost:${HOST_PORT}/${DB_NAME}`
+const DATABASE_URL = `postgres://${DB_USER}:${DB_PASS}@127.0.0.1:${HOST_PORT}/${DB_NAME}`
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
