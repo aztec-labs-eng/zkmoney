@@ -761,6 +761,8 @@ export function OnboardingScreen({
         }
         return
       }
+      // A tap kept for a prompt has nothing left to open: the refusal or error below answers it.
+      tapPending.current = false
       if (keysRef.current) {
         fireEvent("action_failed", { action: "claim_tag", code: failureCode(err) })
         if (!steerAfterNameRefusal(err)) {
