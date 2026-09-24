@@ -137,15 +137,27 @@ export interface GradientToggleProps {
   isOn: boolean
   onChange?: (on: boolean) => void
   className?: string
+  /** Accessible name — the track has no text of its own. */
+  ariaLabel?: string
+  /** Id of the element that explains the switch, read after its name. */
+  ariaDescribedBy?: string
 }
 
 /** Pill on/off toggle — brand-gradient track when on. 64x28 track, 24px knob. */
-export function GradientToggle({ isOn, onChange, className }: GradientToggleProps) {
+export function GradientToggle({
+  isOn,
+  onChange,
+  className,
+  ariaLabel,
+  ariaDescribedBy,
+}: GradientToggleProps) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={isOn}
+      aria-label={ariaLabel}
+      aria-describedby={ariaDescribedBy}
       className={["zkm-btn-reset zkm-toggle", isOn ? "zkm-toggle--on" : "", className]
         .filter(Boolean)
         .join(" ")}

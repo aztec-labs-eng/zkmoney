@@ -104,7 +104,14 @@ export function SettingsScreen() {
           <SettingsRow
             icon="database"
             label="Share usage data"
-            trailing={<GradientToggle isOn={consent} onChange={(on) => void setConsent(on)} />}
+            trailing={
+              <GradientToggle
+                isOn={consent}
+                onChange={(on) => void setConsent(on)}
+                ariaLabel="Share usage data"
+                ariaDescribedBy="analytics-disclosure"
+              />
+            }
           />
           <p id="analytics-disclosure" className="ww-settings__note">
             {ANALYTICS_CONSENT_COPY}
