@@ -110,6 +110,9 @@ export function ContactDetailScreen() {
   const inboxState = useSyncExternalStore(subscribeXmtpInboxState, getXmtpInboxState)
   const chatBody = useRef<HTMLDivElement>(null)
   const chatFooter = useRef<HTMLDivElement>(null)
+  // Route visit count. Add contact reads it when it starts and checks it before each state write,
+  // so a late result cannot change a later route, including a return to the same person.
+  const routeVisit = useRef(0)
   useEffect(() => {
     const el = chatBody.current
     if (phone) {
@@ -122,10 +125,12 @@ export function ContactDetailScreen() {
 
   useEffect(() => {
     let cancelled = false
+    routeVisit.current += 1
     // The previous person's page and its open forms must not survive into this route.
     setEntry(undefined)
     setSaved(true)
     setLookupFailed(false)
+    setAdding(false)
     setAddError("")
     setRenaming(false)
     setConfirmingDelete(false)
@@ -199,21 +204,26 @@ export function ContactDetailScreen() {
 
   const addToContacts = async () => {
     if (!entry || saved || adding) return
+    const visit = routeVisit.current
+    const sameVisit = () => routeVisit.current === visit
     setAdding(true)
     setAddError("")
     try {
-      if ((await saveUnsavedContact(entry)) === "changed") {
+      const result = await saveUnsavedContact(entry)
+      if (!sameVisit()) return
+      if (result === "changed") {
         setAddError("This tag's details changed. Search for it again to add it.")
         return
       }
       const stored = findContactEntry(await ContactStorage.get().getEntries(), idOrTag ?? "")
+      if (!sameVisit()) return
       if (stored) setEntry(stored)
       setSaved(true)
     } catch (e) {
       console.warn(e)
-      setAddError("Couldn't add this contact. Try again.")
+      if (sameVisit()) setAddError("Couldn't add this contact. Try again.")
     } finally {
-      setAdding(false)
+      if (sameVisit()) setAdding(false)
     }
   }
 
