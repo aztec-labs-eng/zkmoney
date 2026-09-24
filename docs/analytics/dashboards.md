@@ -206,6 +206,10 @@ Caveats:
   prompt takes its number even when it sends nothing — a screen replacing a running attempt
   suppresses it — so the first event of a page load can report `attempt = 2`. Read `attempt = 1`
   as "nothing counted before it", not as "the user's first try".
+- **An action that never asks and succeeds sends nothing.** The wallet's arrival probe and the
+  campaign hand-off's attempt on page load take a key already in hand, with no prompt. Succeeding
+  there is no ceremony, so no event is sent; only a refusal that material itself earns is, with
+  `prompts = 0`. Success counts therefore cover prompted actions only.
 - **Prompt counts follow the attempt that asked.** `prompts`, `route` and `elapsed` describe the
   requests an attempt made, and both fronts name the attempt behind each request, so a creation
   replaced mid-ceremony keeps its own prompts rather than lending them to the attempt that replaced

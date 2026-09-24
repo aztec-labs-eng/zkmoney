@@ -8,6 +8,12 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { namehash } from "viem/ens"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  type HeldRequest,
+  pageHide,
+  passkeyEvents,
+  passkeyTelemetryHarness,
+} from "./support/passkeyTelemetryHarness"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -227,6 +233,7 @@ async function render(path: string | Entry = "/enter") {
 type EnterOptions = {
   gate: () => Promise<{ signal: AbortSignal; route?: string; reach: string }>
   chooser?: boolean
+  own?: import("@obsidion/passkey-web").PasskeyRequestScope
 }
 /** An entry that waits at the gate the way the real one does, then answers `result`. */
 const gatedEntry = (result: unknown) =>
@@ -1365,5 +1372,233 @@ describe("EnterAppScreen account switch", () => {
     await render()
     expect(assign).toHaveBeenCalledWith("/enter")
     expect(h.saveWalletIdentity).not.toHaveBeenCalled()
+  })
+})
+
+/** One `passkey_ceremony` per sign-in, classified from what `enterWithPasskey` returned or threw. */
+describe("EnterAppScreen passkey telemetry", () => {
+  let harness: Awaited<ReturnType<typeof passkeyTelemetryHarness>>
+  const OTHER_L2 = `0x${"bd".repeat(32)}`
+  const ENTERED = { entered: true, handle: "alice", address: L2, account: {} }
+  const events = () => passkeyEvents(h.fireEvent)
+
+  beforeEach(async () => {
+    harness = await passkeyTelemetryHarness()
+    // An attempt an earlier test left open ends here, before this test counts anything.
+    pageHide()
+    h.fireEvent.mockClear()
+  })
+
+  /** A sign-in that asks through its own scope once past the gate and waits for the test. */
+  const heldEntry = (result: unknown = { entered: false, reason: "unknown" }) => {
+    const entry: { request?: HeldRequest } = {}
+    h.enterWithPasskey.mockImplementationOnce(
+      async (_w: unknown, _c: unknown, _h: unknown, options: EnterOptions) => {
+        const { signal } = await options.gate()
+        entry.request = harness.request("assert", signal, options.own)
+        await entry.request.settled
+        return result
+      },
+    )
+    return entry
+  }
+  /** A sign-in whose one request is answered at once, then ends in `outcome`. */
+  const answeredEntry = (outcome: () => unknown) =>
+    h.enterWithPasskey.mockImplementationOnce(
+      async (_w: unknown, _c: unknown, _h: unknown, options: EnterOptions) => {
+        await options.gate()
+        await harness.answered("assert", options.own)
+        return outcome()
+      },
+    )
+
+  /** The screen, reached through an arrival probe that found no cached key. */
+  const toScreen = async (path = "/enter") => {
+    needsCeremony()
+    await render(path)
+    expect(screen()).not.toBeNull()
+    h.fireEvent.mockClear()
+  }
+
+  /** The screen with @alice's passkey read off L1, so Login is the pinned sign-in. */
+  const toFoundPasskey = async () => {
+    h.lookup.mockResolvedValue({
+      kind: "resolved",
+      tag: "alice",
+      candidate: { credentialId: "cred-alice", pubkeyHex: "ab" },
+      l2Address: L2,
+      moreKeys: false,
+    })
+    await toScreen("/enter?handle=alice")
+    expect(byTestId("sign-in-login")!.hasAttribute("disabled")).toBe(false)
+  }
+
+  it("an arrival probe that restores a cached key reports nothing: it asked for nothing", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce(ENTERED)
+    await render()
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+    expect(events()).toEqual([])
+  })
+
+  it("an arrival probe that needs a prompt reports nothing and shows the screen", async () => {
+    await toScreen()
+    expect(events()).toEqual([])
+  })
+
+  it("an arrival probe refused by this browser's record reports the refusal with no prompt", async () => {
+    const { StoredAddressMismatchError } = await import("@obsidion/front-core")
+    h.enterWithPasskey.mockRejectedValueOnce(new StoredAddressMismatchError())
+    await render()
+    expect(refused()?.dataset.reason).toBe("StoredAddressMismatchError")
+    expect(events()).toEqual([
+      expect.objectContaining({
+        ceremony: "sign_in",
+        flow: "enter",
+        outcome: "refused",
+        reason: "passkey_mismatch",
+        prompts: "0",
+      }),
+    ])
+  })
+
+  it.each([
+    ["an entered account", ENTERED, { outcome: "succeeded" }],
+    [
+      "a tag to confirm",
+      { entered: false, reason: "confirm", claim: {}, account: {} },
+      { outcome: "succeeded" },
+    ],
+    [
+      "no wallet for the passkey",
+      { entered: false, reason: "unknown" },
+      { outcome: "refused", reason: "no_wallet_for_passkey" },
+    ],
+  ])("Show passkeys ending in %s reports it", async (_name, result, expected) => {
+    await toScreen()
+    answeredEntry(() => result)
+    await click("sign-in-show-passkeys")
+    expect(events()).toEqual([
+      expect.objectContaining({ ceremony: "sign_in", flow: "enter", prompts: "1", ...expected }),
+    ])
+  })
+
+  it("a nameless account succeeds, and the waitlist's refusal after it sends no passkey event", async () => {
+    await toScreen()
+    answeredEntry(() => nameless())
+    answers({ status: "queued", queuePosition: 3 })
+    await click("sign-in-show-passkeys")
+    expect(refused()?.dataset.reason).toBe("QueuedRegistrationError")
+    expect(events()).toEqual([expect.objectContaining({ outcome: "succeeded" })])
+  })
+
+  it("a sign-in whose stored account no longer reproduces reads as a passkey mismatch", async () => {
+    const { StoredAddressMismatchError } = await import("@obsidion/front-core")
+    await toScreen()
+    answeredEntry(() => {
+      throw new StoredAddressMismatchError()
+    })
+    await click("sign-in-show-passkeys")
+    expect(refused()?.dataset.reason).toBe("StoredAddressMismatchError")
+    expect(events()).toEqual([
+      expect.objectContaining({ outcome: "refused", reason: "passkey_mismatch", prompts: "1" }),
+    ])
+  })
+
+  it.each([
+    ["an entered account", ENTERED, { outcome: "succeeded" }],
+    [
+      "a record the registry could not confirm",
+      { entered: false, reason: "unknown", addresses: [L2] },
+      { outcome: "failed", reason: "registry_unconfirmed" },
+    ],
+    [
+      "a key that is not the tag's",
+      { entered: false, reason: "unknown", addresses: [OTHER_L2] },
+      { outcome: "refused", reason: "passkey_mismatch" },
+    ],
+  ])("a pinned sign-in ending in %s reports it", async (_name, result, expected) => {
+    await toFoundPasskey()
+    answeredEntry(() => result)
+    await click("sign-in-login")
+    expect(events()).toEqual([
+      expect.objectContaining({ ceremony: "sign_in", flow: "enter", prompts: "1", ...expected }),
+    ])
+  })
+
+  it("a pinned sign-in the wrong passkey answered reads as a passkey mismatch", async () => {
+    const { PasskeyMismatchError } = await import("../src/features/onboarding/oxideOnboarding")
+    await toFoundPasskey()
+    answeredEntry(() => {
+      throw new PasskeyMismatchError()
+    })
+    await click("sign-in-login")
+    expect(events()).toEqual([
+      expect.objectContaining({ outcome: "refused", reason: "passkey_mismatch" }),
+    ])
+  })
+
+  it("Cancel sign-in during the request sends one cancel, and nothing once the screen and page go", async () => {
+    await toScreen()
+    const entry = heldEntry()
+    await click("sign-in-show-passkeys")
+    expect(entry.request).toBeDefined()
+    await click("spinner-cancel")
+    act(() => {
+      root.unmount()
+      pageHide()
+    })
+    root = createRoot(container)
+    await flush()
+    expect(events()).toEqual([
+      expect.objectContaining({ outcome: "cancelled", reason: "in_app_cancel", prompts: "1" }),
+    ])
+  })
+
+  it("leaving the screen during the request sends nothing, then or when the page goes", async () => {
+    await toScreen()
+    const entry = heldEntry()
+    await click("sign-in-show-passkeys")
+    expect(entry.request).toBeDefined()
+    act(() => {
+      root.unmount()
+      pageHide()
+    })
+    root = createRoot(container)
+    await flush()
+    expect(events()).toEqual([])
+  })
+
+  it("the refusal card's retry is a fresh attempt, counted as this page's second", async () => {
+    await toFoundPasskey()
+    answeredEntry(() => ({ entered: false, reason: "unknown", addresses: [L2] }))
+    await click("sign-in-login")
+    answeredEntry(() => ENTERED)
+    await click("enter-retry")
+    expect(events()).toEqual([
+      expect.objectContaining({ outcome: "failed", reason: "registry_unconfirmed", attempt: "1" }),
+      expect.objectContaining({ outcome: "succeeded", prompts: "1", attempt: "2" }),
+    ])
+  })
+
+  it("a sign-in that replaces the document has reported before it does", async () => {
+    const assign = vi.fn()
+    vi.stubGlobal("location", { assign, origin: "https://wallet.test" })
+    localStorage.setItem("webwallet.storageId", "storage-a")
+    try {
+      await toScreen()
+      answeredEntry(() => {
+        localStorage.setItem("webwallet.storageId", "storage-b")
+        return ENTERED
+      })
+      await click("sign-in-show-passkeys")
+      expect(assign).toHaveBeenCalledWith("/enter")
+      const sent = h.fireEvent.mock.calls.findIndex(([name]) => name === "passkey_ceremony")
+      expect(events()).toEqual([expect.objectContaining({ outcome: "succeeded" })])
+      expect(h.fireEvent.mock.invocationCallOrder[sent]).toBeLessThan(
+        assign.mock.invocationCallOrder[0]!,
+      )
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

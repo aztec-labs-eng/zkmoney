@@ -80,6 +80,7 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { withTimeout } from "../../lib/withTimeout"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { amountBucket, firePaylinkEvent, paylinkPh, type PaylinkEvent } from "../../lib/analytics"
+import { holdSigningFlow } from "../../lib/passkeyTelemetry"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
@@ -690,22 +691,30 @@ async function createSponsoredLinkFlow(
  * `zkProof` (a claimer-bound zkJWT proof — see `emailClaim.ts`); the claim enqueues a public
  * `assert_valid` view on the OidcKeyRegistry, so that contract is registered in the PXE first.
  */
-export function claimSponsoredLink(
+export async function claimSponsoredLink(
   deps: SponsoredPaylinkDeps,
   fragment: string,
   onStage?: (stage: CreateStage) => void,
   zkProof?: { vkey: string[]; proof: string[]; public_inputs: string[] },
   opts?: ClaimSponsoredLinkOptions,
 ): Promise<string> {
-  return runOperation(
-    {
-      operationId: nextOperationId("paylink-claim"),
-      flow: "paylink-claim",
-      summary: linkSummary(null),
-    },
-    (op) => claimSponsoredLinkFlow(op, deps, fragment, onStage, zkProof, opts),
-    (txHash) => txHash,
-  )
+  // A claim that pays for a registration is the last step of a signup, signed with the passkey
+  // just made, so its signature is reported as signup rather than as an ordinary approval. Three
+  // screens can start it, which is why the flow is named here and not on any one of them.
+  const release = opts?.fundRegistration ? holdSigningFlow("onboarding") : undefined
+  try {
+    return await runOperation(
+      {
+        operationId: nextOperationId("paylink-claim"),
+        flow: "paylink-claim",
+        summary: linkSummary(null),
+      },
+      (op) => claimSponsoredLinkFlow(op, deps, fragment, onStage, zkProof, opts),
+      (txHash) => txHash,
+    )
+  } finally {
+    release?.()
+  }
 }
 
 export interface ClaimSponsoredLinkOptions {
