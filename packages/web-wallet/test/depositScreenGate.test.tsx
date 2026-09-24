@@ -103,7 +103,9 @@ vi.mock("@obsidion/web-ds", () => ({
 
 const { DepositScreen } = await import("../src/features/deposit/DepositScreen")
 const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
-const { getPendingStore } = await import("../src/features/onboarding/webRegistration")
+const { applyIdentityOutcome, getPendingStore, runBootDetection } = await import(
+  "../src/features/onboarding/webRegistration"
+)
 const { RegistrationPendingError } = await import("../src/features/onboarding/registrationRail")
 const { getOperationStore } = await import("../src/features/operations/operations")
 const { showReportableError } = await import("../src/errors/errorModal")
@@ -111,12 +113,13 @@ const { getConfig } = await import("../src/config/env")
 import { seedBootConfig } from "./seedBootConfig"
 
 /**
- * The screen derives nothing until the user hits the primary CTA: every broadcast costs a proof
- * and a sponsored-broadcast slot. An unconfirmed tag is no gate: the address derives from the
- * account, so it is shown at once, and a broadcast no rail can pay for yet is deferred to the sync
- * loop rather than failed.
+ * The deposit gates are effectful, not cosmetic: no address may be derived or published while the
+ * tag is unconfirmed, and even a settled one derives nothing until the user hits the primary CTA —
+ * every derivation costs a proof and a sponsored-broadcast slot. A confirmed tag whose broadcast no
+ * rail can pay for yet still gets its address: the broadcast is deferred to the sync loop, and only
+ * the wallet's own funding waits for it.
  */
-describe("DepositScreen — address hand-out", () => {
+describe("DepositScreen — claiming gate", () => {
   beforeAll(seedBootConfig)
 
   let container: HTMLDivElement
@@ -182,51 +185,109 @@ describe("DepositScreen — address hand-out", () => {
     container.remove()
   })
 
-  const clickGenerate = async () => {
+  it("derives nothing while the tag is unconfirmed, then only on the explicit generate click", async () => {
+    const store = await seedPendingClaim()
+    await render()
+
+    expect(container.textContent).toContain("still being claimed")
+    expect(depositAddress).not.toHaveBeenCalled()
+
+    // Confirmation as detection applies it: the identity write, then the record close whose
+    // listener is what re-renders this screen.
+    await act(async () => {
+      applyIdentityOutcome("confirmed")
+      await store.close(ACCOUNT, "confirmed")
+    })
+
+    // Settling opens the form but derives nothing — generation waits for the primary CTA click.
+    expect(container.textContent).not.toContain("still being claimed")
+    expect(depositAddress).not.toHaveBeenCalled()
+
     const generate = [...container.querySelectorAll("button")].find(
       (b) => b.textContent === "Generate",
     )
     expect(generate).toBeDefined()
     await act(async () => generate!.click())
-  }
-
-  it("shows the form while the tag is unconfirmed and derives only on the generate click", async () => {
-    await seedPendingClaim()
-    await render()
-
-    expect(container.textContent).not.toContain("still being claimed")
-    expect(depositAddress).not.toHaveBeenCalled()
-
-    await clickGenerate()
     expect(depositAddress).toHaveBeenCalledTimes(1)
     expect(container.textContent).toContain("0xdeadbeef")
     expect(fireEvent).toHaveBeenCalledWith("deposit_address_shown", { pooled: false })
   })
 
-  it("keeps the address when no rail can pay for its broadcast yet, and says so", async () => {
-    await seedPendingClaim()
+  it("auto-shows a pooled address on open — no click — but never while the tag is unconfirmed", async () => {
+    const store = await seedPendingClaim()
+    pooledDepositAddress.mockImplementation(async () => ({
+      address: "0xp001ed",
+      name: "alice.oxide.eth",
+    }))
+    await render()
+
+    // The claiming gate holds for the free path too: an unconfirmed name gets no address at all.
+    expect(container.textContent).toContain("still being claimed")
+    expect(pooledDepositAddress).not.toHaveBeenCalled()
+
+    await act(async () => {
+      applyIdentityOutcome("confirmed")
+      await store.close(ACCOUNT, "confirmed")
+    })
+
+    // A pool hit costs nothing, so the address appears without the Generate click — and the
+    // expensive path was never touched.
+    expect(container.textContent).toContain("0xp001ed")
+    expect(depositAddress).not.toHaveBeenCalled()
+    expect(fireEvent).toHaveBeenCalledWith("deposit_address_shown", { pooled: true })
+  })
+
+  it("stays shut after a boot that found no record to settle the pending identity", async () => {
+    // Fail closed: a missing record is not evidence the name was won, and this screen is where
+    // that difference costs a derivation and a broadcast.
+    const store = await seedPendingClaim()
+    await store.remove(ACCOUNT)
+    expect(await runBootDetection({} as never)).toBe("idle")
+
+    await render()
+    expect(container.textContent).toContain("still being claimed")
+    expect(depositAddress).not.toHaveBeenCalled()
+  })
+
+  it("keeps a confirmed tag's address when no rail can pay for its broadcast yet, and holds wallet funding", async () => {
+    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+    localStorage.clear()
+    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     const publish = vi.fn(async () => {
-      throw new RegistrationPendingError({ pending: "message" })
+      throw new RegistrationPendingError({ pending: "import", messageHash: {} as never })
     })
     depositAddress.mockResolvedValueOnce({
       address: "0xdeadbeef",
       name: "alice.oxide.eth",
       publish,
     })
+    l1.account = ACCOUNT
     await render()
 
-    await clickGenerate()
+    const generate = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "Generate",
+    )
+    await act(async () => generate!.click())
     expect(publish).toHaveBeenCalledOnce()
     expect(container.textContent).toContain("0xdeadbeef")
     expect(
       container.querySelector('[data-testid="deposit-publish-deferred"]')?.textContent,
     ).toContain("still finishing")
     expect(showReportableError).not.toHaveBeenCalled()
-    expect(fireEvent).toHaveBeenCalledWith("address_publish_deferred", { reason: "message" })
+    expect(fireEvent).toHaveBeenCalledWith("address_publish_deferred", { reason: "import" })
     expect(fireEvent).not.toHaveBeenCalledWith("address_publish_failed", expect.anything())
     expect(fireEvent).toHaveBeenCalledWith("deposit_address_shown", { pooled: false })
     // Nothing was sent, so no failed operation is left behind.
     expect(getOperationStore().list()).toEqual([])
+
+    // Copy and QR stay open for senders; the wallet's own funding waits for the broadcast.
+    const fund = [...container.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Wallet connected"),
+    )
+    expect(fund).toBeDefined()
+    expect(fund!.disabled).toBe(true)
+    await act(async () => fund!.click())
+    expect(container.textContent).not.toContain("Deposit funds")
   })
 
   it("reports a broadcast that fails for any other reason and shows no address", async () => {
@@ -242,7 +303,10 @@ describe("DepositScreen — address hand-out", () => {
     })
     await render()
 
-    await clickGenerate()
+    const generate = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "Generate",
+    )
+    await act(async () => generate!.click())
     expect(container.textContent).not.toContain("0xdeadbeef")
     expect(container.querySelector('[data-testid="deposit-publish-deferred"]')).toBeNull()
     expect(showReportableError).toHaveBeenCalledOnce()
@@ -250,21 +314,6 @@ describe("DepositScreen — address hand-out", () => {
       "address_publish_failed",
       expect.objectContaining({ code: expect.any(String) }),
     )
-  })
-
-  it("auto-shows a pooled address on open, no click, even while the tag is unconfirmed", async () => {
-    await seedPendingClaim()
-    pooledDepositAddress.mockImplementation(async () => ({
-      address: "0xp001ed",
-      name: "alice.oxide.eth",
-    }))
-    await render()
-
-    // A pool hit costs nothing, so the address appears without the Generate click, and the
-    // expensive path was never touched.
-    expect(container.textContent).toContain("0xp001ed")
-    expect(depositAddress).not.toHaveBeenCalled()
-    expect(fireEvent).toHaveBeenCalledWith("deposit_address_shown", { pooled: true })
   })
 
   it("encodes an EIP-681 transfer URI so a wallet scan pre-fills send", async () => {

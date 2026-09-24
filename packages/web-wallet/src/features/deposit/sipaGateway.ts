@@ -817,7 +817,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   /**
    * Broadcast a slot the screen handed out before the sponsored rail admitted the account. A
    * broadcast an earlier page already sent is left to the chain: included, the slot is marked;
-   * still pending, the next tick asks again.
+   * still pending, the next tick asks again. The hash is stamped at submit, so a page closed
+   * mid-broadcast asks the chain next time instead of sending a second one.
    */
   private async finishSlot(
     wallet: ObsidionWallet,
@@ -832,7 +833,11 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       if (state === "included") return markPublished(key, entry)
       if (state === "pending") return
     }
-    await this.publish(wallet, contractService, tuple, entry, key, { sponsor: await sponsorFor() })
+    await this.publish(wallet, contractService, tuple, entry, key, {
+      sponsor: await sponsorFor(),
+      operationId: `deposit_slot_${crypto.randomUUID()}`,
+      saveHash: true,
+    })
   }
 
   private refilling = false
@@ -868,7 +873,13 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       // relayer learns of it here, ahead of any pool fill.
       for (const slot of readUnpublishedSlots(this.addressCachePrefix(tuple))) {
         if (this.publishing.size > 0 || userFlowActive()) return
-        await this.finishSlot(wallet, contractService, tuple, slot, sponsorFor)
+        try {
+          await this.finishSlot(wallet, contractService, tuple, slot, sponsorFor)
+        } catch (err) {
+          if (err instanceof RegistrationPendingError) return
+          // One slot that cannot be broadcast must not hold the others, or the pool, behind it.
+          console.warn("[sipaGateway] could not finish the slot", slot.key, err)
+        }
       }
       while (this.publishing.size === 0 && !userFlowActive()) {
         if (readSipaPool(cacheKey).length >= SIPA_POOL_TARGET) return
