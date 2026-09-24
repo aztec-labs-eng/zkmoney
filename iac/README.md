@@ -131,10 +131,13 @@ scripts take the root and derive its state key the same way `iac/scripts/tf.sh` 
 derive the partial backend config and `-var environment` from the tier, so tier and root are the
 only variables anywhere in the path. Neither `ci-infra.yml` job
 takes an input: reaching the workflow is the gate.
-The package planner treats `iac/` as an explicit external target because Terraform is not a pnpm package. `.github/scripts/tf-check.sh` format-checks all of `iac/` recursively and validates five roots, including the campaign and all account roots.
+The package planner treats `iac/` as an explicit external target because Terraform is not a pnpm package. `.github/scripts/tf-check.sh` format-checks all of `iac/` recursively, validates five roots, including the campaign and all account roots, and runs every Terraform test suite under `iac/`.
 
 - **`check`** — `fmt -check -recursive iac/`, then `init -backend=false` + `validate` on
-  `zkmoney-app`, `accounts/dev`, `accounts/staging`, `accounts/prod`, and `launch-campaign`.
+  `zkmoney-app`, `accounts/dev`, `accounts/staging`, `accounts/prod`, and `launch-campaign`,
+  then `terraform test` in every directory under `iac/` that has a `tests/` directory with
+  `*.tftest.hcl` files. The script finds suites by that layout, so there is no list to edit.
+  Suites must mock every provider (`mock_provider`).
   No AWS credentials, no OIDC, no environment — the only job here that
   runs with nothing in the loop, and prod's only PR-time coverage besides the staging plan.
 - **`plan`** — two jobs, both as staging, both read-only and both with no environment gate: their

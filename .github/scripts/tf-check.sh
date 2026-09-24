@@ -4,6 +4,10 @@
 # modules are format-checked by nothing. Validate needs no such sweep — a root's validate reports
 # errors inside the modules it references.
 #
+# Then `terraform test` runs in every iac/ directory that has a tests/ directory with *.tftest.hcl
+# files. Found by that convention, so adding a suite needs no change here. Suites must mock every
+# provider: this script has no credentials.
+#
 # The account roots are here even though CI never applies them: this is credential-free, so it is
 # the one place they can be checked, and it reaches the required gate through ci.yml.
 #
@@ -24,3 +28,9 @@ terraform fmt -check -diff -recursive iac/
 for root in iac/zkmoney-app iac/accounts/dev iac/accounts/staging iac/accounts/prod iac/launch-campaign; do
   (cd "${root}" && terraform init -backend=false -input=false && terraform validate)
 done
+
+# .terraform* holds downloaded modules, which can ship their own tests.
+while IFS= read -r tests_dir; do
+  compgen -G "${tests_dir}/*.tftest.hcl" >/dev/null || continue
+  (cd "$(dirname "${tests_dir}")" && terraform init -backend=false -input=false && terraform test)
+done < <(find iac -name '.terraform*' -prune -o -type d -name tests -print | sort)
