@@ -36,7 +36,7 @@ The manifest covers the union of the files that these five pull requests change,
 
 | Action | Meaning |
 | --- | --- |
-| `import-adapt` | Copy into the console, then change imports, paths and wiring |
+| `import-adapt` | Copy into the console, then change imports, paths and configuration |
 | `import-split` | Copy only the console part of a shared file |
 | `import-template` | Copy a lib module file from the source SHA; the console owns it after import |
 | `provider-fixture` | Check in a copy under `tests/fixtures/provider/` with `SOURCE.json` provenance |
@@ -44,7 +44,7 @@ The manifest covers the union of the files that these five pull requests change,
 | `split` | Divide a document between console and wallet owners |
 | `wallet-move`, `wallet-reapply`, `wallet-split` | Reapply on current wallet `next` in the named wallet unit |
 | `wallet-reapply-after-readiness` | Forwarding removal; W3 applies it only after R1 readiness |
-| `exclude` | Old monorepo wiring; not imported |
+| `exclude` | Old monorepo workspace configuration; not imported |
 
 Facts that the manifest also records:
 
@@ -81,7 +81,7 @@ Access requirements:
 
 - Normal clone, install, build and test need no access to `obsidion-wallet`, no private registry and no cross-repository token.
 - Only the explicit fixture sync command reads `obsidion-wallet`, at a pinned SHA, through the contents API. It needs a read-only credential scoped to that repository. It runs outside normal CI.
-- The resolved dependency graph contains no `@obsidion/*`, `@aztec/*` or `@oxide/*` package.
+- The resolved dependency graph must contain no `@obsidion/*`, `@aztec/*` or `@oxide/*` package.
 - Collaborator and team access for the repository is a pending decision (B6).
 
 ## Existing console resources
@@ -101,7 +101,7 @@ Expected names come from the source Terraform module. Only the stack's own confi
 | ECS | Cluster `cloud-console`, service and task family `cloud-console-api`, log group `/ecs/cloud-console-api` | No AWS access | Unverified |
 | IAM | `cloud-console-execution`, `cloud-console-api-task` | No AWS access | Unverified |
 | Network and edge | ALB `cloud-console`, security groups `cloud-console-alb` and `cloud-console-api`, CloudFront distribution, Route 53 record | No AWS access | Unverified |
-| ECR and image digests | Repository `cloud-console` | No AWS access; no workflow ever published an image | Unverified; no known digest |
+| ECR and image digests | Repository `cloud-console` | No AWS access; no run of the deploy workflow exists on the stack branches | Unverified; no known digest |
 | Terraform state | Root `iac/cloud-console` uses `backend "s3" {}` with no committed bucket or key | No backend configuration in source; no AWS access | No known state |
 | Reader logins and parameters | `cloud-console-error-report-reader-<database-id>`; registry `parameter` per environment | No database access | Unverified |
 | Read model on live databases | Source migrations 009, 009a, 009b | Wallet `next` has no cloud-console read-model migration, so no image built from `next` applies it | Unverified for any image built from the stack |
@@ -110,7 +110,7 @@ The PR #1636 description states that no live deployment or secret change was mad
 
 ## Selected implementation path
 
-C3 bootstraps new resources. No adoption work is planned. GitHub evidence shows that the stack's deploy workflow never ran and that its GitHub environment, secret and variable were never created. The source defines no host, backend key or state location. AWS and Google state is unknown: a manual apply from a workstation would leave no GitHub record.
+C3 bootstraps new resources. No adoption work is planned. On GitHub, no run of the stack's deploy workflow exists, and its environment, secret and variable are not present in the repository or environment listings. The source defines no host, backend key or state location. AWS and Google state is unknown: a manual apply from a workstation would leave no GitHub record.
 
 This selection depends on blocking prerequisite B4: a read-only check in both wallet accounts that finds none of the resources listed above. If that check finds any of them, P0 reopens to record the exact resources and one adoption plan before C3 starts. C3 must not carry both paths.
 
@@ -161,12 +161,12 @@ Values are from `iac/modules/app-tier` and `iac/zkmoney-app` with `name_prefix =
 - If the console tasks run in the staging tier VPC, the staging database is in the same VPC. W1b adds an RDS ingress rule on 5432 that references the console task security group. No gateway or endpoint is needed for staging.
 - The staging and prod tier VPCs have the same checked-in CIDR and the same private subnet ranges. If the live ranges also overlap, the staging tier VPC cannot reach the production database through VPC peering or a transit gateway.
 - The console reader verifies the RDS certificate chain and the exact configured hostname. The production path must keep a connection hostname that matches the RDS certificate identity.
-- The RDS security groups allow only each tier's own ECS tasks and the bastion. W1b adds scoped 5432 ingress for the selected path.
+- The RDS security groups allow only each tier's own ECS tasks and the bastion.
 - The staging tier VPC is managed by the wallet `iac/zkmoney-app` staging state. C3 takes its VPC and subnet IDs as inputs and does not manage them.
 
 ### Production path candidates
 
-This comparison assumes that the live tier ranges match the checked-in ranges. If B5 finds non-overlapping live ranges, peering becomes possible and this comparison must be repeated. Peering would also give every staging workload a network route to the prod VPC, limited only by security groups.
+This comparison assumes that the live tier ranges match the checked-in ranges. If B5 finds non-overlapping live ranges, peering becomes possible and this comparison must be repeated. Peering would also give staging workloads a network route to the prod VPC, limited by route tables, network ACLs and security groups.
 
 | Design | Overlapping ranges | Multi-AZ failover | TLS hostname | Assessment |
 | --- | --- | --- | --- | --- |
@@ -182,15 +182,15 @@ The Lattice design becomes the selected production path (B2) only after these ch
 - B5 confirms the live VPC IDs, subnet IDs and CIDRs of both tiers, and that the prod range overlaps the staging range.
 - A test connects with `verify-full` TLS to the prod RDS endpoint name through the endpoint in the staging tier VPC.
 - A read through the endpoint continues after an RDS failover or reboot.
-- The prod account `478111025638` can share the resource configuration with `482881544723`. The prod account is not in the company account lists, so RAM may need an external-account invitation.
+- The prod account `478111025638` can share the resource configuration with `482881544723`. The prod account is not in the company account lists, so the check confirms that both accounts are in one AWS Organization or that this resource type allows sharing outside it.
 
 If the design is selected, W1b implements the provider side in wallet `iac`: the prod resource gateway, resource configuration, RAM share, and prod RDS ingress from the resource gateway security group. C3 implements the consumer side in the console repository: the resource endpoint, private DNS or hosted zone, and task security group egress. W1b, C3 and P0 confirm the final design together against AWS documentation and the live inventory.
 
 ### Reader secret location
 
-Reader secrets must not use the `/obsidion/` SSM path. The tier ECS execution role reads `/obsidion/*` (`iac/modules/app-tier/modules/core/ecs.tf`), the bastion reads and writes `/obsidion/*` (`iac/modules/lib/bastion`), and those roles and every `lib/ecs-service` task role have SSM-scoped `kms:Decrypt` on `*`. A secret under `/obsidion/` encrypted with `aws/ssm` is readable by all of them.
+Reader secrets must not use the `/obsidion/` SSM path. The tier ECS execution role reads `/obsidion/*` (`iac/modules/app-tier/modules/core/ecs.tf`), the bastion reads and writes `/obsidion/*` (`iac/modules/lib/bastion`), and every `lib/ecs-service` task role reads `/obsidion/<env>/common/*` and its own service path. All of them hold SSM-scoped `kms:Decrypt` on `*`, so any of them with a matching `ssm:GetParameter` grant can decrypt a `/obsidion/` secret encrypted with `aws/ssm`.
 
-Use a dedicated path, such as the W1b proposal `/cloud-console-reader/<tier>/error-reports`, and a customer-managed KMS key per tier. The key policy grants `kms:Decrypt` only to the reader role. The account principal in the key policy receives key administration actions but not `kms:Decrypt`, so the existing IAM grants of `kms:Decrypt` on `*` do not apply to this key. The value includes an RDS CA bundle, so the writer checks the 4 KB limit of the SSM standard tier.
+Use a dedicated path, such as the W1b proposal `/cloud-console-reader/<tier>/error-reports`, and a customer-managed KMS key per tier. The key policy grants `kms:Decrypt` only to the reader role. The account principal in the key policy receives key administration actions but not `kms:Decrypt`, so the existing IAM grants of `kms:Decrypt` on `*` do not apply to this key. The key policy also grants SSM-scoped `kms:Encrypt` and `kms:GenerateDataKey` to the operator principal that writes the parameter. The value includes an RDS CA bundle, so the writer checks the 4 KB limit of the SSM standard tier.
 
 ## Terraform state and release authority
 
@@ -198,7 +198,7 @@ Use a dedicated path, such as the W1b proposal `/cloud-console-reader/<tier>/err
 | --- | --- | --- |
 | Wallet `iac/accounts/staging` | `obsidion-tfstate-staging`, key `iac/envs/staging/core/terraform.tfstate`, `eu-west-2`, S3 lockfile | Workstation only, never CI |
 | Wallet `iac/accounts/prod` | `obsidion-tfstate`, key `iac/envs/prod/core/terraform.tfstate` | Workstation only, never CI |
-| Wallet `iac/zkmoney-app` | `obsidion-tfstate-<env>` through `iac/scripts/tf.sh` (`obsidion-tfstate-prod` for prod), key `iac/envs/<env>/app/terraform.tfstate` | `deploy-infra.yml` with `github-actions-admin-<tier>` |
+| Wallet `iac/zkmoney-app` | `obsidion-tfstate-<env>` through `iac/scripts/tf.sh` (`obsidion-tfstate-prod` for prod), key `iac/envs/<env>/app/terraform.tfstate` | Staging: `deploy-infra.yml`; prod: the `Terraform apply — iac/zkmoney-app` step of `deploy-new-version.yml`; both as `github-actions-admin-<tier>` |
 | Company `terraform/oidc` | `aztec-terraform`, key `iac/oidc`, `eu-west-2` | `aztec-labs-eng/iac` `terraform-apply.yml` after merge |
 | Console root | None | None |
 
@@ -209,7 +209,7 @@ Two administrator paths exist:
 - Wallet accounts: add roles in `iac/accounts/<account>` with `iac/modules/lib/github-oidc-role`. An account administrator applies it from a workstation. CODEOWNERS for `/iac/` lists `@randyquaye`, `@michaelelliot`, `@porco-rosso-j` and `@madztheo` as reviewers.
 - Company accounts: add an entry to `aztec-labs-eng/iac` `terraform/oidc/roles.tf`. The root creates `gha-<org>-<repo>` with `AztecPermissionBoundary`. `aztec-labs-eng` repositories are allowed in all accounts, but the root configures providers only for the Labs, `aurelius` and `aureliusops` accounts. CODEOWNERS for that repository is `@charlielye`.
 
-With the staging account selected, W0 uses the wallet path in `iac/accounts/staging`. "Destination repository" records how that module handles the console's immutable OIDC subject. The console needs a new state location in the staging account, with encryption and access limited to the console plan and deploy roles. The wallet plan role `github-actions-plan-staging` can read `obsidion-tfstate-staging`, so a console state object in that bucket needs a separate access decision.
+With the staging account selected, W0 uses the wallet path in `iac/accounts/staging`. "Destination repository" records how that module handles the console's immutable OIDC subject. The console needs a new state location in the staging account, with encryption and access limited to the console plan and deploy roles. The wallet plan role `github-actions-plan-staging` can list `obsidion-tfstate-staging` and read the app state key in it, so a console state object in that shared bucket needs a separate access decision.
 
 ## Owners
 
@@ -241,10 +241,10 @@ No operational owner is recorded for any console responsibility. CODEOWNERS entr
 ## Handoff by unit
 
 - **C1** has started and created the repository. It has the manifest and the access requirements. It does not need B1–B5 or B7.
-- **W1** can start. It lands the source migrations 009–009b as 011–011b, reapplies the reader provisioner, moves the provisioner and index tests into `zkmoney-api`, and replaces the console retention import with a provider-owned constant.
+- **W1** can start. It lands the read-model migrations under the numbers in "Source provenance", reapplies the reader provisioner, moves the provisioner and index tests into `zkmoney-api`, and replaces the console retention import with a provider-owned constant.
 - **W0** can prepare code in `iac/accounts/staging`: scoped plan and deploy roles that trust the immutable subject in "Destination repository", and a console state location. An account administrator applies it from a workstation; that apply is held.
 - **C3** bootstraps with `deployment_ready = false` and zero tasks in the staging account, takes the staging tier VPC and subnet IDs as inputs, and publishes the task role and task security group for W1b. It needs the live IDs from B1, the B4 check and W0 outputs. It performs no adoption.
-- **W1b** can prepare topology-neutral IAM and secret code now: a reader role per tier trusted only by the console task role, a dedicated SSM path outside `/obsidion/`, and a customer-managed key per tier. The staging RDS ingress rule needs the C3 task security group. The production path needs B2 and B5. Each reader parameter holds SecureString JSON `{ "connectionString", "ca" }`.
+- **W1b** can prepare topology-neutral IAM and secret code now: a reader role per tier trusted only by the console task role, with the secret location in "Reader secret location". The staging ingress rule in "Network constraints" needs the C3 task security group. The production path needs B2 and B5. Each reader parameter holds SecureString JSON `{ "connectionString", "ca" }`.
 - **W2a**, **W2b** and **W3** take their paths from the manifest.
 
 ## Settled choices

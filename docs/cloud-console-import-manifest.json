@@ -160,7 +160,7 @@
           "repository": "aztec-labs-eng/obsidion-wallet",
           "path": ".github/scripts/tf-check.sh",
           "action": "exclude",
-          "note": "Old monorepo wiring. Not imported; the console writes its own manifests, and wallet follow-ups use current graph rules."
+          "note": "Old monorepo workspace configuration. Not imported; the console writes its own manifests, and wallet follow-ups use current graph rules."
         }
       ],
       "baselineBlob": "0cc32ba6879c5bb7d0c671eab12cb2b8a41b0d9f"
@@ -192,7 +192,7 @@
           "repository": "aztec-labs-eng/obsidion-wallet",
           "path": ".github/workflows/ci-postgres.yml",
           "action": "exclude",
-          "note": "Old monorepo wiring. Not imported; the console writes its own manifests, and wallet follow-ups use current graph rules."
+          "note": "Old monorepo workspace configuration. Not imported; the console writes its own manifests, and wallet follow-ups use current graph rules."
         }
       ],
       "baselineBlob": "2286ce0741e1f81be036fd0a5a537bc674ab595b"
@@ -208,7 +208,7 @@
           "repository": "aztec-labs-eng/obsidion-wallet",
           "path": ".github/workflows/ci-unit.yml",
           "action": "exclude",
-          "note": "Old monorepo wiring. Not imported; the console writes its own manifests, and wallet follow-ups use current graph rules."
+          "note": "Old monorepo workspace configuration. Not imported; the console writes its own manifests, and wallet follow-ups use current graph rules."
         }
       ],
       "baselineBlob": null
@@ -224,7 +224,7 @@
           "repository": "aztec-labs-eng/obsidion-wallet",
           "path": ".github/workflows/ci.yml",
           "action": "exclude",
-          "note": "Old monorepo wiring. Not imported; the console writes its own manifests, and wallet follow-ups use current graph rules."
+          "note": "Old monorepo workspace configuration. Not imported; the console writes its own manifests, and wallet follow-ups use current graph rules."
         }
       ],
       "baselineBlob": "c2e7ea899ac5f09a84cc03acdee049aff941e60c"
@@ -256,7 +256,7 @@
           "repository": "aztec-labs-eng/obsidion-wallet",
           "path": "docs/README.md",
           "action": "exclude",
-          "note": "Old monorepo wiring. Not imported; the console writes its own manifests, and wallet follow-ups use current graph rules."
+          "note": "Old monorepo workspace configuration. Not imported; the console writes its own manifests, and wallet follow-ups use current graph rules."
         }
       ],
       "baselineBlob": "9eda0200317b5bbe91f48aaf6f39d493858dda49"
@@ -403,9 +403,9 @@
         {
           "unit": "W1b",
           "repository": "aztec-labs-eng/obsidion-wallet",
-          "path": "iac/modules/cloud-console-reader-access/main.tf",
+          "path": "W1b chooses the module location (its preparation proposes iac/modules/app-tier/modules/cloud-console-reader/)",
           "action": "wallet-reapply",
-          "note": "Instantiate in the database account for cross-account reader parameter access."
+          "note": "Reader role per tier trusted by the console task role; cross-account for prod only."
         }
       ],
       "baselineBlob": null
@@ -1152,7 +1152,7 @@
           "repository": "aztec-labs-eng/obsidion-wallet",
           "path": "packages/backend/images.json",
           "action": "exclude",
-          "note": "Old monorepo wiring. Not imported; the console writes its own manifests, and wallet follow-ups use current graph rules."
+          "note": "Old monorepo workspace configuration. Not imported; the console writes its own manifests, and wallet follow-ups use current graph rules."
         }
       ],
       "baselineBlob": "108cc73167862c6e7fadab1aaa37a872bceedf02"
@@ -1168,7 +1168,7 @@
           "repository": "aztec-labs-eng/obsidion-wallet",
           "path": "packages/backend/package.json",
           "action": "exclude",
-          "note": "Old monorepo wiring. Not imported; the console writes its own manifests, and wallet follow-ups use current graph rules."
+          "note": "Old monorepo workspace configuration. Not imported; the console writes its own manifests, and wallet follow-ups use current graph rules."
         }
       ],
       "baselineBlob": "7b5ce9eec491b578070e2cea1ce49b9fa5c8a8e5"
@@ -1292,7 +1292,7 @@
           "repository": "aztec-labs-eng/obsidion-wallet",
           "path": "packages/backend/zkmoney-api/src/environment.ts",
           "action": "wallet-reapply",
-          "note": "Extract only metricsEnvironment from src/posthog/environment.ts into this neutral module and update its call sites. The other analytics helpers stay in src/posthog/environment.ts."
+          "note": "Extract only metricsEnvironment from src/posthog/environment.ts into this neutral module and update its call sites. The other analytics helpers stay in src/posthog/environment.ts. Baseline call sites: src/posthog/environment.ts, src/routes/errorReports.ts and src/posthog/errorReportBackfill.ts (W3 later deletes the last one)."
         }
       ],
       "baselineBlob": null
@@ -1336,11 +1336,11 @@
       "bytes": 2669,
       "targets": [
         {
-          "unit": "W3",
+          "unit": "W2a",
           "repository": "aztec-labs-eng/obsidion-wallet",
           "path": "packages/backend/zkmoney-api/src/posthog/environment.ts",
-          "action": "wallet-reapply-after-readiness",
-          "note": "Report forwarding removal; preserve ingestion and other analytics."
+          "action": "wallet-reapply",
+          "note": "Call-site update only: import metricsEnvironment from src/environment.ts."
         }
       ],
       "baselineBlob": "f8d0d86a75d563fe5a60444e968c79cf377fb469"
@@ -1368,11 +1368,11 @@
       "bytes": 2665,
       "targets": [
         {
-          "unit": "W3",
+          "unit": "W2a",
           "repository": "aztec-labs-eng/obsidion-wallet",
           "path": "packages/backend/zkmoney-api/src/routes/errorReports.ts",
-          "action": "wallet-reapply-after-readiness",
-          "note": "Report forwarding removal; preserve ingestion and other analytics."
+          "action": "wallet-reapply",
+          "note": "Call-site update only: import metricsEnvironment from src/environment.ts."
         }
       ],
       "baselineBlob": "48a5ffb867d3f616f552c569422b3011392070ef"
@@ -1857,7 +1857,7 @@
           "repository": "aztec-labs-eng/obsidion-wallet",
           "path": "packages/core/src/constants/index.ts",
           "action": "exclude",
-          "note": "Export and dependency wiring for the monorepo placement; no wallet change is needed."
+          "note": "Export and dependency declarations for the monorepo placement; no wallet change is needed."
         }
       ],
       "baselineBlob": "829863aa8cb2c29f670e479a0537090003261080"
@@ -1889,7 +1889,7 @@
           "repository": "aztec-labs-eng/obsidion-wallet",
           "path": "packages/core/src/types/index.ts",
           "action": "exclude",
-          "note": "Export and dependency wiring for the monorepo placement; no wallet change is needed."
+          "note": "Export and dependency declarations for the monorepo placement; no wallet change is needed."
         }
       ],
       "baselineBlob": "86c2f7347f3d0767b3c4ff9c030a89d272f1a45e"
@@ -1905,7 +1905,7 @@
           "repository": "aztec-labs-eng/obsidion-wallet",
           "path": "packages/front-core/package.json",
           "action": "exclude",
-          "note": "Export and dependency wiring for the monorepo placement; no wallet change is needed."
+          "note": "Export and dependency declarations for the monorepo placement; no wallet change is needed."
         }
       ],
       "baselineBlob": "0ad362bdd38a921848bd84f4eef2932206a81ea1"
@@ -2079,7 +2079,7 @@
           "repository": "aztec-labs-eng/obsidion-wallet",
           "path": "pnpm-workspace.yaml",
           "action": "exclude",
-          "note": "Old monorepo wiring. Not imported; the console writes its own manifests, and wallet follow-ups use current graph rules."
+          "note": "Old monorepo workspace configuration. Not imported; the console writes its own manifests, and wallet follow-ups use current graph rules."
         }
       ],
       "baselineBlob": "813f31dc6a94d12c692ca2bac7bca9dc50a6cd2f"
