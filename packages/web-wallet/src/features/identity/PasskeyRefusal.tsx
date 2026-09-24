@@ -115,7 +115,7 @@ export type PromptCause = { title: string; detail: string }
 /**
  * The likely reasons a passkey prompt offered nothing, with the action each implies, most likely
  * first. The wallet cannot tell them apart; only the "browser can't see it" line depends on the
- * device, since the answer on a phone is its main browser and on a laptop the phone scanning the code.
+ * device, since the answer on a phone is its default browser and on a laptop the phone scanning the code.
  */
 export function promptCauses(posture: DevicePosture): PromptCause[] {
   return [
@@ -128,7 +128,7 @@ export function promptCauses(posture: DevicePosture): PromptCause[] {
       title: "This browser can't see it",
       detail:
         posture === "phone"
-          ? "If your password manager shows it, open zk.money in your phone's main browser (Safari on iPhone, Chrome on Android)."
+          ? "If your password manager shows it, open zk.money in your phone's default browser."
           : "Go back and choose Show passkeys, then pick the phone that holds it.",
     },
     {
