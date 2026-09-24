@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 import { useNavigate } from "react-router-dom"
-import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   formatDateLabel,
   formatTimeLabel,
@@ -21,9 +20,6 @@ import {
   useTagPresentationPending,
 } from "./webRegistration"
 import {
-  quotedRegistrationKind,
-  registrationQuote,
-  scheduleForRecord,
   signedWithoutSchedule,
   termsUnpriced,
   useChainReadRetry,
@@ -33,8 +29,6 @@ import {
   useSweepDeductions,
 } from "./registrationTerms"
 import { REGISTRATIONS_PAUSED_NOTICE } from "./onboardingErrorCopy"
-import { formatDepositAmount, formatDepositDue } from "./steps/DepositTermsRows"
-
 import { registrationRecoveryNeeded, useRegistrationRefunded } from "./registrationQuoteRecovery"
 
 const CLOCK_MS = 60_000
@@ -71,9 +65,9 @@ export function awaitingDepositKey(): string | null {
 
 /**
  * The standing reminder for a name entered before its deposit (registration-fee.md Campaign:
- * Free names enter at once, and a waived reload may enter early): what to send and how long is
- * left. Opens the deposit prompt (`onActivate`), else leads to the pending step, which holds the
- * address. Gone once the deposit is seen.
+ * Free names enter at once, and a waived reload may enter early): that a deposit is owed and how
+ * long the reservation holds. The amount and address are in the deposit prompt (`onActivate`),
+ * else the pending step. Gone once the deposit is seen.
  */
 export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void } = {}) {
   const navigate = useNavigate()
@@ -246,41 +240,8 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
       </button>
     )
   }
-  // An unpriced quote cannot waive a fee it never priced, and cannot price this hero either.
+  // An unpriced quote cannot waive a fee it never priced.
   const feeWaived = !termsUnpriced(terms) && terms?.feeWaived === true
-  const schedule = scheduleForRecord(
-    terms,
-    unsignedFallback ? chainAmounts ?? undefined : undefined,
-    record.fee !== undefined ? BigInt(record.fee) : undefined,
-  )
-  const fpcCut = deductions?.fpcCut
-  // The banner is a prompt, so it quotes the asked deposit, not the schedule behind it.
-  const kind = quotedRegistrationKind(feeWaived, schedule, fpcCut)
-  const quote = kind === undefined ? undefined : registrationQuote(schedule, kind, fpcCut)
-  const total = quote?.total
-  const fee = quote?.fee
-  const decimals = tokenDecimalsForNetwork(config.network)
-  const label = (v: bigint) => formatDepositAmount(v, decimals)
-  // What the deposit is spent on, and the balance it leaves, both wait on the funding cut, which is
-  // a read the total does not need. Until it lands the banner names the total alone.
-  const spent = fee === undefined || fpcCut === undefined ? undefined : fee + fpcCut
-  const opening =
-    spent === undefined || total === undefined ? undefined : total > spent ? total - spent : 0n
-  const priced = spent === undefined ? undefined : `${label(spent)} fee`
-  // What the address already holds, stamped by the watcher. Named while the total is unread, so a
-  // part-paid deposit is acknowledged rather than left unmentioned.
-  const seen = terms?.depositAmount === undefined ? undefined : BigInt(terms.depositAmount)
-  const split =
-    total === undefined
-      ? seen !== undefined && seen > 0n
-        ? `${label(seen)} received. Confirming your deposit amount.`
-        : "Confirming your deposit amount."
-      : priced === undefined || opening === undefined
-      ? `Deposit ${formatDepositDue(total, decimals)}.`
-      : `Deposit ${formatDepositDue(total, decimals)}: ${priced} plus ${label(
-          opening,
-        )} opening balance.`
-  const body = feeWaived && total !== undefined ? `${split} The tag is free.` : split
   // A swept deposit is past its deadline and its publication: the sweep is what registers the name.
   const swept = registrationSwept(record)
   // Past the stored deadline the resume path signs a fresh quote, so the banner leads back there.
@@ -294,19 +255,14 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
    * for what was just sent.
    */
   const detected = !quoteStale && !paused && !stalled && (record.fundedAt !== undefined || swept)
-  // A live quote holds its amount, and that is the more useful headline. Without one the prompt is
-  // the total; without a total the split below already says the amount is still being read.
+  // A live quote's deadline is the headline. The amount it holds is the sheet's to name.
   const held =
     !quoteStale && terms !== null && terms.deadline > 0 ? terms.deadline * 1000 : undefined
   const heldLine =
     held === undefined
       ? undefined
       : `Reserved until ${formatDateLabel(held)}, ${formatTimeLabel(held)}.`
-  const lead =
-    heldLine ??
-    (total === undefined
-      ? undefined
-      : `Deposit at least ${formatDepositDue(total, decimals)} to keep @${record.tag}.`)
+  const body = `Send a deposit to keep @${record.tag}.${feeWaived ? " The tag is free." : ""}`
 
   return (
     <button
@@ -343,9 +299,9 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
             `Confirming it and registering @${record.tag}. This only takes a moment.`
           ) : (
             <>
-              {lead !== undefined && (
+              {heldLine !== undefined && (
                 <>
-                  {lead}
+                  {heldLine}
                   <br />
                 </>
               )}
