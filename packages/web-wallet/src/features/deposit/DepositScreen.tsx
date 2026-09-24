@@ -15,7 +15,8 @@ import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analyt
 import { useCopy } from "../../ui/hooks"
 import { shortAddr, usdFigure } from "../../ui/format"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { useRegistrationEscalated, useTagPresentationPending } from "../onboarding/webRegistration"
+import { useRegistrationEscalated } from "../onboarding/webRegistration"
+import { RegistrationPendingError } from "../onboarding/registrationRail"
 import { buildErc20TransferUriWithoutAmount } from "../requests/eip681"
 import { DepositFromWalletModal, type SentDeposit } from "./DepositFromWalletModal"
 import { DepositQrSheet } from "./DepositQrSheet"
@@ -49,6 +50,13 @@ const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
 /** How often the address on screen is checked for a transfer nobody told us about. */
 const FUNDING_POLL_MS = 10_000
 
+/**
+ * The address on screen. `deferred` means the relayer has not been told about it yet: no rail
+ * could pay for the broadcast because the registration has not reached the network, and the sync
+ * loop sends it once one can.
+ */
+type ShownAddress = DepositAddress & { deferred?: boolean }
+
 /** Map raw errors to something a user can act on (esp. the stale-identity resolve revert). */
 function friendlyError(e: unknown): string {
   const msg = e instanceof Error ? e.message : String(e)
@@ -72,9 +80,7 @@ export const FEE_UNAVAILABLE_NOTE = "Use Retry above to load the fee and continu
 export function DepositScreen() {
   const navigate = useNavigate()
   const handle = loadWalletIdentity()?.handle
-  // The gate is effectful, not cosmetic: while the registration is unconfirmed, deriving and
-  // publishing a deposit address for a name that may be lost must not happen at all.
-  const claiming = useTagPresentationPending()
+  // A registration that stopped retrying on its own is the one a deferred broadcast steers back to.
   const escalated = useRegistrationEscalated()
   const { obsidionWallet } = useAztecContext()
   const { contractService } = useContractServiceContext()
@@ -82,7 +88,7 @@ export function DepositScreen() {
   const { l1ChainId, l1RpcUrl, network, oxideProfile } = getConfig()
   const manifestUrl = oxideProfile.manifestUrl
 
-  const [deposit, setDeposit] = useState<DepositAddress>()
+  const [deposit, setDeposit] = useState<ShownAddress>()
   const [stage, setStage] = useState<DepositStage>()
   // Covers the gap between the click and the first gateway stage event, so a second click can't
   // buy a second derivation.
@@ -151,7 +157,7 @@ export function DepositScreen() {
   // Dev demo: the fixture address stands in for a derived one. `import.meta.env.DEV` is a
   // build-time literal, so a production build drops this body and the dynamic import with it.
   useEffect(() => {
-    if (!import.meta.env.DEV || !isDemoMode() || claiming || deposit || !handle) return
+    if (!import.meta.env.DEV || !isDemoMode() || deposit || !handle) return
     let stale = false
     void import("../../dev/demoDeposit")
       .then(({ demoDepositAddress }) => {
@@ -161,13 +167,13 @@ export function DepositScreen() {
     return () => {
       stale = true
     }
-  }, [claiming, deposit, handle])
+  }, [deposit, handle])
 
   // A pooled pre-broadcast address costs nothing to show — no proof, no passkey, the sponsored
   // slot was spent at fill time — so it appears on open. Popping consumes the entry, so the next
   // open shows a different address, same as clicking Generate.
   useEffect(() => {
-    if (claiming || deposit || generating || !handle || !obsidionWallet || !contractService) return
+    if (deposit || generating || !handle || !obsidionWallet || !contractService) return
     let stale = false
     gateway
       .pooledDepositAddress(obsidionWallet, contractService, handle)
@@ -181,7 +187,7 @@ export function DepositScreen() {
     return () => {
       stale = true
     }
-  }, [claiming, deposit, generating, handle, obsidionWallet, contractService, gateway])
+  }, [deposit, generating, handle, obsidionWallet, contractService, gateway])
 
   // The fallback stays behind a click: an empty-pool derivation costs an in-browser proof and one
   // sponsored-broadcast slot, and a first-ever publish batches the account-setup passkey
@@ -213,6 +219,7 @@ export function DepositScreen() {
         fresh: false,
       })
       const { publish } = next
+      let deferred = false
       if (publish) {
         const publishLap = lapTimer()
         const operationId = `deposit_${crypto.randomUUID()}`
@@ -222,14 +229,21 @@ export function DepositScreen() {
           )
           fireEvent("address_published", { duration_ms: publishLap() })
         } catch (e) {
-          fireEvent("address_publish_failed", {
-            duration_ms: publishLap(),
-            code: failureCode(e),
-          })
-          throw e
+          // No rail can pay for the broadcast until the registration reaches the network. The
+          // address stands: it derives from the account alone, funds sent to it wait at the
+          // counterfactual address, and the sync loop broadcasts it once a rail admits the account.
+          if (!(e instanceof RegistrationPendingError)) {
+            fireEvent("address_publish_failed", {
+              duration_ms: publishLap(),
+              code: failureCode(e),
+            })
+            throw e
+          }
+          deferred = true
+          fireEvent("address_publish_deferred", { reason: e.state.pending })
         }
       }
-      setDeposit({ address: next.address, name: next.name })
+      setDeposit({ address: next.address, name: next.name, deferred })
       fireEvent("deposit_address_shown", { pooled: false })
       return true
     })
@@ -322,152 +336,155 @@ export function DepositScreen() {
           Deposit
         </GradientText>
 
-        {claiming ? (
-          <div className="ww-deposit__note" style={{ width: "auto" }}>
-            Your @tag is still being claimed — deposit addresses become available once it settles.{" "}
-            {escalated ? "This is taking longer than usual." : "This usually takes about a minute."}{" "}
-            {/* Web has no background re-sign — the claim page owns the status check. */}
-            <button
-              type="button"
-              className="zkm-btn-reset ww-deposit__link"
-              onClick={() => navigate(handle ? `/claim/${handle}` : "/claim")}
-            >
-              Check on your claim
-            </button>
-          </div>
-        ) : (
-          <>
-            <div className="ww-deposit__fields">
-              <div className="ww-deposit__facts">
-                <div className="ww-deposit__fact">
-                  <span>Token</span>
-                  <button
-                    type="button"
-                    className="zkm-btn-reset ww-deposit__pill"
-                    aria-expanded={pickerOpen}
-                    onClick={() => setPickerOpen((o) => !o)}
-                  >
-                    <img src={token.icon} alt="" width={16} height={16} />
-                    {token.symbol}
-                    <Icon name={pickerOpen ? "chevron-up" : "chevron-down"} size={16} />
-                  </button>
-                  {pickerOpen && (
-                    <div className="ww-deposit__picker">
-                      {tokens.map((t) => (
-                        <button
-                          key={t.symbol}
-                          type="button"
-                          className="zkm-btn-reset ww-deposit__picker-row"
-                          aria-selected={t === token}
-                          onClick={() => {
-                            setToken(t)
-                            setPickerOpen(false)
-                          }}
-                        >
-                          <img src={t.icon} alt="" width={30} height={30} />
-                          <span>
-                            <b>{t.symbol}</b>
-                            <small>1 {t.symbol} ≈ $1</small>
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                <div className="ww-deposit__fact">
-                  <span>Network</span>
-                  <b>
-                    <img src={ethIcon} alt="" width={16} height={16} />
-                    Ethereum (ERC20)
-                  </b>
-                </div>
-                <hr className="ww-divider" />
-                <div className="ww-deposit__fact">
-                  <span>Fee</span>
-                  {quoteFailed ? (
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                      <b>Unavailable</b>
-                      <button
-                        type="button"
-                        className="zkm-btn-reset ww-deposit__link"
-                        data-testid="deposit-facts-retry"
-                        onClick={reloadFacts}
-                      >
-                        Retry
-                      </button>
-                    </span>
-                  ) : (
-                    <b data-testid="deposit-fee">
-                      {fee ? usdFigure(fee) : quoteLoading ? QUOTE_PENDING : "—"}
-                    </b>
-                  )}
-                </div>
-                {quoteFailed && (
-                  <p
-                    className="ww-deposit__note"
-                    data-testid="deposit-fee-unavailable"
-                    style={{ width: "100%", textAlign: "left" }}
-                  >
-                    {FEE_UNAVAILABLE_NOTE}
-                  </p>
-                )}
-              </div>
-              <div className="ww-deposit__input">
-                <span>Deposit address</span>
-                {deposit ? (
-                  <button
-                    type="button"
-                    className="zkm-btn-reset ww-deposit__addr"
-                    data-testid="deposit-address"
-                    disabled={!ready}
-                    onClick={copyAddress}
-                    title={deposit.address}
-                  >
-                    {shortAddr(deposit.address)}
-                    <Icon name={copied ? "check" : "copy"} size={16} />
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="zkm-btn-reset zkm-pressable ww-deposit__generate"
-                    disabled={generating || busy || fee == null}
-                    onClick={resolveAddress}
-                  >
-                    {generating ? <Spinner size={12} /> : "Generate"}
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="ww-deposit__actions">
+        <div className="ww-deposit__fields">
+          <div className="ww-deposit__facts">
+            <div className="ww-deposit__fact">
+              <span>Token</span>
               <button
                 type="button"
-                className={["zkm-btn-reset ww-deposit__btn", ready ? "zkm-pressable" : ""]
-                  .filter(Boolean)
-                  .join(" ")}
-                disabled={!ready}
-                onClick={showQrCode}
+                className="zkm-btn-reset ww-deposit__pill"
+                aria-expanded={pickerOpen}
+                onClick={() => setPickerOpen((o) => !o)}
               >
-                Show <Icon name="qr-code" size={24} />
+                <img src={token.icon} alt="" width={16} height={16} />
+                {token.symbol}
+                <Icon name={pickerOpen ? "chevron-up" : "chevron-down"} size={16} />
               </button>
+              {pickerOpen && (
+                <div className="ww-deposit__picker">
+                  {tokens.map((t) => (
+                    <button
+                      key={t.symbol}
+                      type="button"
+                      className="zkm-btn-reset ww-deposit__picker-row"
+                      aria-selected={t === token}
+                      onClick={() => {
+                        setToken(t)
+                        setPickerOpen(false)
+                      }}
+                    >
+                      <img src={t.icon} alt="" width={30} height={30} />
+                      <span>
+                        <b>{t.symbol}</b>
+                        <small>1 {t.symbol} ≈ $1</small>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="ww-deposit__fact">
+              <span>Network</span>
+              <b>
+                <img src={ethIcon} alt="" width={16} height={16} />
+                Ethereum (ERC20)
+              </b>
+            </div>
+            <hr className="ww-divider" />
+            <div className="ww-deposit__fact">
+              <span>Fee</span>
+              {quoteFailed ? (
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                  <b>Unavailable</b>
+                  <button
+                    type="button"
+                    className="zkm-btn-reset ww-deposit__link"
+                    data-testid="deposit-facts-retry"
+                    onClick={reloadFacts}
+                  >
+                    Retry
+                  </button>
+                </span>
+              ) : (
+                <b data-testid="deposit-fee">
+                  {fee ? usdFigure(fee) : quoteLoading ? QUOTE_PENDING : "—"}
+                </b>
+              )}
+            </div>
+            {quoteFailed && (
+              <p
+                className="ww-deposit__note"
+                data-testid="deposit-fee-unavailable"
+                style={{ width: "100%", textAlign: "left" }}
+              >
+                {FEE_UNAVAILABLE_NOTE}
+              </p>
+            )}
+          </div>
+          <div className="ww-deposit__input">
+            <span>Deposit address</span>
+            {deposit ? (
               <button
                 type="button"
-                className={["zkm-btn-reset ww-deposit__btn", ready ? "zkm-pressable" : ""]
-                  .filter(Boolean)
-                  .join(" ")}
+                className="zkm-btn-reset ww-deposit__addr"
+                data-testid="deposit-address"
                 disabled={!ready}
                 onClick={copyAddress}
+                title={deposit.address}
               >
-                {copied ? "Copied" : "Copy"}
+                {shortAddr(deposit.address)}
+                <Icon name={copied ? "check" : "copy"} size={16} />
               </button>
-            </div>
+            ) : (
+              <button
+                type="button"
+                className="zkm-btn-reset zkm-pressable ww-deposit__generate"
+                disabled={generating || busy || fee == null || !obsidionWallet}
+                onClick={resolveAddress}
+              >
+                {generating ? <Spinner size={12} /> : "Generate"}
+              </button>
+            )}
+          </div>
+        </div>
 
-            <p className="ww-deposit__note">
-              {generating
-                ? STAGE_LABEL[stage ?? "resolving"] ?? "Publishing it to the network"
-                : "Each time you open this screen, a new address is created. Use it only once for higher privacy."}
-            </p>
-          </>
+        <div className="ww-deposit__actions">
+          <button
+            type="button"
+            className={["zkm-btn-reset ww-deposit__btn", ready ? "zkm-pressable" : ""]
+              .filter(Boolean)
+              .join(" ")}
+            disabled={!ready}
+            onClick={showQrCode}
+          >
+            Show <Icon name="qr-code" size={24} />
+          </button>
+          <button
+            type="button"
+            className={["zkm-btn-reset ww-deposit__btn", ready ? "zkm-pressable" : ""]
+              .filter(Boolean)
+              .join(" ")}
+            disabled={!ready}
+            onClick={copyAddress}
+          >
+            {copied ? "Copied" : "Copy"}
+          </button>
+        </div>
+
+        <p className="ww-deposit__note">
+          {generating
+            ? STAGE_LABEL[stage ?? "resolving"] ?? "Publishing it to the network"
+            : "Each time you open this screen, a new address is created. Use it only once for higher privacy."}
+        </p>
+        {deposit?.deferred && (
+          <p className="ww-deposit__note" data-testid="deposit-publish-deferred">
+            {escalated
+              ? "Your registration is taking longer than usual. Funds sent here are safe and are credited once it lands."
+              : "Your registration is still finishing. Funds sent here are safe and are credited once it lands."}
+            {escalated && (
+              <>
+                {" "}
+                {/* Web has no background re-sign — the claim page owns the status check. */}
+                <button
+                  type="button"
+                  className="zkm-btn-reset ww-deposit__link"
+                  onClick={() => navigate(handle ? `/claim/${handle}` : "/claim")}
+                >
+                  Check on your claim
+                </button>
+              </>
+            )}
+          </p>
         )}
       </div>
 

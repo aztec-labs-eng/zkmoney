@@ -13,6 +13,7 @@ import {
   publishKey,
   readCachedSipa,
   readSipaPool,
+  readUnpublishedSlots,
   takeFromSipaPool,
   writeCachedSipa,
 } from "../src/features/deposit/sipaGateway"
@@ -173,5 +174,34 @@ describe("nextSelfSipaNonce", () => {
     expect(nextSelfSipaNonce("scope", DAY, 1)).toBe(999_995)
     localStorage.setItem("scope.slot", "{nope")
     expect(nextSelfSipaNonce("scope", DAY, 2)).toBe(999_997)
+  })
+})
+
+describe("readUnpublishedSlots", () => {
+  const PREFIX = "webwallet.sipa.address.sandbox.0xpool.0xacct."
+  beforeEach(() => localStorage.clear())
+
+  it("finds every tag's unpublished slot under the prefix and nothing else", () => {
+    writeCachedSipa(`${PREFIX}alice`, entry())
+    writeCachedSipa(`${PREFIX}bob`, entry({ nonce: 7 }))
+    // A tag literally named "pool" is a slot; only the `.pool` suffix marks a pool.
+    writeCachedSipa(`${PREFIX}pool`, entry({ nonce: 3 }))
+    writeCachedSipa(`${PREFIX}carol`, entry({ published: true }))
+    appendToSipaPool(`${PREFIX}alice`, entry({ published: true, nonce: 9 }))
+    writeCachedSipa("webwallet.sipa.address.sandbox.0xpool.0xother.alice", entry())
+    localStorage.setItem(`${PREFIX}mallory`, "{not json")
+
+    const slots = readUnpublishedSlots(PREFIX).sort((a, b) => a.key.localeCompare(b.key))
+    expect(slots.map((s) => s.key)).toEqual([`${PREFIX}alice`, `${PREFIX}bob`, `${PREFIX}pool`])
+    expect(slots.map((s) => s.entry.nonce)).toEqual([4242, 7, 3])
+  })
+
+  it("keeps a slot whose broadcast was sent but never marked", () => {
+    writeCachedSipa(`${PREFIX}alice`, entry({ broadcastTxHash: "0xtx" }))
+    expect(readUnpublishedSlots(PREFIX)).toHaveLength(1)
+  })
+
+  it("reads empty with nothing stored", () => {
+    expect(readUnpublishedSlots(PREFIX)).toEqual([])
   })
 })
