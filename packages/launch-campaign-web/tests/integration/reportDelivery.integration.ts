@@ -1,6 +1,7 @@
 import { JSDOM } from "jsdom"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import {
+  contractColumns,
   reportButtonServer,
   reportEnvironments,
   type ReportEnvironment,
@@ -105,6 +106,19 @@ describe("campaign reports through real ingest, Postgres and the export worker",
       session_id: dom.window.localStorage.getItem("lcw.rid"),
       platform: "campaign-web",
       app_version: "1",
+      report_environment: environment,
+    })
+    const visible = (await backend.visible(environment)).find((row) => row.id === stored.id)
+    expect(Object.keys(visible ?? {}).sort()).toEqual([...contractColumns].sort())
+    expect(visible).toMatchObject({
+      title: stored.title,
+      message: stored.message,
+      detail: stored.detail,
+      context: stored.context,
+      session_id: stored.session_id,
+      platform: "campaign-web",
+      app_version: "1",
+      created_at: stored.created_at,
       report_environment: environment,
     })
 

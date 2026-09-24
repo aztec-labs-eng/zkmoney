@@ -2,6 +2,7 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  contractColumns,
   reportButtonServer,
   reportEnvironments,
   type ReportEnvironment,
@@ -141,6 +142,20 @@ describe("Report button through real ingest, Postgres and the export worker", ()
     })
     expect(stored.detail).toContain("TypeError: Failed to fetch alice@private.example")
     expect(stored.user_agent).toEqual(expect.any(String))
+    const visible = (await backend.visible(environment)).find((row) => row.id === stored.id)
+    expect(Object.keys(visible ?? {}).sort()).toEqual([...contractColumns].sort())
+    expect(visible).toMatchObject({
+      title: stored.title,
+      message: stored.message,
+      detail: stored.detail,
+      context: stored.context,
+      session_id: stored.session_id,
+      platform: stored.platform,
+      app_version: stored.app_version,
+      user_agent: stored.user_agent,
+      created_at: stored.created_at,
+      report_environment: environment,
+    })
 
     const exported = await backend.waitForReportExport(environment, stored.posthog_uuid)
     expect(exported.properties).toMatchObject({
@@ -161,6 +176,23 @@ describe("Report button through real ingest, Postgres and the export worker", ()
       analytics.baseMetricsId(),
     ]) {
       expect(JSON.stringify(exported)).not.toContain(secret)
+    }
+  })
+
+  it("limits each restricted reader to its own environment's provider view", async () => {
+    const insert = "INSERT INTO error_reports (title, message) VALUES ('reader', 'write')"
+    for (const environment of reportEnvironments) {
+      const other = environment === "staging" ? "production" : "staging"
+      await expect(backend.readAs(environment, "SELECT * FROM error_reports")).rejects.toThrow(
+        /permission denied/,
+      )
+      await expect(
+        backend.readAs(environment, "SELECT * FROM cloud_console_error_reports", other),
+      ).rejects.toThrow(/permission denied/)
+      await expect(backend.readAs(environment, insert)).rejects.toThrow(/read-only transaction/)
+      await expect(
+        backend.readAs(environment, `BEGIN READ WRITE; ${insert}; COMMIT`),
+      ).rejects.toThrow(/permission denied/)
     }
   })
 

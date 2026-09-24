@@ -1,8 +1,9 @@
 import express from "express"
 import pg from "pg"
-import { readFileSync, readdirSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import type { AddressInfo } from "node:net"
 import { createApp } from "../../app.js"
+import { createReportDatabase, psql, readerUrl, testDatabaseUrl } from "./provisioner.js"
 
 export const reportEnvironments = ["staging", "production"] as const
 export type ReportEnvironment = (typeof reportEnvironments)[number]
@@ -31,7 +32,12 @@ const metricsKey = "local-report-ingest-key-".repeat(3)
 const reportExportEvent = "error_reported"
 // Longer than the report export worker's 5-second interval.
 const reportWorkerTickMs = 6_000
-const migrations = new URL("../../src/db/migrations/", import.meta.url)
+const contractFile = new URL("../../src/db/cloud-console-read-contract.v1.json", import.meta.url)
+const contract = JSON.parse(readFileSync(contractFile, "utf8")) as {
+  view: { name: string; columns: { name: string }[] }
+}
+/** Columns the provider read contract publishes through the restricted view. */
+export const contractColumns = contract.view.columns.map((column) => column.name)
 let instances = 0
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -46,7 +52,6 @@ export async function reportButtonServer() {
   if (!disposable || process.env.DATABASE_URL !== disposable) {
     throw new Error("Only the disposable globalSetup Docker database is allowed")
   }
-  const adminUrl = process.env.DATABASE_URL
   const cleanup: (() => Promise<unknown>)[] = []
   const stop = async () => {
     const failures: unknown[] = []
@@ -70,6 +75,8 @@ export async function reportButtonServer() {
     batch: Omit<CapturedEvent, "environment">[]
   }[] = []
   const pools = {} as Record<ReportEnvironment, pg.Pool>
+  const readers = {} as Record<ReportEnvironment, { role: string; password: string }>
+  const databases = {} as Record<ReportEnvironment, string>
   const urls = {} as Record<ReportEnvironment, string>
   let lastReportAt = 0
   const savedEnv = new Map<string, string | undefined>()
@@ -93,30 +100,31 @@ export async function reportButtonServer() {
     setEnv("POSTHOG_PRODUCTION_API_KEY", captureKeys.production)
     setEnv("POSTHOG_STAGING_HOST", captureUrl)
     setEnv("POSTHOG_PRODUCTION_HOST", captureUrl)
-    const admin = new pg.Pool({ connectionString: adminUrl })
-    cleanup.push(() => admin.end())
     for (const environment of reportEnvironments) {
       const database = `zkmoney_api_reports_${instance}_${environment}`
-      await admin.query(`CREATE DATABASE ${database}`)
-      cleanup.push(() => admin.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`))
-      const url = new URL(adminUrl)
-      url.pathname = `/${database}`
-      const pool = new pg.Pool({ connectionString: url.toString() })
+      // Roles are server-wide, so each fixture instance provisions its own reader logins.
+      const reader = {
+        role: `cloud-console-error-report-reader-${instance.replace("_", "-")}-${environment}`,
+        password: `local-${environment}-reader-${instance}`,
+      }
+      cleanup.push(async () => {
+        psql("postgres", "postgres", `DROP DATABASE IF EXISTS ${database} WITH (FORCE)`)
+        psql("postgres", "postgres", `DROP ROLE IF EXISTS "${reader.role}"`)
+      })
+      await createReportDatabase(database, { environment, ...reader })
+      databases[environment] = database
+      readers[environment] = reader
+      const url = testDatabaseUrl(database)
+      const pool = new pg.Pool({ connectionString: url })
       pools[environment] = pool
       cleanup.push(() => pool.end())
-      const files = readdirSync(migrations)
-        .filter((file) => file.endsWith(".sql"))
-        .sort()
-      for (let pass = 0; pass < 2; pass++) {
-        for (const file of files) await pool.query(readFileSync(new URL(file, migrations), "utf8"))
-      }
       // Older than the paylink export delay, so the paylink job exports it on its first run.
       await pool.query(
         `INSERT INTO paylink_events (paylink_pid, stage, flavor, amount_bucket, ts_hour)
          VALUES ('fixture-paylink-pid', 'created', 'direct', '<5',
                  date_trunc('hour', now() - interval '3 days'))`,
       )
-      setEnv("DATABASE_URL", url.toString())
+      setEnv("DATABASE_URL", url)
       setEnv("OBSIDION_TIER", tiers[environment])
       const ingest = await createApp()
       cleanup.push(ingest.shutdown)
@@ -160,6 +168,22 @@ export async function reportButtonServer() {
         environment: reportEnvironments.find((environment) => captureKeys[environment] === api_key),
       })),
     )
+  /**
+   * Runs `sql` as the restricted reader provisioned for `reader`, against the database of
+   * `database` (by default the reader's own).
+   */
+  const readAs = async (reader: ReportEnvironment, sql: string, database = reader) => {
+    const { role, password } = readers[reader]
+    const client = new pg.Client({
+      connectionString: readerUrl(role, password, databases[database]),
+    })
+    await client.connect()
+    try {
+      return (await client.query(sql)).rows
+    } finally {
+      await client.end()
+    }
+  }
   const reportExports = () => exported().filter((event) => event.event === reportExportEvent)
   /**
    * Waits one export worker interval after the last report request, so a running worker has
@@ -192,6 +216,10 @@ export async function reportButtonServer() {
     async rows(environment: ReportEnvironment) {
       return (await pools[environment].query("SELECT * FROM error_reports ORDER BY id")).rows
     },
+    readAs,
+    /** Rows the environment's restricted reader sees through the provider view. */
+    visible: (environment: ReportEnvironment) =>
+      readAs(environment, `SELECT * FROM ${contract.view.name} ORDER BY id`),
     drain,
     /** Drains, then shuts both apps down so their analytics forwarders flush. */
     async close() {
