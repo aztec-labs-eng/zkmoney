@@ -2,10 +2,12 @@
  * Vitest global setup for the Postgres view tests — throwaway Docker Postgres, mirroring
  * account-service/test/globalSetup.ts.
  *
- * - Port 5436 (dev DB 5432, ens-gateway 5433, account-service 5434)
+ * - Port 5436 (dev DB 5432, ens-gateway 5433, account-service 5434); ZKMONEY_API_TEST_DB_PORT and
+ *   ZKMONEY_API_TEST_DB_CONTAINER override the port and container name for parallel local runs
  * - Creates zkmoney_reporting BEFORE migrating, so the grant DO-blocks take the granting branch
  * - Applies every migration TWICE — replay safety is part of the contract under test
  * - A missing Docker is a HARD FAILURE, not a silent skip (ci-postgres.yml relies on this)
+ * - Exports the database as ZKMONEY_API_TEST_DATABASE_URL, which test guards compare DATABASE_URL to
  */
 
 import { execSync } from "node:child_process"
@@ -14,8 +16,8 @@ import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import pg from "pg"
 
-const CONTAINER_NAME = "zkmoney-api-test-db"
-const HOST_PORT = 5436
+const CONTAINER_NAME = process.env.ZKMONEY_API_TEST_DB_CONTAINER ?? "zkmoney-api-test-db"
+const HOST_PORT = Number(process.env.ZKMONEY_API_TEST_DB_PORT ?? 5436)
 const DB_USER = "postgres"
 const DB_PASS = "postgres"
 const DB_NAME = "zkmoney_api_test"
@@ -24,6 +26,12 @@ const DATABASE_URL = `postgres://${DB_USER}:${DB_PASS}@localhost:${HOST_PORT}/${
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
 export async function setup() {
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(CONTAINER_NAME)) {
+    throw new Error(`ZKMONEY_API_TEST_DB_CONTAINER is not a Docker name: "${CONTAINER_NAME}"`)
+  }
+  if (!Number.isInteger(HOST_PORT) || HOST_PORT < 1 || HOST_PORT > 65535) {
+    throw new Error(`ZKMONEY_API_TEST_DB_PORT must be a TCP port, got "${HOST_PORT}"`)
+  }
   try {
     execSync(`docker rm -f ${CONTAINER_NAME} 2>/dev/null || true`, { stdio: "pipe" })
     execSync(
@@ -33,7 +41,7 @@ export async function setup() {
         `-e POSTGRES_USER=${DB_USER}`,
         `-e POSTGRES_PASSWORD=${DB_PASS}`,
         `-e POSTGRES_DB=${DB_NAME}`,
-        `-p ${HOST_PORT}:5432`,
+        `-p 127.0.0.1:${HOST_PORT}:5432`,
         "--tmpfs /var/lib/postgresql/data",
         "postgres:16-alpine",
       ].join(" "),
@@ -49,6 +57,8 @@ export async function setup() {
       await pool.end()
     }
     process.env.DATABASE_URL = DATABASE_URL
+    process.env.ZKMONEY_API_TEST_DATABASE_URL = DATABASE_URL
+    process.env.ZKMONEY_API_TEST_DB_CONTAINER = CONTAINER_NAME
   } catch (err) {
     throw new Error(
       `[globalSetup] failed to bring up Postgres on port ${HOST_PORT}: ${

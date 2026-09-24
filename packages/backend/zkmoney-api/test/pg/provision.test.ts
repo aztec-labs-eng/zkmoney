@@ -1,0 +1,348 @@
+import pg from "pg"
+import { beforeAll, describe, expect, it } from "vitest"
+import {
+  createReportDatabase,
+  migrationsSql,
+  provisionerSql,
+  psql,
+  psqlAsync,
+  readerUrl,
+  testDatabaseUrl,
+} from "./provisioner.js"
+
+const superuserOnly = [
+  "log_statement",
+  "log_min_duration_statement",
+  "log_min_error_statement",
+  "log_parameter_max_length",
+  "log_min_duration_sample",
+  "log_statement_sample_rate",
+]
+
+const view = "cloud_console_error_reports"
+const delegation = (reader: string) =>
+  `SELECT has_table_privilege('${reader}', '${view}', 'SELECT WITH GRANT OPTION') OR has_any_column_privilege('${reader}', '${view}', 'SELECT WITH GRANT OPTION') AS delegates`
+
+/** Tries to delegate as the reader with its read-only default lifted; GRANT warns rather than fails without authority. */
+async function delegates(url: string, recipient: string, check: pg.Pool) {
+  const client = new pg.Client({ connectionString: url })
+  await client.connect()
+  try {
+    await client.query("SET default_transaction_read_only = off")
+    await client.query(`GRANT SELECT ON ${view} TO ${recipient}`).catch(() => undefined)
+  } finally {
+    await client.end()
+  }
+  return (
+    await check.query(`SELECT has_table_privilege('${recipient}', '${view}', 'SELECT') AS ok`)
+  ).rows[0].ok
+}
+
+describe("reader provisioner", () => {
+  beforeAll(() =>
+    createReportDatabase("provision_staging", {
+      environment: "staging",
+      role: "cloud-console-error-report-reader-provision-staging",
+      password: "staging-reader",
+    }),
+  )
+
+  it.each([
+    [
+      "table",
+      "CREATE TABLE audit.secret (value text); GRANT SELECT ON audit.secret TO PUBLIC",
+      /beyond the projection/,
+    ],
+    [
+      "column",
+      "CREATE TABLE audit.secret (value text); GRANT SELECT (value) ON audit.secret TO PUBLIC",
+      /beyond the projection/,
+    ],
+    [
+      "sequence",
+      "CREATE SEQUENCE audit.secret; GRANT USAGE ON SEQUENCE audit.secret TO PUBLIC",
+      /beyond the projection/,
+    ],
+    ["schema", "GRANT CREATE ON SCHEMA audit TO PUBLIC", /create schema objects/],
+    [
+      "function",
+      "CREATE FUNCTION public.leak() RETURNS text LANGUAGE sql SECURITY DEFINER AS 'SELECT title FROM error_reports LIMIT 1'",
+      /non-system routines/,
+    ],
+    [
+      "procedure",
+      "CREATE PROCEDURE audit.leak() LANGUAGE sql SECURITY DEFINER AS 'SELECT 1'",
+      /non-system routines/,
+    ],
+  ])("refuses inherited %s access and rolls back the reader", (kind, extraSql, error) => {
+    const database = `audit_${kind}`
+    const role = `cloud-console-error-report-reader-audit-${kind}`
+    psql("postgres", "postgres", `CREATE DATABASE ${database}`)
+    psql("postgres", database, migrationsSql())
+    psql(
+      "postgres",
+      database,
+      `CREATE SCHEMA audit; GRANT USAGE ON SCHEMA audit TO PUBLIC; ${extraSql}`,
+    )
+    expect(() =>
+      psql(
+        "postgres",
+        database,
+        provisionerSql({
+          database,
+          role,
+          environment: "staging",
+          password: "audit-reader",
+        }),
+      ),
+    ).toThrow(error)
+    expect(
+      psql(
+        "postgres",
+        database,
+        `COPY (SELECT rolname FROM pg_roles WHERE rolname = '${role}') TO STDOUT`,
+      ),
+    ).toBe("")
+    expect(psql("postgres", database, "COPY cloud_console_policy TO STDOUT")).toBe("")
+  })
+
+  it("refuses a different classification with a new reader and preserves the existing reader", async () => {
+    psql("postgres", "postgres", "CREATE DATABASE classification")
+    psql("postgres", "classification", migrationsSql())
+    psql(
+      "postgres",
+      "classification",
+      "INSERT INTO error_reports (title, message, report_environment) VALUES ('staging row', 'x', 'staging'), ('production row', 'x', 'production')",
+    )
+    const existing = {
+      database: "classification",
+      environment: "staging",
+      role: "cloud-console-error-report-reader-classification-a",
+      password: "classification-reader",
+    }
+    psql("postgres", "classification", provisionerSql(existing))
+    const reader = new pg.Client({
+      connectionString: readerUrl(existing.role, existing.password, "classification"),
+    })
+    await reader.connect()
+    try {
+      const rows = [{ title: "staging row", report_environment: "staging" }]
+      expect((await reader.query(`SELECT title, report_environment FROM ${view}`)).rows).toEqual(
+        rows,
+      )
+      expect(() =>
+        psql(
+          "postgres",
+          "classification",
+          provisionerSql({
+            ...existing,
+            environment: "production",
+            role: "cloud-console-error-report-reader-classification-b",
+          }),
+        ),
+      ).toThrow(/Database is already classified as staging/)
+      expect(psql("postgres", "classification", "COPY cloud_console_policy TO STDOUT")).toBe(
+        "t\tstaging\n",
+      )
+      expect((await reader.query(`SELECT title, report_environment FROM ${view}`)).rows).toEqual(
+        rows,
+      )
+      expect(
+        psql(
+          "postgres",
+          "classification",
+          "COPY (SELECT rolname FROM pg_roles WHERE rolname = 'cloud-console-error-report-reader-classification-b') TO STDOUT",
+        ),
+      ).toBe("")
+    } finally {
+      await reader.end()
+    }
+  })
+
+  it("serializes conflicting first-time classifications", async () => {
+    psql("postgres", "postgres", "CREATE DATABASE concurrent_classification")
+    psql("postgres", "concurrent_classification", migrationsSql())
+    const results = await Promise.allSettled(
+      ["staging", "production"].map((environment) =>
+        psqlAsync(
+          "postgres",
+          "concurrent_classification",
+          provisionerSql({
+            database: "concurrent_classification",
+            environment,
+            role: `cloud-console-error-report-reader-race-${environment}`,
+            password: "race-reader",
+          }),
+        ),
+      ),
+    )
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1)
+    const rejected = results.find((result) => result.status === "rejected")
+    expect(rejected?.status === "rejected" && rejected.reason.message).toMatch(
+      /Database is already classified/,
+    )
+    const winner = results[0].status === "fulfilled" ? "staging" : "production"
+    expect(
+      psql("postgres", "concurrent_classification", "COPY cloud_console_policy TO STDOUT"),
+    ).toBe(`t\t${winner}\n`)
+    expect(
+      psql(
+        "postgres",
+        "concurrent_classification",
+        "COPY (SELECT rolname FROM pg_roles WHERE rolname LIKE 'cloud-console-error-report-reader-race-%') TO STDOUT",
+      ),
+    ).toBe(`cloud-console-error-report-reader-race-${winner}\n`)
+  })
+
+  it("replays the actual reader SQL and refuses role reuse for another database", () => {
+    const reader = {
+      database: "provision_staging",
+      environment: "staging",
+      role: "cloud-console-error-report-reader-provision",
+      password: "fixture-password",
+    }
+    const sql = provisionerSql(reader)
+    expect(() => psql("postgres", "provision_staging", sql)).not.toThrow()
+    expect(() => psql("postgres", "provision_staging", sql)).not.toThrow()
+    const foreign = provisionerSql({ ...reader, database: "provision_production" })
+    expect(() => psql("postgres", "provision_staging", foreign)).toThrow(
+      /not reserved for this database/,
+    )
+  })
+
+  it("strips table and column grant options the owner can revoke, so the reader cannot delegate", async () => {
+    const role = "cloud-console-error-report-reader-provision"
+    const sql = provisionerSql({
+      database: "provision_staging",
+      environment: "staging",
+      role,
+      password: "fixture-password",
+    })
+    const staging = new pg.Pool({ connectionString: testDatabaseUrl("provision_staging") })
+    const url = readerUrl(role, "fixture-password", "provision_staging")
+    try {
+      await staging.query("CREATE ROLE unrelated_reader")
+      for (const grant of [
+        `GRANT SELECT ON ${view} TO "${role}" WITH GRANT OPTION`,
+        `GRANT SELECT (title) ON ${view} TO "${role}" WITH GRANT OPTION`,
+      ]) {
+        await staging.query(grant)
+        expect((await staging.query(delegation(role))).rows[0].delegates).toBe(true)
+        psql("postgres", "provision_staging", sql)
+        expect((await staging.query(delegation(role))).rows[0].delegates).toBe(false)
+        expect(await delegates(url, "unrelated_reader", staging)).toBe(false)
+      }
+      expect(
+        (await staging.query(`SELECT has_table_privilege('${role}', '${view}', 'SELECT') AS ok`))
+          .rows[0].ok,
+      ).toBe(true)
+    } finally {
+      await staging.end()
+    }
+  })
+
+  it("upgrades existing reports and provisions through a NOSUPERUSER CREATEROLE database owner", async () => {
+    const root = new pg.Pool({ connectionString: testDatabaseUrl("postgres") })
+    try {
+      await root.query(
+        "CREATE ROLE scoped_admin CREATEROLE CREATEDB LOGIN; CREATE ROLE scoped_ingest LOGIN",
+      )
+      psql("scoped_admin", "postgres", "CREATE DATABASE scoped")
+      psql("postgres", "scoped", "GRANT ALL ON SCHEMA public TO scoped_ingest")
+      psql("scoped_ingest", "scoped", migrationsSql("008_error_report_delivery.sql"))
+      psql(
+        "scoped_ingest",
+        "scoped",
+        "INSERT INTO error_reports (title, message, report_environment) VALUES ('scoped', 'x', 'staging')",
+      )
+      const reports = "COPY (SELECT row_to_json(r) FROM error_reports r ORDER BY id) TO STDOUT"
+      const beforeUpgrade = psql("scoped_ingest", "scoped", reports)
+      expect(
+        psql(
+          "scoped_ingest",
+          "scoped",
+          "COPY (SELECT to_regclass('cloud_console_error_reports') IS NULL) TO STDOUT",
+        ),
+      ).toBe("t\n")
+      psql("scoped_ingest", "scoped", migrationsSql())
+      expect(psql("scoped_ingest", "scoped", reports)).toBe(beforeUpgrade)
+      const sql = provisionerSql({
+        database: "scoped",
+        environment: "staging",
+        role: "cloud-console-error-report-reader-scoped",
+        password: "scoped-reader",
+      })
+      expect(() => psql("scoped_admin", "scoped", sql)).toThrow(
+        /cannot set reader logging defaults/,
+      )
+      await root.query(`GRANT SET ON PARAMETER ${superuserOnly.join(", ")} TO scoped_admin`)
+      expect(() => psql("scoped_admin", "scoped", sql)).not.toThrow()
+      expect(() => psql("scoped_admin", "scoped", sql)).not.toThrow()
+      expect(
+        (
+          await root.query(
+            "SELECT rolsuper, rolcreaterole, rolcreatedb, rolinherit FROM pg_roles WHERE rolname = 'cloud-console-error-report-reader-scoped'",
+          )
+        ).rows[0],
+      ).toEqual({ rolsuper: false, rolcreaterole: false, rolcreatedb: false, rolinherit: false })
+      // Grant options from the view owner are outside the administrator's authority: fail closed.
+      const scoped = new pg.Pool({ connectionString: testDatabaseUrl("scoped") })
+      try {
+        const reader = "cloud-console-error-report-reader-scoped"
+        for (const columns of ["", " (title)"]) {
+          psql(
+            "scoped_ingest",
+            "scoped",
+            `GRANT SELECT${columns} ON ${view} TO "${reader}" WITH GRANT OPTION`,
+          )
+          expect(() => psql("scoped_admin", "scoped", sql)).toThrow(/can delegate the projection/)
+          expect((await scoped.query(delegation(reader))).rows[0].delegates).toBe(true)
+          psql(
+            "scoped_ingest",
+            "scoped",
+            `REVOKE GRANT OPTION FOR SELECT ON ${view} FROM "${reader}"`,
+          )
+        }
+        // The administrator's own grant option is within its authority: removed.
+        psql("scoped_admin", "scoped", `GRANT SELECT ON ${view} TO "${reader}" WITH GRANT OPTION`)
+        expect((await scoped.query(delegation(reader))).rows[0].delegates).toBe(true)
+        expect(() => psql("scoped_admin", "scoped", sql)).not.toThrow()
+        expect((await scoped.query(delegation(reader))).rows[0].delegates).toBe(false)
+      } finally {
+        await scoped.end()
+      }
+    } finally {
+      await root.end()
+    }
+    const reader = new pg.Client({
+      connectionString: readerUrl(
+        "cloud-console-error-report-reader-scoped",
+        "scoped-reader",
+        "scoped",
+      ),
+    })
+    await reader.connect()
+    try {
+      expect((await reader.query("SELECT title FROM cloud_console_error_reports")).rows).toEqual([
+        { title: "scoped" },
+      ])
+      expect(
+        (
+          await reader.query(
+            "SELECT has_database_privilege(current_user, current_database(), 'TEMP') AS temp",
+          )
+        ).rows[0].temp,
+      ).toBe(false)
+      await reader.query("SET default_transaction_read_only = off")
+      for (const sql of [
+        "CREATE TEMP TABLE injected (id int)",
+        "INSERT INTO error_reports (title, message) VALUES ('x', 'x')",
+        "SELECT * FROM cloud_console_policy",
+        "SELECT * FROM error_reports",
+      ])
+        await expect(reader.query(sql)).rejects.toMatchObject({ code: "42501" })
+    } finally {
+      await reader.end()
+    }
+  })
+})

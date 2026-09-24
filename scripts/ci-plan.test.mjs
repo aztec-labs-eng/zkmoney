@@ -61,7 +61,13 @@ const graph = [
   pkg("@obsidion/desktop-download-web", "packages/desktop-download-web", {
     scripts: { build: "vite build", test: "vitest run" },
   }),
-  pkg("@obsidion/ci-postgres", "packages/ci/postgres", { deps: ["@x/account-service"] }),
+  pkg("@obsidion/zkmoney-api", "packages/backend/zkmoney-api", {
+    scripts: { build: "tsc --noEmit", test: "vitest run" },
+    deps: ["@x/core"],
+  }),
+  pkg("@obsidion/ci-postgres", "packages/ci/postgres", {
+    deps: ["@x/account-service", "@obsidion/zkmoney-api"],
+  }),
   pkg("@obsidion/ci-sandbox-front-core", "packages/ci/sandbox-front-core", {
     deps: ["@x/front-core"],
   }),
@@ -153,6 +159,20 @@ test("structural inputs outside package directories seed their real owner", () =
     "@obsidion/oxide-build",
   ])
   assert.deepEqual(result.outsideWorkspaceFiles, [])
+})
+
+test("the reader provisioner seeds its Postgres owner and keeps the Terraform target", () => {
+  const p = plan(["iac/scripts/cloud-console-reader.sh"])
+  assert.deepEqual(p.directPackages, ["@obsidion/zkmoney-api"])
+  assert.deepEqual(p.externalTargets, ["iac"])
+  assert.deepEqual(p.outsideWorkspaceFiles, [])
+  assert.equal(p.capabilities.postgres, true)
+  assert.equal(p.capabilities.iac, true)
+  assert.equal(p.capabilities.sandbox, false)
+  const sibling = plan(["iac/scripts/rds-bootstrap.sh"])
+  assert.deepEqual(sibling.directPackages, [])
+  assert.deepEqual(sibling.externalTargets, ["iac"])
+  assert.equal(sibling.capabilities.postgres, false)
 })
 
 test("GitHub automation runs repository invariants without widening selection", () => {
