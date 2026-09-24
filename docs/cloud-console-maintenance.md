@@ -42,7 +42,7 @@ The CLI refuses to run, and changes nothing, in these cases:
 - `--environment` is missing, or is not `staging` or `production`.
 - `OBSIDION_TIER` is not set, or does not map to the selected environment. `dev` and `staging` map to `staging`; `prod` maps to `production`. The deployment sets the tier. The CLI never derives it from `--environment`. It checks the tier before it loads secrets or opens a database connection.
 - The `cloud_console_policy` row is missing or names a different environment.
-- For `classify --execute`: the evidence file is missing, unreadable, or does not match the exact scope (see [Legacy classification](#legacy-classification)).
+- For `classify`: `--execute` is given without `--evidence`, or a supplied evidence file is unreadable or does not match the exact scope (see [Legacy classification](#legacy-classification)).
 
 Usage errors print a fixed message. Database failures print `error_report_maintenance_failed`, with `pgCode=<SQLSTATE>` when the error carries a valid SQLSTATE. Output never includes SQL parameters, credentials or report text.
 
@@ -62,6 +62,7 @@ TASK_DEF=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" 
   --query 'services[0].taskDefinition' --output text)
 NETWORK=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" \
   --query 'services[0].networkConfiguration' --output json)
+echo "$NETWORK"                    # stop here if this prints null
 OVERRIDES=$(jq -cn --arg args "$ARGS" '{containerOverrides: [{name: "zkmoney-api",
   command: ["sh", "-c", "exec node --import tsx src/maintenance/errorReportsCli.ts \($args)"]}]}')
 
@@ -70,10 +71,10 @@ TASK_ARN=$(aws ecs run-task --cluster "$CLUSTER" --task-definition "$TASK_DEF" \
   --started-by report-maintenance --query 'tasks[0].taskArn' --output text)
 aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$TASK_ARN"
 aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK_ARN" \
-  --query 'tasks[0].containers[0].exitCode'
+  --query 'tasks[0].{exitCode: containers[0].exitCode, stoppedReason: stoppedReason}'
 ```
 
-Use `FARGATE`, not the cluster's Spot capacity, so the task is not interrupted mid-run. `aws ecs wait tasks-stopped` gives up after 10 minutes. A purge run starts no new batch after 30 seconds, and each batch has a 5-second statement timeout. Exit code `1` means the command failed. Exit code `0` also covers a `busy` run that changed nothing, so always read the output. Read the output lines from the task's stream in `/ecs/obsidion-<tier>-zkmoney-api`. That log group keeps logs for 30 days by default, so copy the lines into the change record.
+If `NETWORK` is `null`, the service has no network configuration and the task cannot reach the database; do not start it. Use `FARGATE`, not the cluster's Spot capacity, so the task is not interrupted mid-run. `aws ecs wait tasks-stopped` gives up after 10 minutes. A purge run starts no new batch after 30 seconds, and each batch has a 5-second statement timeout. Only exit code `0` means the command completed. Any other value is a failed run. No exit code at all means the task stopped before the command ran; `stoppedReason` says why. Exit code `0` also covers a `busy` run that changed nothing, so always read the output. Read the output lines from the task's stream in `/ecs/obsidion-<tier>-zkmoney-api`. That log group keeps logs for 30 days by default, so copy the lines into the change record.
 
 On a workstation with a local database, the same commands run as `pnpm --filter @obsidion/zkmoney-api reports:maintenance <args>` with `OBSIDION_TIER` and `DATABASE_URL` set.
 
@@ -109,7 +110,7 @@ classify --environment staging --from 2026-08-01T00:00:00.000Z --to 2026-09-01T0
 
 `--from` is inclusive and `--to` is exclusive. Both must be UTC timestamps with milliseconds. `--max-id` is a positive integer no larger than the bigint maximum. The preview prints `eligible`, `firstId` and `lastId`.
 
-Execution also needs `--execute --evidence <path>`. The evidence file is JSON with the same `environment`, `from`, `to` and `maxId` (as a string), plus:
+Execution also needs `--execute --evidence <path>`. Passing `--evidence` without `--execute` checks the file against the scope during the preview and changes nothing. The evidence file is JSON with the same `environment`, `from`, `to` and `maxId` (as a string), plus:
 
 - `verifiedBy`: the person who verified the provenance.
 - `evidenceReferences`: non-empty list of change records or other references.
@@ -119,7 +120,7 @@ The CLI checks that the evidence matches the scope and that the database policy 
 
 Classification must wait until every report export worker has stopped (ULT-1108). The export worker sends reports whose `report_environment` matches its tier and that are less than 90 days old and not yet delivered. If a worker is still running, it would export the rows that classification just labeled.
 
-In a Fargate task, pass the evidence as an environment override and write it to a file inside the container. Set `ARGS` to the full `classify … --execute` arguments, build the overrides as below, then run the same `run-task` commands as above. Keep secrets and report text out of the evidence, because task overrides are visible to anyone who can describe the task:
+In a Fargate task, pass the evidence as an environment override and write it to a file inside the container. Set `ARGS` to the full `classify … --execute` arguments, build the overrides as below, then run the same `run-task` commands as above. Keep secrets and report text out of the evidence, because task overrides are visible to anyone who can describe the task. ECS limits all overrides of one task to 8192 characters, so keep `evidenceReferences` to short identifiers such as change-record IDs:
 
 ```sh
 EVIDENCE=$(jq -c . evidence.json)

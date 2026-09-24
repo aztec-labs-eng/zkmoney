@@ -211,6 +211,9 @@ describe("bounded report maintenance", () => {
     )
     expect(client.query.mock.calls.some(([sql]) => sql.startsWith("WITH candidates"))).toBe(false)
     expect(log).toHaveBeenCalledWith(expect.objectContaining({ outcome: "failed" }))
+    // The failed connection is destroyed, which drops its session lock; unlocking it is skipped.
+    expect(client.query.mock.calls.some(([sql]) => sql.includes("pg_advisory_unlock"))).toBe(false)
+    expect(client.release).toHaveBeenCalledWith(true)
   })
 })
 
@@ -381,9 +384,14 @@ describe("maintenance CLI", () => {
     ).rejects.toThrow("Unable to read classification evidence JSON")
     const mismatched = join(dir, "mismatched.json")
     writeFileSync(mismatched, JSON.stringify({ ...evidence, maxId: "1" }))
-    await expect(
-      runMaintenance([...classifyArgs, "--execute", "--evidence", mismatched]),
-    ).rejects.toThrow("Verified provenance and stopped-worker evidence")
+    for (const execute of [["--execute"], []]) {
+      await expect(
+        runMaintenance([...classifyArgs, ...execute, "--evidence", mismatched]),
+      ).rejects.toThrow("Verified provenance and stopped-worker evidence")
+    }
+    await expect(runMaintenance([...classifyArgs, "--evidence", unreadable])).rejects.toThrow(
+      "Unable to read classification evidence JSON",
+    )
     expect(loadSecretsIntoEnv).not.toHaveBeenCalled()
     expect(createPool).not.toHaveBeenCalled()
   })
@@ -459,6 +467,21 @@ describe("maintenance CLI", () => {
       },
     ])
     expect(query.mock.calls[1][1]).toEqual([scope.from, scope.to, scope.maxId])
+    expect(pool.connect).not.toHaveBeenCalled()
+  })
+
+  it("previews a classification with matching evidence without updating", async () => {
+    vi.stubEnv("OBSIDION_TIER", "staging")
+    const file = join(mkdtempSync(join(tmpdir(), "report-maintenance-")), "evidence.json")
+    writeFileSync(file, JSON.stringify(evidence))
+    const { pool, query } = cliPool(
+      { rows: [{ report_environment: "staging" }] },
+      { rows: [{ eligible: "3", firstId: "4", lastId: "6" }] },
+    )
+    const log = vi.spyOn(console, "log").mockImplementation(() => {})
+    await runMaintenance([...classifyArgs, "--evidence", file])
+    expect(printed(log).map((line) => line.action)).toEqual(["error_report_classification_preview"])
+    expect(query).toHaveBeenCalledTimes(2)
     expect(pool.connect).not.toHaveBeenCalled()
   })
 

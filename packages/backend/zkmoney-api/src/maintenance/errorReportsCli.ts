@@ -80,9 +80,9 @@ export async function runMaintenance(args: string[]) {
       maxId: values["--max-id"],
     }
     validateClassificationScope(scope)
-    if (execute) {
-      if (!values["--evidence"])
-        throw new MaintenanceUsageError("--evidence is required for classification execution")
+    if (execute && !values["--evidence"])
+      throw new MaintenanceUsageError("--evidence is required for classification execution")
+    if (values["--evidence"]) {
       try {
         evidence = JSON.parse(readFileSync(values["--evidence"], "utf8")) as ClassificationEvidence
       } catch {

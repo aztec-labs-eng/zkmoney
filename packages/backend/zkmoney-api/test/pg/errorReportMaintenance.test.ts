@@ -50,11 +50,7 @@ async function insert(title: string, environment: string | null, age: string, co
 }
 
 async function snapshot() {
-  const { rows } = await pool.query(
-    `SELECT id, title, report_environment, created_at, posthog_payload, posthog_attempts,
-            posthog_delivered_at, posthog_lease_token
-     FROM error_reports ORDER BY id`,
-  )
+  const { rows } = await pool.query("SELECT * FROM error_reports ORDER BY id")
   return rows
 }
 
