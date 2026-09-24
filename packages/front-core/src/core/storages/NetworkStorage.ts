@@ -74,10 +74,16 @@ export class NetworkStorage {
    */
   private syncStoredConfigsWithRuntime(configs: Record<string, NetworkConfig>): boolean {
     const cfg = this.runtimeConfig
-    const active = configs[cfg.activeNetwork]
-    if (!active) return false
-
     let changed = false
+    let active = configs[cfg.activeNetwork]
+    if (!active) {
+      // A map persisted by a build of another network may lack this one (a testnet install
+      // has no mainnet row); add it from the defaults so `current` can move onto it.
+      const fallback = this.defaultNetworks.find((n) => n.name === cfg.activeNetwork)
+      if (!fallback) return false
+      active = configs[cfg.activeNetwork] = { ...fallback }
+      changed = true
+    }
     if (cfg.nodeUrl && active.nodeUrl !== cfg.nodeUrl) {
       active.nodeUrl = cfg.nodeUrl
       active.id = ""

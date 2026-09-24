@@ -204,6 +204,29 @@ describe("NetworkStorage — active-network selection", () => {
     // and the flip is persisted, not just returned
     expect(JSON.parse(adapter.raw(NETWORK_STORAGE_KEY)!)[Network.SANDBOX].current).toBe(false)
   })
+
+  it("adds the active row when a map persisted by another build lacks it", async () => {
+    const adapter = new InMemoryStorage()
+    // What a testnet install leaves behind on an origin a mainnet build later reuses.
+    await NetworkStorage.get(adapter, { activeNetwork: Network.TESTNET }).getAllNetworkConfigs()
+    resetSingleton()
+
+    const storage = NetworkStorage.get(adapter, {
+      activeNetwork: Network.MAINNET,
+      nodeUrl: "https://mainnet-node.test",
+      l1RpcUrl: "https://mainnet-l1.test",
+      enableMainnet: true,
+    })
+
+    const network = await storage.getNetwork()
+    expect(network.type).toBe(Network.MAINNET)
+    expect(network.nodeUrl).toBe("https://mainnet-node.test")
+    expect(network.l1RpcUrl).toBe("https://mainnet-l1.test")
+
+    const persisted = JSON.parse(adapter.raw(NETWORK_STORAGE_KEY)!) as Record<string, NetworkConfig>
+    expect(persisted[Network.MAINNET].current).toBe(true)
+    expect(persisted[Network.TESTNET].current).toBe(false)
+  })
 })
 
 // getAllNetworkConfigs fail-soft: malformed persisted configs (e.g. inherited
