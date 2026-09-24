@@ -68,7 +68,7 @@ import {
 import type { ContractName } from "@obsidion/core/types"
 import { requireManifestFactory, validateFactoryOnChain } from "./accountFactory.js"
 import { createPublicClient, http } from "viem"
-import type { Hex } from "viem"
+import type { Address, Hex } from "viem"
 import {
   buildClaimFpcConfig,
   assertClaimFpcConfigMatches,
@@ -93,6 +93,7 @@ import { parseGoogleClientIds } from "./googleClientIds.js"
 import { resolveDeployStateDir } from "./deployStateDir.js"
 import { bootstrapPasswordFpcForDeploy } from "./fpc/bootstrapPasswordFpcForDeploy.js"
 import { assertClaimFpcPin, requireClaimFpcPin } from "./claimFpcPin.js"
+import { ensureFunderBeneficiary, resolveDomainOwnerSigner } from "./registrationBeneficiary.js"
 import { assertFpcPassword } from "@obsidion/service-runtime/secrets/assertFpcPassword"
 import dotenv from "dotenv"
 dotenv.config()
@@ -618,4 +619,11 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   }
 
   await runDeployment(spec)
+  await ensureFunderBeneficiary({
+    l1RpcUrl: env.l1RpcUrl,
+    l1ChainId: env.l1ChainId,
+    nameRegistry: oxideRegistry as Address,
+    fpcFunder: oxideTuple.fpcFunder,
+    signer: () => resolveDomainOwnerSigner({ envFile: ACCOUNT_SERVICE_SANDBOX_ENV }),
+  })
 }

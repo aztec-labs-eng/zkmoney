@@ -202,6 +202,7 @@ export interface OxideEnvTuple {
   /** The ClaimFPC counterfactual oxide's FPCFunder deposits to, and the deploy salt it was derived
    *  with. Oxide derives both from the seeded ClaimFPC inputs at its L1 deploy; our deploy rederives
    *  the address from the salt and refuses to land anywhere else. */
+  fpcFunder?: string
   fpcBeneficiary?: string
   fpcBeneficiarySalt?: string
 }

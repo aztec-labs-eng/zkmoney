@@ -588,7 +588,7 @@ async function kmsPublicKey(keyArn: string): Promise<Hex> {
   return `0x04${spki.subarray(spki.length - 64).toString("hex")}` as Hex
 }
 
-function readEnvValue(file: string, key: string): string | undefined {
+export function readEnvValue(file: string, key: string): string | undefined {
   try {
     const line = readFileSync(file, "utf8")
       .split("\n")

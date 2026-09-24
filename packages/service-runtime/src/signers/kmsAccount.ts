@@ -160,7 +160,7 @@ function parseSpkiUncompressed(spki: Buffer): Buffer {
   if (spki.length < 65) throw new Error(`SPKI too short: ${spki.length}`)
   const marker = spki[spki.length - 65]
   if (marker !== 0x04) {
-    throw new Error(`expected 0x04 uncompressed-point marker at -65, got 0x${marker.toString(16)}`)
+    throw new Error(`expected 0x04 uncompressed-point marker at -65, got ${marker}`)
   }
   return spki.subarray(spki.length - 64)
 }
@@ -175,12 +175,12 @@ function parseDerSignature(der: Buffer): { r: Buffer; s: Buffer } {
   let offset = 2 // skip SEQUENCE tag + length
 
   if (der[offset] !== 0x02) throw new Error("DER: r is not an INTEGER")
-  const rLen = der[offset + 1]
+  const rLen = der.readUInt8(offset + 1)
   const r = der.subarray(offset + 2, offset + 2 + rLen)
   offset += 2 + rLen
 
   if (der[offset] !== 0x02) throw new Error("DER: s is not an INTEGER")
-  const sLen = der[offset + 1]
+  const sLen = der.readUInt8(offset + 1)
   const s = der.subarray(offset + 2, offset + 2 + sLen)
 
   return { r: leftPad32(stripLeadingZeros(r)), s: leftPad32(stripLeadingZeros(s)) }

@@ -180,6 +180,13 @@ Two failure modes stop a deploy by design:
   is a coordinated roll: a fresh ClaimFPC salt from oxide, an FPCFunderDAI redeploy, and a new
   ClaimFPC instance. There is no adoption input and no tiebreaker.
 
+After the steps land, the deploy reads `NameRegistry.registrationController()` and checks
+`isBeneficiary(fpcFunder)` for the pinned oxide tuple's funder. A missing funder is added with
+`addBeneficiary` as the domainOwner: the tier's KMS key (`CLAIM_FPC_DOMAIN_OWNER_KMS_KEY_ARN`, so
+the deploy role needs `kms:Sign` on it) or the sandbox private key. A manifest without a funder
+skips the step. Without a signer the deploy fails and prints the `cast send` call for the domain
+owner.
+
 ---
 
 ## Part 3 — Web wallet (AWS host + publish)
