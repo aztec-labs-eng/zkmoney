@@ -245,7 +245,7 @@ No operational owner is recorded for any console responsibility. CODEOWNERS entr
 | B5 | Read live VPC CIDRs, route tables, RDS endpoint names and security groups for both tiers | Wallet infrastructure owner | Live values replace the checked-in values in this record |
 | B6 | Set the access policy for `aztec-labs-eng/cloud-console` | User | Admin and write teams recorded |
 | B7 | Name owners for retention cadence, backup policy and PostHog history | User | Names recorded; the PostHog decision may stay open |
-| B8 | Check the live staging listener rules and task definitions against "Shared-account read capability" before the console plan and deploy roles are enabled | Account-root and network owners (B3), using the B4 and B5 reads | No live staging listener rule contains a wallet origin-header value, or a mitigation or owner decision is recorded. Repeat if staging enables origin verification |
+| B8 | Check the live staging listener rules and task definitions against "Shared-account read capability" before the console plan and deploy roles are enabled | Account-root and network owners (B3), with the read-only access used for B4 and B5 | No live staging listener rule contains a wallet origin-header value, or a mitigation or owner decision is recorded. Repeat if staging enables origin verification |
 
 ## Handoff by unit
 
