@@ -30,6 +30,7 @@ import {
   useAssetContext,
   useAztecContext,
 } from "@obsidion/front-core"
+import { getConfig } from "../../config/env"
 import { resolveTagForCommit } from "../../features/contacts/registryResolution"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { rescanWithdrawals } from "../../features/withdraw/withdrawGateway"
@@ -93,6 +94,7 @@ export function TransferScannerMount(): null {
           // Nameless accounts still receive; the tag is display-only, so fall back to the address.
           accountTag: identity.handle ?? identity.address,
           networkId,
+          endpointScope: getConfig().nodeEndpointDigest,
         }
 
         // Lock leadership: request while visible, withdraw/release while hidden.

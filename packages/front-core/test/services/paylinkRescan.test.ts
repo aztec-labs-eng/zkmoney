@@ -185,6 +185,49 @@ describe("paylink rescan cursor", () => {
     await rebuildPaylinks({ ...deps, storage, signal: controller.signal })
     expect(await storage.getItem(KEY)).toBe("5")
   })
+
+  describe("endpoint scope", () => {
+    const SCOPED_KEY = `@obsidion/paylink-rescan/cursor/v1/network-A/A/${ME}`
+
+    it("keeps the cursor under the scoped key and never touches the unscoped one", async () => {
+      const storage = new InMemoryStorageAdapter()
+      const getItem = vi.spyOn(storage, "getItem")
+      const setItem = vi.spyOn(storage, "setItem")
+      const { deps } = makeDeps([])
+      await rebuildPaylinks({ ...deps, storage, endpointScope: "A" })
+      const keys = [...getItem.mock.calls, ...setItem.mock.calls].map(([k]) => k)
+      expect(keys.length).toBeGreaterThan(0)
+      expect(keys.filter((k) => k !== SCOPED_KEY)).toEqual([])
+      expect(await storage.getItem(SCOPED_KEY)).toBe("40")
+      expect(await storage.getItem(KEY)).toBeNull()
+    })
+
+    it("uses the unscoped key without a scope", async () => {
+      const storage = new InMemoryStorageAdapter()
+      const setItem = vi.spyOn(storage, "setItem")
+      const { deps } = makeDeps([])
+      await rebuildPaylinks({ ...deps, storage })
+      expect(setItem.mock.calls.map(([k]) => k)).toEqual([KEY])
+    })
+
+    it("a scoped pass advances its own cursor; the unscoped pass resumes from its older one", async () => {
+      const storage = new InMemoryStorageAdapter()
+      const { deps } = makeDeps([])
+      const source = { ...deps.source, anchorBlock: vi.fn(async () => 200) }
+      source.headBlock.mockResolvedValue(200)
+      await storage.setItem(KEY, "100")
+
+      await rebuildPaylinks({ ...deps, source, storage, endpointScope: "A" })
+      expect(source.listIncoming).toHaveBeenLastCalledWith(1, 201) // cursorless under A
+      expect(await storage.getItem(SCOPED_KEY)).toBe("200")
+      expect(await storage.getItem(KEY)).toBe("100")
+
+      await rebuildPaylinks({ ...deps, source, storage })
+      expect(source.listIncoming).toHaveBeenLastCalledWith(100 - 64, 201)
+      expect(await storage.getItem(KEY)).toBe("200")
+      expect(await storage.getItem(SCOPED_KEY)).toBe("200")
+    })
+  })
 })
 
 describe("paylink rescan ownership", () => {

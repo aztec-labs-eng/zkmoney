@@ -103,7 +103,7 @@ function harness(opts: {
     now: () => 777,
   })
   const ctx = { accountAddress: ME, accountTag: "me", networkId: "net" }
-  return { scanner, ctx, adds, rows, registered, listIncoming, scheduler, cursor }
+  return { scanner, ctx, adds, rows, registered, listIncoming, scheduler, cursor, storage }
 }
 
 describe("TransferEventScanner", () => {
@@ -643,5 +643,54 @@ describe("TransferEventScanner", () => {
     expect(h.scheduler.pendingCount()).toBe(1)
     h.scanner.stop()
     expect(h.scheduler.pendingCount()).toBe(0)
+  })
+})
+
+describe("TransferEventScanner cursor scope", () => {
+  const UNSCOPED_KEY = `@obsidion/transfer-scan/cursor/v1/net/${ME}`
+  const SCOPED_KEY = `@obsidion/transfer-scan/cursor/v1/net/A/${ME}`
+
+  it("keeps the cursor under the scoped key and never touches the unscoped one", async () => {
+    const h = harness({ events: [] })
+    const getItem = vi.spyOn(h.storage, "getItem")
+    const setItem = vi.spyOn(h.storage, "setItem")
+    await h.scanner.start({ ...h.ctx, endpointScope: "A" })
+    await h.scanner.tickNow()
+    h.scanner.stop()
+    const keys = [...getItem.mock.calls, ...setItem.mock.calls].map(([k]) => k)
+    expect(keys.length).toBeGreaterThan(0)
+    expect(keys.filter((k) => k !== SCOPED_KEY)).toEqual([])
+    expect(await h.storage.getItem(SCOPED_KEY)).toBe("100")
+    expect(await h.storage.getItem(UNSCOPED_KEY)).toBeNull()
+  })
+
+  it("uses the unscoped key without a scope", async () => {
+    const h = harness({ events: [] })
+    const setItem = vi.spyOn(h.storage, "setItem")
+    await h.scanner.start(h.ctx)
+    h.scanner.stop()
+    expect(setItem.mock.calls.map(([k]) => k)).toEqual([UNSCOPED_KEY])
+    expect(await h.storage.getItem(UNSCOPED_KEY)).toBe("100")
+  })
+
+  it("a scoped scan advances its own cursor; the unscoped scan resumes from its older one", async () => {
+    let head = 1_000
+    const h = harness({ events: [], head: () => head })
+    await h.scanner.start(h.ctx)
+    expect(h.listIncoming).toHaveBeenLastCalledWith(1, 1_001)
+    h.scanner.stop()
+
+    head = 5_000
+    await h.scanner.start({ ...h.ctx, endpointScope: "A" })
+    expect(h.listIncoming).toHaveBeenLastCalledWith(1, 5_001) // cursorless under A
+    expect(await h.storage.getItem(SCOPED_KEY)).toBe("5000")
+    expect(await h.storage.getItem(UNSCOPED_KEY)).toBe("1000")
+    h.scanner.stop()
+
+    await h.scanner.start(h.ctx)
+    expect(h.listIncoming).toHaveBeenLastCalledWith(1_000 - TRANSFER_SCAN_REORG_MARGIN, 5_001)
+    expect(await h.storage.getItem(UNSCOPED_KEY)).toBe("5000")
+    expect(await h.storage.getItem(SCOPED_KEY)).toBe("5000")
+    h.scanner.stop()
   })
 })
