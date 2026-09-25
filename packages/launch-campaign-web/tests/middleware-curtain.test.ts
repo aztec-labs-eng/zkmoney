@@ -30,6 +30,28 @@ describe("basic-auth curtain", () => {
     expect((await middleware(new Request(`${ORIGIN}/`)))?.status).toBe(401)
   })
 
+  it("lets the reminder emails' unsubscribe GET and one-click POST through, and nothing else there", async () => {
+    vi.stubEnv("BASIC_AUTH_USER", "user")
+    vi.stubEnv("BASIC_AUTH_PASS", "pass")
+    const status = async (method: string, path: string) =>
+      (await middleware(new Request(`${ORIGIN}${path}`, { method })))?.status ?? 200
+    for (const method of ["GET", "POST"]) {
+      expect(await status(method, "/api/reminders/unsubscribe?token=t"), method).not.toBe(401)
+    }
+    for (const method of ["HEAD", "OPTIONS", "PUT", "DELETE"]) {
+      expect(await status(method, "/api/reminders/unsubscribe?token=t"), method).toBe(401)
+    }
+    for (const [method, path] of [
+      ["GET", "/api/reminders"],
+      ["POST", "/api/reminders"],
+      ["GET", "/api/reminders/unsubscribe/"],
+      ["POST", "/api/reminders/unsubscribe/x"],
+      ["POST", "/api/auth/update-user"],
+    ]) {
+      expect(await status(method, path), `${method} ${path}`).toBe(401)
+    }
+  })
+
   it("remembers a header login with a cookie that then passes on its own", async () => {
     vi.stubEnv("BASIC_AUTH_USER", "user")
     vi.stubEnv("BASIC_AUTH_PASS", "pass")

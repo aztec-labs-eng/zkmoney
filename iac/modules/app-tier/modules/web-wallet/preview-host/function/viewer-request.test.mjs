@@ -165,6 +165,24 @@ test("campaign hosts: credential required except on the campaign's public paths;
   assert.equal(await status(handler, CAMPAIGN, "/svc/usage", CREDENTIAL), 404)
 })
 
+test("campaign hosts: the reminder emails' unsubscribe GET and one-click POST pass uncredentialed, stamped; nothing else there", async () => {
+  const handler = load(KEYS)
+  for (const method of ["GET", "POST"]) {
+    const out = await handler(request(CAMPAIGN, "/api/reminders/unsubscribe", null, {}, {}, method))
+    assert.equal(out.uri, "/api/reminders/unsubscribe", method)
+    assert.equal(out.headers["x-campaign-origin-verify"].value, ORIGIN_SECRET, method)
+  }
+  for (const method of ["HEAD", "OPTIONS", "PUT"]) {
+    const out = await handler(request(CAMPAIGN, "/api/reminders/unsubscribe", null, {}, {}, method))
+    assert.equal(out.statusCode, 401, method)
+  }
+  for (const [method, u] of [["GET", "/api/reminders"], ["POST", "/api/reminders"], ["GET", "/api/reminders/unsubscribe/"], ["POST", "/api/auth/update-user"]]) {
+    const out = await handler(request(CAMPAIGN, u, null, {}, {}, method))
+    assert.equal(out.statusCode, 401, `${method} ${u}`)
+  }
+  assert.equal(await status(handler, WALLET, "/api/reminders/unsubscribe"), 404)
+})
+
 test("campaign API requests carry the stamp, the viewer address and the forwarded host; nothing else does", async () => {
   const handler = load(KEYS)
   const forged = { "x-campaign-origin-verify": "forged", "x-forwarded-host": "launch.zk.money", "x-forwarded-for": "1.2.3.4", cookie: "s=1" }

@@ -1,6 +1,6 @@
 // Prod-backed preview distribution: wallet-pr-<n> → previews/<label>/, launch-pr-<n> →
 // campaign/previews/<label>/, other hosts 404. Gate = KVS "preview-basic-auth", no public mode. Campaign
-// hosts mirror iac/launch-campaign's edge (admission/card paths ungated, API requests stamped with
+// hosts mirror iac/launch-campaign's edge (admission/card/unsubscribe paths ungated, API requests stamped with
 // "origin-secret"); wallet hosts exempt /bridge.html for the paired campaign frame, and GET/HEAD of exactly
 // /og.png, /link and /request for the crawler behind a shared link's chat card (same list as the canonical
 // wallet function). Cross-app paths 404.
@@ -63,7 +63,9 @@ function isCampaignApiPath(uri) {
   return uri.startsWith('/api/') || uri.startsWith('/invite/');
 }
 
-function isCampaignPublicPath(uri) {
+function isCampaignPublicPath(request) {
+  const uri = request.uri;
+  if (uri === '/api/reminders/unsubscribe') return request.method === 'GET' || request.method === 'POST';
   return (
     uri === '/og.png' ||
     uri === '/api/admission/verify' ||
@@ -98,7 +100,7 @@ async function wallet(request, label) {
 async function campaign(event, request, label, host) {
   const uri = request.uri;
   if (uri.startsWith('/svc/')) return notFound();
-  if (!isCampaignPublicPath(uri)) {
+  if (!isCampaignPublicPath(request)) {
     const denied = await challenge(request, 'zk.money launch campaign');
     if (denied) return denied;
   }

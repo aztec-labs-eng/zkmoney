@@ -225,15 +225,22 @@ describe("basic auth", () => {
       "/api/registration/claimed",
       "/api/registration/claimed/",
       "/api/registration/reservation",
+      "/api/reminders/unsubscribe",
+      "/api/reminders/unsubscribe/",
+      "/api/reminders",
       "/invite/k7mv2x",
       "/invite/k7mv2xqz",
       "/invite/aeiouae",
       "/invite/k7mv2xq/",
     ]
     for (const path of paths) {
-      const result = await handler(viewerRequest(path))
-      const gated = isResponse(result) && result.statusCode === 401
-      expect(gated, path).toBe(!isPublicBasicAuthPath(path))
+      for (const method of ["GET", "HEAD", "POST", "OPTIONS"]) {
+        const event = viewerRequest(path)
+        event.request.method = method
+        const result = await handler(event)
+        const gated = isResponse(result) && result.statusCode === 401
+        expect(gated, `${method} ${path}`).toBe(!isPublicBasicAuthPath(path, method))
+      }
     }
   })
 })

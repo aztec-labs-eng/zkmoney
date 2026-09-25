@@ -32,8 +32,10 @@ const REMEMBER_COOKIE = "__Host-basic-auth"
 
 // Keep this in step with isPublicBasicAuthPath in lib/basicAuth.ts. The wallet's admission check
 // and claimed-tag report post cross-origin and cannot answer a challenge; card images must load
-// for preview crawlers.
-function isPublicPath(uri) {
+// for preview crawlers; the reminder emails' unsubscribe link and one-click POST carry their own
+// token.
+function isPublicPath(uri, method) {
+  if (uri === "/api/reminders/unsubscribe") return method === "GET" || method === "POST"
   return (
     uri === "/og.png" ||
     uri === "/api/admission/verify" ||
@@ -142,7 +144,7 @@ async function handler(event) {
     return { statusCode: 404, statusDescription: "Not Found" }
   }
 
-  const authResponse = await basicAuth(request, isPublicPath(request.uri))
+  const authResponse = await basicAuth(request, isPublicPath(request.uri, request.method))
   if (authResponse) return authResponse
 
   if (isApiPath(request.uri)) {

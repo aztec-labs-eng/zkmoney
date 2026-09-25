@@ -4,11 +4,13 @@
 
 export type BasicAuthVerdict = "off" | "ok" | "challenge"
 
-/** Paths that must answer without credentials even when the gate is on: card images fetched by
- * link-preview crawlers, plus the wallet's cross-origin, signature-authenticated calls. */
-export function isPublicBasicAuthPath(pathname: string): boolean {
+/** Requests that must answer without credentials even when the gate is on: card images fetched by
+ * link-preview crawlers, the wallet's cross-origin, signature-authenticated calls, and the reminder
+ * emails' token-authenticated unsubscribe (the footer link's GET, the mail client's one-click POST). */
+export function isPublicBasicAuthPath(pathname: string, method: string): boolean {
   if (pathname === "/og.png" || pathname === "/api/admission/verify") return true
   if (pathname === "/api/registration/claimed") return true
+  if (pathname === "/api/reminders/unsubscribe") return method === "GET" || method === "POST"
   return pathname.startsWith("/api/og-images/")
 }
 
