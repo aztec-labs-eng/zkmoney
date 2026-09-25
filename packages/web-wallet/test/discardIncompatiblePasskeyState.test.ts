@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest"
+import { rollupKey } from "../src/platform/storage/rollupStorage"
 import { discardIncompatiblePasskeyState } from "../src/platform/auth/discardIncompatiblePasskeyState"
 import { WebPasskeyIdentityMap, hasMskRootBreadcrumb } from "../src/platform/auth/WebPasskeyIdentityMap"
 import { WebStorageAdapter } from "../src/platform/storage/WebStorageAdapter"
@@ -29,7 +30,7 @@ describe("discarding state before account restoration", () => {
     setActiveStorageId(cache.storageId)
     setActiveCredentialId(entry.credentialId)
     if (hasCache) writeCachedMsk(cache)
-    localStorage.setItem("webwallet.identity", JSON.stringify({ address: entry.l2Address }))
+    localStorage.setItem(rollupKey("webwallet.identity"), JSON.stringify({ address: entry.l2Address }))
     await writeHandoffMaterial({
       v: 1,
       rpId: "wallet.zk.money",
@@ -43,7 +44,7 @@ describe("discarding state before account restoration", () => {
     expect(getActiveCredentialId()).toBeNull()
     expect(readCachedMsk()).toBeNull()
     expect(readHandoffMaterial()).toBeNull()
-    expect(localStorage.getItem("webwallet.identity")).toBeNull()
+    expect(localStorage.getItem(rollupKey("webwallet.identity"))).toBeNull()
     expect(await map("wallet.zk.money").get(entry.credentialId)).toBeUndefined()
     expect(hasMskRootBreadcrumb("auth.zk.money")).toBe(false)
     await map("auth.zk.money").upsert(entry)
@@ -73,7 +74,7 @@ describe("discarding state before account restoration", () => {
   )
 
   it.each([null, [], { bad: null }])("allows onboarding with malformed identity entries %s", async (entries) => {
-    localStorage.setItem("obsidion.obsidion_web_passkey_identity_map", JSON.stringify({ version: 1, entries }))
+    localStorage.setItem(rollupKey("obsidion.obsidion_web_passkey_identity_map"), JSON.stringify({ version: 1, entries }))
     await expect(discardIncompatiblePasskeyState("auth.zk.money")).resolves.toBeUndefined()
     expect(getActiveStorageId()).toBeNull()
   })

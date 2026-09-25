@@ -1,10 +1,11 @@
 import { useState } from "react"
 import { Modal } from "../../ui/Modal"
+import { deviceStorage } from "../../platform/storage/rollupStorage"
 
 const HIDE_KEY = "webwallet.hide-withdraw-privacy-disclaimer"
 
 export function isWithdrawPrivacyDisclaimerHidden(): boolean {
-  return localStorage.getItem(HIDE_KEY) === "true"
+  return deviceStorage.getItem(HIDE_KEY) === "true"
 }
 
 /**
@@ -46,7 +47,7 @@ export function WithdrawPrivacyDisclaimer({ onClose }: { onClose: () => void }) 
           type="button"
           className="zkm-btn-reset zkm-pressable ww-deposit__btn"
           onClick={() => {
-            if (dontShowAgain) localStorage.setItem(HIDE_KEY, "true")
+            if (dontShowAgain) deviceStorage.setItem(HIDE_KEY, "true")
             onClose()
           }}
         >
