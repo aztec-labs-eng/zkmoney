@@ -36,11 +36,24 @@ function registering(record: PendingRegistrationRecord): boolean {
  * (before `pageLoadedAt`) died with it and is failed as interrupted. A funded open record has a
  * running registration operation, a confirmed one's has settled, and any other ending, a recovered
  * deposit, or a record that is gone takes the operations away, since Home's own rows report those.
- * Ids follow the SIPA address, so ticks and reloads never duplicate one.
+ * Ids follow the SIPA address, so ticks and reloads never duplicate one. Syncs run one at a time,
+ * in call order: a change that lands while an earlier sync is still writing is applied after it,
+ * never under it.
  */
-export async function syncRegistrationOperations(
+export function syncRegistrationOperations(
   records: readonly PendingRegistrationRecord[],
   pageLoadedAt: number = performance.timeOrigin,
+): Promise<void> {
+  const run = queued.then(() => syncNow(records, pageLoadedAt))
+  queued = run.catch(() => {})
+  return run
+}
+
+let queued: Promise<void> = Promise.resolve()
+
+async function syncNow(
+  records: readonly PendingRegistrationRecord[],
+  pageLoadedAt: number,
 ): Promise<void> {
   const store = getOperationStore()
   await store.load()

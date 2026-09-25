@@ -298,6 +298,20 @@ describe("the registration broadcast in the bell", () => {
     expect(broadcasts()).toHaveLength(1)
   })
 
+  it("syncs run in call order, so a landing is never undone by an earlier view still writing", async () => {
+    const store = resetStores()
+    await store.upsert(ACCOUNT, { broadcastStartedAt: T }, record({ broadcast: false }))
+    const inFlight = store.list()
+    await store.upsert(ACCOUNT, { broadcast: true, broadcastStartedAt: undefined })
+    const landed = store.list()
+    await Promise.all([
+      syncRegistrationOperations(inFlight, T - 1),
+      syncRegistrationOperations(landed, T - 1),
+    ])
+    expect(getOperationStore().get(BROADCAST_ID)?.state).toBe("settled")
+    expect(broadcasts()).toHaveLength(1)
+  })
+
   it("a broadcast that landed before this tab saw it shows nothing", async () => {
     const store = resetStores()
     await store.upsert(ACCOUNT, {}, record())
