@@ -48,14 +48,19 @@ export interface CapacityFacts {
 
 /**
  * `refill-due`: no stored uses, but the next eligible action renews the allowance. `exhausted`: a
- * renewing allowance is used up; without `renewsAt` the wallet cannot tell whether it has renewed.
+ * renewing allowance is used up; without `renewsAt` the wallet cannot tell whether it can renew yet.
  * `spent`: a non-renewing allowance is used up.
  */
 export type SponsorshipFacts =
   | { state: "loading" | "unavailable" | "unsupported" | "none" }
   | { state: "available"; uses: number; renews?: boolean; refillPeriodSeconds?: number }
   | { state: "refill-due"; refillPeriodSeconds?: number }
-  | { state: "exhausted"; renewsAt?: number; refillPeriodSeconds?: number }
+  | {
+      state: "exhausted"
+      /** Wall-clock epoch ms, converted by the caller from chain seconds. */
+      renewsAt?: number
+      refillPeriodSeconds?: number
+    }
   | { state: "spent" }
 
 export type SponsorshipState = SponsorshipFacts["state"]
