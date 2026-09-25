@@ -24,7 +24,11 @@ export function isRpDomainSuffix(hostname: string, rpId: string): boolean {
   return hostname === rpId || hostname.endsWith(`.${rpId}`)
 }
 
-/** Check both sides of a handoff before publishing either bundle. */
+/**
+ * Check every origin a build names before publishing it. The two fronts share one origin, so the
+ * wallet and campaign URLs are normally paths, which name this same origin and need no check; an
+ * absolute one (a wallet or campaign served elsewhere) must sit under the build's RP.
+ */
 export function assertWebPasskeyBuild(
   env: WebPasskeyEnv & {
     VITE_SITE_ORIGIN?: string
@@ -38,7 +42,7 @@ export function assertWebPasskeyBuild(
   const prodBacked = env.VITE_PASSKEY_ENVIRONMENT === "prod-preview"
   for (const key of ["VITE_SITE_ORIGIN", "VITE_WALLET_URL", "VITE_CAMPAIGN_URL"] as const) {
     const value = env[key]
-    if (!value) continue
+    if (!value || value.startsWith("/")) continue
     const url = new URL(value)
     const productionOrigin = (WEB_PASSKEY_PRODUCTION_ORIGINS as readonly string[]).includes(url.origin)
     const allowed =

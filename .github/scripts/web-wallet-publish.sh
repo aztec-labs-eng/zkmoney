@@ -53,14 +53,6 @@ fi
   echo "unhashed sqlite runtime assets missing from ${DIST}/assets — broken build" >&2
   exit 1
 }
-# The campaign's frame loads this path on the canonical host; a stale dist without it would
-# publish a 404 the CDN then caches.
-[ -f "${DIST}/bridge.html" ] || {
-  echo "no ${DIST}/bridge.html — the build did not emit the hand-off bridge page" >&2
-  exit 1
-}
-node packages/web-wallet/scripts/assert-bridge-standalone.mjs standalone
-
 # Every preview is a staging-metrics bundle, whichever backend it was built against.
 METRICS_SLOT="${TARGET}"
 [ -z "${PREVIEW}" ] || METRICS_SLOT=preview
@@ -134,8 +126,10 @@ aws s3 cp "${DIST}/assets/sqlite3-opfs-async-proxy.js" "s3://${BUCKET}/${KEY_PRE
   --content-type application/javascript --cache-control "${RUNTIME_CACHE_CONTROL}"
 
 echo "== root files, index.html LAST"
+# launch/ is the campaign's subtree in this bucket (its own publish writes it); never touch it.
 aws s3 sync "${DIST}" "s3://${BUCKET}/${KEY_PREFIX%/}" \
-  --exclude "assets/*" --exclude "index.html" --cache-control "${RUNTIME_CACHE_CONTROL}"
+  --exclude "assets/*" --exclude "index.html" --exclude "launch/*" \
+  --cache-control "${RUNTIME_CACHE_CONTROL}"
 aws s3 cp "${DIST}/index.html" "s3://${BUCKET}/${KEY_PREFIX}index.html" \
   --content-type "text/html; charset=utf-8" --cache-control "${RUNTIME_CACHE_CONTROL}"
 
@@ -146,7 +140,7 @@ if [ -n "${PREVIEW}" ]; then
   echo "preview publish needs no invalidation"
 else
   aws cloudfront create-invalidation --distribution-id "${DIST_ID}" \
-    --paths "/" "/index.html" "/bridge.html" "/assets/sqlite3.wasm" "/assets/sqlite3-opfs-async-proxy.js" \
+    --paths "/" "/index.html" "/assets/sqlite3.wasm" "/assets/sqlite3-opfs-async-proxy.js" \
     --no-cli-pager >/dev/null
 fi
 

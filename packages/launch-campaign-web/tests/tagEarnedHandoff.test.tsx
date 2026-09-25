@@ -88,7 +88,7 @@ const openWallet = () =>
     container.querySelector<HTMLButtonElement>(".lcw-verified__open")!.click()
   })
 
-const feeParam = () => new URL(opened[0]).searchParams.get("fee")
+const feeParam = () => new URL(opened[0], "http://localhost:3000").searchParams.get("fee")
 
 describe("earned hand-off", () => {
   it("TagClaimed quotes the earned deposit and waives the fee on the polled count alone", async () => {

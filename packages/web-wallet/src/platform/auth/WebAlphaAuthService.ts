@@ -47,7 +47,7 @@ import {
   writeCachedMsk,
   type CachedMsk,
 } from "../storage/activeStorage"
-import type { HandoffMaterial } from "../storage/handoffMaterial"
+import type { HandoffMaterial } from "@obsidion/passkey-web"
 import { holdsAccountRecords } from "../storage/WebStorageAdapter"
 import {
   type AlphaAuthProvider,

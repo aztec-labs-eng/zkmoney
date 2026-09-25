@@ -2,27 +2,47 @@
  * The hand-off to the wallet (packages/web-wallet): the campaign owns picking and reserving a name
  * (registration-fee.md Campaign); the wallet owns the deposit + register step, since only it can
  * derive the SIPA (it needs the wallet's own keys, not this app's reservation credential — see
- * `campaignAccount.ts`). Handing off is therefore just a deep link carrying the reserved name to the
- * wallet's signup wizard (`/claim/:handle`, `OnboardingScreen`). `entry=passkey` tells the wizard
- * the user already holds the shared passkey, so it leads with entering (the same passkey re-derives
- * the same account there) rather than creating; the wallet then makes its own `/domain/sign` call on
- * the same keyId and subject, which replays the campaign's claim while it is in window.
+ * `campaignAccount.ts`). Handing off is a deep link carrying the reserved name to the wallet's
+ * signup wizard (`/claim/:handle`, `OnboardingScreen`), on this origin: the wallet is at `/`, the
+ * campaign at `/launch`. `entry=passkey` tells the wizard the user already holds the shared
+ * passkey, so it leads with entering (the same passkey re-derives the same account there) rather
+ * than creating; the wallet then makes its own `/domain/sign` call on the same keyId and subject,
+ * which replays the campaign's claim while it is in window.
+ *
+ * The key material rides beside the link, never in it: the tap writes the passkey's public key,
+ * the derived master-key candidates and the creation transports to the hand-off store the wallet
+ * takes from (`@obsidion/passkey-web`), so the wallet enters without a second passkey prompt.
+ * Everything about that write fails open: no identity on this page (a reloaded screen holds no
+ * key), a passkey with no public key, or a refused store leaves the wallet to run its ceremony.
  */
 
+import {
+  validateHandoffMaterial,
+  writeHandoffMaterial,
+  type HandoffMaterial,
+} from "@obsidion/passkey-web"
 import { RESERVATION_HOLD_DAYS } from "../../lib/registration/constants"
-import { passkeyHandoffHint, rpId } from "./campaignAccount"
+import {
+  currentCampaignIdentity,
+  passkeyHandoffHint,
+  rpId,
+  type CampaignIdentity,
+} from "./campaignAccount"
 import { beginWalletSignIn, walletEnterUrl } from "./walletSignIn"
 
-const DEFAULT_WALLET_URL = "http://localhost:5173"
 const RESERVATION_KEY = "lcw.reservation"
 
+/**
+ * The wallet's base URL: empty, so every link is root-relative on this origin, unless
+ * VITE_WALLET_URL names a wallet served elsewhere (local work against a wallet on another port).
+ */
 function walletBaseUrl(): string {
-  return (import.meta.env.VITE_WALLET_URL || DEFAULT_WALLET_URL).replace(/\/$/, "")
+  return (import.meta.env.VITE_WALLET_URL || "").replace(/\/$/, "")
 }
 
 /**
- * The wallet URL's origin, once it has passed the rule for a recipient of key material: https, or
- * http://localhost for a local pair. A plain-http or opaque ("null") origin is refused.
+ * An explicit wallet URL's origin, once it has passed the rule for a recipient of key material:
+ * https, or http://localhost for a local pair. A plain-http or opaque ("null") origin is refused.
  */
 export function walletOriginFrom(url: string): string {
   let parsed: URL
@@ -45,11 +65,6 @@ export function walletOriginFrom(url: string): string {
  */
 export function openWalletEnter(): void {
   window.location.assign(walletEnterUrl(walletBaseUrl(), beginWalletSignIn()))
-}
-
-/** The wallet's origin: where the bridge frame loads from and the only target it is posted to. */
-export function walletOrigin(): string {
-  return walletOriginFrom(walletBaseUrl())
 }
 
 /** The last successful reservation: what the wallet's deposit-terms modal quotes before any
@@ -108,10 +123,10 @@ function storedReservation(handle: string): ReservationHint | null {
 }
 
 /**
- * `/claim/<handle>?entry=passkey&src=campaign[&fee=waived&until=…&cred=…&pk=…]` on the wallet's
- * origin. `entry` says the passkey exists; `src` is a constant cohort label for the wallet's
- * analytics entry breakdown (never a per-user id); the rest are the hints above, each omitted when
- * unknown. The wallet re-signs the schedule with the claim server, so no amounts ride the link.
+ * `/claim/<handle>?entry=passkey&src=campaign[&fee=waived&until=…&cred=…&pk=…]` under `base`.
+ * `entry` says the passkey exists; `src` is a constant cohort label for the wallet's analytics
+ * entry breakdown (never a per-user id); the rest are the hints above, each omitted when unknown.
+ * The wallet re-signs the schedule with the claim server, so no amounts ride the link.
  *
  * `tagEarned` says which route the user took. The free-tag hint rides on it, so the paid route
  * cannot hand the wallet a waiver: a reservation may carry a free quote from before the tag was
@@ -124,7 +139,7 @@ export function buildWalletHandoffUrl(
   passkey: PasskeyHint | null,
   tagEarned: boolean,
 ): string {
-  const params = new URLSearchParams({ entry: "passkey", src: "campaign", rp: rpId() })
+  const params = new URLSearchParams({ entry: "passkey", src: "campaign" })
   // Earning happens after reservation. Its old quote cannot suppress the earned-route hint;
   // the wallet re-signs against account-service's entitlement before revealing a deposit address.
   if (tagEarned) params.set("fee", "waived")
@@ -153,4 +168,55 @@ export function walletHandoffUrl(handle: string, tagEarned = false): string {
     passkeyHandoffHint(),
     tagEarned,
   )
+}
+
+/** The material the wallet's store takes for `identity`, or null when this page cannot vouch for
+ * the passkey's public key. Validated by the shared schema before anything is written. */
+export function handoffMaterialFor(identity: CampaignIdentity): HandoffMaterial | null {
+  if (!identity.passkey.pubkeyHex) return null
+  const verdict = validateHandoffMaterial(
+    {
+      v: 1,
+      derivedAt: identity.derivedAt,
+      rpId: rpId(),
+      credentialId: identity.passkey.credentialId,
+      pubkeyHex: `0x${identity.passkey.pubkeyHex}`,
+      candidates: identity.candidates,
+      ...(identity.passkey.transports ? { transports: identity.passkey.transports } : {}),
+    },
+    { rpId: rpId() },
+  )
+  return verdict.ok ? verdict.material : null
+}
+
+/** How the hand-off reaches the browser, so tests stand fakes in. */
+export type HandoffHost = {
+  open: (url: string) => void
+  write: (material: HandoffMaterial) => Promise<void>
+}
+
+const browserHost = (): HandoffHost => ({
+  open: (url) => void window.open(url, "_blank", "noopener"),
+  write: writeHandoffMaterial,
+})
+
+/**
+ * The hand-off tap: leave the key material for the wallet if it can be, then open the wallet, in
+ * that order and in the same task, so the popup is never delayed by the write. The write is not
+ * awaited: the wallet waits for it and listens for it. A write that throws still opens.
+ */
+export function openWalletHandoff(
+  handle: string,
+  tagEarned = false,
+  host: HandoffHost = browserHost(),
+): void {
+  try {
+    const identity = currentCampaignIdentity()
+    const material = identity && handoffMaterialFor(identity)
+    if (material) host.write(material).catch(() => {})
+  } catch {
+    // The material is an optimisation: nothing about it may keep the wallet from opening.
+  } finally {
+    host.open(walletHandoffUrl(handle, tagEarned))
+  }
 }

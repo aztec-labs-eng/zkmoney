@@ -13,8 +13,8 @@
  * known is a refusal, never a fresh identity: a wallet-created passkey that never signed up here
  * cannot enter until the campaign gains a Registry anchor.
  *
- * The MSK stays in memory. Storage holds RP-scoped public hints and a session marker.
- * The hand-off bridge (`walletBridge.ts`) posts candidates into the wallet origin's frame.
+ * The MSK stays in memory. Storage holds RP-scoped public hints and a session marker; the
+ * hand-off tap (`handoff.ts`) leaves the candidates in the store the wallet takes from.
  */
 
 import { rememberCampaignSession } from "./campaignSession"

@@ -15,7 +15,7 @@ import {
   getActiveStorageId,
   readCachedMsk,
 } from "../src/platform/storage/activeStorage"
-import { withWebLock } from "../src/platform/storage/webLock"
+import { withWebLock } from "@obsidion/passkey-web"
 import { isGateCancelled } from "../src/features/identity/ceremonyGate"
 import { FakePasskeyCeremony, MemoryStorage } from "./support/fakePasskeyCeremony"
 
@@ -70,8 +70,8 @@ vi.mock("../src/config/oxideTuple", () => ({
 vi.mock("../src/features/contacts/registryResolution", () => ({
   resolveTagForCommit: h.resolveTagForCommit,
 }))
-vi.mock("../src/platform/storage/handoffMaterial", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/platform/storage/handoffMaterial")>()),
+vi.mock("@obsidion/passkey-web", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/passkey-web")>()),
   awaitHandoffMaterial: h.awaitHandoffMaterial,
 }))
 vi.mock("../src/platform/storage/activeStorage", async (importOriginal) => {

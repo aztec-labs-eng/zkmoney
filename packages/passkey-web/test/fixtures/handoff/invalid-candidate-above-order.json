@@ -1,0 +1,14 @@
+{
+  "expect": "candidate-order",
+  "rpId": "localhost",
+  "material": {
+    "v": 1,
+    "derivedAt": 1757000000000,
+    "rpId": "localhost",
+    "credentialId": "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCde",
+    "pubkeyHex": "0xabababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab",
+    "candidates": {
+      "first": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    }
+  }
+}

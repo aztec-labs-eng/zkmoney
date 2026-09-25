@@ -11,7 +11,7 @@
  * Readers take the pointers per call. The PXE's OPFS store admits one tab per origin, so writes
  * here do not race another tab.
  */
-import { withWebLock } from "./webLock"
+import { withWebLock } from "@obsidion/passkey-web"
 
 const ID_KEY = "webwallet.storageId"
 const CREDENTIAL_KEY = "webwallet.credentialId"

@@ -8,7 +8,7 @@ import {
   readCachedMsk,
   withSessionLock,
 } from "../storage/activeStorage"
-import { sweepExpiredHandoffMaterial } from "../storage/handoffMaterial"
+import { sweepExpiredHandoffMaterial } from "@obsidion/passkey-web"
 import { WebPasskeyIdentityMap } from "./WebPasskeyIdentityMap"
 
 /** Run before mounting account consumers, including when there is no cached key. */

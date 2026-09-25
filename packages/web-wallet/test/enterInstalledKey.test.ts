@@ -22,8 +22,8 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => h.service }))
-vi.mock("../src/platform/storage/handoffMaterial", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/platform/storage/handoffMaterial")>()),
+vi.mock("@obsidion/passkey-web", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/passkey-web")>()),
   awaitHandoffMaterial: async () => null,
 }))
 vi.mock("../src/features/onboarding/recoveryProbes", async (importOriginal) => ({

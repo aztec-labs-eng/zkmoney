@@ -9,6 +9,8 @@ import {
 import { buyTagHelper, depositAmount, depositDollars } from "../src/registration/registrationFee"
 
 const BASE = "http://localhost:5173"
+/** Hand-off links are root-relative: the wallet is this origin. */
+const ORIGIN = "http://localhost:3000"
 
 describe("buildWalletHandoffUrl", () => {
   it("carries the earned-tag hint after invites, even when the earlier reservation was paid", () => {
@@ -19,7 +21,7 @@ describe("buildWalletHandoffUrl", () => {
 
   it("always marks the passkey entry and encodes the handle", () => {
     expect(buildWalletHandoffUrl(BASE, "al ice", null, null, false)).toBe(
-      `${BASE}/claim/al%20ice?entry=passkey&src=campaign&rp=localhost`,
+      `${BASE}/claim/al%20ice?entry=passkey&src=campaign`,
     )
   })
 
@@ -36,7 +38,6 @@ describe("buildWalletHandoffUrl", () => {
     expect(Object.fromEntries(url.searchParams)).toEqual({
       entry: "passkey",
       src: "campaign",
-      rp: "localhost",
       fee: "waived",
       until: "1756000000",
       cred: "AbC_-",
@@ -50,7 +51,6 @@ describe("buildWalletHandoffUrl", () => {
     expect(Object.fromEntries(paid.searchParams)).toEqual({
       entry: "passkey",
       src: "campaign",
-      rp: "localhost",
     })
     // The same reservation, taken through an earned route, keeps the hint.
     const earned = new URL(buildWalletHandoffUrl(BASE, "alice", reservation, null, true))
@@ -71,7 +71,6 @@ describe("buildWalletHandoffUrl", () => {
     expect(Object.fromEntries(url.searchParams)).toEqual({
       entry: "passkey",
       src: "campaign",
-      rp: "localhost",
       cred: "x",
     })
   })
@@ -97,9 +96,21 @@ describe("walletHandoffUrl", () => {
     delete (globalThis as { localStorage?: unknown }).localStorage
   })
 
+  it("links to this origin's wallet unless a wallet elsewhere is named", () => {
+    expect(walletHandoffUrl("alice")).toBe("/claim/alice?entry=passkey&src=campaign")
+    vi.stubEnv("VITE_WALLET_URL", "https://wallet.example/")
+    try {
+      expect(walletHandoffUrl("alice")).toBe(
+        "https://wallet.example/claim/alice?entry=passkey&src=campaign",
+      )
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it("carries a granted waiver through to the wallet on an earned route", () => {
     rememberReservation({ handle: "alice", free: true, deadline: "1790000000" })
-    const url = new URL(walletHandoffUrl("alice", true))
+    const url = new URL(walletHandoffUrl("alice", true), ORIGIN)
     expect(url.pathname).toBe("/claim/alice")
     expect(url.searchParams.get("fee")).toBe("waived")
     expect(url.searchParams.get("until")).toBe("1790000000")
@@ -107,14 +118,14 @@ describe("walletHandoffUrl", () => {
 
   it("holds the waiver back when the tag was not earned", () => {
     rememberReservation({ handle: "alice", free: true, deadline: "1790000000" })
-    const url = new URL(walletHandoffUrl("alice"))
+    const url = new URL(walletHandoffUrl("alice"), ORIGIN)
     expect(url.searchParams.has("fee")).toBe(false)
     expect(url.searchParams.get("until")).toBe("1790000000")
   })
 
   it("says nothing about the fee when the claim carried no waiver", () => {
     rememberReservation({ handle: "alice", free: false })
-    expect(new URL(walletHandoffUrl("alice")).searchParams.has("fee")).toBe(false)
+    expect(new URL(walletHandoffUrl("alice"), ORIGIN).searchParams.has("fee")).toBe(false)
   })
 
   // The claim server anchors the hold at the first reserve, so its end outranks a window counted
@@ -152,7 +163,7 @@ describe("walletHandoffUrl", () => {
   // /domain/sign still decides, so a dropped hint costs a re-quote, never a wrong price.
   it("drops a hint held for a different name", () => {
     rememberReservation({ handle: "alice", free: true, deadline: "1790000000" })
-    const url = new URL(walletHandoffUrl("bob"))
+    const url = new URL(walletHandoffUrl("bob"), ORIGIN)
     expect(url.pathname).toBe("/claim/bob")
     expect(url.searchParams.has("fee")).toBe(false)
   })

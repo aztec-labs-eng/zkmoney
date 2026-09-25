@@ -10,7 +10,7 @@ import {
   setActiveStorageId,
   writeCachedMsk,
 } from "../src/platform/storage/activeStorage"
-import { readHandoffMaterial, writeHandoffMaterial } from "../src/platform/storage/handoffMaterial"
+import { readHandoffMaterial, writeHandoffMaterial } from "@obsidion/passkey-web"
 
 const entry = {
   credentialId: "credential",
@@ -18,7 +18,8 @@ const entry = {
   l2Address: `0x${"cd".repeat(32)}`,
   isMskRoot: true,
 }
-const cache = { v: 1 as const, storageId: "storage", credentialId: entry.credentialId, msk: `0x${"ef".repeat(32)}` }
+// A field element: the hand-off store refuses a candidate at or above the scalar field order.
+const cache = { v: 1 as const, storageId: "storage", credentialId: entry.credentialId, msk: `0x${"1e".repeat(32)}` }
 const map = (rpId: string) => new WebPasskeyIdentityMap(new WebStorageAdapter(), rpId)
 
 beforeEach(() => localStorage.clear())

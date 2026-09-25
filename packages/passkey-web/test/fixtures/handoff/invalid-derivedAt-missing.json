@@ -1,0 +1,13 @@
+{
+  "expect": "derivedAt",
+  "rpId": "localhost",
+  "material": {
+    "v": 1,
+    "rpId": "localhost",
+    "credentialId": "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCde",
+    "pubkeyHex": "0xabababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab",
+    "candidates": {
+      "first": "0x1111111111111111111111111111111111111111111111111111111111111111"
+    }
+  }
+}

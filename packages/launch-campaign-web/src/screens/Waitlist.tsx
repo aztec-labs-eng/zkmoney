@@ -6,9 +6,8 @@ import { Backdrop, GradientButton, LandingHeader } from "../components/Chrome"
 import { ConfettiBurst } from "../components/ConfettiBurst"
 import { TagCard } from "../components/TagCard"
 import { pingOncePerVisit } from "../lib/metrics"
-import { FREE_TAG_WINDOW_MS, freeTagWindowEndsAt } from "../registration/handoff"
+import { FREE_TAG_WINDOW_MS, freeTagWindowEndsAt, openWalletHandoff } from "../registration/handoff"
 import { buyTagHelper, registrationKind } from "../registration/registrationFee"
-import { mountWalletBridge, openWalletHandoff } from "../registration/walletBridge"
 import { useApp } from "../state/app"
 
 /** "Sep 9, 10:47" — the deadline format the CLAIM UNTIL pill and the invite progress line share. */
@@ -30,7 +29,6 @@ export function Waitlist() {
   const [tipSuppressed, setTipSuppressed] = useState(false)
   useEffect(() => {
     pingOncePerVisit("campaign_queue_viewed")
-    mountWalletBridge()
   }, [])
   // Escape hides the tooltip even when the pill is only hovered, not focused.
   useEffect(() => {

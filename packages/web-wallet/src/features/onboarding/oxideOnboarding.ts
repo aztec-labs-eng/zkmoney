@@ -109,7 +109,7 @@ import {
   awaitHandoffMaterial,
   takeHandoffMaterial,
   type HandoffMaterial,
-} from "../../platform/storage/handoffMaterial"
+} from "@obsidion/passkey-web"
 import { anchorTiers, bootstrapKeyProvider, enterTiers, requireResolved } from "./recoveryProbes"
 import { generationFactories, loadOxideGenerations } from "./oxideGenerations"
 import { resolveTagForCommit } from "../contacts/registryResolution"

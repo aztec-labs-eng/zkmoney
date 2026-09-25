@@ -28,8 +28,6 @@ export function validateSuites(entries = suites) {
       ? "isolated"
       : suite.path.startsWith("preflight/")
       ? "preflight"
-      : suite.path.startsWith("handoff-bridge/")
-      ? "external"
       : null
     if (expected ? suite.phase !== expected : !["ordinary", "expiry"].includes(suite.phase))
       throw new Error(`Wrong phase for ${key}`)

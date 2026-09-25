@@ -1,6 +1,6 @@
 import { selectWebPasskeyRpId } from "@obsidion/passkey-web"
 import { Network, createClassArtifactResolver } from "@obsidion/sdk"
-import { campaignOriginFrom } from "./campaignOrigin"
+import { resolveCampaignUrl } from "./campaignUrl"
 import {
   createArtifactPinResolver,
   resolveWalletProfile,
@@ -53,9 +53,10 @@ export type WebWalletConfig = {
   claimFpcAddress?: string
   accountServiceUrl: string
   /**
-   * Launch-campaign API base: the admission verify call, the hand-off anchor tier, and (as an
-   * origin) the one sender the bridge page accepts material from. Empty means no campaign, for
-   * sandbox and self-hosted setups.
+   * The launch campaign: its path on this origin (`/launch`), where the hand-off arrives from,
+   * the admission verify call and the hand-off anchor tier go, and a sign-out returns. An absolute
+   * URL only where the campaign is served elsewhere (the desktop launcher). Empty means no
+   * campaign, for sandbox and self-hosted setups.
    */
   campaignUrl: string
   /** Always false: wallet entry asks no waitlist. `VITE_ADMISSION_GATE` is accepted and arms nothing. */
@@ -245,13 +246,6 @@ export function resolveNetwork(env: Record<string, string | undefined>): Network
 
 /** Env-resolved half; the oxide pointer only ever comes from the profile version, so `mergeProfileConfig` completes it. */
 export type BaseWebWalletConfig = Omit<WebWalletConfig, "oxideProfile">
-
-/** The campaign URL as baked, once its origin has passed the bridge's rule (see campaignOrigin.ts). */
-function resolveCampaignUrl(env: { VITE_CAMPAIGN_URL?: string }): string {
-  const url = env.VITE_CAMPAIGN_URL ?? ""
-  campaignOriginFrom(url)
-  return url
-}
 
 export function loadConfig(
   env: Record<string, string | undefined> = import.meta.env,

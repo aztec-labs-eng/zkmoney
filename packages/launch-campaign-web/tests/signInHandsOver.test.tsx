@@ -24,7 +24,19 @@ afterEach(() => {
 })
 
 describe("openWalletEnter", () => {
-  it("sends the user to the wallet's own sign-in, carrying the intent this tab keeps", () => {
+  it("sends the user to this origin's wallet sign-in, carrying the intent this tab keeps", () => {
+    withStubbedAssign((assign) => {
+      openWalletEnter()
+      const url = new URL(assign.mock.calls[0][0] as string, "http://localhost:3000")
+      expect(assign.mock.calls[0][0]).toMatch(/^\/enter\?campaign=/)
+      expect(url.pathname).toBe("/enter")
+      const state = url.searchParams.get("campaign")
+      expect(state).toMatch(/^[A-Za-z0-9_-]{43}$/)
+      expect(JSON.parse(sessionStorage.getItem("lcw.wallet-signin")!)).toMatchObject({ state })
+    })
+  })
+
+  it("sends the user to a wallet served elsewhere when one is named", () => {
     vi.stubEnv("VITE_WALLET_URL", "https://wallet.staging.zk.money/")
     withStubbedAssign((assign) => {
       openWalletEnter()

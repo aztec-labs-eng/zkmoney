@@ -3023,7 +3023,7 @@ describe("pending step — log out", () => {
 })
 
 describe("the intro's wait applies what the hand-off decides after the last tap", () => {
-  const HANDOFF = "/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12"
+  const HANDOFF = "/claim/taga?entry=passkey&cred=cred-1&pk=ab12"
   const deferredClaim = () => {
     let settle!: { resolve: () => void; reject: (error: Error) => void }
     h.claimTag.mockImplementation(
@@ -3137,7 +3137,7 @@ describe("the intro's spinner holds until there is something to enter on", () =>
         broadcastDone: new Promise<boolean>(() => {}),
       }
     })
-    await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
+    await render("/claim/taga?entry=passkey&cred=cred-1&pk=ab12")
     await act(async () => new Promise((r) => setTimeout(r, 0)))
 
     await leaveIntro()
@@ -3148,7 +3148,7 @@ describe("the intro's spinner holds until there is something to enter on", () =>
   it("waits for a wallet that is still booting, rather than asking for the tag again", async () => {
     h.aztec = { obsidionWallet: undefined }
     try {
-      await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
+      await render("/claim/taga?entry=passkey&cred=cred-1&pk=ab12")
       await act(async () => new Promise((r) => setTimeout(r, 0)))
       // Nothing could start, so the tap is owed and the last slide must not give up on it.
       expect(h.resolveHandoff).not.toHaveBeenCalled()
@@ -3196,17 +3196,9 @@ describe("the wallet keeps no signup of its own", () => {
     })
   })
 
-  it("a hand-off naming another wallet's RP is no hand-off either", async () => {
-    await withStubbedAssign(async (assign) => {
-      await render("/claim/taga?entry=passkey&rp=wallet.zk.money&cred=cred-1&pk=ab12")
-      await act(async () => new Promise((r) => setTimeout(r, 0)))
-      expect(assign).toHaveBeenCalledWith("https://launch.test.invalid")
-    })
-  })
-
   it("a hand-off has something to act on, and stays", async () => {
     await withStubbedAssign(async (assign) => {
-      await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
+      await render("/claim/taga?entry=passkey&cred=cred-1&pk=ab12")
       await act(async () => new Promise((r) => setTimeout(r, 0)))
       expect(assign).not.toHaveBeenCalled()
       expect(container.querySelector('[data-testid="carousel-next"]')).not.toBeNull()
@@ -3269,7 +3261,7 @@ describe("a second arrival on a name this browser already entered", () => {
   it("goes straight into the wallet, where the activation sheet asks for the deposit", async () => {
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     await seedRecord({ tag: "taga" })
-    await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
+    await render("/claim/taga?entry=passkey&cred=cred-1&pk=ab12")
     await act(async () => new Promise((r) => setTimeout(r, 0)))
     expect(h.navigate).toHaveBeenCalled()
   })
@@ -3295,7 +3287,7 @@ describe("campaign hand-off — the bridge's material needs no tap", () => {
       await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
       return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
     })
-    await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
+    await render("/claim/taga?entry=passkey&cred=cred-1&pk=ab12")
     await act(async () => new Promise((r) => setTimeout(r, 0)))
     // No tap yet: the material was taken with no prompt, and the name was claimed.
     expect(h.resolveHandoff).toHaveBeenCalledTimes(1)
@@ -3312,7 +3304,7 @@ describe("campaign hand-off — the bridge's material needs no tap", () => {
       await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
       return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
     })
-    await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
+    await render("/claim/taga?entry=passkey&cred=cred-1&pk=ab12")
     await act(async () => new Promise((r) => setTimeout(r, 0)))
     // The attempt made with no tap was refused: a prompt is needed.
     expect(h.resolveHandoff).toHaveBeenCalledTimes(1)
@@ -3622,22 +3614,13 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
     h.getAuthService.mockReturnValue(auth)
   })
 
-  it.each(["", "&rp=wallet.zk.money", "&rp=staging.zk.money"])(
-    "ignores a stale handoff RP %s",
-    async (rp) => {
-      await render(`/claim/newtag?entry=passkey&cred=old-credential${rp}`)
-      expect(container.querySelector('[aria-label="Account setup"]')).toBeNull()
-      expect(h.resolveHandoff).not.toHaveBeenCalled()
-    },
-  )
-
   it("an in-flight record for another tag does not capture the wizard, and is abandoned only once the hand-off passkey resolves (no custody)", async () => {
     h.claimTag.mockImplementation(async (tag: string) => {
       await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
       return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
     })
     await seedRecord({ tag: "oldtag" })
-    await render("/claim/newtag?entry=passkey&rp=localhost&cred=c1&pk=ab")
+    await render("/claim/newtag?entry=passkey&cred=c1&pk=ab")
     await act(async () => new Promise((r) => setTimeout(r, 0)))
     expect(container.textContent).toContain("@newtag.zk.money")
     expect(container.textContent).not.toContain("oldtag")
@@ -3682,7 +3665,7 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
       })
       const { recordDepositAdmission } = await import("../src/features/identity/admission")
       recordDepositAdmission(old, 5n * 10n ** 18n)
-      await render("/claim/newtag?entry=passkey&rp=localhost&cred=c1&pk=ab")
+      await render("/claim/newtag?entry=passkey&cred=c1&pk=ab")
       await settleReads()
       expect(container.textContent).toContain("@newtag.zk.money")
 
@@ -3702,7 +3685,7 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
 
   it("a funded record for another tag stays tracked, and the wizard still opens on the URL's tag", async () => {
     await seedRecord({ tag: "oldtag", fundedAt: Date.now() })
-    await render("/claim/newtag?entry=passkey&rp=localhost&cred=c1&pk=ab")
+    await render("/claim/newtag?entry=passkey&cred=c1&pk=ab")
     await act(async () => new Promise((r) => setTimeout(r, 0)))
     expect(container.textContent).toContain("@newtag.zk.money")
     expect(getPendingStore().current()?.tag).toBe("oldtag")
@@ -3715,7 +3698,7 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
     })
     saveWalletIdentity({ handle: "someoneelse", address: L2_ADDRESS, claimedAt: 1 })
     auth.rootCredentialId.mockResolvedValue("other-cred")
-    await render("/claim/newtag?entry=passkey&rp=localhost&cred=c1&pk=ab")
+    await render("/claim/newtag?entry=passkey&cred=c1&pk=ab")
     await act(async () => new Promise((r) => setTimeout(r, 0)))
     expect(container.textContent).toContain("@newtag.zk.money")
     // Mounting the hand-off clears nothing.
@@ -3730,7 +3713,7 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
   it("a hand-off that resolves to no wallet leaves the local session untouched", async () => {
     saveWalletIdentity({ handle: "someoneelse", address: L2_ADDRESS, claimedAt: 1 })
     await seedRecord({ tag: "oldtag" })
-    await render("/claim/newtag?entry=passkey&rp=localhost&cred=c1&pk=ab")
+    await render("/claim/newtag?entry=passkey&cred=c1&pk=ab")
     await act(async () => new Promise((r) => setTimeout(r, 0)))
     h.resolveHandoff.mockRejectedValueOnce(new Error("No wallet was found for this passkey"))
     await leaveIntro()
@@ -3746,7 +3729,7 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
   it("the same passkey and tag leave the local session alone", async () => {
     saveWalletIdentity({ handle: "newtag", address: L2_ADDRESS, claimedAt: 1, pending: true })
     auth.rootCredentialId.mockResolvedValue("c1")
-    await render("/claim/newtag?entry=passkey&rp=localhost&cred=c1&pk=ab")
+    await render("/claim/newtag?entry=passkey&cred=c1&pk=ab")
     await act(async () => new Promise((r) => setTimeout(r, 0)))
     expect(auth.clear).not.toHaveBeenCalled()
     expect(loadWalletIdentity()?.handle).toBe("newtag")
@@ -3756,7 +3739,7 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
     let release!: (value: unknown) => void
     saveWalletIdentity({ handle: "someoneelse", address: L2_ADDRESS, claimedAt: 1 })
     await seedRecord({ tag: "oldtag" })
-    await render("/claim/newtag?entry=passkey&rp=localhost&cred=c1&pk=ab")
+    await render("/claim/newtag?entry=passkey&cred=c1&pk=ab")
     await act(async () => new Promise((r) => setTimeout(r, 0)))
     h.resolveHandoff.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)))
     await leaveIntro()
@@ -3787,7 +3770,7 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
       await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
       return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
     })
-    await render("/claim/newtag?entry=passkey&rp=localhost&cred=c1&pk=ab")
+    await render("/claim/newtag?entry=passkey&cred=c1&pk=ab")
     await act(async () => new Promise((r) => setTimeout(r, 0)))
     await leaveIntro()
     await clickDeposit()
@@ -3804,7 +3787,7 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
 
 describe("deposit terms step — before any passkey prompt", () => {
   it("closes paid terms only with the X before creating an account", async () => {
-    await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
+    await render("/claim/taga?entry=passkey&cred=cred-1&pk=ab12")
     await leaveIntro()
     expect(container.textContent).toContain("Get instant access")
     const close = container.querySelector<HTMLButtonElement>('button[aria-label="Close"]')
@@ -5063,7 +5046,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
       return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
     })
-    await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
+    await render("/claim/taga?entry=passkey&cred=cred-1&pk=ab12")
     // The intro, not a screen of its own: the campaign already took the name and the passkey.
     expect(container.textContent).toContain("@taga.zk.money")
     expect(container.textContent).not.toContain("Get instant access")
@@ -5101,7 +5084,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
       return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
     })
-    await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
+    await render("/claim/taga?entry=passkey&cred=cred-1&pk=ab12")
     await enterHandoff()
     await leaveIntro()
 
@@ -5114,7 +5097,7 @@ describe("deposit terms step — before any passkey prompt", () => {
 
   it("a wait that ends with no account falls back to the terms sheet, which carries the retry", async () => {
     let fail!: (err: Error) => void
-    await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
+    await render("/claim/taga?entry=passkey&cred=cred-1&pk=ab12")
     await act(async () => new Promise((r) => setTimeout(r, 0)))
     h.resolveHandoff.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)))
     await enterHandoff()
@@ -5138,7 +5121,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       cancel: () => {},
       dismiss: () => {},
     })
-    await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
+    await render("/claim/taga?entry=passkey&cred=cred-1&pk=ab12")
     await enterHandoff()
 
     // Without this the hand-off begun on the first slide waits forever on a prompt the intro
@@ -5155,7 +5138,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
       return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
     })
-    await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
+    await render("/claim/taga?entry=passkey&cred=cred-1&pk=ab12")
     await enterHandoff()
     await leaveIntro()
 
@@ -5182,7 +5165,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
       return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
     })
-    await render("/claim/taga?entry=passkey&rp=localhost&fee=waived&cred=cred-1&pk=ab12")
+    await render("/claim/taga?entry=passkey&fee=waived&cred=cred-1&pk=ab12")
     expect(container.textContent).toContain("@taga.zk.money")
 
     await leaveIntro()

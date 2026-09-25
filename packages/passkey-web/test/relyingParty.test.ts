@@ -68,6 +68,18 @@ describe("deployment RP selection", () => {
     ).toBe("auth.zk.money")
   })
 
+  it("leaves a path alone: it names the build's own origin, whatever the RP", () => {
+    for (const environment of ["production", "staging", "preview", "prod-preview", "local"]) {
+      expect(
+        assertWebPasskeyBuild({
+          VITE_PASSKEY_ENVIRONMENT: environment,
+          VITE_CAMPAIGN_URL: "/launch",
+          VITE_WALLET_URL: "/",
+        }),
+      ).toBe(selectWebPasskeyRpId({ VITE_PASSKEY_ENVIRONMENT: environment }))
+    }
+  })
+
   it.each([
     ["production", "https://wallet.staging.zk.money"],
     ["production", "https://launch.staging.zk.money"],

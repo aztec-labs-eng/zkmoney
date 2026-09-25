@@ -71,9 +71,9 @@ vi.mock("../src/state/useAdmission", () => ({
   useInvalidateAdmission: () => vi.fn(),
 }))
 vi.mock("../src/lib/metrics", () => ({ ping: vi.fn(), pingOncePerVisit: vi.fn() }))
-vi.mock("../src/registration/walletBridge", () => ({
+vi.mock("../src/registration/handoff", async (orig) => ({
+  ...(await orig<object>()),
   openWalletHandoff: vi.fn(),
-  mountWalletBridge: vi.fn(),
 }))
 // Canvas confetti has no 2d context in jsdom.
 vi.mock("../src/components/ConfettiBurst", () => ({ ConfettiBurst: () => null }))

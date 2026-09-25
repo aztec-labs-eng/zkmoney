@@ -2,7 +2,7 @@ import React from "react"
 import { UNSUPPORTED_BROWSER_MESSAGE } from "@obsidion/passkey-web"
 import { App } from "./App"
 import type { WebBootConfig } from "./config/env"
-import { WebLocksUnavailableError } from "./platform/storage/webLock"
+import { WebLocksUnavailableError } from "@obsidion/passkey-web"
 import { BootSplash } from "./ui/PxeBoot"
 
 /** Account consumers mount only after configuration and session cleanup succeed. */

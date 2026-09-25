@@ -12,7 +12,7 @@ import {
 } from "@obsidion/passkey-web"
 import { statusForAttempt } from "../src/platform/auth/passkeyAttemptScope"
 import { WebAlphaAuthService, isUnsettled } from "../src/platform/auth/WebAlphaAuthService"
-import type { HandoffMaterial } from "../src/platform/storage/handoffMaterial"
+import type { HandoffMaterial } from "@obsidion/passkey-web"
 import {
   clearActiveStorage,
   getActiveCredentialId,
@@ -2824,7 +2824,7 @@ describe("WebAlphaAuthService.unlock — verdicts and flights", () => {
   it("a key's transports learned by a cancelled attempt never reach the record", async () => {
     const restore = stubLocalStorage()
     try {
-      const { withWebLock } = await import("../src/platform/storage/webLock")
+      const { withWebLock } = await import("@obsidion/passkey-web")
       const { ceremony } = refusable(KEY)
       const storage = new MemoryStorage()
       const service = freshOver(ceremony, storage)

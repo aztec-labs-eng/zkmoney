@@ -5,8 +5,7 @@ import { Backdrop, GlassPill, GradientButton, VerifiedHeader } from "../componen
 import { ShareCard } from "../components/ShareCard"
 import { tagInviteUrl, useInviteUrl } from "../invites"
 import { pingOncePerVisit } from "../lib/metrics"
-import { openWalletEnter } from "../registration/handoff"
-import { mountWalletBridge, openWalletHandoff } from "../registration/walletBridge"
+import { openWalletEnter, openWalletHandoff } from "../registration/handoff"
 import { openXCompose } from "../share"
 import { useApp } from "../state/app"
 
@@ -19,7 +18,6 @@ export function Verified() {
   const { url: inviteUrl, ready } = useInviteUrl(INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE, user)
   useEffect(() => {
     pingOncePerVisit("campaign_verified_seen")
-    mountWalletBridge()
   }, [])
   if (!user) return null
 

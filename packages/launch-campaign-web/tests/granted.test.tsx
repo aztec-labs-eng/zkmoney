@@ -29,10 +29,10 @@ const state = vi.hoisted(() => ({
   tagEarned: false,
 }))
 vi.mock("../src/state/app", () => ({ useApp: () => state }))
-const bridge = vi.hoisted(() => ({ open: vi.fn(), mount: vi.fn() }))
-vi.mock("../src/registration/walletBridge", () => ({
+const bridge = vi.hoisted(() => ({ open: vi.fn() }))
+vi.mock("../src/registration/handoff", async (orig) => ({
+  ...(await orig<object>()),
   openWalletHandoff: bridge.open,
-  mountWalletBridge: bridge.mount,
 }))
 vi.mock("../src/lib/metrics", () => ({ ping: vi.fn(), pingOncePerVisit: vi.fn() }))
 // Canvas confetti has no bearing on the price and jsdom has no 2d context.

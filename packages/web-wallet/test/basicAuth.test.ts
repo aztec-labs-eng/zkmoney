@@ -67,14 +67,16 @@ describe("checkBasicAuth", () => {
 
 // Mirrors the CDN's viewer-request exemptions (iac/modules/app-tier/modules/web-wallet).
 describe("isPublicPath — what the local gate serves without a credential", () => {
-  it("the bridge frame, whatever the method", () => {
-    for (const method of ["GET", "HEAD", "POST", undefined]) {
-      expect(isPublicPath(method, "/bridge.html")).toBe(true)
+  it("the campaign's admission check, whatever the method", () => {
+    for (const method of ["GET", "HEAD", "POST", "OPTIONS", undefined]) {
+      expect(isPublicPath(method, "/launch/api/admission/verify")).toBe(true)
     }
+    expect(isPublicPath("POST", "/launch/api/admission")).toBe(false)
+    expect(isPublicPath("GET", "/launch/api/admission/verify/other")).toBe(false)
   })
 
-  it("GET and HEAD of a shared link's page and card image", () => {
-    for (const path of ["/og.png", "/link", "/request"]) {
+  it("GET and HEAD of a shared link's page and card image, the campaign's card too", () => {
+    for (const path of ["/og.png", "/link", "/request", "/launch/og.png"]) {
       expect(isPublicPath("GET", path)).toBe(true)
       expect(isPublicPath("HEAD", path)).toBe(true)
     }

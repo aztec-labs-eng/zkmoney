@@ -14,6 +14,7 @@ The chain is `core → contracts → sdk → front-core → web-wallet`. This pa
 | --- | --- |
 | `src/policy/` | No DOM. Device posture, the user-agent parser, the phone-reach probe, the provider allowlist and its display names, the refusal errors, the refusal / phone-steps / iOS-floor copy, the environment record, the slot and route rules, the authenticator-class rule, the evidence gates, the two ceremony drivers, and the Aztec-free MSK derivation. |
 | `src/ceremony/` | The DOM. `BrowserPasskeyCeremony` over `navigator.credentials` (both salts, attachment and hints, the tab slot), authenticator-data parsing, public-key recovery, byte helpers. Nothing runs at module load, so the root export is safe to import from a node process. |
+| `src/handoff/` | The hand-off store the two fronts share on their one origin (`docs/campaign/same-origin.md`): the material's schema and validator (`protocol.ts`), the `localStorage` key it waits in with its take, sweep and wait (`store.ts`), and the Web Locks helper that serializes them (`webLock.ts`). The campaign validates and writes as the hand-off opens; the wallet takes once, by credential, within ten minutes of the campaign's own stamp. |
 
 A change under `src/policy/` that relaxes a refusal, a gate or the provider allowlist reaches every front that composes it, the funded wallet among them. Judge such a change against every consumer's risk, not only for parity.
 

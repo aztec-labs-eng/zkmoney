@@ -4,7 +4,7 @@ import {
   PASSKEY_IDENTITY_MAP_KEY as STORAGE_KEY,
   WEB_STORAGE_PREFIX,
 } from "../storage/WebStorageAdapter"
-import { withWebLock } from "../storage/webLock"
+import { withWebLock } from "@obsidion/passkey-web"
 const MAP_VERSION = 1
 const LOCK_NAME = "webwallet.passkey-identity-map"
 
