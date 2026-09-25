@@ -192,9 +192,9 @@ const REFUNDS_KEY = "webwallet.registration.refunds"
 const refundListeners = new Set<() => void>()
 
 /**
- * Every refund confirmed off an address in the registration token, apart from the rail's record:
- * the rail rewrites that record's token, phase and recovery hash for whatever token reaches the
- * address next, and the refunds must outlive that.
+ * Every refund confirmed off an address in a token it accepts, sized in registration-token units,
+ * apart from the rail's record: the rail rewrites that record's token, phase and recovery hash for
+ * whatever token reaches the address next, and the refunds must outlive that.
  */
 function loadRefunds(): Record<string, RefundEvidence> {
   try {
