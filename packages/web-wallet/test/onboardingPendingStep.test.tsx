@@ -3145,6 +3145,24 @@ describe("the intro's wait applies what the hand-off decides after the last tap"
     }
   })
 
+  it("a tap parked on a running hand-off is released when it succeeds: the last tap enters at once", async () => {
+    // The bridge left material, so the silent attempt runs the claim with no prompt.
+    h.resolveHandoff.mockResolvedValue(fakeResolved)
+    const claim = deferredClaim()
+    await render(HANDOFF)
+    // The first tap lands while that attempt runs, so it is kept for a prompt.
+    await enterHandoff()
+    await act(async () => {
+      claim().resolve()
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(loadWalletIdentity()).toMatchObject({ handle: "taga", pending: true })
+    await leaveIntro()
+    // The attempt ended with an account: nothing is owed a prompt, and nothing holds the entry.
+    expect(container.querySelector('[data-testid="handoff-entering"]')).toBeNull()
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+  })
+
   it("a claim refused after the last tap shows its error, not the terms sheet", async () => {
     const claim = deferredClaim()
     await render(HANDOFF)
