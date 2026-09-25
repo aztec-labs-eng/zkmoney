@@ -533,7 +533,9 @@ export function ContactDetailScreen() {
               title="Send"
               style={{ flex: 1 }}
               onClick={() =>
-                navigate("/withdraw", { state: { recipient: entry.address, alias: entry.name } })
+                navigate("/withdraw/existing", {
+                  state: { recipient: entry.address, alias: entry.name },
+                })
               }
             />
           </>
