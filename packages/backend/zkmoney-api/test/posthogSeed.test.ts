@@ -372,6 +372,16 @@ describe("runSeed", () => {
     expect(server.state.dashboards.filter((d) => d.name === "Dash A" && !d.deleted)).toHaveLength(1)
   })
 
+  it("filters dashboards and insights by their own planned IDs", async () => {
+    const server = fakeServer({
+      insights: [{ id: 7, name: "Analyst insight", tags: [SEED_TAG] }],
+    })
+    const reset = await planReset(target(server.fetchFn), SPEC)
+    server.state.dashboards.push({ id: 7, name: "Dash A", description: "dash a", tags: [SEED_TAG] })
+    await runSeed(target(server.fetchFn), { dashboards: SPEC, reset })
+    expect(server.state.dashboards.filter((d) => d.name === "Dash A" && !d.deleted)).toHaveLength(1)
+  })
+
   it("reports each reset delete as it lands", async () => {
     const server = fakeServer({ dashboards: [{ id: 1, name: "Old", tags: [] }] })
     const reset = await planReset(target(server.fetchFn), SPEC)

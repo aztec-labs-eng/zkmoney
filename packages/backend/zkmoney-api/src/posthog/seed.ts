@@ -189,11 +189,14 @@ export async function runSeed(target: SeedTarget, options: SeedOptions = {}): Pr
   }
 
   // Planned rows are gone (or will be, under --dry); anything added since is matched, not duplicated.
-  const planned = new Set(
-    [...(options.reset?.dashboards ?? []), ...(options.reset?.insights ?? [])].map((r) => r.id),
+  // Dashboard and insight IDs are separate sequences, so each list is filtered by its own plan.
+  const unplanned = <T extends { id: number }>(rows: T[], plan: { id: number }[] = []) => {
+    const ids = new Set(plan.map((r) => r.id))
+    return rows.filter((r) => !ids.has(r.id))
+  }
+  const remoteDashboards = byName(
+    unplanned(await listAll<RemoteDashboard>(target, "dashboards"), options.reset?.dashboards),
   )
-  const unplanned = <T extends { id: number }>(rows: T[]) => rows.filter((r) => !planned.has(r.id))
-  const remoteDashboards = byName(unplanned(await listAll<RemoteDashboard>(target, "dashboards")))
   const dashboardIds = new Map<string, number>()
 
   for (const dashboard of spec) {
@@ -225,7 +228,9 @@ export async function runSeed(target: SeedTarget, options: SeedOptions = {}): Pr
     }
   }
 
-  const remoteInsights = byName(unplanned(await listAll<RemoteInsight>(target, "insights")))
+  const remoteInsights = byName(
+    unplanned(await listAll<RemoteInsight>(target, "insights"), options.reset?.insights),
+  )
 
   for (const dashboard of spec) {
     const dashboardId = dashboardIds.get(dashboard.name)
