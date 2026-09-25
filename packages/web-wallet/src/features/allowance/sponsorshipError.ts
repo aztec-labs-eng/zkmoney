@@ -3,7 +3,12 @@
  * are reported under. The voucher and registration-broadcast rails refuse with the same
  * "allowance exhausted", but their one-use allowance is not the account's and never renews.
  */
-const REGISTERED_RAIL_CONTEXTS = new Set(["contact:send", "paylink:create", "withdraw:submit"])
+const REGISTERED_RAIL_CONTEXTS = new Set([
+  "contact:send",
+  "paylink:create",
+  "withdraw:submit",
+  "deposit:resolve",
+])
 
 /**
  * Copy for a registered-rail batch the ClaimFPC refused because the note had no use left and could
