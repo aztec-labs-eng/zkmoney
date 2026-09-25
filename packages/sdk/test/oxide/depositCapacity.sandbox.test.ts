@@ -299,7 +299,7 @@ describe("deposit capacity: zero-rate portal, exact boundaries", () => {
   )
 
   it(
-    "a direct sweep of a deployed SIPA carries the portal's selector: empty bucket, ceiling, operation cap",
+    "a direct sweep of a deployed SIPA carries the portal's selector: empty bucket, operation cap",
     async () => {
       expect(deployed, "runs after the exact-capacity case").toBeDefined()
       expect(await fx.publicClient.getCode({ address: deployed.sipaAddress })).toBeTruthy()
@@ -364,7 +364,7 @@ describe("deposit capacity: positive-rate portal, funded race and real refill", 
   let admin: BaseAccount
   let recipient: BaseAccount
 
-  /** Chain progress until the bucket satisfies `done`; returns the last read. */
+  /** Chain progress until the bucket satisfies `done`; returns the first and last reads and the L2 blocks sent. */
   async function progressUntil(done: (s: PortalCapacitySnapshot) => boolean) {
     const start = await fx.capacity()
     let now = start
@@ -389,7 +389,7 @@ describe("deposit capacity: positive-rate portal, funded race and real refill", 
   }, SETUP_TIMEOUT)
 
   it(
-    "a full bucket still refuses an amount over its ceiling: no refill can make room",
+    "a full bucket refuses an amount over its ceiling",
     async () => {
       const { now: full } = await progressUntil((s) => s.availableAtomic === GLOBAL_LIMIT)
       expect(full.availableAtomic).toBe(GLOBAL_LIMIT)
