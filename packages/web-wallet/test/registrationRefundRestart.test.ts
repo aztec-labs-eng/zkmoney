@@ -862,6 +862,22 @@ describe("refund then restart the earned registration", () => {
     await expect(manualRegistrationSweep(replacement, { keys })).rejects.toThrow("Try again")
     expect(h.send).not.toHaveBeenCalled()
   })
+  it("sweeps the stable a mainnet deposit holds, priced in DAI units", async () => {
+    const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
+    if (result.kind !== "pending") throw new Error("expected new deposit")
+    await result.broadcastDone
+    const replacement = getPendingStore().get(OWNER)!
+    h.config = { ...h.config, network: "mainnet" } as WebWalletConfig
+    const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+    h.balance.mockImplementation(async ({ address }: { address: Address }) =>
+      address === USDC ? 5_000_000n : 0n,
+    )
+    await expect(manualRegistrationSweep(replacement, { keys })).resolves.toBe(HASH)
+    expect(h.buildSweep).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ manifest: expect.objectContaining({ token: USDC }) }),
+    )
+  })
   it("refuses the restart while the portal's cut is unread, rather than losing the refund's entry", async () => {
     h.cut.mockRejectedValue(new Error("rpc down"))
 

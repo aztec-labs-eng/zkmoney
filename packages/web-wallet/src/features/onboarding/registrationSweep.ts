@@ -24,6 +24,7 @@ import {
   signAccountDigest,
   deriveBootstrapKey,
   consentDigest,
+  readSipaFunding,
   type AddressScreener,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
@@ -31,6 +32,7 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getConfig, l1Transport } from "../../config/env"
 import { oxideEnvFor } from "../../config/oxideTuple"
 import { readSipaDeployed, sweepManifestFrom } from "../deposit/sipaSweep"
+import { sipaFundingTokens } from "../deposit/loadDepositFacts"
 import {
   desktopBridgeChannel,
   injectedWalletChannel,
@@ -144,38 +146,36 @@ export async function manualRegistrationSweep(
     controllerFee: controllerSchedule?.fee,
   })
 
-  const balance = await publicClient.readContract({
-    address: record.depositToken as Address,
-    abi: [
-      {
-        type: "function",
-        name: "balanceOf",
-        stateMutability: "view",
-        inputs: [{ type: "address" }],
-        outputs: [{ type: "uint256" }],
-      },
-    ] as const,
-    functionName: "balanceOf",
-    args: [record.sipaAddress as Address],
-  })
-  if (balance === 0n) {
-    throw new Error("This deposit has already been swept. It will appear in your balance shortly.")
-  }
-
   const schedule = claim.terms
     ? { fee: BigInt(claim.terms.fee), min: BigInt(claim.terms.minDeposit) }
     : controllerSchedule
-  if (schedule === undefined || schedule.fee !== BigInt(record.fee)) {
+  const priced = schedule !== undefined && schedule.fee === BigInt(record.fee)
+  // The pre-flight checks the same floor the sweep enforces, so an unread cut signs nothing.
+  const fpcCut = await currentFpcFundingCut().catch(() => undefined)
+  const floor = priced && fpcCut !== undefined ? registrationFloor(schedule, fpcCut) : undefined
+  // The SIPA swaps whichever accepted token it holds into the fee token at sweep time.
+  const tokens = sipaFundingTokens(config.network, record.depositToken as Address)
+  const { token, status } = await readSipaFunding(publicClient, {
+    sipa: record.sipaAddress as Address,
+    feeToken: tokens[0],
+    fundingTokens: tokens,
+    fee: BigInt(record.fee),
+    fpcFundingCut: fpcCut ?? 0n,
+    accepted: floor === undefined ? undefined : (balance) => balance >= floor,
+    decided: floor !== undefined,
+  })
+  if (status.balance === 0n) {
+    throw new Error("This deposit has already been swept. It will appear in your balance shortly.")
+  }
+  if (!priced) {
     // A signed schedule naming another fee is the price this address is shut out of; a claim that
     // carried none fell back to the deployment's own figures and a re-signed one may yet price it.
     throw new Error(claim.terms ? SWEEP_PRICE_COMMITTED : SWEEP_QUOTE_UNUSABLE)
   }
-  // The pre-flight checks the same floor the sweep enforces, so an unread cut signs nothing.
-  const fpcCut = await currentFpcFundingCut().catch(() => undefined)
-  if (fpcCut === undefined) {
+  if (floor === undefined) {
     throw new Error("This registration's minimum is not available yet. Try again in a moment.")
   }
-  if (balance < registrationFloor(schedule, fpcCut)) {
+  if (status.scaledBalance < floor) {
     throw new Error("The deposit does not yet cover this registration's fee and opening balance.")
   }
 
@@ -243,7 +243,7 @@ export async function manualRegistrationSweep(
       relayer: channel.target,
       manifest: {
         sipaFactory: manifest.sipaFactory,
-        token: record.depositToken as Address,
+        token: token.address,
       },
     },
   )
