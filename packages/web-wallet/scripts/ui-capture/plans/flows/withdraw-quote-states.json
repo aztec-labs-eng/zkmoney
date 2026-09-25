@@ -77,6 +77,16 @@
       "selector": ".ww-withdraw"
     },
     {
+      "action": "waitFor",
+      "selector": ".ww-deposit-disclaimer"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Got it!",
+      "exact": false
+    },
+    {
       "action": "wait",
       "ms": 1500
     },
