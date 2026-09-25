@@ -7,6 +7,11 @@ export type AnalyticsEvent =
   // ── PXE boot ──
   | "pxe_boot_completed"
   | "pxe_boot_failed"
+  // The default node booted on its own word because L1 gave no usable identity (`call`: which
+  // read failed). `profile_rollup_skew`: the profile's rollupVersion differs from the portal's.
+  // Neither carries a URL or a raw error.
+  | "node_identity_unverified"
+  | "profile_rollup_skew"
   // Per-tx phase timings (sync/sim/enclave/witgen/proving), from the sdk benchmark registry.
   | "tx_timing"
   // ── Onboarding funnel ──

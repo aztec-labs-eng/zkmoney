@@ -50,7 +50,10 @@ vi.mock("../src/lib/analytics", () => ({
   amountBucket: () => "b",
 }))
 const bridge = vi.hoisted(() => ({ active: false }))
-vi.mock("../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => bridge.active }))
+vi.mock("../src/platform/desktopBridge", () => ({
+  isDesktopL1SubmitActive: () => bridge.active,
+  getDesktopL1Bridge: () => null,
+}))
 // Which surface shows is the question; the sheet's own behaviour has its own suite.
 vi.mock("../src/features/deposit/DepositFromWalletModal", () => ({
   DepositFromWalletModal: ({ onClose }: { onClose: () => void }) => (

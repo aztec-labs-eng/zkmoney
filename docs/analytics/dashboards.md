@@ -308,6 +308,7 @@ SET next_hour = timestamptz '2026-09-16T10:00:00Z' + interval '1 hour',
 | Retention / repeat use    | PostHog Retention insight on any wallet event (the persistent device id makes D1/D7/D30 computable)                                                                                                                                         | all `/events` events           |
 | Viewport split            | Trends, breakdown by `viewport` (`sm` / `md` / `lg`)                                                                                                                                                                                        | all `/events` events           |
 | PXE boot health           | Trends: `pxe_boot_completed` vs `pxe_boot_failed`                                                                                                                                                                                           | both                           |
+| Boot identity checks      | Trends: `node_identity_unverified` (L1 gave no identity; the default node taken at its word) vs `profile_rollup_skew` (boot refused: profile and pinned rollup version disagree)                                                           | both                           |
 
 ## ULT-719 requirement mapping
 
