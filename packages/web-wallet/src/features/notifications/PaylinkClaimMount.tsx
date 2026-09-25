@@ -19,6 +19,7 @@ import {
   useContractServiceContext,
 } from "@obsidion/front-core"
 import { PaylinkService, encodePaylinkInline } from "@obsidion/sdk"
+import { getConfig } from "../../config/env"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 
 const SWEEP_MS = 60_000
@@ -70,6 +71,7 @@ export function PaylinkClaimMount(): null {
         accountAddress,
         masterSecret,
         networkId: nodeInfo.l1ContractAddresses.rollupAddress.toString(),
+        endpointScope: getConfig().nodeEndpointDigest,
         signal: controller.signal,
         paylinkService,
         linkFor: (params) => `${location.origin}/link#${encodePaylinkInline(params)}`,
