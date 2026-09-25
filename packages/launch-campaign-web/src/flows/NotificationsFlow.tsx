@@ -57,9 +57,12 @@ export function NotificationsFlow() {
       return
     }
     setSaving(true)
+    // This render's `emailSaved` does not see the save below.
+    let saved = emailSaved
     try {
-      if (!emailSaved) {
+      if (!saved) {
         await saveContactEmail(email.trim())
+        saved = true
         setEmailSaved(true)
       }
       // Adding an email from the reminder entry point is asking for the reservation reminders; the
@@ -69,7 +72,7 @@ export function NotificationsFlow() {
       setStep("thanks")
     } catch (err) {
       setEmailFailure(err)
-      setError(emailSaved ? "reminders" : "failed")
+      setError(saved ? "reminders" : "failed")
     } finally {
       setSaving(false)
     }
