@@ -181,10 +181,8 @@ interface RefundEvidence {
   l1ChainId: number
   /** Oldest first. */
   txHashes: Hash[]
-  /** Remembered before their receipts were read: what they moved, and with it the registration
-   *  record's settlement, is still owed. */
-  unsized?: Hash[]
-  /** What each sized refund moved, registration-token units. */
+  /** What each sized refund moved, registration-token units. A refund without one is still owed
+   *  its receipt read, and with it the registration record's settlement. */
   amounts?: Record<string, string>
 }
 
@@ -218,7 +216,8 @@ function refundEvidence(record: PendingRegistrationRecord): Hash[] {
 }
 
 function unsizedRefunds(record: PendingRegistrationRecord): Hash[] {
-  return evidenceFor(record)?.unsized ?? []
+  const known = evidenceFor(record)
+  return known?.txHashes.filter((hash) => !(hash in (known.amounts ?? {}))) ?? []
 }
 
 function sizedRefunds(record: PendingRegistrationRecord): Record<string, bigint> {
@@ -230,34 +229,24 @@ function sizedRefunds(record: PendingRegistrationRecord): Record<string, bigint>
   )
 }
 
-/** A sized refund has settled the registration record off its receipt; an unsized one still owes that. */
+/** A refund sized by `amount` has settled the registration record off its receipt; one without still owes that. */
 function rememberRefund(
   record: PendingRegistrationRecord,
   txHash: Hash,
-  sized: boolean,
-  notify = true,
   amount?: bigint,
+  notify = true,
 ): void {
   const known = evidenceFor(record)
   const txHashes = known?.txHashes ?? []
-  const unsized = known?.unsized ?? []
   const isNew = !txHashes.includes(txHash)
-  const nextUnsized = sized
-    ? unsized.filter((hash) => hash !== txHash)
-    : isNew
-    ? [...unsized, txHash]
-    : unsized
-  if (!isNew && nextUnsized.length === unsized.length) return
-  const amounts = {
-    ...known?.amounts,
-    ...(sized && amount !== undefined ? { [txHash]: amount.toString() } : {}),
-  }
+  const sizes = amount !== undefined && !(txHash in (known?.amounts ?? {}))
+  if (!isNew && !sizes) return
+  const amounts = { ...known?.amounts, ...(sizes ? { [txHash]: amount.toString() } : {}) }
   const refunds = loadRefunds()
   refunds[record.sipaAddress.toLowerCase()] = {
     token: record.depositToken,
     l1ChainId: record.l1ChainId,
     txHashes: isNew ? [...txHashes, txHash] : txHashes,
-    ...(nextUnsized.length > 0 ? { unsized: nextUnsized } : {}),
     ...(Object.keys(amounts).length > 0 ? { amounts } : {}),
   }
   localStorage.setItem(REFUNDS_KEY, JSON.stringify(refunds))
@@ -342,7 +331,7 @@ export function registrationRefunded(record: PendingRegistrationRecord): boolean
   const deposit = railRecord(record)
   if (deposit?.phase === "recoverable" || deposit?.phase === "sweeping") return false
   if (deposit?.phase === "recovered" && deposit.recoveryTxHash) {
-    rememberRefund(record, deposit.recoveryTxHash, false, false)
+    rememberRefund(record, deposit.recoveryTxHash, undefined, false)
     return true
   }
   return refundEvidence(record).length > 0
@@ -364,12 +353,12 @@ export async function registrationRefundConfirmed(
 ): Promise<void> {
   const record = registrationRecordForSipa(sipa)
   if (!record || record.l1ChainId !== l1ChainId || !acceptedToken(record, token)) return
-  rememberRefund(record, txHash, false)
+  rememberRefund(record, txHash)
   const receipt = await readReceipt(txHash).catch(() => undefined)
   if (!receipt) return
   const amount = refundedAmount(receipt, record)
   if (amount > 0n && !(await settleRefundedRegistration(record, txHash, amount))) return
-  rememberRefund(record, txHash, true, true, amount)
+  rememberRefund(record, txHash, amount)
 }
 
 const reconciling = new Map<string, Promise<void>>()
@@ -410,7 +399,7 @@ export function reconcileRegistrationRefund(
         if (!receipt) continue
         const amount = refundedAmount(receipt, record)
         if (amount > 0n && !(await settleRefundedRegistration(record, owed, amount))) continue
-        rememberRefund(record, owed, true, true, amount)
+        rememberRefund(record, owed, amount)
       }
       if (unread && hash !== undefined) {
         const receipt = await client.getTransactionReceipt({ hash })
@@ -424,7 +413,7 @@ export function reconcileRegistrationRefund(
         }
         const amount = refundedAmount(receipt, record)
         if (amount > 0n && (await settleRefundedRegistration(record, hash, amount))) {
-          rememberRefund(record, hash, true, true, amount)
+          rememberRefund(record, hash, amount)
         }
       }
       if (!unsettled || hash === undefined) return
@@ -566,24 +555,27 @@ export async function assertRegistrationRefunded(
     Promise.allSettled(hashes.map((hash) => client.getTransactionReceipt({ hash }))),
     readSipaBalance(client, record.sipaAddress as Address, fundingTokens(record, config.network)),
   ])
+  const sizes = receipts.map((receipt) =>
+    receipt.status === "fulfilled" ? refundedAmount(receipt.value, record) : undefined,
+  )
   let largest: RegistrationRefund | undefined
   let unread = false
-  receipts.forEach((receipt, i) => {
-    if (receipt.status !== "fulfilled") {
+  sizes.forEach((amount, i) => {
+    if (amount === undefined) {
       unread = true
       return
     }
-    const amount = refundedAmount(receipt.value, record)
     if (amount > 0n && (largest === undefined || amount >= largest.amount))
       largest = { amount, txHash: hashes[i] }
   })
-  // Refunds pooled on the record while it was funded outrank any one receipt.
+  // Refunds pooled on the record while it was funded outrank any one receipt, on the evidence read
+  // here alone: every refund the pool counted must still read as a successful transfer.
   const pooled = getPendingStore().get(record.account)?.refundedEntry
-  const pooledAt = pooled ? hashes.indexOf(pooled.recoveryTxHash as Hash) : -1
+  const vouched = (hash: string) => (sizes[hashes.indexOf(hash as Hash)] ?? 0n) > 0n
   if (
     pooled &&
-    pooledAt >= 0 &&
-    receipts[pooledAt].status === "fulfilled" &&
+    vouched(pooled.recoveryTxHash) &&
+    Object.keys(sizedRefunds(record)).every(vouched) &&
     BigInt(pooled.amount) > (largest?.amount ?? 0n)
   )
     largest = { amount: BigInt(pooled.amount), txHash: pooled.recoveryTxHash as Hash }

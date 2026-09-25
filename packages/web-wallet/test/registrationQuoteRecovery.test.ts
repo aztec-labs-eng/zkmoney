@@ -819,6 +819,51 @@ describe("a mainnet address funded in a swapped stable", () => {
       amount: 6n * dai,
       txHash: second,
     })
+    // The pool stands only on receipts read now: one reorganized into a failure drops it to the
+    // largest single refund, and one that cannot be read holds the restart.
+    h.receipt.mockImplementation(async ({ hash: wanted }: { hash: Hex }) =>
+      wanted === second
+        ? { status: "success", logs: [usdcPart] }
+        : { status: "reverted", logs: [] },
+    )
+    await expect(assertRegistrationRefunded(record, mainnet)).resolves.toEqual({
+      amount: 3n * dai,
+      txHash: second,
+    })
+    h.receipt.mockImplementation(async ({ hash: wanted }: { hash: Hex }) => {
+      if (wanted === second) return { status: "success", logs: [usdcPart] }
+      throw new Error("not served")
+    })
+    await expect(assertRegistrationRefunded(record, mainnet)).rejects.toThrow("could not be read")
+  })
+  it("sizes a refund remembered without an amount, so it pools with the next", async () => {
+    h.config = mainnet
+    const second = `0x${"99".repeat(32)}` as Hex
+    const daiPart = { ...transfer, data: encodeAbiParameters([{ type: "uint256" }], [3n * dai]) }
+    const usdcPart = {
+      ...usdcTransfer,
+      data: encodeAbiParameters([{ type: "uint256" }], [3_000_000n]),
+    }
+    await getPendingStore().upsert(account, { phase: "funded", fundedAt: 5 })
+    localStorage.setItem(
+      "webwallet.registration.refunds",
+      JSON.stringify({ [sipa]: { token, l1ChainId: 11155111, txHashes: [hash] } }),
+    )
+    await rail().upsert(sipa, { phase: "recoverable", recoveryTxHash: hash })
+    h.receipt.mockImplementation(async () => ({ status: "success", logs: [daiPart] }))
+    await reconcileRegistrationRefund(record, mainnet)
+    expect(getPendingStore().get(account)).toMatchObject({ phase: "funded", fundedAt: 5 })
+    await registrationRefundConfirmed(
+      sipa,
+      USDC,
+      11155111,
+      second,
+      async () => ({ status: "success", logs: [usdcPart] } as never),
+    )
+    expect(getPendingStore().get(account)).toMatchObject({
+      phase: "awaiting_deposit",
+      refundedEntry: { sipaAddress: sipa, recoveryTxHash: second, amount: String(6n * dai) },
+    })
   })
   it("refunds the stable that holds the funds and counts it in registration-token units", async () => {
     h.config = mainnet
