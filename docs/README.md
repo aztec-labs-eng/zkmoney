@@ -29,6 +29,7 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
 | `current` | [`campaign/same-origin.md`](campaign/same-origin.md) | The campaign served under `/launch` on the wallet's origin: why one origin, where each path is served from, the origin boundary given up for the hand-off, and the CSP, header and dependency rules that replace it. |
+| `runbook` | [`campaign/cutover.md`](campaign/cutover.md) | Moving the campaign from `launch.<zone>` to `<wallet host>/launch`: what a merge and a release tag fire, the staging and production order (the wallet host serves `/launch` first, the sign-in domain flips with the redirects), the checks, rollback and the retirement of the old front end. |
 
 ## Deposits and withdrawals
 

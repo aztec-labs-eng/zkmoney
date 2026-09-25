@@ -116,6 +116,8 @@ write the store; it could equally read the cached key, so the store adds no new 
 
 ## Operating it
 
+The move itself, staging then production, is [cutover.md](cutover.md).
+
 - The campaign publishes into the wallet's bucket
   (`packages/launch-campaign-web/scripts/publish-frontend.ts`): the `launch/` subtree of the
   canonical wallet, or of `previews/wallet-pr-<n>/` for a preview, under the wallet tier's deploy
