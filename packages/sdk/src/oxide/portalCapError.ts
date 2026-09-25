@@ -1,9 +1,13 @@
 /**
  * Recognizes the portal refusals a deposit sweep can hit: the shared capacity is short, the amount is
- * over the per-operation ceiling, or the portal is frozen. A SIPA sweep calls `OxidePortal.deposit`
- * without a try/catch, so the portal's revert data reaches the caller unchanged, nested inside
- * whatever viem, the RPC node or an injected wallet wraps around it. Only structured revert data is
- * read, never message text.
+ * over the per-operation ceiling, or the portal is frozen. Only structured revert data is read, never
+ * message text.
+ *
+ * `SIPA.sweep` calls `OxidePortal.deposit` without a try/catch, so a direct sweep of a deployed SIPA
+ * carries the portal's revert data, nested inside whatever viem, the RPC node or a wallet wraps
+ * around it. A SIPA with no code is swept through a Multicall3 deploy-and-sweep batch, and Multicall3
+ * replaces the failing call's data with its own `Error("Multicall3: call failed")`; that returns
+ * undefined, so callers need another signal for why such a sweep would fail.
  */
 import { decodeErrorResult, type Hex } from "viem"
 import { OxidePortalAbi } from "@oxide/l1-contracts"
@@ -40,9 +44,8 @@ export function classifyPortalCapError(err: unknown): PortalCapErrorKind | undef
 function kindOf(data: string): PortalCapErrorKind | undefined {
   if (!REVERT_DATA.test(data)) return undefined
   try {
-    return KIND_BY_ERROR.get(
-      decodeErrorResult({ abi: OxidePortalAbi, data: data as Hex }).errorName,
-    )
+    const hex = data.toLowerCase() as Hex
+    return KIND_BY_ERROR.get(decodeErrorResult({ abi: OxidePortalAbi, data: hex }).errorName)
   } catch {
     return undefined
   }

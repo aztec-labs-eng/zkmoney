@@ -17,6 +17,11 @@ const GLOBAL = encodeErrorResult({ abi: OxidePortalAbi, errorName: "Caps__Global
 const TX = encodeErrorResult({ abi: OxidePortalAbi, errorName: "Caps__TxLimitSurpassed" })
 const FROZEN = encodeErrorResult({ abi: OxidePortalAbi, errorName: "OxidePortal__FrozenPortal" })
 
+/** Solidity's built-in `Error(string)` revert. */
+const REASON_ABI = [
+  { type: "error", name: "Error", inputs: [{ name: "message", type: "string" }] },
+] as const
+
 const ACCOUNT = "0x0000000000000000000000000000000000000001"
 const SIPA = "0x0000000000000000000000000000000000000002"
 
@@ -62,6 +67,7 @@ describe("classifyPortalCapError", () => {
   ] as const)("classifies raw revert data %s", (data, kind) => {
     expect(classifyPortalCapError(data)).toBe(kind)
     expect(classifyPortalCapError({ data })).toBe(kind)
+    expect(classifyPortalCapError({ data: `0x${data.slice(2).toUpperCase()}` })).toBe(kind)
   })
 
   it("reads a node's revert data through viem's gas-estimation error", async () => {
@@ -98,7 +104,7 @@ describe("classifyPortalCapError", () => {
   })
 
   it("reads the raw data of a revert the calling ABI could not decode", async () => {
-    // The sweep is called through the SIPA ABI, which does not declare the portal's errors.
+    // A deployed SIPA is swept directly, through the SIPA ABI, which lacks the portal's errors.
     const err = await rejection(
       rejectingClient({ code: 3, message: "execution reverted", data: GLOBAL }).simulateContract({
         account: ACCOUNT,
@@ -141,9 +147,23 @@ describe("classifyPortalCapError", () => {
     expect(classifyPortalCapError(belowFee)).toBeUndefined()
   })
 
+  it("leaves the Multicall3 revert of an undeployed SIPA's deploy-and-sweep unclassified", async () => {
+    // Multicall3 drops the failing sweep's data and reverts with its own reason string.
+    const batch = encodeErrorResult({
+      abi: REASON_ABI,
+      errorName: "Error",
+      args: ["Multicall3: call failed"],
+    })
+    expect(
+      classifyPortalCapError(
+        await estimate({ code: 3, message: "execution reverted", data: batch }),
+      ),
+    ).toBeUndefined()
+  })
+
   it("does not classify a revert reason string that names a cap", () => {
     const reason = encodeErrorResult({
-      abi: [{ type: "error", name: "Error", inputs: [{ name: "message", type: "string" }] }],
+      abi: REASON_ABI,
       errorName: "Error",
       args: ["Caps__GlobalLimitSurpassed"],
     })
