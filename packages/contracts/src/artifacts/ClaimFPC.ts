@@ -95,6 +95,9 @@ subscriptions: {
     /** get_config() */
     get_config: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
+    /** get_subscription_summary(user: struct, rail_id: integer) */
+    get_subscription_summary: ((user: AztecAddressLike, rail_id: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
     /** get_subscription_uses(user: struct, rail_id: integer) */
     get_subscription_uses: ((user: AztecAddressLike, rail_id: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 

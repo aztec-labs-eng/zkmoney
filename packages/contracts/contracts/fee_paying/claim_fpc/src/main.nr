@@ -57,7 +57,9 @@ pub contract ClaimFPC {
     };
     use crate::gas::{overhead_max_fee, OverheadGas};
     use crate::gate::{DOM_SEP__CLAIM_SUBSCRIPTION, GateReceipt};
-    use crate::notes::{refresh_subscription_note, SubscriptionNote};
+    use crate::notes::{
+        refresh_subscription_note, SubscriptionNote, SubscriptionSummary, summarize_subscription,
+    };
     use crate::registration::name_ownership_content_hash;
 
     use aztec::{
@@ -656,6 +658,30 @@ pub contract ClaimFPC {
             uses += notes.get_unchecked(i).uses;
         }
         uses
+    }
+
+    /// `user`'s allowance on `rail_id` at the PXE's anchor block, which is the anchor its next batch
+    /// is proven against: whether that batch can spend a use, and when an exhausted allowance renews.
+    /// Unlike `get_subscription_uses`, it tells an allowance exhausted until `renews_at` from one the
+    /// next batch refills.
+    #[external("utility")]
+    unconstrained fn get_subscription_summary(
+        user: AztecAddress,
+        rail_id: u8,
+    ) -> pub SubscriptionSummary {
+        let rail = rail_at(self.storage.config.read(), rail_id);
+        let options = NoteViewerOptions::new().select(
+            SubscriptionNote::properties().rail,
+            Comparator.EQ,
+            rail_id,
+        );
+        summarize_subscription(
+            self.storage.subscriptions.at(user).view_notes(options),
+            rail.max_tx,
+            rail.refill_period,
+            self.context.timestamp(),
+            self.context.block_number(),
+        )
     }
 
     #[external("utility")]
