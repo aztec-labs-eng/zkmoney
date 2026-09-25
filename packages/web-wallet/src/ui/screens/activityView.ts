@@ -31,8 +31,8 @@ import {
   type TransactionStatus,
   type TxContactDirectory,
   DETECTING_AMOUNT,
-  INTERRUPTED_SEND_ERROR,
   isRefundInFlight,
+  failureReason,
 } from "@obsidion/front-core"
 import {
   creatorLinkAction,
@@ -65,10 +65,7 @@ export interface ActivityRowView {
    * refreshed link status instead of parsing the row's wording.
    */
   status: TransactionStatus
-  /**
-   * What the detail sheet says about a failed row. Only the interruption sweep's own message is
-   * carried; other stored errors are raw throws and stay off the screen.
-   */
+  /** What the detail sheet says about a failed row, in words (`failureReason`); never a raw throw. */
   error?: string
   /** On-chain hash — drives the detail modal's explorer link. Unset for pre-submit synth rows. */
   txHash?: string
@@ -352,7 +349,7 @@ export function buildActivityRows(
         amount: formatFiat(tx.token?.amount ?? 0, tx.token?.price || 1, outgoing ? "-" : "+"),
         statusLabel: linkView ? linkView.statusLabel : activityStatusLabel(tx.status, undefined),
         status: tx.status,
-        error: tx.status === "failed" && tx.error === INTERRUPTED_SEND_ERROR ? tx.error : undefined,
+        error: failureReason(tx),
         txHash: tx.txHash || undefined,
         note: "memo" in tx && typeof tx.memo === "string" && tx.memo ? tx.memo : undefined,
         paylink,
