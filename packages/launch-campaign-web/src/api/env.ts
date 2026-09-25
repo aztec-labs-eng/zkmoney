@@ -2,6 +2,7 @@
 // graph reaches); secrets live in unprefixed vars that Vite never exposes.
 
 import { XAI_IMAGE_MODEL_DEFAULT } from "../../lib/invite/constants"
+import { siteUrl } from "../../lib/sitePath"
 
 export interface DbEnv {
   /** Direct PostgreSQL connection; SQLite is selected when this and rdsProxy are unset. */
@@ -49,6 +50,8 @@ export interface PushEnv {
 export interface ServerEnv {
   /** True when running in AWS Lambda (any environment); the runtime sets the marker itself. */
   deployed: boolean
+  /** The origin the campaign is served on (the wallet's). Better Auth's base and the SIWE domain;
+   * the site itself is `siteUrl(baseURL)`. */
   baseURL: string
   /** Extra origins Better Auth accepts state-changing requests from, beyond baseURL (wildcards
    * ok, e.g. https://launch-campaign-*-team.vercel.app for Vercel previews). */
@@ -76,7 +79,7 @@ export interface ServerEnv {
   ensDomain: string
   db: DbEnv
   /** Base invite links are shared under: a dedicated domain (https://invite.zk.money) in
-   * deployed envs, the /invite path on the app origin locally. */
+   * deployed envs, the campaign's /invite path locally. */
   inviteBaseUrl: string
   /** Cookie Domain for invite attribution across subdomains (e.g. ".zk.money" lets the cookie
    * set on invite.zk.money reach the OAuth callback on zk.money); unset = host-only. */
@@ -184,12 +187,16 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
   // both the reserve hash and the availability hash; same default as Register.tsx.
   const ensDomain = env.VITE_ENS_DOMAIN?.trim() || "oxidestaging.eth"
 
-  // Local default is the vite dev server origin.
-  const baseURL = env.BETTER_AUTH_URL?.trim() || (deployed ? "" : "http://localhost:3000")
+  // Local default is the vite dev server origin. An origin only: Better Auth takes a path in its
+  // base URL as its own base path, and the campaign's path is added by `siteUrl`.
+  const baseURL =
+    env.BETTER_AUTH_URL?.trim().replace(/\/$/, "") || (deployed ? "" : "http://localhost:3000")
   if (!baseURL) {
     problems.push("BETTER_AUTH_URL is required in deployed environments")
   } else if (deployed && !baseURL.startsWith("https://")) {
     problems.push("BETTER_AUTH_URL must be an https URL in deployed environments")
+  } else if (/^https?:\/\/[^/]+\/./.test(baseURL)) {
+    problems.push("BETTER_AUTH_URL must be an origin with no path")
   }
 
   const db = loadDbEnv(env)
@@ -198,7 +205,8 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
   }
 
   const inviteBaseUrl =
-    env.INVITE_LINK_BASE_URL?.trim().replace(/\/$/, "") || (baseURL ? `${baseURL}/invite` : "")
+    env.INVITE_LINK_BASE_URL?.trim().replace(/\/$/, "") ||
+    (baseURL ? `${siteUrl(baseURL)}/invite` : "")
 
   // OG generation is a feature flag by presence: all-or-nothing per concern (S3, xAI), and a
   // missing concern only disables card images, never the deploy.

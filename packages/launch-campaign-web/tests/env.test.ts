@@ -36,7 +36,7 @@ describe("loadServerEnv", () => {
     expect(env.db.databaseUrl).toBeUndefined()
     expect(env.db.sqlitePath).toBe(".data/launch-campaign.sqlite")
     expect(env.accountServiceUrl).toBe("http://localhost:8060")
-    expect(env.inviteBaseUrl).toBe("http://localhost:3000/invite")
+    expect(env.inviteBaseUrl).toBe("http://localhost:3000/launch/invite")
     expect(env.inviteCookieDomain).toBeUndefined()
     expect(env.og.bucket).toBeUndefined()
     // No bucket outside deployed environments: OG cards fall back to the local disk store.
@@ -107,6 +107,16 @@ describe("loadServerEnv", () => {
 
   it("lists every missing variable at once", () => {
     expect(() => loadServerEnv({})).toThrowError(/BETTER_AUTH_SECRET/)
+  })
+
+  // The campaign's path is added by the app; a path here would become Better Auth's base path.
+  it("takes BETTER_AUTH_URL as an origin, never a URL with a path", () => {
+    expect(loadServerEnv({ ...valid, BETTER_AUTH_URL: "http://localhost:3000/" }).baseURL).toBe(
+      "http://localhost:3000",
+    )
+    expect(() =>
+      loadServerEnv({ ...valid, BETTER_AUTH_URL: "https://wallet.staging.zk.money/launch" }),
+    ).toThrowError(/origin with no path/)
   })
 
   it("requires ACCOUNT_SERVICE_URL in deployed environments (no localhost fallback)", () => {

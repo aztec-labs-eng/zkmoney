@@ -40,6 +40,7 @@ import {
   DOMAIN_RESERVATION_PREIMAGE,
   DOMAIN_SIGN_PREIMAGE,
 } from "../src/registration/accountServiceClient"
+import { stripSitePath } from "../lib/sitePath"
 
 const OXIDE_ACCOUNT = "0x723d5b12Ed8E61334199BFa29d0CC2B0BCfcd921"
 const CLAIM = { signature: `0x${"ab".repeat(65)}`, nonce: "1", deadline: "1790000000" }
@@ -84,7 +85,7 @@ function stubApi(options: ApiOptions = {}): Seen {
       const url = new URL(String(input), "http://localhost:3000")
       const json = (body: unknown, status = 200) =>
         new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
-      switch (url.pathname) {
+      switch (stripSitePath(url.pathname) ?? url.pathname) {
         case "/api/auth/siwe/nonce":
           return json({ nonce: "n" })
         case "/api/auth/siwe/verify":

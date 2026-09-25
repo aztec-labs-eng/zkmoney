@@ -69,7 +69,7 @@ describe("postRewardAction", () => {
     vi.stubGlobal("fetch", fetchMock)
 
     await expect(postRewardAction("share-tag-on-x")).resolves.toBeUndefined()
-    expect(fetchMock).toHaveBeenCalledWith("/api/actions/share-tag-on-x", { method: "POST" })
+    expect(fetchMock).toHaveBeenCalledWith("/launch/api/actions/share-tag-on-x", { method: "POST" })
   })
 
   it("rejects a failed response so the mutation does not invalidate admission", async () => {

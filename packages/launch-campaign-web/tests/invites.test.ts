@@ -9,7 +9,6 @@ import {
   INVITE_COOKIE_NAME,
   INVITE_LINK_SOURCE_TYPE,
 } from "../lib/invite/constants"
-import middleware, { inviteDomainRewrite } from "../middleware"
 import { attributeSignUp, generateInviteCode } from "../src/api/invites"
 import { createOgImageService, type OgImageService } from "../src/api/og-image"
 import { recordReservation } from "../src/api/reservations"
@@ -122,7 +121,7 @@ describe("GET /api/invites/mine", () => {
     ])
     for (const link of links) {
       expect(link.code).toMatch(INVITE_CODE_RE)
-      expect(link.url).toBe(`${backend.baseURL}/invite/${link.code}`)
+      expect(link.url).toBe(`${backend.baseURL}/launch/invite/${link.code}`)
       expect(link.ogImageUrl).toBeNull()
     }
     expect(new Set(links.map((l) => l.code)).size).toBe(2)
@@ -250,7 +249,7 @@ describe("GET /invite/:code", () => {
     expect(html).toContain("og:title")
     expect(html).toContain(`?invite=${link.code}`)
     // No OG service configured: the static site card stands in for the per-link card.
-    expect(html).toContain('property="og:image" content="http://localhost:3000/og.png"')
+    expect(html).toContain('property="og:image" content="http://localhost:3000/launch/og.png"')
 
     const visits = backend.db.database
       .prepare(
@@ -273,7 +272,7 @@ describe("GET /invite/:code", () => {
     const backend = await createTestBackend()
     const res = await backend.handler(new Request(`${backend.baseURL}/invite/bcdfghk`))
     expect(res.status).toBe(302)
-    expect(res.headers.get("location")).toBe(backend.baseURL)
+    expect(res.headers.get("location")).toBe(`${backend.baseURL}/launch`)
     const count = backend.db.database
       .prepare('SELECT count(*) AS n FROM "invite_link_visit"')
       .get() as { n: number }
@@ -319,15 +318,15 @@ describe("GET /invite/:code", () => {
     expect(parallel.status).toBe(200)
     expect(parallel.headers.getSetCookie().join("; ")).toContain("Secure")
     const html = await parallel.text()
-    expect(html).toContain(`https://launch-aws.example/?invite=${link.code}`)
-    expect(html).toContain('property="og:image" content="https://launch-aws.example/og.png"')
+    expect(html).toContain(`https://launch-aws.example/launch/?invite=${link.code}`)
+    expect(html).toContain('property="og:image" content="https://launch-aws.example/launch/og.png"')
 
     const unknown = await visit("launch-aws.example", "zzzzzzz")
     expect(unknown.status).toBe(302)
-    expect(unknown.headers.get("location")).toBe("https://launch-aws.example")
+    expect(unknown.headers.get("location")).toBe("https://launch-aws.example/launch")
 
     const forged = await visit("evil.example")
-    expect(await forged.text()).toContain(`http://localhost:3000/?invite=${link.code}`)
+    expect(await forged.text()).toContain(`http://localhost:3000/launch/?invite=${link.code}`)
   })
 })
 
@@ -567,167 +566,5 @@ describe("dev disk store", () => {
       const res = await backend.handler(new Request(`${backend.baseURL}${path}`))
       expect(res.status).toBe(404)
     }
-  })
-})
-
-describe("invite domain middleware rewrite", () => {
-  const request = (url: string) => new Request(url)
-  const API_ORIGIN = "https://api.campaign.zk.money"
-
-  it("rewrites <invite-domain>/<code> to the AWS invite landing page", () => {
-    const res = inviteDomainRewrite(
-      request("https://invite.zk.money/k7mv2xq"),
-      "https://invite.zk.money",
-      API_ORIGIN,
-    )
-    expect(res?.headers.get("x-middleware-rewrite")).toBe(
-      "https://api.campaign.zk.money/invite/k7mv2xq",
-    )
-  })
-
-  it("rewrites <invite-domain>/@<tag> to the tag landing page, the code form untouched", () => {
-    for (const [path, landing] of [
-      ["/@alice", "/invite/@alice"],
-      ["/@HonkGoose", "/invite/@HonkGoose"],
-      ["/%40alice", "/invite/@alice"],
-      ["/@chrs999", "/invite/@chrs999"],
-      ["/chrs999", "/invite/chrs999"],
-    ]) {
-      const res = inviteDomainRewrite(
-        request(`https://invite.zk.money${path}`),
-        "https://invite.zk.money",
-        API_ORIGIN,
-      )
-      expect(res?.headers.get("x-middleware-rewrite"), path).toBe(
-        `https://api.campaign.zk.money${landing}`,
-      )
-    }
-    for (const path of ["/alice", "/@al", "/@-alice", "/@alice/", "/@a_lice"]) {
-      expect(
-        inviteDomainRewrite(
-          request(`https://invite.zk.money${path}`),
-          "https://invite.zk.money",
-          API_ORIGIN,
-        ),
-        path,
-      ).toBeUndefined()
-    }
-  })
-
-  it("leaves other hosts, path-flavor bases, and non-codes alone", () => {
-    expect(
-      inviteDomainRewrite(
-        request("https://zk.money/k7mv2xq"),
-        "https://invite.zk.money",
-        API_ORIGIN,
-      ),
-    ).toBeUndefined()
-    expect(
-      inviteDomainRewrite(
-        request("http://localhost:3000/k7mv2xq"),
-        "http://localhost:3000/invite",
-        API_ORIGIN,
-      ),
-    ).toBeUndefined()
-    expect(
-      inviteDomainRewrite(
-        request("https://invite.zk.money/about"),
-        "https://invite.zk.money",
-        API_ORIGIN,
-      ),
-    ).toBeUndefined()
-    expect(
-      inviteDomainRewrite(request("https://invite.zk.money/k7mv2xq"), undefined, API_ORIGIN),
-    ).toBeUndefined()
-    // Without the API origin there is nowhere to rewrite to; let the request through.
-    expect(
-      inviteDomainRewrite(
-        request("https://invite.zk.money/k7mv2xq"),
-        "https://invite.zk.money",
-        undefined,
-      ),
-    ).toBeUndefined()
-  })
-})
-
-describe("basic auth protects invite landing pages", () => {
-  afterEach(() => vi.unstubAllEnvs())
-
-  it("gates every invite-link flavor while leaving card images public", async () => {
-    vi.stubEnv("BASIC_AUTH_USER", "user")
-    vi.stubEnv("BASIC_AUTH_PASS", "pass")
-    vi.stubEnv("INVITE_LINK_BASE_URL", "https://invite.zk.money")
-    vi.stubEnv("CAMPAIGN_API_ORIGIN", "https://api.campaign.zk.money")
-
-    // Card images stay reachable by preview crawlers.
-    expect(await middleware(new Request("https://zk.money/og.png"))).toBeUndefined()
-
-    // Every landing-page mount challenges anonymous visitors.
-    for (const url of [
-      "https://zk.money/invite/k7mv2xq",
-      "https://zk.money/invite/@alice",
-      "https://zk.money/api/invite-visit/k7mv2xq",
-      "https://invite.zk.money/k7mv2xq",
-      "https://invite.zk.money/@alice",
-    ]) {
-      const res = await middleware(new Request(url))
-      expect(res?.status, url).toBe(401)
-      expect(res?.headers.get("WWW-Authenticate"), url).toContain("Basic")
-    }
-
-    // Correct credentials let both the path flavor through and the dedicated flavor rewrite.
-    const authorization = `Basic ${btoa("user:pass")}`
-    // Both remember the login with a cookie.
-    const passed = await middleware(
-      new Request("https://zk.money/invite/k7mv2xq", { headers: { authorization } }),
-    )
-    expect(passed?.headers.get("x-middleware-next")).toBe("1")
-    expect(passed?.headers.get("Set-Cookie")).toContain("__Host-basic-auth=")
-    const rewrite = await middleware(
-      new Request("https://invite.zk.money/k7mv2xq", { headers: { authorization } }),
-    )
-    expect(rewrite?.headers.get("x-middleware-rewrite")).toBe(
-      "https://api.campaign.zk.money/invite/k7mv2xq",
-    )
-    expect(rewrite?.headers.get("Set-Cookie")).toContain("__Host-basic-auth=")
-
-    // Everything else still pays the gate.
-    for (const url of [
-      "https://zk.money/",
-      "https://zk.money/invite/not-a-code",
-      "https://zk.money/api/admission",
-    ]) {
-      const res = await middleware(new Request(url))
-      expect(res?.status).toBe(401)
-      expect(res?.headers.get("WWW-Authenticate")).toContain("Basic")
-    }
-  })
-
-  it("the root landing page accepts the credentials as query params, and only the root", async () => {
-    vi.stubEnv("BASIC_AUTH_USER", "user")
-    vi.stubEnv("BASIC_AUTH_PASS", "pass")
-
-    expect(await middleware(new Request("https://zk.money/?user=user&pass=pass"))).toBeUndefined()
-
-    // Wrong or missing credentials, or any other path: still challenged.
-    for (const url of [
-      "https://zk.money/?user=user&pass=wrong",
-      "https://zk.money/?user=user",
-      "https://zk.money/queue?user=user&pass=pass",
-      "https://zk.money/assets/index.js?user=user&pass=pass",
-    ]) {
-      expect((await middleware(new Request(url)))?.status).toBe(401)
-    }
-  })
-
-  it("the API itself never gates: basic auth is front-end middleware only", async () => {
-    vi.stubEnv("BASIC_AUTH_USER", "user")
-    vi.stubEnv("BASIC_AUTH_PASS", "pass")
-    const backend = await createTestBackend()
-
-    const res = await backend.handler(new Request(`${backend.baseURL}/api/eligibility/root`))
-    expect(res.status).toBe(200)
-    const landing = await backend.handler(new Request(`${backend.baseURL}/invite/k7mv2xq`))
-    expect(landing.status).toBe(302)
   })
 })

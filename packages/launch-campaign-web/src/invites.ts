@@ -12,6 +12,7 @@ import {
   type InviteLinkSourceType,
 } from "../lib/invite/constants"
 import { DEV_TOOLS_ENABLED, referralLink, type WaitlistUser } from "./mocks"
+import { CAMPAIGN_BASE_PATH, sitePath } from "../lib/sitePath"
 
 export interface InviteLinkInfo {
   sourceType: InviteLinkSourceType
@@ -39,7 +40,9 @@ export function prefetchInviteLinks(): Promise<InviteLinkInfo[] | null> {
   const asked = generation
   pending = (async () => {
     try {
-      const res = await fetch("/api/invites/mine", { headers: { accept: "application/json" } })
+      const res = await fetch(sitePath("/api/invites/mine"), {
+        headers: { accept: "application/json" },
+      })
       if (!res.ok) return null
       const { links } = (await res.json()) as { links: InviteLinkInfo[] }
       if (asked !== generation) return null
@@ -106,24 +109,12 @@ export function displayInviteUrl(url: string): string {
   return url.replace(/^https?:\/\//, "")
 }
 
-/** The public form of an invite link: the invite host with `@{tag}` as the path instead of the
- * code. The server resolves the tag back to the owner's general-invite link, so attribution still
- * rides the coded cookie; the prefix keeps a tag that spells a code from resolving as one. A link
- * served under the campaign host (launch.staging.zk.money/invite/…) is rewritten to its public
- * invite domain (invite.staging.zk.money/@{tag}); any other host — the dedicated invite domain, or
- * localhost's /invite path — keeps its base and swaps only the code. */
+/** The public form of an invite link: the link's base (the dedicated invite domain, or the
+ * campaign's /invite path locally) with `@{tag}` as the last segment instead of the code. The
+ * server resolves the tag back to the owner's general-invite link, so attribution still rides the
+ * coded cookie; the prefix keeps a tag that spells a code from resolving as one. */
 export function tagInviteUrl(linkUrl: string, handle: string): string {
-  const segment = `${INVITE_TAG_PATH_PREFIX}${encodeURIComponent(handle)}`
-  const tagged = linkUrl.replace(/[^/]+$/, segment)
-  try {
-    const url = new URL(tagged)
-    if (url.hostname.startsWith("launch.")) {
-      return `https://${url.hostname.replace(/^launch\./, "invite.")}/${segment}`
-    }
-  } catch {
-    // Not absolute; the swapped-code form is all there is.
-  }
-  return tagged
+  return linkUrl.replace(/[^/]+$/, `${INVITE_TAG_PATH_PREFIX}${encodeURIComponent(handle)}`)
 }
 
 /**
@@ -145,7 +136,7 @@ export function captureInviteParam(): void {
   if (!code) return
   inviteArrivalSeen = true
   if (INVITE_CODE_RE.test(code)) {
-    document.cookie = `${INVITE_COOKIE_NAME}=${code}; path=/; max-age=${INVITE_COOKIE_MAX_AGE_SECONDS}; samesite=lax`
+    document.cookie = `${INVITE_COOKIE_NAME}=${code}; path=${CAMPAIGN_BASE_PATH}; max-age=${INVITE_COOKIE_MAX_AGE_SECONDS}; samesite=lax`
   }
   url.searchParams.delete("invite")
   window.history.replaceState(null, "", url)

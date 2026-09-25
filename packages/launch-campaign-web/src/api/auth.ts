@@ -4,6 +4,7 @@ import { setSessionCookie } from "better-auth/cookies"
 import { customSession } from "better-auth/plugins"
 import { siwe } from "better-auth/plugins/siwe"
 import { recoverMessageAddress } from "viem"
+import { CAMPAIGN_BASE_PATH, siteUrl } from "../../lib/sitePath"
 import { CAMPAIGN_SIWE_CHAIN_ID } from "../registration/siweMessage"
 import { resolveCamp } from "./campaignStatus"
 import type { CryptoAdapter } from "./crypto"
@@ -25,6 +26,7 @@ import { WALLET_SESSION_MAX_SKEW_SECONDS } from "../../lib/walletSession"
 
 export interface AuthConfig {
   db: Db
+  /** The origin the campaign is served on; the SIWE domain is its host. */
   baseURL: string
   /** Extra origins accepted beyond baseURL (wildcards ok; Vercel preview URLs), or a per-request
    * resolver (better-auth also calls it once at init with no request). */
@@ -219,13 +221,15 @@ export function createWalletSessionPlugin(db: Db) {
 
 // Sessions are better-auth defaults: opaque tokens stored in the session table, sent as an
 // HTTP-only cookie (Secure on https baseURLs); no cookie cache, so sign-out revokes server-side
-// immediately.
+// immediately. The cookie is scoped to the campaign's path: the wallet shares the origin and never
+// reads it, and a wallet request must not carry it.
 export function createAuth(config: AuthConfig) {
   return betterAuth({
     baseURL: config.baseURL,
     basePath: "/api/auth",
     trustedOrigins: config.trustedOrigins,
     secret: config.secret,
+    advanced: { defaultCookieAttributes: { path: CAMPAIGN_BASE_PATH } },
     database: config.db.kind === "postgres" ? config.db.pool : config.db.database,
     ...authSchemaOptions,
     plugins: [
@@ -329,10 +333,10 @@ export function createAuth(config: AuthConfig) {
 
 /** Per-request wiring for the invite/OG endpoints, injected by createApiApp. */
 export interface CampaignContext {
-  /** Where the invite landing page sends humans (the main site). */
+  /** Where the invite landing page sends humans: the campaign's URL, origin plus path. */
   siteUrl: string
-  /** Other origins the site is served from (a parallel host). A visit arriving through one of them,
-   * per the edge's x-forwarded-host, stays there instead of going to siteUrl. */
+  /** Other origins the campaign is served from (a parallel host). A visit arriving through one of
+   * them, per the edge's x-forwarded-host, stays there instead of going to siteUrl. */
   siteOrigins: string[]
   inviteBaseUrl: string
   inviteCookieDomain: string | undefined
@@ -410,7 +414,7 @@ export async function createServerContext(deps: ServerContextDeps): Promise<Serv
     onUserCreated: (user, headers) => handleSignUp(db, og, background, user, headers),
   })
   const campaign: CampaignContext = {
-    siteUrl: env.baseURL,
+    siteUrl: siteUrl(env.baseURL),
     // Exact origins only: the wildcard preview patterns are Better Auth's concern, not somewhere to
     // send a visitor.
     siteOrigins: env.trustedOrigins.filter((origin) => !origin.includes("*")),

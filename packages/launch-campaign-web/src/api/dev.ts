@@ -3,8 +3,12 @@
 // SQLite (auto-migrated), AES-256-GCM crypto derived from BETTER_AUTH_SECRET, in-process
 // background tasks. The context builds lazily on the first API request, so `vite` still boots
 // with an unfilled .env; API calls then fail with the env validation error instead.
+//
+// Requests arrive under the campaign's path prefix, as they do at the deployed edge; the prefix is
+// stripped here, so the app serves `/api/*` and `/invite/*` in both places.
 
 import { Hono } from "hono"
+import { CAMPAIGN_BASE_PATH, stripSitePath } from "../../lib/sitePath"
 import { createApiApp } from "./app"
 import { createServerContext } from "./auth"
 import { createLocalCrypto } from "./crypto"
@@ -26,9 +30,11 @@ function getApp(): Promise<Hono> {
 }
 
 const dev = new Hono()
-dev.all("*", async (c) => {
+dev.all(`${CAMPAIGN_BASE_PATH}/*`, async (c) => {
   const app = await getApp()
-  return app.fetch(c.req.raw, c.env)
+  const url = new URL(c.req.url)
+  url.pathname = stripSitePath(url.pathname) ?? url.pathname
+  return app.fetch(new Request(url, c.req.raw), c.env)
 })
 
 export default dev

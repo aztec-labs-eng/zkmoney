@@ -7,6 +7,7 @@ import {
   type FakeCeremonyOptions,
   FakePasskeyCeremony,
 } from "../../passkey-web/test/support/fakePasskeyCeremony"
+import { stripSitePath } from "../lib/sitePath"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -40,7 +41,7 @@ function stubFetch(available = { value: "available" }): Ping[] {
           status,
           headers: { "content-type": "application/json" },
         })
-      switch (url.pathname) {
+      switch (stripSitePath(url.pathname) ?? url.pathname) {
         case "/svc/usage/events": {
           const raw = String(init?.body)
           pings.push({ ...JSON.parse(raw), raw })

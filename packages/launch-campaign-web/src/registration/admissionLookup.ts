@@ -5,6 +5,7 @@
  */
 
 import { admissionVerifyPreimage } from "../../lib/admissionPreimage"
+import { sitePath } from "../../lib/sitePath"
 
 export type AdmissionVerdict = "known" | "unknown"
 
@@ -38,7 +39,7 @@ export async function lookupAdmission(
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
-    const res = await fetch("/api/admission/verify", {
+    const res = await fetch(sitePath("/api/admission/verify"), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ address: signer.address, timestamp, signature }),

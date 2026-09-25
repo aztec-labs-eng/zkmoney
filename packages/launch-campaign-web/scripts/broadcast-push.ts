@@ -16,6 +16,7 @@ import {
   resolveUsers,
 } from "../src/api/push"
 import { dispatchNotifications } from "../src/api/push-dispatch"
+import { sitePath } from "../lib/sitePath"
 
 for (const file of [".env", ".env.local"]) {
   try {
@@ -35,7 +36,7 @@ const { values } = parseArgs({
     handles: { type: "string" },
     title: { type: "string" },
     body: { type: "string", default: "" },
-    url: { type: "string", default: "/" },
+    url: { type: "string", default: sitePath("/") },
   },
 })
 

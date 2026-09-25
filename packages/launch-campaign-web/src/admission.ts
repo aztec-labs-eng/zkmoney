@@ -1,4 +1,5 @@
 import type { AdmissionPoll } from "../lib/rewards/constants"
+import { sitePath } from "../lib/sitePath"
 
 const MIN_REFRESH_MS = 5 * 60_000
 const REFRESH_JITTER_MS = 5 * 60_000
@@ -10,7 +11,7 @@ export const nextAdmissionRefreshMs = (random = Math.random) =>
 
 export async function fetchAdmission(signal?: AbortSignal): Promise<AdmissionPoll | null> {
   try {
-    const res = await fetch("/api/admission", {
+    const res = await fetch(sitePath("/api/admission"), {
       cache: "no-store",
       headers: { accept: "application/json" },
       signal,

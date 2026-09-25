@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { devKnobs, resetAllPersistence, type DevKnobs } from "../mocks"
 import { useApp } from "../state/app"
+import { sitePath } from "../../lib/sitePath"
 
 /**
  * Dev-only controls so every UI state is reachable without editing code (ULT-560 requirement).
@@ -19,7 +20,7 @@ export function DevPanel() {
   const setWaitlist = async (granted: boolean) => {
     setWaitlistResult("")
     try {
-      const res = await fetch("/api/dev/admission", {
+      const res = await fetch(sitePath("/api/dev/admission"), {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ granted }),
@@ -36,7 +37,7 @@ export function DevPanel() {
 
   const signOut = async () => {
     try {
-      const res = await fetch("/api/auth/sign-out", {
+      const res = await fetch(sitePath("/api/auth/sign-out"), {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: "{}",
@@ -47,7 +48,7 @@ export function DevPanel() {
       }
       // Reload clean: the boot session check finds no session, clears the
       // joined flag, and lands on the landing page.
-      window.location.replace("/")
+      window.location.replace(sitePath("/"))
     } catch {
       setSignOutResult("failed (backend unreachable)")
     }

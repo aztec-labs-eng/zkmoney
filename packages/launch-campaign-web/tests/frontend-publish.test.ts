@@ -9,7 +9,7 @@ import {
   cacheControl,
   contentType,
   planPublish,
-  previewKeyPrefix,
+  publishKeyPrefix,
 } from "../scripts/lib/frontend-publish"
 
 describe("github environment names", () => {
@@ -39,19 +39,20 @@ describe("frontend publish plan", () => {
     expect(cacheControl("eligibility/0xabc.bin")).toBe("public, max-age=31536000, immutable")
   })
 
-  it("maps only staging PR handles into the preview prefix", () => {
-    expect(previewKeyPrefix(undefined, "staging")).toBe("")
-    expect(previewKeyPrefix("pr-1482", "staging")).toBe("previews/pr-1482/")
-    expect(() => previewKeyPrefix("pr-1482", "prod")).toThrow(/staging-only/)
-    expect(() => previewKeyPrefix("../../root", "staging")).toThrow(/pr-<number>/)
+  it("lands in the campaign subtree of the wallet, canonical or a staging preview", () => {
+    expect(publishKeyPrefix(undefined, "staging")).toBe("launch/")
+    expect(publishKeyPrefix(undefined, "prod")).toBe("launch/")
+    expect(publishKeyPrefix("wallet-pr-1482", "staging")).toBe("previews/wallet-pr-1482/launch/")
+    expect(() => publishKeyPrefix("wallet-pr-1482", "prod")).toThrow(/staging-only/)
+    expect(() => publishKeyPrefix("../../root", "staging")).toThrow(/wallet-pr-<number>/)
+    expect(() => publishKeyPrefix("pr-1482", "staging")).toThrow(/wallet-pr-<number>/)
   })
 
-  it("maps prod-backed previews — prod bundles, launch-pr handles — into the campaign subtree", () => {
-    expect(previewKeyPrefix("launch-pr-1482", "prod", true)).toBe("campaign/previews/launch-pr-1482/")
-    expect(() => previewKeyPrefix("launch-pr-1482", "staging", true)).toThrow(/publish them as prod/)
-    expect(() => previewKeyPrefix("pr-1482", "prod", true)).toThrow(/launch-pr-<number>/)
-    expect(() => previewKeyPrefix("launch-pr-1482", "staging")).toThrow(/pr-<number>/)
-    expect(() => previewKeyPrefix(undefined, "prod", true)).toThrow(/needs a preview handle/)
+  it("maps prod-backed previews (prod bundles) into the prod-preview wallet's subtree", () => {
+    expect(publishKeyPrefix("wallet-pr-1482", "prod", true)).toBe("previews/wallet-pr-1482/launch/")
+    expect(() => publishKeyPrefix("wallet-pr-1482", "staging", true)).toThrow(/publish them as prod/)
+    expect(() => publishKeyPrefix("launch-pr-1482", "prod", true)).toThrow(/wallet-pr-<number>/)
+    expect(() => publishKeyPrefix(undefined, "prod", true)).toThrow(/needs a preview handle/)
   })
 
   it("uploads assets, then the root, then index.html alone, and invalidates only the root", () => {
@@ -61,7 +62,13 @@ describe("frontend publish plan", () => {
       ["og.png", "push-sw.js"],
       ["index.html"],
     ])
-    expect(plan.invalidations).toEqual(["/", "/index.html", "/og.png", "/push-sw.js"])
+    expect(plan.invalidations).toEqual([
+      "/launch",
+      "/launch/",
+      "/launch/index.html",
+      "/launch/og.png",
+      "/launch/push-sw.js",
+    ])
   })
 
   it("refuses a bundle without index.html", () => {
@@ -69,13 +76,13 @@ describe("frontend publish plan", () => {
   })
 
   it("refuses an index.html built for another origin", () => {
-    const local = '<meta property="og:url" content="http://localhost:3000/" />'
-    const staging = '<meta property="og:url" content="https://launch.staging.zk.money/" />'
-    expect(() => assertBuiltFor(local, "https://launch.staging.zk.money", "staging")).toThrow(
+    const local = '<meta property="og:url" content="http://localhost:3000/launch/" />'
+    const staging = '<meta property="og:url" content="https://wallet.staging.zk.money/launch/" />'
+    expect(() => assertBuiltFor(local, "https://wallet.staging.zk.money", "staging")).toThrow(
       /build:frontend staging/,
     )
     expect(() =>
-      assertBuiltFor(staging, "https://launch.staging.zk.money/", "staging"),
+      assertBuiltFor(staging, "https://wallet.staging.zk.money/", "staging"),
     ).not.toThrow()
     expect(() => assertBuiltFor(local, undefined, "staging")).not.toThrow()
   })
@@ -118,10 +125,9 @@ describe("frontend metrics targeting", () => {
   )
 
   it.each([
-    { tier: "dev", previewArgs: [] },
     { tier: "staging", previewArgs: [] },
     { tier: "prod", previewArgs: [] },
-    { tier: "staging", previewArgs: ["--preview", "pr-1472"] },
+    { tier: "staging", previewArgs: ["--preview", "wallet-pr-1472"] },
   ])(
     "refuses a wrong-environment $tier artifact with $previewArgs before AWS access even with the origin check skipped",
     ({ tier, previewArgs }) => {

@@ -88,7 +88,7 @@ function stubKnownAdmission(knownAddress: string): void {
           status,
           headers: { "content-type": "application/json" },
         })
-      if (url.pathname === "/api/admission/verify") {
+      if (url.pathname === "/launch/api/admission/verify") {
         const { address } = JSON.parse(String(init?.body)) as { address: string }
         return address.toLowerCase() === knownAddress.toLowerCase()
           ? json({ status: "queued", queuePosition: 1 }, 200)

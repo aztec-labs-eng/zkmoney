@@ -10,6 +10,7 @@
 import { randomUUID } from "node:crypto"
 import { dbAll, dbGet, dbRun, placeholders, type Db } from "./db"
 import { debugLog } from "./log"
+import { sitePath } from "../../lib/sitePath"
 
 export const PUSH_TTL_SECONDS = 3600
 
@@ -258,7 +259,7 @@ export async function deliverNotification(
     id: row.id,
     title: row.title,
     body: row.body ?? "",
-    url: row.url ?? "/",
+    url: row.url ?? sitePath("/"),
     tag: `zkmoney-${row.id}`,
   })
   try {

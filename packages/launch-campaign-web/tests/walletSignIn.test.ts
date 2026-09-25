@@ -95,7 +95,7 @@ describe("completing the sign-in", () => {
     const proof = proofFor(state)
     expect(await completeWalletSignIn(proof)).toBe("signed-in")
     expect(fetchMock).toHaveBeenCalledWith(
-      "/api/auth/wallet-session",
+      "/launch/api/auth/wallet-session",
       expect.objectContaining({ method: "POST", body: JSON.stringify(proof) }),
     )
     expect(hasCurrentCampaignSession()).toBe(true)

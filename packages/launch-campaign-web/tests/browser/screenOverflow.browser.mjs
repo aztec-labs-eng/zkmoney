@@ -37,7 +37,7 @@ after(async () => {
 })
 
 // Dev screen jumps render the placeholder identity with no session; the API answers here are
-// canned, and every other origin (metrics, the wallet bridge frame) gets an empty reply.
+// canned, and every other origin (metrics) gets an empty reply.
 async function isolate(context, report) {
   context.on("page", (page) => {
     page.on("pageerror", (error) => report.pageErrors.push(error.message))
@@ -51,8 +51,8 @@ async function isolate(context, report) {
       report.externalRequests.push(url.href)
       return route.fulfill({ status: 204 })
     }
-    if (url.pathname === "/api/admission") return route.fulfill({ json: { status: "queued", queuePosition: 1234 } })
-    if (url.pathname.startsWith("/api/")) {
+    if (url.pathname === "/launch/api/admission") return route.fulfill({ json: { status: "queued", queuePosition: 1234 } })
+    if (url.pathname.startsWith("/launch/api/")) {
       report.apiRequests.push(url.href)
       return route.fulfill({ status: 204 })
     }
@@ -62,14 +62,14 @@ async function isolate(context, report) {
 
 const screens = [
   {
-    name: "waitlist", path: "/?screen=queue", ready: ".lcw-waitlist__content", first: ".lcw-waitlist__position",
+    name: "waitlist", path: "/launch/?screen=queue", ready: ".lcw-waitlist__content", first: ".lcw-waitlist__position",
     targets: [
       { name: "invite", find: (page) => page.getByRole("button", { name: "Share on X", exact: true }) },
       { name: "instant-access", find: (page) => page.locator(".lcw-waitlist__instant") },
     ],
   },
   {
-    name: "landing", path: "/?screen=landing", ready: ".lcw-landing__content", first: ".lcw-landing__text",
+    name: "landing", path: "/launch/?screen=landing", ready: ".lcw-landing__content", first: ".lcw-landing__text",
     targets: [
       { name: "reserve", find: (page) => page.getByRole("button", { name: "Reserve your tag" }) },
       { name: "terms", find: (page) => page.getByRole("link", { name: "TERMS AND CONDITIONS" }) },

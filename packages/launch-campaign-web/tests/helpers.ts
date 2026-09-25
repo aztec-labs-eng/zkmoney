@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http"
 import { DatabaseSync } from "node:sqlite"
 import { namehash, type Hex } from "viem"
 import { privateKeyToAccount, generatePrivateKey } from "viem/accounts"
+import { siteUrl } from "../lib/sitePath"
 import { CAMPAIGN_SIWE_CHAIN_ID, buildSiweMessage } from "../src/registration/siweMessage"
 import { createApiApp } from "../src/api/app"
 import { createAuth, type CampaignContext } from "../src/api/auth"
@@ -48,8 +49,8 @@ export async function createTestBackend(
     onUserCreated: (user, headers) => handleSignUp(db, og, background, user, headers),
   })
   const campaign: Partial<CampaignContext> = {
-    siteUrl: baseURL,
-    inviteBaseUrl: `${baseURL}/invite`,
+    siteUrl: siteUrl(baseURL),
+    inviteBaseUrl: `${siteUrl(baseURL)}/invite`,
     og,
     background,
     ...options.campaign,

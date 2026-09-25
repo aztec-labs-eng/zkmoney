@@ -1,7 +1,8 @@
-// Pure planning for the front-end publish (scripts/publish-frontend.ts): each file's headers and the
-// order the bundle goes up in, so an index.html that reaches a viewer never names an asset that is
-// not there yet.
+// Pure planning for the front-end publish (scripts/publish-frontend.ts): where the bundle lands in
+// the wallet's bucket, each file's headers and the order it goes up in, so an index.html that
+// reaches a viewer never names an asset that is not there yet.
 import { extname } from "node:path"
+import { CAMPAIGN_BASE_PATH, siteUrl } from "../../lib/sitePath"
 
 const CONTENT_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -45,24 +46,25 @@ export function cacheControl(key: string): string {
   return "no-cache, must-revalidate"
 }
 
-/** Deterministic per-PR prefix: staging previews (pr-<n>) in the front-end bucket, prod-backed ones
- * (launch-pr-<n>, a prod bundle) under campaign/ in the prod-preview bucket. The handle is the host's
- * left-most label, so anything else would let CI write or report an arbitrary location. */
-export function previewKeyPrefix(handle: string | undefined, env: string, prodBacked = false): string {
+/** The bucket prefix the bundle lands under, always inside the wallet's own location: the campaign
+ * subtree of the canonical wallet (`launch/`), or of a wallet preview (`previews/wallet-pr-<n>/`,
+ * in the staging bucket for staging previews and the prod-preview bucket for prod-backed ones).
+ * The handle is the preview host's left-most label, so anything else would let CI write or report
+ * an arbitrary location. */
+export function publishKeyPrefix(handle: string | undefined, env: string, prodBacked = false): string {
+  const subtree = `${CAMPAIGN_BASE_PATH.slice(1)}/`
   if (!handle) {
     if (prodBacked) throw new Error("--prod-backed needs a preview handle")
-    return ""
+    return subtree
   }
-  if (prodBacked) {
-    if (env !== "prod") throw new Error("prod-backed previews are prod bundles: publish them as prod")
-    if (!/^launch-pr-\d+$/.test(handle)) {
-      throw new Error(`preview handle '${handle}' must match launch-pr-<number>`)
-    }
-    return `campaign/previews/${handle}/`
+  if (prodBacked && env !== "prod") {
+    throw new Error("prod-backed previews are prod bundles: publish them as prod")
   }
-  if (env !== "staging") throw new Error("front-end previews are staging-only")
-  if (!/^pr-\d+$/.test(handle)) throw new Error(`preview handle '${handle}' must match pr-<number>`)
-  return `previews/${handle}/`
+  if (!prodBacked && env !== "staging") throw new Error("front-end previews are staging-only")
+  if (!/^wallet-pr-\d+$/.test(handle)) {
+    throw new Error(`preview handle '${handle}' must match wallet-pr-<number>`)
+  }
+  return `previews/${handle}/${subtree}`
 }
 
 /**
@@ -76,9 +78,9 @@ export function assertBuiltFor(
   env: string,
 ): void {
   if (!siteOrigin) return
-  if (!indexHtml.includes(`content="${siteOrigin.replace(/\/$/, "")}/"`)) {
+  if (!indexHtml.includes(`content="${siteUrl(siteOrigin)}/"`)) {
     throw new Error(
-      `index.html was not built for ${env} (og:url is not ${siteOrigin}); build with the ` +
+      `index.html was not built for ${env} (og:url is not ${siteUrl(siteOrigin)}); build with the ` +
         `environment's variables exported: pnpm build:frontend ${env}`,
     )
   }
@@ -94,7 +96,8 @@ export interface PublishPlan {
 /**
  * Hashed assets first, then the rest of the root, then index.html alone. Nothing is ever deleted:
  * older hashes keep serving viewers on a cached index and make restoring a previous index.html a
- * safe rollback. Invalidation covers only what can be stale, the unhashed root.
+ * safe rollback. Invalidation covers only what can be stale, the unhashed root, at the paths the
+ * wallet's distribution serves the campaign on.
  */
 export function planPublish(keys: string[]): PublishPlan {
   const index = keys.filter((key) => key === "index.html")
@@ -103,6 +106,11 @@ export function planPublish(keys: string[]): PublishPlan {
   const root = keys.filter((key) => !key.startsWith("assets/") && key !== "index.html").sort()
   return {
     phases: [assets, root, index],
-    invalidations: ["/", "/index.html", ...root.map((key) => `/${key}`)],
+    invalidations: [
+      CAMPAIGN_BASE_PATH,
+      `${CAMPAIGN_BASE_PATH}/`,
+      `${CAMPAIGN_BASE_PATH}/index.html`,
+      ...root.map((key) => `${CAMPAIGN_BASE_PATH}/${key}`),
+    ],
   }
 }

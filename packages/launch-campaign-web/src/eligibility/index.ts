@@ -16,6 +16,7 @@ import type { ProofResult } from "../../lib/eligibility/prover"
 import { ELIGIBILITY_ROOT_HEX } from "../../lib/eligibility/anchor"
 import { treeArtifactPath, unpackFields } from "../../lib/eligibility/wire"
 import { DEV_TOOLS_ENABLED, devKnobs, type RoleId, type SignOutcome } from "../mocks"
+import { sitePath } from "../../lib/sitePath"
 
 // The campaign verifies one role; the token-sale category exists server-side but has no surface.
 export const ROLE_CATEGORY: Record<RoleId, EligibleAddressCategoryId> = {
@@ -59,7 +60,7 @@ async function loadLayers(root: string, leaves: Uint8Array): Promise<bigint[][] 
 
 /** The server's current trust-anchor root, bypassing every cache. */
 async function fetchCurrentRoot(): Promise<string> {
-  const res = await fetch("/api/eligibility/root", {
+  const res = await fetch(sitePath("/api/eligibility/root"), {
     cache: "no-store",
     headers: { accept: "application/json" },
   })
@@ -86,7 +87,7 @@ export function getChecker(): Promise<EligibilityChecker> {
     checkerPromise = (async () => {
       const serverRoot = await fetchCurrentRoot()
       if (BigInt(serverRoot) !== BigInt(ELIGIBILITY_ROOT_HEX)) throw rootSkew(serverRoot)
-      const res = await fetch(treeArtifactPath(ELIGIBILITY_ROOT_HEX), {
+      const res = await fetch(sitePath(treeArtifactPath(ELIGIBILITY_ROOT_HEX)), {
         headers: { accept: "application/octet-stream" },
       })
       if (!res.ok) throw new Error(`eligibility tree download failed: ${res.status}`)
@@ -166,7 +167,7 @@ export async function isNullifierClaimed(
 ): Promise<boolean> {
   try {
     const res = await fetch(
-      `/api/eligibility/claimed?category=${category}&nullifier=${nullifier}`,
+      sitePath(`/api/eligibility/claimed?category=${category}&nullifier=${nullifier}`),
       { headers: { accept: "application/json" } },
     )
     if (!res.ok) return false
@@ -204,7 +205,7 @@ export function isAddressKnownClaimed(address: string): boolean {
 
 /** Submit a generated proof; awarded=false means this (category, nullifier) was already claimed. */
 export async function submitClaim(result: ProofResult): Promise<{ awarded: boolean }> {
-  const res = await fetch("/api/eligibility/claim", {
+  const res = await fetch(sitePath("/api/eligibility/claim"), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -222,7 +223,9 @@ export async function submitClaim(result: ProofResult): Promise<{ awarded: boole
 /** Roles the signed-in user already claimed (server-side, survives devices). Throws on failure so
  * the caller can tell "no claims" (replace local state) from "couldn't ask" (keep local state). */
 export async function fetchClaimedRoles(): Promise<RoleId[]> {
-  const res = await fetch("/api/eligibility/claims", { headers: { accept: "application/json" } })
+  const res = await fetch(sitePath("/api/eligibility/claims"), {
+    headers: { accept: "application/json" },
+  })
   if (!res.ok) throw new Error(`claims fetch failed: ${res.status}`)
   const { categories } = (await res.json()) as { categories: number[] }
   return categories

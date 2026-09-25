@@ -4,6 +4,7 @@
 import { hasCurrentCampaignSession } from "./registration/campaignSession"
 import { mockUser, tagForHandle, type WaitlistUser } from "./mocks"
 import type { SessionUser } from "./registration/campaignAccount"
+import { sitePath } from "../lib/sitePath"
 
 interface SessionResponse {
   user: SessionUser
@@ -31,7 +32,7 @@ export function toWaitlistUser(user: SessionUser | null | undefined): WaitlistUs
 /** Saves the notification contact email on the signed-in user (the
  * "Add your email" modal); rejected without a session. */
 export async function saveContactEmail(email: string): Promise<void> {
-  const res = await fetch("/api/auth/update-user", {
+  const res = await fetch(sitePath("/api/auth/update-user"), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ contactEmail: email }),
@@ -46,7 +47,9 @@ export async function saveContactEmail(email: string): Promise<void> {
  */
 export async function fetchSessionUser(): Promise<WaitlistUser | null> {
   if (!hasCurrentCampaignSession()) return null
-  const res = await fetch("/api/auth/get-session", { headers: { accept: "application/json" } })
+  const res = await fetch(sitePath("/api/auth/get-session"), {
+    headers: { accept: "application/json" },
+  })
   if (!res.ok) throw new Error(`get-session failed: ${res.status}`)
   // A signed-out answer is not always `null`: an expired or unrecognized cookie comes back as a
   // session object carrying no user, and reading a handle off that takes the app down on load.

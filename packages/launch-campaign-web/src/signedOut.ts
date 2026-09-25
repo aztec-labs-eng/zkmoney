@@ -4,6 +4,7 @@
 
 import { forgetCampaignSession } from "./registration/campaignSession"
 import { clearCompletionState, resetAllPersistence, setJoined } from "./mocks"
+import { sitePath } from "../lib/sitePath"
 
 const SIGNED_OUT_PARAM = "signedout"
 
@@ -36,7 +37,7 @@ export async function completeSignOut({
   if (signal?.aborted) controller.abort()
   signal?.addEventListener("abort", () => controller.abort(), { once: true })
   try {
-    const res = await fetch("/api/auth/sign-out", {
+    const res = await fetch(sitePath("/api/auth/sign-out"), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: "{}",

@@ -16,6 +16,7 @@
 import { BOOTSTRAP_SIGNATURE_HEADER } from "@obsidion/core/constants"
 import { type Address, type Hex, isAddress, toHex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
+import { sitePath } from "../../lib/sitePath"
 
 export { BOOTSTRAP_SIGNATURE_HEADER }
 
@@ -132,7 +133,7 @@ export async function reserveName(
   const signature = await bootstrap.sign({ hash: toHex(clientDataHash) })
   const keyId = bootstrap.address.toLowerCase()
 
-  const res = await fetch("/api/registration/reserve", {
+  const res = await fetch(sitePath("/api/registration/reserve"), {
     method: "POST",
     headers: { "content-type": "application/json", [BOOTSTRAP_SIGNATURE_HEADER]: signature },
     body: JSON.stringify({ keyId, nameHash, userAddress, handle }),
@@ -158,7 +159,7 @@ export async function recoverReservation(
   const clientDataHash = await sha256(new TextEncoder().encode(preimage))
   const signature = await bootstrap.sign({ hash: toHex(clientDataHash) })
 
-  const res = await fetch("/api/registration/reservation", {
+  const res = await fetch(sitePath("/api/registration/reservation"), {
     method: "POST",
     headers: { "content-type": "application/json", [BOOTSTRAP_SIGNATURE_HEADER]: signature },
     body: JSON.stringify({ keyId, timestamp, handle }),
@@ -178,7 +179,7 @@ function refusalFrom(res: Response, body: Record<string, unknown>): AccountServi
 }
 
 export async function fetchReservationOwner(bootstrap: Address): Promise<Address> {
-  const res = await fetch(`/api/registration/account?bootstrap=${bootstrap}`, {
+  const res = await fetch(sitePath(`/api/registration/account?bootstrap=${bootstrap}`), {
     headers: { accept: "application/json" },
   })
   const body = await res.json().catch(() => ({} as Record<string, unknown>))
@@ -205,9 +206,12 @@ export type NameAvailability = "available" | "reserved" | "blocked" | "unknown"
  */
 export async function checkNameAvailability(handle: string): Promise<NameAvailability> {
   try {
-    const res = await fetch(`/api/registration/available?handle=${encodeURIComponent(handle)}`, {
-      headers: { accept: "application/json" },
-    })
+    const res = await fetch(
+      sitePath(`/api/registration/available?handle=${encodeURIComponent(handle)}`),
+      {
+        headers: { accept: "application/json" },
+      },
+    )
     if (!res.ok) return "unknown"
     const body = (await res.json().catch(() => ({}))) as { status?: unknown }
     return body.status === "available" || body.status === "reserved" || body.status === "blocked"

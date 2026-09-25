@@ -58,6 +58,7 @@ import {
   reserveName as reserveNameOnAccountService,
   type NameClaimResponse,
 } from "./accountServiceClient"
+import { sitePath } from "../../lib/sitePath"
 
 /** Public material of the passkey this origin last used; a hand-off hint, never a create/assert
  * decision (see `IdentityEntry`). */
@@ -282,7 +283,7 @@ function requireIdentity(): CampaignIdentity {
  * reservation's signature and the session's user must belong to the same key.
  */
 async function signIn(identity: CampaignIdentity): Promise<void> {
-  const nonceRes = await fetch("/api/auth/siwe/nonce", {
+  const nonceRes = await fetch(sitePath("/api/auth/siwe/nonce"), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ walletAddress: identity.address, chainId: CAMPAIGN_SIWE_CHAIN_ID }),
@@ -299,7 +300,7 @@ async function signIn(identity: CampaignIdentity): Promise<void> {
   })
   const signature = await identity.bootstrap.signMessage({ message })
 
-  const verifyRes = await fetch("/api/auth/siwe/verify", {
+  const verifyRes = await fetch(sitePath("/api/auth/siwe/verify"), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -377,7 +378,7 @@ export async function completeReservation(handle: string): Promise<SessionUser |
   const identity = requireIdentity()
   await signIn(identity)
   const save = () =>
-    fetch("/api/auth/update-user", {
+    fetch(sitePath("/api/auth/update-user"), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ handle, bootstrapAddress: identity.address }),

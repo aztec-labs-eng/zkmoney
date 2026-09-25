@@ -5,6 +5,7 @@
 // VAPID key or a failed upload reports "unavailable" so the UI never shows a false "Enabled".
 
 import { DEV_TOOLS_ENABLED } from "./mocks"
+import { sitePath } from "../lib/sitePath"
 
 /** True when this browsing context can possibly deliver web push. False in iOS browser tabs
  * (WebKit exposes Notification/PushManager only to Home Screen web apps) and legacy browsers,
@@ -23,7 +24,9 @@ function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
 
 async function fetchVapidPublicKey(): Promise<string | null> {
   try {
-    const res = await fetch("/api/push/public-key", { headers: { accept: "application/json" } })
+    const res = await fetch(sitePath("/api/push/public-key"), {
+      headers: { accept: "application/json" },
+    })
     if (!res.ok) return null
     const { publicKey } = (await res.json()) as { publicKey?: string }
     return publicKey || null
@@ -68,13 +71,14 @@ export async function enableWebPush(): Promise<PushEnableResult> {
   }
 
   try {
-    const registration = await navigator.serviceWorker.register("/push-sw.js")
+    // Under the campaign's path, so the worker's scope is the campaign and never the wallet.
+    const registration = await navigator.serviceWorker.register(sitePath("/push-sw.js"))
     await navigator.serviceWorker.ready
     const subscription = await registration.pushManager.subscribe({
       userVisibleOnly: true,
       applicationServerKey: urlBase64ToUint8Array(publicKey),
     })
-    const save = await fetch("/api/push/subscriptions", {
+    const save = await fetch(sitePath("/api/push/subscriptions"), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(subscription.toJSON()),

@@ -1,12 +1,16 @@
 // Plain service worker for web push: notification display, click handling, and best-effort
 // receipt reporting. No fetch handler, no offline caching (per the web-push-api reference).
 
+// The campaign's path on the shared origin, read off this file's own URL (/launch/push-sw.js):
+// the API and the page to open live under it.
+const BASE = self.location.pathname.replace(/\/[^/]*$/, "")
+
 // Best-effort receipt back to the backend; the payload's notification id is the token. Failures
 // are swallowed: receipts are self-reported extras, never worth breaking display or click
 // handling over, and the server treats missing ones as unknown.
 const reportReceipt = (id, event) =>
   id
-    ? fetch("/api/push/receipts", {
+    ? fetch(`${BASE}/api/push/receipts`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ id, event }),
@@ -25,7 +29,7 @@ self.addEventListener("push", (event) => {
   const options = {
     body: payload.body || "",
     tag: payload.tag || undefined,
-    data: { id: payload.id || null, url: payload.url || "/" },
+    data: { id: payload.id || null, url: payload.url || `${BASE}/` },
   }
   event.waitUntil(
     self.registration
@@ -37,7 +41,7 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close()
   const clicked = reportReceipt(event.notification.data?.id, "clicked")
-  const target = new URL(event.notification.data?.url || "/", self.location.origin)
+  const target = new URL(event.notification.data?.url || `${BASE}/`, self.location.origin)
   if (target.origin !== self.location.origin) {
     event.waitUntil(clicked)
     return

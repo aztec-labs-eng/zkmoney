@@ -53,7 +53,7 @@ describe("completing the sign-out the wallet asked for", () => {
     expect(await completeSignOut()).toBe("done")
 
     expect(fetchMock).toHaveBeenCalledWith(
-      "/api/auth/sign-out",
+      "/launch/api/auth/sign-out",
       expect.objectContaining({ method: "POST" }),
     )
     expect(isJoined()).toBe(false)
@@ -92,7 +92,7 @@ describe("completing the sign-out the wallet asked for", () => {
       // The first session read the shell would make: no marker, so the surviving cookie is never asked.
       expect(await fetchSessionUser()).toBeNull()
       expect((fetch as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0])).toEqual([
-        "/api/auth/sign-out",
+        "/launch/api/auth/sign-out",
       ])
       expect(window.location.search).toBe("?signedout=1")
     },

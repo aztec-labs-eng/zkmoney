@@ -10,6 +10,7 @@
 
 import { WALLET_SESSION_STATE_RE } from "../../lib/walletSession"
 import { rememberCampaignSession } from "./campaignSession"
+import { sitePath } from "../../lib/sitePath"
 
 const INTENT_KEY = "lcw.wallet-signin"
 const RETURN_PARAM = "signin"
@@ -129,7 +130,7 @@ export async function completeWalletSignIn(
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   let res: Response
   try {
-    res = await fetch("/api/auth/wallet-session", {
+    res = await fetch(sitePath("/api/auth/wallet-session"), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(proof),

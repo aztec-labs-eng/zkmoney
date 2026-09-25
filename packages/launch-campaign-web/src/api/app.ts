@@ -29,6 +29,7 @@ import {
   ogImageKey,
 } from "../../lib/invite/constants"
 import { EDGE_VIEWER_IP_HEADER, ORIGIN_VERIFY_HEADER } from "../../lib/originTrust"
+import { CAMPAIGN_BASE_PATH, siteUrl } from "../../lib/sitePath"
 import { CLIENT_ASSERTED_ACTIONS, type RewardActionTypeId } from "../../lib/rewards/constants"
 import { parseAdmissionVerifyRequest, verifyAdmissionByAddress } from "./admissionVerify"
 import type { Auth, CampaignContext } from "./auth"
@@ -158,9 +159,9 @@ function clientAddress(c: Context, trust: OriginTrust): string | null {
 
 const CAMPAIGN_DEFAULTS: Omit<CampaignContext, "background"> = {
   localDev: true,
-  siteUrl: "http://localhost:3000",
+  siteUrl: siteUrl("http://localhost:3000"),
   siteOrigins: [],
-  inviteBaseUrl: "http://localhost:3000/invite",
+  inviteBaseUrl: `${siteUrl("http://localhost:3000")}/invite`,
   inviteCookieDomain: undefined,
   og: null,
   ogImagesDir: null,
@@ -178,17 +179,19 @@ const CAMPAIGN_DEFAULTS: Omit<CampaignContext, "background"> = {
 }
 
 /**
- * The site origin this request arrived through: the edge's x-forwarded-host when it names siteUrl or
- * one of siteOrigins (a parallel host keeps its visitors), else siteUrl. Exact matches only, so a
- * forged header can send a viewer nowhere but our own hosts.
+ * The campaign URL this request arrived through: the edge's x-forwarded-host when it names
+ * siteUrl's origin or one of siteOrigins (a parallel host keeps its visitors), else siteUrl. Exact
+ * matches only, so a forged header can send a viewer nowhere but our own hosts.
  */
 function requestSiteUrl(c: Context, ctx: CampaignContext): string {
   const host = c.req.header("x-forwarded-host")?.trim()
   if (!host) return ctx.siteUrl
   const allowed = new Set(
-    [ctx.siteUrl, ...ctx.siteOrigins].map((origin) => origin.replace(/\/$/, "")),
+    [new URL(ctx.siteUrl).origin, ...ctx.siteOrigins].map((origin) => origin.replace(/\/$/, "")),
   )
-  for (const origin of [`https://${host}`, `http://${host}`]) if (allowed.has(origin)) return origin
+  for (const origin of [`https://${host}`, `http://${host}`]) {
+    if (allowed.has(origin)) return siteUrl(origin)
+  }
   return ctx.siteUrl
 }
 
@@ -613,9 +616,10 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
   })
 
   /** Admission by key (src/api/admissionVerify.ts): signature-authenticated and cookie-free, so it
-   * is CORS-open for the wallet origin. One address spends this bucket from the campaign's own
-   * sign-in (one call per candidate key), the wallet's campaign anchor and its admission check, so
-   * it is sized for a few retries of all three inside a minute; the signature bounds who can ask. */
+   * is CORS-open for the desktop wallet, which dials it from its own origin (the web wallet shares
+   * this one). One address spends this bucket from the campaign's own sign-in (one call per
+   * candidate key), the wallet's campaign anchor and its admission check, so it is sized for a few
+   * retries of all three inside a minute; the signature bounds who can ask. */
   app.use("/api/admission/verify", cors())
   app.use(
     "/api/admission/verify",
@@ -734,7 +738,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     }).catch((error) => console.error("invite visit tracking failed:", error))
 
     setCookie(c, INVITE_COOKIE_NAME, link.code, {
-      path: "/",
+      path: CAMPAIGN_BASE_PATH,
       maxAge: INVITE_COOKIE_MAX_AGE_SECONDS,
       sameSite: "Lax",
       httpOnly: true,
