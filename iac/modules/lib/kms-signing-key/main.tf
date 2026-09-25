@@ -22,7 +22,7 @@ resource "aws_kms_external_key" "byok" {
   key_spec                = "ECC_SECG_P256K1"
   deletion_window_in_days = var.deletion_window_in_days
   # No key_material_base64 — the unwrapped key never enters TF state; import via
-  # kms-import-material.sh.
+  # packages/tooling/kms-ops/scripts/kms-import-material.sh.
   # The key sits in PendingImport until that script runs.
   tags = var.tags
 }

@@ -7,7 +7,6 @@
   "scripts": {
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "test": "node --test",
     "address": "pnpm --workspace-root build:service-runtime >/dev/null && tsx scripts/address.ts",
     "send:sepolia": "pnpm --workspace-root build:service-runtime >/dev/null && tsx scripts/sendSepolia.ts"
   },

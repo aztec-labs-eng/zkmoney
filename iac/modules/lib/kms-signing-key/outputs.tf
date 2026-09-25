@@ -12,6 +12,6 @@ output "alias" {
 }
 
 output "byok" {
-  description = "Whether this key was created with byok = true. When true, the key is in PendingImport state until kms-import-material.sh runs."
+  description = "Whether this key was created with byok = true. When true, the key is in PendingImport state until packages/tooling/kms-ops/scripts/kms-import-material.sh runs."
   value       = var.byok
 }

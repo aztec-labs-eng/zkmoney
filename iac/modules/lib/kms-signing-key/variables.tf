@@ -18,7 +18,7 @@ variable "byok" {
   description = <<-EOT
     When true, create a KMS key with EXTERNAL origin (BYOK / "bring your own
     key"). Terraform creates a key *shell* — kms:Sign fails until material
-    is imported out-of-band via `iac/scripts/kms-import-material.sh`.
+    is imported out-of-band via `packages/tooling/kms-ops/scripts/kms-import-material.sh`.
 
     True trades custody purity for recoverability: the material exists
     outside KMS at genesis (the import ceremony) and that offline copy can

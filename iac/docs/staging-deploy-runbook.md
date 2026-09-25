@@ -223,7 +223,7 @@ sequence. It is **security-sensitive**, so several steps are operator-supplied.
 > (`ALLOW_RAW_KEYS=true`), matching the address the deployed Registry trusts —
 > so the on-chain wiring is already in place; **AS-4 is verification, not
 > setup.** (For a from-scratch tier,
-> or to keep the key unextractable, import it into KMS with `kms-import-material.sh`
+> or to keep the key unextractable, import it into KMS with `packages/tooling/kms-ops/scripts/kms-import-material.sh`
 > + a `byok=true` key module and set `OXIDE_ACCOUNT_*_KMS_KEY_ARN` instead of the
 > matching raw key — recommended for the non-rotatable domainOwner in prod.)
 

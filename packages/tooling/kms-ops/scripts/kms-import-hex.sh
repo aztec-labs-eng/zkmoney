@@ -5,7 +5,7 @@
 #
 # Defaults --key-id to the prod account-service domainOwner (via `terraform
 # output`), so from the repo root:
-#     iac/scripts/kms-import-hex.sh
+#     packages/tooling/kms-ops/scripts/kms-import-hex.sh
 # reads the key from a hidden prompt and imports it into that key. Override the
 # target with --key-id <alias|key-id|arn>, or pipe the hex on stdin.
 #
@@ -26,14 +26,14 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --key-id) KEY_ID="$2"; shift 2 ;;
     --region) REGION="$2"; shift 2 ;;
-    -h | --help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown arg: $1" >&2; exit 1 ;;
   esac
 done
 
 # Default target: the prod domainOwner KMS key (the joint root's prod TF_DATA_DIR).
 if [ -z "$KEY_ID" ]; then
-  KEY_ID="$(TF_DATA_DIR=.terraform-prod terraform -chdir="$SCRIPT_DIR/../zkmoney-app" output -raw domain_owner_alias)" \
+  KEY_ID="$(TF_DATA_DIR=.terraform-prod terraform -chdir="$SCRIPT_DIR/../../../../iac/zkmoney-app" output -raw domain_owner_alias)" \
     || { echo "error: couldn't read domain_owner_alias from iac/zkmoney-app (init/apply as prod first, or pass --key-id)" >&2; exit 1; }
 fi
 

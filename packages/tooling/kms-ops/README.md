@@ -11,6 +11,6 @@ SEPOLIA_RPC_URL=https://… pnpm --silent --dir packages/tooling/kms-ops send:se
 
 `address` prints the Ethereum address. `send:sepolia` checks the RPC chain ID before signing or broadcasting, checks the account balance, and prints the transaction hash on stdout. `AWS_REGION` overrides the key ARN's region; a key ID or alias without a region uses `eu-west-2`. The sender uses KMS through the AWS SDK credential chain.
 
-The Terraform and BYOK bootstrap shell scripts remain in [`iac/scripts`](../../../iac/scripts/README.md).
+From the repository root, use `packages/tooling/kms-ops/scripts/kms-import-hex.sh` to import a raw private key into the production domainOwner key, or `packages/tooling/kms-ops/scripts/kms-import-material.sh --key-id <key-id> --priv-pem <path>` to import an existing PKCS#8 PEM. Both scripts accept `--region`; the hex command accepts `--key-id` to override its production default.
 
 These commands use an operator's AWS credentials. The running service needs its own `kms:GetPublicKey` and `kms:Sign` grants. `send:sepolia` is a sequential signing check; concurrent transactions from one key require nonce coordination. A BYOK key in `PendingImport` cannot sign until its material is imported.
