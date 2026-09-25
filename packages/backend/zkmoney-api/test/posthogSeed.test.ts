@@ -8,6 +8,7 @@ import { isSubset, runSeed, type SeedTarget } from "../src/posthog/seed.js"
 import {
   ERROR_REPORT_DASHBOARD,
   DASHBOARDS,
+  INSIGHT_DESCRIPTION_MAX_LENGTH,
   KNOWN_EVENTS,
   KNOWN_PROPS,
   KNOWN_VALUES,
@@ -45,6 +46,17 @@ describe("seed spec", () => {
     expect(new Set(dashboardNames).size).toBe(dashboardNames.length)
     const insightNames = DASHBOARDS.flatMap((d) => d.insights.map((i) => i.name))
     expect(new Set(insightNames).size).toBe(insightNames.length)
+  })
+
+  it("keeps every insight description within PostHog's limit", () => {
+    for (const dashboard of [...DASHBOARDS, ERROR_REPORT_DASHBOARD]) {
+      for (const insight of dashboard.insights) {
+        expect(
+          insight.description?.length ?? 0,
+          `${dashboard.name} / ${insight.name}`,
+        ).toBeLessThanOrEqual(INSIGHT_DESCRIPTION_MAX_LENGTH)
+      }
+    }
   })
 
   it("references only known events", () => {

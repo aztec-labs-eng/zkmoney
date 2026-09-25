@@ -27,6 +27,9 @@ export interface DashboardSpec {
 /** Tag stamped on every seeded dashboard and insight; how the seeder finds its own objects. */
 export const SEED_TAG = "seeded"
 
+/** PostHog refuses an insight whose description runs past this. */
+export const INSIGHT_DESCRIPTION_MAX_LENGTH = 400
+
 /**
  * Every event a seeded panel may reference. The authority is zkmoney-api's FORWARDED_EVENTS
  * allowlist (plus the paylink degraded copy's synthetic `paylink_funnel` and the campaign facts
@@ -1282,13 +1285,13 @@ where event = 'passkey_ceremony' and properties.credential_created = 'yes' and {
       {
         name: "Campaign creation share by provider, weekly",
         description:
-          "Provider policy. Weekly share of campaign credentials created (credential_created = yes, any final outcome) by provider: the four named providers with the most campaign creations, other (every remaining named provider), not_reported and unknown. not_reported is an all-zero AAGUID that names no provider, so any reading of it is a hypothesis. Campaign weeks under 5 creations are hidden. The wallet has its own chart; both fronts are in the complete table.",
+          "Provider policy. Weekly share of campaign credentials created (credential_created = yes, any final outcome) by provider: the top four, other (the remaining named providers), not_reported and unknown. not_reported is an all-zero AAGUID that names no provider, so any reading of it is a hypothesis. Weeks under 5 creations are hidden; the complete table has both fronts.",
         query: creationShareWeekly("campaign-web"),
       },
       {
         name: "Wallet signup creation share by provider, weekly",
         description:
-          "Provider policy. Weekly share of wallet signup credentials created (credential_created = yes, any final outcome) by provider, ranked within the wallet's own creations: the four named providers with the most, other (every remaining named provider), not_reported and unknown. not_reported is an all-zero AAGUID that names no provider, so any reading of it is a hypothesis. These rows carry no identifier and land at one whole UTC hour, so this panel counts creations and cannot be read per person or per session. Wallet weeks under 5 creations are hidden; both fronts are in the complete table.",
+          "Provider policy. Weekly share of wallet signup credentials created (credential_created = yes) by provider: the wallet's own top four, other (the remaining named providers), not_reported and unknown. These rows carry no identifier and land at one whole UTC hour, so this counts creations, never people or sessions. Weeks under 5 creations are hidden; the complete table has both fronts.",
         query: creationShareWeekly("web-signup"),
       },
       {
