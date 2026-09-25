@@ -783,6 +783,9 @@ importers:
       '@noir-lang/noir_js':
         specifier: 1.0.0-beta.20
         version: 1.0.0-beta.20
+      '@obsidion/config-client':
+        specifier: workspace:*
+        version: link:../config-client
       '@obsidion/core':
         specifier: workspace:*
         version: link:../core

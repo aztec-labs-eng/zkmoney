@@ -710,6 +710,8 @@ describe("refund then restart the earned registration", () => {
       unbroadcast,
     )
     if (result.kind !== "pending") throw new Error("expected new deposit")
+    // A deferred broadcast proves only once the screen starts it.
+    void result.startBroadcast?.()
     await result.broadcastDone
     expect(h.broadcast).toHaveBeenCalledTimes(1)
     expect(getPendingStore().get(OWNER)).toMatchObject({
@@ -729,6 +731,8 @@ describe("refund then restart the earned registration", () => {
       getPendingStore().get(OWNER)!,
     )
     if (result.kind !== "pending") throw new Error("expected new deposit")
+    // A deferred broadcast proves only once the screen starts it.
+    void result.startBroadcast?.()
     await result.broadcastDone
     expect(h.broadcast).toHaveBeenCalledTimes(1)
     expect(getPendingStore().get(OWNER)).toMatchObject({

@@ -45,9 +45,18 @@ import {
   retractPendingWalletIdentity,
   type WalletIdentity,
 } from "../identity/walletIdentity"
+import { syncRegistrationRail } from "./registrationRailSync"
 
 export function getPendingStore(): PendingRegistrationStore {
   return PendingRegistrationStore.get(webStorage)
+}
+
+/** Keeps the deposit rail in step with the records between ticks: a manual sweep stamps the record first. */
+export function watchRegistrationRail(): () => void {
+  const store = getPendingStore()
+  return store.onListChanged(() => {
+    void syncRegistrationRail(store.list()).catch(warnRailSync)
+  })
 }
 
 /** Keeps this tab's pending store current with claims another tab starts or settles. */
@@ -257,10 +266,15 @@ export async function runDetectionTick(
       const record = getPendingStore().get(account)
       if (record) applyConfirmedSideEffects(deps, record)
     }
+    await syncRegistrationRail(getPendingStore().list()).catch(warnRailSync)
     return outcome
   } finally {
     markDetectionSettled()
   }
+}
+
+function warnRailSync(err: unknown): void {
+  console.warn("[webRegistration] registration rail write failed; next tick retries:", err)
 }
 
 /**
@@ -379,6 +393,8 @@ export async function runBootDetection(config: WebWalletConfig): Promise<OxideRe
   const store = getPendingStore()
   await store.load()
   reconcilePendingIdentity(store)
+  // A record another tab or an earlier page closed may have left its bell row running.
+  await syncRegistrationRail(store.list()).catch(warnRailSync)
   if (!store.current()) {
     markDetectionSettled()
     return "idle"

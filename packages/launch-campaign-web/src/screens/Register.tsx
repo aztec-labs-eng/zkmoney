@@ -26,12 +26,11 @@ import {
   type ReserveOutcome,
 } from "../registration/campaignAccount"
 import { toWaitlistUser } from "../auth"
-import { rememberReservation } from "../registration/handoff"
+import { ensDomain, openWalletEnter, rememberReservation } from "../registration/handoff"
 import { tagForHandle, type WaitlistUser } from "../mocks"
 import { useApp } from "../state/app"
 import { bareTagError, isBareTag } from "../tagShape"
 
-const ENS_DOMAIN = import.meta.env.VITE_ENS_DOMAIN || "oxidestaging.eth"
 
 type PhoneReach = Awaited<ReturnType<typeof currentPhoneReach>>
 
@@ -39,7 +38,7 @@ type Entry = { entry: IdentityEntry; handle: string; passkey: PasskeyAttemptHand
 
 type Step =
   | { id: "pick" }
-  | { id: "phoneSteps"; reach: PhoneReach }
+  | { id: "phoneSteps"; reach: PhoneReach; handle: string }
   | { id: "busy"; label: string; cancellable?: boolean }
   | { id: "taken"; handle: string }
   | { id: "blocked"; handle: string }
@@ -99,7 +98,7 @@ function useLiveAvailability(handle: string, valid: boolean) {
  * the phone steps and the picked route rides into the ceremony; a sign-in runs at once and names no
  * route. Every policy refusal is shown in the campaign's words.
  */
-export function Register({ onClose, onSignIn }: { onClose: () => void; onSignIn: () => void }) {
+export function Register({ onClose }: { onClose: () => void }) {
   const { join } = useApp()
   const [handle, setHandle] = useState("")
   const [step, setStep] = useState<Step>({ id: "pick" })
@@ -171,7 +170,7 @@ export function Register({ onClose, onSignIn }: { onClose: () => void; onSignIn:
     setStep({ id: "busy", label: `Reserving @${a.handle}…` })
     let outcome: ReserveOutcome
     try {
-      outcome = await reserveName(a.handle, ENS_DOMAIN)
+      outcome = await reserveName(a.handle, ensDomain())
     } catch (err) {
       failed("retry")
       resume.current = () => void runReserve()
@@ -260,7 +259,7 @@ export function Register({ onClose, onSignIn }: { onClose: () => void; onSignIn:
       setStep({ id: "refused", reason: { name: err.name, message: err.message } })
       return
     }
-    setStep({ id: "phoneSteps", reach })
+    setStep({ id: "phoneSteps", reach, handle: normalizeHandle(handle) })
   }
 
   /** The user backed out before any passkey request. */
@@ -298,9 +297,9 @@ export function Register({ onClose, onSignIn }: { onClose: () => void; onSignIn:
       <Modal onClose={back}>
         <div className="lcw-sheet-form">
           <PhoneSteps
-            onChoose={(hint) => void runSelectAndReserve([hint])}
-            onCancel={back}
+            handle={step.handle}
             reach={step.reach}
+            onChoose={(hints) => void runSelectAndReserve(hints)}
           />
         </div>
       </Modal>
@@ -453,7 +452,7 @@ export function Register({ onClose, onSignIn }: { onClose: () => void; onSignIn:
               Tag found.{" "}
               {/* The tag's holder signs in at the wallet, where the account lives; the campaign
                   mints no session of its own. */}
-              <button className="lcw-field__link" onClick={onSignIn}>
+              <button className="lcw-field__link" onClick={openWalletEnter}>
                 Sign in
               </button>
             </p>
@@ -466,11 +465,11 @@ export function Register({ onClose, onSignIn }: { onClose: () => void; onSignIn:
             onClick={() => void beginEntry("create")}
             disabled={!validFormat || liveTaken}
           >
-            Sign up with passkey
+            Continue
           </GradientButton>
           <p className="lcw-sheet-form__alt">
             Already have an account?{" "}
-            <button className="lcw-textlink" onClick={onSignIn}>
+            <button className="lcw-textlink" onClick={openWalletEnter}>
               Sign in
             </button>
           </p>
