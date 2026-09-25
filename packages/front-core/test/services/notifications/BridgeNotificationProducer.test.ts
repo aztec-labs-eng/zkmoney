@@ -3,6 +3,7 @@ import type {
   ActivityItem,
   BridgeActivityItem,
   SIPADepositRecord,
+  SipaProcessingState,
   WithdrawalRecord,
 } from "../../../src/index.js"
 import {
@@ -301,9 +302,13 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       const sipa = SIPADepositStore.get(new InMemoryStorageAdapter())
       const withdrawals = WithdrawalStorage.get(new InMemoryStorageAdapter())
       await Promise.all([sipa.load(), withdrawals.load()])
-      const real = new BridgeNotificationProducer(ActivityFeed.get(sipa, withdrawals), notifications, {
-        liveRows: true,
-      })
+      const real = new BridgeNotificationProducer(
+        ActivityFeed.get(sipa, withdrawals),
+        notifications,
+        {
+          liveRows: true,
+        },
+      )
       const pending = () =>
         notifications
           .list()
@@ -387,6 +392,50 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     expect(notifications.list()).toMatchObject([
       { description: "$10 · Receiving", pending: true },
     ])
+  })
+
+  it("says why a deposit waits for its sweep and updates the same row in place", async () => {
+    producer.start()
+    const waiting = (processing: SipaProcessingState): BridgeActivityItem => ({
+      kind: "bridge.sipaDeposit",
+      record: sipaDeposit({ phase: "sweeping", endTime: undefined }).record as SIPADepositRecord,
+      processing,
+    })
+
+    feed.emit([
+      waiting({
+        reason: {
+          kind: "capacity",
+          requiredAtomic: 2n,
+          availableAtomic: 1n,
+          refill: { status: "unknown" },
+          decimals: 18,
+          observedAt: 1,
+        },
+        blocker: { kind: "capacity", observedAt: 1 },
+      }),
+    ])
+    await producer.flush()
+    const [row] = notifications.list()
+    expect(row).toMatchObject({ description: "10 DAI · Waiting for capacity", pending: true })
+
+    feed.emit([
+      waiting({ reason: { kind: "processing", availableAtomic: 5n, decimals: 18, observedAt: 2 } }),
+    ])
+    await producer.flush()
+    // Enough capacity is not completion: the same live row changes, and nothing announces success.
+    expect(notifications.list()).toMatchObject([
+      { id: row.id, description: "10 DAI · Waiting for processing", pending: true },
+    ])
+
+    for (const [reason, label] of [
+      [{ kind: "checking" }, "Checking status"],
+      [{ kind: "unavailable", cause: "capacity-unread" }, "Reason unavailable"],
+    ] as const) {
+      feed.emit([waiting({ reason })])
+      await producer.flush()
+      expect(notifications.list()).toMatchObject([{ id: row.id, description: `10 DAI · ${label}` }])
+    }
   })
 
   it("retires the live row when its record disappears from a loaded feed", async () => {
