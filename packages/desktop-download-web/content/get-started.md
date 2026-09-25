@@ -27,11 +27,13 @@ zk.money system, inside of the Aztec Network.** See [Privacy](/docs/privacy).
 
 - A passkey that supports the WebAuthn PRF extension.
 - A first deposit of at least $15 in USDC, USDT or DAI. Claiming a tag costs $4.90, and an
-  additional $0.10 goes to the fee-paying contract, so $15 leaves you with $10.
+  additional $0.10 goes to the fee-paying contract, so $15 in DAI leaves you with $10. USDC and
+  USDT are swapped to DAI on the way in, so the opening balance also moves with the swap rate; see
+  [Limits and availability](/docs/limits).
   - Note: the sign-up flow has two ways to waive the $4.90 tag fee. (1) Prove that you own a wallet
     from the prior zk.money system that sunset in 2024. (2) Get three people to claim zk.money tags
     through your share link. A first deposit of at least $5 is still required, and you'll pay
-    $0.60 in fees, so $5 leaves you with $4.40.
+    $0.60 in fees, so $5 in DAI leaves you with $4.40.
 
 ## How to get started
 
