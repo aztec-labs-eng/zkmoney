@@ -47,8 +47,9 @@ export interface SipaProcessingObserverOptions {
 
 /**
  * The capacity bucket a recorded deposit is processed against: its own portal's key. `pending` while the portal is
- * being looked up. `unknown` otherwise: `retryable` after a failed lookup, which `retry` repeats; not for a record
- * with no origin or on another L1 chain, whose identity no retry can find.
+ * being looked up. `unknown` otherwise: `retryable` after a failed lookup, which `retry` repeats for any recorded
+ * deposit; not for a record with no origin or on another L1 chain, whose identity no retry can find. Subscribers hear
+ * when a lookup settles.
  */
 export type SipaCapacityKey =
   | { status: "known"; key: PortalCapacityKey }
@@ -62,7 +63,10 @@ export interface SipaProcessingObserver {
   subscribe(listener: () => void): () => void
   /** The key this observer reads the deposit's capacity with, from the same portal lookup. */
   capacityKeyFor(sipaAddress: string): SipaCapacityKey
-  /** For "Check again": a new read of the deposit's portal, and a new portal lookup after a failed one. Never rejects. */
+  /**
+   * For "Check again": a new portal lookup after a failed one, for any recorded deposit, and a new capacity read for one
+   * waiting for its sweep. Never rejects.
+   */
   retry(sipaAddress: string): Promise<SipaProcessingState | undefined>
   /** Before a manual sweep: a read that starts after this call. Never rejects. */
   refreshForSweep(sipaAddress: string): Promise<SipaProcessingState | undefined>
@@ -91,14 +95,18 @@ export function createSipaProcessingObserver(
   const buckets = new Map<string, () => void>()
   let stopDeposits: (() => void) | undefined
   let emitted = ""
+  /** Bumped when a portal lookup settles, so a key change reaches subscribers even for a deposit with no reason. */
+  let lookups = 0
 
   const loadTerms = (implementation: string): TermsEntry => {
     const promise = options.readTerms(implementation as Address).then(
       (value) => {
         terms.set(implementation, { status: "ready", terms: value })
+        lookups += 1
       },
       () => {
         terms.set(implementation, { status: "failed", at: now() })
+        lookups += 1
       },
     )
     const entry: TermsEntry = { status: "pending", promise }
@@ -187,7 +195,7 @@ export function createSipaProcessingObserver(
           options.capacity(key).subscribe(() => update()),
         )
     }
-    const serialized = JSON.stringify(states, (_, value) =>
+    const serialized = JSON.stringify([lookups, states], (_, value) =>
       typeof value === "bigint" ? value.toString() : value,
     )
     if (serialized === emitted) return
@@ -203,12 +211,15 @@ export function createSipaProcessingObserver(
     read: (store: PortalCapacityStore) => Promise<PortalCapacityState>,
   ): Promise<SipaProcessingState | undefined> => {
     const record = recordOf(sipaAddress)
-    if (!record || !isAwaitingSweep(record)) return undefined
+    if (!record) return undefined
+    // The portal lookup serves the key of any recorded deposit, so a failed one is repeated first.
     if (record.origin && record.l1ChainId === options.l1ChainId) {
       const entry = termsFor(record.origin.implementation, true)
       if (entry.status === "pending") await entry.promise
       const portal = portalOf(record)
-      if (typeof portal === "object") await read(options.capacity(portal.key))
+      if (typeof portal === "object" && isAwaitingSweep(record)) {
+        await read(options.capacity(portal.key))
+      }
     }
     update()
     return stateFor(sipaAddress)

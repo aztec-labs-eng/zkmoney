@@ -4,7 +4,11 @@
  * failed, and nothing promises the deposit will be swept on its own once capacity returns.
  */
 import { formatUnits } from "viem"
-import { SIPA_PROCESSING_COPY, type SipaProcessingState } from "@obsidion/front-core"
+import {
+  SIPA_PROCESSING_COPY,
+  type SipaProcessingState,
+  type SipaSweepBlocker,
+} from "@obsidion/front-core"
 
 export interface ProcessingCopy {
   headline: string
@@ -33,16 +37,40 @@ function waitLabel(seconds: bigint): string {
 const FUNDS_STAY = "Your funds remain at your Ethereum deposit address."
 
 /** `symbol` is the settlement token capacity is metered in. */
+/** What a remembered blocker established, for a read that cannot confirm it. Only a capacity wait can clear. */
+const LAST_KNOWN: Record<SipaSweepBlocker["kind"], string> = {
+  "capacity": "Network capacity was insufficient when last checked",
+  "ceiling":
+    "The last reading showed this deposit is larger than the network's total deposit capacity",
+  "operation-cap": "This deposit is larger than the network can process in one deposit",
+}
+
+const isBlockerKind = (kind: SipaProcessingState["reason"]["kind"]) =>
+  kind === "capacity" || kind === "ceiling" || kind === "operation-cap"
+
 export function processingCopy(state: SipaProcessingState, symbol: string): ProcessingCopy {
   const copy = reasonCopy(state, symbol)
-  const kind = state.reason.kind
+  const { blocker } = state
   // A blocker survives a read that cannot confirm it is gone; say why the sweep still waits.
-  if (state.blocker && kind !== "capacity" && kind !== "ceiling" && kind !== "operation-cap") {
+  if (blocker && !isBlockerKind(state.reason.kind)) {
     copy.lines.push(
-      "Capacity was insufficient when last checked, so the manual sweep stays unavailable until a new reading shows enough.",
+      `${LAST_KNOWN[blocker.kind]}, so the manual sweep stays unavailable${
+        blocker.kind === "capacity" ? " until a new reading shows enough" : ""
+      }.`,
     )
   }
   return copy
+}
+
+/**
+ * One line for a held deposit where a surface has room for no more: the current blocker's headline, or what the last
+ * reading established when the current read cannot confirm it. Undefined when nothing holds the deposit.
+ */
+export function heldDepositLine(state: SipaProcessingState | undefined): string | undefined {
+  if (!state?.blocker) return undefined
+  return isBlockerKind(state.reason.kind)
+    ? `${SIPA_PROCESSING_COPY[state.reason.kind].headline}.`
+    : `${LAST_KNOWN[state.blocker.kind]}.`
 }
 
 function reasonCopy(state: SipaProcessingState, symbol: string): ProcessingCopy {

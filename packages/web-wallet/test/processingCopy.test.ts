@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest"
 import type { SipaProcessingState } from "@obsidion/front-core"
-import { capacityAmount, processingCopy } from "../src/features/deposit/processingCopy"
+import {
+  capacityAmount,
+  heldDepositLine,
+  processingCopy,
+} from "../src/features/deposit/processingCopy"
 
 const E18 = 10n ** 18n
 const AT = Date.UTC(2026, 8, 25, 12)
@@ -135,8 +139,22 @@ describe("processingCopy", () => {
       "DAI",
     )
     expect(copy.lines.at(-1)).toBe(
-      "Capacity was insufficient when last checked, so the manual sweep stays unavailable until a new reading shows enough.",
+      "Network capacity was insufficient when last checked, so the manual sweep stays unavailable until a new reading shows enough.",
     )
+  })
+
+  it("never promises that a new reading clears a blocker refill cannot lift", () => {
+    for (const kind of ["ceiling", "operation-cap"] as const) {
+      const copy = processingCopy(
+        {
+          reason: { kind: "unavailable", cause: "capacity-unread" },
+          blocker: { kind, observedAt: AT },
+        },
+        "DAI",
+      )
+      expect(copy.lines.at(-1)).toMatch(/so the manual sweep stays unavailable\.$/)
+      expect(copy.lines.at(-1)).not.toContain("new reading")
+    }
   })
 
   it("promises neither processing, a reset nor a reservation in any state", () => {
@@ -166,5 +184,41 @@ describe("capacityAmount", () => {
   it("counts capacity in the token, not dollars", () => {
     expect(capacityAmount(1_234_567n * 10n ** 15n, 18, "DAI")).toBe("1,234.57 DAI")
     expect(capacityAmount(0n, 18, "TEST")).toBe("0 TEST")
+  })
+})
+
+describe("heldDepositLine", () => {
+  const blocker = { kind: "capacity" as const, observedAt: AT }
+  it("states the current blocker's headline", () => {
+    expect(
+      heldDepositLine({
+        reason: {
+          kind: "capacity",
+          availableAtomic: 0n,
+          refill: { status: "unknown" },
+          decimals: 18,
+          observedAt: AT,
+        },
+        blocker,
+      }),
+    ).toBe("Waiting for network capacity.")
+  })
+
+  it("attributes a remembered blocker to the last reading when the current read cannot confirm it", () => {
+    expect(
+      heldDepositLine({ reason: { kind: "unavailable", cause: "capacity-unread" }, blocker }),
+    ).toBe("Network capacity was insufficient when last checked.")
+    expect(heldDepositLine({ reason: { kind: "checking" }, blocker })).toBe(
+      "Network capacity was insufficient when last checked.",
+    )
+  })
+
+  it("says nothing when nothing holds the deposit", () => {
+    expect(heldDepositLine(undefined)).toBeUndefined()
+    expect(
+      heldDepositLine({
+        reason: { kind: "processing", availableAtomic: 1n, decimals: 18, observedAt: AT },
+      }),
+    ).toBeUndefined()
   })
 })

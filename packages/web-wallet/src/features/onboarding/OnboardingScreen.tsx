@@ -16,7 +16,6 @@ import {
   isRegistrationEscalated,
   normalizeTag,
   TxInFlightError,
-  SIPA_PROCESSING_COPY,
   useAccountContext,
   useAztecContext,
   useContractServiceContext,
@@ -149,6 +148,7 @@ import {
 import { RegistrationRefundAction } from "./RegistrationRefundAction"
 import { ManualSweepAction } from "./RegistrationDepositDetailModal"
 import { useSipaProcessing } from "../deposit/sipaProcessing"
+import { heldDepositLine } from "../deposit/processingCopy"
 import { canManualRegistrationSweep } from "./registrationSweep"
 import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
 import { AllSetModal, ClaimTagModal } from "./steps/ClaimTagModal"
@@ -2040,8 +2040,9 @@ export function OnboardingScreen({
   const openPending =
     record !== null && (record.phase === "awaiting_deposit" || record.phase === "funded")
   const custodyHeld = openPending && hasCustody(record)
-  // A confirmed capacity blocker on the address outranks "being processed".
-  const sweepBlocker = useSipaProcessing(record?.sipaAddress).state?.blocker
+  // A capacity blocker on the address outranks "being processed", in the words its stated reason uses.
+  const { shown: sweepHold } = useSipaProcessing(record?.sipaAddress)
+  const sweepBlocker = sweepHold?.blocker
   const awaitingDeposit = openPending && record.phase === "awaiting_deposit"
   const pendingUrgent =
     openPending &&
@@ -2775,11 +2776,7 @@ export function OnboardingScreen({
                       </p>
                     )}
                     {custodyHeld && (
-                      <p>
-                        {sweepBlocker
-                          ? `${SIPA_PROCESSING_COPY[sweepBlocker.kind].headline}.`
-                          : "Your deposit is being processed."}
-                      </p>
+                      <p>{heldDepositLine(sweepHold) ?? "Your deposit is being processed."}</p>
                     )}
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 8 }}>
                       {checkNote}

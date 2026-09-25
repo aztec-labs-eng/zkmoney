@@ -163,6 +163,46 @@ describe("createSipaProcessingObserver", () => {
     })
   })
 
+  it("repeats a failed lookup for a recorded deposit that is not waiting for a sweep, and notifies", async () => {
+    for (const phase of ["recoverable", "pendingClaim"] as const) {
+      const { observer, termsFailures, upsert, read } = setup()
+      termsFailures.add(OLD_IMPL)
+      await upsert({}, phase)
+      const listener = vi.fn()
+      const stop = observer.subscribe(listener)
+      observer.capacityKeyFor(SIPA)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(observer.capacityKeyFor(SIPA)).toEqual({ status: "unknown", retryable: true })
+      expect(observer.stateFor(SIPA)).toBeUndefined()
+
+      termsFailures.clear()
+      const notified = listener.mock.calls.length
+      await expect(observer.retry(SIPA)).resolves.toBeUndefined()
+      expect(observer.capacityKeyFor(SIPA)).toEqual({
+        status: "known",
+        key: { chainId: CHAIN, portal: OLD_PORTAL, token: DAI },
+      })
+      expect(listener.mock.calls.length).toBeGreaterThan(notified)
+      // No reason to explain, so no capacity read either.
+      expect(read).not.toHaveBeenCalled()
+      stop()
+    }
+  })
+
+  it("keeps an awaiting deposit's retry: a new lookup, then a new capacity read", async () => {
+    const { observer, termsFailures, upsert, read } = setup()
+    termsFailures.add(OLD_IMPL)
+    await upsert()
+    const stop = observer.subscribe(() => {})
+    await vi.advanceTimersByTimeAsync(0)
+    expect(read).not.toHaveBeenCalled()
+    termsFailures.clear()
+    const state = await observer.retry(SIPA)
+    expect(read.mock.calls.map(([key]) => key.portal)).toContain(OLD_PORTAL)
+    expect(state?.reason.kind).toBe("capacity")
+    stop()
+  })
+
   it("has no key for a deposit on another chain, without an origin, or unknown", async () => {
     const { observer, readTerms, upsert } = setup()
     await upsert({ l1ChainId: 1 })
