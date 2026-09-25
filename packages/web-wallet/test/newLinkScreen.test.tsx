@@ -24,6 +24,10 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     human: Number(s),
   }),
 }))
+vi.mock("../src/features/allowance/SponsoredActionNotice", () => ({
+  useSponsoredActionBlock: () => undefined,
+  SponsoredActionNotice: () => null,
+}))
 vi.mock("@obsidion/web-ds", () => ({
   ConfirmationSheetDetailRow: () => null,
   GradientSpinner: () => null,

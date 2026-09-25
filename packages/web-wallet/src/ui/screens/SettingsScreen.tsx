@@ -16,6 +16,7 @@ import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { appVersion } from "../../lib/analytics"
 import { BugReportModal, FeedbackModal } from "../FeedbackModals"
 import { ContractAddressesModal } from "../ContractAddressesModal"
+import { AllowanceSheet } from "../../features/allowance/AllowanceSheet"
 import { RESET_PATH } from "../ResetScreen"
 import { useHideBalances } from "../prefs"
 
@@ -53,7 +54,7 @@ export function SettingsScreen() {
   const identity = loadWalletIdentity()
   const [hideBal, setHideBal] = useHideBalances()
   const { value: consent, setValue: setConsent } = useConfigValue("analyticsConsent")
-  const [modal, setModal] = useState<"feedback" | "bug" | "contracts">()
+  const [modal, setModal] = useState<"feedback" | "bug" | "contracts" | "allowance">()
 
   return (
     <div className="ww-panel ww-panel--settings">
@@ -123,6 +124,12 @@ export function SettingsScreen() {
             label="Network"
             trailing={<Trailing>{config.network}</Trailing>}
           />
+          <SettingsRow
+            icon="gift"
+            label="Sponsored transactions"
+            onClick={() => setModal("allowance")}
+            trailing={<RowChevron />}
+          />
         </Section>
 
         <Section label="Others">
@@ -154,6 +161,7 @@ export function SettingsScreen() {
       {modal === "feedback" && <FeedbackModal onClose={() => setModal(undefined)} />}
       {modal === "bug" && <BugReportModal onClose={() => setModal(undefined)} />}
       {modal === "contracts" && <ContractAddressesModal onClose={() => setModal(undefined)} />}
+      {modal === "allowance" && <AllowanceSheet onClose={() => setModal(undefined)} />}
     </div>
   )
 }

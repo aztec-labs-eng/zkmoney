@@ -24,6 +24,9 @@ vi.mock("../src/ui/FeedbackModals", () => ({
   BugReportModal: () => null,
   FeedbackModal: () => null,
 }))
+vi.mock("../src/features/allowance/AllowanceSheet", () => ({
+  AllowanceSheet: () => <div data-testid="allowance-sheet" />,
+}))
 vi.mock("../src/ui/ContractAddressesModal", () => ({
   ContractAddressesModal: ({ onClose }: { onClose: () => void }) => (
     <div data-testid="contract-addresses">
@@ -62,6 +65,12 @@ describe("SettingsScreen Advanced section", () => {
     expect(container.querySelector('[data-testid="contract-addresses"]')).not.toBeNull()
     await act(async () => button("close")!.click())
     expect(container.querySelector('[data-testid="contract-addresses"]')).toBeNull()
+  })
+
+  it("opens the sponsored transactions sheet from General", async () => {
+    expect(container.querySelector('[data-testid="allowance-sheet"]')).toBeNull()
+    await act(async () => button("Sponsored transactions")!.click())
+    expect(container.querySelector('[data-testid="allowance-sheet"]')).not.toBeNull()
   })
 
   it("sends Clear local data to the reset page", async () => {

@@ -5135,3 +5135,28 @@
   font-size: 18px;
   font-weight: 600;
 }
+
+/* Sponsored-transaction allowance sheet. */
+.ww-allowance {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+}
+.ww-allowance__label {
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+.ww-allowance__value {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.ww-allowance__value--warning {
+  color: var(--accent-pink);
+}
+.ww-allowance-notice {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--accent-pink);
+}
