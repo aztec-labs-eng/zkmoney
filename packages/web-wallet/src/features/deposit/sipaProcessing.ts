@@ -1,54 +1,23 @@
 /**
- * The web wallet's one pending-deposit processing observer: each funded, unswept deposit is read against its own
- * portal through the shared capacity registry, and the activity feed, the notifications and the deposit sheets all
- * take its reason from here.
+ * The processing observer's browser consumers: the activity feed it annotates and the hook the deposit sheets read.
  */
 import { useEffect, useState } from "react"
 import type { Address } from "viem"
-import { readSipaPortalTerms } from "@obsidion/sdk"
 import {
   ActivityFeed,
-  createSipaProcessingObserver,
   isStuckSweep,
   sipaReasonShown,
   SIPADepositStore,
   STUCK_SWEEP_MS,
-  type SipaProcessingObserver,
   type SipaProcessingState,
 } from "@obsidion/front-core"
-import { getConfig } from "../../config/env"
-import { isDemoMode } from "../../dev/demoFlag"
-import { l1PublicClient } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
-import { depositCapacityStore } from "./capacityStore"
+import { sipaProcessingObserver } from "./sipaProcessingObserver"
 
-let observer: SipaProcessingObserver | undefined
+export { sipaProcessingObserver }
+
 let attached = false
-
-/**
- * Undefined until the config profile has booted, and in demo mode: neither has an L1 chain to read. A capture that
- * shows reasons replaces this module.
- */
-export function sipaProcessingObserver(): SipaProcessingObserver | undefined {
-  if (observer) return observer
-  if (import.meta.env.DEV && isDemoMode()) return undefined
-  let config: ReturnType<typeof getConfig>
-  try {
-    config = getConfig()
-  } catch {
-    return undefined
-  }
-  let client: ReturnType<typeof l1PublicClient> | undefined
-  observer = createSipaProcessingObserver({
-    deposits: SIPADepositStore.get(webStorage),
-    capacity: depositCapacityStore,
-    readTerms: async (implementation: Address) =>
-      readSipaPortalTerms((client ??= l1PublicClient(config)), implementation),
-    l1ChainId: config.l1ChainId,
-  })
-  return observer
-}
 
 /** The page's one activity feed, with pending deposits annotated by the observer. */
 export function bridgeActivityFeed(): ActivityFeed {
