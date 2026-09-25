@@ -72,7 +72,7 @@ export function capacityStateLabel(state: PortalCapacityState | undefined, symbo
           state.lastSnapshot.decimals,
           symbol,
         )} (not current)`
-      : CAPACITY_UNAVAILABLE
+      : "Unavailable"
   }
   const figure = capacityAmount(state.snapshot.availableAtomic, state.snapshot.decimals, symbol)
   return state.status === "stale" ? `${figure} (not current)` : figure
