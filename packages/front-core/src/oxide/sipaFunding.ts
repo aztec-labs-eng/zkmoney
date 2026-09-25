@@ -1,0 +1,120 @@
+/**
+ * Which accepted token funds a SIPA. Mainnet SIPAs take DAI, USDC or USDT and swap into DAI at
+ * sweep time, so every reader of a SIPA's funding — the deposit rail, the registration tick, the
+ * manual sweep — asks here and gets the same answer.
+ */
+import type { Address, PublicClient } from "viem"
+import {
+  readFundingTransfers,
+  readSipaFundingStatus,
+  type SipaFundingStatus,
+  type SipaFundingTransfer,
+} from "@obsidion/sdk"
+
+/** An L1 ERC-20 a SIPA can be funded with. */
+export interface SipaFundingToken {
+  address: Address
+  symbol: string
+  decimals: number
+}
+
+/** A SIPA's funding in the token that carries it. */
+export interface SipaFunding {
+  token: SipaFundingToken
+  status: SipaFundingStatus
+}
+
+const sameToken = (a: SipaFundingToken, b: SipaFundingToken) =>
+  a.address.toLowerCase() === b.address.toLowerCase()
+
+/** Multiplier from `sent` base units into `feeToken` base units. */
+export function feeScale(feeToken: SipaFundingToken, sent: SipaFundingToken): bigint {
+  return 10n ** BigInt(Math.max(feeToken.decimals - sent.decimals, 0))
+}
+
+/**
+ * The token a sweep of `sipa` takes: the first sweepable one in list order, otherwise the largest
+ * balance in fee-token units, so dust in one token never hides funding in another. `accepted`
+ * narrows `sweepable` to a schedule's floor. An unpriced floor (`decided: false`) makes `sweepable`
+ * meaningless, so every token is read and the largest balance wins.
+ */
+export async function readSipaFunding(
+  publicClient: PublicClient,
+  params: {
+    sipa: Address
+    feeToken: SipaFundingToken
+    fundingTokens: readonly SipaFundingToken[]
+    fee: bigint
+    fpcFundingCut: bigint
+    accepted?: (scaledBalance: bigint) => boolean
+    decided?: boolean
+  },
+): Promise<SipaFunding> {
+  const decided = params.decided ?? true
+  const read = async (token: SipaFundingToken): Promise<SipaFunding> => {
+    const status = await readSipaFundingStatus(publicClient as never, {
+      sipa: params.sipa as never,
+      token: token.address as never,
+      fee: params.fee,
+      fpcFundingCut: params.fpcFundingCut,
+      balanceScale: feeScale(params.feeToken, token),
+    })
+    const refused = status.sweepable && params.accepted && !params.accepted(status.scaledBalance)
+    return { token, status: refused ? { ...status, sweepable: false } : status }
+  }
+  let best = await read(params.feeToken)
+  for (const token of params.fundingTokens) {
+    if (decided && best.status.sweepable) break
+    if (sameToken(token, params.feeToken)) continue
+    const next = await read(token)
+    if ((decided && next.status.sweepable) || next.status.scaledBalance > best.status.scaledBalance)
+      best = next
+  }
+  return best
+}
+
+/** `sipa`'s largest balance across `tokens`, in `tokens[0]` (fee-token) units. */
+export async function readSipaBalance(
+  publicClient: PublicClient,
+  sipa: Address,
+  tokens: readonly [SipaFundingToken, ...SipaFundingToken[]],
+): Promise<bigint> {
+  const funding = await readSipaFunding(publicClient, {
+    sipa,
+    feeToken: tokens[0],
+    fundingTokens: tokens,
+    fee: 0n,
+    fpcFundingCut: 0n,
+    decided: false,
+  })
+  return funding.status.scaledBalance
+}
+
+/** The earliest transfer into `sipa` across `fundingTokens`: a SIPA is single-use, so it is the deposit. */
+export async function readFirstFunding(
+  publicClient: PublicClient,
+  sipa: Address,
+  fundingTokens: readonly SipaFundingToken[],
+  fromBlock?: bigint,
+  toBlock?: bigint,
+): Promise<{ transfer: SipaFundingTransfer; token: SipaFundingToken } | undefined> {
+  const perToken = await Promise.all(
+    fundingTokens.map((token) =>
+      readFundingTransfers(
+        publicClient as never,
+        token.address as never,
+        sipa as never,
+        fromBlock,
+        toBlock,
+      ),
+    ),
+  )
+  let first: { transfer: SipaFundingTransfer; token: SipaFundingToken } | undefined
+  // List order breaks a tie on block number.
+  perToken.forEach((transfers, i) => {
+    const transfer = transfers[0]
+    if (transfer && (!first || transfer.blockNumber < first.transfer.blockNumber))
+      first = { transfer, token: fundingTokens[i] }
+  })
+  return first
+}

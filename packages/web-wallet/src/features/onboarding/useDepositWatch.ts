@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react"
-import { parseAbi, type Address } from "viem"
+import type { Address } from "viem"
+import { readSipaBalance } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { swappedFundingTokens } from "../deposit/loadDepositFacts"
+import { sipaFundingTokens } from "../deposit/loadDepositFacts"
 
-const BALANCE_ABI = parseAbi(["function balanceOf(address) view returns (uint256)"])
 const POLL_MS = 5_000
 
 /**
@@ -26,19 +26,11 @@ export function useDepositWatch(
     const client = l1PublicClient(config)
     const read = async () => {
       try {
-        // Largest across accepted tokens, in the manifest token's units.
-        const balances = await Promise.all(
-          [{ address: token, balanceScale: 1n }, ...swappedFundingTokens(config.network)].map(
-            async (t) =>
-              (await client.readContract({
-                address: t.address,
-                abi: BALANCE_ABI,
-                functionName: "balanceOf",
-                args: [address],
-              })) * t.balanceScale,
-          ),
+        const seen = await readSipaBalance(
+          client,
+          address,
+          sipaFundingTokens(config.network, token),
         )
-        const seen = balances.reduce((a, b) => (b > a ? b : a), 0n)
         // Same balance at the same address is the same state: re-storing it would re-run this effect.
         if (live)
           setObserved((prev) =>
