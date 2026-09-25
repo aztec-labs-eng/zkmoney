@@ -5,7 +5,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
-import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { provingProgress, ProvingStage } from "@obsidion/proving-progress"
 import { TxStatus } from "@aztec/stdlib/tx"
 
@@ -16,6 +16,8 @@ const ESCROW = parseUnits("25", 18)
 // What the stubbed portal reads back as FPC_FUNDING_CUT — the other half of the fee.
 const CUT = 250_000_000_000_000_000n
 const SOURCE = { portal: `0x${"70".repeat(20)}`, l2Token: `0x${"11".repeat(32)}` }
+// What the stubbed portal answers the sdk's pre-burn relayer-tip check with.
+const PORTAL_STATE = { fpcFundingCut: CUT, frozen: false }
 
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
@@ -28,7 +30,10 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
   getOxideTuple: async () => SOURCE,
-  l1PublicClient: () => ({ readContract: async () => CUT }),
+  l1PublicClient: () => ({
+    readContract: async ({ functionName }: { functionName: string }) =>
+      functionName === "$frozen" ? false : CUT,
+  }),
 }))
 const { claimSponsorRail } = vi.hoisted(() => ({
   claimSponsorRail: vi.fn(async () => ({ sponsor: { railId: 2 }, rail: { railId: 2 } })),
@@ -43,7 +48,8 @@ vi.mock("../src/features/migration/historicTokenContext", () => ({
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: vi.fn() }))
 
 const SWAP_ESCROW = `0x${"ee".repeat(20)}` as Address
-const { planSwapLeg } = vi.hoisted(() => ({
+const COMMITMENT = `0x${"c0".repeat(32)}` as Hex
+const { planSwapLeg, linkSecret } = vi.hoisted(() => ({
   planSwapLeg: vi.fn(async (_wallet: unknown, receiveAsset: string) =>
     receiveAsset === "DAI"
       ? undefined
@@ -54,14 +60,14 @@ const { planSwapLeg } = vi.hoisted(() => ({
             escrow: `0x${"ee".repeat(20)}`,
             escrowArgs: {
               nonce: `0x${"07".repeat(32)}`,
-              recoveryAddress: `0x${"dd".repeat(20)}`,
+              recoveryCommitment: `0x${"c0".repeat(32)}`,
               relayerTip: 5n,
             },
+            recovery: { account: `0x${"dd".repeat(20)}`, salt: { toString: () => "0x5a" } },
           },
-          broadcast: { _id: "swap-broadcast" },
-          fpcFundingCut: 3n,
         },
   ),
+  linkSecret: { toString: () => "test-secret" },
 }))
 vi.mock("../src/features/withdraw/withdrawGateway", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/withdraw/withdrawGateway")>()),
@@ -85,7 +91,7 @@ const { exitPaylinkWithVoucher, paylinkVoucherUses, readPaylinkEscrowNote } = vi
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   decodePaylinkInline: () => ({
-    secret: { toString: () => "test-secret" },
+    secret: linkSecret,
     paylinkType: "paylink_direct",
     classId: { toString: () => "0xclass" },
     chainId: 31337,
@@ -100,6 +106,7 @@ const { cashOutLink, cashOutNet, linkVoucherUses } = await import(
   "../src/features/paylink/paylinkExit"
 )
 const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
+const { getOperationStore } = await import("../src/features/operations/operations")
 
 const deps = (compliant = true) =>
   ({
@@ -116,32 +123,37 @@ describe("cashOutLink", () => {
     vi.clearAllMocks()
   })
 
-  it("burns a swap cash-out to the planned escrow, with the deploy broadcast riding the burn", async () => {
+  it("burns a swap cash-out to the planned escrow, with its escrow args for the sdk's broadcast", async () => {
     const quote = { relayerTip: 5n, amountOut: 24_500_000n, decimals: 6 as const }
     const record = await cashOutLink(deps(), "fragment", RECIPIENT, undefined, "USDC", quote)
+    // A bearer has no account: recovery commits to the destination, salted from the link secret.
     expect(planSwapLeg).toHaveBeenCalledWith(
       expect.anything(),
       "USDC",
       RECIPIENT,
       ESCROW,
       quote,
-      RECIPIENT,
+      { account: RECIPIENT, secret: linkSecret },
       SOURCE,
     )
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
       l1Recipient: { toString(): string }
-      teeUnsignedInteractions?: unknown[]
       withdrawal: { tuple: unknown; swap?: unknown }
     }
     expect(args.l1Recipient.toString().toLowerCase()).toBe(SWAP_ESCROW)
     expect(args.withdrawal).toEqual({
       tuple: SOURCE,
-      swap: expect.objectContaining({ relayerTip: 5n }),
+      portal: PORTAL_STATE,
+      swap: expect.objectContaining({
+        escrowArgs: expect.objectContaining({ relayerTip: 5n }),
+        recovery: expect.objectContaining({ account: RECIPIENT }),
+      }),
     })
     expect(record).toMatchObject({
       recipient: RECIPIENT,
       swapOutput: "USDC",
       swapEscrow: SWAP_ESCROW,
+      swapRecoveryCommitment: COMMITMENT,
       swapEstimatedOut: "24500000",
     })
   })
@@ -152,10 +164,9 @@ describe("cashOutLink", () => {
       source: SOURCE,
       plan: {
         escrow: SWAP_ESCROW,
-        escrowArgs: { nonce: "0x01", recoveryAddress: RECIPIENT, relayerTip: 5n },
+        escrowArgs: { nonce: "0x01", recoveryCommitment: COMMITMENT, relayerTip: 5n },
+        recovery: { account: RECIPIENT, salt: { toString: () => "0x5a" } },
       },
-      broadcast: { _id: "planned-broadcast" },
-      fpcFundingCut: 3n,
     } as never
     const record = await cashOutLink(
       deps(),
@@ -170,26 +181,28 @@ describe("cashOutLink", () => {
     expect(planSwapLeg).not.toHaveBeenCalled()
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
       l1Recipient: { toString(): string }
-      teeUnsignedInteractions?: unknown[]
       withdrawal: { tuple: unknown; swap?: unknown }
     }
     expect(args.l1Recipient.toString().toLowerCase()).toBe(SWAP_ESCROW)
     expect(args.withdrawal).toEqual({
       tuple: SOURCE,
-      swap: expect.objectContaining({ nonce: "0x01" }),
+      portal: PORTAL_STATE,
+      swap: expect.objectContaining({ escrowArgs: expect.objectContaining({ nonce: "0x01" }) }),
     })
     expect(record.swapEscrow).toBe(SWAP_ESCROW)
+    expect(record.swapRecoveryCommitment).toBe(COMMITMENT)
   })
 
-  it("burns a DAI cash-out straight to the recipient, with nothing riding it", async () => {
+  it("burns a DAI cash-out straight to the recipient, with no swap and no meta", async () => {
     await cashOutLink(deps(), "fragment", RECIPIENT, undefined, "DAI")
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
       l1Recipient: { toString(): string }
-      teeUnsignedInteractions?: unknown[]
+      meta?: unknown
       withdrawal: { tuple: unknown; swap?: unknown }
     }
     expect(args.l1Recipient.toString().toLowerCase()).toBe(RECIPIENT)
-    expect(args.teeUnsignedInteractions).toBeUndefined()
+    expect(args.withdrawal).toEqual({ tuple: SOURCE, portal: PORTAL_STATE })
+    expect(args.meta).toBeUndefined()
   })
 
   it("records the burn as a paylink cash-out, with what the recipient is left with", async () => {
@@ -206,9 +219,9 @@ describe("cashOutLink", () => {
     expect(record.l2TxHash).toBe(L2_TX)
     // Gross is the escrow; the display amount is what lands once the portal's fee comes out.
     expect(record.rawAmount).toBe(ESCROW.toString())
-    expect(record.processorTip).toBe(WITHDRAW_PROCESSOR_TIP.toString())
+    expect(record.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
     expect(record.fpcFundingCut).toBe(CUT.toString())
-    expect(record.amount).toBe(formatUnits(ESCROW - WITHDRAW_PROCESSOR_TIP - CUT, 18))
+    expect(record.amount).toBe(formatUnits(ESCROW - WITHDRAW_RELAYER_TIP - CUT, 18))
   })
 
   it("burns through the voucher rail with the link's escrow as the only identity", async () => {
@@ -242,8 +255,14 @@ describe("cashOutLink", () => {
     const mark = vi
       .spyOn(store, "markMined")
       .mockRejectedValueOnce(new Error("Storage unavailable"))
-    await expect(cashOutLink(deps(), "fragment", RECIPIENT)).rejects.toThrow("Storage unavailable")
+    const record = await cashOutLink(deps(), "fragment", RECIPIENT)
+    expect(record.phase).toBe("submitting")
     expect(store.list()[0]!.phase).toBe("submitting")
+    // Left to the chain under the mined hash.
+    expect(getOperationStore().get(record.operationId!)).toMatchObject({
+      state: "sent",
+      txHash: L2_TX,
+    })
     mark.mockRestore()
   })
 
@@ -256,6 +275,9 @@ describe("cashOutLink", () => {
     expect(record.phase).toBe("submitting")
     expect(record.l2TxHash).toBe(L2_TX)
     expect(record.error).toBeUndefined()
+    const op = getOperationStore().get(record.operationId!)
+    expect(op).toMatchObject({ state: "sent", txHash: L2_TX, flow: "paylink-claim-l1" })
+    expect(getOperationStore().isLive(record.operationId!)).toBe(false)
   })
 
   it("makes a rejected broadcast retryable instead of returning a pending withdrawal", async () => {
@@ -281,7 +303,7 @@ describe("cashOutLink", () => {
     expect(record!.error).toBe("proving died")
     expect(record!.l2TxHash).toBeUndefined()
     // Seeded with the tip, so the sheet could show the breakdown while the burn was in flight.
-    expect(record!.processorTip).toBe(WITHDRAW_PROCESSOR_TIP.toString())
+    expect(record!.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
   })
 })
 
@@ -293,11 +315,11 @@ describe("linkVoucherUses", () => {
 })
 
 describe("cashOutNet", () => {
-  it("takes the finalizer's tip and the portal's cut off the top, and never goes negative", () => {
-    expect(cashOutNet(ESCROW, CUT)).toBe(ESCROW - WITHDRAW_PROCESSOR_TIP - CUT)
+  it("takes the relayer tip and the portal's cut off the top, and never goes negative", () => {
+    expect(cashOutNet(ESCROW, CUT)).toBe(ESCROW - WITHDRAW_RELAYER_TIP - CUT)
     // A link that clears the tip but not the cut leaves the recipient nothing.
-    expect(cashOutNet(WITHDRAW_PROCESSOR_TIP + CUT / 2n, CUT)).toBe(0n)
+    expect(cashOutNet(WITHDRAW_RELAYER_TIP + CUT / 2n, CUT)).toBe(0n)
     // The sdk refuses such a link outright; the sheet must still render a figure.
-    expect(cashOutNet(WITHDRAW_PROCESSOR_TIP / 2n, CUT)).toBe(0n)
+    expect(cashOutNet(WITHDRAW_RELAYER_TIP / 2n, CUT)).toBe(0n)
   })
 })

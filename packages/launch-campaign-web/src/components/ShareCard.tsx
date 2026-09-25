@@ -1,23 +1,11 @@
-import shareCoins from "../assets/share-card-coins.png"
-import shareGradient from "../assets/share-card-gradient.svg"
+import { TagCardFace } from "./TagCard"
 
-/**
- * The Figma `Reserving Tag Card` component (Verified, Tag Claimed, Invite sheet): the label and tag
- * pill over the coins illustration, doubling as the visual of the X share post.
- */
-export function ShareCard({ handle, label, chip }: { handle: string; label: string; chip: string }) {
+/** The tag card at share size (Verified, Tag Claimed, Invite sheet): the visual of the X post.
+ * `label` is "I reserved my zk.money tag" until the tag is claimed, "I claimed my zk.money tag" after. */
+export function ShareCard({ handle, label }: { handle: string; label: string }) {
   return (
-    <div className="lcw-sharecard">
-      <img className="lcw-sharecard__gradient" src={shareGradient} alt="" />
-      <img className="lcw-sharecard__coins" src={shareCoins} alt="" />
-      <div className="lcw-sharecard__head">
-        <p className="lcw-sharecard__label">{label}</p>
-        <p className="lcw-sharecard__pill">
-          <b>@{handle}</b>
-          <span>.zk.money</span>
-        </p>
-      </div>
-      <span className="lcw-sharecard__chip">{chip}</span>
+    <div className="lcw-tagcard lcw-tagcard--share">
+      <TagCardFace handle={handle} label={label} />
     </div>
   )
 }

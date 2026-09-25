@@ -22,7 +22,6 @@ import { deriveStealthKey } from "../../../src/oxide/oxideAccountKeys"
 const RECIPIENT = AztecAddress.fromStringUnsafe("0x" + "00".repeat(30) + "1234")
 const SIPA_FACTORY = EthAddress.fromString("0x" + "11".repeat(20))
 const IMPLEMENTATION = EthAddress.fromString("0x" + "22".repeat(20))
-const POOL = EthAddress.fromString("0x" + "33".repeat(20))
 const STEALTH_KEY = deriveStealthKey(new Fr(5)).publicKey
 
 const tuple = (over: Record<string, unknown> = {}) => ({
@@ -36,17 +35,16 @@ const tuple = (over: Record<string, unknown> = {}) => ({
   pcr0: "",
   rollupVersion: "5",
   sipaFactory: SIPA_FACTORY.toString(),
-  pool: POOL.toString(),
   depositSIPAImplementation: IMPLEMENTATION.toString(),
   ...over,
 })
 
 describe("deriveRefundableSipaSources", () => {
-  it("reconstructs and deduplicates note-owned SIPAs without wallet records", async () => {
+  it("reconstructs and deduplicates event-owned SIPAs without wallet records", async () => {
     const secret = new Fr(99)
 
     const sources = await deriveRefundableSipaSources({
-      notes: [
+      events: [
         { messageSecret: secret.toString(), resweepable: true },
         { messageSecret: secret.toString(), resweepable: true },
       ],
@@ -60,7 +58,7 @@ describe("deriveRefundableSipaSources", () => {
         sipaAddress: EXPECTED_SIPA,
         recipientL2Address: RECIPIENT.toString(),
         messageSecret: secret.toString(),
-        origin: "broadcaster-note",
+        origin: "sipa-event",
       },
     ])
   })
@@ -70,7 +68,7 @@ describe("deriveRefundableSipaSources", () => {
     const historic = EthAddress.fromString("0x" + "ab".repeat(20))
 
     await deriveRefundableSipaSources({
-      notes: [{ messageSecret: new Fr(99).toString(), resweepable: true }],
+      events: [{ messageSecret: new Fr(99).toString(), resweepable: true }],
       recipientL2Address: RECIPIENT.toString(),
       stealthPublicKey: STEALTH_KEY,
       tuple: tuple({ depositSIPAImplementation: historic.toString() }) as never,
@@ -84,7 +82,7 @@ describe("deriveRefundableSipaSources", () => {
   it("fails closed when the deployment tuple cannot derive a SIPA", async () => {
     await expect(
       deriveRefundableSipaSources({
-        notes: [{ messageSecret: new Fr(1).toString(), resweepable: true }],
+        events: [{ messageSecret: new Fr(1).toString(), resweepable: true }],
         recipientL2Address: RECIPIENT.toString(),
         stealthPublicKey: STEALTH_KEY,
         tuple: tuple({ rollupVersion: "" }) as never,
@@ -95,7 +93,7 @@ describe("deriveRefundableSipaSources", () => {
   it("fails closed on a tuple that publishes no deposit implementation", async () => {
     await expect(
       deriveRefundableSipaSources({
-        notes: [{ messageSecret: new Fr(1).toString(), resweepable: true }],
+        events: [{ messageSecret: new Fr(1).toString(), resweepable: true }],
         recipientL2Address: RECIPIENT.toString(),
         stealthPublicKey: STEALTH_KEY,
         tuple: tuple({ depositSIPAImplementation: undefined }) as never,
@@ -106,7 +104,7 @@ describe("deriveRefundableSipaSources", () => {
   it("fails closed on a zero deposit implementation", async () => {
     await expect(
       deriveRefundableSipaSources({
-        notes: [{ messageSecret: new Fr(1).toString(), resweepable: true }],
+        events: [{ messageSecret: new Fr(1).toString(), resweepable: true }],
         recipientL2Address: RECIPIENT.toString(),
         stealthPublicKey: STEALTH_KEY,
         tuple: tuple({ depositSIPAImplementation: "0x" + "00".repeat(20) }) as never,
@@ -120,7 +118,7 @@ describe("deriveRefundableSipaSources", () => {
     const recoveryAccount = EthAddress.fromString("0x" + "cd".repeat(20))
 
     const sources = await deriveRefundableSipaSources({
-      notes: [{ messageSecret: secret.toString(), resweepable: false }],
+      events: [{ messageSecret: secret.toString(), resweepable: false }],
       recipientL2Address: RECIPIENT.toString(),
       stealthPublicKey: STEALTH_KEY,
       tuple: tuple({ sipaRecoveryProtocol: "account" }) as never,
@@ -144,7 +142,7 @@ describe("deriveRefundableSipaSources", () => {
   it("fails closed on an account deployment without the recovery account", async () => {
     await expect(
       deriveRefundableSipaSources({
-        notes: [{ messageSecret: new Fr(1).toString(), resweepable: true }],
+        events: [{ messageSecret: new Fr(1).toString(), resweepable: true }],
         recipientL2Address: RECIPIENT.toString(),
         stealthPublicKey: STEALTH_KEY,
         tuple: tuple({ sipaRecoveryProtocol: "account" }) as never,

@@ -59,6 +59,7 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "request_declined",
   "proving_cancelled",
   "proving_abandoned",
+  "proving_leave_prompted",
   "retry_clicked",
   "withdraw_opened",
   "withdraw_confirmed",
@@ -94,6 +95,8 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "campaign_reserve_failed",
   "campaign_queue_viewed",
   "campaign_granted_seen",
+  "campaign_verified_seen",
+  "campaign_tag_claimed_seen",
   "campaign_launch_app_clicked",
   // Campaign forwarded facts (ULT-776).
   "campaign_signup",
@@ -107,6 +110,8 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "campaign_push_clicked",
   // Paylink degraded copy (synthetic event name, §2.3).
   "paylink_funnel",
+  // Passkey results from the campaign and the wallet.
+  "passkey_ceremony",
 ])
 
 /** Event properties referenced by seeded analytics and error-report panels. */
@@ -160,7 +165,65 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "viewport",
   "awarded",
   "category",
+  "ceremony",
+  "provider",
+  "credential_created",
+  "backup_eligible",
+  "route",
+  "prompts",
+  "attempt",
+  "elapsed",
+  "device_class",
+  "os",
+  "os_major",
+  "browser",
+  "browser_major",
+  "export_version",
 ])
+
+/** `passkey_ceremony` prop values (and platforms) that seeded HogQL quotes. */
+export const KNOWN_VALUES: ReadonlySet<string> = new Set([
+  "web",
+  "web-signup",
+  "campaign-web",
+  "create",
+  "sign_in",
+  "approve_tx",
+  "succeeded",
+  "cancelled",
+  "refused",
+  "failed",
+  "abandoned",
+  "phone_unreachable",
+  "icloud_keychain",
+  "google_password_manager",
+  "chrome_profile",
+  "windows_hello",
+  "1password",
+  "bitwarden",
+  "nordpass",
+  "dashlane",
+  "proton_pass",
+  "samsung_pass",
+  "yubikey",
+  "not_reported",
+  "other",
+  "unknown",
+  "yes",
+  "laptop",
+  "1",
+  "2+",
+  "same_device",
+  "phone_qr",
+  "security_key",
+  "under_1s",
+  "1_10s",
+  "10_60s",
+  "over_60s",
+])
+
+/** Literals that seeded HogQL places between two values in a chart label. */
+export const LABEL_SEPARATORS: ReadonlySet<string> = new Set([" · "])
 
 interface PropFilter {
   key: string
@@ -245,13 +308,61 @@ const funnel = (
   },
 })
 
-const hogql = (query: string, dateFrom?: string): Record<string, unknown> => ({
+/**
+ * How a HogQL panel renders. Without one, PostHog picks the display itself. Charts name their x
+ * column and y columns; `seriesBy` turns each value of one column into a series of the single y
+ * column. `percent` marks y values (or a number's column) as 0–1 fractions.
+ */
+type HogqlView =
+  | { display: "table" }
+  | { display: "number"; column: string; percent?: boolean }
+  | {
+      display: "line" | "bar" | "stackedBar" | "stackedBar100"
+      x: string
+      y: string[]
+      seriesBy?: string
+      percent?: boolean
+    }
+
+const CHART_DISPLAY = {
+  line: "ActionsLineGraph",
+  bar: "ActionsBar",
+  stackedBar: "ActionsStackedBar",
+  stackedBar100: "ActionsStackedBar",
+} as const
+
+const PERCENT = { formatting: { style: "percent", decimalPlaces: 1 } }
+
+const hogqlView = (view: HogqlView): Record<string, unknown> => {
+  if (view.display === "table") return { display: "ActionsTable" }
+  if (view.display === "number") {
+    return {
+      display: "BoldNumber",
+      ...(view.percent
+        ? { tableSettings: { columns: [{ column: view.column, settings: PERCENT }] } }
+        : {}),
+    }
+  }
+  return {
+    display: CHART_DISPLAY[view.display],
+    chartSettings: {
+      xAxis: { column: view.x },
+      yAxis: view.y.map((column) => ({ column, ...(view.percent ? { settings: PERCENT } : {}) })),
+      ...(view.seriesBy ? { seriesBreakdownColumn: view.seriesBy } : {}),
+      ...(view.display === "stackedBar100" ? { stackBars100: true } : {}),
+      ...(view.seriesBy || view.y.length > 1 ? { showLegend: true } : {}),
+    },
+  }
+}
+
+const hogql = (query: string, dateFrom?: string, view?: HogqlView): Record<string, unknown> => ({
   kind: "DataVisualizationNode",
   source: {
     kind: "HogQLQuery",
     query: query.trim(),
     ...(dateFrom ? { filters: { dateRange: { date_from: dateFrom, date_to: null } } } : {}),
   },
+  ...(view ? hogqlView(view) : {}),
 })
 
 const retention = (event: string): Record<string, unknown> => ({
@@ -267,6 +378,56 @@ const retention = (event: string): Record<string, unknown> => ({
     },
   },
 })
+
+/**
+ * One front's weekly creation share by provider. The front is named in both halves — the weekly
+ * counts and the pick of which providers to draw — so one front's providers are never ranked by the
+ * other's volume. One chart per front: splitting a single chart by provider and front at once
+ * doubles its series past what the chart draws.
+ */
+const creationShareWeekly = (front: "campaign-web" | "web-signup"): Record<string, unknown> =>
+  hogql(
+    `
+select week, provider_group, creations, week_creations,
+  round(creations / nullIf(week_creations, 0), 3) as share
+from (
+  select week, provider_group, creations,
+    sum(creations) over (partition by week) as week_creations
+  from (
+    select c.week as week,
+      multiIf(c.provider in ('not_reported', 'unknown'), c.provider, t.n > 0, c.provider, 'other') as provider_group,
+      sum(c.n) as creations
+    from (
+      select toStartOfWeek(timestamp) as week, properties.provider as provider, count() as n
+      from events
+      where event = 'passkey_ceremony' and properties.platform = '${front}'
+        and properties.ceremony = 'create' and properties.credential_created = 'yes' and {filters}
+      group by week, provider
+    ) c
+    left join (
+      select properties.provider as provider, count() as n
+      from events
+      where event = 'passkey_ceremony' and properties.platform = '${front}'
+        and properties.ceremony = 'create' and properties.credential_created = 'yes'
+        and properties.provider not in ('not_reported', 'other', 'unknown') and {filters}
+      group by provider
+      order by n desc, provider
+      limit 4
+    ) t on t.provider = c.provider
+    group by week, provider_group
+  )
+)
+where week_creations >= 5
+order by week, provider_group`,
+    "-90d",
+    {
+      display: "stackedBar100",
+      x: "week",
+      y: ["share"],
+      seriesBy: "provider_group",
+      percent: true,
+    },
+  )
 
 const ONBOARDING_FAILURE_ACTIONS = [
   "unlock_access",
@@ -827,10 +988,18 @@ order by week desc`),
       {
         name: "Proving health",
         description:
-          "Cancellation or page exit before background handoff; stage is coarse and can include signing. Success baseline from tx_timing status.",
-        query: trends([ev("proving_cancelled"), ev("proving_abandoned"), ev("retry_clicked")], {
-          breakdown: ["flow", "stage"],
-        }),
+          "Cancellation or page exit before background handoff, and leave prompts over a running proof; stage is coarse and can include signing. Success baseline from tx_timing status.",
+        query: trends(
+          [
+            ev("proving_cancelled"),
+            ev("proving_abandoned"),
+            ev("proving_leave_prompted"),
+            ev("retry_clicked"),
+          ],
+          {
+            breakdown: ["flow", "stage"],
+          },
+        ),
       },
       {
         name: "Tx phase durations",
@@ -1037,6 +1206,413 @@ from events
 where event in ('campaign_reserved', 'campaign_access_granted', 'campaign_launch_app_clicked')
   and timestamp > now() - interval 60 day
 group by day order by day desc`),
+      },
+    ],
+  },
+  {
+    name: "Passkeys",
+    description:
+      "Passkey results from the launch campaign and the web wallet (passkey_ceremony), plus error reports by device (docs/analytics/dashboards.md §7). Counts are attempts, not people, and they sit on two different footings. campaign-web and web-signup carry no identifier and hour precision, and arrive in hourly batches once their hour has closed — web-signup is the wallet reporting a step its signup flow opened, whoever the person is and whatever they answered about analytics. web rows are everything else the wallet does and come only from browsers that opted in, carrying a per-browser id. Filter platform to separate the three. Rate panels hide groups under 5 events; that floor is display-only.",
+    insights: [
+      {
+        name: "Passkey attempts, last 7 days",
+        description:
+          "Headline. passkey_ceremony events whose action showed at least one passkey request, both fronts.",
+        query: hogql(
+          `
+select count() as attempts
+from events
+where event = 'passkey_ceremony' and properties.prompts in ('1', '2+') and {filters}`,
+          "-7d",
+          { display: "number", column: "attempts" },
+        ),
+      },
+      {
+        name: "Passkey success rate, last 7 days",
+        description:
+          "Headline. Succeeded / actions that showed a passkey request, excluding abandoned (the page closed mid-action). Hidden under 5 actions. A cancel with reason prompt_closed covers a dismissal, a timeout and no eligible passkey alike.",
+        query: hogql(
+          `
+select success_rate
+from (
+  select countIf(properties.outcome = 'succeeded') as succeeded,
+    count() as attempts,
+    round(succeeded / nullIf(attempts, 0), 3) as success_rate
+  from events
+  where event = 'passkey_ceremony' and properties.prompts in ('1', '2+')
+    and properties.outcome != 'abandoned' and {filters}
+)
+where attempts >= 5`,
+          "-7d",
+          { display: "number", column: "success_rate", percent: true },
+        ),
+      },
+      {
+        name: "First passkey attempt success, last 7 days",
+        description:
+          "Headline and launch loss. Success share of attempt = 1: the first action in a page load that showed a passkey request. A reload counts again from 1. Hidden under 5 first attempts; the weekly line is below.",
+        query: hogql(
+          `
+select success_rate
+from (
+  select countIf(properties.outcome = 'succeeded') as succeeded,
+    count() as first_attempts,
+    round(succeeded / nullIf(first_attempts, 0), 3) as success_rate
+  from events
+  where event = 'passkey_ceremony' and properties.attempt = '1' and {filters}
+)
+where first_attempts >= 5`,
+          "-7d",
+          { display: "number", column: "success_rate", percent: true },
+        ),
+      },
+      {
+        name: "Credentials created, last 7 days",
+        description:
+          "Headline. Actions whose passkey creation request was answered (credential_created = yes), whatever the action's final outcome. Both fronts. A creation made during signup reports on either front without a consent answer; a creation made anywhere else in the wallet reports only from a browser that agreed to analytics.",
+        query: hogql(
+          `
+select count() as credentials_created
+from events
+where event = 'passkey_ceremony' and properties.credential_created = 'yes' and {filters}`,
+          "-7d",
+          { display: "number", column: "credentials_created" },
+        ),
+      },
+      {
+        name: "Campaign creation share by provider, weekly",
+        description:
+          "Provider policy. Weekly share of campaign credentials created (credential_created = yes, any final outcome) by provider: the four named providers with the most campaign creations, other (every remaining named provider), not_reported and unknown. not_reported is an all-zero AAGUID that names no provider, so any reading of it is a hypothesis. Campaign weeks under 5 creations are hidden. The wallet has its own chart; both fronts are in the complete table.",
+        query: creationShareWeekly("campaign-web"),
+      },
+      {
+        name: "Wallet signup creation share by provider, weekly",
+        description:
+          "Provider policy. Weekly share of wallet signup credentials created (credential_created = yes, any final outcome) by provider, ranked within the wallet's own creations: the four named providers with the most, other (every remaining named provider), not_reported and unknown. not_reported is an all-zero AAGUID that names no provider, so any reading of it is a hypothesis. These rows carry no identifier and land at one whole UTC hour, so this panel counts creations and cannot be read per person or per session. Wallet weeks under 5 creations are hidden; both fronts are in the complete table.",
+        query: creationShareWeekly("web-signup"),
+      },
+      {
+        name: "Creation share by provider, complete",
+        description:
+          "Provider policy. Every provider's creations per week and front, including not_reported and unknown. Share is within that week and that front, so one front's volume never sets the other's denominator. A front's week under 5 creations is hidden — that hides one front's rows, not the week.",
+        query: hogql(
+          `
+select week, front, provider, creations, week_front_creations,
+  round(creations / nullIf(week_front_creations, 0), 3) as share
+from (
+  select week, front, provider, creations,
+    sum(creations) over (partition by week, front) as week_front_creations
+  from (
+    select toStartOfWeek(timestamp) as week, properties.platform as front,
+      properties.provider as provider, count() as creations
+    from events
+    where event = 'passkey_ceremony' and properties.ceremony = 'create'
+      and properties.credential_created = 'yes' and {filters}
+    group by week, front, provider
+  )
+)
+where week_front_creations >= 5
+order by week desc, front, creations desc`,
+          "-90d",
+          { display: "table" },
+        ),
+      },
+      {
+        name: "Refusals by reason and provider",
+        description:
+          "Provider policy. Refused passkey actions by reason (rows) and provider (columns), both fronts. Provider is reported only on creation, so sign-in, unlock and approval refusals count under unknown.",
+        query: hogql(
+          `
+select properties.reason as reason,
+  count() as refusals,
+  countIf(properties.provider = 'icloud_keychain') as icloud_keychain,
+  countIf(properties.provider = 'google_password_manager') as google_password_manager,
+  countIf(properties.provider = 'chrome_profile') as chrome_profile,
+  countIf(properties.provider = 'windows_hello') as windows_hello,
+  countIf(properties.provider = '1password') as \`1password\`,
+  countIf(properties.provider = 'bitwarden') as bitwarden,
+  countIf(properties.provider = 'nordpass') as nordpass,
+  countIf(properties.provider = 'dashlane') as dashlane,
+  countIf(properties.provider = 'proton_pass') as proton_pass,
+  countIf(properties.provider = 'samsung_pass') as samsung_pass,
+  countIf(properties.provider = 'yubikey') as yubikey,
+  countIf(properties.provider = 'not_reported') as not_reported,
+  countIf(properties.provider = 'other') as other,
+  countIf(properties.provider = 'unknown') as unknown
+from events
+where event = 'passkey_ceremony' and properties.outcome = 'refused' and {filters}
+group by reason
+order by refusals desc`,
+          "-30d",
+          { display: "table" },
+        ),
+      },
+      {
+        name: "Phone-reach refusals by browser version",
+        description:
+          "Browser floors. phone_unreachable refusals as a share of laptop create and sign-in actions, per OS, browser and browser major, both fronts. A refusal before any request is sent once per page load. Browser families are as detected: Brave counts are incomplete and Brave majors are Chromium's. Groups under 5 actions are hidden.",
+        query: hogql(
+          `
+select properties.os as os, properties.browser as browser, properties.browser_major as browser_major,
+  countIf(properties.reason = 'phone_unreachable') as phone_unreachable,
+  count() as laptop_attempts,
+  round(phone_unreachable / nullIf(laptop_attempts, 0), 3) as phone_unreachable_rate
+from events
+where event = 'passkey_ceremony' and properties.device_class = 'laptop'
+  and properties.ceremony in ('create', 'sign_in') and {filters}
+group by os, browser, browser_major
+having laptop_attempts >= 5
+order by phone_unreachable_rate desc, laptop_attempts desc`,
+          "-30d",
+          { display: "table" },
+        ),
+      },
+      {
+        name: "Laptop route share by browser",
+        description:
+          "Laptop routes. Share of laptop actions that showed a passkey request, by the route of the first answered request, per browser; each bar is 100%. Both fronts. unknown means no request was answered or the route evidence conflicted. Browsers under 5 actions are hidden.",
+        query: hogql(
+          `
+select properties.browser as browser,
+  count() as attempts,
+  round(countIf(properties.route = 'same_device') / nullIf(attempts, 0), 3) as same_device,
+  round(countIf(properties.route = 'phone_qr') / nullIf(attempts, 0), 3) as phone_qr,
+  round(countIf(properties.route = 'security_key') / nullIf(attempts, 0), 3) as security_key,
+  round(countIf(properties.route = 'unknown') / nullIf(attempts, 0), 3) as unknown
+from events
+where event = 'passkey_ceremony' and properties.device_class = 'laptop'
+  and properties.prompts in ('1', '2+') and {filters}
+group by browser
+having attempts >= 5
+order by attempts desc`,
+          "-30d",
+          {
+            display: "stackedBar100",
+            x: "browser",
+            y: ["same_device", "phone_qr", "security_key", "unknown"],
+            percent: true,
+          },
+        ),
+      },
+      {
+        name: "Laptop outcome by browser and route",
+        description:
+          "Laptop routes. Success, cancel, refusal and failure rates with counts per browser and route, over laptop actions that showed a passkey request (abandoned actions count in the denominator). Both fronts. Only in_app_cancel is certainly the user's choice: prompt_closed also covers a timeout and no eligible passkey. Groups under 5 actions are hidden.",
+        query: hogql(
+          `
+select properties.browser as browser, properties.route as route,
+  count() as attempts,
+  countIf(properties.outcome = 'succeeded') as succeeded,
+  countIf(properties.outcome = 'cancelled') as cancelled,
+  countIf(properties.outcome = 'refused') as refused,
+  countIf(properties.outcome = 'failed') as failed,
+  countIf(properties.outcome = 'abandoned') as abandoned,
+  round(succeeded / nullIf(attempts, 0), 3) as success_rate,
+  round(cancelled / nullIf(attempts, 0), 3) as cancel_rate,
+  round(refused / nullIf(attempts, 0), 3) as refusal_rate,
+  round(failed / nullIf(attempts, 0), 3) as failure_rate
+from events
+where event = 'passkey_ceremony' and properties.device_class = 'laptop'
+  and properties.prompts in ('1', '2+') and {filters}
+group by browser, route
+having attempts >= 5
+order by browser, attempts desc`,
+          "-30d",
+          { display: "table" },
+        ),
+      },
+      {
+        name: "Success rate by OS and browser, weekly",
+        description:
+          "Breakage detection. Weekly success rate for the seven OS and browser pairs with the most actions: succeeded / actions that showed a passkey request, excluding abandoned. Both fronts. Families are as detected (Brave counts are incomplete). A pair's week under 5 actions is hidden; every pair is in the current-week table.",
+        query: hogql(
+          `
+select s.week as week, s.os_browser as os_browser, s.succeeded as succeeded, s.attempts as attempts,
+  round(s.succeeded / nullIf(s.attempts, 0), 3) as success_rate
+from (
+  select toStartOfWeek(timestamp) as week,
+    concat(properties.os, ' · ', properties.browser) as os_browser,
+    countIf(properties.outcome = 'succeeded') as succeeded,
+    count() as attempts
+  from events
+  where event = 'passkey_ceremony' and properties.prompts in ('1', '2+')
+    and properties.outcome != 'abandoned' and {filters}
+  group by week, os_browser
+  having attempts >= 5
+) s
+join (
+  select concat(properties.os, ' · ', properties.browser) as os_browser, count() as n
+  from events
+  where event = 'passkey_ceremony' and properties.prompts in ('1', '2+')
+    and properties.outcome != 'abandoned' and {filters}
+  group by os_browser
+  order by n desc, os_browser
+  limit 7
+) t on t.os_browser = s.os_browser
+order by week, os_browser`,
+          "-90d",
+          {
+            display: "line",
+            x: "week",
+            y: ["success_rate"],
+            seriesBy: "os_browser",
+            percent: true,
+          },
+        ),
+      },
+      {
+        name: "Success rate by OS and browser, current week",
+        description:
+          "Breakage detection. This week's success rate for every OS and browser pair, with counts; the same definition as the weekly line. Pairs under 5 actions are hidden.",
+        query: hogql(
+          `
+select properties.os as os, properties.browser as browser,
+  countIf(properties.outcome = 'succeeded') as succeeded,
+  count() as attempts,
+  round(succeeded / nullIf(attempts, 0), 3) as success_rate
+from events
+where event = 'passkey_ceremony' and properties.prompts in ('1', '2+')
+  and properties.outcome != 'abandoned' and timestamp >= toStartOfWeek(now()) and {filters}
+group by os, browser
+having attempts >= 5
+order by attempts desc`,
+          "-7d",
+          { display: "table" },
+        ),
+      },
+      {
+        name: "Campaign passkey step outcome split",
+        description:
+          "Launch loss. Campaign passkey actions per day by final outcome, including those that ended before any request (phone unreachable, cancelled while checking the phone). The campaign creates passkeys and no longer signs anyone in — it sends them to the wallet — so recent days are creations, and the sign-in filter is kept only for days before that change. Days under 5 actions are hidden.",
+        query: hogql(
+          `
+select toStartOfDay(timestamp) as day,
+  count() as attempts,
+  countIf(properties.outcome = 'succeeded') as succeeded,
+  countIf(properties.outcome = 'cancelled') as cancelled,
+  countIf(properties.outcome = 'refused') as refused,
+  countIf(properties.outcome = 'failed') as failed,
+  countIf(properties.outcome = 'abandoned') as abandoned
+from events
+where event = 'passkey_ceremony' and properties.platform = 'campaign-web'
+  and properties.ceremony in ('create', 'sign_in') and {filters}
+group by day
+having attempts >= 5
+order by day`,
+          "-30d",
+          {
+            display: "stackedBar",
+            x: "day",
+            y: ["succeeded", "cancelled", "refused", "failed", "abandoned"],
+          },
+        ),
+      },
+      {
+        name: "First passkey attempt success, weekly",
+        description:
+          "Launch loss. Weekly success share of attempt = 1, the first action in a page load that showed a passkey request; a reload counts again from 1. Both fronts. Weeks under 5 first attempts are hidden.",
+        query: hogql(
+          `
+select toStartOfWeek(timestamp) as week,
+  countIf(properties.outcome = 'succeeded') as succeeded,
+  count() as first_attempts,
+  round(succeeded / nullIf(first_attempts, 0), 3) as success_rate
+from events
+where event = 'passkey_ceremony' and properties.attempt = '1' and {filters}
+group by week
+having first_attempts >= 5
+order by week`,
+          "-90d",
+          { display: "line", x: "week", y: ["success_rate"], percent: true },
+        ),
+      },
+      {
+        name: "Sign-in second-request rate",
+        description:
+          "Launch loss. Share of sign-ins that showed two or more passkey requests, over sign-ins that showed at least one. Sign-ins belong to the wallet now — the campaign sends people there — so this reads the wallet's, on both its footings, plus campaign sign-ins from before that change. Weeks under 5 sign-ins are hidden.",
+        query: hogql(
+          `
+select toStartOfWeek(timestamp) as week,
+  countIf(properties.prompts = '2+') as second_requests,
+  count() as sign_ins,
+  round(second_requests / nullIf(sign_ins, 0), 3) as second_request_rate
+from events
+where event = 'passkey_ceremony' and properties.ceremony = 'sign_in'
+  and properties.prompts in ('1', '2+') and {filters}
+group by week
+having sign_ins >= 5
+order by week`,
+          "-90d",
+          { display: "line", x: "week", y: ["second_request_rate"], percent: true },
+        ),
+      },
+      {
+        name: "Last request duration by route",
+        description:
+          "Breakage detection. Actions with exactly one passkey request, per route and outcome, stacked by how long that request took. Limited to one request because route describes the first answered request and duration the last. Both fronts. Groups under 5 actions are hidden.",
+        query: hogql(
+          `
+select concat(properties.route, ' · ', properties.outcome) as route_outcome,
+  count() as attempts,
+  countIf(properties.elapsed = 'under_1s') as under_1s,
+  countIf(properties.elapsed = '1_10s') as from_1s_to_10s,
+  countIf(properties.elapsed = '10_60s') as from_10s_to_60s,
+  countIf(properties.elapsed = 'over_60s') as over_60s
+from events
+where event = 'passkey_ceremony' and properties.prompts = '1' and {filters}
+group by route_outcome
+having attempts >= 5
+order by route_outcome`,
+          "-30d",
+          {
+            display: "stackedBar",
+            x: "route_outcome",
+            y: ["under_1s", "from_1s_to_10s", "from_10s_to_60s", "over_60s"],
+          },
+        ),
+      },
+      {
+        name: "Wallet approve_tx outcomes by flow",
+        description:
+          "Breakage detection. Wallet transaction approvals per flow, stacked by outcome. Only browsers that opted in to analytics report. Flows under 5 approvals are hidden.",
+        query: hogql(
+          `
+select properties.flow as flow,
+  count() as approvals,
+  countIf(properties.outcome = 'succeeded') as succeeded,
+  countIf(properties.outcome = 'cancelled') as cancelled,
+  countIf(properties.outcome = 'refused') as refused,
+  countIf(properties.outcome = 'failed') as failed,
+  countIf(properties.outcome = 'abandoned') as abandoned
+from events
+where event = 'passkey_ceremony' and properties.platform = 'web'
+  and properties.ceremony = 'approve_tx' and {filters}
+group by flow
+having approvals >= 5
+order by approvals desc`,
+          "-30d",
+          {
+            display: "stackedBar",
+            x: "flow",
+            y: ["succeeded", "cancelled", "refused", "failed", "abandoned"],
+          },
+        ),
+      },
+      {
+        name: "Error reports by provider and browser",
+        description:
+          "Error-report triage. Unique reports per passkey provider and browser, from reports exported with device fields (export_version 2). Provider belongs to the credential the latest passkey request targeted, unknown when that is not known; browser families are as detected.",
+        query: hogql(
+          `
+select properties.provider as provider, properties.browser as browser,
+  count(distinct properties.report_id) as reports
+from events
+where event = 'error_reported' and toInt(properties.export_version) = 2 and {filters}
+group by provider, browser
+order by reports desc`,
+          "-30d",
+          { display: "table" },
+        ),
       },
     ],
   },

@@ -38,6 +38,8 @@ export type AnalyticsEvent =
   | "paylink_create_submitted"
   // A visitor with no account, on a link that can pay its own way out: which way they took it.
   | "paylink_visitor_chose"
+  // A ticket signup that went on without its ticket: the network paused them under it.
+  | "paylink_ticket_paused"
   // ── Pay-a-request funnel (ULT-734) ── `source` prop separates contact requests (XMTP row) from
   // request links. Amount ranges only; an any-amount link reports "any".
   | "request_created"
@@ -48,8 +50,11 @@ export type AnalyticsEvent =
   // unfinished attempt before handoff; `proving_abandoned` = page teardown during that attempt.
   // Normal background handoffs, completion, and failures end tracking without either event.
   // Both carry `flow` and the coarse `stage`; `retry_clicked` carries `flow`.
+  // `proving_leave_prompted` = the browser's leave prompt was raised over a running proof; it
+  // carries `flow`. Whether the user then left shows as a `proving_abandoned`, if any.
   | "proving_cancelled"
   | "proving_abandoned"
+  | "proving_leave_prompted"
   | "retry_clicked"
   // ── Withdraw funnel (ULT-503) ── The screen emits the first three; the last two ride the
   // persisted record's own timestamps via the phase reporter in `withdrawFunnel.ts`, so an L1
@@ -99,6 +104,8 @@ export type AnalyticsEvent =
   // holds more than the one pinned). Every other by-tag outcome is an action_failed with its own
   // code under action `enter:by-tag`.
   | "passkey_by_tag_lookup_resolved"
+  // ── Passkeys ── One per passkey attempt, in the closed vocabulary `@obsidion/passkey-web` owns.
+  | "passkey_ceremony"
 
 export type AnalyticsProps = Record<string, string | number | boolean | undefined>
 
@@ -113,7 +120,9 @@ export const appVersion = (import.meta.env.VITE_APP_VERSION as string | undefine
 
 /**
  * Opt-in consent gate. Fails closed: until App.tsx binds the config-backed getter AND the user has
- * granted consent (local config `analyticsConsent`), no event leaves the device.
+ * granted consent (local config `analyticsConsent`), no event leaves the device. Two things do not
+ * pass through it: a passkey result the signup flow opened, which carries no identifier (see
+ * `fireSignupPasskeyEvent`), and a report the user submits by hand, which is its own consent.
  */
 let consentGranted: () => boolean = () => false
 
@@ -251,12 +260,55 @@ function postJson(path: string, body: Record<string, unknown>): void {
   }
 }
 
+/** The same POST with the cookie left off, for a ping that must carry nothing identifying. */
+function postWithoutCookies(path: string, body: Record<string, unknown>): void {
+  try {
+    void fetch(`${analyticsUrl}${path}`, {
+      method: "POST",
+      keepalive: true,
+      credentials: "omit",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }).catch(() => {})
+  } catch {
+    // Never let analytics break the app.
+  }
+}
+
+const SIGNUP_PLATFORM = "web-signup"
+
+/** The attempt flows the signup wizard opens. A result carrying one of these is a signup result. */
+const SIGNUP_FLOWS: ReadonlySet<string> = new Set(["onboarding", "handoff"])
+
+/**
+ * A passkey result the signup flow opened, on the footing the campaign's pings have always used:
+ * no session id, no viewport, no cookie, and no consent answer consulted. The build version rides
+ * along and the API keeps it off the export.
+ */
+function fireSignupPasskeyEvent(props: AnalyticsProps): void {
+  try {
+    if (!analyticsUrl || isDemoMode()) return
+    postWithoutCookies("/events", {
+      event: "passkey_ceremony",
+      platform: SIGNUP_PLATFORM,
+      app_version: appVersion,
+      props,
+    })
+  } catch {
+    // Optional analytics must never break the wallet action that fired it.
+  }
+}
+
 /**
  * Fire-and-forget POST to the self-hosted zkmoney-api events table.
  * Explicit allowlisted events only — no autocapture, no identify.
  */
 export function fireEvent(event: AnalyticsEvent, props?: AnalyticsProps) {
   try {
+    // A passkey result the signup flow opened takes the identifier-free channel instead.
+    if (event === "passkey_ceremony" && typeof props?.flow === "string" && SIGNUP_FLOWS.has(props.flow)) {
+      return fireSignupPasskeyEvent(props)
+    }
     if (!analyticsEnabled()) return
     postJson("/events", {
       event,
@@ -407,6 +459,7 @@ export type FailureCode =
   | "bytag_not_reproduced_here"
   | "bytag_different_passkey"
   | "bytag_inconclusive"
+  | "bytag_local_copy_wrong_key"
   | "passkey_not_on_device"
   | "passkey_wrong_credential"
   | "registry_unanchored"

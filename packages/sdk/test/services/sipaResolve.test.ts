@@ -2,13 +2,14 @@
  * SIPA name resolution — unit tests against a stub client (the CCIP-read
  * retry loop itself is viem's; what's ours is the call shape + decode + the
  * zero-address guard). The live acceptance is env-gated: LIVE_OXIDE=1 checks
- * the deployed registry serves `predictSIPA`; LIVE_OXIDE_NAME additionally
+ * the deployed SIPAFactory serves `predictSIPA`; LIVE_OXIDE_NAME additionally
  * runs a real gateway resolve (needs a name registered on the live registry).
  */
 
 import { describe, expect, it } from "vitest"
 import { createPublicClient, http, type Address, type PublicClient } from "viem"
 import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
+import { readDepositSIPAImplementation } from "../../src/services/sipaIntents.js"
 import { predictSIPA, resolveSipaAddress } from "../../src/services/sipaResolve.js"
 
 const LIVE_MANIFEST_URL =
@@ -57,24 +58,30 @@ describe("resolveSipaAddress", () => {
   })
 })
 
-describe.runIf(process.env.LIVE_OXIDE === "1")("live registry predictSIPA", () => {
-  it("the deployed registry serves the CREATE2 predictor", async () => {
+describe.runIf(process.env.LIVE_OXIDE === "1")("live SIPAFactory predictSIPA", () => {
+  it("the deployed factory serves the CREATE2 predictor", async () => {
     const manifest = await (await fetch(LIVE_MANIFEST_URL)).json()
     const { tuple } = extractPinnedOxideEnvTuple(manifest, { portal: LIVE_PORTAL })
-    if (!tuple.registry || !tuple.pool) {
+    if (!tuple.sipaFactory) {
       throw new Error("live dev.json lacks the SIPA surface")
     }
     const client = createPublicClient({
       transport: http(process.env.SEPOLIA_RPC_URL ?? "https://ethereum-sepolia-rpc.publicnode.com"),
     }) as PublicClient
 
+    const implementation = await readDepositSIPAImplementation(
+      client,
+      tuple.sipaFactory as Address,
+      tuple.portal as Address,
+    )
     const predicted = await predictSIPA(
       client,
-      tuple.registry as never,
-      `0x${"11".repeat(32)}` as never,
-      `0x${"22".repeat(20)}` as never,
+      tuple.sipaFactory as Address,
+      implementation,
+      `0x${"11".repeat(32)}`,
+      `0x${"22".repeat(20)}`,
       BigInt(tuple.rollupVersion),
-      tuple.pool as never,
+      false,
     )
     expect(predicted).toMatch(/^0x[0-9a-fA-F]{40}$/)
     expect(predicted.toLowerCase()).not.toBe(`0x${"0".repeat(40)}`)

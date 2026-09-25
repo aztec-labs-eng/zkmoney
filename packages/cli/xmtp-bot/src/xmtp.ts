@@ -110,7 +110,7 @@ async function sendEncoded(
 
 /**
  * Send a QR contact-handshake connect-back to the sharer's XMTP address. Mirrors
- * the mobile scanner's `XmtpClientManager.sendConnectBack`: build the validated
+ * the wallet scanner's connect-back: build the validated
  * payload, open (or reuse) a 1:1 DM, and send it under `ConnectBackContentTypeId`.
  * Returns the XMTP message id.
  */

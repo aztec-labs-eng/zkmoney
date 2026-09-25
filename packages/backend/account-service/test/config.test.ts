@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest"
 
+import {
+  GOLDEN_TICKET_BRIDGE_REMAINDER,
+  GOLDEN_TICKET_PROVER_TIP,
+  goldenTicketQuote,
+  WITHDRAW_RELAYER_TIP,
+} from "@obsidion/core/constants"
 import { REGISTRATION_SWEEP_FEE } from "@oxide/l1-contracts"
 
 import { loadConfig, type ProfileSuppliedConfig } from "../src/config.js"
@@ -7,8 +13,18 @@ import { loadConfig, type ProfileSuppliedConfig } from "../src/config.js"
 const ADDR = {
   registry: "0x1111111111111111111111111111111111111111",
   controller: `0x${"44".repeat(20)}`,
+  factory: `0x${"55".repeat(20)}`,
 }
 const KMS_ARN = "arn:aws:kms:us-east-1:0:key/domain"
+const DIRECT_CLASS_ID = `0x${"11".repeat(32)}`
+const EMAIL_CLASS_ID = `0x${"22".repeat(32)}`
+const PROFILE_L2_TOKEN = `0x${"ab".repeat(32)}`
+const PROFILE_NODE_URL = "https://node.profile.example"
+// Values an older deployment left in SSM; the loader still puts them in the env.
+const STALE_TICKET_ENV = {
+  ACCOUNT_GOLDEN_TICKET_TOKEN: `0x${"cd".repeat(32)}`,
+  ACCOUNT_AZTEC_NODE_URL: "http://stale-node.example:8080",
+}
 
 const ORIGINAL_ENV = { ...process.env }
 
@@ -19,6 +35,7 @@ function clearAccountEnv() {
     if (
       k.startsWith("OXIDE_ACCOUNT_") ||
       k.startsWith("ACCOUNT_") ||
+      k === "AZTEC_NODE_API_KEY" ||
       k === "ENABLED_SERVICES" ||
       k === "IS_TEST_MODE" ||
       k === "ALLOW_RAW_KEYS" ||
@@ -34,12 +51,27 @@ function profileFixture(overrides: Partial<ProfileSuppliedConfig> = {}): Profile
     chainId: 11155111n,
     l1RpcUrl: "https://profile.example/rpc",
     registry: ADDR.registry as ProfileSuppliedConfig["registry"],
+    l2Token: PROFILE_L2_TOKEN,
+    nodeUrl: PROFILE_NODE_URL,
     ...overrides,
   }
 }
 
 const withController = () =>
   profileFixture({ registrationController: ADDR.controller as ProfileSuppliedConfig["registry"] })
+/**
+ * What a ticket needs of the profile beyond the token and node every profile carries: terms
+ * issuance, the factory the reduced sign predicts against, and the paylink classes the proof
+ * commits to.
+ */
+const withTicketProfile = (overrides: Partial<ProfileSuppliedConfig> = {}) =>
+  profileFixture({
+    registrationController: ADDR.controller as ProfileSuppliedConfig["registry"],
+    accountFactory: ADDR.factory as ProfileSuppliedConfig["registry"],
+    paylinkDirectClassId: DIRECT_CLASS_ID,
+    paylinkEmailClassId: EMAIL_CLASS_ID,
+    ...overrides,
+  })
 
 // The env half of a live-dev (Sepolia) tier — the production-shaped happy path: no raw keys, not
 // IS_TEST_MODE. The chain-bound half comes from profileFixture().
@@ -215,6 +247,274 @@ describe("loadConfig — registration terms", () => {
     expect(() => loadConfig(withController())).toThrow(/non-negative/)
     process.env.ACCOUNT_REGISTRATION_FEE = "1.5"
     expect(() => loadConfig(withController())).toThrow(/base-10 integer/)
+  })
+})
+
+describe("loadConfig — the ticket schedule must register", () => {
+  const TICKET_ENV = {
+    ACCOUNT_REGISTRATION_FEE: "10000000000000000000",
+    ACCOUNT_REGISTRATION_MIN: "5000000000000000000",
+    ACCOUNT_REGISTRATION_EARNED_MIN: "4400000000000000000",
+    ACCOUNT_FREE_WAIVER_MAX: "500",
+    ACCOUNT_GOLDEN_TICKET_THRESHOLD: "3000000000000000000",
+  }
+  function setTicketFeeEnv(fee: string) {
+    setDevLiveEnv()
+    Object.assign(process.env, TICKET_ENV, { ACCOUNT_GOLDEN_TICKET_FEE: fee })
+  }
+
+  it("defaults the ticket schedule to the sweep fee and no minimum, and takes overrides", () => {
+    setDevLiveEnv()
+    Object.assign(process.env, TICKET_ENV)
+    const config = loadConfig(withTicketProfile())
+    expect(config.ticketFee).toBe(REGISTRATION_SWEEP_FEE)
+    expect(config.ticketMin).toBe(0n)
+    process.env.ACCOUNT_REGISTRATION_SWEEP_FEE = "7"
+    process.env.ACCOUNT_GOLDEN_TICKET_MIN = "3"
+    const overridden = loadConfig(withTicketProfile())
+    expect(overridden.ticketFee).toBe(7n)
+    expect(overridden.ticketMin).toBe(3n)
+  })
+
+  it("refuses a ticket fee of 0 or below the sweep floor once tickets are accepted", () => {
+    setTicketFeeEnv("0")
+    expect(() => loadConfig(withTicketProfile())).toThrow(
+      /ACCOUNT_GOLDEN_TICKET_FEE=0 must be above 0/,
+    )
+    setTicketFeeEnv(String(REGISTRATION_SWEEP_FEE - 1n))
+    expect(() => loadConfig(withTicketProfile())).toThrow(/at least the registration sweep fee/)
+    process.env.ACCOUNT_REGISTRATION_SWEEP_FEE = String(REGISTRATION_SWEEP_FEE - 1n)
+    expect(loadConfig(withTicketProfile()).ticketFee).toBe(REGISTRATION_SWEEP_FEE - 1n)
+  })
+
+  it("leaves a ticket fee of 0 alone while tickets are not accepted", () => {
+    setDevLiveEnv()
+    Object.assign(process.env, {
+      ACCOUNT_REGISTRATION_FEE: "10000000000000000000",
+      ACCOUNT_REGISTRATION_MIN: "5000000000000000000",
+      ACCOUNT_REGISTRATION_EARNED_MIN: "4400000000000000000",
+      ACCOUNT_GOLDEN_TICKET_FEE: "0",
+    })
+    expect(loadConfig(withController()).ticketFee).toBe(0n)
+    expect(loadConfig(profileFixture()).ticketFee).toBe(0n)
+  })
+})
+
+describe("loadConfig — golden ticket", () => {
+  // Boot prices the burn at a zero portal cut; with no minimum that is the fee, the bridge
+  // remainder and both tips.
+  const SLICE = goldenTicketQuote(
+    { fee: REGISTRATION_SWEEP_FEE, min: 0n },
+    {
+      withdrawalCut: 0n,
+      depositCut: 0n,
+      bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
+      relayerTip: WITHDRAW_RELAYER_TIP,
+      proverTip: GOLDEN_TICKET_PROVER_TIP,
+    },
+  ).burn
+  expect(SLICE).toBe(
+    REGISTRATION_SWEEP_FEE +
+      GOLDEN_TICKET_BRIDGE_REMAINDER +
+      WITHDRAW_RELAYER_TIP +
+      GOLDEN_TICKET_PROVER_TIP,
+  )
+
+  function setTicketEnv(threshold: bigint) {
+    setDevLiveEnv()
+    Object.assign(process.env, {
+      ACCOUNT_REGISTRATION_FEE: "10000000000000000000",
+      ACCOUNT_REGISTRATION_MIN: "5000000000000000000",
+      ACCOUNT_REGISTRATION_EARNED_MIN: "4400000000000000000",
+      ACCOUNT_FREE_WAIVER_MAX: "500",
+      ACCOUNT_GOLDEN_TICKET_THRESHOLD: String(threshold),
+    })
+  }
+
+  it("loads when the threshold clears the slice", () => {
+    setTicketEnv(SLICE + 1n)
+    const config = loadConfig(withTicketProfile())
+    expect(config.goldenTicket?.threshold).toBe(SLICE + 1n)
+  })
+
+  it("verifies against the profile's paylink class ids, direct then email", () => {
+    setTicketEnv(SLICE + 1n)
+    expect(loadConfig(withTicketProfile()).goldenTicket?.classIds).toEqual([
+      DIRECT_CLASS_ID,
+      EMAIL_CLASS_ID,
+    ])
+  })
+
+  it("ignores a stale ACCOUNT_GOLDEN_TICKET_CLASS_IDS, enabled or not", () => {
+    setTicketEnv(SLICE + 1n)
+    process.env.ACCOUNT_GOLDEN_TICKET_CLASS_IDS = `0x${"33".repeat(32)},0x${"44".repeat(32)}`
+    expect(loadConfig(withTicketProfile()).goldenTicket?.classIds).toEqual([
+      DIRECT_CLASS_ID,
+      EMAIL_CLASS_ID,
+    ])
+    delete process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD
+    expect(loadConfig(withTicketProfile()).goldenTicket).toBeUndefined()
+  })
+
+  it("takes the token and node from the profile, ignoring stale env values", () => {
+    setTicketEnv(SLICE + 1n)
+    Object.assign(process.env, STALE_TICKET_ENV)
+    const ticket = loadConfig(withTicketProfile()).goldenTicket
+    expect(ticket?.token).toBe(PROFILE_L2_TOKEN)
+    expect(ticket?.nodeUrl).toBe(PROFILE_NODE_URL)
+  })
+
+  it.each([
+    ["unset", undefined],
+    ["blank", "  "],
+  ])(
+    "stays off with the threshold %s, whatever stale token and node values say",
+    (_label, value) => {
+      setTicketEnv(SLICE + 1n)
+      Object.assign(process.env, STALE_TICKET_ENV)
+      if (value === undefined) delete process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD
+      else process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD = value
+      process.env.ACCOUNT_GOLDEN_TICKET_PAUSED = "1"
+      // Off means no ticket boot guard runs either: no class ids, factory or controller needed.
+      expect(loadConfig(profileFixture()).goldenTicket).toBeUndefined()
+    },
+  )
+
+  it.each([
+    ["a zero l2Token", { l2Token: `0x${"0".repeat(64)}` }, /non-zero 0x 32-byte l2Token/],
+    ["a malformed l2Token", { l2Token: "0x1234" }, /non-zero 0x 32-byte l2Token/],
+    ["a blank l2Token", { l2Token: "" }, /non-zero 0x 32-byte l2Token/],
+    ["no nodeUrl", { nodeUrl: "" }, /need a nodeUrl in the selected config profile version/],
+  ])("refuses tickets when the deployment has %s, paused or not", (_label, overrides, pattern) => {
+    setTicketEnv(SLICE + 1n)
+    Object.assign(process.env, STALE_TICKET_ENV)
+    expect(() => loadConfig(withTicketProfile(overrides))).toThrow(pattern)
+    process.env.ACCOUNT_GOLDEN_TICKET_PAUSED = "1"
+    expect(() => loadConfig(withTicketProfile(overrides))).toThrow(pattern)
+  })
+
+  it("refuses a malformed threshold", () => {
+    setTicketEnv(SLICE + 1n)
+    process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD = "3e18"
+    expect(() => loadConfig(withTicketProfile())).toThrow(
+      /ACCOUNT_GOLDEN_TICKET_THRESHOLD must be a base-10 integer/,
+    )
+  })
+
+  it.each([
+    ["no paylinkDirect entry", { paylinkDirectClassId: undefined }, /for paylinkDirect in/],
+    ["no paylinkEmail entry", { paylinkEmailClassId: undefined }, /for paylinkEmail in/],
+    [
+      "neither entry",
+      { paylinkDirectClassId: undefined, paylinkEmailClassId: undefined },
+      /for paylinkDirect and paylinkEmail in/,
+    ],
+    ["a malformed paylinkDirect class id", { paylinkDirectClassId: "0x1234" }, /paylinkDirect/],
+    [
+      "a malformed paylinkEmail class id",
+      { paylinkEmailClassId: `${EMAIL_CLASS_ID}00` },
+      /paylinkEmail/,
+    ],
+  ])("refuses tickets when the profile version has %s", (_label, overrides, pattern) => {
+    setTicketEnv(SLICE + 1n)
+    expect(() => loadConfig(withTicketProfile(overrides))).toThrow(pattern)
+    // Pausing keeps the boot guards.
+    process.env.ACCOUNT_GOLDEN_TICKET_PAUSED = "1"
+    expect(() => loadConfig(withTicketProfile(overrides))).toThrow(pattern)
+  })
+
+  it("needs no paylink class ids while tickets are off", () => {
+    setDevLiveEnv()
+    Object.assign(process.env, {
+      ACCOUNT_REGISTRATION_FEE: "10000000000000000000",
+      ACCOUNT_REGISTRATION_MIN: "5000000000000000000",
+      ACCOUNT_REGISTRATION_EARNED_MIN: "4400000000000000000",
+    })
+    const config = loadConfig(
+      withTicketProfile({ paylinkDirectClassId: undefined, paylinkEmailClassId: undefined }),
+    )
+    expect(config.goldenTicket).toBeUndefined()
+  })
+
+  it("loads the shared node gateway key at configuration time", () => {
+    setTicketEnv(SLICE + 1n)
+    expect(loadConfig(withTicketProfile()).goldenTicket?.nodeApiKey).toBeUndefined()
+    process.env.AZTEC_NODE_API_KEY = "  ticket-test-key  "
+    expect(loadConfig(withTicketProfile()).goldenTicket?.nodeApiKey).toBe("ticket-test-key")
+    process.env.AZTEC_NODE_API_KEY = "   "
+    expect(loadConfig(withTicketProfile()).goldenTicket?.nodeApiKey).toBeUndefined()
+  })
+
+  it("reads ACCOUNT_GOLDEN_TICKET_PAUSED and keeps the boot guards while paused", () => {
+    setTicketEnv(SLICE + 1n)
+    expect(loadConfig(withTicketProfile()).goldenTicket?.paused).toBe(false)
+    process.env.ACCOUNT_GOLDEN_TICKET_PAUSED = "1"
+    expect(loadConfig(withTicketProfile()).goldenTicket?.paused).toBe(true)
+    process.env.ACCOUNT_GOLDEN_TICKET_PAUSED = "true"
+    expect(loadConfig(withTicketProfile()).goldenTicket?.paused).toBe(true)
+    process.env.ACCOUNT_GOLDEN_TICKET_PAUSED = "0"
+    expect(loadConfig(withTicketProfile()).goldenTicket?.paused).toBe(false)
+    setTicketEnv(SLICE)
+    process.env.ACCOUNT_GOLDEN_TICKET_PAUSED = "1"
+    expect(() => loadConfig(withTicketProfile())).toThrow(/must exceed the registration burn/)
+  })
+
+  it("refuses a threshold at or below the slice, naming the numbers", () => {
+    setTicketEnv(SLICE)
+    expect(() => loadConfig(withTicketProfile())).toThrow(
+      new RegExp(
+        `ACCOUNT_GOLDEN_TICKET_THRESHOLD=${SLICE} must exceed the registration burn ${SLICE} ` +
+          `at a zero portal cut \\(ticket fee ${REGISTRATION_SWEEP_FEE}, ticket min 0`,
+      ),
+    )
+    // 1 token, the old sandbox default, is below the 1.61 the sandbox schedule burns.
+    setTicketEnv(10n ** 18n)
+    expect(() => loadConfig(withTicketProfile())).toThrow(/must exceed the registration burn/)
+  })
+
+  it("refuses tickets without terms issuance or without a reduced cap", () => {
+    setTicketEnv(SLICE + 1n)
+    expect(() => loadConfig(withTicketProfile({ registrationController: undefined }))).toThrow(
+      /golden tickets need terms issuance/,
+    )
+    process.env.ACCOUNT_FREE_WAIVER_MAX = "0"
+    expect(() => loadConfig(withTicketProfile())).toThrow(/ACCOUNT_FREE_WAIVER_MAX above 0/)
+  })
+
+  it("refuses tickets without the account factory the reduced sign predicts against", () => {
+    setTicketEnv(SLICE + 1n)
+    expect(() => loadConfig(withTicketProfile({ accountFactory: undefined }))).toThrow(
+      /golden tickets need an accountFactory/,
+    )
+    expect(loadConfig(withTicketProfile()).accountFactory).toBe(ADDR.factory)
+    // Without tickets the factory stays optional, as it is for every other route.
+    delete process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD
+    expect(loadConfig(withController()).goldenTicket).toBeUndefined()
+  })
+
+  it("reads the root window as a non-negative safe integer, 200 by default, and nothing else", () => {
+    setTicketEnv(SLICE + 1n)
+    expect(loadConfig(withTicketProfile()).goldenTicket?.rootWindowBlocks).toBe(200)
+    process.env.ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW = "0"
+    expect(loadConfig(withTicketProfile()).goldenTicket?.rootWindowBlocks).toBe(0)
+    process.env.ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW = " 7 "
+    expect(loadConfig(withTicketProfile()).goldenTicket?.rootWindowBlocks).toBe(7)
+    for (const bad of ["nonsense", "-1", "2.5", "200garbage", "1e3", "0x10"]) {
+      process.env.ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW = bad
+      expect(() => loadConfig(withTicketProfile())).toThrow(
+        /ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW must be a base-10 non-negative integer/,
+      )
+    }
+    process.env.ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW = "99999999999999999999"
+    expect(() => loadConfig(withTicketProfile())).toThrow(
+      /ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW is too large/,
+    )
+  })
+
+  it("refuses tickets over a ticket schedule that cannot register", () => {
+    setTicketEnv(SLICE + 1n)
+    process.env.ACCOUNT_GOLDEN_TICKET_FEE = "0"
+    expect(() => loadConfig(withTicketProfile())).toThrow(/ACCOUNT_GOLDEN_TICKET_FEE=0/)
   })
 })
 

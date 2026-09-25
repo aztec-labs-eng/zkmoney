@@ -12,6 +12,10 @@ import { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import { type MethodOptions } from "../ServiceBase.js"
 import { type BuildTeeOperationSendOpts, buildTeeOperation } from "../teeOperation.js"
 import type { Operation } from "../../oxide/index.js"
+import type {
+  PlainWithdrawalContext,
+  PlainWithdrawalOperation,
+} from "../../oxide/plainWithdrawal.js"
 import type { ClaimSubmitContext } from "./types.js"
 import { makePaylinkSpendMetadataResolver } from "./paylinkSpendMetadata.js"
 import { resolveFeePaymentMethod } from "../helpers/feeResolution.js"
@@ -99,6 +103,8 @@ export async function preparePaylinkClaimSubmit(args: {
   batchSender: AztecAddress
   submitContext: ClaimSubmitContext
   teeUnsignedInteractions?: ContractFunctionInteraction[]
+  /** The withdrawal the escrow call makes (`claim_to_l1`) and the deployment it settles on. */
+  withdrawal?: { declared: PlainWithdrawalOperation; plainWithdrawal: PlainWithdrawalContext }
   options?: MethodOptions
 }): Promise<PreparedPaylinkClaimSubmit> {
   const { wallet, node, interaction, batchSender, submitContext, options } = args
@@ -148,6 +154,7 @@ export async function preparePaylinkClaimSubmit(args: {
         tokenContract,
         signer: teeSigner,
         teeUnsignedInteractions: args.teeUnsignedInteractions,
+        plainWithdrawal: args.withdrawal?.plainWithdrawal,
         operations: [
           {
             kind: "outerCall",
@@ -156,6 +163,7 @@ export async function preparePaylinkClaimSubmit(args: {
             // the inner `transfer(paylink -> ...)` — PXE needs its keys in
             // scope to validate the contract-side spend.
             additionalScopes: [submitContext.paylinkInstance.address],
+            withdrawals: args.withdrawal ? [args.withdrawal.declared] : undefined,
           },
         ],
         buildOperationCall,

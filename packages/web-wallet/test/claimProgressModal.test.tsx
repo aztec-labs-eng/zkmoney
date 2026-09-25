@@ -40,7 +40,7 @@ const record = (over: Record<string, unknown> = {}) =>
     recipientProvenance: "saved-recipient",
     amount: "19.9",
     rawAmount: "20000000000000000000",
-    processorTip: "100000000000000000",
+    relayerTip: "100000000000000000",
     fpcFundingCut: "0",
     tokenSymbol: "zkUSD",
     phase: "finalizing_l1",
@@ -97,7 +97,7 @@ describe("ClaimProgressModal", () => {
     expect(container.textContent).not.toContain("USDC")
     expect(container.textContent).toContain("Amount")
     expect(container.textContent).toContain("DAI")
-    // 20 − 0.10 processor tip − 0.05 FPC cut − 0.20 relayer tip: what the escrow actually holds.
+    // 20 − 0.10 withdrawal relayer tip − 0.05 FPC cut − 0.20 swap relayer tip: what the escrow holds.
     expect(container.textContent).toContain("$19.65")
     expect(container.textContent).not.toContain("$19.90")
   })

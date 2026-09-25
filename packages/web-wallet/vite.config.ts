@@ -5,10 +5,10 @@ import path from "path"
 import react from "@vitejs/plugin-react"
 import { defineConfig, loadEnv, type Connect, type Plugin } from "vite"
 import { nodePolyfills } from "vite-plugin-node-polyfills"
-import { BASIC_AUTH_CHALLENGE, checkBasicAuth } from "./basicAuth.js"
+import { BASIC_AUTH_CHALLENGE, BRIDGE_PATH, gateBasicAuth, isPublicPath } from "./basicAuth.js"
 import { bakedConfigProfile } from "./bakedConfigProfile.js"
 import { resolveBuildCommit } from "./buildCommit.js"
-import { metricsBuildPlugin } from "../../scripts/metrics/build.mjs"
+import { metricsBuildPlugin } from "@obsidion/metrics-policy/build"
 import { assertCampaignEnv, campaignOriginFrom } from "./src/config/campaignOrigin"
 
 const require = createRequire(import.meta.url)
@@ -23,38 +23,42 @@ const crossOriginIsolation = {
 // The app reaches account-service same-origin through this proxy (CORS-free); the
 // mock TEE enclave rides the same pattern. Production fronts both behind the app
 // origin the same way. account-service listens on 8060 — off the SIP ports 5060/5061,
-// which browsers and undici fetch reject (net::ERR_UNSAFE_PORT / "bad port").
-const backendProxies = {
-  "/svc/account": {
-    target: process.env.ACCOUNT_SERVICE_TARGET ?? "http://localhost:8060",
-    changeOrigin: true,
-    rewrite: (path: string) => path.replace(/^\/svc\/account/, ""),
-  },
-  "/svc/enclave": {
-    target: process.env.ENCLAVE_TARGET ?? "http://localhost:5071",
-    changeOrigin: true,
-    // The enclave RPC lives at the ROOT path — an empty rewrite result 404s.
-    rewrite: (path: string) => path.replace(/^\/svc\/enclave/, "") || "/",
-  },
-  // Predicate serves no CORS headers, so the app dials it same-origin. External HTTPS API with no
-  // localhost stand-in — default is their production tier, which serves every chain (Sepolia
-  // included) and is where our API keys are issued; each tier only accepts its own keys (the
-  // other 403s at the API gateway), so PREDICATE_TARGET must match where the key was issued. A
-  // deployed slot fronts it via the vercel.json rewrite instead.
-  "/svc/predicate": {
-    target: process.env.PREDICATE_TARGET ?? "https://api.predicate.io",
-    changeOrigin: true,
-    rewrite: (path: string) => path.replace(/^\/svc\/predicate/, ""),
-  },
-  // zkmoney-api (analytics + error reports). The AWS slot serves this path from its CDN's
-  // svc-proxy Lambda; here it lets a local prod-mode build bake VITE_ZKMONEY_API_URL=/svc/usage.
-  "/svc/usage": {
-    target: process.env.ANALYTICS_TARGET ?? "http://localhost:5070",
-    changeOrigin: true,
-    rewrite: (path: string) => path.replace(/^\/svc\/usage/, "/v1/usage"),
-    // Stamps the ingest gate like the deployed svc-proxy; default matches zkmoney-api's .env.example.
-    headers: { "x-metrics-key": process.env.ANALYTICS_METRICS_KEY ?? "0".repeat(64) },
-  },
+// which browsers and undici fetch reject (net::ERR_UNSAFE_PORT / "bad port"). The
+// sandbox launcher still binds 5060; set ACCOUNT_SERVICE_TARGET in `.env.local`.
+function backendProxies(fileEnv: Record<string, string>) {
+  const target = (name: string, fallback: string) => process.env[name] || fileEnv[name] || fallback
+  return {
+    "/svc/account": {
+      target: target("ACCOUNT_SERVICE_TARGET", "http://localhost:8060"),
+      changeOrigin: true,
+      rewrite: (path: string) => path.replace(/^\/svc\/account/, ""),
+    },
+    "/svc/enclave": {
+      target: target("ENCLAVE_TARGET", "http://localhost:5071"),
+      changeOrigin: true,
+      // The enclave RPC lives at the ROOT path — an empty rewrite result 404s.
+      rewrite: (path: string) => path.replace(/^\/svc\/enclave/, "") || "/",
+    },
+    // Predicate serves no CORS headers, so the app dials it same-origin. External HTTPS API with no
+    // localhost stand-in — default is their production tier, which serves every chain (Sepolia
+    // included) and is where our API keys are issued; each tier only accepts its own keys (the
+    // other 403s at the API gateway), so PREDICATE_TARGET must match where the key was issued. A
+    // deployed slot fronts it via the vercel.json rewrite instead.
+    "/svc/predicate": {
+      target: target("PREDICATE_TARGET", "https://api.predicate.io"),
+      changeOrigin: true,
+      rewrite: (path: string) => path.replace(/^\/svc\/predicate/, ""),
+    },
+    // zkmoney-api (analytics + error reports). The AWS slot serves this path from its CDN's
+    // svc-proxy Lambda; here it lets a local prod-mode build bake VITE_ZKMONEY_API_URL=/svc/usage.
+    "/svc/usage": {
+      target: target("ANALYTICS_TARGET", "http://localhost:5070"),
+      changeOrigin: true,
+      rewrite: (path: string) => path.replace(/^\/svc\/usage/, "/v1/usage"),
+      // Stamps the ingest gate like the deployed svc-proxy; default matches zkmoney-api's .env.example.
+      headers: { "x-metrics-key": process.env.ANALYTICS_METRICS_KEY ?? "0".repeat(64) },
+    },
+  }
 }
 
 // vite-plugin-node-polyfills#81 (still open at 0.28.0): the plugin rewrites node
@@ -111,13 +115,12 @@ const wasmContentType: Plugin = {
   },
 }
 
-const BRIDGE_PATH = "/bridge.html"
 const pathOf = (url: string | undefined) => (url ?? "").split("?")[0]
 
-// The same site-wide gate `middleware.ts` applies on Vercel, so a locally served build behaves like
-// the deployment. Off unless BASIC_AUTH_USER is exported into the shell — vite's `.env` files feed
+// The site-wide gate the deployed CDN applies, so a locally served build behaves like the
+// deployment. Off unless BASIC_AUTH_USER is exported into the shell — vite's `.env` files feed
 // `import.meta.env`, not `process.env`, so a value in `.env.production` would not reach this. The
-// bridge page is exempt, as on the deployed host: a frame cannot answer a 401.
+// bridge page and the link-preview paths are exempt, as on the deployed host (basicAuth.ts).
 const basicAuthGate: Plugin = {
   name: "basic-auth-gate",
   configureServer: gateServer,
@@ -126,8 +129,10 @@ const basicAuthGate: Plugin = {
 
 function gateServer(server: { middlewares: Connect.Server }) {
   server.middlewares.use((req, res, next) => {
-    if (pathOf(req.url) === BRIDGE_PATH) return next()
-    if (checkBasicAuth(req.headers.authorization) !== "challenge") return next()
+    if (isPublicPath(req.method, pathOf(req.url))) return next()
+    const { verdict, setCookie } = gateBasicAuth(req.headers)
+    if (setCookie) res.appendHeader("Set-Cookie", setCookie)
+    if (verdict !== "challenge") return next()
     res.statusCode = 401
     res.setHeader("WWW-Authenticate", BASIC_AUTH_CHALLENGE)
     res.end("Authentication required")
@@ -183,6 +188,9 @@ export default defineConfig(({ mode }) => {
   // The campaign facts are checked before anything is baked: a malformed URL, or an armed
   // admission gate with no campaign, fails here rather than at a user's first entry.
   const env = loadEnv(mode, process.cwd(), "VITE_")
+  // Unprefixed keys (ACCOUNT_SERVICE_TARGET, ENCLAVE_TARGET, …) live in `.env.local` for local
+  // sandbox; `process.env` still wins so a shell export can override.
+  const local = loadEnv(mode, process.cwd(), "")
   assertCampaignEnv(env)
   return {
     // Aztec reads process.env.LOG_LEVEL at module init; PXE_LOG_LEVEL=debug
@@ -204,6 +212,7 @@ export default defineConfig(({ mode }) => {
       bridgeFrameHeaders(campaignOriginFrom(env.VITE_CAMPAIGN_URL)),
       // Bakes the config profile into the bundle and emits build-target.json.
       bakedConfigProfile(),
+      ogImageUrl(env),
     ],
     // Per the @xmtp/browser-sdk README: the SDK + wasm-bindings use import.meta.url (worker/WASM
     // loading) and must not be pre-bundled; @xmtp/proto is CJS and must be.
@@ -218,9 +227,9 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       headers: crossOriginIsolation,
-      proxy: backendProxies,
+      proxy: backendProxies(local),
     },
-    preview: { headers: crossOriginIsolation, proxy: backendProxies },
+    preview: { headers: crossOriginIsolation, proxy: backendProxies(local) },
     resolve: {
       alias: {
         // Design system consumed from SOURCE (not dist): instant HMR while iterating on UI,
@@ -230,10 +239,27 @@ export default defineConfig(({ mode }) => {
         // types.js and @oxide/oxide-client import SpongeBlob/Poseidon2Sponge from the
         // @aztec/blob-lib ROOT barrel, whose blob.js top-level-imports kzg_context -> the
         // addon. The classes actually used are pure JS; KZG is never called client-side.
-        // Mobile has the same problem and the same fix (Metro mock, fail-at-call-time).
         // Proper fix is upstream: oxide imports from `@aztec/blob-lib/types` (pure subpath).
         "@crate-crypto/node-eth-kzg": path.resolve(__dirname, "src/shims/node-eth-kzg.ts"),
       },
     },
   }
 })
+
+/**
+ * Chat-app preview cards need an absolute image URL. The wallet host is not known at build time
+ * everywhere (previews, local), so the image is served from VITE_SITE_ORIGIN when set, else from the
+ * paired campaign origin, which is public and already ships the same og.png. With neither, a relative
+ * path: the card degrades to text. Runs before vite's own HTML pass, which treats `og:image` content
+ * as an asset URL and would root the placeholder under the page's path.
+ */
+function ogImageUrl(env: Record<string, string>): Plugin {
+  const origin = (env.VITE_SITE_ORIGIN || campaignOriginFrom(env.VITE_CAMPAIGN_URL)).replace(/\/$/, "")
+  return {
+    name: "og-image-url",
+    transformIndexHtml: {
+      order: "pre",
+      handler: (html: string) => html.replaceAll("__OG_IMAGE_URL__", `${origin}/og.png`),
+    },
+  }
+}

@@ -27,6 +27,8 @@ import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useTagPresentationPending } from "../onboarding/webRegistration"
 import { createAndStoreRequestLink } from "../requests/requestLinkCreation"
 import { parseRequestAmount } from "./receiveView"
+import { runUserFlow, useUserFlowActive } from "../provingGate"
+import { runOperation } from "../operations/operations"
 
 const MS_PER_DAY = 86_400_000
 
@@ -61,12 +63,15 @@ export function RequestPaylinkModal({
   const [amount, setAmount] = useState("")
   const [note, setNote] = useState("")
   const [busy, setBusy] = useState(false)
+  const otherFlow = useUserFlowActive() && !busy
   const [stage, setStage] = useState<DepositStage>()
   const [error, setError] = useState<string>()
 
-  const parsedAmount = parseRequestAmount(amount)
-  const amountError =
-    amount.trim() && parsedAmount === null ? "Enter an amount above $0." : undefined
+  // A blank amount is an any-amount link: the payer names the figure. Only a non-empty amount that
+  // does not parse blocks.
+  const anyAmount = !amount.trim()
+  const parsedAmount = anyAmount ? 0 : parseRequestAmount(amount)
+  const amountError = !anyAmount && parsedAmount === null ? "Enter an amount above $0." : undefined
 
   // One list for both the CTA state and the runtime guard, so a new dependency can't be added to
   // only half of them; the bundle is also what narrows the optionals for `create`.
@@ -81,19 +86,31 @@ export function RequestPaylinkModal({
       : null
 
   const create = async () => {
-    if (!deps || parsedAmount === null || busy) return
+    if (!deps || parsedAmount === null || busy || otherFlow) return
     setBusy(true)
     setStage(undefined)
     setError(undefined)
     try {
       const token = await deps.tokenService.fetchTokenInformation()
-      const { address, published } = await getSipaDepositGateway().depositAddress(
-        deps.obsidionWallet,
-        deps.contractService,
-        deps.handle,
-        { fresh: true, onStage: setStage },
-      )
-      if (published) await published
+      // The gate covers the derive too, so a refill proof cannot start under it.
+      const { address } = await runUserFlow(async () => {
+        const next = await getSipaDepositGateway().depositAddress(
+          deps.obsidionWallet,
+          deps.contractService,
+          deps.handle,
+          { fresh: true, onStage: setStage },
+        )
+        // The link is written only once the address is live, so the broadcast's hash is not saved
+        // and the operation stays tab-bound until it lands.
+        const { publish } = next
+        if (publish) {
+          const operationId = `request-link_${crypto.randomUUID()}`
+          await runOperation({ operationId, flow: "request-link", summary: "Request link" }, () =>
+            publish({ operationId }),
+          )
+        }
+        return next
+      })
       const minted = await createAndStoreRequestLink(
         {
           requestId: Fr.random().toString(),
@@ -104,7 +121,7 @@ export function RequestPaylinkModal({
           tokenSymbol: token.symbol,
           networkId: deps.rollupAddress,
           baseUrl: location.origin,
-          amountInput: String(parsedAmount),
+          amountInput: anyAmount ? "" : String(parsedAmount),
           noteInput: note,
           durationMs: DEFAULT_EXPIRY_DAYS * MS_PER_DAY,
           now: Date.now(),
@@ -130,6 +147,8 @@ export function RequestPaylinkModal({
 
   const createTitle = claiming
     ? "Tag still registering…"
+    : otherFlow
+    ? "Another transaction in progress…"
     : busy
     ? STAGE_LABEL[stage ?? "resolving"] ?? "Creating paylink"
     : deps
@@ -151,8 +170,8 @@ export function RequestPaylinkModal({
         {step === "form" ? (
           <>
             <TextField
-              label="Amount"
-              placeholder="$0"
+              label="Amount (optional)"
+              placeholder="Any amount"
               inputMode="decimal"
               autoFocus
               value={amount}
@@ -167,7 +186,7 @@ export function RequestPaylinkModal({
               onChange={setNote}
             />
             <PrimaryGradientButton
-              title="Request money"
+              title="Request funds"
               isDisabled={parsedAmount === null}
               onClick={() => setStep("review")}
             />
@@ -178,7 +197,7 @@ export function RequestPaylinkModal({
               <ConfirmationSheetDetailRow label="Type" value="Receive" />
               <ConfirmationSheetDetailRow
                 label="Amount"
-                value={usdBalance(String(parsedAmount ?? 0))}
+                value={anyAmount ? "Any amount" : usdBalance(String(parsedAmount ?? 0))}
               />
               {note.trim() && <ConfirmationSheetDetailRow label="Note" value={note.trim()} />}
             </div>
@@ -191,7 +210,7 @@ export function RequestPaylinkModal({
             <PrimaryGradientButton
               title={createTitle}
               isLoading={busy}
-              isDisabled={!deps || busy}
+              isDisabled={!deps || busy || otherFlow}
               onClick={() => void create()}
             />
           </>

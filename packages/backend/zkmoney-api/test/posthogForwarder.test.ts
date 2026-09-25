@@ -63,6 +63,52 @@ describe("PosthogForwarder", () => {
     expect(init.signal).toBeInstanceOf(AbortSignal)
   })
 
+  it("sendAcknowledged() posts outside the queue and needs PostHog's ack body", async () => {
+    const fetchFn = vi.fn(async () => new Response('{"status":1}', { status: 200 }))
+    const forwarder = new PosthogForwarder(config, fetchFn)
+    const uuid = "64d29034-0510-4e84-89bc-30dca6bd9339"
+    const events = [
+      { uuid, event: "e", distinctId: "s", timestamp: "2026-09-16T10:00:00.000Z" },
+      { event: "f", distinctId: "s" },
+    ]
+    expect(await forwarder.sendAcknowledged(events)).toBe(true)
+    const [, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit]
+    const [first, second] = JSON.parse(init.body as string).batch
+    expect(first).toMatchObject({ uuid, event: "e", timestamp: "2026-09-16T10:00:00.000Z" })
+    expect(second).not.toHaveProperty("uuid")
+    expect(forwarder.available()).toBe(config.maxQueue)
+    expect(JSON.parse(init.body as string)).not.toHaveProperty("historical_migration")
+    expect(init.redirect).toBe("error")
+
+    // A backlog drain goes down PostHog's historical path.
+    expect(await forwarder.sendAcknowledged(events, { historical: true })).toBe(true)
+    const [, historical] = fetchFn.mock.calls[1] as unknown as [string, RequestInit]
+    expect(JSON.parse(historical.body as string).historical_migration).toBe(true)
+
+    for (const reply of [
+      new Response('{"status":0}', { status: 200 }),
+      new Response("<html></html>", { status: 200 }),
+      new Response(null, { status: 200 }),
+      new Response('{"status":1}', { status: 503 }),
+    ]) {
+      fetchFn.mockResolvedValueOnce(reply)
+      expect(await forwarder.sendAcknowledged(events)).toBe(false)
+    }
+    fetchFn.mockRejectedValueOnce(new Error("network down"))
+    expect(await forwarder.sendAcknowledged(events)).toBe(false)
+    expect(forwarder.dropped).toBe(0)
+  })
+
+  it("queued captures still count any HTTP success as sent", async () => {
+    const fetchFn = vi.fn(async () => new Response('{"status":0}', { status: 200 }))
+    const forwarder = new PosthogForwarder(config, fetchFn)
+    forwarder.capture({ event: "e", distinctId: "s" })
+    await forwarder.flush()
+    await forwarder.flush()
+    expect(fetchFn).toHaveBeenCalledOnce()
+    expect(forwarder.available()).toBe(config.maxQueue)
+  })
+
   it("splits the queue into maxBatch-sized requests", async () => {
     const fetchFn = okFetch()
     const forwarder = new PosthogForwarder(config, fetchFn)

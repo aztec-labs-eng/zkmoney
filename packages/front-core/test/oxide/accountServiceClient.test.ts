@@ -22,7 +22,7 @@ import {
   type UserOpJson,
 } from "../../src/oxide/accountServiceClient"
 
-// Stands in for the platform attestation (App Attest on mobile); returns a fixed
+// Stands in for the platform attestation; returns a fixed
 // assertion so the gated-route header can be asserted.
 const assertionProvider = { generateAssertion: vi.fn(async () => "test-assertion") }
 
@@ -198,6 +198,16 @@ describe("AccountServiceClient HTTP", () => {
     expect(init.headers).toBeUndefined()
   })
 
+  it("keeps the blocklist flag when a name is also reserved", async () => {
+    fetchMock.mockResolvedValueOnce(json({ status: "reserved", blocked: true }))
+    const client = new AccountServiceClient("https://acct.test", { readOnly: true })
+
+    expect(await client.availableNameDetails(`0x${"ab".repeat(32)}`)).toEqual({
+      status: "reserved",
+      blocked: true,
+    })
+  })
+
   it("retries a read whose fetch rejected, since nothing was processed", async () => {
     fetchMock
       .mockRejectedValueOnce(new TypeError("network down"))
@@ -305,6 +315,63 @@ describe("AccountServiceClient HTTP", () => {
     const err = await client.sponsor({ keyId: "k1", userOp: FIXED_OP }).catch((e) => e)
     expect(err).toBeInstanceOf(AccountServiceError)
     expect(err).toMatchObject({ status: 409, name: "AccountServiceError" })
+  })
+
+  it("binds a testMode golden ticket to the owner named before the proof", async () => {
+    fetchMock.mockResolvedValueOnce(json({ status: "created" }))
+    const client = new AccountServiceClient("https://acct.test", { testMode: true })
+    const owner = "0x2222222222222222222222222222222222222222" as Hex
+    const nullifier = `0x${"33".repeat(32)}` as Hex
+
+    await expect(
+      client.redeemGoldenTicket({
+        proof: "0xaa",
+        root: `0x${"11".repeat(32)}`,
+        blockNumber: 4,
+        nullifier,
+        owner,
+      }),
+    ).resolves.toEqual({ status: "created" })
+
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe("https://acct.test/domain/golden-ticket")
+    expect(JSON.parse(init.body)).toMatchObject({ keyId: owner, owner, nullifier })
+  })
+
+  it("names a testMode NameClaim with the bootstrap subject when one is wired", async () => {
+    fetchMock.mockResolvedValueOnce(
+      json({ signature: "0xsig", nonce: "1", deadline: "9999999999" }),
+    )
+    const subject = "0x2222222222222222222222222222222222222222"
+    const client = new AccountServiceClient("https://acct.test", {
+      testMode: true,
+      bootstrapProvider: {
+        subject,
+        signClientDataHash: async () => "0xsig" as Hex,
+      },
+    })
+
+    await client.signDomain({
+      nameHash: `0x${"11".repeat(32)}`,
+      userAddress: "0x3333333333333333333333333333333333333333",
+    })
+
+    const [, init] = fetchMock.mock.calls[0]
+    expect(JSON.parse(init.body).keyId).toBe(subject)
+    expect(init.headers["x-obsidion-bootstrap-signature"]).toBeUndefined()
+  })
+
+  it("refuses to redeem a golden ticket with no bootstrap subject", async () => {
+    const client = new AccountServiceClient("https://acct.test", { testMode: true })
+    await expect(
+      client.redeemGoldenTicket({
+        proof: "0xaa",
+        root: `0x${"11".repeat(32)}`,
+        blockNumber: 4,
+        nullifier: `0x${"33".repeat(32)}`,
+      }),
+    ).rejects.toThrow(/no bootstrap subject/)
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })
 

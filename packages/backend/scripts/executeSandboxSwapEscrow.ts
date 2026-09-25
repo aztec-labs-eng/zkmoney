@@ -2,7 +2,9 @@
  * Manually complete a sandbox swap-on-withdraw. The arguments are the withdrawal record's committed
  * escrow args — the tip is whatever the wallet's simulation priced at confirm, never a constant.
  *
- * Usage: pnpm exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryAddress> <swapRelayerTip> <swapNonce>
+ * Usage: pnpm exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryCommitment> <swapRelayerTip> <swapNonce>
+ *
+ * E2E_L1_PRIVATE_KEY selects the executor; without it the script falls back to the anvil deployer.
  */
 import { resolve } from "path"
 import { SwapEscrowAbi, SwapEscrowFactoryAbi } from "@oxide/l1-contracts"
@@ -21,7 +23,7 @@ import {
   type Address,
   type Hex,
 } from "viem"
-import { mnemonicToAccount } from "viem/accounts"
+import { mnemonicToAccount, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 
 const HERE = resolve(new URL(".", import.meta.url).pathname)
@@ -41,7 +43,7 @@ async function main(): Promise<void> {
   const [outputArg, recipientArg, recoveryArg, tipArg, nonceArg] = process.argv.slice(2)
   if (!outputArg || !recipientArg || !recoveryArg || tipArg === undefined || !nonceArg) {
     throw new Error(
-      "usage: executeSandboxSwapEscrow.ts <swapOutput USDC|USDT|ETH> <recipient> <swapRecoveryAddress> <swapRelayerTip> <swapNonce>",
+      "usage: executeSandboxSwapEscrow.ts <swapOutput USDC|USDT|ETH> <recipient> <swapRecoveryCommitment> <swapRelayerTip> <swapNonce>",
     )
   }
   const output = outputArg.toUpperCase() as SwapOnWithdrawOutput
@@ -55,7 +57,7 @@ async function main(): Promise<void> {
   const args = {
     route: swapRouteForOutput(output),
     recipient,
-    recoveryAddress: recoveryArg as Address,
+    recoveryCommitment: recoveryArg as Hex,
     relayerTip: BigInt(tipArg),
     nonce: nonceArg as Hex,
   }
@@ -64,7 +66,12 @@ async function main(): Promise<void> {
   const factory = tuple.swapEscrowFactory as Address
   if (!factory) throw new Error("manifest lacks swapEscrowFactory")
 
-  const account = mnemonicToAccount(ANVIL_TEST_MNEMONIC)
+  // deployAndExecute is permissionless and pays its relayer tip to msg.sender, so the executor is
+  // deliberately not the deployer: production runs it as the relayer. E2E_L1_PRIVATE_KEY is the
+  // caller's own funded account, which keeps this off the deployer nonce a shared stack serializes.
+  const account = process.env.E2E_L1_PRIVATE_KEY
+    ? privateKeyToAccount(process.env.E2E_L1_PRIVATE_KEY as Hex)
+    : mnemonicToAccount(ANVIL_TEST_MNEMONIC)
   const publicClient = createPublicClient({ chain: foundry, transport: http(L1_RPC_URL) })
   const walletClient = createWalletClient({ account, chain: foundry, transport: http(L1_RPC_URL) })
 

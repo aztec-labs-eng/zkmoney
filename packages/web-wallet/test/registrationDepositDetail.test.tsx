@@ -8,9 +8,17 @@ import {
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import type { Hex } from "viem"
+import type { PasskeyRequestScope } from "@obsidion/passkey-web"
+import {
+  type HeldRequest,
+  pageHide,
+  passkeyEvents,
+  passkeyTelemetryHarness,
+} from "./support/passkeyTelemetryHarness"
 
 const h = vi.hoisted(() => ({
   copied: [] as string[],
+  fireEvent: vi.fn(),
   reusePasskeyAccount: vi.fn(),
   manualRegistrationSweep: vi.fn(),
   l1: { account: null as string | null, walletName: null as string | null, connect: vi.fn() },
@@ -69,6 +77,10 @@ vi.mock("../src/features/onboarding/registrationSweep", async (importOriginal) =
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ probePhoneReach: async () => "unknown" }),
+}))
+vi.mock("../src/lib/analytics", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/analytics")>()),
+  fireEvent: h.fireEvent,
 }))
 vi.mock("@obsidion/web-ds", () => ({
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
@@ -444,6 +456,123 @@ describe("RegistrationDepositDetailModal", () => {
     expect(byTestId("manual-sweep-refused")?.dataset.reason).toBe("RotatedCredentialError")
     expect(byTestId("manual-sweep-retry")).toBeNull()
     expect(byTestId("manual-sweep")).toBeNull()
+  })
+
+  describe("passkey telemetry", () => {
+    const events = () => passkeyEvents(h.fireEvent)
+    let harness: Awaited<ReturnType<typeof passkeyTelemetryHarness>>
+    /** Renders the modal this test's page load imported. */
+    let show: (over?: Partial<PendingRegistrationRecord>) => Promise<void>
+
+    /** The sweep's sign-in asks through the tracker once past the gate and waits for the test. */
+    const heldRecovery = () => {
+      const held: { request?: HeldRequest } = {}
+      h.reusePasskeyAccount.mockImplementation(
+        async (
+          _w: unknown,
+          _a: unknown,
+          _h: unknown,
+          gate: Gate,
+          signal?: AbortSignal,
+          own?: PasskeyRequestScope,
+        ) => {
+          await gate()
+          held.request = harness.request("assert", signal, own)
+          await held.request.settled
+          return { secretKey: "0x1" }
+        },
+      )
+      return held
+    }
+    const toRequest = async () => {
+      const held = heldRecovery()
+      await show()
+      await act(async () => byTestId("manual-sweep")!.click())
+      await flush()
+      await act(async () => byTestId("sign-in-continue")!.click())
+      await flush()
+      expect(held.request).toBeDefined()
+    }
+
+    beforeEach(async () => {
+      // An attempt an earlier test left open ends here, before this test counts anything.
+      pageHide()
+      h.fireEvent.mockClear()
+      // A fresh page load: its own tracker, so attempt numbers and once-per-page events start over.
+      vi.resetModules()
+      const { ScreeningProvider: Screening, passThroughScreener: screener } = await import(
+        "@obsidion/front-core"
+      )
+      const { RegistrationDepositDetailModal: Detail } = await import(
+        "../src/features/onboarding/RegistrationDepositDetailModal"
+      )
+      harness = await passkeyTelemetryHarness()
+      show = (over = {}) =>
+        act(async () => {
+          root.render(
+            <Screening screener={screener}>
+              <Detail record={record(over)} {...base} />
+            </Screening>,
+          )
+        })
+    })
+
+    it("closing the modal during the sweep's request is the user's cancel, sent once", async () => {
+      await toRequest()
+      act(() => {
+        buttons()
+          .find((b) => b.textContent === "x")!
+          .click()
+        root.unmount()
+        pageHide()
+      })
+      root = createRoot(container)
+      await flush()
+      expect(events()).toEqual([
+        expect.objectContaining({
+          ceremony: "unlock",
+          flow: "deposit",
+          outcome: "cancelled",
+          reason: "in_app_cancel",
+          prompts: "1",
+          attempt: "1",
+        }),
+      ])
+      expect(h.manualRegistrationSweep).not.toHaveBeenCalled()
+    })
+
+    it("the sweep leaving because the registration moved on sends nothing", async () => {
+      await toRequest()
+      await show({ sweptAt: Date.now() })
+      await flush()
+      expect(byTestId("manual-sweep")).toBeNull()
+      act(() => pageHide())
+      expect(events()).toEqual([])
+    })
+
+    it("a cancel at the sweep's phone steps, then leaving at once, sends one in-app cancel", async () => {
+      heldRecovery()
+      await show()
+      await act(async () => byTestId("manual-sweep")!.click())
+      await flush()
+      act(() => {
+        byTestId("sign-in-cancel")!.click()
+        root.unmount()
+        pageHide()
+      })
+      root = createRoot(container)
+      await flush()
+      expect(events()).toEqual([
+        expect.objectContaining({
+          ceremony: "unlock",
+          flow: "deposit",
+          outcome: "cancelled",
+          reason: "in_app_cancel",
+          prompts: "0",
+        }),
+      ])
+      expect(events()[0]).not.toHaveProperty("attempt")
+    })
   })
 
   it("keeps the copyable address row but no QR once the deposit is in", () => {

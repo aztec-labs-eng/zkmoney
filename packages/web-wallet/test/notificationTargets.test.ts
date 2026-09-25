@@ -63,6 +63,10 @@ describe("notification target -> activity detail", () => {
     expect(notificationRoute(entry({ type: "contact.added" }))).toBeNull()
   })
 
+  it("opens the Activity screen for funds left on an old version", () => {
+    expect(notificationRoute(entry({ type: "migration.residuals" }))).toEqual({ to: "/activity" })
+  })
+
   it("finds the bridge row, matching SIPA addresses case-insensitively", () => {
     expect(findBridgeItem(items, { openWithdrawalId: "w1" })?.kind).toBe("bridge.withdrawal")
     expect(findBridgeItem(items, { openDepositAddress: SIPA.toLowerCase() })?.kind).toBe(

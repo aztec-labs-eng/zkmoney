@@ -1,7 +1,7 @@
 /**
  * WebXmtpClient — browser-sdk implementation of front-core's `XmtpClientManagerLike` port.
  *
- * Identity mirrors mobile: the inbox signer is the wallet's bootstrap EOA (`deriveBootstrapKey(msk)`),
+ * Identity: the inbox signer is the wallet's bootstrap EOA (`deriveBootstrapKey(msk)`),
  * the address the oxide account publishes as `bootstrapOwner()`, so senders reach the inbox by
  * name and the inbox has exactly one identity; the OPFS DB is encrypted under the shared
  * `deriveKeyFromSecret(msk, "xmtp-store")` key (never persisted). Warm start (`Client.build`) is
@@ -67,7 +67,7 @@ function revokedAtStorageKey(inboxId: string): string {
   return `xmtp.v2.revokedAt.${inboxId}`
 }
 
-// Driver's receive set: allowed + unknown, denied excluded (mirrors mobile's manager).
+// Driver's receive set: allowed + unknown, denied excluded.
 const RECEIVE_CONSENT_STATES = [ConsentState.Allowed, ConsentState.Unknown]
 
 type NativeConversation = Conversation<unknown>

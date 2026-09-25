@@ -21,16 +21,6 @@ export async function readPaylinkNote(
   }
 }
 
-/** Claim-row figures from the note; an unknown-amount row when the read missed. */
-export function claimRowAmount(
-  note: PaylinkNoteView | undefined,
-  decimals: number,
-): { amount: number; hasUnknownAmount: boolean } {
-  return note?.amount != null
-    ? { amount: Number(note.amount) / 10 ** decimals, hasUnknownAmount: false }
-    : { amount: 0, hasUnknownAmount: true }
-}
-
 /**
  * The creator's memo, read off the escrow's funding `Transfer` event, for the claim row. Fail-open:
  * a read that throws never blocks the claim.

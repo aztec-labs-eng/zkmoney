@@ -54,7 +54,7 @@ import {
   type BootstrapResult,
 } from "../../../src/fpc/bootstrapPasswordFpc.js"
 import { warpUntilMessageReady } from "../../../src/fpc/bootstrapPasswordFpcForDeploy.js"
-import { setupFeesTestHarnessWithBridge } from "../utils.js"
+import { FPC_TEST_L1_ACCOUNT_INDEX, setupFeesTestHarnessWithBridge } from "../utils.js"
 
 const PASSWORD = "sandbox-bootstrap-password"
 const MAX_FEE = 1000000000000000000000n
@@ -100,11 +100,10 @@ describe("PasswordFPC self-funded bootstrap", () => {
       artifact: loadContractArtifact(pre as unknown as NoirCompiledContract),
     }
 
-    // The harness does not expose its L1 client, so the suite builds the same anvil #0 one the
-    // sandbox deploy uses.
+    // The harness does not expose its L1 client, so the suite builds the same one.
     const l1 = FeeJuiceBridgeHandler.createL1ClientFromMnemonic(
       ANVIL_TEST_MNEMONIC,
-      0,
+      FPC_TEST_L1_ACCOUNT_INDEX,
       L1_RPC_URL.LOCAL,
       L1_CHAIN_ID.LOCAL,
     )

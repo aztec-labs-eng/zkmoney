@@ -15,7 +15,7 @@ const base: WithdrawalRecord = {
   swapEscrow: `0x${"e5".repeat(20)}` as Address,
   swapEscrowFactory: `0x${"fa".repeat(20)}` as Address,
   swapNonce: `0x${"77".repeat(32)}` as Hex,
-  swapRecoveryAddress: `0x${"5a".repeat(20)}` as Address,
+  swapRecoveryCommitment: `0x${"5a".repeat(32)}` as Hex,
   swapRelayerTip: "5000000000000000000",
 }
 
@@ -27,7 +27,7 @@ describe("swapEscrowTarget", () => {
       args: {
         route: 2,
         recipient: base.recipient,
-        recoveryAddress: base.swapRecoveryAddress,
+        recoveryCommitment: base.swapRecoveryCommitment,
         relayerTip: 5000000000000000000n,
         nonce: base.swapNonce,
       },
@@ -40,7 +40,7 @@ describe("swapEscrowTarget", () => {
       "swapEscrow",
       "swapEscrowFactory",
       "swapNonce",
-      "swapRecoveryAddress",
+      "swapRecoveryCommitment",
       "swapRelayerTip",
     ] as const) {
       expect(swapEscrowTarget({ ...base, [field]: undefined }), field).toBeUndefined()

@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest"
 import { REGISTRATION_ASK_DEPOSIT_TOTAL } from "@obsidion/core/constants"
 import {
+  GOLDEN_TICKET_BRIDGE_REMAINDER,
+  GOLDEN_TICKET_PROVER_TIP,
+  goldenTicketQuote,
+  WITHDRAW_RELAYER_TIP,
+} from "@obsidion/core/constants"
+import { SANDBOX_FPC_FUNDING_CUT } from "../scripts/sandboxRegistration.js"
+import {
+  SANDBOX_GOLDEN_TICKET_THRESHOLD,
   accountServiceSandboxEnv,
   envFile,
   SANDBOX_ENTITLEMENTS_TOKEN,
@@ -73,5 +81,44 @@ describe("accountServiceSandboxEnv", () => {
     expect(env.ACCOUNT_REGISTRATION_SWEEP_FEE).toBe(String(dai(0.5)))
     expect(env.ACCOUNT_FREE_WAIVER_MAX).toBe("500")
     expect(env.ACCOUNT_ENTITLEMENTS_TOKEN).toBe(SANDBOX_ENTITLEMENTS_TOKEN)
+  })
+
+  it("defaults the ticket threshold above the burn the sandbox schedule needs", () => {
+    const sandboxSweepFee = 500_000_000_000_000_000n
+    const { burn } = goldenTicketQuote(
+      { fee: sandboxSweepFee, min: 0n },
+      {
+        withdrawalCut: SANDBOX_FPC_FUNDING_CUT,
+        depositCut: SANDBOX_FPC_FUNDING_CUT,
+        bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
+        relayerTip: WITHDRAW_RELAYER_TIP,
+        proverTip: GOLDEN_TICKET_PROVER_TIP,
+      },
+    )
+    expect(BigInt(SANDBOX_GOLDEN_TICKET_THRESHOLD)).toBeGreaterThan(burn)
+  })
+
+  it("writes the ticket schedule beside the earned one: the sweep fee and no minimum", () => {
+    const env = accountServiceSandboxEnv({ ...values, registrationTerms: terms(dai(4.4)) })
+    expect(env.ACCOUNT_GOLDEN_TICKET_FEE).toBe(String(dai(0.5)))
+    expect(env.ACCOUNT_GOLDEN_TICKET_MIN).toBe("0")
+    expect(accountServiceSandboxEnv(values)).not.toHaveProperty("ACCOUNT_GOLDEN_TICKET_FEE")
+  })
+
+  it("writes only the ticket threshold, leaving the token, node and class ids to the profile", () => {
+    expect(accountServiceSandboxEnv(values)).not.toHaveProperty("ACCOUNT_GOLDEN_TICKET_THRESHOLD")
+
+    const env = accountServiceSandboxEnv({
+      ...values,
+      goldenTicketThreshold: SANDBOX_GOLDEN_TICKET_THRESHOLD,
+    })
+    expect(env.ACCOUNT_GOLDEN_TICKET_THRESHOLD).toBe(SANDBOX_GOLDEN_TICKET_THRESHOLD)
+    for (const retired of [
+      "ACCOUNT_GOLDEN_TICKET_TOKEN",
+      "ACCOUNT_AZTEC_NODE_URL",
+      "ACCOUNT_GOLDEN_TICKET_CLASS_IDS",
+    ]) {
+      expect(env).not.toHaveProperty(retired)
+    }
   })
 })

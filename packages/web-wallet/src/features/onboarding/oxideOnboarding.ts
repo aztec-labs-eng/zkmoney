@@ -5,7 +5,7 @@ import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
  * (account-service), the ClaimFPC eligibility witness every sponsored rail batches its
  * subscription with, and the returning-user recovery flows (reuse a passkey for a new
  * tag; fresh-device enter via on-chain lookup). Fresh passkey-account creation runs
- * through front-core's `useAccount().createAccount`, same as mobile.
+ * through front-core's `useAccount().createAccount`.
  *
  * Onboarding's account-service gate accepts a synthetic keyId against an `IS_TEST_MODE`
  * deployment (sandbox, the e2e); a real deployment still needs a credential provider wired
@@ -54,19 +54,26 @@ import {
   type OxideRegistrationStage,
   type OxideSignDeps,
   type RegistrationBroadcaster,
+  goldenTicketCoverage,
 } from "@obsidion/front-core"
 import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
+import type { RegistrationSchedule } from "@obsidion/core/types"
 import { makeRegistrationDepositSeeder } from "./registrationDepositSeed"
 import {
   readRegistrationSchedule,
   resolveBeneficiary,
   saveRegistrationTerms,
+  wireTermsFundTicket,
+  type RegistrationTerms,
 } from "./registrationTerms"
+import { linkIdentity } from "../paylink/linkIdentity"
 import {
   archiveReplacedRegistration,
   forgetReplacedRegistration,
   getPendingStore,
 } from "./webRegistration"
+import { updateTicketSignup, type TicketSignupStash } from "../paylink/claimStash"
+import { redeemGoldenTicketForLink } from "./goldenTicket"
 import { createWebRegistrationBroadcaster } from "./webRegistrationBroadcast"
 import {
   ContractService,
@@ -80,7 +87,12 @@ import {
 } from "@obsidion/sdk"
 import { getOxideTuple, l1PublicClient, oxideEnvFor, requireTupleField } from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
-import { NoPrfError, PasskeyPolicyError, currentDevicePosture } from "@obsidion/passkey-web"
+import {
+  NoPrfError,
+  PasskeyPolicyError,
+  type PasskeyRequestScope,
+  currentDevicePosture,
+} from "@obsidion/passkey-web"
 import { GateCancelledError, type CeremonyGate } from "../identity/ceremonyGate"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import {
@@ -469,8 +481,12 @@ export async function resolveKeySource(
  * The recovery `request` describes; unsettled when this browser holds no record for the passkey.
  * `signal`, when the gate handed one out, ends the prompt on the attempt's cancel.
  */
-async function ceremonyFor(request: CeremonyRequest, signal: AbortSignal | undefined): Promise<BeginRecoveryResult> {
-  const cancel = signal ? { signal } : {}
+async function ceremonyFor(
+  request: CeremonyRequest,
+  signal: AbortSignal | undefined,
+  own?: PasskeyRequestScope,
+): Promise<BeginRecoveryResult> {
+  const cancel = { ...(signal ? { signal } : {}), ...(own ? { own } : {}) }
   if (request.discover) return getAuthService().beginRecovery({ discover: true, ...cancel })
   return request.credentialId && request.pubkeyHex
     ? await getAuthService().adoptKnownPasskey({
@@ -491,13 +507,18 @@ const attemptFrom = (signal: AbortSignal | undefined): AbortSignal => signal ?? 
  * screen's to hand to the gate, whose attempt the ceremony runs under; every write behind the
  * prompt asks the caller's cancel as well, through the ownership predicate each flow builds.
  */
-async function ceremonyPath(request: CeremonyRequest, gate: CeremonyGate, cancel?: AbortSignal) {
+async function ceremonyPath(
+  request: CeremonyRequest,
+  gate: CeremonyGate,
+  cancel?: AbortSignal,
+  own?: PasskeyRequestScope,
+) {
   if (cancel?.aborted) throw new GateCancelledError()
   const { signal } = await gate()
   if (cancel?.aborted) throw new GateCancelledError()
   const attempt = attemptFrom(signal)
   try {
-    return { recovered: await ceremonyFor(request, signal), attempt }
+    return { recovered: await ceremonyFor(request, signal, own), attempt }
   } catch (err) {
     // A cancel mid-prompt comes back as the browser's abort; it is reported as the cancel.
     throwIfCancelled(attempt)
@@ -515,6 +536,7 @@ async function keyMaterial(
   gate: CeremonyGate,
   cancel?: AbortSignal,
   silentOnly = false,
+  own?: PasskeyRequestScope,
 ): Promise<{
   recovered: BeginRecoveryResult
   source: KeySource["kind"]
@@ -526,7 +548,7 @@ async function keyMaterial(
   }
   if (silentOnly) throw new CeremonyRequiredError()
   return {
-    ...(await ceremonyPath(source.request, gate, cancel)),
+    ...(await ceremonyPath(source.request, gate, cancel, own)),
     source: "ceremony-required",
   }
 }
@@ -693,6 +715,7 @@ async function enterKeyMaterial(options: {
   signal?: AbortSignal
   cacheOnly?: boolean
   restoreCache?: boolean
+  own?: PasskeyRequestScope
 }): Promise<{ recovered: BeginRecoveryResult; attempt?: AbortSignal } | undefined> {
   const request = signInRequest(options)
   try {
@@ -701,7 +724,7 @@ async function enterKeyMaterial(options: {
       return { recovered: source.result, attempt: options.signal }
     }
     if (options.cacheOnly) return undefined
-    return await ceremonyPath(source.request, options.gate, options.signal)
+    return await ceremonyPath(source.request, options.gate, options.signal, options.own)
   } catch (err) {
     if (err instanceof HintedKeyMismatchError) throw new PasskeyMismatchError()
     throw err
@@ -735,8 +758,9 @@ export async function reusePasskeyAccount(
   hints: PasskeyHints | undefined,
   gate: CeremonyGate,
   signal?: AbortSignal,
+  own?: PasskeyRequestScope,
 ): Promise<OnboardingKeys> {
-  const { recovered, attempt } = await keyMaterial(hints, gate, signal)
+  const { recovered, attempt } = await keyMaterial(hints, gate, signal, false, own)
   // The attempt owns the prompt; the caller's cancel owns everything after it.
   const owns = () => !attempt?.aborted && !signal?.aborted
   const settled = await settleRecovery(recovered, gate, attempt)
@@ -783,6 +807,7 @@ export async function resolveHandoff(
   signal?: AbortSignal,
   /** Take the bridge's material or refuse: no prompt, so this can run with no tap behind it. */
   silentOnly = false,
+  own?: PasskeyRequestScope,
 ): Promise<ResolvedHandoff> {
   // Started, not awaited: these are chain and network reads, and awaiting them here would spend
   // the tap's activation before the passkey is ever asked for. Nothing below needs them until the
@@ -794,6 +819,7 @@ export async function resolveHandoff(
     gate,
     signal,
     silentOnly,
+    own,
   )
   let recovered = await settleRecovery(begun, gate, attempt)
   const generations = await generationsPending
@@ -839,6 +865,7 @@ export async function resolveHandoff(
       { credentialId: hints?.credentialId, pubkeyHex: hints?.pubkeyHex, discover: hints?.discover },
       gate,
       signal,
+      own,
     ))
     recovered = await settleRecovery(begun, gate, attempt)
     // The ceremony holds every slot this passkey has. A record none of them derives is stale by
@@ -921,6 +948,9 @@ export type ClaimTagOutcome =
       oxideAccount: string
       claim: NameClaimResponse
       broadcastDone?: Promise<boolean>
+      /** The network paused paylink tickets before this signup's was redeemed; `claim.terms` say
+       *  whether one redeemed earlier still priced it. */
+      ticketUnavailable?: true
     }
 
 /**
@@ -939,6 +969,8 @@ export function accountServiceFor(
   // entitlements) to the same subject production does.
   return new AccountServiceClient(config.accountServiceUrl, {
     testMode: config.accountServiceTestMode,
+    // Sandbox testMode skips the HTTP gate; the bootstrap subject still names the ticket owner
+    // and the NameClaim's keyId, so the ticket's entitlement prices the claim.
     bootstrapProvider: bootstrapProviderFor(keys.secretKey),
     grantToken: nameGrantToken(),
   })
@@ -1028,6 +1060,88 @@ async function registrationSessionDeps(
   }
 }
 
+/**
+ * The link's note covers the ticket burn on the advertised ticket schedule at the portal's live
+ * cut. An unread cut or an unadvertised schedule prices nothing, and nothing is spent on a guess.
+ */
+export async function linkCoversTicketBurn(
+  amount: bigint,
+  advertised: RegistrationSchedule | undefined,
+): Promise<boolean> {
+  if (!advertised) return false
+  const cut = await currentFpcFundingCut()
+  return goldenTicketCoverage(amount, advertised, { withdrawalCut: cut, depositCut: cut }).covers
+}
+
+/** How a ticket-funded signup's redemption went before its claim was signed. */
+export type TicketRedemption = "none" | "redeemed" | "unavailable"
+
+/**
+ * A ticket-funded signup (the visitor chose to receive the link into a new account on a network
+ * that issues tickets) redeems its golden ticket first, so the claim below quotes the ticket
+ * schedule. Every refusal fails closed before the ticket is spent: a missing PXE, a note below the
+ * threshold or one that cannot cover the registration burn all surface here, never as a paid quote
+ * the link was meant to cover. A network that paused tickets is reported instead: the claim is
+ * signed anyway, and the wizard keeps the ticket path only if a ticket redeemed earlier still
+ * priced it. The ticket is the one the hosting wizard hands in: a marker another page left in the
+ * tab never reaches this signup.
+ */
+export async function redeemLinkedGoldenTicket(
+  keys: OnboardingKeys,
+  config: WebWalletConfig,
+  wallet: ObsidionWallet | undefined,
+  ticket: TicketSignupStash | null,
+): Promise<TicketRedemption> {
+  if (!ticket) return "none"
+  if (!wallet) throw new Error("wallet is still starting, try again in a moment")
+  const outcome = await redeemGoldenTicketForLink({
+    wallet,
+    accountService: accountServiceFor(config, keys),
+    secretKey: keys.secretKey,
+    fragment: ticket.fragment,
+    covers: linkCoversTicketBurn,
+  })
+  if (outcome.amount !== undefined) updateTicketSignup({ amount: outcome.amount.toString() })
+  switch (outcome.status) {
+    case "unavailable":
+      return "unavailable"
+    case "below_threshold":
+      throw new Error("this payment is below the amount that waives the tag price")
+    case "cannot_cover":
+      throw new Error("this payment cannot cover the account deposit")
+  }
+  return "redeemed"
+}
+
+/**
+ * What a registration checkpoint makes durable beside its record: the quote, and the link whose
+ * ticket the quote honours. A reopen finds the registration this link funds by that identity, and
+ * never proves or claims again for it.
+ */
+export function checkpointRegistrationTerms(
+  account: string,
+  tag: string,
+  claim: NameClaimResponse,
+  opts: { earnedExpected: boolean; ticket: TicketSignupStash | null },
+): RegistrationTerms {
+  const link =
+    opts.ticket && wireTermsFundTicket(claim.terms) ? linkIdentity(opts.ticket.fragment) : undefined
+  return {
+    account,
+    tag,
+    deadline: Number(claim.deadline),
+    ...(claim.terms
+      ? {
+          fee: claim.terms.fee,
+          minDeposit: claim.terms.minDeposit,
+          feeWaived: claim.terms.reduced === true,
+        }
+      : {}),
+    ...(opts.earnedExpected ? { earnedExpected: true } : {}),
+    ...(link ? { paylinkFunded: true, paylinkId: link } : {}),
+  }
+}
+
 export async function claimTag(
   handle: string,
   keys: OnboardingKeys,
@@ -1037,7 +1151,9 @@ export async function claimTag(
   requireEarnedQuote = false,
   refundedRecord?: PendingRegistrationRecord,
   replacedRecord?: PendingRegistrationRecord,
+  ticket: TicketSignupStash | null = null,
 ): Promise<ClaimTagOutcome> {
+  let ticketUnavailable = false
   let entry: PendingRegistrationRecord["refundedEntry"]
   if (refundedRecord) {
     if (
@@ -1118,6 +1234,10 @@ export async function claimTag(
   const accountService = deps.accountService
   deps.accountService = {
     signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
+      // The session checks the name and account on L1 before requesting terms. Redeeming here
+      // avoids spending a ticket on an account that already owns a name or on a taken name.
+      ticketUnavailable =
+        (await redeemLinkedGoldenTicket(keys, config, wallet, ticket)) === "unavailable"
       const claim = await accountService.signDomain(...args)
       if (requireEarnedQuote || refundedRecord)
         assertEarnedQuote(claim.terms, await currentFpcFundingCut().catch(() => undefined))
@@ -1129,19 +1249,12 @@ export async function claimTag(
   // record whose stored terms would otherwise still price the address it replaced.
   deps.onCheckpoint = async (record) => {
     if (!quoted) return
-    saveRegistrationTerms({
-      account: record.account,
-      tag: handle,
-      deadline: Number(quoted.deadline),
-      ...(quoted.terms
-        ? {
-            fee: quoted.terms.fee,
-            minDeposit: quoted.terms.minDeposit,
-            feeWaived: quoted.terms.reduced === true,
-          }
-        : {}),
-      ...(requireEarnedQuote ? { earnedExpected: true } : {}),
-    })
+    saveRegistrationTerms(
+      checkpointRegistrationTerms(record.account, handle, quoted, {
+        earnedExpected: requireEarnedQuote,
+        ticket,
+      }),
+    )
   }
   const result = await startOxideRegistrationSession(deps)
   switch (result.status) {
@@ -1176,6 +1289,7 @@ export async function claimTag(
         oxideAccount: result.oxideAccount,
         claim: result.claim,
         broadcastDone: result.broadcastDone,
+        ...(ticketUnavailable ? { ticketUnavailable: true as const } : {}),
       }
     }
   }
@@ -1302,6 +1416,8 @@ export async function enterWithPasskey(
     signal?: AbortSignal
     cacheOnly?: boolean
     restoreCache?: boolean
+    /** The attempt this sign-in runs as, so its requests are reported as that attempt's. */
+    own?: PasskeyRequestScope
   },
 ): Promise<EnterResult> {
   const tuple = await getOxideTuple(config)

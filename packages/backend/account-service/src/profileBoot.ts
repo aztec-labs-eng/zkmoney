@@ -6,8 +6,13 @@
  * one-line diagnosis.
  */
 
-import { fetchConfigProfile, pinnedProfileUrl, resolveVersion } from "@obsidion/config-client"
-import type { ConfigProfile } from "@obsidion/config-client"
+import {
+  fetchConfigProfile,
+  isL2ContractEntry,
+  pinnedProfileUrl,
+  resolveVersion,
+} from "@obsidion/config-client"
+import type { ConfigProfile, ConfigVersion } from "@obsidion/config-client"
 import { Network } from "@obsidion/core/constants"
 import { isAllZeroHex, requireNonZeroL1Address } from "@obsidion/core/oxide"
 import { type Address, parseAbi } from "viem"
@@ -75,7 +80,19 @@ export interface ResolvedProfileConfig {
   accountFactory?: Address
   /** The wire domain names register under (`namehash(<tag>.<ensDomain>)`); absent on a sandbox manifest. */
   ensDomain?: string
+  /** The pinned deployment's L2 token, the token a golden-ticket paylink note must carry. */
+  l2Token: string
+  /** The resolved version's Aztec node, the one the golden-ticket route reads note-hash roots from. */
+  nodeUrl: string
+  /** From the resolved version; absent where it states no such entry. */
+  paylinkDirectClassId?: string
+  paylinkEmailClassId?: string
   provenance: ProfileProvenance
+}
+
+function l2ClassId(version: ConfigVersion, name: string): string | undefined {
+  const entry = version.contracts[name]
+  return entry && isL2ContractEntry(entry) ? entry.classId : undefined
 }
 
 function required(env: ProfileBootEnv, key: keyof ProfileBootEnv): string {
@@ -185,6 +202,10 @@ export async function resolveProfileConfig(
     registrationController,
     accountFactory,
     ensDomain: tuple.ensDomain?.trim() || undefined,
+    l2Token: tuple.l2Token,
+    nodeUrl: version.nodeUrl,
+    paylinkDirectClassId: l2ClassId(version, "paylinkDirect"),
+    paylinkEmailClassId: l2ClassId(version, "paylinkEmail"),
     provenance: Object.freeze({
       profileId: profile.profileId,
       versionId,

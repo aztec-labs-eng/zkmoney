@@ -11,7 +11,7 @@ import { type PublicKey, PublicKeys } from '@aztec/aztec.js/keys';
 import type { Wallet } from '@aztec/aztec.js/wallet';
       export type Withdraw = {
         from: AztecAddressLike
-l1_recipient: EthAddressLike
+executor: EthAddressLike
 amount: (bigint | number)
 meta: FieldLike[]
       }
@@ -22,6 +22,14 @@ meta: FieldLike[]
 to: AztecAddressLike
 amount: (bigint | number)
 meta: FieldLike[]
+      }
+    
+
+      export type SIPA = {
+        shared_secret_salt: FieldLike
+resweepable: boolean
+intent_hash_hi: (bigint | number)
+intent_hash_lo: (bigint | number)
       }
     
 
@@ -129,6 +137,9 @@ decimals: {
     /** name() */
     name: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
+    /** notify_sipa_recipient(recipient: struct, shared_secret_salt: field, resweepable: boolean, intent_hash_hi: integer, intent_hash_lo: integer) */
+    notify_sipa_recipient: ((recipient: AztecAddressLike, shared_secret_salt: FieldLike, resweepable: boolean, intent_hash_hi: (bigint | number), intent_hash_lo: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
@@ -150,12 +161,12 @@ decimals: {
     /** transfer(from: struct, to: struct, amount: integer, meta: array, authwit_nonce: field) */
     transfer: ((from: AztecAddressLike, to: AztecAddressLike, amount: (bigint | number), meta: FieldLike[], authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** withdraw(from: struct, l1_recipient: struct, amount: integer, processor_tip: integer, prover_tip: integer, meta: array, authwit_nonce: field) */
-    withdraw: ((from: AztecAddressLike, l1_recipient: EthAddressLike, amount: (bigint | number), processor_tip: (bigint | number), prover_tip: (bigint | number), meta: FieldLike[], authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** withdraw(from: struct, executor: struct, user_payload_hash: field, amount: integer, prover_tip: integer, meta: array, authwit_nonce: field) */
+    withdraw: ((from: AztecAddressLike, executor: EthAddressLike, user_payload_hash: FieldLike, amount: (bigint | number), prover_tip: (bigint | number), meta: FieldLike[], authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
   };
 
   
-    public static get events(): { Withdraw: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Transfer: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] } } {
+    public static get events(): { Withdraw: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Transfer: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, SIPA: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] } } {
     return {
       Withdraw: {
         abiType: {
@@ -177,7 +188,7 @@ decimals: {
             }
         },
         {
-            "name": "l1_recipient",
+            "name": "executor",
             "type": {
                 "kind": "struct",
                 "fields": [
@@ -213,7 +224,7 @@ decimals: {
     "path": "OxideToken::Withdraw"
 },
         eventSelector: EventSelector.fromString("0x5d28e2c5"),
-        fieldNames: ["from","l1_recipient","amount","meta"],
+        fieldNames: ["from","executor","amount","meta"],
       },
 Transfer: {
         abiType: {
@@ -272,6 +283,44 @@ Transfer: {
 },
         eventSelector: EventSelector.fromString("0x19d534bf"),
         fieldNames: ["from","to","amount","meta"],
+      },
+SIPA: {
+        abiType: {
+    "kind": "struct",
+    "fields": [
+        {
+            "name": "shared_secret_salt",
+            "type": {
+                "kind": "field"
+            }
+        },
+        {
+            "name": "resweepable",
+            "type": {
+                "kind": "boolean"
+            }
+        },
+        {
+            "name": "intent_hash_hi",
+            "type": {
+                "kind": "integer",
+                "sign": "unsigned",
+                "width": 128
+            }
+        },
+        {
+            "name": "intent_hash_lo",
+            "type": {
+                "kind": "integer",
+                "sign": "unsigned",
+                "width": 128
+            }
+        }
+    ],
+    "path": "OxideToken::SIPA"
+},
+        eventSelector: EventSelector.fromString("0xa836fcaf"),
+        fieldNames: ["shared_secret_salt","resweepable","intent_hash_hi","intent_hash_lo"],
       }
     };
   }

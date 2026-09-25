@@ -105,12 +105,12 @@ describe("depositRowStatusLabel", () => {
 })
 
 describe("WITHDRAWAL_PHASE_LABEL", () => {
-  it("names each leg between the burn and the release, each with a badge the row draws", () => {
+  it("shows one state from the burn to the payout, with a badge the row draws", () => {
     const releasing = ["l2_mined", "awaiting_proven", "finalizing_l1"] as const
     expect(releasing.map((phase) => WITHDRAWAL_PHASE_LABEL[phase])).toEqual([
-      "Mined",
-      "Proving",
-      "Finalizing",
+      "Releasing",
+      "Releasing",
+      "Releasing",
     ])
     for (const phase of releasing) {
       expect(statusBadgeStyle(WITHDRAWAL_PHASE_LABEL[phase]!), phase).toBe("pending")

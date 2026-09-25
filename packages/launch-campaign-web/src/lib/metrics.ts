@@ -17,6 +17,7 @@
  * PostHog copy silently drops it. */
 export type CampaignEvent =
   | "campaign_landing_view" // landing screen rendered — props: source, page
+  | "campaign_signin_view" // returning-browser sign-in page rendered, once per visit
   | "campaign_name_checked" // first availability verdict of the visit — props: status
   | "campaign_reserve_started" // reserve clicked, passkey ceremony begins
   | "campaign_reserved" // reserve succeeded — props: fee_waived
@@ -26,8 +27,11 @@ export type CampaignEvent =
   | "campaign_verified_seen" // past-user verified success page rendered, once per visit
   | "campaign_tag_claimed_seen" // 3-of-3-friends Tag Claimed page rendered, once per visit
   | "campaign_launch_app_clicked" // "Launch app" CTA → wallet hand-off
+  // One passkey step's result — props: passkey-web's closed vocabulary, which zkmoney-api stores
+  // and forwards through its passkey projection instead of FORWARDED_PROPS.
+  | "passkey_ceremony"
 
-export type CampaignProps = Record<string, string | boolean | undefined>
+export type CampaignProps = Record<string, string | number | boolean | undefined>
 
 /** Closed failure vocabulary for campaign_reserve_failed. Never free text. */
 export type ReserveFailureCode = "taken" | "blocked" | "passkey_cancelled" | "retry"

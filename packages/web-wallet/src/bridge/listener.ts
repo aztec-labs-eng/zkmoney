@@ -6,7 +6,7 @@
  * is not acknowledged, so the campaign never believes material landed that did not.
  */
 import { writeHandoffMaterial, type HandoffMaterial } from "../platform/storage/handoffMaterial"
-import { ACK_TYPE, BRIDGE_VERSION, validateBridgeMessage } from "./protocol"
+import { ACK_TYPE, BRIDGE_VERSION, validateBridgeMessage } from "@obsidion/passkey-web"
 
 export type BridgeEnv = {
   /** The one origin whose messages count; "" accepts nothing. */

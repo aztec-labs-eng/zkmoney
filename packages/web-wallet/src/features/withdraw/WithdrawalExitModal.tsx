@@ -1,8 +1,8 @@
 import { Modal } from "../../ui/Modal"
 /**
- * The one exit from a withdrawal the relayer has not released: submit the Pool batch carrying it
- * yourself. There is nothing to choose — the burn fixed the recipient and the amount — so this is a
- * confirm sheet, not a form: the copy, the three facts, and a button.
+ * The one exit from a withdrawal the relayer has not released: submit its release yourself. There
+ * is nothing to choose — the burn fixed the recipient and the amount — so this is a confirm sheet,
+ * not a form: the copy, the three facts, and a button.
  *
  * The node and the TEE signer come from React context, which is why `selfFinalize` takes them as
  * an argument.
@@ -26,6 +26,7 @@ import {
 import { getConfig, l1ChainFor } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
+import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1TxUrl } from "../../ui/detailRows"
 import { useCopy } from "../../ui/hooks"
 import type { L1ExitStage } from "../deposit/sipaRecovery"
@@ -38,7 +39,11 @@ const STAGE_LABEL: Record<L1ExitStage, string> = {
 }
 
 const EXPLAINER =
-  "This withdrawal has already been deducted from your Aztec balance. All that's left is one Ethereum transaction that sends the funds to the recipient, and you can send it yourself. You pay the gas, the tip this withdrawal set aside for whoever sends it comes back to your wallet, and the funds go to the address the withdrawal already named, so nobody can redirect them. If a relayer gets there first, your transaction completes without doing anything and the withdrawal still finishes."
+  "This withdrawal has already been deducted from your Aztec balance. All that's left is one Ethereum transaction that sends the funds to the recipient, and you can send it yourself. You pay the gas, the tip this withdrawal set aside for whoever sends it comes back to your wallet, and the funds go to the address the withdrawal already named, so nobody can redirect them. If a relayer gets there first, your transaction fails without moving anything and the withdrawal still finishes."
+
+// The desktop helper page picks its account after the calldata is built, so the tip goes to the recipient.
+const DESKTOP_EXPLAINER =
+  "This withdrawal has already been deducted from your Aztec balance. All that's left is one Ethereum transaction that sends the funds to the recipient, and you can send it yourself. You pay the gas; the funds, and the tip this withdrawal set aside for whoever sends it, go to the address the withdrawal already named, so nobody can redirect them. If a relayer gets there first, your transaction fails without moving anything and the withdrawal still finishes."
 
 // A swap withdrawal burned to a counterfactual escrow, so this transaction releases DAI THERE, not
 // to the recipient and not in the asset they chose. A separate L1 operation deploys the escrow and
@@ -94,7 +99,11 @@ export function WithdrawalExitModal({
   }
 
   return (
-    <Modal variant="bare" label="Withdrawal recovery" onClose={phase === "working" ? undefined : onClose}>
+    <Modal
+      variant="bare"
+      label="Withdrawal recovery"
+      onClose={phase === "working" ? undefined : onClose}
+    >
       <div
         style={{
           display: "flex",
@@ -112,7 +121,7 @@ export function WithdrawalExitModal({
       {phase === "form" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
-            {swap ? SWAP_EXPLAINER : EXPLAINER}
+            {swap ? SWAP_EXPLAINER : isDesktopL1SubmitActive() ? DESKTOP_EXPLAINER : EXPLAINER}
           </p>
           <div>
             <ConfirmationSheetDetailRow label="Amount" value={amount} />
@@ -126,10 +135,7 @@ export function WithdrawalExitModal({
                 value={`${swap} for ${recipient}`}
               />
             )}
-            <ConfirmationSheetDetailRow
-              label="Network"
-              value={l1ChainFor(config.l1ChainId).name}
-            />
+            <ConfirmationSheetDetailRow label="Network" value={l1ChainFor(config.l1ChainId).name} />
           </div>
           <PrimaryGradientButton title="Finalize this withdrawal" onClick={() => void submit()} />
         </div>

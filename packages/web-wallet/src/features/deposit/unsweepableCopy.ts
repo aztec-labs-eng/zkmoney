@@ -33,7 +33,7 @@ export function unsweepableCopy(record: UnsweepableRecord, settlementSymbol?: st
   const undiscovered =
     "Recovering the funds needs details this wallet hasn't discovered yet. Check back later."
   if (feeKnown && grossAtomic <= feeAtomic) {
-    // The pool sweeps the whole balance once it exceeds the fee, and the relayer re-queues a SIPA on
+    // A sweep takes the whole balance once it exceeds the fee, and the relayer re-queues a SIPA on
     // any later transfer into it, so a top-up releases the deposit with no further action. That is
     // the first way out; recovery is the alternative.
     const topUp = `Sending more to the same deposit address, so it holds more than ${feeLabel} in total, lets it move automatically.`

@@ -12,6 +12,7 @@ import {
   depositAttribution,
   depositHeadline,
   depositRowAmount,
+  isPendingActivityRow,
   linkFragmentOf,
   txNoteFor,
   DETECTING_AMOUNT,
@@ -100,13 +101,25 @@ describe("buildActivityRows — counterparty enrichment", () => {
     expect(row.counterparty).toBe("Alice")
   })
 
+  it("names an unrenamed contact by its @tag, as request rows do", () => {
+    const bob: ContactRow = { id: "bob", name: "bob", tag: "bob", address: OTHER_L2, addressKind: "aztec-l2" }
+    const [row] = buildActivityRows([send(OTHER_L2)], directory([bob]))
+    expect(row.counterparty).toBe("@bob")
+  })
+
   it("an L1 contact never matches an L2 counterparty (address shapes differ)", () => {
     const [row] = buildActivityRows([send(OTHER_L2)], directory([coldWallet]))
     expect(row.contact).toBeUndefined()
   })
 })
 
-describe("buildActivityRows — unsaved fallbacks (mobile parity)", () => {
+describe("buildActivityRows — unsaved fallbacks", () => {
+  it("names an unsaved send by the tag it was sent to", () => {
+    const [row] = buildActivityRows([send(OTHER_L2, { toTag: "pleaswork" })], directory([]))
+    expect(row.counterparty).toBe("@pleaswork")
+  })
+
+
   it("truncates an unsaved send address and passes an unsaved tag through raw", () => {
     const dir = directory([])
     const [addrRow] = buildActivityRows([send(OTHER_L2)], dir)
@@ -115,12 +128,12 @@ describe("buildActivityRows — unsaved fallbacks (mobile parity)", () => {
     expect(tagRow.counterparty).toBe("bob")
   })
 
-  it("labels a zero-address receive Faucet and an unknown-address receive Private Money", () => {
+  it("labels a zero-address receive Faucet and an unknown-address receive Unknown sender", () => {
     const dir = directory([])
     const [faucet] = buildActivityRows([receive(ZERO_L2)], dir)
     expect(faucet.counterparty).toBe("Faucet")
     const [unknown] = buildActivityRows([receive(OTHER_L2)], dir)
-    expect(unknown.counterparty).toBe("Private Money")
+    expect(unknown.counterparty).toBe("Unknown sender")
   })
 })
 
@@ -149,7 +162,7 @@ describe("txNoteFor", () => {
 })
 
 describe("buildActivityRows — row projection", () => {
-  it("labels paylink and faucet rows and signs their amounts like mobile", () => {
+  it("labels paylink and faucet rows and signs their amounts", () => {
     const rows = buildActivityRows(
       [
         send(L2_ADDR, {
@@ -371,6 +384,43 @@ describe("buildActivityRows — the badge on a creator link row", () => {
   it("says nothing about the amount", () => {
     expect(builtPayRow({ isRefunded: true }).amount).toBe("-$25.00")
     expect(builtPayRow({ untilClaimable: NOW_SEC - 1 }).amount).toBe("-$25.00")
+  })
+})
+
+describe("isPendingActivityRow — what Home and Activity file under Pending", () => {
+  it("a settled link nobody has claimed, with or without a saved expiry", () => {
+    expect(isPendingActivityRow(builtPayRow({ untilClaimable: NOW_SEC + 60 }))).toBe(true)
+    expect(isPendingActivityRow(builtPayRow({}))).toBe(true)
+  })
+
+  it("a transaction still waiting for the network", () => {
+    expect(isPendingActivityRow(builtPayRow({ status: "pending" }))).toBe(true)
+    const [transfer] = buildActivityRows([send(L2_ADDR, { status: "pending" })], directory([]))
+    expect(isPendingActivityRow(transfer)).toBe(true)
+  })
+
+  // A failed create keeps an unclaimed link's flags, so its link status alone would file it under
+  // Pending until its expiry — forever where the failure came before one was saved.
+  it("never a failed create, whether its expiry lies ahead or was never saved", () => {
+    for (const over of [{ untilClaimable: NOW_SEC + 60 }, {}]) {
+      const failed = builtPayRow({ ...over, status: "failed" })
+      expect(failed.paylinkStatus).toBe("awaitingClaim")
+      expect(failed.statusLabel).toBe("Failed")
+      expect(isPendingActivityRow(failed)).toBe(false)
+    }
+  })
+
+  it.each([
+    ["claimed", { isClaimed: true }],
+    ["refunded", { isRefunded: true }],
+    ["migrated", { isMigrated: true }],
+    ["expired", { untilClaimable: NOW_SEC - 1 }],
+  ] as const)("not a settled link that is %s", (_status, over) => {
+    expect(isPendingActivityRow(builtPayRow(over))).toBe(false)
+  })
+
+  it("not a settled transfer", () => {
+    expect(isPendingActivityRow(buildActivityRows([send(L2_ADDR)], directory([]))[0])).toBe(false)
   })
 })
 

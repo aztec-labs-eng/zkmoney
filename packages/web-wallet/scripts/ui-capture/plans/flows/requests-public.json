@@ -103,7 +103,7 @@
     {
       "action": "reachable",
       "role": "button",
-      "name": "Show passkeys",
+      "name": "Log in",
       "exact": true
     },
     {
@@ -127,7 +127,7 @@
     {
       "action": "reachable",
       "role": "button",
-      "name": "Show passkeys",
+      "name": "Log in",
       "exact": true
     },
     {

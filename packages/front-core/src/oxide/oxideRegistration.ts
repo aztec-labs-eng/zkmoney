@@ -18,7 +18,7 @@ import type { LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
  * never heard about the SIPA. The record exists before the claim, so no crash strands a registration.
  *
  * Pure over injected collaborators (claim server client, L1 reader, SIPA deriver, broadcaster,
- * deposit reader) so the full sequence is testable without HTTP/RPC/native passkeys. Deterministic
+ * deposit reader) so the full sequence is testable without HTTP/RPC/real passkeys. Deterministic
  * key material makes it resumable: a crash mid-flow re-derives the SAME account and SIPA.
  */
 
@@ -173,9 +173,9 @@ export interface RegistrationDerivation {
   registration: Hex
   /** The stealth scalar the SIPA recovery key derives from; persisted so SP-B can sweep. */
   stealthScalar: bigint
-  /** The L2 recipient the broadcast SIPANote is delivered to (`UserRecord.l2Address`). */
+  /** The L2 recipient the broadcast `SIPA` event is delivered to (`UserRecord.l2Address`). */
   recipient: Hex
-  /** The SIPANote `shared_secret_salt` (ECDH secret) the recipient commitment binds to. */
+  /** The `SIPA` event's `shared_secret_salt` (ECDH secret) the recipient commitment binds to. */
   sharedSecretSalt: Hex
   /** The stealth recipient commitment the post-fee remainder bridges to (the intent's `recipientCommitment`). */
   recipientCommitment: Hex
@@ -183,13 +183,13 @@ export interface RegistrationDerivation {
 
 /**
  * Self-initiated intent tracking (sipa-intents.md §Wallet): a registration deposit cannot be
- * identified from its discovery note (the note carries no intent type), so the wallet records the
+ * identified from its discovery event (the event carries no intent type), so the wallet records the
  * claim inputs itself — the SIPA rail's known-address scan then reads the sweep and claims. Seeded
  * wherever the derivation is in hand; idempotent by address.
  */
 export interface RegistrationSipaSeed {
   sipaAddress: Address
-  /** The note's shared_secret_salt — the rail's `messageSecret`. */
+  /** The event's shared_secret_salt — the rail's `messageSecret`. */
   messageSecret: Hex
   /** The stealth recipient commitment — the rail's `recipientHash`. */
   recipientHash: Hex
@@ -205,8 +205,8 @@ export type RegistrationSipaDeriver = (
 ) => Promise<RegistrationDerivation>
 
 /** Everything a relayer needs to deploy the SIPA and call the 7-arg registration sweep, plus the
- *  note-delivery pair (`recipient` + `sharedSecretSalt`) the L2 broadcast delivers the recipient's
- *  SIPANote from. */
+ *  event-delivery pair (`recipient` + `sharedSecretSalt`) the L2 broadcast delivers the recipient's
+ *  `SIPA` event from. */
 export interface RegistrationBroadcastPayload {
   sipaAddress: Address
   sipaArgs: SipaDeployArgs | LegacySipaDeployArgs
@@ -219,17 +219,18 @@ export interface RegistrationBroadcastPayload {
   /** The passkey install the sweep bundles through the EntryPoint: the r1 key, its credential-id
    *  metadata, and the bootstrap-key signature over the install UserOp. */
   r1Install: R1InstallArg
-  /** The L2 recipient the broadcast SIPANote is delivered to; the contract commits it into the hash. */
+  /** The L2 recipient the broadcast `SIPA` event is delivered to; the contract commits it into the hash. */
   recipient: Hex
-  /** The SIPANote `shared_secret_salt` the recipient commitment binds to. */
+  /** The `SIPA` event's `shared_secret_salt` the recipient commitment binds to. */
   sharedSecretSalt: Hex
 }
 
 /**
- * Publishes a registration SIPA to relayers so one can sweep it (D3a). Registration rides the one
- * generic `SIPABroadcaster.broadcast_sipa` — it is just one more intent, the registration record plus
- * its consent/domain/terms proofs packed as the intent payload. Platform-specific (the send rides a
- * sponsored L2 tx): web's impl is `createWebRegistrationBroadcaster`, over `buildSipaBroadcast` in the sdk.
+ * Publishes a registration SIPA to relayers so one can sweep it (D3a). Registration rides the same
+ * `SIPA` event plus L1-operation broadcast as a deposit — it is just one more intent, the registration
+ * record plus its consent/domain/terms proofs packed as the intent payload. Platform-specific (the send
+ * rides a sponsored L2 tx): web's impl is `createWebRegistrationBroadcaster`, over `buildSipaBroadcast`
+ * in the sdk.
  */
 export type RegistrationBroadcaster = (payload: RegistrationBroadcastPayload) => Promise<void>
 
@@ -480,7 +481,7 @@ export interface OxideResumeDeps {
    *  forced tick renewing a spent-rail record's claim). Return null (or throw) when secrets are
    *  unavailable — the tick stays pending and no retry budget is spent. */
   getSignDeps?: (record: PendingRegistrationRecord) => Promise<OxideSignDeps | null>
-  /** Whether the record's broadcast mined: its discovery SIPANote is in the PXE. Throw when it
+  /** Whether the record's broadcast mined: its discovery `SIPA` event is in the PXE. Throw when it
    *  cannot tell (locked, unseeded, no PXE) — the tick then spends nothing. */
   broadcastSeen?: (record: PendingRegistrationRecord) => Promise<boolean>
   resolveLocalTag?: (nameHash: Hex) => Promise<string | null>
@@ -616,7 +617,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     masterSecret: deps.masterSecret,
   })
 
-  // The rail's claim inputs are recorded the moment the derivation exists — the discovery note
+  // The rail's claim inputs are recorded the moment the derivation exists — the discovery event
   // cannot identify a registration deposit, so this local seed is what credits the funds.
   await deps.seedSipaDeposit?.({
     sipaAddress: derivation.sipaAddress,
@@ -747,8 +748,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
 
 // ── Resume / detection tick ─────────────────────────────────────────────────────
 
-/** Options carry the record identity `deps` were built for so a queued tick can't apply them to
- *  a different registration that became current while it waited its turn. */
+/** Select the record `deps` were built for and refuse it if its name changed while queued. */
 export interface ResumeOptions {
   force?: boolean
   expectedRecord?: { account: string; nameHash: string }
@@ -763,8 +763,11 @@ export function resumeOxideRegistration(
 
 async function resumeTick(deps: OxideResumeDeps, opts: ResumeOptions): Promise<OxideResumeOutcome> {
   const now = deps.now ?? Date.now
-  const record = deps.pendingStore.current()
-  if (!record) return "idle"
+  const record = opts.expectedRecord
+    ? deps.pendingStore.get(opts.expectedRecord.account)
+    : deps.pendingStore.current()
+  if (!record) return opts.expectedRecord ? "pending" : "idle"
+  if (isTerminalRegistrationPhase(record.phase)) return "idle"
   const t0 = Date.now()
   try {
     const outcome = await resumeTickBody(deps, opts, record)
@@ -880,14 +883,14 @@ async function resumeTickBody(
   // ── Re-broadcast branch: the relayer never heard about the SIPA. Needs sign deps (re-derive
   //    consent, re-request the claim). ──
   // `broadcast` is stamped at submission, not inclusion. Once the window since the last broadcast
-  // has passed with no sweep, the mined SIPANote decides: absent means the tx never landed and the
-  // one-shot registration rail is still unspent, so broadcast again; present means the relayer
-  // already heard it, and a second broadcast the rail would refuse buys nothing. Without the note
+  // has passed with no sweep, the mined `SIPA` event decides: absent means the tx never landed and
+  // the one-shot registration rail is still unspent, so broadcast again; present means the relayer
+  // already heard it, and a second broadcast the rail would refuse buys nothing. Without the event
   // read, a funded record is nudged on the window, and one whose verdict is unknown is nudged on
   // any positive balance.
   // Paced off the last broadcast, not off `fundedAt`: `fundedAt` never moves, so keying the nudge
   // on it re-broadcasts on EVERY poll once the window has passed — a client proof each time.
-  // A record whose predecessor spent the rail has nothing to re-broadcast, whatever the note
+  // A record whose predecessor spent the rail has nothing to re-broadcast, whatever the event
   // read says: only a manual sweep registers it. Its sign half serves the reservation alone, so
   // only a forced tick (the user renewing a lapsed claim) runs it.
   const spent = record.replaced?.broadcastSpent === true

@@ -1,14 +1,15 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
-import { provingProgress } from "@obsidion/proving-progress"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const m = vi.hoisted(() => ({
   pay: vi.fn(),
   fireEvent: vi.fn(),
-  progress: { stage: vi.fn(), done: vi.fn(), fail: vi.fn(), cancel: vi.fn() },
 }))
+vi.mock("../src/features/operations/operations", async () =>
+  (await import("./support/fakeOperations")).fakeOperationsModule(),
+)
 vi.mock("@obsidion/front-core", () => ({
   ContactStorage: { get: () => ({ getEntries: async () => [] }) },
   useAccountContext: () => ({ obsidionAccount: {} }),
@@ -16,6 +17,7 @@ vi.mock("@obsidion/front-core", () => ({
   useAztecContext: () => ({ obsidionWallet: {} }),
   useContractServiceContext: () => ({ contractService: {} }),
   useBalance: () => ({ walletBalance: "100", assetsLoaded: false }),
+  TxInFlightError: class TxInFlightError extends Error {},
 }))
 vi.mock("@obsidion/web-ds", () => ({ Icon: () => null, GradientSpinner: () => null }))
 vi.mock("../src/lib/analytics", () => ({
@@ -28,12 +30,14 @@ vi.mock("../src/lib/analytics", () => ({
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../src/ui/format", () => ({ parseAmount: Number, floorToCents: () => "100" }))
 vi.mock("../src/ui/PayModalChrome", () => ({ PayModalChrome: () => null }))
-vi.mock("../src/ui/NotificationsPanel", () => ({ openNotificationsPanel: vi.fn() }))
 vi.mock("../src/platform/xmtp/MessagingBanner", () => ({ MessagingBanner: () => null }))
 vi.mock("../src/features/identity/walletIdentity", () => ({
   loadWalletIdentity: () => ({ handle: "me" }),
 }))
 vi.mock("../src/features/contacts/contactsView", () => ({ findContactEntry: () => undefined }))
+vi.mock("../src/features/contacts/unsavedContact", () => ({
+  lookUpUnsavedContact: async () => null,
+}))
 vi.mock("../src/features/contacts/contactPay", () => ({ runContactPay: m.pay }))
 vi.mock("../src/features/contacts/SendScreen", () => ({ SendScreen: () => null }))
 vi.mock("../src/features/contacts/ContactDetailScreen", () => ({ ContactDetailScreen: () => null }))
@@ -43,9 +47,9 @@ vi.mock("../src/features/contacts/PayConfirmForm", () => ({
     <button onClick={onConfirm}>Send</button>
   ),
 }))
-vi.mock("../src/features/notifications/txProgress", () => ({ trackSendProgress: () => m.progress }))
 
 import { ContactPayScreen } from "../src/features/contacts/ContactPayScreen"
+import { asOperation, endSigningAndHandOff } from "./support/handOff"
 
 let container: HTMLDivElement
 let root: Root
@@ -89,17 +93,18 @@ describe("send outcome tracking", () => {
     "does not report cancellation on a normal send exit (signing: %s)",
     async (signing) => {
       let settle!: (result: { txHash: string }) => void
-      m.pay.mockImplementation((_args, onStage) => {
-        onStage("proving")
-        return new Promise((resolve) => {
-          settle = resolve
-        })
-      })
+      m.pay.mockImplementation(
+        asOperation((_args: unknown, onStage: (stage: string) => void) => {
+          onStage("proving")
+          return new Promise<{ txHash: string }>((resolve) => {
+            settle = resolve
+          })
+        }),
+      )
       await click("Send")
       if (signing) {
-        await act(async () => provingProgress.emitSigningEnd())
+        await endSigningAndHandOff()
         expect(container.textContent).toBe("Activity")
-        expect(m.progress.done).not.toHaveBeenCalled()
       }
       await act(async () => settle({ txHash: "0xsend" }))
       expect(container.textContent).toBe("Activity")
@@ -120,7 +125,6 @@ describe("send outcome tracking", () => {
     await click("Send")
     await click("Cancel")
     await act(async () => continueSend())
-    expect(m.progress.cancel).toHaveBeenCalled()
     await act(async () => root.render(null))
     expect(m.fireEvent.mock.calls.filter(([name]) => name === "proving_cancelled")).toEqual([
       ["proving_cancelled", { flow: "send", stage: "resolving" }],
@@ -154,7 +158,6 @@ describe("send outcome tracking", () => {
       cancel.click()
       rejectSend(new Error("Send failed"))
     })
-    expect(m.progress.fail).toHaveBeenCalledWith("Send failed")
     expect(m.fireEvent).toHaveBeenCalledWith("action_failed", expect.anything())
     await act(async () => root.render(null))
     expect(m.fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())

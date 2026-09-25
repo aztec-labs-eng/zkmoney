@@ -29,9 +29,7 @@ publishes it, there is no mainnet entry to pin and every value-fetch below waits
 
 - **Manifest supply** → the mainnet oxide pointer is `{manifestUrl: …/prod.v4.json, portal,
   expectedGitSha}`: the published mainnet config profile carries it for the web wallet and the
-  services, and mobile bakes it from `EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET`,
-  `EXPO_PUBLIC_OXIDE_PORTAL_MAINNET` and `EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET`. A portal
-  repoint on mainnet is a profile publish plus a mobile release.
+  services. A portal repoint on mainnet is a profile publish.
 - **Version + gitSha** → **v5** (decided 2026-08-19; the earlier v4-same-sha answer is retired —
   the launch ships the v5 stack only). The mainnet profile pins oxide's v5 mainnet cut; its gitSha
   and manifest values are value-fills at cutover, and the vendor pin must sit on an
@@ -54,21 +52,9 @@ publishes it, there is no mainnet entry to pin and every value-fetch below waits
 **Still open — operator deploys + value fills:**
 
 - **Mainnet manifest pointer** — `https://d9eqr2iob6msp.cloudfront.net/prod.v4.json` plus the
-  prod deployment's `portal` (`OXIDE_PORTAL` for the deploy, `oxide.portal` in the profile,
-  `EXPO_PUBLIC_OXIDE_PORTAL_MAINNET` in the mobile templates), filled only once oxide has
+  prod deployment's `portal` (`OXIDE_PORTAL` for the deploy, `oxide.portal` in the profile), filled only once oxide has
   published the populated prod entry. The wallet refuses any other document shape at boot.
-- **`prod.v4.json` entry coverage** — once published, the pinned entry must carry a **numeric `rollupVersion`**,
-  `registry`, `pool`, `resolverGatewayUrl`, `l2SipaBroadcaster`, and
-  `token`/`portal`/`l2Token`. `entryPoint`/`ensDomain` are zero/empty **by design**: the app
-  hardcodes `entryPoint` (the canonical ERC-4337 singleton) + `ensDomain` (`zk.money`), and
-  `accountFactory` is a zero placeholder until oxide's ERC-4337 stack lands on mainnet — the
-  prod-schema gate does NOT require those three, while every factory consumer demands the field
-  non-zero and fails loudly meanwhile. The gate DOES require
-  every other field present and **non-zero**, so a broken/partial manifest fails closed at boot
-  rather than mid-flow. `resolverProofVerifier` is parsed but has no live consumer. The deposit fee
-  is NOT a manifest field: it is an immutable on the intent implementation the `sipaFactory` serves,
-  and the live `prod.json` publishes no `sipaFactory` — a mainnet manifest without one has no
-  priceable SIPA rail, which the deposit reads report where they run rather than at the gate.
+- **`prod.v4.json` entry coverage** — once published, the pinned entry must carry a **numeric `rollupVersion`**, an http(s) `resolverGatewayUrl`, and **non-zero** `registry`, `plainWithdrawalExecutor`, `l2Broadcaster`, and `token`/`portal`/`l2Token` (`assertProdOxideTuple`), so a broken/partial manifest fails closed at boot rather than mid-flow. `swapEscrowFactory` is optional, but a published one must be non-zero. `entryPoint`/`ensDomain` are zero/empty **by design**: the app hardcodes `entryPoint` (the canonical ERC-4337 singleton) + `ensDomain` (`zk.money`), and `accountFactory` is a zero placeholder until oxide's ERC-4337 stack lands on mainnet — the gate does not check them, while every factory consumer demands the field non-zero and fails loudly meanwhile. Other entries on the pinned rollup count as migration sources only when they carry a `plainWithdrawalExecutor`. `resolverProofVerifier` is parsed but has no live consumer. The deposit fee is NOT a manifest field: it is an immutable on the intent implementation the `sipaFactory` serves, and the live `prod.json` publishes no `sipaFactory` — a mainnet manifest without one has no priceable SIPA rail, which the deposit reads report where they run rather than at the gate.
 - **OxideAccountFactory** — ONE gate: **oxide ships the manifest `accountFactory`** (their ERC-4337
   stack on mainnet, PRs #526/#550/#551). Oxide owns the factory on every network; the deploy and
   the wallets read it off the manifest tuple, and every consumer refuses the placeholder until it
@@ -93,43 +79,9 @@ change is attempted.
 
 ## 2. Value slots — where each is set
 
-Four kinds of slot, by how you change them. Each service's blank template is the fill-in form.
+Three kinds of slot, by how you change them. Each service's blank template is the fill-in form.
 
-### 2a. Build-baked (mobile) — needs a build + App Store review
-
-Bundle-time `EXPO_PUBLIC_*` reads (see `packages/mobile/wallet-mobile/.env.mainnet.example`). These
-are compiled into the binary; changing one means a new build.
-
-- `EXPO_PUBLIC_NETWORK=mainnet`, `EXPO_PUBLIC_ENABLE_MAINNET=true`
-- `EXPO_PUBLIC_NODE_URL_MAINNET`, `EXPO_PUBLIC_L1_RPC_URL_MAINNET`
-- oxide profile (Design B): `EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET`,
-  `EXPO_PUBLIC_OXIDE_PORTAL_MAINNET` (the pinned deployment's portal), `EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET`
-- mainnet backend URLs (`EXPO_PUBLIC_*_URL`, incl. `EXPO_PUBLIC_ACCOUNT_SERVICE_URL`)
-- `EXPO_PUBLIC_ROLLUP_ID` — checklist/warning-level (consumers catch/fallback), not a boot blocker
-
-Each **hard-required** build-baked pointer (`NODE_URL`, `L1_RPC_URL`, `ACCOUNT_SERVICE_URL`, the
-oxide profile pointers) is covered by the Release non-empty assertion at config load — a forgotten
-var fails the build, it does not ship misconfigured.
-
-**Production-safety gates that MUST be off in a real mainnet build:**
-
-- `EXPO_PUBLIC_USE_SPONSOR_FPC` unset / `false` — it bypasses the App-Attest / ZK-sponsor fee path.
-  It is auto-`true` on the simulator, so a **device** build is required to exercise the real fee
-  path. Neither path is currently exercisable: both resolve through the ObsidionFPC address, which
-  a mainnet profile cut from this tree omits. Mobile fee validation is blocked pending the
-  replacement FPC.
-- `EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE=false`
-- The deferred **binary-baked security flags** (RNG, `FORCE_TEST_EXPIRY`, `TX_CONFIRMATIONS`) must
-  land in **this same binary** before mainnet submission — they cannot be flipped post-build.
-
-Class-id / artifact parity and token decimals need **no** per-build check: parity holds by the v4
-same-sha cut (enforced fatally by the manifest gitSha gate), and decimals are flat-18 everywhere.
-
-> Residual precision note (not a mainnet blocker): `useSIPADepositFlow.ts:493` and
-> `useReceiveFromEth.ts:510` still compute fee floors with `Number(amount) * 10 ** TOKEN_DECIMALS`
-> and should use `parseEscrowAmount(amount, TOKEN_DECIMALS).atomic`. A separate fix.
-
-### 2b. Backend runtime env — set + restart, no rebuild
+### 2a. Backend runtime env — set + restart, no rebuild
 
 Per-service template: `packages/backend/account-service/.env.mainnet.example`.
 
@@ -145,12 +97,12 @@ Per-service template: `packages/backend/account-service/.env.mainnet.example`.
   mainnet relayer; the only wallet-side item is the cutover check below. See
   `packages/backend/oxide-relayer/.env.mainnet.example` (a note, not config).
 
-### 2c. Runtime-fetched / data op — no rebuild
+### 2b. Runtime-fetched / data op — no rebuild
 
 - oxide manifest content (enclave, portal, l2Token, token, `oxideToken`) — resolved live from
   the published manifest; never copied into the ledger.
 
-### 2d. Cutover blockers — must have owners
+### 2c. Cutover blockers — must have owners
 
 These mainnet L2 contract slots come only from the mainnet L2 deployment, all empty today:
 
@@ -170,57 +122,13 @@ their mainnet manifest, or onboarding fails closed; see the §1 gate.)
 
 ---
 
-## 3. Shadow dry run — what it proves, what it can't
+## 3. Validated at cutover
 
-A **shadow** build is a mainnet-active binary pointed at **testnet** infrastructure. It exercises
-the baked mainnet code path as far as a testnet-pointed build can.
-
-**Build it** the same way as any dev build — an `.env` with `EXPO_PUBLIC_NETWORK=mainnet` +
-`EXPO_PUBLIC_ENABLE_MAINNET=true` and all pointers (node, L1 RPC, rollup id, shadow registry, oxide
-manifest) aimed at **testnet**, then `expo run:ios --device`.
-
-**Prerequisite:** a mainnet-active build reads the **mainnet** L2 contract slots, which are empty
-today. Point the shadow at a
-document whose **mainnet** L2 entries — `sponsorFPC`, `oidcKeyRegistry`,
-`passwordFPC`, `oxideToken`, `adminAccount` — hold the **testnet** addresses (a shadow profile
-served for the build via `EXPO_PUBLIC_CONFIG_PROFILE_URL`, hand-authored from the staging
-document with mainnet := testnet values).
-
-**Reliably validates:** config-boot → oxide-profile resolution → tag-resolution →
-deposit-**address** generation.
-
-**Coverage boundary — do not overclaim:**
-
-- `TARGET_CHAIN` is compile-derived from `NETWORK`, so a mainnet build is hardwired to chain **1**
-  regardless of the testnet pointers.
-- **The L2 send cannot pass:** mobile has no reachable fee payer on a profile without an
-  ObsidionFPC address, so a send fails at fee resolution before the chain-context question arises.
-  (Independently, a mainnet build's PXE is stamped chain 1 but runs against a Sepolia-backed node,
-  so account setup / send would prove against a mismatched chain context anyway.)
-- It **cannot** validate the L1 legs: the deposit switch-chain request and withdrawal message-hash
-  bind chain-1, which won't line up with a Sepolia `L1_RPC_URL`.
-- It cannot exercise real BOLD-token L1 contract behavior, gas / finality / reorg, or the actual
-  mainnet oxide profile arm (it runs a testnet-ish oxide arm). The mainnet fee/FPC path is not
-  exercisable at all — see the fee-payer note above.
-
-**Shadow-uncovered residue → validated at cutover:**
+These are proven only against real chain-1:
 
 | Residue                                                        | How it's validated                                                                                                                                                                                                                            |
 | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | L1 deposit / withdrawal legs (chain-1 bound)                   | staged-mainnet smoke on real chain-1                                                                                                                                                                                                          |
 | Real BOLD-token L1 behavior, gas / finality / reorg            | staged-mainnet smoke                                                                                                                                                                                                                          |
-| Mainnet fee / FPC path                                         | **Blocked** — mobile has no fee payer until the replacement FPC lands                                                                                                                                                                         |
-| Real L2 send (mobile)                                          | **Blocked** — same fee-payer dependency                                                                                                                                                                                                       |
 | Token address == expected BOLD + live decimals                 | on-chain `decimals()` read (`verify-live-decimals`)                                                                                                                                                                                           |
 | Boot read vs oxide-tuple-apply ordering on empty registry rows | staged-mainnet smoke: with the manifest live but registry rows not yet synced, confirm the boot L1-address read resolves _after_ the tuple overlay applies rather than throwing-then-wedging — populate the rows (sync) before enabling flows |
-
----
-
-## 4. Rollout sequencing
-
-- The mobile mainnet binary must clear **App Store review before** oxide cutover — sequence the
-  shadow build early enough to leave review lead time.
-- The deferred binary-baked security items (§2a) must be in that **same** reviewed binary.
-- "Values-and-a-flag" is bounded by the §3 coverage boundary: the L1 legs are only proven at the
-  staged-mainnet smoke, not by the shadow. The mobile fee path is not proven anywhere until the
-  replacement FPC lands.

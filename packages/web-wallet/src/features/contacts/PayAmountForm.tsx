@@ -72,7 +72,7 @@ export function PayAmountForm({
         onSubmit={go}
       />
       <PrimaryGradientButton
-        title={isSend ? "Send money" : "Request money"}
+        title={isSend ? "Send funds" : "Request funds"}
         isDisabled={!validAmount || overspent}
         onClick={onContinue}
       />

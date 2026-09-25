@@ -43,8 +43,8 @@ export function ClaimProgressModal({
   // Only a finished swap delivered the output asset; every other settled phase holds or moved the
   // DAI the portal released, so that is the asset and amount those sheets name.
   const asset = withdrawalReceiveAsset(delivered && record.swapOutput ? record.swapOutput : "DAI")
-  // A swap escrow holds the burn net of every pre-swap deduction (processor tip, FPC cut, relayer
-  // tip); until those are all on the record there is no honest figure to show.
+  // A swap escrow holds the burn net of every pre-swap deduction (withdrawal relayer tip, FPC cut,
+  // swap relayer tip); until those are all on the record there is no honest figure to show.
   const heldInEscrow =
     swap && !delivered
       ? swap.feeKnown
@@ -120,7 +120,7 @@ export function ClaimProgressModal({
                 <b>{whenLabel(record.endTime ?? record.startTime)}</b>
               </div>
               <div className="ww-deposit__fact">
-                <span>Tx Hash</span>
+                <span>Tx hash</span>
                 {l1Hash && l1Url ? (
                   <b>
                     <a href={l1Url} target="_blank" rel="noreferrer">

@@ -74,7 +74,7 @@ export async function noteDaoToNullificationEffect(
 
 /**
  * Discover the escrow note(s) an unclaimed paylink holds in the OxideToken, as
- * `NullificationEffectData[]` ready for `MigrationService.exitPaylinkEscrow`.
+ * `NullificationEffectData[]` ready for a frozen-notes refund of the escrow.
  *
  * The paylink contract (instance + keys) MUST be registered in the PXE before calling — an
  * unregistered owner syncs and returns zero notes with no error. `scopes` must include the

@@ -36,6 +36,13 @@ export interface RecordStorageOptions<TRecord> {
    * For stores whose callers must know a record durably exists before acting on it.
    */
   strict?: boolean
+  /**
+   * When true, a storage read that throws does not count as loaded: the next `load()` retries and
+   * merges what it reads under records written meanwhile. For stores behind a key that can be locked,
+   * where an empty load followed by a write would replace the saved records. A successful write over
+   * a blob that still cannot be read counts as loaded, so an unreadable blob is replaced once.
+   */
+  retryLoadOnReadError?: boolean
 }
 
 type UpdatedListener<TRecord> = (record: TRecord) => void
@@ -49,8 +56,11 @@ export class RecordStorage<TRecord> {
   private label: string
   private strict: boolean
   private normalize?: (record: TRecord) => TRecord
+  private retryLoadOnReadError: boolean
 
   private records = new Map<string, TRecord>()
+  /** What storage holds, as of the last read or successful write; a rejected strict write returns its key to this. */
+  private committed = new Map<string, TRecord>()
   private loaded = false
   private loadPromise: Promise<void> | null = null
 
@@ -74,6 +84,7 @@ export class RecordStorage<TRecord> {
     this.label = options.label ?? "RecordStorage"
     this.strict = options.strict ?? false
     this.normalize = options.normalize
+    this.retryLoadOnReadError = options.retryLoadOnReadError ?? false
   }
 
   // ============================================================================
@@ -85,12 +96,25 @@ export class RecordStorage<TRecord> {
     if (this.loadPromise) return this.loadPromise
 
     this.loadPromise = (async () => {
-      let rewritten = false
+      // Only a store with retryable loads can hold records here: ones written while it could not load.
+      let rewritten = this.records.size > 0
+      let raw: string | null
       try {
-        const raw = await this.storage.getItem(this.storageKey)
+        raw = await this.storage.getItem(this.storageKey)
+      } catch (err) {
+        logger.warn(`[${this.label}] Failed to read from storage:`, err)
+        if (this.retryLoadOnReadError) {
+          this.loadPromise = null
+          return
+        }
+        raw = null
+      }
+      try {
         if (raw) {
           const parsed = JSON.parse(raw) as Record<string, TRecord>
           for (const [k, record] of Object.entries(parsed)) {
+            // A record written while the store could not load is newer than the persisted copy.
+            if (this.records.has(k)) continue
             const next = this.normalize ? this.normalize(record) : record
             if (JSON.stringify(next) !== JSON.stringify(record)) rewritten = true
             this.records.set(k, next)
@@ -100,6 +124,7 @@ export class RecordStorage<TRecord> {
         logger.warn(`[${this.label}] Failed to load from storage:`, err)
       } finally {
         this.loaded = true
+        this.committed = new Map(this.records)
       }
       // `normalize` rewrites memory only. Without this write-back the stale at-rest copy — the keys
       // a normalizer exists to drop — survives until some unrelated mutation happens to rewrite it.
@@ -108,6 +133,7 @@ export class RecordStorage<TRecord> {
     })()
 
     await this.loadPromise
+    if (!this.loaded) return
     // Emit listChanged once after the initial load so subscribers that ran
     // `store.list()` before load completed can pick up the real state
     // without waiting for the next write.
@@ -125,25 +151,30 @@ export class RecordStorage<TRecord> {
 
   /**
    * Serialize the JSON write via persistChain so concurrent callers can't
-   * interleave setItem calls (which would last-write-win against each other
-   * on AsyncStorage).
+   * interleave setItem calls (which would last-write-win against each other).
    */
-  private persist(): Promise<void> {
-    const next = this.persistChain.catch(() => {}).then(() => this.doPersist())
+  private persist(strict: boolean = this.strict): Promise<void> {
+    const next = this.persistChain.catch(() => {}).then(() => this.doPersist(strict))
     this.persistChain = next
     return next
   }
 
-  private async doPersist(): Promise<void> {
+  private async doPersist(strict: boolean): Promise<void> {
+    // What this write serializes is what storage holds once it lands, whatever lands in memory
+    // while the write is in flight.
+    const snapshot = new Map(this.records)
     const obj: Record<string, TRecord> = {}
-    for (const [k, record] of this.records.entries()) {
+    for (const [k, record] of snapshot.entries()) {
       obj[k] = record
     }
     try {
       await this.storage.setItem(this.storageKey, JSON.stringify(obj))
+      this.committed = snapshot
+      // The write replaced a blob that could not be read, so there is nothing left to load.
+      if (!this.loaded && this.retryLoadOnReadError) this.loaded = true
     } catch (err) {
       logger.warn(`[${this.label}] Failed to persist:`, err)
-      if (this.strict) throw err
+      if (strict) throw err
     }
   }
 
@@ -153,6 +184,11 @@ export class RecordStorage<TRecord> {
 
   getByKey(key: string): TRecord | null {
     return this.records.get(key) ?? null
+  }
+
+  /** Stored key-record pairs, for dropping an entry whose key cannot be derived from its contents. */
+  entries(): [string, TRecord][] {
+    return Array.from(this.records.entries())
   }
 
   list(): TRecord[] {
@@ -171,24 +207,56 @@ export class RecordStorage<TRecord> {
   /**
    * Insert or replace the record at `key`. The caller owns any merge / fallback
    * semantics and any terminal-phase stamping; this kernel just stores what it
-   * is given.
+   * is given. `strict` makes this one write reject on a storage failure in a store that is not.
    */
-  async setRecord(key: string, record: TRecord): Promise<TRecord> {
+  async setRecord(key: string, record: TRecord, opts?: { strict?: boolean }): Promise<TRecord> {
     await this.load()
-    const previous = this.records.get(key)
     this.records.set(key, record)
     try {
-      await this.persist()
+      await this.persist(opts?.strict || this.strict)
     } catch (err) {
-      // Strict stores promise the caller that a rejected write left no trace: without the
-      // rollback the in-memory value survives and a later successful write commits it.
-      if (previous === undefined) this.records.delete(key)
-      else this.records.set(key, previous)
+      this.rollback(key, record)
       throw err
     }
     this.emitUpdated(record)
     this.emitListChanged()
     return record
+  }
+
+  /**
+   * Read-modify-write the record at `key` with no await between the read and the write, so two
+   * concurrent updates both land. `update` returns `null` to leave the record as it is.
+   */
+  async updateRecord(
+    key: string,
+    update: (current: TRecord | null) => TRecord | null,
+    opts?: { strict?: boolean },
+  ): Promise<TRecord | null> {
+    await this.load()
+    const current = this.records.get(key) ?? null
+    const next = update(current)
+    if (!next) return current
+    this.records.set(key, next)
+    try {
+      await this.persist(opts?.strict || this.strict)
+    } catch (err) {
+      this.rollback(key, next)
+      throw err
+    }
+    this.emitUpdated(next)
+    this.emitListChanged()
+    return next
+  }
+
+  /**
+   * A rejected strict write leaves no trace of its own: the key returns to what storage holds. A
+   * newer write that landed in memory meanwhile stands, and its own persist decides its fate.
+   */
+  private rollback(key: string, written: TRecord): void {
+    if (this.records.get(key) !== written) return
+    const committed = this.committed.get(key)
+    if (committed === undefined) this.records.delete(key)
+    else this.records.set(key, committed)
   }
 
   /**

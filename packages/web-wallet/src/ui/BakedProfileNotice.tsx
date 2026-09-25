@@ -1,5 +1,6 @@
 import { Icon } from "@obsidion/web-ds"
 import { useState } from "react"
+import { useLeavingLosesTransaction } from "../features/operations/operations"
 import "./bakedProfileNotice.css"
 
 export interface BakedProfileNoticeProps {
@@ -18,6 +19,8 @@ export function BakedProfileNotice({
   reload = () => window.location.reload(),
 }: BakedProfileNoticeProps) {
   const [dismissed, setDismissed] = useState(false)
+  // A reload would end a running proof.
+  const losesTransaction = useLeavingLosesTransaction()
   if (dismissed) return null
   const date = new Date(publishedAt).toLocaleDateString(undefined, {
     year: "numeric",
@@ -32,7 +35,12 @@ export function BakedProfileNotice({
         configuration it shipped with (published {date}). That configuration may be outdated and
         some actions may fail — reload to try again before transacting.
       </span>
-      <button type="button" className="zkm-btn-reset ww-baked-notice__action" onClick={reload}>
+      <button
+        type="button"
+        className="zkm-btn-reset ww-baked-notice__action"
+        onClick={reload}
+        disabled={losesTransaction}
+      >
         Reload
       </button>
       <button

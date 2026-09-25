@@ -26,18 +26,26 @@ function AltLink({ platform, className }: { platform: PlatformKey; className: st
   )
 }
 
+/**
+ * The button says what it does; the version, the file and the second build are one quiet line
+ * beneath it, where they can be read rather than competing with the label.
+ */
 function PrimaryDownload({ platform, version }: { platform: PlatformKey; version: string | null }) {
+  const alt = ALT_ASSETS[platform]
   return (
     <div className="dlw-primary-group">
-      <a className="dlw-primary" href={downloadUrl(platform)}>
-        <span className="dlw-primary__label zkm-type-card-title">
-          Download for {PLATFORM_LABELS[platform]}
-        </span>
-        <span className="dlw-primary__meta zkm-type-caption">
-          {version ? `v${version}` : "latest release"} · {assetMeta(ASSETS[platform])}
-        </span>
+      <a className="dlw-primary zkm-type-card-title" href={downloadUrl(platform)}>
+        Download for {PLATFORM_LABELS[platform]}
       </a>
-      <AltLink platform={platform} className="dlw-primary-alt zkm-type-caption" />
+      <p className="dlw-primary__meta zkm-type-caption">
+        {version ? `v${version}` : "Latest release"} · {assetMeta(ASSETS[platform])}
+        {alt ? (
+          <>
+            {" · "}
+            <AltLink platform={platform} className="dlw-link" />
+          </>
+        ) : null}
+      </p>
     </div>
   )
 }
@@ -67,7 +75,7 @@ export function Downloads({ detected }: { detected: PlatformKey | null }) {
                 {PLATFORM_LABELS[key]}
               </a>
               <span className="dlw-others__meta zkm-type-caption">{assetMeta(ASSETS[key])}</span>
-              <AltLink platform={key} className="dlw-others__link zkm-type-caption" />
+              <AltLink platform={key} className="dlw-link zkm-type-caption" />
             </li>
           ))}
         </ul>

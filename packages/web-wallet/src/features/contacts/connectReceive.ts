@@ -63,7 +63,7 @@ export function takeConnectStash(store: StringStore = sessionStorage): ConnectSt
 
 /**
  * Rebuild the canonical scan payload from the stash so the shared parser re-validates the packet
- * charset exactly as mobile validates a scanned link. The anchor origin is arbitrary here — the
+ * charset exactly as a scanned link is validated. The anchor origin is arbitrary here — the
  * parser reads no identity from the host — so this never has to match the minting origin.
  */
 export function stashToPayload(stash: ConnectStash): string {

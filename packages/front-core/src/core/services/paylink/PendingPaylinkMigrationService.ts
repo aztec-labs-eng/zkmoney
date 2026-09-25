@@ -60,7 +60,7 @@ function reclaimableNotification(
     title: "Paylink ready to reclaim",
     description: `Your ${paylinkAmountLabel(
       row,
-    )}paylink on the retired deployment expired unclaimed — reclaim it to migrate the funds`,
+    )}paylink on the retired deployment expired unclaimed. Reclaim it to migrate the funds`,
     timestampMs,
     systemIcon: "clock.arrow.circlepath",
     severity: "info",

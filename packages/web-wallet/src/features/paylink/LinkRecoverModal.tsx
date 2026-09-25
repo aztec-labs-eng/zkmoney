@@ -8,15 +8,16 @@ import { Modal } from "../../ui/Modal"
  * A claim that lands first spends the escrow's nullifier and makes the submit revert; that revert is
  * the one mapped to friendly copy, everything else stays reportable.
  */
-import { useState } from "react"
+import { useRef, useState } from "react"
 import {
   isPaylinkAlreadySpentRevert,
   isPaylinkWindowRevert,
   PAYLINK_ALREADY_SPENT_MESSAGE,
+  TxInFlightError,
 } from "@obsidion/front-core"
+import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
   ConfirmationSheetDetailRow,
-  DoubleCheckIcon,
   PrimaryGradientButton,
   Spinner,
   TopNavIconButton,
@@ -29,6 +30,8 @@ import { PAYLINK_WINDOW_MESSAGE } from "./claimWindow"
 import type { CreatorLinkAction } from "./creatorLinkActions"
 import { recoverSponsoredLink, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
 import type { CreateStage } from "./types"
+import { useBusyLabel } from "../operations/operations"
+import { OperationHandOff } from "../operations/OperationHandOff"
 
 const STAGE_LABEL: Record<CreateStage, string> = {
   building: "Reconstructing the link",
@@ -40,11 +43,15 @@ const ALREADY_SPENT_TITLE = "Already claimed"
 
 const COPY: Record<
   CreatorLinkAction,
-  { title: string; doneTitle: string; explainer: string; cta: string; windowLabel: string }
+  {
+    title: string
+    explainer: string
+    cta: string
+    windowLabel: string
+  }
 > = {
   reclaim: {
     title: "Reclaim these funds",
-    doneTitle: "Funds reclaimed",
     explainer:
       "The claim window on this link has closed and nobody claimed it. Reclaim it and the funds come back to your balance. If a claim landed in the final moments, this fails harmlessly and those funds stay with whoever claimed them.",
     cta: "Reclaim funds",
@@ -52,9 +59,8 @@ const COPY: Record<
   },
   cancel: {
     title: "Cancel this link",
-    doneTitle: "Link cancelled",
     explainer:
-      "Nobody has claimed this link yet. Cancel it and the funds come back to your balance. If a claim lands first, this fails harmlessly and those funds stay with whoever claimed them.",
+      "Nobody has claimed this link yet. Cancel it and the funds come back to your balance.",
     cta: "Cancel link",
     windowLabel: "Cancellable until",
   },
@@ -79,7 +85,7 @@ export function LinkRecoverModal({
   /** Undefined until the wallet finishes loading; submitting then refuses before anything moves. */
   deps: SponsoredPaylinkDeps | undefined
   fragment: string
-  /** Display amount with its symbol, e.g. "30 DAI". */
+  /** Display amount in dollars, e.g. "$30". */
   amount: string
   createdMs: number
   untilClaimableSec?: number
@@ -88,9 +94,15 @@ export function LinkRecoverModal({
 }) {
   const copy = COPY[action]
   const busy = useUserFlowActive()
+  const busyLabel = useBusyLabel()
   const windowSec = action === "cancel" ? refundableUntilSec : untilClaimableSec
-  const [phase, setPhase] = useState<"form" | "working" | "done">("form")
+  const [phase, setPhase] = useState<"form" | "working">("form")
   const [stage, setStage] = useState<CreateStage>()
+  const left = useRef(false)
+  const leave = () => {
+    left.current = true
+    onClose()
+  }
 
   const submit = async () => {
     if (!deps) {
@@ -104,10 +116,16 @@ export function LinkRecoverModal({
     setStage(undefined)
     try {
       await recoverSponsoredLink(deps, fragment, setStage)
-      setPhase("done")
     } catch (e) {
-      setPhase("form")
+      if (isPasskeyCancelled(e)) {
+        setPhase("form")
+        return
+      }
+      // At the node already: back to the form is an invitation to send it twice.
+      if (e instanceof TxInFlightError) return
       fireEvent("action_failed", { action: ACTION_TAG[action], code: failureCode(e) })
+      if (left.current) return
+      setPhase("form")
       if (isPaylinkAlreadySpentRevert(e)) {
         showErrorModal({
           title: ALREADY_SPENT_TITLE,
@@ -137,7 +155,7 @@ export function LinkRecoverModal({
         }}
       >
         <span className="zkm-type-title-sm" style={{ color: "var(--text-primary)" }}>
-          {phase === "done" ? copy.doneTitle : copy.title}
+          {copy.title}
         </span>
         {phase !== "working" && <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />}
       </div>
@@ -158,7 +176,7 @@ export function LinkRecoverModal({
             )}
           </div>
           <PrimaryGradientButton
-            title={busy ? "Another transaction in progress…" : copy.cta}
+            title={busy ? busyLabel : copy.cta}
             isDisabled={busy}
             onClick={() => void submit()}
           />
@@ -166,29 +184,19 @@ export function LinkRecoverModal({
       )}
 
       {phase === "working" && (
-        <div style={{ padding: "24px 0", display: "flex", alignItems: "center", gap: 12 }}>
-          <Spinner size={20} />
-          <span style={{ fontSize: 15 }}>{stage ? STAGE_LABEL[stage] : "Preparing…"}</span>
-        </div>
-      )}
-
-      {phase === "done" && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <div style={{ textAlign: "center", padding: "16px 0 0" }}>
-            <DoubleCheckIcon size={40} />
-            <p
-              style={{
-                color: "var(--text-secondary)",
-                fontSize: 14,
-                lineHeight: 1.45,
-                margin: "12px 0 0",
-              }}
-            >
-              {`${amount} is back in your balance.`}
-            </p>
-          </div>
-          <PrimaryGradientButton title="Done" onClick={onClose} />
-        </div>
+        <OperationHandOff
+          onLeave={leave}
+          renderWorking={(beat, child) => (
+            <div style={{ padding: "24px 0", display: "flex", alignItems: "center", gap: 12 }}>
+              <Spinner size={20} />
+              <span style={{ fontSize: 15 }}>
+                {beat === "signing"
+                  ? "Confirm with passkey…"
+                  : (child ?? (stage ? STAGE_LABEL[stage] : "Preparing…"))}
+              </span>
+            </div>
+          )}
+        />
       )}
     </Modal>
   )
