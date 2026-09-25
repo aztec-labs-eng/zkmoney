@@ -37,7 +37,8 @@ export function feeScale(feeToken: SipaFundingToken, sent: SipaFundingToken): bi
  * balance in fee-token units, so dust in one token never hides funding in another. `accepted`
  * narrows `sweepable` to a schedule's floor. An unpriced floor (`decided: false`) makes `sweepable`
  * meaningless, so the largest balance wins. Every token is read at once: a slow read of one never
- * delays a deposit that already shows in another.
+ * delays a deposit that already shows in another, and a failed read of one never hides a sweepable
+ * balance in another; it is rethrown only when no token answers the sweep.
  */
 export async function readSipaFunding(
   publicClient: PublicClient,
@@ -64,13 +65,14 @@ export async function readSipaFunding(
     return { token, status: refused ? { ...status, sweepable: false } : status }
   }
   const others = params.fundingTokens.filter((token) => !sameToken(token, params.feeToken))
-  const answers = await Promise.all([params.feeToken, ...others].map(read))
+  const reads = await Promise.allSettled([params.feeToken, ...others].map(read))
+  const answers = reads.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []))
   const sweepable = decided ? answers.find((answer) => answer.status.sweepable) : undefined
-  return (
-    sweepable ??
-    answers.reduce((best, next) =>
-      next.status.scaledBalance > best.status.scaledBalance ? next : best,
-    )
+  if (sweepable) return sweepable
+  const failed = reads.find((r) => r.status === "rejected")
+  if (failed) throw failed.reason
+  return answers.reduce((best, next) =>
+    next.status.scaledBalance > best.status.scaledBalance ? next : best,
   )
 }
 
