@@ -42,6 +42,7 @@ function result(p: RequestInlinePacket) {
   return {
     sipaAddress: SIPA,
     token: L1_TOKEN,
+    decimals: 18,
     feeAtomic: FEE,
     grossAtomic: p.amountAtomic > 0n ? p.amountAtomic + FEE : 0n,
     paymentUri: `ethereum:${L1_TOKEN}@31337/transfer?address=${SIPA}`,
@@ -76,6 +77,8 @@ const click = (el: Element) =>
   })
 const maxSend = (scope: ParentNode) =>
   scope.querySelector("[data-testid='address-limits-max-send']")?.textContent
+const maxCredit = (scope: ParentNode) =>
+  scope.querySelector("[data-testid='address-limits-max-credit']")?.textContent
 
 describe("ExternalWalletPayModal limits", () => {
   it("shows the limits beside the address and in the QR sheet of a fixed request", async () => {
@@ -84,6 +87,8 @@ describe("ExternalWalletPayModal limits", () => {
       "$2,500",
     )
     expect(maxSend(document)).toBe("2,500 TEST")
+    // The credit at the maximum send, net of the current deposit fee.
+    expect(maxCredit(document)).toBe("2,499.65 TEST")
     expect(document.body.textContent).toContain("counts 1 TEST as $1")
     await click(buttonNamed("Show")!)
     const qr = document.querySelector("dialog[aria-label='Payment address']")!
@@ -109,7 +114,9 @@ describe("ExternalWalletPayModal limits", () => {
     const notice = document.querySelector("[data-testid='request-over-limit']")?.textContent ?? ""
     expect(notice).toContain("over the $2,500 maximum per deposit")
     expect(notice).toContain("Ask the requester for a new request")
-    expect(notice).not.toMatch(/send (it )?again|separate|another transfer/i)
+    expect(notice).not.toMatch(
+      /send (it )?again|separate|another transfer|one transfer|split|more than one/i,
+    )
     // The requested amount is shown as asked, never reduced to fit.
     expect(document.body.textContent).toContain("$2,500.00")
     expect(document.body.textContent).not.toContain("the requested amount plus the deposit fee")
@@ -121,5 +128,11 @@ describe("ExternalWalletPayModal limits", () => {
     expect(maxSend(document)).toBe("2,500 TEST")
     expect(buttonNamed("Copy")?.disabled).toBe(false)
     expect(buttonNamed("Show")?.disabled).toBe(false)
+  })
+
+  it("checks and shows a link without declared decimals in the token's own units", async () => {
+    await render({ ...packet("2500"), tokenDecimals: undefined })
+    expect(document.body.textContent).toContain("$2,500.00")
+    expect(document.querySelector("[data-testid='request-over-limit']")).not.toBeNull()
   })
 })

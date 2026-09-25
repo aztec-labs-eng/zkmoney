@@ -3,7 +3,10 @@ import { useNavigate } from "react-router-dom"
 import {
   depositTokenValuation,
   isUnfundedSipaDeposit,
+  maximumCreditAtomic,
+  maximumSendAtomic,
   SIPADepositStore,
+  type AddressRoute,
   type SIPADepositRecord,
   type UsdValuation,
   useAztecContext,
@@ -37,7 +40,6 @@ import {
 } from "./loadDepositFacts"
 import { sentDepositRecord } from "./sentDepositRecord"
 import { AddressLimits } from "./AddressLimits"
-import { maximumSendAtomic } from "./addressLimits"
 import { useL1Wallet } from "./l1Wallet"
 import { readL1TokenBalance } from "./l1DepositTokenBalance"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
@@ -361,20 +363,20 @@ export function DepositScreen() {
   const qrToken = token.address ?? manifestToken
   // Tokens other than the manifest token are swapped into it before the portal credits them.
   const swap = !!token.address
+  const route: AddressRoute = {
+    kind: "deposit",
+    decimals: token.decimals,
+    swap,
+    feeAtomic: facts && quotedDepositFee(facts.sweepFeeAtomic, facts.fpcFundingCutAtomic),
+  }
+  const valuation = manifestToken && depositValuation(token, manifestToken, l1ChainId)
   const limits = (
     <AddressLimits
       symbol={token.symbol}
       decimals={token.decimals}
       checking={quoteLoading}
-      maxSendAtomic={maximumSendAtomic(
-        {
-          kind: "deposit",
-          decimals: token.decimals,
-          swap,
-          feeAtomic: facts && quotedDepositFee(facts.sweepFeeAtomic, facts.fpcFundingCutAtomic),
-        },
-        manifestToken && depositValuation(token, manifestToken, l1ChainId),
-      )}
+      maxSendAtomic={maximumSendAtomic(route, valuation)}
+      maxCreditAtomic={maximumCreditAtomic(route, valuation)}
       swapInto={swap ? tokens[0].symbol : undefined}
     />
   )

@@ -4,6 +4,7 @@
  * counts the send and the protocol ceiling counts the credit. Shared deposit capacity is a separate
  * check.
  */
+import { TX_AMOUNT_CAP } from "@obsidion/sdk"
 import {
   checkProtocolCeiling,
   checkPublicLimit,
@@ -12,11 +13,7 @@ import {
   type ProtocolCeilingCheck,
   type PublicLimitCheck,
   type UsdValuation,
-} from "@obsidion/front-core"
-import { TX_AMOUNT_CAP } from "@obsidion/sdk"
-
-/** Shown where a route cannot establish how much may be sent. */
-export const MAX_SEND_UNAVAILABLE = "Unavailable"
+} from "./amountLimits"
 
 /** Amounts are in base units of the token the payer sends. */
 export type AddressRoute =
@@ -90,6 +87,21 @@ export function maximumSendAtomic(
   if (deductionAtomic === undefined) return limit <= TX_AMOUNT_CAP ? limit : undefined
   const ceiling = floorToTypeable(TX_AMOUNT_CAP + deductionAtomic, route.decimals)
   return ceiling < limit ? ceiling : limit
+}
+
+/**
+ * What the portal credits at the maximum send, or undefined when the route does not state its
+ * deductions up front (a swapped token, or a fee not read yet).
+ */
+export function maximumCreditAtomic(
+  route: AddressRoute,
+  valuation: UsdValuation | undefined,
+): bigint | undefined {
+  if (route.kind === "deposit" && route.swap) return undefined
+  const { deductionAtomic } = addressAmountBasis(route)
+  const maxSend = maximumSendAtomic(route, valuation)
+  if (maxSend === undefined || deductionAtomic === undefined) return undefined
+  return maxSend > deductionAtomic ? maxSend - deductionAtomic : 0n
 }
 
 export interface FixedAmountLimits {

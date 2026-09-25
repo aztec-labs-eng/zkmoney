@@ -10,7 +10,14 @@ import { Modal } from "../../ui/Modal"
  */
 import { useState } from "react"
 import { formatUnits } from "viem"
-import { depositTokenValuation, type RequestInlinePacket } from "@obsidion/front-core"
+import {
+  depositTokenValuation,
+  fixedAmountLimits,
+  maximumCreditAtomic,
+  maximumSendAtomic,
+  type AddressRoute,
+  type RequestInlinePacket,
+} from "@obsidion/front-core"
 import { GradientText, Icon, TopNavIconButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { shortAddr, usdBalance, usdFigure } from "../../ui/format"
@@ -19,17 +26,16 @@ import { DepositQrSheet } from "../deposit/DepositQrSheet"
 import { depositTokensFor } from "../deposit/loadDepositFacts"
 import { OneTimeAddressPoints, oneTimeAddressPoints } from "../deposit/OneTimeAddressWarning"
 import { AddressLimits } from "../deposit/AddressLimits"
-import { fixedAmountLimits, maximumSendAtomic, type AddressRoute } from "../deposit/addressLimits"
 import { formatPublicLimit } from "../limits/publicLimit"
 import type { AccountlessResolveResult } from "./accountlessRequest"
 import { requestAmountDisplay } from "./requestLink"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 
-/** Why a fixed request cannot be paid. It never suggests a second transfer to the same address. */
+/** Why a fixed request cannot be paid. It never suggests more transfers to the same address. */
 const OVER_LIMIT_COPY = {
-  public: `This request is over the ${formatPublicLimit()} maximum per deposit, which counts the amount sent, including fees. It can't be paid in one transfer. Ask the requester for a new request with a smaller amount.`,
+  public: `This request is over the ${formatPublicLimit()} maximum per deposit, which counts the amount sent, including fees. Ask the requester for a new request with a smaller amount.`,
   protocol:
-    "This request is over the network's maximum per deposit. It can't be paid in one transfer. Ask the requester for a new request with a smaller amount.",
+    "This request is over the network's maximum per deposit. Ask the requester for a new request with a smaller amount.",
 }
 
 export function ExternalWalletPayModal({
@@ -46,8 +52,9 @@ export function ExternalWalletPayModal({
   const [qr, setQr] = useState(false)
 
   const token = depositTokensFor(config.network)[0]
-  const decimals = packet.tokenDecimals ?? 6
-  const amountDisplay = requestAmountDisplay(packet)
+  // The token's own decimals: the landing refuses a link that declares others.
+  const decimals = result.decimals
+  const amountDisplay = requestAmountDisplay({ ...packet, tokenDecimals: decimals })
   const fee = formatUnits(result.feeAtomic, decimals)
   // Fixed-amount requests are paid gross: what the requester asked for plus the deposit fee.
   const total = packet.amountAtomic > 0n ? formatUnits(result.grossAtomic, decimals) : undefined
@@ -74,6 +81,7 @@ export function ExternalWalletPayModal({
       symbol={token.symbol}
       decimals={decimals}
       maxSendAtomic={maximumSendAtomic(route, valuation)}
+      maxCreditAtomic={maximumCreditAtomic(route, valuation)}
     />
   )
 

@@ -75,7 +75,7 @@ vi.mock("@obsidion/web-ds", () => ({
 
 const { DepositScreen, QUOTE_PENDING } = await import("../src/features/deposit/DepositScreen")
 const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
-const { MAX_SEND_UNAVAILABLE } = await import("../src/features/deposit/addressLimits")
+const { MAX_SEND_UNAVAILABLE } = await import("../src/features/deposit/AddressLimits")
 import { seedBootConfig } from "./seedBootConfig"
 
 const FACTS = {
@@ -97,6 +97,8 @@ describe("DepositScreen — limits beside the address", () => {
     scope.querySelector("[data-testid='address-limits']")
   const maxSend = (scope: ParentNode = container) =>
     scope.querySelector("[data-testid='address-limits-max-send']")?.textContent
+  const maxCredit = (scope: ParentNode = container) =>
+    scope.querySelector("[data-testid='address-limits-max-credit']")?.textContent
 
   const render = () =>
     act(async () => {
@@ -135,6 +137,8 @@ describe("DepositScreen — limits beside the address", () => {
     expect(limits()?.textContent).toContain("sent, including fees")
     expect(limits()?.textContent).toContain("counts 1 TEST as $1")
     expect(maxSend()).toBe("2,500 TEST")
+    // Net of the current fee: 0.25 sweep fee + 0.1 funding cut.
+    expect(maxCredit()).toBe("2,499.65 TEST")
   })
 
   it("repeats the limits in the QR sheet", async () => {
@@ -161,6 +165,7 @@ describe("DepositScreen — limits beside the address", () => {
     await render()
 
     expect(maxSend()).toBe(MAX_SEND_UNAVAILABLE)
+    expect(maxCredit()).toBe(MAX_SEND_UNAVAILABLE)
     expect(container.textContent).toContain("$2,500")
     expect(buttonNamed("Copy")?.disabled).toBe(true)
     expect(buttonNamed("Show")?.disabled).toBe(true)
@@ -178,6 +183,8 @@ describe("DepositScreen — limits beside the address", () => {
     await act(async () => usdc.click())
 
     expect(maxSend()).toBe("2,500 USDC")
+    // The swap sets the DAI credited, so no credit is stated.
+    expect(maxCredit()).toBe(MAX_SEND_UNAVAILABLE)
     expect(limits()?.textContent).toContain("counts 1 USDC as $1")
     expect(limits()?.textContent).toContain("USDC is swapped to DAI at the market rate")
   })

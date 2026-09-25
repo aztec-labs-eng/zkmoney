@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore, type ReactNode } from "react"
 import { erc20Abi, type Address, type Hex } from "viem"
 import type { RegistrationKind } from "@obsidion/core/types"
-import { depositTokenValuation } from "@obsidion/front-core"
+import { depositTokenValuation, fixedAmountLimits } from "@obsidion/front-core"
 import { Icon } from "@obsidion/web-ds"
 import { getConfig } from "../../../config/env"
 import { l1PublicClient } from "../../../config/oxideTuple"
@@ -10,7 +10,6 @@ import { shortAddr } from "../../../ui/format"
 import { useCopy } from "../../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import { getL1Clients, isWalletRejection, useL1Wallet } from "../../deposit/l1Wallet"
-import { fixedAmountLimits } from "../../deposit/addressLimits"
 import { formatPublicLimit } from "../../limits/publicLimit"
 import { reportRegistrationDepositShown } from "../registrationFunnel"
 import connectIcon from "../../../assets/deposit/eth-fill.svg"
@@ -23,8 +22,8 @@ function shorten(address: Address): string {
 type OverLimit = "public" | "protocol"
 
 const OVER_LIMIT_COPY: Record<OverLimit, string> = {
-  public: `This deposit is over the ${formatPublicLimit()} maximum per deposit, which counts the amount sent, including fees, so it can't be paid here.`,
-  protocol: "This deposit is over the network's maximum per deposit, so it can't be paid here.",
+  public: `This deposit is over the ${formatPublicLimit()} maximum per deposit, which counts the amount sent, including fees.`,
+  protocol: "This deposit is over the network's maximum per deposit.",
 }
 
 /**

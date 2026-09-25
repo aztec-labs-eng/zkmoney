@@ -1,6 +1,8 @@
 import { formatUnits } from "viem"
 import { DEPOSIT_LIMIT_BASIS, formatPublicLimit, nominalValuationNote } from "../limits/publicLimit"
-import { MAX_SEND_UNAVAILABLE } from "./addressLimits"
+
+/** Shown where a route cannot establish a maximum. */
+export const MAX_SEND_UNAVAILABLE = "Unavailable"
 
 /** `2,500 DAI`: exact, with the integer part grouped. */
 export function tokenAmountLabel(atomic: bigint, decimals: number, symbol: string): string {
@@ -17,6 +19,7 @@ export function AddressLimits({
   symbol,
   decimals,
   maxSendAtomic,
+  maxCreditAtomic,
   checking = false,
   swapInto,
 }: {
@@ -25,16 +28,19 @@ export function AddressLimits({
   decimals: number
   /** Undefined when the route cannot establish it. */
   maxSendAtomic?: bigint
+  /** What arrives at the maximum send, in `symbol`; undefined when the route cannot state it. */
+  maxCreditAtomic?: bigint
   /** An input to the maximum is still being read. */
   checking?: boolean
   /** The settlement token that `symbol` is swapped into before crediting. */
   swapInto?: string
 }) {
-  const maxSend = checking
-    ? "Checking…"
-    : maxSendAtomic === undefined
-    ? MAX_SEND_UNAVAILABLE
-    : tokenAmountLabel(maxSendAtomic, decimals, symbol)
+  const label = (atomic: bigint | undefined) =>
+    checking
+      ? "Checking…"
+      : atomic === undefined
+      ? MAX_SEND_UNAVAILABLE
+      : tokenAmountLabel(atomic, decimals, symbol)
   return (
     <div className="ww-deposit__facts ww-address-limits" data-testid="address-limits">
       <div className="ww-deposit__fact">
@@ -43,7 +49,11 @@ export function AddressLimits({
       </div>
       <div className="ww-deposit__fact">
         <span>Maximum send amount</span>
-        <b data-testid="address-limits-max-send">{maxSend}</b>
+        <b data-testid="address-limits-max-send">{label(maxSendAtomic)}</b>
+      </div>
+      <div className="ww-deposit__fact">
+        <span>Maximum received</span>
+        <b data-testid="address-limits-max-credit">{label(maxCreditAtomic)}</b>
       </div>
       <p className="ww-limits__note">
         Maximum is the amount {DEPOSIT_LIMIT_BASIS}. {nominalValuationNote(symbol)}

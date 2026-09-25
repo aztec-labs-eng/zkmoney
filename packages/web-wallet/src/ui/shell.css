@@ -3536,6 +3536,12 @@
 .ww-pending-reason p {
   margin: 0;
 }
+/* An address held for a limit stays readable but no longer reads as a copy action. */
+.zkm-btn-reset.ww-send-to__copy:disabled,
+.zkm-btn-reset.ww-deposit__addr:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
 /* In a centered sheet the limits keep the deposit screen's left-aligned rows and never shrink. */
 .ww-deposit-warning .ww-address-limits {
   flex: none;

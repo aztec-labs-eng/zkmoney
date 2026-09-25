@@ -283,6 +283,55 @@ describe("RegistrationDepositDetailModal", () => {
     h.l1.walletName = null
   })
 
+  it("shows the per-deposit maximum under the address while it still needs funds", () => {
+    const pay = {
+      token: TOKEN as never,
+      chainId: 11155111,
+      total: 11n * 10n ** 18n,
+      tokenSymbol: "DAI",
+    }
+    render(<RegistrationDepositDetailModal record={record()} {...base} pay={pay} />)
+    const maximum = container.querySelector("[data-testid='deposit-terms-maximum']")
+    expect(maximum?.textContent).toBe("$2,500 sent, including fees")
+    expect(container.textContent).toContain("The limit counts 1 TEST as $1.")
+    expect(container.querySelector("[data-testid='registration-over-limit']")).toBeNull()
+  })
+
+  it("holds copy and a new payment for an ask over the maximum, and keeps the address", async () => {
+    // Its own address: the payment lock is session-wide, keyed by the address it pays.
+    const sipa = "0x00000000000000000000000000000000000000c4"
+    const pay = {
+      token: TOKEN as never,
+      chainId: 11155111,
+      total: 2500n * 10n ** 18n + 1n,
+      tokenSymbol: "DAI",
+    }
+    h.l1.account = "0x00000000000000000000000000000000000000aa"
+    h.l1.walletName = "Rainbow"
+    try {
+      render(
+        <RegistrationDepositDetailModal
+          record={record({ sipaAddress: sipa })}
+          {...base}
+          pay={pay}
+        />,
+      )
+      const inline = container.querySelector<HTMLButtonElement>(".ww-send-to__copy")!
+      expect(inline.disabled).toBe(true)
+      expect(inline.getAttribute("title")).toBe(sipa)
+      expect(
+        container.querySelector("[data-testid='registration-over-limit']")?.textContent,
+      ).toContain("over the $2,500 maximum per deposit")
+      const payButton = buttons().find((b) => b.textContent?.includes("Pay from Rainbow"))!
+      expect(payButton.disabled).toBe(true)
+      await act(async () => payButton.click())
+      expect(h.writeContract).not.toHaveBeenCalled()
+    } finally {
+      h.l1.account = null
+      h.l1.walletName = null
+    }
+  })
+
   it("removes payment controls when the promised deposit admits the wallet", async () => {
     const original = record({
       fee: "10000000000000000000",

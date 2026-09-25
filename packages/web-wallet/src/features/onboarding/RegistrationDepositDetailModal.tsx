@@ -45,6 +45,7 @@ import { DepositAddressRow, DepositPayBlock, registrationOverLimit } from "./ste
 import { DepositProcessingNotice } from "../deposit/DepositProcessingNotice"
 import { useSipaProcessing } from "../deposit/sipaProcessing"
 import { depositTokensFor } from "../deposit/loadDepositFacts"
+import { DepositLimitRows, fundingAssetsLabel } from "./steps/DepositTermsRows"
 import type { RegistrationFunding } from "./registrationFunding"
 
 /** Where the registration stands once a deposit is at the address, in the feed's words. */
@@ -268,15 +269,17 @@ function PayAtAddress({
   address: Address
   pay: { token: Address; chainId: number; total: bigint; kind?: RegistrationKind }
 }) {
+  const { network } = getConfig()
   const overLimit = registrationOverLimit({
     token: pay.token,
     chainId: pay.chainId,
-    decimals: tokenDecimalsForNetwork(getConfig().network),
+    decimals: tokenDecimalsForNetwork(network),
     askAtomic: pay.total,
   })
   return (
     <div style={{ marginTop: 16 }}>
       <DepositAddressRow address={address} kind={pay.kind} overLimit={overLimit} />
+      <DepositLimitRows assets={fundingAssetsLabel(network)} />
       <DepositPayBlock
         address={address}
         token={pay.token}

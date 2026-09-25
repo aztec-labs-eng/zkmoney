@@ -5,13 +5,17 @@
  */
 import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
-import { NOMINAL_USD_VALUATION, type UsdValuation } from "@obsidion/front-core"
 import { TX_AMOUNT_CAP } from "@obsidion/sdk"
 import {
   addressAmountBasis,
   fixedAmountLimits,
+  maximumCreditAtomic,
   maximumSendAtomic,
-} from "../src/features/deposit/addressLimits"
+} from "../../../src/core/services/limits/addressLimits"
+import {
+  NOMINAL_USD_VALUATION,
+  type UsdValuation,
+} from "../../../src/core/services/limits/amountLimits"
 
 const dai = (v: string) => parseUnits(v, 18)
 const usdc = (v: string) => parseUnits(v, 6)
@@ -126,6 +130,43 @@ describe("maximum send amount", () => {
   it("applies only the published limit to a swapped token", () => {
     const route = { kind: "deposit", decimals: 6, swap: true } as const
     expect(maximumSendAtomic(route, HALF_USD)).toBe(usdc("5000"))
+  })
+})
+
+describe("maximum credit", () => {
+  it("is the maximum send less the current deposit fee on the settlement token", () => {
+    const route = { kind: "deposit", decimals: 18, swap: false, feeAtomic: FEE } as const
+    expect(maximumCreditAtomic(route, NOMINAL_USD_VALUATION)).toBe(dai("2499.65"))
+  })
+
+  it("is the maximum send less the fee on an open request", () => {
+    const route = { kind: "open-request", decimals: 18, feeAtomic: FEE } as const
+    expect(maximumCreditAtomic(route, NOMINAL_USD_VALUATION)).toBe(dai("2499.65"))
+  })
+
+  it("nets a registration's schedule fee and funding cut", () => {
+    const route = {
+      kind: "registration",
+      decimals: 18,
+      scheduleFeeAtomic: dai("5"),
+      fpcCutAtomic: dai("0.25"),
+    } as const
+    expect(maximumCreditAtomic(route, NOMINAL_USD_VALUATION)).toBe(dai("2494.75"))
+  })
+
+  it("is unknown for a swapped token, whose credit the swap sets", () => {
+    const route = { kind: "deposit", decimals: 6, swap: true, feeAtomic: FEE } as const
+    expect(maximumCreditAtomic(route, NOMINAL_USD_VALUATION)).toBeUndefined()
+  })
+
+  it("is unknown before the fee is read", () => {
+    const route = { kind: "deposit", decimals: 18, swap: false } as const
+    expect(maximumCreditAtomic(route, NOMINAL_USD_VALUATION)).toBeUndefined()
+  })
+
+  it("is unknown without a valuation", () => {
+    const route = { kind: "deposit", decimals: 18, swap: false, feeAtomic: FEE } as const
+    expect(maximumCreditAtomic(route, undefined)).toBeUndefined()
   })
 })
 

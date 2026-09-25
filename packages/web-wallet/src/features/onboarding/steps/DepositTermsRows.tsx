@@ -88,6 +88,20 @@ function TermsRow({ id, label, value }: { id: string; label: string; value: Reac
   )
 }
 
+/** The per-deposit maximum and the valuation it is checked with. `assets` names what may be sent. */
+export function DepositLimitRows({ assets }: { assets: string }) {
+  return (
+    <>
+      <TermsRow
+        id="maximum"
+        label="Maximum per deposit"
+        value={`${formatPublicLimit()} ${DEPOSIT_LIMIT_BASIS}`}
+      />
+      <p className="ww-limits__note">{nominalValuationNote(assets)}</p>
+    </>
+  )
+}
+
 /**
  * What the deposit buys: the total, ruled off from the split it covers. Every derived row waits for
  * its own input rather than showing a figure that would move once a read lands, and the split
@@ -156,12 +170,7 @@ export function DepositTermsRows({
         />
       )}
       {networkLabel && <TermsRow id="network" label="Network" value={networkLabel} />}
-      <TermsRow
-        id="maximum"
-        label="Maximum per deposit"
-        value={`${formatPublicLimit()} ${DEPOSIT_LIMIT_BASIS}`}
-      />
-      <p className="ww-limits__note">{nominalValuationNote(fundingAssets ?? tokenSymbol)}</p>
+      <DepositLimitRows assets={fundingAssets ?? tokenSymbol} />
     </div>
   )
 }
