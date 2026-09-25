@@ -22,16 +22,25 @@ const params = {
 }
 
 type Status = { state: string; check?: number; txHash?: string; message?: string }
-let statuses: Status[]
+/** A scripted status read: a status body, a network failure, or a body that is not JSON. */
+type Poll = Status | "reject" | "not-json" | "hang"
+let statuses: Poll[]
 let posts: { url: string; body: Record<string, unknown> }[]
 let failAnswers: boolean
+let hangAnswers: boolean
+const never = () => new Promise<Response>(() => {})
 const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
   if (init?.method === "POST") {
     posts.push({ url, body: JSON.parse(String(init.body)) })
     if (url === ANSWER && failAnswers) throw new TypeError("fetch failed")
+    if (url === ANSWER && hangAnswers) return never()
     return Response.json(url === PATH ? { id: ID } : { state: "ok" })
   }
-  return Response.json(statuses.length > 1 ? statuses.shift() : statuses[0])
+  const next = statuses.length > 1 ? statuses.shift()! : statuses[0]
+  if (next === "reject") throw new TypeError("Failed to fetch")
+  if (next === "not-json") return new Response("<html>")
+  if (next === "hang") return never()
+  return Response.json(next)
 })
 
 function launcher(capabilities?: unknown) {
@@ -62,6 +71,7 @@ beforeEach(() => {
   statuses = []
   posts = []
   failAnswers = false
+  hangAnswers = false
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -178,35 +188,28 @@ describe("submitViaDesktopBridge with a recheck", () => {
     expect(answers()).toEqual([{ check: 1, ok: false, message: error.message }])
   })
 
-  it("keeps waiting after a refusal that follows an approval, and returns the earlier prompt's hash", async () => {
+  it("rejects at once as unresolved when a refusal follows an approval", async () => {
     const refusal = new Error("Network capacity changed.")
     const recheck = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(refusal)
     statuses = [
       { state: "checking", check: 1 },
       { state: "checking", check: 2 },
-      { state: "refused", check: 2, message: refusal.message },
-      { state: "submitted", check: 2, txHash: HASH },
     ]
-    await expect(settle(submitViaDesktopBridge({ ...params, recheck }))).resolves.toBe(HASH)
+    const start = Date.now()
+    let endedAfter = 0
+    const error = await settle(
+      submitViaDesktopBridge({ ...params, recheck }).finally(() => {
+        endedAfter = Date.now() - start
+      }),
+    ).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(DesktopSendUnresolvedError)
+    expect((error as Error).cause).toBe(refusal)
     expect(answers()).toEqual([
       { check: 1, ok: true },
       { check: 2, ok: false, message: refusal.message },
     ])
-  })
-
-  it("reports a refusal after an approval as unresolved when no hash arrives", async () => {
-    const refusal = new Error("Network capacity changed.")
-    const recheck = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(refusal)
-    statuses = [
-      { state: "checking", check: 1 },
-      { state: "checking", check: 2 },
-      { state: "refused", check: 2, message: refusal.message },
-    ]
-    const error = await settle(
-      submitViaDesktopBridge({ ...params, recheck, timeoutMs: 20_000 }),
-    ).catch((e: unknown) => e)
-    expect(error).toBeInstanceOf(DesktopSendUnresolvedError)
-    expect((error as Error).cause).toBe(refusal)
+    // The second poll answered check 2; nothing waited for the deadline.
+    expect(endedAfter).toBe(4_000)
   })
 
   it.each([
@@ -221,6 +224,82 @@ describe("submitViaDesktopBridge with a recheck", () => {
       submitViaDesktopBridge({ ...params, recheck: async () => {}, timeoutMs: 20_000 }),
     ).catch((e: unknown) => e)
     expect(error).toBeInstanceOf(DesktopSendUnresolvedError)
+  })
+
+  it.each([["reject" as const], ["not-json" as const]])(
+    "reports an approved send as unresolved when a later status read fails (%s)",
+    async (failure) => {
+      statuses = [{ state: "checking", check: 1 }, failure]
+      const error = await settle(
+        submitViaDesktopBridge({ ...params, recheck: async () => {} }),
+      ).catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(DesktopSendUnresolvedError)
+    },
+  )
+
+  it("refuses a recheck that throws synchronously, posting the refusal", async () => {
+    const refusal = new Error("Capacity could not be checked.")
+    statuses = [{ state: "checking", check: 1 }]
+    const recheck = () => {
+      throw refusal
+    }
+    await expect(settle(submitViaDesktopBridge({ ...params, recheck }))).rejects.toBe(refusal)
+    expect(answers()).toEqual([{ check: 1, ok: false, message: refusal.message }])
+  })
+
+  it("stops waiting on a status read that hangs past the deadline", async () => {
+    statuses = [{ state: "checking", check: 1 }, "hang"]
+    const error = await settle(
+      submitViaDesktopBridge({ ...params, recheck: async () => {}, timeoutMs: 20_000 }),
+    ).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(DesktopSendUnresolvedError)
+  })
+
+  it("counts an approval whose post hangs, and stops waiting at the deadline", async () => {
+    hangAnswers = true
+    statuses = [{ state: "checking", check: 1 }]
+    const error = await settle(
+      submitViaDesktopBridge({ ...params, recheck: async () => {}, timeoutMs: 20_000 }),
+    ).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(DesktopSendUnresolvedError)
+  })
+
+  it("times out a hung status read without wrapping when nothing was approved", async () => {
+    statuses = ["hang"]
+    const error = await settle(
+      submitViaDesktopBridge({ ...params, recheck: async () => {}, timeoutMs: 20_000 }),
+    ).catch((e: unknown) => e)
+    expect(error).not.toBeInstanceOf(DesktopSendUnresolvedError)
+    expect((error as Error).message).toMatch(/^Timed out waiting/)
+  })
+
+  it("refuses a check whose recheck would leave no time to watch for the send", async () => {
+    let finish = () => {}
+    const recheck = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)))
+    // Seen at 2 s with 3 s left: the recheck gets 2 s, then the send is refused.
+    statuses = [{ state: "checking", check: 1 }]
+    const error = await settle(
+      submitViaDesktopBridge({ ...params, recheck, timeoutMs: 5_000 }),
+    ).catch((e: unknown) => e)
+    finish()
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(error).toBeInstanceOf(DesktopRecheckTimeoutError)
+    expect(answers()).toEqual([{ check: 1, ok: false, message: (error as Error).message }])
+  })
+
+  it("leaves a check first seen less than a second before the deadline unanswered", async () => {
+    const recheck = vi.fn(async () => {})
+    statuses = [
+      ...Array.from({ length: 8 }, () => ({ state: "pending", check: 0 })),
+      { state: "checking", check: 1 },
+    ]
+    const error = await settle(
+      submitViaDesktopBridge({ ...params, recheck, timeoutMs: 18_500 }),
+    ).catch((e: unknown) => e)
+    expect(recheck).not.toHaveBeenCalled()
+    expect(answers()).toEqual([])
+    expect(error).not.toBeInstanceOf(DesktopSendUnresolvedError)
+    expect((error as Error).message).toMatch(/^Timed out waiting/)
   })
 
   it("times out without wrapping when no check was ever approved", async () => {

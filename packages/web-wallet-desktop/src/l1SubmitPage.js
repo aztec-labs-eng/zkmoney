@@ -63,8 +63,9 @@ const SHARED_STYLE = `
 
 /** The wallet page refused the send; its reason, as one sentence. */
 function refusalText(message) {
-  const reason = String(message ?? "").replace(/[\s.]+$/, "")
-  const stopped = reason ? `stopped this transfer: ${reason}.` : "stopped this transfer."
+  const reason = String(message ?? "").trim()
+  const end = /[.!?]$/.test(reason) ? "" : "."
+  const stopped = reason ? `stopped this transfer: ${reason}${end}` : "stopped this transfer."
   return `zk.money Desktop ${stopped} Go back to zk.money Desktop to review it.`
 }
 

@@ -37,22 +37,21 @@ export class DesktopBridgeUpdateRequiredError extends Error {
 /** The injected recheck did not settle within its budget; the send was refused. */
 export class DesktopRecheckTimeoutError extends Error {
   constructor() {
-    super("Checking this transfer took too long. Try again.")
+    super("Checking this transfer took too long.")
     this.name = "DesktopRecheckTimeoutError"
   }
 }
 
 /**
  * A recheck send was approved but no hash arrived: the wallet prompt opened under that approval may
- * still send, so the caller must treat the target as possibly funded. `cause` is the error that
- * ended the wait (a later refusal, the timeout, supersede or expiry).
+ * still send, so the caller must treat the target as possibly funded. `cause` is whatever ended the
+ * wait (a later refusal, the deadline, supersede, expiry, a failed poll).
  */
 export class DesktopSendUnresolvedError extends Error {
   constructor(cause: unknown) {
-    super(
-      "Your browser wallet may still send a transfer you approved. If it does, zk.money detects it.",
-      { cause },
-    )
+    super("Your browser wallet may still send this transfer. If it does, zk.money detects it.", {
+      cause,
+    })
     this.name = "DesktopSendUnresolvedError"
   }
 }
@@ -61,6 +60,8 @@ export class DesktopSendUnresolvedError extends Error {
 const REFUSAL_MESSAGE_MAX = 500
 /** Below the helper's 20 s wait, so an approval can still reach it. */
 const RECHECK_BUDGET_MS = 15_000
+/** Time that must remain after an approval to watch for its hash; with less, a check is not answered. */
+const APPROVAL_MIN_WATCH_MS = 1_000
 
 const POLL_INTERVAL_MS = 2_000
 const DEFAULT_TIMEOUT_MS = 5 * 60_000
@@ -101,8 +102,9 @@ export interface DesktopL1SubmitParams {
    * Runs each time the helper asks to send, right before it opens the user's wallet. Resolving
    * approves that send; rejecting, or not settling within 15 s (`DesktopRecheckTimeoutError`),
    * refuses it. The helper sends only after an approval, so until one is given every rejection of
-   * `submitViaDesktopBridge` means nothing was sent. After one, a rejection is always
-   * `DesktopSendUnresolvedError`. Requires a launcher with the `recheck` capability.
+   * `submitViaDesktopBridge` means nothing was sent. After one, every rejection is
+   * `DesktopSendUnresolvedError`, including a later refusal, which rejects at once; the launcher
+   * still records a hash the earlier prompt reports. Requires the launcher's `recheck` capability.
    */
   recheck?: () => Promise<void>
 }
@@ -138,77 +140,119 @@ export async function submitViaDesktopBridge(params: DesktopL1SubmitParams): Pro
 
   const deadline = Date.now() + (params.timeoutMs ?? DEFAULT_TIMEOUT_MS)
   let answered = 0
-  // Once any send is approved, its wallet prompt may still send whatever ends this wait.
+  // Set before an approval is posted: from then on its wallet prompt may send whatever ends this wait.
   let approved = false
-  const fail = (error: unknown) => (approved ? new DesktopSendUnresolvedError(error) : error)
-  // A refusal after an approval keeps polling, so a hash from the earlier prompt is still returned.
-  let refusal: unknown
-  while (Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS))
-    const statusResponse = await fetch(`${bridge.l1SubmitPath}/${id}`)
-    if (!statusResponse.ok) throw fail(new Error("The transaction request expired — try again"))
-    const status = (await statusResponse.json()) as SubmissionStatus
-    if (status.state === "submitted" && status.txHash) return status.txHash
-    if (refusal) continue
-    if (params.recheck && status.state === "checking" && status.check && status.check > answered) {
-      answered = status.check
-      const answer = await answerCheck(
-        `${bridge.l1SubmitPath}/${id}/recheck`,
-        status.check,
-        params.recheck,
-        deadline,
-      )
-      // An approval counts even if its post failed: the launcher may still have recorded it.
-      if (answer.ok) approved = true
-      else if (approved) refusal = answer.error
-      else throw answer.error
-      continue
+  const poll = async (): Promise<Hex> => {
+    for (;;) {
+      await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS))
+      if (Date.now() >= deadline) break
+      const status = await byDeadline(deadline, async (signal) => {
+        const response = await fetch(`${bridge.l1SubmitPath}/${id}`, { signal })
+        if (!response.ok) throw new Error("The transaction request expired — try again")
+        return (await response.json()) as SubmissionStatus
+      })
+      if (status === LATE) break
+      if (status.state === "submitted" && status.txHash) return status.txHash
+      if (
+        params.recheck &&
+        status.state === "checking" &&
+        status.check &&
+        status.check > answered
+      ) {
+        // Too late to approve and still watch: left unanswered, the helper fails closed.
+        if (deadline - Date.now() <= APPROVAL_MIN_WATCH_MS) continue
+        answered = status.check
+        const answer = await answerCheck(
+          `${bridge.l1SubmitPath}/${id}/recheck`,
+          status.check,
+          params.recheck,
+          deadline,
+          () => {
+            approved = true
+          },
+        )
+        if (!answer.ok) throw answer.error
+        continue
+      }
+      if (status.state === "refused") {
+        throw new Error(status.message ?? "This transaction request was stopped — try again")
+      }
+      if (status.state === "superseded") {
+        throw new Error("This transaction request was replaced by a newer one")
+      }
+      if (status.state === "error") {
+        throw new Error(status.message ?? "The browser page reported an error")
+      }
     }
-    if (status.state === "refused") {
-      throw fail(new Error(status.message ?? "This transaction request was stopped — try again"))
-    }
-    if (status.state === "superseded") {
-      throw fail(new Error("This transaction request was replaced by a newer one"))
-    }
-    if (status.state === "error") {
-      throw fail(new Error(status.message ?? "The browser page reported an error"))
-    }
+    throw new Error(
+      "Timed out waiting for the transaction from your browser. If you have already approved it, the deposit will still be detected automatically and will appear in your wallet.",
+    )
   }
-  throw fail(
-    refusal ??
-      new Error(
-        "Timed out waiting for the transaction from your browser. If you have already approved it, the deposit will still be detected automatically and will appear in your wallet.",
-      ),
-  )
+  try {
+    return await poll()
+  } catch (error) {
+    throw approved ? new DesktopSendUnresolvedError(error) : error
+  }
+}
+
+const LATE = Symbol("late")
+
+/** Runs `work`, giving up with `LATE` at `deadline` and aborting its signal. */
+async function byDeadline<T>(
+  deadline: number,
+  work: (signal: AbortSignal) => Promise<T>,
+): Promise<T | typeof LATE> {
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<typeof LATE>((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort()
+      resolve(LATE)
+    }, Math.max(0, deadline - Date.now()))
+  })
+  try {
+    return await Promise.race([Promise.resolve().then(() => work(controller.signal)), late])
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 type CheckAnswer = { ok: true } | { ok: false; error: unknown }
 
-/** Answers one helper check within the recheck budget. A refusal is posted so the helper stops too. */
+/**
+ * Answers one helper check. The recheck must settle early enough to leave `APPROVAL_MIN_WATCH_MS`
+ * before the deadline; otherwise the send is refused. A refusal is posted so the helper stops too.
+ */
 async function answerCheck(
   url: string,
   check: number,
   recheck: () => Promise<void>,
   deadline: number,
+  onApprove: () => void,
 ): Promise<CheckAnswer> {
   const post = (body: object) =>
-    fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ check, ...body }),
-    }).catch(() => {})
+    byDeadline(deadline, (signal) =>
+      fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ check, ...body }),
+        signal,
+      }),
+    ).catch(() => {})
   let timer: ReturnType<typeof setTimeout> | undefined
   const budget = new Promise<CheckAnswer>((resolve) => {
     timer = setTimeout(
       () => resolve({ ok: false, error: new DesktopRecheckTimeoutError() }),
-      Math.min(RECHECK_BUDGET_MS, deadline - Date.now()),
+      Math.min(RECHECK_BUDGET_MS, deadline - Date.now() - APPROVAL_MIN_WATCH_MS),
     )
   })
   const answer = await Promise.race([
-    recheck().then(
-      (): CheckAnswer => ({ ok: true }),
-      (error: unknown): CheckAnswer => ({ ok: false, error }),
-    ),
+    Promise.resolve()
+      .then(recheck)
+      .then(
+        (): CheckAnswer => ({ ok: true }),
+        (error: unknown): CheckAnswer => ({ ok: false, error }),
+      ),
     budget,
   ])
   clearTimeout(timer)
@@ -218,6 +262,7 @@ async function answerCheck(
     await post({ ok: false, message: message.slice(0, REFUSAL_MESSAGE_MAX) })
     return answer
   }
+  onApprove()
   await post({ ok: true })
   return answer
 }

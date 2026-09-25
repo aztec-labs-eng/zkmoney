@@ -788,6 +788,13 @@ async function main() {
       message: reason,
     })
     assert.equal((await appStatus(checked)).message, reason)
+    for (const [message, sentence] of [
+      ["Check failed", "stopped this transfer: Check failed. Go back"],
+      ["Is capacity back?", "stopped this transfer: Is capacity back? Go back"],
+    ]) {
+      const page = renderL1SubmitGonePage({ state: "refused", message })
+      assert.ok(page.includes(sentence), message)
+    }
     const stoppedHtml = await (await helper(checked)).text()
     assert.match(stoppedHtml, /This transfer was stopped/)
     assert.match(stoppedHtml, /stopped this transfer: Network capacity changed\. Go back/)
@@ -825,6 +832,15 @@ async function main() {
     await createRecheck()
     assert.equal(l1Bridge.get(waiting).state, "superseded")
     assert.equal((await answer(waiting, { check: 1, ok: true })).statusCode, 400)
+    assert.equal(await reportSent(waiting), 400)
+
+    // a superseded submission keeps the hash of a send approved before the supersede
+    const approvedThenSuperseded = await createRecheck()
+    await helper(approvedThenSuperseded, "/check", { method: "POST" })
+    await answer(approvedThenSuperseded, { check: 1, ok: true })
+    await createRecheck()
+    assert.equal(l1Bridge.get(approvedThenSuperseded).state, "superseded")
+    assert.equal(await reportSent(approvedThenSuperseded), 200)
     assert.equal((await helper(`${"0".repeat(32)}`, "/state")).status, 404)
     await new Promise((resolve) => recheckServer.close(resolve))
 
