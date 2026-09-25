@@ -213,8 +213,8 @@ jobs:
       fail-fast: false
       matrix:
         # Independent SDK files run side by side against one sandbox, each with its own PXE.
-        # The helpers + bench group runs sequentially: its concurrent activity coincided with the
-        # benchmark losing its anchor block during token deployment.
+        # The benchmark runs alone: concurrent activity coincided with it losing its anchor block
+        # during token deployment. SIPA and deployer helpers run together afterwards.
         group:
           - name: claim
             sdk: "fpc/claimFpc/"
@@ -223,7 +223,8 @@ jobs:
             sdk: "fpc/claimFpcOxideTee fpc/claimFpcRefuel fpc/claimFpcOneTxFirstSend fpc/transferBench"
             deployer: ""
           - name: helpers + bench
-            sdk: "fpc/claimFpcBench fpc/claimFpcSipaBroadcast"
+            benchmark: "fpc/claimFpcBench"
+            sdk: "fpc/claimFpcSipaBroadcast"
             deployer: "test:fpc"
 
     steps:
@@ -278,24 +279,34 @@ jobs:
         if: matrix.group.name == 'helpers + bench'
         run: pnpm --filter @obsidion/service-runtime build
 
-      # Here rather than in the sdk-tests matrix: same sandbox and sdk build. Run the helpers +
-      # bench group one suite at a time so all three suites have the sandbox to themselves.
+      # Here rather than in the sdk-tests matrix: same sandbox and sdk build. Keep the benchmark
+      # alone, then run the SIPA SDK file beside the deployer helpers on separate PXE stores.
       - name: Run FPC tests
         env:
           CI: true
+          BENCHMARK: ${{ matrix.group.benchmark }}
           DEPLOYER_TASK: ${{ matrix.group.deployer }}
         run: |
-          if [ -n "$DEPLOYER_TASK" ]; then
-            sdk=0
-            for suite in ${{ matrix.group.sdk }}; do
-              (cd packages/sdk && pnpm test:sandbox:parallel "$suite") || sdk=$?
-            done
-            deployer=0
-            (cd packages/tooling/l2-contracts-deployer && pnpm "$DEPLOYER_TASK") || deployer=$?
-            [ "$deployer" = 0 ] || exit "$deployer"
-            exit "$sdk"
+          benchmark=0
+          if [ -n "$BENCHMARK" ]; then
+            (cd packages/sdk && pnpm test:sandbox:parallel "$BENCHMARK") || benchmark=$?
           fi
-          (cd packages/sdk && pnpm test:sandbox:parallel ${{ matrix.group.sdk }})
+          if [ -n "$DEPLOYER_TASK" ]; then
+            (cd packages/tooling/l2-contracts-deployer && pnpm "$DEPLOYER_TASK") > /tmp/deployer-fpc.log 2>&1 &
+            deployer=$!
+          fi
+          sdk=0
+          (cd packages/sdk && pnpm test:sandbox:parallel ${{ matrix.group.sdk }}) || sdk=$?
+          if [ -n "$DEPLOYER_TASK" ]; then
+            status=0
+            wait "$deployer" || status=$?
+            echo "::group::deployer $DEPLOYER_TASK (exit $status)"
+            cat /tmp/deployer-fpc.log
+            echo "::endgroup::"
+            [ "$status" = 0 ] || exit "$status"
+          fi
+          [ "$benchmark" = 0 ] || exit "$benchmark"
+          exit "$sdk"
 
       # claimFpcBench.sandbox.test.ts (in helpers + bench) writes gates + metered gas +
       # mined fee per batch shape; render its table in the job summary and keep the raw
