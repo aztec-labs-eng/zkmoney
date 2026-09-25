@@ -1,6 +1,6 @@
 /**
  * Registration-by-deposit driven THROUGH a live persistent sandbox + a RUNNING oxide-relayer
- * (registration-fee.md, D3a). Unlike `registrationByDeposit.e2e.test.ts` — which deploys its own
+ * (registration-fee.md, D3a). Unlike `registrationByDeposit.e2e.sandbox.test.ts` — which deploys its own
  * in-process stack and acts AS the relayer (deploy clone + sweep inline) — this exercises the real
  * rail end to end:
  *
@@ -53,13 +53,13 @@ import {
   SipaSelfResolver,
   encodeRegistrationBroadcast,
   epochDay,
-  getSipaBroadcasterArtifact,
+  getBroadcasterArtifact,
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
   readDepositFee,
   readSweepEvents,
   sendEmptyTxs,
-  SIPABroadcasterContract,
+  BroadcasterContract,
 } from "../../src/index.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 
@@ -126,10 +126,10 @@ describe.skipIf(!LIVE)("registration by deposit through a running relayer (live)
       const registry = tuple.registry as Address
       const metadataRegistry = tuple.accountMetadataRegistry as Address
       const factory = tuple.accountFactory as Address
-      const pool = tuple.pool as Address
+      const portal = tuple.portal as Address
       const registrationImpl = tuple.registrationSIPAImplementation as Address
       const token = tuple.token as Address
-      const broadcasterL2 = tuple.l2SipaBroadcaster as string
+      const broadcasterL2 = tuple.l2Broadcaster as string
       const rollupVersion = BigInt(tuple.rollupVersion)
 
       const publicClient = createPublicClient({ chain: foundry, transport: http(L1_RPC) })
@@ -200,7 +200,7 @@ describe.skipIf(!LIVE)("registration by deposit through a running relayer (live)
           nonce: NONCE,
           publicClient,
           accountRegistry: registry,
-          depositPool: pool,
+          portal,
           rollupVersion,
           registration,
           resweepable: false,
@@ -231,13 +231,13 @@ describe.skipIf(!LIVE)("registration by deposit through a running relayer (live)
         const domainAuth = { nonce: claimNonce, deadline, signature: claimSig }
 
         // Broadcast over the D3a rail so the running relayer discovers the registration SIPA.
-        const artifact = await getSipaBroadcasterArtifact()
+        const artifact = await getBroadcasterArtifact()
         const broadcasterAddr = AztecAddress.fromStringUnsafe(broadcasterL2)
         const instance = await node.getContract(broadcasterAddr)
         expect(instance).toBeTruthy()
         await wallet.pxe.registerContractClass(artifact)
         await wallet.pxe.registerContract(instance)
-        const broadcaster = SIPABroadcasterContract.at(broadcasterAddr, artifact, wallet)
+        const broadcaster = BroadcasterContract.at(broadcasterAddr, artifact, wallet)
         const call = encodeRegistrationBroadcast({
           recipient: l2Recipient.toString() as Hex,
           sharedSecretSalt: resolution.messageSecret.toString() as Hex,

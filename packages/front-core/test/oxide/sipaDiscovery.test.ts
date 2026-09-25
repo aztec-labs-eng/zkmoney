@@ -4,7 +4,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 const { fetchRecordsMock, selectResolverMock, FAKE_ARTIFACT } = vi.hoisted(() => ({
   fetchRecordsMock: vi.fn(),
   selectResolverMock: vi.fn(),
-  FAKE_ARTIFACT: { name: "SIPABroadcaster", functions: [] },
+  FAKE_ARTIFACT: { name: "Broadcaster", functions: [] },
 }))
 
 // package; the bundled artifact loader needs no real artifact here. AztecAddress
@@ -36,8 +36,8 @@ vi.mock("@aztec/aztec.js/addresses", () => ({
 vi.mock("src/core", () => ({
   canonicalGenerationStack: () => "v4",
 }))
-vi.mock("../../src/oxide/generationSipaBroadcasterArtifact", () => ({
-  getGenerationSipaBroadcasterArtifact: () => FAKE_ARTIFACT,
+vi.mock("../../src/oxide/generationBroadcasterArtifact", () => ({
+  getGenerationBroadcasterArtifact: () => FAKE_ARTIFACT,
 }))
 import { Network } from "@obsidion/sdk"
 import { setupSipaDiscovery } from "../../src/oxide/sipaDiscovery"
@@ -54,15 +54,14 @@ const TUPLE = {
   portal: "0x2c5a54e7fff0593778371ee02a8b31e39c0cf8fc",
   registry: "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f",
   accountMetadataRegistry: "0x1c903b955dbc0c97252f1ce9e43f8c26e8f5635f",
-  pool: "0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF",
-  l2SipaBroadcaster: "0x29c4d02a2e26828eb5efb19467719a8430b7993ce18f4a6506f79f6ce072f796",
+  l2Broadcaster: "0x29c4d02a2e26828eb5efb19467719a8430b7993ce18f4a6506f79f6ce072f796",
 } as unknown as OxideEnvTuple
 
 const RESOLVER_RECORD = {
   owner: "0xf902DF6c3d057230ac8c2FbD7a86aD03AFf2F871",
   l2Address: "0x2589c51355cabd0722def6dabd818a309c4a8fc2d4cbc3ce2bf2eaaf59318456",
   url: "https://gw.example/{sender}/{data}.json",
-  depositPool: "0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF",
+  oxidePortal: "0x2c5a54e7fff0593778371ee02a8b31e39c0cf8fc",
 }
 
 const INSTANCE = { address: "instance-marker" }
@@ -93,7 +92,7 @@ beforeEach(() => {
 })
 
 describe("setupSipaDiscovery", () => {
-  it("registers the selected resolver's L2 sender, then the Publisher instance + artifact", async () => {
+  it("registers the selected resolver's L2 sender, then the Broadcaster instance + artifact", async () => {
     const pxe = makePxe()
     const node = makeNode()
 
@@ -110,7 +109,7 @@ describe("setupSipaDiscovery", () => {
       toBlock: HEAD,
     })
     expect(selectResolverMock).toHaveBeenCalledWith([RESOLVER_RECORD], {
-      pool: TUPLE.pool,
+      portal: TUPLE.portal,
       resolverGatewayUrl: TUPLE.resolverGatewayUrl,
       preferredOwner: PREFERRED_RESOLVER_OWNER,
       failOnAmbiguousMatch: false,
@@ -122,7 +121,7 @@ describe("setupSipaDiscovery", () => {
 
     expect(node.getContract).toHaveBeenCalledTimes(1)
     expect((node.getContract.mock.calls[0]![0] as { toString(): string }).toString()).toBe(
-      TUPLE.l2SipaBroadcaster,
+      TUPLE.l2Broadcaster,
     )
     // canonical stack is v4 here -> the combined 4.3.0 registration shape; the v5
     // split (registerContractClass + registerContract(instance)) is the other branch.
@@ -133,14 +132,40 @@ describe("setupSipaDiscovery", () => {
     })
 
     expect(result.resolver).toBe(RESOLVER_RECORD)
-    expect(result.broadcaster.toString()).toBe(TUPLE.l2SipaBroadcaster)
+    expect(result.broadcaster.toString()).toBe(TUPLE.l2Broadcaster)
+  })
+
+  it("bounds the operator scan by the caller's head, so one probe reads against one tip", async () => {
+    const getBlockNumber = vi.fn(async () => HEAD)
+    const client = {
+      readContract: vi.fn(),
+      getBlockNumber,
+      getBlock: async ({ blockNumber }: { blockNumber: bigint }) => ({
+        timestamp: BigInt(blockNumber) * BigInt(BLOCK_SEC),
+      }),
+    } as never
+
+    await setupSipaDiscovery({
+      pxe: makePxe(),
+      node: makeNode(),
+      publicClient: client,
+      tuple: TUPLE,
+      network: SANDBOX,
+      scanHead: 980n,
+    })
+
+    expect(fetchRecordsMock).toHaveBeenCalledWith(client, TUPLE.accountMetadataRegistry, {
+      fromBlock: DEPLOY_BLOCK,
+      toBlock: 980n,
+    })
+    expect(getBlockNumber).not.toHaveBeenCalled()
   })
 
   it("falls back to the live tuple's resolver when none matches a retired tuple", async () => {
-    const live = { ...TUPLE, pool: "0x" + "bb".repeat(20) } as unknown as OxideEnvTuple
+    const live = { ...TUPLE, portal: "0x" + "bb".repeat(20) } as unknown as OxideEnvTuple
     selectResolverMock
       .mockImplementationOnce(() => {
-        throw new Error("no resolver record matches the manifest pool")
+        throw new Error("no resolver record matches the manifest portal")
       })
       .mockReturnValueOnce(RESOLVER_RECORD)
 
@@ -154,15 +179,15 @@ describe("setupSipaDiscovery", () => {
     })
 
     expect(selectResolverMock).toHaveBeenCalledTimes(2)
-    expect(selectResolverMock.mock.calls[1]![1]).toMatchObject({ pool: live.pool })
+    expect(selectResolverMock.mock.calls[1]![1]).toMatchObject({ portal: live.portal })
     expect(result.resolver).toBe(RESOLVER_RECORD)
-    // Discovery still targets the RETIRED deployment's Publisher.
-    expect(result.broadcaster.toString()).toBe(TUPLE.l2SipaBroadcaster)
+    // Discovery still targets the RETIRED deployment's Broadcaster.
+    expect(result.broadcaster.toString()).toBe(TUPLE.l2Broadcaster)
   })
 
   it("without a fallback, a non-matching tuple still throws", async () => {
     selectResolverMock.mockImplementation(() => {
-      throw new Error("no resolver record matches the manifest pool")
+      throw new Error("no resolver record matches the manifest portal")
     })
     await expect(
       setupSipaDiscovery({
@@ -176,7 +201,7 @@ describe("setupSipaDiscovery", () => {
   })
 
   it("throws on a staging-shaped tuple (no SIPA surface) before any PXE call", async () => {
-    for (const missing of ["accountMetadataRegistry", "pool", "l2SipaBroadcaster"]) {
+    for (const missing of ["accountMetadataRegistry", "portal", "l2Broadcaster"]) {
       const pxe = makePxe()
       const tuple = { ...TUPLE, [missing]: undefined } as unknown as OxideEnvTuple
       await expect(
@@ -193,7 +218,7 @@ describe("setupSipaDiscovery", () => {
     }
   })
 
-  it("throws when the node has no instance at l2SipaBroadcaster; the Publisher stays unregistered", async () => {
+  it("throws when the node has no instance at l2Broadcaster; the Broadcaster stays unregistered", async () => {
     const pxe = makePxe()
     await expect(
       setupSipaDiscovery({
@@ -203,7 +228,7 @@ describe("setupSipaDiscovery", () => {
         tuple: TUPLE,
         network: SANDBOX,
       }),
-    ).rejects.toThrow(/SIPABroadcaster instance not found/)
+    ).rejects.toThrow(/Broadcaster instance not found/)
     expect(pxe.registerContract).not.toHaveBeenCalled()
   })
 })

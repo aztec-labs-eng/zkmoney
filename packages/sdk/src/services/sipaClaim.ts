@@ -42,7 +42,11 @@ import {
 import { encodeSipaRecoverERC20, type SipaRecoveryArgs } from "@oxide/l1-contracts/sipa_recovery.js"
 import { TX_AMOUNT_CAP } from "@oxide/oxide-lib/oxide_constants.gen.js"
 import { chunkedContractEvents } from "./l1Logs.js"
-export { fetchSipaNotes, type SipaNote } from "@oxide/oxide-client/broadcaster_calls.js"
+import { readSipaEvents, type SipaEvent } from "@oxide/oxide-client/sipa_event_calls.js"
+import type { PrivateEventFilter, Wallet } from "@aztec/aztec.js/wallet"
+import { OxideTokenContract } from "@obsidion/contracts"
+
+export type { SipaEvent }
 
 /** The canonical cross-chain Multicall3 deployment. */
 export const MULTICALL3_ADDRESS = "0xcA11bde05977b3631167028862bE2a173976CA11" as Address
@@ -297,9 +301,9 @@ export interface SipaFundingStatus {
 
 /**
  * Classify a funded-but-unswept SIPA against the two-sided sweep window:
- * `fee + cut < balance ≤ TX_AMOUNT_CAP + fee + cut`. A sweep moves the WHOLE balance into
- * `Pool.relayedDeposit`, which pays the fee and forwards the rest to the portal, which in turn
- * requires the forwarded amount to exceed its funding cut and credits `balance − fee − cut`. The
+ * `fee + cut < balance ≤ TX_AMOUNT_CAP + fee + cut`. A sweep pays the deposit fee out of the WHOLE
+ * balance and deposits the rest into the portal, which requires the deposited amount to exceed its
+ * funding cut and credits `balance − fee − cut`. The
  * per-transaction cap measures that credited amount. `recoverERC20` is the only exit outside the
  * window. `balance = 0` after a sweep is normal.
  *
@@ -309,7 +313,7 @@ export interface SipaFundingStatus {
  * the caller reads once with `readFpcFundingCut`.
  *
  * `params.balanceScale` normalizes the balance into the fee's denomination when the sent token's
- * decimals differ (mainnet: the pool swaps USDC/USDT ~1:1 into 18-dec DAI, which the fee and the
+ * decimals differ (mainnet: the sweep swaps USDC/USDT ~1:1 into 18-dec DAI, which the fee and the
  * cap are measured in — pass `10^(18 - sentDecimals)`). The returned `balance` stays raw.
  */
 export async function readSipaFundingStatus(
@@ -440,7 +444,7 @@ export function buildSipaRecoverCall(params: {
  * atomically through Multicall3 `aggregate3` (both sub-calls all-or-nothing);
  * a deployed SIPA is swept directly — a second `deploySIPA` would
  * revert on the CREATE2 collision. Pass the recipient's own L1 address as
- * `sweepArgs.relayer` so the pool tip returns to them. Submission is the
+ * `sweepArgs.relayer` so the deposit fee returns to them. Submission is the
  * caller's channel (external wallet pays gas).
  */
 export type SipaSweepDeployArgs = SipaDeployArgs | LegacySipaDeployArgs
@@ -481,7 +485,7 @@ export function buildSipaSweepCall(params: {
  * (the register-deploy-and-sweep inside `RegistrationSIPA._execute`), submitted by the user as their
  * own relayer. Mirrors {@link buildSipaSweepCall} for a plain deposit, but reveals the registration
  * record as `intentData` and packs the consent/domain/terms as `proofs`. Naming the user's own L1
- * address as `relayer` returns the pool tip to them; the on-chain registration fee still comes out
+ * address as `relayer` returns the deposit fee to them; the on-chain registration fee still comes out
  * of the deposit — bypassing the relayer changes who submits, not what is charged.
  */
 export function buildRegistrationSweepCall(params: {
@@ -502,7 +506,7 @@ export function buildRegistrationSweepCall(params: {
   /** The passkey install the sweep bundles through the EntryPoint. */
   r1Install: R1InstallArg
   token: Address
-  /** Credited the pool tip — the user's own L1 address for a self-sweep. */
+  /** Credited the deposit fee — the user's own L1 address for a self-sweep. */
   relayer: Address
   multicall3?: Address
 }): SipaSweepCall {
@@ -546,3 +550,13 @@ export type { SignedTermsArg } from "@oxide/l1-contracts"
 
 /** The per-transaction deposit ceiling `sweepable` measures against, for callers that name it in UI. */
 export { TX_AMOUNT_CAP } from "@oxide/oxide-lib/oxide_constants.gen.js"
+
+/** Read the `SIPA` events sent to `recipient` on `token`. Register the sender with the wallet first. */
+export function fetchSipaEvents(
+  wallet: Pick<Wallet, "getPrivateEvents">,
+  token: AztecAddress,
+  recipient: AztecAddress,
+  filter?: Pick<PrivateEventFilter, "fromBlock" | "toBlock" | "txHash">,
+): Promise<SipaEvent[]> {
+  return readSipaEvents(wallet, OxideTokenContract.events.SIPA, token, recipient, filter)
+}

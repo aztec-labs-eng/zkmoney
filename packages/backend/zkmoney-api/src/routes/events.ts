@@ -1,9 +1,10 @@
-import { Router } from "express"
+import { Router, type Response } from "express"
 import rateLimit from "express-rate-limit"
 import { z } from "zod"
 
+import { APP_VERSION_PATTERN } from "../appVersion.js"
 import type { Pool } from "../db/pool.js"
-import type { PosthogForwarder } from "../posthog/forwarder.js"
+import type { PosthogEvent, PosthogForwarder } from "../posthog/forwarder.js"
 
 /** Lenient by design: unknown event names land anyway; SQL filters later. */
 export const EventSchema = z.object({
@@ -49,6 +50,7 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "request_declined",
   "proving_cancelled",
   "proving_abandoned",
+  "proving_leave_prompted",
   "retry_clicked",
   "withdraw_opened",
   "withdraw_confirmed",
@@ -80,6 +82,8 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "campaign_reserve_failed",
   "campaign_queue_viewed",
   "campaign_granted_seen",
+  "campaign_verified_seen",
+  "campaign_tag_claimed_seen",
   "campaign_launch_app_clicked",
   // The returning-browser sign-in page and reminder email clicks (ULT-1048).
   "campaign_signin_view",
@@ -93,6 +97,10 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "registration_lapsed",
   // Find my passkey by tag: the L1 read found the tag's credential.
   "passkey_by_tag_lookup_resolved",
+  // Passkey request results from the wallet and the campaign; stored and forwarded only through
+  // the passkey projection, never FORWARDED_PROPS. Rows not from the wallet reach PostHog through
+  // posthog/passkeyForward.ts.
+  "passkey_ceremony",
 ])
 
 type ForwardedPropSpec =
@@ -128,9 +136,11 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "contact:request-cancel",
     "contact:send",
     "create_account",
+    "deposit:facts",
     "deposit:recover",
     "deposit:self-sweep",
     "deposit:send",
+    "deposit:sync",
     // Returning-user passkey entry (EnterAppScreen); distinct from the onboarding hand-off's enter_passkey.
     "enter",
     // The pinned sign-in behind "Find my passkey by tag" (EnterAppScreen).
@@ -142,9 +152,11 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "paylink:create",
     "paylink:reclaim",
     "paylink:signin",
+    "paylink_settle",
     "pending_retry",
     // ULT-777: the feed-side manual registration sweep.
     "registration_deposit",
+    "request-link:remove",
     "reregister_check",
     "unlock_access",
     "withdraw:submit",
@@ -174,6 +186,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "user_not_registered",
     "reservation_lapsed",
     "deposit_below_minimum",
+    "note_sync_failed",
     "admission_unreachable",
     // Passkey policy refusals on sign-in (analytics.ts POLICY_REFUSAL_CODES).
     "passkey_wrong_device",
@@ -191,6 +204,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "bytag_not_reproduced_here",
     "bytag_different_passkey",
     "bytag_inconclusive",
+    "bytag_local_copy_wrong_key",
     "passkey_not_on_device",
     "passkey_wrong_credential",
     "registry_unanchored",
@@ -230,6 +244,10 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "paylink-reclaim",
     // BenchmarkFlow's refund leg (tx_timing).
     "paylink-refund",
+    // proving_leave_prompted over a request link's or a migration's operation.
+    "request-link",
+    "migration",
+    "migration-arrival",
   ),
   fresh: BOOL,
   fulfills_request: BOOL,
@@ -345,6 +363,7 @@ export function sanitizeForwardedProps(
 const FORWARDED_DISTINCT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const FORWARDED_PLATFORMS: ReadonlySet<string> = new Set([
   "web",
+  "web-signup",
   "paylink-web",
   "campaign-web",
   "ios",
@@ -380,6 +399,224 @@ export function forwardedEnvelope(
   }
 }
 
+export const PASSKEY_CEREMONY_EVENT = "passkey_ceremony"
+
+/**
+ * `passkey_ceremony` props and their allowed values, mirroring passkey-web's
+ * passkeyTelemetryVocabulary.ts (a browser package this service does not depend on);
+ * test/passkeyTelemetryVocabulary.test.ts fails when the two drift.
+ */
+export const PASSKEY_CEREMONY_ENUM_PROPS: ReadonlyMap<string, ReadonlySet<string>> = new Map(
+  Object.entries({
+    ceremony: ["create", "sign_in", "unlock", "approve_tx", "untracked"],
+    outcome: ["succeeded", "cancelled", "refused", "failed", "abandoned"],
+    reason: [
+      "prompt_closed",
+      "prompt_aborted",
+      "in_app_cancel",
+      "security_key_required",
+      "phone_required",
+      "local_passkey_required",
+      "not_synced",
+      "security_key_no_prf",
+      "incomplete_creation",
+      "no_prf",
+      "single_salt_provider",
+      "provider_not_supported",
+      "no_wallet_for_passkey",
+      "phone_unreachable",
+      "rotated_credential",
+      "ambiguous_passkey",
+      "related_origin",
+      "passkey_mismatch",
+      "request_stuck",
+      "no_credential_returned",
+      "unsupported_algorithm",
+      "invalid_state",
+      "security_error",
+      "not_supported",
+      "constraint",
+      "signer_mismatch",
+      "session_lost",
+      "registry_unconfirmed",
+      "request_failed",
+      "after_prompt",
+    ],
+    provider: [
+      "icloud_keychain",
+      "google_password_manager",
+      "chrome_profile",
+      "windows_hello",
+      "1password",
+      "bitwarden",
+      "nordpass",
+      "dashlane",
+      "proton_pass",
+      "samsung_pass",
+      "yubikey",
+      "not_reported",
+      "other",
+      "unknown",
+    ],
+    credential_created: ["yes", "no"],
+    backup_eligible: ["yes", "no", "unknown"],
+    route: ["same_device", "phone_qr", "security_key", "unknown"],
+    prompts: ["0", "1", "2+"],
+    attempt: ["1", "2", "3+"],
+    elapsed: ["under_1s", "1_10s", "10_60s", "over_60s"],
+    device_class: ["phone", "laptop"],
+    os: ["ios", "macos", "android", "windows", "linux", "chromeos", "unknown"],
+    browser: ["safari", "chrome", "edge", "firefox", "samsung", "brave", "unknown"],
+    flow: [
+      "enter",
+      "handoff",
+      "onboarding",
+      "unlock",
+      "deposit",
+      "send",
+      "paylink-create",
+      "paylink-claim-l1",
+      "withdraw",
+      "other",
+    ],
+  }).map(([key, values]) => [key, new Set(values)] as const),
+)
+
+/** `passkey_ceremony` props that carry a whole major version in 1–999. */
+export const PASSKEY_CEREMONY_MAJOR_PROPS: ReadonlySet<string> = new Set([
+  "os_major",
+  "browser_major",
+])
+
+const PASSKEY_PLATFORMS: ReadonlySet<string> = new Set(["web", "web-signup", "campaign-web"])
+/** The wallet front that carries no identifier: its build version is stored and never exported. */
+export const PASSKEY_SIGNUP_PLATFORM = "web-signup"
+const PASSKEY_CAMPAIGN_APP_VERSION = "1"
+
+/** Takes envelope values of any type; the projection keeps only the valid ones. */
+const PasskeyCeremonySchema = EventSchema.extend({
+  event: z.literal(PASSKEY_CEREMONY_EVENT),
+  session_id: z.unknown().optional(),
+  platform: z.unknown().optional(),
+  app_version: z.unknown().optional(),
+})
+
+interface StoredEvent {
+  event: string
+  session_id: string | null
+  platform: string | null
+  app_version: string | null
+  user_agent: string | null
+  payload: Record<string, unknown>
+  /**
+   * Present on rows stored at one UTC hour: the instant whose hour Postgres truncates, or null for
+   * its own clock. Absent on every other row, which takes the column default.
+   */
+  hour_of?: string | null
+}
+
+/** Vocabulary props only; `flow` only on wallet rows, the one front that sends it. */
+export function projectPasskeyProps(
+  props: Record<string, unknown> | undefined,
+  platform: string | null,
+): Record<string, string | number> {
+  const payload: Record<string, string | number> = {}
+  for (const [key, value] of Object.entries(props ?? {})) {
+    if (key === "flow" && platform !== "web") continue
+    if (typeof value === "string" && PASSKEY_CEREMONY_ENUM_PROPS.get(key)?.has(value)) {
+      payload[key] = value
+    } else if (
+      PASSKEY_CEREMONY_MAJOR_PROPS.has(key) &&
+      typeof value === "number" &&
+      Number.isInteger(value) &&
+      value >= 1 &&
+      value <= 999
+    ) {
+      payload[key] = value
+    }
+  }
+  return payload
+}
+
+/** Platform only from the passkey platforms; app version only in that platform's grammar. */
+export function projectPasskeyEnvelope(
+  platform: unknown,
+  appVersion: unknown,
+): { platform: string | null; app_version: string | null } {
+  const kept = typeof platform === "string" && PASSKEY_PLATFORMS.has(platform) ? platform : null
+  const version = typeof appVersion === "string" ? appVersion : null
+  const keepVersion =
+    ((kept === "web" || kept === PASSKEY_SIGNUP_PLATFORM) &&
+      version !== null &&
+      APP_VERSION_PATTERN.test(version)) ||
+    (kept === "campaign-web" && version === PASSKEY_CAMPAIGN_APP_VERSION)
+  return { platform: kept, app_version: keepVersion ? version : null }
+}
+
+/**
+ * The only form in which a `passkey_ceremony` request is stored or forwarded, on every platform:
+ * vocabulary props, no user agent, a session id only from the wallet, and an app version only in
+ * its platform's grammar.
+ */
+export function projectPasskeyCeremony(body: z.infer<typeof PasskeyCeremonySchema>): StoredEvent {
+  const { platform, app_version } = projectPasskeyEnvelope(body.platform, body.app_version)
+  const sessionId =
+    platform === "web" &&
+    typeof body.session_id === "string" &&
+    FORWARDED_DISTINCT_ID.test(body.session_id)
+      ? body.session_id
+      : null
+  return {
+    event: PASSKEY_CEREMONY_EVENT,
+    session_id: sessionId,
+    platform,
+    app_version,
+    user_agent: null,
+    payload: projectPasskeyProps(body.props, platform),
+  }
+}
+
+export function utcHour(date: Date): string {
+  const hour = new Date(date)
+  hour.setUTCMinutes(0, 0, 0)
+  return hour.toISOString()
+}
+
+/**
+ * Truncated by Postgres in UTC, so neither an API replica's clock nor the session time zone can
+ * place a row in another hour than the one the forward job reads it from.
+ */
+export const STORED_HOUR_SQL = (param: number) =>
+  `date_trunc('hour', COALESCE($${param}::timestamptz, now()) AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`
+
+function insertEvent(pool: Pool, row: StoredEvent) {
+  const values = [
+    row.event,
+    row.session_id,
+    row.platform,
+    row.app_version,
+    row.user_agent,
+    JSON.stringify(row.payload),
+  ]
+  return row.hour_of !== undefined
+    ? pool.query(
+        `INSERT INTO events (event, session_id, platform, app_version, user_agent, payload, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, ${STORED_HOUR_SQL(7)})`,
+        [...values, row.hour_of],
+      )
+    : pool.query(
+        `INSERT INTO events (event, session_id, platform, app_version, user_agent, payload)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        values,
+      )
+}
+
+function rejectInvalid(res: Response, error: z.ZodError): void {
+  // Never log the body — issue paths only.
+  console.warn("[events] invalid body:", error.issues.map((i) => i.path.join(".")).join(","))
+  res.status(400).json({ error: "invalid event" })
+}
+
 // IPv6 callers rotate freely inside their delegated prefix, so key them by prefix, not address.
 // ponytail: /64 grouping; a /56-rotating attacker still gets 256 buckets — the global cap bounds that.
 export function ipKey(ip: string): string {
@@ -410,49 +647,62 @@ const globalLimiter = rateLimit({
   message: { error: "Ingest at capacity" },
 })
 
-export function createEventsRouter(pool: Pool, posthog?: PosthogForwarder): Router {
+/** `now` overrides the database clock for the stored hour; production leaves it to Postgres. */
+export function createEventsRouter(
+  pool: Pool,
+  posthog?: PosthogForwarder,
+  now?: () => Date,
+): Router {
   const router = Router()
 
   // ponytail: single-event POST; add an array body if volume ever matters.
   router.post("/", globalLimiter, eventsLimiter, async (req, res) => {
-    const parsed = EventSchema.safeParse(req.body)
-    if (!parsed.success) {
-      // Never log the body — issue paths only.
-      console.warn(
-        "[events] invalid body:",
-        parsed.error.issues.map((i) => i.path.join(".")).join(","),
-      )
-      res.status(400).json({ error: "invalid event" })
-      return
+    let row: StoredEvent
+    let capture: PosthogEvent | undefined
+    if (req.body?.event === PASSKEY_CEREMONY_EVENT) {
+      const parsed = PasskeyCeremonySchema.safeParse(req.body)
+      if (!parsed.success) return rejectInvalid(res, parsed.error)
+      row = projectPasskeyCeremony(parsed.data)
+      if (row.platform === "web") {
+        capture = {
+          event: row.event,
+          distinctId: forwardedDistinctId(row.session_id ?? undefined),
+          properties: {
+            ...row.payload,
+            ...forwardedEnvelope(row.platform, row.app_version ?? undefined),
+          },
+        }
+      } else {
+        // Kept at the UTC hour; posthog/passkeyForward.ts sends it once that hour has closed.
+        row.hour_of = now?.().toISOString() ?? null
+      }
+    } else {
+      const parsed = EventSchema.safeParse(req.body)
+      if (!parsed.success) return rejectInvalid(res, parsed.error)
+      const { event, session_id, platform, app_version, props } = parsed.data
+      row = {
+        event,
+        session_id: session_id ?? null,
+        platform: platform ?? null,
+        app_version: app_version ?? null,
+        // Browser/OS breakdowns come from the User-Agent request header, not the client body.
+        user_agent: req.headers["user-agent"]?.slice(0, 256) ?? null,
+        payload: props ?? {},
+      }
+      capture = {
+        event,
+        distinctId: forwardedDistinctId(session_id),
+        properties: {
+          ...sanitizeForwardedProps(props),
+          ...forwardedEnvelope(platform, app_version),
+        },
+      }
     }
-    const { event, session_id, platform, app_version, props } = parsed.data
-    // Browser/OS breakdowns come from the User-Agent request header, not the client body.
-    const userAgent = req.headers["user-agent"]?.slice(0, 256) ?? null
     try {
-      await pool.query(
-        `INSERT INTO events (event, session_id, platform, app_version, user_agent, payload)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
-        [
-          event,
-          session_id ?? null,
-          platform ?? null,
-          app_version ?? null,
-          userAgent,
-          JSON.stringify(props ?? {}),
-        ],
-      )
+      await insertEvent(pool, row)
       // Dual-write AFTER the authoritative insert; capture() never throws, so the response and
       // the row can't be affected by a PostHog outage. Allowlisted events only, sanitized props.
-      if (posthog && FORWARDED_EVENTS.has(event)) {
-        posthog.capture({
-          event,
-          distinctId: forwardedDistinctId(session_id),
-          properties: {
-            ...sanitizeForwardedProps(props),
-            ...forwardedEnvelope(platform, app_version),
-          },
-        })
-      }
+      if (posthog && capture && FORWARDED_EVENTS.has(row.event)) posthog.capture(capture)
       res.status(204).end()
     } catch (err) {
       console.error("[events] insert failed:", err)

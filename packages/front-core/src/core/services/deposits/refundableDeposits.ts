@@ -1,7 +1,7 @@
 /**
  * Refundable-deposit enumeration for migration.
  *
- * The same-rollup path is chain/PXE-derived: synced broadcaster notes supply SIPA identities and
+ * The same-rollup path is chain/PXE-derived: synced `SIPA` events supply SIPA identities and
  * L1 `Sweep` + portal `Deposit` events supply refundable deposits. It requires no wallet records.
  * The record input remains as a compatibility surface for existing record-based callers.
  */
@@ -13,14 +13,14 @@ export interface RefundableSipaSource {
   recipientL2Address: string
   /** Fr hex. */
   messageSecret: string
-  origin: "broadcaster-note" | "legacy-record"
+  origin: "sipa-event" | "legacy-record"
   /** Used only by non-migration callers that deliberately retain local dedup policy. */
   claimedInboxIndexes?: readonly string[]
 }
 
-/** Plain-data form of one note synced from this rollup's SIPABroadcaster. */
-export interface RefundableSipaNote {
-  /** The broadcaster note's `shared_secret_salt`, as Fr hex. */
+/** Plain-data form of one `SIPA` event synced from this rollup's token. */
+export interface RefundableSipaEvent {
+  /** The event's `shared_secret_salt`, as Fr hex. */
   messageSecret: string
   resweepable: boolean
 }
@@ -85,7 +85,7 @@ function legacySources(args: {
 
 /**
  * Enumerate at `(SIPA identity × Sweep index)` granularity. Supplying `sources` is the same-rollup
- * migration path and never reads wallet storage: note-derived identities plus L1 events decide the
+ * migration path and never reads wallet storage: event-derived identities plus L1 events decide the
  * result. The `records` form preserves existing caller behavior.
  */
 export async function enumerateRefundableDeposits<TFr>(args: {

@@ -8,7 +8,9 @@ import {
   NoPrfError,
   type PasskeyAssertRequest,
   type PasskeyCeremony,
+  type PasskeyRequestScope,
 } from "@obsidion/passkey-web"
+import { statusForAttempt } from "../src/platform/auth/passkeyAttemptScope"
 import { WebAlphaAuthService, isUnsettled } from "../src/platform/auth/WebAlphaAuthService"
 import type { HandoffMaterial } from "../src/platform/storage/handoffMaterial"
 import {
@@ -2909,6 +2911,72 @@ describe("WebAlphaAuthService.unlock — verdicts and flights", () => {
       releaseA()
       expect(await a).toBeInstanceOf(Error)
       expect((await service.getSecretKey())?.toString()).toBe(created.secretKey.toString())
+    } finally {
+      restore()
+    }
+  })
+})
+
+describe("WebAlphaAuthService attempt scope", () => {
+  /** A scope that records what was asked through it, as the tracker's does for one attempt. */
+  const scoping = () => {
+    const asked: string[] = []
+    const own: PasskeyRequestScope = (ceremony) => ({
+      create: (request) => {
+        asked.push("create")
+        return ceremony.create(request)
+      },
+      assert: (request) => {
+        asked.push("assert")
+        return ceremony.assert(request)
+      },
+    })
+    return { own, asked }
+  }
+
+  it("a creation asks through the attempt its status callback names, chained assertion included", async () => {
+    // No key material at creation, so the driver chains an assertion for it.
+    const { service } = laptop({ prfAtCreate: false })
+    const { own, asked } = scoping()
+    await service.createPasskey("@alice", statusForAttempt(own))
+    expect(asked).toEqual(["create", "assert"])
+  })
+
+  it("a recovery and its second assertion ask through the attempt they were given", async () => {
+    const { service } = laptop()
+    const created = await service.createPasskey("@alice")
+    const fresh = new WebAlphaAuthService({
+      storage: new MemoryStorage(),
+      rpId: "localhost",
+      ceremony: (service as unknown as { ceremony: PasskeyCeremony }).ceremony,
+      posture: () => "laptop",
+    })
+    const { own, asked } = scoping()
+    const begun = await fresh.beginRecovery({ credentialId: created.credentialId, own })
+    expect(isUnsettled(begun)).toBe(true)
+    if (isUnsettled(begun)) await begun.settle()
+    expect(asked).toEqual(["assert", "assert"])
+  })
+
+  it("an unlock asks through the attempt it was given", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service } = laptop(KEY)
+      const created = await service.createPasskey("@alice")
+      await service.recordRecoveryMetadata({
+        credentialId: created.credentialId,
+        l2Address: "0xacct",
+        pubkey: created.pubkey,
+        isMskRoot: true,
+      })
+      await service.commitSecret({
+        secretKey: created.secretKey,
+        authProvider: created.authProvider,
+      })
+      service.clear()
+      const { own, asked } = scoping()
+      await service.unlock(deriveFor(created, "0xacct"), { own })
+      expect(asked).toEqual(["assert"])
     } finally {
       restore()
     }

@@ -28,8 +28,21 @@ export function getActiveStorageId(): string | null {
   return store()?.getItem(ID_KEY) ?? null
 }
 
+const scopeListeners = new Set<() => void>()
+
+/** Fires when this page commits or clears the active storage id. */
+export function onActiveStorageIdChange(listener: () => void): () => void {
+  scopeListeners.add(listener)
+  return () => scopeListeners.delete(listener)
+}
+
+const notifyScope = () => {
+  for (const listener of [...scopeListeners]) listener()
+}
+
 export function setActiveStorageId(id: string): void {
   store()?.setItem(ID_KEY, id)
+  notifyScope()
 }
 
 /** The passkey the active session was entered with — refresh-unlock asserts against it. */
@@ -55,6 +68,7 @@ export function clearActiveStorage(): void {
   store()?.removeItem(ID_KEY)
   store()?.removeItem(CREDENTIAL_KEY)
   store()?.removeItem(MSK_KEY)
+  notifyScope()
 }
 
 export async function storageIdFromSecret(msk: Uint8Array): Promise<string> {

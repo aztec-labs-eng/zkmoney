@@ -36,7 +36,7 @@ Store API values under `/obsidion/<staging|prod>/zkmoney-api/` in SSM. Store cam
 
 Both PostHog senders stamp `metrics_environment` from deployment configuration. Client properties cannot override it. Forwarding uses the selected environment’s records and normal cursors, without a release-date filter. Campaign `--reset` replays that environment’s facts. Paylink exports keep their privacy delay and day-truncated timestamps.
 
-For wallet builds with an explicit `VITE_METRICS_ENVIRONMENT`, the Vite plugin validates the resolved environment, including dotenv overrides, and emits `metrics-target.json`. Wallet builds without that setting retain their configured analytics URL and emit no metrics metadata; they cannot pass hosted publish checks. This preserves the existing desktop build configuration. Campaign builds always apply the checks. Publish commands check this file before uploading a bundle, including cached PR artifacts. A staging bundle cannot be published as production, and a production bundle cannot be published as a preview. Local development rejects a production metrics target. The campaign also requires `VITE_CAMPAIGN_ENV=prod` for a production metrics build.
+For wallet builds with an explicit `VITE_METRICS_ENVIRONMENT`, the `@obsidion/metrics-policy` Vite plugin validates the resolved environment, including dotenv overrides, and emits `metrics-target.json`. Wallet builds without that setting retain their configured analytics URL and emit no metrics metadata; they cannot pass hosted publish checks. This preserves the existing desktop build configuration. Campaign builds always apply the checks. Publish commands check this file before uploading a bundle, including cached PR artifacts. A staging bundle cannot be published as production, and a production bundle cannot be published as a preview. Local development rejects a production metrics target. The campaign also requires `VITE_CAMPAIGN_ENV=prod` for a production metrics build.
 
 ## Deployment and verification
 
@@ -140,6 +140,8 @@ pnpm posthog:seed --env staging
 pnpm posthog:seed --env production --dry
 pnpm posthog:seed --env production
 ```
+
+To rebuild a project's dashboards from scratch, add `--reset`. It soft-deletes every dashboard in the project, including dashboards the seeder did not create, and every insight that carries the seed tag or a spec insight name, then seeds again. Other insights are kept but lose their dashboard placement. Dashboard IDs change, so saved bookmarks stop working. The CLI reads both lists, prints what it will delete and asks you to type the environment name before it writes anything. It reads both lists again before the first delete, deletes only the listed objects (so `--prune` has no effect), prints each delete as it lands, and matches anything created since the plan by name instead of duplicating it. It refuses to run without an interactive terminal. `--dry --reset` prints the plan without asking.
 
 Provide `POSTHOG_PERSONAL_API_KEY` with dashboard/insight read and write permissions restricted to the intended projects. Environment-specific `POSTHOG_STAGING_PERSONAL_API_KEY` and `POSTHOG_PRODUCTION_PERSONAL_API_KEY` override it. The private API uses `POSTHOG_API_HOST` (`https://us.posthog.com` by default), or `POSTHOG_STAGING_API_HOST` / `POSTHOG_PRODUCTION_API_HOST`. Match the projects' regions. Personal keys are operator credentials and do not belong in the application secrets.
 

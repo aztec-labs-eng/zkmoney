@@ -104,7 +104,9 @@ describe("dashboard target selection", () => {
       environment: "production",
       dry: true,
       prune: false,
+      reset: false,
     })
+    expect(parseSeedArgs(["--env", "staging", "--reset"]).reset).toBe(true)
   })
 
   it("requires the selected environment’s project ID", () => {

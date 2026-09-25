@@ -1,5 +1,8 @@
 # Privacy
 
+This page describes what the system can and cannot see. For the legal document, see the
+[Privacy Policy](/privacy-policy).
+
 What happens inside zk.money is private. What crosses the edge, into and out of Ethereum, is not.
 That is true of every Ethereum transaction, and is not particular to zk.money. Nor can anything hide
 what you tie together yourself.

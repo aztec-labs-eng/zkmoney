@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import {
+  type PasskeyAttemptHandle,
   type PasskeyHint as WebAuthnHint,
   PhoneUnreachableError,
   currentDevicePosture,
@@ -15,6 +16,7 @@ import { PasskeyRefusal, type RefusalState } from "../components/PasskeyRefusal"
 import { PhoneSteps } from "../components/PhoneSteps"
 import { ReportErrorLink } from "../components/ReportError"
 import { ping, pingOncePerVisit, type ReserveFailureCode } from "../lib/metrics"
+import { passkeyTelemetry } from "../lib/passkeyTelemetry"
 import { checkNameAvailability, type NameAvailability } from "../registration/accountServiceClient"
 import {
   completeReservation,
@@ -32,6 +34,8 @@ import { bareTagError, isBareTag } from "../tagShape"
 const ENS_DOMAIN = import.meta.env.VITE_ENS_DOMAIN || "oxidestaging.eth"
 
 type PhoneReach = Awaited<ReturnType<typeof currentPhoneReach>>
+
+type Entry = { entry: IdentityEntry; handle: string; passkey: PasskeyAttemptHandle }
 
 type Step =
   | { id: "pick" }
@@ -100,8 +104,8 @@ export function Register({ onClose, onSignIn }: { onClose: () => void; onSignIn:
   const [handle, setHandle] = useState("")
   const [step, setStep] = useState<Step>({ id: "pick" })
 
-  /** The entry in flight: what a retry re-runs. */
-  const attempt = useRef<{ entry: IdentityEntry; handle: string } | null>(null)
+  /** The entry in flight: what a retry re-runs, and the passkey attempt it reports as. */
+  const attempt = useRef<Entry | null>(null)
   /** Bumped to drop a probe whose result arrives after a cancel. */
   const probeToken = useRef(0)
   const mounted = useRef(true)
@@ -109,7 +113,10 @@ export function Register({ onClose, onSignIn }: { onClose: () => void; onSignIn:
   const resume = useRef<() => void>(() => {})
   useEffect(() => {
     mounted.current = true
-    return () => void (mounted.current = false)
+    return () => {
+      mounted.current = false
+      attempt.current?.passkey.unmounted()
+    }
   }, [])
 
   const validFormat = isBareTag(handle)
@@ -215,7 +222,7 @@ export function Register({ onClose, onSignIn }: { onClose: () => void; onSignIn:
     })
     ping("campaign_reserve_started")
     try {
-      await selectCampaignIdentity(a.entry, a.handle, laptopHints)
+      await a.passkey.run((own) => selectCampaignIdentity(a.entry, a.handle, laptopHints, own))
     } catch (err) {
       onCeremonyError(err)
       return
@@ -230,7 +237,9 @@ export function Register({ onClose, onSignIn }: { onClose: () => void; onSignIn:
    */
   const beginEntry = async (entry: IdentityEntry) => {
     if (!validFormat) return
-    attempt.current = { entry, handle: normalizeHandle(handle) }
+    attempt.current?.passkey.superseded()
+    const passkey = passkeyTelemetry.begin({ ceremony: entry === "create" ? "create" : "sign_in" })
+    attempt.current = { entry, handle: normalizeHandle(handle), passkey }
     if (entry !== "create" || currentDevicePosture() !== "laptop") {
       await runSelectAndReserve()
       return
@@ -245,6 +254,7 @@ export function Register({ onClose, onSignIn }: { onClose: () => void; onSignIn:
     }
     if (!mounted.current || probeToken.current !== token) return
     if (!mayStartLaptopCeremony(reach)) {
+      passkey.end({ outcome: "refused", reason: "phone_unreachable" })
       const err = new PhoneUnreachableError()
       resume.current = () => void beginEntry(entry)
       setStep({ id: "refused", reason: { name: err.name, message: err.message } })
@@ -253,8 +263,13 @@ export function Register({ onClose, onSignIn }: { onClose: () => void; onSignIn:
     setStep({ id: "phoneSteps", reach })
   }
 
+  /** The user backed out before any passkey request. */
+  const cancelEntry = () =>
+    attempt.current?.passkey.end({ outcome: "cancelled", reason: "in_app_cancel" })
+
   const cancelProbe = () => {
     probeToken.current++
+    cancelEntry()
     setStep({ id: "pick" })
   }
 
@@ -275,12 +290,16 @@ export function Register({ onClose, onSignIn }: { onClose: () => void; onSignIn:
   }
 
   if (step.id === "phoneSteps") {
+    const back = () => {
+      cancelEntry()
+      setStep({ id: "pick" })
+    }
     return (
-      <Modal onClose={() => setStep({ id: "pick" })}>
+      <Modal onClose={back}>
         <div className="lcw-sheet-form">
           <PhoneSteps
             onChoose={(hint) => void runSelectAndReserve([hint])}
-            onCancel={() => setStep({ id: "pick" })}
+            onCancel={back}
             reach={step.reach}
           />
         </div>

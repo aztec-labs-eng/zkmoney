@@ -16,15 +16,19 @@ const state = vi.hoisted(() => ({
   markAllRead: vi.fn(),
   logout: vi.fn(),
 }))
+vi.mock("../src/features/operations/operations", async () =>
+  (await import("./support/fakeOperations")).fakeOperationsModule(),
+)
 vi.mock("../src/features/onboarding/RegistrationDepositPrompt", () => ({
   RegistrationDepositPrompt: () => null,
   useAwaitingDepositRecord: () => null,
 }))
 vi.mock("@obsidion/front-core", () => ({
   useAccountContext: () => ({ obsidionAccount: state.unlocked ? {} : undefined }),
+  useAztecContext: () => ({ obsidionWallet: undefined }),
   useAppNotifications: () => ({
     entries: [],
-    hydrated: false,
+    hydrated: true,
     unreadCount: 0,
     markAllRead: state.markAllRead,
   }),
@@ -32,7 +36,12 @@ vi.mock("@obsidion/front-core", () => ({
 vi.mock("@obsidion/web-ds", () => ({
   GradientInitialAvatar: () => null,
   Icon: () => null,
-  Toast: () => null,
+  Toast: ({ message, onDismiss }: { message: string; onDismiss: () => void }) => (
+    <div data-testid="toast">
+      {message}
+      <button onClick={onDismiss}>Dismiss toast</button>
+    </div>
+  ),
   Spinner: () => null,
   TopNavIconButton: ({ ariaLabel, onClick }: { ariaLabel: string; onClick: () => void }) => <button aria-label={ariaLabel} onClick={onClick} />,
   ZkMoneyRoot: ({ children }: { children: ReactNode }) => children,
@@ -43,10 +52,14 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
   loadOnboardedIdentity: () => state.onboarded ? { handle: state.handle, address: "0x123", pending: state.pending } : null,
 }))
 vi.mock("../src/features/identity/admission", () => ({ hasWalletEntry: () => state.admitted }))
+vi.mock("../src/platform/auth/useAuthenticator", () => ({
+  getAuthService: () => ({ getSecretKey: async () => new Uint8Array([1]) }),
+}))
 vi.mock("../src/platform/desktopBridge", () => ({ getDesktopL1Bridge: () => state.launcher ? { l1SubmitPath: "/bridge" } : null }))
 vi.mock("../src/features/scan/ScannerModal", () => ({
   ScannerModal: ({ onClose }: { onClose: () => void }) => <div role="dialog" aria-label="Scan QR code"><button onClick={onClose}>Close scanner</button></div>,
 }))
+vi.mock("../src/features/scan/scanPayload", () => ({ scanPayload: vi.fn() }))
 vi.mock("../src/features/identity/logout", () => ({ logout: state.logout }))
 vi.mock("../src/features/onboarding/webRegistration", () => ({
   isLogoutBlockedByRegistration: () => state.blocked,
@@ -301,6 +314,49 @@ describe("phone shell", () => {
       expect(state.markAllRead).toHaveBeenCalledTimes(1)
     },
   )
+  it("toasts a new ended operation once", async () => {
+    const { getOperationStore } = await import("../src/features/operations/operations")
+    const store = getOperationStore() as unknown as {
+      begin(r: object): Promise<void>
+      settle(id: string, hash?: string): Promise<void>
+      remove(id: string): Promise<void>
+      dismiss(id: string): Promise<void>
+    }
+    render()
+    await act(async () => {
+      await store.begin({ operationId: "op-toast", flow: "send", summary: "$2 to @bo", scope: null })
+      await store.settle("op-toast", "0x02")
+    })
+    const toasts = () => host.querySelectorAll('[data-testid="toast"]')
+    expect(toasts()).toHaveLength(1)
+    expect(toasts()[0].textContent).toContain("Sent: $2 to @bo")
+    click("Dismiss toast")
+    await act(async () => {
+      await store.begin({ operationId: "op-other", flow: "send", summary: "$3", scope: null })
+      await store.remove("op-other")
+    })
+    expect(toasts()).toHaveLength(0)
+    await act(async () => store.dismiss("op-toast"))
+  })
+  it("rings the bell for a sent transaction this page no longer runs", async () => {
+    const { getOperationStore } = await import("../src/features/operations/operations")
+    const store = getOperationStore() as unknown as {
+      begin(r: object): Promise<void>
+      markSent(id: string, hash: string): Promise<void>
+      release(id: string): void
+      remove(id: string): Promise<void>
+    }
+    await act(async () => {
+      await store.begin({ operationId: "op-bell", flow: "send", summary: "$1", scope: null })
+      await store.markSent("op-bell", "0x01")
+      store.release("op-bell")
+    })
+    render()
+    expect(host.querySelector(".ww-notifications__bell-ring.is-safe")).not.toBeNull()
+    expect(button("Notifications, a transaction is finishing")).toBeDefined()
+    await act(async () => store.remove("op-bell"))
+    expect(host.querySelector(".ww-notifications__bell-ring")).toBeNull()
+  })
   it("keeps phone focus order aligned with the visible header", () => {
     render()
     expect([...host.querySelectorAll(".ww-topbar button")].map((b) => b.getAttribute("aria-label"))).toEqual([

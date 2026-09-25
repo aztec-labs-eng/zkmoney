@@ -1,4 +1,4 @@
-import { getWebSipaBroadcasterArtifact } from "../../config/classArtifacts"
+import { getWebBroadcasterArtifact } from "../../config/classArtifacts"
 /**
  * Session wiring for historic residual detection: read the manifest's other same-rollup entries,
  * bind the unlocked wallet's stealth key / PXE / L1 client, and run `probeHistoricResiduals`.
@@ -22,10 +22,9 @@ import {
   deriveBootstrapKey,
 } from "@obsidion/front-core"
 import {
-  fetchSipaNotes,
+  fetchSipaEvents,
   IntraRollupMigrationService,
   isSipaDepositClaimed,
-  SIPABroadcasterContract,
   type ObsidionAccount,
   type ObsidionWallet,
   predictAccountAddress,
@@ -109,25 +108,26 @@ export async function probeAccountResiduals(
     sipaDiscovery: {
       scanRange: (tuple) => deploymentScanRange(publicClient, tuple, scanHead),
       sources: async (tuple) => {
-        const { broadcaster } = await setupSipaDiscovery({
-          artifactFor: (address) => getWebSipaBroadcasterArtifact(wallet, address),
+        // Registers the senders the historic token's `SIPA` events are tagged with.
+        await setupSipaDiscovery({
+          artifactFor: (address) => getWebBroadcasterArtifact(wallet, address),
           pxe: wallet.pxe as never,
           node: wallet.node as never,
           publicClient,
           tuple,
           network: config.network,
           resolverFallbackTuple: current,
+          scanHead,
         })
-        const contract = SIPABroadcasterContract.at(
-          broadcaster,
-          await getWebSipaBroadcasterArtifact(wallet, broadcaster),
-          wallet as never,
+        const events = await fetchSipaEvents(
+          wallet,
+          AztecAddress.fromStringUnsafe(tuple.l2Token),
+          recipient as never,
         )
-        const notes = await fetchSipaNotes(contract, recipient as never)
         return deriveRefundableSipaSources({
-          notes: notes.map((note) => ({
-            messageSecret: note.sharedSecretSalt.toString(),
-            resweepable: note.resweepable,
+          events: events.map((event) => ({
+            messageSecret: event.sharedSecretSalt.toString(),
+            resweepable: event.resweepable,
           })),
           recipientL2Address: recipient.toString(),
           stealthPublicKey,

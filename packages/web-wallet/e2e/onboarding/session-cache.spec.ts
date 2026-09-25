@@ -1,3 +1,4 @@
+import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test } from "@playwright/test"
 import {
   addVirtualAuthenticator,
@@ -28,7 +29,7 @@ test("a committed session reopens without a prompt, logs back in after a logout,
   page,
 }) => {
   test.setTimeout(FLOW_TIMEOUT)
-  const handle = `sc${Date.now().toString(36)}`
+  const handle = suiteHandle("sc")
   const authenticator = await addVirtualAuthenticator(context, page)
   forwardBrowserProblems(page)
   await onboard(page, handle, FLOW_TIMEOUT)
@@ -42,9 +43,11 @@ test("a committed session reopens without a prompt, logs back in after a logout,
   ).toEqual(await page.evaluate(() => localStorage.getItem("webwallet.credentialId")))
 
   // /enter itself, plain and with the handle a post-switch reload carries: the arrival probe enters
-  // from the cache — no sign-in screen, no prompt, no assertion signed.
+  // from the cache — no sign-in screen, no prompt, no assertion signed. Leave the wallet origin
+  // first so the old document releases its OPFS handles before the fresh arrival starts a PXE.
   const before = await assertionCount(authenticator)
   for (const path of ["/enter", `/enter?handle=${handle}&strict=1`]) {
+    await page.goto("about:blank")
     await page.goto(path)
     await expect(home(page)).toBeVisible({ timeout: 180_000 })
     await expect(page.getByTestId("sign-in-start")).toHaveCount(0)

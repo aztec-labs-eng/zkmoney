@@ -2,7 +2,7 @@
  * EIP-681 ERC-20 transfer URIs (`ethereum:<token>@<chainId>/transfer?...`) —
  * what the accountless pay QR encodes. Wallets open pre-filled; there is NO
  * callback to this page — the chain is the only feedback channel.
- * Web-local copy of mobile's `src/wallet/eip681.ts`, taking raw atomic amounts.
+ * Takes raw atomic amounts.
  */
 import type { Address } from "viem"
 

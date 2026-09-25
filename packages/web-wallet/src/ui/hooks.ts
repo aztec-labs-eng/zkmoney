@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { showReportableError } from "../errors/errorModal"
 import { failureCode, fireEvent } from "../lib/analytics"
+import { holdSigningFlow } from "../lib/passkeyTelemetry"
 
 /**
  * History-aware back for ScreenNavBar arrows: pop the browser history when this isn't the first
@@ -96,8 +97,11 @@ export async function writeClipboard(text: string): Promise<boolean> {
  */
 export function useProvingOutcome(flow: string) {
   const attempt = useRef<{ stage: string } | undefined>(undefined)
+  // Lets go of the flow this attempt's passkey signatures are reported under.
+  const releaseFlow = useRef<(() => void) | undefined>(undefined)
   const report = useCallback(
     (event: "proving_cancelled" | "proving_abandoned") => {
+      releaseFlow.current?.()
       if (!attempt.current) return
       const { stage } = attempt.current
       attempt.current = undefined
@@ -119,16 +123,19 @@ export function useProvingOutcome(flow: string) {
     () => ({
       start: (stage: string) => {
         attempt.current = { stage }
+        releaseFlow.current?.()
+        releaseFlow.current = holdSigningFlow(flow)
       },
       updateStage: (stage: string) => {
         if (attempt.current) attempt.current.stage = stage
       },
       finish: () => {
         attempt.current = undefined
+        releaseFlow.current?.()
       },
       cancel: () => report("proving_cancelled"),
     }),
-    [report],
+    [report, flow],
   )
 }
 
@@ -153,8 +160,9 @@ export function useCopy() {
   return { copied, copy }
 }
 
-/** Web Share of a link, with clipboard fallback where the API is absent or declines. */
-export function useLinkSharing(url?: string, title = "Payment request") {
+/** Web Share of a link, with clipboard fallback where the API is absent or declines. `text` rides
+ * along so the message is a sentence with a link in it rather than a bare URL. */
+export function useLinkSharing(url?: string, title = "Payment request", text?: string) {
   const { copied, copy: copyText } = useCopy()
 
   const copy = useCallback(async () => {
@@ -165,14 +173,14 @@ export function useLinkSharing(url?: string, title = "Payment request") {
     if (!url) return
     if (typeof navigator.share === "function") {
       try {
-        await navigator.share({ title, url })
+        await navigator.share({ title, ...(text ? { text } : {}), url })
         return
       } catch (cause) {
         if (cause instanceof DOMException && cause.name === "AbortError") return
       }
     }
     await copyText(url)
-  }, [copyText, title, url])
+  }, [copyText, text, title, url])
 
   return { copied, copy, share }
 }

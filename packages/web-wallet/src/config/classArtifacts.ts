@@ -1,7 +1,11 @@
 import {
   createClassArtifactResolver,
-  getSipaBroadcasterArtifact,
+  DEFAULT_CONTRACTS,
+  ensureContractRegisteredInPXE,
+  getBroadcasterArtifact,
+  OxideTokenContract,
   resolveInstanceArtifact,
+  type ContractService,
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -14,15 +18,27 @@ export function setWebClassArtifactResolver(resolve: WebClassArtifactResolver): 
   resolveWebClassArtifact = resolve
 }
 
-export function getWebSipaBroadcasterArtifact(
-  wallet: ObsidionWallet,
-  address: string | AztecAddress,
-) {
-  if (!resolveWebClassArtifact) return getSipaBroadcasterArtifact()
+export function getWebBroadcasterArtifact(wallet: ObsidionWallet, address: string | AztecAddress) {
+  if (!resolveWebClassArtifact) return getBroadcasterArtifact()
   return resolveInstanceArtifact(
     wallet.node,
     typeof address === "string" ? AztecAddress.fromStringUnsafe(address) : address,
-    getSipaBroadcasterArtifact,
+    getBroadcasterArtifact,
     resolveWebClassArtifact,
   )
+}
+
+/** The deployment's L2 token, registered in this PXE: it sends a SIPA's `SIPA` event. */
+export async function getWebOxideToken(
+  wallet: ObsidionWallet,
+  contractService: Pick<ContractService, "getArtifactForContract">,
+  l2Token: string,
+): Promise<OxideTokenContract> {
+  const address = AztecAddress.fromStringUnsafe(l2Token)
+  const artifact = await contractService.getArtifactForContract(
+    DEFAULT_CONTRACTS.oxideToken,
+    address,
+  )
+  await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, address, async () => artifact)
+  return OxideTokenContract.at(address, artifact, wallet as never)
 }

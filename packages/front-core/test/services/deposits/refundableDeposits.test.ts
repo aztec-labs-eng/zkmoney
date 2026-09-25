@@ -40,14 +40,14 @@ function makeL1Reads(
 }
 
 describe("enumerateRefundableDeposits", () => {
-  it("uses broadcaster-note sources without any wallet record", async () => {
+  it("uses SIPA-event sources without any wallet record", async () => {
     const sipa = "0x1111111111111111111111111111111111111111"
     const sources: RefundableSipaSource[] = [
       {
         sipaAddress: sipa,
         recipientL2Address: RECIPIENT,
         messageSecret: "0x0abc",
-        origin: "broadcaster-note",
+        origin: "sipa-event",
       },
     ]
     const l1 = makeL1Reads({
@@ -67,7 +67,7 @@ describe("enumerateRefundableDeposits", () => {
       sipaAddress,
       recipientL2Address: RECIPIENT,
       messageSecret: `0x0${index + 1}`,
-      origin: "broadcaster-note",
+      origin: "sipa-event",
     }))
     const l1 = makeL1Reads({
       [swept]: [

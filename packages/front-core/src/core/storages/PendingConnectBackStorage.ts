@@ -43,7 +43,7 @@ export class PendingConnectBackStorage {
   private maxAgeMs: number
   private entries: PendingMap = {}
   private loadPromise: Promise<void> | null = null
-  /** Cross-context write mutex (web: navigator.locks). Absent = writes run directly (mobile). */
+  /** Cross-context write mutex (web: navigator.locks). Absent = writes run directly. */
   private lock?: StorageLock
 
   private constructor(storage: IStorageAdapter, maxAgeMs: number, lock?: StorageLock) {

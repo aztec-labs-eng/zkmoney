@@ -251,26 +251,33 @@ address (category 2). One Poseidon2 Merkle tree (depth 19) commits every eligibl
 
   ```shell
   pnpm generate:eligibility-tree \
-    --zkmoney-addresses zkmoney_addresses.txt \
-    --aztec-token-sale-addresses aztec_token_sale_addresses.txt \
+    --zkmoney-addresses lib/eligibility/data/zkmoney-addresses.txt \
+    --aztec-token-sale-addresses lib/eligibility/data/aztec-token-sale-addresses.txt \
     --output-merkle-tree lib/eligibility/data/eligible-addresses-tree.json
   ```
 
   Relative paths resolve against the directory pnpm was invoked from. The output path above is the
   canonical committed location, and the file is small: the root, the leaf count and the hash name,
   no address and no leaves. It is the one root the API accepts proofs against, so regenerating it
-  and redeploying rotates that root. Re-run after removing an address (e.g. a leaked key). It is
-  currently cut from the `data/*.sample.txt` fixtures (well-known dev keys, incl. private key
-  0x11..11 in both lists and Hardhat #0/#1 in one each); cut it from the real lists before launch.
+  and redeploying rotates that root. Re-run after removing an address (e.g. a leaked key); hashing
+  the real list takes a few minutes. Two sets are committed under `data/`: the real lists
+  (`zkmoney-addresses.txt`, the contributor and genesis-sequencer whitelists as one past-user list;
+  `aztec-token-sale-addresses.txt`, empty since no sale flow is offered) with their anchor
+  `eligible-addresses-tree.json`, and the `*.sample.txt` fixtures (well-known dev keys, incl.
+  private key 0x11..11 in both lists and Hardhat #0/#1 in one each) with
+  `eligible-addresses-tree.sample.json`.
 
 - `scripts/lib/eligibility-artifact.ts` — the leaf hashes themselves, generated into
   `public/eligibility/<root>.bin` (gitignored) while the Vite config resolves, so `vite dev`, a
-  preview and production all serve the one path the client asks for. The lists come from
-  `ELIGIBILITY_ZKMONEY_ADDRESSES` and `ELIGIBILITY_TOKEN_SALE_ADDRESSES` (exported to the build, not
-  read from `.env`), each defaulting to its committed sample, so dev, CI and previews build the
-  20-leaf sample with no setup while a production build points the variables at the real lists. **A build whose lists do not hash to the
-  committed root fails there**, naming both roots: that is what keeps the served bytes and the root
-  proofs are checked against from drifting apart.
+  preview and production all serve the one path the client asks for. `VITE_ELIGIBILITY_LISTS`
+  selects the set on every side at once (the build, the API, the client): `real` is the committed
+  real lists and anchor, `sample` the fixtures. Unset, a build takes `real` (what every deploy
+  serves, and the only value a production build accepts) and `vite dev` takes `sample`, so a local
+  server starts in seconds; vitest pins `sample` for every test. `ELIGIBILITY_ZKMONEY_ADDRESSES` and `ELIGIBILITY_TOKEN_SALE_ADDRESSES` override
+  a list's file. **A build whose lists do not hash to the selected root fails there**, naming both
+  roots: that is what keeps the served bytes and the root proofs are checked against from drifting
+  apart. `pnpm assert:eligibility-artifact` checks that a finished `dist/` shipped the real tree;
+  the deploy workflow and `build:frontend` run it after every build.
 
   Why static and not an endpoint: the client downloads `leafCount × 32` bytes, 11.2 MB for the
   348,996-leaf production list, and `/api/*` reaches a Lambda through API Gateway, whose response
@@ -385,6 +392,10 @@ The waitlist funnel reports through **identifier-free pings** (`src/lib/metrics.
 
 **The consent decision, explicitly:** identifier-free pings process no personal data, so they need no consent surface — the same footing as the paylink-web landing beacon. Post-signup pings (`campaign_queue_viewed`, `campaign_granted_seen`, `campaign_launch_app_clicked`) stay on that identifier-free footing rather than graduating to a per-user stream, so they too require nothing beyond the campaign ToS; the ToS is what covers the server-side Postgres facts, which are the per-user record. There is deliberately no analytics toggle in the campaign app because there is no per-user data to toggle off.
 
+**Passkey results.** Every passkey step of a reserve — the laptop phone check, the phone steps, the browser's passkey request, a policy refusal — ends in at most one `passkey_ceremony` ping (`src/lib/passkeyTelemetry.ts`, the tracker from `@obsidion/passkey-web`). Its props are closed values from passkey-web's `passkeyTelemetryVocabulary.ts`: `ceremony` (`create`, `sign_in`, or `untracked` for a request outside a tracked step), `outcome`, `reason`, `provider` (a slug such as `icloud_keychain`, never the AAGUID), `credential_created`, `backup_eligible`, `route`, the bucketed `prompts`, `attempt` and `elapsed`, and `device_class`, `os`, `os_major`, `browser`, `browser_major` (majors are whole numbers). It carries no credential id, key, PRF output, error text or user agent, and `attempt` counts within one page load only. zkmoney-api stores and forwards it only through a fixed passkey projection (not `FORWARDED_PROPS`): vocabulary keys and values only, no session id, user agent null, one UTC hour as its time in Postgres and PostHog, and the `anonymous` distinct id. PostHog receives these pings a whole UTC hour at a time, shuffled, once that hour has closed, up to about 80 minutes after the ping was sent when nothing is waiting (a run sends at most 24 hours, so a backlog drains over several runs); each ping's event id does not follow arrival order and stays the same if the hour is sent again. The ping stays on the identifier-free footing above and needs no consent.
+
+**The wallet now shares this footing, for signup only.** A passkey step the wallet's signup flow opens reports under `platform = web-signup` on the same terms as a campaign ping — no id, no cookie, hour precision, the same hourly batches — so the provider picture survives the campaign ending. Its other passkey results stay behind the wallet's own analytics toggle and forward in real time with a per-browser id. A report someone submits by hand is a third thing again — the click is its own consent, as it is here. Nothing about the campaign's collection changes. See [dashboards.md §7](../../docs/analytics/dashboards.md#7-passkeys).
+
 **Environments.** See [Metrics environments](../../docs/analytics/environments.md). Wallet and campaign share a project within each environment. All pre-release history stays in the existing staging project; production uses its own capture token and project.
 
 **Transport.** zkmoney-api ingest requires `x-metrics-key`, which a public bundle cannot hold, so pings use the wallet CDN's `/svc/usage` proxy (key added server-side): a CORS-simple `text/plain` POST whose response is unreadable cross-origin — fire-and-forget by construction. Only the prod tier reports through the prod wallet origin; staging, previews, and local dev all land in staging (`VITE_ZKMONEY_API_URL` overrides both, e.g. for a local zkmoney-api). Only `POST /svc/usage/events` and `POST /svc/usage/error-reports` on the exact wallet hostname bypass page basic auth; wallet and preview pages remain protected. See the [delivery diagnostic and stored-event checks](../../docs/analytics/environments.md#campaign-delivery-diagnostic) before calling a rollout verified. Events land in the shared `events` table as platform `campaign-web` and forward to the shared PostHog project under zkmoney-api's `FORWARDED_EVENTS`/`FORWARDED_PROPS` allowlists — a new event or prop must be added there in the same change or the PostHog copy silently drops it.
@@ -393,7 +404,7 @@ The waitlist funnel reports through **identifier-free pings** (`src/lib/metrics.
 
 **Facts forwarder (server-side).** The durable Postgres milestones — signups (with `signup_source` + referral attribution), `access_granted_at` grants (with their lane), rewards, eligibility claims, invite visits/referrals, push receipts — forward to the shared PostHog project as `campaign_*` events via `src/api/factsForward.ts`: day-truncated timestamps, closed prop sets, one constant distinct_id, never a handle/address/email/invite code. Run locally with `pnpm facts:forward [-- --dry | --reset | --limit N]`; deployed, `pnpm facts:forward:aws <env>` invokes the API Lambda's `lcw.facts-forward` db-admin task (schedule it hourly via EventBridge with the same payload). Per-stream cursors in `posthog_facts_cursor` make re-runs idempotent; `--reset` rebuilds the PostHog copy, which is always disposable — Postgres is the authoritative store. An absent capture token for the selected environment (the dev default) keeps the pipe off. Panels and go/no-go thresholds: `docs/analytics/campaign-dashboards.md`.
 
-**Error reports.** Error sheets for reserve, eligibility, queue engagement, and push include a one-shot "Report this issue" link (`src/lib/errorReport.ts`). It submits to zkmoney-api `POST /error-reports` with one of the fixed contexts `campaign:reserve`, `campaign:eligibility`, `campaign:queue`, or `campaign:push`. Consent is the click itself. A campaign-local random ID (`lcw.rid`) correlates submissions in Postgres; identifier-free metric pings cannot be joined to those reports. When the environment’s capture key is configured, zkmoney-api durably forwards sanitized `error_reported` copies to that environment’s PostHog project. Raw diagnostics and `lcw.rid` stay in Postgres; each exported report gets a separate random identity. See [Metrics environments](../../docs/analytics/environments.md) for routing and configuration.
+**Error reports.** Error sheets for reserve, eligibility, queue engagement, and push include a one-shot "Report this issue" link (`src/lib/errorReport.ts`). It submits to zkmoney-api `POST /error-reports` with one of the fixed contexts `campaign:reserve`, `campaign:eligibility`, `campaign:queue`, or `campaign:push`. Consent is the click itself, and the line under the link says what the report includes. It carries an `env` read at the click: `device_class`, `os`, `os_major`, `browser`, `browser_major`, and the `provider` of the passkey the page's latest request targeted, or before any request the one this browser last recorded (`unknown` when not known). A campaign-local random ID (`lcw.rid`) correlates submissions in Postgres; identifier-free metric pings cannot be joined to those reports. When the environment’s capture key is configured, zkmoney-api durably forwards sanitized `error_reported` copies to that environment’s PostHog project, with the device, OS, browser and provider families but no majors. Raw diagnostics, the majors and `lcw.rid` stay in Postgres; each exported report gets a separate random identity. See [Metrics environments](../../docs/analytics/environments.md) for routing and configuration.
 
 ## Deploy
 
@@ -528,6 +539,8 @@ completed actions that nothing tracks. Until the real services land
 ## Basic auth
 
 Basic auth is an edge-only pre-launch curtain: Vercel reads `BASIC_AUTH_USER`/`BASIC_AUTH_PASS`, and CloudFront reads its KVS `basic-auth` key. Vercel credential changes require redeployment. Separately, API Gateway and the app require the edge origin stamp; direct API calls without it are rejected. Better Auth sessions still protect user operations. Local `pnpm dev` runs without the edge curtain and may omit the origin secret.
+
+A browser is prompted once, not once per session. Browsers forget basic-auth credentials when they quit, so both edges answer a header login with a one-year `__Host-basic-auth` cookie (`HttpOnly`, a SHA-256 of the credentials) and accept that cookie in place of the header: `gateBasicAuth` in `lib/basicAuth.ts` on Vercel, the viewer-request/viewer-response function pair in `iac/launch-campaign/function` on CloudFront. The cookie is only compared while the curtain is up, so removing the curtain (unset `BASIC_AUTH_USER`, or `basic_auth_required = false` with the KVS key deleted) works exactly as before, and changing the credentials revokes every remembered browser. It is host-only: the site, each preview host and the invite domain each remember their own login. The query-param hatch below issues no cookie.
 
 Two things stay reachable without credentials while the gate is on. The wallet's calls, `POST /api/admission/verify` and `POST /api/registration/claimed` (every method, so the CORS preflight passes): the wallet makes them cross-origin and cannot answer a 401, and both routes are cookie-free and signature-authenticated. And the OG card images (`/og.png` and the dev-only `/api/og-images/*`): link-preview crawlers (Slack, iMessage, X) fetch those anonymously, and a 401 would prevent the image from loading. Invite landing pages pay the gate in every flavor — `/invite/:code`, the legacy `/api/invite-visit/:code`, and the dedicated invite domain's `/<code>` — so link previews intentionally remain unavailable until the curtain is removed at launch. Everything else, including the SPA the landing redirects to, also pays the gate.
 

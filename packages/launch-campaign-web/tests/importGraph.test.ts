@@ -84,7 +84,6 @@ describe("the campaign's import graph keeps its boundaries", () => {
       "accountServiceClient.ts",
       "siweMessage.ts",
       "registrationFee.ts",
-      "bridgeProtocol.ts",
       "walletSignIn.ts",
     ].map((f) => resolve(SRC, "registration", f))
     expect(reachFrom(entries).hitLocal(`${SRC}/api/`)).toBe(false)

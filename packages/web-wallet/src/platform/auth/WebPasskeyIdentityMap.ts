@@ -113,8 +113,7 @@ export function rememberUsertag(
 }
 
 /**
- * Recovery-breadcrumb store (`credentialId → RecoveryMetadata`), the web
- * counterpart of mobile's iCloud-synced `PasskeyIdentityMapStore`. Browser
+ * Recovery-breadcrumb store (`credentialId → RecoveryMetadata`). Browser
  * storage is device-local, so a fresh browser legitimately has no record —
  * callers must handle map-less recovery (pubkey recovery + verify-before-
  * commit) rather than treat absence as an error. Entries are tagged with the

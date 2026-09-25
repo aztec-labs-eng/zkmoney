@@ -2,8 +2,8 @@
  * Offline paylink codegen: recompile the zkJWT circuit and the paylink contracts, rewriting the
  * marker-bounded `ZKJWT_VKEY_HASH` section in `@obsidion/core/constants` and printing the class
  * ids. No registry, wallet, PXE, or on-chain transactions — class ids are a pure function of the
- * Noir source. Run via `pnpm recompile:paylinks` (packages/backend); Check D in
- * check-paylink-freshness.ts guards the vkey hash in CI.
+ * Noir source. Run via `pnpm recompile:paylinks` (packages/backend); the canonical backend test
+ * runs Check D against the committed verification key and both core pins.
  */
 
 import {
@@ -115,8 +115,8 @@ function splitAroundMarkedSection(
  * per-deposit note binding the SDK sources from `ZKJWT_VKEY_HASH`), so this no
  * longer touches Noir source, and recompile ordering vs `paylink_email` no
  * longer matters for any class id. The constant and the committed vk are
- * written from the SAME bb output, so they can never disagree — Check D in
- * check-paylink-freshness.ts enforces exactly that pairing.
+ * written from the SAME bb output, so they can never disagree — the canonical Check D test
+ * enforces exactly that pairing.
  *
  * Idempotent at the file-diff level: when the recomputed hash equals the
  * current constant, the constant file is left untouched; the binary vk is
@@ -141,9 +141,9 @@ export async function refreshZkJwtVkeyHash(): Promise<ZkJwtVkeyHashRefreshResult
 
   // 1a. Sync the freshly-compiled zkJWT artifact into src/artifacts/target/zkJWT/.
   //     `nargo compile` only writes to circuits/zkJWT/target/, but every consumer
-  //     (mobile bb-rn, sdk, contracts service) loads from src/artifacts/target/.
+  //     (sdk, contracts service) loads from src/artifacts/target/.
   //     Without this copy the two diverge: paylink_email gets compiled against the
-  //     fresh VKEY_HASH while mobile generates proofs against the stale artifact,
+  //     fresh VKEY_HASH while clients generate proofs against the stale artifact,
   //     causing `Recursive Ultra Verifier: VK Hash Mismatch` at claim time.
   //     `bash scripts/build_contracts.sh` does an equivalent copy for paylinks
   //     ("Copying compiled outputs … to src/artifacts/target/paylink_*"); this

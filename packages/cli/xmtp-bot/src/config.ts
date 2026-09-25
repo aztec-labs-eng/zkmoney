@@ -59,7 +59,7 @@ function firstEnv(...keys: string[]): string | undefined {
 
 const DEFAULTS = {
   ensGatewayUrl: "",
-  // Empty string signals "auto-detect from Aztec node at runtime" — the mobile app
+  // Empty string signals "auto-detect from Aztec node at runtime" — the wallet
   // and ens-gateway key l2_bindings on the L1 rollup address (hex), so the CLI
   // must use the same value or resolvers return 404.
   rollupId: "",
@@ -192,16 +192,14 @@ export async function resolveConfig(overrides: ConfigOverrides = {}): Promise<Re
   return {
     ensGatewayUrl:
       overrides.ensGatewayUrl ??
-      firstEnv("ENS_GATEWAY_URL", "EXPO_PUBLIC_ENS_GATEWAY_URL", "VITE_ENS_GATEWAY_URL") ??
+      firstEnv("ENS_GATEWAY_URL", "VITE_ENS_GATEWAY_URL") ??
       DEFAULTS.ensGatewayUrl,
     snapshot: layer.snapshot,
     oxidePointer,
     l1RpcUrl: overrides.l1RpcUrl ?? firstEnv("L1_RPC_URL", "VITE_L1_RPC_URL") ?? layer.l1RpcUrl,
     l1ChainId: layer.l1ChainId,
     aztecNodeUrl:
-      overrides.aztecNodeUrl ??
-      firstEnv("AZTEC_NODE_URL", "EXPO_PUBLIC_AZTEC_NODE_URL", "VITE_AZTEC_NODE_URL") ??
-      layer.nodeUrl,
+      overrides.aztecNodeUrl ?? firstEnv("AZTEC_NODE_URL", "VITE_AZTEC_NODE_URL") ?? layer.nodeUrl,
     xmtpEnv: parsedEnv.data,
     rollupId: overrides.rollupId ?? process.env.ROLLUP_ID ?? DEFAULTS.rollupId,
     network: parsedNetwork.data,

@@ -113,7 +113,9 @@ describe("copy", () => {
     expect(MISMATCH_COPY["wrong-key"].retry).toBe(false)
     expect(MISMATCH_COPY["wrong-key"].message).toMatch(/wrong key/i)
     expect(MISMATCH_COPY["wrong-key"].message).toMatch(/Show passkeys/)
-    expect(MISMATCH_COPY["wrong-key"].message).toMatch(/phone or a security key/i)
+    // The phone route is the QR code; the card says so, since the prompt's own labels do not.
+    expect(MISMATCH_COPY["wrong-key"].message).toMatch(/phone \(scan the QR code with it\)/i)
+    expect(MISMATCH_COPY["wrong-key"].message).toMatch(/security key/i)
     expect(MISMATCH_COPY["not-reproduced"].retry).toBe(true)
   })
 

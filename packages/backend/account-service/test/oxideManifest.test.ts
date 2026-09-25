@@ -93,22 +93,3 @@ describe("loadOxideManifest — chainId", () => {
     ).rejects.toThrow(/chainId/)
   })
 })
-
-describe("loadOxideManifest — parity with front-core's loader", () => {
-  // Both implementations must produce the same tuple from the same document. They are duplicated
-  // deliberately (this service cannot take front-core's @aztec weight); this is the fence.
-  it.each([
-    ["testnet", Network.TESTNET, undefined],
-    ["mainnet", Network.MAINNET, MANIFEST_ENTRY.gitSha],
-  ])("agrees on %s", async (_label, network, expectedGitSha) => {
-    const { loadOxideManifestTuple } = await import(
-      "../../../front-core/src/oxide/loadOxideManifestTuple.js"
-    )
-    const opts = { ...base, network, expectedGitSha }
-
-    const mine = await loadOxideManifest({ ...opts, fetchImpl: jsonFetch(oxideManifest()) })
-    const theirs = await loadOxideManifestTuple({ ...opts, fetchImpl: jsonFetch(oxideManifest()) })
-
-    expect(mine.tuple).toEqual(theirs)
-  })
-})

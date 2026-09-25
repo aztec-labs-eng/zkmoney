@@ -36,6 +36,8 @@ const EXPECTED_ROUTES = [
   "/docs/glossary",
   "/docs/desktop",
   "/docs/how-it-works",
+  "/privacy-policy",
+  "/terms",
 ]
 
 const EXPECTED_NAV = [
@@ -52,6 +54,7 @@ const EXPECTED_NAV = [
     group: "Run zk.money locally",
     labels: ["Using the desktop app", "How the local app works"],
   },
+  { group: "Legal", labels: ["Privacy Policy", "Terms of Use"] },
 ]
 
 const DRAFT: FaqEntry = { id: "a", status: "draft", question: "Draft?", answer: "Hidden." }

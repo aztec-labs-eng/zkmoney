@@ -76,7 +76,7 @@ import { CLAIM_FPC_MAX_BATCH_DA_GAS, CLAIM_FPC_MAX_BATCH_L2_GAS } from "@obsidio
 const MAX_FEE_PER_DA_GAS = 10n ** 13n
 const MAX_FEE_PER_L2_GAS = 10n ** 13n
 /** Per-user sponsored-tx allowance per refill window on the open rail (its SubscriptionNote refills
- * to this cap). Matches the App-Attest FPC's MAX_DAILY_TX (libs/fpc). */
+ * to this cap). */
 const MAX_DAILY_TX = 100
 const REFILL_PERIOD_SECONDS = 86400n
 
@@ -120,12 +120,12 @@ export interface RailSpec {
  *
  * Everything the product sponsors after registration rides the open rail, which refills and is
  * gated on the L1 NamePortal's message — the portal reads the NameRegistry's `nameOf`, so the
- * message exists only for an account that actually holds a name (docs/fees/fpc.md §2.4).
+ * message exists only for an account that actually holds a name (docs/fees/fpc.md §1.4).
  *
  * The voucher rail has no gate anyone can pass: an open-rail subscriber hands one use to another
  * address with `gift_voucher`, and the single-use note lands here. It carries the open policy, so a
  * voucher is one of the gifter's own transactions handed over, and it never refills, which is what
- * keeps a gifted note from growing into an allowance (docs/fees/fpc.md §2.10).
+ * keeps a gifted note from growing into an allowance (docs/fees/fpc.md §1.10).
  */
 export const CLAIM_FPC_RAILS: RailSpec[] = [
   {
@@ -208,15 +208,15 @@ export interface ClaimFpcPerCallPolicyInputs {
     paylinkDirect: ContractArtifact
     paylinkEmail: ContractArtifact
     account: ContractArtifact
-    /** The vendored SIPABroadcaster — every `broadcast_sipa_*` tier is committed BY_ADDRESS. */
-    sipaBroadcaster: ContractArtifact
+    /** The vendored Broadcaster — every L1-operation tier the wallet sends is committed BY_ADDRESS. */
+    broadcaster: ContractArtifact
   }
   /**
-   * SIPA self-broadcast: the broadcaster the committed call targets. Every per-call deployment
-   * pins this — self-generated deposit addresses are part of the product surface.
+   * SIPA self-broadcast and withdrawal release: the broadcaster the committed calls target. Every
+   * per-call deployment pins this — self-generated deposit addresses are part of the product surface.
    */
   sipa: {
-    /** L2 SIPABroadcaster the committed broadcast call targets. */
+    /** L2 Broadcaster the committed broadcast calls target. */
     broadcaster: AztecAddress
   }
 }
@@ -258,8 +258,8 @@ async function selectorField(artifact: ContractArtifact, name: string): Promise<
  * The per-call sponsorable set: oxide-token spends the wallet needs to move value (including the
  * L2→L1 `withdraw` exit, authorized via the token's `#[authorize_once]` authwit), the direct and
  * email paylink create/claim/refund pairs plus both flavors’ `claim_to_l1`, the alpha
- * account's intent-authorization entrypoint, and every payload tier of the vendored
- * `broadcast_sipa_*`.
+ * account's intent-authorization entrypoint, the token's SIPA notify, and the L1-operation tiers
+ * the wallet broadcasts.
  *
  * Every `max_fee` is DERIVED: the gas — and every model-vs-measured cross-check behind it — comes
  * from the sdk's `deriveClaimFpcGasBudgets`, which clients under such a policy declare as their
@@ -277,9 +277,11 @@ export async function buildClaimFpcPerCallEntries(
 
   const {
     mAuth,
-    mSipa,
+    mSipaNotify,
     mL1Operation,
+    mL1Operation4k,
     mL1OperationPair,
+    mPublishDa,
     mTransfer,
     mWithdraw,
     mPaylinkDeposit,
@@ -306,10 +308,7 @@ export async function buildClaimFpcPerCallEntries(
       kind: KIND_BY_ADDRESS,
       target: tokenField,
       selector: await selectorField(artifacts.token, "publish_da"),
-      // Zero: publish_da only ever rides a batch beside the op whose DA it publishes (it cannot
-      // even simulate alone — the TEE metadata capsule is mandatory), and every op entry above
-      // already budgets its own publish_da leg. Padding a batch with publish_da adds nothing.
-      max_fee: 0n,
+      max_fee: pricedFee(mPublishDa),
     },
     {
       kind: KIND_BY_CLASS,
@@ -344,8 +343,8 @@ export async function buildClaimFpcPerCallEntries(
     },
     // Email flavor: deposit (direct-deposit budget — both flavors emit one PaylinkNote + the
     // funding transfer), the recipient-authorized claim, and the sender-authorized refund.
-    // The refund reuses the direct-claim budget (same escrow-note spend + payout, at most two
-    // timestamp checks and no registry view).
+    // The refund reuses the direct-claim budget (same escrow-note spend and payout, no registry
+    // view).
     {
       kind: KIND_BY_CLASS,
       target: paylinkEmailClassId,
@@ -374,20 +373,26 @@ export async function buildClaimFpcPerCallEntries(
     },
     {
       kind: KIND_BY_ADDRESS,
-      target: sipa.broadcaster.toField(),
-      selector: await selectorField(artifacts.sipaBroadcaster, "broadcast_sipa"),
-      max_fee: pricedFee(mSipa),
+      target: tokenField,
+      selector: await selectorField(artifacts.token, "notify_sipa_recipient"),
+      max_fee: pricedFee(mSipaNotify),
     },
     {
       kind: KIND_BY_ADDRESS,
       target: sipa.broadcaster.toField(),
-      selector: await selectorField(artifacts.sipaBroadcaster, "broadcast_l1_operation_2k"),
+      selector: await selectorField(artifacts.broadcaster, "broadcast_l1_operation_2k"),
       max_fee: pricedFee(mL1Operation),
     },
     {
       kind: KIND_BY_ADDRESS,
       target: sipa.broadcaster.toField(),
-      selector: await selectorField(artifacts.sipaBroadcaster, "broadcast_l1_operation_pair_2k"),
+      selector: await selectorField(artifacts.broadcaster, "broadcast_l1_operation_4k"),
+      max_fee: pricedFee(mL1Operation4k),
+    },
+    {
+      kind: KIND_BY_ADDRESS,
+      target: sipa.broadcaster.toField(),
+      selector: await selectorField(artifacts.broadcaster, "broadcast_l1_operation_pair_2k"),
       max_fee: pricedFee(mL1OperationPair),
     },
   ]
@@ -515,16 +520,15 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
 export function resolveClaimFpcPerCallPins(
   tuple: OxideEnvTuple,
 ): Pick<ClaimFpcPerCallPolicyInputs, "token" | "sipa"> {
-  if (!tuple.registry || !tuple.l2Token || !tuple.l2SipaBroadcaster || !tuple.pool) {
+  if (!tuple.registry || !tuple.l2Token || !tuple.l2Broadcaster) {
     throw new Error(
-      "oxide manifest lacks the per-call policy surface (registry / l2Token / " +
-        "l2SipaBroadcaster / pool) — a per-call ClaimFPC policy cannot pin its token and " +
-        "self-broadcast entries without it",
+      "oxide manifest lacks the per-call policy surface (registry / l2Token / l2Broadcaster) — " +
+        "a per-call ClaimFPC policy cannot pin its token and broadcast entries without it",
     )
   }
   return {
     token: AztecAddress.fromStringUnsafe(tuple.l2Token),
-    sipa: { broadcaster: AztecAddress.fromStringUnsafe(tuple.l2SipaBroadcaster) },
+    sipa: { broadcaster: AztecAddress.fromStringUnsafe(tuple.l2Broadcaster) },
   }
 }
 
@@ -588,7 +592,7 @@ async function kmsPublicKey(keyArn: string): Promise<Hex> {
   return `0x04${spki.subarray(spki.length - 64).toString("hex")}` as Hex
 }
 
-function readEnvValue(file: string, key: string): string | undefined {
+export function readEnvValue(file: string, key: string): string | undefined {
   try {
     const line = readFileSync(file, "utf8")
       .split("\n")

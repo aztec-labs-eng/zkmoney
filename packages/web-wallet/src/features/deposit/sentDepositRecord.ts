@@ -11,7 +11,7 @@ import type { SentDeposit } from "./DepositFromWalletModal"
 import type { DepositDisplayFacts } from "./loadDepositFacts"
 
 /**
- * Display-only stand-in for the record note discovery has not created yet. It carries the quoted
+ * Display-only stand-in for the record event discovery has not created yet. It carries the quoted
  * total and the portal's share of it, so `depositAmounts` reproduces what the user was charged.
  */
 export function pendingDepositRecord(

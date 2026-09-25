@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest"
 import { resolveProfileConfig } from "../src/profileBoot.js"
-import { configProfile, routedFetch } from "./fixtures/configProfile.js"
+import {
+  PAYLINK_DIRECT_CLASS_ID,
+  PAYLINK_EMAIL_CLASS_ID,
+  configProfile,
+  routedFetch,
+} from "./fixtures/configProfile.js"
 import { MANIFEST_ENTRY, oxideManifest } from "./fixtures/oxideManifest.js"
 
 const PROFILE_URL = "https://config.example/profiles/v5/current.json"
@@ -21,6 +26,10 @@ const registryAnswers =
     controller
 const noController = registryAnswers(undefined)
 const ONCHAIN_CONTROLLER = "0x5E10F73e7a4E7c319C5916249Fa0dD3152EE508B" as const
+const PINNED_DIRECT_CLASS_ID = `0x${"1".repeat(64)}`
+const PINNED_EMAIL_CLASS_ID = `0x${"2".repeat(64)}`
+const PINNED_PORTAL = "0x7777777777777777777777777777777777777777"
+const PINNED_L2_TOKEN = `0x${"3".repeat(64)}`
 
 describe("resolveProfileConfig", () => {
   it("takes registry and controller from the manifest and chain id from the profile", async () => {
@@ -125,17 +134,71 @@ describe("resolveProfileConfig", () => {
 
   it("pins a version through CONFIG_VERSION while current points elsewhere", async () => {
     const profile = configProfile()
+    const current = profile.versions["0.0.2"]
     profile.versions["0.0.1"] = {
-      ...profile.versions["0.0.2"],
+      ...current,
+      nodeUrl: "https://pinned-node.staging.example",
       l1RpcUrl: "https://pinned.staging.example/rpc",
-    } as (typeof profile.versions)["0.0.2"]
+      oxide: { ...current.oxide, portal: PINNED_PORTAL },
+      contracts: {
+        ...current.contracts,
+        paylinkDirect: { classId: PINNED_DIRECT_CLASS_ID },
+        paylinkEmail: { classId: PINNED_EMAIL_CLASS_ID },
+      },
+    } as typeof current
+    const manifest = oxideManifest()
+    manifest.deployments.push({
+      ...MANIFEST_ENTRY,
+      label: "v5-pinned",
+      portal: PINNED_PORTAL,
+      l2Token: PINNED_L2_TOKEN,
+    })
 
-    const fetchImpl = vi.fn(bothDocuments(profile))
+    const fetchImpl = vi.fn(bothDocuments(profile, manifest))
     const config = await resolveProfileConfig(env({ CONFIG_VERSION: "0.0.1" }), { fetchImpl })
 
     expect(fetchImpl.mock.calls[0][0]).toBe("https://config.example/profiles/v5/0.0.1.json")
     expect(config.provenance.versionId).toBe("0.0.1")
+    expect(config.nodeUrl).toBe("https://pinned-node.staging.example")
     expect(config.l1RpcUrl).toBe("https://pinned.staging.example/rpc")
+    // The token is the entry for the pinned version's portal, not current's.
+    expect(config.l2Token).toBe(PINNED_L2_TOKEN)
+    expect(config.paylinkDirectClassId).toBe(PINNED_DIRECT_CLASS_ID)
+    expect(config.paylinkEmailClassId).toBe(PINNED_EMAIL_CLASS_ID)
+  })
+
+  it("carries the current version's nodeUrl and its deployment's l2Token", async () => {
+    const config = await resolveProfileConfig(env(), {
+      fetchImpl: bothDocuments(),
+      readRegistrationController: noController,
+    })
+
+    expect(config.nodeUrl).toBe("https://node.staging.example")
+    expect(config.l2Token).toBe(MANIFEST_ENTRY.l2Token)
+  })
+
+  it("carries the resolved version's paylinkDirect and paylinkEmail class ids", async () => {
+    const config = await resolveProfileConfig(env(), {
+      fetchImpl: bothDocuments(),
+      readRegistrationController: noController,
+    })
+
+    expect(config.paylinkDirectClassId).toBe(PAYLINK_DIRECT_CLASS_ID)
+    expect(config.paylinkEmailClassId).toBe(PAYLINK_EMAIL_CLASS_ID)
+  })
+
+  it("boots without paylink class ids when the version states no paylink entries", async () => {
+    const profile = configProfile({
+      version: { contracts: { oidcKeyRegistry: { classId: `0x${"b".repeat(64)}` } } },
+    })
+
+    const config = await resolveProfileConfig(env(), {
+      fetchImpl: bothDocuments(profile),
+      readRegistrationController: noController,
+    })
+
+    expect(config.paylinkDirectClassId).toBeUndefined()
+    expect(config.paylinkEmailClassId).toBeUndefined()
   })
 })
 
@@ -193,12 +256,22 @@ describe("resolveProfileConfig — refusals", () => {
   it.each([
     ["registry", { nameRegistry: undefined }, /registry/],
     ["a zero registry", { nameRegistry: `0x${"0".repeat(40)}` }, /registry/],
+    ["l2Token", { l2Token: undefined }, /l2Token is missing or malformed/],
+    ["a malformed l2Token", { l2Token: "0x1234" }, /l2Token is missing or malformed/],
   ])("refuses a manifest missing %s, naming the field", async (_label, entry, pattern) => {
     await expect(
       resolveProfileConfig(env(), {
         fetchImpl: bothDocuments(configProfile(), oxideManifest({ entry })),
       }),
     ).rejects.toThrow(pattern)
+  })
+
+  it("refuses a profile version without a nodeUrl", async () => {
+    const profile = configProfile({ version: { nodeUrl: undefined } })
+
+    await expect(
+      resolveProfileConfig(env(), { fetchImpl: bothDocuments(profile) }),
+    ).rejects.toThrow(/nodeUrl/)
   })
 
   it("refuses when the profile and manifest disagree about the chain", async () => {

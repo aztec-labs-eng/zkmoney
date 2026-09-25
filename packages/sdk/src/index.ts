@@ -9,6 +9,11 @@ export * from "./oxide/withdrawFinalizationCall.js"
 export * from "./oxide/swapOnWithdrawSimulator.js"
 export * from "./oxide/swapOnWithdraw.js"
 export * from "./oxide/swapEscrowReader.js"
+export {
+  readPortalWithdrawalState,
+  type PortalWithdrawalState,
+  type PlainWithdrawalContext,
+} from "./oxide/plainWithdrawal.js"
 export * from "./email/index.js"
 export * from "./feePaymentMethod/index.js"
 export * from "./obsidion/index.js"

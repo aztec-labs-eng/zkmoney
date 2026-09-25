@@ -6,10 +6,11 @@ import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Contract, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
-import { BaseAccount, NO_FROM } from "@aztec/aztec.js/account"
+import { type Account, BaseAccount, NO_FROM } from "@aztec/aztec.js/account"
 import { ContractInitializationStatus } from "@aztec/aztec.js/wallet"
 import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
+import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import {
   ContractService,
   getSponsoredFPCInstance,
@@ -19,6 +20,10 @@ import {
   ObsidionAccount,
   EcdsaK256AlphaAuthProvider,
   Network,
+  ObsidionWallet,
+  sendEmptyTxs,
+  waitForSandboxL1ToL2Message,
+  type EmptyTxFeePaymentMethod,
 } from "../../src/index.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { assert } from "ts-essentials"
@@ -30,6 +35,7 @@ import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
 import { waitForTx } from "@aztec/aztec.js/node"
+import { sharedProgress, sharedStack } from "@obsidion/e2e-harness/suite-client"
 dotenv.config()
 
 // SDK unit tests use `test_token` as the asset rather than the production
@@ -41,7 +47,7 @@ dotenv.config()
 // `Transfer`-event surface over plain notes plus a minter-gated
 // `mint_to_private`. TEE-path suites exercise the real bridge token via
 // `oxideTokenSandbox.ts`.
-const getTokenArtifact = async () => {
+export const getTokenArtifact = async () => {
   const artifactJson = await import(
     "../../../contracts/src/artifacts/target/test_token/test_token-TestToken.json"
   )
@@ -64,8 +70,21 @@ export interface TestSetupResult {
 
 export const setupTest = async (): Promise<TestSetupResult> => {
   const node = createAztecNodeClient(SANDBOX_URL)
-  const wallet = await ObsidionWalletTest.create(node)
-  const accountsData = await getInitialTestAccountsData()
+  // One store per vitest worker: files that run side by side must not open the same PXE.
+  const rollup = (await node.getL1ContractAddresses()).rollupAddress
+  const wallet = await ObsidionWalletTest.create(node, {
+    dataDirectory: sharedStack()
+      ? process.env.E2E_PXE_DIRECTORY!
+      : `pxe-${rollup}-${process.env.VITEST_POOL_ID ?? "0"}`,
+  })
+  const accountsData = sharedStack()
+    ? Array.from({ length: 3 }, () => ({
+        secret: Fr.random(),
+        salt: Fr.random(),
+        signingKey: undefined,
+        type: "schnorr_initializerless" as const,
+      }))
+    : await getInitialTestAccountsData()
   const secretKeys: Fr[] = []
   const managers = await Promise.all(
     accountsData.map(async (accountData) => {
@@ -170,7 +189,7 @@ export const setupAdditionalPXE = async (
 }> => {
   // Create a new PXE with a unique data directory
   const wallet = await ObsidionWalletTest.create(node, {
-    dataDirectory: dataDirectory ?? `pxe-${Date.now()}`,
+    dataDirectory: dataDirectory ?? `pxe-${process.env.VITEST_POOL_ID ?? "0"}-${Date.now()}`,
     ...options,
   })
 
@@ -311,9 +330,8 @@ export async function mintTokensToPrivate(
  * Wait for a paylink deposit's tx to land on-chain after
  * `PaylinkService.createPaylinkContract` returns.
  *
- * createPaylinkContract submits via `wallet.sendTx({ wait: NO_WAIT })` (the
- * cancel-tx PR2 design — keeps the synth row in MINING + canShowCancel=true
- * during the mempool window so on-chain cancel can race). Tests that
+ * createPaylinkContract submits via `wallet.sendTx({ wait: NO_WAIT })`, so
+ * the synth row stays MINING until the lifecycle resolves it. Tests that
  * immediately call `claimPaylink` / `refundPaylink` need to wait for the
  * deposit to actually mine, otherwise `PaylinkService.consumeNote` calls
  * `node.getTxEffect(depositTxHash)` and gets undefined, throwing
@@ -339,4 +357,33 @@ export function calculateTotalGates(profileResult: any): number {
   }
 
   return totalGates
+}
+
+/** One more L2 block: the coordinator mines it on a shared stack; a private sandbox gets a filler tx. */
+export async function advanceChain(
+  wallet: ObsidionWallet,
+  account: Account,
+  feePaymentMethod?: EmptyTxFeePaymentMethod,
+): Promise<void> {
+  if (sharedStack()) await sharedProgress()
+  else await sendEmptyTxs(wallet, account, 1, feePaymentMethod)
+}
+
+/** Produces blocks the way the stack allows until an L1→L2 message is consumable. */
+export async function waitForBridgeMessage(
+  node: AztecNode,
+  wallet: ObsidionWallet,
+  account: Account,
+  messageHash: Fr,
+  { timeoutSeconds = 120 }: { timeoutSeconds?: number } = {},
+): Promise<void> {
+  if (!sharedStack()) {
+    await waitForSandboxL1ToL2Message(wallet, account, messageHash, { timeoutSeconds })
+    return
+  }
+  const deadline = Date.now() + timeoutSeconds * 1000
+  while (!(await isL1ToL2MessageReady(node as never, messageHash as never))) {
+    if (Date.now() > deadline) throw new Error("L1→L2 message did not become consumable")
+    await sharedProgress()
+  }
 }

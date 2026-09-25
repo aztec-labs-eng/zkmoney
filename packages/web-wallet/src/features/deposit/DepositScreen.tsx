@@ -9,6 +9,7 @@ import {
 import { GradientText, Icon, Spinner } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { runUserFlow, useUserFlowActive } from "../provingGate"
+import { runOperation } from "../operations/operations"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { useCopy } from "../../ui/hooks"
@@ -99,7 +100,7 @@ export function DepositScreen() {
   // A funding click made while disconnected, waiting on the wallet the picker is asking for.
   const [fundOnConnect, setFundOnConnect] = useState(false)
   // After the wallet broadcasts a deposit the detail sheet tracks it: a client-side `funding` view
-  // until note discovery creates the store record, then that record as it advances.
+  // until event discovery creates the store record, then that record as it advances.
   const [sent, setSent] = useState<SentDeposit>()
   const depositStore = useMemo(() => SIPADepositStore.get(webStorage), [])
   const { records } = useCachedRecords(depositStore)
@@ -117,7 +118,7 @@ export function DepositScreen() {
   const manifestToken = facts?.token
   const sentRecord = sent ? sentDepositRecord(sent, stored, l1ChainId, facts) : undefined
   const { copied, copy } = useCopy()
-  // Without the fee nothing may be funded: the wallet path would charge amount + 0 while the pool
+  // Without the fee nothing may be funded: the wallet path would charge amount + 0 while the sweep
   // still takes the real fee. Show/Copy/Deposit stay disabled until it loads.
   const quoteFailed = fee == null && factsFailed
   const quoteLoading = fee == null && !factsFailed
@@ -199,36 +200,39 @@ export function DepositScreen() {
     }
     // Wait out a live publish before showing. Funds at an unpublished SIPA are not lost, but the
     // relayer will not sweep until the broadcast lands — and a failed publish leaves the user
-    // looking at an address nobody is watching.
-    // A user flow: it waits out a refill proof already in flight instead of colliding with it, and
-    // keeps the refill from starting another until the address is shown.
-    return runUserFlow(() =>
-      gateway
-        .depositAddress(obsidionWallet, contractService, handle, { fresh: false, onStage })
-        .then(async (next) => {
-          fireEvent("address_resolve_succeeded", {
-            duration_ms: elapsed(),
-            cached: !sawResolving,
-            fresh: false,
+    // looking at an address nobody is watching. The gate covers the derive too, so a refill proof
+    // cannot start under it; only the proof runs as an operation.
+    return runUserFlow(async () => {
+      const next = await gateway.depositAddress(obsidionWallet, contractService, handle, {
+        fresh: false,
+        onStage,
+      })
+      fireEvent("address_resolve_succeeded", {
+        duration_ms: elapsed(),
+        cached: !sawResolving,
+        fresh: false,
+      })
+      const { publish } = next
+      if (publish) {
+        const publishLap = lapTimer()
+        const operationId = `deposit_${crypto.randomUUID()}`
+        try {
+          await runOperation({ operationId, flow: "deposit", summary: "Deposit address" }, () =>
+            publish({ operationId, saveHash: true }),
+          )
+          fireEvent("address_published", { duration_ms: publishLap() })
+        } catch (e) {
+          fireEvent("address_publish_failed", {
+            duration_ms: publishLap(),
+            code: failureCode(e),
           })
-          if (next.published) {
-            const publishLap = lapTimer()
-            try {
-              await next.published
-              fireEvent("address_published", { duration_ms: publishLap() })
-            } catch (e) {
-              fireEvent("address_publish_failed", {
-                duration_ms: publishLap(),
-                code: failureCode(e),
-              })
-              throw e
-            }
-          }
-          setDeposit(next)
-          fireEvent("deposit_address_shown", { pooled: false })
-          return true
-        }),
-    )
+          throw e
+        }
+      }
+      setDeposit({ address: next.address, name: next.name })
+      fireEvent("deposit_address_shown", { pooled: false })
+      return true
+    })
       .catch((e) => {
         fireEvent("address_resolve_failed", { duration_ms: elapsed(), code: failureCode(e) })
         showReportableError(e, "deposit:resolve", { message: friendlyError(e) })

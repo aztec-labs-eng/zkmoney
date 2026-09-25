@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import iconUserSearch from "../assets/icon-user-search.svg"
 import { Backdrop, GradientButton, LandingHeader } from "../components/Chrome"
+import { PRIVACY_POLICY_URL, TERMS_URL } from "../links"
 import { CoinRing } from "../components/CoinRing"
 import { pingOncePerVisit } from "../lib/metrics"
 import { trafficSource } from "../lib/trafficSource"
@@ -57,8 +58,12 @@ export function SignIn({ claimTag }: { claimTag?: string }) {
           </section>
         </div>
         <p className="lcw-landing__terms">
-          <a href="/terms">TERMS AND CONDITIONS</a>
-          <a href="/privacy">PRIVACY POLICY</a>
+          <a href={TERMS_URL} target="_blank" rel="noreferrer">
+            TERMS AND CONDITIONS
+          </a>
+          <a href={PRIVACY_POLICY_URL} target="_blank" rel="noreferrer">
+            PRIVACY POLICY
+          </a>
         </p>
       </main>
       {picking && <Register onClose={() => setPicking(false)} onSignIn={openWalletEnter} />}

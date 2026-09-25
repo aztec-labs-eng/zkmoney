@@ -32,6 +32,12 @@ import {
 import { FPCDeployer } from "../../src/fpc/FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "../../src/fpc/FeeJuiceBridgeHandler.js"
 
+/**
+ * The L1 key these suites bridge and mint with. Not anvil #0: the sandbox sequencer publishes from
+ * it, and the sdk FPC files run beside these suites.
+ */
+export const FPC_TEST_L1_ACCOUNT_INDEX = 3
+
 export interface FeesTestHarnessOptions {
   sponsoredFpcAddress?: string
 }
@@ -142,7 +148,7 @@ export async function setupFeesTestHarnessWithBridge(
   const l1ChainId = L1_CHAIN_ID.LOCAL
   const l1Client = FeeJuiceBridgeHandler.createL1ClientFromMnemonic(
     ANVIL_TEST_MNEMONIC,
-    0,
+    FPC_TEST_L1_ACCOUNT_INDEX,
     l1RpcUrl,
     l1ChainId,
   )
@@ -161,27 +167,6 @@ export async function setupFeesTestHarnessWithBridge(
     bridgeHandler,
     feeJuiceContract,
   }
-}
-
-/**
- * Returns the current UTC date as a packed YYYYMMDD integer (e.g., 20260318).
- */
-export function getUtcDateInt(): number {
-  const now = new Date()
-  return now.getUTCFullYear() * 10000 + (now.getUTCMonth() + 1) * 100 + now.getUTCDate()
-}
-
-/**
- * Returns the packed YYYYMMDD date derived from the latest L2 block timestamp.
- * This aligns with the contract's `assert_fresh_app_attest_approval`, which reads
- * the anchor block header timestamp (sourced from Anvil/L1).
- */
-export async function getChainDateInt(node: AztecNode): Promise<number> {
-  const header = (await node.getBlockData("latest"))?.header
-  if (!header) throw new Error("No L2 block found — is the sandbox running?")
-  const ts = Number(header.globalVariables.timestamp)
-  const d = new Date(ts * 1000)
-  return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate()
 }
 
 export async function profileInteraction(

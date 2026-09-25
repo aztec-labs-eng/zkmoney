@@ -19,7 +19,6 @@ import { getActiveNetworkId } from "../../activeNetworkId"
 import type { TransactionStorage } from "../../storages/TransactionStorage"
 import type { WithdrawalStorage } from "../bridge/WithdrawalStorage"
 import type { SIPADepositStore } from "../deposits/SIPADepositStore"
-import type { TxRaceStorage } from "../transactions/TxRaceStorage"
 import type { Transaction } from "src/types"
 import { makeLimiter } from "src/utils/makeLimiter"
 import { TxExecutionResult, TxStatus } from "@aztec/stdlib/tx"
@@ -42,7 +41,6 @@ export type ReorgTransactionStore = Pick<
 >
 export type ReorgWithdrawalStore = Pick<WithdrawalStorage, "load" | "list" | "demote">
 export type ReorgSipaStore = Pick<SIPADepositStore, "load" | "list" | "demote">
-export type ReorgRaceStore = Pick<TxRaceStorage, "load" | "list" | "reopen">
 
 export interface ReorgMonitorDeps {
   node: ReorgNodeLike
@@ -50,7 +48,6 @@ export interface ReorgMonitorDeps {
   transactionStorage?: ReorgTransactionStore
   withdrawalStorage?: ReorgWithdrawalStore
   sipaDepositStore?: ReorgSipaStore
-  raceStorage?: ReorgRaceStore
   /** Cold-start re-arm of the withdrawal phase watcher. Runs on side-effect passes only. */
   rerunWithdrawalFinalization?: () => Promise<void>
   /** Invoked once after all record writes, on side-effect passes only. */
@@ -218,8 +215,8 @@ export class ReorgMonitor {
     }
 
     // --- TransactionStorage rows: every txHash-bearing row across all kinds, including
-    // failed rows for the re-inclusion corrective path. Race outcomes (CANCELLED)
-    // are owned by the race-record walk below.
+    // failed rows for the re-inclusion corrective path. CANCELLED rows were aborted before
+    // submit and carry no receipt to reconcile.
     const txStore = this.deps.transactionStorage
     if (txStore) {
       const rows = (await txStore.getTransactions()).filter(
@@ -293,30 +290,6 @@ export class ReorgMonitor {
           await sipaStore.demote(row.sipaAddress, "pendingClaim")
           summary.demoted++
           this.emit({ type: "demoted", txHash: row.claimTxHash as string })
-        })
-      }
-    }
-
-    // Race records: a reorged mined-as-* resolution reopens; the lifecycle loop re-resolves by
-    // the receipt-by-txHash rule.
-    const raceStore = this.deps.raceStorage
-    if (raceStore) {
-      await raceStore.load()
-      const rows = raceStore
-        .list()
-        .filter(
-          (r) =>
-            (r.terminalState === "mined-as-original" ||
-              r.terminalState === "mined-as-replacement") &&
-            isActiveNetwork(r.networkId),
-        )
-      for (const row of rows) {
-        const minedHash =
-          row.terminalState === "mined-as-original" ? row.originalTxHash : row.replacementTxHash
-        if (!minedHash) continue
-        checkRegression(minedHash, async () => {
-          await raceStore.reopen(row.originalTxHash)
-          summary.demoted++
         })
       }
     }

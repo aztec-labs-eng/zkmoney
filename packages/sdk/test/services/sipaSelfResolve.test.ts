@@ -23,7 +23,7 @@ it("predicts a legacy SIPA with the recovery key the recipient can derive", asyn
     nonce: 4,
     publicClient: { readContract } as unknown as PublicClient,
     sipaFactory: `0x${"44".repeat(20)}`,
-    depositPool: `0x${"55".repeat(20)}`,
+    portal: `0x${"55".repeat(20)}`,
     rollupVersion: 7n,
   })
   expect(result.sipaAddress).toBe(predicted)
@@ -37,4 +37,8 @@ it("predicts a legacy SIPA with the recovery key the recipient can derive", asyn
   )![0] as any
   expect(call.args[2]).toBe(account.address.toLowerCase())
   expect(call.abi[1].inputs[2].type).toBe("address")
+  const implementationRead = readContract.mock.calls.find(
+    ([request]) => request.functionName === "implementationFor",
+  )![0] as any
+  expect(implementationRead.args[0]).toBe(`0x${"55".repeat(20)}`)
 })

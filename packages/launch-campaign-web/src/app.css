@@ -1125,7 +1125,7 @@ button {
   margin-top: 12px;
 }
 
-.lcw-verified__ctas > * {
+.lcw-verified__ctas > button {
   flex: 1;
   min-width: 0;
   height: 56px;

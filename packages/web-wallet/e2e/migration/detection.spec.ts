@@ -4,7 +4,7 @@ import { mkdirSync, openSync, readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, test } from "@playwright/test"
-import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { createPublicClient, encodeFunctionData, http, parseAbiItem } from "viem"
 import {
   addVirtualAuthenticator,
@@ -17,6 +17,7 @@ import { CHAIN_READ_POLL, pacedMiner } from "../support/chain"
 import { fundSipaAddress, fundWalletBalance } from "../support/l1"
 import { onboard } from "../support/onboarding"
 import {
+  dismissWithdrawDisclaimer,
   navigateTo,
   pollBalance,
   waitForDepositAddress,
@@ -25,13 +26,13 @@ import {
 
 // Same-rollup portal migration, end to end in the browser against REAL rolls of the sandbox
 // deployment (`oxide:sandbox:roll-portal`): onboard + fund on deployment A, leave value in every
-// shape the residual probe looks for, roll A → B → C, then drive the "Migration detected" modal's
-// Migrate and watch the balance land on C — funds stranded two deployments back, not one.
+// shape the residual probe looks for, roll A → B → C, then drive the migration modal's Move funds
+// and watch the balance land on C — funds stranded two deployments back, not one.
 //
 // Residuals left on A before the roll:
 //   - a private balance (the stored-unclaimed-deposit rail + one $5 link create to redeem it);
 //   - a SIPA published and funded on L1 with no wallet deposit record — the relayer sweeps it
-//     into A, but the app reboots into B seconds later and never claims it, so broadcaster-note +
+//     into A, but the app reboots into B seconds later and never claims it, so SIPA-event +
 //     L1 discovery must keep surfacing it as swept-unclaimed (or in transit) after the roll;
 //   - a withdrawal burned on A and not yet finalized — migration must leave it alone; portal A's
 //     relayer still releases it to the EOA afterwards.
@@ -62,7 +63,7 @@ const WITHDRAWALS_KEY = "@obsidion/withdrawals/records"
 // Actions default to no timeout; a missing control must fail, not hang the 1h flow.
 test.use({ actionTimeout: 120_000 })
 
-test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the balance to C", async ({
+test("portal roll A → B → C: residuals on A pop the modal, Move funds moves the balance to C", async ({
   context,
   page,
 }) => {
@@ -92,13 +93,13 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     await page.getByLabel("Amount", { exact: true }).fill("5")
     await page.getByRole("button", { name: "Next" }).click()
     await page.getByRole("button", { name: "Confirm" }).click()
-    await expect(page.getByText("Charged amount")).toBeVisible()
+    await expect(page.getByText("Recipient", { exact: true })).toBeVisible()
     // The CTA reads "Connecting…" until the background TEE signer connect lands; bound that wait.
     await expect(page.getByRole("button", { name: "Create paylink" })).toBeEnabled({
       timeout: 180_000,
     })
     await page.getByRole("button", { name: "Create paylink" }).click()
-    await raceErrorModal(page, "Additional information", 600_000)
+    await raceErrorModal(page, "Date created", 600_000)
 
     // The share screen hands off before the create mines, and the redeemed deposit can already
     // satisfy the balance check below. Wait for the create's receipt-backed success so the
@@ -127,7 +128,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
 
     // Publish a genuine SIPA on A, then fund it directly on L1. The wallet's own deposit record
     // is dropped afterwards: the historic probe must rediscover the identity from the retired
-    // broadcaster note alone.
+    // `SIPA` event alone.
     await waitForDepositPool(page)
     await navigateTo(page, "Deposit")
     const addrButton = await waitForDepositAddress(page)
@@ -136,6 +137,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
 
     // Burn a withdrawal on A right before the roll. $95 − $10 leaves $85 on A to migrate.
     await navigateTo(page, "Withdraw")
+    await dismissWithdrawDisclaimer(page)
     await page.getByPlaceholder("e.g. Rainbow").fill("E2E wallet")
     await page.getByPlaceholder("Enter or paste address").fill(WITHDRAW_EOA)
     // Continue stays disabled until the recipient both parses and clears screening.
@@ -143,7 +145,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     await expect(proceed).toBeEnabled({ timeout: 60_000 })
     await proceed.click()
     await page.getByPlaceholder(/^Minimum/).fill(WITHDRAW_AMOUNT)
-    await page.getByRole("button", { name: "Withdraw money" }).click()
+    await page.getByRole("button", { name: "Withdraw funds" }).click()
     // The CTA reads "Connecting…" until the TEE signer connect lands; bound that wait.
     await expect(page.getByRole("button", { name: "Confirm withdrawal" })).toBeEnabled({
       timeout: 180_000,
@@ -184,11 +186,11 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
       // nothing to kill
     }
     // Fund the A SIPA only now: with no relayer alive to sweep it before the roll, the live wallet
-    // cannot claim it on A, and the historic relayer defers it (pool A is out of the shared
-    // resolver's scope once it points at the rolled pool). It stays an in-transit residual.
+    // cannot claim it on A, and the historic relayer defers it (portal A is out of the shared
+    // resolver's scope once it points at the rolled portal). It stays an in-transit residual.
     // Above the deposit-fee floor, in token units, as a real deposit would be.
     await fundSipaAddress(sipa, 300_000_000_000n * 10n ** 18n)
-    // Drop the wallet's own record so the probe's rediscovery runs from the broadcaster note + L1
+    // Drop the wallet's own record so the probe's rediscovery runs from the `SIPA` event + L1
     // alone.
     await page.evaluate(() => {
       const id = localStorage.getItem("webwallet.storageId")
@@ -217,56 +219,72 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     const modal = page.getByTestId("migration-detected-modal")
     await unlockIfLocked(page, modal, 240_000)
     await expect(modal).toBeVisible({ timeout: 240_000 })
-    await expect(modal.getByText("Migration detected")).toBeVisible()
-    const shortPortalA = `${portalA.slice(0, 6)}…${portalA.slice(-4)}`
-    await expect(modal.getByText(shortPortalA, { exact: false })).toBeVisible()
-    await expect(modal.getByText(/· balance/)).toBeVisible()
+    await expect(modal.getByText("Move your funds", { exact: true })).toBeVisible()
+    await expect(modal.getByText(/sits on a retired version of the network/)).toBeVisible()
     await expect(modal.getByText(/unclaimed deposit|deposit\(s\) in transit/)).toBeVisible()
+    // The prompt prices the move off both deployments; the sweep below must bring at least that.
+    await expect(modal).toContainText(/You'll receive\s*~\$\d/, { timeout: 60_000 })
+    const quoted = Number(
+      (await modal.textContent())!.match(/You'll receive\s*~\$([\d,.]+)/)![1]!.replace(/,/g, ""),
+    )
 
-    // ---- Migrate: burn on A to a self-resolved B SIPA, relayers finalize + sweep, claim on B. ----
+    // ---- Move funds: publish a self-resolved C SIPA, then burn on A to it. The burn waits for the
+    // publish to be included, and the modal hands off at the passkey; the withdrawal row follows
+    // the exit, and the deposit rail sweeps and claims the arrival. Every step needs blocks, and
+    // nothing mines on its own under --no-ticker. ----
     const l1 = createPublicClient({ transport: http(L1_RPC_URL) })
     const migrateFromBlock = await l1.getBlockNumber()
-    await modal.getByRole("button", { name: "Migrate" }).click()
-    await expect(modal.getByRole("button", { name: "Migrating…" })).toBeVisible()
-    // Finalization needs the burn proven and the claim needs the sweep's L1→L2 credit ripened;
-    // both need blocks, and nothing mines on its own under --no-ticker. Success: the balance
-    // residual is gone, so the action disappears while the modal stays for the still-unclaimed
-    // SIPA on A.
     const mine = pacedMiner()
+    await modal.getByRole("button", { name: "Move funds" }).click()
+    await expect(modal.getByText("Publishing your new address")).toBeVisible({ timeout: 240_000 })
     await expect
       .poll(
         async () => {
           await mine()
-          if (await modal.getByText(/^failed/).isVisible()) {
-            return `migration failed: ${await modal.innerText()}`
-          }
-          return (await modal.getByRole("button", { name: /Migrat/ }).count()) === 0
-            ? "done"
-            : "migrating"
+          return modal.isHidden()
+        },
+        { ...CHAIN_READ_POLL, timeout: 600_000 },
+      )
+      .toBe(true)
+    const sweepEvent = parseAbiItem("event Sweep(uint256 index, uint256 amount)")
+    await expect
+      .poll(
+        async () => {
+          await mine()
+          return (await l1.getLogs({ event: sweepEvent, fromBlock: migrateFromBlock })).length
         },
         { ...CHAIN_READ_POLL, timeout: MIGRATE_TIMEOUT },
       )
-      .toBe("done")
-    await expect(modal.getByText(/· balance/)).toHaveCount(0)
-    await modal.getByRole("button", { name: "Close" }).click()
+      .toBeGreaterThan(0)
 
-    // Value continuity: the one Sweep since Migrate is the migration SIPA entering portal C; what
-    // it forwarded is what the wallet shows. $85 gross less A's processor tip and C's deposit fee
-    // is the floor (a funded subsidy manager can credit some back).
-    const sweeps = await l1.getLogs({
-      event: parseAbiItem("event Sweep(uint256 index, uint256 amount)"),
-      fromBlock: migrateFromBlock,
-    })
+    // Value continuity: the one Sweep since Move funds is the migration SIPA entering portal C; what
+    // it credited is what the wallet shows. $85 gross less A's relayer tip and funding cut, then
+    // C's deposit fee and funding cut, is the floor (a funded subsidy manager can credit some
+    // back), and it is what the prompt quoted.
+    const sweeps = await l1.getLogs({ event: sweepEvent, fromBlock: migrateFromBlock })
     expect(sweeps).toHaveLength(1)
     const forwarded = sweeps[0]!.args.amount!
-    const depositFee = await readDepositFee(
-      page,
-      manifestC.deployments.at(-1).depositSIPAImplementation as string,
+    const [depositFee, cutA, cutC] = await Promise.all([
+      readDepositFee(page, manifestC.deployments.at(-1).depositSIPAImplementation as string),
+      readFpcFundingCut(page, portalA),
+      readFpcFundingCut(page, portalC),
+    ])
+    expect(forwarded).toBeGreaterThanOrEqual(
+      85n * 10n ** 18n - WITHDRAW_RELAYER_TIP - cutA - depositFee - cutC,
     )
-    expect(forwarded).toBeGreaterThanOrEqual(85n * 10n ** 18n - WITHDRAW_PROCESSOR_TIP - depositFee)
-    // The reload restored the Withdraw route the pre-roll burn left the app on.
+    expect(Number(forwarded / 10n ** 16n) / 100).toBeGreaterThanOrEqual(quoted - 0.01)
+    // The reload restored the Withdraw route the pre-roll burn left the app on. The deposit rail
+    // claims the arrival once its L1→L2 message ripens, which also needs blocks.
     await navigateTo(page, "Home")
-    await expect(page.getByText(usd(forwarded), { exact: true })).toBeVisible({ timeout: 240_000 })
+    await expect
+      .poll(
+        async () => {
+          await mine()
+          return page.getByText(usd(forwarded), { exact: true }).isVisible()
+        },
+        { ...CHAIN_READ_POLL, timeout: MIGRATE_TIMEOUT },
+      )
+      .toBe(true)
 
     // The pre-roll withdrawal was never touched: portal A's relayer released it to the EOA.
     await expect
@@ -277,19 +295,22 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
       .toBeGreaterThan(0n)
 
     // ...and the wallet observes it: the record is stamped with portal A, so the tracker polls
-    // A's `$isWithdrawalSpent` even though the live deployment is now B.
-    await page.getByRole("button", { name: "Open withdrawal details" }).first().click()
+    // A's `$isWithdrawalSpent` even though the live deployment is now C. Picked by its recipient:
+    // the migration's exit row shares the label until its release.
+    await page
+      .getByRole("button", { name: "Open withdrawal details" })
+      .filter({ hasText: "E2E wallet" })
+      .click()
     await expect(page.getByText("Paid", { exact: true })).toBeVisible({ timeout: 600_000 })
     await page.getByRole("button", { name: "Close" }).click()
 
-    // The unclaimed SIPA on A keeps the reminder loud: a fresh boot re-detects, without a
-    // Migrate action now that the balance is gone.
+    // The unclaimed SIPA on A is still detected on a fresh boot, but with nothing to move it is a
+    // notification, not a modal.
     await page.reload()
-    await unlockIfLocked(page, page.getByTestId("migration-detected-modal"), 240_000)
-    await expect(page.getByTestId("migration-detected-modal")).toBeVisible({ timeout: 240_000 })
-    await expect(
-      page.getByTestId("migration-detected-modal").getByRole("button", { name: "Migrate" }),
-    ).toHaveCount(0)
+    await unlockIfLocked(page, page.getByRole("button", { name: "Notifications" }), 240_000)
+    await page.getByRole("button", { name: "Notifications" }).click()
+    await expect(page.getByText("Funds on an old version")).toBeVisible({ timeout: 240_000 })
+    await expect(page.getByTestId("migration-detected-modal")).toHaveCount(0)
   } finally {
     for (const relayer of relayers) {
       if (relayer.pid) {
@@ -380,6 +401,26 @@ function readDepositFee(page: import("@playwright/test").Page, implementation: s
         },
       ],
       functionName: "depositFee",
+    }),
+  )
+}
+
+/** The portal's `FPC_FUNDING_CUT`, which it skims from every release and every deposit. */
+function readFpcFundingCut(page: import("@playwright/test").Page, portal: string) {
+  return ethCall(
+    page,
+    portal,
+    encodeFunctionData({
+      abi: [
+        {
+          type: "function",
+          name: "FPC_FUNDING_CUT",
+          stateMutability: "view",
+          inputs: [],
+          outputs: [{ type: "uint256" }],
+        },
+      ],
+      functionName: "FPC_FUNDING_CUT",
     }),
   )
 }

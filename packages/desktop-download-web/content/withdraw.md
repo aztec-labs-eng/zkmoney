@@ -19,11 +19,9 @@ taking longer than that.
 
 ## What it costs
 
-Two amounts come out of what you withdraw, and the address you entered receives what is left.
-
-- **A tip of 0.10 DAI** pays whoever sends the last Ethereum transaction. Anybody may do that job,
-  and nobody must.
-- **About 0.25 DAI** goes to the contract that pays your network fees.
+A withdrawal costs $0.20, and the address you entered receives the rest — $0.10 for the Ethereum
+transaction that releases your funds on the portal side, and $0.10 to top up the fee-paying
+contract.
 
 ## What to watch for
 

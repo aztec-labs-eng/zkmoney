@@ -48,7 +48,7 @@ describe("the prerendered shell", () => {
   const html = renderShell(TEMPLATE, {
     title: "Trust model — zk.money",
     description: 'A "quoted" & <angled> summary',
-    canonical: "https://download.zk.money/docs/trust",
+    canonical: "https://docs.zk.money/docs/trust",
     body: "<h1>Trust model</h1>",
   })
 
@@ -67,7 +67,7 @@ describe("the prerendered shell", () => {
   })
 
   it("adds a canonical link, and noindex only when asked", () => {
-    expect(html).toContain('<link rel="canonical" href="https://download.zk.money/docs/trust" />')
+    expect(html).toContain('<link rel="canonical" href="https://docs.zk.money/docs/trust" />')
     expect(html).not.toContain("noindex")
     const missing = renderShell(TEMPLATE, { title: "t", description: "d", body: "", noindex: true })
     expect(missing).toContain('<meta name="robots" content="noindex" />')

@@ -1,8 +1,8 @@
+import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test, type Page } from "@playwright/test"
 import { mineBlocks, warpChainBy } from "../support/chain"
 import {
   addVirtualAuthenticator,
-  unlockIfLocked,
   FLOW_TIMEOUT,
   forwardBrowserProblems,
   raceErrorModal,
@@ -17,18 +17,16 @@ import { hasCachedNameClaim, onboard } from "../support/onboarding"
 // deposit on a counterfactual escrow, single sim, in-browser proof) and CANCELS it inside its
 // grace window (sponsored, sender-authorized refund) → creates a second direct link, which the
 // creator and a separately onboarded recipient both open into Home's claim modal; the recipient
-// waits out the grace and claims (sponsored claim(recipient), recipient-authorized) → creates an
-// EMAIL-locked link on the same rail (escrow bound to the recipient email's hash; the modal offers
-// the Google claim, which the e2e build cannot run) → waits out the e2e-shortened email claim
-// window and RECLAIMS the escrow from its detail sheet (sponsored, sender-authorized refund).
+// waits out the grace and claims (sponsored claim(recipient), recipient-authorized). The link
+// options offer no email lock: the e2e build leaves VITE_EMAIL_LOCKED_LINKS unset.
 // Requires the mock enclave
 // registered (--with-enclave). Reaching "Claimed" proves both sponsored TEE txs mined and the
 // escrow paid.
-// Mirror VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS / VITE_E2E_PAYLINK_GRACE_SECONDS in
-// playwright.config.ts — the windows the e2e build bakes in so the creator's grace cancel and
-// post-expiry reclaim are both reachable inside a test.
-const EMAIL_CLAIM_WINDOW_SECONDS = 1200
+// Mirror VITE_E2E_PAYLINK_GRACE_SECONDS in @obsidion/e2e-harness/build-env — the grace the e2e
+// build bakes in so the creator's cancel is reachable inside a test.
 const GRACE_SECONDS = 600
+// The wallet holds Accept back this long past the grace so a PXE trailing the tip cannot prove early.
+const CLAIM_MARGIN_SECONDS = 30
 // The browser PXE reads a note only once the chain tip is this many blocks past the block that
 // carries it; under --no-ticker nothing else mines, so the spec drives the tip itself.
 const PXE_NOTE_LAG_BLOCKS = 2
@@ -37,7 +35,7 @@ const FUND_AMOUNT = 100n * 10n ** 18n
 test("paylink: sponsored create → sponsored claim", async ({ browser, context, page }) => {
   // Two onboardings (creator + recipient), each a full registration round trip.
   test.setTimeout(2 * FLOW_TIMEOUT)
-  const handle = `pl${Date.now().toString(36)}`
+  const handle = suiteHandle("pl")
   forwardBrowserProblems(page, "creator")
   await addVirtualAuthenticator(context, page)
   await context.grantPermissions(["clipboard-read", "clipboard-write"])
@@ -62,7 +60,7 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   await page.getByLabel("Amount", { exact: true }).fill("5")
   await page.getByRole("button", { name: "Next" }).click()
   await page.getByRole("button", { name: "Confirm" }).click()
-  await expect(page.getByText("Charged amount")).toBeVisible()
+  await expect(page.getByText("Recipient", { exact: true })).toBeVisible()
   // The CTA reads "Connecting…" until the background TEE signer connect lands.
   // Assert it flips within a bounded window — a bricked connect should fail
   // here in minutes, not eat the whole test timeout on the click below.
@@ -72,7 +70,7 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   await page.getByTestId("paylink-create").click()
   // The link's own detail sheet opens over Activity as soon as the passkey ceremony ends; the
   // deposit proves behind it and lands as a notification.
-  await raceErrorModal(page, "Additional information")
+  await raceErrorModal(page, "Date created")
   await raceErrorModal(page, "Paylink created")
   // `sponsor` reverts without a subscription note, so the sponsored create + claim landing is what
   // proves the subscribe. The NameClaim artifacts are deliberately KEPT: subscription nullifiers are
@@ -85,8 +83,14 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   await mineBlocks(PXE_NOTE_LAG_BLOCKS)
   await page.getByRole("button", { name: "Cancel paylink" }).click({ timeout: 120_000 })
   await page.getByRole("button", { name: "Cancel link" }).click()
-  await raceErrorModal(page, "Link cancelled")
-  await page.getByRole("button", { name: "Done" }).click()
+  // The modal hands the refund to the bell as the passkey ceremony ends; the refund's outcome is
+  // the "Paylink recovered" entry there.
+  await expect(page.getByRole("dialog", { name: "Recover payment" })).toBeHidden({
+    timeout: 300_000,
+  })
+  await page.getByRole("button", { name: "Notifications" }).click()
+  await raceErrorModal(page, "Paylink recovered")
+  await page.getByRole("button", { name: "Notifications" }).click()
   await goHome(page)
 
   // ── A second direct link, this time claimed by someone else. /link hands every signed-in
@@ -98,7 +102,7 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   await page.getByRole("button", { name: "Confirm" }).click()
   await expect(page.getByTestId("paylink-create")).toBeEnabled({ timeout: 180_000 })
   await page.getByTestId("paylink-create").click()
-  await raceErrorModal(page, "Additional information")
+  await raceErrorModal(page, "Date created")
   await raceErrorModal(page, "Paylink created")
   const linkUrl = await copyLink(page)
   // The recipient has no local row, so its view reads `from_claimable` off the escrow note.
@@ -110,7 +114,7 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   const creatorModal = claimModal(page)
   await expect(creatorModal.getByText("$5", { exact: true })).toBeVisible({ timeout: 30_000 })
   await expect(creatorModal.getByText("Unclaimed")).toBeVisible({ timeout: 60_000 })
-  await expect(creatorModal.getByText("Claim available in")).toBeVisible({ timeout: 60_000 })
+  await expect(creatorModal.getByText("Ready to claim in")).toBeVisible({ timeout: 60_000 })
   await expect(creatorModal.getByRole("button", { name: "Accept" })).toHaveCount(0)
   await creatorModal.getByRole("button", { name: "Close" }).last().click()
   await expect(creatorModal).toHaveCount(0)
@@ -120,65 +124,25 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   await openLink(recipient, linkUrl)
   const recipientModal = claimModal(recipient)
   await expect(recipientModal.getByText("$5", { exact: true })).toBeVisible({ timeout: 30_000 })
-  await expect(recipientModal.getByText("Claim available in")).toBeVisible({ timeout: 180_000 })
+  await expect(recipientModal.getByText("Ready to claim in")).toBeVisible({ timeout: 180_000 })
   await expect(recipientModal.getByRole("button", { name: "Accept" })).toHaveCount(0)
 
   // Warp the chain past the grace window; the 1s chain-time poll flips the modal without a reload.
-  await warpChainBy(GRACE_SECONDS + 5)
+  await warpChainBy(GRACE_SECONDS + CLAIM_MARGIN_SECONDS + 5)
   // Claim: sponsored, payout to the recipient's account. The sheet hands off to the notifications
   // panel at the passkey ceremony, so success is the row settling there.
   await recipientModal.getByRole("button", { name: "Accept" }).click({ timeout: 60_000 })
   await raceErrorModal(recipient, "Received")
   await recipientContext.close()
 
-  // ── Email-locked create on the same sponsored rail. The escrow binds the
-  // recipient email's hash + the zkJWT vkey + the OidcKeyRegistry.
+  // ── The link options offer no email lock.
   await goHome(page)
   await page.getByRole("button", { name: "Create payment link" }).click()
   await page.getByLabel("Amount", { exact: true }).fill("3")
   await page.getByRole("button", { name: "Next" }).click()
-  await page.getByRole("switch").click()
-  await page.getByPlaceholder("recipient@example.com").fill("friend@example.com")
-  await page.getByRole("button", { name: "Confirm" }).click()
-  await expect(page.getByText("Validation")).toBeVisible()
-  await expect(page.getByText("friend@example.com")).toBeVisible()
-  await expect(page.getByTestId("paylink-create")).toBeEnabled({
-    timeout: 180_000,
-  })
-  await page.getByTestId("paylink-create").click()
-  await raceErrorModal(page, "Additional information")
-  await raceErrorModal(page, "Paylink created")
-
-  const emailLinkUrl = await copyLink(page)
-  await mineBlocks(PXE_NOTE_LAG_BLOCKS)
-
-  // View: the creator lands on Home's email claim modal; flavor decodes from the fragment alone.
-  // Past the grace it offers the Google claim, which the e2e build (no Google client) cannot run.
-  await warpChainBy(GRACE_SECONDS + 5)
-  await openLink(page, emailLinkUrl)
-  const emailModal = claimModal(page)
-  await expect(emailModal.getByText("$3", { exact: true })).toBeVisible({ timeout: 30_000 })
-  await expect(emailModal.getByText("Unclaimed", { exact: true })).toBeVisible({ timeout: 60_000 })
-  await expect(emailModal.getByRole("button", { name: "Claim with Google" })).toBeVisible({
-    timeout: 60_000,
-  })
-  await emailModal.getByRole("button", { name: "Close" }).click()
-  await expect(emailModal).toHaveCount(0)
-
-  // ── Drive the expiry by warping the chain exactly past the window, rather than mining blocks
-  // and depending on how much clock each one happens to carry.
-  await warpChainBy(EMAIL_CLAIM_WINDOW_SECONDS * 2)
-  // ── Reclaim from the link's own detail sheet: reload (the cached key reopens the wallet), open
-  // the newest feed row, and reclaim the escrow — a ClaimFPC-sponsored, sender-authorized
-  // expired-branch refund.
-  await page.reload()
-  const details = page.getByRole("button", { name: "Open transaction details" }).first()
-  await unlockIfLocked(page, details)
-  await details.click({ timeout: 120_000 })
-  await page.getByRole("button", { name: "Reclaim funds" }).click({ timeout: 120_000 })
-  await expect(page.getByText("Reclaim these funds")).toBeVisible()
-  await page.getByRole("button", { name: "Reclaim funds" }).click()
-  await raceErrorModal(page, "Funds reclaimed")
+  await expect(page.getByText("Link expiry")).toBeVisible()
+  await expect(page.getByText("Protect payment")).toHaveCount(0)
+  await expect(page.getByRole("switch")).toHaveCount(0)
 })
 
 /** Home's claim prompt; the feed behind it carries the same badges, so assertions scope here. */

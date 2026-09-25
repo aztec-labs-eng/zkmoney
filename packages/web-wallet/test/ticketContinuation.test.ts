@@ -19,6 +19,7 @@ import {
   boundTicketSignup,
   ticketActivation,
   ticketSignupCommitted,
+  ticketSignupRegistration,
   ticketSignupContinuation,
 } from "../src/features/paylink/ticketContinuation"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
@@ -268,6 +269,22 @@ describe("boundTicketSignup / ticketSignupCommitted", () => {
     stashClaimLink("paylink-frag")
     sessionStorage.setItem("obsidion.pending-claim.ticket", JSON.stringify({ fragment: "link-b" }))
     expect(boundTicketSignup(bound)?.fragment).toBe("paylink-frag")
+  })
+
+  it("selects the link's registration rather than a newer unrelated record", async () => {
+    const store = PendingRegistrationStore.get(webStorage)
+    await store.upsert(ACCOUNT, {}, record({ startTime: Date.now() - 60000 }))
+    terms()
+    await store.upsert(
+      "0x00000000000000000000000000000000000000bb",
+      {},
+      record({ tag: "bob", l2Address: `0x${"ef".repeat(32)}` }),
+    )
+    expect(ticketSignupCommitted("paylink-frag")).toBe(true)
+    expect(ticketSignupRegistration("paylink-frag", L2_ADDRESS)?.account).toBe(ACCOUNT)
+    expect(ticketSignupRegistration("paylink-frag", `0x${"ef".repeat(32)}`)).toBeNull()
+    await store.close(ACCOUNT, "confirmed")
+    expect(ticketSignupCommitted("paylink-frag")).toBe(false)
   })
 
   it("a signup is committed once its registration's terms name the link", async () => {

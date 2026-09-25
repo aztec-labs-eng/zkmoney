@@ -7,6 +7,8 @@ const PROFILE: ProfileSuppliedConfig = {
   l1RpcUrl: "https://profile.example/rpc",
   registry: "0xf6f71b313ce6b2da11e17c8bd80fb11af9887cec" as Address,
   registrationController: "0x5555555555555555555555555555555555555555" as Address,
+  l2Token: `0x${"ab".repeat(32)}`,
+  nodeUrl: "https://node.profile.example",
 }
 
 const OWNED_KEYS = [

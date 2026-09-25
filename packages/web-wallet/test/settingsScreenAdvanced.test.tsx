@@ -24,7 +24,6 @@ vi.mock("../src/ui/FeedbackModals", () => ({
   BugReportModal: () => null,
   FeedbackModal: () => null,
 }))
-vi.mock("../src/ui/SupportIdModal", () => ({ SupportIdModal: () => null }))
 vi.mock("../src/ui/ContractAddressesModal", () => ({
   ContractAddressesModal: ({ onClose }: { onClose: () => void }) => (
     <div data-testid="contract-addresses">
@@ -32,6 +31,8 @@ vi.mock("../src/ui/ContractAddressesModal", () => ({
     </div>
   ),
 }))
+
+vi.mock("../src/ui/ResetScreen", () => ({ RESET_PATH: "/reset" }))
 
 const { SettingsScreen } = await import("../src/ui/screens/SettingsScreen")
 
@@ -61,5 +62,17 @@ describe("SettingsScreen Advanced section", () => {
     expect(container.querySelector('[data-testid="contract-addresses"]')).not.toBeNull()
     await act(async () => button("close")!.click())
     expect(container.querySelector('[data-testid="contract-addresses"]')).toBeNull()
+  })
+
+  it("sends Clear local data to the reset page", async () => {
+    const original = window.location
+    const replace = vi.fn()
+    Object.defineProperty(window, "location", { value: { replace }, writable: true })
+    try {
+      await act(async () => button("Clear local data")!.click())
+      expect(replace).toHaveBeenCalledWith("/reset")
+    } finally {
+      Object.defineProperty(window, "location", { value: original, writable: true })
+    }
   })
 })

@@ -198,6 +198,8 @@ export class AccountServiceError extends Error {
 
 /** How the global name gate sees a tag: blocklisted, held by a live reservation, or free. */
 export type AvailabilityStatus = "available" | "reserved" | "blocked"
+/** A name can be both reserved and blocklisted; status keeps the existing primary result. */
+export type AvailabilityDetails = { status: AvailabilityStatus; blocked: boolean }
 
 /** Reads retry a rejected fetch this many times before giving up. */
 const READ_ATTEMPTS = 3
@@ -541,11 +543,19 @@ export class AccountServiceClient {
    * GET /domain/available — open route, no credential, issues nothing. The pre-commit probe of
    * the global blocklist and live reservations; `/domain/sign` still decides the claim.
    */
-  async availableName(nameHash: Hex): Promise<AvailabilityStatus> {
-    const { status } = await this.get<{ status: AvailabilityStatus }>(
+  async availableNameDetails(nameHash: Hex): Promise<AvailabilityDetails> {
+    const { status, blocked } = await this.get<{
+      status: AvailabilityStatus
+      blocked?: boolean
+    }>(
       `/domain/available?nameHash=${nameHash}`,
     )
-    return status
+    return { status, blocked: blocked ?? (status === "blocked") }
+  }
+
+  /** Existing status-only view for callers that do not need the simultaneous blocklist state. */
+  async availableName(nameHash: Hex): Promise<AvailabilityStatus> {
+    return (await this.availableNameDetails(nameHash)).status
   }
 
   /** POST /paymaster/sponsor — gated; returns the sponsored fields to adopt into the local op. */

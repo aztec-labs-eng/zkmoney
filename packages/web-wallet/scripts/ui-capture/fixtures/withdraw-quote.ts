@@ -1,4 +1,4 @@
-import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import * as actual from "../../../src/features/withdraw/withdrawQuote"
 import { DEMO_FPC_FUNDING_CUT } from "../../../src/dev/fakeL1Rpc"
 import { fixtureState, pause } from "./control"
@@ -12,10 +12,10 @@ const simulate: actual.SimulateSwap = async ({ output, amountAtomic }) => {
   await pause()
   if (state === "unavailable") throw new Error("Capture quote unavailable")
   const fee = {
-    processorTip: WITHDRAW_PROCESSOR_TIP,
+    withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
     swapRelayerTip: RELAYER_TIP,
     fpcFundingCut: DEMO_FPC_FUNDING_CUT,
-    floorAtomic: WITHDRAW_PROCESSOR_TIP + DEMO_FPC_FUNDING_CUT + RELAYER_TIP,
+    floorAtomic: WITHDRAW_RELAYER_TIP + DEMO_FPC_FUNDING_CUT + RELAYER_TIP,
   }
   if (amountAtomic === undefined || amountAtomic <= fee.floorAtomic) return { fee }
   const swapInput = amountAtomic - fee.floorAtomic

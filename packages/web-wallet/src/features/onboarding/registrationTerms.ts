@@ -480,7 +480,7 @@ export function useDepositSkim(
       const implementation = await registrationSipaImplementation(
         publicClient,
         requireTupleField(tuple, "sipaFactory") as Address,
-        requireTupleField(tuple, "pool") as Address,
+        requireTupleField(tuple, "portal") as Address,
       )
       return readDepositFee(publicClient, implementation)
     })

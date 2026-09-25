@@ -94,6 +94,8 @@ import { ActivityScreen } from "./ui/screens/ActivityScreen"
 import { HomeScreen } from "./ui/screens/HomeScreen"
 import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
 import { SettingsScreen } from "./ui/screens/SettingsScreen"
+import { LeaveGuardMount } from "./features/operations/LeaveGuardMount"
+import { OperationsMount } from "./features/operations/OperationsMount"
 
 /**
  * Everything the provider tree needs, created on the App's first render (not
@@ -130,7 +132,7 @@ function createAppServices() {
     // TEE co-signer for oxide-token operations. Portal comes from the oxide
     // tuple; an empty `config.enclaveUrl` dials the manifest's own enclaveUrl.
     assetOptions: {
-      // Same seed as mobile: without it TokenStorage stays empty on web and
+      // Without this seed TokenStorage stays empty and
       // every loadAssets short-circuits to an empty asset list — no balance.
       initialTokensToLoad: [WALLET_TOKEN_SYMBOL],
       teeSignerSource: createOxideTeeSignerSource({
@@ -198,8 +200,8 @@ function CampaignClaimNoticeMount() {
 /**
  * PXE boot gate + AccountProvider for every surface. Waits for the PXE and the
  * contract service, then mounts AccountProvider so onboarding, paylink and
- * wallet screens all drive the SAME front-core hooks as mobile (useAccount,
- * usePaylink, PaylinkService).
+ * wallet screens all drive the shared front-core contexts (useAccount,
+ * useAssetContext).
  */
 function AccountGate() {
   const { bootStatus, retryBoot } = usePxeBoot()
@@ -364,6 +366,7 @@ export function App({ boot }: { boot: WebBootConfig }) {
                 contractServiceOptions={boot.contractServiceOptions}
               >
                 <RegistrationDetectionMount />
+                <LeaveGuardMount />
                 <CampaignClaimNoticeMount />
                 {ProfilePanel && (
                   <Suspense fallback={null}>
@@ -371,6 +374,7 @@ export function App({ boot }: { boot: WebBootConfig }) {
                   </Suspense>
                 )}
                 <PxeBootProvider node={services.node}>
+                  <OperationsMount node={services.node} />
                   <BrowserRouter>
                     {/* L1 address screening (withdraw recipient, deposit EOA, registration payer) on every route. */}
                     <ScanNavigationProvider>

@@ -7,6 +7,11 @@ vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn(
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
 vi.mock("../src/config/oxideTuple", () => ({
   getOxideTuple: async () => ({ swapEscrowFactory: `0x${"11".repeat(20)}` }),
+  requireTupleField: (tuple: Record<string, string>, field: string) => tuple[field],
+}))
+const { EXECUTOR } = vi.hoisted(() => ({ EXECUTOR: `0x${"e8".repeat(20)}` }))
+vi.mock("../src/features/paylink/paylinkSource", () => ({
+  paylinkTuple: async () => ({ plainWithdrawalExecutor: EXECUTOR }),
 }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => ({}) }))
 vi.mock("../src/features/withdraw/WithdrawScreen", () => ({ useSavedL1Wallets: () => [] }))
@@ -16,15 +21,22 @@ vi.mock("../src/ui/screening", () => ({
   useScreenedAddress: () => ({ screener: {}, cleared: true }),
   ScreeningNotice: () => null,
 }))
-vi.mock("../src/ui/NotificationsPanel", () => ({ openNotificationsPanel: vi.fn() }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../src/features/contacts/PayWorking", () => ({ PayWorking: () => null }))
-const { simulation, verify } = vi.hoisted(() => ({ simulation: vi.fn(), verify: vi.fn() }))
+const { simulation, verify, caller } = vi.hoisted(() => ({
+  simulation: vi.fn(),
+  verify: vi.fn(),
+  // The caller stands in as the payee it binds, so a proof's first argument names its destination.
+  caller: vi.fn(async (_executor: string, payee: string) => payee),
+}))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   decodePaylinkInline: () => ({ email: "a@example.com" }),
 }))
-vi.mock("../src/features/paylink/emailClaim", () => ({ obtainEmailL1Proof: verify }))
+vi.mock("../src/features/paylink/emailClaim", () => ({
+  obtainEmailL1Proof: verify,
+  emailL1Caller: caller,
+}))
 vi.mock("../src/features/withdraw/withdrawQuote", () => ({
   FEE_UNAVAILABLE_COPY: "fee-unavailable",
   withdrawalFeeDisplay: (state: { fee?: { floorAtomic?: bigint } }) =>
@@ -74,7 +86,7 @@ beforeEach(() => {
   verify.mockResolvedValue(proof)
   simulation.mockReturnValue({
     status: "ready",
-    fee: { processorTip: 1n, fpcFundingCut: 2n, swapRelayerTip: 5n, floorAtomic: 8n },
+    fee: { withdrawalRelayerTip: 1n, fpcFundingCut: 2n, swapRelayerTip: 5n, floorAtomic: 8n },
     estimate: { amountOut: 123n, decimals: 6 },
   })
   container = document.createElement("div")
@@ -92,7 +104,9 @@ const renderSheet = (amount: string | undefined, flavor: string) =>
   act(async () =>
     root.render(
       <ClaimToL1Modal
-        link={{ amount, status: "unclaimed", flavor } as never}
+        link={
+          { amount, status: "unclaimed", flavor, tokenAddress: `0x${"5c".repeat(32)}` } as never
+        }
         ready
         onClose={() => {}}
         onHandOff={() => {}}
@@ -163,7 +177,7 @@ describe("ClaimToL1Modal email swap", () => {
     await click("Verify email with Google")
     const feeText = () =>
       [...container.querySelectorAll("span")].find(
-        (element) => element.textContent === "zk.money fee",
+        (element) => element.textContent === "Network fee",
       )!.parentElement!.textContent
     const committedFee = feeText()
     simulation.mockReturnValue({
@@ -228,6 +242,7 @@ describe("ClaimToL1Modal email swap", () => {
     )
     await click("Verify email with Google")
     expect(verify.mock.calls[0]![0]).toBe(escrow)
+    expect(caller).toHaveBeenCalledWith(EXECUTOR, escrow)
     await click("Confirm and claim $25")
     expect(onConfirm).toHaveBeenCalledWith(
       expect.objectContaining({ receiveAsset: "USDC", zkProof: proof, swap: leg }),

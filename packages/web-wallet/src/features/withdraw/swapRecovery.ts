@@ -1,22 +1,27 @@
 /**
  * The two exits from a swap-on-withdraw escrow no relayer is running, in the browser: run the swap
- * yourself (`factory.deployAndExecute`, the tip comes back to you) or recover the DAI (`recoverERC20`, signed
- * by this wallet's derived recovery key, to an address you name). front-core's
- * `runSwapEscrowExecute` / `runSwapEscrowRecovery` own the calls, the key check and the store
- * write; this file supplies the browser collaborators — the L1 channel shared with the deposit
- * exits, the escrow reader, and the passkey secret the recovery key derives from.
+ * yourself (`factory.deployAndExecute`, the tip comes back to you) or recover the DAI (`recoverERC20`,
+ * signed by this wallet's Oxide account with its passkey, to an address you name). front-core's
+ * `runSwapEscrowExecute` / `runSwapEscrowRecovery` own the calls, the commitment check and the
+ * store write; this file supplies the browser collaborators — the L1 channel shared with the
+ * deposit exits, the escrow reader, and the account, salt and passkey the recovery opens with.
  */
 import { isAddress, type Address, type Hex } from "viem"
 import { L1SwapEscrowReader } from "@obsidion/sdk"
 import {
   canRecoverSwap,
   canSelfExecuteSwap,
+  createOxideL1Reader,
+  deriveSwapEscrowRecoverySalt,
   runSwapEscrowExecute,
   runSwapEscrowRecovery,
+  signAccountDigestWithPasskey,
+  swapEscrowTarget,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import {
@@ -25,7 +30,7 @@ import {
   type L1ExitChannel,
   type L1ExitStage,
 } from "../deposit/sipaRecovery"
-import { getWithdrawalStore } from "./withdrawGateway"
+import { getWithdrawalStore, ownSwapRecoverer } from "./withdrawGateway"
 
 /** Why a swap record offers an exit: `unswappable` can never fill, `stuck` still can. */
 export type SwapExitReason = "unswappable" | "stuck"
@@ -100,7 +105,10 @@ export async function executeSwapWithdrawal(
   return await runSwapEscrowExecute({ record, channel, reader, store: getWithdrawalStore() })
 }
 
-/** Send `record`'s escrowed DAI to `opts.destination` (the recipient by default). */
+/**
+ * Send `record`'s escrowed DAI to `opts.destination` (the recipient by default). The account's
+ * installed passkey signs; an account still on its bootstrap key is refused.
+ */
 export async function recoverSwapWithdrawal(
   record: WithdrawalRecord,
   opts: SwapExitOptions = {},
@@ -109,8 +117,17 @@ export async function recoverSwapWithdrawal(
   if (!isAddress(target)) {
     throw new Error("Enter the Ethereum address that should receive the recovered funds.")
   }
-  const msk = await getAuthService().getSecretKey()
-  if (!msk) throw new Error("Unlock your wallet with your passkey and try again.")
+  const nonce = swapEscrowTarget(record)?.args.nonce
+  if (!nonce) {
+    throw new Error(
+      "This withdrawal's escrow details weren't stored, so this wallet can't act on it.",
+    )
+  }
+  const config = getConfig()
+  const { account, secret } = await ownSwapRecoverer(await getOxideTuple(config))
+  const provider = await getAuthService().getAuthProvider()
+  const passkey = provider ? await oxideAccountPasskey(provider) : undefined
+  const l1Reader = createOxideL1Reader(l1PublicClient(config))
   const { reader, dai } = await escrowReader()
   const channel = await swapExitChannel(
     record,
@@ -123,9 +140,17 @@ export async function recoverSwapWithdrawal(
     channel,
     reader,
     store: getWithdrawalStore(),
-    masterSecret: msk,
+    recovery: { account, salt: deriveSwapEscrowRecoverySalt(secret, nonce) },
+    signAccount: (signer, hash) =>
+      signAccountDigestWithPasskey({
+        account: signer,
+        hash,
+        chainId: config.l1ChainId,
+        reader: l1Reader,
+        passkey,
+      }),
     target,
     dai,
-    chainId: getConfig().l1ChainId,
+    chainId: config.l1ChainId,
   })
 }

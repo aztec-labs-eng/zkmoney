@@ -11,11 +11,13 @@ import { SignupStepper } from "./SignupStepper"
  */
 export function WelcomeStep({
   tag,
+  resuming = false,
   notices,
   actions,
   onClose,
 }: {
   tag: string
+  resuming?: boolean
   notices?: ReactNode
   actions: ReactNode
   onClose?: () => void
@@ -27,13 +29,17 @@ export function WelcomeStep({
         <span className="ww-invite-modal-badge">
           <Icon name="user-follow" size={32} color="#fff" />
         </span>
-        <h2 className="ww-invite-modal-title ww-invite-modal-title--lg">Welcome {tag}!</h2>
+        <h2 className="ww-invite-modal-title ww-invite-modal-title--lg">
+          {resuming ? "Continue your signup" : `Welcome ${tag}!`}
+        </h2>
       </div>
       <ul className="ww-invite-facts">
-        <li>
-          <Icon name="at" size={20} color="#fff" />
-          <span>Reserve &lsquo;{tag}.zk.money&rsquo; as your zk.money payments @tag.</span>
-        </li>
+        {tag && (
+          <li>
+            <Icon name="at" size={20} color="#fff" />
+            <span>Reserve &lsquo;{tag}.zk.money&rsquo; as your zk.money payments @tag.</span>
+          </li>
+        )}
         <li>
           <Icon name="key" size={20} color="#fff" />
           <span>Sign in with a passkey. No password, no seed phrase.</span>

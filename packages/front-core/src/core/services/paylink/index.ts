@@ -43,4 +43,3 @@ export type { PendingPaylinkMigrationServiceDeps } from "./PendingPaylinkMigrati
 export { paylinkIdentity } from "./paylinkIdentity"
 export { rebuildPaylinks } from "./paylinkRescan"
 export type { PaylinkRescanDeps } from "./paylinkRescan"
-export { trackPaylinkSubmission } from "./trackPaylinkSubmission"

@@ -21,11 +21,11 @@ export async function liveSwapSandbox() {
   })
   if ((await client.getChainId()) !== foundry.id)
     throw new Error("Expected the local Anvil sandbox")
-  if (!tuple.l2SipaBroadcaster) throw new Error("Sandbox manifest has no L2 broadcaster")
+  if (!tuple.l2Broadcaster) throw new Error("Sandbox manifest has no L2 broadcaster")
   const addresses = {
     portal: tuple.portal as Address,
     token: tuple.token as Address,
-    broadcaster: tuple.l2SipaBroadcaster,
+    broadcaster: tuple.l2Broadcaster,
   }
   const factory = tuple.swapEscrowFactory as Address
   if (!factory) throw new Error("Sandbox manifest has no swap escrow factory")

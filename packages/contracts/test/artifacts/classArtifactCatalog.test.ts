@@ -2,8 +2,8 @@ import { createHash } from "node:crypto"
 import { expect, it, vi } from "vitest"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
-import raw from "../../src/artifacts/lazy/sipa_broadcaster_contract.js"
-import { getSipaBroadcasterArtifact, getHardcodedArtifact } from "../../src/services/utils.js"
+import raw from "../../src/artifacts/lazy/broadcaster_contract.js"
+import { getBroadcasterArtifact, getHardcodedArtifact } from "../../src/services/utils.js"
 import {
   createClassArtifactResolver,
   resolveInstanceArtifact,
@@ -12,7 +12,7 @@ import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 
 const bytes = Buffer.from(JSON.stringify(raw))
 const sha256 = createHash("sha256").update(bytes).digest("hex")
-const artifact = await getSipaBroadcasterArtifact()
+const artifact = await getBroadcasterArtifact()
 const classId = (await getContractClassFromArtifact(artifact)).id.toString()
 const url = "https://artifacts.example/broadcaster.json"
 const catalog = { [classId]: { url, sha256 } }

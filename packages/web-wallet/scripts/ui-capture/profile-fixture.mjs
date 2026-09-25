@@ -62,11 +62,11 @@ export function captureFixtures(manifestUrl) {
       enclaveUrl: "https://enclave.invalid", pcr0: "0".repeat(96),
       sipaFactory: "0x5117a0000000000000000000000000000000fac7",
       sipaResolver: "0x8e50100000000000000000000000000000005e12",
-      pool: "0x9001000000000000000000000000000000000001",
       nameRegistry: "0x1e61000000000000000000000000000000015ada",
       depositFeeStore: "0xfee500000000000000000000000000000000f0ee",
-      depositSubsidyManager: "0x5ab500000000000000000000000000000000d1da",
-      withdrawalSubsidyManager: "0x5ab500000000000000000000000000000000d1db",
+      depositSubsidy: "0x5ab500000000000000000000000000000000d1da",
+      withdrawalSubsidy: "0x5ab500000000000000000000000000000000d1db",
+      plainWithdrawalExecutor: "0xe8ec000000000000000000000000000000000e8c",
     }],
   }
   // Use the same public sandbox extraction as the wallet. Production policy stays in its

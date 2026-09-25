@@ -41,8 +41,9 @@ flow). Prerequisite reading: [`paylinks.md`](./paylinks.md) for the escrow lifec
    registration SIPA.
 5. Review the claim (11118:54014): the payment, its memo, the tag price waived, the network fee, the
    proving fee and what opens the wallet, priced from the note the witness read. Claim runs one
-   voucher batch of four calls: the account authorizes the two intents, the escrow claims, the token
-   withdraws the slice to the SIPA, and the batch publishes. The account's address commits to its
+   voucher batch of five calls: the account authorizes the two intents, the escrow claims, the token
+   withdraws the slice to the SIPA, the Broadcaster publishes the withdrawal's release operation, and
+   the token publishes the batch's DA. The account's address commits to its
    passkey, so it authorizes with that key and needs no setup call. An email link proves its
    claimer-bound zkJWT here. The stash is cleared and the wallet opens. Close enters the wallet with
    the payment unclaimed; Home leads back to the claim.
@@ -64,20 +65,20 @@ dropped.
 can lower both figures for an entitled subject but a fee below the floor reverts with
 `RegistrationController__FeeBelowRelayerFee`, so the cheapest registration is a SIPA holding 0.5
 token that all goes to the relayer. The balance check beside it is `balance >= minDeposit + fee`.
-Two further strict checks sit behind the sweep: the pool sweeps only above the fee, and the portal
-credits only what exceeds its FPC funding cut. A SIPA holding exactly the floor therefore never
+Two further strict checks sit behind the sweep: the SIPA sweeps only a balance above the fee, and
+the portal credits only what exceeds its FPC funding cut. A SIPA holding exactly the floor therefore never
 registers.
 
 The ticket schedule is `fee = 0.5` (the sweep fee) and `minDeposit = 0` (`ACCOUNT_GOLDEN_TICKET_FEE` / `ACCOUNT_GOLDEN_TICKET_MIN`, those by default). It is not the earned schedule a campaign entitlement buys (`ACCOUNT_REGISTRATION_EARNED_FEE` / `_MIN`: the sweep fee plus a positive opening balance, 4.9 in total, asked for as 5): both come out of the one `ACCOUNT_FREE_WAIVER_MAX` cap, and the standard schedule (`fee 4.9`, `min 9.5`, asked for as 15) applies after it. The signed terms carry `ticket` beside `reduced`, and the wallet stores the ticket binding (`paylinkFunded`, the secret-free `paylinkId`, `paylinkBlocked`) with the terms: a reduced flag alone is an earned tag whose deposit is asked for, never a ticket whose burn is taken from the link. "Waived" means the signed fee equals the live sweep fee; a fee above it is shown as the tag's price.
 
 ## 3. The burn
 
-The link's note pays two portal cuts: `OxidePortal` takes `FPC_FUNDING_CUT` off the withdrawal that funds the SIPA (after the tips) and again off the return deposit the sweep bridges back. `goldenTicketQuote` in `@obsidion/core/constants` prices it from the signed schedule and both cuts; front-core's `goldenTicketCoverage` adds the tips and the note:
+The link's note pays two portal cuts: `OxidePortal` takes `FPC_FUNDING_CUT` off the withdrawal that funds the SIPA (after the prover tip, before the executor pays the relayer tip) and again off the return deposit the sweep bridges back. `goldenTicketQuote` in `@obsidion/core/constants` prices it from the signed schedule and both cuts; front-core's `goldenTicketCoverage` adds the tips and the note:
 
 ```
 floor      = registrationFloor({ fee, min }, depositCut)           // fee + max(min, depositCut + 1 wei)
 sipaTarget = max(floor, fee + depositCut + bridgeRemainder)
-burn       = sipaTarget + withdrawalCut + processorTip + proverTip
+burn       = sipaTarget + withdrawalCut + relayerTip + proverTip
 returned   = sipaTarget - fee - depositCut
 immediate  = noteAmount - burn                                      // must be positive
 eventual   = immediate + returned
@@ -89,7 +90,7 @@ eventual   = immediate + returned
 | Return-deposit cut | `FPC_FUNDING_CUT`, read on chain                             | The FPC funder, when the sweep deposits the remainder          |
 | Bridge remainder   | 0.01 (`GOLDEN_TICKET_BRIDGE_REMAINDER`), or what a minimum above the cut leaves | The recipient, as the L2 deposit the sweep bridges |
 | Withdrawal cut     | `FPC_FUNDING_CUT`, read on chain                             | The FPC funder, when the withdrawal is finalized               |
-| Processor tip      | 0.1 (`WITHDRAW_PROCESSOR_TIP`)                               | The withdrawal processor, deducted at finalization             |
+| Relayer tip        | 0.1 (`WITHDRAW_RELAYER_TIP`)                                 | The relayer that releases the withdrawal, paid by the plain withdrawal executor |
 | Prover tip         | 1 (`GOLDEN_TICKET_PROVER_TIP`)                               | Whichever prover proves the partial epoch, deducted at finalization |
 
 With a 0.1 cut on each leg the burn is 1.81: the SIPA receives 0.61 after the tips and the first cut, the sweep pays 0.5 to the relayer, the portal takes 0.1 more and 0.01 comes back to L2. A 3 DAI link leaves 1.19 in the wallet at once and 1.20 once the return lands. A signed minimum above the cut moves the SIPA target to `fee + min` and is funded once, never on top of the cut: at `min = 1` the burn is 2.70 and 0.90 returns. On the sandbox harness the cut is set to 0.1 for the ticket fixture and 0 elsewhere; at 0 the burn is 1.61.
@@ -100,12 +101,7 @@ Every price a ticket surface shows or acts on needs the live cut and, for the ta
 
 ### 4.1 The claim batch
 
-`claimSponsoredPaylink(params, sponsor, { voucher: { withdraw }, withdraw })` runs
-`[account.authorize_intents, escrow.claim, token.withdraw, token.publish_da]` on the voucher rail
-with the escrow as the ClaimFPC user. That is four calls, which is `MAX_SPONSORED_CALLS`, so the
-batch is full. The recipient's account contributes the first call, authorizing both intents under
-one passkey signature: its address commits to that key, so it can sign before it is initialized and
-the separate setup call the batch once carried is gone. The rail's policy is open (a single `ByAny`
+`claimSponsoredPaylink(params, sponsor, { voucher: { withdraw }, withdraw })` runs `[account.authorize_intents, escrow.claim, token.withdraw, broadcaster.broadcast_l1_operation_2k, token.publish_da]` on the voucher rail with the escrow as the ClaimFPC user. That is five calls, which is `MAX_SPONSORED_CALLS`, so the batch is full. The burn settles into the plain withdrawal executor with the SIPA as the payload's recipient, and the broadcast is its release operation (see [Withdrawals](../bridge/withdrawals.md)). The recipient's account contributes the first call, authorizing both intents under one passkey signature: its address commits to that key, so it can sign before it is initialized and the batch needs no setup call. The rail's policy is open (a single `ByAny`
 entry), so no policy leaf changes. The claim's note is spent in the same transaction and oxide's
 collector squashes it as transient, so the TEE attests the escrow spend and the burn. `withdraw` may
 also ride a non-voucher claim, though a paylink signup always has a voucher because the account is
@@ -214,23 +210,14 @@ otherwise, refuses the sign with `reduced_schedule_invalid` (503) if an older ro
 schedule, and never swaps it for the paid quote. Each signed terms object carries `reduced`, so the
 wallet reads which schedule it got rather than inferring it from the amounts.
 
-`GET /domain/info` advertises `goldenTicket.threshold` and `goldenTicket.schedule` (the ticket
-schedule's `fee` and `minDeposit`, base units) so the wallet can size the slice before spending a
-ticket. Signed terms say `ticket: true` beside `reduced` when a ticket bought them. Config is
-all-or-none: `ACCOUNT_GOLDEN_TICKET_THRESHOLD`, `ACCOUNT_GOLDEN_TICKET_TOKEN`,
-`ACCOUNT_GOLDEN_TICKET_CLASS_IDS` (direct then email) and `ACCOUNT_AZTEC_NODE_URL`; boot also
-requires a RegistrationController, the manifest's `accountFactory` (the reduced sign predicts the
-holder's OxideAccount against it, so a ticket redeemed without one could never be spent), a cap
-above 0 and a threshold above the slice (see section 7).
-`ACCOUNT_GOLDEN_TICKET_PAUSED=1` is the kill switch: the quartet and its boot guards stay, `/domain/info`
+`GET /domain/info` advertises `goldenTicket.threshold` and `goldenTicket.schedule` (the ticket schedule's `fee` and `minDeposit`, base units) so the wallet can size the slice before spending a ticket. Signed terms say `ticket: true` beside `reduced` when a ticket bought them. `ACCOUNT_GOLDEN_TICKET_THRESHOLD` turns tickets on; unset or blank, the route stays unmounted. Every other value the proof is checked against comes from the config profile version the service boots on (the version `CONFIG_VERSION` pins, or `current`) and from the oxide deployment that version's `oxide` pointer selects: the token is that deployment's `l2Token`, the node is the version's `nodeUrl`, and the two class ids, direct then email, are the version's `paylinkDirect` and `paylinkEmail` `classId` entries. No environment variable sets them. Every boot, with tickets on or off, needs a 32-byte hex `l2Token` in the selected deployment (non-zero on mainnet) and an http(s) `nodeUrl` in the version: the manifest and profile validation refuses the documents otherwise. With tickets on, including while paused, boot also refuses a zero `l2Token` on any network and fails if either class id entry is missing or is not a 32-byte hex value. With tickets off, the class id entries are not required. Boot also requires a RegistrationController, the manifest's `accountFactory` (the reduced sign predicts the holder's OxideAccount against it, so a ticket redeemed without one could never be spent), a cap above 0 and a threshold above the slice (see section 7).
+The node reads use the pinned Aztec client. For a gateway that requires authentication, set `AZTEC_NODE_API_KEY` (`/obsidion/<tier>/account-service/AZTEC_NODE_API_KEY` in SSM, mirrored from `deploy/AZTEC_NODE_API_KEY`); account-service loads it at startup and sends it as a request header on both the block-number and block-data requests. The public profile never carries it, and the boot event does not log it. An open sandbox node needs no key.
+
+`ACCOUNT_GOLDEN_TICKET_PAUSED=1` is the kill switch: the ticket config and its boot guards stay, `/domain/info`
 advertises `goldenTicket: null` and the route answers `503 ticket_paused` before it reads or spends
 anything, while tickets already redeemed keep pricing their claims (the ticket store is built whether
 or not tickets are accepted).
-The deploy script computes the two class ids from the artifacts its own binary bundles; the wallet's
-`paylinkClassIds` derives them from whatever artifacts its contract service serves. A deployment
-whose profile serves different paylink artifacts than the configuring binary bundled therefore
-quotes ids the proof cannot match, and every ticket is refused as `ticket_invalid` until the config
-is regenerated.
+The wallet's `paylinkClassIds` reads the class ids from the paylink artifacts its contract service resolves by the same profile entries, so the proof and the verifier use the same ids. The service reads the profile once, at boot, and keeps a `CONFIG_VERSION` pin across restarts; the wallet follows `current`. After a version change that moves a paylink class or the oxide deployment, move any pin to the new version and restart the service. Until then, the wallet's proofs commit to the new class ids or token and the service refuses every ticket as `ticket_invalid`. The `account-service.config.resolved` boot event logs the values in force: `goldenTicketToken`, `goldenTicketNode` (the node's host and a digest of its URL) and `goldenTicketClassIds`.
 
 Policy assumptions behind the binding, recorded here because they are not approved product
 decisions: a bounded discounted offer; self-funded links are permitted; the first holder of a
@@ -252,6 +239,9 @@ forwarded email link may redeem its ticket (the funds stay behind the zkJWT); on
   instead, and only a confirmed `null` (none configured, or paused) starts the ordinary signup.
   Leaving the page before the tag is claimed, by Close or by navigation, drops the
   ticket intent (nothing is committed yet) and keeps the link stashed for an ordinary claim on Home.
+- **Passkey selection.** A new ticket signup creates a new passkey. It does not select an account from a generic key cache or a nameless wallet identity. Before opening the authenticator, the browser saves a creation attempt against the secret-free paylink ID and RP in localStorage. Account creation saves the credential ID, L2 address and requested tag before committing the session, so failure during key collection or account persistence still leaves a recoverable binding. An interruption before that checkpoint leaves an incomplete attempt: reopening it offers an explicit “Create another passkey” action and explains that the previous passkey may remain in the password manager. It never silently creates a second passkey. No redemption runs until the account binding is durable. The binding survives closing the wizard or browser; a different link creates its own account. Campaign handoff and ordinary account recovery keep their own selection rules.
+- **Ticket resumption.** The pending screen selects the registration whose terms name the opened link and whose L2 address matches its saved account binding. An unrelated newer record does not replace it. If another account is active, the visitor first recovers the bound passkey; a session switch reloads the page before reading account stores or making a claim. The pending screen's status, retry and abandonment actions select that registration explicitly. A link with an existing pending registration resumes it without requesting another NameClaim.
+- **Registration preflight.** The wallet checks the requested name and the selected account's existing registered name before redeeming the ticket. A taken name, an account that already owns another name, or a failed L1 read leaves the ticket unspent. Redemption then runs immediately before the NameClaim request so the quote includes the ticket entitlement.
 - **Subject.** Every account-service call the signup makes carries the bootstrap subject as `keyId`,
   including in test mode where the HTTP gate is a pass-through. The ticket's entitlement and the
   NameClaim are then keyed by the same subject.
@@ -304,10 +294,7 @@ forwarded email link may redeem its ticket (the funds stay behind the zkJWT); on
   clock (`isStuckSweep`, shared by front-core's feed and the wallet's exits) the deposit row returns
   with its manual sweep and recovery actions, and the feed re-emits on its own when that clock runs
   out.
-- **Existing reservation.** A visitor who already holds an unfunded reservation and arrives with a
-  ticket-funded link chooses a name in the tag step; a leftover reservation for another name is
-  abandoned when they choose a different one. With an ordinary link the reservation resumes as on
-  any reload.
+- **Existing reservation.** A new ticket signup chooses its own name and account. A reservation belonging to another account is neither adopted nor abandoned. Reopening the ticket resumes its own registration. With an ordinary link the current reservation resumes as on any reload.
 - **Claim rail.** A registered account claims a link on its own rail; the link's voucher pays for an
   account that has no rail yet, and it is required when the claim funds the registration.
 - **Activity.** The burn shows as `@tag · Registration`. The claim seeds the burn's withdrawal
@@ -326,8 +313,9 @@ forwarded email link may redeem its ticket (the funds stay behind the zkJWT); on
 `batch mined → checkpoint proven → withdrawal finalized → SIPA holds 0.51 → relayer sweeps → registered → remainder claimed on L2`
 
 Provers are independent and prove what pays; the prover tip is the only lever for a partial-epoch
-proof, and without a taker the withdrawal waits for the epoch proof. The hosted processor finalizes
-and deducts the tips. The relayer deploys and sweeps the SIPA, `register` runs, `NamePortal.notify`
+proof, and without a taker the withdrawal waits for the epoch proof. Oxide's relayer releases the
+withdrawal from the broadcast the batch carried: the portal keeps the prover tip and its cut, and the
+executor pays the relayer tip and sends the rest to the SIPA. The relayer deploys and sweeps the SIPA, `register` runs, `NamePortal.notify`
 fires and the registered rail opens on the watch the wallet already runs. The remainder's L1→L2
 message settles a couple of L2 blocks later; until the wallet claims it the hidden deposit record
 sits at `pendingClaim`.
@@ -350,7 +338,8 @@ sits at `pendingClaim`.
 - **Sandbox.** `deploySandboxOxide` writes the earned schedule (`ACCOUNT_REGISTRATION_EARNED_FEE`
   at the sweep fee, `_MIN` at 4.4), `ACCOUNT_REGISTRATION_SWEEP_FEE`, `ACCOUNT_FREE_WAIVER_MAX=500`,
   the ticket schedule (`ACCOUNT_GOLDEN_TICKET_FEE` at the sweep fee, `_MIN=0`) and the golden ticket
-  quartet into `account-service/.env.sandbox`. The service does not migrate at
+  threshold into `account-service/.env.sandbox`; the token, node URL and paylink class ids come from
+  the generated sandbox profile and the sandbox oxide manifest. The service does not migrate at
   boot: run `pnpm db:migrate` in `packages/backend/account-service` (migrations 021 and 022) and
   restart it after regenerating the env. Vite reads `ACCOUNT_SERVICE_TARGET` from `.env.local` so
   the sandbox service on 5060 is reachable through `/svc/account`.
@@ -368,6 +357,14 @@ sits at `pendingClaim`.
   with an inline notice (`paylink_ticket_paused`), its ticket marker dropped and the link kept
   stashed for Home; one whose ticket was redeemed before the pause keeps the ticket schedule, and
   one that already burnt is unaffected. Earned tags are untouched: they share the cap, not the gate.
+- **Retired variables.** The service does not read `ACCOUNT_GOLDEN_TICKET_TOKEN`,
+  `ACCOUNT_AZTEC_NODE_URL` or `ACCOUNT_GOLDEN_TICKET_CLASS_IDS`. The SSM loader still copies them
+  into the environment when they exist, and the service ignores them; they cannot turn tickets on.
+  Delete them from `/obsidion/<tier>/account-service/` once every running account-service task is on
+  an image that does not read them: an older image with the threshold set refuses to boot without
+  its token and node variables. Before setting the threshold on a tier, check that the profile
+  version the service boots on has a `nodeUrl` the service can reach and `paylinkDirect` and
+  `paylinkEmail` entries, and that its oxide deployment has a non-zero `l2Token`.
 - **Threshold.** 3 token on the sandbox (`OXIDE_SANDBOX_GOLDEN_TICKET_THRESHOLD`). Boot fails unless
   it exceeds the burn `goldenTicketQuote` prices at a zero cut (1.61 with the default schedule; the
   portal cut is read on chain by the wallet, not by the service). Boot also fails when tickets are
@@ -375,7 +372,7 @@ sits at `pendingClaim`.
   the actual note against the burn at the live cut on both legs before spending the ticket, and again
   before the burn.
 - **Cost per recipient.** One voucher use from the creator, 0.5 to the relayer, 0.1 to the
-  processor, 1 to a prover, the portal's cut twice, and 0.01 back. Our marginal cost is zero.
+  withdrawal's relayer, 1 to a prover, the portal's cut twice, and 0.01 back. Our marginal cost is zero.
 
 ## 8. Alternatives considered
 

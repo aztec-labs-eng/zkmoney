@@ -18,9 +18,7 @@ import { ScannerModal } from "../features/scan/ScannerModal"
 import { scanPayload } from "../features/scan/scanPayload"
 import { useScanNavigation } from "../features/scan/ScanNavigation"
 import { useScanShare } from "../features/scan/useScanShare"
-import glow from "../assets/home/glow.svg"
 import { BrandLockup } from "./BrandLockup"
-import { ProvingOverlay } from "../features/proving/ProvingOverlay"
 import { LogoutBlockedModal } from "./LogoutBlockedModal"
 import { LogoutModal } from "./LogoutModal"
 import { MobileMenu } from "./MobileMenu"
@@ -31,15 +29,16 @@ import {
   freshToasts,
   notificationRoute,
   toastKey,
+  useNotificationList,
   useNotificationsPanelOpen,
 } from "./NotificationsPanel"
+import { useOperationsInProgress, useTabBoundOperation } from "../features/operations/operations"
 import {
   ContactStorage,
   useAccountContext,
-  useAppNotifications,
+  useAztecContext,
   type AppNotificationEntry,
 } from "@obsidion/front-core"
-import { webStorage } from "../platform/storage/WebStorageAdapter"
 import { isDemoMode } from "../dev/demoFlag"
 import { createContext, useContext, useMemo } from "react"
 import "./shell.css"
@@ -136,6 +135,11 @@ export function SidebarLayout({
   const main = useRef<HTMLElement>(null)
   const menuOpener = useRef<HTMLElement | null>(null)
   const handoff = useScanNavigation()
+  const { obsidionWallet } = useAztecContext()
+  const finishLogout = useCallback(
+    () => logout(() => obsidionWallet?.pxe.stop() ?? Promise.resolve()),
+    [obsidionWallet],
+  )
   // Same unlock condition as UnlockGate: the bell must not surface stored notifications
   // above the locked pane.
   const unlocked = !!useAccountContext().obsidionAccount || isDemoMode()
@@ -326,7 +330,7 @@ export function SidebarLayout({
   return (
     <ShellActionsContext.Provider value={shellActions}>
       <div className={phone && location.pathname === "/" ? "ww-shell ww-shell--home" : "ww-shell"}>
-        <img className="ww-shell__glow" src={glow} alt="" aria-hidden />
+        <div className="ww-shell__glow" aria-hidden />
         <RegistrationDepositPrompt />
         {phone
           ? open && <MobileMenu onClose={() => setOpen(false)}>{navigation}</MobileMenu>
@@ -395,12 +399,11 @@ export function SidebarLayout({
             <Outlet />
           </div>
         </main>
-        <ProvingOverlay />
         {logoutPrompt === "blocked" && (
           <LogoutBlockedModal onClose={() => setLogoutPrompt(null)} />
         )}
         {logoutPrompt === "confirm" && (
-          <LogoutModal onClose={() => setLogoutPrompt(null)} onConfirm={logout} />
+          <LogoutModal onClose={() => setLogoutPrompt(null)} onConfirm={finishLogout} />
         )}
         {scanShare.session?.surface === "share" && (
           <ShareTagModal key={scanShare.session.id} onClose={() => scanShare.close(scanShare.session!.id)}
@@ -417,13 +420,16 @@ export function SidebarLayout({
   )
 }
 
-/** Bell + dropdown. Closing by any route marks everything read (mobile parity). */
+/** Bell + dropdown. Closing by any route marks everything read. */
 function NotificationsBell() {
   const phone = usePhoneLayout()
   const navigate = useNavigate()
   const [open, setOpen] = useNotificationsPanelOpen()
   const anchorRef = useRef<HTMLDivElement>(null)
-  const { entries, hydrated, unreadCount, dismiss, markAllRead } = useAppNotifications(webStorage)
+  const { entries, hydrated, unreadCount, opened, markAllRead } = useNotificationList()
+  // Every unfinished operation, including a sent one this page no longer runs.
+  const running = useOperationsInProgress().length > 0
+  const tabBound = !!useTabBoundOperation()
   const wasOpen = useRef(open)
   useEffect(() => {
     if (wasOpen.current && !open) void markAllRead()
@@ -461,7 +467,7 @@ function NotificationsBell() {
   }, [entries, toast, dropToast])
   const openToast = () => {
     if (!toast) return
-    void dismiss(toast.id)
+    opened(toast)
     dropToast()
     const route = notificationRoute(toast)
     if (route) navigate(route.to, route.state ? { state: route.state } : undefined)
@@ -486,10 +492,17 @@ function NotificationsBell() {
       <button
         type="button"
         className="zkm-btn-reset ww-iconbtn ww-iconbtn--lg"
-        aria-label="Notifications"
+        aria-label={
+          running
+            ? `Notifications, ${tabBound ? "keep this tab open" : "a transaction is finishing"}`
+            : "Notifications"
+        }
         aria-expanded={open}
         onClick={() => (open ? close() : setOpen(true))}
       >
+        {running && (
+          <span className={`ww-notifications__bell-ring ${tabBound ? "is-tab-bound" : "is-safe"}`} />
+        )}
         {phone ? <PhoneIcon name="bell" color="#fff" /> : <Icon name="bell" size={24} />}
         {unreadCount > 0 && <span className="ww-notifications__bell-dot" />}
       </button>
@@ -498,7 +511,7 @@ function NotificationsBell() {
         <Toast
           className="ww-notifications__toast"
           kind={toast.severity === "error" ? "error" : "success"}
-          message={`${toast.title} — ${toast.description}`}
+          message={`${toast.title}: ${toast.description}`}
           actionLabel={notificationRoute(toast) ? "Open" : undefined}
           onAction={openToast}
           onDismiss={dropToast}

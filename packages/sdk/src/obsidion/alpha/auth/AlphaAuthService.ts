@@ -81,16 +81,15 @@ export type CommitSecretInput = {
  * Encapsulates passkey creation/recovery, secret-key management,
  * and construction of an AlphaAuthProvider ready for signing.
  *
- * Mobile implements this with react-native-passkey + SecureKeys (iOS Keychain).
- * Browser implements this with viem's toWebAuthnAccount + localStorage.
+ * The browser implements this with viem's toWebAuthnAccount + localStorage.
  */
 export interface AlphaAuthService {
   /** Build an AlphaAuthProvider from the stored credential for the current account. */
   getAuthProvider(): Promise<AlphaAuthProvider | undefined>
 
   /**
-   * The Aztec secret key (MSK) the implementation holds or can restore from its own store (the
-   * iOS Keychain, the web wallet's local-storage cache); `undefined` means locked.
+   * The Aztec secret key (MSK) the implementation holds or can restore from its own store (e.g.
+   * the web wallet's local-storage cache); `undefined` means locked.
    */
   getSecretKey(): Promise<Fr | undefined>
 
@@ -98,8 +97,8 @@ export interface AlphaAuthService {
    * Derive a 32-byte symmetric key bound to the MSK and a domain string.
    * Implementations MUST use poseidon2 with a domain-separator selector
    * (see `DOMAIN_SEPARATORS` in front-core's `derived-key-domains.ts`).
-   * The derived key is used by `MskDerivedCryptoProvider` to encrypt
-   * persistent stores (e.g. `PendingTxStore`, `TxRaceStorage`).
+   * The derived key is used by the platform `CryptoProvider` to encrypt
+   * persistent stores.
    *
    * Throws if the MSK is not available or the domain is unknown.
    */
@@ -109,14 +108,9 @@ export interface AlphaAuthService {
    * Create a new signing credential and return the MSK bound to it.
    *
    * The implementation OWNS the MSK's origin — callers never supply one:
-   * - Mobile derives it from the credential's WebAuthn PRF output (and throws
-   *   when the authenticator doesn't support PRF), choosing and returning the
-   *   provider-correct PRF slot (`prfSlot`) and AAGUID (`prfAaguid`).
-   * - Web derives it the same way, picking the slot from the ceremony's
-   *   reported authenticator attachment, and refuses a credential that is not
-   *   backup-eligible or returns no PRF.
-   * - The test-mode service mints a random MSK internally (no credential
-   *   exists to derive from) — test-only; `prfSlot`/`prfAaguid` are absent.
+   * - Web derives it from the credential's WebAuthn PRF output, picking the
+   *   slot from the ceremony's reported authenticator attachment, and refuses a
+   *   credential that is not backup-eligible or returns no PRF.
    *
    * Does NOT persist the MSK or seed any cache — the caller MUST persist the
    * recovery metadata (`recordRecoveryMetadata`, REQUIRED) and then commit the
@@ -133,9 +127,9 @@ export interface AlphaAuthService {
     pubkey: string // hex-encoded x||y (64 bytes = 128 hex chars)
     /** The MSK the implementation derived (NOT yet persisted — see `commitSecret`). */
     secretKey: Fr
-    /** PRF slot the MSK was derived from: mobile picks it by provider AAGUID, web by the reported attachment. */
+    /** PRF slot the MSK was derived from (web picks it by the reported attachment). */
     prfSlot?: PrfSlot
-    /** Provider AAGUID the creation response reported, when readable; mobile also picks the slot from it. */
+    /** Provider AAGUID the creation response reported, when readable. */
     prfAaguid?: string
     /** Which authenticator class roots the credential (default `"platform"`). */
     authenticatorType?: "platform" | "security-key"
@@ -145,15 +139,14 @@ export interface AlphaAuthService {
 
   /**
    * Persist the recovery breadcrumb (slot/AAGUID/address) for a credential.
-   * Mobile writes the iCloud-synced identity map; the test service is a no-op.
    * REQUIRED at create (the caller aborts onboarding on failure) so the record
    * is never simply absent on the original device.
    */
   recordRecoveryMetadata(meta: RecoveryMetadata): Promise<void>
 
   /**
-   * Commit a verified MSK: reseed the Keychain (mobile) / vault (test) / plain-text local-storage
-   * cache (web) and seed the MSK + provider caches. The ONLY place the secret is persisted and
+   * Commit a verified MSK: reseed the implementation's store (web: the plain-text local-storage
+   * cache) and seed the MSK + provider caches. The ONLY place the secret is persisted and
    * caches are mutated — recover never reseeds until the caller has verified the candidate's
    * derived address against the stored one.
    */
@@ -165,7 +158,7 @@ export interface AlphaAuthService {
    * (a rotated signing credential whose PRF does not reproduce the account MSK).
    *
    * The MSK MUST be regenerated from the credential itself (WebAuthn PRF with
-   * the fixed salt on mobile) — never from local state alone — so login works
+   * the fixed salt) — never from local state alone — so login works
    * wherever the credential is available. The caller commits a candidate only
    * once an anchor names it: the stored `expectedAddress`, or a record it looks
    * up for each candidate.

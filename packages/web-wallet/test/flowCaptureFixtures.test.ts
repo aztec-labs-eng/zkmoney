@@ -46,6 +46,13 @@ describe("capture service boundary contracts", () => {
       setItem: (key: string, value: string) => { session.set(key, value) },
       removeItem: (key: string) => { session.delete(key) },
     })
+    // The faked flows run inside real operations, whose store persists here.
+    const local = new Map<string, string>()
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => local.get(key) ?? null,
+      setItem: (key: string, value: string) => { local.set(key, value) },
+      removeItem: (key: string) => { local.delete(key) },
+    })
     state("success")
     events.length = 0
     const values = new Map<string, string>([["obsidion_transactions", "[]"]])
@@ -238,8 +245,8 @@ describe("capture service boundary contracts", () => {
     expect(fixture === "no-signing" ? events.length : events.filter((event) => event.failed === false).length).toBe(fixture === "no-signing" ? 0 : 1)
   })
 
-  it("retains the email proof guard before creating a claim row", async () => {
-    await expect(claimSponsoredLink(deps, demoClaimFragments().email)).rejects.toThrow("sign in first")
+  it("refuses an email link before creating a claim row", async () => {
+    await expect(claimSponsoredLink(deps, demoClaimFragments().email)).rejects.toThrow("Email-locked payment links aren't supported")
     expect(await capturePaylinkRows()).toEqual([])
     expect(events).toEqual([])
   })

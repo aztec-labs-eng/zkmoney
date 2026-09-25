@@ -1,12 +1,13 @@
-name: Build the @obsidion dist chain
+name: Build the @obsidion package graph
 description: >-
-  The core -> contracts -> sdk chain (plus the vendored @oxide build), restored from cache or built
-  on a miss. `scope: web` widens it to config-client and front-core for the browser wallet.
+  The SDK dependency closure (the vendored @oxide adapter and the e2e harness the sdk's sandbox
+  tests import included), restored from cache or built on a miss. `scope: web` widens it to
+  config-client, passkey-web and front-core.
 
-# One action for every job that needs this chain, so the path list and the key live in one place.
+# One action for every job that needs this graph, so the path list and the key live in one place.
 # Two scopes because the sets genuinely differ: widening the sdk scope to the web superset would
 # make sdk-tests, fpc-helpers, front-core and profile-consumers miss on every front-core edit and
-# build more than they need. `web` adds two paths (blank lines in a cache `path` are ignored) and
+# build more than they need. `web` adds four paths (blank lines in a cache `path` are ignored) and
 # selects its own key shape.
 #
 # Deliberately a cache rather than a producer job the consumers depend on: consumers already run
@@ -19,10 +20,15 @@ description: >-
 # Noir sources and Nargo.tomls, aztec-version (the compiler), and oxide-sha (the vendored
 # contracts). Drop one and a stale artifact ships silently — a client encoding against an ABI the
 # deployed contract does not have.
+#
+# For the same reason the key names every tsconfig that compiles a cached `dist`, the root one each
+# package extends included: a hit skips the build, so a compiler-configuration change that isn't in
+# the key restores output built under the previous settings.
 
 inputs:
   scope:
-    description: '`sdk` for the core->sdk chain; `web` to also cache config-client and front-core.'
+    description:
+      "`sdk` for the SDK closure; `web` to also cache config-client, passkey-web and front-core."
     default: sdk
   oxide-sha:
     description: Vendored oxide commit, from init-oxide-submodule.sh.
@@ -49,6 +55,7 @@ runs:
           packages/contracts/dist
           packages/proving-progress/dist
           packages/sdk/dist
+          packages/e2e-harness/dist
           vendor/oxide/l1-contracts/node_modules
           vendor/oxide/l1-contracts/out
           vendor/oxide/l1-contracts/lib/nitro-validator/out
@@ -63,38 +70,53 @@ runs:
           vendor/oxide/noir-projects/frozen_deposit_refund/target
           vendor/oxide/noir-projects/unprocessed_deposit_refund/target
           ${{ inputs.scope == 'web' && 'packages/config-client/dist' || '' }}
+          ${{ inputs.scope == 'web' && 'packages/passkey-web/dist' || '' }}
           ${{ inputs.scope == 'web' && 'packages/front-core/dist' || '' }}
-        # Two key shapes, not one templated string: both must stay byte-identical to the keys
-        # these jobs used before this action existed, or every warm cache is thrown away.
+        # Two key shapes, not one templated string: the scopes cache different path sets, and a key
+        # must name exactly the inputs that can change what its scope restores.
         key:
           ${{ inputs.scope == 'web' && format('web-deps-{0}-{1}-{2}', inputs.oxide-sha,
           inputs.aztec-version, hashFiles('packages/core/src/**', 'packages/core/package.json',
+          'packages/core/tsconfig.json',
           'packages/config-client/src/**', 'packages/config-client/package.json',
+          'packages/config-client/tsconfig.json',
+          'packages/passkey-web/src/**', 'packages/passkey-web/package.json',
+          'packages/passkey-web/tsconfig.json',
+          'packages/contracts/src/**/*.ts', 'packages/contracts/contracts/**/src/**/*.nr',
+          'packages/contracts/contracts/**/Nargo.toml',
+          'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
+          'packages/contracts/package.json', 'packages/contracts/tsconfig.json',
+          'packages/proving-progress/src/**',
+          'packages/proving-progress/package.json', 'packages/proving-progress/tsconfig.json',
+          'packages/sdk/src/**',
+          'packages/sdk/package.json', 'packages/sdk/tsconfig.json',
+          'packages/e2e-harness/src/**',
+          'packages/e2e-harness/package.json', 'packages/e2e-harness/tsconfig.json',
+          'packages/front-core/src/**',
+          'packages/front-core/package.json', 'packages/front-core/tsconfig.json',
+          'packages/oxide-build/package.json', 'scripts/build-oxide-tee.mjs', 'tsconfig.json', 'pnpm-lock.yaml')) ||
+          format('sdk-build-{0}-{1}-{2}', inputs.oxide-sha, inputs.aztec-version,
+          hashFiles('packages/core/src/**',
+          'packages/core/package.json', 'packages/core/tsconfig.json',
           'packages/contracts/src/**/*.ts',
           'packages/contracts/contracts/**/src/**/*.nr', 'packages/contracts/contracts/**/Nargo.toml',
           'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
-          'packages/contracts/package.json', 'packages/proving-progress/src/**',
-          'packages/proving-progress/package.json', 'packages/sdk/src/**',
-          'packages/sdk/package.json', 'packages/front-core/src/**',
-          'packages/front-core/package.json', 'scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml')) ||
-          format('sdk-build-{0}-{1}-{2}', inputs.oxide-sha, inputs.aztec-version,
-          hashFiles('packages/core/src/**',
-          'packages/core/package.json', 'packages/contracts/src/**/*.ts',
-          'packages/contracts/contracts/**/src/**/*.nr', 'packages/contracts/contracts/**/Nargo.toml',
-          'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
-          'packages/contracts/package.json', 'packages/proving-progress/src/**',
-          'packages/proving-progress/package.json', 'packages/sdk/src/**',
-          'packages/sdk/package.json', 'scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml')) }}
+          'packages/contracts/package.json', 'packages/contracts/tsconfig.json',
+          'packages/proving-progress/src/**',
+          'packages/proving-progress/package.json', 'packages/proving-progress/tsconfig.json',
+          'packages/sdk/src/**',
+          'packages/sdk/package.json', 'packages/sdk/tsconfig.json',
+          'packages/e2e-harness/src/**',
+          'packages/e2e-harness/package.json', 'packages/e2e-harness/tsconfig.json',
+          'packages/oxide-build/package.json', 'scripts/build-oxide-tee.mjs', 'tsconfig.json', 'pnpm-lock.yaml')) }}
 
-    # `@obsidion/sdk`'s own build chains proving-progress -> contracts -> build-oxide-tee -> tsc, so
-    # this one command is the whole sdk-scope chain.
+    # pnpm follows the declared SDK dependency closure. The private oxide-build node adapts the
+    # supported vendored subset instead of invoking the incompatible upstream build graph.
     - if: steps.cache.outputs.cache-hit != 'true' && inputs.scope == 'sdk'
       shell: bash
-      run: pnpm --filter @obsidion/sdk build
+      run: pnpm build:sdk
 
-    # The leaf goes first: its build rebuilds @obsidion/core's dist, which the chain then consumes.
+    # The web scope is one union of dependency closures, topologically sorted by pnpm.
     - if: steps.cache.outputs.cache-hit != 'true' && inputs.scope == 'web'
       shell: bash
-      run: |
-        pnpm --filter @obsidion/config-client build
-        cd packages/front-core && pnpm build:sdk && pnpm build
+      run: pnpm build:web-deps

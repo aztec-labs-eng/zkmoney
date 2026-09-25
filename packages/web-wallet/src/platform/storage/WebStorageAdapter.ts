@@ -1,5 +1,5 @@
 import type { IStorageAdapter } from "@obsidion/front-core"
-import { NETWORK_STORAGE_KEY } from "@obsidion/front-core"
+import { NETWORK_STORAGE_KEY, OPERATIONS_STORAGE_KEY } from "@obsidion/front-core"
 import { CONFIG_STORAGE_KEY_PREFIX } from "@obsidion/core/constants"
 import { getActiveStorageId } from "./activeStorage"
 
@@ -13,9 +13,10 @@ export const PASSKEY_IDENTITY_MAP_KEY = "obsidion_web_passkey_identity_map"
 
 /**
  * Per-device keys: written before any account exists (the consent prompt answers on the claim
- * page), shared by every account on this browser.
+ * page), shared by every account on this browser. Operations carry their own scope, so a visitor's
+ * and an account's survive a sign-in between them.
  */
-const GLOBAL_KEYS = new Set([PASSKEY_IDENTITY_MAP_KEY, NETWORK_STORAGE_KEY])
+const GLOBAL_KEYS = new Set([PASSKEY_IDENTITY_MAP_KEY, NETWORK_STORAGE_KEY, OPERATIONS_STORAGE_KEY])
 const isGlobal = (key: string) => GLOBAL_KEYS.has(key) || key.startsWith(CONFIG_STORAGE_KEY_PREFIX)
 
 /**

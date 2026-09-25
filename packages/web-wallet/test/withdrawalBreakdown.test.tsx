@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
 import type { Hex } from "viem"
 import { parseUnits } from "viem"
-import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 
 vi.mock("../src/config/env", async (importOriginal) => ({
@@ -47,7 +47,7 @@ declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 
-const TIP = WITHDRAW_PROCESSOR_TIP.toString()
+const TIP = WITHDRAW_RELAYER_TIP.toString()
 // The portal's cut: the other half of every withdrawal's fee.
 const CUT = parseUnits("0.25", 18).toString()
 
@@ -57,7 +57,7 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
   recipientProvenance: "saved-recipient",
   amount: "120",
   rawAmount: parseUnits("120", 18).toString(),
-  processorTip: TIP,
+  relayerTip: TIP,
   fpcFundingCut: CUT,
   tokenSymbol: "DAI",
   phase: "done",
@@ -110,6 +110,33 @@ describe("WithdrawalDetailModal amount breakdown", () => {
     expect(labels().indexOf("Recipient receives")).toBe(labels().length - 1)
   })
 
+  // A migration's recipient is the new balance, which also pays the arrival's fee on the way in.
+  it("prices a migration down to what the new balance receives", async () => {
+    await show(
+      record({
+        intent: "migration",
+        recipientAlias: "Your balance on the new version",
+        arrivalFee: parseUnits("0.3", 18).toString(),
+      }),
+    )
+    expect(rows()).toEqual(
+      expect.arrayContaining([
+        ["Sent", "$120"],
+        ["Old version fee", "-$0.35"],
+        ["New version fee", "-$0.30"],
+        ["You'll receive", "~$119.35"],
+      ]),
+    )
+    expect(labels()).not.toContain("Recipient receives")
+    expect(labels()).not.toContain("Fee")
+  })
+
+  it("gives a migration with an unknown arrival fee no breakdown", async () => {
+    await show(record({ intent: "migration" }))
+    expect(labels()).not.toContain("You'll receive")
+    expect(labels()).not.toContain("Recipient receives")
+  })
+
   it("states the burn amount once, in the hero the feed row shows", async () => {
     await show(record())
 
@@ -129,7 +156,7 @@ describe("WithdrawalDetailModal amount breakdown", () => {
   })
 
   it("shows no breakdown for a record written without the fee", async () => {
-    await show(record({ processorTip: undefined }))
+    await show(record({ relayerTip: undefined }))
 
     expect(labels()).not.toContain("Fee")
     expect(labels()).not.toContain("Recipient receives")
@@ -192,8 +219,9 @@ describe("WithdrawalDetailModal amount breakdown", () => {
     expect(labels().lastIndexOf("Sent")).toBe(labels().indexOf("Sent"))
   })
 
-  it("leads the swap hero with dollars and the direct hero with the token", () => {
+  it("leads the swap and migration heroes with dollars, the direct hero with the token", () => {
     expect(withdrawalHeroAmount(record(swapPatch))).toBe("-$100.35")
+    expect(withdrawalHeroAmount(record({ intent: "migration" }))).toBe("-$120")
     expect(withdrawalHeroAmount(record())).toBe("-120 DAI")
   })
 })

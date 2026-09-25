@@ -1,6 +1,6 @@
 /**
  * The fee row on the withdraw form is the first figure a user sees, and it has to be the one the
- * amount and confirm steps go on to charge. Every route pays the processor tip and the portal's FPC
+ * amount and confirm steps go on to charge. Every route pays the relayer tip and the portal's FPC
  * cut; a swap route adds the escrow's relayer tip, so the row must not keep showing the direct
  * route's figure after the receive asset changes. The relayer tip is simulated, so the form prices
  * the route as soon as it is picked. A route whose fee cannot be read closes, whichever route it is.
@@ -9,14 +9,14 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { formatUnits } from "viem"
-import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { FEE_UNAVAILABLE_COPY, SWAP_UNAVAILABLE_COPY } from "../src/features/withdraw/withdrawQuote"
 import type { FakeSwapControl } from "./fixtures/fakeSwapSimulator"
 
 const RELAYER_TIP = 3n * 10n ** 18n
 // What the mocked portal reads back as FPC_FUNDING_CUT.
 const CUT = 250_000_000_000_000_000n
-const DIRECT_FEE = WITHDRAW_PROCESSOR_TIP + CUT
+const DIRECT_FEE = WITHDRAW_RELAYER_TIP + CUT
 const SWAP_FLOOR = DIRECT_FEE + RELAYER_TIP
 const RECIPIENT = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 
@@ -48,6 +48,10 @@ vi.mock("../src/features/withdraw/ethRecipientCheck", () => ({
   useEthRecipientHasCode: () => false,
 }))
 vi.mock("../src/ui/screens/WithdrawalDetailModal", () => ({ WithdrawalDetailModal: () => null }))
+vi.mock("../src/features/withdraw/WithdrawPrivacyDisclaimer", () => ({
+  WithdrawPrivacyDisclaimer: () => null,
+  isWithdrawPrivacyDisclaimerHidden: () => true,
+}))
 vi.mock("../src/ui/screening", () => ({
   ScreeningNotice: () => null,
   useScreenedAddress: () => ({ verdict: "clear", cleared: true, rescreen: vi.fn() }),

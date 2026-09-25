@@ -5,8 +5,8 @@ import {
   isPaylinkWindowRevert,
   useAztecContext,
   useContractServiceContext,
+  TxInFlightError,
 } from "@obsidion/front-core"
-import { provingProgress } from "@obsidion/proving-progress"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { EmailMismatchError } from "@obsidion/sdk"
 import {
@@ -17,8 +17,6 @@ import {
 import { getConfig } from "../../config/env"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
-import { openNotificationsPanel } from "../../ui/NotificationsPanel"
-import { trackClaimProgress } from "../notifications/txProgress"
 import { useDepositSkim, useSweepDeductions } from "../onboarding/registrationTerms"
 import { ClaimReviewStep } from "../onboarding/steps/ClaimReviewStep"
 import { getWithdrawalStore, type WithdrawStage } from "../withdraw/withdrawGateway"
@@ -30,9 +28,14 @@ import {
   type ClaimStage,
 } from "./ClaimLinkModal"
 import { ClaimToL1Modal, type ClaimToL1Choice } from "./ClaimToL1Modal"
-import { isPaylinkNotYetClaimable, PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "./claimWindow"
+import {
+  isPaylinkNotYetClaimable,
+  PAYLINK_CLAIM_MARGIN_SECONDS,
+  PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
+} from "./claimWindow"
 import { clearClaimStash } from "./claimStash"
 import { obtainEmailClaimProof } from "./emailClaim"
+import { GoogleSignInCancelled } from "./googleAuth"
 import { watchLink } from "./linkStatus"
 import { paylinkSignupQuote } from "./paylinkSignupQuote"
 import {
@@ -56,12 +59,13 @@ export interface ClaimLinkFlow {
 /**
  * Claim lifecycle for an inbound paylink (ULT-671 pages 6–7). The prompt gives way to the claim
  * sheet for the beats that need the user present (Google sign-in, the zkJWT prove, the passkey).
- * The passkey ceremony is the last of those, so the sheet closes as it ends: the proof finishes
- * with no UI attached, and the notifications panel opens on the live row that carries it — the
- * same hand-off a send makes. Success and failure land on that row. The stash clears on decline or
- * success, so only an unresolved claim re-prompts; a mount that finds its claim already running
- * shows nothing, because the row owns it. Either flavor can instead burn to Ethereum: that runs as
- * a withdrawal, whose stored record carries its own live row.
+ * The passkey ceremony is the last of those, so the sheet closes as it ends and the bell carries
+ * the claim — the same hand-off a send makes. Success and failure land on the claim's operation
+ * row; a failure before the hand-off also reopens the prompt behind an error sheet, since the
+ * prompt is the retry. The stash clears on decline or success, so only an unresolved claim
+ * re-prompts; a mount that finds its claim already running shows nothing, because the bell owns it.
+ * Either flavor can instead burn to Ethereum: that runs as a withdrawal, whose stored record
+ * carries its own live row.
  *
  * A link that paid for this account's signup and was left unclaimed at the review step prompts
  * with that review again: the same split, and a claim that burns the registration slice in the
@@ -87,6 +91,7 @@ async function runClaim(
   link: PaymentLink,
   onStage: (stage: ClaimStage) => void,
   fundRegistration: boolean,
+  signal?: AbortSignal,
 ): Promise<string> {
   try {
     let zkProof
@@ -99,6 +104,7 @@ async function runClaim(
           commitment: link.commitment,
         },
         onStage,
+        signal,
       )
     }
     const txHash = fundRegistration
@@ -107,7 +113,10 @@ async function runClaim(
     clearClaimStash(fragment)
     return txHash
   } catch (e) {
-    if (!(e instanceof EmailMismatchError)) {
+    if (e instanceof TxInFlightError) {
+      // The node has the claim: a reload must not re-offer Accept for a note this wallet spent.
+      clearClaimStash(fragment)
+    } else if (!(e instanceof EmailMismatchError)) {
       console.error("paylink claim failed", e)
       fireEvent("action_failed", { action: "paylink:claim", code: failureCode(e) })
     }
@@ -115,11 +124,6 @@ async function runClaim(
   } finally {
     running.delete(fragment)
   }
-}
-
-function claimFailureMessage(e: unknown): string {
-  if (isPaylinkWindowRevert(e)) return PAYLINK_NOT_CLAIMABLE_YET_MESSAGE
-  return e instanceof Error ? e.message : "Something went wrong"
 }
 
 export function useClaimLinkFlow(fragment: string | null, onDone: () => void): ClaimLinkFlow {
@@ -158,8 +162,16 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   const sweepFee = useDepositSkim(config, continuation !== null)
   const [beat, setBeat] = useState<ClaimBeat>()
   const [l1Open, setL1Open] = useState(false)
+  const signInAbort = useRef<AbortController | null>(null)
   // The fragment this mount is showing; a claim whose fragment no longer matches is obsolete.
   const shown = useRef<string | null>(null)
+  // Set as the sheet leaves, ahead of the re-render that clears `shown`: from then on the row alone
+  // reports the claim, so a failure landing in that gap cannot reopen the prompt.
+  const handedOff = useRef(false)
+  const handOff = () => {
+    handedOff.current = true
+    onDone()
+  }
 
   useEffect(() => {
     shown.current = fragment
@@ -191,24 +203,6 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fragment])
 
-  // The passkey ceremony is the last beat the claim needs the user for, so the sheet leaves as soon
-  // as it ends and the panel opens on the live row.
-  useEffect(() => {
-    if (!claiming) return
-    const onSigning = () => setBeat("signing")
-    const handOff = () => {
-      openNotificationsPanel()
-      onDone()
-    }
-    const onSigned = (e: { failed?: boolean }) => !e.failed && handOff()
-    provingProgress.on("signing-start", onSigning)
-    provingProgress.on("signing-end", onSigned)
-    return () => {
-      provingProgress.off("signing-start", onSigning)
-      provingProgress.off("signing-end", onSigned)
-    }
-  }, [claiming, onDone])
-
   // The account, when unlocked, lets `sync_note` run under a real scope so `claimableFrom` is
   // read reliably; before that the placeholder sender serves. The token service names the
   // contract whose Transfer event carries the creator's memo — without it the memo read fails.
@@ -226,8 +220,11 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   // reject. Unknown timing fails open — the contract still gates, and the revert has its own copy.
   const claimableInSec =
     link && isPaylinkNotYetClaimable(link.claimableFrom, chainNow)
-      ? link.claimableFrom! - chainNow!
+      ? link.claimableFrom! + PAYLINK_CLAIM_MARGIN_SECONDS - chainNow!
       : undefined
+  // Fail closed while the clock is unknown: an Accept taken then reverted at inclusion, and the row
+  // read "Failed" with no reason.
+  const timingPending = link?.claimableFrom != null && chainNow === undefined
 
   useEffect(() => {
     if (!statusDeps || !fragment) return
@@ -239,7 +236,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   }, [statusDeps, fragment])
 
   const claim = () => {
-    if (!fragment || !link || running.has(fragment) || claimableInSec != null) return
+    if (!fragment || !link || running.has(fragment) || claimableInSec != null || timingPending) return
     if (continuation) {
       const live = readContinuation()
       if (live?.activation.state !== "ready") {
@@ -255,41 +252,40 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       return
     }
     const owned = fragment
-    const live = () => shown.current === owned
-    // The hand-off means the rest of the claim outlives this mount; every branch below has to
-    // reach the user through the notification row, not component state.
-    const progress = trackClaimProgress(
-      link.amount ? `$${link.amount} via paylink` : "Paylink claim",
-    )
+    const live = () => shown.current === owned && !handedOff.current
+    // The hand-off means the rest of the claim outlives this mount: its operation's row reports the
+    // end, not component state.
+    handedOff.current = false
     running.add(owned)
     setClaiming(true)
     setBeat(undefined)
+    // Only the Google popup is abortable; once the proof or the claim is running, nothing is.
+    const signIn = new AbortController()
+    signInAbort.current = signIn
     runClaim(
       claimDeps,
       owned,
       link,
       (s) => {
-        progress.stage(s)
         // Proving and submitting start before the passkey prompt; the sheet keeps its last beat.
         if (live() && s !== "proving" && s !== "submitting") setBeat(s)
       },
       continuation !== null,
+      signIn.signal,
     ).then(
-      (txHash) => {
-        progress.done(txHash)
-        // Fallback exit for a claim that never signs (an already-authorized session).
-        if (!live()) return
-        openNotificationsPanel()
-        onDone()
+      () => {
+        signInAbort.current = null
       },
       (e: unknown) => {
-        if (isPasskeyCancelled(e)) {
-          progress.cancel()
+        signInAbort.current = null
+        if (isPasskeyCancelled(e) || e instanceof GoogleSignInCancelled) {
           if (live()) setClaiming(false)
           return
         }
-        progress.fail(claimFailureMessage(e))
-        // Failed before the hand-off: the reopened prompt is the retry.
+        // The claim reached the node and its operation hands off; offering Accept again would burn
+        // the note twice.
+        if (e instanceof TxInFlightError) return
+        // Failed before the hand-off: the reopened prompt is the retry, and the sheet says why.
         if (!live()) return
         setClaiming(false)
         if (e instanceof EmailMismatchError) {
@@ -299,6 +295,11 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
             title: "Not claimable yet",
             message: PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
             context: "paylink:claim",
+          })
+        } else {
+          showReportableError(e, "paylink:claim", {
+            title: "Claim failed",
+            message: e instanceof Error ? e.message : "Something went wrong",
           })
         }
       },
@@ -313,7 +314,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     onStage: (stage: WithdrawStage) => void,
   ): Promise<void> => {
     if (!fragment || !link || running.has(fragment)) return Promise.resolve()
-    if (link.status !== "unclaimed" || claimableInSec != null) {
+    if (link.status !== "unclaimed" || claimableInSec != null || timingPending) {
       return Promise.reject(new Error("This link is not currently claimable"))
     }
     if (!claimDeps) {
@@ -335,14 +336,6 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     )
       .then(() => clearClaimStash(owned))
       .finally(() => running.delete(owned))
-  }
-
-  const claimWithApple = () => {
-    showErrorModal({
-      title: "Not available yet",
-      message: "Claiming with Apple is coming soon — use Google for now.",
-      context: "paylink:claim",
-    })
   }
 
   const dismiss = () => {
@@ -372,7 +365,6 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         link={link}
         ready={!!claimDeps}
         onClose={() => setL1Open(false)}
-        // At the passkey the prompt closes; the burn runs on under its notification row.
         onHandOff={onDone}
         onConfirm={claimToL1}
         planSwap={(recipient, receiveAsset, quote, amount) =>
@@ -382,7 +374,11 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         }
       />
     ) : claiming ? (
-      <ClaimProvingModal beat={beat} />
+      <ClaimProvingModal
+        beat={beat}
+        onCancel={beat === "signing-in" ? () => signInAbort.current?.abort() : undefined}
+        onLeave={handOff}
+      />
     ) : continuation ? (
       <ClaimReviewStep
         quote={
@@ -426,9 +422,9 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       <ClaimLinkModal
         link={link}
         claimableInSec={claimableInSec}
+        timingPending={timingPending}
         onClose={dismiss}
         onClaim={claim}
-        onClaimApple={claimWithApple}
         onClaimToL1={() => setL1Open(true)}
       />
     )

@@ -123,20 +123,31 @@ export function ErrorModalHost() {
           </span>
         )}
         {payload.showReport && (
-          <div style={{ display: "flex", gap: 12 }}>
-            <PrimaryGradientButton
-              title={copyLabel}
-              buttonStyle="dark"
-              onClick={() => void copy()}
-              style={{ flex: 1 }}
-            />
-            <PrimaryGradientButton
-              title={reportLabel}
-              isDisabled={reportLabel !== "Report"}
-              onClick={() => void report()}
-              style={{ flex: 1 }}
-            />
-          </div>
+          <>
+            <div style={{ display: "flex", gap: 12 }}>
+              <PrimaryGradientButton
+                title={copyLabel}
+                buttonStyle="dark"
+                onClick={() => void copy()}
+                style={{ flex: 1 }}
+              />
+              <PrimaryGradientButton
+                title={reportLabel}
+                isDisabled={reportLabel !== "Report"}
+                onClick={() => void report()}
+                style={{ flex: 1 }}
+              />
+            </div>
+            <span
+              style={{
+                color: "var(--text-secondary)",
+                fontFamily: "var(--font-body)",
+                fontSize: 12,
+              }}
+            >
+              The report includes your device type, OS, browser and passkey provider.
+            </span>
+          </>
         )}
     </Modal>
   )

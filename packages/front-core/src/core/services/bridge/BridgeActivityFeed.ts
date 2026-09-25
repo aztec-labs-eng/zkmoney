@@ -153,7 +153,10 @@ function hiddenBehindOwnWithdrawal(
   if (record.phase === "failed" || record.phase === "recoverable") return false
   if (isStuckSweep(record, now)) return false
   const sipa = record.sipaAddress.toLowerCase()
-  const funding = withdrawals.filter((w) => w.recipient.toLowerCase() === sipa)
+  // A migration's arrival is a row of its own: the move is two legs, and the arrival ends it.
+  const funding = withdrawals.filter(
+    (w) => w.recipient.toLowerCase() === sipa && w.intent !== "migration",
+  )
   return funding.length > 0 && funding.some((w) => w.phase !== "failed")
 }
 
