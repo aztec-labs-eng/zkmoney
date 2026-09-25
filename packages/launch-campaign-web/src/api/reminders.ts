@@ -258,7 +258,8 @@ async function claimDelivery(db: Db, key: DeliveryKey, now: Date): Promise<Lease
 }
 
 /** Makes the confirmation for a new opt-in owed and untried, reopening an earlier opt-in's receipt.
- * A send in flight is left to its attempt, whose mail confirms this opt-in as well. */
+ * A send in flight is left to its attempt, whose mail confirms this opt-in as well when it goes to
+ * the same address (markDelivered). */
 async function oweConfirmation(db: Db, key: DeliveryKey, now: Date): Promise<void> {
   const inserted = await dbRun(
     db,
@@ -278,11 +279,21 @@ async function oweConfirmation(db: Db, key: DeliveryKey, now: Date): Promise<voi
   )
 }
 
-async function markDelivered(db: Db, lease: Lease, now: Date): Promise<void> {
+/** A mail the provider accepted is a receipt only while `recipient` is still the contact address.
+ * Otherwise the send stays owed, untried, to the address that replaced it. */
+async function markDelivered(db: Db, lease: Lease, recipient: string, now: Date): Promise<void> {
+  const recorded = await dbRun(
+    db,
+    `update "reminder_email" set "sent_at" = ?, "lease_id" = null
+     where ${KEY_MATCH} and "lease_id" = ?
+       and exists (select 1 from "user" where "id" = ? and "email" = ?)`,
+    [now.toISOString(), ...keyArgs(lease), lease.leaseId, lease.userId, recipient],
+  )
+  if (recorded > 0) return
   await dbRun(
     db,
-    `update "reminder_email" set "sent_at" = ?, "lease_id" = null where ${KEY_MATCH} and "lease_id" = ?`,
-    [now.toISOString(), ...keyArgs(lease), lease.leaseId],
+    `update "reminder_email" set "claimed_at" = null, "lease_id" = null where ${KEY_MATCH} and "lease_id" = ?`,
+    [...keyArgs(lease), lease.leaseId],
   )
 }
 
@@ -400,7 +411,7 @@ async function attemptDelivery(
     await releaseDelivery(db, lease, now)
     return "refused"
   }
-  await markDelivered(db, lease, now)
+  await markDelivered(db, lease, job.email, now)
   await captureSent(deps, job.type, job.tag, job.expiryAt)
   return "sent"
 }

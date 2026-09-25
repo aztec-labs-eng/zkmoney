@@ -89,6 +89,17 @@ function enable(backend: TestBackend, cookie: string, timezone = "America/New_Yo
   )
 }
 
+/** The notifications modal's contact save. */
+function saveContact(backend: TestBackend, cookie: string, contactEmail: string) {
+  return backend.handler(
+    new Request(`${backend.baseURL}/api/auth/update-user`, {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({ contactEmail }),
+    }),
+  )
+}
+
 function unsubscribeLink(email: OutboundEmail): string {
   const match = email.text.match(/Turn off reminders: (\S+)/)
   if (!match) throw new Error("no unsubscribe link in the email text")
@@ -767,7 +778,7 @@ describe("the send ledger under failure and contention", () => {
         siteUrl: backend.baseURL,
       })
       const retryAt = Date.now() + RETRY_BACKOFF_MS
-      return { db, userId: user.userId, token, deps, retryAt }
+      return { backend, cookie: user.jar.header(), db, userId: user.userId, token, deps, retryAt }
     }
 
     it("re-enabling while the sweep sends it leaves that send in charge: one confirmation", async () => {
@@ -814,6 +825,91 @@ describe("the send ledger under failure and contention", () => {
         failed: 0,
       })
       expect(later.sent.map((e) => e.subject)).toEqual(["Reminders on for @taga"])
+    })
+
+    describe("re-enabled with another address", () => {
+      /** The sweep's send to the old address is on the wire; the user opts out, saves a new
+       * address and opts back in. */
+      async function switchedMidSend() {
+        const owed = await owedConfirmation()
+        const held = heldMailer()
+        const sweep = sendDueReminders(owed.db, owed.deps(held.mailer), {
+          now: new Date(owed.retryAt),
+        })
+        await held.started(1)
+        expect(held.calls[0].email.to).toBe("user@example.com")
+        await unsubscribeReminders(owed.db, owed.token)
+        expect((await saveContact(owed.backend, owed.cookie, "new@example.com")).status).toBe(200)
+        const later = fakeMailer()
+        expect(await enableReminders(owed.db, owed.deps(later.mailer), owed.userId, null)).toEqual({
+          kind: "enabled",
+          confirmationSent: false,
+        })
+        return { ...owed, held, sweep, later }
+      }
+
+      it("the old send's acceptance is no receipt: the new address gets one confirmation", async () => {
+        const { db, deps, retryAt, held, sweep, later } = await switchedMidSend()
+        held.calls[0].settle(true)
+        expect(await sweep).toEqual({ sent: 1, failed: 0 })
+
+        // Owed and untried, so no backoff.
+        expect(await sendDueReminders(db, deps(later.mailer), { now: new Date(retryAt) })).toEqual({
+          sent: 1,
+          failed: 0,
+        })
+        expect(
+          await sendDueReminders(db, deps(later.mailer), {
+            now: new Date(retryAt + RETRY_BACKOFF_MS),
+          }),
+        ).toEqual({ sent: 0, failed: 0 })
+        expect(later.sent.map((e) => [e.to, e.subject])).toEqual([
+          ["new@example.com", "Reminders on for @taga"],
+        ])
+      })
+
+      it("the old send refused: the new address gets one confirmation after the backoff", async () => {
+        const { db, deps, retryAt, held, sweep, later } = await switchedMidSend()
+        held.calls[0].settle(false)
+        expect(await sweep).toEqual({ sent: 0, failed: 1 })
+
+        const retry = retryAt + RETRY_BACKOFF_MS
+        expect(
+          await sendDueReminders(db, deps(later.mailer), { now: new Date(retry - 1000) }),
+        ).toEqual({ sent: 0, failed: 0 })
+        expect(await sendDueReminders(db, deps(later.mailer), { now: new Date(retry) })).toEqual({
+          sent: 1,
+          failed: 0,
+        })
+        expect(await sendDueReminders(db, deps(later.mailer), { now: new Date(retry) })).toEqual({
+          sent: 0,
+          failed: 0,
+        })
+        expect(later.sent.map((e) => e.to)).toEqual(["new@example.com"])
+      })
+
+      it("after the old send's receipt, the re-enable itself sends to the new address", async () => {
+        const { backend, cookie, db, userId, token, deps, retryAt } = await owedConfirmation()
+        const first = fakeMailer()
+        expect(await sendDueReminders(db, deps(first.mailer), { now: new Date(retryAt) })).toEqual({
+          sent: 1,
+          failed: 0,
+        })
+        await unsubscribeReminders(db, token)
+        expect((await saveContact(backend, cookie, "new@example.com")).status).toBe(200)
+        const later = fakeMailer()
+        expect(await enableReminders(db, deps(later.mailer), userId, null)).toEqual({
+          kind: "enabled",
+          confirmationSent: true,
+        })
+        expect(
+          await sendDueReminders(db, deps(later.mailer), {
+            now: new Date(retryAt + RETRY_BACKOFF_MS),
+          }),
+        ).toEqual({ sent: 0, failed: 0 })
+        expect(first.sent.map((e) => e.to)).toEqual(["user@example.com"])
+        expect(later.sent.map((e) => e.to)).toEqual(["new@example.com"])
+      })
     })
 
     it("a send its recipient opted out of mid-sweep stays owed, and re-enabling sends it", async () => {
@@ -892,6 +988,27 @@ describe("the send ledger under failure and contention", () => {
         sent: 1,
         failed: 0,
       })
+    })
+
+    it("an attempt that lost its lease leaves it alone when the address changed too", async () => {
+      const { backend, cookie, db, deps, stale, first, successor, second, takeoverAt } =
+        await takenOver()
+      expect((await saveContact(backend, cookie, "new@example.com")).status).toBe(200)
+      stale.calls[0].settle(true)
+      await first
+      const third = fakeMailer()
+      // The successor still holds a live lease.
+      expect(await sendDueReminders(db, deps(third.mailer), { now: takeoverAt })).toEqual({
+        sent: 0,
+        failed: 0,
+      })
+      successor.calls[0].settle(true)
+      expect(await second).toEqual({ sent: 1, failed: 0 })
+      expect(await sendDueReminders(db, deps(third.mailer), { now: takeoverAt })).toEqual({
+        sent: 1,
+        failed: 0,
+      })
+      expect(third.sent.map((e) => e.to)).toEqual(["new@example.com"])
     })
 
     it("an attempt that lost its lease cannot release it, so the successor's receipt holds", async () => {
