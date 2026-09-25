@@ -312,6 +312,48 @@ describe("runSeed", () => {
     expect(server.calls.every((c) => c.method === "GET")).toBe(true)
   })
 
+  it("resets: deletes every dashboard and owned insight, then seeds from scratch", async () => {
+    const server = fakeServer({
+      dashboards: [
+        { id: 1, name: "Dash A", description: "dash a", tags: [SEED_TAG] },
+        { id: 2, name: "Analyst dash", tags: [] },
+      ],
+      insights: [
+        { id: 3, name: "Insight 1", query: { kind: "X", a: 1 }, tags: [], dashboards: [1] },
+        { id: 4, name: "Gone", query: {}, tags: [SEED_TAG], dashboards: [1] },
+        { id: 5, name: "Analyst insight", query: {}, tags: [], dashboards: [2] },
+      ],
+    })
+    const summary = await runSeed(target(server.fetchFn), { dashboards: SPEC, reset: true })
+    expect(summary.actions.filter((a) => a.kind === "delete").map((a) => a.name)).toEqual([
+      "Dash A",
+      "Analyst dash",
+      "Insight 1",
+      "Gone",
+    ])
+    const live = (rows: Json[]) => rows.filter((r) => !r.deleted).map((r) => r.name)
+    expect(live(server.state.dashboards)).toEqual(["Dash A"])
+    expect(live(server.state.insights)).toEqual(["Analyst insight", "Insight 1", "Insight 2"])
+    const dash = server.state.dashboards.find((d) => !d.deleted)!
+    expect(dash.id).not.toBe(1)
+    expect(
+      server.state.insights.find((i) => i.name === "Insight 1" && !i.deleted)?.dashboards,
+    ).toEqual([dash.id])
+  })
+
+  it("plans a reset under --dry without writing", async () => {
+    const server = fakeServer({
+      dashboards: [{ id: 1, name: "Dash A", description: "dash a", tags: [SEED_TAG] }],
+    })
+    const summary = await runSeed(target(server.fetchFn), {
+      dashboards: SPEC,
+      reset: true,
+      dry: true,
+    })
+    expect(summary.actions.map((a) => a.kind)).toEqual(["delete", "create", "create", "create"])
+    expect(server.calls.every((c) => c.method === "GET")).toBe(true)
+  })
+
   it("follows list pagination", async () => {
     const base = fakeServer({
       dashboards: [{ id: 1, name: "Dash A", description: "dash a", tags: [SEED_TAG] }],
