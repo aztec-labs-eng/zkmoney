@@ -20,7 +20,17 @@ import {
   registrationRefunded,
 } from "../src/features/onboarding/registrationQuoteRecovery"
 
-const h = vi.hoisted(() => ({ balance: vi.fn(), receipt: vi.fn(), heal: vi.fn(), cut: vi.fn() }))
+const h = vi.hoisted(() => ({
+  balance: vi.fn(),
+  receipt: vi.fn(),
+  heal: vi.fn(),
+  cut: vi.fn(),
+  config: { l1ChainId: 11155111 } as { l1ChainId: number; network?: string },
+}))
+vi.mock("../src/config/env", async (original) => ({
+  ...(await original<object>()),
+  getConfig: () => h.config,
+}))
 vi.mock("../src/config/oxideTuple", async (original) => ({
   ...(await original<object>()),
   l1PublicClient: () => ({ readContract: h.balance, getTransactionReceipt: h.receipt }),
@@ -91,6 +101,7 @@ async function markRefunded() {
 beforeEach(async () => {
   vi.clearAllMocks()
   localStorage.clear()
+  h.config = { l1ChainId: 11155111 }
   ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
   ;(SIPADepositStore as unknown as { instance: unknown }).instance = null
   await getPendingStore().load()
@@ -749,5 +760,41 @@ describe("replacing an address nothing reached", () => {
     await expect(assertRegistrationUnfunded({ ...record, fundedAt: 1 }, config)).rejects.toThrow(
       "A deposit reached",
     )
+  })
+})
+
+describe("a mainnet address funded in a swapped stable", () => {
+  const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" as Address
+  const mainnet = { ...config, network: "mainnet" } as WebWalletConfig
+  const usdcTransfer = {
+    ...transfer,
+    address: USDC,
+    data: encodeAbiParameters([{ type: "uint256" }], [5_000_000n]),
+  }
+  it("refunds the stable that holds the funds and counts it in registration-token units", async () => {
+    h.config = mainnet
+    h.balance.mockImplementation(async ({ address }: { address: string }) =>
+      address.toLowerCase() === USDC.toLowerCase() ? 5_000_000n : 0n,
+    )
+    expect(await prepareRegistrationRefund(record, mainnet)).toMatchObject({
+      tokenAddress: USDC,
+      tokenSymbol: "USDC",
+      tokenDecimals: 6,
+      amount: "5",
+    })
+    await registrationRefundConfirmed(
+      sipa,
+      USDC,
+      11155111,
+      hash,
+      async () => ({ status: "success", logs: [usdcTransfer] } as never),
+    )
+    expect(registrationRefunded(record)).toBe(true)
+    h.balance.mockResolvedValue(0n)
+    h.receipt.mockResolvedValue({ status: "success", logs: [usdcTransfer] })
+    await expect(assertRegistrationRefunded(record, mainnet)).resolves.toEqual({
+      amount: 5n * dai,
+      txHash: hash,
+    })
   })
 })
