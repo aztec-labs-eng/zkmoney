@@ -15,6 +15,7 @@ import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { appVersion } from "../../lib/analytics"
 import { BugReportModal, FeedbackModal } from "../FeedbackModals"
 import { ContractAddressesModal } from "../ContractAddressesModal"
+import { RESET_PATH } from "../ResetScreen"
 import { useHideBalances } from "../prefs"
 
 // ponytail: hoist to config once a FAQ page exists.
@@ -136,6 +137,12 @@ export function SettingsScreen() {
             icon="file-copy"
             label="Contract addresses"
             onClick={() => setModal("contracts")}
+            trailing={<RowChevron />}
+          />
+          <SettingsRow
+            icon="trash"
+            label="Clear local data"
+            onClick={() => location.replace(RESET_PATH)}
             trailing={<RowChevron />}
           />
         </Section>
