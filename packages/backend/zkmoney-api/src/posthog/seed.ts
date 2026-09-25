@@ -187,7 +187,14 @@ export async function runSeed(target: SeedTarget, options: SeedOptions = {}): Pr
     listAll<RemoteInsight>(target, "insights"),
   ])
   const remoteDashboards = byName(unplanned(dashboardRows, options.reset?.dashboards))
-  const remoteInsights = byName(unplanned(insightRows, options.reset?.insights))
+  // Surviving insights drop placements on dashboards the reset deletes; PostHog rejects deleted IDs.
+  const deletedDashboards = new Set(options.reset?.dashboards.map((d) => d.id))
+  const remoteInsights = byName(
+    unplanned(insightRows, options.reset?.insights).map((i) => ({
+      ...i,
+      dashboards: i.dashboards?.filter((id) => !deletedDashboards.has(id)),
+    })),
+  )
 
   if (options.reset) {
     for (const [type, rows] of [

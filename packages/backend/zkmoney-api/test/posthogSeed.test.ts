@@ -415,6 +415,24 @@ describe("runSeed", () => {
     })
   })
 
+  it("drops deleted dashboards from an insight added during the prompt", async () => {
+    const server = fakeServer({ dashboards: [{ id: 1, name: "Old", tags: [] }] })
+    const reset = await planReset(target(server.fetchFn), SPEC)
+    server.state.dashboards.push({ id: 77, name: "Analyst board", tags: [] })
+    server.state.insights.push({
+      id: 9,
+      name: "Insight 1",
+      description: "one",
+      query: { kind: "X", a: 1 },
+      tags: [SEED_TAG],
+      dashboards: [1, 77],
+    })
+    await runSeed(target(server.fetchFn), { dashboards: SPEC, reset })
+    const patch = server.calls.find((c) => c.method === "PATCH" && c.url.endsWith("/insights/9/"))
+    const dashA = server.state.dashboards.find((d) => d.name === "Dash A")?.id
+    expect(patch?.body?.dashboards).toEqual([77, dashA])
+  })
+
   it("reports each reset delete as it lands", async () => {
     const server = fakeServer({ dashboards: [{ id: 1, name: "Old", tags: [] }] })
     const reset = await planReset(target(server.fetchFn), SPEC)
