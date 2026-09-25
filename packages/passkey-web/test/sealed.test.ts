@@ -27,13 +27,30 @@ describe("sealed hand-off", () => {
     expect(sharedCookieDomain("a.example.com", "b.other.com")).toBeNull()
   })
 
-  it("writes and reads the key cookie", () => {
-    expect(handoffCookie("k", "zk.money", true)).toBe(
-      "__Secure-zkm_handoff=k; Path=/; Max-Age=600; SameSite=Strict; Domain=zk.money; Secure",
+  it("writes and reads each hand-off's own key cookie", () => {
+    const id = "0f8e1c2a-3b4d-4e5f-8a9b-0c1d2e3f4a5b"
+    const other = "1a2b3c4d-5e6f-4a1b-9c2d-3e4f5a6b7c8d"
+    expect(handoffCookie("k", "zk.money", true, id)).toBe(
+      `__Secure-zkm_handoff_${id}=k; Path=/; Max-Age=600; SameSite=Strict; Domain=zk.money; Secure`,
     )
-    expect(handoffCookie("", "", false, 0)).toBe("zkm_handoff=; Path=/; Max-Age=0; SameSite=Strict")
-    expect(readHandoffCookie("a=1; __Secure-zkm_handoff=abc_-; b=2", true)).toBe("abc_-")
-    expect(readHandoffCookie("zkm_handoff=abc", true)).toBeNull()
-    expect(readHandoffCookie("__Secure-zkm_handoff=", true)).toBeNull()
+    expect(handoffCookie("", "", false, id, 0)).toBe(
+      `zkm_handoff_${id}=; Path=/; Max-Age=0; SameSite=Strict`,
+    )
+    const jar = `a=1; __Secure-zkm_handoff_${other}=theirs; __Secure-zkm_handoff_${id}=abc_-; b=2`
+    expect(readHandoffCookie(jar, true, id)).toBe("abc_-")
+    expect(readHandoffCookie(jar, true, other)).toBe("theirs")
+    expect(readHandoffCookie(`zkm_handoff_${id}=abc`, true, id)).toBeNull()
+    expect(readHandoffCookie(`__Secure-zkm_handoff_${id}=`, true, id)).toBeNull()
+  })
+
+  it("refuses an id that could smuggle cookie syntax", () => {
+    for (const id of [
+      "",
+      "x",
+      "0f8e1c2a-3b4d-4e5f-8a9b-0c1d2e3f4a5b; Domain=evil",
+      "../0f8e1c2a-3b4d-4e5f-8a9b-0c1d2e3f4a5b",
+    ]) {
+      expect(() => handoffCookie("k", "", true, id), id).toThrow("Invalid handoff id")
+    }
   })
 })

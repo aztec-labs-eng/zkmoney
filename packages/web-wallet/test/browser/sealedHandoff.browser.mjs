@@ -1,6 +1,7 @@
-// The sealed hand-off across two same-site origins, in a real browser: the campaign sets the key
-// cookie on the shared domain and opens the wallet with the ciphertext in the fragment; the wallet's
-// own fragment.ts strips it, reads and clears the cookie, checks the referrer and opens the material.
+// The sealed hand-off across two same-site origins, in a real browser: the campaign sets this
+// click's key cookie on the shared domain and navigates to the wallet with the id and ciphertext in
+// the fragment; the wallet's own fragment.ts strips it, checks the referrer, reads and clears that
+// cookie and opens the material.
 // WebKit is the reason this exists. Pages are fulfilled in-process: no DNS, no network, no wallet
 // boot. Needs `pnpm build:passkey-web` and Playwright's browsers (`playwright install chromium webkit`).
 // Run: pnpm --filter @obsidion/web-wallet test:sealed-handoff-browser
@@ -52,23 +53,19 @@ before(
       fileURLToPath(new URL("../../src/bridge/fragment.ts", import.meta.url)),
       "Wallet",
     )
-    // What walletHandoff.ts does on the tap: the key on the shared domain, the ciphertext in the link.
-    const opener = (
-      first,
-      target = "_blank",
-      features = "noopener",
-    ) => `<!doctype html><script>${sealed}</script>
+    // What walletHandoff.ts does on the tap: this click's key on the shared domain, its id and the
+    // ciphertext in the link, then the same-tab navigation.
+    const opener = (first, referrer = "") => `<!doctype html>${referrer}<script>${sealed}</script>
     <button id=go>go</button><script>
     window.ready = Sealed.sealHandoff(${JSON.stringify(message(first))}).then((s) => (window.s = s))
     go.onclick = () => {
-      document.cookie = Sealed.handoffCookie(s.key, Sealed.sharedCookieDomain(location.hostname, "wallet.zkmoney.test"), true)
-      window.open("${WALLET}/claim/alice?entry=passkey#h=" + s.sealed, ${JSON.stringify(
-      target,
-    )}, ${JSON.stringify(features)})
+      const id = crypto.randomUUID()
+      document.cookie = Sealed.handoffCookie(s.key, Sealed.sharedCookieDomain(location.hostname, "wallet.zkmoney.test"), true, id)
+      location.assign("${WALLET}/claim/alice?entry=passkey#h=" + id + "." + s.sealed)
     }</script>`
     pages = {
       campaign: opener(HONEST),
-      noReferrer: opener(HONEST, "_blank", "noopener,noreferrer"),
+      noReferrer: opener(HONEST, '<meta name="referrer" content="no-referrer">'),
       evil: opener(FORGED),
       wallet: `<!doctype html><body><script>${wallet}</script><script>
       const sealed = Wallet.takeHandoffFragment()
@@ -76,7 +73,7 @@ before(
         let held = null
         const ok = await Wallet.receiveHandoffFragment(sealed, { campaignUrl: "${LAUNCH}", rpId: "${RP}" },
           document, (m) => void (held = m))
-        return { sealed: !!sealed, url: location.href, ok, candidate: held?.candidates.first ?? null, cookie: document.cookie }
+        return { sealed: !!sealed, url: location.href, ok, candidate: held?.candidates.first ?? null }
       })()</script>`,
     }
   },
@@ -91,7 +88,7 @@ for (const name of selected) {
     })
     after(() => browser?.close())
 
-    /** The wallet tab `page`'s click opens, as it reads its hand-off, and every URL the context requested. */
+    /** What the wallet makes of `page`'s click, the hand-off cookies left, and every URL requested. */
     async function handOff(origin, page = "campaign") {
       const context = await browser.newContext()
       const requested = []
@@ -112,17 +109,15 @@ for (const name of selected) {
           ? route.fulfill({ contentType: "text/html", body: pages[page] })
           : route.abort()
       })
-      const opener = await context.newPage()
-      await opener.goto(`${origin}/done`)
-      await opener.evaluate(() => window.ready)
-      const opened = context.waitForEvent("page")
-      await opener.click("#go")
-      const tab = await opened
-      await tab.waitForLoadState()
+      const tab = await context.newPage()
+      await tab.goto(`${origin}/done`)
+      await tab.evaluate(() => window.ready)
+      await tab.click("#go")
+      await tab.waitForURL(`${WALLET}/**`)
       const result = await tab.evaluate(() => window.result)
-      const openerCookie = await opener.evaluate(() => document.cookie)
+      const left = (await context.cookies()).filter((c) => c.name.includes("zkm_handoff_"))
       await context.close()
-      return { ...result, requested, openerCookie }
+      return { ...result, requested, left }
     }
 
     test("the campaign's tab hands the material over and nothing is left behind", async () => {
@@ -130,23 +125,25 @@ for (const name of selected) {
       assert.equal(r.ok, true)
       assert.equal(r.candidate, HONEST)
       assert.equal(r.url, `${WALLET}/claim/alice?entry=passkey`)
-      assert.equal(r.cookie, "")
-      assert.equal(r.openerCookie, "")
+      assert.deepEqual(r.left, [])
       assert.ok(!r.requested.some((u) => u.includes("#")), "the fragment reached a server")
     })
 
-    test("a tab another host on the domain opened is refused, and its cookie cleared", async () => {
+    test("a hand-off another host on the domain starts is refused and consumes nothing", async () => {
       const r = await handOff(EVIL, "evil")
       assert.equal(r.sealed, true)
       assert.equal(r.ok, false)
       assert.equal(r.candidate, null)
-      assert.equal(r.cookie, "")
+      // The planted cookie was reachable, so only the referrer refused it; it is left to expire.
+      assert.equal(r.left.length, 1)
+      assert.equal(r.left[0].domain, ".zkmoney.test")
     })
 
-    test("a tab opened without a referrer is refused", async () => {
+    test("a hand-off that arrives without a referrer is refused", async () => {
       const r = await handOff(LAUNCH, "noReferrer")
       assert.equal(r.ok, false)
-      assert.equal(r.cookie, "")
+      assert.equal(r.candidate, null)
+      assert.equal(r.left.length, 1)
     })
   })
 }

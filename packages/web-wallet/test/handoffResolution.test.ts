@@ -353,7 +353,7 @@ describe("resolveHandoff", () => {
   })
 
   it("the slot the campaign's material names is its account, and no outside record is asked", async () => {
-    h.awaitHandoffMaterial.mockResolvedValue({ credentialId: "cred", slot: "second" })
+    h.takeHandoffMaterial.mockReturnValue({ credentialId: "cred", slot: "second" })
     h.recoverFromHandoffMaterial.mockResolvedValue(recovered())
     const ledger = vi.fn(absent)
     h.tiersFor = (campaign) => [
@@ -369,7 +369,7 @@ describe("resolveHandoff", () => {
   })
 
   it("material naming no slot leaves the outside records to decide", async () => {
-    h.awaitHandoffMaterial.mockResolvedValue({ credentialId: "cred" })
+    h.takeHandoffMaterial.mockReturnValue({ credentialId: "cred" })
     h.recoverFromHandoffMaterial.mockResolvedValue(recovered())
     const seen: (CampaignSlot | undefined)[] = []
     h.tiersFor = (campaign) => {
