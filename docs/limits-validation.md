@@ -49,7 +49,7 @@ AZTEC_NODE_URL=http://127.0.0.1:28180 SANDBOX_L1_RPC_URL=http://127.0.0.1:28545 
   pnpm exec vitest run --config vitest.sandbox.config.ts test/oxide/depositCapacity.sandbox.test.ts
 ```
 
-Result: 7/7 passed in 180 s on a private Aztec 5.2.0 sandbox (chain 31337). The refill took 7 L2 blocks and 420 chain-seconds, from 21.2 to 63.2 DAI against 60 DAI required. Two earlier runs of the funded race also passed (6/6 each). The three SDK files are byte-identical at the validated head, and the Oxide pin and every protocol input the scenario uses are unchanged, so the run stands for this head.
+Result at af2d741390, on the earlier base 00cde688f (the same test file is 57c4c528b on this branch): 7/7 passed in 180 s on a private Aztec 5.2.0 sandbox (chain 31337). The refill took 7 L2 blocks and 420 chain-seconds, from 21.2 to 63.2 DAI against 60 DAI required. Two earlier runs of the funded race also passed (6/6 each). At the validated head the two harness files (`oxidePortalHarness.ts`, `oxideTokenSandbox.ts`) are byte-identical to the run's. The test differs only in two case titles and one doc comment (cb3d98470). The Oxide pin and every protocol input the scenario uses are unchanged, so the run stands for this head.
 
 | Case | Portal |
 | --- | --- |
@@ -63,7 +63,15 @@ Result: 7/7 passed in 180 s on a private Aztec 5.2.0 sandbox (chain 31337). The 
 
 ### Sponsorship summary against a real ClaimFPC
 
-[`packages/sdk/test/fpc/claimFpc/allowanceSummary.sandbox.test.ts`](../packages/sdk/test/fpc/claimFpc/allowanceSummary.sandbox.test.ts): 4/4 passed on the ULT-1150 source, with the ClaimFPC artifact whose source identities and 39 file hashes match this head.
+[`packages/sdk/test/fpc/claimFpc/allowanceSummary.sandbox.test.ts`](../packages/sdk/test/fpc/claimFpc/allowanceSummary.sandbox.test.ts) ran on the same private sandbox, with its own fixtures and no clock warp or reset:
+
+```shell
+cd packages/sdk
+AZTEC_NODE_URL=http://127.0.0.1:28180 SANDBOX_L1_RPC_URL=http://127.0.0.1:28545 CI=true \
+  pnpm exec vitest run --config vitest.sandbox.config.ts test/fpc/claimFpc/allowanceSummary.sandbox.test.ts
+```
+
+Result at ULT-1150 da841b7e0d: 4/4 passed in 61 s. The test, `claimFpcAllowance.ts`, `ClaimFPC.ts` and the `claim_fpc` contract tree are byte-identical at the accepted ULT-1150 head 5ffc1b1cce and at this head. The ClaimFPC artifact's source identities and 39 file hashes match this head.
 
 ## Validation matrix
 
@@ -198,11 +206,14 @@ Result at 2c8b9983b4: 279 files, 3,600 tests, 3,599 passed and 1 failed, in 273 
 ## Known trunk baseline
 
 - **`rollupStorageScope.test.ts`** fails on pristine trunk c62bed0205 with five direct `localStorage` accesses (`clearSiteData.ts:18,31,31,161`, `ResetScreen.tsx:33`), from the interaction of #1940 and #1971. The full suite above shows exactly these five.
-- **SDK `typecheck:test`** reports 284 errors in files these layers do not change.
+
+## SDK test typecheck
+
+`cd packages/sdk && pnpm typecheck:test` reported 284 errors at af2d741390, which is ULT-1152 on 00cde688f, a tree with ULT-1145, ULT-1146 and ULT-1149 applied. None is located in the three SDK test files this layer adds or changes. It was not measured on trunk or on this head, and ULT-1150 has since added SDK test files, so it is not a trunk baseline.
 
 ## Unresolved capture-tooling failures
 
-`pnpm test:ui-capture` was not run in full on this head. These tests load no limits plan. Five of its tests failed in the complete run at ffe7021f75 (older trunk 4e4a2fdd0 plus ULT-1152 capture-plan commits) and in the ULT-1149 run on trunk c62bed0205 with ULT-1147. Each cause was identified from source, and that source is unchanged from c62bed0205 to this head, so no limits layer introduces them. They were not run on current trunk alone, so they are not an established trunk baseline.
+`pnpm test:ui-capture` was not run in full on this head. These tests load no limits plan. Five of its tests failed in the complete run at ffe7021f75 (older trunk 4e4a2fdd0 plus ULT-1152 capture-plan commits) and in the ULT-1149 run on trunk c62bed0205 with ULT-1147. Each cause was identified from source. The source on each cited path is unchanged from c62bed0205 to this head. The layers do change `SettingsScreen.tsx` (two new rows), `errorModal.ts` (a sponsorship-only branch that the claim path does not reach), `sponsoredPaylink.ts` and `NewLinkScreen.tsx`, but not on those paths. By source, no limits layer introduces these failures. These tests were not run on this head or on current trunk alone, so they are not an established trunk baseline.
 
 | Test | Cause |
 | --- | --- |
@@ -247,6 +258,8 @@ Result at 3aff0631c7, with no capture job running: passed in 240 s. The report h
 
 Raw logs, reports and screenshots are kept in the ULT-1144 orchestration run directory. They are supplementary; the commands and results above do not depend on them.
 
+- SDK sandbox runs: `tasks/ULT-1152/evidence/sandbox-depositCapacity-af2d74139-run3.log` (7/7) and `tasks/ULT-1150/evidence/sandbox-allowanceSummary.log` (4/4).
+- SDK test typecheck: `tasks/ULT-1152/evidence/sdk-typecheck-test-r1fix.log`.
 - ULT-1152 captures: `tasks/ULT-1152/evidence/final-06547f087/RUNS.txt` and `tasks/ULT-1152/evidence/final-3aff0631c/RUNS.txt`, with each run's `report.json`.
 - Registration harness: `tasks/ULT-1152/evidence/registration-harness-3aff0631c/{run.log,report.json}`.
 - Full suite, typecheck and fixture tests: `tasks/ULT-1152/evidence/web-full-suite-2c8b9983b.log`, `web-typecheck-3aff0631c.log`, `web-fixture-tests-3aff0631c.log`.
