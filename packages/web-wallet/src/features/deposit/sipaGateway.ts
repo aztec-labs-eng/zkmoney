@@ -24,7 +24,7 @@ import { getWebBroadcasterArtifact, getWebOxideToken } from "../../config/classA
 import { NO_FROM } from "@aztec/aztec.js/account"
 import type { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { TxHash, TxStatus } from "@aztec/stdlib/tx"
+import { TxHash } from "@aztec/stdlib/tx"
 import {
   encodeFunctionData,
   erc20Abi,
@@ -64,6 +64,7 @@ import {
   TX_AMOUNT_CAP,
 } from "@obsidion/sdk"
 import {
+  broadcastWatchAction,
   deploymentScanRange,
   depositSipaImplementation,
   deriveStealthKey,
@@ -224,17 +225,6 @@ export async function broadcastState(
   } catch {
     return "pending"
   }
-}
-
-/**
- * What a watched broadcast's receipt calls for. Only FINALIZED is safe to forget; a reorged tx
- * back in the mempool reads PENDING and may land again.
- */
-export function broadcastWatchAction(
-  receipt: Parameters<typeof isFailedSubmission>[0],
-): "done" | "rebroadcast" | "wait" {
-  if (receipt.status === TxStatus.FINALIZED) return "done"
-  return isFailedSubmission(receipt) ? "rebroadcast" : "wait"
 }
 
 interface BroadcastWait {

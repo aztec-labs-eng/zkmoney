@@ -16,6 +16,17 @@ export function isFailedSubmission(
 }
 
 /**
+ * What a watched SIPA broadcast's receipt calls for. Only FINALIZED is safe to forget; a reorged
+ * tx back in the mempool reads PENDING and may land again.
+ */
+export function broadcastWatchAction(
+  receipt: Pick<ReorgTxReceiptLike, "status" | "executionResult">,
+): "done" | "rebroadcast" | "wait" {
+  if (receipt.status === TxStatus.FINALIZED) return "done"
+  return isFailedSubmission(receipt) ? "rebroadcast" : "wait"
+}
+
+/**
  * The transaction reached the node but its outcome is unknown. Flows throw this in place of the
  * transport error so callers report the row as pending and let the chain settle it; reporting a
  * failure here is what invites a second payment.

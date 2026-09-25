@@ -1,11 +1,51 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec/aztec.js/account"
+import { EthAddress } from "@aztec/aztec.js/addresses"
 import { NO_WAIT } from "@aztec/aztec.js/contracts"
 import { EthCheatCodes } from "@aztec/ethereum/test"
 import { Fr } from "@aztec/aztec.js/fields"
 import { DateProvider } from "@aztec/foundation/timer"
 import { createAztecNodeAdminClient } from "@aztec/stdlib/interfaces/client"
+import { secp256k1 } from "@noble/curves/secp256k1"
+import { buildSipaDeployAndSweepOperation } from "@oxide/l1-contracts"
+import type { Address, Hex } from "viem"
 import { setupTest } from "../../../sdk/test/utils/helper.js"
+import { getChainTimestamp } from "../../../sdk/test/utils/index.js"
+import {
+  setupOxideTokenSandbox,
+  type OxideTokenSandbox,
+} from "../../../sdk/test/utils/oxideTokenSandbox.js"
+import { sponsoredFeeFor } from "../../../sdk/test/utils/claimFpcShapes.js"
+import {
+  TEST_RAIL_REGISTERED,
+  fixtureRail,
+  makeTestClaimFpcConfig,
+  makeTestRegistrant,
+  openRailSpec,
+  registrationGate,
+  sendRegistrationMessage,
+  setupClaimFPC,
+  testL1Client,
+  testNamePortalAccount,
+  type ClaimFPCFixture,
+} from "../../../sdk/test/utils/claimFpcFixture.js"
+import {
+  BroadcasterContract,
+  EcdsaK256AlphaAuthProvider,
+  L1OperationCondition,
+  SELF_BROADCAST_RESWEEPABLE,
+  SipaSelfResolver,
+  buildClaimSponsorPayload,
+  buildClaimSubscribePayload,
+  buildSipaBroadcast,
+  epochDay,
+  fetchSipaEvents,
+  getBroadcasterArtifact,
+  waitForSandboxL1ToL2Message,
+  type ClaimFpcRailPolicy,
+  type ObsidionAccount,
+  type SelfResolvedSipa,
+} from "../../../sdk/src/index.js"
 // @ts-expect-error zero-dep .mjs script, no types
 import { healNonceGaps, makeRpc } from "../../../../scripts/reorg-l1.mjs"
 import { AccountStorage } from "../../src/core/storages/AccountStorage"
@@ -17,6 +57,7 @@ import {
 import type { ReorgTxReceiptLike } from "../../src/core/services/chain/receiptTypes"
 import { setActiveNetworkId } from "../../src/core/activeNetworkId"
 import { TRANSACTION_STATUS } from "../../src/core/services/transactions/constants"
+import { broadcastWatchAction } from "../../src/core/services/transactions/trackSubmission"
 import type { TokenInTxService } from "../../src/types/tokens"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 import { PausableSerialTask } from "./PausableSerialTask"
@@ -178,16 +219,22 @@ describe("reorg e2e (sandbox)", () => {
       fee: sendOptions.fee,
       wait: NO_WAIT,
     }
+    return retryPostRollback(() => deployMethod.send(deployOpts))
+  }
+
+  const retryPostRollback = async <T>(send: () => Promise<T>): Promise<T> => {
     for (let attempt = 1; ; attempt++) {
       try {
-        return await deployMethod.send(deployOpts)
+        return await send()
       } catch (err) {
         const msg = String((err as { message?: string })?.message ?? err)
         // "Block hash … not found when resolving query" is the node refusing a query anchored on
-        // a block the rollback pruned — the PXE re-anchors on its next sync.
+        // a block the rollback pruned — the PXE re-anchors on its next sync. A tx sent before
+        // then is evicted the same way ("was dropped").
         const transient =
           msg.includes("Reference block") ||
           msg.includes("Existing nullifier") ||
+          msg.includes("was dropped") ||
           ((msg.includes("Block hash") || msg.includes("Block header")) &&
             msg.includes("not found"))
         if (attempt >= 4 || !transient) throw err
@@ -198,8 +245,11 @@ describe("reorg e2e (sandbox)", () => {
 
   /** One real included L2 tx; the reorg layer only ever sees the receipt, and the row
    * content is seeded independently. */
-  const sendRealTx = async (label: string) => {
-    const sent = await sendAccountDeploy()
+  const sendRealTx = async (
+    label: string,
+    send: () => Promise<{ txHash: any }> = sendAccountDeploy,
+  ) => {
+    const sent = await send()
     const hash = sent.txHash.toString().toLowerCase()
     txHashObjs.set(hash, sent.txHash)
     // "proposed" is only the gossiped L2 block; the tx is not on L1 until its block is
@@ -217,7 +267,11 @@ describe("reorg e2e (sandbox)", () => {
       420_000,
     )
     const receipt = await receiptNode.getTxReceipt(hash)
-    const checkpointNumber = receipt.blockNumber!
+    return { hash, ...(await checkpointOf(receipt.blockNumber!)) }
+  }
+
+  /** The L1 block that published an L2 block's checkpoint (one block per checkpoint here). */
+  const checkpointOf = async (checkpointNumber: number) => {
     const logs = await checkpointLogs(rollupAddress, checkpointNumber)
     const checkpointL1Blocks = logs
       .map((log) => (log.blockNumber ? Number(log.blockNumber) : Number.NaN))
@@ -231,7 +285,6 @@ describe("reorg e2e (sandbox)", () => {
       throw new Error(`checkpoint ${checkpointNumber} log is missing its L1 block hash`)
     }
     return {
-      hash,
       blockNumber: checkpointNumber,
       checkpointL1Block: checkpointL1Blocks[0],
       checkpointL1BlockHash: logs[0].blockHash,
@@ -348,28 +401,65 @@ describe("reorg e2e (sandbox)", () => {
     )
     const anchorHash = (await rowFor(tx.hash)).blockHash
 
+    await rollBackAndHold(
+      tx,
+      tx.hash,
+      "wallet emitted demoted for the removed checkpoint while mining was held",
+      () => {
+        const txOutcomes = outcomesFor(tx.hash)
+        if (txOutcomes.some((outcome) => outcome.type === "demoted")) return true
+        const unexpected = txOutcomes.find(
+          (outcome) =>
+            outcome.type === "failed" ||
+            outcome.type === "grace-expired" ||
+            outcome.type === "re-confirmed" ||
+            outcome.type === "finalized",
+        )
+        if (unexpected) {
+          throw new Error(
+            `expected demoted before ${unexpected.type} for ${tx.hash}: ${JSON.stringify(
+              txOutcomes,
+            )}`,
+          )
+        }
+        return false
+      },
+      () => opts.whileMiningHeld?.(tx) ?? Promise.resolve(),
+    )
+    return { monitor, tx, anchorHash }
+  }
+
+  /**
+   * Roll L1 back to just below `target`'s checkpoint, holding checkpoint publication until
+   * `observed` sees the unwind. `txHash` must not have finalized first, or nothing can unwind it.
+   */
+  const rollBackAndHold = async (
+    target: Awaited<ReturnType<typeof checkpointOf>>,
+    txHash: string,
+    label: string,
+    observed: () => boolean | Promise<boolean>,
+    whileHeld: () => Promise<void> = async () => {},
+  ) => {
     // Stop checkpoint production before draining nonce healing. Reversing these calls leaves a
     // window in which the sequencer can submit a new checkpoint between the drain and the L1 hold;
     // rolling that submission back poisons the publisher nonce and starves every later scenario.
     await withPausedReorgWriters(nodeAdmin, nonceHealer, async () => {
       await l1CheatCodes.execWithPausedAnvil(async () => {
-        const preRollbackReceipt = await receiptNode.getTxReceipt(tx.hash)
+        const preRollbackReceipt = await receiptNode.getTxReceipt(txHash)
         if (preRollbackReceipt.status === "finalized") {
-          throw new Error(
-            `${kind} tx ${tx.hash} finalized before rollback; increase PROVER_TEST_DELAY_MS`,
-          )
+          throw new Error(`tx ${txHash} finalized before rollback; increase PROVER_TEST_DELAY_MS`)
         }
 
         // Read the tip only after interval mining and automine are disabled, then target the block
         // immediately below the checkpoint. This makes the target stable rather than carrying a
         // depth sampled from a moving chain into the rollback helper.
         const frozenTip = await l1Tip()
-        const targetTip = tx.checkpointL1Block - 1
+        const targetTip = target.checkpointL1Block - 1
         const depth = frozenTip - targetTip
         expect(targetTip).toBeGreaterThan(0)
         expect(depth).toBeGreaterThan(0)
         console.log(
-          `[reorg e2e] ${kind} tx ${tx.hash}: frozen L1 tip ${frozenTip}, checkpoint block ${tx.checkpointL1Block}, target tip ${targetTip}, rollback depth ${depth}`,
+          `[reorg e2e] tx ${txHash}: frozen L1 tip ${frozenTip}, checkpoint block ${target.checkpointL1Block}, target tip ${targetTip}, rollback depth ${depth}`,
         )
 
         await l1CheatCodes.reorg(depth)
@@ -385,40 +475,17 @@ describe("reorg e2e (sandbox)", () => {
         // Prove the old checkpoint was actually removed before accepting any wallet observation.
         // This also catches an unexpected miner or nonce-heal evm_mine during the hold.
         const replacementCheckpointBlock = (await l1("eth_getBlockByNumber", [
-          `0x${tx.checkpointL1Block.toString(16)}`,
+          `0x${target.checkpointL1Block.toString(16)}`,
           false,
         ])) as { hash?: string } | null
         expect(replacementCheckpointBlock?.hash).toBeDefined()
-        expect(replacementCheckpointBlock?.hash).not.toBe(tx.checkpointL1BlockHash)
-        expect(await checkpointLogs(rollupAddress, tx.blockNumber)).toEqual([])
+        expect(replacementCheckpointBlock?.hash).not.toBe(target.checkpointL1BlockHash)
+        expect(await checkpointLogs(rollupAddress, target.blockNumber)).toEqual([])
 
-        await waitFor(
-          "wallet emitted demoted for the removed checkpoint while mining was held",
-          () => {
-            const txOutcomes = outcomesFor(tx.hash)
-            if (txOutcomes.some((outcome) => outcome.type === "demoted")) return true
-            const unexpected = txOutcomes.find(
-              (outcome) =>
-                outcome.type === "failed" ||
-                outcome.type === "grace-expired" ||
-                outcome.type === "re-confirmed" ||
-                outcome.type === "finalized",
-            )
-            if (unexpected) {
-              throw new Error(
-                `expected demoted before ${unexpected.type} for ${tx.hash}: ${JSON.stringify(
-                  txOutcomes,
-                )}`,
-              )
-            }
-            return false
-          },
-          REORG_DETECT_MS,
-        )
-        await opts.whileMiningHeld?.(tx)
+        await waitFor(label, observed, REORG_DETECT_MS)
+        await whileHeld()
       })
     })
-    return { monitor, tx, anchorHash }
   }
 
   /** The sandbox only builds blocks on activity; a fresh tx makes the block builder sweep
@@ -614,5 +681,222 @@ describe("reorg e2e (sandbox)", () => {
 
   it("received payment held past grace: same alert and corrective recovery path", async () => {
     await assertAlertsThenRecovers("receive")
+  })
+
+  /**
+   * The wallet marks a deposit address published once its broadcast is included, and re-broadcasts
+   * it if the receipt later reads dropped. A rollback that unwinds the broadcast's anchor block
+   * evicts it from the pool, so a dropped receipt must follow, and sending the same `(day, nonce)`
+   * derivation again must publish the address.
+   */
+  describe("SIPA broadcast", () => {
+    const PUBLISH = "oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_2k"
+    let sandbox: OxideTokenSandbox
+    let user: ObsidionAccount
+    let broadcaster: BroadcasterContract
+    let fpc: ClaimFPCFixture
+    let rail: ClaimFpcRailPolicy
+    let resolver: SipaSelfResolver
+    let day: number
+    /** L2 block of the subscribe broadcast; the reorg must leave it standing. */
+    let subscribedBlock: number
+
+    const resolveSipa = (nonce: number) =>
+      resolver.resolveAddress({
+        user: user.getAddress(),
+        recoveryAccount: sandbox.oxideStack.relayerWallet.account!.address,
+        day,
+        nonce,
+        publicClient: sandbox.oxideStack.publicClient,
+        sipaFactory: sandbox.oxideStack.l1Deployment.sipaFactory,
+        portal: sandbox.oxideStack.l1Deployment.tokenPortal,
+        rollupVersion: sandbox.rollupVersion,
+      })
+
+    const publishCalls = async (sipa: SelfResolvedSipa) => {
+      const { l1Deployment, relayerWallet } = sandbox.oxideStack
+      const interactions = buildSipaBroadcast(
+        sandbox.tokenContract,
+        broadcaster,
+        {
+          recipient: user.getAddress(),
+          sharedSecretSalt: sipa.resolution.messageSecret,
+          resweepable: SELF_BROADCAST_RESWEEPABLE,
+          intentHash: sipa.intent.intentHash,
+        },
+        [
+          buildSipaDeployAndSweepOperation({
+            sipa: sipa.sipaAddress,
+            sipaFactory: l1Deployment.sipaFactory,
+            deployArgs: sipa.sipaArgs,
+            sweepArgs: {
+              token: l1Deployment.testToken,
+              relayer: relayerWallet.account!.address,
+              intentData: sipa.intent.intentData,
+              proofs: sipa.intent.proofs,
+            },
+            payoutToken: l1Deployment.testToken,
+            condition: L1OperationCondition.balance(
+              EthAddress.fromString(l1Deployment.testToken),
+              EthAddress.fromString(sipa.sipaAddress),
+            ),
+          }),
+        ],
+      )
+      return Promise.all(interactions.map(async (i) => (await i.request()).calls[0]!))
+    }
+
+    const sendOpts = (flavor: string) => ({
+      from: NO_FROM,
+      sendMessagesAs: user.getAddress(),
+      additionalScopes: [user.getAddress()],
+      fee: sponsoredFeeFor(rail.policy, flavor),
+    })
+
+    /** What a later Receive sends: the publish alone, on the subscription. */
+    const sponsoredBroadcast = async (sipa: SelfResolvedSipa) =>
+      buildClaimSponsorPayload({
+        fpcAddress: fpc.fpcAddress,
+        fpcArtifact: fpc.fpcArtifact,
+        railId: rail.railId,
+        policy: rail.policy,
+        user: user.getAddress(),
+        innerCalls: await publishCalls(sipa),
+      })
+    const LONE_PUBLISH = `sponsor[${PUBLISH}]`
+
+    const publishedSalts = async () =>
+      (await fetchSipaEvents(sandbox.wallet, sandbox.tokenContract.address, user.getAddress())).map(
+        (e) => e.sharedSecretSalt.toString(),
+      )
+
+    beforeAll(async () => {
+      // Setup deploys the L1 portal stack; keep the nonce healer off the publisher meanwhile.
+      await nonceHealer.pauseAndDrain()
+      try {
+        sandbox = await setupOxideTokenSandbox()
+        const admin = sandbox.accounts[0]!
+        const { wallet, sponsoredFeePaymentMethod } = sandbox
+        const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
+        user = await wallet.createObsidionAccount(
+          Fr.random(),
+          new EcdsaK256AlphaAuthProvider(signingKey),
+        )
+
+        const broadcasterArtifact = await getBroadcasterArtifact()
+        broadcaster = (
+          await BroadcasterContract.deploy(wallet, broadcasterArtifact).send({
+            from: admin.getAddress(),
+            fee: { paymentMethod: sponsoredFeePaymentMethod },
+          })
+        ).contract
+        await wallet.registerContract(
+          (await sandbox.node.getContract(broadcaster.address))!,
+          broadcasterArtifact,
+        )
+
+        const resolverPoint = secp256k1.ProjectivePoint.BASE.multiply(
+          Fr.random().toBigInt(),
+        ).toAffine()
+        resolver = new SipaSelfResolver(Fr.random().toBigInt(), {
+          x: resolverPoint.x,
+          y: resolverPoint.y,
+        })
+        day = epochDay(await getChainTimestamp(sandbox.node))
+
+        fpc = await setupClaimFPC(
+          wallet,
+          admin,
+          sponsoredFeePaymentMethod,
+          await makeTestClaimFpcConfig([openRailSpec({ gate: "registration", maxTx: 10 })]),
+        )
+        rail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
+
+        const nodeInfo = await sandbox.node.getNodeInfo()
+        const registrant = makeTestRegistrant()
+        const message = await sendRegistrationMessage(
+          testL1Client(testNamePortalAccount()),
+          nodeInfo.l1ContractAddresses.inboxAddress.toString() as Hex,
+          fpc.fpcAddress,
+          registrant,
+          { rollupVersion: nodeInfo.rollupVersion },
+        )
+        await waitForSandboxL1ToL2Message(wallet, admin, message.messageHash, {
+          timeoutSeconds: 120,
+          feePaymentMethod: sponsoredFeePaymentMethod,
+        })
+
+        // The first-ever Receive: subscribes and publishes one address in one tx.
+        const { receipt } = await wallet.sendTx(
+          await buildClaimSubscribePayload({
+            fpcAddress: fpc.fpcAddress,
+            fpcArtifact: fpc.fpcArtifact,
+            railId: rail.railId,
+            policy: rail.policy,
+            user: user.getAddress(),
+            innerCalls: await publishCalls(await resolveSipa(1)),
+            gate: await registrationGate(user.getAddress(), registrant, {
+              leafIndex: message.leafIndex,
+            }),
+          }),
+          sendOpts(`subscribe[registration,${PUBLISH}]`),
+        )
+        subscribedBlock = Number(receipt.blockNumber)
+      } finally {
+        await nonceHealer.resumeAndRun()
+      }
+    })
+
+    it("a reorg that evicts the broadcast reads dropped, and re-broadcasting publishes the same address", async () => {
+      const sipa = await resolveSipa(2)
+      // Build past the subscribe, so the rollback below leaves the subscription standing.
+      await waitForWithActivity(
+        "PXE anchored past the subscribe broadcast",
+        async () => Number(await sandbox.node.getBlockNumber()) > subscribedBlock + 2,
+        120_000,
+      )
+
+      let anchorBlock = 0
+      const tx = await sendRealTx("SIPA broadcast", async () => {
+        const sent = await sandbox.wallet.sendTx(await sponsoredBroadcast(sipa), {
+          ...sendOpts(LONE_PUBLISH),
+          wait: NO_WAIT,
+        })
+        const pooled = await sandbox.node.getTxByHash(sent.txHash)
+        if (!pooled) throw new Error("broadcast not in the pool right after submit")
+        anchorBlock = Number(pooled.data.constants.anchorBlockHeader.getBlockNumber())
+        return sent
+      })
+      expect(await publishedSalts()).toContain(sipa.resolution.messageSecret.toString())
+      expect(anchorBlock).toBeGreaterThan(subscribedBlock)
+
+      // Unwinding the anchor's checkpoint invalidates the proof, so the pool cannot restore it.
+      await rollBackAndHold(
+        await checkpointOf(anchorBlock),
+        tx.hash,
+        "broadcast receipt left the included tiers",
+        async () => {
+          const { status } = await receiptNode.getTxReceipt(tx.hash)
+          return status === "pending" || status === "dropped"
+        },
+      )
+      await waitForWithActivity(
+        "evicted broadcast reads dropped",
+        async () => broadcastWatchAction(await receiptNode.getTxReceipt(tx.hash)) === "rebroadcast",
+        REORG_DETECT_MS,
+      )
+
+      const again = await resolveSipa(2)
+      expect(again.sipaAddress).toBe(sipa.sipaAddress)
+      const { receipt } = await retryPostRollback(async () =>
+        sandbox.wallet.sendTx(await sponsoredBroadcast(again), sendOpts(LONE_PUBLISH)),
+      )
+      expect(receipt.txHash.toString()).not.toBe(tx.hash)
+      await waitForWithActivity(
+        "re-broadcast address published",
+        async () => (await publishedSalts()).includes(sipa.resolution.messageSecret.toString()),
+        120_000,
+      )
+    })
   })
 })
