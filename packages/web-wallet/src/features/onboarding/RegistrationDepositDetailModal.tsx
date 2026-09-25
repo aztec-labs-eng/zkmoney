@@ -289,7 +289,7 @@ function PayAtAddress({
     decimals,
     askAtomic: pay.total,
   })
-  const { capacity, view, share, capacityWarning, funding } = useRegistrationFunding({
+  const { capacity, view, hold, capacityWarning, funding } = useRegistrationFunding({
     address,
     askAtomic: pay.total,
     decimals,
@@ -301,7 +301,7 @@ function PayAtAddress({
         address={address}
         kind={pay.kind}
         overLimit={overLimit}
-        share={share}
+        capacityHold={hold}
         capacityWarning={capacityWarning}
       />
       <AddressCapacityPanel view={view} onRetry={capacity.retry} compact />

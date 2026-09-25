@@ -6,7 +6,6 @@ import {
   depositTokenValuation,
   fixedAmountLimits,
   isCapacityAffirmative,
-  type AddressShareDecision,
   type PortalCapacityStore,
   type RequiredCredit,
 } from "@obsidion/front-core"
@@ -19,10 +18,12 @@ import { useCopy } from "../../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import { getL1Clients, isWalletRejection, useL1Wallet } from "../../deposit/l1Wallet"
 import {
+  capacityHold,
   registrationRequiredCredit,
   targetCapacityView,
   targetEligibility,
   useTargetCapacity,
+  type CapacityHold,
   type TargetCapacity,
 } from "../../deposit/addressCapacity"
 import { capacityShareWarning } from "../../deposit/AddressCapacity"
@@ -40,11 +41,12 @@ function shorten(address: Address): string {
 
 type OverLimit = "public" | "protocol"
 
-const OVER_LIMIT_COPY: Record<OverLimit | "capacity", string> = {
+const OVER_LIMIT_COPY: Record<OverLimit | CapacityHold, string> = {
   public: `This deposit is over the ${formatPublicLimit()} maximum per deposit, which counts the amount sent, including fees.`,
   protocol: "This deposit is over the network's maximum per deposit.",
   capacity:
     "This deposit doesn't fit the network's current capacity, so its address isn't offered to copy. Check again later.",
+  ceiling: "This deposit can't fit the network's deposit capacity, even when it is full.",
 }
 
 const CAPACITY_UNCONFIRMED = "Paying from your wallet waits until network capacity is confirmed."
@@ -73,7 +75,8 @@ export function useRegistrationFunding(input: {
 }): {
   capacity: TargetCapacity
   view: FundingCapacityView
-  share: AddressShareDecision
+  /** Known capacity cannot take the ask. */
+  hold?: CapacityHold
   capacityWarning?: string
   funding: RegistrationFunding
 } {
@@ -94,7 +97,7 @@ export function useRegistrationFunding(input: {
   return {
     capacity,
     view,
-    share,
+    hold: capacityHold(eligibility),
     capacityWarning: capacityShareWarning(share),
     funding: {
       store: capacity.store,
@@ -137,7 +140,7 @@ export function DepositAddressRow({
   kind,
   note,
   overLimit,
-  share = "allow",
+  capacityHold: hold,
   capacityWarning,
 }: {
   address: Address
@@ -147,14 +150,14 @@ export function DepositAddressRow({
   note?: ReactNode
   /** The ask is over a per-deposit limit: the address stays visible but is not offered to copy. */
   overLimit?: OverLimit
-  /** What the address's capacity reading allows; `block` holds copy like `overLimit`. */
-  share?: AddressShareDecision
+  /** Known capacity cannot take the ask: copy is held like `overLimit`. */
+  capacityHold?: CapacityHold
   /** Said on every copy while capacity is zero or unconfirmed. */
   capacityWarning?: string
 }) {
   const { copied, copy } = useCopy()
   const [warning, setWarning] = useState(false)
-  const held = overLimit ?? (share === "block" ? "capacity" : undefined)
+  const held = overLimit ?? hold
   // An address that becomes known not to fit is no longer offered: an open warning closes.
   useEffect(() => {
     if (held) setWarning(false)

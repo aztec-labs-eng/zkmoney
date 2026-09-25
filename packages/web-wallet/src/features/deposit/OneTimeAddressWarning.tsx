@@ -1,6 +1,6 @@
 import { Modal } from "../../ui/Modal"
 import { deviceStorage } from "../../platform/storage/rollupStorage"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { ADDRESS_RECHECK_NOTE } from "./AddressCapacity"
 
@@ -83,6 +83,11 @@ export function OneTimeAddressWarning({
   onGotIt: () => void
 }) {
   const [dontShowAgain, setDontShowAgain] = useState(false)
+  // A reading that improves while the dialog is open does not empty it: the last warning stays.
+  const [shownWarning, setShownWarning] = useState(capacityWarning)
+  useEffect(() => {
+    if (capacityWarning) setShownWarning(capacityWarning)
+  }, [capacityWarning])
 
   return (
     <Modal
@@ -108,13 +113,13 @@ export function OneTimeAddressWarning({
           "Before you share this address"
         )}
       </GradientText>
-      {capacityWarning && (
+      {shownWarning && (
         <div
           className="ww-deposit-warning__capacity"
           role="alert"
           data-testid="address-capacity-warning"
         >
-          <p>{capacityWarning}</p>
+          <p>{shownWarning}</p>
           <p>{ADDRESS_RECHECK_NOTE}</p>
         </div>
       )}
@@ -127,7 +132,7 @@ export function OneTimeAddressWarning({
               checked={dontShowAgain}
               onChange={(e) => setDontShowAgain(e.target.checked)}
             />
-            {capacityWarning ? "Don't show the privacy tips again" : "Don't show this again"}
+            {shownWarning ? "Don't show the privacy tips again" : "Don't show this again"}
           </label>
         )}
         <PrimaryGradientButton

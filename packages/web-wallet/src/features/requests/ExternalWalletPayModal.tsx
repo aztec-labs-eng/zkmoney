@@ -35,6 +35,7 @@ import {
 import { AddressLimits, tokenAmountLabel } from "../deposit/AddressLimits"
 import { AddressCapacityPanel, capacityShareWarning } from "../deposit/AddressCapacity"
 import {
+  capacityHold,
   targetCapacityView,
   targetEligibility,
   useTargetCapacity,
@@ -52,6 +53,8 @@ const OVER_LIMIT_COPY = {
     "This request is over the network's maximum per deposit. Ask the requester for a new request with a smaller amount.",
   capacity:
     "This payment doesn't fit the network's current capacity, so it isn't offered to copy or scan. The requested amount stays as asked. Check again later.",
+  ceiling:
+    "This payment can't fit the network's deposit capacity, even when it is full. Ask the requester for a new request with a smaller amount.",
 }
 
 export function ExternalWalletPayModal({
@@ -128,8 +131,7 @@ export function ExternalWalletPayModal({
   const capacityDetail = fitsLabel && `To fit current capacity, send at most ${fitsLabel}.`
   // The address stays on screen, but nothing offers to pay an amount the limits or known capacity
   // refuse. The amount is never changed to fit.
-  const over =
-    fixedAmountLimits(route, valuation)?.over ?? (share === "block" ? "capacity" : undefined)
+  const over = fixedAmountLimits(route, valuation)?.over ?? capacityHold(eligibility)
   const limits = (compact: boolean) => (
     <>
       <AddressLimits

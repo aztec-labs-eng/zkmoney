@@ -27,6 +27,8 @@ const h = vi.hoisted(() => ({
   processing: { current: undefined as unknown },
   termsReads: [] as string[],
   termsFail: false,
+  /** The SIPA deposit store has not loaded its records yet. */
+  recordsLoading: false,
 }))
 h.getL1Clients.mockImplementation(async () => ({
   walletClient: { writeContract: h.writeContract },
@@ -69,17 +71,25 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 const capacity = vi.hoisted(() => ({
   availableAtomic: 40_000n * 10n ** 18n,
   readFails: false,
+  globalLimitAtomic: undefined as bigint | undefined,
   epoch: 0,
   keys: [] as string[],
 }))
 vi.mock("../src/features/deposit/capacityStore", async () =>
   (await import("./fakeCapacity")).fakeCapacityStore(capacity),
 )
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  // The modal reads the Aztec context at render (manual-sweep action).
-  useAztecContext: () => ({ obsidionWallet: {} }),
-}))
+vi.mock("@obsidion/front-core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@obsidion/front-core")>()
+  return {
+    ...actual,
+    // The modal reads the Aztec context at render (manual-sweep action).
+    useAztecContext: () => ({ obsidionWallet: {} }),
+    useCachedRecords: ((source) =>
+      h.recordsLoading
+        ? { records: [], hydrated: false }
+        : actual.useCachedRecords(source)) as typeof actual.useCachedRecords,
+  }
+})
 vi.mock("../src/ui/hooks", () => ({
   useCopy: () => ({
     copied: false,
@@ -176,6 +186,8 @@ beforeEach(async () => {
   localStorage.clear()
   capacity.availableAtomic = 40_000n * 10n ** 18n
   capacity.readFails = false
+  capacity.globalLimitAtomic = undefined
+  h.recordsLoading = false
   capacity.epoch += 1
   capacity.keys.length = 0
   h.termsReads.length = 0
@@ -473,6 +485,26 @@ describe("RegistrationDepositDetailModal", () => {
       expect(document.querySelector("dialog[aria-label='Network capacity']")).toBeNull()
       expect(container.querySelector<HTMLButtonElement>(".ww-send-to__copy")!.disabled).toBe(true)
       expect(h.copied).toEqual([])
+    })
+
+    it("says an ask above the original bucket's ceiling can never fit", async () => {
+      capacity.globalLimitAtomic = 5n * 10n ** 18n
+      capacity.availableAtomic = 5n * 10n ** 18n
+      await openFor()
+      const notice = container.querySelector("[data-testid='registration-over-limit']")?.textContent
+      expect(notice).toBe(
+        "This deposit can't fit the network's deposit capacity, even when it is full.",
+      )
+      expect(container.querySelector<HTMLButtonElement>(".ww-send-to__copy")!.disabled).toBe(true)
+    })
+
+    it("reads as checking, not unconfirmed, while the stored records load", async () => {
+      h.recordsLoading = true
+      await openFor()
+      expect(panel()?.textContent).toContain("Checking capacity")
+      expect(panel()?.textContent).not.toContain("can't be checked")
+      expect(h.termsReads).toEqual([])
+      expect(payButton().disabled).toBe(true)
     })
 
     it("offers Check again after the original terms fail to read, and reads them again", async () => {

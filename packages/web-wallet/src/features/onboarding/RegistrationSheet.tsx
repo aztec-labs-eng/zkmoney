@@ -248,7 +248,7 @@ function RegistrationSheetPayment({
               kind={kind}
               note={checkNote}
               overLimit={overLimit}
-              share={registration.share}
+              capacityHold={registration.hold}
               capacityWarning={registration.capacityWarning}
             />
             <AddressCapacityPanel

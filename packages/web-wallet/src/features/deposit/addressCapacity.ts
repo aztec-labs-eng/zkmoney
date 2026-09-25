@@ -83,9 +83,11 @@ type Resolved = { id: string; key?: PortalCapacityKey; terms?: SipaPortalTerms; 
 
 export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
   const depositStore = useMemo(() => SIPADepositStore.get(webStorage), [])
-  const { records } = useCachedRecords(depositStore)
+  const { records, hydrated } = useCachedRecords(depositStore)
   const sipa = target.kind === "recorded" ? target.sipaAddress.toLowerCase() : undefined
   const record = sipa ? records.find((r) => r.sipaAddress.toLowerCase() === sipa) : undefined
+  // Until the stored records load, a missing record is not yet evidence of a missing origin.
+  const recordLoading = !!sipa && !record && !hydrated
   const implementation = record?.origin?.implementation
   // A record from another L1 names a bucket this client cannot read.
   const otherChain = !!record && record.l1ChainId !== getConfig().l1ChainId
@@ -139,7 +141,9 @@ export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
   }, [store])
 
   const unknown: CapacityEligibility | undefined = !id
-    ? otherChain
+    ? recordLoading
+      ? { kind: "checking" }
+      : otherChain
       ? {
           kind: "unsupported",
           reason: "chain-mismatch",
@@ -156,7 +160,9 @@ export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
     : undefined
 
   const resolution = !id
-    ? "missing"
+    ? recordLoading
+      ? "pending"
+      : "missing"
     : current?.error !== undefined
     ? "failed"
     : store
@@ -209,4 +215,20 @@ export function targetCapacityView(
   return capacity.resolution === "missing" || capacity.resolution === "failed"
     ? { ...view, capacityText: "Unavailable" }
     : view
+}
+
+/** Why a fixed amount is held by known capacity: `capacity` may clear as it refills; the others never do. */
+export type CapacityHold = "capacity" | "ceiling" | "protocol"
+
+export function capacityHold(eligibility: CapacityEligibility): CapacityHold | undefined {
+  switch (eligibility.kind) {
+    case "exceeds-available":
+      return "capacity"
+    case "exceeds-ceiling":
+      return "ceiling"
+    case "exceeds-operation-cap":
+      return "protocol"
+    default:
+      return undefined
+  }
 }

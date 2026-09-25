@@ -16,6 +16,7 @@ const FEE = parseUnits("0.35", 18)
 const capacity = vi.hoisted(() => ({
   availableAtomic: 40_000n * 10n ** 18n,
   readFails: false,
+  globalLimitAtomic: undefined as bigint | undefined,
   epoch: 0,
   keys: [] as string[],
 }))
@@ -80,6 +81,7 @@ let root: Root
 beforeEach(() => {
   capacity.availableAtomic = 40_000n * 10n ** 18n
   capacity.readFails = false
+  capacity.globalLimitAtomic = undefined
   capacity.epoch += 1
   capacity.keys.length = 0
   Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
@@ -270,6 +272,27 @@ describe("ExternalWalletPayModal limits", () => {
       expect(document.querySelector("dialog[aria-label='Network capacity']")).toBeNull()
       expect(navigator.clipboard.writeText).not.toHaveBeenCalled()
       expect(buttonNamed("Copy")?.disabled).toBe(true)
+    })
+
+    it("says a fixed payment above the bucket's ceiling can never fit, with no wait", async () => {
+      capacity.globalLimitAtomic = 50n * 10n ** 18n
+      capacity.availableAtomic = 50n * 10n ** 18n
+      await render(packet("100", false))
+      const notice = document.querySelector("[data-testid='request-over-limit']")?.textContent
+      expect(notice).toContain("can't fit the network's deposit capacity, even when it is full")
+      expect(notice).not.toContain("Check again later")
+      expect(buttonNamed("Copy")?.disabled).toBe(true)
+    })
+
+    it("keeps the warning's words if the reading improves while it is open", async () => {
+      capacity.readFails = true
+      await render(packet("100", false))
+      await click(buttonNamed("Copy")!)
+      capacity.readFails = false
+      await reread()
+      expect(capacityWarning()?.textContent).toContain("isn't confirmed")
+      await click(gotIt())
+      expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1)
     })
   })
 })
