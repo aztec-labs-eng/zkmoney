@@ -1107,7 +1107,7 @@ describe("pending step — a resumed signup's wallet entry", () => {
   it("another account's entry does not hold back this account's first", async () => {
     const OTHER_L2 = `0x${"aa".repeat(32)}`
     saveWalletIdentity({ address: OTHER_L2, claimedAt: 1 })
-    expect(firstWalletEntry(OTHER_L2)).toBe(true)
+    expect(await firstWalletEntry(OTHER_L2)).toBe(true)
     await seedRecord({ broadcast: false })
     await render("/claim/taga")
     confirmOnTick()
@@ -1393,7 +1393,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     ])
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
     // The exit marks the account, so resuming this registration later is no new entry.
-    expect(firstWalletEntry(L2_ADDRESS)).toBe(false)
+    expect(await firstWalletEntry(L2_ADDRESS)).toBe(false)
   })
 
   it("an already-claimed handle stays on the invitation page with a log-in lead", async () => {

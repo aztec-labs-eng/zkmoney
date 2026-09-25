@@ -573,9 +573,10 @@ export function OnboardingScreen({
   /** Every signup exit into the wallet; the entry is reported for the account's first one only. */
   const enterWallet = () => {
     const address = loadWalletIdentity()?.address
-    if (address === undefined || firstWalletEntry(address)) {
+    const report = () =>
       fireEvent("wallet_entered", { has_claim_link: !!routeHandle, entry: entryCohort })
-    }
+    if (address === undefined) report()
+    else void firstWalletEntry(address).then((first) => first && report())
     intoWallet()
   }
 
