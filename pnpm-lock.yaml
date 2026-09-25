@@ -1487,6 +1487,9 @@ importers:
       '@obsidion/zkmoney-api':
         specifier: workspace:*
         version: link:../backend/zkmoney-api
+      '@oxide/l1-contracts':
+        specifier: workspace:*
+        version: link:../../vendor/oxide/yarn-project/l1-contracts
       '@playwright/test':
         specifier: ^1.61.1
         version: 1.61.1

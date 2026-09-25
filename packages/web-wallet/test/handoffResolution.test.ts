@@ -7,6 +7,8 @@
  */
 import { Fr } from "@aztec/aztec.js/fields"
 import type { RecoverPasskeyResult } from "@obsidion/sdk"
+import { predictAccountAddressLocally } from "@oxide/l1-contracts"
+import { getContractAddress, type Address } from "viem"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
 import type { CampaignSlot } from "../src/features/onboarding/recoveryProbes"
@@ -49,13 +51,12 @@ vi.mock("../src/features/onboarding/recoveryProbes", async (importOriginal) => (
     h.tiersFor?.(campaign) ?? h.tiers,
   enterTiers: h.enterTiers,
 }))
-const FACTORY = `0x${"11".repeat(20)}`
-const OTHER_FACTORY = `0x${"19".repeat(20)}`
+const FACTORY = `0x${"11".repeat(20)}` as const
+const OTHER_FACTORY = `0x${"19".repeat(20)}` as const
 const ZERO_NAME = `0x${"0".repeat(64)}`
 const generationOn = (accountFactory: string, fpc: string) => ({
   fpcAddress: fpc,
   accountFactory,
-  implementation: `${accountFactory.slice(0, 40)}dd`,
   namePortal: `${accountFactory.slice(0, 40)}ee`,
   rollupVersion: "1",
 })
@@ -67,13 +68,12 @@ const chain = {
 }
 const published = {
   reader: {
-    predictAccountAddress: async (factory: string) =>
-      factory === OTHER_FACTORY ? `0x${"39".repeat(20)}` : `0x${"33".repeat(20)}`,
     readNameOf: async (_registry: string, account: string) => chain.names[account] ?? ZERO_NAME,
     readAccountMetadataRegistry: async () => `0x${"23".repeat(20)}`,
     readUserRecord: async () => chain.record,
     readNamePortalRegistry: async () => `0x${"22".repeat(20)}`,
-    readFactoryImplementation: async (factory: string) => `${factory.slice(0, 40)}dd`,
+    readFactoryImplementation: async (factory: string) =>
+      getContractAddress({ from: factory as Address, nonce: 1n }),
   },
   registry: `0x${"22".repeat(20)}`,
   rollupVersion: "1",
@@ -100,6 +100,7 @@ const { GateCancelledError, isGateCancelled } = await import(
   "../src/features/identity/ceremonyGate"
 )
 const { campaignSlotProbe } = await import("../src/features/onboarding/recoveryProbes")
+const { deriveBootstrapKey } = await import("@obsidion/front-core")
 
 const first = Fr.random()
 const second = Fr.random()
@@ -612,7 +613,10 @@ describe("resolveHandoff", () => {
   })
 
   it("a hint, material or the session's key is settled already and asks no second assertion", async () => {
-    const again = vi.fn(async () => ({ signal: new AbortController().signal, reach: "unknown" as const }))
+    const again = vi.fn(async () => ({
+      signal: new AbortController().signal,
+      reach: "unknown" as const,
+    }))
     h.recoverFromCache.mockResolvedValue(recovered())
     h.tiers = [tier("registry", anchoring(FIRST_ADDR))]
     await resolveHandoff(wallet, {} as never, config, hints, again)
@@ -743,8 +747,12 @@ describe("adoptHandoff", () => {
 
 describe("a hand-off is adopted only when the account behind it is confirmed", () => {
   const NAME = `0x${"ab".repeat(32)}`
-  const ACCOUNT = `0x${"33".repeat(20)}`
-  const OTHER_ACCOUNT = `0x${"39".repeat(20)}`
+  /** The accounts the resolver predicts for the anchored candidate under each factory. */
+  const ACCOUNT = predictAccountAddressLocally(FACTORY, deriveBootstrapKey(first).address)
+  const OTHER_ACCOUNT = predictAccountAddressLocally(
+    OTHER_FACTORY,
+    deriveBootstrapKey(first).address,
+  )
 
   beforeEach(() => {
     chain.catalog = [generationOn(FACTORY, `0x${"0b".repeat(32)}`)]
