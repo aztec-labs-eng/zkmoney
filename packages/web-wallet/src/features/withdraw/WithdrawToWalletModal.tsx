@@ -49,6 +49,7 @@ import {
   usdFigureGrouped,
   type LimitProblem,
 } from "../limits/publicLimit"
+import { AboutLimitsLink } from "../limits/AboutLimitsSheet"
 
 const bigIntMax = (a: bigint, b: bigint) => (a > b ? a : b)
 
@@ -388,6 +389,7 @@ export function WithdrawToWalletModal({
               minimum={usdFigureGrouped(String(minimum))}
               symbol={WALLET_TOKEN_SYMBOL}
             />
+            <AboutLimitsLink capacity={{ kind: "active" }} />
             {breakdown}
             {!cleared && (
               <ScreeningNotice

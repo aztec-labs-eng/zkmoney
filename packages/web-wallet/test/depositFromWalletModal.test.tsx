@@ -88,6 +88,13 @@ vi.mock("../src/config/env", () => ({
   getConfig: () => ({ network: "testnet", l1Chain: { name: "Sepolia" } }),
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
+// About limits reads these for its policy and allowance sections; this suite covers its capacity.
+vi.mock("../src/config/oxideTuple", () => ({
+  getOxideTuple: () => Promise.reject(new Error("no manifest in this suite")),
+}))
+vi.mock("../src/features/allowance/useSponsoredAllowance", () => ({
+  useSponsoredAllowance: () => ({ snapshot: { status: "signed-out" }, refresh: () => {} }),
+}))
 const fireEvent = vi.hoisted(() => vi.fn())
 vi.mock("../src/lib/analytics", () => ({
   fireEvent,
@@ -228,6 +235,31 @@ afterEach(async () => {
 })
 
 describe("DepositFromWalletModal", () => {
+  it("opens About limits on the same active capacity bucket the panel shows", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    await render("0.5")
+    const panelFigure = container.querySelector(".ww-capacity .ww-deposit__fact b")!.textContent
+    expect(panelFigure).toBe("50,000 DAI")
+    const about = button("About limits")
+    about.focus()
+    await act(async () => about.click())
+    await settleReads()
+    const sheet = container.querySelector<HTMLDialogElement>('dialog[aria-label="About limits"]')!
+    expect(sheet.open).toBe(true)
+    const section = byTestId("about-limits-capacity")!
+    expect(section.dataset.state).toBe("fresh")
+    const available = [...section.querySelectorAll("dl > div")].find(
+      (row) => row.querySelector("dt")?.textContent === "Available",
+    )
+    expect(available?.querySelector("dd")?.textContent).toBe(panelFigure)
+    await act(async () => {
+      sheet.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+    })
+    expect(container.querySelector('dialog[aria-label="About limits"]')).toBeNull()
+    expect(document.activeElement).toBe(about)
+    vi.restoreAllMocks()
+  })
+
   it("charges amount + fee and blocks when that total exceeds the balance", async () => {
     await render("0.5")
     await type("9.6")

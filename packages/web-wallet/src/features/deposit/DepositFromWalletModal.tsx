@@ -38,6 +38,7 @@ import {
   usdFigureGrouped,
   type LimitProblem,
 } from "../limits/publicLimit"
+import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
 
 const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
   "connecting": "Connecting your wallet",
@@ -118,6 +119,7 @@ export function DepositFromWalletModal({
   // Wallet balance reported by a rejected transfer; fresher than the mount-time read.
   const [shortfall, setShortfall] = useState<L1TokenBalance>()
   const [submitUrl, setSubmitUrl] = useState<string>()
+  const [aboutLimits, setAboutLimits] = useState(false)
   // Why the last send stopped before any transfer, until the amount changes.
   const [preflightNote, setPreflightNote] = useState<string>()
   const { copied, copy } = useCopy()
@@ -166,6 +168,8 @@ export function DepositFromWalletModal({
 
   // Shared capacity meters the portal credit, which equals the entered amount only on the settlement-token route.
   const exactCredit = !token.address
+  // Capacity is metered in the settlement token: the picked one on the exact route.
+  const capacitySymbol = exactCredit ? token.symbol : depositTokensFor(config.network)[0].symbol
   const capacity = useFundingCapacity({
     amountAtomic:
       Number.isFinite(parsed) && !amountError(amount)
@@ -174,8 +178,7 @@ export function DepositFromWalletModal({
     decimals: token.decimals,
     exactCredit,
     mode: "editable",
-    // Capacity is metered in the settlement token: the picked one on the exact route.
-    symbol: exactCredit ? token.symbol : depositTokensFor(config.network)[0].symbol,
+    symbol: capacitySymbol,
     sentSymbol: token.symbol,
     minimumAtomic: parseUnits(String(minimum), token.decimals),
   })
@@ -336,137 +339,147 @@ export function DepositFromWalletModal({
     )
 
   return (
-    <Modal
-      variant="bare"
-      label="Deposit from wallet"
-      className="ww-deposit-warning ww-fund"
-      onClose={phase === "depositing" ? undefined : onClose}
-    >
-      <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
-      </div>
-      <span className="ww-deposit__connect-icon">
-        <Icon name="coins" size={24} color="#fff" />
-      </span>
+    <>
+      <Modal
+        variant="bare"
+        label="Deposit from wallet"
+        className="ww-deposit-warning ww-fund"
+        onClose={phase === "depositing" ? undefined : onClose}
+      >
+        <div className="ww-deposit-warning__close">
+          <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
+        </div>
+        <span className="ww-deposit__connect-icon">
+          <Icon name="coins" size={24} color="#fff" />
+        </span>
 
-      {phase === "form" ? (
-        <>
-          <div>
-            <GradientText size={24} weight={700}>
-              Deposit from {bridgeMode ? "your browser" : l1.walletName ?? "wallet"}
-            </GradientText>
-            <div className="ww-fund__addr">{l1.account ? shortAddr(l1.account) : ""}</div>
-          </div>
-          <div className="ww-fund__fields">
-            <span className="ww-fund__label">Amount to receive</span>
-            <label className="ww-deposit__input ww-fund__amount">
-              <span>
-                <input
-                  aria-label="Amount to receive"
-                  inputMode="decimal"
-                  placeholder={`Minimum ${usdFigureGrouped(String(minimum))}`}
-                  value={amount}
-                  onChange={(e) => enterAmount(decimalInput(e.target.value))}
-                />
-                <small>
-                  {overspent
-                    ? `Not enough funds — your wallet holds ${ceiling!.display}`
-                    : problem === "public" || problem === "protocol"
-                    ? "Over the maximum per deposit"
-                    : amountError(amount) ?? usdFigureGrouped(String(valid ? parsed : 0))}
-                </small>
-              </span>
-              <span className="ww-deposit__pill">
-                <img src={token.icon} alt="" width={16} height={16} />
-                {token.symbol}
-              </span>
-            </label>
-            {problem && (problem === "valuation" || amount) && (
-              <LimitNotice
-                operation="deposit"
-                problem={problem}
-                maximum={problem === "public" && maximum ? usdFigureGrouped(maximum) : undefined}
-                onUseMaximum={maximum ? () => enterAmount(maximum) : undefined}
-              />
-            )}
-            <OperationLimits
-              operation="deposit"
-              minimum={usdFigureGrouped(String(minimum))}
-              symbol={token.symbol}
-            />
-            <FundingCapacityPanel
-              view={capacity.view}
-              onRetry={capacity.retry}
-              onUseAvailable={enterAmount}
-            />
-            <div className="ww-deposit__facts">{breakdown}</div>
-            {l1.account && !cleared && (
-              <ScreeningNotice
-                verdict={verdict}
-                checkingCopy="Checking your wallet…"
-                blockedFallback="This wallet can't be used to deposit. Connect a different one."
-                errorCopy="Couldn't verify your wallet. Check your internet connection or try another wallet."
-                onRetry={rescreen}
-              />
-            )}
-          </div>
-        </>
-      ) : (
-        <>
-          <div>
-            <GradientText size={32} weight={700}>
-              {usdFigureGrouped(amount)}
-            </GradientText>
-            <div className="ww-fund__addr">Deposit</div>
-          </div>
-          <div className="ww-fund__fields">
-            <div className="ww-deposit__facts">
-              <div className="ww-deposit__fact">
-                <span>From</span>
-                <b>{from}</b>
-              </div>
-              <div className="ww-deposit__fact">
-                <span>Token</span>
-                <b>
+        {phase === "form" ? (
+          <>
+            <div>
+              <GradientText size={24} weight={700}>
+                Deposit from {bridgeMode ? "your browser" : l1.walletName ?? "wallet"}
+              </GradientText>
+              <div className="ww-fund__addr">{l1.account ? shortAddr(l1.account) : ""}</div>
+            </div>
+            <div className="ww-fund__fields">
+              <span className="ww-fund__label">Amount to receive</span>
+              <label className="ww-deposit__input ww-fund__amount">
+                <span>
+                  <input
+                    aria-label="Amount to receive"
+                    inputMode="decimal"
+                    placeholder={`Minimum ${usdFigureGrouped(String(minimum))}`}
+                    value={amount}
+                    onChange={(e) => enterAmount(decimalInput(e.target.value))}
+                  />
+                  <small>
+                    {overspent
+                      ? `Not enough funds — your wallet holds ${ceiling!.display}`
+                      : problem === "public" || problem === "protocol"
+                      ? "Over the maximum per deposit"
+                      : amountError(amount) ?? usdFigureGrouped(String(valid ? parsed : 0))}
+                  </small>
+                </span>
+                <span className="ww-deposit__pill">
                   <img src={token.icon} alt="" width={16} height={16} />
                   {token.symbol}
-                </b>
-              </div>
-              <div className="ww-deposit__fact">
-                <span>Network</span>
-                <b>
-                  <img src={ethIcon} alt="" width={16} height={16} />
-                  Ethereum (ERC20)
-                </b>
-              </div>
-              {breakdown}
+                </span>
+              </label>
+              {problem && (problem === "valuation" || amount) && (
+                <LimitNotice
+                  operation="deposit"
+                  problem={problem}
+                  maximum={problem === "public" && maximum ? usdFigureGrouped(maximum) : undefined}
+                  onUseMaximum={maximum ? () => enterAmount(maximum) : undefined}
+                />
+              )}
+              <OperationLimits
+                operation="deposit"
+                minimum={usdFigureGrouped(String(minimum))}
+                symbol={token.symbol}
+              />
+              <FundingCapacityPanel
+                view={capacity.view}
+                onRetry={capacity.retry}
+                onUseAvailable={enterAmount}
+                onAboutLimits={() => setAboutLimits(true)}
+              />
+              <div className="ww-deposit__facts">{breakdown}</div>
+              {l1.account && !cleared && (
+                <ScreeningNotice
+                  verdict={verdict}
+                  checkingCopy="Checking your wallet…"
+                  blockedFallback="This wallet can't be used to deposit. Connect a different one."
+                  errorCopy="Couldn't verify your wallet. Check your internet connection or try another wallet."
+                  onRetry={rescreen}
+                />
+              )}
             </div>
-            <FundingCapacityPanel view={capacity.view} onRetry={capacity.retry} compact />
-            {capacity.view.canFund && (
-              <p className="ww-limits__note">{CAPACITY_NOT_RESERVED_NOTE}</p>
-            )}
-            {stage === "awaiting-browser" && submitUrl && (
-              <p className="ww-deposit__note">
-                A page opened in your regular browser at <code>{submitUrl}</code> —{" "}
-                <button
-                  type="button"
-                  className="zkm-btn-reset ww-deposit__link"
-                  onClick={() => copy(submitUrl)}
-                >
-                  {copied ? "copied" : "copy link"}
-                </button>{" "}
-                and open it there yourself if nothing appeared.
-              </p>
-            )}
-          </div>
-        </>
+          </>
+        ) : (
+          <>
+            <div>
+              <GradientText size={32} weight={700}>
+                {usdFigureGrouped(amount)}
+              </GradientText>
+              <div className="ww-fund__addr">Deposit</div>
+            </div>
+            <div className="ww-fund__fields">
+              <div className="ww-deposit__facts">
+                <div className="ww-deposit__fact">
+                  <span>From</span>
+                  <b>{from}</b>
+                </div>
+                <div className="ww-deposit__fact">
+                  <span>Token</span>
+                  <b>
+                    <img src={token.icon} alt="" width={16} height={16} />
+                    {token.symbol}
+                  </b>
+                </div>
+                <div className="ww-deposit__fact">
+                  <span>Network</span>
+                  <b>
+                    <img src={ethIcon} alt="" width={16} height={16} />
+                    Ethereum (ERC20)
+                  </b>
+                </div>
+                {breakdown}
+              </div>
+              <FundingCapacityPanel view={capacity.view} onRetry={capacity.retry} compact />
+              {capacity.view.canFund && (
+                <p className="ww-limits__note">{CAPACITY_NOT_RESERVED_NOTE}</p>
+              )}
+              {stage === "awaiting-browser" && submitUrl && (
+                <p className="ww-deposit__note">
+                  A page opened in your regular browser at <code>{submitUrl}</code> —{" "}
+                  <button
+                    type="button"
+                    className="zkm-btn-reset ww-deposit__link"
+                    onClick={() => copy(submitUrl)}
+                  >
+                    {copied ? "copied" : "copy link"}
+                  </button>{" "}
+                  and open it there yourself if nothing appeared.
+                </p>
+              )}
+            </div>
+          </>
+        )}
+        {actionReason && phase !== "depositing" && (
+          <p className="ww-capacity__reason" data-testid="funding-action-reason">
+            {actionReason}
+          </p>
+        )}
+        {button}
+      </Modal>
+      {aboutLimits && (
+        <WalletAboutLimitsSheet
+          capacity={{ kind: "active" }}
+          settlementSymbol={capacitySymbol}
+          onClose={() => setAboutLimits(false)}
+        />
       )}
-      {actionReason && phase !== "depositing" && (
-        <p className="ww-capacity__reason" data-testid="funding-action-reason">
-          {actionReason}
-        </p>
-      )}
-      {button}
-    </Modal>
+    </>
   )
 }

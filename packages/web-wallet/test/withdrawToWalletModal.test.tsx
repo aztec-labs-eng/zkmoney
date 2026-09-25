@@ -290,6 +290,13 @@ describe("WithdrawToWalletModal", () => {
     expect(container.textContent).toContain("$1.65")
   })
 
+  it("offers About limits beside the per-withdrawal maximum", async () => {
+    const limits = container.querySelector('[data-testid="operation-limits"]')!
+    const link = container.querySelector<HTMLButtonElement>('[data-testid="about-limits-link"]')!
+    expect(link.textContent).toBe("About limits")
+    expect(limits.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it("MAX is the whole balance, and the whole balance is not overspent", async () => {
     await click("MAX")
     expect(input().value).toBe("4.11")
