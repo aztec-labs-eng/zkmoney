@@ -49,14 +49,13 @@ export function InviteFlow() {
         <div className="lcw-invite__head">
           <h2 className="lcw-invite__title">Invite friends</h2>
           <p className="lcw-invite__progress">
-            {friendsReserved} of {FRIENDS_FOR_FREE_TAG} friends · by {deadlineFormat.format(deadline)}
+            {friendsReserved} of {FRIENDS_FOR_FREE_TAG}{" "}
+            {FRIENDS_FOR_FREE_TAG === 1 ? "friend" : "friends"} · by{" "}
+            {deadlineFormat.format(deadline)}
           </p>
         </div>
         <div className="lcw-invite__group">
-          <ShareCard
-            handle={user.handle}
-            label="I reserved my zk.money tag"
-          />
+          <ShareCard handle={user.handle} label="I reserved my zk.money tag" />
           <div className="lcw-referral">
             <span className="lcw-referral__label">Referral link</span>
             <span className="lcw-referral__value">

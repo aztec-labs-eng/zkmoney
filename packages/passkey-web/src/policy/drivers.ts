@@ -131,11 +131,19 @@ export async function runPasskeyCreation(
     // some responses carry no readable flags. The assertion has to stand on its own: nothing
     // from the create result is kept.
     const challenge = await options.challengeForChained()
+    // A security key that just answered is asked again as itself: its transports send the browser
+    // straight back to it, and naming it keeps the sheet off the phone route.
+    const again = securityKey
+      ? {
+          hints: ["security-key"] as const,
+          ...(created.transports?.length ? { transports: created.transports } : {}),
+        }
+      : { hints: hintsFor(posture, options.laptopHints) }
     chained = await ceremony.assert({
       rpId,
       challenge,
       credentialIds: [created.credentialId],
-      hints: hintsFor(posture, options.laptopHints),
+      ...again,
       ...salts,
     })
     await options.observe?.({ phase: "chained", result: chained })

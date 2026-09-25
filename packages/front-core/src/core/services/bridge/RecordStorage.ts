@@ -225,14 +225,16 @@ export class RecordStorage<TRecord> {
 
   /**
    * Read-modify-write the record at `key` with no await between the read and the write, so two
-   * concurrent updates both land. `update` returns `null` to leave the record as it is.
+   * concurrent updates both land. `update` returns `null` to leave the record as it is. A loaded
+   * store applies it before the call returns, so a caller's read just before calling is still
+   * current.
    */
   async updateRecord(
     key: string,
     update: (current: TRecord | null) => TRecord | null,
     opts?: { strict?: boolean },
   ): Promise<TRecord | null> {
-    await this.load()
+    if (!this.loaded) await this.load()
     const current = this.records.get(key) ?? null
     const next = update(current)
     if (!next) return current

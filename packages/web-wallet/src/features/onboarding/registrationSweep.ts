@@ -21,7 +21,6 @@ import {
   createOxideL1Reader,
   createRegistrationSipaDeriver,
   SIPADepositStore,
-  type SIPADepositPhase,
   signAccountDigest,
   deriveBootstrapKey,
   consentDigest,
@@ -41,22 +40,13 @@ import {
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { currentFpcFundingCut } from "../fees/fpcFundingCut"
 import { getPendingStore } from "./webRegistration"
+import { sweptPhase } from "./registrationRailSync"
 import { readRegistrationSchedule } from "./registrationTerms"
 import { requireNameClaim } from "./nameClaim"
 import type { OnboardingKeys } from "./oxideOnboarding"
 import { reportRegistrationDepositSwept } from "./registrationFunnel"
 
-/**
- * What the rail should say once a sweep receipt is in hand. The feed hands the deposit over from
- * the registration row to the rail's own row when the rail advances past `broadcast`, and the sync
- * loop is not the only thing that can know: a manual sweep watched its own receipt land. Leaving
- * the rail behind left both rows speaking for one deposit. Phases past the sweep, and the terminal
- * ones, already know better than this receipt does.
- */
-export function sweptPhase(phase: SIPADepositPhase): SIPADepositPhase {
-  const beforeSweep: readonly SIPADepositPhase[] = ["resolved", "funding", "funded", "broadcast"]
-  return beforeSweep.includes(phase) ? "sweeping" : phase
-}
+export { sweptPhase }
 
 /** A registration deposit the user can push through by hand: pending, and not already swept. */
 export function canManualRegistrationSweep(
