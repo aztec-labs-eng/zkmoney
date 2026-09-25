@@ -420,10 +420,7 @@ describe("the arrival", () => {
     await arrive("/enter?handle=Alice")
     expect(input().value).toBe("alice")
     expect(h.lookup).toHaveBeenCalledTimes(1)
-    expect(h.lookup).toHaveBeenCalledWith(
-      "alice",
-      expect.objectContaining({ resolveTag: expect.any(Function) }),
-    )
+    expect(h.lookup).toHaveBeenCalledWith("alice", expect.objectContaining({ resolveTag: expect.any(Function) }))
     expect(login().disabled).toBe(false)
     h.enterWithPasskey.mockResolvedValueOnce(named())
     await click("sign-in-login")
@@ -431,11 +428,7 @@ describe("the arrival", () => {
       expect.anything(),
       expect.anything(),
       "alice",
-      expect.objectContaining({
-        hints: CANDIDATE,
-        restoreCache: false,
-        signal: expect.any(AbortSignal),
-      }),
+      expect.objectContaining({ hints: CANDIDATE, restoreCache: false, signal: expect.any(AbortSignal) }),
     )
     expect(resolvedEvents()).toEqual([["passkey_by_tag_lookup_resolved", { more_keys: false }]])
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
@@ -463,9 +456,7 @@ describe("the arrival", () => {
   })
 
   it("a write that failed after the probe committed shows its own card: Retry re-probes, Cancel, no signup", async () => {
-    h.enterWithPasskey.mockRejectedValueOnce(
-      Object.assign(new Error("disk full"), { committed: true }),
-    )
+    h.enterWithPasskey.mockRejectedValueOnce(Object.assign(new Error("disk full"), { committed: true }))
     await render()
     expect(screen()).toBeNull()
     expect(refused()?.dataset.reason).toBe("error")
@@ -631,23 +622,20 @@ describe("the field", () => {
     ["staleRollup", "bytag_stale_rollup"],
     ["noKeyInstalled", "bytag_no_key_installed"],
     ["unreadable", "bytag_key_unreadable"],
-  ] as const)(
-    "%s stays inline with the field editable and Show passkeys live",
-    async (kind, code) => {
-      await arrive()
-      h.lookup.mockResolvedValueOnce({ kind, account: `0x${"11".repeat(20)}`, complete: true })
-      await type("alice")
-      await blur()
-      expect(byTestId(`by-tag-${kind}`)?.textContent).toBe("alice")
-      expect(login().disabled).toBe(true)
-      expect(byTestId("sign-in-show-passkeys")).toHaveProperty("disabled", false)
-      expect(refused()).toBeNull()
-      expect(failures().at(-1)).toEqual(["enter:by-tag", code])
-      // Editing clears the notice; the next read is the new tag's.
-      await type("bob")
-      expect(byTestId(`by-tag-${kind}`)).toBeNull()
-    },
-  )
+  ] as const)("%s stays inline with the field editable and Show passkeys live", async (kind, code) => {
+    await arrive()
+    h.lookup.mockResolvedValueOnce({ kind, account: `0x${"11".repeat(20)}`, complete: true })
+    await type("alice")
+    await blur()
+    expect(byTestId(`by-tag-${kind}`)?.textContent).toBe("alice")
+    expect(login().disabled).toBe(true)
+    expect(byTestId("sign-in-show-passkeys")).toHaveProperty("disabled", false)
+    expect(refused()).toBeNull()
+    expect(failures().at(-1)).toEqual(["enter:by-tag", code])
+    // Editing clears the notice; the next read is the new tag's.
+    await type("bob")
+    expect(byTestId(`by-tag-${kind}`)).toBeNull()
+  })
 
   it("a pause in typing reads the tag without leaving the field", async () => {
     const { RESOLVE_DEBOUNCE_MS } = await import("../src/features/onboarding/EnterAppScreen")
@@ -758,10 +746,8 @@ describe("the remembered accounts", () => {
     remember("cred-c", "carol", 3)
     await render("/enter?choose=1&avoid=cred-b")
     expect(
-      Array.from(
-        container.querySelectorAll('[data-testid="sign-in-account"]'),
-        (row) => (row as HTMLElement).dataset.tag,
-      ),
+      Array.from(container.querySelectorAll('[data-testid="sign-in-account"]'), (row) =>
+        (row as HTMLElement).dataset.tag),
     ).toEqual(["carol", "alice"])
   })
 
@@ -803,9 +789,7 @@ describe("the remembered accounts", () => {
 describe("Show passkeys and the cancels", () => {
   it("a write that failed after the chooser's answer committed shows the re-probe card, no Back", async () => {
     await arrive()
-    h.enterWithPasskey.mockRejectedValueOnce(
-      Object.assign(new Error("disk full"), { committed: true }),
-    )
+    h.enterWithPasskey.mockRejectedValueOnce(Object.assign(new Error("disk full"), { committed: true }))
     await click("sign-in-show-passkeys")
     expect(refused()?.dataset.reason).toBe("error")
     expect(byTestId("enter-retry")).not.toBeNull()
@@ -855,9 +839,7 @@ describe("Show passkeys and the cancels", () => {
 describe("the pinned sign-in", () => {
   it("a write that failed after the pinned answer committed shows the re-probe card, no Back", async () => {
     await reachFound()
-    h.enterWithPasskey.mockRejectedValueOnce(
-      Object.assign(new Error("disk full"), { committed: true }),
-    )
+    h.enterWithPasskey.mockRejectedValueOnce(Object.assign(new Error("disk full"), { committed: true }))
     await click("sign-in-login")
     expect(refused()?.dataset.reason).toBe("error")
     expect(byTestId("enter-retry")).not.toBeNull()

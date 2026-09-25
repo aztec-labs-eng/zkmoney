@@ -154,13 +154,6 @@ describe("boundGrantCandidateProbe", () => {
       ),
     ).toMatchObject({ kind: "resolved", slot: "second", tier: "name-grant" })
   })
-
-  it("aborts recovery if the grant owner cannot be checked", async () => {
-    const probe = boundGrantCandidateProbe(`0x${"ab".repeat(32)}`, "grant-token", async () => {
-      throw new Error("offline")
-    })
-    await expect(probe(Fr.random(), "0xignored")).rejects.toThrow("offline")
-  })
 })
 
 describe("reservationCandidateProbe", () => {

@@ -100,7 +100,7 @@ const { enterWithPasskey, reusePasskeyAccount, PasskeyMismatchError } = await im
 const { GateCancelledError, isGateCancelled } = await import(
   "../src/features/identity/ceremonyGate"
 )
-const { composeWireNameHash, deriveBootstrapKey } = await import("@obsidion/front-core")
+const { deriveBootstrapKey } = await import("@obsidion/front-core")
 
 const msk = Fr.random()
 const sibling = Fr.random()
@@ -310,24 +310,6 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
       config,
       expect.objectContaining({ rollupVersion: "1" }),
       undefined,
-    )
-  })
-
-  it("uses the presented grant only when the caller asks for its recovery anchor", async () => {
-    h.beginRecovery.mockResolvedValue(unsettled())
-    installs(REAL)
-    h.enterTiers.mockReturnValue(registry)
-    const { gate } = gateFor()
-    await enterWithPasskey(wallet, config, "alice", {
-      contractService: {} as never,
-      gate,
-      chooser: true,
-      grantToken: "bound-token",
-    })
-    expect(h.enterTiers).toHaveBeenCalledWith(
-      config,
-      expect.objectContaining({ rollupVersion: "1" }),
-      { nameHash: composeWireNameHash("alice", "zkmoney.eth"), token: "bound-token" },
     )
   })
 

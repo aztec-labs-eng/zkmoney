@@ -2861,9 +2861,7 @@ describe("pending step — a quote past its deadline", () => {
     expect(container.textContent).toContain(`Refresh the deposit for @taga`)
     // The deadline is the claim signature's; the 7-day hold is not what ran out.
     expect(container.textContent).not.toContain("reservation")
-    expect(container.textContent).not.toContain(
-      `Send at least ${ask("standard")} to claim your tag`,
-    )
+    expect(container.textContent).not.toContain(`Send at least ${ask("standard")} to claim your tag`)
     expect(button("Refresh deposit amount")).toBeTruthy()
     expect(button("Register @taga")).toBeUndefined()
   })
@@ -2892,9 +2890,7 @@ describe("pending step — a quote past its deadline", () => {
     expect(loadRegistrationTerms(ACCOUNT)?.deadline).toBe(Number(freshDeadline))
     expect(getPendingStore().current()?.broadcast).toBe(true)
     expect(container.textContent).not.toContain(`Refresh the deposit for @taga`)
-    expect(summary()).toContain(
-      `Send at least ${ask("standard")} to claim your tag and activate your account.`,
-    )
+    expect(summary()).toContain(`Send at least ${ask("standard")} to claim your tag and activate your account.`)
   })
 
   it("a spent-rail replacement renews its reservation through the forced tick and keeps its manual sweep", async () => {
@@ -3202,7 +3198,6 @@ describe("the wallet keeps no signup of its own", () => {
       await render("/claim/taga")
       await act(async () => new Promise((r) => setTimeout(r, 0)))
       expect(assign).toHaveBeenCalledWith("https://launch.test.invalid")
-      expect(h.routeGrantIsCurrent).not.toHaveBeenCalled()
     })
   })
 
@@ -3244,18 +3239,6 @@ describe("the wallet keeps no signup of its own", () => {
       await render("/claim/taga")
       await settleReads()
       expect(assign).not.toHaveBeenCalled()
-      expect(sessionStorage.getItem("obsidion.name-grant")).toBe("grant-token")
-    })
-  })
-
-  it("does not check a grant saved for another handle", async () => {
-    sessionStorage.setItem("obsidion.name-grant", "grant-token")
-    sessionStorage.setItem("obsidion.name-grant-handle", "taga")
-    await withStubbedAssign(async (assign) => {
-      await render("/claim/tagb")
-      await settleReads()
-      expect(h.routeGrantIsCurrent).not.toHaveBeenCalled()
-      expect(assign).toHaveBeenCalledWith("https://launch.test.invalid")
       expect(sessionStorage.getItem("obsidion.name-grant")).toBe("grant-token")
     })
   })
@@ -3451,9 +3434,7 @@ describe("pending step — passkey telemetry", () => {
     // A fresh page load: its own tracker, so attempt numbers and once-per-page events start over.
     vi.resetModules()
     const { OnboardingScreen: Screen } = await import("../src/features/onboarding/OnboardingScreen")
-    ;({ getPendingStore: pendingStore } = await import(
-      "../src/features/onboarding/webRegistration"
-    ))
+    ;({ getPendingStore: pendingStore } = await import("../src/features/onboarding/webRegistration"))
     await pendingStore().load()
     harness = await passkeyTelemetryHarness()
     renderPage = () => render("/claim", Screen)

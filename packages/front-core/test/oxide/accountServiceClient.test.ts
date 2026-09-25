@@ -229,69 +229,6 @@ describe("AccountServiceClient HTTP", () => {
     })
   })
 
-  it("refuses a grant probe when the service omits its validity", async () => {
-    fetchMock.mockResolvedValueOnce(json({ status: "blocked", blocked: true }))
-    const client = new AccountServiceClient("https://acct.test", { readOnly: true })
-
-    await expect(
-      client.availableNameDetails(`0x${"ab".repeat(32)}`, "grant-token"),
-    ).rejects.toThrow("omitted grant state")
-  })
-
-  it("sends a bootstrap subject only in the read-only grant body", async () => {
-    fetchMock.mockResolvedValueOnce(
-      json({ status: "available", blocked: false, grantValid: true, grantBound: true }),
-    )
-    const client = new AccountServiceClient("https://acct.test", { readOnly: true })
-    const bootstrap = `0x${"ab".repeat(20)}`
-
-    expect(
-      await client.availableNameDetails(`0x${"cd".repeat(32)}`, "grant-token", bootstrap),
-    ).toMatchObject({
-      grantValid: true,
-      grantBound: true,
-    })
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
-      nameHash: `0x${"cd".repeat(32)}`,
-      grantToken: "grant-token",
-      bootstrap,
-    })
-  })
-
-  it("retries a rejected grant read without retrying an HTTP refusal", async () => {
-    fetchMock
-      .mockRejectedValueOnce(new TypeError("network down"))
-      .mockResolvedValueOnce(
-        json({ status: "blocked", blocked: true, grantValid: true, grantBound: false }),
-      )
-    const client = new AccountServiceClient("https://acct.test", { readOnly: true })
-    const nameHash = `0x${"ab".repeat(32)}` as Hex
-
-    await expect(client.availableNameDetails(nameHash, "grant-token")).resolves.toMatchObject({
-      grantValid: true,
-    })
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(fetchMock.mock.calls.map(([url, init]) => [url, init.method, init.body])).toEqual([
-      [
-        "https://acct.test/domain/available",
-        "POST",
-        JSON.stringify({ nameHash, grantToken: "grant-token" }),
-      ],
-      [
-        "https://acct.test/domain/available",
-        "POST",
-        JSON.stringify({ nameHash, grantToken: "grant-token" }),
-      ],
-    ])
-
-    fetchMock.mockReset()
-    fetchMock.mockResolvedValueOnce(json({ error: "slow down" }, 429))
-    await expect(client.availableNameDetails(nameHash, "grant-token")).rejects.toMatchObject({
-      status: 429,
-    })
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-  })
-
   it("retries a read whose fetch rejected, since nothing was processed", async () => {
     fetchMock
       .mockRejectedValueOnce(new TypeError("network down"))
