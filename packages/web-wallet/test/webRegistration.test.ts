@@ -159,12 +159,16 @@ function settleSpy() {
 
 describe("walletIdentity — phase helpers", () => {
   it("round-trips the pending marker and confirms it away", () => {
+    sessionStorage.setItem("obsidion.name-grant", "grant-token")
+    sessionStorage.setItem("obsidion.name-grant-handle", "alice")
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
     expect(loadWalletIdentity()?.pending).toBe(true)
+    expect(sessionStorage.getItem("obsidion.name-grant")).toBe("grant-token")
     confirmWalletIdentity()
     const settled = loadWalletIdentity()
     expect(settled?.handle).toBe("alice")
     expect(settled?.pending).toBeUndefined()
+    expect(sessionStorage.getItem("obsidion.name-grant")).toBeNull()
   })
 
   it("retracts only a pending identity — a settled one is never cleared", () => {

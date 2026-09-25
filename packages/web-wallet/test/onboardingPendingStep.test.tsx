@@ -50,6 +50,7 @@ const h = vi.hoisted(() => ({
   resolveHandoff: vi.fn(),
   adoptHandoff: vi.fn(),
   buildRetrySignDeps: vi.fn(),
+  routeGrantIsCurrent: vi.fn(async () => true),
   runDetectionTick: vi.fn(),
   buildWebDetectionDeps: vi.fn(),
   createAccount: vi.fn(),
@@ -150,6 +151,7 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 // their tag step independent of the probe's debounce and network response.
 vi.mock("../src/features/onboarding/nameAvailability", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/nameAvailability")>()),
+  routeGrantIsCurrent: h.routeGrantIsCurrent,
   useNameAvailability: () => ({ status: "available" as const, checking: false }),
 }))
 vi.mock("../src/platform/auth/WebPasskeyIdentityMap", async (importOriginal) => ({
@@ -458,6 +460,7 @@ const realOxideOnboarding = await vi.importActual<
 const { loadWalletIdentity, saveWalletIdentity } = await import(
   "../src/features/identity/walletIdentity"
 )
+const { clearNameGrant } = await import("../src/features/onboarding/nameGrant")
 const { loadRegistrationTerms, saveRegistrationTerms } = await import(
   "../src/features/onboarding/registrationTerms"
 )
@@ -642,6 +645,8 @@ beforeEach(async () => {
   h.l1.account = null
   localStorage.clear()
   sessionStorage.clear()
+  clearNameGrant()
+  h.routeGrantIsCurrent.mockReset().mockResolvedValue(true)
   await getPendingStore().load()
   h.realNavigation = false
   h.hasRootBreadcrumb = true
@@ -2856,7 +2861,9 @@ describe("pending step — a quote past its deadline", () => {
     expect(container.textContent).toContain(`Refresh the deposit for @taga`)
     // The deadline is the claim signature's; the 7-day hold is not what ran out.
     expect(container.textContent).not.toContain("reservation")
-    expect(container.textContent).not.toContain(`Send at least ${ask("standard")} to claim your tag`)
+    expect(container.textContent).not.toContain(
+      `Send at least ${ask("standard")} to claim your tag`,
+    )
     expect(button("Refresh deposit amount")).toBeTruthy()
     expect(button("Register @taga")).toBeUndefined()
   })
@@ -2885,7 +2892,9 @@ describe("pending step — a quote past its deadline", () => {
     expect(loadRegistrationTerms(ACCOUNT)?.deadline).toBe(Number(freshDeadline))
     expect(getPendingStore().current()?.broadcast).toBe(true)
     expect(container.textContent).not.toContain(`Refresh the deposit for @taga`)
-    expect(summary()).toContain(`Send at least ${ask("standard")} to claim your tag and activate your account.`)
+    expect(summary()).toContain(
+      `Send at least ${ask("standard")} to claim your tag and activate your account.`,
+    )
   })
 
   it("a spent-rail replacement renews its reservation through the forced tick and keeps its manual sweep", async () => {
@@ -3193,6 +3202,7 @@ describe("the wallet keeps no signup of its own", () => {
       await render("/claim/taga")
       await act(async () => new Promise((r) => setTimeout(r, 0)))
       expect(assign).toHaveBeenCalledWith("https://launch.test.invalid")
+      expect(h.routeGrantIsCurrent).not.toHaveBeenCalled()
     })
   })
 
@@ -3202,6 +3212,7 @@ describe("the wallet keeps no signup of its own", () => {
       await render("/claim/taga")
       await settleReads()
       expect(assign).not.toHaveBeenCalled()
+      expect(h.routeGrantIsCurrent).toHaveBeenCalledWith("taga", "grant-token")
       expect(container.querySelector('[data-testid="invite-probe"]')?.textContent).toBe("true")
 
       await click("landing-signin")
@@ -3211,6 +3222,41 @@ describe("the wallet keeps no signup of its own", () => {
 
       expect(assign).not.toHaveBeenCalled()
       expect(h.navigate).toHaveBeenCalledWith("/claim/taga", { replace: true })
+    })
+  })
+
+  it("clears a revoked grant and sends the visitor back to the campaign", async () => {
+    sessionStorage.setItem("obsidion.name-grant", "revoked-token")
+    h.routeGrantIsCurrent.mockResolvedValue(false)
+    await withStubbedAssign(async (assign) => {
+      await render("/claim/taga")
+      await settleReads()
+      expect(h.routeGrantIsCurrent).toHaveBeenCalledWith("taga", "revoked-token")
+      expect(sessionStorage.getItem("obsidion.name-grant")).toBeNull()
+      expect(assign).toHaveBeenCalledWith("https://launch.test.invalid")
+    })
+  })
+
+  it("keeps the grant when the validation request fails", async () => {
+    sessionStorage.setItem("obsidion.name-grant", "grant-token")
+    h.routeGrantIsCurrent.mockRejectedValue(new Error("offline"))
+    await withStubbedAssign(async (assign) => {
+      await render("/claim/taga")
+      await settleReads()
+      expect(assign).not.toHaveBeenCalled()
+      expect(sessionStorage.getItem("obsidion.name-grant")).toBe("grant-token")
+    })
+  })
+
+  it("does not check a grant saved for another handle", async () => {
+    sessionStorage.setItem("obsidion.name-grant", "grant-token")
+    sessionStorage.setItem("obsidion.name-grant-handle", "taga")
+    await withStubbedAssign(async (assign) => {
+      await render("/claim/tagb")
+      await settleReads()
+      expect(h.routeGrantIsCurrent).not.toHaveBeenCalled()
+      expect(assign).toHaveBeenCalledWith("https://launch.test.invalid")
+      expect(sessionStorage.getItem("obsidion.name-grant")).toBe("grant-token")
     })
   })
 
@@ -3405,7 +3451,9 @@ describe("pending step — passkey telemetry", () => {
     // A fresh page load: its own tracker, so attempt numbers and once-per-page events start over.
     vi.resetModules()
     const { OnboardingScreen: Screen } = await import("../src/features/onboarding/OnboardingScreen")
-    ;({ getPendingStore: pendingStore } = await import("../src/features/onboarding/webRegistration"))
+    ;({ getPendingStore: pendingStore } = await import(
+      "../src/features/onboarding/webRegistration"
+    ))
     await pendingStore().load()
     harness = await passkeyTelemetryHarness()
     renderPage = () => render("/claim", Screen)

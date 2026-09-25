@@ -33,7 +33,9 @@ vi.mock("../src/features/onboarding/steps/SignupStepper", () => ({
   SignupStepper: () => null,
 }))
 
-const { probeNameAvailability } = await import("../src/features/onboarding/nameAvailability")
+const { probeNameAvailability, routeGrantIsCurrent } = await import(
+  "../src/features/onboarding/nameAvailability"
+)
 const { InvitationStep } = await import("../src/features/onboarding/steps/InvitationStep")
 const { ChooseTagStep } = await import("../src/features/onboarding/steps/ChooseTagStep")
 
@@ -98,6 +100,32 @@ describe("probeNameAvailability", () => {
       grantValid: false,
       grantBound: false,
     })
+  })
+})
+
+describe("routeGrantIsCurrent", () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("keeps unspent and bound grants, and rejects revoked grants", async () => {
+    const fetchMock = answering({ status: "reserved", grantValid: true, grantBound: false })
+    vi.stubGlobal("fetch", fetchMock)
+    expect(await routeGrantIsCurrent("taga", "grant-token")).toBe(true)
+    expect(new URL(fetchMock.mock.calls[0][0]).pathname).toBe("/domain/available")
+    expect(fetchMock.mock.calls[0][1]?.method).toBe("POST")
+    expect(fetchMock.mock.calls[0][1]?.body).toContain("grant-token")
+
+    vi.stubGlobal("fetch", answering({ status: "reserved", grantValid: false, grantBound: true }))
+    expect(await routeGrantIsCurrent("taga", "grant-token")).toBe(true)
+
+    vi.stubGlobal("fetch", answering({ status: "reserved", grantValid: false, grantBound: false }))
+    expect(await routeGrantIsCurrent("taga", "grant-token")).toBe(false)
+  })
+
+  it("does not turn a failed read into a revoked grant", async () => {
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("offline")
+    })
+    await expect(routeGrantIsCurrent("taga", "grant-token")).rejects.toThrow("offline")
   })
 })
 

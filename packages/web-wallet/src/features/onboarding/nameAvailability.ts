@@ -31,6 +31,22 @@ const accountServiceReader = (config: ReturnType<typeof getConfig>) =>
 
 export type NameProbe = { status: NameAvailability; grantValid: boolean; grantBound: boolean }
 
+async function readAvailability(handle: string, grantToken?: string) {
+  const bare = normalizeTag(handle)
+  if (bare === null) throw new Error("Invalid tag")
+  const config = getConfig()
+  const tuple = await getOxideTuple(config)
+  const nameHash = composeWireNameHash(bare, requireTupleField(tuple, "ensDomain"))
+  return accountServiceReader(config).availableNameDetails(nameHash, grantToken)
+}
+
+/** A route grant is usable until revoked, including after it is bound to a passkey. */
+export async function routeGrantIsCurrent(handle: string, token: string): Promise<boolean> {
+  const details = await readAvailability(handle, token)
+  if (!isStatus(details.status)) throw new Error("Invalid name availability status")
+  return details.grantValid === true || details.grantBound === true
+}
+
 /** Fold the tag before probing; failures read as unknown with no validated grant. */
 export async function probeNameAvailability(
   handle: string,
@@ -38,14 +54,7 @@ export async function probeNameAvailability(
 ): Promise<NameProbe> {
   const unknown: NameProbe = { status: "unknown", grantValid: false, grantBound: false }
   try {
-    const bare = normalizeTag(handle)
-    if (bare === null) return unknown
-    const config = getConfig()
-    const tuple = await getOxideTuple(config)
-    const nameHash = composeWireNameHash(bare, requireTupleField(tuple, "ensDomain"))
-    const { status, blocked, grantValid, grantBound } = await accountServiceReader(
-      config,
-    ).availableNameDetails(nameHash, grantToken)
+    const { status, blocked, grantValid, grantBound } = await readAvailability(handle, grantToken)
     if (!isStatus(status)) return unknown
     const availability =
       status === "reserved" && blocked ? "blocked-reserved" : blocked ? "blocked" : status

@@ -2,6 +2,7 @@ import { getConfig } from "../../config/env"
 import { getActiveCredentialId } from "../../platform/storage/activeStorage"
 import { hasMskRootBreadcrumb, rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"
 import { clearAdmission } from "./admission"
+import { clearNameGrant } from "../onboarding/nameGrant"
 
 export type WalletIdentity = {
   /** Absent until a name is registered: the wallet runs nameless and tag surfaces prompt for one. */
@@ -62,6 +63,7 @@ export function confirmWalletIdentity(): void {
   if (!identity?.pending) return
   const { pending: _pending, ...settled } = identity
   void saveWalletIdentity(settled)
+  if (settled.handle) clearNameGrant(settled.handle)
 }
 
 /** The name race was lost: a pending identity must never be presented as owned. */

@@ -108,6 +108,8 @@ import {
   type OnboardingKeys,
   type PasskeyHints,
 } from "./oxideOnboarding"
+import { clearNameGrant, scopeNameGrant } from "./nameGrant"
+import { routeGrantIsCurrent } from "./nameAvailability"
 import {
   abandonPendingRegistration,
   buildWebDetectionDeps,
@@ -263,10 +265,11 @@ export function OnboardingScreen({
   // falls back to asking for one.
   const { handle: routeParam } = useParams()
   const routeHandle = (routeParam === undefined ? null : normalizeTag(routeParam)) ?? undefined
+  const [, refreshGrant] = useState(0)
   const { pathname, state } = useLocation()
   const [params] = useSearchParams()
   // A route grant keeps the link here; the availability probe validates it before passing the blocklist.
-  const routeGrantToken = routeHandle ? nameGrantToken() : undefined
+  const routeGrantToken = routeHandle ? nameGrantToken(routeHandle) : undefined
   const hasRouteGrant = Boolean(routeGrantToken)
   const routeGrant =
     routeHandle && routeGrantToken ? { handle: routeHandle, token: routeGrantToken } : undefined
@@ -590,8 +593,37 @@ export function OnboardingScreen({
     if (passkeyEntry || openRecord || recoveryVisit || resuming) return
     if (loadWalletIdentity()) return
     leaveForCampaign()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- a bare visit is decided at mount
-  }, [])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- retry only when the route grant is cleared
+  }, [hasRouteGrant])
+  const checkRouteGrant = Boolean(
+    routeHandle &&
+      routeGrantToken &&
+      !mock &&
+      !embedded &&
+      !passkeyEntry &&
+      !openRecord &&
+      !recoveryVisit &&
+      !resuming &&
+      !loadWalletIdentity() &&
+      config.campaignUrl,
+  )
+  useEffect(() => {
+    if (!checkRouteGrant || !routeHandle || !routeGrantToken) return
+    let active = true
+    void routeGrantIsCurrent(routeHandle, routeGrantToken)
+      .then((current) => {
+        if (!active) return
+        if (current) scopeNameGrant(routeHandle, routeGrantToken)
+        else {
+          clearNameGrant(routeHandle, routeGrantToken)
+          refreshGrant((revision) => revision + 1)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [checkRouteGrant, routeHandle, routeGrantToken])
 
   const logIn = () => {
     const taken = inviteNotice?.kind === "taken" ? inviteNotice.handle : undefined
@@ -1003,6 +1035,7 @@ export function OnboardingScreen({
       claimedAt: Date.now(),
       ...(stillPending ? { pending: true } : {}),
     })
+    if (rec?.phase === "confirmed") clearNameGrant(effectiveHandle)
     // The intro is waiting, or gave up on this very claim: its wait enters once the broadcast has
     // settled too, however late this completion lands.
     if (enterWhenReady.current) {
@@ -1398,6 +1431,7 @@ export function OnboardingScreen({
       claimedAt: Date.now(),
       ...(rec.phase !== "confirmed" ? { pending: true } : {}),
     })
+    if (rec.phase === "confirmed") clearNameGrant(rec.tag)
     // All navigations in this screen replace: onboarding panes must never be back targets once in
     // the wallet (useBack pops history), and a pushed /enter hop would keep /claim behind it.
     // A deposit grants access, but cannot recreate missing passkey metadata. Recover the

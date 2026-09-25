@@ -257,7 +257,7 @@ export function EnterAppScreen() {
   // inside the wallet counts: as a URL the destination is anyone's to write.
   const next = walletPath(useNextRoute() ?? params.get("next") ?? undefined)
   const handle = normalizeTag(params.get("handle") ?? "") ?? ""
-  const boundGrantToken = handle && params.get("bound") === "1" ? nameGrantToken() : undefined
+  const boundGrantToken = handle && params.get("bound") === "1" ? nameGrantToken(handle) : undefined
   // `strict=1`: a by-tag entry reloaded after switching accounts; only the URL's tag names the claim.
   const strict = params.get("strict") === "1"
   // `?campaign=<state>`: the campaign opened this sign-in. A nameless account goes back there
