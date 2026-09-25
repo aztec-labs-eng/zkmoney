@@ -35,7 +35,9 @@ const h = vi.hoisted(() => ({
   // Swapped per describe: undefined for the plain-deposit tests, truthy for the registration ones.
   wallet: { current: undefined as unknown },
   processing: { current: undefined as unknown },
-  retry: vi.fn(async () => undefined),
+  retry: vi.fn(async (_sipa: string) => undefined),
+  /** One observer object, like the production singleton. */
+  observer: { retry: (sipa: string) => h.retry(sipa) },
 }))
 
 vi.mock("../src/config/env", async (importOriginal) => ({
@@ -64,7 +66,7 @@ vi.mock("../src/features/deposit/sipaRecovery", () => ({ recoverDeposit: vi.fn()
 vi.mock("../src/features/deposit/sipaProcessing", () => ({
   // Every deposit here is past the stuck clock, so what gates the sweep is also what the sheet states.
   useSipaProcessing: () => ({ state: h.processing.current, shown: h.processing.current }),
-  sipaProcessingObserver: () => ({ retry: h.retry }),
+  sipaProcessingObserver: () => h.observer,
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),

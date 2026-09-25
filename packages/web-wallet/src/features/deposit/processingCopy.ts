@@ -36,7 +36,6 @@ function waitLabel(seconds: bigint): string {
 
 const FUNDS_STAY = "Your funds remain at your Ethereum deposit address."
 
-/** `symbol` is the settlement token capacity is metered in. */
 /** What a remembered blocker established, for a read that cannot confirm it. Only a capacity wait can clear. */
 const LAST_KNOWN: Record<SipaSweepBlocker["kind"], string> = {
   "capacity": "Network capacity was insufficient when last checked",
@@ -48,6 +47,7 @@ const LAST_KNOWN: Record<SipaSweepBlocker["kind"], string> = {
 const isBlockerKind = (kind: SipaProcessingState["reason"]["kind"]) =>
   kind === "capacity" || kind === "ceiling" || kind === "operation-cap"
 
+/** `symbol` is the settlement token capacity is metered in. */
 export function processingCopy(state: SipaProcessingState, symbol: string): ProcessingCopy {
   const copy = reasonCopy(state, symbol)
   const { blocker } = state

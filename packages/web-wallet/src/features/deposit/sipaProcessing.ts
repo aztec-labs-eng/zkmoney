@@ -51,7 +51,11 @@ export function useSipaProcessing(sipaAddress: string | undefined): {
       setState(undefined)
       return
     }
-    const update = () => setState(source.stateFor(sipaAddress))
+    // A key change can leave the state as it was (a deposit not waiting for its sweep), so always re-render.
+    const update = () => {
+      setState(source.stateFor(sipaAddress))
+      tick((n) => n + 1)
+    }
     const stop = source.subscribe(update)
     update()
     return stop

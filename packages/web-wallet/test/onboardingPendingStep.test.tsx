@@ -41,6 +41,14 @@ const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const h = vi.hoisted(() => ({
   /** The pending deposit's processing state, as the observer reports it; none unless a test sets one. */
   processing: { current: undefined as unknown },
+  /** One observer object, like the production singleton. */
+  observer: {
+    stateFor: () => h.processing.current,
+    capacityKeyFor: () => ({ status: "unknown", retryable: false }),
+    subscribe: () => () => {},
+    retry: async () => undefined,
+    refreshForSweep: async () => undefined,
+  },
   navigate: vi.fn(),
   reloadIfSessionSwitched: vi.fn(() => false),
   takeOnboardingResume: vi.fn(() => false),
@@ -181,13 +189,7 @@ vi.mock("../src/features/onboarding/registrationQuoteRecovery", async (original)
 vi.mock("../src/features/deposit/sipaProcessing", async (original) => ({
   ...(await original<object>()),
   useSipaProcessing: () => ({ state: h.processing.current, shown: h.processing.current }),
-  sipaProcessingObserver: () => ({
-    stateFor: () => h.processing.current,
-    capacityKeyFor: () => ({ status: "unknown" }),
-    subscribe: () => () => {},
-    retry: vi.fn(async () => undefined),
-    refreshForSweep: vi.fn(async () => undefined),
-  }),
+  sipaProcessingObserver: () => h.observer,
 }))
 vi.mock("../src/features/deposit/sipaRecovery", async (original) => ({
   ...(await original<object>()),
