@@ -197,6 +197,15 @@ export const CAMPAIGN_SESSION_PREIMAGE_PREFIX = "OBSIDION_CAMPAIGN_AUTH_V1:SESSI
  */
 export const CAMPAIGN_TAG_CLAIMED_PREIMAGE_PREFIX = "OBSIDION_CAMPAIGN_AUTH_V1:TAG_CLAIMED:"
 
+/** The bytes the wallet signs and the campaign's `POST /api/registration/claimed` verifies. */
+export function campaignTagClaimedPreimage(
+  address: string,
+  handle: string,
+  timestamp: number,
+): string {
+  return `${CAMPAIGN_TAG_CLAIMED_PREIMAGE_PREFIX}${address.toLowerCase()}:${handle.toLowerCase()}:${timestamp}`
+}
+
 // ── Cross-cutting transaction/UI enums ───────────────────────────────
 
 export enum TokenActionEnum {

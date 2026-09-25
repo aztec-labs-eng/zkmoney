@@ -5,9 +5,10 @@
 export type BasicAuthVerdict = "off" | "ok" | "challenge"
 
 /** Paths that must answer without credentials even when the gate is on: card images fetched by
- * link-preview crawlers, plus the wallet's cross-origin, signature-authenticated admission check. */
+ * link-preview crawlers, plus the wallet's cross-origin, signature-authenticated calls. */
 export function isPublicBasicAuthPath(pathname: string): boolean {
   if (pathname === "/og.png" || pathname === "/api/admission/verify") return true
+  if (pathname === "/api/registration/claimed") return true
   return pathname.startsWith("/api/og-images/")
 }
 

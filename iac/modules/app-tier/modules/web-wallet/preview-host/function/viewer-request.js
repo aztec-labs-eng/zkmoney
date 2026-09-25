@@ -54,6 +54,7 @@ function isCampaignPublicPath(uri) {
   return (
     uri === '/og.png' ||
     uri === '/api/admission/verify' ||
+    uri === '/api/registration/claimed' ||
     uri.startsWith('/api/og-images/')
   );
 }

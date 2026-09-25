@@ -38,6 +38,7 @@ import {
   hasDepositAdmission,
   useDepositAdmission,
 } from "../identity/admission"
+import { oweCampaignClaimNotice } from "../identity/campaignClaimNotice"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
 import { PasskeyRefusal, refusalFor, type RefusalState } from "../identity/PasskeyRefusal"
@@ -806,6 +807,11 @@ export function OnboardingScreen({
           account: outcome.oxideAccount,
           tag: handle,
           l2Address: keys.account.getAddress().toString(),
+        })
+        // Nor does it owe the campaign's claim notice.
+        void oweCampaignClaimNotice({
+          l2Address: keys.account.getAddress().toString(),
+          tag: handle,
         })
       } else if (outcome.kind === "custody") {
         fireEvent("onboarding_tag_custody", { duration_ms: elapsed() })

@@ -311,6 +311,9 @@ const nameless = () => ({
 })
 
 const MAP_KEY = "obsidion.obsidion_web_passkey_identity_map"
+/** The campaign claim notices owed on this browser (front-core CampaignClaimNotices). */
+const owedClaimNotices = () =>
+  JSON.parse(localStorage.getItem("obsidion.obsidion_campaign_claim_notices") ?? "{}")
 /** This browser's root record for an account, with the tag it claimed. */
 function remember(credentialId: string, usertag: string, createdAt = 1) {
   const raw = localStorage.getItem(MAP_KEY)
@@ -407,6 +410,15 @@ describe("the arrival", () => {
     expect(screen()).toBeNull()
     expect(h.enterWithPasskey).toHaveBeenCalledTimes(1)
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+  })
+
+  it("an entry with a name owes the campaign its claim notice", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce(named())
+    await render()
+    await flush()
+    expect(owedClaimNotices()).toEqual({
+      [L2]: { l2Address: L2, tag: "alice", owedAt: expect.any(Number), attempts: 0 },
+    })
   })
 
   it("the arrival handle seeds the field and resolves it once; Login is then one click", async () => {
@@ -1050,6 +1062,7 @@ describe("the pinned sign-in", () => {
     h.confirmTag.mockReturnValueOnce({ handle: "alice", address: L2 })
     await click("confirm-tag-submit")
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+    expect(owedClaimNotices()[L2]).toMatchObject({ tag: "alice" })
   })
 
   it("closing the confirm modal after a pinned entry cancels through the shared cancel", async () => {
@@ -1169,6 +1182,7 @@ describe("the completion writes", () => {
     expect(h.fireEvent).not.toHaveBeenCalledWith("admission_checked", expect.anything())
     expect(refused()).toBeNull()
     expect(navigatedTo("/")).toBe(false)
+    expect(owedClaimNotices()).toEqual({})
   })
 
   it("a late verify failure after a cancel opens no error modal", async () => {

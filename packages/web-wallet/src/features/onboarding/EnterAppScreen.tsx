@@ -49,6 +49,7 @@ import {
   type RouteRefusal,
 } from "../identity/PasskeyRefusal"
 import { GateStep } from "../identity/PhoneSteps"
+import { oweCampaignClaimNotice } from "../identity/campaignClaimNotice"
 import { saveWalletIdentity } from "../identity/walletIdentity"
 import { mismatchVerdictOf } from "../../platform/auth/WebAlphaAuthService"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -390,6 +391,8 @@ export function EnterAppScreen() {
     setObsidionAccount(account)
     await saveWalletIdentity({ ...entered, claimedAt: Date.now() }, live)
     if (!live()) return
+    // The name was read from the Registry, so the campaign may stop reminding it.
+    void oweCampaignClaimNotice({ l2Address: entered.address, tag: entered.handle })
     // Replace: onboarding panes must never be back targets once in the wallet (useBack pops history).
     // A stashed inbound paylink claims on Home (ClaimLinkModal), not back on /link's split layout.
     navigate(peekClaimStash() ? "/" : next ?? "/", { replace: true })

@@ -3,8 +3,8 @@
 // possession and the route can be CORS-open. Stamps user.tag_claimed_at, which is what stops the
 // 24h expiry reminder for a tag its owner already claimed.
 
+import { campaignTagClaimedPreimage } from "@obsidion/core/constants"
 import { recoverMessageAddress } from "viem"
-import { tagClaimedPreimage } from "../../lib/claimedPreimage"
 import { isBareTag } from "../tagShape"
 import { dbGet, type Db } from "./db"
 import { normalizeHandle } from "./push"
@@ -21,7 +21,7 @@ export interface TagClaimedRequest {
   handle: string
   /** Unix seconds, from the client's clock. */
   timestamp: number
-  /** EIP-191 personal-sign over `tagClaimedPreimage(address, handle, timestamp)`. */
+  /** EIP-191 personal-sign over `campaignTagClaimedPreimage(address, handle, timestamp)`. */
   signature: string
 }
 
@@ -51,7 +51,7 @@ export async function verifyAndRecordTagClaimed(
     return { kind: "unauthorized" }
   }
   const recovered = await recoverMessageAddress({
-    message: tagClaimedPreimage(req.address, req.handle, req.timestamp),
+    message: campaignTagClaimedPreimage(req.address, req.handle, req.timestamp),
     signature: req.signature as `0x${string}`,
   }).catch(() => null)
   if (!recovered || recovered.toLowerCase() !== req.address.toLowerCase()) {

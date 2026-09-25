@@ -751,9 +751,9 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
   app.get("/api/reminders/unsubscribe", unsubscribe)
   app.post("/api/reminders/unsubscribe", unsubscribe)
 
-  /** The wallet reports a completed claim (lib/claimedPreimage.ts): signature-authenticated and
-   * cookie-free like /api/admission/verify, so it is CORS-open for the wallet origin. Stamping
-   * tag_claimed_at is what stops the expiry reminder for a tag its owner already claimed. */
+  /** The wallet reports a confirmed claim (core's `campaignTagClaimedPreimage`): signature-
+   * authenticated and cookie-free like /api/admission/verify, so it is CORS-open for the wallet
+   * origin and passes the curtain. Stamping tag_claimed_at stops the tag's expiry reminder. */
   app.use("/api/registration/claimed", cors())
   app.use(
     "/api/registration/claimed",

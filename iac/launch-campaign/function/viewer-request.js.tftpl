@@ -23,11 +23,13 @@ const INVITE_HOST_CODE = /^\/([bcdfghjkmnpqrstvwxz23456789]{7})$/
 const INVITE_HOST_TAG = /^\/(?:@|%40)([a-z0-9][a-z0-9-]{1,28}[a-z0-9])$/i
 
 // Keep this in step with isPublicBasicAuthPath in lib/basicAuth.ts. The wallet's admission check
-// posts cross-origin and cannot answer a challenge; card images must load for preview crawlers.
+// and claimed-tag report post cross-origin and cannot answer a challenge; card images must load
+// for preview crawlers.
 function isPublicPath(uri) {
   return (
     uri === "/og.png" ||
     uri === "/api/admission/verify" ||
+    uri === "/api/registration/claimed" ||
     uri.startsWith("/api/og-images/")
   )
 }

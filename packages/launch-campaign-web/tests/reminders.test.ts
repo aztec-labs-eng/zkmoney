@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest"
-import { tagClaimedPreimage } from "../lib/claimedPreimage"
+import { describe, expect, it, vi } from "vitest"
+import { campaignTagClaimedPreimage } from "@obsidion/core/constants"
 import type { CampaignContext } from "../src/api/auth"
 import { dbGet, dbRun, type Db } from "../src/api/db"
 import type { OutboundEmail } from "../src/api/email"
@@ -58,9 +58,10 @@ async function reservedUser(
     email = "user@example.com" as string | null,
     endsAt = new Date(Date.now() + 5 * 24 * HOUR),
     handle = "taga",
+    privateKey = undefined as `0x${string}` | undefined,
   } = {},
 ) {
-  const signer = testSigner()
+  const signer = testSigner(privateKey)
   const jar = await signInWithSiwe(backend, signer)
   const user = await dbGet<{ id: string }>(
     backend.db as unknown as Db,
@@ -164,9 +165,12 @@ describe("enabling reminders", () => {
 })
 
 describe("the 24h expiry sweep", () => {
-  async function sweepFixture(endsAt: Date) {
+  async function sweepFixture(
+    endsAt: Date,
+    who: { handle?: string; privateKey?: `0x${string}` } = {},
+  ) {
     const { backend, sent, captured } = await backendWithMailer()
-    const user = await reservedUser(backend, { endsAt })
+    const user = await reservedUser(backend, { endsAt, ...who })
     await enable(backend, user.jar.header())
     sent.length = 0
     captured.length = 0
@@ -254,7 +258,7 @@ describe("the 24h expiry sweep", () => {
 
     const timestamp = Math.floor(Date.now() / 1000)
     const signature = await signer.signMessage({
-      message: tagClaimedPreimage(signer.address, "taga", timestamp),
+      message: campaignTagClaimedPreimage(signer.address, "taga", timestamp),
     })
     const res = await backend.handler(
       new Request(`${backend.baseURL}/api/registration/claimed`, {
@@ -267,6 +271,39 @@ describe("the 24h expiry sweep", () => {
 
     expect(await sendDueReminders(db, deps, { now: new Date() })).toEqual({ sent: 0, failed: 0 })
     expect(sent).toHaveLength(0)
+  })
+
+  it("skips a tag on the wallet's own claim notice, byte for byte", async () => {
+    // front-core's CampaignClaimNotices.test.ts sends exactly this body for the key 0x11…11.
+    const notice = {
+      address: "0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A",
+      handle: "alice",
+      timestamp: 1_790_000_000,
+      signature:
+        "0xbf0270faa9edbc5b2ebf0727e6bc7acdad4640a6e57a824d905569f0f6c201a01b28f60f6848c6624e1c8014f383007d5e2048e15e381e2200bf723ffdaf41d51c",
+    }
+    vi.useFakeTimers({ now: notice.timestamp * 1000, toFake: ["Date"] })
+    try {
+      const endsAt = new Date(Date.now() + 23 * HOUR)
+      const { backend, db, sent, deps, signer } = await sweepFixture(endsAt, {
+        handle: "alice",
+        privateKey: `0x${"11".repeat(32)}`,
+      })
+      expect(signer.address).toBe(notice.address)
+
+      const res = await backend.handler(
+        new Request(`${backend.baseURL}/api/registration/claimed`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "origin": "https://wallet.test" },
+          body: JSON.stringify(notice),
+        }),
+      )
+      expect(res.status).toBe(200)
+      expect(await sendDueReminders(db, deps, { now: new Date() })).toEqual({ sent: 0, failed: 0 })
+      expect(sent).toHaveLength(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("skips an unsubscribed user; re-enabling resends the confirmation and re-arms the sweep", async () => {
@@ -327,7 +364,7 @@ describe("the claim write-back", () => {
 
     const stale = timestamp - 3_600
     const staleSig = await signer.signMessage({
-      message: tagClaimedPreimage(signer.address, "taga", stale),
+      message: campaignTagClaimedPreimage(signer.address, "taga", stale),
     })
     expect(
       (
@@ -342,7 +379,7 @@ describe("the claim write-back", () => {
 
     const wrongKey = testSigner()
     const forged = await wrongKey.signMessage({
-      message: tagClaimedPreimage(signer.address, "taga", timestamp),
+      message: campaignTagClaimedPreimage(signer.address, "taga", timestamp),
     })
     expect(
       (await post({ address: signer.address, handle: "taga", timestamp, signature: forged }))
@@ -350,7 +387,7 @@ describe("the claim write-back", () => {
     ).toBe(401)
 
     const otherHandle = await signer.signMessage({
-      message: tagClaimedPreimage(signer.address, "tagb", timestamp),
+      message: campaignTagClaimedPreimage(signer.address, "tagb", timestamp),
     })
     expect(
       (

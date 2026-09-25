@@ -36,7 +36,8 @@ import {
   startDetectionLoop,
   syncPendingStoreAcrossTabs,
 } from "./features/onboarding/webRegistration"
-import { walletResumeExtras } from "./features/onboarding/registrationResume"
+import { campaignClaimSigner, walletResumeExtras } from "./features/onboarding/registrationResume"
+import { startCampaignClaimNoticeLoop } from "./features/identity/campaignClaimNotice"
 import { useSponsoredRailPending } from "./features/onboarding/sponsoredRailReadiness"
 import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
@@ -180,6 +181,16 @@ function RegistrationDetectionMount() {
           }
         : {},
     )
+  }, [obsidionWallet])
+  return null
+}
+
+/** Tells the campaign about confirmed names (campaignClaimNotice.ts), signing once unlocked. */
+function CampaignClaimNoticeMount() {
+  const { obsidionWallet } = useAztecContext()
+  useEffect(() => {
+    if (!obsidionWallet) return
+    return startCampaignClaimNoticeLoop(campaignClaimSigner(obsidionWallet))
   }, [obsidionWallet])
   return null
 }
@@ -353,6 +364,7 @@ export function App({ boot }: { boot: WebBootConfig }) {
                 contractServiceOptions={boot.contractServiceOptions}
               >
                 <RegistrationDetectionMount />
+                <CampaignClaimNoticeMount />
                 {ProfilePanel && (
                   <Suspense fallback={null}>
                     <ProfilePanel />

@@ -39,6 +39,7 @@ import {
 import { getConfig, type WebWalletConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { oweCampaignClaimNotice } from "../identity/campaignClaimNotice"
 import {
   confirmWalletIdentity,
   loadWalletIdentity,
@@ -254,9 +255,10 @@ export async function runDetectionTick(
 }
 
 /**
- * What a confirmation owes beyond settling the identity: the funnel event, and the NameClaim cache
- * the first sponsored batch subscribes with. Both are best-effort — identity settlement is
- * authoritative, and a missing cache entry costs only a recovery log scan at subscribe time.
+ * What a confirmation owes beyond settling the identity: the funnel event, the NameClaim cache the
+ * first sponsored batch subscribes with, and the campaign's claim notice. All are best-effort —
+ * identity settlement is authoritative, a missing cache entry costs only a recovery log scan at
+ * subscribe time, and the notice is durable once owed.
  */
 function applyConfirmedSideEffects(
   deps: WebDetectionDeps,
@@ -268,6 +270,7 @@ function applyConfirmedSideEffects(
     fireEvent("onboarding_tag_claimed", { custody_to_confirmed_ms: Date.now() - record.fundedAt })
   }
   void cacheNameClaimFromLog(deps.publicClient, deps.env.registry, record).catch(warnCacheFailure)
+  void oweCampaignClaimNotice(record)
 }
 
 /** The subject of a cache write: which account to read the log from, and who to file it under. */
