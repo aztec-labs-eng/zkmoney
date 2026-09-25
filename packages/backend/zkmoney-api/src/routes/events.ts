@@ -172,6 +172,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   ),
   amount_bucket: enumOf("<5", "<10", "<50", "<100", "<500", "<1k", ">=1k", "any"),
   cached: BOOL,
+  // node_identity_unverified: the L1 read that yielded no identity (sdk PortalIdentityCall).
+  call: enumOf("eth_chainId", "ROLLUP_VERSION", "ROLLUP", "INBOX"),
   claim_status: enumOf("reserved", "claimed"),
   code: enumOf(
     "tag_taken",
@@ -226,6 +228,13 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "passkey_unsupported_provider",
     "passkey_phone_unreachable",
     "retry",
+    // pxe_boot_failed (PxeBoot.tsx BootErrorKind).
+    "mismatch",
+    "profile-skew",
+    "l1-unavailable",
+    "unreachable",
+    "pool-busy",
+    "other",
   ),
   choice: enumOf("account", "ethereum"),
   custody_to_confirmed_ms: INT,
@@ -264,6 +273,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   kernel_witgen_ms: INT,
   // registration_deposit_shown: which registration schedule the ask was quoted on.
   kind: enumOf("standard", "earned_tag"),
+  // profile_rollup_skew: the portal's rollup version.
+  l1_version: INT,
   l1_wait_ms: INT,
   mode: enumOf("create", "enter"),
   // passkey_by_tag_lookup_resolved: the account holds more keys than the one pinned.
@@ -280,6 +291,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   phase: enumOf("awaiting_deposit", "funded", "none"),
   pooled: BOOL,
   prev_stage_ms: INT,
+  // profile_rollup_skew: the profile's rollup version.
+  profile_version: INT,
   proving_ms: INT,
   // RecoveryReason (DepositExitModal) and SwapExitReason (SwapExitModal), plus the registration
   // self-sweep. `stuck` is shared; the two exits differ on whether the escrow can still fill.

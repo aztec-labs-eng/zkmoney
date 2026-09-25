@@ -17,24 +17,32 @@ async function opfsAvailable(): Promise<boolean> {
 }
 
 /**
- * The PXE data store: sqlite over OPFS (worker + SAH pool), scoped by rollup
- * address so a chain wipe opens a fresh DB instead of syncing stale state —
- * the same `pxe_data_<rollup>` convention as upstream `@aztec/wallets`'
- * BrowserEmbeddedWallet. Replaces the lazy client's default IndexedDB store,
- * whose cursor iteration interleaves awaits and dies with
- * TransactionInactiveError under WASM main-thread load. Without OPFS (Safari
- * Private Browsing) the DB lives in memory for the page's lifetime instead.
+ * The store's OPFS names: `pxe_data_<rollup>` as upstream `@aztec/wallets`' BrowserEmbeddedWallet
+ * names it, plus `_<digest>` of the node endpoint when the node is not the default, so a custom
+ * node never writes into the default node's store.
  */
-export async function createPxeStore(rollupAddress: string): Promise<AztecSQLiteOPFSStore> {
+export function pxeStoreNames(rollupAddress: string, digest?: string) {
+  const scope = digest === undefined ? rollupAddress : `${rollupAddress}_${digest}`
+  return { dbName: `pxe_data_${scope}`, directory: `.aztec-kv-pxe-${scope}` }
+}
+
+/**
+ * The PXE data store: sqlite over OPFS (worker + SAH pool), scoped by rollup
+ * address so a chain wipe opens a fresh DB instead of syncing stale state.
+ * Replaces the lazy client's default IndexedDB store, whose cursor iteration
+ * interleaves awaits and dies with TransactionInactiveError under WASM
+ * main-thread load. Without OPFS (Safari Private Browsing) the DB lives in
+ * memory for the page's lifetime instead.
+ */
+export async function createPxeStore(
+  rollupAddress: string,
+  digest?: string,
+): Promise<AztecSQLiteOPFSStore> {
   const log = createLogger("web-wallet:pxe:data")
   if (!(await opfsAvailable())) {
     log.warn("OPFS unavailable (private browsing?): PXE store runs in memory and is lost on reload")
     return AztecSQLiteOPFSStore.open(log, undefined, true)
   }
-  return AztecSQLiteOPFSStore.open(
-    log,
-    `pxe_data_${rollupAddress}`,
-    false,
-    `.aztec-kv-pxe-${rollupAddress}`,
-  )
+  const { dbName, directory } = pxeStoreNames(rollupAddress, digest)
+  return AztecSQLiteOPFSStore.open(log, dbName, false, directory)
 }
