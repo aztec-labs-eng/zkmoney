@@ -368,7 +368,7 @@ export class CeremonyRequiredError extends Error {
 }
 
 export type KeySource =
-  | { kind: "handoff"; result: RecoverPasskeyResult }
+  | { kind: "handoff"; result: RecoverPasskeyResult; slot?: PrfSlot }
   | { kind: "cache"; result: RecoverPasskeyResult }
   | { kind: "ceremony-required"; request: CeremonyRequest }
 
@@ -435,7 +435,11 @@ export async function resolveKeySource(
     const material = await handoffMaterialFor(request.credentialId, service.rpId)
     if (material) {
       try {
-        return { kind: "handoff", result: await service.recoverFromHandoffMaterial(material) }
+        return {
+          kind: "handoff",
+          result: await service.recoverFromHandoffMaterial(material),
+          ...(material.slot ? { slot: material.slot } : {}),
+        }
       } catch (err) {
         // Material with no usable candidate is spent, and what follows decides. A rotated
         // credential is refused here as it would be after a ceremony.
@@ -515,11 +519,18 @@ async function keyMaterial(
 ): Promise<{
   recovered: BeginRecoveryResult
   source: KeySource["kind"]
+  /** The slot the campaign's material names as its account, when it names one. */
+  slot?: PrfSlot
   attempt?: AbortSignal
 }> {
   const source = await resolveKeySource(hints)
   if (source.kind !== "ceremony-required") {
-    return { recovered: source.result, source: source.kind, attempt: cancel }
+    return {
+      recovered: source.result,
+      source: source.kind,
+      attempt: cancel,
+      ...(source.kind === "handoff" && source.slot ? { slot: source.slot } : {}),
+    }
   }
   if (silentOnly) throw new CeremonyRequiredError()
   return {
@@ -767,9 +778,9 @@ export interface ResolvedHandoff {
 
 /**
  * Resolve a passkey this browser has no address for: a campaign hand-off, or a returning user
- * with no local record. The candidates go through the hand-off's anchor tiers (the Registry, then
- * the campaign's signup record); a hand-off address, when it names one candidate, orders the
- * candidates and narrows the probes to that one. No anchor → `NoWalletForPasskeyError`. Writes
+ * with no local record. The candidates go through the hand-off's anchor tiers (the Registry, the
+ * slot the campaign's material names, then account-service's claim ledger); a hand-off address,
+ * when it names one candidate, orders the candidates and narrows the probes to that one. No anchor → `NoWalletForPasskeyError`. Writes
  * nothing, so the caller can settle what else this origin holds before `adoptHandoff` switches
  * the session. `signal` is the caller's cancel; the attempt handed back carries it.
  */
@@ -789,16 +800,21 @@ export async function resolveHandoff(
   // key is in hand.
   const generationsPending = loadOxideGenerations(wallet, contractService, config)
   generationsPending.catch(() => {})
-  let { recovered: begun, source, attempt } = await keyMaterial(
-    { ...hints, handoff: true },
-    gate,
-    signal,
-    silentOnly,
-    own,
-  )
+  let {
+    recovered: begun,
+    source,
+    attempt,
+    slot: campaignSlot,
+  } = await keyMaterial({ ...hints, handoff: true }, gate, signal, silentOnly, own)
   let recovered = await settleRecovery(begun, gate, attempt)
   const generations = await generationsPending
-  const tiers = anchorTiers(config, generations)
+  // The campaign's word holds for the keys its material carried; a ceremony's keys are the same
+  // passkey's, so the slot it named is still the one it signed up under.
+  const tiers = anchorTiers(
+    config,
+    generations,
+    campaignSlot ? { candidates: recovered.candidates, slot: campaignSlot } : undefined,
+  )
   // The deriver is bound per recovery result: a fallback ceremony may recover a different key. It
   // memoizes, so the identity read below reuses the address the probes already derived.
   let deriveAddress!: (msk: Fr) => Promise<string>
@@ -917,12 +933,14 @@ export type ClaimTagOutcome =
   | { kind: "custody"; confirmed: boolean; oxideAccount: string }
   /** `claim` is the fresh NameClaim (+ optional fee waiver) the deposit screen renders — in memory
    *  only, same as the session result it comes from; a resumed record has no claim to show.
-   *  `broadcastDone` resolves when the deferred broadcast lands (true) or fails (false). */
+   *  `broadcastDone` resolves when the deferred broadcast lands (true) or fails (false), and only
+   *  once `startBroadcast` has run it: the screen picks when the proof costs the page. */
   | {
       kind: "pending"
       oxideAccount: string
       claim: NameClaimResponse
       broadcastDone?: Promise<boolean>
+      startBroadcast?: () => Promise<boolean>
       /** The network paused paylink tickets before this signup's was redeemed; `claim.terms` say
        *  whether one redeemed earlier still priced it. */
       ticketUnavailable?: true
@@ -1265,6 +1283,7 @@ export async function claimTag(
         oxideAccount: result.oxideAccount,
         claim: result.claim,
         broadcastDone: result.broadcastDone,
+        startBroadcast: result.startBroadcast,
         ...(ticketUnavailable ? { ticketUnavailable: true as const } : {}),
       }
     }

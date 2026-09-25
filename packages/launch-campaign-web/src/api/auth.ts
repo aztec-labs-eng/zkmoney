@@ -1,6 +1,5 @@
-import { betterAuth, type BetterAuthPlugin } from "better-auth"
-import { APIError, createAuthEndpoint } from "better-auth/api"
-import { setSessionCookie } from "better-auth/cookies"
+import { betterAuth } from "better-auth"
+import { APIError } from "better-auth/api"
 import { customSession } from "better-auth/plugins"
 import { siwe } from "better-auth/plugins/siwe"
 import { recoverMessageAddress } from "viem"
@@ -20,8 +19,6 @@ import { migrate } from "./migrate"
 import { createOgImageService, type OgImageService } from "./og-image"
 import { ENTITLEMENT_PUSH_TIMEOUT_MS } from "./registration"
 import { awardReward } from "./rewards"
-import { parseWalletSessionRequest, verifyWalletSessionRequest } from "./walletSession"
-import { WALLET_SESSION_MAX_SKEW_SECONDS } from "../../lib/walletSession"
 
 export interface AuthConfig {
   db: Db
@@ -180,43 +177,6 @@ export function createCampaignSiwePlugin(baseURL: string) {
   })
 }
 
-/**
- * `POST /api/auth/wallet-session`: the signed-in return leg of a campaign sign-in
- * (src/api/walletSession.ts). The wallet holds the bootstrap key after its passkey assertion but
- * not this origin's cookie, so it signs a proof and the campaign's own page posts it here. A known
- * key gets the same session `siwe/verify` would open; an unknown one is refused (404) rather than
- * signed up, and a state answers once: a replayed proof is 401.
- */
-export function createWalletSessionPlugin(db: Db) {
-  return {
-    id: "wallet-session",
-    endpoints: {
-      walletSession: createAuthEndpoint("/wallet-session", { method: "POST" }, async (ctx) => {
-        const req = parseWalletSessionRequest(ctx.body)
-        if (!req) throw new APIError("BAD_REQUEST", { message: "Invalid wallet session payload" })
-        const result = await verifyWalletSessionRequest(db, req)
-        if (result.kind === "unauthorized") {
-          throw new APIError("UNAUTHORIZED", { message: "Unauthorized" })
-        }
-        if (result.kind === "unknown-address") {
-          throw new APIError("NOT_FOUND", { message: "Unknown address" })
-        }
-        const fresh = await ctx.context.internalAdapter.reserveVerificationValue({
-          identifier: `wallet-session:${req.state}`,
-          value: req.address.toLowerCase(),
-          expiresAt: new Date((req.timestamp + WALLET_SESSION_MAX_SKEW_SECONDS) * 1000),
-        })
-        if (!fresh) throw new APIError("UNAUTHORIZED", { message: "Unauthorized" })
-        const user = await ctx.context.internalAdapter.findUserById(result.userId)
-        if (!user) throw new APIError("NOT_FOUND", { message: "Unknown address" })
-        const session = await ctx.context.internalAdapter.createSession(user.id)
-        await setSessionCookie(ctx, { session, user })
-        return ctx.json({ success: true })
-      }),
-    },
-  } satisfies BetterAuthPlugin
-}
-
 // Sessions are better-auth defaults: opaque tokens stored in the session table, sent as an
 // HTTP-only cookie (Secure on https baseURLs); no cookie cache, so sign-out revokes server-side
 // immediately.
@@ -230,7 +190,6 @@ export function createAuth(config: AuthConfig) {
     ...authSchemaOptions,
     plugins: [
       createCampaignSiwePlugin(config.baseURL),
-      createWalletSessionPlugin(config.db),
       // get-session (the HTTP endpoint and server-side auth.api.getSession alike) answers with
       // only what is consumed: the app shell reads name/image/handle, the invite counters and
       // whether the tag is earned, our endpoints read id and handle. The session record (token

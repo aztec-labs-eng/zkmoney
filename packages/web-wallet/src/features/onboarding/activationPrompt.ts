@@ -43,6 +43,10 @@ export function activationPromptDismissed(record: PendingRegistrationRecord | nu
   }
 }
 
+export function isActivationPromptOpen(): boolean {
+  return open
+}
+
 export function useActivationPromptOpen(): boolean {
   return useSyncExternalStore(
     (listener) => {

@@ -170,6 +170,26 @@ describe("runPasskeyCreation", () => {
     )
   })
 
+  it("a security key's chained assertion goes back to the key, never to the phone sheet", async () => {
+    const { ceremony, run } = create("laptop", {
+      route: "cross-device",
+      manager: "security-key",
+      transports: ["usb"],
+      backupEligible: false,
+      aaguid: YUBIKEY_5_USB_A_AAGUID,
+      prfAtCreate: false,
+    })
+    const result = await run
+    expect(result.securityKey).toBe(true)
+    expect(result.chained).toBeDefined()
+    expect(ceremony.assertRequests).toHaveLength(1)
+    expect(ceremony.assertRequests[0]).toMatchObject({
+      credentialIds: [result.created.credentialId],
+      hints: ["security-key"],
+      transports: ["usb"],
+    })
+  })
+
   it("a chained answer from the wrong route is refused", async () => {
     const { run } = create("laptop", {
       route: "cross-device",
@@ -579,12 +599,20 @@ describe("security keys at creation", () => {
       const refused: [FakeCeremonyOptions, DevicePosture, string][] = [
         [{ route: "local", prfAtCreate: false, prfAtAssert: false }, "phone", "NoPrfError"],
         [{ route: "local", secondSlot: false }, "phone", "SingleSaltProviderError"],
-        [key({ backupEligible: "unknown", createAuthData: false }), "laptop", "DeviceBoundPasskeyError"],
+        [
+          key({ backupEligible: "unknown", createAuthData: false }),
+          "laptop",
+          "DeviceBoundPasskeyError",
+        ],
         [{ route: "local", aaguid: BITWARDEN }, "phone", "UnsupportedProviderError"],
         // An unsupported security key, not just an unsupported manager.
         [key({ aaguid: BITWARDEN }), "phone", "UnsupportedProviderError"],
         [{ route: "cross-device" }, "phone", "LocalPasskeyRequiredError"],
-        [key({ assertAttachment: "platform", prfAtCreate: false }), "phone", "SecurityKeyRequiredError"],
+        [
+          key({ assertAttachment: "platform", prfAtCreate: false }),
+          "phone",
+          "SecurityKeyRequiredError",
+        ],
       ]
       // Built and awaited one at a time: a batch started up front leaves rejections unhandled.
       for (const [fake, posture, name] of refused) {

@@ -140,6 +140,31 @@ describe("RecordStorage", () => {
     })
   })
 
+  describe("updateRecord", () => {
+    it("on a loaded store, applies the update before the call returns", async () => {
+      const store = makeStore(new InMemoryStorageAdapter())
+      await store.setRecord("a", { id: "a", value: 1 })
+
+      const pending = store.updateRecord("a", (current) => current && { ...current, value: 2 })
+
+      expect(store.getByKey("a")).toEqual({ id: "a", value: 2 })
+      await pending
+    })
+
+    it("on a store not yet loaded, updates what storage holds", async () => {
+      const adapter = new InMemoryStorageAdapter()
+      await adapter.setItem(STORAGE_KEY, JSON.stringify({ a: { id: "a", value: 1 } }))
+      const store = makeStore(adapter)
+
+      await store.updateRecord(
+        "a",
+        (current) => current && { ...current, value: current.value + 1 },
+      )
+
+      expect(store.getByKey("a")).toEqual({ id: "a", value: 2 })
+    })
+  })
+
   describe("rekey", () => {
     it("when oldKey differs from newKey, deletes oldKey and sets newKey in a single persist", async () => {
       const adapter = new InMemoryStorageAdapter()

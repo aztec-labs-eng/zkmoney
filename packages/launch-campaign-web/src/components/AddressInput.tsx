@@ -84,6 +84,12 @@ export function AddressInput({
             placeholder="Paste an address"
             value={address}
             autoFocus
+            // An address is not a credential: these keep password managers from overlaying an
+            // autofill icon on it (autoComplete alone is ignored).
+            autoComplete="off"
+            data-1p-ignore="true"
+            data-lpignore="true"
+            data-form-type="other"
             onFocus={() => setEditing(true)}
             onBlur={() => setEditing(false)}
             onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}

@@ -64,12 +64,15 @@ const PROVIDERS: Readonly<Record<string, { name: string; slug: PasskeyProvider }
   "53414d53-554e-4700-0000-000000000000": { name: "Samsung Pass", slug: "samsung_pass" },
 }
 
-/** A provider's name for a refusal message; undefined where naming one would be a guess. */
+/**
+ * A provider's name for a refusal message; undefined where naming one would be a guess. Every
+ * Yubico id is admitted, so an unlisted one is still named for what it is.
+ */
 export function providerNameFor(aaguid: string | undefined): string | undefined {
   if (!aaguid) return undefined
   const id = aaguid.toLowerCase()
   if (id === ZERO_AAGUID) return undefined
-  return PROVIDERS[id]?.name
+  return PROVIDERS[id]?.name ?? (SECURITY_KEY_AAGUIDS.has(id) ? "YubiKey" : undefined)
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
