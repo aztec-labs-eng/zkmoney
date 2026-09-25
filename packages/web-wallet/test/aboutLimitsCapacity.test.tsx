@@ -133,6 +133,17 @@ describe("useAboutLimitsCapacity", () => {
     expect(active.retry).not.toHaveBeenCalled()
   })
 
+  it("switches to the original bucket even after the active key has resolved", async () => {
+    await render({ kind: "active" })
+    expect(latest.facts.label).toBe("48,000 DAI")
+    await render({ kind: "key", key: ORIGINAL })
+    expect(registry.store).toHaveBeenLastCalledWith(ORIGINAL)
+    expect(latest.facts.label).toBe("700 DAI")
+    latest.retry!()
+    expect(original.retry).toHaveBeenCalledTimes(1)
+    expect(active.retry).not.toHaveBeenCalled()
+  })
+
   it("shows an unknown original bucket as unavailable without reading any store", async () => {
     await render({ kind: "unresolved" })
     expect(latest.facts).toEqual({ state: "unavailable" })
