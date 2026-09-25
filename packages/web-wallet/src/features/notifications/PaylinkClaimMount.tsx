@@ -12,6 +12,7 @@ import {
   TransactionStorage,
   checkSpentViaPaylinkService,
   createTransferEventSource,
+  getActiveNetworkId,
   rebuildPaylinks,
   useAccountContext,
   useAssetContext,
@@ -57,10 +58,13 @@ export function PaylinkClaimMount(): null {
       // Cached once the account is unlocked; a locked wallet skips this pass.
       const masterSecret = await getSecretKey()
       if (!masterSecret || controller.signal.aborted) return
-      const [token, nodeInfo] = await Promise.all([
-        tokenService.fetchTokenInformation(),
-        obsidionWallet.node.getNodeInfo(),
-      ])
+      // Stamped from the pinned identity at boot; the rows this rebuild writes are scoped to it.
+      const networkId = getActiveNetworkId()
+      if (!networkId) {
+        console.warn("[PaylinkClaimMount] no active network id; paylink rebuild skipped")
+        return
+      }
+      const token = await tokenService.fetchTokenInformation()
       await rebuildPaylinks({
         source: createTransferEventSource({
           wallet: obsidionWallet,
@@ -69,7 +73,7 @@ export function PaylinkClaimMount(): null {
         }),
         accountAddress,
         masterSecret,
-        networkId: nodeInfo.l1ContractAddresses.rollupAddress.toString(),
+        networkId,
         endpointScope: getConfig().nodeEndpointDigest,
         signal: controller.signal,
         paylinkService,

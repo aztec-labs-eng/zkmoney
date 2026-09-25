@@ -13,12 +13,18 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
-import { createPublicClient, formatUnits, type PublicClient } from "viem"
-import { decodeRequestInline, normalizeTag, type RequestInlinePacket } from "@obsidion/front-core"
+import { createPublicClient, formatUnits, type Hex, type PublicClient } from "viem"
+import type { AztecNode } from "@aztec/aztec.js/node"
+import {
+  L1IdentityUnavailableError,
+  decodeRequestInline,
+  normalizeTag,
+  type RequestInlinePacket,
+} from "@obsidion/front-core"
+import { readPortalChainIdentity } from "@obsidion/sdk"
 import { Card, Icon, PrimaryGradientButton, ScreenNavBar, Spinner } from "@obsidion/web-ds"
 import { getConfig, l1Transport } from "../../config/env"
-import type { AztecNode } from "@aztec/aztec.js/node"
-import { getOxideTuple } from "../../config/oxideTuple"
+import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
 import { usdBalance, usdFigure } from "../../ui/format"
 import { loadOnboardedIdentity } from "../identity/walletIdentity"
@@ -36,9 +42,24 @@ const PROBLEM_COPY: Record<RequestLinkProblem, string> = {
     "This link is from an older app version and can't be paid from the web without an account — sign up, or open it in the zk.money app.",
 }
 
+/**
+ * Read off the portal on L1: this screen mounts outside AccountGate, before any identity is pinned.
+ * When L1 gives no answer, the default node stands in, as it does at boot; a custom node never does.
+ */
 async function fetchRollupAddress(node: AztecNode): Promise<string> {
-  const { rollupAddress } = await node.getL1ContractAddresses()
-  return rollupAddress.toString()
+  const config = getConfig()
+  try {
+    const { rollupAddress } = await readPortalChainIdentity(
+      l1PublicClient(config),
+      config.oxideProfile.portal as Hex,
+      config.l1ChainId,
+    )
+    return rollupAddress
+  } catch (e) {
+    if (!(e instanceof L1IdentityUnavailableError) || !config.endpoints.node.isDefault) throw e
+    const { rollupAddress } = await node.getL1ContractAddresses()
+    return rollupAddress.toString()
+  }
 }
 
 export function RequestLandingScreen({ node }: { node: AztecNode }) {
