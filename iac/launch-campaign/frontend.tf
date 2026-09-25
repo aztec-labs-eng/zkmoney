@@ -1,8 +1,9 @@
-# The parallel AWS host for the campaign's static front end (packages/launch-campaign-web), the
-# S3 + CloudFront counterpart of the Vercel project. /api/* and /invite/* proxy to the API on the
-# same origin, so cookies and sessions work without CORS; everything else is the Vite bundle in a
-# private bucket behind Origin Access Control. The bundle is published by hand (README), not by
-# Terraform. Vercel, its domains and its deploy workflow stay untouched until a cutover decision.
+# The campaign's old front-end hosts (launch.<zone>, its previews), kept as redirects: the campaign
+# is served by the wallet's distributions under /launch (docs/campaign/same-origin.md; the wallet's
+# module in iac/modules/app-tier/modules/web-wallet proxies /launch/api/* to the API here). Every
+# request to these distributions answers 301 to the same path and query on the wallet host, so
+# invite and share links already in the wild keep working. The bucket holds the last bundle
+# published here and nothing serves it; both go with the decommission.
 
 locals {
   frontend_name = "launch-campaign-frontend-${var.environment}"
@@ -13,7 +14,14 @@ locals {
   # The API's custom domain when it has one, else its execute-api endpoint; either way CloudFront
   # sets Host to it (AllViewerExceptHostHeader), which API Gateway requires.
   api_origin_domain = local.api_domain != null ? local.api_domain : trimprefix(aws_apigatewayv2_api.api.api_endpoint, "https://")
-  site_host         = local.site_domain != null ? local.site_domain : aws_cloudfront_distribution.frontend.domain_name
+
+  # The wallet host the campaign lives on. Dev has no wallet, so its old host answers 404.
+  default_wallet_hosts = { staging = "wallet.staging.zk.money", prod = "wallet.zk.money" }
+  wallet_host          = var.wallet_host != null ? (var.wallet_host == "" ? null : var.wallet_host) : lookup(local.default_wallet_hosts, var.environment, null)
+  site_url             = local.wallet_host == null ? "" : "https://${local.wallet_host}/launch"
+  # Old campaign previews redirect to the paired wallet preview, wallet-pr-<n>.<zone>/launch; the
+  # wallet's preview zone is its own zone (the wallet's alias minus its label).
+  preview_wallet_zone = local.wallet_host == null ? "" : trimprefix(local.wallet_host, "wallet.")
 }
 
 resource "aws_s3_bucket" "frontend" {
@@ -130,27 +138,28 @@ resource "aws_s3_bucket_policy" "frontend" {
   policy = data.aws_iam_policy_document.frontend_bucket.json
 }
 
-# Holds the two edge secrets, written out-of-band so neither enters TF state (README): basic-auth
-# (the curtain's expected Authorization value) and origin-secret (CAMPAIGN_ORIGIN_SECRET).
+# Holds the invite host's two edge secrets, written out-of-band so neither enters TF state
+# (README): basic-auth (the curtain's expected Authorization value) and origin-secret
+# (CAMPAIGN_ORIGIN_SECRET). The wallet's distributions hold their own copy of the latter.
 resource "aws_cloudfront_key_value_store" "frontend_auth" {
   name    = "${local.frontend_name}-auth"
   comment = "Edge secrets for ${local.frontend_name}"
 }
 
-# The counterpart of middleware.ts on Vercel; tests/cloudfront-function.test.ts in the web package
-# drives the template against the shared basic-auth and origin-trust rules.
+# tests/cloudfront-function.test.ts in the web package drives the template.
 resource "aws_cloudfront_function" "frontend_viewer_request" {
   name    = "${local.frontend_name}-viewer-request"
   runtime = "cloudfront-js-2.0"
   publish = true
   code = templatefile("${path.module}/function/viewer-request.js.tftpl", {
-    mode                = "site"
+    mode                = "redirect"
     basic_auth_required = var.basic_auth_required
-    site_host           = ""
+    site_url            = local.site_url
+    site_host           = local.wallet_host == null ? "" : local.wallet_host
     invite_host         = ""
     preview_host_suffix = ""
+    preview_wallet_zone = ""
   })
-  key_value_store_associations = [aws_cloudfront_key_value_store.frontend_auth.arn]
 }
 
 resource "aws_cloudfront_function" "frontend_preview_viewer_request" {
@@ -159,17 +168,18 @@ resource "aws_cloudfront_function" "frontend_preview_viewer_request" {
   runtime = "cloudfront-js-2.0"
   publish = true
   code = templatefile("${path.module}/function/viewer-request.js.tftpl", {
-    mode                = "preview"
+    mode                = "redirect"
     basic_auth_required = var.basic_auth_required
+    site_url            = ""
     site_host           = ""
     invite_host         = ""
     preview_host_suffix = local.preview_host_zone
+    preview_wallet_zone = local.preview_wallet_zone
   })
-  key_value_store_associations = [aws_cloudfront_key_value_store.frontend_auth.arn]
 }
 
-# Issues the cookie that remembers a basic-auth login (function/viewer-response.js). Pages and
-# invite links arrive through the default behaviors, so those are the only ones associated.
+# Issues the cookie that remembers a basic-auth login (function/viewer-response.js) on the invite
+# host.
 resource "aws_cloudfront_function" "frontend_viewer_response" {
   name    = "${local.frontend_name}-viewer-response"
   runtime = "cloudfront-js-2.0"
@@ -187,8 +197,7 @@ data "aws_cloudfront_origin_request_policy" "api" {
   name = "Managed-AllViewerExceptHostHeader"
 }
 
-# The HTML surface (index.html, og.png, push-sw.js). Uploads carry their own Cache-Control (README);
-# an object that arrives without one is stale for at most a minute, not CloudFront's default day.
+# The default behavior's policy on the redirect distributions; nothing reaches the origin any more.
 resource "aws_cloudfront_cache_policy" "frontend_html" {
   name        = "${local.frontend_name}-html"
   comment     = "Campaign HTML surface: short default TTL, origin Cache-Control wins"
@@ -214,99 +223,31 @@ resource "aws_cloudfront_cache_policy" "frontend_html" {
   }
 }
 
+# The old canonical host: every request is a redirect from the viewer-request function, so the
+# origin is never reached. Any method, so a stale bundle's API calls get the redirect too.
 resource "aws_cloudfront_distribution" "frontend" {
   web_acl_id          = module.waf.web_acl_arn
   enabled             = true
   is_ipv6_enabled     = true
   http_version        = "http2and3"
-  comment             = "Parallel launch-campaign frontend (${var.environment})"
+  comment             = "Old launch-campaign host, redirecting to the wallet's /launch (${var.environment})"
   aliases             = concat(local.site_domain == null ? [] : [local.site_domain], var.site_aliases)
   default_root_object = "index.html"
-  # Campaign traffic is NA/EU-centric, like the OG CDN; bump if that changes.
-  price_class = "PriceClass_100"
+  price_class         = "PriceClass_100"
 
-  # No custom_error_response SPA fallback: missing assets must remain 404s. Extensionless frontend
-  # navigation is rewritten by the viewer-request function without swallowing API errors.
   origin {
     domain_name              = aws_s3_bucket.frontend.bucket_regional_domain_name
     origin_id                = local.frontend_origin_id
     origin_access_control_id = aws_cloudfront_origin_access_control.frontend.id
   }
 
-  origin {
-    domain_name = local.api_origin_domain
-    origin_id   = local.api_origin_id
-
-    custom_origin_config {
-      http_port                = 80
-      https_port               = 443
-      origin_protocol_policy   = "https-only"
-      origin_ssl_protocols     = ["TLSv1.2"]
-      origin_keepalive_timeout = 5
-      # Over API Gateway's 29s integration ceiling (api.tf).
-      origin_read_timeout = 30
-    }
-  }
-
   default_cache_behavior {
-    allowed_methods        = ["GET", "HEAD", "OPTIONS"]
+    allowed_methods        = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
     cached_methods         = ["GET", "HEAD"]
     target_origin_id       = local.frontend_origin_id
     viewer_protocol_policy = "redirect-to-https"
     compress               = true
     cache_policy_id        = aws_cloudfront_cache_policy.frontend_html.id
-
-    function_association {
-      event_type   = "viewer-request"
-      function_arn = aws_cloudfront_function.frontend_viewer_request.arn
-    }
-
-    function_association {
-      event_type   = "viewer-response"
-      function_arn = aws_cloudfront_function.frontend_viewer_response.arn
-    }
-  }
-
-  ordered_cache_behavior {
-    path_pattern           = "/assets/*"
-    allowed_methods        = ["GET", "HEAD", "OPTIONS"]
-    cached_methods         = ["GET", "HEAD"]
-    target_origin_id       = local.frontend_origin_id
-    viewer_protocol_policy = "redirect-to-https"
-    compress               = true
-    cache_policy_id        = data.aws_cloudfront_cache_policy.optimized.id
-
-    function_association {
-      event_type   = "viewer-request"
-      function_arn = aws_cloudfront_function.frontend_viewer_request.arn
-    }
-  }
-
-  ordered_cache_behavior {
-    path_pattern             = "/api/*"
-    allowed_methods          = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
-    cached_methods           = ["GET", "HEAD"]
-    target_origin_id         = local.api_origin_id
-    viewer_protocol_policy   = "redirect-to-https"
-    compress                 = true
-    cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
-    origin_request_policy_id = data.aws_cloudfront_origin_request_policy.api.id
-
-    function_association {
-      event_type   = "viewer-request"
-      function_arn = aws_cloudfront_function.frontend_viewer_request.arn
-    }
-  }
-
-  ordered_cache_behavior {
-    path_pattern             = "/invite/*"
-    allowed_methods          = ["GET", "HEAD", "OPTIONS"]
-    cached_methods           = ["GET", "HEAD"]
-    target_origin_id         = local.api_origin_id
-    viewer_protocol_policy   = "redirect-to-https"
-    compress                 = true
-    cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
-    origin_request_policy_id = data.aws_cloudfront_origin_request_policy.api.id
 
     function_association {
       event_type   = "viewer-request"
@@ -339,9 +280,8 @@ resource "aws_cloudfront_distribution" "frontend" {
   }
 }
 
-# One staging-only distribution serves every PR hostname. The viewer-request function maps
-# pr-<number>.<preview zone> to previews/pr-<number>/ in the same private bucket, while /api/* and
-# /invite/* use staging's already-deployed API. No per-PR Terraform or CloudFront update is needed.
+# The old preview hosts (pr-<n>.<preview zone>): each redirects to its paired wallet preview,
+# wallet-pr-<n>.<zone>/launch, where the campaign preview now lives.
 resource "aws_cloudfront_distribution" "frontend_preview" {
   count = local.preview_enabled ? 1 : 0
 
@@ -349,7 +289,7 @@ resource "aws_cloudfront_distribution" "frontend_preview" {
   enabled             = true
   is_ipv6_enabled     = true
   http_version        = "http2and3"
-  comment             = "Launch-campaign PR previews (${var.environment})"
+  comment             = "Old launch-campaign PR preview hosts, redirecting to the wallet previews (${var.environment})"
   aliases             = [local.preview_domain]
   default_root_object = "index.html"
   price_class         = "PriceClass_100"
@@ -360,79 +300,13 @@ resource "aws_cloudfront_distribution" "frontend_preview" {
     origin_access_control_id = aws_cloudfront_origin_access_control.frontend.id
   }
 
-  origin {
-    domain_name = local.api_origin_domain
-    origin_id   = local.api_origin_id
-
-    custom_origin_config {
-      http_port                = 80
-      https_port               = 443
-      origin_protocol_policy   = "https-only"
-      origin_ssl_protocols     = ["TLSv1.2"]
-      origin_keepalive_timeout = 5
-      origin_read_timeout      = 30
-    }
-  }
-
   default_cache_behavior {
-    allowed_methods        = ["GET", "HEAD", "OPTIONS"]
+    allowed_methods        = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
     cached_methods         = ["GET", "HEAD"]
     target_origin_id       = local.frontend_origin_id
     viewer_protocol_policy = "redirect-to-https"
     compress               = true
     cache_policy_id        = aws_cloudfront_cache_policy.frontend_html.id
-
-    function_association {
-      event_type   = "viewer-request"
-      function_arn = aws_cloudfront_function.frontend_preview_viewer_request[0].arn
-    }
-
-    function_association {
-      event_type   = "viewer-response"
-      function_arn = aws_cloudfront_function.frontend_viewer_response.arn
-    }
-  }
-
-  ordered_cache_behavior {
-    path_pattern           = "/assets/*"
-    allowed_methods        = ["GET", "HEAD", "OPTIONS"]
-    cached_methods         = ["GET", "HEAD"]
-    target_origin_id       = local.frontend_origin_id
-    viewer_protocol_policy = "redirect-to-https"
-    compress               = true
-    cache_policy_id        = data.aws_cloudfront_cache_policy.optimized.id
-
-    function_association {
-      event_type   = "viewer-request"
-      function_arn = aws_cloudfront_function.frontend_preview_viewer_request[0].arn
-    }
-  }
-
-  ordered_cache_behavior {
-    path_pattern             = "/api/*"
-    allowed_methods          = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
-    cached_methods           = ["GET", "HEAD"]
-    target_origin_id         = local.api_origin_id
-    viewer_protocol_policy   = "redirect-to-https"
-    compress                 = true
-    cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
-    origin_request_policy_id = data.aws_cloudfront_origin_request_policy.api.id
-
-    function_association {
-      event_type   = "viewer-request"
-      function_arn = aws_cloudfront_function.frontend_preview_viewer_request[0].arn
-    }
-  }
-
-  ordered_cache_behavior {
-    path_pattern             = "/invite/*"
-    allowed_methods          = ["GET", "HEAD", "OPTIONS"]
-    cached_methods           = ["GET", "HEAD"]
-    target_origin_id         = local.api_origin_id
-    viewer_protocol_policy   = "redirect-to-https"
-    compress                 = true
-    cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
-    origin_request_policy_id = data.aws_cloudfront_origin_request_policy.api.id
 
     function_association {
       event_type   = "viewer-request"
@@ -453,13 +327,14 @@ resource "aws_cloudfront_distribution" "frontend_preview" {
   }
 }
 
-# The facts bus, campaign flavor of iac/zkmoney-app/ssm-facts.tf: what publish-frontend.ts needs to
-# know, resolved from SSM by CI and operators alike instead of being fed in by hand. Non-secret.
+# The facts bus, campaign flavor of iac/zkmoney-app/ssm-facts.tf, resolved from SSM by CI and
+# operators alike instead of being fed in by hand. Non-secret. The bundle now publishes into the
+# wallet's bucket (its facts), so these name the redirect hosts and the invite host only.
 locals {
   frontend_facts = {
     "frontend/bucket"                  = aws_s3_bucket.frontend.id
     "frontend/distribution-id"         = aws_cloudfront_distribution.frontend.id
-    "frontend/site-url"                = "https://${local.site_host}"
+    "frontend/site-url"                = coalesce(local.site_url, "NONE")
     "frontend/invite-distribution-id"  = local.invite_enabled ? aws_cloudfront_distribution.invite[0].id : "NONE"
     "frontend/preview-distribution-id" = local.preview_enabled ? aws_cloudfront_distribution.frontend_preview[0].id : "NONE"
     "frontend/preview-host-zone"       = local.preview_enabled ? local.preview_host_zone : "NONE"

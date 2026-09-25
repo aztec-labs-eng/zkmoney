@@ -719,8 +719,8 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     if (!link) return c.redirect(siteUrl, 302)
 
     const header = (name: string) => c.req.header(name) ?? null
-    const locationHeader = (cloudFrontHeader: string, vercelHeader: string) => {
-      const value = header(cloudFrontHeader) ?? header(vercelHeader)
+    const locationHeader = (name: string) => {
+      const value = header(name)
       if (!value) return null
       try {
         return decodeURIComponent(value)
@@ -733,8 +733,8 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
       userAgent: header("user-agent"),
       referer: header("referer"),
       acceptLanguage: header("accept-language"),
-      country: locationHeader("cloudfront-viewer-country", "x-vercel-ip-country"),
-      city: locationHeader("cloudfront-viewer-city", "x-vercel-ip-city"),
+      country: locationHeader("cloudfront-viewer-country"),
+      city: locationHeader("cloudfront-viewer-city"),
     }).catch((error) => console.error("invite visit tracking failed:", error))
 
     setCookie(c, INVITE_COOKIE_NAME, link.code, {

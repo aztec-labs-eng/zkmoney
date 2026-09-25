@@ -1,7 +1,7 @@
 // Viewer-request function for the web-wallet distribution: basic auth + preview-host routing +
-// the SPA rewrite. Terraform renders it with `templatefile`: `wallet_hostname` below is the tier's
-// one wallet alias (the only host besides *.cloudfront.net that serves the bucket root);
-// `canonical_hostname` is the same alias when a campaign origin is configured, else empty.
+// the SPA rewrite + the launch campaign under /launch. Terraform renders it with `templatefile`:
+// `wallet_hostname` below is the tier's one wallet alias (the only host besides *.cloudfront.net
+// that serves the bucket root); `campaign_enabled` says whether /launch is served here.
 //
 // Basic auth: the credential lives in the associated KeyValueStore (key "basic-auth", value
 // "Basic <base64(user:pass)>"); the whole Authorization header is string-compared, so no decode
@@ -19,18 +19,20 @@
 // exists) and 503 without one regardless of BASIC_AUTH_REQUIRED. Deleting the canonical key at
 // launch therefore opens the canonical host alone.
 //
-// The bridge exemption: /bridge.html on a host that serves a wallet — the canonical one, or a preview. It
-// is the page the launch campaign frames to hand a key over, and a frame cannot answer a 401: the
-// browser renders the challenge as an opaque document, so the campaign's postMessage is refused
-// and the hand-off silently falls back to a second passkey prompt. A preview needs the exemption
-// for the same reason the canonical host does, and admits no more: the page only accepts messages
-// from the campaign origin its own build names. The bare CloudFront hostname and unknown aliases
-// stay gated on that path.
+// The launch campaign (docs/campaign/same-origin.md): /launch is the campaign's page, /launch/assets/
+// its bundle, both in the bucket's launch/ subtree (a preview's previews/wallet-pr-<n>/launch/).
+// /launch/api/* and /launch/invite/* reach the campaign API on another origin, with the prefix
+// stripped (the API serves /api/* and /invite/*), stamped with the origin secret the API insists on
+// (KVS key "campaign-origin-secret"; 503 without it, since an unstamped API keys its per-IP limits
+// on this edge), the viewer's address, and the viewer's Host, which the API keeps its visitors on.
+// The campaign's two public paths on a host that serves a wallet: GET/HEAD of /launch/og.png (the
+// crawler behind a shared link's card) and every method of /launch/api/admission/verify (the
+// desktop wallet asks it from its own origin, cannot answer a challenge, and the route is
+// cookie-free and signature-authenticated).
 //
 // Link previews: a shared link lands in a chat as /link#… or /request#…, and the crawler behind
 // the card fetches the path alone with no way to answer a challenge. GET and HEAD of exactly
-// /link, /request and the card image /og.png are public on the wallet alias and its previews —
-// the alias itself, not the campaign hostname, so a tier without a campaign still previews. The
+// /link, /request and the card image /og.png are public on the wallet alias and its previews. The
 // pages are the SPA's index.html, whose scripts stay gated; /claim, everything under the three
 // paths, other methods, the bare CloudFront hostname and unknown aliases keep the gate.
 //
@@ -40,27 +42,33 @@
 // Other methods, service paths, and preview hosts keep their basic-auth gate.
 //
 // Preview hosts: a wallet-pr-<n>.<zone> host (reachable via the distribution's wildcard alias)
-// serves the bucket's previews/wallet-pr-<n>/ prefix — every URI except /svc/* is prefixed, so
-// the bundle's absolute /assets/ paths resolve inside the preview without a Vite base change.
-// The wallet alias itself (and the bare *.cloudfront.net domain) serves the bucket root; any other
-// host the wildcard alias catches (a typo, a stray subdomain, one whose left-most label happens to
-// be "wallet") 404s rather than mirror the wallet on an arbitrary origin under the passkey RP.
+// serves the bucket's previews/wallet-pr-<n>/ prefix — every URI except /svc/* and the campaign
+// API is prefixed, so the bundles' absolute /assets/ and /launch/assets/ paths resolve inside the
+// preview without a Vite base change. The wallet alias itself (and the bare *.cloudfront.net
+// domain) serves the bucket root; any other host the wildcard alias catches (a typo, a stray
+// subdomain, one whose left-most label happens to be "wallet") 404s rather than mirror the wallet
+// on an arbitrary origin under the passkey RP.
 //
-// SPA rewrite: extension-less paths outside /svc/ and /assets/ rewrite to index.html. Paths
-// that look like files must 404 when missing, never serve index.html — index.html where
-// sqlite3.wasm was expected hangs the PXE boot (docs/deploy-runbook.md §3.1).
+// SPA rewrite: extension-less paths outside /svc/ and /assets/ rewrite to index.html (the
+// campaign's own under /launch). Paths that look like files must 404 when missing, never serve
+// index.html — index.html where sqlite3.wasm was expected hangs the PXE boot (docs/deploy-runbook.md §3.1).
 import crypto from 'crypto';
 import cf from 'cloudfront';
 
 const kvs = cf.kvs();
 
 const PREVIEW_LABEL = /^wallet-pr-\d+$/;
-const BRIDGE_PATH = '/bridge.html';
 const WALLET_HOSTNAME = '${wallet_hostname}';
-const CANONICAL_HOSTNAME = '${canonical_hostname}';
 const BASIC_AUTH_REQUIRED = ${basic_auth_required};
+const CAMPAIGN_ENABLED = ${campaign_enabled};
 const CANONICAL_KEY = 'basic-auth';
 const PREVIEW_KEY = 'preview-basic-auth';
+const CAMPAIGN_ORIGIN_SECRET_KEY = 'campaign-origin-secret';
+// packages/launch-campaign-web/lib/sitePath.ts
+const CAMPAIGN_PATH = '/launch';
+// Same names as packages/launch-campaign-web/lib/originTrust.ts.
+const ORIGIN_VERIFY_HEADER = 'x-campaign-origin-verify';
+const EDGE_VIEWER_IP_HEADER = 'x-campaign-viewer-ip';
 // Name and derivation match viewer-response.js; viewer-request.test.mjs fails when they drift.
 const REMEMBER_COOKIE = '__Host-basic-auth';
 
@@ -89,7 +97,17 @@ async function readBasicAuthCredential(preview) {
 function isLinkPreview(request) {
   const uri = request.uri;
   return (request.method === 'GET' || request.method === 'HEAD') &&
-    (uri === '/og.png' || uri === '/link' || uri === '/request');
+    (uri === '/og.png' || uri === '/link' || uri === '/request' ||
+      (CAMPAIGN_ENABLED && uri === CAMPAIGN_PATH + '/og.png'));
+}
+
+function isCampaignPath(uri) {
+  return CAMPAIGN_ENABLED && (uri === CAMPAIGN_PATH || uri.startsWith(CAMPAIGN_PATH + '/'));
+}
+
+function isCampaignApiPath(uri) {
+  return CAMPAIGN_ENABLED &&
+    (uri.startsWith(CAMPAIGN_PATH + '/api/') || uri.startsWith(CAMPAIGN_PATH + '/invite/'));
 }
 
 function remembered(request, credential) {
@@ -99,6 +117,21 @@ function remembered(request, credential) {
   return cookie.value === token;
 }
 
+async function stampForCampaignApi(event, request, host) {
+  const secret = await readCredential(CAMPAIGN_ORIGIN_SECRET_KEY);
+  if (secret.state !== 'present') return unavailable();
+  request.headers[ORIGIN_VERIFY_HEADER] = { value: secret.value };
+  // CloudFront removes a viewer's x-real-ip but appends to its x-forwarded-for, so the address
+  // travels in a header only this function writes; the API believes it only behind the stamp.
+  request.headers[EDGE_VIEWER_IP_HEADER] = { value: event.viewer.ip };
+  request.headers['x-forwarded-host'] = { value: host };
+  delete request.headers['x-forwarded-for'];
+  delete request.headers['x-vercel-ip-country'];
+  delete request.headers['x-vercel-ip-city'];
+  request.uri = request.uri.slice(CAMPAIGN_PATH.length);
+  return request;
+}
+
 async function handler(event) {
   const request = event.request;
   const host = request.headers.host && request.headers.host.value;
@@ -106,14 +139,12 @@ async function handler(event) {
   const uri = request.uri;
   const preview = PREVIEW_LABEL.test(label);
 
-  // Empty canonical means no campaign is configured for the tier, so there is no hand-off to
-  // exempt for the bridge — previews included.
-  const walletHost = !!CANONICAL_HOSTNAME && (host === CANONICAL_HOSTNAME || preview);
   const publicMetrics = !!WALLET_HOSTNAME && host === WALLET_HOSTNAME && request.method === 'POST' &&
     (uri === '/svc/usage/events' || uri === '/svc/usage/error-reports');
   const servesWallet = (!!WALLET_HOSTNAME && host === WALLET_HOSTNAME) || preview;
   const publicPreview = servesWallet && isLinkPreview(request);
-  if (!(uri === BRIDGE_PATH && walletHost) && !publicMetrics && !publicPreview) {
+  const publicAdmission = servesWallet && CAMPAIGN_ENABLED && uri === CAMPAIGN_PATH + '/api/admission/verify';
+  if (!publicMetrics && !publicPreview && !publicAdmission) {
     const credential = await readBasicAuthCredential(preview);
     if (credential.state === 'unavailable') return unavailable();
     if (credential.state === 'missing' && (BASIC_AUTH_REQUIRED || preview)) return unavailable();
@@ -138,6 +169,17 @@ async function handler(event) {
     } else if (host !== WALLET_HOSTNAME && !host.endsWith('.cloudfront.net')) {
       return { statusCode: 404, statusDescription: 'Not Found' };
     }
+  }
+
+  // The campaign API is one origin for every host: nothing is prefixed.
+  if (isCampaignApiPath(uri)) return stampForCampaignApi(event, request, host);
+
+  if (isCampaignPath(uri)) {
+    const lastSegment = uri.split('/').pop();
+    const spa = uri === CAMPAIGN_PATH || uri === CAMPAIGN_PATH + '/' ||
+      (!uri.startsWith(CAMPAIGN_PATH + '/assets/') && !lastSegment.includes('.'));
+    request.uri = prefix + (spa ? CAMPAIGN_PATH + '/index.html' : uri);
+    return request;
   }
 
   if (!uri.startsWith('/svc/')) {

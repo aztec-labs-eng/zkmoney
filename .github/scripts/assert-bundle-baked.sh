@@ -6,7 +6,8 @@
 # Usage: assert-bundle-baked.sh <dist-dir>
 # Values come from the environment: WEB_WALLET_NODE_URL and WEB_WALLET_L1_RPC_URL are required,
 # WEB_WALLET_PREDICATE_VERIFICATION_HASH is checked only when set and screening is enabled;
-# WEB_WALLET_CAMPAIGN_URL is checked when the canonical deploy workflows provide it.
+# WEB_WALLET_CAMPAIGN_URL (the campaign's /launch path, or its hosted URL for the desktop) is
+# checked when the deploy workflows provide it.
 # WEB_WALLET_PREDICATE_DISABLED=true is the supported non-mainnet kill switch.
 
 set -euo pipefail

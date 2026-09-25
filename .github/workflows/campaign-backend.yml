@@ -4,8 +4,7 @@ name: Helper — Launch Campaign Backend
 # deploy-launch-campaign.yml (CD, on a push to next) and deploy-new-campaign.yml (dispatch).
 #
 # Runs under the tier's shared admin role, read from the target environment's AWS_DEPLOY_ROLE_ARN
-# variable. The campaign's own narrow role is the PR-preview path's (AWS_PREVIEW_ROLE_ARN), not
-# this one.
+# variable.
 #
 # dry_run builds the bundles and stops: no update-function-code, and no migration, which is the
 # only irreversible step in the layer.

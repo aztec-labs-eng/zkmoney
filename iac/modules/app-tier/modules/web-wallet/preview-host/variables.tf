@@ -4,7 +4,7 @@ variable "bucket_name" {
 }
 
 variable "wildcard_alias" {
-  description = "Wildcard CNAME on the distribution (e.g. \"*.preview.zk.money\"). The viewer-request function maps wallet-pr-<n>.<zone> to previews/wallet-pr-<n>/ and launch-pr-<n>.<zone> to campaign/previews/launch-pr-<n>/, and 404s every other host."
+  description = "Wildcard CNAME on the distribution (e.g. \"*.preview.zk.money\"). The viewer-request function maps wallet-pr-<n>.<zone> to previews/wallet-pr-<n>/ (its campaign preview under launch/ inside it) and 404s every other host."
   type        = string
 }
 
@@ -19,7 +19,7 @@ variable "svc_proxy_origin_domain" {
 }
 
 variable "campaign_api_origin_domain" {
-  description = "Hostname of the prod campaign API (e.g. \"api.launch.zk.money\"): the /api/* and /invite/* origin for launch-pr-<n> hosts. The viewer function stamps those requests with the KVS origin-secret."
+  description = "Hostname of the prod campaign API (e.g. \"api.launch.zk.money\"): the /launch/api/* and /launch/invite/* origin. The viewer function strips the prefix and stamps those requests with the KVS origin-secret."
   type        = string
 }
 

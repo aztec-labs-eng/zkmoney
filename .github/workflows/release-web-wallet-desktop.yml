@@ -207,7 +207,8 @@ jobs:
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           VITE_PASSKEY_ENVIRONMENT: ${{ needs.gate.outputs.environment }}
           DESKTOP_PAGE_HOSTNAME: ${{ needs.gate.outputs.environment == 'production' && 'wallet.zk.money' || 'wallet.staging.zk.money' }}
-          VITE_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
+          # The campaign lives under /launch on the hosted wallet; the launcher's page is another origin.
+          VITE_CAMPAIGN_URL: ${{ needs.gate.outputs.environment == 'production' && 'https://wallet.zk.money/launch' || 'https://wallet.staging.zk.money/launch' }}
           VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}
           VITE_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}

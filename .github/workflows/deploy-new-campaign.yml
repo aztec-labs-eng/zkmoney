@@ -156,3 +156,5 @@ jobs:
     with:
       target: ${{ inputs.target }}
       dry_run: ${{ inputs.dry_run }}
+    # The publish half runs under the wallet tier's deploy role (a secret of that environment).
+    secrets: inherit

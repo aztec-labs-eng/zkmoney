@@ -1,11 +1,15 @@
 name: Helper — Launch Campaign Frontend
 
-# The campaign's front-end build and publish, as one reusable job. Callers:
+# The campaign's front-end build and publish, as one reusable workflow. Callers:
 # deploy-launch-campaign.yml (CD, on a push to next) and deploy-new-campaign.yml (dispatch).
 #
-# The job exports build variables from the target's GitHub environment and selects the passkey
-# policy from the deployment target. It verifies the bundle and production related origins before
-# publishing. An environment with no variables fails on VITE_SITE_ORIGIN.
+# The campaign is served by the wallet's CDN under /launch (docs/campaign/same-origin.md), so the
+# two halves run in two environments: the build exports the campaign's VITE_* variables from
+# launch-campaign-<env> and selects the passkey policy from the deployment target; the publish
+# writes the bundle into the wallet tier's bucket and invalidates the wallet's distribution under
+# the wallet tier's deploy role (the staging/production environments' AWS_DEPLOY_ROLE_*). The
+# bundle crosses between them as an artifact. An environment with no variables fails on
+# VITE_SITE_ORIGIN.
 #
 # dry_run builds and asserts, then stops before the S3 write and the invalidation
 # (publish-frontend.ts --dry-run exits after the same origin check CI relies on).
@@ -30,23 +34,15 @@ permissions:
 env:
   PKG_DIR: packages/launch-campaign-web
   PKG_NAME: "@obsidion/launch-campaign-web"
-  AWS_REGION: us-east-1
 
 jobs:
-  publish:
-    name: Frontend — ${{ inputs.target }}
+  build:
+    name: Frontend build — ${{ inputs.target }}
     environment:
       name: launch-campaign-${{ inputs.target == 'prod' && 'production' || 'staging' }}
-      url: ${{ steps.publish.outputs.site_url }}
     runs-on: ubuntu-latest
-    # The layer's own mutex. Callers also share a whole-run group, which is what stops two runs
-    # interleaving across layers; this one keeps the layer safe for any caller that forgets. Never cancel-in-progress — a killed run
-    # leaves the bundle half-written to the bucket.
-    concurrency:
-      group: campaign-frontend-${{ inputs.target }}
-      cancel-in-progress: false
-    env:
-      TARGET_ENV: ${{ inputs.target }}
+    outputs:
+      site_origin: ${{ steps.export.outputs.site_origin }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -67,11 +63,15 @@ jobs:
         run: pnpm build:launch-deps
 
       - name: Export the environment's build variables
+        id: export
         env:
           ENV_VARS: ${{ toJSON(vars) }}
         run: |
           echo "$ENV_VARS" | jq -r 'to_entries[] | select((.key | startswith("VITE_")) and .key != "VITE_PASSKEY_RP_ID" and .key != "VITE_PASSKEY_ENVIRONMENT") | "\(.key)=\(.value)"' >> "$GITHUB_ENV"
           echo "$ENV_VARS" | jq -r 'to_entries[] | select((.key | startswith("VITE_")) and .key != "VITE_PASSKEY_RP_ID" and .key != "VITE_PASSKEY_ENVIRONMENT") | .key' | sed 's/^/  /'
+          site_origin="$(echo "$ENV_VARS" | jq -r '.VITE_SITE_ORIGIN // ""')"
+          [ -n "$site_origin" ] || { echo "::error::VITE_SITE_ORIGIN is not set on this environment"; exit 1; }
+          echo "site_origin=$site_origin" >> "$GITHUB_OUTPUT"
 
       # Hashing the real list is minutes of Poseidon and the list rarely changes, so a build
       # whose eligibility inputs are unchanged restores the artifact instead of recomputing it.
@@ -90,23 +90,70 @@ jobs:
           pnpm --filter "$PKG_NAME" build
           node scripts/passkeys/assert-target.mjs packages/launch-campaign-web/dist "$VITE_PASSKEY_ENVIRONMENT" --live
 
+      # The site origin is the wallet's, so the campaign's own URL carries its path.
       - name: Assert the environment config is baked in
         run: |
           baked() { grep -rqF -- "$1" "$PKG_DIR/dist" || { echo "::error::$2 ($1) missing from the bundle"; exit 1; }; }
-          [ -n "${VITE_SITE_ORIGIN:-}" ] || { echo "::error::VITE_SITE_ORIGIN is not set on this environment"; exit 1; }
-          [ -n "${VITE_WALLET_URL:-}" ] || { echo "::error::VITE_WALLET_URL is not set on this environment"; exit 1; }
-          baked "$VITE_SITE_ORIGIN" VITE_SITE_ORIGIN
-          baked "$VITE_WALLET_URL" VITE_WALLET_URL
+          baked "${VITE_SITE_ORIGIN%/}/launch" VITE_SITE_ORIGIN
           [ -z "${VITE_ENS_DOMAIN:-}" ] || baked "$VITE_ENS_DOMAIN" VITE_ENS_DOMAIN
           pnpm --filter "$PKG_NAME" assert:eligibility-artifact
 
-      - name: Assume the deploy role
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launch-campaign-dist-${{ inputs.target }}
+          path: ${{ env.PKG_DIR }}/dist
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    name: Frontend publish — ${{ inputs.target }}
+    needs: build
+    environment:
+      name: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+      url: ${{ steps.publish.outputs.site_url }}
+    runs-on: ubuntu-latest
+    # The layer's own mutex. Callers also share a whole-run group, which is what stops two runs
+    # interleaving across layers; this one keeps the layer safe for any caller that forgets. Never
+    # cancel-in-progress — a killed run leaves the bundle half-written to the bucket.
+    concurrency:
+      group: campaign-frontend-${{ inputs.target }}
+      cancel-in-progress: false
+    env:
+      TARGET_ENV: ${{ inputs.target }}
+      # The wallet tier's region (targets/<target>.json); publish-frontend.ts reads its facts there.
+      AWS_REGION: eu-west-2
+      VITE_SITE_ORIGIN: ${{ needs.build.outputs.site_origin }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build declared workspace dependencies
+        run: pnpm build:launch-deps
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: launch-campaign-dist-${{ inputs.target }}
+          path: ${{ env.PKG_DIR }}/dist
+
+      - name: Assume the wallet tier's deploy role
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Publish to S3 and invalidate CloudFront
+      - name: Publish into the wallet's bucket and invalidate its CloudFront
         id: publish
         run: |
           args=("$TARGET_ENV")

@@ -3,10 +3,10 @@ import { siweDomain } from "../src/registration/siweMessage"
 
 describe("siweDomain", () => {
   it("names the canonical site so every host serving the build passes the plugin's domain check", () => {
-    expect(siweDomain("https://launch.staging.zk.money", "launch-aws.staging.zk.money")).toBe(
-      "launch.staging.zk.money",
+    expect(siweDomain("https://wallet.staging.zk.money", "wallet-pr-12.staging.zk.money")).toBe(
+      "wallet.staging.zk.money",
     )
-    expect(siweDomain("https://launch.staging.zk.money/", "x")).toBe("launch.staging.zk.money")
+    expect(siweDomain("https://wallet.staging.zk.money/", "x")).toBe("wallet.staging.zk.money")
     expect(siweDomain("http://localhost:3000", "127.0.0.1:3000")).toBe("localhost:3000")
   })
 

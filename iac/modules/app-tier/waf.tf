@@ -86,7 +86,12 @@ module "waf_web_wallet" {
 
   count_mode           = var.web_wallet_waf_count_mode
   rate_limit_per_5min  = var.web_wallet_waf_rate_limit_per_5min
-  rate_limit_uri_regex = "^/svc/"
+  rate_limit_uri_regex = "^/(svc|launch/api|launch/invite)/"
+
+  # The campaign's eligibility proofs are POST bodies past the managed 8 KiB ceiling; its own ACL
+  # carried the same override.
+  managed_rule_overrides = { AWSManagedRulesCommonRuleSet = ["SizeRestrictions_BODY"] }
+  redacted_headers       = ["authorization", "cookie", "x-campaign-origin-verify"]
 
   geo_blocked_countries = module.geo_policy.countries
   geo_blocked_regions   = module.geo_policy.regions
@@ -114,7 +119,10 @@ module "waf_web_wallet_prod_previews" {
   count_mode           = true
   rate_limit_enforce   = true
   rate_limit_per_5min  = var.web_wallet_waf_rate_limit_per_5min
-  rate_limit_uri_regex = "^/(svc|api|invite)/"
+  rate_limit_uri_regex = "^/(svc|launch/api|launch/invite)/"
+
+  managed_rule_overrides = { AWSManagedRulesCommonRuleSet = ["SizeRestrictions_BODY"] }
+  redacted_headers       = ["authorization", "cookie", "x-campaign-origin-verify"]
 
   geo_blocked_countries = module.geo_policy.countries
   geo_blocked_regions   = module.geo_policy.regions

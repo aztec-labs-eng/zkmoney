@@ -155,5 +155,8 @@ jobs:
       - name: Dist-cache key tests
         run: node --test .github/scripts/dist-cache-keys.test.mjs
 
-      - name: Web-wallet viewer-request tests
-        run: node --test iac/modules/app-tier/modules/web-wallet/function/viewer-request.test.mjs
+      - name: Web-wallet edge function tests
+        run: |
+          node --test iac/modules/app-tier/modules/web-wallet/function/viewer-request.test.mjs \
+            iac/modules/app-tier/modules/web-wallet/preview-host/function/viewer-request.test.mjs \
+            iac/modules/app-tier/modules/web-wallet/preview-host/function/viewer-response.test.mjs

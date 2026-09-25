@@ -29,9 +29,9 @@ afterEach(async () => {
 })
 
 describe.each([
-  ["staging", "https://launch.staging.zk.money", "wallet.staging.zk.money"],
-  ["staging", "https://launch-pr-976.preview.zk.money", "wallet.staging.zk.money"],
-  ["production", "https://launch.zk.money", "wallet.zk.money"],
+  ["staging", "https://wallet.staging.zk.money", "wallet.staging.zk.money"],
+  ["staging", "https://wallet-pr-976.preview.zk.money", "wallet.staging.zk.money"],
+  ["production", "https://wallet.zk.money", "wallet.zk.money"],
 ])("campaign delivery: %s from %s", (environment, origin, hostname) => {
   it("delivers credential-free campaign events and reports through the gated edge and keyed proxy", async () => {
     vi.stubEnv("DEV", false)
@@ -71,8 +71,8 @@ describe.each([
         .replace("import cf from 'cloudfront';", "")
         .replace("import crypto from 'crypto';", "")
         .replace("${wallet_hostname}", hostname)
-        .replace("${canonical_hostname}", hostname)
-        .replace("${basic_auth_required}", "true") + "\nhandler",
+        .replace("${basic_auth_required}", "true")
+        .replace("${campaign_enabled}", "true") + "\nhandler",
       {
         crypto,
         cf: { kvs: () => ({ exists: async () => true, get: async () => "Basic fixture" }) },

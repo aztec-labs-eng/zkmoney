@@ -227,8 +227,8 @@ variable "enable_web_wallet_previews" {
   default     = false
 }
 
-variable "web_wallet_campaign_origin" {
-  description = "Origin of the launch campaign allowed to frame the wallet's /bridge.html (the hand-off key bridge). Must equal the origin of the VITE_CAMPAIGN_URL the wallet build bakes. Null = no bridge behavior."
+variable "web_wallet_campaign_api_domain" {
+  description = "Hostname of the launch campaign's API (e.g. `api.launch.staging.zk.money`): the wallet's distributions serve the campaign under /launch and proxy /launch/api/* and /launch/invite/* to it (docs/campaign/same-origin.md). Null = no campaign on this tier."
   type        = string
   default     = null
 }
@@ -329,7 +329,7 @@ variable "web_wallet_prod_preview_zone" {
 }
 
 variable "web_wallet_prod_preview_campaign_api_domain" {
-  description = "Hostname of the prod campaign API (e.g. `api.launch.zk.money`), the /api/* origin for the prod-backed campaign previews (launch-pr-<n>) on the prod-preview host. Required with web_wallet_prod_preview_zone."
+  description = "Hostname of the prod campaign API (e.g. `api.launch.zk.money`), the /launch/api/* origin for the prod-backed campaign previews under each wallet-pr-<n> host on the prod-preview host. Required with web_wallet_prod_preview_zone."
   type        = string
   default     = null
 }

@@ -15,14 +15,14 @@ variable "preview_wildcard_alias" {
   default     = null
 }
 
-variable "campaign_origin" {
-  description = "Origin of the launch campaign allowed to frame /bridge.html (e.g. \"https://launch.staging.zk.money\"): adds a /bridge.html behavior whose frame-ancestors admits this origin and its *.<host> PR previews, and exempts that path from basic auth on the canonical host and on wallet-pr-<n> preview hosts. Needs exactly one alias. Null = no bridge behavior, everything DENY."
+variable "campaign_api_origin_domain" {
+  description = "Hostname of the launch campaign's API (e.g. \"api.launch.staging.zk.money\"). Serves the campaign on this origin (docs/campaign/same-origin.md): /launch/* from the bucket's launch/ subtree under the campaign's own headers policy, /launch/api/* and /launch/invite/* proxied to this origin with the prefix stripped and the KVS \"campaign-origin-secret\" stamp, on the canonical distribution and the previews. Null = no campaign here."
   type        = string
   default     = null
 
   validation {
-    condition     = var.campaign_origin == null || can(regex("^https://[a-z0-9.-]+(:[0-9]+)?$", var.campaign_origin))
-    error_message = "campaign_origin must be a bare https origin (scheme + host, no path or trailing slash): it is written into a frame-ancestors directive verbatim."
+    condition     = var.campaign_api_origin_domain == null || can(regex("^[a-z0-9.-]+$", var.campaign_api_origin_domain))
+    error_message = "campaign_api_origin_domain must be a bare hostname (no scheme, path or port)."
   }
 }
 

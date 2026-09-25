@@ -1,9 +1,8 @@
-# The bare-domain invite flavor (INVITE_LINK_BASE_URL = https://invite.<env>...). On Vercel,
-# inviteDomainRewrite in middleware.ts rewrites <host>/<code> to the API's /invite/<code>. CloudFront
-# behaviors are path-based, and the site distribution's static policies would drop the landing's
-# cookies and the origin stamp, so the invite host is its own distribution with the API as its only
-# origin. Valid invite links honor the site's KeyValueStore basic-auth curtain; other paths redirect
-# to the site, which applies the same curtain.
+# The bare-domain invite flavor (INVITE_LINK_BASE_URL = https://invite.<env>...): <host>/<code> and
+# <host>/@<tag> are rewritten to the API's /invite/… landing page, stamped for the campaign's URL
+# on the wallet host, which the landing sends humans on to. The invite host is its own distribution
+# with the API as its only origin. Valid invite links honor this root's KeyValueStore basic-auth
+# curtain; other paths redirect to the campaign, where the wallet host's curtain applies.
 
 resource "aws_cloudfront_function" "invite_viewer_request" {
   count   = local.invite_enabled ? 1 : 0
@@ -13,9 +12,11 @@ resource "aws_cloudfront_function" "invite_viewer_request" {
   code = templatefile("${path.module}/function/viewer-request.js.tftpl", {
     mode                = "invite"
     basic_auth_required = var.basic_auth_required
-    site_host           = local.site_host
+    site_url            = local.site_url
+    site_host           = local.wallet_host == null ? "" : local.wallet_host
     invite_host         = local.invite_domain
     preview_host_suffix = ""
+    preview_wallet_zone = ""
   })
   key_value_store_associations = [aws_cloudfront_key_value_store.frontend_auth.arn]
 }

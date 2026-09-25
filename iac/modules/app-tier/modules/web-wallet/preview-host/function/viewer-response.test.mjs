@@ -6,10 +6,10 @@ import { test } from "node:test"
 import vm from "node:vm"
 
 const ZONE = "preview.zk.money"
+const WALLET = `wallet-pr-7.${ZONE}`
 
 function load() {
   const source = readFileSync(new URL("./viewer-response.js", import.meta.url), "utf8")
-    .replace("${host_zone}", ZONE)
     .replace("import crypto from 'crypto';", "")
   const context = { crypto }
   vm.createContext(context)
@@ -27,13 +27,47 @@ const headers = (host, uri, response = {}) =>
     ).map(([k, v]) => [k, v.value]),
   )
 
-test("wallet hosts get the canonical wallet's isolation headers and DENY", () => {
-  for (const uri of ["/previews/wallet-pr-7/index.html", "/svc/usage"]) {
-    assert.deepEqual(headers(`wallet-pr-7.${ZONE}`, uri, { "content-type": "text/html" }), {
+const WALLET_HEADERS = {
+  "cross-origin-opener-policy": "same-origin",
+  "cross-origin-embedder-policy": "require-corp",
+  "permissions-policy": "camera=(self), microphone=(), geolocation=(), payment=()",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+  "x-frame-options": "DENY",
+}
+
+test("wallet pages get the canonical wallet's isolation headers and DENY", () => {
+  for (const uri of ["/previews/wallet-pr-7/index.html", "/previews/wallet-pr-7/assets/app.js", "/svc/usage"]) {
+    assert.deepEqual(headers(WALLET, uri, { "content-type": "text/html" }), {
       "content-type": "text/html",
-      "cross-origin-opener-policy": "same-origin",
-      "cross-origin-embedder-policy": "require-corp",
-      "permissions-policy": "camera=(self), microphone=(), geolocation=(), payment=()",
+      ...WALLET_HEADERS,
+    }, uri)
+  }
+})
+
+test("the campaign's pages get the campaign's headers: DENY, nosniff, no-referrer, a strict CSP, no isolation", () => {
+  for (const uri of ["/previews/wallet-pr-7/launch/index.html", "/previews/wallet-pr-7/launch/assets/i.js", "/previews/wallet-pr-7/launch"]) {
+    const out = headers(WALLET, uri, { "content-type": "text/html" })
+    assert.equal(out["x-frame-options"], "DENY", uri)
+    assert.equal(out["x-content-type-options"], "nosniff", uri)
+    assert.equal(out["referrer-policy"], "no-referrer", uri)
+    assert.equal(out["permissions-policy"], "camera=(), microphone=(), geolocation=(), payment=()", uri)
+    assert.match(out["content-security-policy"], /^default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; /, uri)
+    assert.match(out["content-security-policy"], /frame-ancestors 'none'$/, uri)
+    assert.equal(out["cross-origin-opener-policy"], undefined, uri)
+    assert.equal(out["cross-origin-embedder-policy"], undefined, uri)
+  }
+  // A wallet path that merely starts with the campaign's name is the wallet's.
+  assert.deepEqual(headers(WALLET, "/previews/wallet-pr-7/launchpad", { "content-type": "text/html" }), {
+    "content-type": "text/html",
+    ...WALLET_HEADERS,
+  })
+})
+
+test("the campaign API's answers pass through untouched", () => {
+  for (const uri of ["/api/auth/get-session", "/invite/bcdfghj"]) {
+    assert.deepEqual(headers(WALLET, uri, { "content-type": "application/json" }), {
+      "content-type": "application/json",
       "x-content-type-options": "nosniff",
       "referrer-policy": "no-referrer",
       "x-frame-options": "DENY",
@@ -41,21 +75,13 @@ test("wallet hosts get the canonical wallet's isolation headers and DENY", () =>
   }
 })
 
-test("the wallet bridge page is frameable by the preview zone only", () => {
-  const bridge = headers(`wallet-pr-7.${ZONE}`, "/previews/wallet-pr-7/bridge.html", { "x-frame-options": "DENY" })
-  assert.equal(bridge["content-security-policy"], "frame-ancestors https://*.preview.zk.money")
-  assert.equal(bridge["x-frame-options"], undefined)
-  assert.equal(bridge["cross-origin-embedder-policy"], "require-corp")
-  assert.equal(headers(`wallet-pr-7.${ZONE}`, "/previews/wallet-pr-8/bridge.html")["x-frame-options"], "DENY")
-})
-
-test("campaign and unknown hosts pass through untouched", () => {
+test("unknown hosts pass through untouched", () => {
   for (const host of [`launch-pr-7.${ZONE}`, "d123.cloudfront.net", undefined]) {
-    assert.deepEqual(headers(host, "/campaign/previews/launch-pr-7/index.html", { "content-type": "text/html" }), { "content-type": "text/html" }, String(host))
+    assert.deepEqual(headers(host, "/previews/wallet-pr-7/index.html", { "content-type": "text/html" }), { "content-type": "text/html" }, String(host))
   }
 })
 
-test("a basic-auth login is remembered on every host, once, and never on an error", () => {
+test("a basic-auth login is remembered, once, and never on an error", () => {
   const respond = (host, authorization, statusCode = 200, cookies = {}) =>
     load()({
       request: {
@@ -65,14 +91,12 @@ test("a basic-auth login is remembered on every host, once, and never on an erro
       },
       response: { statusCode, headers: {}, cookies: {} },
     }).cookies
-  for (const host of [`wallet-pr-7.${ZONE}`, `launch-pr-7.${ZONE}`]) {
-    const issued = respond(host, "Basic cHJldmlldzpwYXNz")
-    assert.match(issued["__Host-basic-auth"].value, /^[0-9a-f]{64}$/, host)
-    assert.equal(issued["__Host-basic-auth"].attributes, "Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000")
-    const held = { "__Host-basic-auth": { value: issued["__Host-basic-auth"].value } }
-    assert.deepEqual(respond(host, "Basic cHJldmlldzpwYXNz", 200, held), {}, host)
-    assert.deepEqual(respond(host, null), {}, host)
-    assert.deepEqual(respond(host, "Bearer abc"), {}, host)
-    assert.deepEqual(respond(host, "Basic cHJldmlldzpwYXNz", 404), {}, host)
-  }
+  const issued = respond(WALLET, "Basic cHJldmlldzpwYXNz")
+  assert.match(issued["__Host-basic-auth"].value, /^[0-9a-f]{64}$/)
+  assert.equal(issued["__Host-basic-auth"].attributes, "Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000")
+  const held = { "__Host-basic-auth": { value: issued["__Host-basic-auth"].value } }
+  assert.deepEqual(respond(WALLET, "Basic cHJldmlldzpwYXNz", 200, held), {})
+  assert.deepEqual(respond(WALLET, null), {})
+  assert.deepEqual(respond(WALLET, "Bearer abc"), {})
+  assert.deepEqual(respond(WALLET, "Basic cHJldmlldzpwYXNz", 404), {})
 })

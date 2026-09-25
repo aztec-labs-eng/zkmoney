@@ -54,7 +54,7 @@ export interface ServerEnv {
    * the site itself is `siteUrl(baseURL)`. */
   baseURL: string
   /** Extra origins Better Auth accepts state-changing requests from, beyond baseURL (wildcards
-   * ok, e.g. https://launch-campaign-*-team.vercel.app for Vercel previews). */
+   * ok, e.g. https://wallet-pr-*.staging.zk.money for the PR previews). */
   trustedOrigins: string[]
   authSecret: string
   /** The claim server this app proxies `/api/registration/reserve` to (registration-fee.md;

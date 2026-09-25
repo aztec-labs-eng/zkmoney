@@ -63,3 +63,5 @@ jobs:
     uses: ./.github/workflows/campaign-frontend.yml
     with:
       target: staging
+    # The publish half runs under the wallet tier's deploy role (a secret of that environment).
+    secrets: inherit

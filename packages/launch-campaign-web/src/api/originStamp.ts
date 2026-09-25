@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto"
 
-const PREVIEW_LABEL = /^launch-pr-\d+$/
+// The prod-backed preview hosts: the campaign preview rides under /launch on its wallet preview.
+const PREVIEW_LABEL = /^wallet-pr-\d+$/
 
 /** Both checkers use the same normalization as the edge and deployed env parser. */
 export function acceptedStamps(current: string, previous?: string): string[] {

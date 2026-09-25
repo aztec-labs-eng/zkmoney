@@ -6,10 +6,10 @@ import { test } from "node:test"
 import vm from "node:vm"
 
 const WALLET = "wallet-pr-812.preview.zk.money"
-const CAMPAIGN = "launch-pr-812.preview.zk.money"
 const CREDENTIAL = "Basic cHJldmlldzpwYXNz"
 const ORIGIN_SECRET = "0123456789abcdef0123456789abcdef"
 const KEYS = { "preview-basic-auth": CREDENTIAL, "origin-secret": ORIGIN_SECRET }
+const PREFIX = "/previews/wallet-pr-812"
 
 function load(keys, readError = null) {
   const source = readFileSync(new URL("./viewer-request.js", import.meta.url), "utf8")
@@ -65,42 +65,59 @@ const uri = async (handler, ...args) => (await handler(request(...args))).uri
 
 test("unknown hosts 404 before any credential check", async () => {
   const handler = load(KEYS)
-  for (const host of ["preview.zk.money", "pr-812.preview.zk.money", "d123.cloudfront.net", undefined]) {
+  for (const host of ["preview.zk.money", "pr-812.preview.zk.money", "launch-pr-812.preview.zk.money", "d123.cloudfront.net", undefined]) {
     assert.equal(await status(handler, host, "/", CREDENTIAL), 404, String(host))
+    assert.equal(await status(handler, host, "/launch", CREDENTIAL), 404, String(host))
   }
 })
 
-test("the gate never disarms on either app: missing, canonical-only or unreadable key is 503", async () => {
+test("the gate never disarms: missing, canonical-only or unreadable key is 503", async () => {
   for (const handler of [load({}), load({ "basic-auth": CREDENTIAL }), load(KEYS, new Error("KVS"))]) {
     assert.equal(await status(handler, WALLET, "/", CREDENTIAL), 503)
-    assert.equal(await status(handler, CAMPAIGN, "/api/auth/get-session", CREDENTIAL), 503)
+    assert.equal(await status(handler, WALLET, "/launch", CREDENTIAL), 503)
+    assert.equal(await status(handler, WALLET, "/launch/api/auth/get-session", CREDENTIAL), 503)
   }
 })
 
-test("wallet hosts: preview credential required except on /bridge.html; campaign paths do not exist", async () => {
+test("wallet paths: preview credential required, then the preview's own prefix", async () => {
   const handler = load(KEYS)
-  for (const u of ["/", "/svc/usage", "/settings"]) {
+  for (const u of ["/", "/svc/usage", "/settings", "/launch", "/launch/queue", "/launch/api/auth/get-session"]) {
     const out = await handler(request(WALLET, u))
     assert.equal(out.statusCode, 401, u)
     assert.equal(out.headers["www-authenticate"].value, 'Basic realm="zk.money wallet"')
   }
-  assert.equal(await uri(handler, WALLET, "/bridge.html"), "/previews/wallet-pr-812/bridge.html")
-  assert.equal(await uri(handler, WALLET, "/activity", CREDENTIAL), "/previews/wallet-pr-812/index.html")
-  assert.equal(await uri(handler, WALLET, "/assets/nope", CREDENTIAL), "/previews/wallet-pr-812/assets/nope")
+  assert.equal(await uri(handler, WALLET, "/activity", CREDENTIAL), `${PREFIX}/index.html`)
+  assert.equal(await uri(handler, WALLET, "/assets/nope", CREDENTIAL), `${PREFIX}/assets/nope`)
   assert.equal(await uri(handler, WALLET, "/svc/usage/events", CREDENTIAL), "/svc/usage/events")
-  for (const u of ["/api/admission/verify", "/invite/bcdfghj"]) {
-    assert.equal(await status(handler, WALLET, u, CREDENTIAL), 404, u)
-  }
+  // The wallet's own /api is a wallet route, not the campaign's.
+  assert.equal(await uri(handler, WALLET, "/api/admission/verify", CREDENTIAL), `${PREFIX}/index.html`)
 })
 
-test("wallet hosts: GET and HEAD of /og.png, /link and /request pass without the credential", async () => {
+test("the campaign's page and bundle come from the preview's launch/ subtree", async () => {
+  const handler = load(KEYS)
+  for (const [u, target] of [
+    ["/launch", `${PREFIX}/launch/index.html`],
+    ["/launch/", `${PREFIX}/launch/index.html`],
+    ["/launch/queue", `${PREFIX}/launch/index.html`],
+    ["/launch/og.png", `${PREFIX}/launch/og.png`],
+    ["/launch/push-sw.js", `${PREFIX}/launch/push-sw.js`],
+    ["/launch/assets/i.js", `${PREFIX}/launch/assets/i.js`],
+    ["/launch/assets/noext", `${PREFIX}/launch/assets/noext`],
+  ]) {
+    assert.equal(await uri(handler, WALLET, u, CREDENTIAL), target, u)
+  }
+  assert.equal(await uri(handler, WALLET, "/launchpad", CREDENTIAL), `${PREFIX}/index.html`)
+})
+
+test("public paths: the link previews, the campaign's card and its admission check", async () => {
   const served = [
-    ["/og.png", "/previews/wallet-pr-812/og.png"],
-    ["/link", "/previews/wallet-pr-812/index.html"],
-    ["/request", "/previews/wallet-pr-812/index.html"],
+    ["/og.png", `${PREFIX}/og.png`],
+    ["/link", `${PREFIX}/index.html`],
+    ["/request", `${PREFIX}/index.html`],
+    ["/launch/og.png", `${PREFIX}/launch/og.png`],
   ]
   // The exemption never reads the key, so it holds while a missing or unreadable key still 503s the rest.
-  for (const handler of [load(KEYS), load({}), load(KEYS, new Error("KVS"))]) {
+  for (const handler of [load(KEYS), load({ "origin-secret": ORIGIN_SECRET }), load(KEYS, new Error("KVS"))]) {
     for (const [u, target] of served) {
       for (const method of ["GET", "HEAD"]) {
         const out = await handler(request(WALLET, u, undefined, {}, {}, method))
@@ -109,16 +126,17 @@ test("wallet hosts: GET and HEAD of /og.png, /link and /request pass without the
       }
     }
     assert.ok([401, 503].includes(await status(handler, WALLET, "/")))
+    assert.ok([401, 503].includes(await status(handler, WALLET, "/launch")))
   }
   const handler = load(KEYS)
+  for (const method of ["GET", "HEAD", "POST", "OPTIONS"]) {
+    const out = await handler(request(WALLET, "/launch/api/admission/verify", undefined, {}, {}, method))
+    assert.equal(out.uri, "/api/admission/verify", method)
+    assert.equal(out.headers["x-campaign-origin-verify"].value, ORIGIN_SECRET)
+  }
   for (const [u] of served) {
     for (const method of ["POST", "OPTIONS", "PUT", "PATCH", "DELETE"]) {
       assert.equal((await handler(request(WALLET, u, undefined, {}, {}, method))).statusCode, 401, `${method} ${u}`)
-    }
-    // A campaign host is not a wallet: its own public list applies there, and it has no /link page.
-    assert.equal(await status(handler, CAMPAIGN, u), u === "/og.png" ? undefined : 401, `campaign ${u}`)
-    for (const host of ["preview.zk.money", "pr-812.preview.zk.money", "d123.cloudfront.net", undefined]) {
-      assert.equal(await status(handler, host, u), 404, `${host}${u}`)
     }
   }
   for (const u of [
@@ -140,62 +158,56 @@ test("wallet hosts: GET and HEAD of /og.png, /link and /request pass without the
     "/assets/app.js",
     "/svc/usage",
     "/%6Cink",
+    "/launch",
+    "/launch/OG.png",
+    "/launch/assets/og.png",
+    "/launch/api/admission",
+    "/launch/api/admission/verify/",
+    "/launch/api/og-images/og/alice.png",
+    "/launch/invite/bcdfghj",
   ]) {
     assert.equal(await status(handler, WALLET, u), 401, u)
   }
-  assert.equal(await uri(handler, WALLET, "/claim", CREDENTIAL), "/previews/wallet-pr-812/index.html")
+  assert.equal(await uri(handler, WALLET, "/claim", CREDENTIAL), `${PREFIX}/index.html`)
 })
 
-test("campaign hosts: credential required except on the campaign's public paths; /svc does not exist", async () => {
-  const handler = load(KEYS)
-  for (const u of ["/", "/api/auth/get-session", "/invite/nope", "/invite/bcdfghj", "/api/invite-visit/bcdfghj", "/bridge.html"]) {
-    const out = await handler(request(CAMPAIGN, u))
-    assert.equal(out.statusCode, 401, u)
-    assert.equal(out.headers["www-authenticate"].value, 'Basic realm="zk.money launch campaign"')
-  }
-  assert.equal(await uri(handler, CAMPAIGN, "/og.png"), "/campaign/previews/launch-pr-812/og.png")
-  for (const u of ["/api/admission/verify", "/api/og-images/abc.png"]) {
-    assert.equal(await uri(handler, CAMPAIGN, u), u, u)
-  }
-  for (const u of ["/invite/bcdfghj", "/api/invite-visit/bcdfghj"]) {
-    assert.equal(await uri(handler, CAMPAIGN, u, CREDENTIAL), u, u)
-  }
-  assert.equal(await uri(handler, CAMPAIGN, "/invites", CREDENTIAL), "/campaign/previews/launch-pr-812/index.html")
-  assert.equal(await uri(handler, CAMPAIGN, "/assets/i.js", CREDENTIAL), "/campaign/previews/launch-pr-812/assets/i.js")
-  assert.equal(await status(handler, CAMPAIGN, "/svc/usage", CREDENTIAL), 404)
-})
-
-test("campaign API requests carry the stamp, the viewer address and the forwarded host; nothing else does", async () => {
+test("campaign API requests carry the stamp, the viewer address and the forwarded host, with the prefix stripped; nothing else does", async () => {
   const handler = load(KEYS)
   const forged = { "x-campaign-origin-verify": "forged", "x-forwarded-host": "launch.zk.money", "x-forwarded-for": "1.2.3.4", cookie: "s=1" }
-  for (const u of ["/api/auth/get-session", "/api/admission/verify", "/invite/bcdfghj"]) {
-    const out = await handler(request(CAMPAIGN, u, CREDENTIAL, forged))
-    assert.equal(out.uri, u)
+  for (const [u, target] of [
+    ["/launch/api/auth/get-session", "/api/auth/get-session"],
+    ["/launch/api/admission/verify", "/api/admission/verify"],
+    ["/launch/invite/bcdfghj", "/invite/bcdfghj"],
+    ["/launch/invite/@alice", "/invite/@alice"],
+  ]) {
+    const out = await handler(request(WALLET, u, CREDENTIAL, forged))
+    assert.equal(out.statusCode, undefined, u)
+    assert.equal(out.uri, target, u)
     assert.equal(out.headers["x-campaign-origin-verify"].value, ORIGIN_SECRET, u)
     assert.equal(out.headers["x-campaign-viewer-ip"].value, "203.0.113.5", u)
-    assert.equal(out.headers["x-forwarded-host"].value, CAMPAIGN, u)
+    assert.equal(out.headers["x-forwarded-host"].value, WALLET, u)
     assert.equal(out.headers["x-forwarded-for"], undefined, u)
     assert.equal(out.headers.cookie.value, "s=1", u)
   }
-  assert.equal((await handler(request(CAMPAIGN, "/", CREDENTIAL))).headers["x-campaign-origin-verify"], undefined)
-  assert.equal((await handler(request(WALLET, "/svc/usage", CREDENTIAL))).headers["x-campaign-origin-verify"], undefined)
-  // Without origin-secret the campaign API fails closed while the site still serves.
+  for (const u of ["/", "/launch", "/launch/og.png", "/svc/usage", "/api/auth/get-session"]) {
+    assert.equal((await handler(request(WALLET, u, CREDENTIAL, forged))).headers["x-campaign-origin-verify"].value, "forged", u)
+  }
+  // Without origin-secret the campaign API fails closed while both sites still serve.
   const unstamped = load({ "preview-basic-auth": CREDENTIAL })
-  assert.equal(await status(unstamped, CAMPAIGN, "/api/admission/verify"), 503)
-  assert.equal(await uri(unstamped, CAMPAIGN, "/", CREDENTIAL), "/campaign/previews/launch-pr-812/index.html")
+  assert.equal(await status(unstamped, WALLET, "/launch/api/admission/verify"), 503)
+  assert.equal(await status(unstamped, WALLET, "/launch/api/auth/get-session", CREDENTIAL), 503)
+  assert.equal(await uri(unstamped, WALLET, "/launch", CREDENTIAL), `${PREFIX}/launch/index.html`)
+  assert.equal(await uri(unstamped, WALLET, "/", CREDENTIAL), `${PREFIX}/index.html`)
 })
 
-test("remembered login: the issued cookie stands in for the header on both apps", async () => {
+test("remembered login: the issued cookie stands in for the header", async () => {
   const handler = load(KEYS)
-  for (const [host, path, rewritten] of [
-    [WALLET, "/", "/previews/wallet-pr-812/index.html"],
-    [CAMPAIGN, "/", "/campaign/previews/launch-pr-812/index.html"],
-  ]) {
-    const cookies = rememberedCookies(host, CREDENTIAL)
-    assert.deepEqual(Object.keys(cookies), ["__Host-basic-auth"])
-    assert.equal(await uri(handler, host, path, null, {}, cookies), rewritten)
-  }
-  assert.equal(await uri(handler, WALLET, "/svc/usage", null, {}, rememberedCookies(WALLET, CREDENTIAL)), "/svc/usage")
+  const cookies = rememberedCookies(WALLET, CREDENTIAL)
+  assert.deepEqual(Object.keys(cookies), ["__Host-basic-auth"])
+  assert.equal(await uri(handler, WALLET, "/", null, {}, cookies), `${PREFIX}/index.html`)
+  assert.equal(await uri(handler, WALLET, "/launch", null, {}, cookies), `${PREFIX}/launch/index.html`)
+  assert.equal(await uri(handler, WALLET, "/launch/api/invites/mine", null, {}, cookies), "/api/invites/mine")
+  assert.equal(await uri(handler, WALLET, "/svc/usage", null, {}, cookies), "/svc/usage")
 })
 
 test("remembered login: a cookie from any other credential is refused, and the gate still never disarms", async () => {

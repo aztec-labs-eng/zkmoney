@@ -29,7 +29,7 @@ output "proxy_function_name" {
 }
 
 output "auth_kvs_arn" {
-  description = "KeyValueStore ARN for the basic-auth credential (aws cloudfront-keyvaluestore update-keys --kvs-arn <arn> ...)."
+  description = "KeyValueStore ARN for the basic-auth, preview-basic-auth and campaign-origin-secret keys (aws cloudfront-keyvaluestore update-keys --kvs-arn <arn> ...)."
   value       = aws_cloudfront_key_value_store.auth.arn
 }
 

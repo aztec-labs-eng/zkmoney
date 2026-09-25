@@ -56,7 +56,13 @@ variable "web_vercel_target" {
 }
 
 variable "site_domain" {
-  description = "Hostname of the AWS front end (frontend.tf), aliased to its CloudFront distribution inside the environment's zone, where its us-east-1 certificate is created. Null uses the per-env default: dev launch-aws.dev.zk.money, staging launch.staging.zk.money, prod launch.zk.money. An empty string skips custom DNS even where a default exists."
+  description = "Hostname of the campaign's old front-end host (frontend.tf, now a redirect to the wallet's /launch), aliased to its CloudFront distribution inside the environment's zone, where its us-east-1 certificate is created. Null uses the per-env default: dev launch-aws.dev.zk.money, staging launch.staging.zk.money, prod launch.zk.money. An empty string skips custom DNS even where a default exists."
+  type        = string
+  default     = null
+}
+
+variable "wallet_host" {
+  description = "The wallet host the campaign is served on, under /launch (docs/campaign/same-origin.md): the target of the old hosts' redirects and of the invite landing page. Null uses the per-env default (staging wallet.staging.zk.money, prod wallet.zk.money; none for dev). An empty string means no wallet: the old host answers 404."
   type        = string
   default     = null
 }

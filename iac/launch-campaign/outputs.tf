@@ -74,8 +74,8 @@ output "bastion_instance_id" {
 }
 
 output "site_url" {
-  description = "The parallel AWS front end (frontend.tf); the custom hostname when set, else the CloudFront one."
-  value       = "https://${local.site_host}"
+  description = "Where the campaign is served: its path on the wallet host (docs/campaign/same-origin.md); null on a tier with no wallet."
+  value       = local.site_url == "" ? null : local.site_url
 }
 
 output "invite_url" {
@@ -84,17 +84,17 @@ output "invite_url" {
 }
 
 output "frontend_bucket_name" {
-  description = "Private bucket the front-end bundle is published to (README's publish steps)."
+  description = "Private bucket the front end was published to before it moved to the wallet's; nothing serves it, and it goes with the decommission."
   value       = aws_s3_bucket.frontend.id
 }
 
 output "frontend_distribution_id" {
-  description = "CloudFront distribution of the parallel front end, for invalidations after a publish."
+  description = "CloudFront distribution of the old front-end host, now a redirect to the wallet's /launch."
   value       = aws_cloudfront_distribution.frontend.id
 }
 
 output "frontend_preview_url_pattern" {
-  description = "Stable staging-backed PR preview pattern, or null where previews are disabled."
+  description = "The old staging-backed PR preview hosts, now redirects to the paired wallet previews; null where previews are disabled."
   value       = local.preview_enabled ? "https://pr-<number>.${local.preview_host_zone}" : null
 }
 

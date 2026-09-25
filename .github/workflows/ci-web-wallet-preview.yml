@@ -84,7 +84,6 @@ jobs:
       provisioned: ${{ steps.check.outputs.provisioned }}
       target: ${{ env.TARGET }}
       passkey_environment: ${{ steps.check.outputs.passkey_environment }}
-      campaign_zone: ${{ steps.check.outputs.campaign_zone }}
       admission_gate: ${{ steps.check.outputs.admission_gate }}
     steps:
       - name: Refuse conflicting preview labels
@@ -117,7 +116,6 @@ jobs:
           WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
           WEB_WALLET_PREVIEW_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_CHAIN }}
           WEB_WALLET_PREVIEW_ADMISSION_GATE: ${{ vars.WEB_WALLET_PREVIEW_ADMISSION_GATE }}
-          LAUNCH_CAMPAIGN_PREVIEW_HOST_ZONE: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_HOST_ZONE }}
           WEB_WALLET_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: |
           .github/scripts/web-wallet-preview-config.sh "$TARGET"
@@ -148,32 +146,19 @@ jobs:
 
       - uses: ./.github/actions/setup-web-wallet-preview-deps
 
-      # Paired previews take their sibling campaign preview (pr-<n> staging, launch-pr-<n> prod-backed).
-      # A gated standalone staging preview asks the canonical staging campaign; an ungated one has no campaign.
-      - name: Resolve the campaign origin
+      # A paired preview carries its campaign preview under /launch on this same host
+      # (docs/campaign/same-origin.md); a standalone wallet preview has no campaign and keeps its
+      # own signup step.
+      - name: Resolve the campaign path
         env:
           PREVIEW_MODE: ${{ (contains(github.event.pull_request.labels.*.name, 'preview-full') || env.TARGET == 'prod-preview') && 'full' || 'standalone' }}
-          ADMISSION_GATE: ${{ needs.guard.outputs.admission_gate }}
-          CANONICAL_CAMPAIGN_URL: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN }}
-          CAMPAIGN_ZONE: ${{ needs.guard.outputs.campaign_zone }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           echo "PREVIEW_MODE=$PREVIEW_MODE" >> "$GITHUB_ENV"
-          if [ "$PREVIEW_MODE" != "full" ]; then
-            if [ "$ADMISSION_GATE" != true ]; then
-              echo "VITE_CAMPAIGN_URL=" >> "$GITHUB_ENV"
-              exit 0
-            fi
-            case "$CANONICAL_CAMPAIGN_URL" in
-              https://?*) ;;
-              *) echo "::error::A gated standalone preview needs an HTTPS LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN"; exit 1 ;;
-            esac
-            echo "VITE_CAMPAIGN_URL=$CANONICAL_CAMPAIGN_URL" >> "$GITHUB_ENV"
-            exit 0
+          if [ "$PREVIEW_MODE" = "full" ]; then
+            echo "VITE_CAMPAIGN_URL=/launch" >> "$GITHUB_ENV"
+          else
+            echo "VITE_CAMPAIGN_URL=" >> "$GITHUB_ENV"
           fi
-          [ -n "$CAMPAIGN_ZONE" ] || { echo "::error::LAUNCH_CAMPAIGN_PREVIEW_HOST_ZONE is not set in this environment"; exit 1; }
-          handle="pr"; [ "$TARGET" != prod-preview ] || handle="launch-pr"
-          echo "VITE_CAMPAIGN_URL=https://${handle}-${PR_NUMBER}.${CAMPAIGN_ZONE}" >> "$GITHUB_ENV"
 
       # The step env IS the baked config (ambient VITE_* beats .env). The passkey environment the guard
       # selected fixes the RP (@obsidion/core): a suffix of every preview host, so one passkey works on

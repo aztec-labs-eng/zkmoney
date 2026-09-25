@@ -6,9 +6,10 @@ name: CI — Launch Campaign Preview
 # from the default branch's trusted copy of that workflow.
 #
 # preview-campaign or preview-full builds against STAGING (environment `Preview`); preview-prod against
-# PROD's campaign API (environment `preview-prod`), hosted on staging at launch-pr-<n>.preview.zk.money
-# and paired with the PR's wallet preview under the same RP; it cannot coexist with any staging
-# preview label, including preview-wallet.
+# PROD's campaign API (environment `preview-prod`). Either way the bundle is served under /launch on
+# the PR's wallet preview host (wallet-pr-<n>.staging.zk.money, or wallet-pr-<n>.preview.zk.money
+# for preview-prod), the one origin the hand-off needs (docs/campaign/same-origin.md); preview-prod
+# cannot coexist with any staging preview label, including preview-wallet.
 # Both environments hold only public LAUNCH_CAMPAIGN_PREVIEW_* variables mirroring the tier's VITE_*.
 
 on:
@@ -39,13 +40,10 @@ jobs:
     environment: ${{ contains(github.event.pull_request.labels.*.name, 'preview-prod') && 'preview-prod' || 'Preview' }}
     env:
       TARGET: ${{ contains(github.event.pull_request.labels.*.name, 'preview-prod') && 'prod-preview' || 'staging' }}
+      # The canonical site origin (the wallet's): the SIWE domain and the OG URLs, whichever preview host serves the bundle.
       VITE_SITE_ORIGIN: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN }}
-      # preview-prod always pairs: the wallet preview on the same zone is the hand-off destination.
+      # preview-prod always pairs: the wallet preview on the same host is the hand-off destination.
       PREVIEW_MODE: ${{ (contains(github.event.pull_request.labels.*.name, 'preview-full') || contains(github.event.pull_request.labels.*.name, 'preview-prod')) && 'full' || 'standalone' }}
-      VITE_WALLET_URL: >-
-        ${{ (contains(github.event.pull_request.labels.*.name, 'preview-full') || contains(github.event.pull_request.labels.*.name, 'preview-prod')) &&
-        format('https://wallet-pr-{0}.{1}', github.event.pull_request.number,
-        vars.WEB_WALLET_PREVIEW_HOST_ZONE) || vars.LAUNCH_CAMPAIGN_PREVIEW_WALLET_URL }}
       VITE_PASSKEY_ENVIRONMENT: ${{ contains(github.event.pull_request.labels.*.name, 'preview-prod') && 'prod-preview' || 'preview' }}
       VITE_ENS_DOMAIN: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_ENS_DOMAIN }}
       VITE_REGISTRATION_ASK_DEPOSIT_TOTAL:
@@ -74,19 +72,12 @@ jobs:
 
       # Prod-backed: canonical prod identity, but the preview RP (the wallet preview's zone), never prod's.
       - name: Check preview configuration
-        env:
-          WALLET_HOST_ZONE: ${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE }}
         run: |
           missing=""
-          if [ "$PREVIEW_MODE" = "full" ]; then
-            case "$WALLET_HOST_ZONE" in ""|REPLACE_ME_*) missing=" WEB_WALLET_PREVIEW_HOST_ZONE" ;; esac
-          fi
           if [ "$TARGET" = prod-preview ]; then
-            [ "$VITE_SITE_ORIGIN" = "https://launch.zk.money" ] || { echo "::error::prod-backed campaign previews keep the canonical site origin https://launch.zk.money, got $VITE_SITE_ORIGIN"; exit 1; }
-            [ "$WALLET_HOST_ZONE" = "preview.zk.money" ] || { echo "::error::WEB_WALLET_PREVIEW_HOST_ZONE must be the preview passkey RP preview.zk.money so the hand-off passkey works on both hosts"; exit 1; }
+            [ "$VITE_SITE_ORIGIN" = "https://wallet.zk.money" ] || { echo "::error::prod-backed campaign previews keep the canonical site origin https://wallet.zk.money, got $VITE_SITE_ORIGIN"; exit 1; }
           fi
           for pair in VITE_SITE_ORIGIN:LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN \
-                      VITE_WALLET_URL:LAUNCH_CAMPAIGN_PREVIEW_WALLET_URL \
                       VITE_ENS_DOMAIN:LAUNCH_CAMPAIGN_PREVIEW_ENS_DOMAIN; do
             var="${pair%%:*}"; name="${pair##*:}"; value="${!var}"
             case "$value" in ""|REPLACE_ME_*) missing="$missing $name" ;; esac
@@ -132,8 +123,7 @@ jobs:
       - name: Assert the environment's config reached the bundle
         run: |
           baked() { grep -rqF -- "$1" packages/launch-campaign-web/dist || { echo "::error::$2 ($1) missing from the bundle"; exit 1; }; }
-          baked "$VITE_SITE_ORIGIN" VITE_SITE_ORIGIN
-          baked "$VITE_WALLET_URL" VITE_WALLET_URL
+          baked "${VITE_SITE_ORIGIN%/}/launch" VITE_SITE_ORIGIN
           baked "$VITE_ENS_DOMAIN" VITE_ENS_DOMAIN
 
       # The deploy gate cross-checks both against the PR's labels.

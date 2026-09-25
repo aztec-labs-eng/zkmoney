@@ -44,7 +44,6 @@ jobs:
       pr_number: ${{ steps.decide.outputs.pr_number }}
       run_id: ${{ steps.decide.outputs.run_id }}
       staging_host_zone: ${{ steps.decide.outputs.staging_host_zone }}
-      campaign_url: ${{ steps.decide.outputs.campaign_url }}
     # Holds the staging pairing inputs only; the target below comes from the PR's labels.
     environment: Preview
     steps:
@@ -53,7 +52,6 @@ jobs:
         uses: actions/github-script@v7
         env:
           STAGING_HOST_ZONE: ${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE }}
-          STAGING_CAMPAIGN_ZONE: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_HOST_ZONE }}
         with:
           script: |
             const out = (k, v) => core.setOutput(k, v);
@@ -118,16 +116,9 @@ jobs:
               return skip(`build run is stale — it built ${run.head_sha.slice(0, 7)}, PR #${pr.number} is now at ${full.head.sha.slice(0, 7)}`);
             }
 
-            // preview-prod always pairs; its campaign host comes from the host-zone fact in the publish job.
+            // preview-prod always pairs: the campaign preview rides under /launch on this host.
             const paired = prod || labels.includes('preview-full');
             out('preview_mode', paired ? 'full' : 'standalone');
-            if (paired && !prod) {
-              const zone = process.env.STAGING_CAMPAIGN_ZONE || '';
-              if (!zone || zone.startsWith('REPLACE_ME_')) {
-                return core.setFailed('Preview environment LAUNCH_CAMPAIGN_PREVIEW_HOST_ZONE is unset');
-              }
-              out('campaign_url', `https://pr-${pr.number}.${zone}`);
-            }
 
             out('target', prod ? 'prod-preview' : 'staging');
             out('publish_environment', prod ? 'web-wallet-preview-prod' : 'staging');
@@ -179,38 +170,27 @@ jobs:
           role-to-assume: ${{ env.ROLE_TO_ASSUME }}
           aws-region: ${{ env.AWS_REGION }}
 
-      # Prod-preview zone = staging apply fact (both apps); staging zones = Preview variables.
-      - name: Resolve the preview hosts
+      # Prod-preview zone = staging apply fact; the staging zone = a Preview variable.
+      - name: Resolve the preview host
         id: zone
         env:
           STAGING_HOST_ZONE: ${{ needs.gate.outputs.staging_host_zone }}
-          CAMPAIGN_URL: ${{ needs.gate.outputs.campaign_url }}
-          PR_NUMBER: ${{ needs.gate.outputs.pr_number }}
         run: |
           zone="$STAGING_HOST_ZONE"
           if [ "$TARGET" = prod-preview ]; then
             zone="$(.github/scripts/read-ssm-facts.sh staging web-wallet/prod-preview/host-zone)"
             [ "$zone" != NONE ] || { echo "::error::web-wallet/prod-preview/host-zone fact is NONE — apply iac/zkmoney-app as staging"; exit 1; }
-            CAMPAIGN_URL="https://launch-pr-${PR_NUMBER}.${zone}"
           fi
           echo "host_zone=$zone" >> "$GITHUB_OUTPUT"
-          echo "campaign_url=$CAMPAIGN_URL" >> "$GITHUB_OUTPUT"
 
       - name: Assert the bundle was built for this target and pairing
         env:
           PREVIEW_MODE: ${{ needs.gate.outputs.preview_mode }}
-          CAMPAIGN_URL: ${{ steps.zone.outputs.campaign_url }}
         run: |
           dist=packages/web-wallet/dist
           [ "$(cat "$dist/preview-target.txt")" = "$TARGET" ] || { echo "::error::Preview target changed; rebuild this PR"; exit 1; }
           [ "$(cat "$dist/preview-mode.txt")" = "$PREVIEW_MODE" ] || { echo "::error::Preview selection changed; rebuild this PR"; exit 1; }
           rm "$dist/preview-target.txt" "$dist/preview-mode.txt"
-          if [ "$PREVIEW_MODE" = "full" ]; then
-            if [ -z "$CAMPAIGN_URL" ] || ! grep -rqF -- "$CAMPAIGN_URL" "$dist/assets"; then
-              echo "::error::Paired campaign origin is missing from the wallet bundle"
-              exit 1
-            fi
-          fi
 
       # Both targets publish to the staging tier; --prod-backed selects its prod-preview host.
       - name: Publish preview
@@ -225,7 +205,7 @@ jobs:
           PR_NUMBER: ${{ needs.gate.outputs.pr_number }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           HOST_ZONE: ${{ steps.zone.outputs.host_zone }}
-          CAMPAIGN_URL: ${{ steps.zone.outputs.campaign_url }}
+          PREVIEW_MODE: ${{ needs.gate.outputs.preview_mode }}
         with:
           script: |
             const marker = '<!-- web-wallet-preview -->';
@@ -243,7 +223,7 @@ jobs:
                     'PR code on the **PRODUCTION backend and mainnet contracts**: anything you register, claim or send is real.',
                     'Hosted on staging under its own passkey namespace (`preview.zk.money`): prod passkeys do not work here;',
                     'onboard a preview account once (a real, paid name) and reuse it on every prod-backed preview. Basic auth',
-                    `is permanent (preview credential). Admission and the hand-off go through this PR's campaign preview (${process.env.CAMPAIGN_URL})`,
+                    `is permanent (preview credential). The hand-off goes through this PR's campaign preview (${url}/launch)`,
                     'in front of the PROD campaign API. Google/X sign-in only on the long-lived preview PR. Analytics go to staging.',
                     `Containment: delete \`previews/${process.env.HANDLE}/\` from \`obsidion-staging-web-wallet-prod-previews\`,`,
                     'then remove the `preview-prod`/`preview-keep` labels. Label removal alone leaves it serving. Never `FREEZE=true`.',
@@ -251,6 +231,9 @@ jobs:
                 : [
                     'Runs against staging\'s live backend and **deployed** contracts — Noir or backend',
                     'API changes in this PR are not reflected. PXE and browser proving are enabled;',
+                    ...(process.env.PREVIEW_MODE === 'full'
+                      ? [`The campaign preview is at ${url}/launch once its own publish has finished.`]
+                      : []),
                     'wallet data is stored per origin. X sign-in will not complete here; Google sign-in',
                     'requires this preview\'s /auth/google/callback URL to be registered on the OAuth client.',
                   ]),

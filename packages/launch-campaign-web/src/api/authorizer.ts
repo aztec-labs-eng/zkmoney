@@ -1,7 +1,7 @@
 // API Gateway HTTP API REQUEST authorizer (payload 2.0, simple responses). This bundle must not
 // import API bootstrap, DB, or proof verification. Never log the event or secret document.
 // Two stamps: CAMPAIGN_ORIGIN_SECRET (any host) and CAMPAIGN_PREVIEW_ORIGIN_SECRET, accepted only for
-// x-forwarded-host = launch-pr-<n>.<CAMPAIGN_PREVIEW_HOST_SUFFIX>; the gateway caches by both headers.
+// x-forwarded-host = wallet-pr-<n>.<CAMPAIGN_PREVIEW_HOST_SUFFIX>; the gateway caches by both headers.
 import { ORIGIN_VERIFY_HEADER } from "../../lib/originTrust"
 import { readSecretKeys } from "./aws/secrets"
 import { acceptedStamps, originStampMatches, stampsOverlap } from "./originStamp"

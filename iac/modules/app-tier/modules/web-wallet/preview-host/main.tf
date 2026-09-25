@@ -1,7 +1,7 @@
-# Prod-backed preview host for both front ends (a wildcard alias belongs to one distribution):
-# wallet-pr-<n> → previews/<handle>/ + /svc/* on the tier's svc-proxy; launch-pr-<n> →
-# campaign/previews/<handle>/ + /api/*, /invite/* on the prod campaign API. Every host stays behind
-# the preview-basic-auth key; per-host response headers come from the viewer-response function.
+# Prod-backed preview host: wallet-pr-<n> → previews/<handle>/ + /svc/* on the tier's svc-proxy,
+# with the campaign preview under /launch (docs/campaign/same-origin.md): /launch/api/*,
+# /launch/invite/* on the prod campaign API, the rest from the same prefix. Every host stays behind
+# the preview-basic-auth key; per-path response headers come from the viewer-response function.
 
 resource "aws_s3_bucket" "this" {
   bucket = var.bucket_name
@@ -36,7 +36,7 @@ resource "aws_cloudfront_origin_access_control" "this" {
 }
 
 # Written out-of-band: "preview-basic-auth" (503 everywhere without it) and "origin-secret" (the prod
-# campaign API's CAMPAIGN_PREVIEW_ORIGIN_SECRET; 503 on campaign API paths without it).
+# campaign API's CAMPAIGN_PREVIEW_ORIGIN_SECRET; 503 on /launch/api/* and /launch/invite/* without it).
 resource "aws_cloudfront_key_value_store" "auth" {
   name    = "${var.bucket_name}-auth"
   comment = "preview-basic-auth + origin-secret for ${var.bucket_name}"
@@ -124,7 +124,7 @@ resource "aws_cloudfront_distribution" "this" {
     }
   }
 
-  # Both apps' static files: the viewer function picks the prefix by host.
+  # Both apps' static files: the viewer function picks the prefix by host and the campaign's subtree by path.
   default_cache_behavior {
     allowed_methods        = ["GET", "HEAD", "OPTIONS"]
     cached_methods         = ["GET", "HEAD"]
@@ -144,7 +144,6 @@ resource "aws_cloudfront_distribution" "this" {
     }
   }
 
-  # Wallet hosts only; the function 404s it on campaign hosts.
   ordered_cache_behavior {
     path_pattern           = "/svc/*"
     allowed_methods        = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
@@ -166,12 +165,12 @@ resource "aws_cloudfront_distribution" "this" {
     }
   }
 
-  # Campaign hosts only; the function 404s these on wallet hosts.
+  # The campaign API; the viewer function strips /launch and stamps the request.
   dynamic "ordered_cache_behavior" {
-    for_each = ["/api/*", "/invite/*"]
+    for_each = ["/launch/api/*", "/launch/invite/*"]
     content {
       path_pattern           = ordered_cache_behavior.value
-      allowed_methods        = ordered_cache_behavior.value == "/api/*" ? ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"] : ["GET", "HEAD", "OPTIONS"]
+      allowed_methods        = ordered_cache_behavior.value == "/launch/api/*" ? ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"] : ["GET", "HEAD", "OPTIONS"]
       cached_methods         = ["GET", "HEAD"]
       target_origin_id       = local.campaign_api_origin_id
       viewer_protocol_policy = "redirect-to-https"

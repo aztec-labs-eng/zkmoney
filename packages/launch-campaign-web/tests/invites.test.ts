@@ -235,8 +235,8 @@ describe("GET /invite/:code", () => {
           "referer": "https://x.com/",
           "accept-language": "en-AU",
           "x-forwarded-for": "203.0.113.7, 10.0.0.1",
-          "x-vercel-ip-country": "AU",
-          "x-vercel-ip-city": "Sydney",
+          "cloudfront-viewer-country": "AU",
+          "cloudfront-viewer-city": "Sydney",
         },
       }),
     )
@@ -279,7 +279,7 @@ describe("GET /invite/:code", () => {
     expect(count.n).toBe(0)
   })
 
-  it("tracks CloudFront viewer location headers", async () => {
+  it("tracks CloudFront viewer location headers and ignores a viewer's own", async () => {
     const backend = await createTestBackend()
     const cookie = await signIn(backend)
     const [link] = await myLinks(backend, cookie)

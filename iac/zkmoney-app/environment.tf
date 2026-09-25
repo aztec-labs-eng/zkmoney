@@ -155,11 +155,9 @@ module "app_tier" {
   zkmoney_api_track_deployed_image = coalesce(var.zkmoney_api_track_deployed_image, true)
 
   web_wallet_proxy_lambda_zip_path = var.web_wallet_proxy_lambda_zip_path
-  # The launch campaign that may frame the wallet's /bridge.html to hand a key over. Must equal the
-  # origin of the WEB_WALLET_CAMPAIGN_URL the wallet build bakes for the tier (docs/deploy-runbook.md
-  # §3.4 checks). Null would leave the bridge page gated and unframeable, so every hand-off falls
-  # back to a second passkey prompt.
-  web_wallet_campaign_origin = var.environment == "prod" ? "https://launch.zk.money" : "https://launch.staging.zk.money"
+  # The launch campaign is served on the wallet's origin under /launch; this is its API, which
+  # stays where iac/launch-campaign put it (docs/campaign/same-origin.md).
+  web_wallet_campaign_api_domain = var.environment == "prod" ? "api.launch.zk.money" : "api.launch.staging.zk.money"
 
   observability_enabled                     = true
   observability_actions_enabled             = var.environment == "prod"
