@@ -9,8 +9,8 @@ import "./app.css"
 import { App } from "./App"
 import { captureInviteParam } from "./invites"
 import { captureTrafficSource } from "./lib/trafficSource"
+import { mountApp } from "./mountApp"
 import { preloadImages } from "./preloadImages"
-import { arrivedSignedOut, completeSignOut } from "./signedOut"
 import { wagmiAdapter } from "./wallet/config"
 
 // Source first: it reads ?invite before captureInviteParam strips it.
@@ -25,19 +25,13 @@ if (discardIncompatibleCampaignSession()) {
 
 const queryClient = new QueryClient()
 
-// The session the wallet asked us to end goes before the first paint: the shell reads the joined
-// flag as it mounts, and a user-bearing screen must never flash for someone on their way out.
-async function start() {
-  if (arrivedSignedOut()) await completeSignOut()
-  createRoot(document.getElementById("root")!).render(
-    <StrictMode>
-      <WagmiProvider config={wagmiAdapter.wagmiConfig}>
-        <QueryClientProvider client={queryClient}>
-          <App />
-        </QueryClientProvider>
-      </WagmiProvider>
-    </StrictMode>,
-  )
-}
-
-void start()
+void mountApp(
+  createRoot(document.getElementById("root")!),
+  <StrictMode>
+    <WagmiProvider config={wagmiAdapter.wagmiConfig}>
+      <QueryClientProvider client={queryClient}>
+        <App />
+      </QueryClientProvider>
+    </WagmiProvider>
+  </StrictMode>,
+)
