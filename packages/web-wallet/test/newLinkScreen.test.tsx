@@ -57,7 +57,7 @@ vi.mock("../src/errors/errorModal", () => ({
 }))
 
 type Stage = (s: string) => void
-type Opts = { onLink?: (l: unknown) => void; voucher?: boolean }
+type Opts = { onLink?: (l: unknown) => void; voucher?: boolean; email?: string }
 const link = {
   url: "https://wallet/link#frag",
   fragment: "frag",
@@ -299,5 +299,16 @@ describe("NewLinkScreen", () => {
     expect(showReportableError).toHaveBeenCalledWith(error, "paylink:create")
     await act(async () => root.render(null))
     expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
+  })
+
+  it("offers no email lock, so the link it creates carries no email", async () => {
+    await act(async () => setInput("25"))
+    await act(async () => button("Next")?.click())
+    expect(container.textContent).toContain("Link expiry")
+    expect(container.textContent).not.toContain("Protect payment")
+    await act(async () => button("Confirm")?.click())
+    await act(async () => button("Create paylink")?.click())
+    expect(createSponsoredLink).toHaveBeenCalledOnce()
+    expect(createSponsoredLink.mock.calls[0]![3].email).toBeUndefined()
   })
 })
