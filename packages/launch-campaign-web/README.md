@@ -214,6 +214,8 @@ own `/domain/sign` replays the campaign's claim while it is in window
 (`OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS`, account-service) — no token crosses the link; the
 shared credential is the link.
 
+**Registered tags leave** (`src/registration/registryOwner.ts`). A signed-in user whose tag is already on the L1 Registry belongs in the wallet, so the queue page hands them over on arrival instead of showing the waitlist again. The campaign reads that from the chain itself: `VITE_CONFIG_PROFILE_URL` names the config profile the paired wallet boots from (`@obsidion/config-client`), its live version supplies the L1 RPC and the oxide manifest pin, and the manifest's pinned entry names the Registry (`@obsidion/core/oxide`); `ownerOf(nameHash)` non-zero is registered. A reserved-but-unregistered tag keeps the queue page, whose invite link and deposit route are still the way forward. No profile URL, or a failed read, also keeps the queue page.
+
 **Bridge** (`src/registration/walletBridge.ts`): the completion screens also mount a hidden frame of
 the wallet's `/bridge.html` while this page still holds the identity it derived, and the hand-off
 click posts the passkey's public key, the derived master-key candidates and, when the creation

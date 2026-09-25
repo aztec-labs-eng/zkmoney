@@ -13,6 +13,11 @@ import { RESERVATION_HOLD_DAYS } from "../../lib/registration/constants"
 import { passkeyHandoffHint, rpId } from "./campaignAccount"
 
 const DEFAULT_WALLET_URL = "http://localhost:5173"
+
+/** Wire domain a tag is hashed under: `<tag>.<domain>` is the Registry name. */
+export function ensDomain(): string {
+  return import.meta.env.VITE_ENS_DOMAIN || "oxidestaging.eth"
+}
 const RESERVATION_KEY = "lcw.reservation"
 
 function walletBaseUrl(): string {

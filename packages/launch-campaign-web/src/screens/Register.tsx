@@ -26,12 +26,11 @@ import {
   type ReserveOutcome,
 } from "../registration/campaignAccount"
 import { toWaitlistUser } from "../auth"
-import { openWalletEnter, rememberReservation } from "../registration/handoff"
+import { ensDomain, openWalletEnter, rememberReservation } from "../registration/handoff"
 import { tagForHandle, type WaitlistUser } from "../mocks"
 import { useApp } from "../state/app"
 import { bareTagError, isBareTag } from "../tagShape"
 
-const ENS_DOMAIN = import.meta.env.VITE_ENS_DOMAIN || "oxidestaging.eth"
 
 type PhoneReach = Awaited<ReturnType<typeof currentPhoneReach>>
 
@@ -171,7 +170,7 @@ export function Register({ onClose }: { onClose: () => void }) {
     setStep({ id: "busy", label: `Reserving @${a.handle}…` })
     let outcome: ReserveOutcome
     try {
-      outcome = await reserveName(a.handle, ENS_DOMAIN)
+      outcome = await reserveName(a.handle, ensDomain())
     } catch (err) {
       failed("retry")
       resume.current = () => void runReserve()

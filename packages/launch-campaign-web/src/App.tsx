@@ -13,6 +13,7 @@ import { Landing } from "./screens/Landing"
 import { TagClaimed } from "./screens/TagClaimed"
 import { Verified } from "./screens/Verified"
 import { Waitlist } from "./screens/Waitlist"
+import { readTagRegistration } from "./registration/registryOwner"
 import { openWalletHandoff } from "./registration/walletBridge"
 import { AppProvider, useApp } from "./state/app"
 
@@ -40,12 +41,20 @@ function Shell() {
     friendsReserved,
     tagEarned,
   } = useApp()
-  // A signed-in user with a tag is the wallet's: the campaign hands them straight over, key
-  // material included when this page derived it, and the wallet asks for the passkey otherwise.
+  // A signed-in user whose tag is on the Registry is the wallet's: the campaign hands them straight
+  // over, key material included when this page derived it, and the wallet asks for the passkey
+  // otherwise. Until the tag registers, the queue page stays: its invite link and deposit route are
+  // still the way forward.
   const handle = user?.handle ?? null
   useEffect(() => {
     if (booting || screen !== "queue" || flow !== null || !handle) return
-    void openWalletHandoff(handle, tagEarned)
+    let current = true
+    void readTagRegistration(handle).then((registration) => {
+      if (current && registration === "registered") void openWalletHandoff(handle, tagEarned)
+    })
+    return () => {
+      current = false
+    }
   }, [booting, screen, flow, handle, tagEarned])
   if (booting) return <BootSplash />
   // The third friend earns the tag: that user never sees Tag Reserved again. Friends count from

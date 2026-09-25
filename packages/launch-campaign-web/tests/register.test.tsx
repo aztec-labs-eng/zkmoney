@@ -53,7 +53,11 @@ const availability = vi.hoisted(() => ({ check: vi.fn(async () => "available") }
 vi.mock("../src/registration/accountServiceClient", () => ({
   checkNameAvailability: availability.check,
 }))
-const handoff = vi.hoisted(() => ({ rememberReservation: vi.fn(), openWalletEnter: vi.fn() }))
+const handoff = vi.hoisted(() => ({
+  rememberReservation: vi.fn(),
+  openWalletEnter: vi.fn(),
+  ensDomain: () => "oxidestaging.eth",
+}))
 vi.mock("../src/registration/handoff", () => handoff)
 const metrics = vi.hoisted(() => ({ ping: vi.fn(), pingOncePerVisit: vi.fn() }))
 vi.mock("../src/lib/metrics", () => ({
