@@ -13,8 +13,10 @@ import { useConfigValue } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { appVersion } from "../../lib/analytics"
+import { getDesktopL1Bridge } from "../../platform/desktopBridge"
 import { BugReportModal, FeedbackModal } from "../FeedbackModals"
 import { ContractAddressesModal } from "../ContractAddressesModal"
+import { EndpointsModal, customEndpointsLabel } from "../EndpointsModal"
 import { RESET_PATH } from "../ResetScreen"
 import { useHideBalances } from "../prefs"
 
@@ -52,7 +54,9 @@ export function SettingsScreen() {
   const identity = loadWalletIdentity()
   const [hideBal, setHideBal] = useHideBalances()
   const { value: consent, setValue: setConsent } = useConfigValue("analyticsConsent")
-  const [modal, setModal] = useState<"feedback" | "bug" | "contracts">()
+  const [modal, setModal] = useState<"feedback" | "bug" | "contracts" | "endpoints">()
+  // The desktop launcher's own page owns the endpoints there.
+  const endpointsEditable = getDesktopL1Bridge() === null
 
   return (
     <div className="ww-panel ww-panel--settings">
@@ -139,6 +143,19 @@ export function SettingsScreen() {
             onClick={() => setModal("contracts")}
             trailing={<RowChevron />}
           />
+          {endpointsEditable && (
+            <SettingsRow
+              icon="link"
+              label="Endpoints"
+              onClick={() => setModal("endpoints")}
+              trailing={
+                <>
+                  <Trailing>{customEndpointsLabel(config.endpoints) ?? "Default"}</Trailing>
+                  <RowChevron />
+                </>
+              }
+            />
+          )}
           <SettingsRow
             icon="trash"
             label="Clear local data"
@@ -153,6 +170,7 @@ export function SettingsScreen() {
       {modal === "feedback" && <FeedbackModal onClose={() => setModal(undefined)} />}
       {modal === "bug" && <BugReportModal onClose={() => setModal(undefined)} />}
       {modal === "contracts" && <ContractAddressesModal onClose={() => setModal(undefined)} />}
+      {modal === "endpoints" && <EndpointsModal onClose={() => setModal(undefined)} />}
     </div>
   )
 }

@@ -1,5 +1,7 @@
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { BrandLockup } from "../../ui/BrandLockup"
+import { EndpointsModal, customEndpointsLabel } from "../../ui/EndpointsModal"
+import { getConfig } from "../../config/env"
 import inviteGradient from "../../assets/onboarding/invite-gradient.svg"
 
 /**
@@ -25,6 +27,7 @@ export function InvitationChrome({
         <header className="ww-invite__topbar">
           <BrandLockup />
           <span className="ww-invite__topbar-end">
+            <SavedEndpointsPill />
             <span className="ww-invite__pill" data-testid="early-access-pill">
               EARLY ACCESS
               <span className="ww-invite__pill-open">OPEN</span>
@@ -35,5 +38,30 @@ export function InvitationChrome({
       )}
       <div className="ww-invite__center">{children}</div>
     </div>
+  )
+}
+
+/**
+ * Settings sits behind sign-in, and sign-in reads L1 through the saved RPC, so a saved endpoint
+ * that stops working would otherwise leave no way back before signing in. Desktop launcher values
+ * are the launcher page's to change.
+ */
+function SavedEndpointsPill() {
+  const [open, setOpen] = useState(false)
+  const endpoints = getConfig().endpoints
+  if (!Object.values(endpoints).some((e) => e.source === "settings")) return null
+  const label = customEndpointsLabel(endpoints)
+  return (
+    <>
+      <button
+        type="button"
+        className="zkm-btn-reset ww-invite__pill"
+        data-testid="invite-endpoints"
+        onClick={() => setOpen(true)}
+      >
+        {(label ?? "Endpoints").toUpperCase()}
+      </button>
+      {open && <EndpointsModal onClose={() => setOpen(false)} />}
+    </>
   )
 }
