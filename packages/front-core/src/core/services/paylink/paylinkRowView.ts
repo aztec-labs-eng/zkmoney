@@ -69,8 +69,10 @@ export function paylinkRowView(
   const refunding =
     opts.refundStarting || (!!row.refundTxHash && !row.isRefunded && opts.refundStatus !== "failed")
   if (unspent && refunding) {
+    // The kind is the live refund's only while its hash is: a failed try's goes with its hash.
+    const recorded = row.refundTxHash && opts.refundStatus !== "failed" ? row.refundKind : undefined
     const recovering =
-      row.refundKind ??
+      recorded ??
       (row.untilClaimable != null && opts.nowSec > row.untilClaimable ? "reclaim" : "cancel")
     return {
       title,

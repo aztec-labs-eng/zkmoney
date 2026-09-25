@@ -212,4 +212,28 @@ describe("paylinkRowView", () => {
       refunded: false,
     })
   })
+
+  it("reads a retry by the recovery it runs now, not a failed try's recorded kind", () => {
+    const expired = create({ untilClaimable: NOW_SEC - 1, refundKind: "cancel" })
+    expect(paylinkRowView(expired, { refundStarting: true, nowSec: NOW_SEC }).statusLabel).toBe(
+      "Reclaiming",
+    )
+    const failedTry = { ...expired, refundTxHash: REFUND_HASH }
+    expect(
+      paylinkRowView(failedTry, { refundStarting: true, refundStatus: "failed", nowSec: NOW_SEC })
+        .statusLabel,
+    ).toBe("Reclaiming")
+  })
+
+  it("keeps a submitted cancel reading Cancelling once the claim window closes", () => {
+    const submitted = create({
+      untilClaimable: NOW_SEC - 1,
+      refundTxHash: REFUND_HASH,
+      refundKind: "cancel",
+    })
+    expect(
+      paylinkRowView(submitted, { refundStarting: true, refundStatus: "pending", nowSec: NOW_SEC })
+        .statusLabel,
+    ).toBe("Cancelling")
+  })
 })
