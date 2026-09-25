@@ -58,17 +58,13 @@ export async function verifyAndRecordTagClaimed(
     return { kind: "unauthorized" }
   }
 
-  const row = await dbGet<{ userId: string; handle: string | null }>(
+  const row = await dbGet<{ userId: string }>(
     db,
-    `select w."user_id" as "userId", u."handle" from "walletAddress" w
-     join "user" u on u."id" = w."user_id"
-     where lower(w."address") = ? order by w."is_primary" desc, w."created_at" asc limit 1`,
+    `select "user_id" as "userId" from "walletAddress"
+     where lower("address") = ? order by "is_primary" desc, "created_at" asc limit 1`,
     [req.address.toLowerCase()],
   )
   if (!row) return { kind: "unknown-address" }
-  if (!row.handle || row.handle.toLowerCase() !== normalizeHandle(req.handle)) {
-    return { kind: "handle-mismatch" }
-  }
-  await recordTagClaimed(db, row.userId)
-  return { kind: "ok" }
+  const recorded = await recordTagClaimed(db, row.userId, normalizeHandle(req.handle))
+  return recorded ? { kind: "ok" } : { kind: "handle-mismatch" }
 }

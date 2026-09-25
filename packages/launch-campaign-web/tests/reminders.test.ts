@@ -8,12 +8,14 @@ import {
   DELIVERY_LEASE_MS,
   enableReminders,
   formatExpiry,
+  recordTagClaimed,
   renderReminderEmail,
   RETRY_BACKOFF_MS,
   sendDueReminders,
   unsubscribeReminders,
   type ReminderDeps,
 } from "../src/api/reminders"
+import { recordReservation } from "../src/api/reservations"
 import { createTestBackend, signInWithSiwe, testSigner, type TestBackend } from "./helpers"
 
 const HOUR = 3_600_000
@@ -91,6 +93,38 @@ function unsubscribeLink(email: OutboundEmail): string {
   const match = email.text.match(/Turn off reminders: (\S+)/)
   if (!match) throw new Error("no unsubscribe link in the email text")
   return match[1]
+}
+
+/** The wallet's signed claim report, as front-core sends it. */
+async function reportClaim(
+  backend: TestBackend,
+  signer: ReturnType<typeof testSigner>,
+  handle: string,
+) {
+  const timestamp = Math.floor(Date.now() / 1000)
+  const signature = await signer.signMessage({
+    message: campaignTagClaimedPreimage(signer.address, handle, timestamp),
+  })
+  return backend.handler(
+    new Request(`${backend.baseURL}/api/registration/claimed`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ address: signer.address, handle, timestamp, signature }),
+    }),
+  )
+}
+
+/** A sender whose sends wait until the test settles each one. */
+function heldMailer() {
+  const calls: { email: OutboundEmail; settle: (accepted: boolean) => void }[] = []
+  return {
+    calls,
+    mailer: {
+      send: (email: OutboundEmail) =>
+        new Promise<boolean>((settle) => calls.push({ email, settle })),
+    },
+    started: (n: number) => vi.waitFor(() => expect(calls).toHaveLength(n)),
+  }
 }
 
 describe("enabling reminders", () => {
@@ -304,6 +338,43 @@ describe("the 24h expiry sweep", () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it("a claim silences only its own reservation: a refreshed claimed tag stays quiet, a new tag is reminded", async () => {
+    const { backend, db, sent, deps, signer } = await sweepFixture(
+      new Date(Date.now() + 5 * 24 * HOUR),
+    )
+    expect((await reportClaim(backend, signer, "taga")).status).toBe(200)
+    const holdIn = (ms: number) => String(Math.floor((Date.now() + ms) / 1000))
+
+    await recordReservation(db, {
+      keyId: signer.address,
+      handle: "taga",
+      holdDeadline: holdIn(20 * HOUR),
+    })
+    expect(await sendDueReminders(db, deps, { now: new Date() })).toEqual({ sent: 0, failed: 0 })
+
+    await recordReservation(db, {
+      keyId: signer.address,
+      handle: "tagb",
+      holdDeadline: holdIn(20 * HOUR),
+    })
+    expect(await sendDueReminders(db, deps, { now: new Date() })).toEqual({ sent: 1, failed: 0 })
+    expect(sent.map((e) => e.subject)).toEqual(["@tagb expires tomorrow"])
+  })
+
+  it("a report for the tag reserved before is refused and stamps nothing", async () => {
+    const { backend, db, sent, deps, signer, userId } = await sweepFixture(
+      new Date(Date.now() + 5 * 24 * HOUR),
+    )
+    const holdDeadline = String(Math.floor((Date.now() + 20 * HOUR) / 1000))
+    await recordReservation(db, { keyId: signer.address, handle: "tagb", holdDeadline })
+
+    expect((await reportClaim(backend, signer, "taga")).status).toBe(409)
+    // The stamp itself checks the handle, so a report read before the new reservation cannot land.
+    expect(await recordTagClaimed(db, userId, "taga")).toBe(false)
+    expect(await sendDueReminders(db, deps, { now: new Date() })).toEqual({ sent: 1, failed: 0 })
+    expect(sent.map((e) => e.subject)).toEqual(["@tagb expires tomorrow"])
   })
 
   it("skips an unsubscribed user; re-enabling resends the confirmation and re-arms the sweep", async () => {
@@ -630,6 +701,200 @@ describe("the send ledger under failure and contention", () => {
     expect(attempts).toHaveLength(26)
     expect(await tick(2)).toEqual({ sent: 0, failed: 0 })
     expect(await tick(3)).toEqual({ sent: 0, failed: 19 })
+  })
+
+  it("an opt-in without a sender owes its confirmation; a configured sender delivers it after the usual backoff", async () => {
+    const backend = await createTestBackend()
+    const db = backend.db as unknown as Db
+    const user = await reservedUser(backend)
+    expect(await (await enable(backend, user.jar.header())).json()).toEqual({
+      enabled: true,
+      confirmationSent: false,
+      alreadyOn: false,
+    })
+    const unconfigured: ReminderDeps = { mailer: null, events: null, siteUrl: backend.baseURL }
+    expect(await sendDueReminders(db, unconfigured)).toEqual({ sent: 0, failed: 0 })
+
+    let accept = false
+    const { sent, mailer } = fakeMailer(() => accept)
+    const configured: ReminderDeps = { ...unconfigured, mailer }
+    const now = new Date()
+    expect(await sendDueReminders(db, configured, { now })).toEqual({ sent: 0, failed: 1 })
+    accept = true
+    const retryAt = new Date(now.getTime() + RETRY_BACKOFF_MS)
+    expect(
+      await sendDueReminders(db, configured, { now: new Date(retryAt.getTime() - 1000) }),
+    ).toEqual({
+      sent: 0,
+      failed: 0,
+    })
+    expect(await sendDueReminders(db, configured, { now: retryAt })).toEqual({ sent: 1, failed: 0 })
+    expect(sent.map((e) => e.subject)).toEqual(["Reminders on for @taga"])
+    expect(await sendDueReminders(db, configured, { now: retryAt })).toEqual({ sent: 0, failed: 0 })
+  })
+
+  describe("an opt-in whose earlier confirmation is still owed", () => {
+    /** Opted in while the provider refused: the confirmation is owed, due at `retryAt`. */
+    async function owedConfirmation() {
+      const refusing = fakeMailer(() => false)
+      const backend = await createTestBackend("http://localhost:3000", {
+        campaign: { reminderMailer: refusing.mailer },
+      })
+      const db = backend.db as unknown as Db
+      const user = await reservedUser(backend)
+      await enable(backend, user.jar.header())
+      const { token } = (await dbGet<{ token: string }>(
+        db,
+        `select "reminder_unsubscribe_token" as "token" from "user" where "id" = ?`,
+        [user.userId],
+      ))!
+      const deps = (mailer: ReminderDeps["mailer"]): ReminderDeps => ({
+        mailer,
+        events: null,
+        siteUrl: backend.baseURL,
+      })
+      const retryAt = Date.now() + RETRY_BACKOFF_MS
+      return { db, userId: user.userId, token, deps, retryAt }
+    }
+
+    it("re-enabling while the sweep sends it leaves that send in charge: one confirmation", async () => {
+      const { db, userId, token, deps, retryAt } = await owedConfirmation()
+      const held = heldMailer()
+      const sweep = sendDueReminders(db, deps(held.mailer), { now: new Date(retryAt) })
+      await held.started(1)
+
+      await unsubscribeReminders(db, token)
+      const later = fakeMailer()
+      expect(await enableReminders(db, deps(later.mailer), userId, null)).toEqual({
+        kind: "enabled",
+        confirmationSent: false,
+      })
+      held.calls[0].settle(true)
+      expect(await sweep).toEqual({ sent: 1, failed: 0 })
+
+      expect(
+        await sendDueReminders(db, deps(later.mailer), {
+          now: new Date(retryAt + RETRY_BACKOFF_MS),
+        }),
+      ).toEqual({ sent: 0, failed: 0 })
+      expect(later.sent).toHaveLength(0)
+    })
+
+    it("when that send is refused, the re-enabled confirmation stays owed and goes out once", async () => {
+      const { db, userId, token, deps, retryAt } = await owedConfirmation()
+      const held = heldMailer()
+      const sweep = sendDueReminders(db, deps(held.mailer), { now: new Date(retryAt) })
+      await held.started(1)
+      await unsubscribeReminders(db, token)
+      const later = fakeMailer()
+      await enableReminders(db, deps(later.mailer), userId, null)
+      held.calls[0].settle(false)
+      expect(await sweep).toEqual({ sent: 0, failed: 1 })
+
+      const next = new Date(retryAt + RETRY_BACKOFF_MS)
+      expect(await sendDueReminders(db, deps(later.mailer), { now: next })).toEqual({
+        sent: 1,
+        failed: 0,
+      })
+      expect(await sendDueReminders(db, deps(later.mailer), { now: next })).toEqual({
+        sent: 0,
+        failed: 0,
+      })
+      expect(later.sent.map((e) => e.subject)).toEqual(["Reminders on for @taga"])
+    })
+
+    it("a send its recipient opted out of mid-sweep stays owed, and re-enabling sends it", async () => {
+      const refusing = fakeMailer(() => false)
+      const backend = await createTestBackend("http://localhost:3000", {
+        campaign: { reminderMailer: refusing.mailer },
+      })
+      const db = backend.db as unknown as Db
+      const a = await reservedUser(backend, { handle: "taga", email: "a@example.com" })
+      const b = await reservedUser(backend, { handle: "tagb", email: "b@example.com" })
+      await enable(backend, a.jar.header())
+      await enable(backend, b.jar.header())
+      const { token } = (await dbGet<{ token: string }>(
+        db,
+        `select "reminder_unsubscribe_token" as "token" from "user" where "id" = ?`,
+        [b.userId],
+      ))!
+      const sent: string[] = []
+      const deps: ReminderDeps = {
+        mailer: {
+          async send(email) {
+            sent.push(email.to)
+            // B opts out after the sweep listed it, while A's confirmation is on the wire.
+            if (email.to === "a@example.com") await unsubscribeReminders(db, token)
+            return true
+          },
+        },
+        events: null,
+        siteUrl: backend.baseURL,
+      }
+      const now = new Date(Date.now() + RETRY_BACKOFF_MS)
+      expect(await sendDueReminders(db, deps, { now })).toEqual({ sent: 1, failed: 0 })
+      const owedToB = await dbGet<{ n: number }>(
+        db,
+        `select count(*) as "n" from "reminder_email" where "user_id" = ? and "sent_at" is null`,
+        [b.userId],
+      )
+      expect(Number(owedToB?.n)).toBe(1)
+
+      expect(await enableReminders(db, deps, b.userId, null)).toEqual({
+        kind: "enabled",
+        confirmationSent: true,
+      })
+      expect(sent).toEqual(["a@example.com", "b@example.com"])
+    })
+
+    /** Two attempts at one send: the first stalls past its lease, the second takes it over. */
+    async function takenOver() {
+      const owed = await owedConfirmation()
+      const stale = heldMailer()
+      const first = sendDueReminders(owed.db, owed.deps(stale.mailer), {
+        now: new Date(owed.retryAt),
+      })
+      await stale.started(1)
+      const successor = heldMailer()
+      const takeoverAt = new Date(owed.retryAt + DELIVERY_LEASE_MS)
+      const second = sendDueReminders(owed.db, owed.deps(successor.mailer), { now: takeoverAt })
+      await successor.started(1)
+      return { ...owed, stale, first, successor, second, takeoverAt }
+    }
+
+    it("an attempt that lost its lease records no receipt, so a refused successor is retried", async () => {
+      const { db, deps, stale, first, successor, second, takeoverAt } = await takenOver()
+      stale.calls[0].settle(true)
+      await first
+      const third = fakeMailer()
+      // The successor still holds a live lease.
+      expect(await sendDueReminders(db, deps(third.mailer), { now: takeoverAt })).toEqual({
+        sent: 0,
+        failed: 0,
+      })
+      successor.calls[0].settle(false)
+      expect(await second).toEqual({ sent: 0, failed: 1 })
+      const retry = new Date(takeoverAt.getTime() + RETRY_BACKOFF_MS)
+      expect(await sendDueReminders(db, deps(third.mailer), { now: retry })).toEqual({
+        sent: 1,
+        failed: 0,
+      })
+    })
+
+    it("an attempt that lost its lease cannot release it, so the successor's receipt holds", async () => {
+      const { db, deps, stale, first, successor, second, takeoverAt } = await takenOver()
+      stale.calls[0].settle(false)
+      await first
+      successor.calls[0].settle(true)
+      expect(await second).toEqual({ sent: 1, failed: 0 })
+      const third = fakeMailer()
+      const later = new Date(takeoverAt.getTime() + 2 * RETRY_BACKOFF_MS)
+      expect(await sendDueReminders(db, deps(third.mailer), { now: later })).toEqual({
+        sent: 0,
+        failed: 0,
+      })
+      expect(third.sent).toHaveLength(0)
+    })
   })
 
   it("the claim CTA names the tag and opens the sign-in page", () => {

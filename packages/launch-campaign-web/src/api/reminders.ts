@@ -4,14 +4,15 @@
  * sender, the telemetry capture, and the site URL are injected; the concrete ones are wired in
  * auth.ts (createServerContext) and reminder-sweep.ts.
  *
- * Every send is a row in the reminder_email ledger, unique per (user, type, reservation deadline).
- * A row is a lease while its send is in flight (claimed_at set, sent_at null) and a receipt once
- * the provider accepted the mail (sent_at set). A lease older than DELIVERY_LEASE_MS is presumed
- * interrupted — the function timed out mid-send — and is claimed again by the next sweep, so a
- * reminder is never lost. A refused send keeps a lease that runs out RETRY_BACKOFF_MS later, and
- * the sweep serves the sends tried longest ago first, so failures that keep failing cannot crowd
- * out the rest. The confirmation rides the same ledger: one that could not be sent at opt-in stays
- * pending and the sweep delivers it.
+ * Every send is a row in the reminder_email ledger, unique per (user, type, reservation deadline),
+ * owed until the provider accepts the mail. An attempt takes the row's lease (lease_id); only the
+ * lease holder records the receipt, the refusal or the drop, so a worker that lost its lease
+ * changes nothing. A lease older than DELIVERY_LEASE_MS, longer than the API function can run, is
+ * presumed interrupted and taken again, so delivery is at least once: a mail accepted just before
+ * the function died goes out again. A refused send waits RETRY_BACKOFF_MS,
+ * and the sweep serves the sends tried longest ago first, so failures that keep failing cannot
+ * crowd out the rest. The confirmation rides the same ledger: one not sent at opt-in (no sender,
+ * or a refusal) stays owed and the sweep delivers it.
  * A tag whose claim the wallet reported (user.tag_claimed_at) is never reminded.
  */
 
@@ -33,7 +34,7 @@ export const DELIVERY_LEASE_MS = 2 * 60_000
 export const RETRY_BACKOFF_MS = 15 * 60_000
 
 export interface ReminderDeps {
-  /** null = email unconfigured; reminders still enable, nothing is sent. */
+  /** null = email unconfigured: reminders still enable, and their confirmations stay owed. */
   mailer: EmailSender | null
   /** Server-side telemetry (reminder_email_sent); null = PostHog unconfigured. */
   events: EventCapture | null
@@ -226,54 +227,90 @@ interface DeliveryKey {
   expiryAt: string | Date
 }
 
-/** Takes the lease on one send: a new row, or a pending row whose lease has run out. False means
- * the send is done or another sweep holds it. */
-async function claimDelivery(db: Db, key: DeliveryKey, now: Date): Promise<boolean> {
+/** One attempt's hold on a delivery. */
+interface Lease extends DeliveryKey {
+  leaseId: string
+}
+
+const KEY_MATCH = `"user_id" = ? and "type" = ? and "expiry_at" = ?`
+const keyArgs = (key: DeliveryKey) => [key.userId, key.type, iso(key.expiryAt)]
+
+/** Takes the lease on one send: a new row, or an owed row nobody holds. Null means the send is
+ * done, backing off, or held by another attempt. */
+async function claimDelivery(db: Db, key: DeliveryKey, now: Date): Promise<Lease | null> {
+  const leaseId = randomUUID()
   const inserted = await dbRun(
     db,
-    `insert into "reminder_email" ("id", "user_id", "type", "expiry_at", "claimed_at", "sent_at")
-     values (?, ?, ?, ?, ?, null)
+    `insert into "reminder_email" ("id", "user_id", "type", "expiry_at", "claimed_at", "lease_id", "sent_at")
+     values (?, ?, ?, ?, ?, ?, null)
      on conflict ("user_id", "type", "expiry_at") do nothing`,
-    [randomUUID(), key.userId, key.type, iso(key.expiryAt), now.toISOString()],
+    [randomUUID(), ...keyArgs(key), now.toISOString(), leaseId],
   )
-  if (inserted > 0) return true
+  if (inserted > 0) return { ...key, leaseId }
   const staleBefore = new Date(now.getTime() - DELIVERY_LEASE_MS).toISOString()
   const reclaimed = await dbRun(
     db,
-    `update "reminder_email" set "claimed_at" = ?
-     where "user_id" = ? and "type" = ? and "expiry_at" = ? and "sent_at" is null and "claimed_at" <= ?`,
-    [now.toISOString(), key.userId, key.type, iso(key.expiryAt), staleBefore],
+    `update "reminder_email" set "claimed_at" = ?, "lease_id" = ?
+     where ${KEY_MATCH} and "sent_at" is null and ("claimed_at" is null or "claimed_at" <= ?)`,
+    [now.toISOString(), leaseId, ...keyArgs(key), staleBefore],
   )
-  return reclaimed > 0
+  return reclaimed > 0 ? { ...key, leaseId } : null
 }
 
-async function markDelivered(db: Db, key: DeliveryKey, now: Date): Promise<void> {
+/** Makes the confirmation for a new opt-in owed and untried, reopening an earlier opt-in's receipt.
+ * A send in flight is left to its attempt, whose mail confirms this opt-in as well. */
+async function oweConfirmation(db: Db, key: DeliveryKey, now: Date): Promise<void> {
+  const inserted = await dbRun(
+    db,
+    `insert into "reminder_email" ("id", "user_id", "type", "expiry_at", "claimed_at", "lease_id", "sent_at")
+     values (?, ?, ?, ?, null, null, null)
+     on conflict ("user_id", "type", "expiry_at") do nothing`,
+    [randomUUID(), ...keyArgs(key)],
+  )
+  if (inserted > 0) return
+  const staleBefore = new Date(now.getTime() - DELIVERY_LEASE_MS).toISOString()
   await dbRun(
     db,
-    `update "reminder_email" set "sent_at" = ? where "user_id" = ? and "type" = ? and "expiry_at" = ?`,
-    [now.toISOString(), key.userId, key.type, iso(key.expiryAt)],
+    `update "reminder_email" set "claimed_at" = null, "lease_id" = null, "sent_at" = null
+     where ${KEY_MATCH}
+       and ("sent_at" is not null or "lease_id" is null or "claimed_at" <= ?)`,
+    [...keyArgs(key), staleBefore],
   )
 }
 
-/** A send the provider refused: keep the row so the sweep retries, under a lease that runs out
- * RETRY_BACKOFF_MS from now. */
-async function releaseDelivery(db: Db, key: DeliveryKey, now: Date): Promise<void> {
+async function markDelivered(db: Db, lease: Lease, now: Date): Promise<void> {
+  await dbRun(
+    db,
+    `update "reminder_email" set "sent_at" = ?, "lease_id" = null where ${KEY_MATCH} and "lease_id" = ?`,
+    [now.toISOString(), ...keyArgs(lease), lease.leaseId],
+  )
+}
+
+/** A send the provider refused: owed again once RETRY_BACKOFF_MS has passed. */
+async function releaseDelivery(db: Db, lease: Lease, now: Date): Promise<void> {
   const retryAt = now.getTime() + RETRY_BACKOFF_MS
   await dbRun(
     db,
-    `update "reminder_email" set "claimed_at" = ?
-     where "user_id" = ? and "type" = ? and "expiry_at" = ? and "sent_at" is null`,
-    [new Date(retryAt - DELIVERY_LEASE_MS).toISOString(), key.userId, key.type, iso(key.expiryAt)],
+    `update "reminder_email" set "claimed_at" = ?, "lease_id" = null where ${KEY_MATCH} and "lease_id" = ?`,
+    [new Date(retryAt - DELIVERY_LEASE_MS).toISOString(), ...keyArgs(lease), lease.leaseId],
   )
 }
 
-/** A send that is no longer owed (the user opted out or claimed meanwhile): nothing to retry. */
-async function dropDelivery(db: Db, key: DeliveryKey): Promise<void> {
+/** A send its recipient opted out of: kept owed, so re-enabling (or the sweep after it) sends it. */
+async function parkDelivery(db: Db, lease: Lease): Promise<void> {
   await dbRun(
     db,
-    `delete from "reminder_email" where "user_id" = ? and "type" = ? and "expiry_at" = ? and "sent_at" is null`,
-    [key.userId, key.type, iso(key.expiryAt)],
+    `update "reminder_email" set "lease_id" = null where ${KEY_MATCH} and "lease_id" = ?`,
+    [...keyArgs(lease), lease.leaseId],
   )
+}
+
+/** A send no longer owed at all (claimed, lapsed, or for a replaced deadline). */
+async function dropDelivery(db: Db, lease: Lease): Promise<void> {
+  await dbRun(db, `delete from "reminder_email" where ${KEY_MATCH} and "lease_id" = ?`, [
+    ...keyArgs(lease),
+    lease.leaseId,
+  ])
 }
 
 /** Awaited so a Lambda invocation does not resolve with the capture still in flight; a failed
@@ -306,18 +343,20 @@ function inExpiryWindow(endsAt: string | Date, now: Date): boolean {
   return ends > now.getTime() && ends - EXPIRY_REMINDER_LEAD_MS <= now.getTime()
 }
 
-/** Re-reads the recipient under the lease: a user who opted out, claimed, or re-reserved since the
- * sweep listed them, or whose reservation has lapsed, gets nothing. */
-async function loadDeliveryJob(db: Db, key: DeliveryKey, now: Date): Promise<DeliveryJob | null> {
+/** Re-reads the recipient under the lease. Null: the send is owed no more (claimed, lapsed, or
+ * re-reserved since it was listed); "opted-out": owed again only if the user opts back in. */
+async function loadDeliveryJob(
+  db: Db,
+  key: DeliveryKey,
+  now: Date,
+): Promise<DeliveryJob | "opted-out" | null> {
   const user = await dbGet<ReminderUserRow>(db, `${SELECT_REMINDER_USER} where "id" = ?`, [
     key.userId,
   ])
-  if (!user?.optedInAt || user.unsubscribedAt || !user.email || !user.handle || !user.endsAt) {
-    return null
-  }
-  if (!user.token || iso(user.endsAt) !== iso(key.expiryAt)) return null
+  if (!user?.handle || !user.endsAt || iso(user.endsAt) !== iso(key.expiryAt)) return null
   if (key.type === "expiry_24h" && (user.claimedAt || !inExpiryWindow(user.endsAt, now))) return null
   if (key.type === "confirmation" && new Date(user.endsAt).getTime() <= now.getTime()) return null
+  if (!user.optedInAt || user.unsubscribedAt || !user.email || !user.token) return "opted-out"
   return {
     ...key,
     tag: user.handle,
@@ -327,14 +366,28 @@ async function loadDeliveryJob(db: Db, key: DeliveryKey, now: Date): Promise<Del
   }
 }
 
-/** One leased send end to end: mail, receipt or release, telemetry. */
-async function deliver(
+type Attempt = "sent" | "refused" | "skipped"
+
+/** One send end to end: lease, re-check, mail, then receipt or release, telemetry. "skipped": held
+ * elsewhere, backing off, or no longer owed. */
+async function attemptDelivery(
   db: Db,
   deps: ReminderDeps,
   mailer: EmailSender,
-  job: DeliveryJob,
+  key: DeliveryKey,
   now: Date,
-): Promise<boolean> {
+): Promise<Attempt> {
+  const lease = await claimDelivery(db, key, now)
+  if (!lease) return "skipped"
+  const job = await loadDeliveryJob(db, key, now)
+  if (job === "opted-out") {
+    await parkDelivery(db, lease)
+    return "skipped"
+  }
+  if (!job) {
+    await dropDelivery(db, lease)
+    return "skipped"
+  }
   const email = renderReminderEmail({
     type: job.type,
     tag: job.tag,
@@ -343,14 +396,13 @@ async function deliver(
     siteUrl: deps.siteUrl,
     unsubscribeToken: job.token,
   })
-  const sent = await mailer.send({ to: job.email, ...email })
-  if (!sent) {
-    await releaseDelivery(db, job, now)
-    return false
+  if (!(await mailer.send({ to: job.email, ...email }))) {
+    await releaseDelivery(db, lease, now)
+    return "refused"
   }
-  await markDelivered(db, job, now)
+  await markDelivered(db, lease, now)
   await captureSent(deps, job.type, job.tag, job.expiryAt)
-  return true
+  return "sent"
 }
 
 // ---------------------------------------------------------------------------
@@ -365,11 +417,11 @@ export type EnableRemindersResult =
 
 /**
  * Turns reminder emails on for the signed-in user and sends the confirmation. The off-to-on
- * transition is one conditional update, so of two concurrent requests exactly one wins it and
- * sends; the loser, like any repeat while on, only refreshes the stored timezone. The unsubscribe
- * token is minted once and kept across re-enables, so every email ever sent keeps a working link.
- * The opt-in stands even when the confirmation send fails: the send stays pending in the ledger
- * and the sweep delivers it once the provider recovers.
+ * transition is one conditional update, so of two concurrent requests exactly one wins it and owes
+ * the confirmation; the loser, like any repeat while on, only refreshes the stored timezone. The
+ * unsubscribe token is minted once and kept across re-enables, so every email ever sent keeps a
+ * working link. The opt-in stands whatever happens to the confirmation: one that is not sent here
+ * (no sender, a refusal, or an earlier opt-in's send still in flight) stays owed to the sweep.
  */
 export async function enableReminders(
   db: Db,
@@ -398,24 +450,14 @@ export async function enableReminders(
     return { kind: "already-on" }
   }
 
-  // This request owns the transition: a fresh confirmation is owed for it, whatever an earlier
-  // opt-in sent.
-  await dbRun(db, `delete from "reminder_email" where "user_id" = ? and "type" = 'confirmation'`, [
-    userId,
-  ])
-  if (!deps.mailer) {
-    console.warn("[reminders] no email sender configured; confirmation not sent")
-    return { kind: "enabled", confirmationSent: false }
-  }
   const key: DeliveryKey = { userId, type: "confirmation", expiryAt: user.endsAt }
-  if (!(await claimDelivery(db, key, now))) return { kind: "enabled", confirmationSent: false }
-  const job = await loadDeliveryJob(db, key, now)
-  if (!job) {
-    await dropDelivery(db, key)
+  await oweConfirmation(db, key, now)
+  if (!deps.mailer) {
+    console.warn("[reminders] no email sender configured; the confirmation waits for the sweep")
     return { kind: "enabled", confirmationSent: false }
   }
-  const confirmationSent = await deliver(db, deps, deps.mailer, job, now)
-  return { kind: "enabled", confirmationSent }
+  const attempt = await attemptDelivery(db, deps, deps.mailer, key, now)
+  return { kind: "enabled", confirmationSent: attempt === "sent" }
 }
 
 /**
@@ -434,13 +476,16 @@ export async function unsubscribeReminders(db: Db, token: string): Promise<boole
   return changes > 0
 }
 
-/** Records the wallet-reported claim; add-only, so the reminder stop signal is never un-set. */
-export async function recordTagClaimed(db: Db, userId: string): Promise<void> {
-  await dbRun(
+/** Records the wallet-reported claim of `handle`, only while it is the user's reserved handle (a
+ * new reservation clears the stamp, `recordReservation`). False when it is not. */
+export async function recordTagClaimed(db: Db, userId: string, handle: string): Promise<boolean> {
+  const matched = await dbRun(
     db,
-    `update "user" set "tag_claimed_at" = ? where "id" = ? and "tag_claimed_at" is null`,
-    [new Date().toISOString(), userId],
+    `update "user" set "tag_claimed_at" = coalesce("tag_claimed_at", ?)
+     where "id" = ? and lower("handle") = ?`,
+    [new Date().toISOString(), userId, handle.toLowerCase()],
   )
+  return matched > 0
 }
 
 // ---------------------------------------------------------------------------
@@ -454,7 +499,7 @@ interface DueRow {
   claimedAt: string | Date | null
 }
 
-/** Sends the sweep owes: confirmations that failed at opt-in and the expiry reminders whose window
+/** Sends the sweep owes: confirmations not sent at opt-in and the expiry reminders whose window
  * has opened. A send never tried comes first, then the one tried longest ago, so sends that keep
  * failing take their turn behind the rest; ties go to the nearest deadline. A send holding a live
  * lease is somebody else's. */
@@ -464,7 +509,8 @@ async function dueDeliveries(db: Db, now: Date): Promise<DeliveryKey[]> {
     db,
     `select r."user_id" as "userId", r."expiry_at" as "expiryAt", r."claimed_at" as "claimedAt"
      from "reminder_email" r join "user" u on u."id" = r."user_id"
-     where r."type" = 'confirmation' and r."sent_at" is null and r."claimed_at" <= ?
+     where r."type" = 'confirmation' and r."sent_at" is null
+       and (r."claimed_at" is null or r."claimed_at" <= ?)
        and u."reminder_opted_in_at" is not null and u."reminder_unsubscribed_at" is null
        and u."email" is not null`,
     [staleBefore],
@@ -535,14 +581,9 @@ export async function sendDueReminders(
   const startedAt = Date.now()
   for (const key of await dueDeliveries(db, now)) {
     if (summary.sent + summary.failed >= maxSends || Date.now() - startedAt >= budgetMs) break
-    if (!(await claimDelivery(db, key, now))) continue
-    const job = await loadDeliveryJob(db, key, now)
-    if (!job) {
-      await dropDelivery(db, key)
-      continue
-    }
-    if (await deliver(db, deps, deps.mailer, job, now)) summary.sent += 1
-    else summary.failed += 1
+    const attempt = await attemptDelivery(db, deps, deps.mailer, key, now)
+    if (attempt === "sent") summary.sent += 1
+    else if (attempt === "refused") summary.failed += 1
   }
   return summary
 }
