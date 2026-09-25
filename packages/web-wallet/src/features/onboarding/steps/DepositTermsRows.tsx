@@ -4,6 +4,11 @@ import type { Network, RegistrationKind } from "@obsidion/core/types"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
 import { depositTokensFor } from "../../deposit/loadDepositFacts"
 import { usdBalance } from "../../../ui/format"
+import {
+  DEPOSIT_LIMIT_BASIS,
+  formatPublicLimit,
+  nominalValuationNote,
+} from "../../limits/publicLimit"
 
 /** Amount in the token's display units, trimmed. */
 export function formatTokenAmount(amount: bigint, decimals: number, symbol: string): string {
@@ -69,6 +74,8 @@ export interface DepositTerms {
   /** No schedule is being read for this registration: the rows it prices are left out rather than
    *  held open for a figure that is not coming. The total and the waiver stand on their own. */
   scheduleUnavailable?: boolean
+  /** What the deposit may be sent in, e.g. "DAI, USDC or USDT"; names the valuation the limit uses. */
+  fundingAssets?: string
 }
 
 /** Every figure carries its own test id, so a check reads the figure, not the sentence around it. */
@@ -94,6 +101,7 @@ export function DepositTermsRows({
   networkLabel?: string
 }) {
   const { total, fee, sweepFee, tokenDecimals, kind, fpcCut, scheduleUnavailable } = terms
+  const { tokenSymbol, fundingAssets } = terms
   const amount = (v: bigint) => formatDepositAmount(v, tokenDecimals)
   const spent = fee === undefined || fpcCut === undefined ? undefined : fee + fpcCut
   const opening =
@@ -148,6 +156,12 @@ export function DepositTermsRows({
         />
       )}
       {networkLabel && <TermsRow id="network" label="Network" value={networkLabel} />}
+      <TermsRow
+        id="maximum"
+        label="Maximum per deposit"
+        value={`${formatPublicLimit()} ${DEPOSIT_LIMIT_BASIS}`}
+      />
+      <p className="ww-limits__note">{nominalValuationNote(fundingAssets ?? tokenSymbol)}</p>
     </div>
   )
 }

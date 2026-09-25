@@ -46,7 +46,8 @@ export function flowFixturePlugin(walletDir) {
       if (source === "@obsidion/front-core" && contextConsumers.has(owner)) {
         return path.join(fixtures, owner.endsWith("/features/requests/NewRequestLinkScreen.tsx") ? "request-readiness.ts" : "contexts.ts")
       }
-      if (source === "@obsidion/sdk" && owner.endsWith("/features/requests/RequestLandingScreen.tsx")) {
+      // The request landing reads its rollup through the node App builds.
+      if (source === "@obsidion/sdk" && owner === path.join(walletDir, "src/App.tsx")) {
         return path.join(fixtures, "request-node.ts")
       }
       const resolved = await this.resolve(source, importer, { skipSelf: true })

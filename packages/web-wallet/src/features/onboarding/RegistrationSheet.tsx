@@ -6,7 +6,7 @@ import { Icon } from "@obsidion/web-ds"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
 import type { PaylinkSignupQuote } from "../paylink/paylinkSignupQuote"
 import { OnboardingCard } from "./OnboardingCard"
-import { DepositAddressRow, DepositPayBlock } from "./steps/DepositAddress"
+import { DepositAddressRow, DepositPayBlock, registrationOverLimit } from "./steps/DepositAddress"
 import {
   DepositTermsRows,
   formatDepositAmount,
@@ -146,6 +146,14 @@ function RegistrationSheetPayment({
   const seen = received !== undefined && received > 0n ? received : undefined
   const remaining =
     seen !== undefined && total !== undefined && total > seen ? total - seen : undefined
+  const overLimit = registrationOverLimit({
+    token,
+    chainId,
+    decimals: tokenDecimals,
+    askAtomic: total,
+    scheduleFeeAtomic: terms.fee,
+    fpcCutAtomic: fpcCut,
+  })
 
   // Covered: the machine has what it needs, so the sheet stops asking and reports. A deposit at the
   // whole ask covers any floor the ask was priced to, so it reports while the floor is still unread;
@@ -218,9 +226,11 @@ function RegistrationSheetPayment({
       </p>
 
       <div className="ww-reg-sheet__details">
-        {address && <DepositAddressRow address={address} kind={kind} note={checkNote} />}
+        {address && (
+          <DepositAddressRow address={address} kind={kind} note={checkNote} overLimit={overLimit} />
+        )}
         <div className="ww-reg-sheet__amounts">
-          <DepositTermsRows {...terms} networkLabel={chainLabel} />
+          <DepositTermsRows {...terms} fundingAssets={fundingAssets} networkLabel={chainLabel} />
         </div>
         {/* The pay block encodes a figure to send: it waits for one rather than naming a guess. */}
         {address && token && chainId !== undefined && total !== undefined ? (
@@ -229,6 +239,7 @@ function RegistrationSheetPayment({
             token={token}
             chainId={chainId}
             total={remaining ?? total}
+            overLimit={overLimit}
             note={warning}
           />
         ) : (

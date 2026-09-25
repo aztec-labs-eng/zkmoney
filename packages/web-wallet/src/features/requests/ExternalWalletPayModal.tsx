@@ -10,7 +10,7 @@ import { Modal } from "../../ui/Modal"
  */
 import { useState } from "react"
 import { formatUnits } from "viem"
-import type { RequestInlinePacket } from "@obsidion/front-core"
+import { depositTokenValuation, type RequestInlinePacket } from "@obsidion/front-core"
 import { GradientText, Icon, TopNavIconButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { shortAddr, usdBalance, usdFigure } from "../../ui/format"
@@ -18,9 +18,19 @@ import { useCopy } from "../../ui/hooks"
 import { DepositQrSheet } from "../deposit/DepositQrSheet"
 import { depositTokensFor } from "../deposit/loadDepositFacts"
 import { OneTimeAddressPoints, oneTimeAddressPoints } from "../deposit/OneTimeAddressWarning"
+import { AddressLimits } from "../deposit/AddressLimits"
+import { fixedAmountLimits, maximumSendAtomic, type AddressRoute } from "../deposit/addressLimits"
+import { formatPublicLimit } from "../limits/publicLimit"
 import type { AccountlessResolveResult } from "./accountlessRequest"
 import { requestAmountDisplay } from "./requestLink"
 import ethIcon from "../../assets/deposit/ethereum.webp"
+
+/** Why a fixed request cannot be paid. It never suggests a second transfer to the same address. */
+const OVER_LIMIT_COPY = {
+  public: `This request is over the ${formatPublicLimit()} maximum per deposit, which counts the amount sent, including fees. It can't be paid in one transfer. Ask the requester for a new request with a smaller amount.`,
+  protocol:
+    "This request is over the network's maximum per deposit. It can't be paid in one transfer. Ask the requester for a new request with a smaller amount.",
+}
 
 export function ExternalWalletPayModal({
   packet,
@@ -43,6 +53,29 @@ export function ExternalWalletPayModal({
   const total = packet.amountAtomic > 0n ? formatUnits(result.grossAtomic, decimals) : undefined
   // The link pins the payee's address, so the "changes every time" point is a deposit-screen fact.
   const points = oneTimeAddressPoints(token.symbol).filter((p) => p.id !== "rotates")
+  const route: AddressRoute =
+    packet.amountAtomic > 0n
+      ? {
+          kind: "fixed-request",
+          decimals,
+          requestedAtomic: packet.amountAtomic,
+          feeAtomic: result.feeAtomic,
+        }
+      : { kind: "open-request", decimals, feeAtomic: result.feeAtomic }
+  const valuation = depositTokenValuation({
+    chainId: config.l1ChainId,
+    portalToken: result.token,
+    token: result.token,
+  })
+  // The address stays on screen, but nothing offers to pay an amount the limits refuse.
+  const over = fixedAmountLimits(route, valuation)?.over
+  const limits = (
+    <AddressLimits
+      symbol={token.symbol}
+      decimals={decimals}
+      maxSendAtomic={maximumSendAtomic(route, valuation)}
+    />
+  )
 
   return (
     <>
@@ -99,6 +132,7 @@ export function ExternalWalletPayModal({
               <button
                 type="button"
                 className="zkm-btn-reset ww-deposit__addr"
+                disabled={!!over}
                 onClick={() => void copy(result.sipaAddress)}
                 title={result.sipaAddress}
               >
@@ -106,37 +140,47 @@ export function ExternalWalletPayModal({
                 <Icon name={copied ? "check" : "copy"} size={16} />
               </button>
             </div>
+            {limits}
           </div>
 
           <div className="ww-deposit__actions">
             <button
               type="button"
-              className="zkm-btn-reset zkm-pressable ww-deposit__btn"
+              className={`zkm-btn-reset ww-deposit__btn${over ? "" : " zkm-pressable"}`}
+              disabled={!!over}
               onClick={() => setQr(true)}
             >
               Show <Icon name="qr-code" size={24} />
             </button>
             <button
               type="button"
-              className="zkm-btn-reset zkm-pressable ww-deposit__btn"
+              className={`zkm-btn-reset ww-deposit__btn${over ? "" : " zkm-pressable"}`}
+              disabled={!!over}
               onClick={() => void copy(result.sipaAddress)}
             >
               {copied ? "Copied" : "Copy"}
             </button>
           </div>
 
-          <p className="ww-deposit__note">
-            {total ? (
-              <>
-                Send {usdFigure(total)} — the requested amount plus the deposit fee.
-                {result.feeAtomic >= packet.amountAtomic && " The fee exceeds what was requested."}
-              </>
-            ) : (
-              `Send more than ${usdFigure(
-                fee,
-              )} — that much is kept as the deposit fee, and anything at or below it is lost.`
-            )}
-          </p>
+          {over ? (
+            <p className="ww-limits__notice" role="alert" data-testid="request-over-limit">
+              {OVER_LIMIT_COPY[over]}
+            </p>
+          ) : (
+            <p className="ww-deposit__note">
+              {total ? (
+                <>
+                  Send {usdFigure(total)} — the requested amount plus the deposit fee.
+                  {result.feeAtomic >= packet.amountAtomic &&
+                    " The fee exceeds what was requested."}
+                </>
+              ) : (
+                `Send more than ${usdFigure(
+                  fee,
+                )} — that much is kept as the deposit fee, and anything at or below it is lost.`
+              )}
+            </p>
+          )}
         </div>
 
         {/* No connect-your-wallet card: connecting could not submit the payment (that needs the deposit
@@ -152,6 +196,7 @@ export function ExternalWalletPayModal({
           address={result.sipaAddress}
           paymentUri={result.paymentUri}
           copied={copied}
+          limits={limits}
           onCopy={() => void copy(result.sipaAddress)}
           onClose={() => setQr(false)}
         />

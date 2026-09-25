@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore, type ReactNode } from "react"
 import { erc20Abi, type Address, type Hex } from "viem"
 import type { RegistrationKind } from "@obsidion/core/types"
+import { depositTokenValuation } from "@obsidion/front-core"
 import { Icon } from "@obsidion/web-ds"
 import { getConfig } from "../../../config/env"
 import { l1PublicClient } from "../../../config/oxideTuple"
@@ -9,12 +10,44 @@ import { shortAddr } from "../../../ui/format"
 import { useCopy } from "../../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import { getL1Clients, isWalletRejection, useL1Wallet } from "../../deposit/l1Wallet"
+import { fixedAmountLimits } from "../../deposit/addressLimits"
+import { formatPublicLimit } from "../../limits/publicLimit"
 import { reportRegistrationDepositShown } from "../registrationFunnel"
 import connectIcon from "../../../assets/deposit/eth-fill.svg"
 
 /** `0x4a88F2...3d6A9f`. The full address rides the copy button's label and title. */
 function shorten(address: Address): string {
   return `${address.slice(0, 8)}...${address.slice(-6)}`
+}
+
+type OverLimit = "public" | "protocol"
+
+const OVER_LIMIT_COPY: Record<OverLimit, string> = {
+  public: `This deposit is over the ${formatPublicLimit()} maximum per deposit, which counts the amount sent, including fees, so it can't be paid here.`,
+  protocol: "This deposit is over the network's maximum per deposit, so it can't be paid here.",
+}
+
+/**
+ * Which per-deposit limit a registration ask is over, if any. The token is the portal token the
+ * ask is quoted in. Figures not read yet leave their check open rather than failing it.
+ */
+export function registrationOverLimit(input: {
+  token?: Address
+  chainId?: number
+  decimals: number
+  askAtomic?: bigint
+  scheduleFeeAtomic?: bigint
+  fpcCutAtomic?: bigint
+}): OverLimit | undefined {
+  const { token, chainId, decimals, askAtomic, scheduleFeeAtomic, fpcCutAtomic } = input
+  const valuation =
+    token && chainId !== undefined
+      ? depositTokenValuation({ chainId, portalToken: token, token })
+      : undefined
+  return fixedAmountLimits(
+    { kind: "registration", decimals, askAtomic, scheduleFeeAtomic, fpcCutAtomic },
+    valuation,
+  )?.over
 }
 
 /**
@@ -25,12 +58,15 @@ export function DepositAddressRow({
   address,
   kind,
   note,
+  overLimit,
 }: {
   address: Address
   /** The schedule the deposit this row asks for was quoted on; rides the funnel event. */
   kind?: RegistrationKind
   /** Small line under the row, right-aligned: when it was last checked, and the retry. */
   note?: ReactNode
+  /** The ask is over a per-deposit limit: the address stays visible but is not offered to copy. */
+  overLimit?: OverLimit
 }) {
   const { copied, copy } = useCopy()
   useEffect(() => {
@@ -44,6 +80,7 @@ export function DepositAddressRow({
           className="zkm-btn-reset zkm-pressable ww-send-to__copy"
           aria-label={`Copy deposit address ${address}`}
           title={address}
+          disabled={!!overLimit}
           onClick={() => copy(address)}
         >
           <span className="ww-send-to__label">Send to</span>
@@ -58,6 +95,11 @@ export function DepositAddressRow({
         </button>
       </div>
       {note != null && <div className="ww-send-to__note">{note}</div>}
+      {overLimit && (
+        <p className="ww-limits__notice" role="alert" data-testid="registration-over-limit">
+          {OVER_LIMIT_COPY[overLimit]}
+        </p>
+      )}
     </>
   )
 }
@@ -68,6 +110,8 @@ interface PayTarget {
   chainId: number
   /** Base units; zero means the sender picks the amount. */
   total: bigint
+  /** The ask is over a per-deposit limit, so no new payment starts. */
+  overLimit?: OverLimit
 }
 
 /** The network warning, then the deposit screen's connect row. */
@@ -107,7 +151,7 @@ function setPayment(key: string, payment?: Payment) {
  * The deposit screen's connect row: RainbowKit to connect, then one click transfers `total` from
  * the screened account. The sheet's own check spots the deposit landing.
  */
-function ConnectedWalletPay({ address, token, chainId, total }: PayTarget) {
+function ConnectedWalletPay({ address, token, chainId, total, overLimit }: PayTarget) {
   const l1 = useL1Wallet({ expectedChainId: chainId })
   const { verdict, cleared, rescreen } = useScreenedAddress(l1.account, "deposit")
   const key = `${chainId}:${token.toLowerCase()}:${address.toLowerCase()}`
@@ -117,7 +161,7 @@ function ConnectedWalletPay({ address, token, chainId, total }: PayTarget) {
   const pay = async () => {
     const current = payments.get(key)
     if (current && current.state !== "check") return
-    if (!current && (!l1.account || !cleared || total <= 0n)) return
+    if (!current && (overLimit || !l1.account || !cleared || total <= 0n)) return
     let hash = current?.hash
     let failed = false
     setPayment(key, { state: hash ? "confirming" : "sending", hash })
@@ -174,8 +218,10 @@ function ConnectedWalletPay({ address, token, chainId, total }: PayTarget) {
     : total === 0n
     ? "Send any amount to the address above"
     : shortAddr(l1.account)
+  // A payment already sent can still be rechecked; only a new one is held.
   const disabled =
-    state !== "check" && (state !== "idle" || (!!l1.account && (!cleared || total === 0n)))
+    state !== "check" &&
+    (state !== "idle" || !!overLimit || (!!l1.account && (!cleared || total === 0n)))
   return (
     <>
       <div className="ww-deposit__or">

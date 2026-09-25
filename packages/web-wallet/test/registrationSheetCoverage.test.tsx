@@ -19,10 +19,21 @@ vi.mock("@obsidion/web-ds", () => ({
 vi.mock("../src/features/onboarding/OnboardingCard", () => ({
   OnboardingCard: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }))
-vi.mock("../src/features/onboarding/steps/DepositAddress", () => ({
-  DepositAddressRow: () => null,
-  DepositPayBlock: ({ total, note }: { total: bigint; note?: React.ReactNode }) => (
-    <div data-testid="pay-block" data-total={String(total)}>
+vi.mock("../src/features/onboarding/steps/DepositAddress", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/onboarding/steps/DepositAddress")>()),
+  DepositAddressRow: ({ overLimit }: { overLimit?: string }) => (
+    <div data-testid="address-row" data-over-limit={overLimit ?? ""} />
+  ),
+  DepositPayBlock: ({
+    total,
+    note,
+    overLimit,
+  }: {
+    total: bigint
+    note?: React.ReactNode
+    overLimit?: string
+  }) => (
+    <div data-testid="pay-block" data-total={String(total)} data-over-limit={overLimit ?? ""}>
       {note}
     </div>
   ),
@@ -255,5 +266,35 @@ describe("the sheet asks the quoted deposit and settles on the floor", () => {
     await render({ tokenSymbol: "USDC" })
     expect(notes()).toBe(2)
     expect(container.textContent).toContain("USDC")
+  })
+})
+
+describe("the sheet's per-deposit limit", () => {
+  const overLimit = (id: string) =>
+    container.querySelector(`[data-testid="${id}"]`)?.getAttribute("data-over-limit")
+
+  it("states the maximum and the valuation it is checked with", async () => {
+    await render({})
+    expect(termsValue("maximum")).toBe("$2,500 sent, including fees")
+    expect(container.textContent).toContain("The limit counts 1 DAI, USDC or USDT as $1.")
+  })
+
+  it("states the maximum before the address exists", async () => {
+    await render({ address: undefined, token: undefined, chainId: undefined })
+    expect(termsValue("maximum")).toBe("$2,500 sent, including fees")
+  })
+
+  it("offers an ask of exactly $2,500", async () => {
+    await render({ total: dai(2500) })
+    expect(overLimit("address-row")).toBe("")
+    expect(overLimit("pay-block")).toBe("")
+  })
+
+  it("holds copy and payment for an ask over $2,500, the whole ask counted", async () => {
+    // Part has arrived, so the pay block asks only the rest; the limit still counts the whole ask.
+    await render({ total: dai(2500) + 1n, floor: dai(2500), received: dai(1000) })
+    expect(overLimit("address-row")).toBe("public")
+    expect(overLimit("pay-block")).toBe("public")
+    expect(payBlock()?.getAttribute("data-total")).toBe(String(dai(1500) + 1n))
   })
 })

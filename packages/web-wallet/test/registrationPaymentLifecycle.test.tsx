@@ -35,7 +35,7 @@ vi.mock("../src/config/env", () => ({ getConfig: () => ({ l1ChainId: 11155111 })
 vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ waitForTransactionReceipt: h.receipt }),
 }))
-import { DepositPayBlock } from "../src/features/onboarding/steps/DepositAddress"
+import { DepositAddressRow, DepositPayBlock } from "../src/features/onboarding/steps/DepositAddress"
 let root: Root
 let el: HTMLDivElement
 let sequence = 0
@@ -160,4 +160,28 @@ it("blocks payment until the sending account is cleared", async () => {
   act(() => root.render(<DepositPayBlock {...target} />))
   await pay()
   expect(h.writeContract).not.toHaveBeenCalled()
+})
+it("starts no payment for an ask over a per-deposit limit", async () => {
+  act(() => root.render(<DepositPayBlock {...target} overLimit="public" />))
+  expect(button().disabled).toBe(true)
+  await pay()
+  expect(h.writeContract).not.toHaveBeenCalled()
+})
+it("still rechecks a payment already sent once the ask reads as over a limit", async () => {
+  h.receipt.mockRejectedValueOnce(new Error("RPC timeout"))
+  await pay()
+  act(() => root.render(<DepositPayBlock {...target} overLimit="public" />))
+  expect(el.textContent).toContain("Check payment status")
+  expect(button().disabled).toBe(false)
+  await pay()
+  expect(h.writeContract).toHaveBeenCalledTimes(1)
+  expect(el.textContent).toContain("Payment sent")
+})
+it("keeps an over-limit address on screen but does not offer it to copy", () => {
+  act(() => root.render(<DepositAddressRow address={target.address} overLimit="public" />))
+  const copy = el.querySelector<HTMLButtonElement>(".ww-send-to__copy")!
+  expect(copy.disabled).toBe(true)
+  expect(copy.textContent).toContain(target.address.slice(0, 8))
+  const notice = el.querySelector("[data-testid='registration-over-limit']")?.textContent
+  expect(notice).toContain("over the $2,500 maximum per deposit")
 })

@@ -26,6 +26,8 @@ import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "./eip
 
 export interface AccountlessResolveResult {
   sipaAddress: string
+  /** The manifest token the URI asks for. */
+  token: Address
   feeAtomic: bigint
   /** amountAtomic + fee for a fixed-amount request; 0n for an any-amount link. */
   grossAtomic: bigint
@@ -79,6 +81,7 @@ export async function resolveAccountlessRequest(
 
   return {
     sipaAddress,
+    token,
     feeAtomic,
     grossAtomic,
     paymentUri,

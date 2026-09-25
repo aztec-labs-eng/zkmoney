@@ -3536,6 +3536,11 @@
 .ww-pending-reason p {
   margin: 0;
 }
+/* In a centered sheet the limits keep the deposit screen's left-aligned rows and never shrink. */
+.ww-deposit-warning .ww-address-limits {
+  flex: none;
+  text-align: left;
+}
 .ww-fund__amount {
   height: 56px;
   gap: 12px;

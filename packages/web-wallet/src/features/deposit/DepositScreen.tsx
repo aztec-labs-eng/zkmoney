@@ -11,7 +11,7 @@ import {
   useContractServiceContext,
 } from "@obsidion/front-core"
 import type { Address } from "viem"
-import { l1ChainIdForNetwork, Network } from "@obsidion/core/constants"
+import { l1ChainIdForNetwork, Network, quotedDepositFee } from "@obsidion/core/constants"
 import { GradientText, Icon, Spinner } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { runUserFlow, useUserFlowActive } from "../provingGate"
@@ -36,6 +36,8 @@ import {
   type DepositTokenOption,
 } from "./loadDepositFacts"
 import { sentDepositRecord } from "./sentDepositRecord"
+import { AddressLimits } from "./AddressLimits"
+import { maximumSendAtomic } from "./addressLimits"
 import { useL1Wallet } from "./l1Wallet"
 import { readL1TokenBalance } from "./l1DepositTokenBalance"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
@@ -357,6 +359,25 @@ export function DepositScreen() {
 
   const ready = !!deposit && !generating && fee != null
   const qrToken = token.address ?? manifestToken
+  // Tokens other than the manifest token are swapped into it before the portal credits them.
+  const swap = !!token.address
+  const limits = (
+    <AddressLimits
+      symbol={token.symbol}
+      decimals={token.decimals}
+      checking={quoteLoading}
+      maxSendAtomic={maximumSendAtomic(
+        {
+          kind: "deposit",
+          decimals: token.decimals,
+          swap,
+          feeAtomic: facts && quotedDepositFee(facts.sweepFeeAtomic, facts.fpcFundingCutAtomic),
+        },
+        manifestToken && depositValuation(token, manifestToken, l1ChainId),
+      )}
+      swapInto={swap ? tokens[0].symbol : undefined}
+    />
+  )
 
   // A third-party send leaves no local trace, and the sync loop's own funding read drops to a
   // five-minute lane once the address is ten minutes old — too slow for a screen someone is
@@ -596,6 +617,7 @@ export function DepositScreen() {
                   </button>
                 )}
               </div>
+              {limits}
             </div>
 
             <div className="ww-deposit__actions">
@@ -774,6 +796,7 @@ export function DepositScreen() {
             to: deposit.address,
           })}
           copied={copied}
+          limits={limits}
           onCopy={() => void copy(deposit.address)}
           onClose={() => setShowQr(false)}
         />

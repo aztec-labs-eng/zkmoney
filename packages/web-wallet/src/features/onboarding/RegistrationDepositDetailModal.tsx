@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type MutableRefObject } from "react"
 import { Link } from "react-router-dom"
 import { useDepositAdmission } from "../identity/admission"
 import type { Address } from "viem"
+import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { RegistrationKind } from "@obsidion/core/types"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
@@ -40,7 +41,7 @@ import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { canManualRegistrationSweep, manualRegistrationSweep } from "./registrationSweep"
 import type { RegistrationTerms, SweepDeductions } from "./registrationTerms"
 import { registrationNeedsRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
-import { DepositAddressRow, DepositPayBlock } from "./steps/DepositAddress"
+import { DepositAddressRow, DepositPayBlock, registrationOverLimit } from "./steps/DepositAddress"
 import { DepositProcessingNotice } from "../deposit/DepositProcessingNotice"
 import { useSipaProcessing } from "../deposit/sipaProcessing"
 import { depositTokensFor } from "../deposit/loadDepositFacts"
@@ -231,15 +232,7 @@ export function RegistrationDepositDetailModal({
         <HashRow label="Sweep transaction" hash={sweepTxHash} url={l1TxUrl(sweepTxHash)} />
       )}
       {pay && !depositAdmitted && !needsRefund && (
-        <div style={{ marginTop: 16 }}>
-          <DepositAddressRow address={record.sipaAddress as Address} kind={pay.kind} />
-          <DepositPayBlock
-            address={record.sipaAddress as Address}
-            token={pay.token}
-            chainId={pay.chainId}
-            total={pay.total}
-          />
-        </div>
+        <PayAtAddress address={record.sipaAddress as Address} pay={pay} />
       )}
       <p className="zkm-type-body-sm" style={{ color: "var(--text-secondary)", marginTop: 12 }}>
         The sweep registers the name and bridges what is left after the fee into this wallet.
@@ -264,6 +257,34 @@ export function RegistrationDepositDetailModal({
         <ManualSweepAction record={record} attempt={sweepAttempt} showReason={false} />
       )}
     </Modal>
+  )
+}
+
+/** The address and the pay action, held when the ask is over a per-deposit limit. */
+function PayAtAddress({
+  address,
+  pay,
+}: {
+  address: Address
+  pay: { token: Address; chainId: number; total: bigint; kind?: RegistrationKind }
+}) {
+  const overLimit = registrationOverLimit({
+    token: pay.token,
+    chainId: pay.chainId,
+    decimals: tokenDecimalsForNetwork(getConfig().network),
+    askAtomic: pay.total,
+  })
+  return (
+    <div style={{ marginTop: 16 }}>
+      <DepositAddressRow address={address} kind={pay.kind} overLimit={overLimit} />
+      <DepositPayBlock
+        address={address}
+        token={pay.token}
+        chainId={pay.chainId}
+        total={pay.total}
+        overLimit={overLimit}
+      />
+    </div>
   )
 }
 
