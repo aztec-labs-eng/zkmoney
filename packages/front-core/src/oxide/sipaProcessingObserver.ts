@@ -47,13 +47,13 @@ export interface SipaProcessingObserverOptions {
 
 /**
  * The capacity bucket a recorded deposit is processed against: its own portal's key. `pending` while the portal is
- * being looked up; `unknown` for a record with no origin, one on another L1 chain, or a failed lookup (`retry`
- * looks it up again).
+ * being looked up. `unknown` otherwise: `retryable` after a failed lookup, which `retry` repeats; not for a record
+ * with no origin or on another L1 chain, whose identity no retry can find.
  */
 export type SipaCapacityKey =
   | { status: "known"; key: PortalCapacityKey }
   | { status: "pending" }
-  | { status: "unknown" }
+  | { status: "unknown"; retryable: boolean }
 
 export interface SipaProcessingObserver {
   /** Undefined for a deposit that is not waiting for a sweep. */
@@ -73,7 +73,12 @@ type TermsEntry =
   | { status: "ready"; terms: SipaPortalTerms }
   | { status: "failed"; at: number }
 
-type Portal = { key: PortalCapacityKey; terms: SipaPortalTerms } | "pending" | "unknown"
+/** `failed`: the lookup failed and may succeed again. `unresolved`: no origin, or another L1 chain. */
+type Portal =
+  | { key: PortalCapacityKey; terms: SipaPortalTerms }
+  | "pending"
+  | "failed"
+  | "unresolved"
 
 export function createSipaProcessingObserver(
   options: SipaProcessingObserverOptions,
@@ -113,10 +118,10 @@ export function createSipaProcessingObserver(
   }
 
   const portalOf = (record: SIPADepositRecord): Portal => {
-    if (record.l1ChainId !== options.l1ChainId || !record.origin) return "unknown"
+    if (record.l1ChainId !== options.l1ChainId || !record.origin) return "unresolved"
     const entry = termsFor(record.origin.implementation)
     if (entry.status === "pending") return "pending"
-    if (entry.status === "failed") return "unknown"
+    if (entry.status === "failed") return "failed"
     const key = portalCapacityKey({
       chainId: options.l1ChainId,
       portal: entry.terms.portal,
@@ -137,7 +142,7 @@ export function createSipaProcessingObserver(
     let reason: SipaProcessingReason
     let key: PortalCapacityKey | undefined
     if (portal === "pending") reason = { kind: "checking" }
-    else if (portal === "unknown") reason = sipaProcessingReason(undefined, now())
+    else if (typeof portal === "string") reason = sipaProcessingReason(undefined, now())
     else {
       key = portal.key
       const store = options.capacity(key)
@@ -218,9 +223,10 @@ export function createSipaProcessingObserver(
     stateFor,
     capacityKeyFor(sipaAddress) {
       const record = recordOf(sipaAddress)
-      const portal = record ? portalOf(record) : "unknown"
+      const portal = record ? portalOf(record) : "unresolved"
       if (typeof portal === "object") return { status: "known", key: portal.key }
-      return { status: portal }
+      if (portal === "pending") return { status: "pending" }
+      return { status: "unknown", retryable: portal === "failed" }
     },
     subscribe(listener) {
       listeners.add(listener)

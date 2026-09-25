@@ -153,7 +153,7 @@ describe("createSipaProcessingObserver", () => {
     await upsert()
     observer.capacityKeyFor(SIPA)
     await vi.advanceTimersByTimeAsync(0)
-    expect(observer.capacityKeyFor(SIPA)).toEqual({ status: "unknown" })
+    expect(observer.capacityKeyFor(SIPA)).toEqual({ status: "unknown", retryable: true })
 
     termsFailures.clear()
     await observer.retry(SIPA)
@@ -166,8 +166,13 @@ describe("createSipaProcessingObserver", () => {
   it("has no key for a deposit on another chain, without an origin, or unknown", async () => {
     const { observer, readTerms, upsert } = setup()
     await upsert({ l1ChainId: 1 })
-    expect(observer.capacityKeyFor(SIPA)).toEqual({ status: "unknown" })
-    expect(observer.capacityKeyFor(`0x${"77".repeat(20)}`)).toEqual({ status: "unknown" })
+    expect(observer.capacityKeyFor(SIPA)).toEqual({ status: "unknown", retryable: false })
+    expect(observer.capacityKeyFor(`0x${"77".repeat(20)}`)).toEqual({
+      status: "unknown",
+      retryable: false,
+    })
+    await upsert({ l1ChainId: CHAIN, origin: undefined })
+    expect(observer.capacityKeyFor(SIPA)).toEqual({ status: "unknown", retryable: false })
     expect(readTerms).not.toHaveBeenCalled()
   })
 
