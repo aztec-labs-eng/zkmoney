@@ -41,10 +41,10 @@ function Shell() {
     friendsReserved,
     tagEarned,
   } = useApp()
-  // A signed-in user whose tag is on the Registry is the wallet's: the campaign hands them straight
-  // over, key material included when this page derived it, and the wallet asks for the passkey
-  // otherwise. Until the tag registers, the queue page stays: its invite link and deposit route are
-  // still the way forward.
+  // A signed-in user whose tag is registered to their own account is the wallet's: the campaign
+  // hands them straight over, key material included when this page derived it, and the wallet asks
+  // for the passkey otherwise. Until the tag registers, the queue page stays: its invite link and
+  // deposit route are still the way forward.
   const handle = user?.handle ?? null
   useEffect(() => {
     if (booting || screen !== "queue" || flow !== null || !handle) return

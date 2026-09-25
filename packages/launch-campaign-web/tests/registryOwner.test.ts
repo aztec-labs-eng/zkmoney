@@ -1,5 +1,6 @@
 // The queue page's Registry read: the wallet's profile names the chain, the manifest names the
-// Registry, and `ownerOf(nameHash)` decides. Everything but the owner read happens once per page.
+// Registry, `ownerOf(nameHash)` says whether the tag registered, and the session's own account says
+// whose it is. Everything but the owner read happens once per page.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { encodeFunctionData, namehash, padHex, parseAbi, zeroAddress, type Hex } from "viem"
 import { stagingDoc } from "../../config-client/test/fixture"
@@ -11,6 +12,8 @@ import {
 const PROFILE_URL = "https://cdn.example/profiles/v5/current.json"
 const REGISTRY = "0xd27865e8b57d0c60d65ec86ba5fb9365a756b539"
 const OWNER = "0x1234567890123456789012345678901234567890"
+const OTHER = "0x9999999999999999999999999999999999999999"
+const SESSION_OWNER_PATH = "/api/registration/owner"
 
 /** The profile fixture's pinned entry, on the schema the manifest loader reads. */
 function manifest() {
@@ -36,8 +39,18 @@ function manifest() {
 
 type RpcCall = { method: string; params: unknown[] }
 
-/** The three hosts the read touches. `owner` is what the Registry answers; `rpcFails` makes it 500. */
-function stubHosts(owner: Hex, rpcFails = false) {
+/** What the campaign answers for the session: its handle and account, or a refusal status. */
+type SessionOwner = { handle: string; account: string } | number
+
+/**
+ * The hosts the read touches. `owner` is what the Registry answers; `rpcFails` makes it 500;
+ * `session` is the campaign's answer for the signed-in user's own account.
+ */
+function stubHosts(
+  owner: Hex,
+  rpcFails = false,
+  session: SessionOwner = { handle: "alice", account: OWNER },
+) {
   const doc = stagingDoc()
   const version = doc.versions[doc.current]
   const fetched: string[] = []
@@ -47,6 +60,10 @@ function stubHosts(owner: Hex, rpcFails = false) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      if (input === SESSION_OWNER_PATH) {
+        fetched.push(input)
+        return typeof session === "number" ? json({}, session) : json(session)
+      }
       // viem normalizes the RPC URL (a trailing slash), so hosts compare as URLs.
       const url = new URL(
         typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
@@ -110,6 +127,28 @@ describe("readTagRegistration", () => {
 
     expect(fetched.filter((url) => url === new URL(PROFILE_URL).href)).toHaveLength(1)
     expect(rpc).toHaveLength(2)
+    expect(fetched).not.toContain(SESSION_OWNER_PATH)
+  })
+
+  // A hold that lapsed leaves the handle on this user while another key registers the tag.
+  it("a tag another account registered is taken, never this user's", async () => {
+    stubHosts(OTHER, false, { handle: "alice", account: OWNER })
+
+    await expect(readTagRegistration("alice", PROFILE_URL)).resolves.toBe("taken")
+  })
+
+  it("is unknown when the session cannot name its own account", async () => {
+    stubHosts(OWNER, false, 503)
+    await expect(readTagRegistration("alice", PROFILE_URL)).resolves.toBe("unknown")
+
+    stubHosts(OWNER, false, 404)
+    await expect(readTagRegistration("alice", PROFILE_URL)).resolves.toBe("unknown")
+  })
+
+  it("is unknown when the session now holds another tag", async () => {
+    stubHosts(OWNER, false, { handle: "bobby", account: OWNER })
+
+    await expect(readTagRegistration("alice", PROFILE_URL)).resolves.toBe("unknown")
   })
 
   it("is unknown without a profile URL, and touches nothing", async () => {

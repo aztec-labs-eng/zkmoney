@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 //
-// The queue page is where a signed-in user waits until their tag is on the Registry. A registered
-// tag is the wallet's, so the shell hands over on arrival; anything short of that keeps the page.
+// The queue page is where a signed-in user waits until their tag is on the Registry. A tag
+// registered to their own account is the wallet's, so the shell hands over on arrival; anything
+// short of that keeps the page.
 import { act, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -94,6 +95,14 @@ describe("the queue page and the Registry", () => {
 
   it("keeps the queue page while the tag is only reserved", async () => {
     await show("unregistered")
+
+    expect(bridge.open).not.toHaveBeenCalled()
+    expect(container.querySelector('[data-testid="waitlist"]')).not.toBeNull()
+  })
+
+  // A lapsed hold leaves the handle on this session while another account registers the tag.
+  it("keeps the queue page when another account registered the tag", async () => {
+    await show("taken")
 
     expect(bridge.open).not.toHaveBeenCalled()
     expect(container.querySelector('[data-testid="waitlist"]')).not.toBeNull()
