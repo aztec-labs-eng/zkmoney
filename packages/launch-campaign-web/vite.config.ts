@@ -10,31 +10,9 @@ import {
   configuredEligibilityLists,
   writeEligibilityArtifact,
 } from "./scripts/lib/eligibility-artifact"
-import { DEFAULT_WALLET_URL, walletOriginFrom } from "./src/registration/walletOrigin"
+import { walletOriginFrom } from "./src/registration/handoff"
 
 const publicDir = fileURLToPath(new URL("public", import.meta.url))
-const HANDOFF_KEY_PAGE = "/handoff-key.html"
-
-/**
- * The wallet is cross-origin isolated (COEP require-corp), so the key frame it embeds must opt in;
- * and only the wallet may frame it. The CDN sends the same headers in production.
- */
-function handoffKeyHeaders(walletOrigin: string): PluginOption {
-  type Res = { setHeader: (name: string, value: string) => void }
-  const middleware = (req: { url?: string }, res: Res, next: () => void) => {
-    if (req.url?.split("?")[0] === HANDOFF_KEY_PAGE) {
-      res.setHeader("Cross-Origin-Embedder-Policy", "require-corp")
-      res.setHeader("Cross-Origin-Resource-Policy", "same-site")
-      res.setHeader("Content-Security-Policy", `frame-ancestors ${walletOrigin}`)
-    }
-    next()
-  }
-  return {
-    name: "handoff-key-headers",
-    configureServer: (server) => void server.middlewares.use(middleware),
-    configurePreviewServer: (server) => void server.middlewares.use(middleware),
-  }
-}
 
 // Local dev is plain `pnpm dev` (vite): the SPA with HMR, plus the whole backend (src/api/dev.ts)
 // served in-process by @hono/vite-dev-server on the same origin.
@@ -43,8 +21,8 @@ export default defineConfig(({ mode }) => {
   // plain-http or opaque value fails the build, and production may not fall back to the localhost
   // default the dev pair uses.
   const env = loadEnv(mode, process.cwd(), "VITE_")
-  const walletOrigin = walletOriginFrom(env.VITE_WALLET_URL || DEFAULT_WALLET_URL)
-  if (!env.VITE_WALLET_URL && env.VITE_CAMPAIGN_ENV === "prod") {
+  if (env.VITE_WALLET_URL) walletOriginFrom(env.VITE_WALLET_URL)
+  else if (env.VITE_CAMPAIGN_ENV === "prod") {
     throw new Error(
       "a production build needs VITE_WALLET_URL (https://wallet.zk.money): the hand-off has no default there",
     )
@@ -89,7 +67,6 @@ export default defineConfig(({ mode }) => {
           return { define: { [`process.env.${ELIGIBILITY_LISTS_ENV}`]: JSON.stringify(lists) } }
         },
       },
-      handoffKeyHeaders(walletOrigin),
       webPasskeyBuildPlugin(env),
       metricsBuildPlugin("campaign"),
       react(),
@@ -123,14 +100,6 @@ export default defineConfig(({ mode }) => {
     // BETTER_AUTH_URL defaults to that origin) but fall back to the next free port when it's taken;
     // everything except the Sign in with X round trip works on the fallback.
     server: { port: 3000 },
-    build: {
-      rollupOptions: {
-        input: {
-          main: fileURLToPath(new URL("index.html", import.meta.url)),
-          handoffKey: fileURLToPath(new URL("handoff-key.html", import.meta.url)),
-        },
-      },
-    },
     // Tests prove against the twenty-address sample tree (well-known dev keys), never the real one.
     test: { env: { [ELIGIBILITY_LISTS_ENV]: "sample" } },
     // The eligibility prover worker (lib/eligibility/prover/worker.ts) pulls bb.js + noir_js, which

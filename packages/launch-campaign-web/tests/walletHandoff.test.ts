@@ -42,25 +42,28 @@ beforeEach(() => {
   __resetWalletHandoffForTests()
   doc.cookie = ""
   vi.stubGlobal("document", doc)
-  vi.stubGlobal("location", { protocol: "https:" })
+  vi.stubGlobal("location", { protocol: "https:", hostname: "launch.zk.money" })
+  vi.stubEnv("VITE_WALLET_URL", "https://wallet.zk.money")
 })
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
   __setCeremonyForTests(new FakePasskeyCeremony())
   __setPostureForTests(undefined)
   delete (globalThis as { localStorage?: unknown }).localStorage
 })
 
 describe("withSealedMaterial", () => {
-  it("seals the identity: ciphertext in the fragment, key in a host-only cookie", async () => {
+  it("seals the identity: ciphertext in the fragment, key in a cookie on the shared domain", async () => {
     await createPhoneIdentity()
     const identity = currentCampaignIdentity()!
     await prepareWalletHandoff()
     const [base, fragment] = withSealedMaterial(BASE).split("#")
     expect(base).toBe(BASE)
-    const key = /^__Host-zkm_handoff=([^;]+); Path=\/; Max-Age=600; SameSite=Strict; Secure$/.exec(
-      doc.cookie,
-    )?.[1]
+    const key =
+      /^__Secure-zkm_handoff=([^;]+); Path=\/; Max-Age=600; SameSite=Strict; Domain=zk.money; Secure$/.exec(
+        doc.cookie,
+      )?.[1]
     expect(key).toBeDefined()
     const verdict = validateBridgeMessage(
       await openHandoff(key!, new URLSearchParams(fragment).get("h")!),
@@ -79,6 +82,14 @@ describe("withSealedMaterial", () => {
   it("leaves the link plain, setting no cookie, with no identity or before the seal lands", async () => {
     expect(withSealedMaterial(BASE)).toBe(BASE)
     await createPhoneIdentity()
+    expect(withSealedMaterial(BASE)).toBe(BASE)
+    expect(doc.cookie).toBe("")
+  })
+
+  it("leaves the link plain when the wallet shares no domain with this host", async () => {
+    vi.stubEnv("VITE_WALLET_URL", "https://wallet.example")
+    await createPhoneIdentity()
+    await prepareWalletHandoff()
     expect(withSealedMaterial(BASE)).toBe(BASE)
     expect(doc.cookie).toBe("")
   })

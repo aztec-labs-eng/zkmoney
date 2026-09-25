@@ -1,23 +1,19 @@
 /**
  * The wallet half of the sealed hand-off (see `sealed.ts` in `@obsidion/passkey-web`). The fragment
  * comes off the URL before anything else boots, so no router, analytics or error report sees it.
- * The key sits in a cookie only the campaign host can read, so a hidden frame of the campaign's
- * `handoff-key.html` reads it and posts it here; the exact sender origin is the proof the campaign
- * set it. The result lands where the bridge frame's write does, so the onboarding take is unchanged.
+ * The result lands where the bridge frame's write does, so the onboarding take is unchanged.
  */
 import {
-  isHandoffKeyMessage,
   HANDOFF_FRAGMENT_PARAM,
+  handoffCookie,
   openHandoff,
+  readHandoffCookie,
+  sharedCookieDomain,
   validateBridgeMessage,
 } from "@obsidion/passkey-web"
 import { campaignOriginFrom } from "../config/campaignOrigin"
 import { writeHandoffMaterial, type HandoffMaterial } from "../platform/storage/handoffMaterial"
 import { materialFrom } from "./listener"
-
-const KEY_PAGE = "/handoff-key.html"
-/** A frame that never answers (blocked, offline) must not hold the boot for long. */
-const KEY_WAIT_MS = 3_000
 
 export function takeHandoffFragment(
   loc: Location = window.location,
@@ -29,65 +25,35 @@ export function takeHandoffFragment(
   return sealed
 }
 
-export type KeyFrameHost = {
-  mount: (src: string) => { contentWindow: MessageEventSource | null; remove: () => void }
-  addMessageListener: (listener: (event: MessageEvent) => void) => () => void
-}
-
-const browserHost = (): KeyFrameHost => ({
-  mount: (src) => {
-    const frame = document.createElement("iframe")
-    frame.hidden = true
-    frame.tabIndex = -1
-    frame.setAttribute("aria-hidden", "true")
-    frame.src = src
-    document.body.appendChild(frame)
-    return frame
-  },
-  addMessageListener: (listener) => {
-    window.addEventListener("message", listener)
-    return () => window.removeEventListener("message", listener)
-  },
-})
-
-/** The key the campaign's frame posts, or null when it has none, is not the campaign, or is slow. */
-export function keyFromCampaign(
-  campaignOrigin: string,
-  host: KeyFrameHost = browserHost(),
-): Promise<string | null> {
-  return new Promise((resolve) => {
-    let frame: ReturnType<KeyFrameHost["mount"]> | undefined
-    const done = (key: string | null) => {
-      clearTimeout(timer)
-      stop()
-      frame?.remove()
-      resolve(key)
-    }
-    const stop = host.addMessageListener((event) => {
-      if (event.origin !== campaignOrigin || !frame || event.source !== frame.contentWindow) return
-      if (isHandoffKeyMessage(event.data)) done(event.data.key)
-    })
-    const timer = setTimeout(() => done(null), KEY_WAIT_MS)
-    frame = host.mount(`${campaignOrigin}${KEY_PAGE}`)
-  })
+const originOf = (url: string) => {
+  try {
+    return new URL(url).origin
+  } catch {
+    return ""
+  }
 }
 
 export type FragmentEnv = { campaignUrl: string | undefined; rpId: string }
 
+/**
+ * Any host on the shared domain can write the cookie, so a tab counts only when the campaign opened
+ * it: the referrer stands in for the sender check. The cookie is cleared either way.
+ */
 export async function receiveHandoffFragment(
   sealed: string,
   env: FragmentEnv,
-  seams: {
-    key?: (campaignOrigin: string) => Promise<string | null>
-    write?: (material: HandoffMaterial) => Promise<void>
-  } = {},
+  doc: Document = document,
+  write: (material: HandoffMaterial) => Promise<void> = writeHandoffMaterial,
 ): Promise<boolean> {
   const campaignOrigin = campaignOriginFrom(env.campaignUrl)
   if (!campaignOrigin) return false
-  const key = await (seams.key ?? keyFromCampaign)(campaignOrigin)
-  if (!key) return false
+  const secure = doc.location.protocol === "https:"
+  const key = readHandoffCookie(doc.cookie, secure)
+  const domain = sharedCookieDomain(doc.location.hostname, new URL(campaignOrigin).hostname)
+  if (key && domain !== null) doc.cookie = handoffCookie("", domain, secure, 0)
+  if (!key || originOf(doc.referrer) !== campaignOrigin) return false
   const verdict = validateBridgeMessage(await openHandoff(key, sealed), { rpId: env.rpId })
   if (!verdict.ok) return false
-  await (seams.write ?? writeHandoffMaterial)(materialFrom(verdict.message))
+  await write(materialFrom(verdict.message))
   return true
 }

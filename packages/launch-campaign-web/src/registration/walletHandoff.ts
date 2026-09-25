@@ -1,8 +1,8 @@
 /**
  * The hand-off click (`@obsidion/passkey-web` `sealed.ts`): the material this page derived rides
- * the wallet URL's fragment, encrypted; the key, a cookie on this host that `handoff-key.html`
- * posts to the wallet tab. Everything here fails open: no identity, no WebCrypto or a click before
- * the seal lands opens the plain deep link, and the wallet runs the ceremony.
+ * the wallet URL's fragment, encrypted; the key, a cookie on the domain this host shares with the
+ * wallet. Everything here fails open: no identity, no WebCrypto, no shared domain or a click
+ * before the seal lands opens the plain deep link, and the wallet runs the ceremony.
  */
 
 import {
@@ -11,10 +11,11 @@ import {
   MATERIAL_TYPE,
   handoffCookie,
   sealHandoff,
+  sharedCookieDomain,
   type BridgeMessage,
 } from "@obsidion/passkey-web"
 import { currentCampaignIdentity, rpId, type CampaignIdentity } from "./campaignAccount"
-import { walletHandoffUrl } from "./handoff"
+import { walletHandoffUrl, walletOrigin } from "./handoff"
 
 /** The tap must open the tab synchronously, so the async seal runs as the screen mounts. */
 let sealed: { identity: CampaignIdentity; key: string; sealed: string } | undefined
@@ -48,12 +49,14 @@ export function prepareWalletHandoff(): Promise<void> {
   )
 }
 
-/** The fragment never reaches a server; the key cookie is readable by this host alone. */
+/** The fragment never reaches a server; the key never rides the URL. */
 export function withSealedMaterial(url: string): string {
   const ready = sealed
   const identity = currentCampaignIdentity()
   if (!identity || ready?.identity !== identity) return url
-  document.cookie = handoffCookie(ready.key, location.protocol === "https:")
+  const domain = sharedCookieDomain(location.hostname, new URL(walletOrigin()).hostname)
+  if (domain === null) return url
+  document.cookie = handoffCookie(ready.key, domain, location.protocol === "https:")
   return `${url}#${HANDOFF_FRAGMENT_PARAM}=${ready.sealed}`
 }
 

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest"
 import {
   handoffCookie,
-  isHandoffKeyMessage,
   openHandoff,
   readHandoffCookie,
   sealHandoff,
+  sharedCookieDomain,
 } from "../src/bridge/sealed.js"
 
 describe("sealed hand-off", () => {
@@ -18,20 +18,22 @@ describe("sealed hand-off", () => {
     expect(await openHandoff("short", sealed)).toBeNull()
   })
 
-  it("writes and reads the host-only key cookie", () => {
-    expect(handoffCookie("k", true)).toBe(
-      "__Host-zkm_handoff=k; Path=/; Max-Age=600; SameSite=Strict; Secure",
+  it("names the domain both hosts share", () => {
+    expect(sharedCookieDomain("launch.zk.money", "wallet.zk.money")).toBe("zk.money")
+    expect(sharedCookieDomain("pr-7.launch.staging.zk.money", "wallet-pr-7.staging.zk.money")).toBe(
+      "staging.zk.money",
     )
-    expect(handoffCookie("", false, 0)).toBe("zkm_handoff=; Path=/; Max-Age=0; SameSite=Strict")
-    expect(readHandoffCookie("a=1; __Host-zkm_handoff=abc_-; b=2", true)).toBe("abc_-")
-    // An unprefixed cookie of the same name is another host's, tossed onto the shared domain.
-    expect(readHandoffCookie("zkm_handoff=abc", true)).toBeNull()
-    expect(readHandoffCookie("__Host-zkm_handoff=", true)).toBeNull()
+    expect(sharedCookieDomain("localhost", "localhost")).toBe("")
+    expect(sharedCookieDomain("a.example.com", "b.other.com")).toBeNull()
   })
 
-  it("recognizes the key frame's message", () => {
-    expect(isHandoffKeyMessage({ v: 1, type: "handoff-key", key: "k" })).toBe(true)
-    expect(isHandoffKeyMessage({ v: 1, type: "handoff-key", key: null })).toBe(true)
-    expect(isHandoffKeyMessage({ v: 1, type: "handoff-material", key: "k" })).toBe(false)
+  it("writes and reads the key cookie", () => {
+    expect(handoffCookie("k", "zk.money", true)).toBe(
+      "__Secure-zkm_handoff=k; Path=/; Max-Age=600; SameSite=Strict; Domain=zk.money; Secure",
+    )
+    expect(handoffCookie("", "", false, 0)).toBe("zkm_handoff=; Path=/; Max-Age=0; SameSite=Strict")
+    expect(readHandoffCookie("a=1; __Secure-zkm_handoff=abc_-; b=2", true)).toBe("abc_-")
+    expect(readHandoffCookie("zkm_handoff=abc", true)).toBeNull()
+    expect(readHandoffCookie("__Secure-zkm_handoff=", true)).toBeNull()
   })
 })

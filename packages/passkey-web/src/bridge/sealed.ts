@@ -1,9 +1,8 @@
 /**
  * The sealed hand-off: the campaign seals a `BridgeMessage` under a fresh AES-GCM key, puts the
- * ciphertext in the wallet URL's fragment and the key in a short-lived cookie on its own host. The
- * wallet tab frames the campaign's key page, which reads the cookie and posts the key up. Neither
- * half alone reveals the material. It works where the storage bridge cannot: WebKit splits a
- * frame's storage by top-level origin, but gives a same-site frame its own cookies.
+ * ciphertext in the wallet URL's fragment and the key in a short-lived cookie on the domain both
+ * hosts share. Neither half alone reveals the material. It works where the storage bridge cannot:
+ * WebKit splits a frame's storage by top-level origin, but not a top-level page's same-site cookie.
  */
 import { base64UrlToBytes, bytesToBase64Url } from "../ceremony/bytes.js"
 
@@ -46,15 +45,27 @@ export async function openHandoff(key: string, sealed: string): Promise<unknown 
 }
 
 /**
- * `__Host-` pins the cookie to the host that set it: no other subdomain can write or read it. A
- * local pair on http drops the prefix, which requires `Secure`.
+ * The cookie `Domain` both hosts can read: "" for one host (a local pair on two ports; cookies
+ * ignore the port), the longest shared suffix of two or more labels otherwise, null when there is
+ * none. A public suffix passes here and the browser drops the cookie; the hand-off then falls back.
  */
+export function sharedCookieDomain(hostA: string, hostB: string): string | null {
+  if (hostA === hostB) return ""
+  const a = hostA.split(".").reverse()
+  const b = hostB.split(".").reverse()
+  let n = 0
+  while (n < a.length && n < b.length && a[n] === b[n]) n++
+  return n >= 2 ? a.slice(0, n).reverse().join(".") : null
+}
+
+/** `__Secure-` keeps a plain-http host from writing it. A local pair on http drops the prefix. */
 export const handoffCookieName = (secure: boolean) =>
-  secure ? `__Host-${HANDOFF_COOKIE}` : HANDOFF_COOKIE
+  secure ? `__Secure-${HANDOFF_COOKIE}` : HANDOFF_COOKIE
 
 /** A `document.cookie` assignment for the key; `maxAge` 0 deletes it. */
 export function handoffCookie(
   value: string,
+  domain: string,
   secure: boolean,
   maxAge = HANDOFF_COOKIE_MAX_AGE_S,
 ): string {
@@ -63,6 +74,7 @@ export function handoffCookie(
     "Path=/",
     `Max-Age=${maxAge}`,
     "SameSite=Strict",
+    ...(domain ? [`Domain=${domain}`] : []),
     ...(secure ? ["Secure"] : []),
   ].join("; ")
 }
@@ -74,15 +86,4 @@ export function readHandoffCookie(cookies: string, secure: boolean): string | nu
     if (n === name && value) return value
   }
   return null
-}
-
-export const HANDOFF_KEY_TYPE = "handoff-key"
-
-/** What the campaign's key frame posts to the wallet tab that framed it; `key` null when none. */
-export type HandoffKeyMessage = { v: 1; type: typeof HANDOFF_KEY_TYPE; key: string | null }
-
-export function isHandoffKeyMessage(input: unknown): input is HandoffKeyMessage {
-  if (typeof input !== "object" || input === null) return false
-  const r = input as Record<string, unknown>
-  return r.v === 1 && r.type === HANDOFF_KEY_TYPE && (r.key === null || typeof r.key === "string")
 }

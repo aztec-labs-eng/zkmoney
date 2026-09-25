@@ -11,24 +11,9 @@ import crypto from "crypto"
 const REMEMBER_COOKIE = "__Host-basic-auth"
 const REMEMBER_ATTRIBUTES = "Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000"
 
-// The wallet is cross-origin isolated (COEP require-corp), so the hand-off key page it frames must
-// opt in (packages/launch-campaign-web/vite.config.ts sends the same in dev). The page posts only to
-// the wallet origin its build bakes; frame-ancestors keeps sites outside zk.money from framing it.
-const HANDOFF_KEY_PAGE = "/handoff-key.html"
-const HANDOFF_KEY_HEADERS = {
-  "cross-origin-embedder-policy": "require-corp",
-  "cross-origin-resource-policy": "same-site",
-  "content-security-policy": "frame-ancestors https://*.zk.money",
-}
-
 function handler(event) {
   const request = event.request
   const response = event.response
-  // A preview's URI is already rewritten under /previews/<label>/.
-  if (request.uri.endsWith(HANDOFF_KEY_PAGE)) {
-    for (const name in HANDOFF_KEY_HEADERS)
-      response.headers[name] = { value: HANDOFF_KEY_HEADERS[name] }
-  }
   const authorization = request.headers.authorization
   if (!authorization || !authorization.value.startsWith("Basic ") || response.statusCode >= 400) {
     return response
