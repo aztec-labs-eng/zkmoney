@@ -12,9 +12,20 @@ import { DEMO_L1_TOKEN, DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
 import { DEMO_DEPOSIT_FEE, DEMO_FPC_FUNDING_CUT } from "../../../src/dev/fakeL1Rpc"
 import { depositCapacityStore } from "./capacity"
 import { fixtureState } from "./control"
-import { DEMO_ORIGIN } from "./processing-origin"
+import { DEMO_ORIGIN, ORIGIN_PORTAL, originFixture } from "./processing-origin"
 
 let observer: SipaProcessingObserver | undefined
+const RETRY_CONTROLS =
+  '[data-testid="about-limits-capacity-retry"], [data-testid="deposit-pending-reason"] button'
+// `originFixture=failing` recovers only after a user retry: dev StrictMode remounts start extra lookups.
+let retried = false
+document.addEventListener(
+  "click",
+  (event) => {
+    if ((event.target as Element | null)?.closest?.(RETRY_CONTROLS)) retried = true
+  },
+  true,
+)
 
 /**
  * The production observer over the capture's capacity stores (`?capacityFixture=`, `capacity.ts`) and the demo portal,
@@ -44,12 +55,16 @@ export const sipaProcessingObserver: typeof actual.sipaProcessingObserver = () =
       onListChanged: (listener) => store.onListChanged(listener),
     },
     capacity: depositCapacityStore,
-    readTerms: async () => ({
-      portal: DEMO_OXIDE_TUPLE.portal as Address,
-      token: DEMO_L1_TOKEN,
-      depositFee: DEMO_DEPOSIT_FEE,
-      fpcFundingCut: DEMO_FPC_FUNDING_CUT,
-    }),
+    readTerms: async () => {
+      const origin = originFixture()
+      if (origin === "failing" && !retried) throw new Error("capture: portal lookup failed")
+      return {
+        portal: (origin ? ORIGIN_PORTAL : DEMO_OXIDE_TUPLE.portal) as Address,
+        token: DEMO_L1_TOKEN,
+        depositFee: DEMO_DEPOSIT_FEE,
+        fpcFundingCut: DEMO_FPC_FUNDING_CUT,
+      }
+    },
     l1ChainId,
   })
   return observer

@@ -9,6 +9,7 @@ import type { PortalCapacitySnapshot } from "@obsidion/sdk"
 import { getConfig } from "../../../src/config/env"
 import { isDemoMode } from "../../../src/dev/demoFlag"
 import { DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
+import { ORIGIN_PORTAL } from "./processing-origin"
 
 const STATES = ["fits", "low", "short", "empty", "unavailable", "clock-ahead"] as const
 type CapacityState = (typeof STATES)[number]
@@ -47,7 +48,8 @@ function read(key: PortalCapacityKey): Promise<PortalCapacitySnapshot> {
     blockTimestamp: BigInt(Math.floor(Date.now() / 1000) - skew),
     rateAtomicPerSecond: (50_000n * DAI) / 86_400n,
     globalLimitAtomic: 50_000n * DAI,
-    availableAtomic: AVAILABLE[state],
+    // A deposit's original portal (`?originFixture=`) reports its own amount, so it never looks like the active one.
+    availableAtomic: key.portal.toLowerCase() === ORIGIN_PORTAL ? 700n * DAI : AVAILABLE[state],
   })
 }
 
