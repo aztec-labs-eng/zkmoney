@@ -1,5 +1,3 @@
-import { isBareTag } from "../tagShape"
-
 // Single swap point for every dynamic value in the waitlist flow (ULT-560).
 // The shapes below are the de-facto contract the backend has to fulfil; real
 // definitions land with ULT-453 (queue positioning). Nothing outside this
@@ -93,7 +91,6 @@ const KEYS = {
   VERIFIED_ROLES: "lcw.verified-roles",
   TAG_SHARED: "lcw.tag-shared",
   LAST_USER: "lcw.last-user",
-  RETURNING: "lcw.returning",
 }
 
 const params = new URLSearchParams(window.location.search)
@@ -108,13 +105,8 @@ if (DEV_TOOLS_ENABLED) {
   if (waiver === "auto" || waiver === "free" || waiver === "expired") devKnobs.waiver = waiver
 }
 
-// "landing" | "signin" | "verified" | "queue" | null
+// "landing" | "verified" | "queue" | null
 export const initialScreenParam = DEV_TOOLS_ENABLED ? params.get("screen") : null
-
-/** The reminder emails' claim CTA names the reserved tag (`?claim=<tag>`): a browser without the
- * session lands on the sign-in page with that tag shown. Production-safe, so only a bare tag passes. */
-const claimParam = params.get("claim")?.trim().toLowerCase() ?? null
-export const claimTagParam = claimParam && isBareTag(claimParam) ? claimParam : null
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -205,14 +197,6 @@ export function setJoined(joined: boolean): void {
 
 /** Set once an account has signed in on this browser. A later visit with no session lands on the
  * sign-in page instead of the landing page. Only a full persistence reset clears it. */
-export function isReturning(): boolean {
-  return readJson<boolean>(KEYS.RETURNING, false)
-}
-
-export function setReturning(): void {
-  localStorage.setItem(KEYS.RETURNING, "true")
-}
-
 export function getVerifiedRoles(): RoleId[] {
   return readJson<RoleId[]>(KEYS.VERIFIED_ROLES, [])
 }

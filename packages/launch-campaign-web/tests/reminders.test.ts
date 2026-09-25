@@ -1086,7 +1086,7 @@ describe("the send ledger under failure and contention", () => {
     })
   })
 
-  it("the claim CTA names the tag and opens the sign-in page", () => {
+  it("the claim CTA names the tag, with the reminder UTMs", () => {
     const email = renderReminderEmail({
       type: "expiry_24h",
       tag: "taga",

@@ -33,7 +33,7 @@ export function Waitlist() {
     pingOncePerVisit("campaign_queue_viewed")
     mountWalletBridge()
   }, [])
-  // The unsubscribe page's "turn them on now" opens the reminder options once the session is in.
+  // The unsubscribe page's "turn them on now" opens the reminder options once the reservation shows.
   const signedIn = user !== null
   useEffect(() => {
     if (signedIn && takeRemindersIntent()) openFlow("notifications")
@@ -106,7 +106,9 @@ export function Waitlist() {
             <hr className="lcw-waitlist__divider" />
             <ActionRow
               title="Share on socials"
-              subtext={`Share for a free tag · ${friendsReserved} of ${FRIENDS_FOR_FREE_TAG} referrals`}
+              subtext={`Share for a free tag · ${friendsReserved} of ${FRIENDS_FOR_FREE_TAG} ${
+                FRIENDS_FOR_FREE_TAG === 1 ? "referral" : "referrals"
+              }`}
               status={{
                 kind: "cta",
                 label: "Share on",

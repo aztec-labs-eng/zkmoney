@@ -74,7 +74,7 @@ export function captureTrafficSource(): void {
   }
 }
 
-/** The visit's channel, for the landing and sign-in view pings. */
+/** The visit's acquisition channel. */
 export function trafficSource(): TrafficSource {
   return visitSource
 }

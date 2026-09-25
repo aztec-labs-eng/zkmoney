@@ -9,6 +9,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import type { RecoverPasskeyResult } from "@obsidion/sdk"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
+import type { CampaignSlot } from "../src/features/onboarding/recoveryProbes"
 
 const h = vi.hoisted(() => ({
   adoptKnownPasskey: vi.fn(),
@@ -20,6 +21,8 @@ const h = vi.hoisted(() => ({
   recordRecoveryMetadata: vi.fn(),
   addWebauthnAccount: vi.fn(),
   tiers: [] as AnchorTier[],
+  /** Tiers built from what the material said of itself; `tiers` when unset. */
+  tiersFor: undefined as undefined | ((campaign?: CampaignSlot) => AnchorTier[]),
   enterTiers: vi.fn(),
   /** Lets a test hold the chain reads open while it checks what the passkey path already did. */
   generationsGate: undefined as undefined | Promise<void>,
@@ -42,7 +45,8 @@ vi.mock("../src/platform/storage/handoffMaterial", async (importOriginal) => ({
 }))
 vi.mock("../src/features/onboarding/recoveryProbes", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/recoveryProbes")>()),
-  anchorTiers: () => h.tiers,
+  anchorTiers: (_config: unknown, _generations: unknown, campaign?: CampaignSlot) =>
+    h.tiersFor?.(campaign) ?? h.tiers,
   enterTiers: h.enterTiers,
 }))
 const FACTORY = `0x${"11".repeat(20)}`
@@ -95,6 +99,7 @@ const { adoptHandoff, resolveHandoff, HANDOFF_POLICY_VERSION, primeHandoffMateri
 const { GateCancelledError, isGateCancelled } = await import(
   "../src/features/identity/ceremonyGate"
 )
+const { campaignSlotProbe } = await import("../src/features/onboarding/recoveryProbes")
 
 const first = Fr.random()
 const second = Fr.random()
@@ -151,6 +156,7 @@ beforeEach(() => {
   h.awaitHandoffMaterial.mockResolvedValue(null)
   h.recoverFromCache.mockResolvedValue(undefined)
   h.tiers = []
+  h.tiersFor = undefined
 })
 
 describe("resolveHandoff", () => {
@@ -383,6 +389,35 @@ describe("resolveHandoff", () => {
     h.tiers = [tier("registry", anchoring(SECOND_ADDR))]
     const resolved = await resolveHandoff(wallet, {} as never, config, hints, gate)
     expect(resolved.slot).toBe("second")
+  })
+
+  it("the slot the campaign's material names is its account, and no outside record is asked", async () => {
+    h.awaitHandoffMaterial.mockResolvedValue({ credentialId: "cred", slot: "second" })
+    h.recoverFromHandoffMaterial.mockResolvedValue(recovered())
+    const ledger = vi.fn(absent)
+    h.tiersFor = (campaign) => [
+      tier("registry", absent),
+      ...(campaign ? [tier("campaign", campaignSlotProbe(campaign))] : []),
+      tier("reservation", ledger),
+    ]
+    const resolved = await resolveHandoff(wallet, {} as never, config, hints, gate)
+    expect(resolved.slot).toBe("second")
+    expect(resolved.msk.toString()).toBe(second.toString())
+    expect(ledger).not.toHaveBeenCalled()
+    expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
+  })
+
+  it("material naming no slot leaves the outside records to decide", async () => {
+    h.awaitHandoffMaterial.mockResolvedValue({ credentialId: "cred" })
+    h.recoverFromHandoffMaterial.mockResolvedValue(recovered())
+    const seen: (CampaignSlot | undefined)[] = []
+    h.tiersFor = (campaign) => {
+      seen.push(campaign)
+      return [tier("registry", absent), tier("reservation", anchoring(FIRST_ADDR))]
+    }
+    const resolved = await resolveHandoff(wallet, {} as never, config, hints, gate)
+    expect(resolved.slot).toBe("first")
+    expect(seen).toEqual([undefined])
   })
 
   it("material no anchor names is spent once, then the ceremony decides", async () => {

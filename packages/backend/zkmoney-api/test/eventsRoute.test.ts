@@ -269,16 +269,9 @@ describe("POST /events", () => {
         platform: "campaign-web",
         app_version: "1",
       })
-      // A reminder email click and the sign-in view it leads a sessionless browser to (ULT-1048);
-      // launch-campaign-web's reminderClick test pins these bodies.
+      // A reminder email click (ULT-1048); launch-campaign-web's reminderClick test pins this body.
       await post2({
         event: "campaign_reminder_clicked",
-        platform: "campaign-web",
-        app_version: "1",
-        props: { source: "email" },
-      })
-      await post2({
-        event: "campaign_signin_view",
         platform: "campaign-web",
         app_version: "1",
         props: { source: "email" },
@@ -316,11 +309,6 @@ describe("POST /events", () => {
         },
         {
           event: "campaign_reminder_clicked",
-          distinctId: "anonymous",
-          properties: { source: "email", platform: "campaign-web", app_version: "1" },
-        },
-        {
-          event: "campaign_signin_view",
           distinctId: "anonymous",
           properties: { source: "email", platform: "campaign-web", app_version: "1" },
         },

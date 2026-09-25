@@ -17,7 +17,6 @@
  * PostHog copy silently drops it. */
 export type CampaignEvent =
   | "campaign_landing_view" // landing screen rendered — props: source, page
-  | "campaign_signin_view" // returning-browser sign-in page, once per visit — props: source
   | "campaign_reminder_clicked" // reminder email's claim link opened — props: source
   | "campaign_name_checked" // first availability verdict of the visit — props: status
   | "campaign_reserve_started" // reserve clicked, passkey ceremony begins

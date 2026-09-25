@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from "vitest"
-import type { Address } from "viem"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { Address, Hash } from "viem"
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
 import { resetSingleton } from "../../__test-helpers__/resetSingleton"
 import {
@@ -172,6 +172,71 @@ describe("SIPADepositStore", () => {
       expect(store.get(SIPA_ADDR)?.phase).toBe("claimed")
       expect(store.get(SIPA_ADDR)?.endTime).toBeGreaterThan(0)
     })
+  })
+})
+
+// The scan, the reorg monitor and the wallet's registration sync all write the same records.
+describe("SIPADepositStore concurrent writers", () => {
+  const HASH = ("0x" + "5e".repeat(32)) as Hash
+  let store: SIPADepositStore
+
+  beforeEach(async () => {
+    store = freshStore()
+    await store.upsert(SIPA_ADDR, { phase: "broadcast", amount: "0" }, makeFallback())
+  })
+
+  it("keep each other's fields", async () => {
+    await Promise.all([
+      store.upsert(SIPA_ADDR, { phase: "sweeping", sweepTxHash: HASH }),
+      store.upsert(SIPA_ADDR, { phase: "sweeping", lastScanAt: 5 }),
+    ])
+    expect(store.get(SIPA_ADDR)).toMatchObject({
+      phase: "sweeping",
+      sweepTxHash: HASH,
+      lastScanAt: 5,
+    })
+  })
+
+  it("keep a sweep under way when another writer echoes the phase it read", async () => {
+    const sweep = store.update(SIPA_ADDR, () => ({ phase: "sweeping", sweepTxHash: HASH }))
+    const echo = store.upsert(SIPA_ADDR, { phase: store.get(SIPA_ADDR)!.phase, lastScanAt: 5 })
+    await Promise.all([sweep, echo])
+    expect(store.get(SIPA_ADDR)).toMatchObject({
+      phase: "sweeping",
+      sweepTxHash: HASH,
+      lastScanAt: 5,
+    })
+  })
+
+  it("update decides on the record as it stands at the write", async () => {
+    const funded = (current: SIPADepositRecord) =>
+      isUnfundedSipaDeposit(current) ? { phase: current.phase, amount: "15" } : null
+    await Promise.all([
+      store.upsert(SIPA_ADDR, { phase: "sweeping", sweepTxHash: HASH }),
+      store.update(SIPA_ADDR, funded),
+    ])
+    expect(store.get(SIPA_ADDR)).toMatchObject({
+      phase: "sweeping",
+      sweepTxHash: HASH,
+      amount: "0",
+    })
+  })
+
+  it("update writes nothing for a null patch or a missing record", async () => {
+    const listener = vi.fn()
+    store.onListChanged(listener)
+    expect(await store.update(SIPA_ADDR, () => null)).toMatchObject({ phase: "broadcast" })
+    const other = ("0x" + "bb".repeat(20)) as Address
+    expect(await store.update(other, () => ({ phase: "sweeping" }))).toBeNull()
+    expect(store.get(other)).toBeNull()
+    expect(listener).not.toHaveBeenCalled()
+  })
+
+  it("update keeps the reorg-epoch guard", async () => {
+    await store.upsert(SIPA_ADDR, { phase: "claimed" })
+    await store.demote(SIPA_ADDR, "pendingClaim")
+    await store.update(SIPA_ADDR, () => ({ phase: "claimed" }))
+    expect(store.get(SIPA_ADDR)?.phase).toBe("pendingClaim")
   })
 })
 

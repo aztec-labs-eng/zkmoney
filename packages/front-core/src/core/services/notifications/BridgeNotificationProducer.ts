@@ -65,6 +65,11 @@ const SIPA_INFLIGHT: Partial<Record<SIPADepositPhase, string>> = {
   pendingClaim: "Crediting balance",
 }
 
+/** What a deposit's live row says it is waiting on; undefined for one not yet funded, parked, or settled. */
+export function sipaDepositInflightLabel(record: SIPADepositRecord): string | undefined {
+  return isUnfundedSipaDeposit(record) ? undefined : SIPA_INFLIGHT[record.phase]
+}
+
 /**
  * A withdrawal's burn before it mines is the front's own operation, which the front shows with
  * whether the tab may close; the live row starts once the chain has it.

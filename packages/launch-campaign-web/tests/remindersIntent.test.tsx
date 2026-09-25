@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 //
 // The unsubscribe page links back to `/?reminders=on`. The reminder options open once the signed-in
-// reservation shows — right away for a live session, after the wallet sign-in round trip otherwise —
-// and never again after they are dismissed.
+// reservation shows, and never again after they are dismissed. A campaign Sign in opens the wallet
+// and never comes back, so a browser without the campaign session is shown the landing page only.
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -21,6 +21,7 @@ vi.mock("../src/eligibility", () => ({ fetchClaimedRoles: vi.fn(async () => []) 
 vi.mock("../src/invites", () => ({
   prefetchInviteLinks: vi.fn(async () => null),
   resetInviteLinks: vi.fn(),
+  arrivedViaInvite: () => false,
 }))
 vi.mock("../src/state/useAdmission", () => ({
   useAdmission: () => ({
@@ -43,7 +44,7 @@ vi.mock("../src/dev/DevWindow", () => ({ DevWindow: () => null }))
 
 const { App } = await import("../src/App")
 const { captureRemindersIntent } = await import("../src/reminders")
-const { resetAllPersistence, setJoined, setReturning } = await import("../src/mocks")
+const { resetAllPersistence, setJoined } = await import("../src/mocks")
 
 const USER: WaitlistUser = {
   handle: "alice",
@@ -144,24 +145,21 @@ describe("?reminders=on", () => {
     expect(sheetOpen()).toBe(false)
   })
 
-  it("survives the wallet sign-in round trip and opens once the session is in", async () => {
-    setReturning()
+  it("opens once the session is found when the browser lost its joined flag", async () => {
+    h.fetchSession.mockResolvedValue(USER)
+    await load("/?reminders=on")
+    expect(container.querySelector(".lcw-waitlist")).not.toBeNull()
+    expect(sheetOpen()).toBe(true)
+  })
+
+  it("without a campaign session shows the landing page and opens nothing", async () => {
     h.fetchSession.mockResolvedValue(null)
     await load("/?reminders=on")
-    expect(container.querySelector(".lcw-signin__title")?.textContent).toBe("Welcome back")
+    expect(window.location.search).toBe("")
+    expect(container.querySelector(".lcw-landing")).not.toBeNull()
     expect(sheetOpen()).toBe(false)
-    leave()
-
-    // The wallet returns to `/` (the gate strips its proof and sets the joined flag).
-    setJoined(true)
-    h.fetchSession.mockResolvedValue(USER)
-    await load("/")
-    expect(sheetOpen()).toBe(true)
-
-    await clickText("I’ll do this later")
-    leave()
-    await load("/")
-    expect(sheetOpen()).toBe(false)
+    // Its Sign in is the wallet's /enter, which never returns here with a session.
+    expect(container.querySelector(".lcw-landing__signin")?.textContent).toBe("Sign in")
   })
 
   it("an arrival without the flag opens nothing", async () => {

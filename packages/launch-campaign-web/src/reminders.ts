@@ -1,3 +1,6 @@
+import { openWalletHandoff } from "./registration/walletBridge"
+import { isBareTag } from "./tagShape"
+
 /**
  * Turns reminder emails on for the signed-in user's reservation (ULT-1048); the backend sends the
  * confirmation email. The browser's IANA zone rides along so the emails quote the reservation
@@ -31,13 +34,14 @@ export async function fetchReminderContact(): Promise<string | null> {
 }
 
 const INTENT_KEY = "lcw.reminders-on"
-/** Long enough for the wallet sign-in round trip; a later visit is not asked. */
+/** Bounds the intent to this arrival; a later visit is not asked. */
 const INTENT_MAX_AGE_MS = 15 * 60 * 1000
 
 /**
- * Runs once pre-render. `?reminders=on` is the unsubscribe page's way back: it is kept for this
- * tab, so it survives the wallet sign-in round trip, and dropped from the address bar, so a reload
- * does not ask again.
+ * Runs once pre-render. `?reminders=on` is the unsubscribe page's way back for a browser that holds
+ * the campaign session: it is kept for this tab until the reservation shows, and dropped from the
+ * address bar, so a reload does not ask again. A campaign Sign in opens the wallet and never comes
+ * back, so without a session the intent opens nothing.
  */
 export function captureRemindersIntent(): void {
   const url = new URL(window.location.href)
@@ -60,4 +64,22 @@ export function takeRemindersIntent(): boolean {
   } catch {
     return false
   }
+}
+
+/** The tag a reminder email's claim link names (`?claim=<tag>`); null unless it is a bare tag. */
+export function claimLinkTag(): string | null {
+  const tag = new URLSearchParams(window.location.search).get("claim")?.trim().toLowerCase()
+  return tag && isBareTag(tag) ? tag : null
+}
+
+/**
+ * A claim link opened without a campaign session. Claiming is the wallet's, so the tag goes to the
+ * wallet's hand-off, where the passkey and the claim server decide. The link leaves history first,
+ * so Back from the wallet lands on the site instead of handing over again.
+ */
+export function handOverClaimLink(tag: string): void {
+  const url = new URL(window.location.href)
+  url.searchParams.delete("claim")
+  window.history.replaceState(null, "", url)
+  void openWalletHandoff(tag)
 }

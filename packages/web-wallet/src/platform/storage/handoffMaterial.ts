@@ -1,11 +1,12 @@
 /**
  * Key material the campaign bridge leaves for a hand-off to take: the passkey it derived from,
- * every PRF candidate it evaluated, as 0x-prefixed hex, and the transports the passkey's creation
- * reported when the campaign had them. `derivedAt` is the campaign's own stamp, stored as
+ * every PRF candidate it evaluated, as 0x-prefixed hex, the slot its own account is derived from,
+ * and the transports the passkey's creation reported when the campaign had them. `derivedAt` is the campaign's own stamp, stored as
  * received, so a re-post cannot refresh it. Global key by design; it never touches the active
  * pointers, and only a hand-off naming its credential takes it, once. No-ops without
  * `localStorage`.
  */
+import type { PrfSlot } from "@obsidion/core/types"
 import { isTransportList } from "@obsidion/passkey-web"
 import { withWebLock } from "./webLock"
 
@@ -20,6 +21,7 @@ export type HandoffMaterial = {
   credentialId: string
   pubkeyHex: string
   candidates: { first?: string; second?: string }
+  slot?: PrfSlot
   transports?: readonly string[]
 }
 
@@ -41,6 +43,7 @@ export function readHandoffMaterial(): HandoffMaterial | null {
     const first = isHex(candidates.first, 32) ? candidates.first : undefined
     const second = isHex(candidates.second, 32) ? candidates.second : undefined
     const transports = parsed.transports
+    const slot = parsed.slot
     if (
       parsed.v === 1 &&
       typeof parsed.derivedAt === "number" &&
@@ -48,6 +51,7 @@ export function readHandoffMaterial(): HandoffMaterial | null {
       typeof parsed.credentialId === "string" &&
       isHex(parsed.pubkeyHex, 64) &&
       (first || second) &&
+      (slot === undefined || (slot === "first" ? first : slot === "second" ? second : false)) &&
       (transports === undefined || isTransportList(transports))
     ) {
       return {
@@ -57,6 +61,7 @@ export function readHandoffMaterial(): HandoffMaterial | null {
         credentialId: parsed.credentialId,
         pubkeyHex: parsed.pubkeyHex,
         candidates: { ...(first ? { first } : {}), ...(second ? { second } : {}) },
+        ...(slot ? { slot } : {}),
         ...(transports ? { transports } : {}),
       }
     }

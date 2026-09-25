@@ -25,6 +25,7 @@ import {
   type RegistrationBroadcastPayload,
   resumeOxideRegistration,
   AWAITING_SWEEP_WINDOW_MS,
+  BROADCAST_IN_FLIGHT_MS,
   type OxideRegistrationEnv,
   type PendingRegistrationStoreLike,
   type RegistrationDerivation,
@@ -377,6 +378,7 @@ describe("startOxideRegistrationSession", () => {
     const out = await startOxideRegistrationSession(deps)
     expect(out.status).toBe("awaiting_deposit")
     if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    void out.startBroadcast!()
     // Returned while the broadcast is still in flight: the record says so.
     expect(store.get(OWNER)!.broadcast).toBe(false)
     release()
@@ -393,6 +395,7 @@ describe("startOxideRegistrationSession", () => {
     })
     const out = await startOxideRegistrationSession(deps)
     if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    void out.startBroadcast!()
     // The earned quote replaced the address while the first broadcast was still proving.
     await store.upsert(OWNER, {
       sipaAddress: OTHER_SIPA,
@@ -417,8 +420,31 @@ describe("startOxideRegistrationSession", () => {
     })
     const out = await startOxideRegistrationSession(deps)
     if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    void out.startBroadcast!()
     expect(await out.broadcastDone).toBe(false)
     expect(store.get(OWNER)!.broadcast).toBe(false)
+    expect(store.get(OWNER)!.broadcastStartedAt).toBeUndefined()
+  })
+
+  it("deferred: proves nothing until startBroadcast, and stamps the record while it runs", async () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const broadcast = vi.fn(() => gate)
+    const { deps, store } = sessionDeps({ deferBroadcast: true, broadcast })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    await new Promise((r) => setTimeout(r, 0))
+    expect(broadcast).not.toHaveBeenCalled()
+    expect(store.get(OWNER)!.broadcastStartedAt).toBeUndefined()
+    const first = out.startBroadcast!()
+    expect(out.startBroadcast!()).toBe(first)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(broadcast).toHaveBeenCalledOnce()
+    expect(store.get(OWNER)!.broadcastStartedAt).toEqual(expect.any(Number))
+    release()
+    expect(await out.broadcastDone).toBe(true)
+    expect(store.get(OWNER)).toMatchObject({ broadcast: true })
+    expect(store.get(OWNER)!.broadcastStartedAt).toBeUndefined()
   })
 
   it("drops the record and reports taken when the claim server refuses a reserved name", async () => {
@@ -644,6 +670,30 @@ describe("resumeOxideRegistration", () => {
     await resumeOxideRegistration(deps)
     expect(broadcast).toHaveBeenCalledOnce()
     expect(store.get(OWNER)!.broadcast).toBe(true)
+  })
+
+  it("leaves an un-broadcast record to the session still proving its broadcast", async () => {
+    const broadcast = vi.fn(async () => {})
+    const { deps, store } = resumeDeps(
+      // The harness clock reads 5_000: a start a second ago is still proving.
+      { broadcast: false, broadcastStartedAt: 4_000 },
+      { getSignDeps: signDepsWith(broadcast) },
+    )
+    expect(await resumeOxideRegistration(deps)).toBe("pending")
+    expect(broadcast).not.toHaveBeenCalled()
+    expect(store.get(OWNER)!.broadcast).toBe(false)
+  })
+
+  it("re-broadcasts once a started broadcast's window has passed, stamping the new start", async () => {
+    const broadcast = vi.fn(async () => {})
+    const { deps, store } = resumeDeps(
+      { broadcast: false, broadcastStartedAt: 5_000 - BROADCAST_IN_FLIGHT_MS - 1 },
+      { getSignDeps: signDepsWith(broadcast) },
+    )
+    await resumeOxideRegistration(deps)
+    expect(broadcast).toHaveBeenCalledOnce()
+    expect(store.get(OWNER)).toMatchObject({ broadcast: true })
+    expect(store.get(OWNER)!.broadcastStartedAt).toBeUndefined()
   })
 
   it("does not re-broadcast a record whose predecessor spent the account's one-shot rail", async () => {

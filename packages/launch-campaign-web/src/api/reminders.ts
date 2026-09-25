@@ -42,9 +42,9 @@ export interface ReminderDeps {
   siteUrl: string
 }
 
-/** The emails' primary CTA: the campaign's sign-in page naming the reserved tag, so a browser
- * without the session signs in and lands on the reservation, with the UTMs the traffic-source
- * pipeline attributes clicks by. */
+/** The emails' primary CTA, naming the reserved tag, with the UTMs the traffic-source pipeline
+ * attributes clicks by. A browser with the campaign session shows the reservation; one without it
+ * is handed to the wallet's claim for the tag (`handOverClaimLink`). */
 export function claimCtaUrl(siteUrl: string, tag: string): string {
   return `${siteUrl.replace(/\/$/, "")}/?claim=${encodeURIComponent(tag)}&utm_source=email&utm_medium=${REMINDER_UTM_MEDIUM}&utm_campaign=reserve-claim`
 }

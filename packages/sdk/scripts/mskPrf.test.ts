@@ -106,8 +106,8 @@ describe("pickPrfSlot", () => {
     )
     // Bitwarden / Dashlane / etc. — any unmeasured provider must throw.
     expect(() => pickPrfSlot("01020304-0506-0708-090a-0b0c0d0e0f10")).toThrow()
-    // "Security Key by Yubico" (f8a011f3) — dropped from the YubiKey-5-family set; now fails closed.
-    expect(() => pickPrfSlot("f8a011f3-8c0a-4d15-8006-17111f9edc7d")).toThrow()
+    // Every Yubico key is admitted (core's SECURITY_KEY_AAGUIDS); a key from anyone else is not.
+    expect(pickPrfSlot("f8a011f3-8c0a-4d15-8006-17111f9edc7d")).toBe("first") // Security Key by Yubico
   })
 
   it("normalizes case/hyphens before deciding", () => {
