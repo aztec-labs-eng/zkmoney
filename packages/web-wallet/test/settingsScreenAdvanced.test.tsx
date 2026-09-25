@@ -27,6 +27,9 @@ vi.mock("../src/ui/FeedbackModals", () => ({
 vi.mock("../src/features/allowance/AllowanceSheet", () => ({
   AllowanceSheet: () => <div data-testid="allowance-sheet" />,
 }))
+vi.mock("../src/features/limits/AboutLimitsSheet", () => ({
+  WalletAboutLimitsSheet: () => <div data-testid="about-limits-sheet" />,
+}))
 vi.mock("../src/ui/ContractAddressesModal", () => ({
   ContractAddressesModal: ({ onClose }: { onClose: () => void }) => (
     <div data-testid="contract-addresses">
