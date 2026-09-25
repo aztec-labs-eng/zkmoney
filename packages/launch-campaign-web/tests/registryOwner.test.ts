@@ -3,7 +3,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { encodeFunctionData, namehash, padHex, parseAbi, zeroAddress, type Hex } from "viem"
 import { stagingDoc } from "../../config-client/test/fixture"
-import { __resetRegistryOwnerForTests, readTagRegistration } from "../src/registration/registryOwner"
+import {
+  __resetRegistryOwnerForTests,
+  readTagRegistration,
+} from "../src/registration/registryOwner"
 
 const PROFILE_URL = "https://cdn.example/profiles/v5/current.json"
 const REGISTRY = "0xd27865e8b57d0c60d65ec86ba5fb9365a756b539"
@@ -45,7 +48,9 @@ function stubHosts(owner: Hex, rpcFails = false) {
     "fetch",
     vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       // viem normalizes the RPC URL (a trailing slash), so hosts compare as URLs.
-      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url).href
+      const url = new URL(
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+      ).href
       const same = (expected: string) => url === new URL(expected).href
       fetched.push(url)
       if (same(PROFILE_URL)) return json(doc)
@@ -53,7 +58,11 @@ function stubHosts(owner: Hex, rpcFails = false) {
       if (same(version.l1RpcUrl)) {
         const body = JSON.parse(String(init?.body)) as RpcCall & { id: number }
         rpc.push({ method: body.method, params: body.params })
-        if (rpcFails) return json({ jsonrpc: "2.0", id: body.id, error: { code: -32000, message: "down" } }, 500)
+        if (rpcFails)
+          return json(
+            { jsonrpc: "2.0", id: body.id, error: { code: -32000, message: "down" } },
+            500,
+          )
         return json({ jsonrpc: "2.0", id: body.id, result: padHex(owner, { size: 32 }) })
       }
       return json({}, 404)

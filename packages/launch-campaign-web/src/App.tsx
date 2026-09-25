@@ -57,8 +57,8 @@ function Shell() {
     }
   }, [booting, screen, flow, handle, tagEarned])
   if (booting) return <BootSplash />
-  // The third friend earns the tag: that user never sees Tag Reserved again. Friends count from
-  // the moment they reserve, the same ledger the invite sheet quotes.
+  // The friend count the free tag asks for earns it: that user never sees Tag Reserved again.
+  // Friends count from the moment they reserve, the same ledger the invite sheet quotes.
   const tagClaimed = user !== null && friendsReserved >= FRIENDS_FOR_FREE_TAG
   return (
     <>
