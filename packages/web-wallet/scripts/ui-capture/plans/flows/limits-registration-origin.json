@@ -29,6 +29,25 @@
       "state": "earned registration held by its original bucket (0) while the active bucket has 48,250 DAI"
     },
     {
+      "action": "scroll",
+      "selector": ".ww-reg-sheet__card",
+      "top": 0
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"funding-capacity-panel\"]:has-text(\"This payment needs 4.9 DAI; 0 DAI is available now.\")"
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"funding-capacity-panel\"]:has-text(\"48,250\")",
+      "state": "detached"
+    },
+    {
+      "action": "screenshot",
+      "file": "registration-original-panel.png",
+      "state": "the funding panel on the same card reads the same original bucket"
+    },
+    {
       "action": "click",
       "selector": "[data-testid=\"deposit-pending-reason\"] >> role=button[name=\"About limits\"]"
     },
