@@ -54,6 +54,18 @@ export function depositTokensFor(network: Network): DepositTokenOption[] {
   }
 }
 
+/** The non-manifest picker tokens, each with the multiplier into manifest-token base units. */
+export function swappedFundingTokens(
+  network: Network,
+): { address: Address; balanceScale: bigint }[] {
+  const [manifest, ...others] = depositTokensFor(network)
+  return others.flatMap((t) =>
+    t.address
+      ? [{ address: t.address, balanceScale: 10n ** BigInt(manifest.decimals - t.decimals) }]
+      : [],
+  )
+}
+
 /** What the deposit screen quotes: the fee, its two halves, and the manifest token address. */
 export interface DepositDisplayFacts {
   /** The whole quoted fee, display units. */
