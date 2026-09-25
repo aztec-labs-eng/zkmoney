@@ -218,7 +218,8 @@ wallet page sees `checking` in its status poll, runs its own check and answers o
 `/desktop/l1-submit/<id>/recheck`. Only the wallet origin serves that route, so the helper cannot
 approve itself. The helper opens the injected wallet only after `authorized`. A refusal ends the
 submission; no answer within 20 seconds (for example, the wallet stopped polling) sends nothing.
-Each check is numbered, so an answer to an earlier check is refused. The launcher lists `recheck` in
+Each check is numbered, so an answer to an earlier check is refused. A wallet prompt opened under an
+earlier approval can still send after a refusal or supersede, so its reported hash is still recorded. The launcher lists `recheck` in
 `window.__ZKMONEY_DESKTOP_BRIDGE__.capabilities`, and the wallet refuses a checked send on a launcher
 without it.
 

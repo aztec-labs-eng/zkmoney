@@ -33,9 +33,9 @@ function requireString(value, label, max = MAX_STRING_LENGTH) {
  * helper listener relies on their unguessability.
  *
  * A submission created with `recheck: true` can outlive the facts the wallet
- * checked before creating it, so the helper asks for approval right before each
- * send and only the wallet page (`resolveCheck`, wallet origin only) can give it.
- * `check` numbers the requests so an answer to an earlier one is refused.
+ * checked before creating it, so the helper asks the wallet page to approve each
+ * send right before it. `check` numbers the requests so an answer to an earlier
+ * one is refused.
  */
 function createL1SubmitBridge({ now = () => Date.now() } = {}) {
   const submissions = new Map()
@@ -133,7 +133,7 @@ function createL1SubmitBridge({ now = () => Date.now() } = {}) {
       return { state: record.state, check: record.check }
     },
 
-    /** Wallet page answers the current check. Wallet origin only; never exposed to the helper. */
+    /** Wallet page answers the current check. */
     resolveCheck(id, body) {
       prune()
       const record = submissions.get(id)
@@ -166,8 +166,12 @@ function createL1SubmitBridge({ now = () => Date.now() } = {}) {
       const record = submissions.get(id)
       if (!record) throw new Error("Unknown or expired submission")
       if (record.recheck && !record.approved) throw new Error("Submission is not approved")
-      // A send approved once may still report after a second helper tab asked for a new check.
-      const open = record.recheck ? LIVE_STATES.has(record.state) : record.state === "pending"
+      // A wallet prompt opened under an approval can still send after a later check, refusal or
+      // supersede; its hash is kept.
+      const open = !record.recheck
+        ? record.state === "pending"
+        : LIVE_STATES.has(record.state) ||
+          (body?.state === "submitted" && ["refused", "superseded"].includes(record.state))
       if (!open) throw new Error(`Submission is already ${record.state}`)
       if (body?.state === "submitted") {
         if (!HEX_TX_HASH.test(body.txHash ?? "")) throw new Error("submitted requires a tx hash")

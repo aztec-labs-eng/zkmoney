@@ -229,7 +229,7 @@ function createL1SubmitHttpServer({ bridge, renderPage, renderGonePage }) {
     if (match && !match[2] && ["GET", "HEAD"].includes(request.method)) {
       const record = bridge.getPayload(match[1])
       const body = Buffer.from(
-        isLiveSubmission(record) ? renderPage(match[1], record) : renderGonePage(),
+        isLiveSubmission(record) ? renderPage(match[1], record) : renderGonePage(record),
         "utf8",
       )
       response.writeHead(200, {

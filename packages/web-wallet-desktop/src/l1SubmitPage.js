@@ -61,8 +61,25 @@ const SHARED_STYLE = `
   }
 `
 
-/** Rendered when the id is unknown or the submission expired/superseded. */
-function renderL1SubmitGonePage() {
+/** The wallet page refused the send; its reason, as one sentence. */
+function refusalText(message) {
+  const reason = String(message ?? "").replace(/[\s.]+$/, "")
+  const stopped = reason ? `stopped this transfer: ${reason}.` : "stopped this transfer."
+  return `zk.money Desktop ${stopped} Go back to zk.money Desktop to review it.`
+}
+
+/** Rendered when the id is unknown, the submission ended, or the wallet page refused it. */
+function renderL1SubmitGonePage(record) {
+  if (record?.state === "refused") {
+    return `<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>zk.money Desktop — transfer stopped</title><style>${SHARED_STYLE}</style></head>
+<body>
+<h1>This transfer was stopped</h1>
+<p class="hint">${escapeHtml(refusalText(record.message))}</p>
+</body></html>
+`
+  }
   return `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>zk.money Desktop — request expired</title><style>${SHARED_STYLE}</style></head>
@@ -80,7 +97,7 @@ function renderL1SubmitGonePage() {
  * wallet's own confirmation UI is the actual review step.
  */
 function renderL1SubmitPage(id, record) {
-  if (!isLiveSubmission(record)) return renderL1SubmitGonePage()
+  if (!isLiveSubmission(record)) return renderL1SubmitGonePage(record)
   const rows = record.display.lines
     .map(([label, value]) => `<tr><td>${escapeHtml(label)}</td><td>${escapeHtml(value)}</td></tr>`)
     .join("\n")
@@ -117,6 +134,7 @@ browser where your wallet extension is installed.</p>
 
 <script>
 const tx = ${JSON.stringify(record.tx).replaceAll("<", "\\u003c")}
+${refusalText.toString()}
 const recheck = ${record.recheck ? "true" : "false"}
 const CHECK_TIMEOUT_MS = 20000
 // Set once the request can no longer be sent from this page.
@@ -152,11 +170,7 @@ async function approval() {
     if (state.state === "authorized") return
     if (state.state === "refused") {
       ended = true
-      throw new Error(
-        "zk.money Desktop stopped this transfer: " +
-          state.message +
-          " Go back to zk.money Desktop to review it.",
-      )
+      throw new Error(refusalText(state.message))
     }
   }
   throw new Error(

@@ -788,9 +788,24 @@ async function main() {
       message: reason,
     })
     assert.equal((await appStatus(checked)).message, reason)
-    assert.match(await (await helper(checked)).text(), /expired/)
+    const stoppedHtml = await (await helper(checked)).text()
+    assert.match(stoppedHtml, /This transfer was stopped/)
+    assert.match(stoppedHtml, /stopped this transfer: Network capacity changed\. Go back/)
     assert.equal((await helper(checked, "/check", { method: "POST" })).status, 400)
-    assert.equal(await reportSent(checked), 400)
+    // check 1 was approved, so its wallet prompt may still send; its hash is kept
+    assert.equal(await reportSent(checked), 200)
+    assert.deepEqual(await appStatus(checked), {
+      state: "submitted",
+      txHash,
+      message: reason,
+      check: 2,
+    })
+
+    // a submission never approved cannot report a send
+    const neverApproved = await createRecheck()
+    await helper(neverApproved, "/check", { method: "POST" })
+    await answer(neverApproved, { check: 1, ok: false, message: reason })
+    assert.equal(await reportSent(neverApproved), 400)
 
     // an approved send reports its hash, even if a second tab has since asked for a new check
     const approved = await createRecheck()
@@ -812,6 +827,124 @@ async function main() {
     assert.equal((await answer(waiting, { check: 1, ok: true })).statusCode, 400)
     assert.equal((await helper(`${"0".repeat(32)}`, "/state")).status, 404)
     await new Promise((resolve) => recheckServer.close(resolve))
+
+    // the helper page's send gate, run against the real bridge on a virtual clock
+    const clickSend = async (id, onTick = () => {}) => {
+      const payload = l1Bridge.getPayload(id)
+      const html = renderL1SubmitPage(id, payload)
+      let clock = 0
+      const walletCalls = []
+      const elements = {}
+      const document = {
+        body: { innerHTML: "" },
+        getElementById: (name) =>
+          (elements[name] ??= {
+            textContent: "",
+            className: "",
+            hidden: true,
+            disabled: false,
+            addEventListener(type, listener) {
+              this[type] = listener
+            },
+          }),
+      }
+      const respond = (read) => {
+        try {
+          const body = read()
+          if (body === null) return { ok: false, status: 404, json: async () => ({}) }
+          return { ok: true, status: 200, json: async () => body }
+        } catch (error) {
+          return { ok: false, status: 400, json: async () => ({ error: error.message }) }
+        }
+      }
+      const routes = {
+        check: () => l1Bridge.requestCheck(id),
+        state: () => l1Bridge.getState(id),
+        status: (init) => l1Bridge.report(id, JSON.parse(init.body)),
+      }
+      const ethereum = {
+        request: async ({ method }) => {
+          walletCalls.push(
+            method === "eth_sendTransaction" ? `send@${l1Bridge.get(id).state}` : method,
+          )
+          return {
+            eth_requestAccounts: ["0x" + "ee".repeat(20)],
+            eth_chainId: "0x" + payload.tx.chainId.toString(16),
+            eth_estimateGas: "0x5208",
+            eth_sendTransaction: txHash,
+          }[method]
+        },
+      }
+      const context = vm.createContext({
+        document,
+        location: { host: "127.0.0.1:1" },
+        window: { ethereum },
+        fetch: async (url, init) => respond(() => routes[url.split("/").pop()](init)),
+        Date: { now: () => clock },
+        setTimeout: (callback, ms) => {
+          clock += ms
+          onTick(clock)
+          setImmediate(callback)
+        },
+      })
+      vm.runInContext(/<script>([\s\S]*)<\/script>/.exec(html)[1], context)
+      await elements.send.click()
+      return { walletCalls, button: elements.send, status: elements.status.textContent, document }
+    }
+    const answerAt = (id, at, body) => (clock) => {
+      if (clock === at) l1Bridge.resolveCheck(id, { check: l1Bridge.get(id).check, ...body })
+    }
+    const recheckRecord = () =>
+      l1Bridge.create({ tx: validTx, display: validDisplay, recheck: true }).id
+    const prompts = ["eth_requestAccounts", "eth_chainId", "eth_estimateGas"]
+
+    // approval: the wallet is asked to send only once this check is authorized
+    const approvedId = recheckRecord()
+    const approvedClick = await clickSend(approvedId, answerAt(approvedId, 3000, { ok: true }))
+    assert.deepEqual(approvedClick.walletCalls, [...prompts, "send@authorized"])
+    assert.match(approvedClick.document.body.innerHTML, /Sent/)
+    assert.doesNotMatch(approvedClick.document.body.innerHTML, /arrive/)
+    assert.equal(l1Bridge.get(approvedId).state, "submitted")
+
+    // refusal: no send, the button stays disabled, the reason is shown as one sentence
+    const refusedId = recheckRecord()
+    const refusedClick = await clickSend(
+      refusedId,
+      answerAt(refusedId, 2000, { ok: false, message: "Network capacity changed." }),
+    )
+    assert.deepEqual(refusedClick.walletCalls, prompts)
+    assert.equal(refusedClick.button.disabled, true)
+    assert.equal(
+      refusedClick.status,
+      "zk.money Desktop stopped this transfer: Network capacity changed. Go back to zk.money Desktop to review it.",
+    )
+
+    // no answer within 20 s: no send, retry allowed; a late approval of that check never sends
+    const silentId = recheckRecord()
+    const silentClick = await clickSend(silentId)
+    assert.deepEqual(silentClick.walletCalls, prompts)
+    assert.equal(silentClick.button.disabled, false)
+    assert.match(silentClick.status, /didn't confirm this transfer/)
+    l1Bridge.resolveCheck(silentId, { check: 1, ok: true })
+    const retryClick = await clickSend(silentId)
+    assert.deepEqual(retryClick.walletCalls, prompts)
+    assert.equal(l1Bridge.get(silentId).check, 2)
+
+    // another tab starts a newer check: this page's check is void, so it does not send
+    const raceId = recheckRecord()
+    const raceClick = await clickSend(raceId, (clock) => {
+      if (clock === 2000) l1Bridge.requestCheck(raceId)
+      if (clock === 3000) l1Bridge.resolveCheck(raceId, { check: 2, ok: true })
+    })
+    assert.deepEqual(raceClick.walletCalls, prompts)
+    assert.match(raceClick.status, /Another check started/)
+    assert.equal(raceClick.button.disabled, false)
+
+    // a plain submission sends without asking
+    const plainId = l1Bridge.create({ tx: validTx, display: validDisplay }).id
+    const plainClick = await clickSend(plainId)
+    assert.deepEqual(plainClick.walletCalls, [...prompts, "send@pending"])
+    assert.equal(l1Bridge.get(plainId).state, "submitted")
 
     // a new create supersedes the previous pending one
     const first = l1Bridge.create({ tx: validTx, display: validDisplay })
