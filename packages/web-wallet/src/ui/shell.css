@@ -4386,6 +4386,12 @@
 .ww-settings__trailing {
   white-space: nowrap;
 }
+/* A value that can outgrow a phone row wraps beside its label rather than push the chevron out. */
+.ww-settings__trailing--wrap {
+  min-width: 0;
+  white-space: normal;
+  text-align: right;
+}
 /* A row value never squeezes the chevron beside it. */
 .ww-panel--settings .zkm-settings-row > svg {
   flex: none;
@@ -4705,6 +4711,81 @@
 }
 .ww-feedback__textarea::placeholder {
   color: var(--text-secondary);
+}
+.ww-endpoints__input {
+  width: 100%;
+  padding: 12px 16px;
+  box-sizing: border-box;
+  border: none;
+  outline: none;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+  font: 500 14px/1.5 var(--font-body);
+}
+.ww-endpoints__input::placeholder {
+  color: var(--text-secondary);
+}
+.ww-endpoints__input:focus-visible {
+  outline: 2px solid var(--purple-400);
+}
+.ww-endpoints__input[aria-invalid="true"] {
+  outline: 1px solid var(--accent-pink);
+}
+.ww-endpoints__input--secret:not(:placeholder-shown) {
+  -webkit-text-security: disc;
+}
+/* The iOS 16px focus floor, after the shorthand above so it is not undone. */
+@media (max-width: 640px) {
+  .ww-endpoints__input {
+    font-size: 16px;
+  }
+}
+.ww-endpoints__intro {
+  margin: -8px 0 0;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+.ww-endpoints__field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.ww-endpoints__label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ww-endpoints__label-row label {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+.ww-endpoints__use-default {
+  color: var(--text-secondary);
+  font-size: 13px;
+  text-decoration: underline;
+}
+.ww-endpoints__error {
+  margin: 0;
+  color: var(--accent-pink);
+  font-size: 13px;
+}
+.ww-endpoints__note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.ww-endpoints__note svg {
+  flex: none;
+  margin-top: 1px;
 }
 .ww-feedback__rate {
   display: flex;
