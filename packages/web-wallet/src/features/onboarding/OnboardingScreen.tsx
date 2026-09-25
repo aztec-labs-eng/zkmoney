@@ -1401,6 +1401,8 @@ export function OnboardingScreen({
 
   /** Reloaded-tab completion: the record carries the identity and no wizard step remains. */
   const enterWithRecordIdentity = (rec: PendingRegistrationRecord) => {
+    // An identity for this account means the wallet was entered before, pending or not.
+    const entered = loadWalletIdentity()?.address.toLowerCase() === rec.l2Address.toLowerCase()
     saveWalletIdentity({
       handle: rec.tag,
       address: rec.l2Address,
@@ -1412,7 +1414,8 @@ export function OnboardingScreen({
     // A deposit grants access, but cannot recreate missing passkey metadata. Recover the
     // existing account instead of sending it to WalletGate, which bounces it back to /claim.
     if (!loadOnboardedIdentity()) go(`/enter?handle=${encodeURIComponent(rec.tag)}`)
-    else intoWallet()
+    else if (entered) intoWallet()
+    else enterWallet()
   }
 
   /** Back to the invitation page, dropping a `/claim/:handle` pin so the input is editable. */
@@ -1836,10 +1839,10 @@ export function OnboardingScreen({
   }, [step])
 
   /**
-   * The single exit from signup into the wallet. Consent is asked here and nowhere earlier: by
-   * this point the account exists, so the question lands on someone who has finished rather than
-   * over the page they arrived on. Everything the gate would have covered has already run, so a
-   * grant here starts reporting from the wallet onward, not from onboarding.
+   * The exit into the wallet from a signup this tab ran. Consent is asked here and nowhere
+   * earlier: by this point the account exists, so the question lands on someone who has finished
+   * rather than over the page they arrived on. Everything the gate would have covered has already
+   * run, so a grant here starts reporting from the wallet onward, not from onboarding.
    */
   const finishOnboarding = () => (asked ? enterWallet() : setConsentPending(true))
 

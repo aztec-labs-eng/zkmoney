@@ -1038,6 +1038,81 @@ describe("pending step — escape, custody, and background closes", () => {
   })
 })
 
+describe("pending step — a resumed signup's wallet entry", () => {
+  const entries = () => h.fireEvent.mock.calls.filter(([name]) => name === "wallet_entered")
+  const confirmOnTick = () =>
+    h.runDetectionTick.mockImplementation(async () => {
+      await getPendingStore().close(ACCOUNT, "confirmed")
+      return "confirmed"
+    })
+
+  it("reports the entry once when a reloaded registration confirms", async () => {
+    await seedRecord({ broadcast: false })
+    await render("/claim/taga?src=campaign")
+    confirmOnTick()
+    await click("Retry")
+
+    expect(loadWalletIdentity()).toMatchObject({ handle: "taga", address: L2_ADDRESS })
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+    expect(entries()).toEqual([["wallet_entered", { has_claim_link: true, entry: "campaign" }]])
+  })
+
+  it("a registration entered while pending sends no second entry when it confirms", async () => {
+    vi.useFakeTimers()
+    await seedRecord()
+    await render("/claim/taga")
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, { phase: "funded", fundedAt: Date.now() })
+    })
+    expect(loadWalletIdentity()).toMatchObject({ address: L2_ADDRESS, pending: true })
+    expect(entries()).toEqual([["wallet_entered", { has_claim_link: true, entry: "link" }]])
+
+    h.navigate.mockClear()
+    await act(async () => {
+      await getPendingStore().close(ACCOUNT, "confirmed")
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_600)
+    })
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+    expect(entries()).toHaveLength(1)
+  })
+
+  it("an identity this browser already entered on is no new entry", async () => {
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    await seedRecord({ broadcast: false })
+    await render("/claim/taga")
+    confirmOnTick()
+    await click("Retry")
+
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+    expect(entries()).toEqual([])
+  })
+
+  it("adds no consent prompt: the entry goes to the consent-gated sender", async () => {
+    h.asked = false
+    await seedRecord({ broadcast: false })
+    await render("/claim/taga")
+    confirmOnTick()
+    await click("Retry")
+
+    expect(button("Share anonymous data")).toBeUndefined()
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+    expect(entries()).toEqual([["wallet_entered", { has_claim_link: true, entry: "link" }]])
+  })
+
+  it("a registration that must recover its passkey signs in, reporting no entry", async () => {
+    h.hasRootBreadcrumb = false
+    await seedRecord({ broadcast: false })
+    await render("/claim/taga")
+    confirmOnTick()
+    await click("Retry")
+
+    expect(h.navigate).toHaveBeenCalledWith("/enter?handle=taga", { replace: true })
+    expect(entries()).toEqual([])
+  })
+})
+
 describe("pending step — deferred broadcast behind the revealed address", () => {
   const walkDeferred = async (done: Promise<boolean>) => {
     h.claimTag.mockImplementation(async (tag: string) => {
