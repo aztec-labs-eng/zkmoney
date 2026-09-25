@@ -16,6 +16,7 @@
  */
 
 import { randomBytes, randomUUID } from "node:crypto"
+import { REMINDER_UTM_MEDIUM } from "../../lib/traffic-source/constants"
 import { dbAll, dbGet, dbRun, type Db } from "./db"
 import type { EmailSender } from "./email"
 import type { EventCapture } from "./posthog"
@@ -44,7 +45,7 @@ export interface ReminderDeps {
  * without the session signs in and lands on the reservation, with the UTMs the traffic-source
  * pipeline attributes clicks by. */
 export function claimCtaUrl(siteUrl: string, tag: string): string {
-  return `${siteUrl.replace(/\/$/, "")}/?claim=${encodeURIComponent(tag)}&utm_source=email&utm_medium=reminder&utm_campaign=reserve-claim`
+  return `${siteUrl.replace(/\/$/, "")}/?claim=${encodeURIComponent(tag)}&utm_source=email&utm_medium=${REMINDER_UTM_MEDIUM}&utm_campaign=reserve-claim`
 }
 
 export function unsubscribeUrl(siteUrl: string, token: string): string {

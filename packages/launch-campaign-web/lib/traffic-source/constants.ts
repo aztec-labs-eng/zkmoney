@@ -17,6 +17,9 @@ export function isTrafficSource(value: unknown): value is TrafficSource {
   return typeof value === "string" && (TRAFFIC_SOURCES as readonly string[]).includes(value)
 }
 
+/** The `utm_medium` of the reminder emails' claim link (ULT-1048), beside `utm_source=email`. */
+export const REMINDER_UTM_MEDIUM = "reminder"
+
 /** First-party attribution cookie, the lcw_invite pattern: set on a tagged landing, read once by
  * the sign-up hook onto the user row. Holds only a taxonomy value, never a raw referrer. */
 export const SOURCE_COOKIE_NAME = "lcw_src"

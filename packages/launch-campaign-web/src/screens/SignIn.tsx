@@ -3,6 +3,7 @@ import iconUserSearch from "../assets/icon-user-search.svg"
 import { Backdrop, GradientButton, LandingHeader } from "../components/Chrome"
 import { CoinRing } from "../components/CoinRing"
 import { pingOncePerVisit } from "../lib/metrics"
+import { trafficSource } from "../lib/trafficSource"
 import { openWalletEnter } from "../registration/handoff"
 import { Register } from "./Register"
 
@@ -15,7 +16,7 @@ import { Register } from "./Register"
 export function SignIn({ claimTag }: { claimTag?: string }) {
   const [picking, setPicking] = useState(false)
   useEffect(() => {
-    pingOncePerVisit("campaign_signin_view")
+    pingOncePerVisit("campaign_signin_view", { source: trafficSource() })
   }, [])
 
   return (

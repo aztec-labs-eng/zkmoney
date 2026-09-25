@@ -81,6 +81,9 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "campaign_queue_viewed",
   "campaign_granted_seen",
   "campaign_launch_app_clicked",
+  // The returning-browser sign-in page and reminder email clicks (ULT-1048).
+  "campaign_signin_view",
+  "campaign_reminder_clicked",
   // Campaign crossing + admission gate + registration deposit (ULT-777).
   "admission_checked",
   "registration_terms_accepted",
