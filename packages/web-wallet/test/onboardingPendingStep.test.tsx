@@ -462,10 +462,10 @@ const { loadRegistrationTerms, saveRegistrationTerms } = await import(
   "../src/features/onboarding/registrationTerms"
 )
 const { GateCancelledError } = await import("../src/features/identity/ceremonyGate")
-const { firstWalletEntry } = await import("../src/features/onboarding/walletEntry")
 const { CLAIM_STASH_KEY, TICKET_STASH_KEY, stashTicketSignup } = await import(
   "../src/features/paylink/claimStash"
 )
+const { firstWalletEntry } = await import("../src/features/onboarding/walletEntry")
 
 const fakeAccount = {
   getAuthProvider: () => ({}),
