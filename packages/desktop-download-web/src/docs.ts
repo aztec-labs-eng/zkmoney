@@ -149,7 +149,8 @@ export const DOC_PAGES: Record<string, DocPage> = buildDocPages(parseFaq(docsFaq
  * its root.
  */
 export function resolveRoute(pathname: string, hostname: string): Route {
-  const requested = pathname.replace(/\/+$/, "") || "/"
+  // A fragment names a place inside a page, so it never takes part in choosing one.
+  const requested = pathname.replace(/#.*$/, "").replace(/\/+$/, "") || "/"
   const path = requested === "/" && isDocsHost(hostname) ? "/docs" : requested
   if (path === "/") return { kind: "download" }
   if (!Object.hasOwn(DOC_PAGES, path)) return { kind: "not-found" }

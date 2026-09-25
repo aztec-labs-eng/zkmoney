@@ -216,11 +216,30 @@ describe("docNav", () => {
 })
 
 describe("bundled markdown", () => {
+  const internalLinks = (markdown: string) =>
+    [...markdown.matchAll(/\]\((\/[^)\s]*)\)/g)].map((match) => match[1])
+
   it("has no internal link that leads nowhere", () => {
     for (const [path, page] of Object.entries(DOC_PAGES)) {
-      const links = [...page.markdown.matchAll(/\]\((\/[^)\s]*)\)/g)].map((match) => match[1])
-      for (const link of links) {
+      for (const link of internalLinks(page.markdown)) {
         expect(resolveRoute(link, DOCS_HOST).kind, `${path} links to ${link}`).not.toBe("not-found")
+      }
+    }
+  })
+
+  it("names an anchor that the target page carries", () => {
+    for (const [path, page] of Object.entries(DOC_PAGES)) {
+      for (const link of internalLinks(page.markdown)) {
+        const fragment = link.split("#")[1]
+        if (!fragment) continue
+        const target = resolveRoute(link, DOCS_HOST)
+        expect(target.kind, `${path} links to ${link}`).toBe("doc")
+        const anchors = [
+          ...(target as { page: { markdown: string } }).page.markdown.matchAll(
+            /<span id="([^"]+)"><\/span>/g,
+          ),
+        ].map((match) => match[1])
+        expect(anchors, `${path} links to ${link}`).toContain(fragment)
       }
     }
   })
