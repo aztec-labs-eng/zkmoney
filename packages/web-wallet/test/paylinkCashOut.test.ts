@@ -88,13 +88,11 @@ const { exitPaylinkWithVoucher, paylinkVoucherUses, readPaylinkEscrowNote } = vi
     tokenAddress: { toString: () => SOURCE.l2Token },
   })),
 }))
-/** The flavor the fragment decodes to; the email test swaps it in. */
-const decodedType = vi.hoisted(() => ({ value: "paylink_direct" }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   decodePaylinkInline: () => ({
     secret: linkSecret,
-    paylinkType: decodedType.value,
+    paylinkType: "paylink_direct",
     classId: { toString: () => "0xclass" },
     chainId: 31337,
     rollupVersion: 1,
@@ -242,21 +240,6 @@ describe("cashOutLink", () => {
 
     expect(exitPaylinkWithVoucher).not.toHaveBeenCalled()
     expect(getWithdrawalStore().list()).toHaveLength(0)
-  })
-
-  it("refuses an email link before screening, the voucher read or any record while email paylinks are off", async () => {
-    decodedType.value = "paylinkEmail"
-    try {
-      const zkProof = { vkey: ["key"], proof: ["proof"], public_inputs: ["caller"] }
-      await expect(
-        cashOutLink(deps(), "email-fragment", RECIPIENT, undefined, "DAI", undefined, zkProof),
-      ).rejects.toThrow("Email paylinks are unavailable in this wallet.")
-      expect(exitPaylinkWithVoucher).not.toHaveBeenCalled()
-      expect(paylinkVoucherUses).not.toHaveBeenCalled()
-      expect(getWithdrawalStore().list()).toHaveLength(0)
-    } finally {
-      decodedType.value = "paylink_direct"
-    }
   })
 
   it("forwards a destination-bound email proof without requiring an account", async () => {

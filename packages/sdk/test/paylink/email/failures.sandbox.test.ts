@@ -5,7 +5,7 @@
  *   - Stale zkJWT proof (iat older than IAT_ALLOWED_DELAY) is rejected
  *   - Double claim (nullifier already exists)
  *   - Refund by wrong sender (wrong sender_hash)
- *   - Refund in wrong time window, and the creator's post-expiry refund that does go through
+ *   - Refund in wrong time window
  *
  * Prerequisites: aztec start (sandbox only)
  *
@@ -547,53 +547,6 @@ describe("PaylinkEmail: failure cases", () => {
 
     await expectRejects(() =>
       paylinkService.refundPaylink(paylinkParams, { profile },
-      ),
-    )
-  })
-
-  it("creator refunds once the claim window has closed, and the claim is gone with it", async () => {
-    const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, {
-      email: recipientEmail,
-    })
-
-    // Claim window already in the past, refund window never open: only the expired refund branch
-    // is valid — the shape of an email link left unclaimed while the wallet claims none.
-    const paylinkParams = await paylinkService.createPaylinkContract(
-      {
-        amount: 1000000n,
-        hash: commitment,
-        token: token,
-        registry_address: oidcKeyRegistryAddress,
-        vkey_hash: fixtureVkeyHash(fixture),
-        window: {
-          fromClaimable: 0n,
-          untilClaimable: 1n,
-          refundableUntil: 0n,
-        },
-        masterSecret: Fr.random(),
-      },
-      DEFAULT_CONTRACTS.paylinkEmail,
-      { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
-    )
-
-    await waitForPaylinkDepositMined(node, paylinkParams)
-    expect(await paylinkService.isPaylinkClaimed(paylinkParams)).toBe(false)
-
-    const balanceBefore = await tokenService.getBalance(senderAccount)
-    const refundResult = await paylinkService.refundPaylink(paylinkParams, { profile })
-    await refundResult.txHash
-    await refundResult.txPromise
-    const balanceAfter = await tokenService.getBalance(senderAccount)
-    expect(balanceAfter).toBeGreaterThan(balanceBefore)
-
-    // The refund spent the nullifier: the recipient's claim, proof and all, now fails.
-    expect(await paylinkService.isPaylinkClaimed(paylinkParams)).toBe(true)
-    await expectRejects(() =>
-      receiverPaylinkService.claimPaylink(
-        DEFAULT_CONTRACTS.paylinkEmail,
-        paylinkParams,
-        toZkProofClaimInput(fixture),
-        { profile },
       ),
     )
   })

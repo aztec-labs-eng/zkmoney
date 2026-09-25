@@ -435,35 +435,6 @@ describe("a paylink-funded registration names its link without its secret", () =
     expect(boundTicketSignup(loadRegistrationTerms(ACCOUNT_A, "taga"))).toBeNull()
   })
 
-  it("remembers the funding link's flavor, and carries it through writes that do not name it", () => {
-    saveRegistrationTerms({
-      account: ACCOUNT_A,
-      tag: "taga",
-      deadline: 1_100,
-      fee: "1",
-      minDeposit: "0",
-      feeWaived: true,
-      paylinkFunded: true,
-      paylinkId: linkIdentity(PAYLINK_FRAGMENT),
-      paylinkFlavor: "email",
-    })
-    saveRegistrationTerms({ account: ACCOUNT_A, tag: "taga", deadline: 1_200 })
-    expect(loadRegistrationTerms(ACCOUNT_A, "taga")).toMatchObject({
-      deadline: 1_200,
-      paylinkFunded: true,
-      paylinkId: linkIdentity(PAYLINK_FRAGMENT),
-      paylinkFlavor: "email",
-    })
-    // Dropping the funding drops the flavor with it.
-    saveRegistrationTerms({
-      account: ACCOUNT_A,
-      tag: "taga",
-      deadline: 1_300,
-      paylinkFunded: false,
-    })
-    expect(loadRegistrationTerms(ACCOUNT_A, "taga")).not.toHaveProperty("paylinkFlavor")
-  })
-
   it("keeps the binding through every write that does not name the funding", () => {
     funded()
     // A deposit stamp, a deadline refresh, a schedule rewrite: none of them drop the link.

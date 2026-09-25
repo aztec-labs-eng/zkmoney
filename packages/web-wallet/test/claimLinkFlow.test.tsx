@@ -97,13 +97,6 @@ vi.mock("../src/features/paylink/emailClaim", () => ({
   obtainEmailClaimProof: (...a: Parameters<typeof obtainEmailClaimProof>) =>
     obtainEmailClaimProof(...a),
 }))
-/** The product switch, off as shipped; the retained email claim cases flip it on explicitly. */
-const policy = vi.hoisted(() => ({ enabled: false }))
-vi.mock("../src/config/features", () => ({
-  get emailPaylinksEnabled() {
-    return policy.enabled
-  },
-}))
 const chainNowRef: { now: number | undefined } = { now: undefined }
 vi.mock("../src/features/paylink/chainTime", () => ({
   usePolledChainSeconds: () => chainNowRef.now,
@@ -121,14 +114,9 @@ const continuation: { value: unknown } = { value: null }
 const ticketSignupContinuation = vi.fn(
   (_fragment: string, _l2: string | undefined, _withdrawals: unknown) => continuation.value,
 )
-/** The pending registration a link funds on this browser, readable with no account. */
-const boundRegistration: { value: { tag: string } | null } = { value: null }
-const rememberBoundLinkFlavor = vi.fn()
 vi.mock("../src/features/paylink/ticketContinuation", () => ({
   ticketSignupContinuation: (f: string, l2: string | undefined, w: unknown) =>
     ticketSignupContinuation(f, l2, w),
-  ticketSignupRegistration: () => boundRegistration.value,
-  rememberBoundLinkFlavor: (f: string) => rememberBoundLinkFlavor(f),
   ticketHoldNotice: (state: string, tag: string) =>
     state === "blocked"
       ? "this payment's ticket did not waive the tag price"
@@ -264,8 +252,6 @@ describe("useClaimLinkFlow", () => {
     chainNowRef.now = undefined
     isWindowRevert.mockReturnValue(false)
     continuation.value = null
-    boundRegistration.value = null
-    policy.enabled = false
     resetRunningClaimsForTests()
   })
 
@@ -350,7 +336,6 @@ describe("useClaimLinkFlow", () => {
   })
 
   it("renders the email flavor with Google as the only sign-in", async () => {
-    policy.enabled = true
     decodeLink.mockReturnValue({
       ...directLink,
       flavor: "email",
@@ -522,7 +507,6 @@ describe("useClaimLinkFlow", () => {
   })
 
   it("a cached email proof that fails at the claim stage explains itself, and the prompt retries", async () => {
-    policy.enabled = true
     paylinkDeps = { account: { getAddress: () => "0xme" } }
     decodeLink.mockReturnValue(emailLink)
     // The proof comes from the cache: no Google or email-proving stage before the claim.
@@ -622,7 +606,6 @@ describe("useClaimLinkFlow", () => {
   })
 
   it("an email mismatch keeps its own sheet", async () => {
-    policy.enabled = true
     paylinkDeps = { account: { getAddress: () => "0xme" } }
     decodeLink.mockReturnValue(emailLink)
     const mismatch = new EmailMismatchError({ lockedTo: "satoshi@gmail.com" })
@@ -654,82 +637,6 @@ describe("useClaimLinkFlow", () => {
     })
     expect(showReportableError).not.toHaveBeenCalled()
     expect(button("Accept")).toBeDefined()
-  })
-
-  describe("an email link while email paylinks are off", () => {
-    const UNAVAILABLE =
-      "Email paylinks are unavailable. This link cannot be claimed in this wallet. Contact the sender."
-
-    it("prompts with the notice instead of Google, reads no proof, and Close drops the stash", async () => {
-      paylinkDeps = { account: { getAddress: () => "0xme" } }
-      decodeLink.mockReturnValue(emailLink)
-      await render()
-      expect(container.textContent).toContain("Email paylinks are unavailable")
-      expect(container.textContent).toContain(UNAVAILABLE)
-      expect(container.textContent).toContain("$100")
-      expect(button("Claim with Google")).toBeUndefined()
-      expect(button("Accept")).toBeUndefined()
-      expect(button("Claim to an Ethereum wallet instead")).toBeUndefined()
-      expect(obtainEmailClaimProof).not.toHaveBeenCalled()
-      expect(claimSponsoredLink).not.toHaveBeenCalled()
-      expect(trackClaimProgress).not.toHaveBeenCalled()
-      await act(async () => button("Close")?.click())
-      expect(clearClaimStash).toHaveBeenCalledWith("frag")
-      expect(onDone).toHaveBeenCalledOnce()
-    })
-
-    it("a signup the link was to fund keeps its link: Close leaves the stash, Check registration leads to it", async () => {
-      const ONE = 10n ** 18n
-      paylinkDeps = { account: { getAddress: () => "0xme" } }
-      decodeLink.mockReturnValue(emailLink)
-      continuation.value = {
-        stash: { fragment: "frag", schedule: { fee: (ONE / 2n).toString(), minDeposit: "0" } },
-        record: { phase: "awaiting_deposit", tag: "taga" },
-        activation: { state: "ready", schedule: { fee: ONE / 2n, min: 0n } },
-      }
-      await render()
-      expect(container.textContent).toContain(UNAVAILABLE)
-      expect(container.textContent).toContain("@taga stays reserved for you")
-      expect(button("Claim")).toBeUndefined()
-      expect(claimSponsoredLink).not.toHaveBeenCalled()
-      await act(async () => button("Close")?.click())
-      expect(clearClaimStash).not.toHaveBeenCalled()
-      expect(onDone).toHaveBeenCalledOnce()
-      await render()
-      await act(async () => button("Check registration")?.click())
-      expect(navigate).toHaveBeenCalledWith("/claim/taga")
-      expect(clearClaimStash).not.toHaveBeenCalled()
-    })
-
-    it("names the reservation and keeps the stash before the claim deps are live", async () => {
-      paylinkDeps = undefined
-      decodeLink.mockReturnValue(emailLink)
-      boundRegistration.value = { tag: "taga" }
-      await render()
-      expect(container.textContent).toContain("@taga stays reserved for you")
-      expect(rememberBoundLinkFlavor).toHaveBeenCalledWith("frag")
-      await act(async () => button("Close")?.click())
-      expect(clearClaimStash).not.toHaveBeenCalled()
-      expect(onDone).toHaveBeenCalledOnce()
-      await render()
-      await act(async () => button("Check registration")?.click())
-      expect(navigate).toHaveBeenCalledWith("/claim/taga")
-    })
-
-    it("a signup whose burn already went out keeps its progress review", async () => {
-      const ONE = 10n ** 18n
-      paylinkDeps = { account: { getAddress: () => "0xme" } }
-      decodeLink.mockReturnValue(emailLink)
-      continuation.value = {
-        stash: { fragment: "frag", schedule: { fee: (ONE / 2n).toString(), minDeposit: "0" } },
-        record: { phase: "awaiting_deposit", tag: "taga" },
-        activation: { state: "submitted" },
-      }
-      await render()
-      expect(container.textContent).toContain("This payment is already claimed")
-      expect(container.textContent).not.toContain(UNAVAILABLE)
-      expect(claimSponsoredLink).not.toHaveBeenCalled()
-    })
   })
 
   describe("a ticket signup left at its review", () => {

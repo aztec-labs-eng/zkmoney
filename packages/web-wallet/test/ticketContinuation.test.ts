@@ -6,15 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { PendingRegistrationStore, type PendingRegistrationRecord } from "@obsidion/front-core"
 import type { Hex } from "viem"
 
-// Fake fragments never decode; the binding only needs a stable name for one, and the flavor
-// back-fill reads the flavor off the name.
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  decodePaylinkInline: (fragment: string) => {
-    if (fragment.startsWith("bad")) throw new Error("Invalid paylink link")
-    return { paylinkType: fragment.includes("email") ? "paylinkEmail" : "paylinkDirect" }
-  },
-}))
+// Fake fragments never decode; the binding only needs a stable name for one.
 vi.mock("../src/features/paylink/linkIdentity", () => ({
   linkIdentity: (fragment: string) => `id:${fragment}`,
 }))
@@ -25,7 +17,6 @@ import {
 import { stashClaimLink, stashTicketSignup } from "../src/features/paylink/claimStash"
 import {
   boundTicketSignup,
-  rememberBoundLinkFlavor,
   ticketActivation,
   ticketSignupCommitted,
   ticketSignupRegistration,
@@ -388,38 +379,5 @@ describe("ticketActivation", () => {
     ]) {
       expect(activation).not.toBeNull()
     }
-  })
-})
-
-describe("rememberBoundLinkFlavor", () => {
-  beforeEach(() => {
-    localStorage.clear()
-    sessionStorage.clear()
-    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
-  })
-
-  it("stamps the flavor onto terms checkpointed without it, once, and never onto another link's", async () => {
-    await PendingRegistrationStore.get(webStorage).upsert(ACCOUNT, {}, record())
-    terms({ paylinkId: "id:email-frag" })
-    expect(loadRegistrationTerms(ACCOUNT, "taga")).not.toHaveProperty("paylinkFlavor")
-    rememberBoundLinkFlavor("other-email-link")
-    expect(loadRegistrationTerms(ACCOUNT, "taga")).not.toHaveProperty("paylinkFlavor")
-    rememberBoundLinkFlavor("email-frag")
-    expect(loadRegistrationTerms(ACCOUNT, "taga")).toMatchObject({
-      paylinkFunded: true,
-      paylinkId: "id:email-frag",
-      paylinkFlavor: "email",
-    })
-    // A flavor already on the terms stands.
-    saveRegistrationTerms({ ...loadRegistrationTerms(ACCOUNT, "taga")!, paylinkFlavor: "direct" })
-    rememberBoundLinkFlavor("email-frag")
-    expect(loadRegistrationTerms(ACCOUNT, "taga")?.paylinkFlavor).toBe("direct")
-  })
-
-  it("leaves terms alone for a fragment that does not decode", async () => {
-    await PendingRegistrationStore.get(webStorage).upsert(ACCOUNT, {}, record())
-    terms({ paylinkId: "id:bad-frag" })
-    rememberBoundLinkFlavor("bad-frag")
-    expect(loadRegistrationTerms(ACCOUNT, "taga")).not.toHaveProperty("paylinkFlavor")
   })
 })

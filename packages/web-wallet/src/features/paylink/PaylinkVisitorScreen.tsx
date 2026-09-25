@@ -11,11 +11,10 @@ import { InvitationChrome } from "../onboarding/InvitationChrome"
 import { clearTicketSignup, stashClaimLink, stashTicketSignup } from "./claimStash"
 import { useGoldenTicketOffer } from "./goldenTicketOffer"
 import { PaylinkOnboardingScreen } from "./PaylinkOnboardingScreen"
-import { ticketSignupCommitted, ticketSignupRegistration } from "./ticketContinuation"
+import { ticketSignupCommitted } from "./ticketContinuation"
 import { ClaimProgressModal } from "./ClaimProgressModal"
 import { ClaimToL1Modal } from "./ClaimToL1Modal"
 import { cashOutLink, planCashOutSwap } from "./paylinkExit"
-import { EMAIL_PAYLINK_UNAVAILABLE_MESSAGE, emailPaylinkActionsBlocked } from "./paylinkUiPolicy"
 import { useLinkVoucher, useLinkWithdrawal } from "./usePaylinkDeps"
 import type { PaymentLink } from "./types"
 
@@ -27,31 +26,18 @@ import type { PaymentLink } from "./types"
  *
  * Both choices stay visible while funding is checked; the external claim enables once the read
  * succeeds and the signer connects. A failed check offers retry instead of silently selecting signup.
- *
- * An email link while email paylinks are off offers neither, for a visitor or a signed-in browser
- * sent here by `/link`: the page says so and stashes nothing — except a link that funds this
- * browser's pending registration, which is kept for it and leads to its registration page. A
- * cash-out this browser already submitted, and a spent link, still read as such ahead of that
- * notice.
  */
 export function PaylinkVisitorScreen({
   link,
   statusSettled = true,
-  signedIn = false,
 }: {
   link: PaymentLink
   /** The page's status read is over. The voucher read registers the same escrow, and a PXE
    *  cannot take two registrations of one contract at once; held until the first is done. */
   statusSettled?: boolean
-  /** This browser has an onboarded identity: the unavailable notice leads back to the wallet. */
-  signedIn?: boolean
 }) {
   const navigate = useNavigate()
-  const unavailable = emailPaylinkActionsBlocked(link.flavor)
-  const boundTag = unavailable ? ticketSignupRegistration(link.fragment)?.tag : undefined
-  const { uses, deps, error, retry } = useLinkVoucher(link, {
-    enabled: statusSettled && !unavailable,
-  })
+  const { uses, deps, error, retry } = useLinkVoucher(link, { enabled: statusSettled })
   const withdrawal = useLinkWithdrawal(link)
   const [signup, setSignup] = useState(false)
   // Decided once, when signup starts: the claim that ends the ticket signup clears its stash, and
@@ -62,11 +48,7 @@ export function PaylinkVisitorScreen({
   // The network's ticket offer decides what "Receive to zk.money" means: the link paying for the
   // account (the three-step signup), or an ordinary signup with the link claimed on Home after. A
   // read that failed decides neither, so the choice retries it instead.
-  const {
-    offer,
-    failed: offerFailed,
-    retry: retryOffer,
-  } = useGoldenTicketOffer({ enabled: !unavailable })
+  const { offer, failed: offerFailed, retry: retryOffer } = useGoldenTicketOffer()
   // An external claim pays the relayer tip and the portal's cut. The figure waits on the cut.
   const [feeDisplay, setFeeDisplay] = useState<string>()
 
@@ -84,8 +66,8 @@ export function PaylinkVisitorScreen({
   }, [])
 
   useEffect(() => {
-    if (!unavailable || boundTag) stashClaimLink(link.fragment)
-  }, [link.fragment, unavailable, boundTag])
+    stashClaimLink(link.fragment)
+  }, [link.fragment])
 
   // Leaving the page (Close, back, another route) before the tag is claimed drops the ticket
   // intent; the link stays stashed for an ordinary claim. Once the ticket bought a registration
@@ -107,7 +89,7 @@ export function PaylinkVisitorScreen({
   const choosing = !tracking && (!signup || ticketSignup) && (!known || canCashOut || cashOut)
 
   const startSignup = () => {
-    if (offer === undefined || unavailable) return
+    if (offer === undefined) return
     fireEvent("paylink_visitor_chose", { choice: "account", ticket: Boolean(offer) })
     if (offer) {
       stashTicketSignup({
@@ -177,48 +159,6 @@ export function PaylinkVisitorScreen({
     return (
       <InvitationChrome>
         <div className="ww-invite__content ww-invite__content--landing">{summary}</div>
-      </InvitationChrome>
-    )
-  }
-
-  if (unavailable) {
-    return (
-      <InvitationChrome>
-        <div className="ww-invite__content ww-invite__content--landing">
-          {summary}
-          <p className="ww-paylink-summary__caption" role="status">
-            {EMAIL_PAYLINK_UNAVAILABLE_MESSAGE}
-          </p>
-          {boundTag && (
-            <>
-              <p className="ww-paylink-summary__caption">
-                @{boundTag} stays reserved for you and still needs its deposit.
-              </p>
-              <PrimaryGradientButton
-                title="Check registration"
-                onClick={() => navigate(`/claim/${boundTag}`)}
-              />
-            </>
-          )}
-          {signedIn ? (
-            <PrimaryGradientButton
-              title="Go to wallet"
-              buttonStyle="dark"
-              onClick={() => navigate("/", { replace: true })}
-            />
-          ) : (
-            <p className="ww-invite-modal-foot">
-              Already have an account?{" "}
-              <button
-                type="button"
-                className="zkm-btn-reset ww-invite__link"
-                onClick={() => navigate("/enter")}
-              >
-                Log in
-              </button>
-            </p>
-          )}
-        </div>
       </InvitationChrome>
     )
   }

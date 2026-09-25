@@ -80,6 +80,7 @@ import { withTimeout } from "../../lib/withTimeout"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { amountBucket, firePaylinkEvent, paylinkPh, type PaylinkEvent } from "../../lib/analytics"
 import { getConfig } from "../../config/env"
+import { emailLockedLinksEnabled } from "../../config/features"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
@@ -89,11 +90,6 @@ import {
   noteSubscribed,
 } from "../onboarding/claimSponsorship"
 import { latestChainSeconds } from "./chainTime"
-import {
-  emailPaylinkActionsBlocked,
-  EmailPaylinkUnavailableError,
-  fragmentRefusal,
-} from "./paylinkUiPolicy"
 import { canCancelAt } from "./claimWindow"
 import { RAIL_REGISTERED, RAIL_VOUCHER } from "../onboarding/rails"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
@@ -509,10 +505,19 @@ export async function voucherAvailable(deps: SponsoredPaylinkDeps): Promise<bool
   }
 }
 
+/** An email-locked link, or an email lock at creation, while `emailLockedLinksEnabled` is off. */
+export class EmailPaylinkUnsupportedError extends Error {
+  constructor() {
+    super("Email-locked payment links aren't supported in this wallet.")
+    this.name = "EmailPaylinkUnsupportedError"
+  }
+}
+
 /**
  * Create a ClaimFPC-sponsored paylink (direct, or email-locked when `email` is
  * set); resolves once the funding tx lands. `voucher` gifts the link one sponsored transaction
- * out of the creator's allowance (`voucherAvailable` says whether it can).
+ * out of the creator's allowance (`voucherAvailable` says whether it can). An email lock is
+ * refused, never dropped, while email-locked links are off.
  */
 export function createSponsoredLink(
   deps: SponsoredPaylinkDeps,
@@ -520,8 +525,8 @@ export function createSponsoredLink(
   onStage?: (stage: CreateStage) => void,
   opts: CreateLinkOptions = {},
 ): Promise<CreatedLink> {
-  if (opts.email && emailPaylinkActionsBlocked("email")) {
-    return Promise.reject(new EmailPaylinkUnavailableError())
+  if (opts.email && !emailLockedLinksEnabled) {
+    return Promise.reject(new EmailPaylinkUnsupportedError())
   }
   return runUserFlow(() => createSponsoredLinkFlow(deps, amountDisplay, onStage, opts))
 }
@@ -665,8 +670,6 @@ export function claimSponsoredLink(
   zkProof?: { vkey: string[]; proof: string[]; public_inputs: string[] },
   opts?: ClaimSponsoredLinkOptions,
 ): Promise<string> {
-  const refusal = fragmentRefusal(fragment)
-  if (refusal) return Promise.reject(refusal)
   return runUserFlow(() => claimSponsoredLinkFlow(deps, fragment, onStage, zkProof, opts))
 }
 
@@ -1046,8 +1049,6 @@ export function claimLinkToL1(
 ): Promise<WithdrawalRecord> {
   const live = inFlightL1Claims.get(fragment)
   if (live) return live
-  const refusal = fragmentRefusal(fragment)
-  if (refusal) return Promise.reject(refusal)
   const run = runUserFlow(() =>
     claimLinkToL1Flow(
       deps,
@@ -1342,15 +1343,16 @@ function linkShape(
  * Decode a link fragment into its display shape — no wallet needed. The fragment names the flavor
  * and nothing else to show: amount, email, memo and funding tx wait for `viewLink` to read the
  * escrow. Status starts unclaimed until `viewLink` reads the nullifier.
+ *
+ * Every inbound link decodes here (`/link`, Home's stash, `viewLink`), so an email link is refused
+ * while email-locked links are off, before any signup, Google sign-in or transaction.
  */
 export function decodeLink(fragment: string): PaymentLink {
   const params = decodePaylinkInline(fragment)
-  return linkShape(
-    fragment,
-    undefined,
-    tokenDecimalsForNetwork(getConfig().network),
-    params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct",
-  )
+  const flavor: LinkFlavor =
+    params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
+  if (flavor === "email" && !emailLockedLinksEnabled) throw new EmailPaylinkUnsupportedError()
+  return linkShape(fragment, undefined, tokenDecimalsForNetwork(getConfig().network), flavor)
 }
 
 /**

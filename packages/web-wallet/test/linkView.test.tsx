@@ -5,8 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi, beforeAll } from "vite
 import { CLAIM_STASH_KEY } from "../src/features/paylink/claimStash"
 
 const FRAGMENT = "abc123"
-const EMAIL_FRAGMENT = "email123"
 const BAD_FRAGMENT = "not-a-link"
+const EMAIL_FRAGMENT = "email-link"
+const { Unsupported } = vi.hoisted(() => ({ Unsupported: class extends Error {} }))
 
 const navigate = vi.fn()
 const showReportableError = vi.fn()
@@ -34,7 +35,7 @@ const linkShape = (fragment: string, status = "unclaimed") => ({
   fragment,
   amount: "5",
   status,
-  flavor: fragment === EMAIL_FRAGMENT ? "email" : "direct",
+  flavor: "direct",
   createdAt: 0,
 })
 
@@ -51,31 +52,17 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 vi.mock("../src/features/identity/walletIdentity", () => ({
   loadOnboardedIdentity: () => identity,
 }))
-/** Whether the link funds a pending registration this browser holds. */
-const committed = { value: false }
-const rememberBoundLinkFlavor = vi.fn()
-vi.mock("../src/features/paylink/ticketContinuation", () => ({
-  ticketSignupCommitted: () => committed.value,
-  rememberBoundLinkFlavor: (fragment: string) => rememberBoundLinkFlavor(fragment),
-}))
 vi.mock("../src/features/paylink/PaylinkVisitorScreen", () => ({
   PaylinkVisitorScreen: ({
     link,
     statusSettled,
-    signedIn,
   }: {
-    link: { status: string; amount?: string; flavor: string }
+    link: { status: string; amount?: string }
     statusSettled: boolean
-    signedIn?: boolean
   }) => {
     visitorStatus(link.status)
     return (
-      <div
-        data-testid="visitor"
-        data-settled={statusSettled}
-        data-flavor={link.flavor}
-        data-signed-in={String(Boolean(signedIn))}
-      >
+      <div data-testid="visitor" data-settled={statusSettled}>
         {link.amount}
       </div>
     )
@@ -84,8 +71,10 @@ vi.mock("../src/features/paylink/PaylinkVisitorScreen", () => ({
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   decodeLink: (fragment: string) => {
     if (fragment === BAD_FRAGMENT) throw new Error("Invalid paylink link")
+    if (fragment === EMAIL_FRAGMENT) throw new Unsupported()
     return linkShape(fragment)
   },
+  EmailPaylinkUnsupportedError: Unsupported,
   viewLink: (...args: unknown[]) => viewLinkMock(...args),
   emitLinkOpened: (...args: unknown[]) => emitLinkOpened(...args),
 }))
@@ -122,7 +111,6 @@ describe("LinkViewScreen", () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    committed.value = false
     sessionStorage.clear()
     resolveViewLink = undefined
     identity = { handle: "creator", address: "0xself" }
@@ -151,40 +139,27 @@ describe("LinkViewScreen", () => {
     expect(emitLinkOpened).not.toHaveBeenCalled()
   })
 
-  it("keeps an onboarded browser on the link page for an email link, with nothing stashed", async () => {
-    identity = { handle: "alice", address: "0x1" }
-    await render(EMAIL_FRAGMENT)
-    expect(navigate).not.toHaveBeenCalled()
-    expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBeNull()
-    expect(visitor()?.getAttribute("data-flavor")).toBe("email")
-    expect(visitor()?.getAttribute("data-signed-in")).toBe("true")
-    expect(container.textContent).not.toContain("malformed")
-  })
-
-  it("hands an email link that funds this browser's pending registration to Home, stashed", async () => {
-    identity = { handle: "alice", address: "0x1" }
-    committed.value = true
-    await render(EMAIL_FRAGMENT)
-    expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe(EMAIL_FRAGMENT)
-    expect(navigate).toHaveBeenCalledWith("/", { replace: true })
-    expect(visitor()).toBeNull()
-    // Terms checkpointed before the flavor was recorded learn it from this reopen.
-    expect(rememberBoundLinkFlavor).toHaveBeenCalledWith(EMAIL_FRAGMENT)
-  })
-
-  it("shows a visitor the same link page for an email link", async () => {
-    identity = null
-    await render(EMAIL_FRAGMENT)
-    expect(navigate).not.toHaveBeenCalled()
-    expect(visitor()?.getAttribute("data-flavor")).toBe("email")
-    expect(visitor()?.getAttribute("data-signed-in")).toBe("false")
-  })
-
   it("keeps a fragment that does not decode on the malformed card", async () => {
     await render(BAD_FRAGMENT)
     expect(container.textContent).toContain("This link is malformed or incomplete")
     expect(navigate).not.toHaveBeenCalled()
     expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBeNull()
+    expect(emitLinkOpened).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["an onboarded browser", { handle: "alice", address: "0x1" }],
+    ["a visitor", null],
+  ])("keeps %s on the unsupported card for an email link: no stash, no signup", async (_, who) => {
+    identity = who
+    await render(EMAIL_FRAGMENT)
+    expect(container.textContent).toContain(
+      "Email-locked payment links aren't supported in this wallet. Ask the sender for a new link.",
+    )
+    expect(visitor()).toBeNull()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBeNull()
+    expect(viewLinkMock).not.toHaveBeenCalled()
     expect(emitLinkOpened).not.toHaveBeenCalled()
   })
 

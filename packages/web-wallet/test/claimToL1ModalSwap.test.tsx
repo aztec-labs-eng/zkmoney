@@ -38,8 +38,6 @@ vi.mock("../src/features/paylink/emailClaim", () => ({
   obtainEmailL1Proof: verify,
   emailL1Caller: caller,
 }))
-// Test-only: the retained email swap route runs with the product switch flipped on.
-vi.mock("../src/config/features", () => ({ emailPaylinksEnabled: true }))
 vi.mock("../src/features/withdraw/withdrawQuote", () => ({
   FEE_UNAVAILABLE_COPY: "fee-unavailable",
   withdrawalFeeDisplay: (state: { fee?: { floorAtomic?: bigint } }) =>

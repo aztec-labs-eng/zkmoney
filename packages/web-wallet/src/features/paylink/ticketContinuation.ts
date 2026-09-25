@@ -8,14 +8,12 @@ import {
   loadRegistrationTerms,
   PAYLINK_TICKET_REFUSED_MESSAGE,
   registrationOffer,
-  saveRegistrationTerms,
   signedSchedule,
   type RegistrationTerms,
 } from "../onboarding/registrationTerms"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { peekClaimStash, peekTicketSignup, type TicketSignupStash } from "./claimStash"
 import { linkIdentity } from "./linkIdentity"
-import { fragmentFlavor } from "./paylinkUiPolicy"
 
 /** `linkIdentity` for a fragment that may not decode: null names nothing. */
 function identityOf(fragment: string): string | null {
@@ -82,20 +80,6 @@ export function ticketSignupRegistration(
 /** The loaded account has a registration whose terms name this link. */
 export function ticketSignupCommitted(fragment: string): boolean {
   return ticketSignupRegistration(fragment) !== null
-}
-
-/**
- * Stamp the flavor of the link a pending registration is bound to onto terms that were
- * checkpointed without it, so every later tab, with or without the link, can say whether the
- * wallet claims it. A no-op for terms that already carry one and for a link no registration names.
- */
-export function rememberBoundLinkFlavor(fragment: string): void {
-  const record = ticketSignupRegistration(fragment)
-  if (!record) return
-  const terms = loadRegistrationTerms(record.account, record.tag)
-  if (!terms || terms.paylinkFlavor) return
-  const flavor = fragmentFlavor(fragment)
-  if (flavor) saveRegistrationTerms({ ...terms, paylinkFlavor: flavor })
 }
 
 /**

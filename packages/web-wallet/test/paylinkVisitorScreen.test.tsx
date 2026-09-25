@@ -55,22 +55,11 @@ vi.mock("../src/features/paylink/goldenTicketOffer", () => ({
 }))
 /** Whether the link's ticket already bought a registration on this tab. */
 const committed = { value: false }
-/** The pending registration the link funds on this browser, if any. */
-const bound: { value: { tag: string } | null } = { value: null }
 vi.mock("../src/features/paylink/ticketContinuation", () => ({
   ticketSignupCommitted: () => committed.value,
-  ticketSignupRegistration: () => bound.value,
 }))
 vi.mock("../src/features/fees/fpcFundingCut", () => ({ currentFpcFundingCut: () => cut.read() }))
-const navigate = vi.fn()
-vi.mock("react-router-dom", () => ({ useNavigate: () => navigate }))
-/** The product switch, off as shipped; the retained email cases flip it on explicitly. */
-const policy = vi.hoisted(() => ({ enabled: false }))
-vi.mock("../src/config/features", () => ({
-  get emailPaylinksEnabled() {
-    return policy.enabled
-  },
-}))
+vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
 vi.mock("../src/features/paylink/ClaimProgressModal", () => ({
   ClaimProgressModal: () => <div data-testid="progress" />,
 }))
@@ -145,10 +134,8 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  policy.enabled = false
   ticketStashed = false
   committed.value = false
-  bound.value = null
   offer.value = null
   offer.failed = false
   voucher.error = undefined
@@ -178,7 +165,6 @@ describe("PaylinkVisitorScreen", () => {
   it.each(["direct", "email"])(
     "keeps a failed %s eligibility check out of signup and offers retry",
     (flavor) => {
-      policy.enabled = true
       voucher.uses = undefined
       voucher.error = "Could not check withdrawal availability"
       render({ link: link({ flavor }) })
@@ -203,7 +189,6 @@ describe("PaylinkVisitorScreen", () => {
   })
 
   it.each(["direct", "email"])("offers both choices for a funded %s link", (flavor) => {
-    policy.enabled = true
     voucher.uses = 1
     render({ link: link({ flavor }) })
 
@@ -227,7 +212,6 @@ describe("PaylinkVisitorScreen", () => {
   it.each(["direct", "email"])(
     "opens the account-free %s cash-out sheet and returns to the choice",
     (flavor) => {
-      policy.enabled = true
       voucher.uses = 1
       render({ link: link({ flavor }) })
 
@@ -397,74 +381,6 @@ describe("PaylinkVisitorScreen", () => {
     expect(container.textContent).not.toContain("already claimed")
     expect(testId("signup")).toBeNull()
     expect(testId("progress")).toBeTruthy()
-  })
-})
-
-describe("PaylinkVisitorScreen — an email link while email paylinks are off", () => {
-  const UNAVAILABLE =
-    "Email paylinks are unavailable. This link cannot be claimed in this wallet. Contact the sender."
-  const emailLink = (over: Record<string, unknown> = {}) =>
-    link({ flavor: "email", email: "friend@example.com", ...over })
-
-  it("offers a visitor neither signup nor cash-out, and stashes nothing", () => {
-    voucher.uses = 1
-    render({ link: emailLink() })
-    expect(container.textContent).toContain("Someone sent you")
-    expect(container.textContent).toContain("$25")
-    expect(container.textContent).toContain("friend@example.com")
-    expect(container.textContent).toContain(UNAVAILABLE)
-    expect(button("Receive to zk.money")).toBeUndefined()
-    expect(button("Claim to an Ethereum wallet")).toBeUndefined()
-    expect(testId("signup")).toBeNull()
-    expect(testId("ticket-signup")).toBeNull()
-    expect(testId("cash-out")).toBeNull()
-    expect(stashClaimLink).not.toHaveBeenCalled()
-    expect(stashTicketSignup).not.toHaveBeenCalled()
-    expect(fireEvent).not.toHaveBeenCalledWith("paylink_visitor_chose", expect.anything())
-    act(() => button("Log in")!.click())
-    expect(navigate).toHaveBeenCalledWith("/enter")
-  })
-
-  it("leads a signed-in browser back to the wallet", () => {
-    render({ link: emailLink(), signedIn: true })
-    expect(container.textContent).toContain(UNAVAILABLE)
-    expect(button("Log in")).toBeUndefined()
-    act(() => button("Go to wallet")!.click())
-    expect(navigate).toHaveBeenCalledWith("/", { replace: true })
-    expect(stashClaimLink).not.toHaveBeenCalled()
-  })
-
-  it("keeps a link that funds this browser's pending registration, and leads to it", () => {
-    bound.value = { tag: "taga" }
-    render({ link: emailLink() })
-    expect(container.textContent).toContain(UNAVAILABLE)
-    expect(container.textContent).toContain("@taga stays reserved for you")
-    expect(stashClaimLink).toHaveBeenCalledWith("frag")
-    expect(button("Receive to zk.money")).toBeUndefined()
-    act(() => button("Check registration")!.click())
-    expect(navigate).toHaveBeenCalledWith("/claim/taga")
-  })
-
-  it("a cash-out this browser already submitted still shows its progress", () => {
-    withdrawal.record = { recipient: "0x00000000000000000000000000000000000000c3" }
-    render({ link: emailLink() })
-    expect(container.textContent).toContain("You withdrew")
-    expect(testId("progress")).toBeTruthy()
-    expect(container.textContent).not.toContain(UNAVAILABLE)
-  })
-
-  it("a spent email link reads as used, not as unavailable", () => {
-    render({ link: emailLink({ status: "claimed" }) })
-    expect(container.textContent).toContain("This link has been used")
-    expect(container.textContent).not.toContain(UNAVAILABLE)
-  })
-
-  it("leaves a direct link's choices alone", () => {
-    voucher.uses = 1
-    render({ link: link() })
-    expect(button("Receive to zk.money")).toBeTruthy()
-    expect(button("Claim to an Ethereum wallet")).toBeTruthy()
-    expect(stashClaimLink).toHaveBeenCalledWith("frag")
   })
 })
 

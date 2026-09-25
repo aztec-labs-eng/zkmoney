@@ -59,8 +59,6 @@ export interface RegistrationTerms {
   /** That link, as `linkIdentity` names it: never the fragment, whose secret spends the link. Only
    *  a stashed marker for this link continues the signup, on Home or on the pending step. */
   paylinkId?: string
-  /** That link's flavor, so a tab without the link can still say whether the wallet claims it. */
-  paylinkFlavor?: "direct" | "email"
   /** The last re-sign quoted a schedule the link cannot pay. The link stays this registration's,
    *  and nothing claims it, until a re-sign quotes a ticket again or the registration is
    *  abandoned. */
@@ -109,26 +107,23 @@ function legacyTerms(account: string, tag?: string): RegistrationTerms | null {
 function ticketBinding(
   previous: RegistrationTerms | null,
   terms: RegistrationTerms,
-): Pick<RegistrationTerms, "paylinkFunded" | "paylinkId" | "paylinkFlavor" | "paylinkBlocked"> {
+): Pick<RegistrationTerms, "paylinkFunded" | "paylinkId" | "paylinkBlocked"> {
   if (terms.paylinkFunded === false) return {}
   const funded = terms.paylinkFunded === true || previous?.paylinkFunded === true
   if (!funded) return {}
   const blocked = terms.paylinkBlocked ?? previous?.paylinkBlocked
-  const flavor = terms.paylinkFlavor ?? previous?.paylinkFlavor
   return {
     paylinkFunded: true,
     paylinkId: terms.paylinkId ?? previous?.paylinkId,
-    ...(flavor ? { paylinkFlavor: flavor } : {}),
     ...(blocked === true ? { paylinkBlocked: true } : {}),
   }
 }
 
 export function saveRegistrationTerms(terms: RegistrationTerms): void {
   const previous = loadRegistrationTerms(terms.account, terms.tag)
-  const { paylinkFunded, paylinkId, paylinkFlavor, paylinkBlocked, ...rest } = terms
+  const { paylinkFunded, paylinkId, paylinkBlocked, ...rest } = terms
   void paylinkFunded
   void paylinkId
-  void paylinkFlavor
   void paylinkBlocked
   localStorage.setItem(
     termsKey(terms.account, terms.tag),

@@ -44,13 +44,6 @@ vi.mock("../src/features/paylink/emailClaim", () => ({
   obtainEmailL1Proof: m.verify,
   emailL1Caller: m.caller,
 }))
-/** Test-only override of the product switch: on for the retained email route, off where the sheet's refusal is the subject. */
-const policy = vi.hoisted(() => ({ enabled: true }))
-vi.mock("../src/config/features", () => ({
-  get emailPaylinksEnabled() {
-    return policy.enabled
-  },
-}))
 vi.mock("../src/features/paylink/paylinkSource", () => ({
   paylinkTuple: async () => ({ plainWithdrawalExecutor: m.executor }),
 }))
@@ -138,7 +131,6 @@ beforeEach(() => {
   m.screening.cleared = true
   m.config.network = "sandbox"
   route.state = "ready"
-  policy.enabled = true
   m.verify.mockResolvedValue(proof)
   m.confirm.mockReturnValue(new Promise(() => {}))
   link = {
@@ -373,28 +365,5 @@ describe("external-wallet claim — the direct route's fee", () => {
     // Not a wait any more, and nothing the sheet can price: the CTA stays shut.
     expect(button("Connecting…")).toBeUndefined()
     expect(button("Verify email with Google").disabled).toBe(true)
-  })
-})
-
-describe("email external-wallet claim modal while email paylinks are off", () => {
-  it("mounts no form: the notice and Close, and never hashes a caller or verifies", async () => {
-    policy.enabled = false
-    render()
-    expect(container.textContent).toContain(
-      "Email paylinks are unavailable. This link cannot be claimed in this wallet. Contact the sender.",
-    )
-    expect(container.querySelector('input[placeholder="Paste an address"]')).toBeNull()
-    expect(button("Verify email with Google")).toBeUndefined()
-    expect(m.caller).not.toHaveBeenCalled()
-    expect(m.verify).not.toHaveBeenCalled()
-    await click("Close")
-    expect(m.close).toHaveBeenCalledOnce()
-  })
-
-  it("leaves a direct link's form alone", async () => {
-    policy.enabled = false
-    link.flavor = "direct"
-    await review()
-    expect(button("Confirm and claim 24.65")).toBeTruthy()
   })
 })

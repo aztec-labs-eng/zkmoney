@@ -238,8 +238,8 @@ describe("capture service boundary contracts", () => {
     expect(fixture === "no-signing" ? events.length : events.filter((event) => event.failed === false).length).toBe(fixture === "no-signing" ? 0 : 1)
   })
 
-  it("retains the email proof guard before creating a claim row", async () => {
-    await expect(claimSponsoredLink(deps, demoClaimFragments().email)).rejects.toThrow("sign in first")
+  it("refuses an email link before creating a claim row", async () => {
+    await expect(claimSponsoredLink(deps, demoClaimFragments().email)).rejects.toThrow("Email-locked payment links aren't supported")
     expect(await capturePaylinkRows()).toEqual([])
     expect(events).toEqual([])
   })
