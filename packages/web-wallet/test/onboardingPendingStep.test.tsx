@@ -3196,6 +3196,24 @@ describe("the wallet keeps no signup of its own", () => {
     })
   })
 
+  it("a name grant stays in the wallet, including after closing the terms sheet", async () => {
+    sessionStorage.setItem("obsidion.name-grant", "grant-token")
+    await withStubbedAssign(async (assign) => {
+      await render("/claim/taga")
+      await settleReads()
+      expect(assign).not.toHaveBeenCalled()
+      expect(container.querySelector('[data-testid="invite-probe"]')?.textContent).toBe("true")
+
+      await click("landing-signin")
+      const close = container.querySelector<HTMLButtonElement>('button[aria-label="Close"]')
+      expect(close).not.toBeNull()
+      await act(async () => close!.click())
+
+      expect(assign).not.toHaveBeenCalled()
+      expect(h.navigate).toHaveBeenCalledWith("/claim/taga", { replace: true })
+    })
+  })
+
   it("a hand-off naming another wallet's RP is no hand-off either", async () => {
     await withStubbedAssign(async (assign) => {
       await render("/claim/taga?entry=passkey&rp=wallet.zk.money&cred=cred-1&pk=ab12")

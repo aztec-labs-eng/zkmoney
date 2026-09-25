@@ -572,17 +572,9 @@ export function OnboardingScreen({
     fireEvent("onboarding_started", { has_claim_link: !!routeHandle, entry: entryCohort })
   }, [asked, routeHandle, entryCohort])
 
-  /**
-   * Signup lives on the campaign, so the wallet keeps no invitation to land on. A visit that is
-   * not the campaign's hand-off and has no reservation in flight leaves for the campaign's landing
-   * rather than offering a signup of its own, which is where closing a sheet used to strand people.
-   * An account already entered here stays: a nameless one registers its name on this step
-   * (RegisterNameCard), asserting the passkey it owns, and the campaign cannot sign that passkey
-   * in. A build with no campaign (a local pair, a self-hosted wallet, the e2e) has nowhere to send
-   * them, so it keeps the step.
-   */
+  /** Fresh signup starts on the campaign; grants, active registrations and entered accounts stay here. */
   const leaveForCampaign = (): boolean => {
-    if (mock || embedded || !config.campaignUrl) return false
+    if (mock || embedded || hasRouteGrant || !config.campaignUrl) return false
     try {
       window.location.assign(config.campaignUrl)
     } catch {
@@ -591,9 +583,6 @@ export function OnboardingScreen({
     return true
   }
   useEffect(() => {
-    // A name in the path is not an invitation to sign up: only the campaign's hand-off is, so a
-    // link typed, shared or kept from an older build goes back there. A signup already in flight
-    // stays — its record, its recovery and its resume are the wallet's own to finish.
     if (passkeyEntry || openRecord || recoveryVisit || resuming) return
     if (loadWalletIdentity()) return
     leaveForCampaign()
@@ -1413,7 +1402,7 @@ export function OnboardingScreen({
     else intoWallet()
   }
 
-  /** Back to the invitation page, dropping a `/claim/:handle` pin so the input is editable. */
+  /** Back to the invitation page, retaining the name on a grant link. */
   const steerToInvite = (notice?: InviteNotice) => {
     // Every way back to the invitation ends what the sheet was running: no gate waiting behind it,
     // no adoption still short of its keys, and no refusal from the last attempt hiding the next
@@ -1423,12 +1412,17 @@ export function OnboardingScreen({
     setModalBusy(false)
     setCreateBusyPhase("passkey")
     setModalRefusal(undefined)
-    // Nothing to say and nothing to show: the campaign owns signup. A notice has to land
-    // somewhere, so the step stays to carry it.
+    // A notice and a grant link stay here; other fresh signups return to the campaign.
     if (!notice && leaveForCampaign()) return
     setInviteNotice(notice)
     setStep(fromPaylink ? "tag" : "invite")
-    if (pathname.startsWith("/claim")) go(resuming ? "/claim?resume=1" : "/claim")
+    if (pathname.startsWith("/claim")) {
+      let invitePath = resuming ? "/claim?resume=1" : "/claim"
+      if (hasRouteGrant && routeHandle) {
+        invitePath = `/claim/${encodeURIComponent(routeHandle)}${resuming ? "?resume=1" : ""}`
+      }
+      go(invitePath)
+    }
   }
   /** The user's own close of a sheet: back to the invitation, the running attempt cancelled. */
   const closeToInvite = () => {
