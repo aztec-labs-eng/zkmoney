@@ -3,42 +3,41 @@
 zk.money is an open source, self-custodial wallet that lets people send and receive crypto
 privately.
 
+zk.money is built on the Aztec Network. The Aztec Network is a fully private, fully programmable
+network on top of Ethereum. Therefore, your zk.money transactions do not show your balance,
+amounts, or participants for any transactions that happen inside of zk.money. You also pay no
+Ethereum gas on payments inside zk.money, although sending a deposit from Ethereum into zk.money
+requires Ethereum gas, and these deposit transactions from Ethereum are public (as are all Ethereum
+transactions).
+
 Because zk.money is non-custodial and powered by immutable smart contracts, any crypto held in
 zk.money wallets remains completely under the user's control. No one can spend or move funds in
 zk.money, apart from the user themselves. There is no privileged admin role in the system and there
 is no centralized zk.money server whatsoever with admin keys to move funds.
 
-The private Aztec Network does not show your balance, and it does not show the amount or
-participants in a transaction inside zk.money. You pay no Ethereum gas on payments inside zk.money,
-although sending a deposit from your own Ethereum wallet requires L1 Ethereum gas. Initially, there
-are limits on how much crypto can be moved through the system and through a single account.
+## Before you start
 
-## Important notes
+If you lose your passkey, you lose the wallet. No one holds a copy of your passkeys, and there is no
+escrow. No one can restore your account if the passkey is lost.
 
-- If you lose your passkey, you lose the wallet. No one holds a copy of your passkeys, and there is
-  no escrow. No one can restore your account if the passkey is lost.
-- Every deposit, payment, and withdrawal will initially be restricted to be below $2,500.
+Every deposit, payment, and withdrawal will initially be restricted to be below $2,500.
 
 ## High-level glossary
 
-**zk.money** is the wallet. zk.money can be run as a web wallet at the zk.money domain, and as a
-self-run desktop app. The same passkey will give you access to the same wallet on a different
-device.
+There is a larger glossary at [Glossary](/docs/glossary). This is a high-level overview of important
+terms.
 
-**Oxide** is a protocol that runs "alongside" the Aztec Network, which provides an independent layer
-of security against vulnerabilities in the Aztec Network's proving system. It is built on AWS Nitro
-Enclaves and works by having the user simulate the Aztec Network transaction.
+**zk.money** is the name of the wallet. zk.money can be run as a web wallet at the zk.money domain,
+or as a [locally-run desktop app](/docs/desktop). The same passkey gives you access to the same
+wallet on a different device.
 
-The Oxide protocol consists of the following: (1) a portal on Ethereum that holds L1-bridged DAI;
-(2) an enclave that co-signs every token operation, such as a transfer within Aztec or a withdrawal
-to Ethereum; (3) a relayer that moves deposits and finishes withdrawals; and (4) a resolver that
-derives a deposit address for a person that transacts with your tag from outside of the zk.money
-system.
+**[Oxide](/docs/glossary)** is a protocol that runs "alongside" the Aztec Network. It provides an
+independent layer of security against vulnerabilities in the Aztec Network's proving system. It is
+built on AWS Nitro Enclaves and works by having the user simulate the Aztec Network transaction.
 
 Oxide is a separate protocol from zk.money, and every role in it is permissionless. zk.money runs
-the default enclave and resolver, and anyone, including you, can run their own and point the wallet
+the default enclave and resolver, but anyone, including you, can run their own and point the wallet
 at it.
 
 **Aztec Network** is the decentralized and private network on which your notes and zk.money balance
 ultimately live.
-

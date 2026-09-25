@@ -12,8 +12,9 @@ address, and a public key.
 **Deposit address (SIPA).** A Segregated Incoming Payment Address: a fresh Ethereum address for
 funds coming in. It shows nothing about you, and each deposit uses a new one.
 
-**Enclave.** A sealed server that co-signs token operations, so the token contract can trust a
-statement about notes it cannot read. Anyone can run one.
+**Enclave.** A sealed server that co-signs every token operation — a transfer within the Aztec
+Network, a withdrawal to Ethereum — so the token contract can trust a statement about notes it
+cannot read. Anyone can run one.
 
 **Fee-paying contract.** A standalone contract that covers network fees for everyone using
 zk.money, so you never need to hold gas. Deposits and withdrawals top it up.
