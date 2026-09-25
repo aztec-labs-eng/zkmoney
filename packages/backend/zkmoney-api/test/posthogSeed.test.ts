@@ -4,7 +4,7 @@ import {
   PASSKEY_CEREMONY_ENUM_PROPS,
   PASSKEY_TELEMETRY_PLATFORMS,
 } from "../../../passkey-web/src/policy/passkeyTelemetryVocabulary.ts"
-import { isSubset, runSeed, type SeedTarget } from "../src/posthog/seed.js"
+import { isSubset, planReset, runSeed, type SeedTarget } from "../src/posthog/seed.js"
 import {
   ERROR_REPORT_DASHBOARD,
   DASHBOARDS,
@@ -324,7 +324,8 @@ describe("runSeed", () => {
         { id: 5, name: "Analyst insight", query: {}, tags: [], dashboards: [2] },
       ],
     })
-    const summary = await runSeed(target(server.fetchFn), { dashboards: SPEC, reset: true })
+    const reset = await planReset(target(server.fetchFn), SPEC)
+    const summary = await runSeed(target(server.fetchFn), { dashboards: SPEC, reset })
     expect(summary.actions.filter((a) => a.kind === "delete").map((a) => a.name)).toEqual([
       "Dash A",
       "Analyst dash",
@@ -345,12 +346,31 @@ describe("runSeed", () => {
     const server = fakeServer({
       dashboards: [{ id: 1, name: "Dash A", description: "dash a", tags: [SEED_TAG] }],
     })
-    const summary = await runSeed(target(server.fetchFn), {
-      dashboards: SPEC,
-      reset: true,
-      dry: true,
-    })
+    const reset = await planReset(target(server.fetchFn), SPEC)
+    const summary = await runSeed(target(server.fetchFn), { dashboards: SPEC, reset, dry: true })
     expect(summary.actions.map((a) => a.kind)).toEqual(["delete", "create", "create", "create"])
+    expect(server.calls.every((c) => c.method === "GET")).toBe(true)
+  })
+
+  it("resets only the planned objects", async () => {
+    const server = fakeServer({ dashboards: [{ id: 1, name: "Old", tags: [] }] })
+    const reset = await planReset(target(server.fetchFn), SPEC)
+    server.state.dashboards.push({ id: 2, name: "Made during the prompt", tags: [] })
+    await runSeed(target(server.fetchFn), { dashboards: SPEC, reset })
+    expect(server.state.dashboards.find((d) => d.id === 1)?.deleted).toBe(true)
+    expect(server.state.dashboards.find((d) => d.id === 2)?.deleted).toBeUndefined()
+  })
+
+  it("plans a reset without writing when a list read fails", async () => {
+    const server = fakeServer({ dashboards: [{ id: 1, name: "Old", tags: [] }] })
+    const fetchFn = (async (url: string, init: { method?: string }) =>
+      url.includes("/insights/")
+        ? { ok: false, status: 500, json: async () => ({}), text: async () => "boom" }
+        : (server.fetchFn as unknown as (u: string, i: unknown) => Promise<unknown>)(
+            url,
+            init,
+          )) as unknown as typeof fetch
+    await expect(planReset(target(fetchFn), SPEC)).rejects.toThrow(/500/)
     expect(server.calls.every((c) => c.method === "GET")).toBe(true)
   })
 

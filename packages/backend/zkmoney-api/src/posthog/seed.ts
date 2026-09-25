@@ -10,8 +10,8 @@
  * seed tag, the spec description, and its dashboard placement. Extra tags and extra dashboard
  * placements added by analysts are preserved on update.
  *
- * --reset first soft-deletes every dashboard in the project, including ones analysts made, and every
- * insight the seeder owns or would adopt by name, then seeds from scratch.
+ * --reset soft-deletes a plan from planReset: every dashboard in the project, including ones analysts
+ * made, and every insight the seeder owns or would adopt by name. It then seeds from scratch.
  */
 import { DASHBOARDS, SEED_TAG, type DashboardSpec } from "./seedSpec.js"
 
@@ -29,8 +29,8 @@ export interface SeedOptions {
   dry?: boolean
   /** Soft-delete seeded insights whose name is no longer in the spec. */
   prune?: boolean
-  /** Soft-delete every dashboard and every seeded or spec-named insight, then seed from scratch. */
-  reset?: boolean
+  /** Soft-delete exactly these objects, then seed from scratch. */
+  reset?: ResetPlan
   dashboards?: DashboardSpec[]
 }
 
@@ -40,6 +40,11 @@ export interface SeedAction {
   kind: SeedActionKind
   type: "dashboard" | "insight"
   name: string
+}
+
+export interface ResetPlan {
+  dashboards: { id: number; name: string }[]
+  insights: { id: number; name: string }[]
 }
 
 export interface SeedSummary {
@@ -132,6 +137,34 @@ const byName = <T extends { name: string | null; deleted?: boolean }>(
   return map
 }
 
+/**
+ * Lists what --reset deletes. Both lists are read before any write, and runSeed deletes only these
+ * rows, so the operator confirms the exact set.
+ */
+export async function planReset(
+  target: SeedTarget,
+  spec: DashboardSpec[] = DASHBOARDS,
+): Promise<ResetPlan> {
+  const specInsightNames = new Set(spec.flatMap((d) => d.insights.map((i) => i.name)))
+  const [dashboards, insights] = await Promise.all([
+    listAll<RemoteDashboard>(target, "dashboards"),
+    listAll<RemoteInsight>(target, "insights"),
+  ])
+  const label = (row: { id: number; name: string | null }) => ({
+    id: row.id,
+    name: row.name ?? `#${row.id}`,
+  })
+  return {
+    dashboards: dashboards.filter((d) => !d.deleted).map(label),
+    insights: insights
+      .filter(
+        (i) =>
+          !i.deleted && ((i.tags ?? []).includes(SEED_TAG) || specInsightNames.has(i.name ?? "")),
+      )
+      .map(label),
+  }
+}
+
 export async function runSeed(target: SeedTarget, options: SeedOptions = {}): Promise<SeedSummary> {
   const spec = options.dashboards ?? DASHBOARDS
   const dry = options.dry === true
@@ -140,23 +173,14 @@ export async function runSeed(target: SeedTarget, options: SeedOptions = {}): Pr
 
   const specInsightNames = new Set(spec.flatMap((d) => d.insights.map((i) => i.name)))
   if (options.reset) {
-    for (const dashboard of await listAll<RemoteDashboard>(target, "dashboards")) {
-      if (dashboard.deleted) continue
-      actions.push({
-        kind: "delete",
-        type: "dashboard",
-        name: dashboard.name ?? `#${dashboard.id}`,
-      })
-      if (!dry)
-        await request(target, "PATCH", `${root}/dashboards/${dashboard.id}/`, { deleted: true })
-    }
-    for (const insight of await listAll<RemoteInsight>(target, "insights")) {
-      if (insight.deleted) continue
-      const owned =
-        (insight.tags ?? []).includes(SEED_TAG) || specInsightNames.has(insight.name ?? "")
-      if (!owned) continue
-      actions.push({ kind: "delete", type: "insight", name: insight.name ?? `#${insight.id}` })
-      if (!dry) await request(target, "PATCH", `${root}/insights/${insight.id}/`, { deleted: true })
+    for (const [type, rows] of [
+      ["dashboard", options.reset.dashboards],
+      ["insight", options.reset.insights],
+    ] as const) {
+      for (const row of rows) {
+        actions.push({ kind: "delete", type, name: row.name })
+        if (!dry) await request(target, "PATCH", `${root}/${type}s/${row.id}/`, { deleted: true })
+      }
     }
   }
 

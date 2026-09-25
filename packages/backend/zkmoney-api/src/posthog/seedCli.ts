@@ -9,19 +9,17 @@ import { createInterface } from "node:readline/promises"
 
 import { parseSeedArgs, seedDestination } from "./environment.js"
 
-import { runSeed, type SeedAction, type SeedTarget } from "./seed.js"
+import { planReset, runSeed, type ResetPlan, type SeedAction } from "./seed.js"
 
-/** Lists what --reset would delete and asks the operator to type the environment name. */
-async function confirmReset(target: SeedTarget, environment: string): Promise<boolean> {
-  const plan = await runSeed(target, { dry: true, reset: true })
-  const deletes = plan.actions.filter((a) => a.kind === "delete")
-  for (const action of deletes) console.log(`delete: ${action.type} "${action.name}"`)
-  const dashboards = deletes.filter((a) => a.type === "dashboard").length
-  const insights = deletes.length - dashboards
+/** Prints the reset plan and asks the operator to type the environment name. */
+async function confirmReset(plan: ResetPlan, environment: string, dry: boolean): Promise<boolean> {
+  for (const d of plan.dashboards) console.log(`delete: dashboard "${d.name}"`)
+  for (const i of plan.insights) console.log(`delete: insight "${i.name}"`)
+  if (dry) return true
   console.warn(
-    `\nWARNING: --reset deletes ALL ${dashboards} dashboard(s) in the ${environment} project, ` +
-      `including dashboards the seeder did not create, and ${insights} seeded insight(s). ` +
-      "Bookmarked dashboard URLs will stop working.",
+    `\nWARNING: --reset deletes ALL ${plan.dashboards.length} dashboard(s) in the ${environment} project, ` +
+      `including dashboards the seeder did not create, and ${plan.insights.length} insight(s) that carry ` +
+      "the seed tag or a spec insight name. Bookmarked dashboard URLs will stop working.",
   )
   if (!process.stdin.isTTY) {
     console.error("--reset needs an interactive terminal to confirm")
@@ -43,11 +41,12 @@ async function main(): Promise<void> {
       flags.dry ? " (dry run)" : ""
     }`,
   )
-  if (flags.reset && !flags.dry && !(await confirmReset(target, flags.environment))) {
+  const reset = flags.reset ? await planReset(target) : undefined
+  if (reset && !(await confirmReset(reset, flags.environment, flags.dry))) {
     console.log("Aborted; nothing changed")
     process.exit(1)
   }
-  const summary = await runSeed(target, flags)
+  const summary = await runSeed(target, { dry: flags.dry, prune: flags.prune, reset })
 
   for (const dashboard of summary.dashboardUrls) console.log(`${dashboard.name}: ${dashboard.url}`)
 
@@ -55,7 +54,9 @@ async function main(): Promise<void> {
   for (const action of summary.actions) {
     const key = `${action.kind} ${action.type}`
     counts.set(key, (counts.get(key) ?? 0) + 1)
-    if (action.kind !== "unchanged") console.log(`${action.kind}: ${action.type} "${action.name}"`)
+    // Deletes were listed with the reset plan.
+    if (action.kind !== "unchanged" && action.kind !== "delete")
+      console.log(`${action.kind}: ${action.type} "${action.name}"`)
   }
   const line = [...counts.entries()].map(([key, n]) => `${n} ${key}`).join(", ")
   console.log(`${summary.dry ? "[dry] would apply" : "applied"}: ${line || "nothing"}`)
