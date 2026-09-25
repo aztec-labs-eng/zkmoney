@@ -1,8 +1,8 @@
 # Receive and send
 
 Your tag is how people pay you inside zk.money. You can also open a payment request, so someone
-pays you a set amount. To send funds, you pay another tag directly, or you send a payment claim
-link to someone who has no zk.money wallet.
+pays you a set amount. To send funds, you pay another tag directly, or you send a payment link
+to someone who has no zk.money wallet.
 
 ## How to receive funds
 

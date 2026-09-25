@@ -27,7 +27,7 @@ The last Ethereum step of a deposit and of a withdrawal is open to everyone. zk.
 transaction for you, and you can send it yourself.
 
 The signing enclave is also open to everyone. Anyone can register an enclave on the portal contract.
-See "Every operator stops" on [Exiting zk.money](/docs/exit).
+See "If every operator stops operating" on [Exiting zk.money](/docs/exit).
 
 The public chain does not show your balance. It does not show the amount of a payment inside
 zk.money.

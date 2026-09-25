@@ -1,24 +1,25 @@
 # Exiting zk.money
 
-None of the services in [Trust model](/docs/trust) can take your funds, but each one can stop being
-available. Your way out does not depend on any of them staying up: the published code, the local
-copy of the wallet in zk.money Desktop, and the open registries on Ethereum are what make that true.
+None of the services from the [Trust model](/docs/trust) can take your funds, but each one can stop
+being available on its own accord. Your way out of the zk.money system does not depend on any
+individual service staying operational, since the published code, the local copy of your wallet in
+zk.money Desktop, and the open registries on Ethereum exist.
 
 Below are the four routes out, easiest first. You only need the next one down if the one above it is
 unavailable to you.
 
-## 1. Normal
+## 1. The normal withdrawal
 
 You start the withdrawal and sign it. An enclave co-signs, and a relayer sends the last transaction
 on Ethereum. See [Withdraw](/docs/withdraw).
 
-## 2. The relayer stops
+## 2. If the relayer stops
 
 You send the last Ethereum transaction yourself. zk.money builds it for you. See "Troubleshooting
 failed deposits" on [Deposit](/docs/deposit) and "Troubleshooting failed withdrawals" on
 [Withdraw](/docs/withdraw).
 
-## 3. The zk.money website or app store listing is gone
+## 3. If the zk.money website disappears
 
 Use zk.money Desktop. It runs the wallet from your own computer, and it uses the same passkey. It
 needs Google Chrome. See [Using the desktop app](/docs/desktop).
@@ -27,7 +28,7 @@ zk.money Desktop also has an endpoint settings page. You can point the wallet at
 Ethereum RPC, a different Aztec node, and a different enclave. It is the local exit you can use
 today.
 
-## 4. Every operator stops, including every enclave
+## 4. If every operator stops operating, including every Oxide enclave
 
 You register your own enclave. The portal contract accepts a registration from any address.
 

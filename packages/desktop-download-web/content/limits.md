@@ -35,7 +35,7 @@ you're eligible; see [Get started](/docs/get-started). If your tag claim fee is 
 $0.60 in fees in your first deposit.
 
 **Deposits.** A deposit costs $0.35. Of that, $0.25 goes to the relayers who move your deposit into
-zk.money, to subsidise their Ethereum gas, and $0.10 tops up the fee-paying contract.
+zk.money, to subsidize their Ethereum gas, and $0.10 tops up the fee-paying contract.
 
 **Withdrawals.** A withdrawal costs $0.20 — $0.10 for the Ethereum transaction that releases your
 funds on the portal side, and $0.10 to top up the fee-paying contract.
