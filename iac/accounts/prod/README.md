@@ -26,7 +26,9 @@ The channel role carries only AWS's notification-only CloudWatch read surface, a
 
 [ULT-856](https://linear.app/aztec-labs/issue/ULT-856/finish-mailgun-domain-setup) configures `mailgun.zk.money` with SPF, DKIM, MX, a tracking CNAME, and DMARC. The two priority-10 MX destinations share one record set. The three TXT record sets use TTL 60; MX and CNAME use TTL 300.
 
-All five record sets are defined in `dns.tf`, including the complete Mailgun DKIM public key and DMARC policy. The DMARC policy lists both Mailgun and OnDMARC as recipients of aggregate and failure reports. Each TXT value fits within the 255-byte limit for a single string.
+All five record sets are defined in `dns.tf`, including the complete Mailgun DKIM public key and DMARC policy. Each TXT value fits within the 255-byte limit for a single string.
+
+The DMARC policy at `_dmarc.mailgun.zk.money` is enforced: `p=reject; adkim=s; aspf=s; pct=100`. Strict alignment means a message passes only when SPF or DKIM authenticates exactly `mailgun.zk.money`; a pass for a parent or sibling domain is not enough. Receivers are asked to reject all other mail sent as `mailgun.zk.money`. This record replaces the parent domain's `sp=reject` for this subdomain, so it must keep `p=reject` on its own. Mailgun and OnDMARC both receive aggregate and failure reports (`rua`, `ruf`, `fo=1`); `ri=3600` requests hourly aggregate reports, which receivers may ignore. [ULT-896](https://linear.app/aztec-labs/issue/ULT-896/enable-dmarc-enforcement-for-mailgunzkmoney-after-authentication) records the move from monitoring to enforcement.
 
 From the repository root, after configuring AWS credentials:
 
@@ -47,4 +49,4 @@ For an existing, reconciled account root, the Mailgun change adds five record se
 terraform -chdir=iac/accounts/prod apply /tmp/ult-856.tfplan
 ```
 
-Check the TXT records at `mailgun.zk.money`, `krs._domainkey.mailgun.zk.money`, and `_dmarc.mailgun.zk.money`, the MX record at `mailgun.zk.money`, and the CNAME at `email.mailgun.zk.money`. Then use **Verify DNS settings** in Mailgun. With `MAILGUN_DOMAIN=mailgun.zk.money`, the wallet's feedback sender uses `feedback@mailgun.zk.money`; it also requires the matching API key and `FEEDBACK_EMAIL_TO`.
+Check the TXT records at `mailgun.zk.money`, `krs._domainkey.mailgun.zk.money`, and `_dmarc.mailgun.zk.money`, the MX record at `mailgun.zk.money`, and the CNAME at `email.mailgun.zk.money`. Then use **Verify DNS settings** in Mailgun. With `MAILGUN_DOMAIN=mailgun.zk.money`, the wallet's feedback sender uses `feedback@mailgun.zk.money`; it also requires the matching API key and `FEEDBACK_EMAIL_TO`. After a DMARC change, send a feedback email and check that the recipient's `Authentication-Results` header shows `dmarc=pass` with SPF or DKIM passing for exactly `mailgun.zk.money`.
