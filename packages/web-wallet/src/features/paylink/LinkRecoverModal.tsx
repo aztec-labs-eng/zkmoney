@@ -32,6 +32,7 @@ import { recoverSponsoredLink, type SponsoredPaylinkDeps } from "./sponsoredPayl
 import type { CreateStage } from "./types"
 import { useBusyLabel } from "../operations/operations"
 import { OperationHandOff } from "../operations/OperationHandOff"
+import { WORKING_WARNING } from "../contacts/PayWorking"
 
 const STAGE_LABEL: Record<CreateStage, string> = {
   building: "Reconstructing the link",
@@ -187,12 +188,19 @@ export function LinkRecoverModal({
         <OperationHandOff
           onLeave={leave}
           renderWorking={(beat, child) => (
-            <div style={{ padding: "24px 0", display: "flex", alignItems: "center", gap: 12 }}>
-              <Spinner size={20} />
-              <span style={{ fontSize: 15 }}>
-                {beat === "signing"
-                  ? "Confirm with passkey…"
-                  : (child ?? (stage ? STAGE_LABEL[stage] : "Preparing…"))}
+            <div style={{ padding: "24px 0", display: "flex", flexDirection: "column", gap: 12 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <Spinner size={20} />
+                <span style={{ fontSize: 15 }}>
+                  {beat === "signing"
+                    ? "Confirm with passkey…"
+                    : (child ?? (stage ? STAGE_LABEL[stage] : "Preparing…"))}
+                </span>
+              </div>
+              <span className="ww-pay__warn">
+                {WORKING_WARNING[0]}
+                <br />
+                {WORKING_WARNING[1]}
               </span>
             </div>
           )}

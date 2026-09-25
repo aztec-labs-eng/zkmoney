@@ -14,6 +14,7 @@ import { Modal } from "./Modal"
 import { usePhoneLayout } from "./usePhoneLayout"
 import { flowCopy } from "../features/operations/operationCopy"
 import { operationEntry, operationIdOf } from "../features/operations/operationEntries"
+import { TabLine } from "../features/operations/TabLine"
 import {
   getOperationStore,
   useEndedOperations,
@@ -261,6 +262,7 @@ function OperationRow({ operation }: { operation: OperationRecord }) {
         <span className="ww-notifications__body">
           <span className="ww-notifications__title">{copy.live}</span>
           <span className="ww-notifications__desc">{operation.summary}</span>
+          <TabLine operationId={operation.operationId} />
         </span>
         <span className="ww-notifications__time">
           <Spinner size={14} />

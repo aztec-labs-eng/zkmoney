@@ -7,6 +7,8 @@ import { currentFpcFundingCut } from "../fees/fpcFundingCut"
 import { fireEvent } from "../../lib/analytics"
 import { shortAddr, usdFigure } from "../../ui/format"
 import { withdrawalStatus } from "../../ui/screens/WithdrawalDetailModal"
+import { TabLine } from "../operations/TabLine"
+import { releaseNote } from "../withdraw/waitingNote"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
 import { clearTicketSignup, stashClaimLink, stashTicketSignup } from "./claimStash"
 import { useGoldenTicketOffer } from "./goldenTicketOffer"
@@ -81,7 +83,7 @@ export function PaylinkVisitorScreen({
 
   const known = uses !== undefined
   const canCashOut = !!uses && uses > 0
-  // The burn seeds its record before it mines; the sheet that started it stays up until it resolves.
+  // The burn seeds its record before it proves; the sheet that started it stays up until it hands off.
   const tracking = withdrawal && !cashOut
   // A link this browser cashed out reads as claimed on chain. Saying so plainly is the difference
   // between "your money is on its way" and "someone else took it".
@@ -139,7 +141,8 @@ export function PaylinkVisitorScreen({
         <div className="ww-invite__content ww-invite__content--landing">
           {summary}
           <p className="ww-invite-modal-foot">
-            Ethereum releases the funds on its own — there is nothing left for you to do here.
+            <TabLine operationId={withdrawal.operationId} place="page" />
+            {releaseNote(withdrawal)}
           </p>
         </div>
         {progressOpen && (
@@ -276,8 +279,8 @@ export function PaylinkVisitorScreen({
             link={link}
             ready={true}
             onClose={() => setCashOut(false)}
-            // No passkey in this flow, so the signing hand-off never fires; the modal closes when
-            // the burn resolves and the progress sheet carries the withdrawal from there.
+            // No passkey in this flow: the modal closes as the proof starts, and the progress sheet
+            // carries the withdrawal from there.
             onHandOff={() => setCashOut(false)}
             onConfirm={(choice, onStage) =>
               cashOutLink(

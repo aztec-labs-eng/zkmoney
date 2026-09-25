@@ -49,6 +49,7 @@ import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
 import { recheckPaylinkClaim } from "../../features/notifications/PaylinkClaimMount"
 import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
+import { useTabLine } from "../../features/operations/operations"
 import { HashRow } from "../detailRows"
 import { useCopy } from "../hooks"
 import { linkFragmentOf, type ActivityRowView } from "./activityView"
@@ -92,6 +93,7 @@ export function TxDetailModal({
   const navigate = useNavigate()
   const pathname = useLocation().pathname
   const deps = usePaylinkDeps()
+  const linkTabLine = useTabLine(row.paylinkRow?.operationId)
 
   const fragment = row.paylink ? linkFragmentOf(row.paylink) : null
   const [linkStatus, setLinkStatus] = useState(row.paylinkStatus)
@@ -264,15 +266,20 @@ export function TxDetailModal({
       />
 
       {notice && <p className="ww-txd__notice">{notice}</p>}
-      {/* A link exists before its deposit lands; the proof runs in this tab, so leaving kills it. */}
-      {isLink && pending && (
+      {/* Leaving loses the link's deposit while it proves here; once sent it is the chain's. */}
+      {isLink && linkTabLine === "keep" && (
         <div className="ww-txd__notice ww-txd__notice--live" role="status">
           <Spinner size={14} />
           <span>
-            Your link is ready to share. The deposit behind it is still being proved in this tab.
-            Keep the tab open until the status reads sent, or the link will have nothing to pay out.
+            Your link is ready to share. Keep this tab open until it's sent, or the link will have
+            nothing to pay out.
           </span>
         </div>
+      )}
+      {isLink && linkTabLine === "safe" && (
+        <p className="ww-txd__notice ww-txd__notice--safe" role="status">
+          Sent. You can close this tab. The link can be claimed once the network confirms it.
+        </p>
       )}
 
       {isLink ? (

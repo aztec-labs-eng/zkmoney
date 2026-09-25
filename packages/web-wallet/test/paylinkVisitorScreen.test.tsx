@@ -396,14 +396,28 @@ describe("PaylinkVisitorScreen", () => {
     // The escrow is spent, so the chain reads "claimed" — which about their own withdrawal would
     // say someone else took it.
     voucher.uses = 0
-    withdrawal.record = { recipient: `0x${"dd".repeat(20)}`, phase: "finalizing_l1" }
+    withdrawal.record = {
+      recipient: `0x${"dd".repeat(20)}`,
+      phase: "finalizing_l1",
+      l2TxHash: `0x${"0a".repeat(32)}`,
+    }
     render({ link: link({ status: "claimed" }) })
 
     expect(container.textContent).toContain("You withdrew")
     expect(container.textContent).toContain("Releasing on Ethereum")
+    expect(container.textContent).toContain("Ethereum releases the funds on its own")
     expect(container.textContent).not.toContain("already claimed")
     expect(testId("signup")).toBeNull()
     expect(testId("progress")).toBeTruthy()
+  })
+
+  it("promises Ethereum's release only once the burn is sent", () => {
+    voucher.uses = 0
+    withdrawal.record = { recipient: `0x${"dd".repeat(20)}`, phase: "submitting" }
+    render({ link: link({ status: "claimed" }) })
+
+    expect(container.textContent).toContain("You withdrew")
+    expect(container.textContent).not.toContain("Ethereum releases")
   })
 })
 
