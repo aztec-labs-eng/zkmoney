@@ -1409,6 +1409,7 @@ export async function enterWithPasskey(
   options: {
     contractService: ContractService
     tiers?: AnchorTier[]
+    grantToken?: string
     gate: CeremonyGate
     chooser?: boolean
     hints?: PasskeyCredentialCandidate
@@ -1456,7 +1457,15 @@ export async function enterWithPasskey(
   let storedAddressMismatch = false
   let verdict: MismatchVerdict | undefined
   try {
-    resolved = await resolveRecoveredMsk(recovered, deriver.derive, options.tiers ?? enterTiers(config, generations))
+    const grantToken = handle ? options.grantToken : undefined
+    const grant = grantToken && handle
+      ? { nameHash: composeWireNameHash(handle, ensDomain), token: grantToken }
+      : undefined
+    resolved = await resolveRecoveredMsk(
+      recovered,
+      deriver.derive,
+      options.tiers ?? enterTiers(config, generations, grant),
+    )
   } catch (err) {
     // This browser's own record for the credential no longer reproduces from the passkey.
     if (!(err instanceof StoredAddressMismatchError)) throw err

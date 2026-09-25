@@ -29,28 +29,31 @@ function isStatus(value: unknown): value is "available" | "reserved" | "blocked"
 const accountServiceReader = (config: ReturnType<typeof getConfig>) =>
   new AccountServiceClient(config.accountServiceUrl, { readOnly: true, timeoutMs: TIMEOUT_MS })
 
-export type NameProbe = { status: NameAvailability; grantValid: boolean }
+export type NameProbe = { status: NameAvailability; grantValid: boolean; grantBound: boolean }
 
 /** Fold the tag before probing; failures read as unknown with no validated grant. */
 export async function probeNameAvailability(
   handle: string,
   grantToken?: string,
 ): Promise<NameProbe> {
-  const unknown: NameProbe = { status: "unknown", grantValid: false }
+  const unknown: NameProbe = { status: "unknown", grantValid: false, grantBound: false }
   try {
     const bare = normalizeTag(handle)
     if (bare === null) return unknown
     const config = getConfig()
     const tuple = await getOxideTuple(config)
     const nameHash = composeWireNameHash(bare, requireTupleField(tuple, "ensDomain"))
-    const { status, blocked, grantValid } = await accountServiceReader(config).availableNameDetails(
-      nameHash,
-      grantToken,
-    )
+    const { status, blocked, grantValid, grantBound } = await accountServiceReader(
+      config,
+    ).availableNameDetails(nameHash, grantToken)
     if (!isStatus(status)) return unknown
     const availability =
       status === "reserved" && blocked ? "blocked-reserved" : blocked ? "blocked" : status
-    return { status: availability, grantValid: grantValid === true }
+    return {
+      status: availability,
+      grantValid: grantValid === true,
+      grantBound: grantBound === true,
+    }
   } catch {
     return unknown
   }
@@ -76,13 +79,27 @@ export function useNameAvailability(
     status: "unknown",
     checking: false,
     grantValid: false,
+    grantBound: false,
   })
   useEffect(() => {
     if (!enabled || normalizeTag(handle) === null) {
-      setCheck({ handle: null, status: "unknown", checking: false, grantValid: false })
+      setCheck({
+        handle: null,
+        status: "unknown",
+        checking: false,
+        grantValid: false,
+        grantBound: false,
+      })
       return
     }
-    setCheck({ handle, grantToken, status: "unknown", checking: true, grantValid: false })
+    setCheck({
+      handle,
+      grantToken,
+      status: "unknown",
+      checking: true,
+      grantValid: false,
+      grantBound: false,
+    })
     let live = true
     const timer = setTimeout(() => {
       void probeNameAvailability(handle, grantToken).then((result) => {
@@ -95,9 +112,14 @@ export function useNameAvailability(
     }
   }, [handle, enabled, grantToken])
   if (!enabled || normalizeTag(handle) === null)
-    return { status: "unknown", checking: false, grantValid: false }
+    return { status: "unknown", checking: false, grantValid: false, grantBound: false }
   // A seeded tag and a just-edited tag must wait even before the effect schedules their probe.
   if (check.handle !== handle || check.grantToken !== grantToken)
-    return { status: "unknown", checking: true, grantValid: false }
-  return { status: check.status, checking: check.checking, grantValid: check.grantValid }
+    return { status: "unknown", checking: true, grantValid: false, grantBound: false }
+  return {
+    status: check.status,
+    checking: check.checking,
+    grantValid: check.grantValid,
+    grantBound: check.grantBound,
+  }
 }

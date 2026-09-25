@@ -16,6 +16,7 @@ export function TagAvailabilityNotes({
   resuming,
   allowBlocked = false,
   grantUnverified = false,
+  grantBound = false,
   notice,
   onLogIn,
 }: {
@@ -26,6 +27,7 @@ export function TagAvailabilityNotes({
   resuming: boolean
   allowBlocked?: boolean
   grantUnverified?: boolean
+  grantBound?: boolean
   notice?: InviteNotice
   onLogIn?: () => void
 }) {
@@ -45,7 +47,12 @@ export function TagAvailabilityNotes({
           {tagError(typed)}
         </p>
       )}
-      {!notice && taken && (
+      {!notice && grantBound && (
+        <p className="ww-invite__checking">
+          This grant is already linked to a passkey. Continue with that passkey to finish signup.
+        </p>
+      )}
+      {!notice && taken && !grantBound && (
         <p className="ww-invite__error" role="alert">
           {reserved && (!blocked || allowBlocked)
             ? `@${typed} is being claimed by someone else.`
@@ -62,7 +69,7 @@ export function TagAvailabilityNotes({
           @{typed} is reserved. Continue with your passkey to pick it back up.
         </p>
       )}
-      {!notice && availability === "available" && (
+      {!notice && availability === "available" && !grantBound && (
         <p className="ww-invite__ok">@{typed} is available.</p>
       )}
       {notice?.kind === "error" && (

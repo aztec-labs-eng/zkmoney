@@ -72,6 +72,7 @@ const AvailableSchema = z.object({
 })
 const AvailableGrantSchema = AvailableSchema.extend({
   grantToken: z.string().min(1).max(128),
+  bootstrap: z.string().regex(ADDRESS).optional(),
 })
 
 const AccountSchema = z.object({
@@ -243,7 +244,13 @@ export function createDomainRouter(
     validateRequest(AvailableGrantSchema),
     async (req, res) => {
       try {
-        res.json(await service.checkAvailability(req.body.nameHash as Hex, req.body.grantToken))
+        res.json(
+          await service.checkAvailability(
+            req.body.nameHash as Hex,
+            req.body.grantToken,
+            req.body.bootstrap,
+          ),
+        )
       } catch (err) {
         respondHttpError(res, err, "domain/available")
       }

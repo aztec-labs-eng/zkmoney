@@ -260,19 +260,70 @@ describe("POST /domain/available — read-only grant probe", () => {
 
       const valid = await probe()
       expect(valid.status).toBe(200)
-      expect(await valid.json()).toEqual({ status: "blocked", blocked: true, grantValid: true })
+      expect(await valid.json()).toEqual({
+        status: "blocked",
+        blocked: true,
+        grantValid: true,
+        grantBound: false,
+      })
       expect((await pool.query("SELECT used_at FROM name_grants")).rows[0].used_at).toBeNull()
       expect(await (await probe(`0x${"cd".repeat(32)}` as Hex)).json()).toEqual({
         status: "available",
         blocked: false,
         grantValid: false,
+        grantBound: false,
       })
 
       await pool.query("UPDATE name_grants SET revoked_at = now() WHERE token_hash = $1", [
         tokenHash,
       ])
       const revoked = await probe()
-      expect(await revoked.json()).toEqual({ status: "blocked", blocked: true, grantValid: false })
+      expect(await revoked.json()).toEqual({
+        status: "blocked",
+        blocked: true,
+        grantValid: false,
+        grantBound: false,
+      })
+    })
+  })
+
+  it("shows a bound grant only to its original bootstrap key after its hold expires", async () => {
+    const token = "bound-token"
+    const tokenHash = createHash("sha256").update(token).digest()
+    await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [
+      Buffer.from(NAME_HASH.slice(2), "hex"),
+    ])
+    await pool.query(
+      `INSERT INTO name_grants (token_hash, name_hash, used_at, used_by)
+       VALUES ($1, $2, now(), $3)`,
+      [tokenHash, Buffer.from(NAME_HASH.slice(2), "hex"), `bootstrap-key:${SUBJECT}`],
+    )
+    await withServer(buildApp(), async (base) => {
+      const probe = (bootstrap?: string) =>
+        fetch(`${base}/domain/available`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ nameHash: NAME_HASH, grantToken: token, bootstrap }),
+        }).then((res) => res.json())
+
+      expect(await probe()).toEqual({
+        status: "blocked",
+        blocked: true,
+        grantValid: false,
+        grantBound: true,
+      })
+      expect(await probe(privateKeyToAccount(`0x${"43".repeat(32)}` as Hex).address)).toEqual({
+        status: "blocked",
+        blocked: true,
+        grantValid: false,
+        grantBound: true,
+      })
+      expect(await probe(SUBJECT.toUpperCase().replace("0X", "0x"))).toEqual({
+        status: "blocked",
+        blocked: true,
+        grantValid: true,
+        grantBound: true,
+      })
     })
   })
 })

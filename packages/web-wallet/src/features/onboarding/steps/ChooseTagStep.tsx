@@ -17,6 +17,8 @@ export function ChooseTagStep({
   notice,
   resuming = false,
   grant,
+  boundGrantOwner = false,
+  onBoundGrant,
   onClaim,
   onLogIn,
   onCancel,
@@ -27,6 +29,8 @@ export function ChooseTagStep({
   notice?: InviteNotice
   resuming?: boolean
   grant?: RouteNameGrant
+  boundGrantOwner?: boolean
+  onBoundGrant?: (handle: string) => void
   onClaim: (handle: string) => void
   onLogIn: () => void
   /** Abandons the claim-status read the busy state is waiting on. */
@@ -40,13 +44,17 @@ export function ChooseTagStep({
     status: availability,
     checking,
     grantValid,
+    grantBound,
   } = useNameAvailability(typed, true, grantToken)
-  const allowBlocked = Boolean(grantToken && grantValid)
+  const recoverBoundGrant = Boolean(grantToken && grantBound && !boundGrantOwner)
+  const allowBlocked = Boolean(grantToken && (grantValid || (grantBound && boundGrantOwner)))
   const grantUnverified = Boolean(grantToken && availability === "unknown" && !checking)
   const taken = nameIsUnavailable(availability, { resuming, allowBlocked })
-  const submittable = valid && !taken && !checking && !grantUnverified
+  const submittable = valid && (!taken || recoverBoundGrant) && !checking && !grantUnverified
   const submit = () => {
-    if (submittable && !busy) onClaim(typed)
+    if (!submittable || busy) return
+    if (recoverBoundGrant) onBoundGrant?.(typed)
+    else onClaim(typed)
   }
   return (
     <OnboardingCard
@@ -94,11 +102,12 @@ export function ChooseTagStep({
           resuming={resuming}
           allowBlocked={allowBlocked}
           grantUnverified={grantUnverified}
+          grantBound={recoverBoundGrant}
           notice={notice}
           onLogIn={onLogIn}
         />
         <PrimaryGradientButton
-          title="Claim tag"
+          title={recoverBoundGrant ? "Continue with passkey" : "Claim tag"}
           isDisabled={!submittable}
           isLoading={busy}
           onClick={submit}

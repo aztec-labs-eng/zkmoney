@@ -82,14 +82,46 @@ export function reservationCandidateProbe(lookup = reservedNameHashes): Candidat
   return async (msk) => ((await lookup(deriveBootstrapKey(msk))).length > 0 ? "anchored" : "absent")
 }
 
+/** A bound grant names only the bootstrap key that first used it. */
+export async function boundNameGrantOwner(
+  nameHash: Hex,
+  token: string,
+  bootstrap: PrivateKeyAccount,
+  config: WebWalletConfig = getConfig(),
+): Promise<boolean> {
+  const details = await new AccountServiceClient(config.accountServiceUrl, {
+    readOnly: true,
+    timeoutMs: RESERVATION_TIMEOUT_MS,
+  }).availableNameDetails(nameHash, token, bootstrap.address)
+  return details.grantBound === true && details.grantValid === true
+}
+
+export function boundGrantCandidateProbe(
+  nameHash: Hex,
+  token: string,
+  lookup = boundNameGrantOwner,
+): CandidateProbe {
+  return async (msk) =>
+    (await lookup(nameHash, token, deriveBootstrapKey(msk))) ? "anchored" : "absent"
+}
+
 /**
- * A sign-in's anchors: the hand-off's, then the claim ledger. The resolver only reaches it when
- * every earlier tier named no one. Left out in account-service test mode, where every web claim
- * shares one keyId and both candidates would look like its holder.
+ * A sign-in's anchors: Registry, a presented bound grant, campaign, then claim ledger. The grant
+ * names the passkey that first used this link. Account-service anchors stay out of test mode,
+ * where every web claim shares one keyId.
  */
-export function enterTiers(config: WebWalletConfig, generations: OxideIdentityDeps): AnchorTier[] {
+export function enterTiers(
+  config: WebWalletConfig,
+  generations: OxideIdentityDeps,
+  grant?: { nameHash: Hex; token: string },
+): AnchorTier[] {
   const tiers = anchorTiers(config, generations)
   if (!config.accountServiceTestMode) {
+    if (grant)
+      tiers.splice(1, 0, {
+        name: "name-grant",
+        probes: [boundGrantCandidateProbe(grant.nameHash, grant.token)],
+      })
     tiers.push({ name: "reservation", probes: [reservationCandidateProbe()] })
   }
   return tiers

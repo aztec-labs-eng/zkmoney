@@ -263,7 +263,7 @@ export function OnboardingScreen({
   // falls back to asking for one.
   const { handle: routeParam } = useParams()
   const routeHandle = (routeParam === undefined ? null : normalizeTag(routeParam)) ?? undefined
-  const { pathname } = useLocation()
+  const { pathname, state } = useLocation()
   const [params] = useSearchParams()
   // A route grant keeps the link here; the availability probe validates it before passing the blocklist.
   const routeGrantToken = routeHandle ? nameGrantToken() : undefined
@@ -279,6 +279,8 @@ export function OnboardingScreen({
   // about to type may be their own reservation. It proves nothing on its own — the claim server
   // still decides — it only stops the anonymous availability probe from refusing them first.
   const resuming = params.get("resume") === "1"
+  const boundGrantOwner =
+    resuming && (state as { boundGrantOwner?: string } | null)?.boundGrantOwner === routeHandle
   const recoveryVisit = params.get("recovery") === "1"
   // The rest of the hand-off contract, all optional: `fee=waived` (the campaign's reservation
   // carried a fee waiver; a hint for the terms step, the claim after the passkey decides),
@@ -2464,6 +2466,8 @@ export function OnboardingScreen({
           notice={inviteNotice}
           resuming={resuming || leftoverTag !== undefined}
           grant={routeGrant}
+          boundGrantOwner={boundGrantOwner}
+          onBoundGrant={(tag) => go(`/enter?handle=${encodeURIComponent(tag)}&bound=1`)}
           onClaim={(h) => void unlockAccess(h)}
           onLogIn={logIn}
           onCancel={cancelUnlock}
@@ -2721,6 +2725,8 @@ export function OnboardingScreen({
         checkAvailability={step === "invite" && !passkeyEntry}
         grant={routeGrant}
         resuming={resuming}
+        boundGrantOwner={boundGrantOwner}
+        onBoundGrant={(tag) => go(`/enter?handle=${encodeURIComponent(tag)}&bound=1`)}
         onUnlock={(h) => void unlockAccess(h)}
         onLogIn={logIn}
         onCancelSignIn={cancelUnlock}

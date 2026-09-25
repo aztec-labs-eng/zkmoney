@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom"
 import type { Hex } from "viem"
 import {
   StoredAddressMismatchError,
+  composeWireNameHash,
   normalizeTag,
   useAccountContext,
   useAztecContext,
@@ -76,11 +77,12 @@ import {
   confirmTag,
   enterWithPasskey,
   isCommittedFailure,
+  nameGrantToken,
   reservedTagMatch,
   type EnteredClaim,
   type EnterResult,
 } from "./oxideOnboarding"
-import { reservedNameHashes } from "./recoveryProbes"
+import { boundNameGrantOwner, reservedNameHashes } from "./recoveryProbes"
 import { InvitationChrome } from "./InvitationChrome"
 import { OnboardingSpinnerBody } from "./OnboardingCard"
 import { ConfirmTagModal, type ByTagNotice } from "./steps/ConfirmTagModal"
@@ -255,6 +257,7 @@ export function EnterAppScreen() {
   // inside the wallet counts: as a URL the destination is anyone's to write.
   const next = walletPath(useNextRoute() ?? params.get("next") ?? undefined)
   const handle = normalizeTag(params.get("handle") ?? "") ?? ""
+  const boundGrantToken = handle && params.get("bound") === "1" ? nameGrantToken() : undefined
   // `strict=1`: a by-tag entry reloaded after switching accounts; only the URL's tag names the claim.
   const strict = params.get("strict") === "1"
   // `?campaign=<state>`: the campaign opened this sign-in. A nameless account goes back there
@@ -351,8 +354,13 @@ export function EnterAppScreen() {
   const failByTag = (outcome: keyof typeof BY_TAG_FAILURE_CODES) =>
     fireEvent("action_failed", { action: "enter:by-tag", code: BY_TAG_FAILURE_CODES[outcome] })
 
-  const claimRoute = (search: string) =>
-    navigate(`/claim${search}`, { replace: true, ...(next ? { state: { next } } : {}) })
+  const claimRoute = (search: string, boundGrantOwner?: string) =>
+    navigate(`/claim${search}`, {
+      replace: true,
+      ...(next || boundGrantOwner
+        ? { state: { ...(next ? { next } : {}), ...(boundGrantOwner ? { boundGrantOwner } : {}) } }
+        : {}),
+    })
   // Zero-argument on purpose: it is handed straight to click handlers, which would otherwise pass
   // the event as the search string.
   const toClaim = () => claimRoute("")
@@ -694,10 +702,21 @@ export function EnterAppScreen() {
           return
         }
       }
-      // A recovered account with no name has nothing to open — every route that moves money sits
-      // behind a registered name — so the way on is always the signup. The waitlist is asked to
-      // decide which of these is true, not whether to admit anyone, which is also why nothing
-      // here reads which probe recognized the key.
+      // A recovered account without a registered name resumes its bound grant or asks the waitlist
+      // and claim ledger where its signup stands.
+      if (boundGrantToken && !config.accountServiceTestMode) {
+        const nameHash = composeWireNameHash(entry.tag, result.ensDomain)
+        if (await boundNameGrantOwner(nameHash, boundGrantToken, result.bootstrap, config)) {
+          if (live()) claimRoute(`/${entry.tag}?resume=1`, entry.tag)
+          return
+        }
+        if (live())
+          setRefusal({
+            name: DIFFERENT_PASSKEY,
+            message: `This passkey cannot continue @${entry.tag}'s grant. Go back and choose the passkey used to begin signup.`,
+          })
+        return
+      }
       const check = await checkAdmission(
         result.bootstrap,
         result.account.getAddress().toString(),
@@ -729,6 +748,7 @@ export function EnterAppScreen() {
           (own) =>
             enterWithPasskey(obsidionWallet!, config, handle || undefined, {
               contractService: contractService!,
+              ...(boundGrantToken ? { grantToken: boundGrantToken } : {}),
               gate,
               strictTag: strict,
               signal: op.signal,
@@ -781,6 +801,7 @@ export function EnterAppScreen() {
           (own) =>
             enterWithPasskey(obsidionWallet!, config, tag || undefined, {
               contractService: contractService!,
+              ...(boundGrantToken ? { grantToken: boundGrantToken } : {}),
               gate,
               chooser: chooserRef.current,
               strictTag: strict,
@@ -846,6 +867,7 @@ export function EnterAppScreen() {
             (own) =>
               enterWithPasskey(obsidionWallet!, config, target.tag, {
                 contractService: contractService!,
+                ...(boundGrantToken ? { grantToken: boundGrantToken } : {}),
                 gate,
                 hints: target.candidate,
                 signal: op.signal,

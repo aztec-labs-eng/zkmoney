@@ -31,6 +31,8 @@ const h = vi.hoisted(() => ({
   saveWalletIdentity: vi.fn(),
   getConfig: vi.fn(),
   reservedNameHashes: vi.fn(),
+  nameGrantToken: vi.fn(),
+  boundNameGrantOwner: vi.fn(),
   confirmTag: vi.fn(),
   /** What the confirm modal stand-in submits; its seed when unset. */
   typedTag: undefined as string | undefined,
@@ -61,6 +63,7 @@ vi.mock("../src/features/onboarding/oxideOnboarding", async () => {
   const { matchWireNameHash } = await import("@obsidion/front-core")
   return {
     enterWithPasskey: h.enterWithPasskey,
+    nameGrantToken: h.nameGrantToken,
     confirmTag: h.confirmTag,
     isCommittedFailure: (err: unknown) =>
       typeof err === "object" && err !== null && (err as { committed?: boolean }).committed === true,
@@ -85,6 +88,7 @@ vi.mock("../src/features/contacts/registryResolution", () => ({
 }))
 vi.mock("../src/features/onboarding/recoveryProbes", () => ({
   reservedNameHashes: h.reservedNameHashes,
+  boundNameGrantOwner: h.boundNameGrantOwner,
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({
@@ -298,6 +302,8 @@ beforeEach(() => {
   h.fireEvent.mockClear()
   h.saveWalletIdentity.mockClear()
   h.reservedNameHashes.mockReset().mockResolvedValue([])
+  h.nameGrantToken.mockReset().mockReturnValue(undefined)
+  h.boundNameGrantOwner.mockReset().mockResolvedValue(false)
   h.confirmTag.mockReset()
   h.typedTag = undefined
   h.recordsStale = false

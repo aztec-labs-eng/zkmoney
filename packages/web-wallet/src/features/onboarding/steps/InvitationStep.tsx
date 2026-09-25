@@ -22,6 +22,8 @@ export function InvitationStep({
   checkAvailability = false,
   grant,
   resuming = false,
+  boundGrantOwner = false,
+  onBoundGrant,
   onUnlock,
   onLogIn,
   onCancelSignIn,
@@ -40,6 +42,8 @@ export function InvitationStep({
    * no longer a reason to stop them: it may well be their own, and only the claim server can say.
    */
   resuming?: boolean
+  boundGrantOwner?: boolean
+  onBoundGrant?: (handle: string) => void
   onUnlock: (handle: string) => void
   /** Returning-user footer link; omitted on the post-passkey "type your handle" pass. */
   onLogIn?: () => void
@@ -53,16 +57,23 @@ export function InvitationStep({
     status: availability,
     checking,
     grantValid,
+    grantBound,
   } = useNameAvailability(typed, checkAvailability, grantToken)
-  const allowBlocked = Boolean(grantToken && grantValid)
+  const recoverBoundGrant = Boolean(grantToken && grantBound && !boundGrantOwner)
+  const allowBlocked = Boolean(grantToken && (grantValid || (grantBound && boundGrantOwner)))
   const grantUnverified = Boolean(grantToken && availability === "unknown" && !checking)
   // The probe knows a name is held, never by whom. A resume may continue through its own hold;
   // only a live route grant may continue through the blocklist.
   const taken = nameIsUnavailable(availability, { resuming, allowBlocked })
-  const submittable = valid && !taken && !checking && !grantUnverified
+  const submittable = valid && (!taken || recoverBoundGrant) && !checking && !grantUnverified
+  const activate = () => {
+    if (!submittable || busy) return
+    if (recoverBoundGrant) onBoundGrant?.(typed)
+    else onUnlock(typed)
+  }
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (submittable && !busy) onUnlock(typed)
+    activate()
   }
   const errors = (
     <TagAvailabilityNotes
@@ -73,6 +84,7 @@ export function InvitationStep({
       resuming={resuming}
       allowBlocked={allowBlocked}
       grantUnverified={grantUnverified}
+      grantBound={recoverBoundGrant}
       notice={notice}
       onLogIn={onLogIn}
     />
@@ -105,10 +117,10 @@ export function InvitationStep({
         )}
         {errors}
         <PrimaryGradientButton
-          title="Create account"
+          title={recoverBoundGrant ? "Continue with passkey" : "Create account"}
           isDisabled={!submittable}
           isLoading={busy}
-          onClick={() => submittable && !busy && onUnlock(typed)}
+          onClick={activate}
         />
         {busy && (
           <button
@@ -164,7 +176,13 @@ export function InvitationStep({
           className="ww-invite__unlock"
           disabled={!submittable || busy}
         >
-          {busy ? <Spinner size={14} color="#fff" /> : <>Activate account &rarr;</>}
+          {busy ? (
+            <Spinner size={14} color="#fff" />
+          ) : recoverBoundGrant ? (
+            <>Continue with passkey &rarr;</>
+          ) : (
+            <>Activate account &rarr;</>
+          )}
         </button>
       </form>
       {errors}

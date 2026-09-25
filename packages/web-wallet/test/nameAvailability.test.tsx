@@ -50,6 +50,7 @@ describe("probeNameAvailability", () => {
     expect(await probeNameAvailability("satoshi")).toEqual({
       status: "reserved",
       grantValid: false,
+      grantBound: false,
     })
     const url = new URL(fetchMock.mock.calls[0][0])
     expect(url.origin + url.pathname).toBe("https://account.test/domain/available")
@@ -67,15 +68,27 @@ describe("probeNameAvailability", () => {
 
   it("reads a refusal, an unrecognised status and a dead network as unknown", async () => {
     vi.stubGlobal("fetch", answering({ error: "down" }, 503))
-    expect(await probeNameAvailability("satoshi")).toEqual({ status: "unknown", grantValid: false })
+    expect(await probeNameAvailability("satoshi")).toEqual({
+      status: "unknown",
+      grantValid: false,
+      grantBound: false,
+    })
 
     vi.stubGlobal("fetch", answering({ status: "maybe" }))
-    expect(await probeNameAvailability("satoshi")).toEqual({ status: "unknown", grantValid: false })
+    expect(await probeNameAvailability("satoshi")).toEqual({
+      status: "unknown",
+      grantValid: false,
+      grantBound: false,
+    })
 
     vi.stubGlobal("fetch", async () => {
       throw new Error("offline")
     })
-    expect(await probeNameAvailability("satoshi")).toEqual({ status: "unknown", grantValid: false })
+    expect(await probeNameAvailability("satoshi")).toEqual({
+      status: "unknown",
+      grantValid: false,
+      grantBound: false,
+    })
   })
 
   it("preserves both reservation and blocklist state", async () => {
@@ -83,6 +96,7 @@ describe("probeNameAvailability", () => {
     expect(await probeNameAvailability("admin")).toEqual({
       status: "blocked-reserved",
       grantValid: false,
+      grantBound: false,
     })
   })
 })
@@ -92,12 +106,14 @@ describe("InvitationStep availability", () => {
   let container: HTMLDivElement
   let root: Root
   const onUnlock = vi.fn()
+  const onBoundGrant = vi.fn()
 
   const render = async (
     header: boolean = true,
     initialHandle?: string,
     resuming = false,
     grant?: { handle: string; token: string },
+    boundGrantOwner = false,
   ) => {
     await act(async () => {
       root.render(
@@ -108,6 +124,8 @@ describe("InvitationStep availability", () => {
           checkAvailability
           grant={grant}
           resuming={resuming}
+          boundGrantOwner={boundGrantOwner}
+          onBoundGrant={onBoundGrant}
           onUnlock={onUnlock}
           onCancelSignIn={vi.fn()}
         />,
@@ -201,7 +219,10 @@ describe("InvitationStep availability", () => {
   })
 
   it("lets a route grant pass a blocklisted name", async () => {
-    vi.stubGlobal("fetch", answering({ status: "blocked", blocked: true, grantValid: true }))
+    vi.stubGlobal(
+      "fetch",
+      answering({ status: "blocked", blocked: true, grantValid: true, grantBound: false }),
+    )
     await render(true, undefined, false, { handle: "admin", token: "grant-token" })
     await type("admin")
     await settle()
@@ -210,8 +231,41 @@ describe("InvitationStep availability", () => {
     expect(cta().disabled).toBe(false)
   })
 
+  it("sends a bound grant to its existing passkey instead of creating an account", async () => {
+    vi.stubGlobal(
+      "fetch",
+      answering({ status: "blocked", blocked: true, grantValid: false, grantBound: true }),
+    )
+    await render(true, "admin", false, { handle: "admin", token: "bound-token" })
+    await settle()
+
+    expect(container.textContent).toContain("already linked to a passkey")
+    expect(cta().textContent).toContain("Continue with passkey")
+    expect(cta().disabled).toBe(false)
+    await act(async () => cta().click())
+    expect(onBoundGrant).toHaveBeenCalledWith("admin")
+    expect(onUnlock).not.toHaveBeenCalled()
+  })
+
+  it("lets the recovered owner continue a bound, blocked reservation", async () => {
+    vi.stubGlobal(
+      "fetch",
+      answering({ status: "reserved", blocked: true, grantValid: false, grantBound: true }),
+    )
+    await render(true, "admin", true, { handle: "admin", token: "bound-token" }, true)
+    await settle()
+
+    expect(cta().disabled).toBe(false)
+    await act(async () => cta().click())
+    expect(onUnlock).toHaveBeenCalledWith("admin")
+    expect(onBoundGrant).not.toHaveBeenCalled()
+  })
+
   it("shows a revoked route grant as unavailable", async () => {
-    vi.stubGlobal("fetch", answering({ status: "blocked", blocked: true, grantValid: false }))
+    vi.stubGlobal(
+      "fetch",
+      answering({ status: "blocked", blocked: true, grantValid: false, grantBound: false }),
+    )
     await render(true, "admin", false, { handle: "admin", token: "revoked-token" })
     await settle()
 
@@ -243,7 +297,7 @@ describe("InvitationStep availability", () => {
   })
 
   it("does not let a route grant pass a live reservation", async () => {
-    vi.stubGlobal("fetch", answering({ status: "reserved", grantValid: true }))
+    vi.stubGlobal("fetch", answering({ status: "reserved", grantValid: true, grantBound: false }))
     await render(true, undefined, false, { handle: "satoshi", token: "grant-token" })
     await type("satoshi")
     await settle()
@@ -253,7 +307,10 @@ describe("InvitationStep availability", () => {
   })
 
   it("still checks a blocked reservation when a grant is present", async () => {
-    vi.stubGlobal("fetch", answering({ status: "reserved", blocked: true, grantValid: true }))
+    vi.stubGlobal(
+      "fetch",
+      answering({ status: "reserved", blocked: true, grantValid: true, grantBound: false }),
+    )
     await render(true, undefined, false, { handle: "admin", token: "grant-token" })
     await type("admin")
     await settle()
@@ -263,7 +320,10 @@ describe("InvitationStep availability", () => {
   })
 
   it("lets the granted holder retry a blocked reservation", async () => {
-    vi.stubGlobal("fetch", answering({ status: "reserved", blocked: true, grantValid: true }))
+    vi.stubGlobal(
+      "fetch",
+      answering({ status: "reserved", blocked: true, grantValid: true, grantBound: false }),
+    )
     await render(true, undefined, true, { handle: "admin", token: "grant-token" })
     await type("admin")
     await settle()
@@ -341,7 +401,7 @@ describe("InvitationStep availability", () => {
     // uppercase tag would register under a hash nobody can pay to.
     const probed = new URL(fetchMock.mock.calls[0][0]).searchParams.get("nameHash")
     const lower = await probeNameAvailability("abc-def")
-    expect(lower).toEqual({ status: "available", grantValid: false })
+    expect(lower).toEqual({ status: "available", grantValid: false, grantBound: false })
     expect(probed).toBe(
       new URL(fetchMock.mock.calls[fetchMock.mock.calls.length - 1][0]).searchParams.get(
         "nameHash",
@@ -418,7 +478,10 @@ describe("InvitationStep availability", () => {
   })
 
   it("refuses a revoked grant in the choose-tag sheet", async () => {
-    vi.stubGlobal("fetch", answering({ status: "blocked", blocked: true, grantValid: false }))
+    vi.stubGlobal(
+      "fetch",
+      answering({ status: "blocked", blocked: true, grantValid: false, grantBound: false }),
+    )
     await act(async () => {
       root.render(
         <ChooseTagStep
