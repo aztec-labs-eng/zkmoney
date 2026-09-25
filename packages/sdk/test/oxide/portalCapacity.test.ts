@@ -90,13 +90,40 @@ describe("readPortalCapacity", () => {
     await expect(read).rejects.toMatchObject({ reason: "token-mismatch" })
   })
 
-  it("reports a portal without the capacity getters as unsupported", async () => {
-    const zeroData = new ContractFunctionExecutionError(
-      new ContractFunctionZeroDataError({ functionName: "RATE" }),
-      { abi: OxidePortalAbi, functionName: "RATE", contractAddress: portal },
-    )
-    const read = readPortalCapacity(client({ RATE: zeroData }).client, { portal, token })
-    await expect(read).rejects.toMatchObject({ reason: "no-capacity-getters" })
+  const zeroData = (functionName: string) =>
+    new ContractFunctionExecutionError(new ContractFunctionZeroDataError({ functionName }), {
+      abi: OxidePortalAbi,
+      functionName,
+      contractAddress: portal,
+    })
+
+  it("reports a portal without the capacity getters as unsupported, naming the getter", async () => {
+    const read = readPortalCapacity(client({ RATE: zeroData("RATE") }).client, { portal, token })
+    await expect(read).rejects.toMatchObject({
+      reason: "no-capacity-getters",
+      message: expect.stringContaining("RATE()"),
+    })
+  })
+
+  it("blames the token, not the portal, when the token has no decimals()", async () => {
+    const read = readPortalCapacity(client({ decimals: zeroData("decimals") }).client, {
+      portal,
+      token,
+    })
+    await expect(read).rejects.toMatchObject({
+      reason: "token-mismatch",
+      message: expect.stringContaining(`token ${token} returned no data for decimals()`),
+    })
+  })
+
+  it("refuses an RPC on another chain before any contract read", async () => {
+    const { client: c, readContract } = client({ RATE: zeroData("RATE") })
+    const read = readPortalCapacity(c, { portal, token, chainId: 1 })
+    await expect(read).rejects.toMatchObject({ reason: "chain-mismatch" })
+    expect(readContract).not.toHaveBeenCalled()
+    await expect(readPortalCapacity(c, { portal, token, chainId: 31337 })).rejects.toMatchObject({
+      reason: "no-capacity-getters",
+    })
   })
 
   it("passes an RPC failure through unchanged", async () => {

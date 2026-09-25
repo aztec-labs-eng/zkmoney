@@ -9,6 +9,7 @@ import type { OperationCapFact, PortalCapacitySnapshot } from "@obsidion/sdk"
 import {
   DEFAULT_PORTAL_CAPACITY_POLICY,
   type CapacityUnsupportedReason,
+  type HeadCheck,
   type PortalCapacityState,
 } from "./portalCapacityStore"
 
@@ -36,7 +37,8 @@ interface Observed {
 
 export type CapacityEligibility =
   | { kind: "checking" }
-  | ({ kind: "stale"; reason: "age" | "head" } & Observed)
+  | ({ kind: "stale"; reason: "age" } & Observed)
+  | ({ kind: "stale"; reason: "head"; head: HeadCheck } & Observed)
   | {
       kind: "unavailable"
       error: unknown
@@ -109,17 +111,16 @@ export function evaluateCapacityEligibility(input: CapacityEligibilityInput): Ca
         lastSnapshot: state.lastSnapshot,
         lastFetchedAt: state.lastFetchedAt,
       }
-    case "stale":
-      return {
-        kind: "stale",
-        reason: state.reason,
-        snapshot: state.snapshot,
-        fetchedAt: state.fetchedAt,
-      }
+    case "stale": {
+      const observed = { snapshot: state.snapshot, fetchedAt: state.fetchedAt }
+      return state.reason === "head"
+        ? { kind: "stale", reason: "head", head: state.head, ...observed }
+        : { kind: "stale", reason: "age", ...observed }
+    }
   }
 
   const observed: Observed = { snapshot: state.snapshot, fetchedAt: state.fetchedAt }
-  // Timers in a background tab can fire late; the age is checked again here.
+  // Timers in a background tab can fire late; the age is checked again here, from the start of the read.
   if (input.now - state.fetchedAt >= staleAfterMs)
     return { kind: "stale", reason: "age", ...observed }
 

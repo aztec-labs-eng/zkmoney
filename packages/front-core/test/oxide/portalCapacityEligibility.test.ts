@@ -11,16 +11,15 @@ const E18 = 10n ** 18n
 const NOW = Date.UTC(2026, 8, 25, 12)
 const KEY: PortalCapacityKey = {
   chainId: 1,
-  portal: "0x" + "aa".repeat(20),
-  token: "0x" + "bb".repeat(20),
-  deployment: "v6@2026-09-01T00:00:00.000Z",
+  portal: `0x${"aa".repeat(20)}`,
+  token: `0x${"bb".repeat(20)}`,
 }
 const CAP: OperationCapFact = { status: "unverified", sourceAtomic: 2_583n * E18 }
 
 const snapshot = (over: Partial<PortalCapacitySnapshot> = {}): PortalCapacitySnapshot => ({
   chainId: 1,
-  portal: KEY.portal as `0x${string}`,
-  token: KEY.token as `0x${string}`,
+  portal: KEY.portal,
+  token: KEY.token,
   decimals: 18,
   blockNumber: 10n,
   blockTimestamp: BigInt(NOW / 1000),
@@ -140,7 +139,7 @@ describe("evaluateCapacityEligibility", () => {
   })
 
   it("refuses an amount in another token or with other decimals instead of converting it", () => {
-    expect(evaluate(fresh(), amount(1n, 18, "0x" + "cc".repeat(20)))).toMatchObject({
+    expect(evaluate(fresh(), amount(1n, 18, `0x${"cc".repeat(20)}`))).toMatchObject({
       kind: "unsupported",
       reason: "amount-token-mismatch",
     })
@@ -174,7 +173,17 @@ describe("evaluateCapacityEligibility", () => {
     const last = snapshot({ availableAtomic: 7n })
     const cases: [PortalCapacityState, string][] = [
       [{ status: "loading", key: KEY }, "checking"],
-      [{ status: "stale", key: KEY, snapshot: last, fetchedAt: NOW, reason: "head" }, "stale"],
+      [
+        {
+          status: "stale",
+          key: KEY,
+          snapshot: last,
+          fetchedAt: NOW,
+          reason: "head",
+          head: { cause: "old", blockAgeMs: 90_000 },
+        },
+        "stale",
+      ],
       [
         {
           status: "unavailable",
@@ -193,6 +202,13 @@ describe("evaluateCapacityEligibility", () => {
       expect(result.kind).toBe(kind)
       expect(isCapacityAffirmative(result)).toBe(false)
     }
+    expect(evaluate(cases[1][0], { status: "unknown" })).toEqual({
+      kind: "stale",
+      reason: "head",
+      head: { cause: "old", blockAgeMs: 90_000 },
+      snapshot: last,
+      fetchedAt: NOW,
+    })
     expect(evaluate(cases[2][0], { status: "unknown" })).toMatchObject({
       kind: "unavailable",
       lastSnapshot: { availableAtomic: 7n },
