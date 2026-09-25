@@ -237,7 +237,7 @@ export async function seedDemo(scenario: DemoScenario): Promise<boolean> {
     await seedDeposits(activityDeposits(now))
     const claims = demoClaimFragments()
     console.info(
-      `[demo] paylinks:\n  direct: /link#${claims.direct}\n  email (unsupported): /link#${claims.email}`,
+      `[demo] claimable paylinks:\n  direct: /link#${claims.direct}\n  email:  /link#${claims.email}`,
     )
   }
   return true

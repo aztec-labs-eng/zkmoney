@@ -1,10 +1,11 @@
 // @vitest-environment node
-/** Email-locked links as the wallet ships them: off, refused at decode and at creation. */
+/** Email-locked links: off unless VITE_EMAIL_LOCKED_LINKS is "true"; while off, refused at decode and at creation. */
 import { describe, expect, it, vi } from "vitest"
 import { Network } from "@obsidion/core/constants"
 
 const runUserFlow = vi.fn()
 vi.stubGlobal("location", { origin: "https://wallet.test" })
+vi.stubEnv("VITE_EMAIL_LOCKED_LINKS", undefined)
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: Network.SANDBOX }) }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => ({}) }))
 vi.mock("../src/features/provingGate", () => ({
@@ -18,7 +19,7 @@ const { createSponsoredLink, decodeLink, EmailPaylinkUnsupportedError } = await 
 const { demoClaimFragments } = await import("../src/dev/demoFixtures")
 
 describe("email-locked links", () => {
-  it("are off, as a checked-in value", () => {
+  it("are off when VITE_EMAIL_LOCKED_LINKS is unset", () => {
     expect(emailLockedLinksEnabled).toBe(false)
   })
 
@@ -35,5 +36,12 @@ describe("email-locked links", () => {
     expect(runUserFlow).not.toHaveBeenCalled()
     void createSponsoredLink({} as never, "5", vi.fn(), {})
     expect(runUserFlow).toHaveBeenCalledOnce()
+  })
+
+  it('decode an email link when VITE_EMAIL_LOCKED_LINKS is "true"', async () => {
+    vi.stubEnv("VITE_EMAIL_LOCKED_LINKS", "true")
+    vi.resetModules()
+    const on = await import("../src/features/paylink/sponsoredPaylink")
+    expect(on.decodeLink(demoClaimFragments().email)).toMatchObject({ flavor: "email" })
   })
 })
