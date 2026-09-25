@@ -109,7 +109,8 @@ export interface XmtpLifecycleDeps {
   onVisibilityChange(listener: () => void): () => void
   /** The shared `deriveKeyFromSecret(msk, "xmtp-store")` key. Must yield 32 bytes. */
   deriveDbKey(): Promise<Uint8Array>
-  createClient(dbEncryptionKey: Uint8Array): Promise<XmtpClientHandle>
+  /** `signal` fires when this attempt times out or the lifecycle stops: start no further SDK work. */
+  createClient(dbEncryptionKey: Uint8Array, signal: AbortSignal): Promise<XmtpClientHandle>
   onState?(state: XmtpUiState): void
   log?(message: string, ...args: unknown[]): void
 }
@@ -132,6 +133,7 @@ export class XmtpLifecycle {
   private requesting = false
   private client: XmtpClientHandle | null = null
   private abort: AbortController | null = null
+  private construction: AbortController | null = null
   private releaseHold: (() => void) | null = null
   private unsubscribeVisibility: (() => void) | null = null
 
@@ -150,6 +152,7 @@ export class XmtpLifecycle {
     this.releaseHold?.()
     this.abort?.abort()
     this.abort = null
+    this.construction?.abort()
     this.setState("off")
   }
 
@@ -190,23 +193,30 @@ export class XmtpLifecycle {
   /** Runs while holding the lock; returning releases it. */
   private async lead(): Promise<void> {
     if (this.stopped || !this.deps.isVisible()) return
+    const construction = new AbortController()
+    this.construction = construction
     let pending: Promise<XmtpClientHandle> | undefined
     try {
       const key = await this.deps.deriveDbKey()
       if (key.length !== 32) throw new Error(`xmtp db key must be 32 bytes, got ${key.length}`)
-      pending = this.deps.createClient(key)
+      if (this.stopped) return
+      pending = this.deps.createClient(key, construction.signal)
       this.client = await withTimeout(
         pending,
         XMTP_CREATE_CLIENT_TIMEOUT_MS,
         "xmtp client construction",
       )
     } catch (err) {
+      // The lock is released on return: tell the attempt to start nothing more.
+      construction.abort()
       this.deps.log?.("[XmtpLifecycle] client construction failed", err)
       // A timed-out construction may still settle; close it so the single OPFS connection is freed.
       void pending?.then((c) => c.close()).catch(() => {})
       this.errored = true
-      this.setState("error")
+      if (!this.stopped) this.setState("error")
       return
+    } finally {
+      if (this.construction === construction) this.construction = null
     }
     if (this.stopped || !this.deps.isVisible()) {
       await this.closeClient()
