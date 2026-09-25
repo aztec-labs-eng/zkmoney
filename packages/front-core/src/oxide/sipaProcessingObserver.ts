@@ -45,12 +45,24 @@ export interface SipaProcessingObserverOptions {
   now?: () => number
 }
 
+/**
+ * The capacity bucket a recorded deposit is processed against: its own portal's key. `pending` while the portal is
+ * being looked up; `unknown` for a record with no origin, one on another L1 chain, or a failed lookup (`retry`
+ * looks it up again).
+ */
+export type SipaCapacityKey =
+  | { status: "known"; key: PortalCapacityKey }
+  | { status: "pending" }
+  | { status: "unknown" }
+
 export interface SipaProcessingObserver {
   /** Undefined for a deposit that is not waiting for a sweep. */
   stateFor(sipaAddress: string): SipaProcessingState | undefined
   /** The first subscriber starts the capacity reads for the pending deposits; the last one stops them. */
   subscribe(listener: () => void): () => void
-  /** For "Check again": a new read of the deposit's portal. Never rejects. */
+  /** The key this observer reads the deposit's capacity with, from the same portal lookup. */
+  capacityKeyFor(sipaAddress: string): SipaCapacityKey
+  /** For "Check again": a new read of the deposit's portal, and a new portal lookup after a failed one. Never rejects. */
   retry(sipaAddress: string): Promise<SipaProcessingState | undefined>
   /** Before a manual sweep: a read that starts after this call. Never rejects. */
   refreshForSweep(sipaAddress: string): Promise<SipaProcessingState | undefined>
@@ -204,6 +216,12 @@ export function createSipaProcessingObserver(
 
   return {
     stateFor,
+    capacityKeyFor(sipaAddress) {
+      const record = recordOf(sipaAddress)
+      const portal = record ? portalOf(record) : "unknown"
+      if (typeof portal === "object") return { status: "known", key: portal.key }
+      return { status: portal }
+    },
     subscribe(listener) {
       listeners.add(listener)
       if (listeners.size === 1) {

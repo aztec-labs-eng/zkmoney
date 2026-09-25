@@ -136,6 +136,41 @@ describe("createSipaProcessingObserver", () => {
     stop()
   })
 
+  it("exposes the original portal's capacity key, not the selected deployment's", async () => {
+    const { observer, upsert } = setup()
+    await upsert()
+    expect(observer.capacityKeyFor(SIPA)).toEqual({ status: "pending" })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(observer.capacityKeyFor(SIPA)).toEqual({
+      status: "known",
+      key: { chainId: CHAIN, portal: OLD_PORTAL, token: DAI },
+    })
+  })
+
+  it("reports an unresolvable identity as unknown, and resolves it again on retry", async () => {
+    const { observer, termsFailures, upsert } = setup()
+    termsFailures.add(OLD_IMPL)
+    await upsert()
+    observer.capacityKeyFor(SIPA)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(observer.capacityKeyFor(SIPA)).toEqual({ status: "unknown" })
+
+    termsFailures.clear()
+    await observer.retry(SIPA)
+    expect(observer.capacityKeyFor(SIPA)).toMatchObject({
+      status: "known",
+      key: { portal: OLD_PORTAL },
+    })
+  })
+
+  it("has no key for a deposit on another chain, without an origin, or unknown", async () => {
+    const { observer, readTerms, upsert } = setup()
+    await upsert({ l1ChainId: 1 })
+    expect(observer.capacityKeyFor(SIPA)).toEqual({ status: "unknown" })
+    expect(observer.capacityKeyFor(`0x${"77".repeat(20)}`)).toEqual({ status: "unknown" })
+    expect(readTerms).not.toHaveBeenCalled()
+  })
+
   it("checks while the portal is being looked up", async () => {
     const { observer, upsert } = setup()
     await upsert()

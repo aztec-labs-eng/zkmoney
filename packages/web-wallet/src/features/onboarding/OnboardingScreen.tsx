@@ -16,6 +16,7 @@ import {
   isRegistrationEscalated,
   normalizeTag,
   TxInFlightError,
+  SIPA_PROCESSING_COPY,
   useAccountContext,
   useAztecContext,
   useContractServiceContext,
@@ -147,6 +148,7 @@ import {
 } from "./registrationQuoteRecovery"
 import { RegistrationRefundAction } from "./RegistrationRefundAction"
 import { ManualSweepAction } from "./RegistrationDepositDetailModal"
+import { useSipaProcessing } from "../deposit/sipaProcessing"
 import { canManualRegistrationSweep } from "./registrationSweep"
 import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
 import { AllSetModal, ClaimTagModal } from "./steps/ClaimTagModal"
@@ -2038,6 +2040,8 @@ export function OnboardingScreen({
   const openPending =
     record !== null && (record.phase === "awaiting_deposit" || record.phase === "funded")
   const custodyHeld = openPending && hasCustody(record)
+  // A confirmed capacity blocker on the address outranks "being processed".
+  const sweepBlocker = useSipaProcessing(record?.sipaAddress).state?.blocker
   const awaitingDeposit = openPending && record.phase === "awaiting_deposit"
   const pendingUrgent =
     openPending &&
@@ -2770,7 +2774,13 @@ export function OnboardingScreen({
                         {formatDepositSeen(depositSeen, tokenDecimalsForNetwork(config.network))}
                       </p>
                     )}
-                    {custodyHeld && <p>Your deposit is being processed.</p>}
+                    {custodyHeld && (
+                      <p>
+                        {sweepBlocker
+                          ? `${SIPA_PROCESSING_COPY[sweepBlocker.kind].headline}.`
+                          : "Your deposit is being processed."}
+                      </p>
+                    )}
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 8 }}>
                       {checkNote}
                     </div>
@@ -2787,7 +2797,11 @@ export function OnboardingScreen({
               {broadcastSpent && record && !wrongChain && canManualRegistrationSweep(record) && (
                 <section aria-label="Complete earned registration">
                   <p>
-                    {custodyHeld || depositReceived || depositAdmitted
+                    {(custodyHeld || depositReceived || depositAdmitted) && sweepBlocker
+                      ? sweepBlocker.kind === "capacity"
+                        ? "The new address has received your deposit. Sweep manually finishes registration once network capacity is available."
+                        : "The new address has received your deposit, but it is too large to sweep."
+                      : custodyHeld || depositReceived || depositAdmitted
                       ? "The new address has received your deposit. Choose Sweep manually to finish registration."
                       : `${
                           refundedFrom ? "The original deposit was refunded. " : ""
