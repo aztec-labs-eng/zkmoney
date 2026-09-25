@@ -17,10 +17,11 @@ const voucher: { uses: number | undefined; deps: unknown; error?: string; retry:
 }
 /** A cash-out this browser already made for the link under test. */
 const withdrawal: { record: unknown } = { record: undefined }
-/** Every cash-out this browser made, as the withdrawal store lists them. */
-const withdrawals: { records: unknown[] } = { records: [] }
-/** What the bell was handed to open its entries with. */
-const bell: { openEntry?: (entry: unknown) => (() => void) | null } = {}
+/** What the bell was handed: how it opens entries, and which it shows. */
+const bell: {
+  openEntry?: (entry: unknown) => (() => void) | null
+  scope?: { entry: (entry: unknown) => boolean; operation: (id: string) => boolean }
+} = {}
 const stashClaimLink = vi.fn()
 const fireEvent = vi.fn()
 /** The portal's cut, answered on demand so the caption can be read before and after it lands. */
@@ -70,15 +71,12 @@ vi.mock("../src/features/paylink/ClaimProgressModal", () => ({
   ),
   hasClaimReceipt: (record: { phase: string }) => record.phase === "done",
 }))
-vi.mock("../src/features/withdraw/useWithdrawals", () => ({
-  useWithdrawals: () => ({ records: withdrawals.records }),
-}))
 vi.mock("../src/features/notifications/NotificationsMount", () => ({
   NotificationsMount: () => <div data-testid="producers" />,
 }))
 vi.mock("../src/ui/NotificationsBell", () => ({
-  NotificationsBell: ({ openEntry }: { openEntry: typeof bell.openEntry }) => {
-    bell.openEntry = openEntry
+  NotificationsBell: (props: typeof bell) => {
+    Object.assign(bell, props)
     return <div data-testid="bell" />
   },
 }))
@@ -174,8 +172,8 @@ beforeEach(() => {
   voucher.uses = 0
   voucher.deps = { _id: "deps" }
   withdrawal.record = undefined
-  withdrawals.records = []
   bell.openEntry = undefined
+  bell.scope = undefined
   cut.read = async () => 250_000_000_000_000_000n
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -484,26 +482,66 @@ describe("PaylinkVisitorScreen", () => {
     await store.remove("op-visit")
   })
 
-  it("an ended cash-out opens its receipt from the page, and the bell opens any of them", () => {
+  it("an ended cash-out opens its receipt from the page and from the bell", () => {
     voucher.uses = 0
-    const mine = { localId: "w1", recipient: `0x${"dd".repeat(20)}`, phase: "done" }
-    const earlier = { localId: "w0", recipient: `0x${"ee".repeat(20)}`, phase: "done" }
-    const moving = { localId: "w2", recipient: `0x${"ff".repeat(20)}`, phase: "finalizing_l1" }
-    withdrawal.record = mine
-    withdrawals.records = [mine, earlier, moving]
+    withdrawal.record = { localId: "w1", recipient: `0x${"dd".repeat(20)}`, phase: "done" }
     render({ link: link({ status: "claimed" }) })
     expect(testId("producers")).toBeTruthy()
 
     act(() => button("View receipt")!.click())
     expect(testId("receipt")?.textContent).toBe("w1")
+    act(() => root.render(<PaylinkVisitorScreen link={link({ status: "claimed" })} />))
 
-    const entry = (sourceId: string) => ({
+    const own = { target: { type: "bridge.txDetail", bridgeKind: "withdrawal", sourceId: "w1" } }
+    expect(bell.openEntry!(own)).toBeTypeOf("function")
+  })
+
+  it("the bell shows this link's cash-out only: a shared browser's other entries stay out", () => {
+    voucher.uses = 0
+    withdrawal.record = {
+      localId: "w1",
+      operationId: "op-mine",
+      recipient: `0x${"dd".repeat(20)}`,
+      phase: "finalizing_l1",
+    }
+    render({ link: link({ status: "claimed" }) })
+    const withdrawalEntry = (sourceId: string) => ({
+      id: `bridge:withdrawal:${sourceId}`,
       target: { type: "bridge.txDetail", bridgeKind: "withdrawal", sourceId },
     })
-    act(() => bell.openEntry!(entry("w0"))!())
-    expect(testId("receipt")?.textContent).toBe("w0")
-    // Still moving: its row is the page's, with nothing to open yet.
-    expect(bell.openEntry!(entry("w2"))).toBeNull()
+    const scope = bell.scope!
+    expect(scope.entry(withdrawalEntry("w1"))).toBe(true)
+    expect(scope.entry({ id: "operation:op-mine", target: { type: "transfer.pending" } })).toBe(
+      true,
+    )
+    // Another visitor's cash-out on this browser, and everything that is not this cash-out.
+    expect(scope.entry(withdrawalEntry("w0"))).toBe(false)
+    expect(scope.entry({ id: "operation:op-other", target: { type: "transfer.pending" } })).toBe(
+      false,
+    )
+    expect(
+      scope.entry({
+        id: "bridge:deposit:0xsipa",
+        target: { type: "bridge.txDetail", bridgeKind: "deposit", sourceId: "w1" },
+      }),
+    ).toBe(false)
+    expect(
+      scope.entry({ id: "transfer:receive:0xabc", target: { type: "transfer.txDetail" } }),
+    ).toBe(false)
+    expect(scope.operation("op-mine")).toBe(true)
+    expect(scope.operation("op-other")).toBe(false)
+  })
+
+  it("with no cash-out of this link, the bell shows nothing", () => {
+    render({ link: link() })
+    const scope = bell.scope!
+    expect(
+      scope.entry({
+        id: "bridge:withdrawal:w0",
+        target: { type: "bridge.txDetail", bridgeKind: "withdrawal", sourceId: "w0" },
+      }),
+    ).toBe(false)
+    expect(scope.operation("op-any")).toBe(false)
     expect(bell.openEntry!({ target: { type: "transfer.pending" } })).toBeNull()
   })
 })

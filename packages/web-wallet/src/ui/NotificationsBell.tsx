@@ -11,6 +11,7 @@ import {
   useNotificationsPanelOpen,
   useRouteOpener,
   type EntryOpener,
+  type NotificationScope,
 } from "./NotificationsPanel"
 import { PhoneIcon } from "./PhoneIcon"
 import { usePhoneLayout } from "./usePhoneLayout"
@@ -19,19 +20,23 @@ import { usePhoneLayout } from "./usePhoneLayout"
 export function NotificationsBell({
   openEntry,
   place = "tab",
+  scope,
 }: {
   openEntry?: EntryOpener
   place?: TabPlace
+  scope?: NotificationScope
 }) {
   const phone = usePhoneLayout()
   const byRoute = useRouteOpener()
   const opener = openEntry ?? byRoute
   const [open, setOpen] = useNotificationsPanelOpen()
   const anchorRef = useRef<HTMLDivElement>(null)
-  const { entries, hydrated, unreadCount, opened, markAllRead } = useNotificationList()
+  const { entries, hydrated, unreadCount, opened, markAllRead } = useNotificationList(scope)
+  const inScope = (op: { operationId: string } | undefined) =>
+    !!op && (!scope || scope.operation(op.operationId))
   // Every unfinished operation, including a sent one this page no longer runs.
-  const running = useOperationsInProgress().length > 0
-  const tabBound = !!useTabBoundOperation()
+  const running = useOperationsInProgress().some(inScope)
+  const tabBound = inScope(useTabBoundOperation())
   const wasOpen = useRef(open)
   useEffect(() => {
     if (wasOpen.current && !open) void markAllRead()
@@ -111,7 +116,9 @@ export function NotificationsBell({
         {phone ? <PhoneIcon name="bell" color="#fff" /> : <Icon name="bell" size={24} />}
         {unreadCount > 0 && <span className="ww-notifications__bell-dot" />}
       </button>
-      {open && <NotificationsPanel onClose={close} openEntry={opener} place={place} />}
+      {open && (
+        <NotificationsPanel onClose={close} openEntry={opener} place={place} scope={scope} />
+      )}
       {toast && !open && (
         <Toast
           className="ww-notifications__toast"

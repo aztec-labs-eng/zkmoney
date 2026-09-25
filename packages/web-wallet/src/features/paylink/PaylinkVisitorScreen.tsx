@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -6,12 +6,12 @@ import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { currentFpcFundingCut } from "../fees/fpcFundingCut"
 import { fireEvent } from "../../lib/analytics"
 import { shortAddr, usdFigure } from "../../ui/format"
-import type { EntryOpener } from "../../ui/NotificationsPanel"
+import type { EntryOpener, NotificationScope } from "../../ui/NotificationsPanel"
 import { NotificationsBell } from "../../ui/NotificationsBell"
 import { withdrawalStatus } from "../../ui/screens/WithdrawalDetailModal"
 import { NotificationsMount } from "../notifications/NotificationsMount"
+import { operationIdOf } from "../operations/operationEntries"
 import { TabLine } from "../operations/TabLine"
-import { useWithdrawals } from "../withdraw/useWithdrawals"
 import { releaseNote } from "../withdraw/waitingNote"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
 import { clearTicketSignup, stashClaimLink, stashTicketSignup } from "./claimStash"
@@ -53,9 +53,7 @@ export function PaylinkVisitorScreen({
   // the wizard must not remount into an ordinary signup under the user while it finishes.
   const [ticketSignup, setTicketSignup] = useState(false)
   const [cashOut, setCashOut] = useState(false)
-  const { records } = useWithdrawals()
-  const [receiptId, setReceiptId] = useState<string>()
-  const receipt = records.find((r) => r.localId === receiptId)
+  const [receiptOpen, setReceiptOpen] = useState(false)
   // The network's ticket offer decides what "Receive to zk.money" means: the link paying for the
   // account (the three-step signup), or an ordinary signup with the link claimed on Home after. A
   // read that failed decides neither, so the choice retries it instead.
@@ -90,16 +88,28 @@ export function PaylinkVisitorScreen({
     }
   }, [ticketSignup, link.fragment])
 
-  // The bell lists every cash-out this browser made; each opens its own receipt.
-  const openEntry: EntryOpener = (entry) => {
-    const target = entry.target as { type: string; bridgeKind?: string; sourceId?: string }
-    const record =
-      target.type === "bridge.txDetail" && target.bridgeKind === "withdrawal"
-        ? records.find((r) => r.localId === target.sourceId)
-        : undefined
-    return record && hasClaimReceipt(record) ? () => setReceiptId(record.localId) : null
-  }
-  const bell = <NotificationsBell openEntry={openEntry} place="page" />
+  // A shared browser holds other visitors' cash-outs and other notifications: this page's bell
+  // shows only this link's.
+  const localId = withdrawal?.localId
+  const operationId = withdrawal?.operationId
+  const scope = useMemo<NotificationScope>(
+    () => ({
+      entry: (entry) => {
+        const target = entry.target as { type: string; bridgeKind?: string; sourceId?: string }
+        const own =
+          target.type === "bridge.txDetail" &&
+          target.bridgeKind === "withdrawal" &&
+          localId !== undefined &&
+          target.sourceId === localId
+        return own || (operationId !== undefined && operationIdOf(entry.id) === operationId)
+      },
+      operation: (id) => operationId !== undefined && id === operationId,
+    }),
+    [localId, operationId],
+  )
+  const openEntry: EntryOpener = () =>
+    withdrawal && hasClaimReceipt(withdrawal) ? () => setReceiptOpen(true) : null
+  const bell = <NotificationsBell openEntry={openEntry} place="page" scope={scope} />
 
   const known = uses !== undefined
   const canCashOut = !!uses && uses > 0
@@ -169,7 +179,7 @@ export function PaylinkVisitorScreen({
             <button
               type="button"
               className="zkm-btn-reset ww-invite__link"
-              onClick={() => setReceiptId(withdrawal.localId)}
+              onClick={() => setReceiptOpen(true)}
             >
               View receipt
             </button>
@@ -334,11 +344,11 @@ export function PaylinkVisitorScreen({
       {/* No wallet shell here: the page runs the producers the bell reads. */}
       <NotificationsMount />
       {page}
-      {receipt && (
+      {receiptOpen && withdrawal && (
         <ClaimProgressModal
-          record={receipt}
-          memo={receipt.localId === withdrawal?.localId ? link.memo : undefined}
-          onClose={() => setReceiptId(undefined)}
+          record={withdrawal}
+          memo={link.memo}
+          onClose={() => setReceiptOpen(false)}
         />
       )}
     </>
