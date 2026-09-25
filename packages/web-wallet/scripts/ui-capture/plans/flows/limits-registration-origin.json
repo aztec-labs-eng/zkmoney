@@ -1,0 +1,54 @@
+{
+  "scenario": "onboarding",
+  "finalScreenshot": false,
+  "recordHoldMs": 0,
+  "steps": [
+    {
+      "action": "goto",
+      "path": "/claim?demo=onboarding&flowFixture=success&processingFixture=earned-sweep&capacityFixture=fits&originFixture=other&originCapacity=empty"
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-invite"
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-reg-sheet__card"
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"deposit-pending-reason\"]:has-text(\"needs 4.9 DAI; 0 DAI of network capacity\")"
+    },
+    {
+      "action": "hover",
+      "testId": "manual-sweep"
+    },
+    {
+      "action": "screenshot",
+      "file": "registration-original-held.png",
+      "state": "earned registration held by its original bucket (0) while the active bucket has 48,250 DAI"
+    },
+    {
+      "action": "click",
+      "selector": "[data-testid=\"deposit-pending-reason\"] >> role=button[name=\"About limits\"]"
+    },
+    {
+      "action": "waitFor",
+      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-capacity\"][data-state=\"fresh\"]"
+    },
+    {
+      "action": "waitFor",
+      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-capacity\"]:has-text(\"48,250\")",
+      "state": "detached"
+    },
+    {
+      "action": "hover",
+      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-capacity-state\"]"
+    },
+    {
+      "action": "screenshot",
+      "file": "registration-original-help.png",
+      "state": "About limits from the held action names the original bucket, not the active one"
+    }
+  ]
+}

@@ -34,6 +34,15 @@ const AVAILABLE: Record<Exclude<CapacityState, "unavailable">, bigint> = {
   "clock-ahead": 48_250n * DAI,
 }
 
+/** `?originCapacity=empty|short`: the original portal's amount, below a registration's 4.9 DAI credit; otherwise 700 DAI. */
+function originAvailable(): bigint {
+  const value = new URLSearchParams(location.search).get("originCapacity")
+  if (value === null) return 700n * DAI
+  if (value === "empty") return 0n
+  if (value === "short") return 4n * DAI
+  throw new Error(`Unknown origin capacity fixture: ${value}`)
+}
+
 function read(key: PortalCapacityKey): Promise<PortalCapacitySnapshot> {
   const state = capacityState()
   if (state === "unavailable") return Promise.reject(new Error("capture: capacity read failed"))
@@ -49,7 +58,7 @@ function read(key: PortalCapacityKey): Promise<PortalCapacitySnapshot> {
     rateAtomicPerSecond: (50_000n * DAI) / 86_400n,
     globalLimitAtomic: 50_000n * DAI,
     // A deposit's original portal (`?originFixture=`) reports its own amount, so it never looks like the active one.
-    availableAtomic: key.portal.toLowerCase() === ORIGIN_PORTAL ? 700n * DAI : AVAILABLE[state],
+    availableAtomic: key.portal.toLowerCase() === ORIGIN_PORTAL ? originAvailable() : AVAILABLE[state],
   })
 }
 
