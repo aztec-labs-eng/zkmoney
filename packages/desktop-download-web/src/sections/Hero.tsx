@@ -5,9 +5,12 @@ export function Hero() {
         zk.money Desktop
       </h1>
       <p className="dlw-hero__pitch zkm-type-section-med">
-        zk.money Desktop is a version of zk.money that runs locally on your device. It is the same
-        wallet you use on the zk.money website, opened with the passkey you already have — the only
-        difference is that your own computer serves it, rather than our website.
+        zk.money Desktop is a version of zk.money that runs locally.
+      </p>
+      <p className="dlw-hero__detail zkm-type-body">
+        It is the same wallet that you have on the zk.money website, opened with the same passkey
+        you already have. The only difference is that it is served directly from your own computer,
+        rather than from the zk.money domain.
       </p>
     </header>
   )

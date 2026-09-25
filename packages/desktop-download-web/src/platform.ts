@@ -6,6 +6,13 @@ export const PLATFORM_LABELS: Record<PlatformKey, string> = {
   linux: "Linux",
 }
 
+/** How a build is named in prose: "Apple Silicon Macs", "Windows", "Linux". */
+export const DEVICE_LABELS: Record<PlatformKey, string> = {
+  mac: "Macs",
+  windows: "Windows",
+  linux: "Linux",
+}
+
 /**
  * Best-effort OS guess for the primary download. Deliberately coarse: an unrecognised or mobile
  * platform yields null and the page then offers every build instead of guessing wrong.
