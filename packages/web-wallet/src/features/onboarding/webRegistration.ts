@@ -45,20 +45,17 @@ import {
   retractPendingWalletIdentity,
   type WalletIdentity,
 } from "../identity/walletIdentity"
-import { syncRegistrationOperations } from "./registrationOperation"
+import { syncRegistrationRail } from "./registrationRailSync"
 
 export function getPendingStore(): PendingRegistrationStore {
   return PendingRegistrationStore.get(webStorage)
 }
 
-/**
- * Keeps the bell's registration rows in step with the record between ticks: a broadcast begins,
- * lands or fails in the store before any tick sees it.
- */
-export function watchRegistrationOperations(): () => void {
+/** Keeps the deposit rail in step with the records between ticks: a manual sweep stamps the record first. */
+export function watchRegistrationRail(): () => void {
   const store = getPendingStore()
   return store.onListChanged(() => {
-    void syncRegistrationOperations(store.list()).catch(warnOperationSync)
+    void syncRegistrationRail(store.list()).catch(warnRailSync)
   })
 }
 
@@ -269,15 +266,15 @@ export async function runDetectionTick(
       const record = getPendingStore().get(account)
       if (record) applyConfirmedSideEffects(deps, record)
     }
-    await syncRegistrationOperations(getPendingStore().list()).catch(warnOperationSync)
+    await syncRegistrationRail(getPendingStore().list()).catch(warnRailSync)
     return outcome
   } finally {
     markDetectionSettled()
   }
 }
 
-function warnOperationSync(err: unknown): void {
-  console.warn("[webRegistration] registration operation write failed; next tick retries:", err)
+function warnRailSync(err: unknown): void {
+  console.warn("[webRegistration] registration rail write failed; next tick retries:", err)
 }
 
 /**
@@ -397,7 +394,7 @@ export async function runBootDetection(config: WebWalletConfig): Promise<OxideRe
   await store.load()
   reconcilePendingIdentity(store)
   // A record another tab or an earlier page closed may have left its bell row running.
-  await syncRegistrationOperations(store.list()).catch(warnOperationSync)
+  await syncRegistrationRail(store.list()).catch(warnRailSync)
   if (!store.current()) {
     markDetectionSettled()
     return "idle"

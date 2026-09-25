@@ -119,6 +119,7 @@ import {
 } from "./webRegistration"
 import { registrationBroadcastSeen } from "./registrationResume"
 import { activationPromptDismissed, openActivationPrompt } from "./activationPrompt"
+import { noteRegistrationDepositSeen } from "./registrationRailSync"
 import { AnalyticsConsentModal } from "./AnalyticsConsentModal"
 import { InvitationChrome } from "./InvitationChrome"
 import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
@@ -2075,6 +2076,12 @@ export function OnboardingScreen({
   )
   // The preview seeds what the address holds, so its panel, celebration and title agree.
   const depositSeen = mock ? mock.received ?? 0n : watchedDeposit
+  // Seen here first: the rail carries it from now on.
+  useEffect(() => {
+    if (!mock && record && depositSeen > 0n) {
+      void noteRegistrationDepositSeen(record.sipaAddress, depositSeen)
+    }
+  }, [mock, record, depositSeen])
   const depositSeenAny = awaitingDeposit && depositSeen > 0n
   // Only an earned tag has a cheaper price to restart at; a paid deposit is watched, not refunded.
   const needsRefund =

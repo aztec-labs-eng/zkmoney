@@ -162,18 +162,6 @@ describe("the panel", () => {
     await act(async () => getOperationStore().fail("op-burn", "boom"))
     expect(items()).toHaveLength(0)
   })
-
-  it("keeps a sent registration claim running, and reports the claim once it settles", async () => {
-    await begin("op-registration", "registration")
-    await renderPanel()
-    // Chain-owned from the start, with no L2 hash: the bell is the only place it runs.
-    await act(async () => getOperationStore().markSent("op-registration"))
-    const running = container.querySelector('.ww-notifications__item[role="status"]')
-    expect(running?.textContent).toContain("Claiming")
-    await act(async () => getOperationStore().settle("op-registration"))
-    expect(items()).toHaveLength(1)
-    expect(items()[0]?.textContent).toContain("Claimed")
-  })
 })
 
 describe("an ended operation's entry", () => {

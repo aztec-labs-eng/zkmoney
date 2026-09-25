@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 import { useNavigate } from "react-router-dom"
 import {
+  SIPADepositStore,
   formatDateLabel,
   formatTimeLabel,
+  sipaDepositInflightLabel,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import { getConfig } from "../../config/env"
+import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { ticketActivation } from "../paylink/ticketContinuation"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
@@ -40,6 +43,17 @@ function claimingRecord(): PendingRegistrationRecord | null {
   const record = getPendingStore().current()
   if (!identity?.pending || !record || record.phase !== "funded" || !record.broadcast) return null
   return record.l2Address.toLowerCase() === identity.address.toLowerCase() ? record : null
+}
+
+/**
+ * Where the open registration's deposit is on the rail, as the bell's live row words it, or null
+ * before the funds are seen and once they are credited.
+ */
+function railStage(): string | null {
+  const open = getPendingStore().current()
+  if (!open) return null
+  const deposit = SIPADepositStore.get(webStorage).get(open.sipaAddress as never)
+  return deposit ? sipaDepositInflightLabel(deposit) ?? null : null
 }
 
 /** The active wallet's registration still waiting for its deposit, if any. */
@@ -77,6 +91,10 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
   const key = useSyncExternalStore(
     (onChange) => getPendingStore().onListChanged(onChange),
     awaitingDepositKey,
+  )
+  const stage = useSyncExternalStore(
+    (onChange) => SIPADepositStore.get(webStorage).onListChanged(onChange),
+    railStage,
   )
   const account = key === null ? null : awaitingDepositRecord()?.account ?? null
   const record = account === null ? null : awaitingDepositRecord()
@@ -126,7 +144,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
           <span className="ww-banner__body">
             {escalated
               ? "This is taking longer than expected. Check on it."
-              : "Securing your tag. This only takes a moment."}
+              : `${stage ?? "Securing your tag"}. This only takes a moment.`}
           </span>
         </span>
         <img src={paylinkCoins} alt="" />
@@ -296,7 +314,9 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
               heldLine ? `${heldLine} ` : ""
             }Your deposit address was not published. Check on it to try again.`
           ) : detected ? (
-            `Confirming it and registering @${record.tag}. This only takes a moment.`
+            `${stage ? `${stage}. Registering` : "Confirming it and registering"} @${
+              record.tag
+            }. This only takes a moment.`
           ) : (
             <>
               {heldLine !== undefined && (

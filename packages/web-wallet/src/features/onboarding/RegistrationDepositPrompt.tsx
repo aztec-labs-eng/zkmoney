@@ -26,6 +26,7 @@ import {
   useSweepDeductions,
 } from "./registrationTerms"
 import { REGISTRATIONS_PAUSED_NOTICE } from "./onboardingErrorCopy"
+import { noteRegistrationDepositSeen } from "./registrationRailSync"
 import { useDepositWatch } from "./useDepositWatch"
 import { openClaimPrompt } from "../paylink/claimPrompt"
 import { paylinkSignupQuote } from "../paylink/paylinkSignupQuote"
@@ -90,6 +91,10 @@ export function RegistrationDepositPrompt() {
       ? { token: record.depositToken as Address, address: record.sipaAddress as Address }
       : null,
   )
+  // Seen here first: the rail carries it from now on.
+  useEffect(() => {
+    if (record && received > 0n) void noteRegistrationDepositSeen(record.sipaAddress, received)
+  }, [record, received])
   // The same recovery rule as the Home hero and the pending step: an earned registration whose
   // address something reached under a quote the earned price cannot use is recovered, never topped up.
   const depositAdmitted = useDepositAdmission(record)
