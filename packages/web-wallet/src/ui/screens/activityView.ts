@@ -15,6 +15,7 @@ import {
   PAYLINK_STATUS_LABEL,
   paylinkRowView,
   paylinkStatusFor,
+  SIPA_PROCESSING_COPY,
   resolveContactByCounterparty,
   resolveContactForTx,
   truncateMiddle,
@@ -26,6 +27,7 @@ import {
   type PaymentRequest,
   type SIPADepositPhase,
   type SIPADepositRecord,
+  type SipaProcessingState,
   type TokenTransaction,
   type Transaction,
   type TransactionStatus,
@@ -353,3 +355,20 @@ export function buildActivityRows(
       }
     })
 }
+
+/**
+ * What a pending deposit row says in its timestamp slot, or undefined for the time. A blocker is said at once; any
+ * other reason only once the deposit has waited past the stuck clock (`stuck`), in the words its notification uses.
+ */
+export function depositRowSubline(
+  processing: SipaProcessingState | undefined,
+  stuck: boolean,
+): string | undefined {
+  const kind = processing?.reason.kind
+  const blocker = kind === "capacity" || kind === "ceiling" || kind === "operation-cap"
+  if (kind && (blocker || stuck)) return SIPA_PROCESSING_COPY[kind].short
+  return stuck ? STUCK_SUBLINE : undefined
+}
+
+/** What a row still waiting on a relayer or a finalizer says in the timestamp slot. */
+export const STUCK_SUBLINE = "Taking longer than usual"

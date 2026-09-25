@@ -5,7 +5,6 @@
 
 import { useEffect } from "react"
 import {
-  ActivityFeed,
   AppNotificationStore,
   BridgeNotificationProducer,
   NotificationProducerRegistry,
@@ -13,7 +12,6 @@ import {
   PendingRegistrationStore,
   RegistrationNotificationProducer,
   ReorgNotificationProducer,
-  SIPADepositStore,
   TransactionStorage,
   TransferReceiveNotificationProducer,
   createReorgMonitor,
@@ -22,7 +20,7 @@ import {
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { whenVisibilityChanges } from "../../platform/visibilityScheduler"
-import { getWithdrawalStore } from "../withdraw/withdrawGateway"
+import { bridgeActivityFeed } from "../deposit/sipaProcessing"
 
 export function NotificationsMount(): null {
   const { obsidionWallet } = useAztecContext()
@@ -35,11 +33,7 @@ export function NotificationsMount(): null {
         .catch(() => null)
     const producers = NotificationProducerRegistry.get()
     producers.register(
-      BridgeNotificationProducer.get(
-        ActivityFeed.get(SIPADepositStore.get(webStorage), getWithdrawalStore()),
-        notificationStore,
-        { liveRows: true },
-      ),
+      BridgeNotificationProducer.get(bridgeActivityFeed(), notificationStore, { liveRows: true }),
     )
     producers.register(
       TransferReceiveNotificationProducer.getOrCreate({ notificationStore, accountTransactions }),

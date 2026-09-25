@@ -25,6 +25,7 @@ import {
   globalEventEmitter,
   isSettledSipaPhase,
   isUnfundedSipaDeposit,
+  sipaSweepAllowed,
   isWithdrawalDelayed,
   onRefundInFlightChanged,
   payerForPaidLink,
@@ -41,6 +42,7 @@ import {
   type PaymentRequest,
   type RequestRowView,
   type SIPADepositRecord,
+  type SipaProcessingState,
   type Transaction,
   type WithdrawalRecord,
   useSyncCatchingUp,
@@ -55,6 +57,7 @@ import {
   type RecoveryReason,
 } from "../../features/deposit/sipaRecovery"
 import { canSelfSweep } from "../../features/deposit/sipaSweep"
+import { bridgeActivityFeed } from "../../features/deposit/sipaProcessing"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
 import {
@@ -75,7 +78,6 @@ import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
 import { SwapExitModal } from "../../features/withdraw/SwapExitModal"
 import { swapExitReasonFor, type SwapExitReason } from "../../features/withdraw/swapRecovery"
 import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal"
-import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
 import { migrationAmounts } from "../../features/migration/migrationFee"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { rowTimestamp, shortAddr, usdFigure } from "../format"
@@ -86,6 +88,8 @@ import {
   buildActivityRows,
   depositRowAmount,
   depositRowStatusLabel,
+  depositRowSubline,
+  STUCK_SUBLINE,
   isPendingActivityRow,
   linkFragmentOf,
   sipaDepositIntentRow,
@@ -104,18 +108,21 @@ export const WITHDRAWAL_PHASE_LABEL = Object.fromEntries(
 
 /** One feed instance per page load, unioning SIPA deposits + withdrawals. */
 function getActivityFeed(): ActivityFeed {
-  return ActivityFeed.get(SIPADepositStore.get(webStorage), getWithdrawalStore())
+  return bridgeActivityFeed()
 }
-
-/** What a row still waiting on a relayer says in the timestamp slot. */
-const STUCK_SUBLINE = "Taking longer than usual"
 
 /**
  * The exit a deposit row offers, or null where it offers none. A sweep may still land on a stuck
  * deposit, so it stays pending and only says so in the subline; one no sweep can move is a state of
  * its own. "Sweep manually" opens the two-exit sheet, "Recover" the recover-only one.
+ *
+ * `canSweep` ignores capacity: the sheet gates its sweep live. The row's title does not offer a
+ * sweep while a confirmed capacity blocker stands, and recovery never depends on capacity.
  */
-function depositExitOffer(record: SIPADepositRecord): {
+function depositExitOffer(
+  record: SIPADepositRecord,
+  processing?: SipaProcessingState,
+): {
   reason: RecoveryReason | null
   canSweep: boolean
   waiting: boolean
@@ -128,9 +135,10 @@ function depositExitOffer(record: SIPADepositRecord): {
   const canSweep = registration
     ? isStuckSweep(record) && canManualRegistrationSweep(registration)
     : canSelfSweep(record)
-  if (!reason && !canSweep) return null
+  const sweepNow = canSweep && sipaSweepAllowed(processing)
+  if (!reason && !sweepNow) return null
   const waiting = reason === "stuck" || canSweep
-  return { reason, canSweep, waiting, title: waiting ? "Sweep manually" : "Recover" }
+  return { reason, canSweep, waiting, title: sweepNow ? "Sweep manually" : "Recover" }
 }
 
 /**
@@ -138,13 +146,17 @@ function depositExitOffer(record: SIPADepositRecord): {
  * still-pending deposit that carries its derived pair — opening the detail IS the "I want to act
  * now" signal, so the sheet never makes the user wait out the row's stuck clock.
  */
-function depositDetailOffer(record: SIPADepositRecord): ReturnType<typeof depositExitOffer> {
-  const clocked = depositExitOffer(record)
+function depositDetailOffer(
+  record: SIPADepositRecord,
+  processing?: SipaProcessingState,
+): ReturnType<typeof depositExitOffer> {
+  const clocked = depositExitOffer(record, processing)
   if (clocked) return clocked
   if (isSettledSipaPhase(record.phase) || record.phase === "recoverable") return null
   if (!record.recipientHash || (!record.recoveryAddress && !record.origin)) return null
   const registration = registrationRecordForSipa(record.sipaAddress)
   if (registration && !canManualRegistrationSweep(registration)) return null
+  if (!sipaSweepAllowed(processing)) return null
   return { reason: null, canSweep: true, waiting: true, title: "Sweep manually" }
 }
 
@@ -228,11 +240,14 @@ function WithdrawalRow({
 
 function DepositRow({
   row,
+  processing,
   arriving,
   time,
   onOpen,
   onExit,
 }: {
+  /** Why the deposit still waits for its sweep, from the feed. */
+  processing?: SipaProcessingState
   /**
    * A migration's arrival before its funds land. `net` is what the exit brings, display units;
    * unset while a fee is unknown, so the row shows no figure rather than a wrong one.
@@ -247,7 +262,8 @@ function DepositRow({
   onExit: () => void
 }) {
   const { record } = row
-  const offer = depositExitOffer(record)
+  const offer = depositExitOffer(record, processing)
+  const subline = depositRowSubline(processing, !!offer?.waiting)
   const registration = row.intent === "registration" ? row : undefined
   const migration = row.intent === "migration"
   return (
@@ -262,7 +278,7 @@ function DepositRow({
             : "Arriving on new network"
           : undefined
       }
-      timestamp={offer?.waiting ? STUCK_SUBLINE : rowTimestamp(time ?? record.startTime)}
+      timestamp={subline ?? rowTimestamp(time ?? record.startTime)}
       amount={
         arriving
           ? arriving.net
@@ -653,8 +669,8 @@ export function useActivityEntries(): ActivityEntriesState {
     if (request) setRequestLinkDetail(request)
   }
 
-  const openDepositExit = (record: SIPADepositRecord) => {
-    const offer = depositDetailOffer(record)
+  const openDepositExit = (record: SIPADepositRecord, processing?: SipaProcessingState) => {
+    const offer = depositDetailOffer(record, processing)
     if (!offer) return
     setDepositDetailId(null)
     setExit({ kind: "deposit", record, reason: offer.reason, canSweep: offer.canSweep })
@@ -700,13 +716,16 @@ export function useActivityEntries(): ActivityEntriesState {
       .map((r) => [r.recipient.toLowerCase(), r] as const),
   )
 
-  const depositDetail =
-    items.find(
-      (item): item is Extract<ActivityItem, { kind: "bridge.sipaDeposit" }> =>
-        item.kind === "bridge.sipaDeposit" &&
-        item.record.sipaAddress.toLowerCase() === depositDetailId?.toLowerCase(),
-    )?.record ?? null
-  const depositDetailExit = depositDetail ? depositDetailOffer(depositDetail) : null
+  const depositDetailItem = items.find(
+    (item): item is Extract<ActivityItem, { kind: "bridge.sipaDeposit" }> =>
+      item.kind === "bridge.sipaDeposit" &&
+      item.record.sipaAddress.toLowerCase() === depositDetailId?.toLowerCase(),
+  )
+  const depositDetail = depositDetailItem?.record ?? null
+  const depositDetailProcessing = depositDetailItem?.processing
+  const depositDetailExit = depositDetail
+    ? depositDetailOffer(depositDetail, depositDetailProcessing)
+    : null
 
   const withdrawalDetail =
     items.find(
@@ -871,13 +890,14 @@ export function useActivityEntries(): ActivityEntriesState {
                   registrationTagForSipa(item.record.sipaAddress),
                   !!burn,
                 )}
+                processing={item.processing}
                 arriving={pending ? { net: migrationAmounts(burn)?.netDisplay } : undefined}
                 time={burn ? ts : undefined}
                 onOpen={() => {
                   setNotice(undefined)
                   setDepositDetailId(item.record.sipaAddress)
                 }}
-                onExit={() => openDepositExit(item.record)}
+                onExit={() => openDepositExit(item.record, item.processing)}
               />
             ),
           },
@@ -954,7 +974,7 @@ export function useActivityEntries(): ActivityEntriesState {
               depositDetailExit
                 ? {
                     title: depositDetailExit.title,
-                    onStart: () => openDepositExit(depositDetail),
+                    onStart: () => openDepositExit(depositDetail, depositDetailProcessing),
                   }
                 : undefined
             }

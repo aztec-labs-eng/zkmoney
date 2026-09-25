@@ -42,8 +42,15 @@ const {
   encodeSweep,
   MULTICALL3_ADDRESS,
 } = await import("@obsidion/sdk")
-const { canSelfSweep, selfSweepDeposit, sweepChannel, sweepDeployArgs, sweepManifestFrom } =
-  await import("../src/features/deposit/sipaSweep")
+const {
+  canSelfSweep,
+  selfSweepDeposit,
+  sweepChannel,
+  sweepDeployArgs,
+  sweepManifestFrom,
+  SweepRefusedError,
+} = await import("../src/features/deposit/sipaSweep")
+const { encodeErrorResult, toFunctionSelector } = await import("viem")
 const { STUCK_SWEEP_MS } = await import("../src/features/deposit/sipaRecovery")
 
 /** The deposit intent this wallet's stealth `recipientHash` (COMMITMENT) commits to. */
@@ -339,10 +346,107 @@ describe("selfSweepDeposit", () => {
     expect(store.upsert).toHaveBeenCalledWith(SIPA, { phase: "claimed", sweepTxHash: HASH })
   })
 
-  it("reports a reverted sweep as a lost race and writes nothing", async () => {
+  it("reports a reverted sweep as unexplained, a race being one possibility, and writes nothing", async () => {
     channel.waitForReceipt.mockResolvedValue(false)
-    await expect(selfSweepDeposit(record(), deps())).rejects.toThrow(/swept this deposit first/)
+    await expect(selfSweepDeposit(record(), deps())).rejects.toThrow(
+      /could not determine why\. A relayer may have swept this deposit first/,
+    )
     expect(store.upsert).not.toHaveBeenCalled()
+  })
+
+  describe("network capacity", () => {
+    const blocked = {
+      reason: {
+        kind: "capacity" as const,
+        requiredAtomic: 2n,
+        availableAtomic: 1n,
+        refill: { status: "unknown" as const },
+        decimals: 18,
+        observedAt: 1,
+      },
+      blocker: { kind: "capacity" as const, observedAt: 1 },
+    }
+    const unread = {
+      reason: { kind: "unavailable" as const, cause: "capacity-unread" as const },
+    }
+    // A no-argument custom error's revert data is its selector.
+    const revert = (
+      errorName:
+        | "Caps__GlobalLimitSurpassed"
+        | "Caps__TxLimitSurpassed"
+        | "OxidePortal__FrozenPortal",
+    ) =>
+      Object.assign(new Error("execution reverted"), {
+        cause: { data: toFunctionSelector(`${errorName}()`) },
+      })
+
+    it("re-reads capacity and signs nothing while a blocker is confirmed", async () => {
+      const checkCapacity = vi.fn(async () => blocked)
+      const sweep = selfSweepDeposit(record(), { ...deps(), checkCapacity })
+      await expect(sweep).rejects.toBeInstanceOf(SweepRefusedError)
+      await expect(sweep).rejects.toThrow(
+        /insufficient for this deposit, so the sweep was stopped before signing/,
+      )
+      expect(checkCapacity).toHaveBeenCalledOnce()
+      expect(channel.sendTransaction).not.toHaveBeenCalled()
+    })
+
+    it("keeps a known blocker when the fresh read fails", async () => {
+      const failedWithBlocker = { ...unread, blocker: blocked.blocker }
+      await expect(
+        selfSweepDeposit(record(), { ...deps(), checkCapacity: async () => failedWithBlocker }),
+      ).rejects.toBeInstanceOf(SweepRefusedError)
+      expect(channel.sendTransaction).not.toHaveBeenCalled()
+    })
+
+    it("does not block on a missing read when no blocker is known", async () => {
+      await selfSweepDeposit(record(), { ...deps(), checkCapacity: async () => unread })
+      expect(channel.sendTransaction).toHaveBeenCalledOnce()
+    })
+
+    it("names a portal refusal decoded from the estimate", async () => {
+      for (const [error, copy] of [
+        [
+          "Caps__GlobalLimitSurpassed",
+          /capacity is currently insufficient for this deposit, so the sweep did not go through/,
+        ],
+        ["Caps__TxLimitSurpassed", /larger than the network can process in one deposit/],
+        ["OxidePortal__FrozenPortal", /not accepting deposits right now/],
+      ] as const) {
+        channel.sendTransaction.mockRejectedValueOnce(revert(error))
+        const sweep = selfSweepDeposit(record(), deps())
+        await expect(sweep).rejects.toBeInstanceOf(SweepRefusedError)
+        await expect(sweep).rejects.toThrow(copy)
+      }
+    })
+
+    it("passes an unexplained failure through unchanged, including a hidden batch revert", async () => {
+      const batch = Object.assign(new Error("execution reverted"), {
+        cause: {
+          data: encodeErrorResult({
+            abi: [{ type: "error", name: "Error", inputs: [{ name: "message", type: "string" }] }],
+            errorName: "Error",
+            args: ["Multicall3: call failed"],
+          }),
+        },
+      })
+      channel.sendTransaction.mockRejectedValueOnce(batch)
+      await expect(selfSweepDeposit(record(), deps())).rejects.toBe(batch)
+    })
+
+    it("after a reverted receipt, states a current blocker without calling it the cause", async () => {
+      channel.waitForReceipt.mockResolvedValue(false)
+      const checkCapacity = vi
+        .fn()
+        .mockResolvedValueOnce({ reason: blocked.reason })
+        .mockResolvedValueOnce(blocked)
+      const sweep = selfSweepDeposit(record(), { ...deps(), checkCapacity })
+      await expect(sweep).rejects.toThrow(
+        /could not determine why\..* Network capacity is currently insufficient for this deposit\.$/,
+      )
+      await expect(sweep).rejects.not.toBeInstanceOf(SweepRefusedError)
+      expect(store.upsert).not.toHaveBeenCalled()
+    })
   })
 })
 

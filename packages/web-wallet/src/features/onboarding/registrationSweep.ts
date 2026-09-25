@@ -33,7 +33,14 @@ import {
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getConfig, l1Transport } from "../../config/env"
 import { oxideEnvFor } from "../../config/oxideTuple"
-import { readSipaDeployed, sweepManifestFrom } from "../deposit/sipaSweep"
+import {
+  assertSweepCapacity,
+  readSipaDeployed,
+  revertedSweepMessage,
+  submitSweep,
+  sweepManifestFrom,
+} from "../deposit/sipaSweep"
+import { sipaProcessingObserver } from "../deposit/sipaProcessing"
 import { sipaFundingTokens } from "../deposit/loadDepositFacts"
 import {
   desktopBridgeChannel,
@@ -183,6 +190,9 @@ export async function manualRegistrationSweep(
   if (!covers(status.scaledBalance, token)) {
     throw new Error("The deposit does not yet cover this registration's fee and opening balance.")
   }
+  const checkCapacity = () =>
+    sipaProcessingObserver()?.refreshForSweep(record.sipaAddress) ?? Promise.resolve(undefined)
+  await assertSweepCapacity(checkCapacity)
 
   // The controller resolves the metadata registry off the NameRegistry at sweep time, and checks
   // the committed SIPA against its own caller, so both are read the same way the sweep will.
@@ -253,10 +263,15 @@ export async function manualRegistrationSweep(
     },
   )
 
-  const hash = await channel.sendTransaction(call.to, call.data)
+  const hash = await submitSweep(channel, call.to, call.data)
   if (!(await channel.waitForReceipt(hash))) {
+    const state = await checkCapacity().catch(() => undefined)
     throw new Error(
-      `Sweep transaction ${hash} failed. A relayer may have swept this deposit first, or the deposit is below the registration total. Check the amounts and try again.`,
+      revertedSweepMessage(
+        hash,
+        state,
+        "A relayer may have swept this deposit first, or the deposit is below the registration total.",
+      ),
     )
   }
   // The receipt is authoritative: the detection tick and the rail's sync loop reconcile from the

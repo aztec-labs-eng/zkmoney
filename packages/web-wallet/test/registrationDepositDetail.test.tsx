@@ -24,6 +24,7 @@ const h = vi.hoisted(() => ({
   l1: { account: null as string | null, walletName: null as string | null, connect: vi.fn() },
   writeContract: vi.fn(async () => "0xtx"),
   getL1Clients: vi.fn(),
+  processing: { current: undefined as unknown },
 }))
 h.getL1Clients.mockImplementation(async () => ({
   walletClient: { writeContract: h.writeContract },
@@ -70,6 +71,10 @@ vi.mock("../src/ui/hooks", () => ({
 }))
 vi.mock("../src/features/onboarding/oxideOnboarding", () => ({
   reusePasskeyAccount: h.reusePasskeyAccount,
+}))
+vi.mock("../src/features/deposit/sipaProcessing", () => ({
+  useSipaProcessing: () => h.processing.current,
+  sipaProcessingObserver: () => undefined,
 }))
 vi.mock("../src/features/onboarding/registrationSweep", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/registrationSweep")>()),
@@ -150,6 +155,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  h.processing.current = undefined
 })
 
 const render = (node: React.ReactElement) =>
@@ -373,6 +379,32 @@ describe("RegistrationDepositDetailModal", () => {
         return then()
       },
     )
+
+  it("says why the deposit waits and holds the manual sweep while capacity is short", async () => {
+    h.processing.current = {
+      reason: {
+        kind: "capacity",
+        availableAtomic: 0n,
+        refill: { status: "none" },
+        decimals: 18,
+        observedAt: Date.now(),
+      },
+      blocker: { kind: "capacity", observedAt: Date.now(), zeroCapacity: true },
+    }
+    await render(<RegistrationDepositDetailModal record={record()} {...base} />)
+    const reason = byTestId("deposit-pending-reason")
+    expect(reason?.textContent).toContain("Waiting for network capacity")
+    expect(reason?.textContent).toContain("No network capacity is available now.")
+    expect(reason?.textContent).toContain("No automatic refill is configured.")
+    expect((byTestId("manual-sweep") as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it("leaves the manual sweep to its own rules when capacity cannot be read", async () => {
+    h.processing.current = { reason: { kind: "unavailable", cause: "capacity-unread" } }
+    await render(<RegistrationDepositDetailModal record={record()} {...base} />)
+    expect(byTestId("deposit-pending-reason")?.textContent).toContain("Reason unavailable")
+    expect((byTestId("manual-sweep") as HTMLButtonElement).disabled).toBe(false)
+  })
 
   it("closing the modal past the prompt ends the sign-in, so nothing sweeps", async () => {
     let attempt: AbortSignal | undefined

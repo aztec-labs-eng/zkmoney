@@ -34,6 +34,8 @@ const h = vi.hoisted(() => ({
   showReportableError: vi.fn(),
   // Swapped per describe: undefined for the plain-deposit tests, truthy for the registration ones.
   wallet: { current: undefined as unknown },
+  processing: { current: undefined as unknown },
+  retry: vi.fn(async () => undefined),
 }))
 
 vi.mock("../src/config/env", async (importOriginal) => ({
@@ -54,8 +56,15 @@ vi.mock("../src/features/deposit/l1Wallet", async (importOriginal) => ({
     switchNetwork: vi.fn(),
   }),
 }))
-vi.mock("../src/features/deposit/sipaSweep", () => ({ selfSweep: h.selfSweep }))
+vi.mock("../src/features/deposit/sipaSweep", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/deposit/sipaSweep")>()),
+  selfSweep: h.selfSweep,
+}))
 vi.mock("../src/features/deposit/sipaRecovery", () => ({ recoverDeposit: vi.fn() }))
+vi.mock("../src/features/deposit/sipaProcessing", () => ({
+  useSipaProcessing: () => h.processing.current,
+  sipaProcessingObserver: () => ({ retry: h.retry }),
+}))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAztecContext: () => ({ obsidionWallet: h.wallet.current }),
@@ -110,6 +119,7 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { DepositExitModal, waitedLabel } = await import("../src/features/deposit/DepositExitModal")
+const { SweepRefusedError } = await import("../src/features/deposit/sipaSweep")
 const { getPendingStore } = await import("../src/features/onboarding/webRegistration")
 
 declare global {
@@ -216,6 +226,104 @@ describe("DepositExitModal — stuck deposit", () => {
     expect(container.textContent).toContain("Address blocked")
     expect(button("Sweep now")!.disabled).toBe(true)
     expect(button("Recover to an Ethereum address")!.disabled).toBe(true)
+  })
+})
+
+describe("DepositExitModal — network capacity", () => {
+  let container: HTMLDivElement
+  let root: Root
+
+  const button = (title: string) =>
+    Array.from(container.querySelectorAll("button")).find((b) => b.textContent === title)
+
+  const blocked = {
+    reason: {
+      kind: "capacity",
+      requiredAtomic: 17n * 10n ** 18n,
+      availableAtomic: 5n * 10n ** 18n,
+      refill: { status: "unknown" },
+      decimals: 18,
+      observedAt: STARTED_AT,
+    },
+    blocker: { kind: "capacity", observedAt: STARTED_AT },
+  }
+
+  const render = async (props: { reason: "stuck" | "unsweepable" | null; canSweep: boolean }) => {
+    await act(async () => {
+      root.render(
+        <ScreeningProvider screener={passThroughScreener}>
+          <DepositExitModal record={stuck} {...props} onClose={vi.fn()} />
+        </ScreeningProvider>,
+      )
+    })
+    await act(() => new Promise((r) => setTimeout(r, 1)))
+  }
+
+  beforeEach(() => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    h.selfSweep.mockResolvedValue(SWEEP_HASH)
+    container = document.createElement("div")
+    document.body.appendChild(container)
+    root = createRoot(container)
+  })
+
+  afterEach(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+    h.processing.current = undefined
+    vi.clearAllMocks()
+  })
+
+  it("describes the manual sweep as the same capacity-bound transaction, not a bypass", async () => {
+    await render({ reason: "stuck", canSweep: true })
+    expect(container.textContent).not.toContain("finish it yourself")
+    expect(container.textContent).toContain("same shared network capacity as any other deposit")
+    expect(container.textContent).toContain("network fee in ETH")
+  })
+
+  it("disables the sweep while capacity is confirmed short, and keeps recovery open", async () => {
+    h.processing.current = blocked
+    await render({ reason: "stuck", canSweep: true })
+    const reason = container.querySelector('[data-testid="deposit-pending-reason"]')
+    expect(reason?.textContent).toContain("Waiting for network capacity")
+    // The settlement token comes from the deployment; this test's config names none.
+    expect(reason?.textContent).toMatch(
+      /This deposit needs 17 (\w+); 5 \1 of network capacity is available now\./,
+    )
+    expect(button("Sweep now")!.disabled).toBe(true)
+    expect(button("Recover to an Ethereum address")!.disabled).toBe(false)
+
+    await act(async () => button("Check again")!.click())
+    expect(h.retry).toHaveBeenCalledWith(stuck.sipaAddress)
+    expect(h.selfSweep).not.toHaveBeenCalled()
+  })
+
+  it("keeps recovery open when capacity cannot be read", async () => {
+    h.processing.current = { reason: { kind: "unavailable", cause: "capacity-unread" } }
+    await render({ reason: "stuck", canSweep: true })
+    expect(container.textContent).toContain("Reason unavailable")
+    expect(button("Sweep now")!.disabled).toBe(false)
+    expect(button("Recover to an Ethereum address")!.disabled).toBe(false)
+  })
+
+  it("shows a refused sweep beside the action instead of reporting a fault", async () => {
+    h.selfSweep.mockRejectedValueOnce(
+      new SweepRefusedError("Network capacity is currently insufficient for this deposit."),
+    )
+    await render({ reason: "stuck", canSweep: true })
+    await act(async () => button("Sweep now")!.click())
+    expect(container.querySelector('[data-testid="deposit-sweep-refused"]')?.textContent).toBe(
+      "Network capacity is currently insufficient for this deposit.",
+    )
+    expect(h.showReportableError).not.toHaveBeenCalled()
+    expect(button("Recover to an Ethereum address")!.disabled).toBe(false)
+  })
+
+  it("offers recovery of an unsweepable deposit whatever capacity says", async () => {
+    h.processing.current = blocked
+    await render({ reason: "unsweepable", canSweep: false })
+    expect(button("Sweep now")).toBeUndefined()
+    expect(button("Recover to 0x0000…00aa")!.disabled).toBe(false)
   })
 })
 

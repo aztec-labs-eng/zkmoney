@@ -4,7 +4,13 @@ import { Link } from "react-router-dom"
 import { useDepositAdmission } from "../identity/admission"
 import type { Address } from "viem"
 import type { RegistrationKind } from "@obsidion/core/types"
-import { useAztecContext, useScreener, type PendingRegistrationRecord } from "@obsidion/front-core"
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import {
+  sipaSweepAllowed,
+  useAztecContext,
+  useScreener,
+  type PendingRegistrationRecord,
+} from "@obsidion/front-core"
 import { readSweepEvents } from "@obsidion/sdk"
 import {
   ConfirmationSheetDetailRow,
@@ -35,6 +41,9 @@ import { canManualRegistrationSweep, manualRegistrationSweep } from "./registrat
 import type { RegistrationTerms, SweepDeductions } from "./registrationTerms"
 import { registrationNeedsRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
 import { DepositAddressRow, DepositPayBlock } from "./steps/DepositAddress"
+import { DepositProcessingNotice } from "../deposit/DepositProcessingNotice"
+import { useSipaProcessing } from "../deposit/sipaProcessing"
+import { depositTokensFor } from "../deposit/loadDepositFacts"
 import type { RegistrationFunding } from "./registrationFunding"
 
 /** Where the registration stands once a deposit is at the address, in the feed's words. */
@@ -132,6 +141,7 @@ export function RegistrationDepositDetailModal({
     ? { label: "Refund needed for earned price", badge: "pending" as const }
     : registrationDepositStatus(record)
   const fundingTxHash = record.fundingTxHash ?? funding?.txHash
+  const processing = useSipaProcessing(record.sipaAddress)
   const sweepTxHash = useSweepTx(record)
   // The manual sweep's passkey attempt: closing the modal is the user's cancel of it.
   const sweepAttempt = useRef<PasskeyAttemptHandle | undefined>(undefined)
@@ -160,6 +170,13 @@ export function RegistrationDepositDetailModal({
           <StatusBadge label={status.label} badgeStyle={status.badge} />
         </div>
       </div>
+      {processing && (
+        <DepositProcessingNotice
+          sipaAddress={record.sipaAddress}
+          state={processing}
+          symbol={depositTokensFor(getConfig().network)[0]?.symbol ?? WALLET_TOKEN_SYMBOL}
+        />
+      )}
       <ConfirmationSheetDetailRow label="Name" value={`${record.tag}.zk.money`} />
       <ConfirmationSheetDetailRow label="Started" value={whenLabel(record.startTime)} />
       {record.fundedAt !== undefined && (
@@ -289,6 +306,9 @@ export function ManualSweepAction({
   const [error, setError] = useState<string>()
   const [refusal, setRefusal] = useState<RefusalState>()
   const busy = stage !== "idle" && stage !== "destination"
+  // Capacity gates the sweep live; recovery never waits on it.
+  const processing = useSipaProcessing(record.sipaAddress)
+  const sweepBlocked = !sipaSweepAllowed(processing)
 
   const run = async () => {
     setError(undefined)
@@ -363,7 +383,7 @@ export function ManualSweepAction({
           className="zkm-btn-reset ww-deposit-actions__link"
           data-testid="manual-sweep"
           onClick={() => void run()}
-          disabled={busy || (stage === "destination" && !destination)}
+          disabled={busy || sweepBlocked || (stage === "destination" && !destination)}
         >
           {busy
             ? stage === "passkey"

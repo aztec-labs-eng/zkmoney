@@ -4,6 +4,7 @@ import {
   SIPADepositStore,
   formatDateLabel,
   formatTimeLabel,
+  SIPA_PROCESSING_COPY,
   sipaDepositInflightLabel,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
@@ -14,6 +15,7 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { ticketActivation } from "../paylink/ticketContinuation"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
+import { sipaProcessingObserver } from "../deposit/sipaProcessing"
 import { useDepositAdmission } from "../identity/admission"
 import {
   getPendingStore,
@@ -47,13 +49,26 @@ function claimingRecord(): PendingRegistrationRecord | null {
 
 /**
  * Where the open registration's deposit is on the rail, as the bell's live row words it, or null
- * before the funds are seen and once they are credited.
+ * before the funds are seen and once they are credited. A deposit waiting for its sweep says why.
  */
 function railStage(): string | null {
   const open = getPendingStore().current()
   if (!open) return null
   const deposit = SIPADepositStore.get(webStorage).get(open.sipaAddress as never)
-  return deposit ? sipaDepositInflightLabel(deposit) ?? null : null
+  if (!deposit) return null
+  const processing = sipaProcessingObserver()?.stateFor(deposit.sipaAddress)
+  return processing
+    ? SIPA_PROCESSING_COPY[processing.reason.kind].short
+    : sipaDepositInflightLabel(deposit) ?? null
+}
+
+function subscribeRailStage(onChange: () => void): () => void {
+  const stopDeposits = SIPADepositStore.get(webStorage).onListChanged(onChange)
+  const stopProcessing = sipaProcessingObserver()?.subscribe(onChange)
+  return () => {
+    stopDeposits()
+    stopProcessing?.()
+  }
 }
 
 /** The active wallet's registration still waiting for its deposit, if any. */
@@ -92,10 +107,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
     (onChange) => getPendingStore().onListChanged(onChange),
     awaitingDepositKey,
   )
-  const stage = useSyncExternalStore(
-    (onChange) => SIPADepositStore.get(webStorage).onListChanged(onChange),
-    railStage,
-  )
+  const stage = useSyncExternalStore(subscribeRailStage, railStage)
   const account = key === null ? null : awaitingDepositRecord()?.account ?? null
   const record = account === null ? null : awaitingDepositRecord()
   const depositAdmitted = useDepositAdmission(record)
