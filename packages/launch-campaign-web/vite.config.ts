@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url"
 import { webPasskeyBuildPlugin } from "@obsidion/passkey-web"
 import devServer from "@hono/vite-dev-server"
 import react from "@vitejs/plugin-react-swc"
-import { defineConfig, loadEnv, type PluginOption } from "vite"
+import { defineConfig, loadEnv, type Connect, type PluginOption } from "vite"
 import { metricsBuildPlugin } from "@obsidion/metrics-policy/build"
 import { ELIGIBILITY_LISTS_ENV } from "./lib/eligibility/anchor"
 import { CAMPAIGN_BASE_PATH, siteUrl } from "./lib/sitePath"
@@ -17,6 +17,13 @@ const publicDir = fileURLToPath(new URL("public", import.meta.url))
 
 // Local dev is plain `pnpm dev` (vite): the SPA with HMR at localhost:3000/launch/, plus the whole
 // backend (src/api/dev.ts) served in-process by @hono/vite-dev-server on the same origin.
+const redirectBarePrefix: Connect.NextHandleFunction = (req, res, next) => {
+  const url = req.url ?? ""
+  if (url !== CAMPAIGN_BASE_PATH && !url.startsWith(`${CAMPAIGN_BASE_PATH}?`)) return next()
+  res.writeHead(302, { location: `${CAMPAIGN_BASE_PATH}/${url.slice(CAMPAIGN_BASE_PATH.length)}` })
+  res.end()
+}
+
 export default defineConfig(({ mode }) => {
   // The wallet is the same origin, so the hand-off needs no URL. An explicit VITE_WALLET_URL (a
   // wallet served elsewhere, for local work) must still be https or http://localhost.
@@ -83,8 +90,26 @@ export default defineConfig(({ mode }) => {
         // is filled at build time: VITE_SITE_ORIGIN (a variable of the GitHub environment the
         // deploy builds in, e.g. https://wallet.staging.zk.money) plus the campaign's path.
         name: "og-site-url",
-        transformIndexHtml: (html: string) =>
-          html.replaceAll("__SITE_URL__", siteUrl(env.VITE_SITE_ORIGIN || "http://localhost:3000")),
+        // Before Vite's own pass, which reads og:image as an asset and would prefix `base` to it.
+        transformIndexHtml: {
+          order: "pre",
+          handler: (html: string) =>
+            html.replaceAll(
+              "__SITE_URL__",
+              siteUrl(env.VITE_SITE_ORIGIN || "http://localhost:3000"),
+            ),
+        },
+      },
+      {
+        // Vite serves the page at `base` with its slash. The bare prefix is what the wallet's bounce
+        // and the API's redirects use; the deployed edge rewrites it to the page, so the servers do too.
+        name: "site-path-redirect",
+        configureServer: (server) => {
+          server.middlewares.use(redirectBarePrefix)
+        },
+        configurePreviewServer: (server) => {
+          server.middlewares.use(redirectBarePrefix)
+        },
       },
     ],
     // Prefer 3000 (the X OAuth app registers http://localhost:3000/api/auth/callback/twitter, and
