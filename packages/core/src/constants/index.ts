@@ -328,6 +328,9 @@ export const CLOCK_SKEW_MARGIN_MS = 30_000
  * its own L2 ops. Matches the backend deploy's minimum funding threshold. */
 export const DEFAULT_FPC_REFUEL_THRESHOLD = 100n * 10n ** 18n
 
+/** Mainnet ClaimFPC float: the deploy seeds this much, and wallets refuel whenever the balance is below it. */
+export const MAINNET_CLAIM_FPC_FLOAT = 1000n * 10n ** 18n
+
 /** Fixed sandbox configure-password (sandbox chains are disposable). Other tiers hold theirs in
  * SSM (`deploy/CLAIM_FPC_PASSWORD`). */
 export const SANDBOX_CLAIM_FPC_PASSWORD = "sandbox-claim-fpc-password-4"

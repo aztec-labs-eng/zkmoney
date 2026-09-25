@@ -60,6 +60,7 @@ import {
   AZTEC_NODE_URL,
   AZTEC_NODE_API_KEY,
   L1_CHAIN_ID,
+  MAINNET_CLAIM_FPC_FLOAT,
   SANDBOX_CLAIM_FPC_PASSWORD,
   SANDBOX_FPC_PASSWORD,
   TESTNET_NODE_URL,
@@ -137,12 +138,12 @@ const FPC_MIN_BALANCE = process.env.FPC_MIN_BALANCE
   ? BigInt(process.env.FPC_MIN_BALANCE)
   : 100n * 10n ** 18n
 
-// ClaimFPC float off sandbox: skim refuels are the funding path past bootstrap, so testnet+ gets a
+// ClaimFPC float off sandbox: skim refuels are the funding path past bootstrap, so testnet gets a
 // deliberately small float — it drains within hours of real use, which is what exercises the refuel
-// race on staging. The threshold sits under the float so re-runs skip instead of stacking 100 FJ
-// each run. Sandbox keeps the fat defaults — its e2e suites spend from the deployed FPC and have no
-// skim pool to refuel from.
-const CLAIM_FPC_FEE_JUICE_AMOUNT = 100n * 10n ** 18n
+// race on staging. Mainnet gets a launch-sized float. The threshold sits under the float so re-runs
+// skip instead of stacking a float each run. Sandbox keeps the fat defaults — its e2e suites spend
+// from the deployed FPC and have no skim pool to refuel from.
+const TESTNET_CLAIM_FPC_FEE_JUICE_AMOUNT = 100n * 10n ** 18n
 const CLAIM_FPC_MIN_BALANCE = 10n * 10n ** 18n
 
 const MAX_KEYS_PER_ISSUER = 10
@@ -460,7 +461,11 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       kind: "fund",
       recipient: (r) => r.contract("claimFpc"),
       threshold: isSandbox ? FPC_MIN_BALANCE : CLAIM_FPC_MIN_BALANCE,
-      amount: isSandbox ? FPC_FEE_JUICE_AMOUNT : CLAIM_FPC_FEE_JUICE_AMOUNT,
+      amount: isSandbox
+        ? FPC_FEE_JUICE_AMOUNT
+        : network === Network.MAINNET
+        ? MAINNET_CLAIM_FPC_FLOAT
+        : TESTNET_CLAIM_FPC_FEE_JUICE_AMOUNT,
       from: (r) => r.account("admin"),
       ...l1,
     },
