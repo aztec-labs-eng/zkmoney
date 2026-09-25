@@ -5,6 +5,8 @@ import { DEMO_L1_TOKEN } from "../../../src/dev/demoFixtures"
 import { DEMO_DEPOSIT_FEE, DEMO_FPC_FUNDING_CUT } from "../../../src/dev/fakeL1Rpc"
 import { fixtureState, operation, pause } from "./control"
 import { SIPA, TX_HASH } from "./data"
+import { desktopState, nextPooledAddress, sendUnresolved } from "./desktop"
+import { DesktopSendUnresolvedError } from "../../../src/platform/desktopBridge"
 export * from "../../../src/features/deposit/sipaGateway"
 
 const address = { address: SIPA, name: "demo.sandbox.oxide" }
@@ -18,9 +20,20 @@ export const getSipaDepositGateway: typeof actual.getSipaDepositGateway = () => 
       await operation("deposit-address")
       return address
     },
-    pooledDepositAddress: async () => { await pause(300); return address },
+    pooledDepositAddress: async () => {
+      await pause(300)
+      return desktopState() ? { ...address, address: nextPooledAddress() } : address
+    },
     addressPublished: async () => true,
     deposit: async (params) => {
+      if (desktopState()) {
+        // The helper approved the send, then no hash arrived: the browser wallet may still send it.
+        await params.preflight({ feeDisplay: await gateway!.depositFee() })
+        params.onStage?.("connecting")
+        await pause()
+        sendUnresolved(params.target.address)
+        throw new DesktopSendUnresolvedError(new Error("Capture: approved without a hash"))
+      }
       params.onStage?.("connecting")
       await operation("deposit")
       params.onStage?.("sending")

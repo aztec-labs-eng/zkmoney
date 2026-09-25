@@ -70,21 +70,11 @@
     },
     {
       "action": "goto",
-      "path": "/withdraw?flowFixture=success&quoteFixture=unavailable"
+      "path": "/withdraw?flowFixture=success&quoteFixture=amount-unavailable"
     },
     {
       "action": "waitFor",
       "selector": ".ww-withdraw"
-    },
-    {
-      "action": "waitFor",
-      "selector": ".ww-deposit-disclaimer"
-    },
-    {
-      "action": "click",
-      "role": "button",
-      "name": "Got it!",
-      "exact": false
     },
     {
       "action": "wait",
