@@ -38,13 +38,13 @@ Run the affected package builds with `pnpm build`. Focused suites cover shared R
 pnpm --filter @obsidion/passkey-web build
 pnpm --filter @obsidion/passkey-web test
 pnpm --filter @obsidion/web-wallet test -- env profileBootConfig webAlphaAuthService webPasskeyIdentityMap activeStorage handoffMaterial discardIncompatiblePasskeyState onboardingPendingStep
-pnpm --filter @obsidion/launch-campaign-web test -- campaignAccount campaignSession walletBridge handoff
+pnpm --filter @obsidion/launch-campaign-web test -- campaignAccount campaignSession walletHandoff handoff
 pnpm --dir packages/web-wallet-desktop build
 pnpm --dir packages/web-wallet-desktop test
 pnpm --filter @obsidion/web-wallet test:passkey-rp-browser
 ```
 
-The browser check requires OpenSSL and Playwright Chromium (`pnpm --dir packages/web-wallet exec playwright install chromium`). It serves the proposed related-origins document over local HTTPS under the deployment hostnames, uses a virtual authenticator, checks RP hashes and signatures, compares production campaign/wallet PRF output, tests the actual built production/staging/preview bridge pages, and exercises staging/preview sharing and refusal of an unapproved related origin. It does not verify the live deployment or a physical passkey provider.
+The browser check requires OpenSSL and Playwright Chromium (`pnpm --dir packages/web-wallet exec playwright install chromium`). It serves the proposed related-origins document over local HTTPS under the deployment hostnames, uses a virtual authenticator, checks RP hashes and signatures, compares production campaign/wallet PRF output, and exercises staging/preview sharing and refusal of an unapproved related origin. It does not verify the live deployment or a physical passkey provider.
 
 ## Deployment order
 

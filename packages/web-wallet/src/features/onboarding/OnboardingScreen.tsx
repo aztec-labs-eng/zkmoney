@@ -101,7 +101,6 @@ import {
   NameTakenError,
   PasskeyMismatchError,
   CeremonyRequiredError,
-  primeHandoffMaterial,
   resolveHandoff,
   reusePasskeyAccount,
   type ClaimTagOutcome,
@@ -912,7 +911,7 @@ export function OnboardingScreen({
       if (!obsidionWallet || !contractService) {
         throw new Error("wallet is still starting, try again in a moment")
       }
-      // A silent run asks nothing, so its attempt reports nothing when it takes the bridge material
+      // A silent run asks nothing, so its attempt reports nothing when it takes the hand-off material
       // or refuses for want of a prompt. Only a refusal the material itself earns is worth an
       // event, and the tracker sends that one with no prompt counted.
       const resolved = await passkeyAttempt(HANDOFF_PASSKEY, gen, (own) =>
@@ -1072,16 +1071,9 @@ export function OnboardingScreen({
    * run yet, so the tap is not spent and the last slide asks again — `handoffDone` says whether an
    * account exists. A refusal falls back to the terms sheet, which carries the retry.
    */
-  // The bridge's write is waited for from here, while the slides are read, so the tap that starts
-  // the hand-off still counts as activation when the passkey is asked for.
-  useEffect(() => {
-    if (passkeyEntry && !mock) primeHandoffMaterial(passkeyHints.credentialId)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the hand-off's credential is fixed by the URL
-  }, [passkeyEntry, mock, passkeyHints.credentialId])
-
   const handoffDone = () => loadOnboardedIdentity()?.handle === handle
   /**
-   * The bridge's material needs no tap. It is taken as soon as the wallet can use it, while the
+   * The hand-off material needs no tap. It is taken as soon as the wallet can use it, while the
    * first slide is read, so a hand-off that has it is done before the last slide. Only one that
    * needs a prompt waits for the tap that can open one.
    */

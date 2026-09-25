@@ -5,7 +5,7 @@ import path from "path"
 import react from "@vitejs/plugin-react"
 import { defineConfig, loadEnv, type Connect, type Plugin } from "vite"
 import { nodePolyfills } from "vite-plugin-node-polyfills"
-import { BASIC_AUTH_CHALLENGE, BRIDGE_PATH, gateBasicAuth, isPublicPath } from "./basicAuth.js"
+import { BASIC_AUTH_CHALLENGE, gateBasicAuth, isPublicPath } from "./basicAuth.js"
 import { bakedConfigProfile } from "./bakedConfigProfile.js"
 import { resolveBuildCommit } from "./buildCommit.js"
 import { metricsBuildPlugin } from "@obsidion/metrics-policy/build"
@@ -120,7 +120,7 @@ const pathOf = (url: string | undefined) => (url ?? "").split("?")[0]
 // The site-wide gate the deployed CDN applies, so a locally served build behaves like the
 // deployment. Off unless BASIC_AUTH_USER is exported into the shell — vite's `.env` files feed
 // `import.meta.env`, not `process.env`, so a value in `.env.production` would not reach this. The
-// bridge page and the link-preview paths are exempt, as on the deployed host (basicAuth.ts).
+// link-preview paths are exempt, as on the deployed host (basicAuth.ts).
 const basicAuthGate: Plugin = {
   name: "basic-auth-gate",
   configureServer: gateServer,
@@ -137,21 +137,6 @@ function gateServer(server: { middlewares: Connect.Server }) {
     res.setHeader("WWW-Authenticate", BASIC_AUTH_CHALLENGE)
     res.end("Authentication required")
   })
-}
-
-// The deployed host serves `/bridge.html` frameable by the campaign origin and nothing else (a
-// dedicated response-headers policy on that path); dev and preview do the same so the local pair
-// exercises the real header.
-function bridgeFrameHeaders(campaignOrigin: string): Plugin {
-  const install = (server: { middlewares: Connect.Server }) => {
-    server.middlewares.use((req, res, next) => {
-      if (campaignOrigin && pathOf(req.url) === BRIDGE_PATH) {
-        res.setHeader("Content-Security-Policy", `frame-ancestors ${campaignOrigin}`)
-      }
-      next()
-    })
-  }
-  return { name: "bridge-frame-headers", configureServer: install, configurePreviewServer: install }
 }
 
 // Vite 8's Rolldown bundler handles aztec.js's web workers and .wasm assets
@@ -209,7 +194,6 @@ export default defineConfig(({ mode }) => {
       sqliteRuntimeAssets,
       wasmContentType,
       basicAuthGate,
-      bridgeFrameHeaders(campaignOriginFrom(env.VITE_CAMPAIGN_URL)),
       // Bakes the config profile into the bundle and emits build-target.json.
       bakedConfigProfile(),
       ogImageUrl(env),

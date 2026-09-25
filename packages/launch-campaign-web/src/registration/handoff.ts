@@ -47,7 +47,7 @@ export function openWalletEnter(): void {
   window.location.assign(walletEnterUrl(walletBaseUrl(), beginWalletSignIn()))
 }
 
-/** The wallet's origin: where the bridge frame loads from and the only target it is posted to. */
+/** The wallet's origin: the host the hand-off key cookie is shared with. */
 export function walletOrigin(): string {
   return walletOriginFrom(walletBaseUrl())
 }

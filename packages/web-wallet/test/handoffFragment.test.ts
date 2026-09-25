@@ -50,7 +50,7 @@ describe("receiveHandoffFragment", () => {
   it("writes the material the key opens and clears the cookie", async () => {
     const { key, sealed } = await sealHandoff(message)
     const { doc, written } = walletDoc(key)
-    const write = vi.fn(async () => {})
+    const write = vi.fn()
     expect(await receiveHandoffFragment(sealed, env, doc, write)).toBe(true)
     expect(written).toEqual([
       "__Secure-zkm_handoff=; Path=/; Max-Age=0; SameSite=Strict; Domain=zk.money; Secure",
@@ -69,7 +69,7 @@ describe("receiveHandoffFragment", () => {
     const { key, sealed } = await sealHandoff(message)
     for (const referrer of ["https://evil.zk.money/", ""]) {
       const { doc, written } = walletDoc(key, referrer)
-      const write = vi.fn(async () => {})
+      const write = vi.fn()
       expect(await receiveHandoffFragment(sealed, env, doc, write), referrer).toBe(false)
       expect(written).toHaveLength(1)
       expect(write).not.toHaveBeenCalled()
@@ -80,7 +80,7 @@ describe("receiveHandoffFragment", () => {
     const { sealed } = await sealHandoff(message)
     const other = await sealHandoff({ ...message, rpId: "wallet.example" })
     const wrongKey = (await sealHandoff(message)).key
-    const write = vi.fn(async () => {})
+    const write = vi.fn()
     expect(await receiveHandoffFragment(sealed, env, walletDoc(null).doc, write)).toBe(false)
     expect(await receiveHandoffFragment(sealed, env, walletDoc(wrongKey).doc, write)).toBe(false)
     expect(await receiveHandoffFragment(other.sealed, env, walletDoc(other.key).doc, write)).toBe(

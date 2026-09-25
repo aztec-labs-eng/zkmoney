@@ -218,16 +218,7 @@ own `/domain/sign` replays the campaign's claim while it is in window
 (`OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS`, account-service) — no token crosses the link; the
 shared credential is the link.
 
-**Bridge** (`src/registration/walletBridge.ts`): the completion screens also mount a hidden frame of
-the wallet's `/bridge.html` while this page still holds the identity it derived, and the hand-off
-click posts the passkey's public key, the derived master-key candidates and, when the creation
-reported them, the passkey's transports into it (`postMessage`, targeted at the wallet origin only)
-before opening the wallet, so the wallet enters without a second passkey prompt and records how the
-passkey is reached before its first signature. The master-key candidates never touch this origin's
-storage or the URL (the public key and transports live on the stored passkey hint, and the public
-key also rides the deep link); a reloaded screen holds no candidates and posts nothing. The wallet accepts the frame only from the campaign origin it was built with
-(`VITE_CAMPAIGN_URL`, web-wallet) and answers with an ack the campaign never waits for, so a wallet
-without the page, or one built for another campaign, degrades to the deep link above. So does every WebKit browser (Safari, all of iOS): WebKit gives a cross-origin frame storage keyed on the top-level origin, so the wallet tab never sees the write. Accepted for now.
+**Sealed material** (`src/registration/walletHandoff.ts`, `@obsidion/passkey-web` `sealed.ts`): the completion screens seal the passkey's public key, the derived master-key candidates and, when the creation reported them, the passkey's transports under a fresh AES-GCM key while this page still holds the identity it derived. The hand-off click puts the ciphertext in the deep link's fragment (never sent to a server) and the key in a `__Secure-zkm_handoff` cookie on the domain the campaign and wallet share (10 minutes), so the wallet enters without a second passkey prompt, on WebKit too. The wallet takes the key only when its referrer is the campaign origin it was built with (`VITE_CAMPAIGN_URL`, web-wallet), and clears the cookie either way. A reloaded screen holds no candidates and seals nothing; the deep link above still works, and the wallet asks for the passkey.
 
 ## Eligibility
 
@@ -423,7 +414,7 @@ Previews take two workflow runs because the split is a security boundary. `.gith
 
 **Prod-backed previews.** `preview-prod` (never with the staging preview labels) builds in the `preview-prod` environment against the PROD campaign API (`VITE_CAMPAIGN_ENV=prod`, canonical site origin and ENS) and serves at `https://launch-pr-<n>.preview.zk.money` on the staging-hosted prod-preview distribution (`iac/zkmoney-app`; prefix `campaign/previews/launch-pr-<n>/`), always paired with the PR's wallet preview under the shared RP `preview.zk.money`. `/api/*` and `/invite/*` reach `api.launch.zk.money` stamped with the KVS `origin-secret` = `CAMPAIGN_PREVIEW_ORIGIN_SECRET`, which `src/api/authorizer.ts` accepts only for that host shape. Real campaign, real accounts, permanent basic auth. Publish: `publish:frontend prod --preview launch-pr-<n> --prod-backed` under the prod-preview host's role. Set-up and containment: docs/deploy-runbook.md §3.7, iac/docs/staging-deploy-runbook.md.
 
-Only `preview-full` (staging) and `preview-prod` (prod-backed) pair the two front ends: campaign hands off to `https://wallet-pr-<n>.<zone>`, and the wallet accepts the campaign bridge from `https://pr-<n>.launch.staging.zk.money` / `https://launch-pr-<n>.preview.zk.money`. `preview-wallet` and `preview-campaign` stay standalone even when both labels are present: campaign keeps the canonical staging wallet destination, and wallet has no campaign bridge origin. Changing `preview-full` rebuilds both selected apps with the new routing; a publish refuses an artifact built for a different pairing mode. Both previews must finish publishing before the paired handoff can be tested.
+Only `preview-full` (staging) and `preview-prod` (prod-backed) pair the two front ends: campaign hands off to `https://wallet-pr-<n>.<zone>`, and the wallet accepts the hand-off from `https://pr-<n>.launch.staging.zk.money` / `https://launch-pr-<n>.preview.zk.money`. `preview-wallet` and `preview-campaign` stay standalone even when both labels are present: campaign keeps the canonical staging wallet destination, and wallet has no campaign origin to take a hand-off from. Changing `preview-full` rebuilds both selected apps with the new routing; a publish refuses an artifact built for a different pairing mode. Both previews must finish publishing before the paired handoff can be tested.
 
 One-time setup:
 

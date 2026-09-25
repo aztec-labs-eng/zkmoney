@@ -1,7 +1,7 @@
 /**
  * The wallet half of the sealed hand-off (see `sealed.ts` in `@obsidion/passkey-web`). The fragment
  * comes off the URL before anything else boots, so no router, analytics or error report sees it.
- * The result lands where the bridge frame's write does, so the onboarding take is unchanged.
+ * The material is held in memory for the onboarding take.
  */
 import {
   HANDOFF_FRAGMENT_PARAM,
@@ -10,10 +10,10 @@ import {
   readHandoffCookie,
   sharedCookieDomain,
   validateBridgeMessage,
+  type BridgeMessage,
 } from "@obsidion/passkey-web"
 import { campaignOriginFrom } from "../config/campaignOrigin"
-import { writeHandoffMaterial, type HandoffMaterial } from "../platform/storage/handoffMaterial"
-import { materialFrom } from "./listener"
+import { holdHandoffMaterial, type HandoffMaterial } from "../platform/storage/handoffMaterial"
 
 export function takeHandoffFragment(
   loc: Location = window.location,
@@ -33,6 +33,18 @@ const originOf = (url: string) => {
   }
 }
 
+function materialFrom(m: BridgeMessage): HandoffMaterial {
+  return {
+    v: 1,
+    derivedAt: m.derivedAt,
+    rpId: m.rpId,
+    credentialId: m.credentialId,
+    pubkeyHex: `0x${m.pubkeyHex}`,
+    candidates: m.candidates,
+    ...(m.transports ? { transports: m.transports } : {}),
+  }
+}
+
 export type FragmentEnv = { campaignUrl: string | undefined; rpId: string }
 
 /**
@@ -43,7 +55,7 @@ export async function receiveHandoffFragment(
   sealed: string,
   env: FragmentEnv,
   doc: Document = document,
-  write: (material: HandoffMaterial) => Promise<void> = writeHandoffMaterial,
+  hold: (material: HandoffMaterial) => void = holdHandoffMaterial,
 ): Promise<boolean> {
   const campaignOrigin = campaignOriginFrom(env.campaignUrl)
   if (!campaignOrigin) return false
@@ -54,6 +66,6 @@ export async function receiveHandoffFragment(
   if (!key || originOf(doc.referrer) !== campaignOrigin) return false
   const verdict = validateBridgeMessage(await openHandoff(key, sealed), { rpId: env.rpId })
   if (!verdict.ok) return false
-  await write(materialFrom(verdict.message))
+  hold(materialFrom(verdict.message))
   return true
 }

@@ -990,7 +990,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * A recovery result from material the campaign bridge left, with no ceremony: the candidates
+   * A recovery result from material the campaign handed off, with no ceremony: the candidates
    * the campaign evaluated, a provider for its passkey, the creation transports the material
    * carried, and this browser's own record as the first anchor when it has one. A record for the
    * credential that names another key is the rotated-credential refusal, the same as after a

@@ -516,13 +516,6 @@ jobs:
           WEB_WALLET_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
         run: .github/scripts/assert-bundle-baked.sh packages/web-wallet/dist
 
-      - name: Assert the campaign origin reached the bridge page
-        env:
-          V_CAMPAIGN: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
-        run: |
-          origin="$(node -e 'console.log(new URL(process.argv[1]).origin)' "$V_CAMPAIGN")"
-          grep -qF "$origin" packages/web-wallet/dist/bridge.html || { echo "::error::campaign origin missing from bridge.html"; exit 1; }
-
       - uses: actions/upload-artifact@v4
         with:
           name: web-dist
