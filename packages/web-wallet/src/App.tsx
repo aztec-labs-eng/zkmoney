@@ -82,7 +82,7 @@ import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/AppShell"
 import { BakedProfileNotice, CustomProfileNotice } from "./ui/ConfigNotice"
 import { OnboardingLayout } from "./ui/OnboardingLayout"
-import { BootSplash, PxeBootProvider, usePxeBoot } from "./ui/PxeBoot"
+import { BootSplash, PxeBootProvider, usePxeBoot, type BootErrorKind } from "./ui/PxeBoot"
 import { WagmiProvider } from "wagmi"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { RainbowKitProvider } from "@rainbow-me/rainbowkit"
@@ -238,7 +238,7 @@ export function AccountGate() {
           </>
         )}
         <PrimaryGradientButton title="Retry" onClick={retryBoot} />
-        <BootRecovery />
+        <BootRecovery kind={bootError?.kind} />
       </div>
     )
   // Demo mode never boots a PXE, so no contract service is ever created.
@@ -254,12 +254,15 @@ export function AccountGate() {
  * The way back from a boot the endpoints caused. Settings is behind the boot, so overrides saved
  * there clear from here; on desktop the launcher's page owns every endpoint (it may have changed the
  * L1 RPC alone, so the link shows whatever the sources say); anyone else has only the operator.
+ * Another tab holding the store is no endpoint's doing, so that failure clears nothing.
  */
-function BootRecovery() {
+function BootRecovery({ kind }: { kind?: BootErrorKind }) {
   const [clearError, setClearError] = useState<string>()
-  const fromSettings = Object.values(getConfig().endpoints).some((e) => e.source === "settings")
-  const useDefaults = async () => {
-    const { ok } = await clearAllEndpointOverrides()
+  const fromSettings =
+    kind !== "pool-busy" &&
+    Object.values(getConfig().endpoints).some((e) => e.source === "settings")
+  const useDefaults = () => {
+    const { ok } = clearAllEndpointOverrides()
     if (ok) window.location.reload()
     else
       setClearError(
@@ -273,7 +276,7 @@ function BootRecovery() {
           title="Use default endpoints"
           buttonStyle="dark"
           testId="boot-use-default-endpoints"
-          onClick={() => void useDefaults()}
+          onClick={useDefaults}
         />
       )}
       {clearError && (
