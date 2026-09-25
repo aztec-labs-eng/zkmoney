@@ -4,7 +4,7 @@ import { ConfettiBurst } from "../components/ConfettiBurst"
 import { ping, pingOncePerVisit } from "../lib/metrics"
 import { DEV_TOOLS_ENABLED, devKnobs } from "../mocks"
 import { depositAmount, registrationKind } from "../registration/registrationFee"
-import { mountWalletBridge, openWalletHandoff } from "../registration/walletBridge"
+import { openWalletHandoff, prepareWalletHandoff } from "../registration/walletHandoff"
 import { useApp } from "../state/app"
 
 /** "You're in!" — replaces the queue hub once the backend grants access. */
@@ -12,7 +12,7 @@ export function Granted() {
   const { user, tagEarned } = useApp()
   useEffect(() => {
     pingOncePerVisit("campaign_granted_seen")
-    mountWalletBridge()
+    void prepareWalletHandoff()
   }, [])
   if (!user) return null
 

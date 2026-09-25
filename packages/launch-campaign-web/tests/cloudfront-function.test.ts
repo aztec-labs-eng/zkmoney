@@ -88,14 +88,18 @@ type ResponseEvent = {
   }
 }
 
-/** The cookies viewer-response.js sets on a `statusCode` answer to `event`. */
-function issuedCookies(event: CfEvent, statusCode = 200): Record<string, CfCookie> {
+/** viewer-response.js's answer, with `statusCode`, to `event`. */
+function viewerResponse(event: CfEvent, statusCode = 200): ResponseEvent["response"] {
   const handler = vm.runInContext(
     `${responseSource.replace('import crypto from "crypto"', "")}\nhandler`,
     vm.createContext({ crypto }),
   ) as (event: ResponseEvent) => ResponseEvent["response"]
   return handler({ request: event.request, response: { statusCode, headers: {}, cookies: {} } })
-    .cookies
+}
+
+/** The cookies viewer-response.js sets on a `statusCode` answer to `event`. */
+function issuedCookies(event: CfEvent, statusCode = 200): Record<string, CfCookie> {
+  return viewerResponse(event, statusCode).cookies
 }
 
 /** `event` as the browser resends it once it holds `cookies` and has forgotten the credentials. */
@@ -232,6 +236,19 @@ describe("basic auth", () => {
       const gated = isResponse(result) && result.statusCode === 401
       expect(gated, path).toBe(!isPublicBasicAuthPath(path))
     }
+  })
+})
+
+describe("hand-off key page", () => {
+  it("opts into the wallet's cross-origin isolation, on the site and under a preview prefix", () => {
+    for (const uri of ["/handoff-key.html", "/previews/pr-7/handoff-key.html"]) {
+      expect(viewerResponse(viewerRequest(uri)).headers, uri).toEqual({
+        "cross-origin-embedder-policy": { value: "require-corp" },
+        "cross-origin-resource-policy": { value: "same-site" },
+        "content-security-policy": { value: "frame-ancestors https://*.zk.money" },
+      })
+    }
+    expect(viewerResponse(viewerRequest("/")).headers).toEqual({})
   })
 })
 
