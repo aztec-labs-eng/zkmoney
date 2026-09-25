@@ -113,6 +113,10 @@ vi.mock("../src/features/deposit/sipaProcessing", async () => {
     sipaProcessingObserver: () => undefined,
   }
 })
+// Registration surfaces sit inside AccountGate; this suite renders without the provider.
+vi.mock("../src/features/allowance/useSponsoredAllowance", () => ({
+  useSponsoredAllowance: () => ({ snapshot: { status: "signed-out" }, refresh: () => {} }),
+}))
 vi.mock("../src/features/onboarding/registrationSweep", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/registrationSweep")>()),
   manualRegistrationSweep: h.manualRegistrationSweep,
@@ -581,6 +585,61 @@ describe("RegistrationDepositDetailModal", () => {
       expect(panel()?.textContent).not.toContain("can't be checked")
       expect(h.termsReads).toEqual([])
       expect(payButton().disabled).toBe(true)
+    })
+
+    describe("About limits", () => {
+      const openSheet = async () => {
+        await act(async () =>
+          buttons()
+            .find((b) => b.textContent === "About limits")!
+            .click(),
+        )
+        await settle()
+        const sheet = document.querySelector("dialog[aria-label='About limits']")!
+        return {
+          sheet,
+          section: sheet.querySelector<HTMLElement>("[data-testid='about-limits-capacity']")!,
+          retry: () =>
+            sheet.querySelector<HTMLButtonElement>("[data-testid='about-limits-capacity-retry']"),
+        }
+      }
+      const readActive = () => capacity.keys.some((id) => id.includes(FAKE_ACTIVE_KEY.portal))
+      const readOriginal = () =>
+        capacity.keys.some((id) => id.includes(ORIGINAL_PORTAL.toLowerCase()))
+
+      it("opens on the registration's original bucket, never the active one", async () => {
+        await openFor()
+        const { section } = await openSheet()
+        expect(section.dataset.state).toBe("fresh")
+        // This suite's testnet settlement token is TEST; the figure is the original bucket's.
+        expect(section.textContent).toContain("40,000 TEST")
+        expect(readOriginal()).toBe(true)
+        expect(readActive()).toBe(false)
+      })
+
+      it("retries a failed original-terms read through the address's own reader", async () => {
+        h.termsFail = true
+        const implementation = await openFor()
+        const { section, retry } = await openSheet()
+        expect(section.dataset.state).toBe("unavailable")
+        expect(retry()).not.toBeNull()
+        h.termsFail = false
+        await act(async () => retry()!.click())
+        await settle()
+        expect(h.termsReads).toEqual([implementation, implementation])
+        expect(section.dataset.state).toBe("fresh")
+        expect(readOriginal()).toBe(true)
+        expect(readActive()).toBe(false)
+      })
+
+      it("shows a record with no origin as unavailable, with no Retry and no read", async () => {
+        await openFor({ withoutOrigin: true })
+        const { section, retry } = await openSheet()
+        expect(section.dataset.state).toBe("unavailable")
+        expect(retry()).toBeNull()
+        expect(capacity.keys).toEqual([])
+        expect(h.termsReads).toEqual([])
+      })
     })
 
     it("offers Check again after the original terms fail to read, and reads them again", async () => {
