@@ -19,6 +19,14 @@ import { withWebLock } from "../platform/storage/webLock"
 import { opfsAvailable } from "../platform/storage/createPxeStore"
 import { openWalletStore } from "../platform/storage/walletStorage"
 import {
+  endpointDigest,
+  readEndpointOverrides,
+  tryNormalizeEndpoint,
+  type EndpointKind,
+  type EndpointOverrides,
+} from "./endpointOverrides"
+import { getDesktopL1Bridge } from "../platform/desktopBridge"
+import {
   DEFAULT_FPC_REFUEL_THRESHOLD,
   l1ChainIdForNetwork,
   MAINNET_CLAIM_FPC_FLOAT,
@@ -31,16 +39,35 @@ import type { PredicateScreeningConfig } from "@obsidion/front-core"
 import { http } from "viem"
 import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
 
+export type EndpointSource = "settings" | "desktop" | "default"
+
+/** Who chose an endpoint's URL, and whether it normalizes to the build/profile default's. */
+export interface EndpointProvenance {
+  source: EndpointSource
+  isDefault: boolean
+}
+
 export type WebWalletConfig = {
   network: Network
   nodeUrl: string
   /**
-   * Key for a gateway-fronted node, sent as `x-api-key` on every JSON-RPC request. It ships in
-   * the public bundle by design, so the gateway key must be origin-restricted or disposable.
-   * Empty means the node is open, which is what sandbox is. A host-injected node URL takes the
-   * host's key (or none) — the baked key is for the baked node only.
+   * Key for a gateway-fronted node, sent as `x-api-key` on every JSON-RPC request. The build's key
+   * ships in the public bundle by design, so the gateway key must be origin-restricted or
+   * disposable. Empty means the node is open, which is what sandbox is. A key goes only to the URL
+   * it came with: the build's to the default node, the host's to the node it injected, a Settings
+   * key to the node saved beside it.
    */
   nodeApiKey?: string
+  /**
+   * Per endpoint, provenance and default-equality. `source` drives the recovery actions; the
+   * node's `isDefault` also decides its PXE store and scan cursors, and whether it takes the build's
+   * API key.
+   */
+  endpoints: Record<EndpointKind, EndpointProvenance>
+  /** Digest of the node's normalized endpoint; set only when the node is not the default. */
+  nodeEndpointDigest?: string
+  /** The profile's `shared.rollupVersion`, read only by the rollup-skew report. */
+  profileRollupVersion: string
   /**
    * The oxide env-registry profile EVERY consumer must use — ContractService's
    * address overlay, tag resolution, a1 onboarding and the SIPA rail alike.
@@ -155,20 +182,9 @@ function resolveAccountServiceTestMode(
  * CORS-free, so it rides the same-origin `/svc/enclave` vite proxy. Any other tier whose enclave
  * predates the CORS fix — oxide's dev tier, notably — sets `VITE_ENCLAVE_URL=/svc/enclave`
  * explicitly and points the proxy at that tier's host via `ENCLAVE_TARGET`.
- *
- * A packaged desktop build takes the injected value first, which is how its retarget setting
- * reaches a bundle that dials the enclave directly.
  */
-function resolveEnclaveUrl(
-  env: Record<string, string | undefined>,
-  network: Network,
-  runtime: RuntimeEndpoints,
-): string {
-  return (
-    runtime.enclaveUrl ??
-    env.VITE_ENCLAVE_URL ??
-    (network === Network.SANDBOX ? "/svc/enclave" : "")
-  )
+function defaultEnclaveUrl(env: Record<string, string | undefined>, network: Network): string {
+  return env.VITE_ENCLAVE_URL ?? (network === Network.SANDBOX ? "/svc/enclave" : "")
 }
 
 /**
@@ -274,8 +290,14 @@ export function resolveNetwork(env: Record<string, string | undefined>): Network
   return parseNetwork(env.VITE_NETWORK)
 }
 
-/** Env-resolved half; the oxide pointer only ever comes from the profile version, so `mergeProfileConfig` completes it. */
-export type BaseWebWalletConfig = Omit<WebWalletConfig, "oxideProfile">
+/**
+ * Env-resolved half; the oxide pointer and the endpoint facts only exist once the profile has
+ * supplied the defaults, so `mergeProfileConfig` completes it.
+ */
+export type BaseWebWalletConfig = Omit<
+  WebWalletConfig,
+  "oxideProfile" | "endpoints" | "nodeEndpointDigest" | "profileRollupVersion"
+>
 
 /** The campaign URL as baked, once its origin has passed the hand-off's rule (see campaignOrigin.ts). */
 function resolveCampaignUrl(env: { VITE_CAMPAIGN_URL?: string }): string {
@@ -311,7 +333,9 @@ export function loadConfig(
     campaignUrl: resolveCampaignUrl(env),
     admissionGate: false,
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
-    enclaveUrl: resolveEnclaveUrl(env, network, runtime),
+    // A packaged desktop build takes the injected value first, which is how its retarget setting
+    // reaches a bundle that dials the enclave directly.
+    enclaveUrl: runtime.enclaveUrl ?? defaultEnclaveUrl(env, network),
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",
     xmtpEnv: resolveXmtpEnv(env, network),
     googleClientId: env.VITE_GOOGLE_CLIENT_ID || undefined,
@@ -349,6 +373,8 @@ export interface ResolveBootConfigInput {
   now?: () => Date
   /** Host-injected endpoint overrides; defaults to reading the desktop launcher's global. */
   runtime?: RuntimeEndpoints
+  /** Settings-stored endpoint overrides; defaults to reading this browser's localStorage. */
+  readEndpointOverrides?: () => EndpointOverrides
   /** The profile baked into this build; the app tree passes the virtual module's export. */
   bakedProfile?: unknown
   /** Demo mode: storage lives in its own partition and adopts nothing. */
@@ -392,17 +418,41 @@ function mergeProfileConfig(
   base: BaseWebWalletConfig,
   boot: WalletProfileBoot,
   runtime: RuntimeEndpoints,
+  readOverrides: () => EndpointOverrides,
 ): WebWalletConfig {
   // The version's pointer, alone: nothing outside the document supplies or overrides it.
   const oxideProfile = assertProfilePolicy(boot, base.network)
+  // The launcher's settings page owns every endpoint on desktop; a stored override is inert there.
+  // One read, so the three endpoints come from one record even while another tab saves.
+  const stored: EndpointOverrides = getDesktopL1Bridge() ? {} : readOverrides()
+  // `||`, not `??`: the deploy script writes every allow-listed key into .env.production even
+  // when the operator left it unset, so an omitted var arrives as "" rather than undefined.
+  const node = resolveEndpoint(runtime.nodeUrl, stored.node, env.VITE_NODE_URL || boot.nodeUrl)
+  const l1Rpc = resolveEndpoint(
+    runtime.l1RpcUrl,
+    stored.l1Rpc,
+    env.VITE_L1_RPC_URL || boot.version.l1RpcUrl,
+  )
+  const enclave = resolveEndpoint(
+    runtime.enclaveUrl,
+    stored.enclave,
+    defaultEnclaveUrl(env, base.network),
+  )
   return {
     ...base,
-    // A host-injected endpoint outranks both: the desktop launcher writes the user's saved
-    // override into the page, and a profile value replacing it would make that setting inert.
-    // `||`, not `??`: the deploy script writes every allow-listed key into .env.production even
-    // when the operator left it unset, so an omitted var arrives as "" rather than undefined.
-    nodeUrl: runtime.nodeUrl || env.VITE_NODE_URL || boot.nodeUrl,
-    l1RpcUrl: runtime.l1RpcUrl || env.VITE_L1_RPC_URL || boot.version.l1RpcUrl,
+    nodeUrl: node.url,
+    nodeApiKey:
+      { desktop: runtime.nodeApiKey, settings: stored.nodeApiKey, default: undefined }[
+        node.provenance.source
+      ] ?? (node.provenance.isDefault ? env.VITE_NODE_API_KEY || undefined : undefined),
+    l1RpcUrl: l1Rpc.url,
+    enclaveUrl: enclave.url,
+    endpoints: { node: node.provenance, l1Rpc: l1Rpc.provenance, enclave: enclave.provenance },
+    // A host-injected URL the normalizer refuses still gets a stable digest; the dial fails later.
+    nodeEndpointDigest: node.provenance.isDefault
+      ? undefined
+      : endpointDigest(tryNormalizeEndpoint(node.url) ?? node.url),
+    profileRollupVersion: boot.profile.shared.rollupVersion,
     // A loopback origin keeps `loadConfig`'s value — sandbox's browser-restricted port needs the
     // same-origin proxy, which a document (absolute URLs only) cannot express.
     accountServiceUrl: env.VITE_ACCOUNT_SERVICE_URL || accountServiceFrom(boot, base),
@@ -410,6 +460,31 @@ function mergeProfileConfig(
     oxideProfile,
     claimFpcAddress: boot.snapshot.contracts.claimFpc?.address,
   }
+}
+
+/**
+ * One endpoint's URL and provenance. A host-injected value outranks a stored override, which
+ * outranks the build/profile default: the desktop launcher writes the user's saved override into
+ * the page, and a profile value replacing it would make that setting inert. `isDefault` compares
+ * normalized forms, so a retyped default still counts as the default and a same-origin URL with
+ * another path does not. A default that is not an absolute URL (the enclave's `""` or
+ * `/svc/enclave`) makes any override custom.
+ */
+function resolveEndpoint(
+  desktop: string | undefined,
+  stored: string | undefined,
+  fallback: string,
+): { url: string; provenance: EndpointProvenance } {
+  const [url, source]: [string, EndpointSource] = desktop
+    ? [desktop, "desktop"]
+    : stored
+    ? [stored, "settings"]
+    : [fallback, "default"]
+  const defaultNormalized = tryNormalizeEndpoint(fallback)
+  const isDefault =
+    source === "default" ||
+    (defaultNormalized !== undefined && tryNormalizeEndpoint(url) === defaultNormalized)
+  return { url, provenance: { source, isDefault } }
 }
 
 const LOOPBACK = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/
@@ -510,7 +585,13 @@ export async function resolveBootConfig(
   }
 
   const base = loadConfig(env, runtime)
-  const merged = mergeProfileConfig(env, base, boot, runtime)
+  const merged = mergeProfileConfig(
+    env,
+    base,
+    boot,
+    runtime,
+    input.readEndpointOverrides ?? readEndpointOverrides,
+  )
   const resolveClassArtifact = createClassArtifactResolver(
     createArtifactPinResolver({
       profileUrl,

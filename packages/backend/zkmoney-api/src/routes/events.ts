@@ -27,6 +27,8 @@ export const EventSchema = z.object({
 export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "pxe_boot_completed",
   "pxe_boot_failed",
+  "node_identity_unverified",
+  "profile_rollup_skew",
   "tx_timing",
   "onboarding_started",
   "onboarding_handle_checked",

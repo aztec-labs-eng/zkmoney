@@ -65,7 +65,10 @@ vi.mock("../src/lib/analytics", () => ({
   lapTimer: () => () => 0,
   amountBucket: () => "b",
 }))
-vi.mock("../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => true }))
+vi.mock("../src/platform/desktopBridge", () => ({
+  isDesktopL1SubmitActive: () => true,
+  getDesktopL1Bridge: () => ({ l1SubmitPath: "/desktop/l1-submit" }),
+}))
 const approvals = vi.hoisted(() => ({
   errors: [] as unknown[],
   submission: "submission-1",
