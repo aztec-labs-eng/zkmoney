@@ -8,7 +8,6 @@ import ts from "typescript"
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const packageRoot = resolve(repoRoot, "packages")
-const mobileRoot = resolve(packageRoot, "mobile")
 const sourceExtensions = new Set([".cjs", ".cts", ".js", ".jsx", ".mjs", ".mts", ".ts", ".tsx"])
 const ignoredDirectories = new Set([
   ".git",
@@ -44,9 +43,8 @@ function allowsUnownedRelativeImport(sourcePath, targetPath) {
   return allowedUnownedRelativeImports.get(source)?.has(target) ?? false
 }
 
-function workspacePackages(directory = repoRoot) {
-  const args = directory === repoRoot ? [] : ["--dir", directory]
-  const raw = execFileSync("pnpm", [...args, "-r", "--depth", "-1", "list", "--json"], {
+function workspacePackages() {
+  const raw = execFileSync("pnpm", ["-r", "--depth", "-1", "list", "--json"], {
     cwd: repoRoot,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "inherit"],
@@ -168,9 +166,7 @@ function reaches(start, target, dependenciesByName, seen = new Set()) {
 
 const allPackages = workspacePackages()
 const packages = allPackages.filter(
-  ({ root }) =>
-    (root === packageRoot || root.startsWith(`${packageRoot}${sep}`)) &&
-    !root.startsWith(`${resolve(packageRoot, "mobile")}${sep}`),
+  ({ root }) => root === packageRoot || root.startsWith(`${packageRoot}${sep}`),
 )
 const packagesByRoot = [...packages].sort((a, b) => b.root.length - a.root.length)
 const packagesByName = new Map(packages.map((entry) => [entry.name, entry]))
@@ -197,41 +193,6 @@ const declaredOxidePackages = new Set(
 for (const name of [...declaredOxidePackages].sort()) {
   if (!importTargetsByName.has(name)) {
     errors.push(`missing Oxide workspace target: ${name} (initialize vendor/oxide)`)
-  }
-}
-
-// Mobile is a separate pnpm workspace, but its link: dependencies point at packages in this graph.
-// The graph-only mobile test owner must mirror those direct cross-workspace links exactly; their
-// ordinary root dependency closures then carry every transitive package into mobile-unit selection.
-const mobileLinkedPackages = new Set()
-for (const { root, manifest } of workspacePackages(mobileRoot)) {
-  const dependencySpecs = {
-    ...manifest.dependencies,
-    ...manifest.devDependencies,
-    ...manifest.optionalDependencies,
-  }
-  for (const specifier of Object.values(dependencySpecs)) {
-    if (typeof specifier !== "string" || !specifier.startsWith("link:")) continue
-    const targetRoot = resolve(root, specifier.slice("link:".length))
-    const target = packagesByRoot.find(({ root: candidateRoot }) => candidateRoot === targetRoot)
-    if (target) mobileLinkedPackages.add(target.name)
-  }
-}
-
-const mobileUnitOwner = packagesByName.get("@obsidion/ci-mobile-unit")
-if (!mobileUnitOwner) {
-  errors.push("missing graph owner: @obsidion/ci-mobile-unit")
-} else {
-  const declared = declaredDependencies(mobileUnitOwner.manifest)
-  for (const name of [...mobileLinkedPackages].sort()) {
-    if (!declared.has(name)) {
-      errors.push(`@obsidion/ci-mobile-unit is missing mobile workspace link: ${name}`)
-    }
-  }
-  for (const name of [...declared].filter((name) => packagesByName.has(name)).sort()) {
-    if (!mobileLinkedPackages.has(name)) {
-      errors.push(`@obsidion/ci-mobile-unit has no matching mobile workspace link: ${name}`)
-    }
   }
 }
 
@@ -313,4 +274,4 @@ if (errors.length > 0) {
   process.exit(1)
 }
 
-console.log(`Package graph check passed for ${packages.length} non-mobile workspace packages.`)
+console.log(`Package graph check passed for ${packages.length} workspace packages.`)

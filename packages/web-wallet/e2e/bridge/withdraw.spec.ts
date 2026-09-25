@@ -19,14 +19,15 @@ import {
 
 /**
  * L2→L1 the whole way: a deposited balance is burned to an L1 address over the sponsored rail, and
- * the sandbox relayer finalizes it through the Atlatl Pool. The L1 token balance of a recipient
+ * the sandbox relayer finalizes it through the portal. The L1 token balance of a recipient
  * nothing else in the suite touches is the only assertion that cannot be faked by local state.
  *
- * After the passkey ceremony, the proving overlay stays visible until the burn mines. The detail
- * sheet then tracks finalization; the durable record and L1 balance verify that it completed.
+ * The withdraw modal closes as the passkey ceremony ends and the burn runs on under the bell. The
+ * durable record and the L1 balance verify that it completed; its Activity row opens the details.
  */
 const DEPOSIT_TOKENS = 40n
 const WITHDRAW_AMOUNT = "10"
+const WALLET_NAME = "E2E wallet"
 
 // WithdrawalStore key, under the account-scoped namespace.
 const WITHDRAWALS_KEY = "@obsidion/withdrawals/records"
@@ -50,14 +51,14 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
 
   await navigateTo(page, "Withdraw")
   await dismissWithdrawDisclaimer(page)
-  await page.getByPlaceholder("e.g. Rainbow").fill("E2E wallet")
+  await page.getByPlaceholder("e.g. Rainbow").fill(WALLET_NAME)
   await page.getByPlaceholder("Enter or paste address").fill(L1_RECIPIENT)
   // Continue stays disabled until the recipient both parses and clears screening.
   const proceed = page.getByRole("button", { name: "Continue" })
   await expect(proceed).toBeEnabled({ timeout: 60_000 })
   await proceed.click()
 
-  // Amount sheet: the typed figure is what lands, and the processor tip is charged on top.
+  // Amount sheet: the typed figure is what lands, and the relayer tip is charged on top.
   await page.getByPlaceholder(/^Minimum/).fill(WITHDRAW_AMOUNT)
   await page.getByRole("button", { name: "Withdraw funds" }).click()
   await expect(page.getByText("To", { exact: true })).toBeVisible()
@@ -76,7 +77,7 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
     .toMatch(/l2_mined|awaiting_proven|finalizing_l1|done/)
   expect((await withdrawals(page))[0]!.recipient.toLowerCase()).toBe(L1_RECIPIENT.toLowerCase())
 
-  // Finalization is oxide's relayer over the Atlatl Pool. It needs the burn proven, which needs
+  // Finalization is oxide's relayer calling the portal. It needs the burn proven, which needs
   // blocks — nothing mines on its own under --no-ticker.
   const mine = pacedMiner()
   await expect
@@ -90,6 +91,12 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
     .toBe(true)
   await expect.poll(async () => (await withdrawals(page))[0]?.phase, CHAIN_READ_POLL).toBe("done")
 
+  await navigateTo(page, "Activity")
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: "Open withdrawal details" })
+    .filter({ hasText: WALLET_NAME })
+    .click()
   const details = page.getByRole("dialog", { name: "Withdrawal details", exact: true })
   await expect(details.getByText("Paid", { exact: true })).toBeVisible()
   await details.getByRole("button", { name: "Close", exact: true }).click()

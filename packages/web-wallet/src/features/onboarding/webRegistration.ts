@@ -199,7 +199,7 @@ export async function buildWebDetectionDeps(
       registrationImplementation: await registrationSipaImplementation(
         publicClient,
         requireTupleField(tuple, "sipaFactory") as `0x${string}`,
-        requireTupleField(tuple, "pool") as `0x${string}`,
+        requireTupleField(tuple, "portal") as `0x${string}`,
       ),
       registry: requireTupleField(tuple, "registry") as `0x${string}`,
       portal: requireTupleField(tuple, "portal") as `0x${string}`,
@@ -395,7 +395,7 @@ export async function runBootDetection(config: WebWalletConfig): Promise<OxideRe
   return runDetectionTick(deps)
 }
 
-// ── Foreground detection loop (parity with mobile's RegistrationResumeMount) ───
+// ── Foreground detection loop ───
 
 const FAST_POLL_MS = 5_000
 const SLOW_POLL_MS = 45_000

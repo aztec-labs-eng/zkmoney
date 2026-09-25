@@ -31,7 +31,6 @@ const shellEnvKeys = new Set(Object.keys(process.env))
 function loadDotenvFiles(): void {
   for (const path of [
     resolve(repoRoot, ".env"),
-    resolve(repoRoot, "packages/mobile/wallet-mobile/.env"),
     resolve(repoRoot, "packages/wallet-web/.env"),
     resolve(repoRoot, "packages/wallet-web/.env.local"),
     resolve(process.cwd(), ".env"),

@@ -16,9 +16,7 @@ export {
   type FinalizedPayload,
   type PayloadFinalizer,
 } from "./stagedExecution.js"
-// Typed error raised by `getDefaultSendOptions` / `ClientFeeService` when
-// sponsor-zk fee payment cannot be served. Mobile dispatches on `reason`.
-export { FeeUnavailableError, type FeeUnavailableReason } from "./FeeUnavailableError.js"
+export { FeeUnavailableError } from "./FeeUnavailableError.js"
 // Public proving-progress helper (PerfBucketAccumulator stays internal).
 export {
   proveTxWithProgress,
@@ -26,9 +24,7 @@ export {
   setTimingBenchFlag,
 } from "./proving-progress-helpers.js"
 
-// Time-performance benchmark (docs/plans/2026-06-03-001). The registry sink API
-// is consumed by the front-core driver + accumulator; flag-gated and inert
-// unless EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH is set.
+// Time-performance benchmark. Flag-gated (`readTimingBenchFlag`) and inert unless enabled.
 export {
   benchmarkRegistry,
   type BenchmarkSampleSink,
@@ -41,14 +37,9 @@ export {
   normalizeFunctionName,
   NON_ALLOWLISTED,
 } from "./benchmark/simFunctionExtract.js"
-// Flow-kind and terminal-state types — re-exported from proving-progress where
-// the emit boundary owns them. See packages/proving-progress/src/race.ts.
-export type {
-  OriginalFlowKind,
-  TxKind,
-  TxRaceTerminalState,
-  TerminalStateEvent,
-} from "@obsidion/proving-progress"
+// Flow-kind types — re-exported from proving-progress, which owns them.
+// See packages/proving-progress/src/race.ts.
+export type { OriginalFlowKind, TxKind } from "@obsidion/proving-progress"
 // Pending-tx store interface + in-memory default.
 export {
   CLOCK_SKEW_MARGIN_MS,
@@ -59,18 +50,8 @@ export {
   type PendingTxRecord,
   type PendingTxStoreListener,
 } from "./pending/index.js"
-// Cancel pre-dispatch AbortError helpers. The MARKED variant is thrown
-// inside `PaylinkService.claimPaylink` / `refundPaylink` when the caller's
-// `options.isCancelled()` returns true after `consumeNote` and before leaf
-// dispatch; the type guard lets front-core hooks discriminate hook-owned
-// terminalize from orchestrator-owned terminalize.
-export {
-  makeAbortError,
-  makePaylinkPreDispatchAbortError,
-  isPaylinkPreDispatchAbortError,
-} from "./cancel/abort.js"
 // ObsidionWalletTest is NOT barrel-exported: it imports @aztec/pxe/server (Node.js-only)
-// which pulls lmdb/native binaries into the mobile bundle. Import it directly where needed:
+// which pulls lmdb/native binaries into browser bundles. Import it directly where needed:
 //   import { ObsidionWalletTest } from "@obsidion/sdk/obsidion/ObsidionWalletTest.js"
 
 // ObsidionWalletBackend is NOT barrel-exported for the same reason (imports @aztec/pxe/server).

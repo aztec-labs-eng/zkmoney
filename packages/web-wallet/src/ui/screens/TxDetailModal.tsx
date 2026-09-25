@@ -1,5 +1,5 @@
 /**
- * Transaction detail modal — web's counterpart of mobile's activity TxDetail sheet: counterparty
+ * Transaction detail modal: counterparty
  * avatar, Type / Amount / Note / Date / Tx hash (Aztec Scan link) / Status card, and for creator
  * paylink rows the share section: tap-to-copy claim URL and Share (Web Share API only — hidden when
  * the browser has no share sheet).
@@ -168,8 +168,17 @@ export function TxDetailModal({
       : "Received"
     : type
   const avatarName = row.contact?.name ?? row.counterparty
-  // The counterparty's chat is where all of that user's transactions live.
-  const contactPath = row.contact ? `/contacts/${encodeURIComponent(row.contact.id)}` : null
+  // The counterparty's chat is where all of that user's transactions live; an unsaved tag opens it
+  // unsaved.
+  const contactId = row.contact?.id ?? row.counterpartyTag
+  const contactPath = contactId && !row.paylink ? `/contacts/${encodeURIComponent(contactId)}` : null
+  const openContact =
+    contactPath && pathname !== contactPath
+      ? () => {
+          onClose()
+          navigate(contactPath)
+        }
+      : undefined
   const subtitle = row.contact?.tag
     ? `${row.contact.tag.replace(/^@/, "")}.zk.money`
     : row.counterparty
@@ -207,7 +216,16 @@ export function TxDetailModal({
     >
       <PayModalChrome
         title={isLink ? "Send via paylink" : title}
-        subtitle={isLink ? null : subtitle}
+        subtitle={
+          isLink ? null : openContact ? (
+            <button type="button" className="zkm-btn-reset ww-txd__link" onClick={openContact}>
+              {subtitle}
+              <Icon name="chevron-right" size={12} color="currentColor" />
+            </button>
+          ) : (
+            subtitle
+          )
+        }
         onClose={onClose}
         avatar={
           isLink ? (
@@ -315,16 +333,8 @@ export function TxDetailModal({
       ) : (
         // ponytail: cancellation is out of scope; a pending row shows no footer action.
         !pending &&
-        contactPath &&
-        pathname !== contactPath && (
-          <button
-            type="button"
-            className="zkm-btn-reset ww-txd__all"
-            onClick={() => {
-              onClose()
-              navigate(contactPath)
-            }}
-          >
+        openContact && (
+          <button type="button" className="zkm-btn-reset ww-txd__all" onClick={openContact}>
             See all transactions
           </button>
         )

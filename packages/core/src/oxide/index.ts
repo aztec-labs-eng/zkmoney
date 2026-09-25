@@ -76,6 +76,24 @@ function optionalString(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined
 }
 
+/** An ISO-8601 instant, kept verbatim alongside its epoch ms. Both callers bound something by it. */
+function requireIsoTimestamp(value: unknown, field: string): { iso: string; ms: number } {
+  const iso = requirePattern(value, /^\d{4}-\d{2}-\d{2}T/, field)
+  const ms = Date.parse(iso)
+  if (Number.isNaN(ms)) {
+    throw new OxideManifestValidationError(
+      `oxide env registry: ${field} is not parseable (got ${JSON.stringify(iso)})`,
+    )
+  }
+  return { iso, ms }
+}
+
+/** A non-negative integer as a decimal string; anything else reads as absent. */
+function optionalDecimal(value: unknown): string | undefined {
+  if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) return String(value)
+  return typeof value === "string" && /^\d+$/.test(value) ? value : undefined
+}
+
 export interface ExtractOxideEnvTupleOptions {
   /**
    * Enforce the strict mainnet (`prod.v4.json`) schema: the a1/SIPA/fee address
@@ -124,17 +142,17 @@ export function assertProdOxideTuple(
           `(got ${JSON.stringify(tuple.rollupVersion)})`,
       )
     }
-    // a1 / tag resolution reads registry; SIPA wiring reads pool / resolverGatewayUrl /
-    // l2SipaBroadcaster; token/portal/l2Token are the base tuple. All must be well-formed and
-    // non-zero on mainnet.
+    // a1 / tag resolution reads registry; SIPA wiring reads resolverGatewayUrl / l2Broadcaster;
+    // withdrawals settle into plainWithdrawalExecutor; token/portal/l2Token are the base tuple. All
+    // must be well-formed and non-zero on mainnet.
     //
     // The deposit fee is NOT gated here. It is an immutable on the intent implementation the
     // `sipaFactory` serves, and the live mainnet document publishes no `sipaFactory` — gating it
     // would reject prod.json rather than describe it. A mainnet manifest without one has no
     // priceable SIPA rail at all, which the deposit reads report where they run.
     requireNonZeroL1Address(tuple.registry, "registry")
-    requireNonZeroL1Address(tuple.pool, "pool")
-    requireNonZeroL2Address(tuple.l2SipaBroadcaster, "l2SipaBroadcaster")
+    requireNonZeroL1Address(tuple.plainWithdrawalExecutor, "plainWithdrawalExecutor")
+    requireNonZeroL2Address(tuple.l2Broadcaster, "l2Broadcaster")
     requireHttpUrl(tuple.resolverGatewayUrl, "resolverGatewayUrl")
     requireNonZeroL1Address(tuple.token, "token")
     requireNonZeroL1Address(tuple.portal, "portal")
@@ -228,18 +246,13 @@ export function parseDeployment(entry: Record<string, unknown>): {
   tuple: OxideEnvTuple
   timestampMs: number
 } {
-  const updatedAt = requirePattern(entry.updatedAt, /^\d{4}-\d{2}-\d{2}T/, "updatedAt")
-  const timestampMs = Date.parse(updatedAt)
-  if (Number.isNaN(timestampMs)) {
-    throw new OxideManifestValidationError(
-      `oxide env registry: updatedAt is not parseable (got ${JSON.stringify(updatedAt)})`,
-    )
-  }
+  const { iso: updatedAt, ms: timestampMs } = requireIsoTimestamp(entry.updatedAt, "updatedAt")
   const tuple: OxideEnvTuple = {
     version: requirePattern(entry.label, /\S/, "label"),
     gitSha: optionalString(entry.gitSha) ?? "",
     timestamp: updatedAt,
-    deployedAt: requirePattern(entry.deployedAt, /^\d{4}-\d{2}-\d{2}T/, "deployedAt"),
+    deployedAt: requireIsoTimestamp(entry.deployedAt, "deployedAt").iso,
+    deployedAtBlock: optionalDecimal(entry.deployedAtBlock),
     portal: requirePattern(entry.portal, L1_ADDRESS, "portal"),
     token: requirePattern(entry.token, L1_ADDRESS, "token"),
     l2Token: requirePattern(entry.l2Token, L2_ADDRESS, "l2Token"),
@@ -259,16 +272,16 @@ export function parseDeployment(entry: Record<string, unknown>): {
     ensDomain: optionalString(entry.ensDomain),
     sipaFactory: optionalString(entry.sipaFactory),
     sipaRecoveryProtocol: sipaRecoveryProtocol(entry.sipaRecoveryProtocol),
-    withdrawalProtocol: withdrawalProtocol(entry.withdrawalProtocol),
     sipaResolver: optionalString(entry.sipaResolver),
     resolverProofVerifier: optionalString(entry.resolverProofVerifier),
     resolverGatewayUrl: optionalString(entry.resolverGatewayUrl),
-    pool: optionalString(entry.pool),
     depositSIPAImplementation: optionalString(entry.depositSIPAImplementation),
     registrationSIPAImplementation: optionalString(entry.registrationSIPAImplementation),
-    subsidyManager: optionalString(entry.depositSubsidyManager),
-    withdrawalSubsidyManager: optionalString(entry.withdrawalSubsidyManager),
-    l2SipaBroadcaster: optionalString(entry.l2SipaBroadcaster),
+    depositSubsidy: optionalString(entry.depositSubsidy),
+    withdrawalSubsidy: optionalString(entry.withdrawalSubsidy),
+    proverSubsidy: optionalString(entry.proverSubsidy),
+    plainWithdrawalExecutor: optionalString(entry.plainWithdrawalExecutor),
+    l2Broadcaster: optionalString(entry.l2Broadcaster),
     frozenNotesRefundVerifier: optionalString(entry.frozenNotesRefundVerifier),
     frozenDepositRefundVerifier: optionalString(entry.frozenDepositRefundVerifier),
     unprocessedDepositRefundVerifier: optionalString(entry.unprocessedDepositRefundVerifier),
@@ -276,16 +289,11 @@ export function parseDeployment(entry: Record<string, unknown>): {
     frozenDepositRefundVkSha256: optionalString(entry.frozenDepositRefundVkSha256),
     swapEscrowFactory: optionalString(entry.swapEscrowFactory),
     operationExecutor: optionalString(entry.operationExecutor),
+    fpcFunder: optionalString(entry.fpcFunder),
     fpcBeneficiary: optionalString(entry.fpcBeneficiary),
     fpcBeneficiarySalt: optionalString(entry.fpcBeneficiarySalt),
   }
   return { tuple: Object.freeze(tuple), timestampMs }
-}
-
-function withdrawalProtocol(value: unknown): "legacy" | "l1-operation" {
-  if (value === undefined || value === "legacy") return "legacy"
-  if (value === "l1-operation") return "l1-operation"
-  throw new Error("Unknown withdrawal protocol")
 }
 
 function sipaRecoveryProtocol(value: unknown): "legacy-eoa" | "account" {
@@ -294,10 +302,21 @@ function sipaRecoveryProtocol(value: unknown): "legacy-eoa" | "account" {
   throw new Error("Unknown SIPA recovery protocol")
 }
 
-/** Every other entry on the pinned deployment's rollup: the deployments a user of the pin may still hold funds on. A malformed entry throws. */
+/**
+ * Whether an entry speaks the withdraw-and-execute protocol this wallet builds against. Entries published before it
+ * carry no `plainWithdrawalExecutor`; the wallet cannot burn on their tokens.
+ */
+function isCurrentProtocol(entry: Record<string, unknown>): boolean {
+  return entry.plainWithdrawalExecutor !== undefined
+}
+
+/**
+ * Every other current-protocol entry on the pinned deployment's rollup: the deployments a user of the pin may still
+ * hold funds on. A malformed entry throws.
+ */
 export function migrationSources(manifest: unknown, pinned: OxideEnvTuple): OxideEnvTuple[] {
   return requireDeployments(manifest)
-    .filter((entry) => !samePortal(entry, pinned.portal))
+    .filter((entry) => !samePortal(entry, pinned.portal) && isCurrentProtocol(entry))
     .map((entry) => parseDeployment(entry).tuple)
     .filter((tuple) => tuple.rollupVersion === pinned.rollupVersion)
 }

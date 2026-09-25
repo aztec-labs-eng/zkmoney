@@ -239,7 +239,6 @@ export default defineConfig(({ mode }) => {
         // types.js and @oxide/oxide-client import SpongeBlob/Poseidon2Sponge from the
         // @aztec/blob-lib ROOT barrel, whose blob.js top-level-imports kzg_context -> the
         // addon. The classes actually used are pure JS; KZG is never called client-side.
-        // Mobile has the same problem and the same fix (Metro mock, fail-at-call-time).
         // Proper fix is upstream: oxide imports from `@aztec/blob-lib/types` (pure subpath).
         "@crate-crypto/node-eth-kzg": path.resolve(__dirname, "src/shims/node-eth-kzg.ts"),
       },

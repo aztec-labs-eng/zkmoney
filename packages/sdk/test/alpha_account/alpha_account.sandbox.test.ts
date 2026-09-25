@@ -301,7 +301,7 @@ describe("Alpha Account: entrypoint_with_intent", () => {
 // file). Real proving uses the production `ObsidionAccountAlphaTest`
 // (not the stub), so its `verify_private_authwit` reads the BoolNote that
 // `entrypoint_with_intent.execute_calls` writes. That read is the path the
-// mobile probe (`alpha_account_simulated/src/main.nr`) sidesteps in
+// stub (`alpha_account_simulated/src/main.nr`) sidesteps in
 // stub-sim; here we confirm it's healthy under real proving.
 // TODO(2026-05-27): unskip once the proving-wallet sim path is wired up
 // to actually capture offchain effects. With the scaffolding below
@@ -322,8 +322,7 @@ describe("Alpha Account: entrypoint_with_intent", () => {
 // PXE does differently when `proverEnabled: true` is on.
 //
 // Investigation paused after ~1h of tree-walking + override-mapping
-// inspection. The mobile paylink probe (commit 2e30b5a6b) is the real
-// fix and doesn't depend on this test. Unskipping is a follow-up.
+// inspection. Unskipping is a follow-up.
 describe.skip("Alpha Account: entrypoint_with_intent (auto-discover authwit, proving)", () => {
   // Proving is ~10-30s/tx vs <1s without -- raise the slack so initial
   // account/contract setup doesn't time out.

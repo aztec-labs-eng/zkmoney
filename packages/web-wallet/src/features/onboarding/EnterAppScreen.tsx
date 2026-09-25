@@ -13,11 +13,14 @@ import type { ObsidionAccount } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { getOxideTuple } from "../../config/oxideTuple"
 import { failureCode, fireEvent } from "../../lib/analytics"
+import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import {
   NoWalletForPasskeyError,
   currentDevicePosture,
   isPasskeyCancelled,
   isPasskeyPolicyError,
+  type PasskeyAttemptHandle,
+  type PasskeyClassification,
 } from "@obsidion/passkey-web"
 import { peekAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
@@ -59,6 +62,7 @@ import {
 } from "../../platform/auth/WebPasskeyIdentityMap"
 import { resolveTagViaRegistry } from "../contacts/registryResolution"
 import { peekClaimStash } from "../paylink/claimStash"
+import { hasConnectStash } from "../contacts/connectReceive"
 import {
   BY_TAG_FAILURE_CODES,
   diagnoseMiss,
@@ -193,6 +197,20 @@ const reservedCard = (tag: string): Refusal => ({
 })
 
 /**
+ * What a sign-in result means for its passkey attempt. `unknown` found no wallet, or, pinned to a
+ * tag's account, is read the way the refusal card reads it. Every other result succeeded.
+ */
+const enterOutcome =
+  (pinnedTo?: string) =>
+  (result: EnterResult): PasskeyClassification | undefined => {
+    if (result.entered || result.reason !== "unknown") return undefined
+    if (pinnedTo === undefined) return { outcome: "refused", reason: "no_wallet_for_passkey" }
+    return diagnoseUnknown(result, pinnedTo) === "REGISTRY_UNANCHORED"
+      ? { outcome: "failed", reason: "registry_unconfirmed" }
+      : { outcome: "refused", reason: "passkey_mismatch" }
+  }
+
+/**
  * `raw` as a path inside this wallet, or undefined: parsed the way the browser will, so `//host`,
  * `/\host` and control characters the parser strips cannot name another origin.
  */
@@ -252,6 +270,7 @@ export function EnterAppScreen() {
   // A stashed paylink is why most visitors reach this screen. Say so, so the passkey prompt reads
   // as the step between them and the money rather than an unexplained interruption.
   const [claimPending] = useState(() => !!peekClaimStash())
+  const [connectPending] = useState(() => hasConnectStash())
   const [error, setError] = useState<string>()
   // `name` is the error's stable name (`"error"` for anything the policy did not raise).
   const [refusal, setRefusal] = useState<Refusal>()
@@ -291,7 +310,11 @@ export function EnterAppScreen() {
   // The running action. Starting another aborts it; so do the user's cancel and unmount. Every
   // continuation checks the controller it captured, so a late result changes nothing.
   const opRef = useRef<AbortController | undefined>(undefined)
-  const startOp = () => {
+  // The running action's passkey attempt, marked with why it ends before the action is aborted.
+  const attemptRef = useRef<PasskeyAttemptHandle | undefined>(undefined)
+  const startOp = (attempt?: PasskeyAttemptHandle) => {
+    attemptRef.current?.superseded()
+    attemptRef.current = attempt
     opRef.current?.abort()
     const op = new AbortController()
     opRef.current = op
@@ -311,6 +334,7 @@ export function EnterAppScreen() {
   // ceremony and every write behind it run under.
   useEffect(
     () => () => {
+      attemptRef.current?.unmounted()
       abortOp()
       cancelGate()
       dropResolve()
@@ -692,20 +716,27 @@ export function EnterAppScreen() {
    * that failed after a commit shows a card whose retry re-probes, and only a read that failed
    * before anything was asked or written shows the screen, which then prepares itself.
    */
-  const probe = (): AbortController => {
-    const op = startOp()
+  const probe = () => {
+    // No prompt can come of this, so the attempt speaks only for a refusal the cached key earns.
+    const attempt = passkeyTelemetry.begin({ ceremony: "sign_in", flow: "enter" })
+    const op = startOp(attempt)
     lastAction.current = { kind: "probe" }
     setRefusal(undefined)
     void run(async () => {
       let result: EnterResult
       try {
-        result = await enterWithPasskey(obsidionWallet!, config, handle || undefined, {
-          contractService: contractService!,
-          gate,
-          strictTag: strict,
-          signal: op.signal,
-          cacheOnly: true,
-        })
+        result = await attempt.run(
+          (own) =>
+            enterWithPasskey(obsidionWallet!, config, handle || undefined, {
+              contractService: contractService!,
+              gate,
+              strictTag: strict,
+              signal: op.signal,
+              cacheOnly: true,
+              own,
+            }),
+          enterOutcome(),
+        )
       } catch (e) {
         if (reloadIfSwitched({ tag: handle, action: "enter" })) return
         if (op.signal.aborted || isGateCancelled(e)) return
@@ -732,12 +763,13 @@ export function EnterAppScreen() {
       }
       await settle(result, { op, tag: handle, action: "enter" })
     }, "enter")
-    return op
+    return { op, attempt }
   }
 
   /** The open sign-in: the browser's own chooser. Runs on a tap, so it restores no cache. */
-  const enter = (): AbortController => {
-    const op = startOp()
+  const enter = () => {
+    const attempt = passkeyTelemetry.begin({ ceremony: "sign_in", flow: "enter" })
+    const op = startOp(attempt)
     const tag = selectedTag
     lastAction.current = { kind: "enter" }
     setRefusal(undefined)
@@ -745,14 +777,19 @@ export function EnterAppScreen() {
     void run(async () => {
       let result: EnterResult
       try {
-        result = await enterWithPasskey(obsidionWallet!, config, tag || undefined, {
-          contractService: contractService!,
-          gate,
-          chooser: chooserRef.current,
-          strictTag: strict,
-          signal: op.signal,
-          restoreCache: false,
-        })
+        result = await attempt.run(
+          (own) =>
+            enterWithPasskey(obsidionWallet!, config, tag || undefined, {
+              contractService: contractService!,
+              gate,
+              chooser: chooserRef.current,
+              strictTag: strict,
+              signal: op.signal,
+              restoreCache: false,
+              own,
+            }),
+          enterOutcome(),
+        )
       } catch (e) {
         // A commit that switched accounts stands even when what followed was cancelled or failed;
         // the document with the old stores must go before anything else is shown.
@@ -790,12 +827,13 @@ export function EnterAppScreen() {
       }
       await settle(result, { op, tag, action: "enter" })
     }, "enter")
-    return op
+    return { op, attempt }
   }
 
   /** The pinned sign-in for what a row or the field named; opens on that tap, restoring no cache. */
   const pinned = (target: Found) => {
-    const op = startOp()
+    const attempt = passkeyTelemetry.begin({ ceremony: "sign_in", flow: "enter" })
+    const op = startOp(attempt)
     lastAction.current = { kind: "pinned", ...target }
     setSelectedTag(target.tag)
     setRefusal(undefined)
@@ -804,13 +842,18 @@ export function EnterAppScreen() {
       async () => {
         let result: EnterResult
         try {
-          result = await enterWithPasskey(obsidionWallet!, config, target.tag, {
-            contractService: contractService!,
-            gate,
-            hints: target.candidate,
-            signal: op.signal,
-            restoreCache: false,
-          })
+          result = await attempt.run(
+            (own) =>
+              enterWithPasskey(obsidionWallet!, config, target.tag, {
+                contractService: contractService!,
+                gate,
+                hints: target.candidate,
+                signal: op.signal,
+                restoreCache: false,
+                own,
+              }),
+            enterOutcome(target.l2Address),
+          )
         } catch (e) {
           if (reloadIfSwitched({ tag: target.tag, action: "enter:by-tag" })) return
           if (op.signal.aborted || isGateCancelled(e)) return
@@ -908,8 +951,11 @@ export function EnterAppScreen() {
         seeded.current = false
       }
     }
-    const op = probe()
-    return () => op.abort()
+    const { op, attempt } = probe()
+    return () => {
+      attempt.unmounted()
+      op.abort()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [walletReady])
 
@@ -942,6 +988,7 @@ export function EnterAppScreen() {
   // The user's cancel ends the attempt wherever it is — on the screen, past its prompt, or in the
   // writes that follow.
   const cancelSignIn = () => {
+    attemptRef.current?.userCancelled()
     abortOp()
     cancelGate()
     dropResolve()
@@ -957,6 +1004,7 @@ export function EnterAppScreen() {
   }
   // The same for a committed account whose signup may hold a tag, where the signup picks it back up.
   const continueSignup = () => {
+    attemptRef.current?.userCancelled()
     abortOp()
     cancelGate()
     claimRoute("?resume=1")
@@ -964,6 +1012,7 @@ export function EnterAppScreen() {
   // Back to the screen with a blank field, naming the URL's tag again; whatever was running ends
   // first. A screen that has not shown yet still takes the arrival seed.
   const back = () => {
+    attemptRef.current?.superseded()
     abortOp()
     cancelGate()
     dropResolve()
@@ -1101,6 +1150,11 @@ export function EnterAppScreen() {
             <IosFloorNotice />
             {claimPending && (
               <p className="ww-paylink-summary__caption">Your payment is waiting to be claimed.</p>
+            )}
+            {connectPending && (
+              <p className="ww-paylink-summary__caption">
+                Once you're in, you can add the contact someone shared with you.
+              </p>
             )}
             <OnboardingSpinnerBody
               label="Signing in with passkey..."

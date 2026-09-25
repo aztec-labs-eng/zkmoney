@@ -5,7 +5,7 @@ import { DEPOSIT_TERMS_PENDING, formatTokenAmount } from "./DepositTermsRows"
 /**
  * Where a paylink-funded signup's money goes: what the user keeps now and after the sweep, the tag
  * price (waived when the signed fee is the sweep fee), L1 processing (sweep fee, both portal cuts,
- * processor tip) and the prover tip. Every figure waits for its own read rather than showing one
+ * relayer tip) and the prover tip. Every figure waits for its own read rather than showing one
  * that would move once a cut or the sweep fee lands.
  */
 export function PaylinkSignupRows({

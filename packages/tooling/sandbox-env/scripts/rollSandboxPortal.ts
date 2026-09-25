@@ -123,7 +123,7 @@ Wait until Home shows the notes, then run this.`)
   await ensureSandboxResolver({
     l1RpcUrl,
     accountMetadataRegistry: outputs.accountMetadataRegistry as Address,
-    pool: outputs.pool as Address,
+    portal: outputs.portal as Address,
     resolverGatewayUrl,
     adoptingShared: true,
   })

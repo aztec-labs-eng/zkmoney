@@ -101,13 +101,25 @@ describe("buildActivityRows — counterparty enrichment", () => {
     expect(row.counterparty).toBe("Alice")
   })
 
+  it("names an unrenamed contact by its @tag, as request rows do", () => {
+    const bob: ContactRow = { id: "bob", name: "bob", tag: "bob", address: OTHER_L2, addressKind: "aztec-l2" }
+    const [row] = buildActivityRows([send(OTHER_L2)], directory([bob]))
+    expect(row.counterparty).toBe("@bob")
+  })
+
   it("an L1 contact never matches an L2 counterparty (address shapes differ)", () => {
     const [row] = buildActivityRows([send(OTHER_L2)], directory([coldWallet]))
     expect(row.contact).toBeUndefined()
   })
 })
 
-describe("buildActivityRows — unsaved fallbacks (mobile parity)", () => {
+describe("buildActivityRows — unsaved fallbacks", () => {
+  it("names an unsaved send by the tag it was sent to", () => {
+    const [row] = buildActivityRows([send(OTHER_L2, { toTag: "pleaswork" })], directory([]))
+    expect(row.counterparty).toBe("@pleaswork")
+  })
+
+
   it("truncates an unsaved send address and passes an unsaved tag through raw", () => {
     const dir = directory([])
     const [addrRow] = buildActivityRows([send(OTHER_L2)], dir)
@@ -150,7 +162,7 @@ describe("txNoteFor", () => {
 })
 
 describe("buildActivityRows — row projection", () => {
-  it("labels paylink and faucet rows and signs their amounts like mobile", () => {
+  it("labels paylink and faucet rows and signs their amounts", () => {
     const rows = buildActivityRows(
       [
         send(L2_ADDR, {

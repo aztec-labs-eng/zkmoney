@@ -170,7 +170,7 @@ export class FPCDeployer {
   }
 
   /**
-   * Deploy + configure ClaimFPC — campaign sponsorship for clients that cannot do App Attest.
+   * Deploy + configure ClaimFPC — campaign sponsorship.
    *
    * Two phases because the address must be deterministic (oxide's skim pool deposits to it before
    * our config exists): a universal deploy at oxide's salt whose only initializer arg is the

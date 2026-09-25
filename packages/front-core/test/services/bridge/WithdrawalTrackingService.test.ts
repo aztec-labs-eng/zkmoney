@@ -11,6 +11,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { TxStatus, TxExecutionResult } from "@aztec/stdlib/tx"
+import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import { trackWithdrawalSubmission } from "../../../src/core/services/bridge/WithdrawalTrackingService"
 import type { Address, Hex } from "viem"
 import type {
@@ -105,7 +106,7 @@ function swapFields(): Partial<WithdrawalRecord> {
     swapEscrow: ESCROW,
     swapEscrowFactory: FACTORY,
     swapNonce: ("0x" + "77".repeat(32)) as Hex,
-    swapRecoveryAddress: `0x${"5a".repeat(20)}` as Address,
+    swapRecoveryCommitment: `0x${"5a".repeat(32)}` as Hex,
     swapRelayerTip: "5000000000000000000",
   }
 }
@@ -238,7 +239,7 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
           {
             withdrawalId: { toString: () => WID_1 },
             amount: 1000000n,
-            processorTip: 100n,
+            relayerTip: 100n,
           },
         ],
       })
@@ -247,7 +248,7 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
         phase: "finalizing_l1",
         blockNumber: 100,
         rawAmount: "1000000",
-        processorTip: "100",
+        relayerTip: "100",
         withdrawalId: WID_1,
       })
     })
@@ -287,40 +288,14 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
       expect(done.phase).toBe("done")
       expect(done.l1TxHash).toBe(L1TX)
       expect(done.endTime).toBeGreaterThan(0)
-      expect(reader.resolveL1TxHash).toHaveBeenCalledWith(WID_1, RECIPIENT, 1000000n)
+      expect(reader.resolveL1TxHash).toHaveBeenCalledWith(WID_1)
     })
 
-    it("keys the release-tx lookup on the swap escrow when the burn paid one", async () => {
-      const escrow = `0x${"e5".repeat(20)}` as const
+    it("looks the release tx up by withdrawalId alone, whatever the burn paid or netted", async () => {
+      // The portal's `WithdrawalOrRefund` log carries the withdrawalId as its nullifier, so neither
+      // the escrow a swap burn paid nor the net the portal released keys the lookup.
       const store = await seedStore()
-      await store.create({ ...submittingRecord("w1"), swapOutput: "USDC", swapEscrow: escrow })
-      await store.markMined("w1", L2TX_1, 100, "1000000")
-
-      const reader = makeReader({
-        isSpent: vi.fn(async () => true),
-        resolveL1TxHash: vi.fn(async () => L1TX),
-      })
-      const tracker = WithdrawalTrackingService.get({
-        store,
-        node: makeNode(TxStatus.PROVEN),
-        finalizationReader: reader,
-        portalContext: PORTAL_CONTEXT,
-        scheduler: NOOP_SCHEDULER,
-      })
-      await tracker.watch(store.get("w1")!)
-      await tracker.syncOnce()
-      await tracker.syncOnce()
-
-      expect(store.get("w1")?.phase).toBe("done")
-      // The portal released to the escrow, not the record's display recipient.
-      expect(reader.resolveL1TxHash).toHaveBeenCalledWith(WID_1, escrow, 1000000n)
-    })
-
-    it("looks the release tx up by the NET amount the portal emits, not the gross burn", async () => {
-      // `WithdrawFromAztec` carries `amount - tips - fpcFundingCut`, and the reader matches it
-      // exactly, so passing the gross burn could never match on a tipped withdrawal.
-      const store = await seedStore()
-      await store.create({ ...submittingRecord("w1"), fpcFundingCut: "50000" })
+      await store.create({ ...submittingRecord("w1"), ...swapFields(), fpcFundingCut: "50000" })
       await store.markMined("w1", L2TX_1, 100, "1000000", "100000")
 
       const reader = makeReader({
@@ -339,30 +314,7 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
       await tracker.syncOnce()
 
       expect(store.get("w1")?.l1TxHash).toBe(L1TX)
-      expect(reader.resolveL1TxHash).toHaveBeenCalledWith(WID_1, RECIPIENT, 850000n)
-    })
-
-    it("looks up the gross for a record with no fee breakdown to net it by", async () => {
-      const store = await seedStore()
-      await store.create(submittingRecord("w1"))
-      await store.markMined("w1", L2TX_1, 100, "1000000", "100000")
-
-      const reader = makeReader({
-        isSpent: vi.fn(async () => true),
-        resolveL1TxHash: vi.fn(async () => L1TX),
-      })
-      const tracker = WithdrawalTrackingService.get({
-        store,
-        node: makeNode(TxStatus.PROVEN),
-        finalizationReader: reader,
-        portalContext: PORTAL_CONTEXT,
-        scheduler: NOOP_SCHEDULER,
-      })
-      await tracker.watch(store.get("w1")!)
-      await tracker.syncOnce()
-      await tracker.syncOnce()
-
-      expect(reader.resolveL1TxHash).toHaveBeenCalledWith(WID_1, RECIPIENT, 1000000n)
+      expect(reader.resolveL1TxHash).toHaveBeenCalledWith(WID_1)
     })
   })
 
@@ -599,6 +551,44 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
   })
 
   describe("pre-mine records", () => {
+    // A burn whose tab closed after submit has only its stored hash; the tracker settles it.
+    it("fails a submitted wallet withdrawal whose receipt says dropped", async () => {
+      const store = await seedStore()
+      await store.create(submittingRecord("w1"))
+      await store.patch("w1", { phase: "submitting", l2TxHash: L2TX_1 })
+      const tracker = WithdrawalTrackingService.get({
+        store,
+        node: makeNode(TxStatus.DROPPED),
+        finalizationReader: makeReader(),
+        portalContext: PORTAL_CONTEXT,
+        scheduler: NOOP_SCHEDULER,
+      })
+      await tracker.watch(store.get("w1")!)
+      await tracker.syncOnce()
+
+      expect(store.get("w1")).toMatchObject({
+        phase: "failed",
+        error: "The withdrawal transaction was dropped or reverted. You can try again.",
+      })
+    })
+
+    it("keeps a submitted wallet withdrawal pending while the node has no verdict", async () => {
+      const store = await seedStore()
+      await store.create(submittingRecord("w1"))
+      await store.patch("w1", { phase: "submitting", l2TxHash: L2TX_1 })
+      const tracker = WithdrawalTrackingService.get({
+        store,
+        node: makeNode(TxStatus.PENDING),
+        finalizationReader: makeReader(),
+        portalContext: PORTAL_CONTEXT,
+        scheduler: NOOP_SCHEDULER,
+      })
+      await tracker.watch(store.get("w1")!)
+      await tracker.syncOnce()
+
+      expect(store.get("w1")?.phase).toBe("submitting")
+    })
+
     it("never touches a submitting record (no l2TxHash) — failed is a pre-mine local concern", async () => {
       const store = await seedStore()
       await store.create(submittingRecord("w1"))
@@ -947,11 +937,11 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
       expect(store.get("w1")?.swapExecuteTxHash).toBe(EXEC_TX)
     })
 
-    it("a record without a recovery address cannot be simulated: it waits on a relayer", async () => {
+    it("a record without a recovery commitment cannot be simulated: it waits on a relayer", async () => {
       const store = await seedStore()
       const reader = makeEscrowReader({ deploySimulates: vi.fn(async () => false) })
-      const { swapRecoveryAddress: _omitted, ...legacy } = swapFields()
-      await releasedSwap(store, reader, legacy)
+      const { swapRecoveryCommitment: _omitted, ...incomplete } = swapFields()
+      await releasedSwap(store, reader, incomplete)
       expect(store.get("w1")?.phase).toBe("swapping")
       expect(reader.deploySimulates).not.toHaveBeenCalled()
     })
@@ -999,7 +989,9 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
 
     it("withholds the self-run while one is in flight, and from records that cannot rebuild args", () => {
       expect(canSelfExecuteSwap({ ...swapping(), swapExecuteTxHash: EXEC_TX }, now)).toBe(false)
-      expect(canSelfExecuteSwap({ ...swapping(), swapRecoveryAddress: undefined }, now)).toBe(false)
+      expect(canSelfExecuteSwap({ ...swapping(), swapRecoveryCommitment: undefined }, now)).toBe(
+        false,
+      )
       expect(canSelfExecuteSwap({ ...swapping(), phase: "finalizing_l1" }, now)).toBe(false)
     })
 
@@ -1015,5 +1007,49 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
       expect(isWithdrawalDelayed(swapping(), now, SWAP_STUCK_THRESHOLD_MS)).toBe(true)
       expect(isWithdrawalDelayed({ ...swapping(), phase: "recoverable" }, now, 0)).toBe(false)
     })
+  })
+})
+
+// `sent` is a claim about storage: a hash stamp that did not persist is never announced as saved.
+describe("trackWithdrawalSubmission's hash stamp", () => {
+  beforeEach(() => resetSingletons())
+
+  it.each([
+    ["persists", false, true],
+    ["fails to persist", true, false],
+  ])("announces the hash only when the stamp %s", async (_label, failWrites, announced) => {
+    const adapter = new InMemoryStorageAdapter()
+    const store = WithdrawalStorage.get(adapter)
+    await store.load()
+    await store.create(submittingRecord("w1"))
+    if (failWrites) adapter.setItem = async () => Promise.reject(new Error("quota"))
+    const heard = vi.fn()
+    provingProgress.on("tx-hash-saved", heard)
+    const submission = trackWithdrawalSubmission(store, "w1", "op")
+    try {
+      provingProgress.emitStageStart(ProvingStage.Mining, "op", L2TX_1)
+      await submission.stop()
+      expect(await submission.saved()).toBe(announced)
+      expect(heard).toHaveBeenCalledTimes(announced ? 1 : 0)
+    } finally {
+      provingProgress.off("tx-hash-saved", heard)
+    }
+  })
+
+  it("stamps without announcing for a record that rides another record's tx", async () => {
+    const store = await seedStore()
+    await store.create(submittingRecord("w1"))
+    const heard = vi.fn()
+    provingProgress.on("tx-hash-saved", heard)
+    const submission = trackWithdrawalSubmission(store, "w1", "op", { announce: false })
+    try {
+      provingProgress.emitStageStart(ProvingStage.Mining, "op", L2TX_1)
+      await submission.stop()
+      expect(await submission.saved()).toBe(true)
+      expect(store.get("w1")?.l2TxHash).toBe(L2TX_1)
+      expect(heard).not.toHaveBeenCalled()
+    } finally {
+      provingProgress.off("tx-hash-saved", heard)
+    }
   })
 })

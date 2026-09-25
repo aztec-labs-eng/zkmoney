@@ -13,6 +13,10 @@ export const L2Handle: Story = {
   args: { tag: "cyphergirl", onClick: () => {} },
 }
 
+export const L2Renamed: Story = {
+  args: { tag: "cyphergirl", name: "Maya", onClick: () => {} },
+}
+
 export const L1LabeledWallet: Story = {
   args: { tag: "0x8f31…c2ab", name: "Trading Wallet", isL1: true, onClick: () => {} },
 }

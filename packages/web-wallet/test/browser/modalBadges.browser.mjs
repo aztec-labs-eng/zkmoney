@@ -80,7 +80,7 @@ const sheets = [
     name: "withdrawal-detail", label: "Withdrawal details",
     async open(page) {
       await page.goto(`${base.origin}/activity`, { waitUntil: "domcontentloaded" })
-      await page.getByRole("button", { name: "Open withdrawal details" }).filter({ hasText: "Proving" }).first().click()
+      await page.getByRole("button", { name: "Open withdrawal details" }).filter({ hasText: "Releasing" }).first().click()
     },
   },
 ]

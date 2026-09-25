@@ -32,9 +32,7 @@ export const DEFAULT_CONTRACTS = {
   oxideToken: "oxideToken",
   oidcKeyRegistry: "oidcKeyRegistry",
   sponsorFPC: "sponsorFPC",
-  obsidionFPC: "obsidionFPC",
-  // Campaign sponsorship for clients without App Attest: eligibility is the
-  // user's NameClaim + bootstrap-key binding, not a device attestation.
+  // Campaign sponsorship: eligibility is the user's NameClaim + bootstrap-key binding.
   claimFpc: "claimFpc",
   obsidionAccountAlpha: "obsidionAccountAlpha",
   obsidionAccountAlphaTest: "obsidionAccountAlphaTest",
@@ -47,7 +45,6 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.oxideToken,
   DEFAULT_CONTRACTS.oidcKeyRegistry,
   DEFAULT_CONTRACTS.sponsorFPC,
-  DEFAULT_CONTRACTS.obsidionFPC,
   DEFAULT_CONTRACTS.claimFpc,
   DEFAULT_CONTRACTS.obsidionAccountAlpha,
   DEFAULT_CONTRACTS.obsidionAccountAlphaTest,
@@ -63,7 +60,6 @@ export const DEFAULT_CONTRACTS_NAME = [
  */
 export enum FPCPaymentType {
   SPONSOR_FPC = "sponsorFPC",
-  OBSIDION_FPC = "obsidionFPC",
   PASSWORD_FPC = "passwordFPC",
 }
 
@@ -77,8 +73,6 @@ export function getFPCContractName(paymentType: FPCPaymentType): ContractName {
   switch (paymentType) {
     case FPCPaymentType.SPONSOR_FPC:
       return DEFAULT_CONTRACTS.sponsorFPC
-    case FPCPaymentType.OBSIDION_FPC:
-      return DEFAULT_CONTRACTS.obsidionFPC
     case FPCPaymentType.PASSWORD_FPC:
       return DEFAULT_CONTRACTS.passwordFPC
     default:
@@ -117,11 +111,11 @@ export const MSK_PRF_SALT: Uint8Array = new Uint8Array([
 export const PASSKEY_RP_NAME = "zk.money"
 
 export const WEB_PASSKEY_RP_IDS = {
-  production: "auth.zk.money",
-  staging: "staging.zk.money",
-  preview: "staging.zk.money",
+  "production": "auth.zk.money",
+  "staging": "staging.zk.money",
+  "preview": "staging.zk.money",
   "prod-preview": "preview.zk.money",
-  local: "localhost",
+  "local": "localhost",
 } as const
 
 export const WEB_PASSKEY_PRODUCTION_ORIGINS = [
@@ -350,15 +344,14 @@ export const SANDBOX_FPC_PASSWORD = "sandbox-password-fpc-pw"
  * share one number. (A per-call policy budgets each committed call instead, and its clients declare
  * the per-call inventory: sdk `claimFpcBatchGas.ts`.)
  *
- * Sized to roughly 2x the most expensive measured product flow, fee-payer public-data write and
- * publish_da DA logs included (worst shapes in the sdk's measured gas table: paylink deposit
- * ~da 8.4k, email paylink claim ~l2 973k). `claimFpcGasInventory.test.ts` asserts they dominate
- * every measured shape and every per-call inventory sum, so a re-measurement that outgrows them
- * fails there instead of in a sponsored send. Worst case per sponsored tx is caps x the config's
- * fee-per-gas ceilings.
+ * Sized to the largest per-call inventory sums (golden-ticket claim plus burn, l2 ~2.21M; paylink
+ * deposit plus gift, da ~14.3k), so a per-call policy can replace the open one without moving them. `claimFpcGasInventory.test.ts`
+ * asserts they dominate every measured shape and every per-call inventory sum, so a
+ * re-measurement that outgrows them fails there instead of in a sponsored send. Worst case per
+ * sponsored tx is caps x the config's fee-per-gas ceilings.
  */
 export const CLAIM_FPC_MAX_BATCH_DA_GAS = 16_000
-export const CLAIM_FPC_MAX_BATCH_L2_GAS = 2_000_000
+export const CLAIM_FPC_MAX_BATCH_L2_GAS = 2_250_000
 
 // Every network runs an 18-dec stablecoin (TestERC20 on sandbox/testnet, DAI on
 // mainnet). The resolver + fail-loud guard are retained so a future token with
@@ -383,18 +376,18 @@ export function tokenDecimalsForNetwork(network: Network): number {
 export const WALLET_TOKEN_SYMBOL = "DAI"
 
 /**
- * What every withdrawal offers the processor that settles it on L1, in the 18-dec token above.
+ * What every withdrawal offers the relayer that settles it on L1, in the 18-dec token above.
  *
- * The L1 portal deducts this from the withdrawn amount, then skims its own `FPC_FUNDING_CUT` from
- * what is left, so the recipient lands `amount - tips - cut`. `OxideToken.withdraw` asserts
- * `processor_tip + prover_tip <= amount`, so a withdrawal below the tip reverts with "tips exceed
- * amount". Flat rather than proportional at oxide's request.
+ * It rides the withdrawal's user payload. The portal takes the prover tip and its `FPC_FUNDING_CUT`,
+ * then the plain withdrawal executor pays this tip out of the rest, so the recipient lands
+ * `amount - tips - cut`. A tip above what reaches the executor makes the L1 release revert, so the
+ * wallet checks it before the burn. Flat rather than proportional at oxide's request.
  */
-export const WITHDRAW_PROCESSOR_TIP = 100_000_000_000_000_000n
+export const WITHDRAW_RELAYER_TIP = 100_000_000_000_000_000n
 
 /**
  * What a golden-ticket registration withdrawal offers the prover for faster proving. Hardcoded ~$1
- * until live pricing exists. The portal deducts it with the processor tip; SIPA receives the rest.
+ * until live pricing exists. The portal deducts it before the relayer tip; SIPA receives the rest.
  */
 export const GOLDEN_TICKET_PROVER_TIP = 10n ** 18n
 
@@ -402,8 +395,8 @@ export const GOLDEN_TICKET_PROVER_TIP = 10n ** 18n
 export const DOM_SEP__GOLDEN_TICKET = 0x474f4c44
 
 /**
- * Dust a golden-ticket SIPA burn keeps above the signed floor, the processor tip, the prover tip
- * and the portal's FPC funding cut. The pool sweeps only above the fee and the portal credits only
+ * Dust a golden-ticket SIPA burn keeps above the signed floor, the relayer tip, the prover tip
+ * and the portal's FPC funding cut. The SIPA sweeps only above the fee and the portal credits only
  * above its cut, so this is the slice that actually bridges back to the recipient.
  */
 export const GOLDEN_TICKET_BRIDGE_REMAINDER = 10n ** 16n
@@ -490,7 +483,7 @@ export function l1ChainIdForNetwork(network: Network): number {
 export const L2_BINDING_MESSAGE_PREFIX = "OBSIDION_L2_BINDING_V1"
 
 // Keyless public endpoints, used only as the last-resort default when no build supplies its own
-// (VITE_L1_RPC_URL / EXPO_PUBLIC_L1_RPC_URL). They are rate-limited — a deployment that reads L1 in
+// (VITE_L1_RPC_URL). They are rate-limited — a deployment that reads L1 in
 // anger points at a keyed provider.
 export const L1_RPC_URL = {
   LOCAL: "http://localhost:8545",
@@ -500,8 +493,7 @@ export const L1_RPC_URL = {
 
 // ── URLs ─────────────────────────────────────────────────────────────
 // Preserve eager `process.env || fallback` evaluation timing so consumers
-// that write to process.env at module-load time (notably mobile config.ts)
-// keep working. Do not memoize; do not lazy-getter; do not consolidate.
+// that write to process.env at module-load time keep working. Do not memoize; do not lazy-getter; do not consolidate.
 //
 // The `typeof process` guard makes pure-enum imports (Visibility,
 // TransactionStatusEnum, etc.) safe in browser/worker contexts that lack a
@@ -524,7 +516,7 @@ export const AZTEC_API_KEY_HEADER = "x-api-key"
 
 // Key for a node behind an API gateway (the gateway 403s unauthenticated calls). Node-side
 // consumers -- backend services, deploy scripts, tests -- read it from the environment; the
-// browser and mobile builds bake their own build-time value instead. Unset means the target
+// browser build bakes its own build-time value instead. Unset means the target
 // node is open, which is what sandbox is.
 export const AZTEC_NODE_API_KEY = _env("AZTEC_NODE_API_KEY") || undefined
 
@@ -600,12 +592,7 @@ export const GENERATIONS = [
   {
     version: 4127419662, // v4 testnet canonical v4 rollup (:8080, pre-upgrade)
     status: "frozen",
-    stack: "v4", // wallet/PXE built from the frozen sdk snapshot (sdk-mobile-v4), 4.3.0 node_* RPC
-    // v4 native fork: the *_v4 dynamic frameworks (BBRN_v4 / ACVMRN_v4 / NoircAbiRN_v4),
-    // acvm/noirc crates pinned to noir 1d9727a6 (v4.3.0). nativeHandles bind the
-    // toolchain (prover/simulator) and the honk path (setHonkGeneration) to this fork.
-    nativeRuntime: true,
-    nativeHandles: { bb: "BBRNV4", acvm: "__acvmnativeV4", noirc: "__noircabinativeV4" },
+    stack: "v4", // wallet/PXE built from the frozen v4 sdk snapshot, 4.3.0 node_* RPC
     contractServiceVersion: "0.0.2", // v4 deployed contracts live in the registry's 0.0.2 slot
     nodeUrl: "https://v4.testnet.rpc.aztec-labs.com",
     // Staging v4 band, from oxide SSM /oxide/staging/versions/v4/* and verified on chain.
@@ -625,8 +612,7 @@ export const GENERATIONS = [
     // Deploy sha of the staging v4 oxide cut; the exit WARNs if the live manifest drifts.
     expectedGitSha: "6e97c0bc0207ab0334734ac941165f3c76479d9b",
     bundleAsset: "exit-v4",
-    // Canonical v4 backend pins the staging tier (*.staging.zk.money). Sandbox/local
-    // overrides still win via EXPO_PUBLIC_* in wallet-mobile config.ts.
+    // Canonical v4 backend pins the staging tier (*.staging.zk.money).
     services: {
       addressRegistry: "https://addresses.staging.zk.money",
       accountService: "https://account.staging.zk.money",
@@ -637,11 +623,6 @@ export const GENERATIONS = [
     version: 1821665230, // v5 testnet rollup (v5.testnet.rpc.aztec-labs.com node_getNodeInfo → rollupVersion)
     status: "canonical",
     stack: "v5", // wallet/PXE built from the current @obsidion/sdk (v5 aztec_* RPC)
-    // v5 native fork: the *_v5 dynamic frameworks (BBRN_v5 / ACVMRN_v5 / NoircAbiRN_v5),
-    // rust-v5 crate pinned to noir c57152f9 (aztec 5.0.1). Packaged
-    // alongside v4 (both nativeRuntime) — the JS toolchain selects per generation.
-    nativeRuntime: true,
-    nativeHandles: { bb: "BBRNV5", acvm: "__acvmnativeV5", noirc: "__noircabinativeV5" },
     contractServiceVersion: "0.0.3", // v5 deployed contracts live in the registry's 0.0.3 slot
     nodeUrl: "https://v5.testnet.rpc.aztec-labs.com",
     // Staging v5 band's portal. Verified against the manifest before pinning, per the v4 entry's
@@ -666,13 +647,3 @@ export const GENERATIONS = [
 // canonical test mnemonic. Centralizing eliminates 9 duplicate copies.
 
 export const ANVIL_TEST_MNEMONIC = "test test test test test test test test test test test junk"
-
-// ── BEGIN AUTO-GEN: app_attest_chain vkey ──
-// AUTO-GENERATED by packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs
-// (run via `pnpm build-contracts -c app_attest_chain`). Do NOT edit by hand —
-// the regenerator rewrites everything between the BEGIN/END markers verbatim,
-// and only inert literals survive. Mobile, sdk, and the SponsorZK fee path all
-// import APP_ATTEST_VK_BASE64 from here.
-// prettier-ignore
-export const APP_ATTEST_VK_BASE64 = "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"
-// ── END AUTO-GEN: app_attest_chain vkey ──

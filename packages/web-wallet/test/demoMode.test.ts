@@ -511,7 +511,7 @@ describe("activity scenario", () => {
     // The published-but-never-paid address is the one record the feed drops.
     const visible = records.filter((r) => !isUnfundedSipaDeposit(r))
     expect(records.length - visible.length).toBe(1)
-    // `failed` is mobile-only (a reverted funding tx), so the web feed never draws it.
+    // `failed` (a reverted funding tx) is never written on web, so the feed never draws it.
     expect(new Set(visible.map((r) => r.phase))).toEqual(
       new Set(["claimed", "pendingClaim", "sweeping", "recoverable", "recovered"]),
     )
@@ -570,11 +570,11 @@ describe("activity scenario", () => {
     // Two pre-mine rows: one still proving, one a closed tab left behind two hours ago.
     expect(records.filter((r) => r.phase === "submitting")).toHaveLength(2)
     // Every conditional row of the detail modal is on at least one record. `recipientAlias` is
-    // absent by design: only mobile's withdraw flow writes it, and the records are device-local.
+    // absent by design: the web withdraw flow never writes it.
     expect(records.some((r) => r.endTime)).toBe(true)
     expect(records.some((r) => r.l2TxHash)).toBe(true)
     expect(records.some((r) => r.l1TxHash)).toBe(true)
-    // `cancelReason` and `walletProvider` are mobile-only: web has no cancel affordance and no
+    // `cancelReason` and `walletProvider` are never set on web: no cancel affordance and no
     // wallet-provider attribution on the destination.
     expect(records.some((r) => r.cancelReason || r.walletProvider)).toBe(false)
   })
@@ -584,7 +584,7 @@ describe("activity scenario", () => {
     const { WithdrawalStorage } = await import("@obsidion/front-core")
     const { WebStorageAdapter } = await import("../src/platform/storage/WebStorageAdapter")
     const { getAddress, parseUnits } = await import("viem")
-    const { WITHDRAW_PROCESSOR_TIP } = await import("@obsidion/core/constants")
+    const { WITHDRAW_RELAYER_TIP } = await import("@obsidion/core/constants")
     const { DEMO_FPC_FUNDING_CUT } = await import("../src/dev/fakeL1Rpc")
     await WithdrawalStorage.get(new WebStorageAdapter()).load()
     const records = WithdrawalStorage.get().list()
@@ -593,7 +593,7 @@ describe("activity scenario", () => {
     // them too — and the detail sheet's breakdown renders on every phase.
     for (const record of records) {
       expect(record.rawAmount).toBe(parseUnits(record.amount, 18).toString())
-      expect(record.processorTip).toBe(WITHDRAW_PROCESSOR_TIP.toString())
+      expect(record.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
       expect(record.fpcFundingCut).toBe(DEMO_FPC_FUNDING_CUT.toString())
     }
     const postMine = records.filter((r) => r.phase !== "submitting" && r.phase !== "failed")
@@ -781,9 +781,9 @@ describe("fake L1", () => {
     )
     const implementation = await read(
       DEMO_OXIDE_TUPLE.sipaFactory!,
-      "function implementationFor(address pool, uint8 intent) view returns (address)",
+      "function implementationFor(address portal, uint8 intent) view returns (address)",
       "address",
-      [DEMO_OXIDE_TUPLE.pool, 1],
+      [DEMO_OXIDE_TUPLE.portal, 1],
     )
     expect(
       await read(
@@ -969,12 +969,12 @@ describe("withdrawal self-finalize", () => {
   it("builds a submittable call with no node and no enclave", async () => {
     await seed("activity")
     const { demoFinalizationBuilder } = await import("../src/dev/demoFinalization")
-    const { DEMO_OXIDE_TUPLE } = await import("../src/dev/demoFixtures")
-    const pool = DEMO_OXIDE_TUPLE.pool as `0x${string}`
-    const call = await demoFinalizationBuilder(pool)(BURN_TX)
+    const { DEMO_L1_FUNDER, DEMO_OXIDE_TUPLE } = await import("../src/dev/demoFixtures")
+    const portal = DEMO_OXIDE_TUPLE.portal as `0x${string}`
+    const call = await demoFinalizationBuilder(portal)(BURN_TX, DEMO_L1_FUNDER)
 
-    // The Pool, where a real self-finalize submits its one-entry batch.
-    expect(call.to).toBe(pool)
+    // The portal, where a real self-finalize submits its `withdraw` call.
+    expect(call.to).toBe(portal)
     expect(call.withdrawalId).toMatch(/^0x[0-9a-f]{64}$/)
     const hash = await injected().request({
       method: "eth_sendTransaction",
@@ -1017,7 +1017,7 @@ describe("withdrawal self-finalize", () => {
 
     const hash = await selfFinalizeWithdrawal(record, {
       channel,
-      build: demoFinalizationBuilder(DEMO_OXIDE_TUPLE.pool as `0x${string}`),
+      build: demoFinalizationBuilder(DEMO_OXIDE_TUPLE.portal as `0x${string}`),
       portalContext: (await wiring())!.portalContext,
       l1: createPublicClient({ transport: custom(window.ethereum!) }),
       store,

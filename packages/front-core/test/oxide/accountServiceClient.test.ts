@@ -22,7 +22,7 @@ import {
   type UserOpJson,
 } from "../../src/oxide/accountServiceClient"
 
-// Stands in for the platform attestation (App Attest on mobile); returns a fixed
+// Stands in for the platform attestation; returns a fixed
 // assertion so the gated-route header can be asserted.
 const assertionProvider = { generateAssertion: vi.fn(async () => "test-assertion") }
 
@@ -196,6 +196,16 @@ describe("AccountServiceClient HTTP", () => {
     expect(url).toBe(`https://acct.test/domain/available?nameHash=0x${"ab".repeat(32)}`)
     expect(init.method).toBe("GET")
     expect(init.headers).toBeUndefined()
+  })
+
+  it("keeps the blocklist flag when a name is also reserved", async () => {
+    fetchMock.mockResolvedValueOnce(json({ status: "reserved", blocked: true }))
+    const client = new AccountServiceClient("https://acct.test", { readOnly: true })
+
+    expect(await client.availableNameDetails(`0x${"ab".repeat(32)}`)).toEqual({
+      status: "reserved",
+      blocked: true,
+    })
   })
 
   it("retries a read whose fetch rejected, since nothing was processed", async () => {

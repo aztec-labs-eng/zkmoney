@@ -19,7 +19,6 @@ import { scanPayload } from "../features/scan/scanPayload"
 import { useScanNavigation } from "../features/scan/ScanNavigation"
 import { useScanShare } from "../features/scan/useScanShare"
 import { BrandLockup } from "./BrandLockup"
-import { ProvingOverlay } from "../features/proving/ProvingOverlay"
 import { LogoutBlockedModal } from "./LogoutBlockedModal"
 import { LogoutModal } from "./LogoutModal"
 import { MobileMenu } from "./MobileMenu"
@@ -30,16 +29,16 @@ import {
   freshToasts,
   notificationRoute,
   toastKey,
+  useNotificationList,
   useNotificationsPanelOpen,
 } from "./NotificationsPanel"
+import { useOperationsInProgress, useTabBoundOperation } from "../features/operations/operations"
 import {
   ContactStorage,
   useAccountContext,
-  useAppNotifications,
   useAztecContext,
   type AppNotificationEntry,
 } from "@obsidion/front-core"
-import { webStorage } from "../platform/storage/WebStorageAdapter"
 import { isDemoMode } from "../dev/demoFlag"
 import { createContext, useContext, useMemo } from "react"
 import "./shell.css"
@@ -400,7 +399,6 @@ export function SidebarLayout({
             <Outlet />
           </div>
         </main>
-        <ProvingOverlay />
         {logoutPrompt === "blocked" && (
           <LogoutBlockedModal onClose={() => setLogoutPrompt(null)} />
         )}
@@ -422,13 +420,16 @@ export function SidebarLayout({
   )
 }
 
-/** Bell + dropdown. Closing by any route marks everything read (mobile parity). */
+/** Bell + dropdown. Closing by any route marks everything read. */
 function NotificationsBell() {
   const phone = usePhoneLayout()
   const navigate = useNavigate()
   const [open, setOpen] = useNotificationsPanelOpen()
   const anchorRef = useRef<HTMLDivElement>(null)
-  const { entries, hydrated, unreadCount, dismiss, markAllRead } = useAppNotifications(webStorage)
+  const { entries, hydrated, unreadCount, opened, markAllRead } = useNotificationList()
+  // Every unfinished operation, including a sent one this page no longer runs.
+  const running = useOperationsInProgress().length > 0
+  const tabBound = !!useTabBoundOperation()
   const wasOpen = useRef(open)
   useEffect(() => {
     if (wasOpen.current && !open) void markAllRead()
@@ -466,7 +467,7 @@ function NotificationsBell() {
   }, [entries, toast, dropToast])
   const openToast = () => {
     if (!toast) return
-    void dismiss(toast.id)
+    opened(toast)
     dropToast()
     const route = notificationRoute(toast)
     if (route) navigate(route.to, route.state ? { state: route.state } : undefined)
@@ -491,10 +492,17 @@ function NotificationsBell() {
       <button
         type="button"
         className="zkm-btn-reset ww-iconbtn ww-iconbtn--lg"
-        aria-label="Notifications"
+        aria-label={
+          running
+            ? `Notifications, ${tabBound ? "keep this tab open" : "a transaction is finishing"}`
+            : "Notifications"
+        }
         aria-expanded={open}
         onClick={() => (open ? close() : setOpen(true))}
       >
+        {running && (
+          <span className={`ww-notifications__bell-ring ${tabBound ? "is-tab-bound" : "is-safe"}`} />
+        )}
         {phone ? <PhoneIcon name="bell" color="#fff" /> : <Icon name="bell" size={24} />}
         {unreadCount > 0 && <span className="ww-notifications__bell-dot" />}
       </button>

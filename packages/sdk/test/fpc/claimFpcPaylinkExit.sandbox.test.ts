@@ -18,7 +18,7 @@ import {
   ensureContractRegisteredInPXE,
   getHardcodedArtifact,
 } from "@obsidion/contracts"
-import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   buildClaimSubscribePayload,
   claimFpcSponsoredFee,
@@ -51,7 +51,8 @@ import {
   type ZkJwtFixture,
 } from "../utils/zkJwtFixtureHelpers.js"
 import { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
-import type { PaylinkL1Proof } from "../../src/services/paylink/paylinkL1Claim.js"
+import { paylinkL1Caller, type PaylinkL1Proof } from "../../src/services/paylink/paylinkL1Claim.js"
+import { plainUserPayload } from "../../src/services/plainWithdrawal.js"
 import {
   type ClaimFPCFixture,
   classWitnessFor,
@@ -211,7 +212,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
   function exit(
     holder: ObsidionWalletTest,
     params: PaylinkParams,
-    opts: { flavor?: string; processorTip?: bigint; zkProof?: PaylinkL1Proof } = {},
+    opts: { flavor?: string; proverTip?: bigint; zkProof?: PaylinkL1Proof } = {},
   ) {
     const run = () =>
       exitPaylinkWithVoucher({
@@ -224,7 +225,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
         signer: sandbox.teeSigner,
         l1Recipient: L1_RECIPIENT,
         zkProof: opts.zkProof,
-        ...(opts.processorTip !== undefined ? { processorTip: opts.processorTip } : {}),
+        ...(opts.proverTip !== undefined ? { proverTip: opts.proverTip } : {}),
       })
     return opts.flavor ? withRecordedSends(holder, opts.flavor, run) : run()
   }
@@ -239,7 +240,8 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       expect(await usesOf(holder, params)).toBe(1)
 
       const result = await exit(holder, params, {
-        flavor: "sponsor[paylink_direct.claim_to_l1,oxide_token.publish_da]",
+        flavor:
+          "sponsor[paylink_direct.claim_to_l1,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
       })
       const published = await readPublishedL1Claim(
         sandbox.node,
@@ -249,11 +251,11 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       )
       expect(published).toHaveLength(1)
       const withdrawal = published[0]!
-      expect(withdrawal.l1Recipient.toString().toLowerCase()).toBe(
+      expect(withdrawal.recipient.toString().toLowerCase()).toBe(
         L1_RECIPIENT.toString().toLowerCase(),
       )
       expect(withdrawal.amount).toBe(PAYLINK_AMOUNT)
-      expect(withdrawal.processorTip).toBe(WITHDRAW_PROCESSOR_TIP)
+      expect(withdrawal.relayerTip).toBe(WITHDRAW_RELAYER_TIP)
       expect(withdrawal.proverTip).toBe(0n)
       expect(withdrawal.signedByEnclave).toBe(true)
 
@@ -293,12 +295,12 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
         undefined,
         sandbox.teeSigner,
       )
-      // What a registration SIPA needs: the sweep fee plus the tips the portal deducts.
-      const SLICE = 5n * 10n ** 17n + WITHDRAW_PROCESSOR_TIP
+      // What a registration SIPA needs: the sweep fee plus the relayer tip the executor pays.
+      const SLICE = 5n * 10n ** 17n + WITHDRAW_RELAYER_TIP
 
       const txHash = await withRecordedSends(
         holder,
-        "sponsor[authorize_intents,paylink_direct.claim,oxide_token.withdraw,oxide_token.publish_da]",
+        "sponsor[authorize_intents,paylink_direct.claim,oxide_token.withdraw,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
         () =>
           svc.claimSponsoredPaylink(params, sponsorOn(voucherRail), {
             voucher: {
@@ -306,8 +308,8 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
               withdraw: {
                 l1Recipient: L1_RECIPIENT,
                 amount: SLICE,
-                processorTip: WITHDRAW_PROCESSOR_TIP,
                 proverTip: 0n,
+                withdrawal: sandbox.withdrawal,
               },
             },
           }),
@@ -322,7 +324,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       )
       expect(published).toHaveLength(1)
       expect(published[0]!.amount).toBe(SLICE)
-      expect(published[0]!.l1Recipient.toString().toLowerCase()).toBe(
+      expect(published[0]!.recipient.toString().toLowerCase()).toBe(
         L1_RECIPIENT.toString().toLowerCase(),
       )
       expect(await usesOf(holder, params)).toBe(0)
@@ -390,13 +392,19 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       expect(await usesOf(holder, params)).toBe(0)
       await expect(exit(holder, params)).rejects.toThrow(/No active subscription/i)
       // Refused before anything is built or proven.
-      await expect(exit(holder, params, { processorTip: PAYLINK_AMOUNT })).rejects.toThrow(/tips/)
+      await expect(exit(holder, params, { proverTip: PAYLINK_AMOUNT })).rejects.toThrow(
+        /relayer tip/,
+      )
     },
     TIMEOUT * 2,
   )
 
   it("gifts and redeems an email voucher, then supports an unvouchered registered email exit", async () => {
-    emailFixture = await generateZkJwtFixtureForCaller(L1_RECIPIENT.toString(), { persist: false })
+    const caller = await paylinkL1Caller({
+      executor: EthAddress.fromString(sandbox.withdrawal.tuple!.plainWithdrawalExecutor!),
+      userPayload: plainUserPayload(L1_RECIPIENT),
+    })
+    emailFixture = await generateZkJwtFixtureForCaller(caller.toString(), { persist: false })
     const registryServer = new OidcKeyRegistryServer(
       sandbox.wallet,
       sandbox.accounts[0]!,
@@ -428,11 +436,12 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       exit(holder, params, {
         zkProof: { ...zkProof, public_inputs: ["0x01", ...zkProof.public_inputs.slice(1)] },
       }),
-    ).rejects.toThrow(/destination/)
+    ).rejects.toThrow(/not bound to the withdrawal payout/)
     expect(await usesOf(holder, params)).toBe(1)
     const result = await exit(holder, params, {
       zkProof,
-      flavor: "sponsor[paylink_email.claim_to_l1,oxide_token.publish_da]",
+      flavor:
+        "sponsor[paylink_email.claim_to_l1,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
     })
     const [published] = await readPublishedL1Claim(
       sandbox.node,
@@ -440,7 +449,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       tokenAddress,
       sandbox.teeSigner,
     )
-    expect(published!.l1Recipient.equals(L1_RECIPIENT)).toBe(true)
+    expect(published!.recipient.equals(L1_RECIPIENT)).toBe(true)
     expect(published!.signedByEnclave).toBe(true)
     expect(await usesOf(holder, params)).toBe(0)
     await expect(exit(holder, params, { zkProof })).rejects.toThrow()
@@ -448,12 +457,12 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
     const registered = await createLink(false, true)
     const burn = await withRecordedSends(
       sandbox.wallet,
-      "sponsor[authorize_intents,paylink_email.claim_to_l1,oxide_token.publish_da]",
+      "sponsor[authorize_intents,paylink_email.claim_to_l1,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
       () =>
         paylinkService.claimSponsoredPaylinkToL1(
           registered,
           L1_RECIPIENT,
-          { processorTip: WITHDRAW_PROCESSOR_TIP, proverTip: 0n, withdrawal: sandbox.withdrawal },
+          { proverTip: 0n, withdrawal: sandbox.withdrawal },
           sponsorOn(openRail),
           { zkProof },
         ),
@@ -464,18 +473,18 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       tokenAddress,
       sandbox.teeSigner,
     )
-    expect(registeredWithdrawal!.l1Recipient.equals(L1_RECIPIENT)).toBe(true)
+    expect(registeredWithdrawal!.recipient.equals(L1_RECIPIENT)).toBe(true)
     await finalizePaylinkWithdrawal(
       sandbox,
       result.txHash as Hex,
       L1_RECIPIENT.toString(),
-      PAYLINK_AMOUNT - WITHDRAW_PROCESSOR_TIP,
+      PAYLINK_AMOUNT - WITHDRAW_RELAYER_TIP,
     )
     await finalizePaylinkWithdrawal(
       sandbox,
       burn.txHash as Hex,
       L1_RECIPIENT.toString(),
-      PAYLINK_AMOUNT - WITHDRAW_PROCESSOR_TIP,
+      PAYLINK_AMOUNT - WITHDRAW_RELAYER_TIP,
     )
   }, 1_200_000)
 

@@ -29,7 +29,7 @@ describe("TokenService — exitToL1Private", () => {
   })
 
   it("should exit tokens to L1 and reduce private balance", async () => {
-    // 1 token at 18 decimals. Must stay above WITHDRAW_PROCESSOR_TIP — the circuit
+    // 1 token at 18 decimals. Must stay above WITHDRAW_RELAYER_TIP — the circuit
     // asserts `processor_tip + prover_tip <= amount`.
     const exitRawAmount = 1_000_000_000_000_000_000n
 
@@ -51,10 +51,8 @@ describe("TokenService — exitToL1Private", () => {
     expect(typeof settled.blockNumber).toBe("number")
     expect(settled.blockNumber).toBeGreaterThan(0)
 
-    // The mobile hook also depends on `amount` / `humanReadableAmount` /
-    // `l1Recipient` on the settled result — a silent SDK regression that
-    // dropped any of these would surface on-device as "upgrade the sdk
-    // patch" runtime errors. Lock the full shape here.
+    // Callers depend on `amount` / `humanReadableAmount` / `l1Recipient` on
+    // the settled result. Lock the full shape here.
     expect(typeof settled.amount).toBe("bigint")
     expect(settled.amount).toBe(exitRawAmount)
     expect(typeof settled.humanReadableAmount).toBe("string")

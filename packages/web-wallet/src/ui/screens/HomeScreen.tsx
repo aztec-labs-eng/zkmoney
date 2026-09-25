@@ -32,7 +32,7 @@ import { useActivityEntries, type ActivityEntry } from "./useActivityEntries"
 
 /**
  * Home. Reached through the identity and unlock gates. Balance comes from
- * the shared front-core asset layer (same as mobile).
+ * the shared front-core asset layer.
  */
 const HOME_TXN_TABS = ["Transactions", "Pending"] as const
 

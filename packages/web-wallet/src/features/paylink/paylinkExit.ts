@@ -24,35 +24,32 @@ import {
 import {
   tokenDecimalsForNetwork,
   WALLET_TOKEN_SYMBOL,
-  WITHDRAW_PROCESSOR_TIP,
+  WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
 import {
-  newWithdrawalLocalId,
   withdrawalRecipients,
   paylinkIdentity,
   type AddressScreener,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
-import { trackWithdrawalSubmission } from "@obsidion/front-core"
+import { runOperation, type OperationHandle } from "../operations/operations"
 import { withTimeout } from "../../lib/withTimeout"
 import { claimSponsorRail } from "../onboarding/claimSponsorship"
 import { RAIL_VOUCHER } from "../onboarding/rails"
-import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
 import { linkIdentity } from "./linkIdentity"
 import { historicTeeSigner } from "../migration/historicTokenContext"
-import { runUserFlow } from "../provingGate"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import {
   currentDeployment,
-  ensureWithdrawalTracker,
-  getWithdrawalStore,
   planSwapLeg,
   publishedBurn,
+  runBurn,
   swapRecordFields,
+  withdrawalOptions,
   type SwapCommit,
   type SwapLeg,
   type WithdrawStage,
@@ -101,9 +98,9 @@ export function linkWithdrawalIdentity(fragment: string) {
   return { id: linkIdentity(fragment) }
 }
 
-/** What the recipient is left with after the portal's fee: the finalizer's tip and its funding cut. */
+/** What the recipient is left with after the withdrawal fee: the relayer tip and the portal's cut. */
 export function cashOutNet(amountAtomic: bigint, fpcFundingCut: bigint): bigint {
-  const net = amountAtomic - WITHDRAW_PROCESSOR_TIP - fpcFundingCut
+  const net = amountAtomic - WITHDRAW_RELAYER_TIP - fpcFundingCut
   return net > 0n ? net : 0n
 }
 
@@ -129,8 +126,14 @@ export function cashOutLink(
 ): Promise<WithdrawalRecord> {
   const live = inFlight.get(fragment)
   if (live) return live
-  const run = runUserFlow(() =>
-    cashOutLinkFlow(deps, fragment, recipient, onStage, receiveAsset, quote, zkProof, swap),
+  const run = runOperation(
+    {
+      operationId: nextOperationId("paylink-claim"),
+      flow: "paylink-claim-l1",
+      summary: "Cash-out to Ethereum",
+    },
+    (op) =>
+      cashOutLinkFlow(op, deps, fragment, recipient, onStage, receiveAsset, quote, zkProof, swap),
   ).finally(() => inFlight.delete(fragment))
   inFlight.set(fragment, run)
   return run
@@ -138,7 +141,8 @@ export function cashOutLink(
 
 /**
  * The swap leg of a bearer cash-out, sized off the escrow note's `amount` (the link carries none).
- * A bearer has no passkey secret; its destination wallet owns escrow recovery.
+ * A bearer has no wallet: the escrow's recovery commits to the destination, salted from the link's
+ * secret, so the destination can take back a swap the route cannot deliver.
  */
 export async function planCashOutSwap(
   deps: Pick<PaylinkExitDeps, "wallet" | "contractService">,
@@ -148,12 +152,14 @@ export async function planCashOutSwap(
   receiveAsset: WithdrawalReceiveAsset,
   quote?: SwapCommit,
 ): Promise<SwapLeg | undefined> {
-  const { note, tuple } = await readPaylinkSource(deps, fragment)
+  const { params, note, tuple } = await readPaylinkSource(deps, fragment)
   if (note.amount !== amount) throw new Error("The link balance changed; reopen the withdrawal")
-  return planSwapLeg(deps.wallet, receiveAsset, recipient, amount, quote, recipient, tuple)
+  const recoverer = { account: recipient, secret: params.secret }
+  return planSwapLeg(deps.wallet, receiveAsset, recipient, amount, quote, recoverer, tuple)
 }
 
 async function cashOutLinkFlow(
+  op: OperationHandle,
   deps: PaylinkExitDeps & { screener: AddressScreener },
   fragment: string,
   recipient: Address,
@@ -165,8 +171,6 @@ async function cashOutLinkFlow(
 ): Promise<WithdrawalRecord> {
   onStage?.("building")
   const network = getConfig().network
-  const store = getWithdrawalStore()
-  await store.load()
 
   // Re-screen at the commit point, before the burn: oxide's relayer enforces the same policy when
   // it batches, where a blocked recipient means a burned-but-never-finalized withdrawal. A screener
@@ -179,7 +183,7 @@ async function cashOutLinkFlow(
   const { params, note, tuple, ...voucher } = await voucherDeps(deps, fragment)
   const { amount } = note
   const cut = await fpcFundingCut(l1PublicClient(getConfig()), tuple.portal as Address)
-  if (amount <= WITHDRAW_PROCESSOR_TIP + cut) {
+  if (amount <= WITHDRAW_RELAYER_TIP + cut) {
     throw new Error("This link holds too little to cover the withdrawal fee")
   }
   const tokenAddress = note.tokenAddress
@@ -189,79 +193,54 @@ async function cashOutLinkFlow(
   const swap =
     planned ?? (await planCashOutSwap(deps, fragment, amount, recipient, receiveAsset, quote))
   assertPaylinkSwapSource(swap, tuple)
+  const withdrawal = await withdrawalOptions(tuple, swap)
 
   const decimals = tokenDecimalsForNetwork(getConfig().network)
-  const operationId = nextOperationId("paylink-claim")
-  const localId = newWithdrawalLocalId()
-  const record = await store.create({
-    localId,
-    operationId,
-    recipient,
-    // Whoever held the link typed this address; no contact in this browser stands behind it.
-    recipientProvenance: "saved-recipient",
-    source: "paylink",
-    paylinkId: paylinkIdentity(params),
-    amount: formatUnits(cashOutNet(amount, cut), decimals),
-    rawAmount: amount.toString(),
-    processorTip: WITHDRAW_PROCESSOR_TIP.toString(),
-    fpcFundingCut: cut.toString(),
-    tokenSymbol: WALLET_TOKEN_SYMBOL,
-    phase: "submitting",
-    startTime: Date.now(),
-    deployment: await currentDeployment(tuple),
-    ...swapRecordFields(swap, quote),
+  const net = formatUnits(cashOutNet(amount, cut), decimals)
+  op.describe(`$${net} to Ethereum`)
+  const { record, result } = await runBurn({
+    op,
+    wallet: deps.wallet,
+    record: {
+      recipient,
+      // Whoever held the link typed this address; no contact in this browser stands behind it.
+      recipientProvenance: "saved-recipient",
+      source: "paylink",
+      paylinkId: paylinkIdentity(params),
+      amount: net,
+      rawAmount: amount.toString(),
+      relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+      fpcFundingCut: cut.toString(),
+      tokenSymbol: WALLET_TOKEN_SYMBOL,
+      phase: "submitting",
+      startTime: Date.now(),
+      deployment: await currentDeployment(tuple),
+      ...swapRecordFields(swap, quote),
+    },
+    burn: (seeded) => {
+      if (getConfig().network !== network) throw new Error("Network changed — reopen the link")
+      onStage?.("proving")
+      return exitPaylinkWithVoucher({
+        ...voucher,
+        params,
+        tokenAddress,
+        signer,
+        // Off the persisted record, so what the burn pays can never drift from what was written.
+        l1Recipient: EthAddress.fromString(withdrawalRecipients(seeded).release),
+        withdrawal,
+        operationId: op.operationId,
+        zkProof,
+      })
+    },
+    // The burn's own figures, not the link packet's: the escrow note is what was spent.
+    minedFigures: async (exit) => {
+      const published = await publishedBurn(deps.wallet.node, exit.txHash, tuple)
+      return {
+        amount: (published?.amount ?? exit.amount).toString(),
+        relayerTip: (published?.relayerTip ?? WITHDRAW_RELAYER_TIP).toString(),
+      }
+    },
   })
-
-  let exit: Awaited<ReturnType<typeof exitPaylinkWithVoucher>>
-  const submission = trackWithdrawalSubmission(store, localId, operationId)
-  try {
-    if (getConfig().network !== network) throw new Error("Network changed — reopen the link")
-    onStage?.("proving")
-    exit = await exitPaylinkWithVoucher({
-      ...voucher,
-      params,
-      tokenAddress,
-      signer,
-      // Off the persisted record, so what the burn pays can never drift from what was written.
-      l1Recipient: EthAddress.fromString(withdrawalRecipients(record).release),
-      withdrawal: { tuple, ...(swap ? { swap: swap.plan.escrowArgs } : {}) },
-      operationId,
-      zkProof,
-    })
-  } catch (err) {
-    const pending = await submission.recover(deps.wallet.node)
-    if (pending) {
-      await ensureWithdrawalTracker(deps.wallet)
-        .then((tracker) => tracker?.watch(pending))
-        .catch(() => {})
-      return pending
-    }
-    const message = err instanceof Error ? err.message : "Cash-out failed"
-    // A closed passkey prompt lands before the burn: drop the seed rather than fail it.
-    if (isPasskeyCancelled(err)) await store.remove(localId).catch(() => {})
-    else await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
-    throw err
-  } finally {
-    await submission.stop()
-  }
-  // From here the burn is mined. A storage/tracker failure must never make it retryable.
-  onStage?.("submitting")
-  // The burn's own figures, not the link packet's: the escrow note is what was spent.
-  const published = await publishedBurn(deps.wallet.node, exit.txHash, tuple).catch(() => undefined)
-  const mined = await store.markMined(
-    localId,
-    exit.txHash,
-    exit.blockNumber,
-    (published?.amount ?? exit.amount).toString(),
-    (published?.processorTip ?? WITHDRAW_PROCESSOR_TIP).toString(),
-  )
-  // Mined and irreversible: arming the watcher must not fail the record, and the tracker resumes
-  // from `l2_mined` on the next boot if it does.
-  try {
-    const tracker = await ensureWithdrawalTracker(deps.wallet)
-    await tracker?.watch(mined)
-  } catch (e) {
-    console.warn("paylink cash-out mined; arming the watcher failed, tracking resumes on boot", e)
-  }
-  return mined
+  if (result) onStage?.("submitting")
+  return record
 }

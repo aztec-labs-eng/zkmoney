@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Bring up the full local sandbox stack (headless) for the web wallet or a
-# non-interactive mobile/CI run. Idempotent: every step checks before acting, so
+# non-interactive CI run. Idempotent: every step checks before acting, so
 # re-runs are cheap and a partially-up stack is completed rather than restarted.
 #
 #   1. Anvil on 8545 with the P256 precompile (Odyssey flag on foundry ≤1.3,
 #      `--hardfork osaka` on newer anvils — EIP-7951 puts P256VERIFY at 0x100).
 #   2. Aztec local network on 8080, pointed at that anvil (never the embedded
-#      one — see docs/mobile/sandbox.md "embedded-Anvil trap").
+#      one).
 #   3. Vendored @oxide/* build + the generated @oxide/noir-contracts.js package
 #      (compile the L2 contracts, codegen via the repo's @aztec/builder,
 #      tsc) — deploySandboxOxide.ts imports its dest/ output by path.
@@ -232,6 +232,20 @@ if [ -f "$MANIFEST" ]; then
   fi
 fi
 
+# A deployment without a plain withdrawal executor predates oxide's withdraw-and-execute protocol,
+# which this tree speaks; nothing here can drive it, so it has to be wiped rather than reused.
+if [ -f "$MANIFEST" ]; then
+  executor=$(node -e "const d = require('$MANIFEST').deployments?.at(-1); console.log(d?.plainWithdrawalExecutor ?? '')")
+  if [ -z "$executor" ]; then
+    echo "sandbox.json names a deployment without a plainWithdrawalExecutor (pre withdraw-and-execute)."
+    echo "Wipe and redeploy:"
+    echo ""
+    echo "  pnpm sandbox:down --wipe"
+    echo "  pnpm sandbox:up"
+    exit 1
+  fi
+fi
+
 # A surviving manifest points at a live deployment. The oxide deploy is not safe to replay over it:
 # deterministic L2 accounts collide with their existing initialization nullifiers after the new L1
 # contracts have already been deployed, leaving the sandbox in a partially updated state.
@@ -253,15 +267,15 @@ mkdir -p "$LOG_DIR"
   echo "@obsidion/core build failed (see $LOG_DIR/core-build.log)"; exit 1; }
 (cd "$REPO_ROOT" && node scripts/build-oxide-tee.mjs) > "$LOG_DIR/oxide-vendor.log" 2>&1
 
-# Stamped by vendor SHA: deploySandboxOxide deploys OxideToken/SIPABroadcaster THROUGH this
+# Stamped by vendor SHA: deploySandboxOxide deploys OxideToken/Broadcaster THROUGH this
 # package, so a dest left over from an older pin silently deploys the old contract classes
 # even after a full sandbox wipe.
 NC_STAMP="$VENDOR_YP/noir-contracts.js/dest/.vendor-sha"
 VENDOR_SHA=$(git -C "$REPO_ROOT/vendor/oxide" rev-parse HEAD)
-if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/SIPABroadcaster.js" ] || [ "$(cat "$NC_STAMP" 2>/dev/null)" != "$VENDOR_SHA" ]; then
+if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/Broadcaster.js" ] || [ "$(cat "$NC_STAMP" 2>/dev/null)" != "$VENDOR_SHA" ]; then
   say "materializing @oxide/noir-contracts.js (compile + codegen + tsc)"
   (cd "$REPO_ROOT/vendor/oxide/noir-projects" && \
-    PATH="$AZTEC_BIN_DIR:$PATH" ./bootstrap.sh oxide_token_contract passkey_test_account_contract sipa_broadcaster_contract) \
+    PATH="$AZTEC_BIN_DIR:$PATH" ./bootstrap.sh oxide_token_contract passkey_test_account_contract broadcaster_contract) \
     > "$LOG_DIR/noir-contracts-compile.log" 2>&1 || {
     echo "oxide L2 compile failed (see $LOG_DIR/noir-contracts-compile.log)"; exit 1; }
   # generate-types.sh expects @aztec/builder under yarn-project/node_modules; link the repo's pin.
@@ -340,7 +354,7 @@ if (missing.length) {
 say "obsidion contracts OK"
 
 # ── 4b. Resolver broadcaster fee juice ──────────────────────────────────────
-# resolver-service pays every broadcast_sipa from the resolver's own L2 account, so an empty
+# resolver-service pays every SIPA broadcast from the resolver's own L2 account, so an empty
 # balance stalls the deposit rail silently — the SIPA is discovered, never broadcast, never swept.
 # Idempotent: a no-op once the account is above the floor. Nothing below needs the balance before
 # a deposit, so it runs beside the service launcher, bridging from its own anvil key (index 6) so
@@ -375,6 +389,11 @@ fi
 
 # ── 5. Backend services ─────────────────────────────────────────────────────
 LAUNCHER_READY_FILE="$LOG_DIR/launcher-ready"
+# This side owns the bring-up budget: the launcher's own resolver deadline is derived from it, so
+# the inner wait always expires first and reports which service is late. The budget covers a cold
+# resolver runtime build, measured just under 4 minutes on a CI runner. A service that dies is
+# caught by its pid in seconds, so this number only has to be too large to hit by accident.
+LAUNCHER_READY_SECS="${LAUNCHER_READY_SECS:-480}"
 LAUNCHER_PID=""
 if wait_http http://localhost:8083/health 1 && wait_http http://localhost:5060/health 2; then
   say "backend services already up"
@@ -382,26 +401,23 @@ else
   wait "$DATASTORES_PID" 2>/dev/null || true
   say "starting backend services launcher (${SERVER_ARGS[*]})"
   rm -f "$LAUNCHER_READY_FILE"
-  LAUNCHER_READY_FILE="$LAUNCHER_READY_FILE" nohup "$HERE/start-servers-sandbox.sh" "${SERVER_ARGS[@]}" > "$LOG_DIR/servers.log" 2>&1 &
+  LAUNCHER_READY_FILE="$LAUNCHER_READY_FILE" RESOLVER_READY_SECS="$((LAUNCHER_READY_SECS - 60))" \
+    nohup "$HERE/start-servers-sandbox.sh" "${SERVER_ARGS[@]}" > "$LOG_DIR/servers.log" 2>&1 &
   LAUNCHER_PID=$!
   # The launcher exits on a failed precondition — account-service's postgres never accepting a
   # connection, say — minutes before either port would bind. Give up the moment it dies rather
   # than spending the whole budget and then blaming whichever service was waited on first.
   wait_launcher_http() {
-    local url="$1" tries="$2"
-    for _ in $(seq 1 "$tries"); do
-      curl -sf -m 3 "$url" >/dev/null 2>&1 && return 0
-      if ! kill -0 "$LAUNCHER_PID" 2>/dev/null; then
-        echo "services launcher exited early — its last output:"
-        tail -20 "$LOG_DIR/servers.log"
-        return 1
-      fi
-      sleep 2
-    done
-    return 1
+    local url="$1" secs="$2" rc=0
+    wait_until_pid "$LAUNCHER_PID" "$secs" curl -sf -m 3 "$url" || rc=$?
+    if [ "$rc" = "2" ]; then
+      echo "services launcher exited early — its last output:"
+      tail -20 "$LOG_DIR/servers.log"
+    fi
+    return "$rc"
   }
-  wait_launcher_http http://localhost:8083/health 120 || { echo "config-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
-  wait_launcher_http http://localhost:5060/health 60 || { echo "account-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
+  wait_launcher_http http://localhost:8083/health 240 || { echo "config-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
+  wait_launcher_http http://localhost:5060/health 120 || { echo "account-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
   # The relayer needs no user before a deposit is funded, and the specs spend their first minute
   # building the app and booting PXE — so its startup overlaps that instead of preceding it. The
   # sweeper is still a hard requirement: e2e/support/global-setup.ts blocks on it before any spec
@@ -476,20 +492,14 @@ echo ""
 # before it reaches steady state reports ports that are killed seconds later.
 if [ -n "$LAUNCHER_PID" ]; then
   say "waiting for the services launcher to reach steady state"
-  for _ in $(seq 1 150); do
-    [ -f "$LAUNCHER_READY_FILE" ] && break
-    kill -0 "$LAUNCHER_PID" 2>/dev/null || break
-    sleep 2
-  done
-  [ -f "$LAUNCHER_READY_FILE" ] || { echo "services launcher exited before steady state (see $LOG_DIR/servers.log)"; exit 1; }
+  LAUNCHER_RC=0
+  wait_until_pid "$LAUNCHER_PID" "$LAUNCHER_READY_SECS" test -f "$LAUNCHER_READY_FILE" || LAUNCHER_RC=$?
+  case "$LAUNCHER_RC" in
+    0) ;;
+    2) echo "services launcher exited before steady state (see $LOG_DIR/servers.log)"; exit 1 ;;
+    *) echo "services launcher did not reach steady state within ${LAUNCHER_READY_SECS}s (see $LOG_DIR/servers.log)"; exit 1 ;;
+  esac
 fi
-
-# resolver-service compiles its runtime on first launch, so give it a bounded wait rather than an
-# exemption below — a resolver that is merely slow and one that died both read as "000" otherwise.
-# The budget covers a cold build: yarn install plus native bcrypto/lmdb/secp256k1 measured just
-# under 4 minutes on a CI runner, against which 60s reported a healthy service as dead. A warm
-# runtime answers in seconds and never spends this.
-wait_http http://localhost:5070/health "${RESOLVER_BOOT_SECS:-420}" >/dev/null 2>&1 || true
 
 # The delete has had the whole bring-up to run; collect it before the e2e fills the disk it
 # frees, so a failure is reported here and `df` shows what the run actually starts from.

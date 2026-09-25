@@ -138,7 +138,6 @@ describe("ContractAddressesModal", () => {
     await mount()
     expect(rowValue("oxideToken")).toBe("not resolved")
     expect(rowValue("claimFpc")).toBe(L2.claimFpc)
-    expect(rowValue("obsidionFPC")).toBe("not resolved")
     expect(rowValue("portal")).toBe("not resolved")
     expect(copyButton("portal")).toBeNull()
     expect(row("portal")?.tagName).toBe("DIV")
@@ -156,7 +155,7 @@ describe("ContractAddressesModal", () => {
   it("tags the attestation, verifier and beneficiary tuple fields by chain", async () => {
     h.contractService = fakeService()
     await mount()
-    for (const label of ["certManager", "nitroValidator", "fpcBeneficiary", "l2SipaBroadcaster"]) {
+    for (const label of ["certManager", "nitroValidator", "fpcBeneficiary", "l2Broadcaster"]) {
       expect(rowValue(label)).toBe("not resolved")
     }
     expect(row("fpcBeneficiary")?.textContent).toContain("L2")

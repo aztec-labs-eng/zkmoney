@@ -2,6 +2,7 @@ import { p256 } from "@noble/curves/p256"
 import { provingProgress } from "@obsidion/proving-progress"
 import type { WebAuthnSignResult } from "@obsidion/sdk"
 import { signedDigest, type PasskeyAssertResult, type PasskeyCeremony } from "@obsidion/passkey-web"
+import { activeSigningFlow, passkeyTelemetry } from "../../lib/passkeyTelemetry"
 
 /**
  * The passkey signed, but not with the key this browser holds for it. The recorded key is wrong —
@@ -50,11 +51,11 @@ export interface SigningSteering {
  * the signature is checked against `pubkey` here, so a wrong recorded key fails before anything
  * is proven or sent.
  *
- * The ceremony is bracketed by `signing-start` / `signing-end` (mobile does the same around its
- * native sheet): it is a user-paced system modal, and it is the last beat a send or withdrawal
- * needs the user for. The pay and withdraw modals hand off to the notification bar on `signing-end`
- * and let the proof finish in the background. A cancelled or failed assertion ends the bracket with
- * `failed`, so those modals stay for the error.
+ * The ceremony is bracketed by `signing-start` / `signing-end`: it is a user-paced system modal,
+ * and it is the last beat a send or withdrawal needs the user for. On `signing-end` the flow's
+ * modal hands the proof to the bell (`OperationHandOff`). A cancelled or failed assertion ends the
+ * bracket with `failed`, so those modals stay for the error. Each signature is one `approve_tx`
+ * passkey attempt, named for the proving flow that holds the screen when the signature is asked for.
  */
 export function makeWebauthnSignFn(
   ceremony: PasskeyCeremony,
@@ -64,29 +65,36 @@ export function makeWebauthnSignFn(
   steering?: SigningSteering,
 ): (challenge: Buffer) => Promise<WebAuthnSignResult> {
   return async (challenge: Buffer) => {
+    // Before any await: another flow can take the screen while the steering loads.
+    const flow = activeSigningFlow()
     provingProgress.emitSigningStart()
     let result: WebAuthnSignResult
     try {
       const steer = await steering?.transports()
-      let assertion: PasskeyAssertResult
-      try {
-        assertion = await ceremony.assert({
-          rpId,
-          challenge: new Uint8Array(challenge),
-          credentialIds: [credentialId],
-          ...(steer ? { transports: steer.transports } : {}),
-        })
-      } catch (e) {
-        if (steer?.inferred) steering?.refused()
-        throw e
-      }
-      steering?.learned(assertion)
-      result = {
-        signature: p256.Signature.fromDER(assertion.signatureDer).normalizeS().toCompactRawBytes(),
-        authenticatorData: assertion.authenticatorData,
-        clientDataJSON: assertion.clientDataJSON,
-      }
-      if (!(await signatureMatchesKey(result, pubkey))) throw new SignerKeyMismatchError()
+      result = await passkeyTelemetry.track({ ceremony: "approve_tx", flow }, async (own) => {
+        let assertion: PasskeyAssertResult
+        try {
+          assertion = await own(ceremony).assert({
+            rpId,
+            challenge: new Uint8Array(challenge),
+            credentialIds: [credentialId],
+            ...(steer ? { transports: steer.transports } : {}),
+          })
+        } catch (e) {
+          if (steer?.inferred) steering?.refused()
+          throw e
+        }
+        steering?.learned(assertion)
+        const signed: WebAuthnSignResult = {
+          signature: p256.Signature.fromDER(assertion.signatureDer)
+            .normalizeS()
+            .toCompactRawBytes(),
+          authenticatorData: assertion.authenticatorData,
+          clientDataJSON: assertion.clientDataJSON,
+        }
+        if (!(await signatureMatchesKey(signed, pubkey))) throw new SignerKeyMismatchError()
+        return signed
+      })
     } catch (e) {
       provingProgress.emitSigningEnd(undefined, true)
       throw e

@@ -1,7 +1,7 @@
 /**
  * Creator-side join: a claimed SIPA deposit whose address matches a minted
  * request-link row fulfills that request. Mint itself publishes the SIPA, so
- * note discovery (`broadcast`) is not payment — only `claimed` (balance-visible)
+ * SIPA event discovery (`broadcast`) is not payment — only `claimed` (balance-visible)
  * counts, same bar as L2 send verification.
  */
 import { depositAmounts } from "../services/deposits/depositAmounts.js"

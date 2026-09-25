@@ -33,7 +33,7 @@ export class IssuedConnectStorage {
   private maxAgeMs: number
   private entries: IssuedConnectMap = {}
   private loadPromise: Promise<void> | null = null
-  /** Cross-context write mutex (web: navigator.locks). Absent = writes run directly (mobile). */
+  /** Cross-context write mutex (web: navigator.locks). Absent = writes run directly. */
   private lock?: StorageLock
 
   private constructor(storage: IStorageAdapter, maxAgeMs: number, lock?: StorageLock) {
@@ -65,7 +65,7 @@ export class IssuedConnectStorage {
     IssuedConnectStorage.instance = null
   }
 
-  /** Public initializer kept for caller compatibility (mobile calls this on mount). */
+  /** Public initializer: loads persisted entries. */
   public async initialize(): Promise<void> {
     await this.ensureLoaded()
   }

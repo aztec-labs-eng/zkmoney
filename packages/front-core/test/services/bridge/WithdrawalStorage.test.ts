@@ -11,7 +11,7 @@ const VALID_TX_MIXED = "0xAAbbCCdd" + "11".repeat(28)
 const VALID_TX = VALID_TX_MIXED.toLowerCase() as Hash
 const OTHER_TX = ("0x" + "ee".repeat(32)) as Hash
 const FINALIZE_TX = ("0x" + "f1".repeat(32)) as Hash
-/** 0.1 token at 18 decimals — the flat processor tip, in the raw units the record holds. */
+/** 0.1 token at 18 decimals — the flat relayer tip, in the raw units the record holds. */
 const TIP = "100000000000000000"
 
 type OverrideableFields = Partial<Omit<WithdrawalRecord, "phase">> & {
@@ -170,7 +170,7 @@ describe("WithdrawalStorage", () => {
       const mined = await store.markMined("local-1", VALID_TX, 100, "1000000", TIP)
 
       expect(mined.rawAmount).toBe("1000000")
-      expect(mined.processorTip).toBe(TIP)
+      expect(mined.relayerTip).toBe(TIP)
     })
 
     it("leaves the tip unset for a caller that does not know it", async () => {
@@ -179,7 +179,7 @@ describe("WithdrawalStorage", () => {
 
       const mined = await store.markMined("local-1", VALID_TX, 100, "1000000")
 
-      expect(mined.processorTip).toBeUndefined()
+      expect(mined.relayerTip).toBeUndefined()
     })
 
     it("throws when called with an unknown localId, does not mutate storage", async () => {
@@ -248,14 +248,14 @@ describe("WithdrawalStorage", () => {
       await adapter.setItem(
         "@obsidion/withdrawals/records",
         JSON.stringify({
-          "LOCAL-1": makeRecord({ phase: "l2_mined", l2TxHash: VALID_TX, processorTip: TIP }),
+          "LOCAL-1": makeRecord({ phase: "l2_mined", l2TxHash: VALID_TX, relayerTip: TIP }),
           "local-1": makeRecord({ phase: "finalizing_l1", l2TxHash: VALID_TX }),
         }),
       )
       const store = WithdrawalStorage.get(adapter)
       await store.load()
 
-      expect(store.get("local-1")?.processorTip).toBe(TIP)
+      expect(store.get("local-1")?.relayerTip).toBe(TIP)
     })
   })
 
@@ -284,41 +284,6 @@ describe("WithdrawalStorage", () => {
     })
   })
 
-  describe("cancelByLocalId", () => {
-    it("patches phase=failed with cancelReason and a descriptive error message", async () => {
-      const store = await newStore()
-      await store.create(makeRecord({ phase: "submitting" }))
-
-      const patched = await store.cancelByLocalId("local-1", "before-signing")
-
-      expect(patched.phase).toBe("failed")
-      expect(patched.cancelReason).toBe("before-signing")
-      expect(patched.error).toBe("Cancelled before signing")
-      // Stamps endTime since the row reaches a terminal phase.
-      expect(patched.endTime).toBeGreaterThan(0)
-    })
-
-    it("late-event guard silently keeps a 'done' row when a late cancel fires", async () => {
-      const store = await newStore()
-      // Row already released on L1 — a late cancel must not retroactively
-      // flip a completed withdrawal.
-      await store.create(
-        makeRecord({ phase: "done", endTime: 999, l2TxHash: VALID_TX, l1TxHash: "0xabc" }),
-      )
-
-      const patched = await store.cancelByLocalId("local-1", "before-signing")
-
-      expect(patched.phase).toBe("done")
-      expect(patched.cancelReason).toBeUndefined()
-      expect(patched.l1TxHash).toBe("0xabc")
-    })
-
-    it("throws when called with an unknown localId", async () => {
-      const store = await newStore()
-
-      await expect(store.cancelByLocalId("nope", "before-signing")).rejects.toThrow(/no record/)
-    })
-  })
 
   describe("delegation smoke", () => {
     it("remove deletes an existing record", async () => {
@@ -424,17 +389,6 @@ describe("WithdrawalStorage", () => {
       expect(advanced.reorgEpoch).toBe(1)
     })
 
-    it("cancelByLocalId still cancels after a demote (threads the current epoch)", async () => {
-      const store = await newStore()
-      await store.create(makeRecord({ phase: "awaiting_proven", l2TxHash: VALID_TX }))
-      await store.demote("local-1") // → l2_mined, epoch 1
-
-      const cancelled = await store.cancelByLocalId("local-1", "before-signing")
-
-      expect(cancelled.phase).toBe("failed")
-      expect(cancelled.cancelReason).toBe("before-signing")
-      expect(cancelled.reorgEpoch).toBe(1)
-    })
   })
 })
 

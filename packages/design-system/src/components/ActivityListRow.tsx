@@ -44,10 +44,8 @@ export const STATUS_STYLE = {
   "Owes you": "request",
   "You owe": "request",
   "Pending": "pending",
-  // A withdrawal's legs between the burn and the release: still in flight, so the pending orange.
-  "Mined": "pending",
-  "Proving": "pending",
-  "Finalizing": "pending",
+  // A withdrawal between the burn and the payout: still in flight, so the pending orange.
+  "Releasing": "pending",
   "Swapping": "pending",
   // Money has arrived but is not credited yet — the same in-flight orange a deposit row wears,
   // since that is the deposit this row stands in for.

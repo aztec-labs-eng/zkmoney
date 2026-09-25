@@ -114,10 +114,10 @@ describe("relayerTipFromGas", () => {
 
   // The break-even is the relayer's, so its constants are pinned to the vendored relayer sources.
   it("mirrors the vendored relayer's pricing constants", () => {
-    expect(vendored("atlatl-js/src/types.ts")).toMatch(
+    expect(vendored("oxide-relayer/src/l1_utils.ts")).toMatch(
       new RegExp(`EXECUTOR_MIN_PAYOUT_CALLDATA_GAS = ${EXECUTOR_MIN_PAYOUT_CALLDATA_GAS}n`),
     )
-    const oracle = vendored("atlatl-js/src/chainlink_price_oracle.ts")
+    const oracle = vendored("oxide-relayer/src/price_oracle/chainlink_price_oracle.ts")
     expect(oracle).toMatch(/MAX_PRICE_AGE_SECONDS = 60n \* 60n/)
     expect(MAX_ETH_USD_AGE_SECONDS).toBe(60n * 60n)
     expect(oracle).toMatch(new RegExp(`FEED_DECIMALS = ${ETH_USD_FEED_DECIMALS}n`))
@@ -270,9 +270,13 @@ describe("SwapOnWithdrawSimulator", () => {
       token: DAI,
     })
 
-  const deductions = { processorTip: 10n ** 17n, proverTip: 0n, fpcFundingCut: 25n * 10n ** 16n }
+  const deductions = {
+    withdrawalRelayerTip: 10n ** 17n,
+    proverTip: 0n,
+    fpcFundingCut: 25n * 10n ** 16n,
+  }
   const AMOUNT = 100n * 10n ** 18n
-  const FUNDING = AMOUNT - deductions.processorTip - deductions.fpcFundingCut
+  const FUNDING = AMOUNT - deductions.withdrawalRelayerTip - deductions.fpcFundingCut
 
   const expectedTip = () =>
     relayerTipFromGas({
@@ -321,7 +325,9 @@ describe("SwapOnWithdrawSimulator", () => {
     const seedArgs = executedEscrowArgs(estimate.data)
     expect(seedArgs.route).toBe(SwapRoute.USDC)
     expect(seedArgs.recipient.toLowerCase()).toBe(RECIPIENT)
-    expect(seedArgs.recoveryAddress.toLowerCase()).toBe(RECIPIENT)
+    // The factory refuses a zero commitment; the execute path never opens it.
+    expect(seedArgs.recoveryCommitment).toMatch(/^0x[0-9a-f]{64}$/)
+    expect(BigInt(seedArgs.recoveryCommitment)).not.toBe(0n)
     expect(seedArgs.relayerTip).toBe(0n)
     // The counterfactual escrow holds exactly what the portal will release to it.
     const escrow = predictSwapEscrowAddressLocally(FACTORY, seedArgs)
@@ -404,7 +410,7 @@ describe("SwapOnWithdrawSimulator", () => {
   it("reports the tip when the amount leaves nothing to swap after paying it", async () => {
     const client = fakeClient()
     const tip = expectedTip()
-    const amount = deductions.processorTip + deductions.fpcFundingCut + tip.relayerTip
+    const amount = deductions.withdrawalRelayerTip + deductions.fpcFundingCut + tip.relayerTip
     const attempt = simulator(client).simulate({
       output: "USDC",
       amount,
@@ -421,7 +427,7 @@ describe("SwapOnWithdrawSimulator", () => {
     await expect(
       simulator(client).simulate({
         output: "USDC",
-        amount: deductions.processorTip + deductions.fpcFundingCut,
+        amount: deductions.withdrawalRelayerTip + deductions.fpcFundingCut,
         deductions,
         recipient: RECIPIENT,
       }),

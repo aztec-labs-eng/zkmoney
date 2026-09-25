@@ -3,7 +3,7 @@ import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import {
   DEFAULT_CONTRACTS,
   getHardcodedArtifact,
-  getSipaBroadcasterArtifact,
+  getBroadcasterArtifact,
 } from "@obsidion/contracts"
 import { getClaimFPCArtifact } from "../utils/claimFpcFixture.js"
 import { getTokenArtifact, setupTest } from "../utils/helper.js"
@@ -20,7 +20,7 @@ export default async function publishSandboxClasses() {
     await getClaimFPCArtifact(),
     await getHardcodedArtifact(DEFAULT_CONTRACTS.oxideToken),
     await getHardcodedArtifact(DEFAULT_CONTRACTS.oidcKeyRegistry),
-    await getSipaBroadcasterArtifact(),
+    await getBroadcasterArtifact(),
   ]
   for (const artifact of artifacts) {
     const { id } = await getContractClassFromArtifact(artifact)

@@ -58,7 +58,6 @@ export const ALLOWLISTED_NAMES: ReadonlySet<string> = new Set([
   "SponsorFPC:fee_entrypoint_private",
   "SponsorFPC:fee_entrypoint_public",
   "PasswordFPC:fee_entrypoint_private",
-  "ObsidionFPC:fee_entrypoint_sponsor_zk",
 ])
 
 /** Protocol-circuit name prefixes (no first-party contract prefix) allowed verbatim. */

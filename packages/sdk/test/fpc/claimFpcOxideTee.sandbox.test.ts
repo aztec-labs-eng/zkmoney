@@ -5,7 +5,7 @@
  * signing pipeline riding the wallet's staged execution (single sim) —
  * `buildSponsoredTeeOperation`.
  *
- * Batch shapes (MAX_SPONSORED_CALLS = 4, exactly):
+ * Batch shapes:
  *   create: [authorize_intents(pull), deposit, publish_da]
  *   claim:  [authorize_intents(claim), claim,   publish_da]
  */
@@ -16,7 +16,11 @@ import { NO_FROM } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
-import { Contract } from "@aztec/aztec.js/contracts"
+import {
+  Contract,
+  type ContractBase,
+  type ContractFunctionInteraction,
+} from "@aztec/aztec.js/contracts"
 import { type ContractArtifact } from "@aztec/stdlib/abi"
 import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
 import { TxHash, type Capsule } from "@aztec/stdlib/tx"
@@ -29,15 +33,16 @@ import {
   MockV3AggregatorBytecode,
 } from "@oxide/l1-contracts"
 import {
+  BroadcasterContract,
   DEFAULT_CONTRACTS,
-  SIPABroadcasterContract,
+  getBroadcasterArtifact,
   getHardcodedArtifact,
 } from "@obsidion/contracts"
 import {
-  getSipaBroadcasterArtifact,
   planSwapOnWithdraw,
+  plainUserPayload,
   readFpcFundingCut,
-  swapBroadcastCall,
+  type PlainWithdrawalContext,
 } from "../../src/index.js"
 import { readPublishedL1Claim } from "../utils/paylinkL1Claim.js"
 import {
@@ -95,13 +100,14 @@ import {
 } from "../utils/claimFpcFixture.js"
 import { withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
 import { sponsoredFeeFor } from "../utils/claimFpcShapes.js"
-import { emptyTransferMeta } from "@obsidion/core/constants"
+import { emptyTransferMeta, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   broadcastL1Operation,
   broadcastL1OperationPair,
 } from "@oxide/oxide-client/broadcaster_calls.js"
 import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { buildTokenOperationCall } from "../../src/services/tokenOperationCall.js"
+import { planWithdrawal } from "../../src/services/plainWithdrawal.js"
 
 const BOOTSTRAP_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex
 const NAME_HASH = toBytes(keccak256(toBytes("grego-tee")))
@@ -128,6 +134,12 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
   let userSpendResolver: SpendMetadataResolver
 
   const PAYLINK_AMOUNT = 10n ** 18n
+  const L1_RECIPIENT = EthAddress.fromString(`0x${"ab".repeat(20)}`)
+
+  const plainWithdrawal = (): PlainWithdrawalContext => ({
+    executor: EthAddress.fromString(sandbox.oxideStack.l1Deployment.plainWithdrawalExecutor),
+    ...sandbox.withdrawal.portal,
+  })
 
   beforeAll(async () => {
     sandbox = await setupOxideTokenSandbox({ initialFundHuman: "1000" })
@@ -190,7 +202,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         gate: nameClaimGate(witness),
       })
       // Not recorded: a NameClaim subscribe carrying the account call alone is fixture plumbing
-      // (the shipped NameClaim rail admits `broadcast_sipa` alone); the table prices the
+      // (the shipped NameClaim rail admits the SIPA publish alone); the table prices the
       // registration shape.
       await wallet.sendTx(subscribePayload, {
         from: NO_FROM,
@@ -728,8 +740,13 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
 
       // The FPC dispatches the op directly (msg_sender = FPC ≠ from), so each is a delegated
       // spend authorized via the account's intent; the fresh nonce salts the authorize_once hash.
-      // Batch shape mirrors TokenService's sponsored rails: [authorize_intents, op, publish_da].
-      const sponsoredTokenOp = async (op: Operation, gasFlavor: string) => {
+      // Batch shape mirrors TokenService's sponsored rails:
+      // [authorize_intents, op, ...release broadcasts, publish_da].
+      const sponsoredTokenOp = async (
+        op: Operation,
+        gasFlavor: string,
+        broadcasts: ContractFunctionInteraction[] = [],
+      ) => {
         const intentHash = await computeAuthWitMessageHash(
           { caller: fpc.fpcAddress, action: buildTokenOpCall(op, []) },
           { chainId: user.getChainId(), version: user.getVersion() },
@@ -757,6 +774,8 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
             combinedAuthWitness: await userAuthProvider.createAuthWit(
               await intentsAuthWitHash(user, [intentHash]),
             ),
+            teeUnsignedInteractions: broadcasts,
+            plainWithdrawal: plainWithdrawal(),
           },
         )
         await wallet.sendTx(
@@ -791,17 +810,18 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       const afterTransfer = await balance()
       expect(before - afterTransfer).toBe(AMOUNT)
 
+      // What TokenService sends: the burn plus the broadcast that releases it on L1.
+      const withdrawal = await planWithdrawal(
+        wallet,
+        sandbox.contractService,
+        tokenContract.address,
+        { from: userAddr, recipient: L1_RECIPIENT, amount: AMOUNT, authwitNonce: Fr.random() },
+        sandbox.withdrawal,
+      )
       await sponsoredTokenOp(
-        {
-          kind: "withdraw",
-          from: userAddr,
-          l1Recipient: EthAddress.fromString(`0x${"ab".repeat(20)}`),
-          amount: AMOUNT,
-          processorTip: 0n,
-          proverTip: 0n,
-          authwitNonce: Fr.random(),
-        },
-        "sponsor[authorize_intents,oxide_token.withdraw,oxide_token.publish_da]",
+        withdrawal.operation,
+        "sponsor[authorize_intents,oxide_token.withdraw,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
+        withdrawal.broadcasts,
       )
       expect(afterTransfer - (await balance())).toBe(AMOUNT)
     },
@@ -825,9 +845,9 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       const batchAccount = Contract.at(batchUser.getAddress(), accountArtifact, wallet)
       const batchWitness = await classWitnessFor(await batchUser.getContractInstance())
       const batchSpendResolver = await batchUser.makeSpendMetadataResolver()
-      const artifact = await getSipaBroadcasterArtifact()
+      const artifact = await getBroadcasterArtifact()
       const broadcaster = (
-        await SIPABroadcasterContract.deploy(wallet, artifact).send({
+        await BroadcasterContract.deploy(wallet, artifact).send({
           from: sandbox.accounts[0]!.getAddress(),
           fee: { paymentMethod: sandbox.sponsoredFeePaymentMethod },
         })
@@ -844,7 +864,9 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
           return {
             kind: entry.classId ? KIND_BY_CLASS : KIND_BY_ADDRESS,
             target: entry.classId ?? entry.contract.address.toField(),
-            selector: (await entry.contract.methods[entry.name]!.selector()).toField(),
+            selector: (
+              await (entry.contract as ContractBase).methods[entry.name]!.selector()
+            ).toField(),
             max_fee: (BigInt(gas.daGas) + BigInt(gas.l2Gas)) * TEST_MAX_FEE_PER_GAS,
           }
         }),
@@ -886,9 +908,9 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         const operation: Operation = {
           kind: "withdraw",
           from: userAddress,
-          l1Recipient: EthAddress.fromString(`0x${"ab".repeat(20)}`),
+          executor: plainWithdrawal().executor,
+          userPayload: plainUserPayload(L1_RECIPIENT),
           amount: PAYLINK_AMOUNT,
-          processorTip: 0n,
           proverTip: 0n,
           authwitNonce: Fr.random(),
         }
@@ -903,7 +925,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
           await batchAccount.methods.authorize_intents(padIntentHashes([intent])).request()
         ).calls[0]!
         const broadcast = {
-          target: EthAddress.fromString(sandbox.oxideStack.l1Deployment.pool),
+          target: EthAddress.fromString(sandbox.oxideStack.l1Deployment.tokenPortal),
           payoutToken: EthAddress.fromString(sandbox.oxideStack.l1Deployment.testToken),
           calldata: Buffer.alloc(2048, 1),
           condition: L1OperationCondition.messageInOutbox(),
@@ -933,9 +955,10 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
               await intentsAuthWitHash(batchUser, [intent]),
             ),
             teeUnsignedInteractions: [interaction],
+            plainWithdrawal: plainWithdrawal(),
           },
         )
-        const flavor = `sponsor[authorize_intents,oxide_token.withdraw,sipa_broadcaster.${
+        const flavor = `sponsor[authorize_intents,oxide_token.withdraw,broadcaster.${
           (await interaction.request()).calls[0]!.name
         },oxide_token.publish_da]`
         const sent = await wallet.sendTx(
@@ -963,8 +986,8 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
   )
 
   // The web swap-on-claim path: a sponsored create, then `claimSponsoredPaylinkToL1` burning to
-  // the planned SwapEscrow with the factory deploy broadcast riding the same FPC batch —
-  // [claim_to_l1, broadcast, publish_da], no account intent.
+  // the planned SwapEscrow, the release and the escrow's swap broadcast as one pair riding the same
+  // FPC batch — [claim_to_l1, broadcast pair, publish_da], no account intent.
   it(
     "sponsored claim_to_l1 to a planned swap escrow, deploy broadcast riding the batch",
     async () => {
@@ -1030,37 +1053,32 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
           ethUsdFeed,
         },
       )
-      const broadcasterArtifact = await getSipaBroadcasterArtifact()
-      const deployed = await SIPABroadcasterContract.deploy(wallet, broadcasterArtifact).send({
-        from: sandbox.accounts[0]!.getAddress(),
-        fee: { paymentMethod: sandbox.sponsoredFeePaymentMethod },
-      })
-      const broadcaster = deployed.contract
-      await wallet.registerContract(
-        (await node.getContract(broadcaster.address))!,
-        broadcasterArtifact,
-      )
-
-      const tips = { processorTip: 10n ** 16n, proverTip: 0n }
       const plan = planSwapOnWithdraw({
         swapEscrowFactory,
         output: "ETH",
         nonce: Fr.random().toString() as `0x${string}`,
-        recoveryAddress: marker("ab"),
-        l1Recipient: `0x${"ab".repeat(20)}` as Address,
+        recovery: { account: marker("ab"), salt: Fr.random() },
+        l1Recipient: L1_RECIPIENT.toString() as Address,
         amount: PAYLINK_AMOUNT,
-        ...tips,
+        withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
+        proverTip: 0n,
         fpcFundingCut: await readFpcFundingCut(publicClient, l1Deployment.tokenPortal),
         relayerTip: 10n ** 16n,
       })
-      const broadcast = swapBroadcastCall(broadcaster, plan, { swapEscrowFactory, dai })
 
       const txHash = TxHash.fromString(
         (
           await paylinkService.claimSponsoredPaylinkToL1(
             params,
             EthAddress.fromString(plan.escrow),
-            { ...tips, teeUnsignedInteractions: [broadcast], withdrawal: sandbox.withdrawal },
+            {
+              proverTip: 0n,
+              withdrawal: {
+                ...sandbox.withdrawal,
+                tuple: { ...sandbox.withdrawal.tuple!, swapEscrowFactory },
+                swap: plan,
+              },
+            },
             sponsor,
           )
         ).txHash,
@@ -1068,19 +1086,20 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
 
       const published = await readPublishedL1Claim(node, txHash, tokenContract.address, teeSigner)
       expect(published).toHaveLength(1)
-      expect(published[0]!.l1Recipient.toString().toLowerCase()).toBe(plan.escrow.toLowerCase())
+      expect(published[0]!.recipient.toString().toLowerCase()).toBe(plan.escrow.toLowerCase())
       expect(published[0]!.amount).toBe(PAYLINK_AMOUNT)
-      expect(published[0]!.processorTip).toBe(tips.processorTip)
+      expect(published[0]!.relayerTip).toBe(WITHDRAW_RELAYER_TIP)
       expect(published[0]!.signedByEnclave).toBe(true)
       expect(
         (
           await predictSwapEscrowAddress(publicClient as never, swapEscrowFactory, plan.escrowArgs)
         ).toLowerCase(),
       ).toBe(plan.escrow.toLowerCase())
+      const broadcaster = AztecAddress.fromStringUnsafe(sandbox.withdrawal.tuple!.l2Broadcaster!)
       const effect = await node.getTxEffect(txHash)
-      expect(
-        effect!.data.publicLogs.some((log) => log.contractAddress.equals(broadcaster.address)),
-      ).toBe(true)
+      expect(effect!.data.publicLogs.some((log) => log.contractAddress.equals(broadcaster))).toBe(
+        true,
+      )
       expect(await paylinkService.isPaylinkClaimed(params)).toBe(true)
     },
     TIMEOUT,

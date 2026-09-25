@@ -3,7 +3,7 @@ import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import type { IntraRollupMigrationDeps } from "../../src/services/IntraRollupMigrationService.js"
-import type { WithdrawalBroadcastOptions } from "../../src/services/withdrawalBroadcasts.js"
+import type { WithdrawalOptions } from "../../src/services/plainWithdrawal.js"
 
 vi.mock("@oxide/l1-contracts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@oxide/l1-contracts")>()),
@@ -19,39 +19,50 @@ vi.mock("../../src/services/sipaIntents.js", () => ({
 }))
 
 import { IntraRollupMigrationService } from "../../src/services/IntraRollupMigrationService.js"
-import { withdrawalBroadcasts } from "../../src/services/withdrawalBroadcasts.js"
+import { planPayout } from "../../src/services/plainWithdrawal.js"
 
 const oldToken = AztecAddress.fromBigIntUnsafe(10n)
 const source = {
   portal: `0x${"33".repeat(20)}`,
   token: `0x${"11".repeat(20)}`,
   l2Token: oldToken.toString(),
+  plainWithdrawalExecutor: `0x${"66".repeat(20)}`,
+  l2Broadcaster: AztecAddress.fromBigIntUnsafe(13n).toString(),
 }
 const live = {
   ...source,
   portal: `0x${"44".repeat(20)}`,
   l2Token: AztecAddress.fromBigIntUnsafe(11n).toString(),
+  plainWithdrawalExecutor: `0x${"77".repeat(20)}`,
+  l2Broadcaster: AztecAddress.fromBigIntUnsafe(14n).toString(),
 }
 const recipient = EthAddress.fromString(`0x${"55".repeat(20)}`)
-const contractService = {
-  getOxideClient: () => ({ initialize: async () => {}, getCurrentTuple: () => live }),
-}
 
 describe("migration withdrawal source", () => {
   it.each([false, true])(
     "keeps the historic deployment through the burn setup (sponsored=%s)",
     async (sponsored) => {
+      // The planner passes its deployment checks and reaches the source's broadcaster.
       const accepted = new Error("withdrawal source accepted")
-      const exit = vi.fn(async (options: { withdrawal?: WithdrawalBroadcastOptions }) => {
-        await withdrawalBroadcasts(
+      const getArtifactForInstance = vi.fn(async (_address: AztecAddress) => {
+        throw accepted
+      })
+      const contractService = {
+        getOxideClient: () => ({ initialize: async () => {}, getCurrentTuple: () => live }),
+        getArtifactForInstance,
+      }
+      const exit = vi.fn(async (options: { withdrawal: WithdrawalOptions }) =>
+        planPayout(
           {} as never,
           contractService as never,
           oldToken,
-          recipient,
+          { from: oldToken, recipient, amount: 20n },
           options.withdrawal,
-        )
-        throw accepted
-      })
+        ),
+      )
+      const readContract = vi.fn(async ({ functionName }: { functionName: string }) =>
+        functionName === "FPC_FUNDING_CUT" ? 5n : false,
+      )
       const broadcastSipa = vi.fn(async () => {})
       const deps = {
         node: {
@@ -73,7 +84,7 @@ describe("migration withdrawal source", () => {
           ) => exit(options),
         },
         from: source,
-        to: { portal: live.portal, sipaFactory: recipient.toString(), pool: recipient.toString() },
+        to: { portal: live.portal, sipaFactory: recipient.toString() },
         selfResolver: {
           resolveAddress: async () => ({
             sipaAddress: recipient.toString(),
@@ -81,7 +92,7 @@ describe("migration withdrawal source", () => {
             resolution: { nonce: 0, messageSecret: Fr.ONE },
           }),
         },
-        publicClient: {},
+        publicClient: { readContract },
       } as unknown as IntraRollupMigrationDeps
       const migration = new IntraRollupMigrationService(deps)
       await expect(
@@ -95,7 +106,17 @@ describe("migration withdrawal source", () => {
       ).rejects.toBe(accepted)
       expect(broadcastSipa).toHaveBeenCalledOnce()
       expect(exit).toHaveBeenCalledOnce()
-      expect(exit.mock.calls[0][0].withdrawal?.tuple).toBe(source)
+      const { withdrawal } = exit.mock.calls[0]![0]
+      expect(withdrawal.tuple).toBe(source)
+      // The relayer-tip check reads the source portal, not the destination.
+      expect(withdrawal.portal).toEqual({ fpcFundingCut: 5n, frozen: false })
+      expect(readContract.mock.calls.map(([call]) => (call as any).address)).toEqual([
+        source.portal,
+        source.portal,
+      ])
+      expect(getArtifactForInstance.mock.calls[0]![0]).toEqual(
+        AztecAddress.fromStringUnsafe(source.l2Broadcaster),
+      )
     },
   )
 })

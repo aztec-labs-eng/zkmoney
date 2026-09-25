@@ -59,8 +59,12 @@ describe("probePhoneReach", () => {
   })
 
   it("applies the desktop floors", () => {
-    expect(probePhoneReach({ posture: "laptop", userAgent: safari("17.6") })).toBe("below-floor")
-    expect(probePhoneReach({ posture: "laptop", userAgent: safari("18.0") })).toBe("unknown")
+    for (const version of ["17.6", "18.0", "18.6", "25.9"]) {
+      expect(probePhoneReach({ posture: "laptop", userAgent: safari(version) })).toBe("below-floor")
+    }
+    for (const version of ["26", "26.0", "26.4"]) {
+      expect(probePhoneReach({ posture: "laptop", userAgent: safari(version) })).toBe("unknown")
+    }
     expect(probePhoneReach({ posture: "laptop", userAgent: firefoxMac("138.0") })).toBe(
       "below-floor",
     )
@@ -68,7 +72,7 @@ describe("probePhoneReach", () => {
   })
 
   it("keeps the floors above whatever the browser says about hybrid", () => {
-    for (const userAgent of [safari("17.6"), firefoxMac("138.0")]) {
+    for (const userAgent of [safari("18.6"), firefoxMac("138.0")]) {
       for (const capabilities of [
         { hybridTransport: false },
         { hybridTransport: true },

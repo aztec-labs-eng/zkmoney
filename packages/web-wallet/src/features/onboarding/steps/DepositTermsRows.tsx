@@ -39,9 +39,9 @@ export function formatDepositSeen(amount: bigint, decimals: number): string {
 
 /**
  * What a registration may be funded with, from the same picker the deposit screen offers: the
- * token the pool settles in, plus the stablecoins it swaps into that token. Network-dependent —
- * only mainnet's pool has the swap — and a safety line rather than a price, since anything else
- * sent to the address strands there.
+ * token the portal settles in, plus the stablecoins the sweep swaps into that token.
+ * Network-dependent — only mainnet has the swap — and a safety line rather than a price, since
+ * anything else sent to the address strands there.
  */
 export function fundingAssetsLabel(network: Network): string {
   const assets = depositTokensFor(network).map((token) => token.symbol)

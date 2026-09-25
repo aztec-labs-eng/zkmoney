@@ -61,7 +61,7 @@ export interface ContractServiceOptions {
   /**
    * Generation seam for hardcoded artifacts: return the canonical generation's
    * compiled artifact JSON for a contract, or null to use this branch's
-   * compilation (the dual-stack mobile app supplies its vendored v4 set).
+   * compilation.
    */
   resolveGenerationArtifact?: (contract: ContractName) => unknown | null
   resolveClassArtifact?: (classId: string) => Promise<ContractArtifact>
@@ -134,6 +134,8 @@ export interface OxideEnvTuple {
    * `timestamp` and leaves this alone, so an L1 scan for the deployment starts here.
    */
   deployedAt: string
+  /** The number of the L1 block the deployment's own transactions start at, as a decimal string. */
+  deployedAtBlock?: string
   /** L1 TEE portal address (20-byte hex). */
   portal: string
   /** L1 chain id as a decimal string. */
@@ -157,10 +159,9 @@ export interface OxideEnvTuple {
   paymaster?: string
   entryPoint?: string
   ensDomain?: string
-  /** SIPA stealth-deposit surface; `pool`, `subsidyManager`, `l2SipaBroadcaster` roll per deployment. */
+  /** SIPA stealth-deposit surface; the implementations, `depositSubsidy` and `l2Broadcaster` roll per deployment. */
   sipaFactory?: string
   sipaRecoveryProtocol?: "legacy-eoa" | "account"
-  withdrawalProtocol?: "legacy" | "l1-operation"
   /** The latest CCIP resolution module (`NameRegistry.resolver`) — the `resolve` target. */
   sipaResolver?: string
   /** The blessed RegistrationController — the payment-policy contract holding the registration
@@ -173,11 +174,10 @@ export interface OxideEnvTuple {
   namePortal?: string
   resolverProofVerifier?: string
   resolverGatewayUrl?: string
-  pool?: string
   /**
    * The generation's blessed SIPA implementations, one per intent family. Deployment-coupled
    * (`current` only), and the word every SIPA address commits to: each bakes in this generation's
-   * pool and its own `depositFee()`, which is why a registration sweep prices higher than a plain
+   * portal and its own `depositFee()`, which is why a registration sweep prices higher than a plain
    * deposit's. `SIPAFactory` keeps only one forward pointer per rollup version, and every
    * generation deployed against that version overwrites it, so a retired generation's SIPAs are
    * derivable from these alone. Absent on generations that predate version-scoped implementations —
@@ -185,9 +185,15 @@ export interface OxideEnvTuple {
    */
   depositSIPAImplementation?: string
   registrationSIPAImplementation?: string
-  subsidyManager?: string
-  withdrawalSubsidyManager?: string
-  l2SipaBroadcaster?: string
+  depositSubsidy?: string
+  /** Pays a relayer that finalizes a withdrawal or refund through the plain withdrawal executor. */
+  withdrawalSubsidy?: string
+  proverSubsidy?: string
+  /** L1 executor every wallet withdrawal settles into; it pays the relayer tip and forwards the rest to the
+   *  recipient named in the user payload. */
+  plainWithdrawalExecutor?: string
+  /** L2 Broadcaster the wallet broadcasts L1 operations through. */
+  l2Broadcaster?: string
   frozenNotesRefundVerifier?: string
   frozenDepositRefundVerifier?: string
   unprocessedDepositRefundVerifier?: string
@@ -202,6 +208,7 @@ export interface OxideEnvTuple {
   /** The ClaimFPC counterfactual oxide's FPCFunder deposits to, and the deploy salt it was derived
    *  with. Oxide derives both from the seeded ClaimFPC inputs at its L1 deploy; our deploy rederives
    *  the address from the salt and refuses to land anywhere else. */
+  fpcFunder?: string
   fpcBeneficiary?: string
   fpcBeneficiarySalt?: string
 }
@@ -237,13 +244,13 @@ export { AUTH_TYPE } from "../constants/index.js"
 /**
  * Which WebAuthn PRF output slot a credential's MSK is derived from.
  *
- * iOS native passkey providers contextualize the PRF salt differently:
+ * Passkey providers contextualize the PRF salt differently:
  * iCloud Keychain (and Apple's security-key path) produce the
  * browser-reproducible value in `eval.first`; Google Password Manager
  * produces it in `eval.second`. The slot is decided once at credential
  * creation (from the attestation AAGUID) and persisted, because an
- * assertion carries no AAGUID. Shared here so the SDK auth contract and
- * the mobile PRF layer agree on the same union.
+ * assertion carries no AAGUID. Shared here so every consumer agrees on
+ * the same union.
  */
 export type PrfSlot = "first" | "second"
 
@@ -475,16 +482,11 @@ export type { LocalConfig } from "../constants/index.js"
 // ── Benchmark DTOs ───────────────────────────────────────────────────
 // Time-performance benchmark schema (docs/plans/2026-06-03-001). Pure data.
 export type {
-  ThermalState,
   BenchmarkFlow,
   BenchmarkSampleStatus,
   PhaseDurations,
   SimFunctionTiming,
   BenchmarkSample,
-  BenchmarkProvenance,
-  PhaseStat,
-  FlowSummary,
-  BenchmarkReport,
 } from "./benchmark.js"
 
 // ── Bridge lifecycle phases ──────────────────────────────────────────

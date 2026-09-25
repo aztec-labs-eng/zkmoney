@@ -3,9 +3,9 @@
  * batch signs, mined after it, failed or dropped when the batch does not go out, and armed on the
  * chain watcher. An ordinary claim keeps none.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { PendingRegistrationStore, WithdrawalStorage } from "@obsidion/front-core"
-import { GOLDEN_TICKET_PROVER_TIP, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { GOLDEN_TICKET_PROVER_TIP, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { provingProgress, ProvingStage } from "@obsidion/proving-progress"
 import { TxStatus } from "@aztec/stdlib/tx"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
@@ -17,6 +17,7 @@ const CUT = dai(0.1)
 const HASH = `0x${"11".repeat(32)}`
 const h = vi.hoisted(() => ({
   fundingCut: vi.fn(async () => 100_000_000_000_000_000n),
+  portalState: vi.fn(async () => ({ fpcFundingCut: 100_000_000_000_000_000n, frozen: false })),
   claimSdk: vi.fn(async (..._args: unknown[]) => "0x" + "11".repeat(32)),
   getTxReceipt: vi.fn(async () => ({ status: "success", blockNumber: 42 })),
   watch: vi.fn(async (_record: unknown) => {}),
@@ -25,6 +26,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@obsidion/sdk", async (original) => ({
   ...(await original<typeof import("@obsidion/sdk")>()),
   readFpcFundingCut: h.fundingCut,
+  readPortalWithdrawalState: h.portalState,
   PaylinkService: class {
     claimSponsoredPaylink = h.claimSdk
   },
@@ -75,10 +77,15 @@ vi.mock("../src/features/withdraw/withdrawGateway", async (original) => ({
   publishedBurn: async () => undefined,
   ensureWithdrawalTracker: async () => ({ watch: h.watch }),
 }))
+/** Read once at module load, so it is set before anything imports the analytics module. */
+const API = "http://api.test"
+vi.stubEnv("VITE_ZKMONEY_API_URL", API)
+
 const { claimSponsoredLink, RegistrationFundingError } = await import(
   "../src/features/paylink/sponsoredPaylink"
 )
 const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
+const { getOperationStore } = await import("../src/features/operations/operations")
 
 const account = `0x${"aa".repeat(20)}`
 const l2Address = `0x${"bb".repeat(32)}` as const
@@ -168,21 +175,28 @@ describe("a registration-funding claim's burn record", () => {
       intent: "registration",
       amount: "0.61",
       rawAmount: BURN.toString(),
-      processorTip: WITHDRAW_PROCESSOR_TIP.toString(),
+      relayerTip: WITHDRAW_RELAYER_TIP.toString(),
       proverTip: GOLDEN_TICKET_PROVER_TIP.toString(),
       fpcFundingCut: CUT.toString(),
       tokenSymbol: "DAI",
     })
     expect(seeded[0]?.l2TxHash).toBeUndefined()
-    // The batch takes the burn alone, priced exactly as the record was written.
+    // The batch takes the burn alone, priced exactly as the record was written, and settles it on
+    // the live portal; the sdk adds its release broadcast.
     const withdraw = sdkOptions().voucher?.withdraw
     expect(Object.keys(withdraw ?? {}).sort()).toEqual([
       "amount",
       "l1Recipient",
-      "processorTip",
       "proverTip",
+      "withdrawal",
     ])
     expect(withdraw?.amount).toBe(BURN)
+    expect(withdraw?.proverTip).toBe(GOLDEN_TICKET_PROVER_TIP)
+    expect(withdraw?.withdrawal).toEqual({
+      tuple: { portal: h.portal.address },
+      portal: { fpcFundingCut: CUT, frozen: false },
+    })
+    expect(h.portalState).toHaveBeenCalledWith(expect.anything(), h.portal.address)
     expect(String(withdraw?.l1Recipient).toLowerCase()).toBe(sipaAddress)
 
     const [mined] = withdrawals()
@@ -239,10 +253,114 @@ describe("a registration-funding claim's burn record", () => {
       throw new Error("Receipt timed out")
     })
     h.getTxReceipt.mockRejectedValue(new Error("node away"))
-    expect(await fund()).toBe(HASH)
+    await expect(fund()).rejects.toMatchObject({ name: "TxInFlightError", txHash: HASH })
     expect(withdrawals()[0]).toMatchObject({ phase: "submitting", l2TxHash: HASH })
     expect(withdrawals()[0]?.error).toBeUndefined()
     expect(h.watch).toHaveBeenCalled()
+    // Both stamps saved, so the claim's operation is left to the chain.
+    expect(getOperationStore().get(sdkOptions().operationId)).toMatchObject({
+      state: "sent",
+      txHash: HASH,
+    })
+  })
+
+  it("keeps the claim tab-bound when the burn's hash stamp did not persist", async () => {
+    const setItem = Storage.prototype.setItem
+    const failing = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      if (key.includes("@obsidion/withdrawals/records") && value.includes(HASH)) {
+        throw new Error("quota")
+      }
+      return setItem.call(this, key, value)
+    })
+    h.claimSdk.mockImplementation(async (_params, _sponsor, options) => {
+      const { operationId } = options as { operationId: string }
+      provingProgress.emitStageStart(ProvingStage.Mining, operationId, HASH)
+      await new Promise((r) => setTimeout(r, 0))
+      expect(getOperationStore().get(operationId)?.state).toBe("local")
+      return HASH
+    })
+    try {
+      expect(await fund()).toBe(HASH)
+    } finally {
+      failing.mockRestore()
+    }
+  })
+
+  /**
+   * The batch that spends the link is signed with the passkey the signup just made, so it counts
+   * as signup rather than as an ordinary approval. The signature happens inside the SDK claim,
+   * which is where this drives it from.
+   */
+  describe("the flow its signature is reported under", () => {
+    let fetchSpy: MockInstance<typeof fetch>
+    let signInsideClaim: () => Promise<void>
+
+    beforeEach(async () => {
+      fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
+      const { passkeyTelemetry } = await import("../src/lib/passkeyTelemetry")
+      const { bindAnalyticsConsent } = await import("../src/lib/analytics")
+      const { makeWebauthnSignFn } = await import("../src/platform/auth/webauthnSigning")
+      const { FakePasskeyCeremony } = await import("./support/fakePasskeyCeremony")
+      // Consent is on, so anything that lands on the consent-gated path is visible rather than dropped.
+      bindAnalyticsConsent(() => true)
+      const inner = new FakePasskeyCeremony({ onRequest: passkeyTelemetry.requestHook })
+      const created = await inner.create({
+        rpId: "localhost",
+        rpName: "test",
+        userName: "@alice",
+        prfFirstSalt: new Uint8Array(32),
+      })
+      const sign = makeWebauthnSignFn(
+        passkeyTelemetry.wrap(inner),
+        "localhost",
+        created.credentialId,
+        created.pubkey,
+      )
+      signInsideClaim = async () => void (await sign(Buffer.alloc(32, 7)))
+    })
+
+    afterEach(() => {
+      fetchSpy.mockRestore()
+    })
+
+    /** Every passkey result posted so far, as [platform, flow]. */
+    const reported = () =>
+      fetchSpy.mock.calls
+        .map(([, init]) => JSON.parse(String(init?.body)))
+        .filter((body) => body.event === "passkey_ceremony")
+        .map((body) => [body.platform, body.props.flow])
+
+    it("is signup for a registration-funding claim, and the default for an ordinary one", async () => {
+      h.claimSdk.mockImplementation(async () => {
+        await signInsideClaim()
+        return HASH
+      })
+      await fund()
+      await claimSponsoredLink(deps, "fixture")
+
+      expect(reported()).toEqual([
+        ["web-signup", "onboarding"],
+        ["web", "other"],
+      ])
+    })
+
+    it("is let go when the claim throws, so a later signature is not still signup", async () => {
+      h.claimSdk.mockImplementationOnce(async () => {
+        await signInsideClaim()
+        throw new Error("Node rejected the batch")
+      })
+      await expect(fund()).rejects.toThrow("Node rejected the batch")
+      await signInsideClaim()
+
+      expect(reported()).toEqual([
+        ["web-signup", "onboarding"],
+        ["web", "other"],
+      ])
+    })
   })
 
   it("fails the record when the node reports the broadcast dropped", async () => {

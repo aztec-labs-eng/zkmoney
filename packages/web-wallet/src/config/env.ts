@@ -75,9 +75,7 @@ export type WebWalletConfig = {
   /** Real WASM proving in the browser (overrides the per-network default). */
   proverEnabled: boolean
   /**
-   * XMTP network. Matches mobile's mapping — `XmtpClientManager.getInstance` defaults every build
-   * to `"dev"` — so web and mobile land on the same messaging network for the same account.
-   * `VITE_XMTP_ENV` overrides.
+   * XMTP network. Every build defaults to `"dev"`; `VITE_XMTP_ENV` overrides.
    */
   xmtpEnv: "local" | "dev" | "production"
   /**

@@ -7,7 +7,6 @@ import { fileURLToPath } from "node:url"
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const packageRoot = resolve(repoRoot, "packages")
-const mobileRoot = resolve(packageRoot, "mobile")
 
 const globalFiles = new Set([
   "package.json",
@@ -17,7 +16,7 @@ const globalFiles = new Set([
 ])
 const globalPrefixes = ["patches/", "test/fixtures/"]
 // The planner, its executor and the graph guard decide what every selected task runs, so a change
-// to one of them is exercised across the whole non-mobile graph.
+// to one of them is exercised across the whole package graph.
 const plannerFiles = new Set([
   "scripts/check-package-graph.mjs",
   "scripts/ci-plan.mjs",
@@ -55,22 +54,7 @@ const isDocumentation = (path) =>
     path.endsWith(".mdx") ||
     documentationPrefixes.some((prefix) => path.startsWith(prefix)))
 
-// Mobile pins its own lockfile, so the root pnpm-lock.yaml selects neither mobile target.
 const externalTargets = [
-  {
-    name: "mobile-native",
-    prefixes: [
-      "packages/mobile/aztec/bb-rn.js/",
-      "packages/mobile/bb-rn-tester/",
-      "packages/mobile/aztec/foundation/",
-    ],
-    paths: ["packages/contracts/contracts/alpha/alpha_account/Nargo.toml"],
-  },
-  {
-    name: "mobile",
-    prefix: "packages/mobile/",
-    paths: ["scripts/check-theme-drift.sh"],
-  },
   {
     name: "iac",
     prefix: "iac/",
@@ -106,8 +90,6 @@ const externalPackageInputs = [
   },
   { path: "scripts/dev-env", prefix: "scripts/dev-env/", package: "@obsidion/ci-sandbox-e2e" },
   { path: "scripts/build-oxide-resolver-circuit.sh", package: "@obsidion/ci-sandbox-e2e" },
-  { path: "scripts/snapshot-v4.sh", package: "@obsidion/ci-sandbox-e2e" },
-  { path: "scripts/v4-sandbox-e2e.patch", package: "@obsidion/ci-sandbox-e2e" },
 ]
 
 // Graph-only owners: an environment-backed suite runs when its owner is affected.
@@ -118,7 +100,6 @@ const capabilityOwners = {
   sandboxFpc: "@obsidion/ci-sandbox-fpc",
   sandboxE2e: "@obsidion/ci-sandbox-e2e",
   sandboxFrontCore: "@obsidion/ci-sandbox-front-core",
-  mobileUnit: "@obsidion/ci-mobile-unit",
 }
 
 // Heavyweight prerequisites a job installs when these reach the build closure.
@@ -178,14 +159,9 @@ export function workspaceProjects() {
   return workspaceCache
 }
 
-export function nonMobileProjects(projects = workspaceProjects()) {
+export function packageProjects(projects = workspaceProjects()) {
   return projects
-    .filter(
-      ({ root }) =>
-        (root === packageRoot || root.startsWith(`${packageRoot}${sep}`)) &&
-        root !== mobileRoot &&
-        !root.startsWith(`${mobileRoot}${sep}`),
-    )
+    .filter(({ root }) => root === packageRoot || root.startsWith(`${packageRoot}${sep}`))
     .sort((a, b) => a.path.localeCompare(b.path))
 }
 
@@ -305,8 +281,6 @@ const outputNames = {
   sandboxFpc: "sandbox_fpc",
   sandboxE2e: "sandbox_e2e",
   sandboxFrontCore: "sandbox_front_core",
-  mobileUnit: "mobile_unit",
-  mobileNative: "mobile_native",
   iac: "iac",
   desktop: "desktop",
 }
@@ -344,7 +318,7 @@ function externalInputOwner(path) {
   return externalPackageInputs.find((input) => matchesInput(input, path))?.package
 }
 
-export function classifyFiles(files, projects = nonMobileProjects()) {
+export function classifyFiles(files, projects = packageProjects()) {
   const owners = [...projects].sort((a, b) => b.root.length - a.root.length)
   const directPackages = new Set()
   const selectedExternalTargets = new Set()
@@ -419,7 +393,7 @@ function pnpmProjects(filters) {
   if (filters.length === 0) return []
   const args = filters.flatMap((filter) => ["--filter", filter])
   const listed = parseJsonList(run("pnpm", [...args, "--depth", "-1", "list", "--json"]))
-  const known = new Map(nonMobileProjects().map((project) => [project.name, project]))
+  const known = new Map(packageProjects().map((project) => [project.name, project]))
   return listed
     .map(({ name }) => known.get(name))
     .filter(Boolean)
@@ -455,8 +429,6 @@ export function capabilitiesFor(
     sandboxFpc: selected(capabilityOwners.sandboxFpc),
     sandboxE2e: selected(capabilityOwners.sandboxE2e),
     sandboxFrontCore: selected(capabilityOwners.sandboxFrontCore),
-    mobileUnit: external.has("mobile") || selected(capabilityOwners.mobileUnit),
-    mobileNative: failOpenAll || external.has("mobile-native"),
     iac: failOpenAll || external.has("iac"),
     desktop: failOpenAll || external.has("desktop"),
   }
@@ -468,7 +440,7 @@ export function capabilitiesFor(
 
 export function createPlan(
   { base, workingTree, files, all = false } = {},
-  { projects = nonMobileProjects(), selectProjects = pnpmProjects } = {},
+  { projects = packageProjects(), selectProjects = pnpmProjects } = {},
 ) {
   assertNamedPackagesExist(projects)
   const filesChanged = changedFiles({ base, workingTree, files })
@@ -489,7 +461,7 @@ export function createPlan(
     : selectProjects(taskOwners.map(({ name }) => `${name}...`))
 
   const partialPlan = {
-    version: 4,
+    version: 5,
     source: {
       base: base ?? null,
       workingTree: workingTree ?? (!base && (files?.length ?? 0) === 0),
@@ -530,7 +502,7 @@ Options:
   --base <ref>       Plan committed changes since the merge-base with ref.
   --working-tree     Also include staged, unstaged and untracked files.
   --file <path>      Add an explicit changed file (repeatable; useful for tests).
-  --all              Fail open to the complete non-mobile graph.
+  --all              Fail open to the complete package graph.
   --json             Emit the complete machine-readable plan.
   --help             Show this help.
 

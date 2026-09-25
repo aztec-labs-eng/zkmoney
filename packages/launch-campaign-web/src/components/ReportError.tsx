@@ -15,14 +15,19 @@ export function ReportErrorLink({
   const [sent, setSent] = useState(false)
   if (sent) return <p className="lcw-report-sent">✓ Report sent</p>
   return (
-    <button
-      className="lcw-textlink"
-      onClick={() => {
-        sendCampaignErrorReport({ context, title, error })
-        setSent(true)
-      }}
-    >
-      Report this issue
-    </button>
+    <>
+      <button
+        className="lcw-textlink"
+        onClick={() => {
+          sendCampaignErrorReport({ context, title, error })
+          setSent(true)
+        }}
+      >
+        Report this issue
+      </button>
+      <span className="lcw-helper">
+        The report includes your device type, OS, browser and passkey provider.
+      </span>
+    </>
   )
 }

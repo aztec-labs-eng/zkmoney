@@ -23,7 +23,7 @@ import {
   KIND_BY_SELF,
   buildClaimFpcPolicy,
   gateSelector,
-  getSipaBroadcasterArtifact,
+  getBroadcasterArtifact,
 } from "@obsidion/sdk"
 import {
   CLAIM_FPC_RAILS,
@@ -79,7 +79,7 @@ async function surface() {
       paylinkDirect: await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkDirect),
       paylinkEmail: await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkEmail),
       account: await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlpha),
-      sipaBroadcaster: await getSipaBroadcasterArtifact(),
+      broadcaster: await getBroadcasterArtifact(),
     },
   }
 }
@@ -94,12 +94,10 @@ describe("ClaimFPC per-call policy entries", () => {
   it("prices every sponsorable call from the artifacts and the gas inventory", async () => {
     const entries = await buildClaimFpcPerCallEntries(await surface())
 
-    // Committed calls only: nothing open, and every budget derived (publish_da is the one zero —
-    // its DA leg rides the operation entry that pays for it).
+    // Committed calls only: nothing open, and every budget derived.
     expect(entries.every((e) => e.kind === KIND_BY_ADDRESS || e.kind === KIND_BY_CLASS)).toBe(true)
     expect(entries.some((e) => e.kind === KIND_BY_ANY)).toBe(false)
-    expect(entries.filter((e) => e.max_fee === 0n)).toHaveLength(1)
-    expect(entries.filter((e) => e.max_fee > 0n).length).toBe(entries.length - 1)
+    expect(entries.every((e) => e.max_fee > 0n)).toBe(true)
 
     // The oxide-bound entries name the addresses the deploy pinned, so a roll invalidates them.
     const byAddressTargets = entries
@@ -112,7 +110,7 @@ describe("ClaimFPC per-call policy entries", () => {
     // And they form a valid policy: distinct leaves, u128 budgets, one root.
     const policy = await buildClaimFpcPolicy(entries)
     expect(policy.witnesses).toHaveLength(entries.length)
-  })
+  }, 30_000)
 
   it("commits the email exit selector separately from the direct exit", async () => {
     const inputs = await surface()

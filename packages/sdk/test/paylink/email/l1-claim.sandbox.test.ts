@@ -1,8 +1,8 @@
 /**
  * PaylinkEmail.claim_to_l1: email-locked claim straight to an Ethereum address.
  *
- * The zkJWT proof's `caller` public input is the L1 recipient, so the login nonce commits to the
- * destination. Proofs here are generated with `persist: false` so this suite never clobbers the
+ * The zkJWT proof's `caller` public input is `paylinkL1Caller(payout)` — the executor and the user
+ * payload naming the L1 recipient — so the login nonce commits to the destination. Proofs here are generated with `persist: false` so this suite never clobbers the
  * shared `test/fixtures/zkjwt/fixture.json` the other email suites are bound to.
  *
  * Prerequisites: aztec start --local-network + Anvil on L1_RPC_URL.LOCAL
@@ -20,6 +20,7 @@ import { TxHash } from "@aztec/stdlib/tx"
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 
 import {
   DEFAULT_ACCOUNT_INDEX,
@@ -48,7 +49,13 @@ import {
   ZERO_TIPS,
   type L1ClaimTips,
 } from "../../utils/paylinkL1Claim"
-import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
+import {
+  ContractService,
+  DEFAULT_CONTRACTS,
+  TokenService,
+  paylinkL1Caller,
+  plainUserPayload,
+} from "../../../src"
 import { PaylinkService, type PaylinkParams } from "../../../src/services/PaylinkService"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
 import { OidcKeyRegistryServer } from "../../../src/services/OidcKeyRegistryServer.js"
@@ -59,7 +66,8 @@ const __dirname = resolve(import.meta.url.replace("file://", ""), "..")
 
 const L1_RECIPIENT = EthAddress.fromString("0x2222222222222222222222222222222222222222")
 const EMAIL = "johnny@obsidion.xyz"
-const AMOUNT = 1_000_000n
+// Above WITHDRAW_RELAYER_TIP, which the executor pays out of the burn.
+const AMOUNT = 10n ** 18n
 // Older than PaylinkEmail's iat freshness window (14 days).
 const STALE_IAT_SECONDS = Math.floor(Date.now() / 1000) - 20 * 24 * 60 * 60
 
@@ -78,6 +86,7 @@ describe("PaylinkEmail: claim_to_l1", () => {
   let receiverWallet: ObsidionWalletTest
   let receiverTokenService: TokenService
   let receiverPaylinkService: PaylinkService
+  let caller: Fr
   let fixture: ZkJwtFixture
   let staleFixture: ZkJwtFixture
   let resolveSpendMetadata: SpendMetadataResolver
@@ -98,10 +107,17 @@ describe("PaylinkEmail: claim_to_l1", () => {
     deployerAccount = sandbox.accounts[DEFAULT_ACCOUNT_INDEX]!
     senderAccount = sandbox.accounts[RECEIVER_ACCOUNT_INDEX]!
 
-    // One-off proofs bound to the L1 recipient. Never persisted: the shared fixture stays bound
+    // One-off proofs bound to the L1 payout. Never persisted: the shared fixture stays bound
     // to the L2 account the other email suites claim from.
-    fixture = await generateZkJwtFixtureForCaller(L1_RECIPIENT.toString(), { persist: false })
-    staleFixture = await generateZkJwtFixtureForCaller(L1_RECIPIENT.toString(), {
+    const executor = sandbox.withdrawal.tuple?.plainWithdrawalExecutor
+    if (!executor)
+      throw new Error("The sandbox withdrawal deployment has no plain withdrawal executor")
+    caller = await paylinkL1Caller({
+      executor: EthAddress.fromString(executor),
+      userPayload: plainUserPayload(L1_RECIPIENT),
+    })
+    fixture = await generateZkJwtFixtureForCaller(caller.toString(), { persist: false })
+    staleFixture = await generateZkJwtFixtureForCaller(caller.toString(), {
       iatSeconds: STALE_IAT_SECONDS,
       persist: false,
     })
@@ -242,9 +258,7 @@ describe("PaylinkEmail: claim_to_l1", () => {
   }
 
   it("burns the escrow to the L1 address bound in the proof", async () => {
-    expect(Fr.fromHexString(fixture.public_inputs[0]!).toBigInt()).toBe(
-      L1_RECIPIENT.toField().toBigInt(),
-    )
+    expect(Fr.fromHexString(fixture.public_inputs[0]!).toBigInt()).toBe(caller.toBigInt())
     const params = await createEmailPaylink()
     expect(await isClaimed(params)).toBe(false)
 
@@ -254,8 +268,9 @@ describe("PaylinkEmail: claim_to_l1", () => {
     const published = await readPublishedL1Claim(node, txHash, token, sandbox.teeSigner)
     expect(published).toHaveLength(1)
     const w = published[0]!
-    expect(w.l1Recipient.toString().toLowerCase()).toBe(L1_RECIPIENT.toString().toLowerCase())
+    expect(w.recipient.toString().toLowerCase()).toBe(L1_RECIPIENT.toString().toLowerCase())
     expect(w.amount).toBe(AMOUNT)
+    expect(w.relayerTip).toBe(WITHDRAW_RELAYER_TIP)
     expect(w.signedByEnclave).toBe(true)
 
     expect(
@@ -286,13 +301,16 @@ describe("PaylinkEmail: claim_to_l1", () => {
     expect(await isClaimed(params)).toBe(false)
   }, 300_000)
 
-  // The SDK refuses a recipient the proof is not bound to before anything is built; the contract's
-  // own zero-recipient assert is exercised by the direct suite.
+  // The SDK refuses a payout the proof is not bound to before anything is built.
   it("rejects a recipient other than the proof's without consuming the note", async () => {
     const params = await createEmailPaylink()
-    await expect(claimToL1(params, fixture, EthAddress.ZERO)).rejects.toThrow(
-      /not the L1 recipient/,
-    )
+    await expect(
+      claimToL1(
+        params,
+        fixture,
+        EthAddress.fromString("0x3333333333333333333333333333333333333333"),
+      ),
+    ).rejects.toThrow(/not bound to the withdrawal payout/)
     expect(await isClaimed(params)).toBe(false)
   }, 300_000)
 

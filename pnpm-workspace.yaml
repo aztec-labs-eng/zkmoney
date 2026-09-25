@@ -33,7 +33,6 @@ packages:
   # packages/web-wallet-desktop is deliberately NOT a member: it's the Electron launcher
   # around web-wallet's built dist, with its own npm lockfile, so the Electron toolchain
   # stays out of the pnpm graph (and out of every root `pnpm i`).
-  # Mobile packages are managed by nested monorepo at packages/mobile/
   # Vendored oxide TS packages. The nested aztec_packages workspace inside vendor/oxide is intentionally NOT added
   # to avoid duplicate @aztec/* installs. Seven packages are included:
   #   - oxide-lib: protocol library (codec, encryption, framing,
@@ -46,12 +45,13 @@ packages:
   #   - refund-proof: frozen/unprocessed refund circuits oxide-client
   #     re-exports; we stub the Noir artifact JSON since the frozen-archive
   #     refund path isn't exercised here.
-  #   - noir-contracts.js: exports the SIPABroadcaster L2 contract binding.
-  #     Imported by the sandbox deploy script (deploySandboxOxide.ts) and by
-  #     oxide-client's sipa.ts. Its dest is produced by the package's own
-  #     `yarn build` (codegen from the compiled Noir artifacts), not by
-  #     build-oxide-tee.mjs, which excludes oxide-client's sipa.ts + barrel
-  #     index.ts so the TEE build itself needs no noir-contracts.js dest.
+  #   - noir-contracts.js: exports the Broadcaster and OxideToken L2 contract
+  #     bindings. Imported by the sandbox deploy script (deploySandboxOxide.ts)
+  #     and by oxide-client's broadcaster.ts / sipa_events.ts. Its dest is
+  #     produced by the package's own `yarn build` (codegen from the compiled
+  #     Noir artifacts), not by build-oxide-tee.mjs, which excludes those
+  #     oxide-client modules + the barrel index.ts so the TEE build itself needs
+  #     no noir-contracts.js dest.
   #   - oxide-client: canonical claim/transfer/withdraw orchestration
   #     (`submit()`); L2Claimer + the SDK's token-operation path call into it directly.
   #   - resolver-lib: TS mirror of resolver_circuit / content_hash.nr
@@ -61,7 +61,7 @@ packages:
   # imported by any workspace consumer (attestation moved into oxide-lib), so
   # they're omitted from this list.
   # build-oxide-tee.mjs handles the build order + the refund-circuit stubs +
-  # the oxide-client sipa.ts/barrel exclusion so its TEE build doesn't pull in
+  # the oxide-client bindings-module/barrel exclusion so its TEE build doesn't pull in
   # the separately-built noir-contracts.js dest.
   # The nitro-validator pre-built `out/` and the parent l1-contracts forge
   # build must run once before `gen_abis.mjs` emits `l1-contracts/src/abis/`;

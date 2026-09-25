@@ -8,7 +8,11 @@
 import { RelatedOriginPasskeyError } from "../policy/passkeyErrors.js"
 import { isRpDomainSuffix } from "../policy/relyingParty.js"
 import { authDataFromAttestation, p256FromAuthData, p256FromSpki } from "./attestation.js"
-import { parseAaguid, parseAuthenticatorDataFlags } from "./authenticatorData.js"
+import {
+  parseAaguid,
+  parseAttestedAaguid,
+  parseAuthenticatorDataFlags,
+} from "./authenticatorData.js"
 import { base64UrlToBytes } from "./bytes.js"
 
 /**
@@ -95,6 +99,43 @@ export interface PasskeyCeremony {
 }
 
 /**
+ * Coarse facts about an answered credential, read before it is decoded, so a credential that then
+ * fails to decode is still described. Never an id, a key, a signature or PRF output.
+ */
+export type PasskeyAnswerEvidence = {
+  authenticatorAttachment?: PasskeyAttachment
+  backupEligible?: boolean
+  /** Creation only: the AAGUID as attested, all zeros included; absent without attested data. */
+  aaguid?: string
+  /** Creation only. */
+  transports?: readonly string[]
+}
+
+/**
+ * One native WebAuthn request of a `create` or `assert` call, carrying the request object that call
+ * was given. `issued` precedes every native request, a re-issue after "already pending" included;
+ * `answered` follows the one that returned a credential.
+ */
+export type PasskeyRequestSignal =
+  | { phase: "issued"; kind: "create"; request: PasskeyCreateRequest }
+  | { phase: "issued"; kind: "assert"; request: PasskeyAssertRequest }
+  | {
+      phase: "answered"
+      kind: "create"
+      request: PasskeyCreateRequest
+      evidence: PasskeyAnswerEvidence
+    }
+  | {
+      phase: "answered"
+      kind: "assert"
+      request: PasskeyAssertRequest
+      evidence: PasskeyAnswerEvidence
+    }
+
+/** Watches native requests. Whatever it throws or returns is ignored. */
+export type PasskeyRequestHook = (signal: PasskeyRequestSignal) => void
+
+/**
  * A browser tab holds exactly one WebAuthn request. Chromium (Chrome, Brave, Edge) rejects a second
  * `create()`/`get()` with "A request is already pending." while an earlier one is still held, and a
  * held request can outlive the promise that started it — the Linux Google-Password-Manager PIN
@@ -134,6 +175,47 @@ const PENDING_REQUEST_RE = /request is already pending/i
 const WEDGED_TAB_MESSAGE =
   "Your browser is still holding an earlier passkey request. Close any open passkey dialog, " +
   "reload this page, and try again."
+
+const EVICTED_MESSAGE = "evicted a wedged passkey request"
+const NO_CREATED_CREDENTIAL_MESSAGE = "Passkey creation returned no credential"
+const NO_ASSERTED_CREDENTIAL_MESSAGE = "Passkey assertion returned no credential"
+const NOT_ES256_PREFIX = "Passkey was created with algorithm "
+const NOT_ES256_SUFFIX = ", not ES256; the account contract requires P-256"
+
+/** A thrown value's `name` and `message`, each only when it is a string. */
+function describeError(error: unknown): { name?: string; message?: string } {
+  try {
+    const { name, message } = (error ?? {}) as { name?: unknown; message?: unknown }
+    return {
+      name: typeof name === "string" ? name : undefined,
+      message: typeof message === "string" ? message : undefined,
+    }
+  } catch {
+    return {}
+  }
+}
+
+/** The tab's earlier request never let go, through every re-issue. */
+export const isWedgedTabError = (error: unknown): boolean =>
+  describeError(error).message === WEDGED_TAB_MESSAGE
+
+/** A request aborted by a later ceremony that found it wedged. */
+export function isEvictedRequestError(error: unknown): boolean {
+  const { name, message } = describeError(error)
+  return name === "AbortError" && message === EVICTED_MESSAGE
+}
+
+/** The browser resolved a request with no credential. */
+export function isNoCredentialError(error: unknown): boolean {
+  const { message } = describeError(error)
+  return message === NO_CREATED_CREDENTIAL_MESSAGE || message === NO_ASSERTED_CREDENTIAL_MESSAGE
+}
+
+/** A creation answered with a key other than P-256. */
+export function isUnsupportedAlgorithmError(error: unknown): boolean {
+  const { message } = describeError(error)
+  return Boolean(message?.startsWith(NOT_ES256_PREFIX) && message.endsWith(NOT_ES256_SUFFIX))
+}
 
 export type CeremonyTiming = {
   /** How long the tab's holder may run before a waiter treats it as wedged and aborts it. */
@@ -282,10 +364,7 @@ async function withTabSlot<T>(
     await awaitWithDeadline(
       turn,
       timing.handoffWaitMs,
-      () =>
-        slot.active?.controller.abort(
-          new DOMException("evicted a wedged passkey request", "AbortError"),
-        ),
+      () => slot.active?.controller.abort(new DOMException(EVICTED_MESSAGE, "AbortError")),
       timing.teardownWaitMs,
       controller.signal,
     )
@@ -389,6 +468,51 @@ function readAlgorithm(response: AuthenticatorAttestationResponse): unknown {
   }
 }
 
+/** One read of a credential the browser handed back; a read that throws yields nothing. */
+function tryRead<T>(read: () => T): T | undefined {
+  try {
+    return read()
+  } catch {
+    return undefined
+  }
+}
+
+function creationEvidence(credential: PublicKeyCredential): PasskeyAnswerEvidence {
+  const response = tryRead(() => credential.response as AuthenticatorAttestationResponse)
+  const authData =
+    tryRead(() => new Uint8Array(response!.getAuthenticatorData())) ??
+    tryRead(() => authDataFromAttestation(new Uint8Array(response!.attestationObject)))
+  const transports = tryRead(() => readTransports(response!))
+  return {
+    authenticatorAttachment: tryRead(() => toAttachment(credential.authenticatorAttachment)),
+    backupEligible: tryRead(() => parseAuthenticatorDataFlags(authData!).backupEligible),
+    aaguid: tryRead(() => parseAttestedAaguid(authData!)),
+    transports: Array.isArray(transports)
+      ? transports.filter((t): t is string => typeof t === "string")
+      : undefined,
+  }
+}
+
+function assertionEvidence(credential: PublicKeyCredential): PasskeyAnswerEvidence {
+  const response = tryRead(() => credential.response as AuthenticatorAssertionResponse)
+  return {
+    authenticatorAttachment: tryRead(() => toAttachment(credential.authenticatorAttachment)),
+    backupEligible: tryRead(
+      () => parseAuthenticatorDataFlags(new Uint8Array(response!.authenticatorData)).backupEligible,
+    ),
+  }
+}
+
+/** Hands a signal to the hook. Nothing the hook or the evidence read does reaches the ceremony. */
+function notify(hook: PasskeyRequestHook | undefined, signal: () => PasskeyRequestSignal): void {
+  if (!hook) return
+  try {
+    void Promise.resolve(hook(signal())).catch(() => {})
+  } catch {
+    // Telemetry never fails a ceremony.
+  }
+}
+
 async function withRpError<T>(rpId: string, request: () => Promise<T>): Promise<T> {
   try {
     return await request()
@@ -405,7 +529,10 @@ async function withRpError<T>(rpId: string, request: () => Promise<T>): Promise<
 }
 
 export class BrowserPasskeyCeremony implements PasskeyCeremony {
-  constructor(private readonly timing: CeremonyTiming = DEFAULT_CEREMONY_TIMING) {}
+  constructor(
+    private readonly timing: CeremonyTiming = DEFAULT_CEREMONY_TIMING,
+    private readonly onRequest?: PasskeyRequestHook,
+  ) {}
 
   async create(request: PasskeyCreateRequest): Promise<PasskeyCreateResult> {
     const publicKey: CreationOptionsL3 = {
@@ -435,11 +562,17 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
       timeout: this.timing.createTimeoutMs,
       extensions: prfInputs(request.prfFirstSalt, request.prfSecondSalt),
     }
-    const credential = (await withTabSlot(
-      (signal) => withRpError(request.rpId, () => navigator.credentials.create({ signal, publicKey })),
-      this.timing,
-    )) as PublicKeyCredential | null
-    if (!credential) throw new Error("Passkey creation returned no credential")
+    const credential = (await withTabSlot((signal) => {
+      notify(this.onRequest, () => ({ phase: "issued", kind: "create", request }))
+      return withRpError(request.rpId, () => navigator.credentials.create({ signal, publicKey }))
+    }, this.timing)) as PublicKeyCredential | null
+    if (!credential) throw new Error(NO_CREATED_CREDENTIAL_MESSAGE)
+    notify(this.onRequest, () => ({
+      phase: "answered",
+      kind: "create",
+      request,
+      evidence: creationEvidence(credential),
+    }))
 
     const response = credential.response as AuthenticatorAttestationResponse
     // The attestation object is the one source the spec guarantees; the accessor methods are
@@ -459,10 +592,7 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
       // it says which of those it was.
       const alg = readAlgorithm(response)
       const provider = readAaguid(authData) ?? "unknown provider"
-      throw new Error(
-        `Passkey was created with algorithm ${String(alg)} by ${provider}, not ES256; the ` +
-          "account contract requires P-256",
-      )
+      throw new Error(`${NOT_ES256_PREFIX}${String(alg)} by ${provider}${NOT_ES256_SUFFIX}`)
     }
 
     const extensions = credential.getClientExtensionResults() as { prf?: { results?: unknown } }
@@ -494,11 +624,20 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
       extensions: prfInputs(request.prfFirstSalt, request.prfSecondSalt),
     }
     const credential = (await withTabSlot(
-      (signal) => withRpError(request.rpId, () => navigator.credentials.get({ signal, publicKey })),
+      (signal) => {
+        notify(this.onRequest, () => ({ phase: "issued", kind: "assert", request }))
+        return withRpError(request.rpId, () => navigator.credentials.get({ signal, publicKey }))
+      },
       this.timing,
       request.signal,
     )) as PublicKeyCredential | null
-    if (!credential) throw new Error("Passkey assertion returned no credential")
+    if (!credential) throw new Error(NO_ASSERTED_CREDENTIAL_MESSAGE)
+    notify(this.onRequest, () => ({
+      phase: "answered",
+      kind: "assert",
+      request,
+      evidence: assertionEvidence(credential),
+    }))
 
     const response = credential.response as AuthenticatorAssertionResponse
     const extensions = credential.getClientExtensionResults() as {

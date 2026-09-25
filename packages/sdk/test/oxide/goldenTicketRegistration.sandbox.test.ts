@@ -45,7 +45,7 @@ import {
   GOLDEN_TICKET_BRIDGE_REMAINDER,
   GOLDEN_TICKET_PROVER_TIP,
   goldenTicketQuote,
-  WITHDRAW_PROCESSOR_TIP,
+  WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
 import {
   buildClaimSubscribePayload,
@@ -505,7 +505,7 @@ describe.skipIf(!dockerAvailable())(
         const implementation = await readRegistrationSIPAImplementation(
           publicClient,
           l1.sipaFactory,
-          l1.pool,
+          l1.tokenPortal,
         )
         const sipaArgs: SipaDeployArgs = {
           implementation,
@@ -556,7 +556,7 @@ describe.skipIf(!dockerAvailable())(
           {
             withdrawalCut: fundingCut,
             depositCut: fundingCut,
-            processorTip: WITHDRAW_PROCESSOR_TIP,
+            relayerTip: WITHDRAW_RELAYER_TIP,
             proverTip: GOLDEN_TICKET_PROVER_TIP,
             bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
           },
@@ -572,15 +572,15 @@ describe.skipIf(!dockerAvailable())(
             withdraw: {
               l1Recipient: EthAddress.fromString(sipaAddress),
               amount: quote.burn,
-              processorTip: WITHDRAW_PROCESSOR_TIP,
               proverTip: GOLDEN_TICKET_PROVER_TIP,
+              withdrawal: sandbox.withdrawal,
             },
           },
         })
 
         expect(await svc["tokenService"].getBalance()).toBe(PAYLINK_AMOUNT - quote.burn)
 
-        // 6. The processor finalizes the withdrawal: tips and the first cut come off, the SIPA holds
+        // 6. The relayer finalizes the withdrawal: tips and the first cut come off, the SIPA holds
         //    exactly its target.
         await finalizePaylinkWithdrawal(sandbox, burnTx as Hex, sipaAddress, quote.sipaTarget)
 

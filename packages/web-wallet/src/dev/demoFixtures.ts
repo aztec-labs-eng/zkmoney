@@ -19,7 +19,7 @@ import type {
   Transaction,
   WithdrawalRecord,
 } from "@obsidion/front-core"
-import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { getAddress, parseUnits, type Address, type Hash, type Hex } from "viem"
 import { STUCK_SWEEP_MS } from "../features/deposit/sipaRecovery"
@@ -64,10 +64,11 @@ export const DEMO_OXIDE_TUPLE: OxideEnvTuple = {
   // The self-sweep binds its CREATE2 args and its deploy call to the factory.
   sipaFactory: "0x5117a0000000000000000000000000000000fac7",
   sipaResolver: "0x8e50100000000000000000000000000000005e12",
-  pool: "0x9001000000000000000000000000000000000001",
   registry: "0x1e61000000000000000000000000000000015ada",
-  subsidyManager: "0x5ab500000000000000000000000000000000d1da",
-  withdrawalSubsidyManager: "0x5ab500000000000000000000000000000000d1db",
+  depositSubsidy: "0x5ab500000000000000000000000000000000d1da",
+  withdrawalSubsidy: "0x5ab500000000000000000000000000000000d1db",
+  // Every burn settles into it; the withdrawal rails resolve only when it is present.
+  plainWithdrawalExecutor: "0xe8ec000000000000000000000000000000000e8c",
 }
 
 const MINUTE = 60_000
@@ -376,6 +377,11 @@ function creatorLinkRows(now: number): PaylinkTransaction[] {
  * never an address — while `senderL2Address` carries the proven sender. A send's `to` is the
  * resolved L2 address, which is what the send path passes to storage.
  */
+/** A row this page is still proving: dated after it loaded, so the boot sweep leaves it. */
+function provingSince(at: number): number {
+  return Math.max(at, performance.timeOrigin + 1)
+}
+
 export function demoTransactions(now: number): Transaction[] {
   const [ada, bo, cleo] = CONTACT_ADDRESSES as [string, string, string]
   return [
@@ -385,13 +391,13 @@ export function demoTransactions(now: number): Transaction[] {
       action: "send",
       token: daiToken(18),
       to: ada,
-      timestamp: now - 2 * MINUTE,
+      timestamp: provingSince(now - 2 * MINUTE),
       status: "pending",
       // Pre-submit rows persist with an empty hash until the wallet mints the real one.
       txHash: "",
       queueId: "demo-send-proving",
     },
-    // A pre-submit row a closed tab left behind: `failInterruptedSends` fails it on the next load.
+    // A pre-submit row a closed tab left behind: `recoverInterrupted` fails it on the next load.
     {
       action: "send",
       token: daiToken(27),
@@ -490,7 +496,7 @@ export function demoTransactions(now: number): Transaction[] {
 }
 
 /**
- * One record per phase. Every record carries `rawAmount`, `processorTip` and `fpcFundingCut`,
+ * One record per phase. Every record carries `rawAmount`, `relayerTip` and `fpcFundingCut`,
  * written at the seed because all three are fixed when the burn is built; post-mine records add
  * `l2TxHash` and `blockNumber`, which `markMined` writes with them. `withdrawalId` joins them from
  * `awaiting_proven` on: the tracker derives it at the top of a tick and cannot advance a record
@@ -500,9 +506,9 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
   const base = {
     tokenSymbol: WALLET_TOKEN_SYMBOL,
     recipientProvenance: "saved-recipient" as const,
-    // The portal pays the tip out of the burn and skims the cut from what is left, so the fee row
-    // renders on every record.
-    processorTip: WITHDRAW_PROCESSOR_TIP.toString(),
+    // The portal skims the cut from the burn and the executor pays the tip out of the rest, so the
+    // fee row renders on every record.
+    relayerTip: WITHDRAW_RELAYER_TIP.toString(),
     fpcFundingCut: DEMO_CUT,
   }
   return [
@@ -513,9 +519,9 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
       amount: "75",
       rawAmount: atomic("75"),
       phase: "submitting",
-      startTime: now - 40_000,
+      startTime: provingSince(now - 40_000),
     },
-    // Left behind by a closed tab: `failInterruptedSubmissions` fails it on the first hydration.
+    // Left behind by a closed tab: `recoverInterrupted` fails it on the next load.
     {
       ...base,
       localId: "wdraw_demo_9",
@@ -755,8 +761,8 @@ export function demoRequests(now: number, networkId: string): PaymentRequest[] {
 
 /**
  * Every deposit row the feed can draw: credited, in flight, both exits on offer, a completed
- * recovery, and an unfunded address that must stay out of the feed. `failed` is absent because only
- * mobile ever writes it (a reverted funding tx).
+ * recovery, and an unfunded address that must stay out of the feed. `failed` (a reverted funding tx)
+ * is absent because the web wallet never writes it.
  */
 export function activityDeposits(now: number): SIPADepositRecord[] {
   return [

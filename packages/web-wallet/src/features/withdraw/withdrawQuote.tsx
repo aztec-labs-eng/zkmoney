@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { DEFAULT_DECIMALS, Network, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, Network, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   SwapOnWithdrawSimulator,
@@ -15,8 +15,8 @@ import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawA
 
 /** The DAI a route takes off the burn, priced live. */
 export interface WithdrawalFee {
-  /** What the portal pays whoever finalizes the release on L1. */
-  processorTip: bigint
+  /** What the plain withdrawal executor pays whoever finalizes the release on L1. */
+  withdrawalRelayerTip: bigint
   /** DAI the escrow commits to paying whoever runs the swap: 1.5x the relayer's simulated
    *  break-even. Zero on the direct route, which runs no swap. */
   swapRelayerTip: bigint
@@ -109,21 +109,21 @@ export async function simulateSwapForTuple(
   const cut = await fpcFundingCut(client, requireTupleField(tuple, "portal") as Address)
   const simulator = swapSimulator(client, tuple)
   const fee = (swapRelayerTip: bigint): WithdrawalFee => ({
-    processorTip: WITHDRAW_PROCESSOR_TIP,
+    withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
     swapRelayerTip,
     fpcFundingCut: cut,
-    floorAtomic: WITHDRAW_PROCESSOR_TIP + cut + swapRelayerTip,
+    floorAtomic: WITHDRAW_RELAYER_TIP + cut + swapRelayerTip,
   })
   // An amount the portal's own deductions consume cannot be simulated; price the route instead.
   const exact =
-    args.amountAtomic !== undefined && args.amountAtomic > WITHDRAW_PROCESSOR_TIP + cut
+    args.amountAtomic !== undefined && args.amountAtomic > WITHDRAW_RELAYER_TIP + cut
       ? args.amountAtomic
       : undefined
   try {
     const simulation = await simulator.simulate({
       output: args.output,
       amount: exact ?? REFERENCE_AMOUNT,
-      deductions: { processorTip: WITHDRAW_PROCESSOR_TIP, proverTip: 0n, fpcFundingCut: cut },
+      deductions: { withdrawalRelayerTip: WITHDRAW_RELAYER_TIP, proverTip: 0n, fpcFundingCut: cut },
       recipient: args.recipient ?? REFERENCE_RECIPIENT,
       previousTip: args.previousTip,
     })
@@ -211,10 +211,10 @@ export function useSwapSimulation({
           setState({
             status: "ready",
             fee: {
-              processorTip: WITHDRAW_PROCESSOR_TIP,
+              withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
               fpcFundingCut: cut,
               swapRelayerTip: 0n,
-              floorAtomic: WITHDRAW_PROCESSOR_TIP + cut,
+              floorAtomic: WITHDRAW_RELAYER_TIP + cut,
             },
             estimate,
           })
@@ -295,9 +295,9 @@ export function useSwapSimulation({
 }
 
 /**
- * The atomic floor an amount has to clear to leave anything behind: the processor tip and the
- * portal's cut on any route, plus the relayer tip a swap commits to, so `planSwapOnWithdraw` has
- * something left to swap. Zero until the route is priced — the form then only applies its own
+ * The atomic floor an amount has to clear to leave anything behind: the withdrawal relayer tip and
+ * the portal's cut on any route, plus the relayer tip a swap commits to, so `planSwapOnWithdraw`
+ * has something left to swap. Zero until the route is priced — the form then only applies its own
  * minimum, and a too-small swap would still be caught at plan time.
  */
 export function swapFloorAtomic(state: WithdrawalQuoteState): bigint {

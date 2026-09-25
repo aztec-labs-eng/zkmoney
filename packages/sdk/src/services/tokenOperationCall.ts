@@ -2,6 +2,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { type Contract, type ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import type { Capsule } from "@aztec/stdlib/tx"
 import { getTransferMetaLen, getWithdrawMetaLen } from "@oxide/oxide-client/l2_operations.js"
+import { getUserPayloadHash } from "@oxide/oxide-lib/content_hash.js"
 
 import type { Operation } from "../oxide/index.js"
 
@@ -34,9 +35,9 @@ export function buildTokenOperationCall(
     case "withdraw":
       return tokenContract.methods.withdraw!(
         op.from,
-        op.l1Recipient,
+        op.executor,
+        getUserPayloadHash(op.userPayload),
         op.amount,
-        op.processorTip,
         op.proverTip,
         op.meta ?? Array(getWithdrawMetaLen(tokenContract.artifact)).fill(Fr.ZERO),
         op.authwitNonce ?? 0,

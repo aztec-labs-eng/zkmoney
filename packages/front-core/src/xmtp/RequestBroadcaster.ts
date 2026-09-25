@@ -10,8 +10,8 @@
  * a status so callers pick their own UI policy. No retry, no persistence.
  *
  * Depends only on `@obsidion/sdk`'s pure builders + the injected `IXmtpSender`
- * adapter — no React Native, no XMTP SDK, no PXE imports. The mobile workspace
- * supplies the real adapter; tests use a hand-rolled fake.
+ * adapter — no XMTP SDK, no PXE imports. The platform supplies the real
+ * adapter; tests use a hand-rolled fake.
  */
 
 import { buildPaymentRequest, buildPaymentRequestDeclined } from "@obsidion/sdk"

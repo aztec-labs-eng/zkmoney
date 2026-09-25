@@ -52,7 +52,7 @@ import {
   processIssuer,
   claimFpcPasswordHash,
   getClaimFpcInstance,
-  getSipaBroadcasterArtifact,
+  getBroadcasterArtifact,
 } from "@obsidion/sdk"
 import {
   AZTEC_NODE_URL,
@@ -66,7 +66,7 @@ import {
 import type { ContractName } from "@obsidion/core/types"
 import { requireManifestFactory, validateFactoryOnChain } from "./accountFactory.js"
 import { createPublicClient, http } from "viem"
-import type { Hex } from "viem"
+import type { Address, Hex } from "viem"
 import {
   buildClaimFpcConfig,
   assertClaimFpcConfigMatches,
@@ -91,6 +91,7 @@ import { parseGoogleClientIds } from "./googleClientIds.js"
 import { resolveDeployStateDir } from "./deployStateDir.js"
 import { bootstrapPasswordFpcForDeploy } from "./fpc/bootstrapPasswordFpcForDeploy.js"
 import { assertClaimFpcPin, requireClaimFpcPin } from "./claimFpcPin.js"
+import { ensureFunderBeneficiary, resolveDomainOwnerSigner } from "./registrationBeneficiary.js"
 import { assertFpcPassword } from "@obsidion/service-runtime/secrets/assertFpcPassword"
 import dotenv from "dotenv"
 dotenv.config()
@@ -116,7 +117,7 @@ const NETWORK_DEFAULTS = {
 
 // Generous per-tx fee ceiling for the FPCs' immutable max_fee constructor arg: it must clear the
 // inflated gas limits of the wallet's fee-estimation pass, so it is a sanity ceiling rather than a
-// tight drain bound. Drain protection rests on each FPC's own gate (App Attest, password).
+// tight drain bound. Drain protection rests on each FPC's own gate.
 const FPC_MAX_FEE = 1000000000000000000000n // 1e21
 
 // FPC float: bridged into each FPC when its public balance drops below the threshold.
@@ -337,7 +338,7 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       paylinkDirect: paylinkDirectArtifact,
       paylinkEmail: paylinkEmailArtifact,
       account: alphaAccountArtifact,
-      sipaBroadcaster: await getSipaBroadcasterArtifact(),
+      broadcaster: await getBroadcasterArtifact(),
     },
   }
   // ClaimFPC bakes the factory in immutably at configure; a bad manifest value cannot be fixed in
@@ -607,4 +608,11 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   }
 
   await runDeployment(spec)
+  await ensureFunderBeneficiary({
+    l1RpcUrl: env.l1RpcUrl,
+    l1ChainId: env.l1ChainId,
+    nameRegistry: oxideRegistry as Address,
+    fpcFunder: oxideTuple.fpcFunder,
+    signer: () => resolveDomainOwnerSigner({}),
+  })
 }

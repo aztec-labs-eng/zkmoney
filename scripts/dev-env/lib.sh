@@ -11,10 +11,8 @@ SANDBOX_DEPLOY_STATE="$REPO_ROOT/packages/tooling/l2-contracts-deployer/.deploy-
 
 say() { echo ">>> $*"; }
 
-# Every backend/chain port the sandbox stack binds. 8081 is Metro (mobile only);
-# listing it here is harmless on web (nothing binds it) and lets one teardown
-# cover both surfaces. 5097 serves the sanctions-list fixture.
-SANDBOX_PORTS=(8080 8081 8083 8545 5001 5060 5070 5071 5090 5097)
+# Every backend/chain port the sandbox stack binds. 5097 serves the sanctions-list fixture.
+SANDBOX_PORTS=(8080 8083 8545 5001 5060 5070 5071 5090 5097)
 
 # PIDs LISTENING on a port. Deliberately NOT plain `lsof -ti:PORT`: that also
 # returns processes with an *established* connection to the port — e.g. a browser
@@ -48,6 +46,21 @@ wait_http() {
     sleep "$nap"
   done
   return 1
+}
+
+# Run "$@" every second until it succeeds, while $pid stays alive. pid, seconds, then the command.
+# 0 = it succeeded, 1 = ran out of seconds, 2 = the process died. Separating those two is the
+# point: a service that died and one still starting both refuse a connection, and only the pid
+# tells them apart.
+wait_until_pid() {
+  local pid="$1" secs="$2"
+  shift 2
+  local deadline=$(( $(date +%s) + secs ))
+  until "$@" >/dev/null 2>&1; do
+    kill -0 "$pid" 2>/dev/null || return 2
+    [ "$(date +%s)" -lt "$deadline" ] || return 1
+    sleep 1
+  done
 }
 
 # Poll every 500ms for $1 seconds, waiting for every listed port to lose its LISTENER, then print

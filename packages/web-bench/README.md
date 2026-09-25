@@ -8,8 +8,7 @@ Sandbox-only. No testnet, no mainnet wiring.
 
 ## Why this exists
 
-We want a clean apples-to-apples number for an in-browser ObsidionAccount transfer, so we
-can compare it against the mobile (native JSI) prover. The app runs a full in-browser PXE
+We want a clean apples-to-apples number for an in-browser ObsidionAccount transfer. The app runs a full in-browser PXE
 with the WASM prover enabled and a multi-threaded barretenberg build. Per-kernel proving
 timings are logged by `@aztec/pxe` (`pxe:bb:wasm:bundle`) straight to the DevTools console.
 

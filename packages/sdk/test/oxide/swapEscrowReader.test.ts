@@ -13,7 +13,7 @@ const ESCROW = "0x000000000000000000000000000000000000e5e5"
 const ARGS = {
   route: 0,
   recipient: "0x0000000000000000000000000000000000000b0b",
-  recoveryAddress: "0x0000000000000000000000000000000000005afe",
+  recoveryCommitment: `0x${"5a".repeat(32)}`,
   relayerTip: 5n * 10n ** 18n,
   nonce: `0x${"11".repeat(32)}`,
 } as const

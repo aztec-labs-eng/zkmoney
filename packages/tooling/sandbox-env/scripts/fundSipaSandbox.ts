@@ -80,7 +80,7 @@ function requirePrivateKey(value: string): Hex {
 /**
  * Sender-side CCIP resolve of `<tag>.<ensDomain>` to a deposit address. The resolver derives the
  * address itself, so — unlike one the wallet derives locally — it is already watched and needs no
- * `broadcast_sipa` from the recipient before the relayer will sweep it.
+ * broadcast from the recipient before the relayer will sweep it.
  */
 async function resolveTag(
   publicClient: PublicClient,

@@ -17,6 +17,7 @@ import {
   type PasskeyAttachment,
   type PasskeyCeremony,
   type PasskeyHint,
+  type PasskeyRequestScope,
   type PhoneReach,
   type PrfCandidates,
   RotatedCredentialError,
@@ -58,8 +59,10 @@ import {
   WebAuthnAlphaAuthProvider,
   deriveMskFromPrfOutput,
 } from "@obsidion/sdk"
+import { scopeOfStatus } from "./passkeyAttemptScope"
 import { PASSKEY_ENVIRONMENT_KEY } from "./passkeyEnvironmentKey"
 import { NoPasskeySessionError, SessionChangedError } from "./sessionErrors"
+import { UNASKED_PASSKEY_MESSAGE } from "./unaskedPasskey"
 import { type SigningSteering, makeWebauthnSignFn } from "./webauthnSigning"
 import { WebPasskeyIdentityMap } from "./WebPasskeyIdentityMap"
 
@@ -71,12 +74,14 @@ const toFrCandidates = (prf: PrfCandidates): RecoverPasskeyResult["candidates"] 
 
 /**
  * Which passkey a recovery ceremony asks for; `discover` leaves the browser's list open. `signal`
- * ends the assertion — sheet, queue and retries — wherever it is.
+ * ends the assertion — sheet, queue and retries — wherever it is. `own` is the attempt the requests
+ * are reported as.
  */
 export type RecoverPasskeyRequest = {
   credentialId?: string
   discover?: boolean
   signal?: AbortSignal
+  own?: PasskeyRequestScope
 }
 
 /** Which device answered and its class, kept beside a recovery result the plain result drops. */
@@ -339,6 +344,14 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
+   * The ceremony a caller's requests are reported as. Without a scope they belong to the newest
+   * passkey attempt open when each request is made.
+   */
+  private asking(own?: PasskeyRequestScope): PasskeyCeremony {
+    return own ? own(this.ceremony) : this.ceremony
+  }
+
+  /**
    * One PRF-reading assertion over `challenge`. On a laptop the browser's own account chooser
    * decides which device answers — this computer's synced copy, a phone over QR, or a security key —
    * so the assertion admits the local copy (`localAllowed`) and sends no transport restriction; a
@@ -354,9 +367,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
     transports?: readonly string[],
     securityKey = false,
     signal?: AbortSignal,
+    own?: PasskeyRequestScope,
   ): Promise<PasskeyAssertResult> {
     const localAllowed = posture === "laptop"
-    return runPasskeyAssertion(this.ceremony, {
+    return runPasskeyAssertion(this.asking(own), {
       posture,
       rpId: this.rpId,
       challenge: new Uint8Array(challenge),
@@ -585,11 +599,14 @@ export class WebAlphaAuthService implements AlphaAuthService {
     transports?: readonly string[]
   }> {
     const posture = this.posture()
+    // The screen's attempt rides on the status callback front-core hands over; see
+    // `passkeyAttemptScope`.
+    const asking = this.asking(scopeOfStatus(updateStatus))
     updateStatus?.("Creating passkey…")
     // `securityKey` from the driver is deliberately not persisted: every record this wallet writes
     // says "platform". Storing the real class turns on front-core's no-anchor commit branch and the
     // no-backup acknowledgement, which land together with the screen that warns the user.
-    const { created, slot, prfOutput } = await runPasskeyCreation(this.ceremony, {
+    const { created, slot, prfOutput } = await runPasskeyCreation(asking, {
       posture,
       rpId: this.rpId,
       rpName: this.rpName,
@@ -755,7 +772,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
    */
   async unlock(
     deriveAddress: (msk: Fr, pubkeyHex: string) => Promise<string>,
-    options?: { signal?: AbortSignal },
+    options?: { signal?: AbortSignal; own?: PasskeyRequestScope },
   ): Promise<void> {
     await this.restoreFromCache()
     if (this.msk) return
@@ -763,12 +780,14 @@ export class WebAlphaAuthService implements AlphaAuthService {
     // button can all land within the same window, and a second passkey request while the first is up
     // is exactly what the browser rejects with "A request is already pending." A later call joins the
     // flight only while its owner's signal is still live; an owner that has gone away starts its own.
-    const { signal } = options ?? {}
+    // The shared ceremony is the flight owner's, so its attempt is the one the requests are
+    // reported as.
+    const { signal, own } = options ?? {}
     const current = this.unlocking
     if (current && !current.signal?.aborted) return current.promise
     const flight: UnlockFlight = {
       signal,
-      promise: this.runUnlock(deriveAddress, signal).finally(() => {
+      promise: this.runUnlock(deriveAddress, signal, own).finally(() => {
         if (this.unlocking === flight) this.unlocking = undefined
       }),
     }
@@ -779,6 +798,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private async runUnlock(
     deriveAddress: (msk: Fr, pubkeyHex: string) => Promise<string>,
     signal?: AbortSignal,
+    own?: PasskeyRequestScope,
   ): Promise<void> {
     const storageId = getActiveStorageId()
     const credentialId = getActiveCredentialId()
@@ -787,7 +807,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     if (!storageId || !credentialId || !record?.l2Address) throw new NoPasskeySessionError()
     const stillOwns = () => this.epoch === epoch && !signal?.aborted
     signal?.throwIfAborted()
-    const recovered = await this.recoverPasskey({ credentialId, signal })
+    const recovered = await this.recoverPasskey({ credentialId, signal, ...(own ? { own } : {}) })
     let msk: Fr
     try {
       msk = await selectRecoveredMsk(recovered, (candidate) =>
@@ -869,11 +889,11 @@ export class WebAlphaAuthService implements AlphaAuthService {
       known?.transports,
       rootId ? await this.knownSecurityKey(rootId) : false,
       asked?.signal,
+      asked?.own,
     )
     const record = await this.rootRecord(assertion.credentialId)
     // The sheet was held to the recorded credential; an answer from any other is not the session's.
-    if (known && !record)
-      throw new Error("The passkey that answered is not the one this browser asked for")
+    if (known && !record) throw new Error(UNASKED_PASSKEY_MESSAGE)
     let candidates: RecoverPasskeyResult["candidates"]
     try {
       candidates = toFrCandidates(candidatesFrom(assertion))
@@ -911,7 +931,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
         // one recovered key. It sends no salts and is deliberately left unsteered and unchecked: a
         // laptop holding a synced copy answers it on the spot, where demanding the phone a second
         // time refuses an answer that was never going to be wrong.
-        const second = await this.ceremony.assert({
+        const second = await this.asking(asked?.own).assert({
           rpId: this.rpId,
           challenge: new Uint8Array(randomChallenge()),
           credentialIds: [assertion.credentialId],
@@ -939,6 +959,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     credentialId: string
     pubkeyHex: string
     signal?: AbortSignal
+    own?: PasskeyRequestScope
   }): Promise<WebRecoverResult> {
     const posture = this.posture()
     // What this browser recorded about reaching the authenticator steers the sheet, as in
@@ -951,6 +972,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       known?.transports,
       await this.knownSecurityKey(hint.credentialId),
       hint.signal,
+      hint.own,
     )
     const record = await this.rootRecord(assertion.credentialId)
     let candidates: RecoverPasskeyResult["candidates"]

@@ -23,24 +23,19 @@
     "build:passkey-web": "pnpm --filter '@obsidion/passkey-web...' --filter '!@oxide/*' -r --if-present run build",
     "build:sdk": "pnpm --filter '@obsidion/sdk...' --filter '!@oxide/*' -r --if-present run build",
     "build:front-core": "pnpm --filter '@obsidion/front-core...' --filter '!@oxide/*' -r --if-present run build",
-    "build:mobile-deps": "pnpm --filter '@obsidion/config-client...' --filter '@obsidion/front-core...' --filter '!@oxide/*' -r --if-present run build",
     "build:web-deps": "pnpm --filter '@obsidion/config-client...' --filter '@obsidion/front-core...' --filter '@obsidion/passkey-web...' --filter '@obsidion/web-ds...' --filter '!@oxide/*' -r --if-present run build",
     "build:web-wallet": "pnpm --filter '@obsidion/web-wallet...' --filter '!@oxide/*' -r --if-present run build",
     "build:launch-deps": "pnpm --filter '@obsidion/passkey-web...' --filter '@obsidion/web-ds...' --filter '!@oxide/*' -r --if-present run build",
     "build:launch-campaign": "pnpm --filter '@obsidion/launch-campaign-web...' --filter '!@oxide/*' -r --if-present run build",
     "build:backend": "pnpm --filter '{packages/backend/**}...' --filter '!@oxide/*' -r --if-present run build",
     "build:tooling": "pnpm --filter '{packages/tooling/**}...' --filter '!@oxide/*' -r --if-present run build",
-    "build:non-mobile": "pnpm --filter './packages/**' --filter '!@oxide/*' -r --if-present run build",
+    "build:packages": "pnpm --filter './packages/**' --filter '!@oxide/*' -r --if-present run build",
     "build": "pnpm build:backend",
     "clean-build": "./scripts/nuke-and-rebuild.sh",
-    "launch:ios": "./packages/mobile/wallet-mobile/scripts/dev-up.sh --network sandbox --target device",
-    "launch:ios-simulator": "./packages/mobile/wallet-mobile/scripts/dev-up.sh --network sandbox --target simulator",
-    "launch:ios-simulators": "./packages/mobile/wallet-mobile/scripts/dev-up.sh --network sandbox --simulators 2",
     "sandbox:up": "./scripts/dev-env/sandbox-up.sh",
     "sandbox:down": "./scripts/dev-env/sandbox-down.sh",
     "e2e:shared": "pnpm --filter @obsidion/e2e-harness run shared",
-    "fund:sipa": "pnpm --filter @obsidion/sandbox-env oxide:sandbox:fund-sipa",
-    "preview:ios": "open packages/mobile/wallet-mobile/modules/native-ui/PreviewApp/PreviewApp.xcodeproj"
+    "fund:sipa": "pnpm --filter @obsidion/sandbox-env oxide:sandbox:fund-sipa"
   },
   "engines": {
     "node": ">=20.10.0"

@@ -12,19 +12,45 @@ export interface AccountPasskey {
   sign: (challenge: Hex) => Promise<WebAuthnAuthArg>
 }
 
-export async function signAccountDigest(args: {
+interface AccountSigningArgs {
   account: Address
   chainId: number
   hash: Hex
-  bootstrap: PrivateKeyAccount
   reader: Pick<OxideL1Reader, "getCode" | "readAuthKeys">
   passkey?: AccountPasskey
-}): Promise<Hex> {
+}
+
+/** ERC-1271 signature over `hash` from `account`: the bootstrap key until a passkey is installed. */
+export async function signAccountDigest(
+  args: AccountSigningArgs & { bootstrap: PrivateKeyAccount },
+): Promise<Hex> {
   const challenge = accountPersonalSignHash(args.account, args.chainId, args.hash)
-  const code = await args.reader.getCode(args.account)
-  const keys = code && code !== "0x" ? await args.reader.readAuthKeys(args.account, 64) : []
+  const keys = await installedKeys(args)
   if (!keys.length) return args.bootstrap.sign({ hash: challenge })
-  const passkey = args.passkey
+  return await signWithPasskey(keys, challenge, args.passkey)
+}
+
+/** ERC-1271 signature over `hash` from `account`'s installed passkey; refuses a bootstrap-only account. */
+export async function signAccountDigestWithPasskey(args: AccountSigningArgs): Promise<Hex> {
+  const keys = await installedKeys(args)
+  if (!keys.length) throw new Error("Finish setting up your account's passkey, then try again")
+  return await signWithPasskey(
+    keys,
+    accountPersonalSignHash(args.account, args.chainId, args.hash),
+    args.passkey,
+  )
+}
+
+async function installedKeys(args: AccountSigningArgs) {
+  const code = await args.reader.getCode(args.account)
+  return code && code !== "0x" ? await args.reader.readAuthKeys(args.account, 64) : []
+}
+
+async function signWithPasskey(
+  keys: Awaited<ReturnType<typeof installedKeys>>,
+  challenge: Hex,
+  passkey: AccountPasskey | undefined,
+): Promise<Hex> {
   if (!passkey) throw new Error("Unlock the installed account passkey to sign")
   const index = keys.findIndex(
     ({ key }) =>

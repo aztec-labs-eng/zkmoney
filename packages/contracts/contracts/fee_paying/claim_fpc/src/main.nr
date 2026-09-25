@@ -85,7 +85,7 @@ pub contract ClaimFPC {
     use fee_juice_interface::FeeJuice;
     use fpc_lib::bounded_anchor_timestamp;
 
-    global MAX_SPONSORED_CALLS: u32 = 4;
+    global MAX_SPONSORED_CALLS: u32 = 5;
 
     /// What either entrypoint costs before any sponsored call -- protocol per-tx gas plus the fixed
     /// side effects both emit: the tx-request nullifier and the entrypoint's own (claim push here,
@@ -353,8 +353,8 @@ pub contract ClaimFPC {
 
     /// A follow-up sponsored batch on a rail the user already holds. Identity is the rail's
     /// SubscriptionNote itself (only the owner's PXE can produce it), and the note chain is also
-    /// the rate limiter via `_consume_subscription`. A batch carrying only the SIPABroadcaster's
-    /// `broadcast_sipa` is how every SIPA broadcast past the first one runs.
+    /// the rate limiter via `_consume_subscription`. A batch carrying only a SIPA notification and
+    /// its L1-operation broadcasts is how every SIPA broadcast past the first one runs.
     #[external("private")]
     #[allow_phase_change]
     fn sponsor(
@@ -545,8 +545,8 @@ pub contract ClaimFPC {
     }
 
     /// Dispatch the matched batch, in order. Nothing is special-cased: the account's
-    /// `authorize_intents`, token spends, and the
-    /// SIPABroadcaster's `broadcast_sipa` all ride it as policy-matched calls, built client-side.
+    /// `authorize_intents`, token spends, the token's `notify_sipa_recipient` and the Broadcaster's
+    /// L1-operation broadcasts all ride it as policy-matched calls, built client-side.
     ///
     /// Private legs are called with their args hash; public ones are ENQUEUED with their calldata
     /// hash (`FunctionCall.args_hash` IS the calldata hash when `is_public`) -- the same hash the

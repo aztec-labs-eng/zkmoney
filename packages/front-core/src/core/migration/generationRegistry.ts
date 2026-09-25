@@ -34,7 +34,7 @@ export interface DetectGenerationsOptions {
   nodeUrl: string
   /**
    * Probe: does this generation's local store hold funds/state for the acting
-   * account? Platform-supplied (mobile checks its per-generation SQLite store).
+   * account? Platform-supplied.
    */
   hasLocalState: (generation: GenerationManifestEntry) => Promise<boolean>
   /** Manifest override for tests; defaults to the build's GENERATIONS. */
@@ -147,8 +147,7 @@ export function isFrozenGenerationVersion(
 /**
  * The canonical generation's `stack` ("v4" | "v5"). Selects the matching
  * version of a version-bearing bundled artifact — the standalone honk circuits
- * (App Attest / zkJWT manifests + VK) must match the seamed bb runtime, exactly
- * like `nativeHandles` select the native fork. Defaults to "v5" for a
+ * (zkJWT manifests + VK) must match the bb runtime. Defaults to "v5" for a
  * single-generation build whose canonical entry omits `stack`.
  */
 export function canonicalGenerationStack(

@@ -51,9 +51,9 @@ if [[ ! -f "$WORKDIR/yarn-project/resolver-service/dest/main.js" || "$REBUILD" =
   mkdir -p "$WORKDIR/noir-projects/resolver_circuit/pinned"
   cp "$CIRCUIT_JSON" "$CIRCUIT_VK" "$WORKDIR/noir-projects/resolver_circuit/pinned/"
   # resolver-service's dependency chain (@oxide/oxide-client / @oxide/noir-contracts.js) also reads
-  # the oxide_token_contract + sipa_broadcaster_contract artifacts — same source oxide-relayer/run.sh
+  # the oxide_token_contract + broadcaster_contract artifacts — same source oxide-relayer/run.sh
   # copies from: this repo's own pre-built copy (matches the deployed bytecode's class id).
-  for pkg in oxide_token_contract sipa_broadcaster_contract; do
+  for pkg in oxide_token_contract broadcaster_contract; do
     mkdir -p "$WORKDIR/noir-projects/$pkg/target"
     cp "$REPO_ROOT/packages/contracts/src/artifacts/target/$pkg/"*.json "$WORKDIR/noir-projects/$pkg/target/"
   done

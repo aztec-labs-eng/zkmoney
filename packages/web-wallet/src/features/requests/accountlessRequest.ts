@@ -46,11 +46,11 @@ export async function resolveAccountlessRequest(
 ): Promise<AccountlessResolveResult> {
   const token = requireTupleField(deps.tuple, "token") as Address
   // The payee is a deposit SIPA either way — embedded or CCIP-resolved — so the amount this URI
-  // asks for is priced off what its sweep costs: this pool's sweep fee and the portal's cut.
+  // asks for is priced off what its sweep costs: this portal's sweep fee and its cut.
   const implementation = await depositSipaImplementation(
     deps.publicClient,
     requireTupleField(deps.tuple, "sipaFactory") as Address,
-    requireTupleField(deps.tuple, "pool") as Address,
+    requireTupleField(deps.tuple, "portal") as Address,
   )
   const [relayerFee, cut] = await Promise.all([
     readDepositFee(deps.publicClient, implementation),

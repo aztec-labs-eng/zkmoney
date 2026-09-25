@@ -1,46 +1,49 @@
 /**
  * The plan is what the burn and the broadcast both commit to: the escrow address must be the
  * CREATE2 image of the exact args the deploy calldata carries, or the withdrawal funds an address
- * the factory can never deploy to. These tests pin that internal consistency plus the argument
- * order of the broadcast call.
+ * the factory can never deploy to.
  */
-import { describe, expect, it, vi } from "vitest"
-import { decodeFunctionData, multicall3Abi, zeroAddress } from "viem"
+import { describe, expect, it } from "vitest"
+import { Fr } from "@aztec/aztec.js/fields"
+import { EthAddress } from "@aztec/foundation/eth-address"
+import { decodeFunctionData, multicall3Abi, type Address } from "viem"
 import {
   predictSwapEscrowAddressLocally,
   SwapEscrowAbi,
   SwapEscrowFactoryAbi,
   SwapRoute,
 } from "@oxide/l1-contracts"
-import {
-  type L1OperationCondition,
-  L1OperationConditionKind,
-} from "@oxide/oxide-lib/l1_operation_calldata.js"
-import type { SIPABroadcasterContract } from "@obsidion/contracts"
+import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { MULTICALL3_ADDRESS } from "../../src/services/sipaClaim.js"
 import {
   buildSwapEscrowExecuteCall,
   buildSwapEscrowRecoverCall,
   planSwapOnWithdraw,
-  swapBroadcastCall,
   swapRouteForOutput,
+  type SwapRecovery,
 } from "../../src/oxide/swapOnWithdraw.js"
 
 const FACTORY = "0x00000000000000000000000000000000000fac70"
 const DAI = "0x6b175474e89094c44da98b954eedeac495271d0f"
 const RECIPIENT = "0x0000000000000000000000000000000000000b0b"
-const RECOVERY = "0x0000000000000000000000000000000000005afe"
+const RECOVERY: SwapRecovery = {
+  account: "0x0000000000000000000000000000000000005afe",
+  salt: new Fr(7n),
+}
 const NONCE = `0x${"11".repeat(32)}` as const
 const OTHER_NONCE = `0x${"22".repeat(32)}` as const
+
+const commitment = (recovery: SwapRecovery) =>
+  deriveRecoveryCommitment(recovery.salt, EthAddress.fromString(recovery.account)).toString()
 
 const plan = (overrides: Partial<Parameters<typeof planSwapOnWithdraw>[0]> = {}) =>
   planSwapOnWithdraw({
     swapEscrowFactory: FACTORY,
     output: "USDT",
     l1Recipient: RECIPIENT,
-    recoveryAddress: RECOVERY,
+    recovery: RECOVERY,
     amount: 100n * 10n ** 18n,
-    processorTip: 10n ** 17n,
+    withdrawalRelayerTip: 10n ** 17n,
     proverTip: 0n,
     fpcFundingCut: 0n,
     relayerTip: 0n,
@@ -65,17 +68,23 @@ describe("planSwapOnWithdraw", () => {
     expect(decoded.args[0]).toMatchObject({
       route: SwapRoute.USDT,
       recipient: expect.stringMatching(new RegExp(RECIPIENT, "i")),
-      recoveryAddress: expect.stringMatching(new RegExp(RECOVERY, "i")),
+      recoveryCommitment: commitment(RECOVERY),
       relayerTip: 5n * 10n ** 18n,
       nonce: NONCE,
     })
     expect(result.escrow).toBe(predictSwapEscrowAddressLocally(FACTORY, result.escrowArgs))
   })
 
-  it("commits the recovery address: a different signer is a different escrow", () => {
+  it("commits the recovery account and salt: changing either is a different escrow", () => {
     const a = plan()
-    const b = plan({ recoveryAddress: "0x000000000000000000000000000000000000beef" })
-    expect(a.escrow).not.toBe(b.escrow)
+    expect(a.recovery).toBe(RECOVERY)
+    const otherAccount = plan({
+      recovery: { ...RECOVERY, account: "0x000000000000000000000000000000000000beef" },
+    })
+    const otherSalt = plan({ recovery: { ...RECOVERY, salt: new Fr(8n) } })
+    expect(otherAccount.escrow).not.toBe(a.escrow)
+    expect(otherSalt.escrow).not.toBe(a.escrow)
+    expect(otherSalt.escrow).not.toBe(otherAccount.escrow)
   })
 
   it("takes the caller's nonce, so repeat withdrawals never share an escrow", () => {
@@ -84,8 +93,10 @@ describe("planSwapOnWithdraw", () => {
     expect(a.escrow).not.toBe(b.escrow)
   })
 
-  it("refuses the zero recovery address — nothing could ever sign a recovery", () => {
-    expect(() => plan({ recoveryAddress: zeroAddress })).toThrow(/recoveryAddress/)
+  it("refuses the zero address as the recovery account", () => {
+    expect(() => plan({ recovery: { ...RECOVERY, account: `0x${"00".repeat(20)}` } })).toThrow(
+      /recovery account must be nonzero/,
+    )
   })
 
   it("rejects deductions that leave nothing to swap", () => {
@@ -108,48 +119,57 @@ describe("swap escrow self-execution and recovery calls", () => {
   const TARGET = "0x000000000000000000000000000000000000d00d"
   const DEADLINE = 1_800_000_000n
 
+  const recoverCall = (deployed: boolean) => {
+    const result = plan()
+    return {
+      result,
+      call: buildSwapEscrowRecoverCall({
+        deployed,
+        factory: FACTORY,
+        escrow: result.escrow,
+        args: result.escrowArgs,
+        recovery: result.recovery,
+        signature: SIG,
+        target: TARGET,
+        token: DAI,
+        nonce: OTHER_NONCE,
+        deadline: DEADLINE,
+      }),
+    }
+  }
+
+  /** `recoverERC20`'s args, addresses lowercased. */
+  const recoverArgs = (data: `0x${string}`) => {
+    const decoded = decodeFunctionData({ abi: SwapEscrowAbi, data })
+    expect(decoded.functionName).toBe("recoverERC20")
+    return (decoded.args as readonly (string | bigint)[]).map((a) =>
+      typeof a === "string" ? a.toLowerCase() : a,
+    )
+  }
+
   it("execute is the same factory.deployAndExecute the broadcast carries", () => {
     const result = plan()
     const call = buildSwapEscrowExecuteCall(FACTORY, result.escrowArgs)
     expect(call).toEqual({ to: FACTORY, data: result.deployCalldata })
   })
 
-  it("recovers a deployed escrow with a direct recoverERC20", () => {
-    const result = plan()
-    const call = buildSwapEscrowRecoverCall({
-      deployed: true,
-      factory: FACTORY,
-      escrow: result.escrow,
-      args: result.escrowArgs,
-      signature: SIG,
-      target: TARGET,
-      token: DAI,
-      nonce: OTHER_NONCE,
-      deadline: DEADLINE,
-    })
+  it("recovers a deployed escrow with a direct recoverERC20 opening the commitment", () => {
+    const { result, call } = recoverCall(true)
     expect(call.to).toBe(result.escrow)
-    const decoded = decodeFunctionData({ abi: SwapEscrowAbi, data: call.data })
-    expect(decoded.functionName).toBe("recoverERC20")
+    const [salt, account, ...rest] = recoverArgs(call.data)
+    expect(salt).toBe(RECOVERY.salt.toString())
+    expect(account).toBe(RECOVERY.account)
+    expect(rest).toEqual([SIG, TARGET, DAI, OTHER_NONCE, DEADLINE])
     expect(
-      (decoded.args as readonly (string | bigint)[]).map((a) =>
-        typeof a === "string" ? a.toLowerCase() : a,
-      ),
-    ).toEqual([SIG, TARGET, DAI, OTHER_NONCE, DEADLINE])
+      deriveRecoveryCommitment(
+        Fr.fromHexString(salt as string),
+        EthAddress.fromString(account as Address),
+      ).toString(),
+    ).toBe(result.escrowArgs.recoveryCommitment)
   })
 
   it("deploys an escrow without code first, atomically, through Multicall3", () => {
-    const result = plan()
-    const call = buildSwapEscrowRecoverCall({
-      deployed: false,
-      factory: FACTORY,
-      escrow: result.escrow,
-      args: result.escrowArgs,
-      signature: SIG,
-      target: TARGET,
-      token: DAI,
-      nonce: OTHER_NONCE,
-      deadline: DEADLINE,
-    })
+    const { result, call } = recoverCall(false)
     expect(call.to).toBe(MULTICALL3_ADDRESS)
     const decoded = decodeFunctionData({ abi: multicall3Abi, data: call.data }) as {
       functionName: string
@@ -163,37 +183,6 @@ describe("swap escrow self-execution and recovery calls", () => {
     expect(deploy.functionName).toBe("deploy")
     expect(recoverLeg!.target.toLowerCase()).toBe(result.escrow.toLowerCase())
     expect(recoverLeg!.allowFailure).toBe(false)
-    expect(
-      decodeFunctionData({ abi: SwapEscrowAbi, data: recoverLeg!.callData }).functionName,
-    ).toBe("recoverERC20")
-  })
-})
-
-describe("swapBroadcastCall", () => {
-  it("dispatches the smallest tier with (factory, dai, bytesLen, fields, condition)", () => {
-    const broadcast2k = vi.fn(() => "interaction")
-    const broadcaster = {
-      methods: { broadcast_l1_operation_2k: broadcast2k },
-    } as unknown as SIPABroadcasterContract
-    const result = plan({ nonce: NONCE })
-
-    const interaction = swapBroadcastCall(broadcaster, result, {
-      swapEscrowFactory: FACTORY,
-      dai: DAI,
-    })
-
-    expect(interaction).toBe("interaction")
-    expect(broadcast2k).toHaveBeenCalledTimes(1)
-    const [target, payoutToken, bytesLen, fields, condition] = broadcast2k.mock
-      .calls[0]! as unknown[]
-    expect(String(target)).toBe(FACTORY)
-    expect(String(payoutToken)).toBe(DAI)
-    // The deploy call is selector + (uint8, address, address, uint256, bytes32) head/tuple encoding.
-    expect(bytesLen).toBe((result.deployCalldata.length - 2) / 2)
-    expect(Array.isArray(fields)).toBe(true)
-    // The escrow deploy spends the withdrawn funds, which reach L1 only once the block is proven.
-    expect((condition as L1OperationCondition).kind).toBe(
-      L1OperationConditionKind.BroadcastBlockProven,
-    )
+    expect(recoverLeg!.callData).toBe(recoverCall(true).call.data)
   })
 })

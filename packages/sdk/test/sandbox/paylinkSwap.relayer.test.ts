@@ -18,8 +18,10 @@ import {
   loadTeeSigner,
   planSwapOnWithdraw,
   readFpcFundingCut,
+  readPortalWithdrawalState,
   SwapOnWithdrawSimulator,
 } from "../../src/index.js"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   setupTest,
   getChainTimestamp,
@@ -46,7 +48,7 @@ it("account holder claims a direct paylink as USDC through the running relayer",
   const { wallet, node, accounts, contractService, sponsoredFeePaymentMethod } = await setupTest()
   try {
     const tokenAddress = AztecAddress.fromStringUnsafe(tuple.l2Token)
-    const broadcasterAddress = AztecAddress.fromStringUnsafe(tuple.l2SipaBroadcaster!)
+    const broadcasterAddress = AztecAddress.fromStringUnsafe(tuple.l2Broadcaster!)
     await contractService.setContractAddress(DEFAULT_CONTRACTS.oxideToken, tokenAddress)
     const signerClient = createPublicClient({
       chain: foundry,
@@ -90,7 +92,7 @@ it("account holder claims a direct paylink as USDC through the running relayer",
       (process.env.E2E_L1_RECIPIENT as `0x${string}` | undefined) ??
       privateKeyToAccount(generatePrivateKey()).address
     const deductions = {
-      processorTip: 10n ** 17n,
+      withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
       proverTip: 0n,
       fpcFundingCut: await readFpcFundingCut(client, portal),
     }
@@ -129,7 +131,7 @@ it("account holder claims a direct paylink as USDC through the running relayer",
       swapEscrowFactory: factory,
       output: "USDC",
       l1Recipient,
-      recoveryAddress: l1Recipient,
+      recovery: { account: l1Recipient, salt: Fr.random() },
       nonce: Fr.random().toString() as `0x${string}`,
       amount,
       ...deductions,
@@ -141,9 +143,12 @@ it("account holder claims a direct paylink as USDC through the running relayer",
       link,
       EthAddress.fromString(plan.escrow),
       {
-        processorTip: deductions.processorTip,
         proverTip: deductions.proverTip,
-        withdrawal: { tuple, swap: plan.escrowArgs },
+        withdrawal: {
+          tuple,
+          portal: await readPortalWithdrawalState(client, portal),
+          swap: plan,
+        },
       },
       recipient.sponsor,
     )
@@ -153,9 +158,9 @@ it("account holder claims a direct paylink as USDC through the running relayer",
       tokenAddress,
     )
     expect(published).toHaveLength(1)
-    expect(published[0]!.l1Recipient.toString().toLowerCase()).toBe(plan.escrow.toLowerCase())
+    expect(published[0]!.recipient.toString().toLowerCase()).toBe(plan.escrow.toLowerCase())
     expect(published[0]!.amount).toBe(amount)
-    expect(published[0]!.processorTip).toBe(deductions.processorTip)
+    expect(published[0]!.relayerTip).toBe(WITHDRAW_RELAYER_TIP)
     expect(published[0]!.proverTip).toBe(0n)
     const effect = await node.getTxEffect(TxHash.fromString(sent.txHash))
     expect(

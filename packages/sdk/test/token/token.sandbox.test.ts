@@ -11,6 +11,7 @@ import { TxHash } from "@aztec/stdlib/tx"
 import type { TxSimulationResultWithAppOffset } from "@aztec/aztec.js/wallet"
 import type { Capsule } from "@aztec/stdlib/tx"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
+import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal.js"
 import { buildTokenOperationCall } from "../../src/services/tokenOperationCall.js"
 import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 import type { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
@@ -21,6 +22,7 @@ import {
   buildTeeOperation,
   type FinalizedPayload,
   type PayloadFinalizer,
+  type PlainWithdrawalContext,
 } from "../../src/index.js"
 import { collectAccountingEffects, type Operation } from "../../src/oxide/index.js"
 import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
@@ -49,9 +51,8 @@ describe("TokenService (OxideToken)", () => {
   let tokenContract: OxideTokenContract
   let teeSigner: LocalTeeSigner
   let tokenDecimals: number
-  let fundPrivateBalance: Awaited<
-    ReturnType<typeof setupOxideTokenSandbox>
-  >["fundPrivateBalance"]
+  let fundPrivateBalance: Awaited<ReturnType<typeof setupOxideTokenSandbox>>["fundPrivateBalance"]
+  let plainWithdrawal: PlainWithdrawalContext
 
   const smallTransferAmount = "25"
   const mediumTransferAmount = "50"
@@ -74,6 +75,10 @@ describe("TokenService (OxideToken)", () => {
     deployerAccount = sandbox.accounts[0]!
     recipientAccount = sandbox.accounts[1]!
     userAccount = sandbox.accounts[2]!
+    plainWithdrawal = {
+      executor: EthAddress.fromString(sandbox.oxideStack.l1Deployment.plainWithdrawalExecutor),
+      ...sandbox.withdrawal.portal,
+    }
     networkTxGasLimits = Gas.from((await node.getNodeInfo()).txsLimits.gas)
   })
 
@@ -278,8 +283,24 @@ describe("TokenService (OxideToken)", () => {
           buildOperationCall,
           resolveSpendMetadata,
           resolveDepositSpendMetadata,
+          plainWithdrawal,
         },
       )
+    }
+
+    /** A plain withdrawal offering no relayer tip, so the small amounts here clear the tip check. */
+    function withdrawOp(from: BaseAccount, amount: bigint): Operation {
+      return {
+        kind: "withdraw",
+        from: from.getAddress(),
+        executor: plainWithdrawal.executor,
+        userPayload: encodePlainWithdrawalPayload({
+          recipient: EthAddress.random(),
+          relayerTip: 0n,
+        }),
+        amount,
+        proverTip: 0n,
+      }
     }
 
     /**
@@ -366,16 +387,7 @@ describe("TokenService (OxideToken)", () => {
       const fromBefore = await tokenService.getBalance(deployerAccount)
 
       const { capture } = await dispatchStagedWithCapture(
-        [
-          {
-            kind: "withdraw",
-            from: deployerAccount.getAddress(),
-            l1Recipient: EthAddress.random(),
-            amount,
-            processorTip: 0n,
-            proverTip: 0n,
-          },
-        ],
+        [withdrawOp(deployerAccount, amount)],
         deployerAccount,
       )
 
@@ -488,16 +500,7 @@ describe("TokenService (OxideToken)", () => {
         const spend = 12n
 
         const { capture } = await dispatchStagedWithCapture(
-          [
-            {
-              kind: "withdraw",
-              from: deployerAccount.getAddress(),
-              l1Recipient: EthAddress.random(),
-              amount: spend,
-              processorTip: 0n,
-              proverTip: 0n,
-            },
-          ],
+          [withdrawOp(deployerAccount, spend)],
           deployerAccount,
         )
 

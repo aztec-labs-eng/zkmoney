@@ -4,7 +4,9 @@
  * campaign-local id (`lcw.rid`): reports correlate with each other, never with the identifier-free
  * event pings — the same never-joinable rule as the wallet's report id.
  */
+import { type PasskeyReportEnv, passkeyReportEnvFor } from "@obsidion/passkey-web"
 import { postUsage } from "./metrics"
+import { passkeyTelemetry } from "./passkeyTelemetry"
 
 /** Closed context vocabulary — a triage label, never free text. */
 export type CampaignReportContext =
@@ -50,5 +52,15 @@ export function sendCampaignErrorReport(input: {
     session_id: campaignReportId(),
     platform: "campaign-web",
     app_version: "1",
+    env: reportEnv(),
   })
+}
+
+/** The report posts whether or not the device can be described. */
+function reportEnv(): PasskeyReportEnv | undefined {
+  try {
+    return passkeyReportEnvFor(passkeyTelemetry.snapshot())
+  } catch {
+    return undefined
+  }
 }

@@ -2,7 +2,13 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { provingProgress } from "@obsidion/proving-progress"
+import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import { PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "../src/features/paylink/claimWindow"
+import { asOperation, endSigningAndHandOff } from "./support/handOff"
 
+vi.mock("../src/features/operations/operations", async () =>
+  (await import("./support/fakeOperations")).fakeOperationsModule(),
+)
 vi.mock("@obsidion/web-ds", () => ({
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
     <div>
@@ -21,6 +27,7 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
+const isWindowRevert = vi.fn((_e: unknown) => false)
 vi.mock("@obsidion/front-core", async () => {
   // The ticket quote is core's real arithmetic under front-core's tips; the wallet runtime around
   // it is stubbed, since this suite's sdk mock carries none of it.
@@ -28,7 +35,7 @@ vi.mock("@obsidion/front-core", async () => {
     GOLDEN_TICKET_BRIDGE_REMAINDER,
     GOLDEN_TICKET_PROVER_TIP,
     goldenTicketQuote,
-    WITHDRAW_PROCESSOR_TIP,
+    WITHDRAW_RELAYER_TIP,
   } = await import("@obsidion/core/constants")
   const goldenTicketBurn = (
     schedule: { fee: bigint; min: bigint },
@@ -36,7 +43,7 @@ vi.mock("@obsidion/front-core", async () => {
   ) =>
     goldenTicketQuote(schedule, {
       ...cuts,
-      processorTip: WITHDRAW_PROCESSOR_TIP,
+      relayerTip: WITHDRAW_RELAYER_TIP,
       proverTip: GOLDEN_TICKET_PROVER_TIP,
       bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
     })
@@ -57,16 +64,13 @@ vi.mock("@obsidion/front-core", async () => {
         covers: noteAmount > quote.burn,
       }
     },
-    isPaylinkWindowRevert: () => false,
+    isPaylinkWindowRevert: (e: unknown) => isWindowRevert(e),
     useAztecContext: () => aztec,
     useContractServiceContext: () => contracts,
     formatDateLabel: () => "Today",
     formatTimeLabel: () => "14:32",
     TxInFlightError: class TxInFlightError extends Error {
-      constructor(
-        readonly txHash: string,
-        cause?: unknown,
-      ) {
+      constructor(readonly txHash: string, cause?: unknown) {
         super(cause instanceof Error ? cause.message : String(cause))
       }
     },
@@ -85,7 +89,10 @@ const claimSponsoredLink = vi.fn(
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   decodeLink: (f: string) => decodeLink(f),
   viewLink: (...a: unknown[]) => viewLink(...a),
-  claimSponsoredLink: (...a: Parameters<typeof claimSponsoredLink>) => claimSponsoredLink(...a),
+  claimSponsoredLink: asOperation(
+    (...a: Parameters<typeof claimSponsoredLink>) => claimSponsoredLink(...a),
+    "paylink-claim",
+  ),
 }))
 const obtainEmailClaimProof = vi.fn(
   async (_account: unknown, _params: unknown, _s: Stage) => "proof",
@@ -169,7 +176,11 @@ vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({
   ),
 }))
 vi.mock("@obsidion/sdk", () => ({
-  EmailMismatchError: class EmailMismatchError extends Error {},
+  EmailMismatchError: class EmailMismatchError extends Error {
+    constructor(opts?: { lockedTo?: string }) {
+      super(`This link is locked to ${opts?.lockedTo}. Sign in with that account and try again.`)
+    }
+  },
 }))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ network: "sandbox", nodeUrl: "http://node" }),
@@ -184,23 +195,11 @@ vi.mock("../src/errors/errorModal", () => ({
   showReportableError: (...a: unknown[]) => showReportableError(...a),
 }))
 vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
-const openPanel = vi.fn()
-vi.mock("../src/ui/NotificationsPanel", () => ({ openNotificationsPanel: () => openPanel() }))
-const progress = {
-  stage: vi.fn(),
-  done: vi.fn(),
-  fail: vi.fn(),
-  cancel: vi.fn(),
-  inFlight: vi.fn(),
-}
-const trackClaimProgress = vi.fn((_summary: string) => progress)
-vi.mock("../src/features/notifications/txProgress", () => ({
-  trackClaimProgress: (summary: string) => trackClaimProgress(summary),
-}))
 
 const { useClaimLinkFlow, resetRunningClaimsForTests } = await import(
   "../src/features/paylink/useClaimLinkFlow"
 )
+const { EmailMismatchError } = await import("@obsidion/sdk")
 const { TxInFlightError } = (await import("@obsidion/front-core")) as unknown as {
   TxInFlightError: new (txHash: string, cause?: unknown) => Error
 }
@@ -217,6 +216,12 @@ const directLink = {
   status: "unclaimed",
   flavor: "direct",
   txHash: "0x0093c3aabbccddee",
+}
+const emailLink = { ...directLink, flavor: "email", email: "satoshi@gmail.com", commitment: "0x2a" }
+const emailLock = {
+  paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
+  email: "satoshi@gmail.com",
+  commitment: "0x2a",
 }
 
 function Harness({ fragment, onDone }: { fragment: string | null; onDone: () => void }) {
@@ -239,6 +244,7 @@ describe("useClaimLinkFlow", () => {
     claimSponsoredLink.mockImplementation(async () => "0xclaimtx")
     paylinkDeps = undefined
     chainNowRef.now = undefined
+    isWindowRevert.mockReturnValue(false)
     continuation.value = null
     resetRunningClaimsForTests()
   })
@@ -341,7 +347,7 @@ describe("useClaimLinkFlow", () => {
     expect(claimSponsoredLink).not.toHaveBeenCalled()
   })
 
-  it("hands off to the notification bar when the passkey ceremony ends", async () => {
+  it("hands off to the bell once the passkey ceremony ends", async () => {
     paylinkDeps = { account: { getAddress: () => "0xme" } }
     let resolveClaim!: (hash: string) => void
     claimSponsoredLink.mockImplementation(
@@ -362,22 +368,17 @@ describe("useClaimLinkFlow", () => {
     expect(container.textContent).not.toContain("Proving")
     expect(container.textContent).toContain("Don't close this screen")
     expect(container.textContent).not.toContain("Claim your payment")
-    expect(trackClaimProgress).toHaveBeenCalledWith("$100 via paylink")
-    expect(progress.stage.mock.calls.map(([s]) => s)).toEqual(["building", "proving"])
     expect(onDone).not.toHaveBeenCalled()
 
     await act(async () => provingProgress.emitSigningStart())
     expect(container.textContent).toContain("Confirm with passkey")
-    await act(async () => provingProgress.emitSigningEnd())
-    expect(openPanel).toHaveBeenCalledOnce()
+    await endSigningAndHandOff()
     expect(onDone).toHaveBeenCalledOnce()
 
-    // The proof finishes with no UI attached; the row settles on the tx.
+    // The proof finishes under the bell; the operation settles on the tx.
     await act(async () => root.render(<Harness fragment={null} onDone={onDone} />))
     await act(async () => resolveClaim("0xclaimtx"))
-    expect(progress.done).toHaveBeenCalledWith("0xclaimtx")
     expect(clearClaimStash).toHaveBeenCalledOnce()
-    expect(openPanel).toHaveBeenCalledOnce()
     expect(onDone).toHaveBeenCalledOnce()
   })
 
@@ -386,8 +387,6 @@ describe("useClaimLinkFlow", () => {
     await render()
     await act(async () => button("Accept")?.click())
     await act(async () => new Promise((r) => setTimeout(r)))
-    expect(progress.done).toHaveBeenCalledWith("0xclaimtx")
-    expect(openPanel).toHaveBeenCalledOnce()
     expect(onDone).toHaveBeenCalledOnce()
     expect(clearClaimStash).toHaveBeenCalledOnce()
   })
@@ -407,9 +406,7 @@ describe("useClaimLinkFlow", () => {
       button("Accept")?.click()
     })
     expect(claimSponsoredLink).toHaveBeenCalledOnce()
-    expect(trackClaimProgress).toHaveBeenCalledOnce()
     await act(async () => resolveClaim("0xclaimtx"))
-    expect(progress.done).toHaveBeenCalledOnce()
   })
 
   it("a remount during an in-flight claim shows nothing instead of re-prompting", async () => {
@@ -441,8 +438,6 @@ describe("useClaimLinkFlow", () => {
     await act(async () => advance("submitting"))
     await act(async () => resolveClaim("0xclaimtx"))
     expect(claimSponsoredLink).toHaveBeenCalledOnce()
-    expect(progress.stage).toHaveBeenLastCalledWith("submitting")
-    expect(progress.done).toHaveBeenCalledWith("0xclaimtx")
   })
 
   it("a claim that outlives its prompt clears only its own stash entry", async () => {
@@ -476,17 +471,139 @@ describe("useClaimLinkFlow", () => {
     expect(onDone).not.toHaveBeenCalled()
   })
 
-  it("a claim that fails before the hand-off reopens the prompt and fails the row", async () => {
+  it("a claim that fails before the hand-off reopens the prompt behind the failure sheet", async () => {
     paylinkDeps = { account: { getAddress: () => "0xme" } }
-    claimSponsoredLink.mockRejectedValueOnce(new Error("boom"))
+    const failure = new Error("boom")
+    claimSponsoredLink.mockRejectedValueOnce(failure)
     await render()
     await act(async () => button("Accept")?.click())
-    expect(progress.fail).toHaveBeenCalledWith("boom")
+    expect(showReportableError).toHaveBeenCalledWith(failure, "paylink:claim", {
+      title: "Claim failed",
+      message: "boom",
+    })
+    expect(showErrorModal).not.toHaveBeenCalled()
     expect(button("Accept")).toBeDefined()
-    // Every failure reaches the screen, not only the notification row.
-    expect(showReportableError).toHaveBeenCalledWith(expect.any(Error), "paylink:claim")
     expect(clearClaimStash).not.toHaveBeenCalled()
     expect(onDone).not.toHaveBeenCalled()
+  })
+
+  it("a cached email proof that fails at the claim stage explains itself, and the prompt retries", async () => {
+    paylinkDeps = { account: { getAddress: () => "0xme" } }
+    decodeLink.mockReturnValue(emailLink)
+    // The proof comes from the cache: no Google or email-proving stage before the claim.
+    const failure = new Error("Transaction simulation failed")
+    claimSponsoredLink.mockImplementationOnce(async (_deps, _fragment, advance) => {
+      advance("building")
+      throw failure
+    })
+    await render()
+    await act(async () => button("Claim with Google")?.click())
+    expect(obtainEmailClaimProof).toHaveBeenCalledWith(
+      "0xme",
+      emailLock,
+      expect.any(Function),
+      expect.any(AbortSignal),
+    )
+    expect(claimSponsoredLink).toHaveBeenCalledWith(
+      paylinkDeps,
+      "frag",
+      expect.any(Function),
+      "proof",
+    )
+    expect(showReportableError).toHaveBeenCalledWith(failure, "paylink:claim", {
+      title: "Claim failed",
+      message: "Transaction simulation failed",
+    })
+    expect(showErrorModal).not.toHaveBeenCalled()
+    expect(button("Claim with Google")).toBeDefined()
+    expect(clearClaimStash).not.toHaveBeenCalled()
+    expect(onDone).not.toHaveBeenCalled()
+
+    // The same unclaimed link claims again on its cached proof, under a fresh operation.
+    await act(async () => button("Claim with Google")?.click())
+    await act(async () => new Promise((r) => setTimeout(r)))
+    expect(obtainEmailClaimProof).toHaveBeenCalledTimes(2)
+    expect(claimSponsoredLink).toHaveBeenCalledTimes(2)
+    expect(claimSponsoredLink).toHaveBeenLastCalledWith(
+      paylinkDeps,
+      "frag",
+      expect.any(Function),
+      "proof",
+    )
+    expect(clearClaimStash).toHaveBeenCalledWith("frag")
+    expect(onDone).toHaveBeenCalledOnce()
+  })
+
+  it("a claim that fails after signing reports through the row alone", async () => {
+    paylinkDeps = { account: { getAddress: () => "0xme" } }
+    let rejectClaim!: (e: unknown) => void
+    claimSponsoredLink.mockImplementation(async (_deps, _fragment, advance) => {
+      advance("building")
+      advance("proving")
+      return new Promise<string>((_, reject) => {
+        rejectClaim = reject
+      })
+    })
+    await render()
+    await act(async () => button("Accept")?.click())
+    await act(async () => provingProgress.emitSigningStart())
+    await endSigningAndHandOff()
+    expect(onDone).toHaveBeenCalledOnce()
+
+    // Lands before Home has re-rendered without the fragment: still no prompt, no sheet.
+    await act(async () => rejectClaim(new Error("boom")))
+    expect(showReportableError).not.toHaveBeenCalled()
+    expect(showErrorModal).not.toHaveBeenCalled()
+    expect(button("Accept")).toBeUndefined()
+    expect(container.textContent).not.toContain("Claim your payment")
+    await act(async () => root.render(<Harness fragment={null} onDone={onDone} />))
+    expect(container.textContent).toBe("")
+    expect(onDone).toHaveBeenCalledOnce()
+    expect(clearClaimStash).not.toHaveBeenCalled()
+  })
+
+  it("a passkey cancellation restores the prompt with no failure sheet", async () => {
+    paylinkDeps = { account: { getAddress: () => "0xme" } }
+    const cancelled = Object.assign(new Error("Cancelled"), { name: "NotAllowedError" })
+    claimSponsoredLink.mockRejectedValueOnce(cancelled)
+    await render()
+    await act(async () => button("Accept")?.click())
+    expect(showReportableError).not.toHaveBeenCalled()
+    expect(showErrorModal).not.toHaveBeenCalled()
+    expect(button("Accept")).toBeDefined()
+    expect(onDone).not.toHaveBeenCalled()
+  })
+
+  it("an email mismatch keeps its own sheet", async () => {
+    paylinkDeps = { account: { getAddress: () => "0xme" } }
+    decodeLink.mockReturnValue(emailLink)
+    const mismatch = new EmailMismatchError({ lockedTo: "satoshi@gmail.com" })
+    obtainEmailClaimProof.mockRejectedValueOnce(mismatch)
+    await render()
+    await act(async () => button("Claim with Google")?.click())
+    expect(showErrorModal).toHaveBeenCalledWith({
+      title: "Email mismatch",
+      message: "This link is locked to satoshi@gmail.com. Sign in with that account and try again.",
+      context: "paylink:claim",
+    })
+    expect(showReportableError).not.toHaveBeenCalled()
+    expect(claimSponsoredLink).not.toHaveBeenCalled()
+    expect(button("Claim with Google")).toBeDefined()
+  })
+
+  it("a claim-window revert keeps its own explanation", async () => {
+    paylinkDeps = { account: { getAddress: () => "0xme" } }
+    isWindowRevert.mockReturnValue(true)
+    claimSponsoredLink.mockRejectedValueOnce(new Error("Assertion failed: not claimable yet"))
+    await render()
+    await act(async () => button("Accept")?.click())
+    expect(showErrorModal).toHaveBeenCalledWith({
+      title: "Not claimable yet",
+      message: PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
+      context: "paylink:claim",
+    })
+    expect(showReportableError).not.toHaveBeenCalled()
+    expect(button("Accept")).toBeDefined()
   })
 
   describe("a ticket signup left at its review", () => {
@@ -518,7 +635,7 @@ describe("useClaimLinkFlow", () => {
       expect(container.querySelector('[data-testid="claim-review"]')).not.toBeNull()
       expect(container.textContent).toContain("Pizza dinner")
       // 20 - (0.5 fee + 10 wei return-deposit cut + 0.01 remainder + 10 wei withdrawal cut + 0.1
-      // processor + 1 prover)
+      // relayer + 1 prover)
       expect(container.textContent).toContain(`receive ${18_390_000_000_000_000_000n - 20n}`)
       expect(container.textContent).not.toContain("Accept to receive funds")
 
@@ -629,8 +746,6 @@ describe("useClaimLinkFlow", () => {
     await render()
     await act(async () => button("Accept")?.click())
     expect(clearClaimStash).toHaveBeenCalled()
-    expect(progress.inFlight).toHaveBeenCalledWith("0xclaim")
-    expect(progress.fail).not.toHaveBeenCalled()
     expect(showReportableError).not.toHaveBeenCalled()
     expect(onDone).toHaveBeenCalled()
   })

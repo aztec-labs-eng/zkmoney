@@ -1,7 +1,7 @@
 import { Modal } from "../../ui/Modal"
 /**
  * The two exits from a deposit the relayer has not moved, behind one surface: finish the sweep
- * yourself (funds continue into the private balance, the pool tip comes back) or recover
+ * yourself (funds continue into the private balance, the deposit fee comes back) or recover
  * (`recoverERC20` sends them back out to an L1 address). A stuck deposit offers both, sweep first;
  * one no sweep can ever move offers recovery alone.
  *
@@ -23,13 +23,18 @@ import {
 import { getConfig, l1ChainFor } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
+import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1TxUrl, whenLabel } from "../../ui/detailRows"
 import { useCopy } from "../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { PasskeyRefusal, type RefusalState } from "../identity/PasskeyRefusal"
-import { isPasskeyCancelled, isPasskeyPolicyError } from "@obsidion/passkey-web"
+import {
+  isPasskeyCancelled,
+  isPasskeyPolicyError,
+  type PasskeyAttemptHandle,
+} from "@obsidion/passkey-web"
 import { GateStep } from "../identity/PhoneSteps"
 import { reusePasskeyAccount } from "../onboarding/oxideOnboarding"
 import {
@@ -102,10 +107,13 @@ export function DepositExitModal({
   const [destination, setDestination] = useState("")
   const [phase, setPhase] = useState<"form" | "working" | "done">("form")
   const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
-  // Leaving the sheet ends a registration sign-in wherever it is, prompt or held key, before it sweeps.
+  // Leaving the sheet ends a registration sign-in wherever it is, prompt or held key, before it
+  // sweeps, and closes the passkey attempt it was reported as.
+  const attemptRef = useRef<PasskeyAttemptHandle | undefined>(undefined)
   const op = useRef<AbortController | undefined>(undefined)
   useEffect(
     () => () => {
+      attemptRef.current?.unmounted()
       cancelGate()
       op.current?.abort()
     },
@@ -158,12 +166,11 @@ export function DepositExitModal({
       }
       op.current?.abort()
       op.current = new AbortController()
-      const keys = await reusePasskeyAccount(
-        obsidionWallet,
-        reg.l2Address,
-        undefined,
-        gate,
-        op.current.signal,
+      const signal = op.current.signal
+      const signIn = passkeyTelemetry.begin({ ceremony: "unlock", flow: "deposit" })
+      attemptRef.current = signIn
+      const keys = await signIn.run((own) =>
+        reusePasskeyAccount(obsidionWallet, reg.l2Address, undefined, gate, signal, own),
       )
       return manualRegistrationSweep(reg, { keys, ...opts, onNotice: setNotice })
     }
@@ -356,7 +363,13 @@ export function DepositExitModal({
       )}
 
       {phase === "working" && gateState.kind === "awaiting-action" && (
-        <GateStep state={gateState} onCancel={cancelGate} />
+        <GateStep
+          state={gateState}
+          onCancel={() => {
+            attemptRef.current?.userCancelled()
+            cancelGate()
+          }}
+        />
       )}
       {phase === "working" && gateState.kind !== "awaiting-action" && (
         <div style={{ padding: "24px 0" }}>

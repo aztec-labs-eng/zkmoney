@@ -2,6 +2,7 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { startTabBoundOperation } from "./support/operations"
 import { BakedProfileNotice } from "../src/ui/BakedProfileNotice"
 import { AppShell } from "../src/ui/AppShell"
 
@@ -32,6 +33,18 @@ describe("BakedProfileNotice", () => {
     expect(status?.textContent).toContain("may be outdated")
     await act(async () => container.querySelector("button")!.click())
     expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it("cannot reload over a running proof", async () => {
+    const reload = vi.fn()
+    const end = await startTabBoundOperation()
+    await act(async () => {
+      root.render(<BakedProfileNotice publishedAt="2026-08-12T00:00:00.000Z" reload={reload} />)
+    })
+    const button = container.querySelector("button")!
+    expect(button.disabled).toBe(true)
+    await act(async () => end())
+    expect(button.disabled).toBe(false)
   })
 
   it("can be dismissed so a sheet underneath stays reachable", async () => {

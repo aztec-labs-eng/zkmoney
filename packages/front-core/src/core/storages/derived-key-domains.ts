@@ -8,10 +8,6 @@
  * The numbers are derived once and frozen — changing one rotates every
  * derived key bound to that domain, which would invalidate every existing
  * encrypted record on production users' devices.
- *
- * Lifted from `MobileAlphaAuthService` so both `MobileAlphaAuthService`
- * and `TestAlphaAuthService` (front-core) can import the same constants
- * without crossing layers upward.
  */
 export const DOMAIN_SEPARATORS: Readonly<Record<string, number>> = {
   // 4-byte selector for pending-tx-store encryption key derivation.

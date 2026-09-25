@@ -120,7 +120,7 @@ export type GenerationStatus = "frozen" | "canonical"
 /**
  * Per-generation backend service URLs. Present on frozen entries whose stack must reach a
  * SEPARATE service instance from the canonical one (both generations run live at once, on distinct
- * ports). Canonical entries omit this and use the app's base `EXPO_PUBLIC_*` URLs. Each generation's
+ * ports). Canonical entries omit this and use the app's base URLs. Each generation's
  * stack passes these into its ContractService/clients, overriding the hardcoded `SERVICE_PORTS`.
  */
 export interface GenerationServices {
@@ -158,28 +158,8 @@ export interface GenerationManifestEntry {
   /** Per-generation backend service URLs (frozen entries); routed to by the active generation. */
   services?: GenerationServices
   /**
-   * True for the generation whose native on-device runtime (JSI bb/acvm + RN PXE) is compiled into
-   * THIS binary. Exactly one entry sets it. PXE init registers the real native toolchain for it and
-   * a fail-loud stub for the rest — a frozen generation only boots on device once its own
-   * symbol-namespaced native fork is packaged.
-   */
-  nativeRuntime?: boolean
-  /**
-   * Per-generation native handle NAMES for the dual-runtime seam (`generationToolchain`). When both
-   * generations' symbol-namespaced native forks are packaged, each registers a distinct handle and
-   * this names them so the toolchain binds the right one: `bb` = Nitro HybridObject (e.g. "BBRNV5"),
-   * `acvm`/`noirc` = JSI globals (e.g. "__acvmnativeV5"). Omit while single-runtime — the toolchain
-   * falls back to the shared defaults ('BBRN' / __acvmnative / __noircabinative), so the seam is inert
-   * until the native side registers the per-generation objects.
-   */
-  nativeHandles?: {
-    bb?: string
-    acvm?: string
-    noirc?: string
-  }
-  /**
-   * Which TS sdk lineage constructs this generation's wallet/PXE on device: "v4" = the frozen
-   * snapshot via @obsidion/sdk-mobile-v4 (4.3.0 `node_*` RPC), "v5" = the current @obsidion/sdk
+   * Which TS sdk lineage constructs this generation's wallet/PXE: "v4" = the frozen
+   * snapshot (4.3.0 `node_*` RPC), "v5" = the current @obsidion/sdk
    * (5.0.1 `aztec_*` RPC). Boot picks the create path from the canonical entry's value.
    */
   stack?: "v4" | "v5"

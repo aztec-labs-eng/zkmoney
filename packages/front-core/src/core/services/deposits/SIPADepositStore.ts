@@ -3,7 +3,7 @@
  * deposit store since the legacy stealth stack was removed.
  *
  * Records are keyed by the counterfactual SIPA address. In the primary
- * third-party flow the record is created at `broadcast` — note discovery is
+ * third-party flow the record is created at `broadcast` — SIPA event discovery is
  * the recipient's first observable signal (`resolved`/`funded` are reachable
  * only in the self-initiated flow where this device is also the sender; the
  * receive screen is a passive share surface, not a phase renderer).
@@ -42,7 +42,7 @@ export interface SIPADepositRecord {
   /** The recipient's L2 account — the feed's group identity for SIPA deposits. */
   recipientL2Address: string
   /**
-   * The note's message_secret (Fr hex). Everything else re-derives from it;
+   * The SIPA event's `shared_secret_salt` (Fr hex). Everything else re-derives from it;
    * persisting it lets a claim resume across restarts. Device-local like the
    * rest of the store; it is half the recovery key (the other half is the
    * user's stealth scalar, which is never persisted).
@@ -66,7 +66,7 @@ export interface SIPADepositRecord {
   /** ms epoch when the record was created. */
   startTime: number
   /**
-   * Created from a discovered note with no local record: history replayed onto this device rather
+   * Created from a discovered SIPA event with no local record: history replayed onto this device rather
    * than an address it handed out. Such a record gets no fresh-broadcast scan window.
    */
   replayed?: boolean
@@ -154,7 +154,7 @@ export function isSettledSipaPhase(phase: SIPADepositPhase): boolean {
  * A deposit address that was derived and broadcast but never paid. Opening Add funds publishes one
  * whether or not the visitor goes on to send anything, and discovery records it at `amount: "0"` —
  * publishing an address is not an incoming payment, so it must neither sit in the feed as "Pending"
- * nor spin in the notification bar. Any evidence that funds arrived (a nonzero amount, a sweep, an
+ * nor spin under the bell. Any evidence that funds arrived (a nonzero amount, a sweep, an
  * advanced phase) shows the row.
  */
 export function isUnfundedSipaDeposit(record: SIPADepositRecord): boolean {

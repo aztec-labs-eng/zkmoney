@@ -27,8 +27,8 @@
 #       goes to stdout and to $GITHUB_OUTPUT when set.
 #   publish-manifest.sh seed-envelope <target>               current.json's live contracts into
 #       $MANIFEST_SLICE_PATH so the deploy's ClaimFPC carry sees the previous generation;
-#       refuses a portal repoint unless both portals sit in the v4 document on one rollup.
-#       Without it a redeploy publishes `retired=[]`.
+#       a missing live portal starts with empty retired ClaimFPC history. The pinned portal must
+#       still match the profile's rollup.
 
 set -euo pipefail
 
@@ -232,9 +232,15 @@ if [ "${ACTION}" = seed-envelope ]; then
   manifest="$(curl -fsSL "${MANIFEST_URL}")" ||
     { echo "seed-envelope: cannot read ${MANIFEST_URL}" >&2; exit 1; }
 
+  profile_rollup="$(jq -r '.shared.rollupVersion // empty' "${prev}")"
+  pinned_rollup="$(printf '%s' "${manifest}" | jq -r --arg p "${PORTAL_PIN}" '
+    first(.deployments[]? | select((.portal | ascii_downcase) == ($p | ascii_downcase))) | .rollupVersion // empty')"
+  [ -n "${pinned_rollup}" ] ||
+    { echo "seed-envelope: ${MANIFEST_URL} has no entry for the pinned portal ${PORTAL_PIN} (live entry pins ${prior_portal})" >&2; exit 1; }
+  [ "${profile_rollup}" = "${pinned_rollup}" ] ||
+    { echo "seed-envelope: ${PROFILE_ID} (live portal ${prior_portal}) is on rollup ${profile_rollup:-<unset>} but the pinned deployment ${PORTAL_PIN} is on rollup ${pinned_rollup} — a seed across rollups is refused" >&2; exit 1; }
+
   if [ "$(lower "${prior_portal}")" != "$(lower "${PORTAL_PIN}")" ]; then
-    [ -n "${claim_fpc}" ] ||
-      { echo "seed-envelope: portal ${prior_portal} → ${PORTAL_PIN}, but ${PROFILE_ID}'s live entry carries no ClaimFPC policy to retire" >&2; exit 1; }
     verdict="$(printf '%s' "${manifest}" | jq -r --arg a "${prior_portal}" --arg b "${PORTAL_PIN}" '
       def find($p): first(.deployments[]? | select((.portal | ascii_downcase) == ($p | ascii_downcase))) // null;
       find($a) as $x | find($b) as $y
@@ -243,20 +249,17 @@ if [ "${ACTION}" = seed-envelope ]; then
         elif $x.rollupVersion != $y.rollupVersion then "rollup \($x.rollupVersion) (\($a)) != \($y.rollupVersion) (\($b))"
         else "ok \($y.rollupVersion)" end')"
     case "${verdict}" in
-      "ok "*) echo "seed-envelope: portal ${prior_portal} → ${PORTAL_PIN} on rollup ${verdict#ok }" ;;
+      "no entry for the live portal "*)
+        jq -n '{contracts: {}}' > "${SLICE_FILE}"
+        echo "::warning::seed-envelope: ${verdict} in ${MANIFEST_URL}; ${PROFILE_ID} will publish without previous ClaimFPC history" >&2
+        exit 0 ;;
+      "ok "*)
+        [ -n "${claim_fpc}" ] ||
+          { echo "seed-envelope: portal ${prior_portal} → ${PORTAL_PIN}, but ${PROFILE_ID}'s live entry carries no ClaimFPC policy to retire" >&2; exit 1; }
+        echo "seed-envelope: portal ${prior_portal} → ${PORTAL_PIN} on rollup ${verdict#ok }" ;;
       *) echo "seed-envelope: portal ${prior_portal} → ${PORTAL_PIN} refused: ${verdict} in ${MANIFEST_URL}" >&2; exit 1 ;;
     esac
   fi
-
-  # The carried contracts belong to one rollup: the published profile's and the pinned entry's
-  # must agree, portal reuse across rollups included.
-  profile_rollup="$(jq -r '.shared.rollupVersion // empty' "${prev}")"
-  pinned_rollup="$(printf '%s' "${manifest}" | jq -r --arg p "${PORTAL_PIN}" '
-    first(.deployments[]? | select((.portal | ascii_downcase) == ($p | ascii_downcase))) | .rollupVersion // empty')"
-  [ -n "${pinned_rollup}" ] ||
-    { echo "seed-envelope: ${MANIFEST_URL} has no entry for the pinned portal ${PORTAL_PIN} (live entry pins ${prior_portal})" >&2; exit 1; }
-  [ "${profile_rollup}" = "${pinned_rollup}" ] ||
-    { echo "seed-envelope: ${PROFILE_ID} is on rollup ${profile_rollup:-<unset>} but the pinned deployment ${PORTAL_PIN} is on rollup ${pinned_rollup} — a seed across rollups is refused" >&2; exit 1; }
 
   jq -n --argjson entry "${entry}" '{contracts: $entry.contracts}' > "${SLICE_FILE}"
   echo "seed-envelope: ${SLICE_FILE} carries ${PROFILE_ID}'s live contracts (ClaimFPC ${claim_fpc:-absent})"

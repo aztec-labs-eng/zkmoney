@@ -2,10 +2,10 @@
 // @obsidion/core and write it beside the circuit (target/vk/vk), the way zkJWT's is.
 //
 // `scripts/build_contracts.sh` runs this on every circuit build with `--in` (the artifact it just
-// compiled), `--out` (the constants file) and `--circuit golden_ticket`, the app_attest_chain
-// generator's CLI, so the pin cannot fall behind the artifact the sdk proves with. Standalone, with
-// no `--in`, it compiles the circuit first and copies the artifact to packages/contracts. `--check`
-// derives the key and fails on a pin that differs, writing nothing.
+// compiled), `--out` (the constants file) and `--circuit golden_ticket`, so the pin cannot fall
+// behind the artifact the sdk proves with. Standalone, with no `--in`, it compiles the circuit first
+// and copies the artifact to packages/contracts. `--check` derives the key and fails on a pin that
+// differs, writing nothing.
 import { execSync } from "node:child_process"
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"

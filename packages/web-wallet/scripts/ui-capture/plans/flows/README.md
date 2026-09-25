@@ -8,17 +8,17 @@ These captures show the production components, route guards, navigation, packet 
 
 | Plan | Coverage |
 | --- | --- |
-| `send.json` | Amount and note, confirmation, simulated signing, real handoff to notifications, simulated result. |
+| `send.json` | Amount and note, confirmation with the keep-open note, simulated signing, the hand-off to the bell and its running row, simulated result. |
 | `send-retry.json` | Failed service response, reportable error above the send sheet, dismissal, retry and handoff. |
-| `send-post-signing-failure.json`, `withdraw-post-signing-failure.json` | Simulated submission failure after the real notification handoff, global error dialog, and failed notification row. |
+| `send-post-signing-failure.json`, `withdraw-post-signing-failure.json` | Simulated submission failure after the hand-off to the bell; the failure lands only on its notification row. |
 | `send-cancel.json` | Cancel before proving begins; the service reaches the existing cancellation callback. |
-| `withdraw.json`, `withdraw-retry.json` | Recipient and alias, amount and fee, confirmation, simulated signing, notifications, failure and retry. |
+| `withdraw.json`, `withdraw-retry.json` | Recipient and alias, amount and fee, confirmation, simulated signing, the hand-off to the bell and its running row, failure and retry. |
 | `deposit.json` | Privacy notice, generated address and nested QR, one-time warning, connected-wallet amount/review, simulated submission and persisted pending deposit detail. |
 | `withdraw-swap.json`, `withdraw-quote-states.json` | Output asset selection, illustrative quote, amount/review, simulated withdrawal handoff, loading and unavailable estimate. |
 | `receive.json` | Create a request link from Receive, persist its real request row, and inspect share/details and final controls. |
 | `request-contact.json` | Contact request confirmation, simulated delivery, and real navigation to the conversation. |
 | `paylinks.json` | Amount, note, options, voucher check, confirmation and simulated link creation. The prepared hashless link opens pending details before signing finishes; the same public-store row later supplies the illustrative funding hash and settled URL. The cancel-link recovery sheet remains reachable. |
-| `paylink-claim.json` | Real signed-in `/link` to Home handoff, claim prompt, simulated signing, Receiving/Received notifications and terminal transaction details using the stored claim hash. |
+| `paylink-claim.json` | Real signed-in `/link` to Home handoff, claim prompt, simulated signing, the hand-off to the bell, the Received notification and terminal transaction details using the stored claim hash. |
 | `visitor.json` | Identity-free `/link`, voucher choice, accountless ClaimToL1 recipient/review/working, persisted withdrawal display, claimed/no-voucher/email variants. |
 | `requests-public.json` | Identity-free `/request`, external-wallet sheet and nested QR, retry, warning, terminal error, expired/wrong-network/wrong-token, legacy/malformed and any-amount packets, and loading. |
 | `requests-wallet-problems.json` | Wallet loading, expired/wrong-network/wrong-token/malformed packets and network lookup error. |
@@ -47,12 +47,12 @@ The capture server installs `flow-fixtures.mjs`; normal Vite development and pro
 | --- | --- |
 | `success` | Delayed successful response. Send, withdrawal, paylink creation and claim emit simulated signing events and update public stores. |
 | `retry` | The first named operation fails; the next succeeds. Feedback and accountless request resolution use the same first-failure behavior. |
-| `post-signing-failure` | Fail submission after simulated signing ends, so the production notification handoff has already occurred. |
+| `post-signing-failure` | Fail submission after simulated signing ends, once the modal has handed the transaction to the bell. |
 | `failure` | Operations fail before simulated signing. |
 | `signing` | Hold the simulated signing step open. |
 | `signing-failure`, `signing-retry` | Emit a failed signing-end event and reject; the retry variant succeeds on the next named attempt. The production failed-signing guard keeps the prompt available. |
 | `no-signing` | Finish without a signing ceremony, exercising the production settlement fallback. |
-| `pending` | Hold the operation after signing, with the real notification handoff visible. |
+| `pending` | Hold the operation after signing: the modal hands it to the bell, which keeps the tab-bound ring. |
 | `loading` | Hold public request network lookup or paylink status/voucher lookup. The production voucher timeout still applies. |
 | `no-voucher` | Return zero cash-out uses and an unavailable create voucher. |
 | `claimed` | Return a claimed paylink status. |
@@ -65,9 +65,9 @@ The capture server installs `flow-fixtures.mjs`; normal Vite development and pro
 
 `quoteFixture=ready|loading|unavailable` injects the existing withdrawal quote request callback. The production debounce, stale-response handling, and estimate display still run. Ready quotes use illustrative fixed exchange rates. `networkFixture=unavailable` makes the request landing’s node lookup fail. These controls require an active `flowFixture` and demo mode.
 
-The operation adapter uses the public `provingProgress.emitSigningStart(operationId)` and `emitSigningEnd(operationId, failed)` methods. Its preparation callback runs after the cancellation boundary and before signing. Creation persists its prepared URL before calling `onLink`, then advances that row to the settled URL and synthetic funding hash. Claim returns a distinct synthetic claim hash and stores that exact hash on its claim row. Failed attempts keep separate row identities; these hashes do not identify real chain transactions.
+Each faked flow runs inside a real operation (`inOperation`), so the hand-off, the bell and the panel rows are production code. The operation adapter uses the public `provingProgress.emitSigningStart(operationId)` and `emitSigningEnd(operationId, failed)` methods, then `emitStageStart` and `emitTxHashSaved` where a real flow starts proving and saves its hash. Its preparation callback runs after the cancellation boundary and before signing. Creation persists its prepared URL before calling `onLink`, then advances that row to the settled URL and synthetic funding hash. Claim returns a distinct synthetic claim hash and stores that exact hash on its claim row. Failed attempts keep separate row identities; these hashes do not identify real chain transactions.
 
-The claim plan uses exact Receiving/Received notification titles. Selecting a pending row closes Notifications without navigation or dismissal; selecting a terminal row dismisses it and opens transaction details by its stored claim hash. The capture-only `capturePaylinkRows()` helper reads operation-owned rows for these assertions and requires an active fixture.
+The claim plan waits for the claim sheet to close, then opens the bell and uses the exact Received notification title. Selecting a pending row closes Notifications without navigation or dismissal; selecting a terminal row marks it read and opens transaction details by its stored claim hash. The capture-only `capturePaylinkRows()` helper reads operation-owned rows for these assertions and requires an active fixture.
 
 ## Validation boundaries
 

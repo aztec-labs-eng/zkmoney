@@ -38,7 +38,7 @@ export interface RegistrationSheetProps {
     /** The schedule this registration is quoted on. */
     kind: RegistrationKind
     tokenSymbol: string
-    /** What the user may send: the settlement token and anything the pool swaps into it. */
+    /** What the user may send: the settlement token and anything the sweep swaps into it. */
     fundingAssets: string
     tokenDecimals: number
     /** The reserved address, once the claim has published one. */

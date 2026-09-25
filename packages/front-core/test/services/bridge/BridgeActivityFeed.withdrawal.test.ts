@@ -116,6 +116,24 @@ describe("ActivityFeed (withdrawal + SIPA union)", () => {
     ).toBe(false)
   })
 
+  it("keeps a migration's arrival beside its exit", async () => {
+    const { sipa, withdrawals } = await stores()
+    const feed = ActivityFeed.get(sipa, withdrawals)
+    const arrival = "0x0FC0000000000000000000000000000000000415" as Address
+
+    await sipa.upsert(arrival, { phase: "resolved" }, sipaFallback(300))
+    await withdrawals.create(
+      withdrawalRecord({
+        localId: "exit",
+        intent: "migration",
+        recipient: arrival.toLowerCase() as Address,
+        startTime: 400,
+      }),
+    )
+
+    expect(feed.list().map((i) => i.kind)).toEqual(["bridge.withdrawal", "bridge.sipaDeposit"])
+  })
+
   it("surfaces a self-funded SIPA deposit that needs the user: failed, recoverable, or a failed burn", async () => {
     const registrationSipa = "0x0FC0000000000000000000000000000000000414" as Address
     for (const phase of ["failed", "recoverable"] as const) {

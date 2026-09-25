@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { provingProgress } from "@obsidion/proving-progress"
 import type { PasskeyCeremony } from "@obsidion/passkey-web"
-import { describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   SignerKeyMismatchError,
   type SigningSteering,
@@ -9,6 +9,10 @@ import {
   signatureMatchesKey,
 } from "../src/platform/auth/webauthnSigning"
 import { FakePasskeyCeremony } from "./support/fakePasskeyCeremony"
+import { passkeyEvents } from "./support/passkeyTelemetryHarness"
+
+const fireEvent = vi.hoisted(() => vi.fn())
+vi.mock("../src/lib/analytics", () => ({ fireEvent }))
 
 const createRequest = {
   rpId: "localhost",
@@ -55,6 +59,134 @@ describe("makeWebauthnSignFn", () => {
     await expect(sign(Buffer.alloc(32, 7))).rejects.toBeInstanceOf(SignerKeyMismatchError)
     events.stop()
     expect(events.seen).toEqual(["start", "end:failed"])
+  })
+})
+
+describe("makeWebauthnSignFn passkey telemetry", () => {
+  /** This test's page load: the tracker and the sign function that reports to it, imported anew. */
+  let page: {
+    passkeyTelemetry: typeof import("../src/lib/passkeyTelemetry").passkeyTelemetry
+    holdSigningFlow: typeof import("../src/lib/passkeyTelemetry").holdSigningFlow
+    signing: typeof import("../src/platform/auth/webauthnSigning")
+  }
+
+  beforeEach(async () => {
+    fireEvent.mockClear()
+    vi.resetModules()
+    const { passkeyTelemetry, holdSigningFlow } = await import("../src/lib/passkeyTelemetry")
+    page = {
+      passkeyTelemetry,
+      holdSigningFlow,
+      signing: await import("../src/platform/auth/webauthnSigning"),
+    }
+  })
+
+  /** A fake the tracker hears, behind the tracker's wrapper. */
+  const tracked = () => {
+    const inner = new FakePasskeyCeremony({ onRequest: page.passkeyTelemetry.requestHook })
+    return { inner, ceremony: page.passkeyTelemetry.wrap(inner) }
+  }
+
+  it("reports a signature as one approval, outside any proving flow as other", async () => {
+    const { inner, ceremony } = tracked()
+    const created = await inner.create(createRequest)
+    const sign = page.signing.makeWebauthnSignFn(
+      ceremony,
+      "localhost",
+      created.credentialId,
+      created.pubkey,
+    )
+    await sign(Buffer.alloc(32, 7))
+    expect(passkeyEvents(fireEvent)).toEqual([
+      expect.objectContaining({
+        ceremony: "approve_tx",
+        flow: "other",
+        outcome: "succeeded",
+        prompts: "1",
+        attempt: "1",
+      }),
+    ])
+  })
+
+  it("names the flow that asked, even when another takes the screen while the steering loads", async () => {
+    const { inner, ceremony } = tracked()
+    const created = await inner.create(createRequest)
+    let loadSteering!: () => void
+    const steering: SigningSteering = {
+      transports: () => new Promise((resolve) => (loadSteering = () => resolve(undefined))),
+      learned: () => {},
+      refused: () => {},
+    }
+    const sign = page.signing.makeWebauthnSignFn(
+      ceremony,
+      "localhost",
+      created.credentialId,
+      created.pubkey,
+      steering,
+    )
+    const releaseSend = page.holdSigningFlow("send")
+    const signing = sign(Buffer.alloc(32, 7))
+    const releaseWithdraw = page.holdSigningFlow("withdraw")
+    loadSteering()
+    await signing
+    releaseWithdraw()
+    releaseSend()
+    expect(passkeyEvents(fireEvent)).toEqual([
+      expect.objectContaining({ ceremony: "approve_tx", flow: "send", outcome: "succeeded" }),
+    ])
+  })
+
+  it("reports a signature by another key as a signer mismatch, and still throws it", async () => {
+    const { inner, ceremony } = tracked()
+    const created = await inner.create(createRequest)
+    const other = await inner.create({ ...createRequest, userName: "@bob" })
+    const sign = page.signing.makeWebauthnSignFn(
+      ceremony,
+      "localhost",
+      created.credentialId,
+      other.pubkey,
+    )
+    const events = signingEvents()
+    await expect(sign(Buffer.alloc(32, 7))).rejects.toBeInstanceOf(
+      page.signing.SignerKeyMismatchError,
+    )
+    events.stop()
+    expect(events.seen).toEqual(["start", "end:failed"])
+    expect(passkeyEvents(fireEvent)).toEqual([
+      expect.objectContaining({
+        outcome: "failed",
+        reason: "signer_mismatch",
+        prompts: "1",
+        attempt: "1",
+      }),
+    ])
+  })
+
+  it("reports a request that broke before any answer as a failed request", async () => {
+    const { passkeyTelemetry } = page
+    const broken = new TypeError("request broke")
+    const ceremony = passkeyTelemetry.wrap({
+      create: async () => {
+        throw new Error("not asked")
+      },
+      assert: async (request) => {
+        passkeyTelemetry.requestHook({ phase: "issued", kind: "assert", request })
+        throw broken
+      },
+    })
+    const sign = page.signing.makeWebauthnSignFn(ceremony, "localhost", "cred", new Uint8Array(64))
+    const events = signingEvents()
+    await expect(sign(Buffer.alloc(32, 7))).rejects.toBe(broken)
+    events.stop()
+    expect(events.seen).toEqual(["start", "end:failed"])
+    expect(passkeyEvents(fireEvent)).toEqual([
+      expect.objectContaining({
+        outcome: "failed",
+        reason: "request_failed",
+        prompts: "1",
+        attempt: "1",
+      }),
+    ])
   })
 })
 

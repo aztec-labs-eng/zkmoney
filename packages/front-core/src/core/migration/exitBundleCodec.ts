@@ -23,8 +23,7 @@ import type {
 // @obsidion/core/types exitBundle.ts). Canonical declaration: it is a literal
 // rather than an import because this codec is copied verbatim into vendored
 // generation trees that cannot resolve @obsidion. Bump only on a non-additive
-// wire change, and move the wallet-mobile mirrors (v4StackDeps.ts,
-// buildExitRequest.ts) and the golden vector in the same change.
+// wire change, and move the golden vector in the same change.
 const PROTOCOL_VERSION = 4
 
 /** The single opaque reject. No field detail escapes (fail-closed). */

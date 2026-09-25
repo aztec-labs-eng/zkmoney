@@ -130,8 +130,8 @@ pub contract ObsidionAccountAlphaSimulated {
     ////////////////////////////////////////////////////////////////
 
     // Production also does `intents_hashes.at(intents_hash).get_note()` after
-    // computing the intents_hash, which surfaces "Failed to get a note" on
-    // mobile sim. The capsule load + hash recompute have no side effects so
+    // computing the intents_hash, which surfaces "Failed to get a note" in
+    // simulation. The capsule load + hash recompute have no side effects so
     // they are kept to exercise the same code path; the read result is
     // discarded.
     //

@@ -33,20 +33,21 @@ export type OxideSandboxOutputs = {
   frozenDepositRefundVerifier?: string
   unprocessedDepositRefundVerifier?: string
   portal: string
-  pool: string
   /** The blessed implementations this generation's SIPA addresses commit to. A consumer derives
    *  against these, never against a live factory read. */
   depositSIPAImplementation?: string
   registrationSIPAImplementation?: string
-  subsidyManager: string
-  withdrawalSubsidyManager: string
+  depositSubsidy: string
+  withdrawalSubsidy: string
+  proverSubsidy: string
+  plainWithdrawalExecutor: string
   operationExecutor: string
   fpcFunder: string
   registrationController?: string
   namePortal?: string
   swapEscrowFactory?: string
   l2Token: string
-  l2SipaBroadcaster: string
+  l2Broadcaster: string
   rollupVersion: string
 }
 
@@ -78,13 +79,13 @@ const optional = (key: string, value: string | undefined): Record<string, string
 
 const isZero = (value: unknown): boolean => typeof value !== "string" || /^(0x)?0*$/i.test(value)
 
-function requireManager(
+function requireContract(
   outputs: OxideSandboxOutputs,
-  key: "subsidyManager" | "withdrawalSubsidyManager",
+  key: "depositSubsidy" | "withdrawalSubsidy" | "proverSubsidy" | "plainWithdrawalExecutor",
 ): string {
   if (isZero(outputs[key])) {
     throw new Error(
-      `sandbox deployment ${outputs.portal} has no ${key} — the relayer refuses a zero manager`,
+      `sandbox deployment ${outputs.portal} has no ${key} — the relayer refuses a zero address`,
     )
   }
   return outputs[key]
@@ -104,11 +105,10 @@ export function sandboxDeployment(
     gitSha: FULL_SHA.test(gitSha) ? gitSha : "0".repeat(40),
     rollupVersion: outputs.rollupVersion,
     chainId: meta.chainId,
-    // The deployed factory and broadcaster speak the account and L1-operation protocols. Without
-    // these fields the wallet takes the legacy protocol paths, whose calls revert on them.
+    // The deployed factory recovers through accounts; after a roll the relayer keeps serving a
+    // retired entry only when it names the L1-operation protocol.
     sipaRecoveryProtocol: "account",
     withdrawalProtocol: "l1-operation",
-    pool: outputs.pool,
     ...(outputs.depositSIPAImplementation
       ? { depositSIPAImplementation: outputs.depositSIPAImplementation }
       : {}),
@@ -116,7 +116,7 @@ export function sandboxDeployment(
       ? { registrationSIPAImplementation: outputs.registrationSIPAImplementation }
       : {}),
     l2Token: outputs.l2Token,
-    l2SipaBroadcaster: outputs.l2SipaBroadcaster,
+    l2Broadcaster: outputs.l2Broadcaster,
     enclaveUrl: meta.enclaveUrl,
     pcr0: bareHex(meta.pcr0, 96),
     frozenNotesRefundVerifier: outputs.frozenNotesRefundVerifier ?? ZERO_L1,
@@ -125,8 +125,10 @@ export function sandboxDeployment(
     frozenNotesRefundVkSha256: bareHex(meta.frozenNotesRefundVkSha256, 64),
     frozenDepositRefundVkSha256: bareHex(meta.frozenDepositRefundVkSha256, 64),
     unprocessedDepositRefundVkSha256: bareHex(meta.unprocessedDepositRefundVkSha256, 64),
-    depositSubsidyManager: requireManager(outputs, "subsidyManager"),
-    withdrawalSubsidyManager: requireManager(outputs, "withdrawalSubsidyManager"),
+    depositSubsidy: requireContract(outputs, "depositSubsidy"),
+    withdrawalSubsidy: requireContract(outputs, "withdrawalSubsidy"),
+    proverSubsidy: requireContract(outputs, "proverSubsidy"),
+    plainWithdrawalExecutor: requireContract(outputs, "plainWithdrawalExecutor"),
     operationExecutor: outputs.operationExecutor,
     fpcFunder: outputs.fpcFunder,
     fpcBeneficiary: meta.fpcBeneficiary,

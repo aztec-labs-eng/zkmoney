@@ -89,7 +89,7 @@ vi.mock("../src/features/withdraw/withdrawQuote", () => ({
   useSwapSimulation: () => ({
     status: "ready",
     fee: {
-      processorTip: 100_000_000_000_000_000n,
+      withdrawalRelayerTip: 100_000_000_000_000_000n,
       fpcFundingCut: 250_000_000_000_000_000n,
       swapRelayerTip: 0n,
       floorAtomic: 350_000_000_000_000_000n,
@@ -101,7 +101,6 @@ vi.mock("../src/features/withdraw/withdrawQuote", () => ({
 vi.mock("../src/features/paylink/emailClaim", () => ({ obtainEmailL1Proof: vi.fn() }))
 vi.mock("../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => true }))
 vi.mock("../src/ui/format", () => ({ shortAddr: (v: string) => v, usdFigure: (v: string) => v }))
-vi.mock("../src/ui/NotificationsPanel", () => ({ openNotificationsPanel: vi.fn() }))
 
 import { PaylinkVisitorScreen } from "../src/features/paylink/PaylinkVisitorScreen"
 

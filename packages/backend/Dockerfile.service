@@ -40,8 +40,8 @@ ARG NODE_IMAGE=node:22-trixie-slim
 # both so we don't capture stale build artifacts as manifests.
 #
 # Pairs with the repo-root .dockerignore (the context root's is the one that
-# applies) which keeps node_modules, packages/mobile, and other noise out of
-# the context tarball that arrives at the daemon.
+# applies) which keeps node_modules and other noise out of the context tarball
+# that arrives at the daemon.
 FROM ${NODE_IMAGE} AS manifests
 
 WORKDIR /src
@@ -196,7 +196,7 @@ COPY packages/backend packages/backend
 # ── Stage 4: deploy ──────────────────────────────────────────────────────────
 # One service's own dependency closure, resolved from the built workspace. The whole-workspace
 # install that used to ship in the runtime stage carried every package the monorepo has —
-# web-wallet, mobile, design-system, vite, vitest — because pnpm resolves the workspace, not the
+# web-wallet, design-system, vite, vitest — because pnpm resolves the workspace, not the
 # service. This resolves the service.
 #
 # The filter is the service's directory, not its package name: oidc-jwk-cron is unscoped and the

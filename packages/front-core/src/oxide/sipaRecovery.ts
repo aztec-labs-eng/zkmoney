@@ -75,7 +75,6 @@ export function sipaDeployArgCandidates(
   record: Pick<SIPADepositRecord, "recipientHash" | "recoveryAddress" | "origin">,
   deployments: {
     sipaFactory: Address
-    pool: Address
     rollupVersion: bigint
     /** The factory's `depositSIPAImplementation()` — constant per factory. */
     implementation: Address

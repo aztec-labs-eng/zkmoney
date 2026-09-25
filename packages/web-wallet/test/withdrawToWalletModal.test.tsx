@@ -1,6 +1,6 @@
 /**
  * The withdraw modal's money path: the typed amount is what lands, so the burn is charged that plus
- * the whole fee (the processor tip and the portal's cut), MAX leaves room for that fee in exact
+ * the whole fee (the relayer tip and the portal's cut), MAX leaves room for that fee in exact
  * token units, and only amounts the decimal-safe parse accepts can reach the gateway. Plus the
  * hand-off: the modal holds the user through the prepare and sign beats, then closes and lets the
  * burn finish without it.
@@ -12,6 +12,7 @@ import { parseUnits } from "viem"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import { fireEvent } from "../src/lib/analytics"
 import { provingProgress } from "@obsidion/proving-progress"
+import { asOperation, endSigningAndHandOff } from "./support/handOff"
 
 const submit = vi.fn()
 // What the mocked portal reads back as FPC_FUNDING_CUT, so the fee is the tip plus a quarter.
@@ -58,8 +59,6 @@ vi.mock("../src/lib/analytics", () => ({
   amountBucket: () => "under_50",
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
-const openPanel = vi.fn()
-vi.mock("../src/ui/NotificationsPanel", () => ({ openNotificationsPanel: () => openPanel() }))
 vi.mock("@obsidion/web-ds", () => ({
   GradientSpinner: () => null,
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
@@ -149,7 +148,6 @@ describe("WithdrawToWalletModal", () => {
     submit.mockImplementation(() => new Promise(() => {}))
     onClose.mockReset()
     onDone.mockReset()
-    openPanel.mockReset()
     balance.walletAsset = { balance: 4.11, balanceAtomic: parseUnits("4.11", 18) }
     portalControl.address = DEFAULT_PORTAL
     portalControl.cut = CUT
@@ -205,7 +203,7 @@ describe("WithdrawToWalletModal", () => {
     expect(row("You receive")).toBe("$1.65")
   })
 
-  // A swap escrow's simulation nets the processor tip off its own input, so it is handed the burn.
+  // A swap escrow's simulation nets the relayer tip off its own input, so it is handed the burn.
   // Simulate the typed amount instead and the tip comes off twice, under-stating every estimate.
   it("simulates the amount that is burned", async () => {
     await renderSwapRoute()
@@ -285,10 +283,10 @@ describe("WithdrawToWalletModal", () => {
     expect(button("Withdraw funds").disabled).toBe(true)
   })
 
-  it("hands off to the notification bar once the passkey ceremony ends", async () => {
-    onClose.mockImplementation(() => root.render(null))
+  it("hands off to the bell after the passkey and resets the form only then", async () => {
+    onDone.mockImplementation(() => root.render(null))
     let settle: (record: unknown) => void = () => {}
-    submit.mockImplementation(() => new Promise((resolve) => (settle = resolve)))
+    submit.mockImplementation(asOperation(() => new Promise((resolve) => (settle = resolve)), "withdraw"))
     await type("2")
     await click("Withdraw funds")
     await click("Confirm withdrawal")
@@ -297,18 +295,17 @@ describe("WithdrawToWalletModal", () => {
     expect(container.textContent).toContain("Preparing transaction…")
     await act(async () => provingProgress.emitSigningStart())
     expect(container.textContent).toContain("Confirm with passkey…")
-    expect(onClose).not.toHaveBeenCalled()
+    expect(onDone).not.toHaveBeenCalled()
 
-    await act(async () => provingProgress.emitSigningEnd())
-    expect(onClose).toHaveBeenCalled()
-    // The shell's proving overlay owns the screen from here, so the panel does not front the proof.
-    expect(openPanel).not.toHaveBeenCalled()
+    await endSigningAndHandOff()
+    expect(onDone).toHaveBeenCalledOnce()
     expect(container.textContent).toBe("")
     expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
 
-    // The burn mining is the end of the flow, handed off or not: it reports what it produced.
+    // The burn landing later must not reset a form the user has moved on to.
     await act(async () => settle({ localId: "w1" }))
-    expect(onDone).toHaveBeenCalledWith({ localId: "w1" })
+    expect(onDone).toHaveBeenCalledOnce()
+    expect(onClose).not.toHaveBeenCalled()
     expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
   })
 
@@ -378,7 +375,7 @@ describe("WithdrawToWalletModal", () => {
     await act(async () => advance("submitting"))
     await act(async () => settle({ localId: "w1" }))
 
-    expect(onDone).toHaveBeenCalledWith({ localId: "w1" })
+    expect(onDone).toHaveBeenCalledOnce()
     expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
     expect(fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
   })

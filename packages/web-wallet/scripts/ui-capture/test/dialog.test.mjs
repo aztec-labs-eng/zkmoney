@@ -209,6 +209,12 @@ function claimNotification(page, title) {
     .locator(`.ww-notifications__item:has(.ww-notifications__title:text-is("${title}"))`)
 }
 
+/** The claim's sheet closes into the bell; open it once the claim's row reaches `status`. */
+async function openBellOnClaim(page, status) {
+  await page.waitForFunction(async (wanted) => (await (await import("/scripts/ui-capture/fixtures/paylinks.ts")).capturePaylinkRows()).some((row) => row.kind === "paylink-claim" && row.status === wanted), status)
+  await page.getByRole("button", { name: "Notifications", exact: true }).click()
+}
+
 async function capturedPaylinkRows(page) {
   return page.evaluate(async () => (await import("/scripts/ui-capture/fixtures/paylinks.ts")).capturePaylinkRows())
 }
@@ -256,9 +262,10 @@ test("phone claim notification opens the stored claim transaction, including no-
         const working = page.getByRole("dialog", { name: "Claiming payment", exact: true })
         await working.waitFor()
         assert.equal(await working.getByRole("button", { name: /^(Close|Cancel)$/ }).count(), 0)
+        await working.waitFor({ state: "detached" })
+        await openBellOnClaim(page, "success")
         const received = claimNotification(page, "Received")
         await received.waitFor()
-        await working.waitFor({ state: "detached" })
         const rows = (await capturedPaylinkRows(page)).filter((row) => row.kind === "paylink-claim")
         assert.equal(rows.length, 1, "claim has one canonical receive row")
         assert.equal(rows[0].status, "success")
@@ -273,7 +280,8 @@ test("phone claim notification opens the stored claim transaction, including no-
         assert.ok((await detail.locator(".ww-txd__hash").getAttribute("href")).endsWith(rows[0].txHash), "notification selects the exact stored claim transaction")
         await detail.getByRole("button", { name: "Close", exact: true }).click()
         await page.getByRole("button", { name: "Notifications", exact: true }).click()
-        await claimNotification(page, "Received").waitFor({ state: "detached" })
+        // The claim's outcome is its operation, read off the store: opening it marks it read.
+        await claimNotification(page, "Received").locator('[aria-label="Unread"]').waitFor({ state: "detached" })
         assert.deepEqual(verificationErrors(report), [])
       } finally {
         await context.close()
@@ -311,17 +319,13 @@ test("claim signing, pending and failure fixtures preserve notification and busy
           await page.waitForFunction(() => document.querySelector('dialog[aria-label="Claiming payment"]')?.matches(":modal"))
           assert.equal(await page.getByRole("dialog", { name: "Notifications", exact: true }).count(), 0)
         } else if (fixture === "pending") {
+          // Past the hand-off the bell holds the running claim and says the tab must stay open.
+          await working.waitFor({ state: "detached" })
+          await page.getByRole("button", { name: "Notifications, keep this tab open", exact: true }).click()
           const item = claimNotification(page, "Receiving")
           await item.waitFor()
           assert.equal(await item.locator(".ww-notifications__dismiss").count(), 0)
           await assertNotificationBounds(page, viewport, item.locator(".ww-notifications__row"))
-          const beforeUrl = page.url()
-          await item.locator(".ww-notifications__row").click()
-          await page.getByRole("dialog", { name: "Notifications", exact: true }).waitFor({ state: "detached" })
-          assert.equal(page.url(), beforeUrl, "a pending notification has no hash-specific route")
-          assert.equal(await page.locator(".ww-txd").count(), 0)
-          await page.getByRole("button", { name: "Notifications", exact: true }).click()
-          await item.waitFor()
           const rows = await capturedPaylinkRows(page)
           assert.equal(rows.length, 1)
           assert.equal(rows[0].status, "pending")
@@ -334,16 +338,19 @@ test("claim signing, pending and failure fixtures preserve notification and busy
           assert.equal(failed[0].status, "failed")
           assert.equal(failed[0].txHash, "")
           await prompt.getByRole("button", { name: "Accept", exact: true }).click()
+          await working.waitFor({ state: "detached" })
+          await openBellOnClaim(page, "success")
           await claimNotification(page, "Received").waitFor()
           const retried = await capturedPaylinkRows(page)
           assert.equal(retried.length, 2)
           assert.equal(new Set(retried.map((row) => row.operationId)).size, 2)
           assert.equal(retried.filter((row) => row.status === "success").length, 1)
         } else {
+          await working.waitFor({ state: "detached" })
+          await openBellOnClaim(page, "failed")
           const item = claimNotification(page, "Claim failed")
           await item.waitFor()
-          await working.waitFor({ state: "detached" })
-          assert.equal(await prompt.count(), 0, "a late failure is owned by Notifications")
+          assert.equal(await prompt.count(), 0, "a failure past the hand-off is owned by Notifications")
           const rows = await capturedPaylinkRows(page)
           assert.equal(rows.length, 1)
           assert.equal(rows[0].status, "failed")

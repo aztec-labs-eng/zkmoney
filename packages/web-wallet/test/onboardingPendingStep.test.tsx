@@ -24,6 +24,13 @@ import { CHAIN_READ_RETRY_MS } from "../src/features/onboarding/registrationTerm
 import { REGISTRATIONS_PAUSED_NOTICE } from "../src/features/onboarding/onboardingErrorCopy"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
 import type { Hex } from "viem"
+import type { PasskeyRequestScope } from "@obsidion/passkey-web"
+import {
+  type HeldRequest,
+  pageHide,
+  passkeyEvents,
+  passkeyTelemetryHarness,
+} from "./support/passkeyTelemetryHarness"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const NAME_HASH = `0x${"77".repeat(32)}` as Hex
@@ -138,6 +145,12 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
   getConfig: () => h.config,
+}))
+// Availability has its own suite. Pending-registration walks start with a claimable tag, so keep
+// their tag step independent of the probe's debounce and network response.
+vi.mock("../src/features/onboarding/nameAvailability", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/onboarding/nameAvailability")>()),
+  useNameAvailability: () => ({ status: "available" as const, checking: false }),
 }))
 vi.mock("../src/platform/auth/WebPasskeyIdentityMap", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/platform/auth/WebPasskeyIdentityMap")>()),
@@ -386,7 +399,7 @@ vi.mock("../src/features/paylink/goldenTicketOffer", () => ({
   useGoldenTicketOffer: () => h.offer,
 }))
 // The real buildRetrySignDeps (below) fetches the registration env; stub it so the unit test needs
-// no L1. The tuple carries pool/sipaFactory/token/accountMetadataRegistry so the SIPA deriver
+// no L1. The tuple carries portal/sipaFactory/token/accountMetadataRegistry so the SIPA deriver
 // constructs offline.
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
@@ -404,7 +417,7 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   }),
   oxideEnvFor: vi.fn(async () => ({
     tuple: {
-      pool: "0x00000000000000000000000000000000000000e1",
+      portal: "0x00000000000000000000000000000000000000e1",
       token: "0x00000000000000000000000000000000000000e3",
       registry: "0x00000000000000000000000000000000000000e4",
       accountMetadataRegistry: "0x00000000000000000000000000000000000000e8",
@@ -448,6 +461,7 @@ const { loadWalletIdentity, saveWalletIdentity } = await import(
 const { loadRegistrationTerms, saveRegistrationTerms } = await import(
   "../src/features/onboarding/registrationTerms"
 )
+const { GateCancelledError } = await import("../src/features/identity/ceremonyGate")
 const { CLAIM_STASH_KEY, TICKET_STASH_KEY, stashTicketSignup } = await import(
   "../src/features/paylink/claimStash"
 )
@@ -530,14 +544,14 @@ afterEach(() => {
   screenProps = {}
 })
 
-const render = (path = "/claim") =>
+const render = (path = "/claim", Screen = OnboardingScreen) =>
   act(async () => {
     root.render(
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route
             path="/claim/:handle?"
-            element={<OnboardingScreen {...screenProps} paylinkKit={h.paylinkDeps as never} />}
+            element={<Screen {...screenProps} paylinkKit={h.paylinkDeps as never} />}
           />
         </Routes>
       </MemoryRouter>,
@@ -812,6 +826,7 @@ describe("pending step — the whole surface pins the record's tag", () => {
       { credentialId: undefined, pubkeyHex: undefined },
       expect.any(Function),
       expect.any(AbortSignal),
+      expect.any(Function),
     )
   })
 })
@@ -846,6 +861,7 @@ describe("pending step — an unbroadcast claim re-publishes beside the check", 
       { credentialId: undefined, pubkeyHex: undefined },
       expect.any(Function),
       expect.any(AbortSignal),
+      expect.any(Function),
     )
     expect(h.setObsidionAccount).toHaveBeenCalledWith(fakeAccount)
     expect(h.runDetectionTick).toHaveBeenCalledTimes(1)
@@ -1304,6 +1320,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
       { credentialId: "cred-B" },
       expect.any(Function),
       expect.any(AbortSignal),
+      expect.any(Function),
     )
     expect(h.createAccount).not.toHaveBeenCalled()
     // No bounce back to sign-in: that is the loop this closes.
@@ -1336,6 +1353,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
       { credentialId: "cred-B" },
       expect.any(Function),
       expect.any(AbortSignal),
+      expect.any(Function),
     )
     expect(h.createAccount).not.toHaveBeenCalled()
     expect(h.navigate).not.toHaveBeenCalledWith("/enter?handle=taga", { replace: true })
@@ -1364,6 +1382,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
       expect.anything(),
       expect.any(Function),
       expect.any(AbortSignal),
+      expect.any(Function),
     )
     expect(h.createAccount).not.toHaveBeenCalled()
   })
@@ -1396,6 +1415,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
       expect.anything(),
       expect.any(Function),
       expect.any(AbortSignal),
+      expect.any(Function),
     )
   })
 
@@ -1452,6 +1472,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
       { credentialId: "cred-held" },
       expect.any(Function),
       expect.any(AbortSignal),
+      expect.any(Function),
     )
     expect(container.textContent).toContain("all-set")
   })
@@ -1485,6 +1506,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
       { credentialId: "cred-bound" },
       expect.any(Function),
       expect.any(AbortSignal),
+      expect.any(Function),
     )
   })
 
@@ -1516,6 +1538,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
       { discover: true, chooser: true },
       expect.any(Function),
       expect.any(AbortSignal),
+      expect.any(Function),
     )
   })
 
@@ -3227,6 +3250,7 @@ describe("the wallet keeps no signup of its own", () => {
         { credentialId: "cred-bound" },
         expect.any(Function),
         expect.any(AbortSignal),
+        expect.any(Function),
       )
     })
   })
@@ -3298,6 +3322,291 @@ describe("campaign hand-off — the bridge's material needs no tap", () => {
     expect(h.resolveHandoff).toHaveBeenCalledTimes(2)
     expect(h.resolveHandoff.mock.calls[1][6]).toBeFalsy()
     expect(h.claimTag).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("pending step — passkey telemetry", () => {
+  const events = () => passkeyEvents(h.fireEvent)
+  type Gate = (opts?: unknown) => Promise<{ signal: AbortSignal; reach: string }>
+  let harness: Awaited<ReturnType<typeof passkeyTelemetryHarness>>
+  let pendingStore: typeof getPendingStore
+  let renderPage: () => Promise<void>
+  const seedPending = (over: Partial<PendingRegistrationRecord> = {}) =>
+    pendingStore().upsert(ACCOUNT, {}, baseRecord(over))
+
+  /** The retry's sign-in: past the gate it asks through the tracker and waits for the test. */
+  const heldRetry = () => {
+    const held: { request?: HeldRequest } = {}
+    h.reusePasskeyAccount.mockImplementation(
+      async (
+        _w: unknown,
+        _a: unknown,
+        _h: unknown,
+        gate: Gate,
+        _signal?: AbortSignal,
+        own?: PasskeyRequestScope,
+      ) => {
+        const { signal } = await gate()
+        held.request = harness.request("assert", signal, own)
+        await held.request.settled
+        return fakeKeys
+      },
+    )
+    return held
+  }
+  /** A gate that passes at once with a signal its cancel aborts; `steps` keeps its steps up once asked. */
+  const passingGate = (steps = false) => {
+    const controller = new AbortController()
+    let asked = false
+    h.gateHook = () => ({
+      gate: async () => {
+        asked = true
+        return { signal: controller.signal, reach: "unknown" as const }
+      },
+      state:
+        steps && asked
+          ? { kind: "awaiting-action", proceed: () => {}, reach: "unknown", prompt: "phone-steps" }
+          : { kind: "idle" },
+      cancel: () => controller.abort(),
+      dismiss: () => {},
+    })
+  }
+  const leaveAtOnce = (press: () => void) => {
+    act(() => {
+      press()
+      root.unmount()
+      pageHide()
+    })
+    root = createRoot(container)
+  }
+
+  beforeEach(async () => {
+    // An attempt an earlier test left open ends here, before this test counts anything.
+    pageHide()
+    h.fireEvent.mockClear()
+    // A fresh page load: its own tracker, so attempt numbers and once-per-page events start over.
+    vi.resetModules()
+    const { OnboardingScreen: Screen } = await import("../src/features/onboarding/OnboardingScreen")
+    ;({ getPendingStore: pendingStore } = await import("../src/features/onboarding/webRegistration"))
+    await pendingStore().load()
+    harness = await passkeyTelemetryHarness()
+    renderPage = () => render("/claim", Screen)
+  })
+
+  it("Cancel at the retry's steps during its request sends one cancel, and nothing once the screen and page go", async () => {
+    passingGate(true)
+    const held = heldRetry()
+    await seedPending({ broadcast: false })
+    await renderPage()
+    await click("Retry")
+    expect(held.request).toBeDefined()
+    leaveAtOnce(() =>
+      container.querySelector<HTMLButtonElement>('[data-testid="phone-steps-cancel"]')!.click(),
+    )
+    await settleReads()
+    expect(events()).toEqual([
+      expect.objectContaining({
+        ceremony: "sign_in",
+        flow: "onboarding",
+        outcome: "cancelled",
+        reason: "in_app_cancel",
+        prompts: "1",
+        attempt: "1",
+      }),
+    ])
+  })
+
+  it("closing a waived sheet during the retry's request is the user's cancel, sent once", async () => {
+    passingGate()
+    const held = heldRetry()
+    await seedPending({ broadcast: false })
+    waivedTerms()
+    await renderPage()
+    await click("Retry")
+    expect(held.request).toBeDefined()
+    leaveAtOnce(() =>
+      container.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click(),
+    )
+    await settleReads()
+    expect(events()).toEqual([
+      expect.objectContaining({
+        outcome: "cancelled",
+        reason: "in_app_cancel",
+        prompts: "1",
+        attempt: "1",
+      }),
+    ])
+  })
+
+  it("the record moving on while the retry's request is pending sends nothing for it", async () => {
+    const held = heldRetry()
+    await seedPending({ broadcast: false })
+    await renderPage()
+    await click("Retry")
+    expect(held.request).toBeDefined()
+    await act(async () => {
+      await pendingStore().upsert(ACCOUNT, { phase: "funded", fundedAt: Date.now() })
+    })
+    await act(async () => held.request!.reject(new DOMException("closed", "NotAllowedError")))
+    act(() => pageHide())
+    expect(events()).toEqual([])
+  })
+
+  it("a failed registration sent back to the landing while the retry's request is pending sends nothing", async () => {
+    const held = heldRetry()
+    await seedPending({ broadcast: false })
+    await renderPage()
+    await click("Retry")
+    expect(held.request).toBeDefined()
+    await act(async () => {
+      await pendingStore().close(ACCOUNT, "failed_terminal")
+    })
+    expect(container.textContent).toContain("The claim could not be completed")
+    await act(async () => held.request!.reject(new DOMException("closed", "NotAllowedError")))
+    act(() => pageHide())
+    expect(events()).toEqual([])
+  })
+
+  it("the record failing while the retry waits at the phone steps sends nothing", async () => {
+    let asked = false
+    let rejectGate: (error: Error) => void = () => {}
+    h.gateHook = () => ({
+      gate: () => {
+        asked = true
+        return new Promise<{ signal: AbortSignal; reach: "unknown" }>(
+          (_, reject) => (rejectGate = reject),
+        )
+      },
+      state: asked
+        ? { kind: "awaiting-action", proceed: () => {}, reach: "unknown", prompt: "phone-steps" }
+        : { kind: "idle" },
+      cancel: () => {},
+      dismiss: () => rejectGate(new GateCancelledError()),
+    })
+    h.reusePasskeyAccount.mockImplementation(
+      async (_w: unknown, _a: unknown, _h: unknown, gate: Gate) => {
+        await gate()
+        return fakeKeys
+      },
+    )
+    await seedPending({ broadcast: false })
+    await renderPage()
+    await click("Retry")
+    expect(container.querySelector('[data-testid="phone-steps"]')).not.toBeNull()
+    await act(async () => {
+      await pendingStore().close(ACCOUNT, "failed_terminal")
+    })
+    await settleReads()
+    act(() => pageHide())
+    expect(events()).toEqual([])
+  })
+
+  it("a second Retry while the first is asking starts nothing, and one attempt is sent", async () => {
+    const held = heldRetry()
+    await seedPending({ broadcast: false })
+    await renderPage()
+    await click("Retry")
+    const busyRetry = button("Confirm your passkey…")
+    expect(busyRetry?.disabled).toBe(true)
+    await act(async () => busyRetry!.click())
+    expect(h.reusePasskeyAccount).toHaveBeenCalledTimes(1)
+    await act(async () => held.request!.answer())
+    await settleReads()
+    expect(events()).toEqual([
+      expect.objectContaining({ outcome: "succeeded", prompts: "1", attempt: "1" }),
+    ])
+  })
+
+  it("a ticket signup resuming on its bound passkey reports a sign-in, not a creation", async () => {
+    screenProps = { ticketSignup: true }
+    stashTicketSignup({
+      fragment: "paylink-frag",
+      threshold: String(2n * 10n ** 18n),
+      schedule: { fee: String(10n ** 18n / 2n), minDeposit: "0" },
+      memo: "Pizza dinner",
+    })
+    saveTicketSignupAccount("localhost", "id:paylink-frag", {
+      credentialId: "ticket-a",
+      l2Address: L2_ADDRESS,
+      tag: "taga",
+    })
+    passingGate()
+    h.reusePasskeyAccount.mockImplementation(
+      async (
+        _w: unknown,
+        _a: unknown,
+        _h: unknown,
+        gate: Gate,
+        _signal?: AbortSignal,
+        own?: PasskeyRequestScope,
+      ) => {
+        await gate()
+        await harness.answered("assert", own)
+        return fakeKeys
+      },
+    )
+    await renderPage()
+    await click("Continue with your passkey")
+    await settleReads()
+    expect(events()).toEqual([
+      expect.objectContaining({
+        ceremony: "sign_in",
+        flow: "onboarding",
+        outcome: "succeeded",
+        prompts: "1",
+        attempt: "1",
+      }),
+    ])
+  })
+
+  it("claiming the payment from the pending step recovers the passkey and reports it", async () => {
+    screenProps = { ticketSignup: true }
+    stashTicketSignup({
+      fragment: "paylink-frag",
+      threshold: String(2n * 10n ** 18n),
+      schedule: { fee: String(10n ** 18n / 2n), minDeposit: "0" },
+      memo: "Pizza dinner",
+      amount: String(20n * 10n ** 18n),
+    })
+    await seedPending()
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: Math.floor(Date.now() / 1000) + 7200,
+      fee: String(10n ** 18n / 2n),
+      minDeposit: "0",
+      feeWaived: true,
+      paylinkFunded: true,
+      paylinkId: "id:paylink-frag",
+    })
+    passingGate()
+    h.reusePasskeyAccount.mockImplementation(
+      async (
+        _w: unknown,
+        _a: unknown,
+        _h: unknown,
+        gate: Gate,
+        _signal?: AbortSignal,
+        own?: PasskeyRequestScope,
+      ) => {
+        await gate()
+        await harness.answered("assert", own)
+        return fakeKeys
+      },
+    )
+    await renderPage()
+    await settleReads()
+    await click("Claim your payment")
+    await settleReads()
+    expect(events()).toEqual([
+      expect.objectContaining({
+        ceremony: "sign_in",
+        flow: "onboarding",
+        outcome: "succeeded",
+        prompts: "1",
+        attempt: "1",
+      }),
+    ])
   })
 })
 
@@ -3913,6 +4222,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         { credentialId: "ticket-a" },
         expect.any(Function),
         expect.any(AbortSignal),
+        expect.any(Function),
       )
       expect(h.reloadTicketSignupSession).toHaveBeenCalledWith("account-b", L2_ADDRESS)
       expect(h.createAccount).not.toHaveBeenCalled()
@@ -3980,6 +4290,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         { credentialId: "new-ticket-passkey" },
         expect.any(Function),
         expect.any(AbortSignal),
+        expect.any(Function),
       )
       expect(h.claimTag).toHaveBeenCalledTimes(2)
     })
@@ -4462,7 +4773,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(text).toContain("20 DAI")
       expect(text).toContain("Pizza dinner")
       expect(text).toContain("Tag priceWaived")
-      // The mocked portal cut (0.25) is paid on both legs: 0.5 sweep + 0.25 + 0.25 + 0.1 processor.
+      // The mocked portal cut (0.25) is paid on both legs: 0.5 sweep + 0.25 + 0.25 + 0.1 relayer.
       expect(text).toContain("Network fee1.1 DAI")
       expect(text).toContain("Proving fee1 DAI")
       expect(text).toContain("Returned after registration0.01 DAI")
@@ -4769,6 +5080,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect.any(Function),
       expect.any(AbortSignal),
       false,
+      expect.any(Function),
     )
     expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
     expect(h.createAccount).not.toHaveBeenCalled()
@@ -4885,6 +5197,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect.any(Function),
       expect.any(AbortSignal),
       false,
+      expect.any(Function),
     )
     expect(h.createAccount).not.toHaveBeenCalled()
     // The tag is claimed on both routes out of the terms; only the deposit is put off.

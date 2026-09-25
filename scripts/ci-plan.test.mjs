@@ -46,9 +46,14 @@ const graph = [
     scripts: { build: "tsc -b", test: "vitest run" },
     deps: ["@obsidion/contracts", "@obsidion/oxide-build"],
   }),
-  pkg("@obsidion/backend", "packages/backend", {
+  pkg("@obsidion/backend", "packages/backend"),
+  pkg("@obsidion/l2-contracts-deployer", "packages/tooling/l2-contracts-deployer", {
     scripts: { build: "tsc --noEmit", typecheck: "tsc --noEmit", test: "vitest run" },
     deps: ["@x/sdk"],
+  }),
+  pkg("@obsidion/sandbox-env", "packages/tooling/sandbox-env", {
+    scripts: { build: "tsc --noEmit", test: "vitest run" },
+    deps: ["@obsidion/l2-contracts-deployer"],
   }),
   pkg("@x/account-service", "packages/backend/account-service", {
     scripts: { build: "tsc --noEmit", test: "vitest run" },
@@ -66,12 +71,11 @@ const graph = [
     deps: ["@x/front-core"],
   }),
   pkg("@obsidion/ci-sandbox-e2e", "packages/ci/sandbox-e2e", {
-    deps: ["@x/front-core", "@obsidion/backend"],
+    deps: ["@x/front-core", "@obsidion/sandbox-env"],
   }),
-  pkg("@obsidion/ci-mobile-unit", "packages/ci/mobile-unit", { deps: ["@x/front-core"] }),
   pkg("@obsidion/ci-sandbox-sdk", "packages/ci/sandbox-sdk", { deps: ["@x/sdk"] }),
   pkg("@obsidion/ci-sandbox-fpc", "packages/ci/sandbox-fpc", {
-    deps: ["@obsidion/backend", "@x/sdk"],
+    deps: ["@obsidion/l2-contracts-deployer", "@x/sdk"],
   }),
   pkg("@obsidion/ci-launch-campaign", "packages/ci/launch-campaign"),
 ]
@@ -119,12 +123,12 @@ const enabled = (capabilities) =>
 test("a file belongs to the most specific package containing it", () => {
   const result = classify([
     "packages/backend/account-service/src/app.ts",
-    "packages/backend/src/deploy.ts",
+    "packages/tooling/l2-contracts-deployer/src/deploy.ts",
   ])
-  assert.deepEqual(result.directPackages, ["@obsidion/backend", "@x/account-service"])
+  assert.deepEqual(result.directPackages, ["@obsidion/l2-contracts-deployer", "@x/account-service"])
   assert.deepEqual(
     result.packageFiles.map((f) => f.package),
-    ["@x/account-service", "@obsidion/backend"],
+    ["@x/account-service", "@obsidion/l2-contracts-deployer"],
   )
 })
 
@@ -160,14 +164,9 @@ test("GitHub automation runs repository invariants without widening selection", 
   const files = [
     ".github/workflows/ci.yml",
     ".github/workflows/ci-sandbox.yml",
-    ".github/workflows/ci-bb-rn.yml",
-    ".github/workflows/ci-unit.yml",
     ".github/workflows/ci-infra.yml",
     ".github/workflows/deploy-infra.yml",
     ".github/workflows/deploy-web-wallet.yml",
-    ".github/scripts/bbrn-run-parity.sh",
-    ".github/scripts/pick-ios-simulator.sh",
-    ".github/scripts/select-xcode.sh",
     ".github/scripts/tf-check.sh",
     ".github/scripts/tf-plan.sh",
     ".github/scripts/tf-apply.sh",
@@ -202,15 +201,11 @@ test("root developer-tool configuration is repository-only", () => {
 })
 
 test("external source and operator inputs still select their independently managed targets", () => {
-  assert.deepEqual(
-    classify(["packages/mobile/aztec/bb-rn.js/native/Rust/src/lib.rs"]).externalTargets,
-    ["mobile", "mobile-native"],
-  )
   assert.deepEqual(classify(["scripts/deployctl"]).externalTargets, ["iac"])
-  const mobile = plan(["packages/mobile/wallet-mobile/src/config.ts"])
-  assert.deepEqual(mobile.externalTargets, ["mobile"])
-  assert.deepEqual(enabled(mobile.capabilities), ["mobileUnit", "repoChecks"])
-  assert.deepEqual(mobile.repositoryFiles, [])
+  const desktop = plan(["packages/web-wallet-desktop/src/main.ts"])
+  assert.deepEqual(desktop.externalTargets, ["desktop"])
+  assert.deepEqual(enabled(desktop.capabilities), ["desktop", "repoChecks"])
+  assert.deepEqual(desktop.repositoryFiles, [])
 })
 
 test("known developer tooling and self-triggering harnesses are repository-only", () => {
@@ -230,7 +225,6 @@ test("root manifests and the planner select the whole graph without external fai
     const p = plan([file])
     assert.deepEqual(p.workspaceGlobalFiles, [file])
     assert.equal(p.affectedPackages.length, graph.length, file)
-    assert.equal(p.capabilities.mobileNative, false, file)
     assert.equal(p.capabilities.iac, false, file)
     assert.equal(p.capabilities.desktop, false, file)
     assert.equal(p.capabilities.sandboxSdk, true, file)
@@ -241,7 +235,6 @@ test("an unknown non-documentation input fails open everywhere", () => {
   const p = plan(["scripts/some-new-tool.sh"])
   assert.deepEqual(p.outsideWorkspaceFiles, ["scripts/some-new-tool.sh"])
   assert.equal(p.affectedPackages.length, graph.length)
-  assert.equal(p.capabilities.mobileNative, true)
   assert.equal(p.capabilities.iac, true)
   assert.equal(p.capabilities.desktop, true)
 })
@@ -250,7 +243,7 @@ test("a package change selects dependents, then the closure needed to build thei
   const p = plan(["packages/core/src/index.ts"])
   assert.deepEqual(p.directPackages, ["@x/core"])
   assert.ok(p.affectedPackages.includes("@x/sdk"))
-  assert.ok(p.affectedPackages.includes("@obsidion/backend"))
+  assert.ok(p.affectedPackages.includes("@obsidion/l2-contracts-deployer"))
   assert.ok(p.affectedPackages.includes("@obsidion/ci-postgres"))
   assert.ok(!p.affectedPackages.includes("@obsidion/desktop-download-web"))
   assert.ok(p.buildPackages.includes("@obsidion/oxide-build"), "build closure reaches the adapter")
@@ -268,14 +261,13 @@ test("only declared scripts become tasks and a duplicate typecheck is dropped", 
   assert.ok(names("test").includes("@x/core"))
   assert.ok(!names("test").includes("@obsidion/oxide-build"))
   assert.ok(names("typecheck").includes("@x/core"))
-  assert.ok(!names("typecheck").includes("@obsidion/backend"), "byte-identical to build")
+  assert.ok(!names("typecheck").includes("@obsidion/l2-contracts-deployer"), "byte-identical to build")
   assert.deepEqual(packageTasks([graph[0]], "missing"), [])
 })
 
 test("environment suites come from affected graph owners", () => {
   const p = plan(["packages/front-core/src/x.ts"])
   assert.deepEqual(enabled(p.capabilities), [
-    "mobileUnit",
     "packageTasks",
     "repoChecks",
     "sandbox",
@@ -294,7 +286,7 @@ test("an explicit file list is isolated from the working tree", () => {
   const p = plan(["packages/sdk/src/x.ts"])
   assert.deepEqual(p.changedFiles, ["packages/sdk/src/x.ts"])
   assert.equal(p.source.workingTree, false)
-  assert.equal(p.version, 4)
+  assert.equal(p.version, 5)
 })
 
 test("a package the planner names by string must exist in the workspace", () => {
@@ -379,16 +371,16 @@ test("GitHub outputs carry every capability and the requirements as booleans", (
   assert.equal(outputs.get("sandbox_front_core"), "true")
   assert.equal(outputs.get("postgres"), "false")
   assert.equal(outputs.get("requires_oxide"), "true")
-  assert.equal(JSON.parse(outputs.get("plan")).version, 4)
+  assert.equal(JSON.parse(outputs.get("plan")).version, 5)
   for (const [key, value] of outputs) {
     if (key !== "plan") assert.ok(value === "true" || value === "false", `${key}=${value}`)
   }
 })
 
 test("the executor rejects unknown plan schemas and orders build before test before typecheck", () => {
-  assert.throws(() => commandsForPlan({ version: 3, tasks: {} }), /unsupported CI plan version/)
+  assert.throws(() => commandsForPlan({ version: 4, tasks: {} }), /unsupported CI plan version/)
   assert.deepEqual(
-    commandsForPlan({ version: 4, tasks: { build: [], test: [], typecheck: [] } }),
+    commandsForPlan({ version: 5, tasks: { build: [], test: [], typecheck: [] } }),
     [],
   )
   const commands = commandsForPlan(plan(["packages/core/src/index.ts"]))

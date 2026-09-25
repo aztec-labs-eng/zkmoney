@@ -4,7 +4,7 @@ import { Spinner } from "./Effects"
 
 const DEFAULT_AVATAR_COLORS: readonly [string, string] = ["#A000FF", "#0099FF"]
 
-/** "$" currency, 0 fraction digits when whole else 2 (mirrors the SwiftUI balance formatter). */
+/** "$" currency, 0 fraction digits when whole else 2. */
 function formatBalance(balance: number): string {
   return Number.isInteger(balance) ? `$${balance}` : `$${balance.toFixed(2)}`
 }

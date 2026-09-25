@@ -156,7 +156,7 @@ describe("laptop preflight", () => {
     await flush()
     await flush()
     // The picked route rides into the ceremony, so the browser's sheet opens on that device.
-    expect(account.select).toHaveBeenCalledWith("create", "alice", ["hybrid"])
+    expect(account.select).toHaveBeenCalledWith("create", "alice", ["hybrid"], expect.any(Function))
     expect(account.reserve).toHaveBeenCalled()
     expect(join).toHaveBeenCalled()
   })
@@ -167,7 +167,12 @@ describe("laptop preflight", () => {
     await act(async () => clickTestId("phone-steps-security-key"))
     await flush()
     await flush()
-    expect(account.select).toHaveBeenCalledWith("create", "alice", ["security-key"])
+    expect(account.select).toHaveBeenCalledWith(
+      "create",
+      "alice",
+      ["security-key"],
+      expect.any(Function),
+    )
   })
 
   it("refuses a browser below the floor, without a ceremony", async () => {
@@ -176,7 +181,7 @@ describe("laptop preflight", () => {
     await signUp()
     const pane = container.querySelector('[data-testid="passkey-refused"]')
     expect(pane).not.toBeNull()
-    expect(pane?.textContent).toContain("can't reach your phone")
+    expect(pane?.textContent).toContain("can't create a wallet passkey")
     expect(account.select).not.toHaveBeenCalled()
   })
 
@@ -193,7 +198,12 @@ describe("laptop preflight", () => {
     await act(async () => clickText("Continue with my security key"))
     await flush()
     await flush()
-    expect(account.select).toHaveBeenCalledWith("create", "alice", ["security-key"])
+    expect(account.select).toHaveBeenCalledWith(
+      "create",
+      "alice",
+      ["security-key"],
+      expect.any(Function),
+    )
   })
 
   it("a cancel during the phone steps returns to the name entry", async () => {
@@ -237,7 +247,7 @@ describe("phone posture", () => {
     // No steps, so no route: a phone's own passkey is the only one it can use, and its sheet is
     // never steered.
     expect(account.select).toHaveBeenCalledTimes(1)
-    expect(account.select).toHaveBeenCalledWith("create", "alice", undefined)
+    expect(account.select).toHaveBeenCalledWith("create", "alice", undefined, expect.any(Function))
     expect(account.reserve).toHaveBeenCalled()
     expect(join).toHaveBeenCalled()
   })

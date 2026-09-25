@@ -1,5 +1,5 @@
 import { Modal } from "../../ui/Modal"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type MutableRefObject } from "react"
 import { Link } from "react-router-dom"
 import { useDepositAdmission } from "../identity/admission"
 import type { Address } from "viem"
@@ -26,10 +26,11 @@ import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import type { L1ExitStage } from "../deposit/sipaRecovery"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { PasskeyRefusal, type RefusalState } from "../identity/PasskeyRefusal"
-import { isPasskeyPolicyError } from "@obsidion/passkey-web"
+import { isPasskeyPolicyError, type PasskeyAttemptHandle } from "@obsidion/passkey-web"
 import { GateStep } from "../identity/PhoneSteps"
 import { reusePasskeyAccount } from "./oxideOnboarding"
 import { failureCode, fireEvent } from "../../lib/analytics"
+import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { canManualRegistrationSweep, manualRegistrationSweep } from "./registrationSweep"
 import type { RegistrationTerms, SweepDeductions } from "./registrationTerms"
 import { registrationNeedsRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
@@ -132,8 +133,14 @@ export function RegistrationDepositDetailModal({
     : registrationDepositStatus(record)
   const fundingTxHash = record.fundingTxHash ?? funding?.txHash
   const sweepTxHash = useSweepTx(record)
+  // The manual sweep's passkey attempt: closing the modal is the user's cancel of it.
+  const sweepAttempt = useRef<PasskeyAttemptHandle | undefined>(undefined)
+  const close = () => {
+    sweepAttempt.current?.userCancelled()
+    onClose()
+  }
   return (
-    <Modal variant="bare" label="Registration deposit details" onClose={onClose}>
+    <Modal variant="bare" label="Registration deposit details" onClose={close}>
       <div
         style={{
           display: "flex",
@@ -145,7 +152,7 @@ export function RegistrationDepositDetailModal({
         <span className="zkm-type-title-md" style={{ color: "var(--text-primary)" }}>
           Registration deposit
         </span>
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+        <TopNavIconButton icon="x" ariaLabel="Close" onClick={close} />
       </div>
       <div style={{ textAlign: "center", padding: "16px 0 20px" }}>
         <div style={{ fontSize: 36, fontWeight: 700 }}>{amount}</div>
@@ -236,7 +243,9 @@ export function RegistrationDepositDetailModal({
           </Link>
         </p>
       )}
-      {!needsRefund && canManualRegistrationSweep(record) && <ManualSweepAction record={record} />}
+      {!needsRefund && canManualRegistrationSweep(record) && (
+        <ManualSweepAction record={record} attempt={sweepAttempt} />
+      )}
     </Modal>
   )
 }
@@ -251,19 +260,28 @@ const SWEEP_STAGE_LABELS: Record<L1ExitStage, string> = {
  * The small escape hatch: submit the registration sweep yourself instead of waiting for a relayer.
  * One passkey assertion recovers the keys; manual skips the relayer, never the fee.
  */
-export function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
+export function ManualSweepAction({
+  record,
+  attempt,
+}: {
+  record: PendingRegistrationRecord
+  /** This action's passkey attempt, held where the modal's close can mark it. */
+  attempt: MutableRefObject<PasskeyAttemptHandle | undefined>
+}) {
   const { obsidionWallet } = useAztecContext()
   const screener = useScreener()
   const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
   // Closing the modal is the user's cancel: a sign-in still short of its keys must not go on to
-  // sweep, whether it is at a prompt or adopting the key this tab already holds.
+  // sweep, whether it is at a prompt or adopting the key this tab already holds. The close has
+  // already marked that cancel; any other removal is only an unmount.
   const op = useRef<AbortController | undefined>(undefined)
   useEffect(
     () => () => {
+      attempt.current?.unmounted()
       cancelGate()
       op.current?.abort()
     },
-    [cancelGate],
+    [attempt, cancelGate],
   )
   const [stage, setStage] = useState<"idle" | "destination" | "passkey" | L1ExitStage>("idle")
   const [destination, setDestination] = useState("")
@@ -288,12 +306,11 @@ export function ManualSweepAction({ record }: { record: PendingRegistrationRecor
       setStage("passkey")
       op.current?.abort()
       op.current = new AbortController()
-      const keys = await reusePasskeyAccount(
-        obsidionWallet,
-        record.l2Address,
-        undefined,
-        gate,
-        op.current.signal,
+      const signal = op.current.signal
+      const signIn = passkeyTelemetry.begin({ ceremony: "unlock", flow: "deposit" })
+      attempt.current = signIn
+      const keys = await signIn.run((own) =>
+        reusePasskeyAccount(obsidionWallet, record.l2Address, undefined, gate, signal, own),
       )
       const opts = isDesktopL1SubmitActive() ? { destination: destination as Address } : {}
       // The paid address (typed destination or the connected account) is only known once the
@@ -319,7 +336,15 @@ export function ManualSweepAction({ record }: { record: PendingRegistrationRecor
   }
 
   if (gateState.kind === "awaiting-action") {
-    return <GateStep state={gateState} onCancel={cancelGate} />
+    return (
+      <GateStep
+        state={gateState}
+        onCancel={() => {
+          attempt.current?.userCancelled()
+          cancelGate()
+        }}
+      />
+    )
   }
 
   return (

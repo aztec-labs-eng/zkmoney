@@ -40,7 +40,7 @@ describe("deriveXmtpSigner", () => {
   })
 
   it("derives the same address from a field's 0x-hex and its bigint (registration↔client parity)", () => {
-    // Onboarding publishes the binding from `masterSecret.toString()` (0x-hex); the mobile XMTP
+    // Onboarding publishes the binding from `masterSecret.toString()` (0x-hex); the XMTP
     // client derives its inbox from `secret.toBigInt()`. These MUST agree or a sender resolves an
     // address the recipient never listens on. Guards both the zero-padded and minimal-hex forms.
     for (const secretHex of [`0x${"11".repeat(32)}`, "0x2a", `0x${"0".repeat(60)}dead`] as const) {

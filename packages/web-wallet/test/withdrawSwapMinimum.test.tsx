@@ -1,5 +1,5 @@
 /**
- * A swap route has to leave the escrow something to swap after the processor tip, the portal's FPC
+ * A swap route has to leave the escrow something to swap after the withdrawal relayer tip, the FPC
  * cut and the escrow's relayer tip. Below that floor `planSwapOnWithdraw` throws at submit, so the
  * form must refuse the amount instead. The relayer tip comes from a live simulation, so the floor is
  * whatever the simulator answers — here a fake with the sdk's contract — and the boundaries derive
@@ -10,14 +10,14 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { formatUnits } from "viem"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
-import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { usdFigure } from "../src/ui/format"
 import type { FakeSwapControl } from "./fixtures/fakeSwapSimulator"
 
 const RELAYER_TIP = 3n * 10n ** 18n
 // What the mocked portal reads back as FPC_FUNDING_CUT.
 const CUT = 250_000_000_000_000_000n
-const FLOOR = WITHDRAW_PROCESSOR_TIP + CUT + RELAYER_TIP
+const FLOOR = WITHDRAW_RELAYER_TIP + CUT + RELAYER_TIP
 const AT_FLOOR = formatUnits(FLOOR, 18)
 const BELOW_FLOOR = formatUnits(FLOOR - 10n ** 18n, 18)
 const ABOVE_FLOOR = formatUnits(FLOOR + 10n ** 18n, 18)
@@ -66,7 +66,6 @@ vi.mock("../src/lib/analytics", () => ({
   amountBucket: () => "under_50",
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
-vi.mock("../src/ui/NotificationsPanel", () => ({ openNotificationsPanel: vi.fn() }))
 vi.mock("@obsidion/web-ds", () => ({
   GradientSpinner: () => null,
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
@@ -170,14 +169,14 @@ describe("WithdrawToWalletModal — swap floor", () => {
     // The burn is the typed amount: the tip comes out of it, not on top.
     expect(last.amount).toBe(FLOOR + 10n ** 18n)
     expect(last.deductions).toEqual({
-      processorTip: WITHDRAW_PROCESSOR_TIP,
+      withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
       proverTip: 0n,
       fpcFundingCut: CUT,
     })
   })
 
   // The floor doubles as the swap route's all-in fee; the row must show it whole, not the
-  // portal's deductions alone, and say what the relayer's share is.
+  // portal's deductions alone, as a deduction from the burn, and say what the relayer's share is.
   it("shows the all-in swap fee and the relayer tip inside it", async () => {
     const fee = Array.from(container.querySelectorAll(".ww-deposit__fact")).find(
       (f) => f.querySelector("span")?.textContent === "Fee",

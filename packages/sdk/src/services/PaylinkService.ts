@@ -1,4 +1,5 @@
-import { withdrawalBroadcasts, type WithdrawalBroadcastOptions } from "./withdrawalBroadcasts.js"
+import { planPayout, planWithdrawal, type WithdrawalOptions } from "./plainWithdrawal.js"
+import type { PlainWithdrawalOperation } from "../oxide/plainWithdrawal.js"
 // This is an MVP for a service that will be used for all the repeatable
 // boilerplate code for all the different paylink types
 
@@ -73,7 +74,6 @@ import {
 } from "./paylink/paylinkInlineCodec.js"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { PaylinkDirectClaimService, PaylinkEmailClaimService } from "./index.js"
-import { assertNotCancelled } from "../obsidion/cancel/abort.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../oxide/index.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
@@ -206,8 +206,8 @@ export type PaylinkSponsorContext = ClaimSponsorContext
 export type PaylinkClaimWithdraw = {
   l1Recipient: EthAddress
   amount: bigint
-  processorTip: bigint
   proverTip: bigint
+  withdrawal: WithdrawalOptions
 }
 
 /** Pay a claim with the link's own voucher (see `claimSponsoredPaylink`). */
@@ -222,17 +222,15 @@ export type VoucherClaimOptions = {
 }
 
 /**
- * Where a `claim_to_l1` burns to and what it pays. `l1Recipient` is opaque to the escrow, so a
- * swap-on-withdraw passes the counterfactual `SwapEscrow` from `planSwapOnWithdraw` here; see
- * {@link PaylinkService.claimSponsoredPaylinkToL1} for the broadcast half.
+ * Where a `claim_to_l1` burns to and what it pays. A swap-on-withdraw passes the counterfactual
+ * `SwapEscrow` from `planSwapOnWithdraw` as `l1Recipient` and its args as `withdrawal.swap`.
  */
 export type ClaimToL1Args = {
-  withdrawal?: WithdrawalBroadcastOptions
+  withdrawal: WithdrawalOptions
   l1Recipient: EthAddress
-  /** Deducted from the L1 payout by the portal; the token rejects `tips > amount`. */
-  processorTip: bigint
+  /** Deducted from the L1 payout by the portal; the token rejects `prover_tip > amount`. */
   proverTip: bigint
-  /** Email flavor only: zkJWT proof whose `caller` slot is `l1Recipient`. Hex strings accepted. */
+  /** Email flavor only: zkJWT proof whose `caller` slot is `paylinkL1Caller(payout)`. Hex strings accepted. */
   zkProof?: {
     vkey: (FieldLike | string)[]
     proof: (FieldLike | string)[]
@@ -492,15 +490,6 @@ export class PaylinkService extends ServiceBase {
       depositTxHash,
     } = await this.reconstructPaylinkContract(claimParams)
 
-    // Pre-leaf cancel gate. Closes the seconds-long window between
-    // `consumeNote` (node RPCs + PXE simulation) and leaf dispatch where
-    // `withProvingScope` finally opens. An ids-first Back during this window
-    // calls `useInFlowCancel.cancel()` → `'no-active-prove'`; without this
-    // gate the hook silent-no-ops while the leaf continues and submits.
-    // Throws the MARKED variant so the hook catch can distinguish
-    // hook-owned terminalize from orchestrator-owned terminalize.
-    assertNotCancelled(options)
-
     // Prepare the proof data using the processor
     const preparedProof = await this.prepareClaimInputs(paylinkType, proof)
 
@@ -552,9 +541,24 @@ export class PaylinkService extends ServiceBase {
       keys,
       depositTxHash,
     } = await this.reconstructPaylinkContract(claimParams)
-    assertNotCancelled(options)
 
-    const interaction = await this.buildClaimToL1Interaction(escrow, paylinkType, args)
+    const { amount } = await this.readEscrowNote(escrow)
+    const token = (await this.tokenService.getTokenContract()).address
+    const payout = await planPayout(
+      this.wallet,
+      this.contractService,
+      token,
+      { from: escrow.address, recipient: args.l1Recipient, amount, proverTip: args.proverTip },
+      args.withdrawal,
+    )
+    const interaction = escrow.methods.claim_to_l1!(
+      ...(await paylinkL1ClaimArgs(
+        paylinkType,
+        { executor: payout.plainWithdrawal.executor, userPayload: payout.userPayload },
+        args.proverTip,
+        args.zkProof,
+      )),
+    )
     const submitContext = this.buildClaimSubmitContext({
       paylinkInstance: instance,
       paylinkKeys: keys,
@@ -568,62 +572,23 @@ export class PaylinkService extends ServiceBase {
       batchSender: this.sender.getAddress(),
       submitContext,
       options,
-      teeUnsignedInteractions: await withdrawalBroadcasts(
-        this.wallet,
-        this.contractService,
-        (
-          await this.tokenService.getTokenContract()
-        ).address,
-        args.l1Recipient,
-        args.withdrawal,
-      ),
+      teeUnsignedInteractions: payout.broadcasts,
+      withdrawal: {
+        declared: {
+          executor: payout.plainWithdrawal.executor,
+          userPayload: payout.userPayload,
+          amount,
+          proverTip: args.proverTip,
+        },
+        plainWithdrawal: payout.plainWithdrawal,
+      },
     })
     return this.sendAndWait(initFn, buildResult, {
       sendOptions,
       profile: options?.profile,
       operationId: options?.operationId,
       kind: options?.kind,
-      isCancelled: options?.isCancelled,
     })
-  }
-
-  /** `claim_to_l1` for either flavor. Email binds the proof's `caller` slot to the L1 recipient. */
-  private async buildClaimToL1Interaction(
-    escrow: Contract,
-    paylinkType: ContractName,
-    args: ClaimToL1Args,
-  ): Promise<ContractFunctionInteraction> {
-    if (paylinkType === DEFAULT_CONTRACTS.paylinkDirect) {
-      return escrow.methods.claim_to_l1!(args.l1Recipient, args.processorTip, args.proverTip)
-    }
-    assert(
-      paylinkType === DEFAULT_CONTRACTS.paylinkEmail,
-      `claim_to_l1 supports direct and email paylinks, got ${paylinkType}`,
-    )
-    const { zkProof } = (await this.prepareClaimInputs(DEFAULT_CONTRACTS.paylinkEmail, {
-      zkProof: args.zkProof,
-    } as ClaimInput)) as ZkProofClaimInput
-    const [caller, emailHash, preEmailHash, audHash, iat, jwkId, hIss] = zkProof.public_inputs.map(
-      (hex: string) => Fr.fromHexString(hex),
-    )
-    assert(
-      caller!.equals(args.l1Recipient.toField()),
-      `zkJWT proof is bound to ${caller!.toString()}, not the L1 recipient`,
-    )
-    const toFr = (v: FieldLike | string) => (typeof v === "string" ? Fr.fromHexString(v) : v)
-    return escrow.methods.claim_to_l1!(
-      zkProof.vkey.map(toFr),
-      zkProof.proof.map(toFr),
-      emailHash,
-      preEmailHash,
-      audHash,
-      iat,
-      jwkId,
-      hIss,
-      args.l1Recipient,
-      args.processorTip,
-      args.proverTip,
-    )
   }
 
   /**
@@ -714,12 +679,6 @@ export class PaylinkService extends ServiceBase {
       depositTxHash,
     } = await this.reconstructPaylinkContract(params)
 
-    // Pre-leaf cancel gate. PaylinkService is both router AND leaf for
-    // refund (no per-flavor service). Same gate semantics as `claimPaylink`:
-    // throw the MARKED AbortError so the hook catch routes the
-    // terminalize through the hook-owned path.
-    assertNotCancelled(options)
-
     // Both flavors take an explicit sender + authwit nonce (sponsorable treatment);
     // a self-refund on the fee-paying path authorizes itself, so the nonce is 0.
     // The refund pays the creator back; its meta is their own memo, off the local row.
@@ -748,9 +707,6 @@ export class PaylinkService extends ServiceBase {
       profile: options?.profile,
       operationId: options?.operationId,
       kind: options?.kind,
-      // Forward the cancel predicate so a confirm→sign-window cancel on refund
-      // aborts before the passkey sheet (mirrors createPaylinkContract / send).
-      isCancelled: options?.isCancelled,
     })
   }
 
@@ -839,19 +795,6 @@ export class PaylinkService extends ServiceBase {
       },
     })
 
-    // Pre-dispatch cancel gate #2 (immediate-cancel-dismiss plan, 2026-05-12).
-    // Closes the post-prep / pre-`sendAndWait` window — the last seam before
-    // sim + TEE sign + prove start inside `wallet.sendTx`. Mirrors the gate
-    // in every other TEE dispatch path. Gate #1 fires inside
-    // `prepareDepositSubmit` before the staged batch is assembled.
-    //
-    // A cancel arriving AFTER this gate is still honored up to the passkey sign:
-    // `isCancelled` is forwarded through `sendAndWait` into `wallet.sendTx`, where
-    // the pre-sign guard (before `createAuthWit`) aborts before the OS sheet. Two
-    // narrow residuals remain, both inherent and pre-existing: a tiny post-sign,
-    // pre-proving-scope window, and the un-abortable OS sheet once it is up.
-    assertNotCancelled(options)
-
     // Route the staged deposit (sim-shape batch + `sendOpts.finalize`, which
     // carries the TEE pipeline) through the shared `sendAndWait` seam
     // (NO_WAIT under the hood — exactly like the legacy direct
@@ -890,9 +833,6 @@ export class PaylinkService extends ServiceBase {
         // sign/prove/submit until the UI resolves it. Already on
         // `BaseServiceMethodOptions`; behavior-neutral when absent.
         confirmGate: options?.confirmGate,
-        // Forward the cancel predicate to `wallet.sendTx`'s pre-sign guard so a
-        // confirm→sign-window cancel aborts before the passkey sheet.
-        isCancelled: options?.isCancelled,
       },
     )
 
@@ -1519,45 +1459,47 @@ export class PaylinkService extends ServiceBase {
 
   /**
    * ClaimFPC-sponsored, TEE-attested `claim_to_l1` (both flavors): the escrow burns its whole
-   * balance straight to `l1Recipient` through the oxide portal instead of paying the claimer's
-   * account. Tips come out of the escrow amount; a zero processor tip may never be finalized. A
-   * swap-on-withdraw passes the planned `SwapEscrow` as the recipient and rides its deploy
-   * broadcast (`swapBroadcastCall`) in `teeUnsignedInteractions`, the seam
-   * `exitToL1PrivateSponsored` exposes. Returns the burn tx hash and block so the caller can
-   * track the withdrawal.
+   * balance to `l1Recipient` through the plain withdrawal executor instead of paying the claimer's
+   * account. The prover tip and the relayer tip come out of the escrow amount. A swap-on-withdraw
+   * passes the planned `SwapEscrow` as the recipient and its args as `withdrawal.swap`. Returns the
+   * burn tx hash and block so the caller can track the withdrawal.
    */
   public async claimSponsoredPaylinkToL1(
     claimParams: PaylinkParams,
     l1Recipient: EthAddress,
-    args: Omit<ClaimToL1Args, "l1Recipient"> & {
-      /** Non-token calls riding the burn tx unsigned by the TEE. */
-      teeUnsignedInteractions?: ContractFunctionInteraction[]
-      withdrawal?: WithdrawalBroadcastOptions
-    },
+    args: Omit<ClaimToL1Args, "l1Recipient">,
     sponsor: PaylinkSponsorContext,
     options?: { operationId?: string; zkProof?: PaylinkL1Proof },
   ): Promise<{ txHash: string; blockNumber: number }> {
-    const claimArgs = await paylinkL1ClaimArgs(
-      claimParams.paylinkType,
-      l1Recipient,
-      args,
-      options?.zkProof ?? args.zkProof,
-    )
     const prepared = await this.prepareSponsoredEscrow(claimParams, sponsor)
     const { amount } = await this.readEscrowNote(prepared.escrow, prepared.account)
-    assert(amount > args.processorTip + args.proverTip, "Paylink amount must cover tips")
+    const payout = await planPayout(
+      this.wallet,
+      this.contractService,
+      (
+        await this.tokenService.getTokenContract()
+      ).address,
+      { from: prepared.escrow.address, recipient: l1Recipient, amount, proverTip: args.proverTip },
+      args.withdrawal,
+    )
+    const claimArgs = await paylinkL1ClaimArgs(
+      claimParams.paylinkType,
+      { executor: payout.plainWithdrawal.executor, userPayload: payout.userPayload },
+      args.proverTip,
+      options?.zkProof ?? args.zkProof,
+    )
     const interaction = prepared.escrow.methods.claim_to_l1!(...claimArgs)
     return this.sendSponsoredEscrowCall(prepared, interaction, sponsor, options, {
-      teeUnsignedInteractions: await withdrawalBroadcasts(
-        this.wallet,
-        this.contractService,
-        (
-          await this.tokenService.getTokenContract()
-        ).address,
-        l1Recipient,
-        args.withdrawal,
-        args.teeUnsignedInteractions,
-      ),
+      teeUnsignedInteractions: payout.broadcasts,
+      plainWithdrawal: payout.plainWithdrawal,
+      withdrawals: [
+        {
+          executor: payout.plainWithdrawal.executor,
+          userPayload: payout.userPayload,
+          amount,
+          proverTip: args.proverTip,
+        },
+      ],
       // The escrow note sizes any swap escrow the caller planned; a burn of anything else would
       // strand it in an escrow that never executes.
       expectedWithdrawalAmount: amount,
@@ -1593,7 +1535,10 @@ export class PaylinkService extends ServiceBase {
       voucher?: VoucherClaimOptions
       withdraw?: PaylinkClaimWithdraw
     },
-    extra?: Pick<SponsoredTeeOperationArgs, "teeUnsignedInteractions" | "expectedWithdrawalAmount">,
+    extra?: Pick<
+      SponsoredTeeOperationArgs,
+      "teeUnsignedInteractions" | "expectedWithdrawalAmount" | "plainWithdrawal"
+    > & { withdrawals?: PlainWithdrawalOperation[] },
   ): Promise<{ txHash: string; blockNumber: number }> {
     const { account, user, instance, keys, depositTxHash, fpcArtifact } = prepared
     const { chainId, version } = await chainInfoFields(this.wallet)
@@ -1603,15 +1548,22 @@ export class PaylinkService extends ServiceBase {
       { chainId, version },
     )
     const withdraw = options?.withdraw ?? options?.voucher?.withdraw
-    const withdrawOp: Operation | undefined = withdraw && {
-      kind: "withdraw",
-      from: user,
-      l1Recipient: withdraw.l1Recipient,
-      amount: withdraw.amount,
-      processorTip: withdraw.processorTip,
-      proverTip: withdraw.proverTip,
-      authwitNonce: Fr.random(),
-    }
+    const planned =
+      withdraw &&
+      (await planWithdrawal(
+        this.wallet,
+        this.contractService,
+        token.address,
+        {
+          from: user,
+          recipient: withdraw.l1Recipient,
+          amount: withdraw.amount,
+          proverTip: withdraw.proverTip,
+          authwitNonce: Fr.random(),
+        },
+        withdraw.withdrawal,
+      ))
+    const withdrawOp: Operation | undefined = planned?.operation
     const intentHashes = [intentHash]
     if (withdrawOp) {
       intentHashes.push(
@@ -1653,6 +1605,7 @@ export class PaylinkService extends ServiceBase {
             kind: "outerCall",
             interaction,
             additionalScopes: [instance.address],
+            withdrawals: extra?.withdrawals,
           },
           ...(withdrawOp ? [withdrawOp] : []),
         ],
@@ -1667,7 +1620,12 @@ export class PaylinkService extends ServiceBase {
         ],
         ...authorized,
         gate: sponsor.subscribe?.gate,
-        ...extra,
+        teeUnsignedInteractions: [
+          ...(extra?.teeUnsignedInteractions ?? []),
+          ...(planned?.broadcasts ?? []),
+        ],
+        plainWithdrawal: extra?.plainWithdrawal ?? planned?.plainWithdrawal,
+        expectedWithdrawalAmount: extra?.expectedWithdrawalAmount,
       },
     )
 
