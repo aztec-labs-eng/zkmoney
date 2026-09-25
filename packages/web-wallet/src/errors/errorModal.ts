@@ -53,7 +53,7 @@ export function showReportableError(
   context: string,
   options: { title?: string; message?: string; retry?: ErrorModalPayload["retry"] } = {},
 ): void {
-  const sponsorship = sponsorshipErrorCopy(raw)
+  const sponsorship = sponsorshipErrorCopy(raw, context)
   if (sponsorship) {
     showErrorModal({ ...sponsorship, context })
     return

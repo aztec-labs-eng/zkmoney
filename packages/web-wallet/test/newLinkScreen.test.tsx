@@ -24,9 +24,11 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     human: Number(s),
   }),
 }))
+const allowanceGate = vi.hoisted(() => ({ reason: undefined as string | undefined }))
 vi.mock("../src/features/allowance/SponsoredActionNotice", () => ({
-  useSponsoredActionBlock: () => undefined,
-  SponsoredActionNotice: () => null,
+  useSponsoredActionBlock: (enabled: boolean) => (enabled ? allowanceGate.reason : undefined),
+  SponsoredActionNotice: ({ reason }: { reason?: string }) =>
+    reason ? <p data-testid="sponsored-action-blocked">{reason}</p> : null,
 }))
 vi.mock("@obsidion/web-ds", () => ({
   ConfirmationSheetDetailRow: () => null,
@@ -125,6 +127,7 @@ describe("NewLinkScreen", () => {
   })
 
   afterEach(() => {
+    allowanceGate.reason = undefined
     act(() => root.unmount())
     container.remove()
     vi.clearAllMocks()
@@ -145,6 +148,19 @@ describe("NewLinkScreen", () => {
     await act(async () => button("Confirm")?.click())
     expect(button("Create paylink")).toBeDefined()
   }
+
+  it("holds the create, with the reason beside it, when the allowance proves it cannot be paid for", async () => {
+    allowanceGate.reason = "No sponsored transactions left. Next allowance eligible in about 2 h."
+    await act(async () => setInput("25"))
+    await act(async () => button("Next")?.click())
+    expect(container.querySelector('[data-testid="sponsored-action-blocked"]')).toBeNull()
+    await act(async () => button("Confirm")?.click())
+    expect(button("Create paylink")?.disabled).toBe(true)
+    expect(container.querySelector('[data-testid="sponsored-action-blocked"]')?.textContent).toBe(
+      allowanceGate.reason,
+    )
+    expect(createSponsoredLink).not.toHaveBeenCalled()
+  })
 
   it("leaves for the link's sheet when the passkey ceremony ends, with the deposit still proving", async () => {
     let resolveCreate!: (v: unknown) => void

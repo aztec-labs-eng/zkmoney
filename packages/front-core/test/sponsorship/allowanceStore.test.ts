@@ -6,6 +6,7 @@
 import { describe, expect, it, vi } from "vitest"
 import type { ClaimFpcAllowance } from "@obsidion/sdk"
 import {
+  ALLOWANCE_RENEWAL_MAX_WAIT_MS,
   ALLOWANCE_RENEWAL_RECHECK_MS,
   SponsoredAllowanceStore,
   type AllowanceRead,
@@ -204,6 +205,41 @@ describe("SponsoredAllowanceStore", () => {
     await flush()
     expect(pending()).toBe(1)
     store.setScope(undefined)
+    expect(pending()).toBe(0)
+  })
+
+  it("reads a long renewal again at the longest wait instead of overflowing the timer", async () => {
+    const { clock, advance } = fakeClock()
+    const store = new SponsoredAllowanceStore(clock)
+    // A 30-day wait: longer than a browser timer can hold.
+    const reader = vi.fn(async () =>
+      read({ source: "summary", renewsAt: 10_000 + 30 * 86_400, refillPeriod: 30 * 86_400 }),
+    )
+    store.setScope({ key: "alice|v1", read: reader })
+    await flush()
+    advance(ALLOWANCE_RENEWAL_MAX_WAIT_MS - 1)
+    await flush()
+    expect(reader).toHaveBeenCalledTimes(1)
+    advance(1)
+    await flush()
+    expect(reader).toHaveBeenCalledTimes(2)
+  })
+
+  it("forgets the account and stops its renewal read when the last subscriber leaves", async () => {
+    const { clock, pending } = fakeClock()
+    const store = new SponsoredAllowanceStore(clock)
+    const first = store.subscribe(() => {})
+    const second = store.subscribe(() => {})
+    store.setScope({
+      key: "alice|v1",
+      read: async () => read({ source: "summary", renewsAt: 13_600 }),
+    })
+    await flush()
+    expect(pending()).toBe(1)
+    first()
+    expect(store.getSnapshot()).toMatchObject({ status: "ready", scope: "alice|v1" })
+    second()
+    expect(store.getSnapshot()).toEqual({ status: "signed-out" })
     expect(pending()).toBe(0)
   })
 })

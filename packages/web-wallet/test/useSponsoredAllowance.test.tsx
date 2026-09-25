@@ -35,8 +35,8 @@ const legacy = (uses: number) => ({
 })
 
 const seen: string[] = []
-function Probe() {
-  const { snapshot } = useSponsoredAllowance()
+function Probe({ active = true }: { active?: boolean }) {
+  const { snapshot } = useSponsoredAllowance(active)
   seen.push(
     snapshot.status === "ready" && snapshot.state.kind === "available"
       ? `${snapshot.scope}:${snapshot.state.available}`
@@ -73,5 +73,16 @@ describe("useSponsoredAllowance", () => {
     contexts.account = undefined
     await act(async () => root.render(<Probe />))
     expect(seen.at(-1)).toBe("signed-out")
+  })
+
+  it("starts no read for an inactive consumer", async () => {
+    contexts.account = account("0xcarol")
+    readSponsoredAllowance.mockClear()
+    await act(async () => root.render(<Probe active={false} />))
+    expect(readSponsoredAllowance).not.toHaveBeenCalled()
+    readSponsoredAllowance.mockResolvedValueOnce(legacy(3))
+    await act(async () => root.render(<Probe active />))
+    expect(readSponsoredAllowance).toHaveBeenCalledTimes(1)
+    expect(seen.at(-1)).toBe("0xcarol|sandbox|0xportal|0xfpc:3")
   })
 })

@@ -24,15 +24,19 @@ function scopeKey(account: string | undefined): string | undefined {
 /**
  * The signed-in account's sponsored-transaction allowance on the current deployment. A snapshot
  * that belongs to another account or deployment never renders: it reads as loading until this
- * scope's own read lands.
+ * scope's own read lands. An inactive consumer starts no read.
  */
-export function useSponsoredAllowance(): { snapshot: AllowanceSnapshot; refresh: () => void } {
+export function useSponsoredAllowance(active = true): {
+  snapshot: AllowanceSnapshot
+  refresh: () => void
+} {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { contractService } = useContractServiceContext()
   const key = scopeKey(obsidionAccount?.getAddress().toString())
 
   useEffect(() => {
+    if (!active) return
     if (!key || !obsidionWallet || !obsidionAccount || !contractService) {
       store.setScope(undefined)
       return
@@ -46,7 +50,7 @@ export function useSponsoredAllowance(): { snapshot: AllowanceSnapshot; refresh:
           contractService,
         }),
     })
-  }, [key, obsidionWallet, obsidionAccount, contractService])
+  }, [active, key, obsidionWallet, obsidionAccount, contractService])
 
   const snapshot = useAllowanceSnapshot(store)
   const current: AllowanceSnapshot = !key

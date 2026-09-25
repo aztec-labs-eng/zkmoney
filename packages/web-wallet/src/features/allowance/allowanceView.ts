@@ -9,7 +9,8 @@ export const ALLOWANCE_TITLE = "Sponsored transactions available"
 
 export const ALLOWANCE_SCOPE =
   "zk.money pays the network fee for sends, payment links, deposits and withdrawals. They share " +
-  "this allowance. It counts transactions, not funds, so it does not limit how much you can move."
+  "this allowance. It counts transactions, not their value. Deposit and withdrawal limits are " +
+  "separate."
 
 export type AllowanceViewState =
   | SponsoredAllowanceState["kind"]

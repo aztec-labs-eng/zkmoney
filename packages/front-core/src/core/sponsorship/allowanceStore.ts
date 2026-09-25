@@ -49,11 +49,15 @@ const systemClock: AllowanceStoreClock = {
 /** A renewal read that still reports exhaustion (the PXE anchor trails the chain) waits this long. */
 export const ALLOWANCE_RENEWAL_RECHECK_MS = 30_000
 
+/** The longest wait before a renewal read; a longer renewal is read again at this interval. */
+export const ALLOWANCE_RENEWAL_MAX_WAIT_MS = 3_600_000
+
 /**
  * The signed-in account's sponsored-transaction allowance. A scope change clears the previous
  * account's or deployment's read before anything renders, and a response for a scope no longer
- * current is dropped. An exhausted allowance is read again when its renewal wait passes: only the
- * new read, never elapsed time, can say it renewed.
+ * current is dropped. When the last subscriber leaves, the store forgets the scope and its read. An
+ * exhausted allowance is read again when its renewal wait passes: only the new read, never elapsed
+ * time, can say it renewed.
  */
 export class SponsoredAllowanceStore {
   private snapshot: AllowanceSnapshot = { status: "signed-out" }
@@ -68,7 +72,10 @@ export class SponsoredAllowanceStore {
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener)
-    return () => this.listeners.delete(listener)
+    return () => {
+      this.listeners.delete(listener)
+      if (this.listeners.size === 0) this.setScope(undefined)
+    }
   }
 
   setScope(scope: AllowanceScope | undefined): void {
@@ -127,7 +134,7 @@ export class SponsoredAllowanceStore {
     this.renewalTimer = this.clock.setTimeout(() => {
       this.renewalTimer = undefined
       void this.refresh()
-    }, Math.max(waitMs, ALLOWANCE_RENEWAL_RECHECK_MS))
+    }, Math.min(Math.max(waitMs, ALLOWANCE_RENEWAL_RECHECK_MS), ALLOWANCE_RENEWAL_MAX_WAIT_MS))
   }
 
   private clearRenewalTimer(): void {

@@ -8,7 +8,7 @@ import { useSponsoredAllowance } from "./useSponsoredAllowance"
  * the sheet opens, since the last batch may have spent a use.
  */
 export function useSponsoredActionBlock(enabled: boolean): string | undefined {
-  const { snapshot, refresh } = useSponsoredAllowance()
+  const { snapshot, refresh } = useSponsoredAllowance(enabled)
   useEffect(() => {
     if (enabled) refresh()
     // eslint-disable-next-line react-hooks/exhaustive-deps
