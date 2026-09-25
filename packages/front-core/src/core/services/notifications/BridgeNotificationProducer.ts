@@ -167,13 +167,13 @@ function notificationTimestamp(item: BridgeActivityItem): number | undefined {
 }
 
 /**
- * The figure the push names. A withdrawal names the burn, the same figure its activity row carries;
- * a deposit names what credits the balance once the fee has come off. A migration moves the
- * wallet's dollars between versions, so it reads in dollars like its rows.
+ * The figure the push names. A withdrawal names the burn in the token that lands on L1; a deposit
+ * names what credits the balance once the fee has come off, in the dollars the balance is in. A
+ * migration moves the wallet's dollars between versions, so it reads in dollars too.
  */
 function amountLabel(item: BridgeActivityItem, migration: boolean): string {
   const amount = item.kind === "bridge.withdrawal" ? item.record.amount : depositFigure(item.record)
-  if (migration) return dollars(Number(amount))
+  if (migration || item.kind !== "bridge.withdrawal") return dollars(Number(amount))
   // At cents like the activity row; a sweep is stamped at the deposit token's full precision.
   const cents = formatUnits(parseUnits(amount, AMOUNT_MAX_DECIMALS), AMOUNT_MAX_DECIMALS)
   return `${cents} ${item.record.tokenSymbol}`
