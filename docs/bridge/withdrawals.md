@@ -138,7 +138,7 @@ These three refund paths require private witnesses. Each refund names an executo
 
 ## Portal caps and launch verification
 
-The same `Caps.sol` deployment controls are described in [SIPA deposits](./sipa-deposits.md#portal-caps-and-launch-configuration). Deposits reduce the refillable global bucket through `_markUsage`; normal withdrawals and post-freeze refunds call `_enforceTxCap` and therefore enforce the generated raw-unit `TX_AMOUNT_CAP` without reducing that deposit bucket. No dollar cap should be copied into wallet documentation.
+The same `Caps.sol` deployment controls are described in [SIPA deposits](./sipa-deposits.md#portal-caps-and-launch-configuration). Deposits reduce the refillable global bucket through `_markUsage`; normal withdrawals and post-freeze refunds call `_enforceTxCap` and therefore enforce the generated raw-unit `TX_AMOUNT_CAP` without reducing that deposit bucket. Do not derive a dollar figure from these raw-unit controls. The published $2,500 limit is separate product policy, described in [SIPA deposits](./sipa-deposits.md#portal-caps-and-launch-configuration).
 
 At launch, verify the manifest's token/Portal/`plainWithdrawalExecutor`/`withdrawalSubsidy`/rollup tuple (the executor's `PORTAL` and the subsidy's `EXECUTOR` must point at them), read the Portal's immutable `RATE()` and `GLOBAL_LIMIT()` plus current bucket state at a recorded block, and verify the deployed bytecode/source metadata against the intended generated `TX_AMOUNT_CAP`. Confirm raw token units against the token decimals and test the configured limits in the launch environment. Deployment-script defaults are fallbacks and do not prove the live configuration.
 

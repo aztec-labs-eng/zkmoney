@@ -199,7 +199,7 @@ describe("WithdrawToWalletModal", () => {
         ?.querySelector("b")?.textContent
     expect(row("Fee")).toBe(`-$${FEE}`)
     await click("Withdraw funds")
-    expect(row("Total withdrawn")).toBe("$2")
+    expect(row("From your balance")).toBe("$2")
     expect(row("You receive")).toBe("$1.65")
   })
 
@@ -274,6 +274,44 @@ describe("WithdrawToWalletModal", () => {
     await click("MAX")
     expect(input().value).toBe("4.11")
     expect(container.textContent).not.toContain("Balance not enough")
+    expect(button("Withdraw funds").disabled).toBe(false)
+  })
+
+  it("MAX on a 5,000 balance is the $2,500 limit, not the balance", async () => {
+    balance.walletAsset = { balance: 5000, balanceAtomic: parseUnits("5000", 18) }
+    await type("1")
+    await click("MAX")
+    expect(input().value).toBe("2500")
+    expect(button("Withdraw funds").disabled).toBe(false)
+  })
+
+  it("shows the field, its maximum and the stated $1 basis before anything is typed", async () => {
+    expect(container.textContent).toContain("Amount from your balance")
+    const limits = container.querySelector('[data-testid="operation-limits"]')!.textContent
+    expect(limits).toContain("Maximum per withdrawal$2,500")
+    expect(limits).toContain("taken from your balance, including fees")
+    expect(limits).toContain("as $1. This is a fixed rate, not a market price.")
+    expect(limits).not.toMatch(/daily|per day|balance limit/i)
+  })
+
+  it("refuses one cent over $2,500 from the balance and offers the maximum, without changing the amount itself", async () => {
+    balance.walletAsset = { balance: 5000, balanceAtomic: parseUnits("5000", 18) }
+    await type("2500")
+    expect(button("Withdraw funds").disabled).toBe(false)
+    expect(container.querySelector('[data-testid="limit-notice"]')).toBeNull()
+
+    await type("2500.01")
+    expect(button("Withdraw funds").disabled).toBe(true)
+    const notice = container.querySelector('[data-testid="limit-notice"]')!.textContent
+    expect(notice).toContain(
+      "Each withdrawal can take up to $2,500 from your balance, including fees.",
+    )
+    expect(notice).toContain("make separate withdrawals. Each one pays its own fee.")
+    expect(notice).not.toMatch(/2,?583/)
+    expect(input().value).toBe("2500.01")
+
+    await click("Use maximum ($2500)")
+    expect(input().value).toBe("2500")
     expect(button("Withdraw funds").disabled).toBe(false)
   })
 

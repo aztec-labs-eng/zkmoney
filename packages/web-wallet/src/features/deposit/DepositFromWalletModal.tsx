@@ -1,8 +1,8 @@
 import { Modal } from "../../ui/Modal"
 import { useState } from "react"
 import { formatUnits, parseUnits, type Hex } from "viem"
-import { Network, TX_AMOUNT_CAP } from "@obsidion/sdk"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { Network } from "@obsidion/sdk"
+import { depositLimits, type UsdValuation } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
@@ -21,6 +21,7 @@ import type { DepositTokenOption } from "./loadDepositFacts"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { useL1TokenBalance } from "./useL1TokenBalance"
+import { LimitNotice, OperationLimits, type LimitProblem } from "../limits/publicLimit"
 
 const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
   "connecting": "Connecting your wallet",
@@ -61,6 +62,7 @@ export function DepositFromWalletModal({
   deposit,
   token,
   fee,
+  valuation,
   onClose,
   onSent,
   onSendFailed,
@@ -71,6 +73,8 @@ export function DepositFromWalletModal({
   token: DepositTokenOption
   /** Protocol fee in display units; the modal cannot submit until it is known. */
   fee?: string
+  /** Prices `token` for the published limit; nothing can be sent without it. */
+  valuation?: UsdValuation
   onClose: () => void
   onSent: (sent: SentDeposit) => void
   onSendFailed: () => void
@@ -96,12 +100,31 @@ export function DepositFromWalletModal({
 
   const parsed = parseAmount(amount)
   const minimum = 1
-  // The cap meters what the portal credits, which is the typed amount.
-  const maximum = Number(formatUnits(TX_AMOUNT_CAP, DEFAULT_DECIMALS))
-  const overCap = Number.isFinite(parsed) && parsed > maximum
-  const valid = Number.isFinite(parsed) && parsed >= minimum && !overCap
-  // The typed amount is what lands; the wallet is charged that plus the fee.
-  const charged = valid && fee != null ? chargedAmount(amount, fee, token.decimals) : undefined
+  // The typed amount is what lands; the wallet sends that plus the fee. The published limit counts
+  // the send; the protocol ceiling counts the credit, which only the settlement token states up front.
+  const limits =
+    Number.isFinite(parsed) && fee != null
+      ? depositLimits({
+          receiveAtomic: parseUnits(amount, token.decimals),
+          feeAtomic: parseUnits(fee, token.decimals),
+          decimals: token.decimals,
+          valuation,
+          settlementCreditAtomic: token.address ? undefined : parseUnits(amount, token.decimals),
+        })
+      : undefined
+  const problem: LimitProblem | undefined = !valuation
+    ? "valuation"
+    : limits?.publicLimit === "over"
+    ? "public"
+    : limits?.protocolCeiling === "over"
+    ? "protocol"
+    : undefined
+  const maximum =
+    limits?.maxReceiveAtomic !== undefined
+      ? formatUnits(limits.maxReceiveAtomic, token.decimals)
+      : undefined
+  const valid = Number.isFinite(parsed) && parsed >= minimum && !!limits && !problem
+  const charged = valid ? formatUnits(limits.sendAtomic, token.decimals) : undefined
   // ponytail: sandbox always mints (TestERC20 faucet); the deployer account must be the one connected.
   const ceiling = shortfall ?? balance
   const overspent =
@@ -175,7 +198,7 @@ export function DepositFromWalletModal({
   const breakdown = (
     <>
       <div className="ww-deposit__fact">
-        <span>Sent</span>
+        <span>You send</span>
         <b>{charged ? usdFigure(charged) : "$--"}</b>
       </div>
       <div className="ww-deposit__fact">
@@ -184,9 +207,14 @@ export function DepositFromWalletModal({
       </div>
       <hr className="ww-divider" />
       <div className="ww-deposit__fact">
-        <span>Received</span>
+        <span>You receive</span>
         <b>{valid ? usdFigure(amount) : "$--"}</b>
       </div>
+      {token.address && (
+        <p className="ww-limits__note">
+          {token.symbol} is swapped to DAI at the market rate, so the DAI you receive can differ.
+        </p>
+      )}
     </>
   )
   const button =
@@ -244,11 +272,11 @@ export function DepositFromWalletModal({
             <div className="ww-fund__addr">{l1.account ? shortAddr(l1.account) : ""}</div>
           </div>
           <div className="ww-fund__fields">
-            <span className="ww-fund__label">Amount</span>
+            <span className="ww-fund__label">Amount to receive</span>
             <label className="ww-deposit__input ww-fund__amount">
               <span>
                 <input
-                  aria-label="Amount"
+                  aria-label="Amount to receive"
                   inputMode="decimal"
                   placeholder={`Minimum ${usdFigure(String(minimum))}`}
                   value={amount}
@@ -257,8 +285,8 @@ export function DepositFromWalletModal({
                 <small>
                   {overspent
                     ? `Not enough funds — your wallet holds ${ceiling!.display}`
-                    : overCap
-                    ? `Deposit up to ${usdFigure(String(maximum))} at a time`
+                    : problem === "public" || problem === "protocol"
+                    ? "Over the maximum per deposit"
                     : amountError(amount) ?? `$${valid ? parsed : 0}`}
                 </small>
               </span>
@@ -267,6 +295,19 @@ export function DepositFromWalletModal({
                 {token.symbol}
               </span>
             </label>
+            {problem && (problem === "valuation" || amount) && (
+              <LimitNotice
+                operation="deposit"
+                problem={problem}
+                maximum={problem === "public" && maximum ? usdFigure(maximum) : undefined}
+                onUseMaximum={maximum ? () => setAmount(maximum) : undefined}
+              />
+            )}
+            <OperationLimits
+              operation="deposit"
+              minimum={usdFigure(String(minimum))}
+              symbol={token.symbol}
+            />
             <div className="ww-deposit__facts">{breakdown}</div>
             {l1.account && !cleared && (
               <ScreeningNotice

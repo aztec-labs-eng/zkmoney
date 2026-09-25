@@ -38,8 +38,9 @@ Note that USDC and USDT are swapped to DAI on entry, so the Curve exchange rate 
 
 ## What to watch for
 
-- **Each deposit must stay below $2,500.** All deposits share a daily system limit as well. Read
-  [Limits](/docs/limits) for more details.
+- **Each deposit can be up to $2,500, counting what you send, fees included.** zk.money counts 1
+  DAI, USDC or USDT as $1 for this limit, a fixed rate rather than a market price. All deposits
+  also share one deposit capacity across all users. Read [Limits](/docs/limits) for more details.
 - **Every visit to the deposit screen makes a new address.** Do not save one, and do not use one
   twice: a second payment lowers your privacy.
 - **Send only USDC, USDT or DAI, on Ethereum.** Other tokens, and tokens on other networks, may not
@@ -55,7 +56,7 @@ If a deposit does not arrive, one of these is usually the cause:
 - **The amount is at or below the deposit fee, or above the cap, or the address was used before.**
   zk.money marks the deposit recoverable, and you send the funds back out to an Ethereum address
   that you provide.
-- **The deposit is larger than the space left in the shared daily limit.** The Ethereum transaction
+- **The deposit is larger than the space left in the shared deposit capacity.** The Ethereum transaction
   fails and your funds stay at the deposit address. It is not lost: try again later, or send it
   back to an Ethereum address you control from the activity list.
 

@@ -396,7 +396,7 @@ export function depositWindowError(
     return `Amount must exceed the deposit fee (${formatUnits(fee, decimals)} ${symbol})`
   const capDisplay = formatUnits(TX_AMOUNT_CAP, DEFAULT_DECIMALS)
   if (amount - fee > parseUnits(capDisplay, decimals)) {
-    return `Deposit up to ${capDisplay} ${symbol} at a time`
+    return "This amount is over the network's maximum per deposit"
   }
   return undefined
 }

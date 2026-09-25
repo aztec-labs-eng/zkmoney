@@ -17,7 +17,7 @@ are limits on how much crypto can be moved through the system and through a sing
 
 - If you lose your passkey, you lose the wallet. No one holds a copy of your passkeys, and there is
   no escrow. No one can restore your account if the passkey is lost.
-- Every deposit, payment, and withdrawal will initially be restricted to be below $2,500.
+- Every deposit, payment, and withdrawal is initially limited to $2,500.
 
 ## High-level glossary
 

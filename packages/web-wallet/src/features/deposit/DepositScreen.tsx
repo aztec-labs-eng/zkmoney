@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import {
+  depositTokenValuation,
   SIPADepositStore,
   useAztecContext,
   useCachedRecords,
@@ -573,6 +574,14 @@ export function DepositScreen() {
           deposit={deposit}
           token={token}
           fee={fee}
+          valuation={
+            manifestToken &&
+            depositTokenValuation({
+              chainId: l1ChainId,
+              portalToken: manifestToken,
+              token: token.address ?? manifestToken,
+            })
+          }
           onClose={() => setFundOpen(false)}
           onSent={(next) => {
             setFundOpen(false)

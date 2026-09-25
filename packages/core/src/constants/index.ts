@@ -466,6 +466,13 @@ export const WALLET_TOKEN_SYMBOL = "DAI"
 export const WALLET_DISPLAY_CURRENCY = "USD"
 
 /**
+ * The published per-operation limit, in whole US dollars. A deposit counts the value sent and a
+ * withdrawal the amount taken from the balance, fees included in both. It is product policy, kept
+ * apart from the protocol's `TX_AMOUNT_CAP`, which caps settlement-token units and sits above it.
+ */
+export const PUBLIC_TX_LIMIT_USD = 2_500
+
+/**
  * What every withdrawal offers the relayer that settles it on L1, in the 18-dec token above.
  *
  * It rides the withdrawal's user payload. The portal takes the prover tip and its `FPC_FUNDING_CUT`,

@@ -13,10 +13,20 @@ Deposits come from Ethereum only. A token on any other chain cannot reach a depo
 
 ## How much you can move
 
-Every deposit, every payment and every withdrawal must stay below **$2,500**. The cap is
-on each transaction, not on your balance: you can hold more than that, and move it in separate
-transactions. Only deposits warn you first — zk.money stops a deposit that is over the cap before
-you send it, while a payment or a withdrawal over the cap fails when you make it.
+Every deposit, every payment and every withdrawal can be up to **$2,500**. The limit is on each
+transaction, not on your balance or on your day: you can hold more than that, and move it in
+separate transactions. Each transaction pays its own fee.
+
+- **A deposit** counts what you send, fees included. The deposit fee comes out of that $2,500, so
+  you receive a little less.
+- **A withdrawal** counts what leaves your balance, fees included. The withdrawal fee comes out of
+  that amount.
+- **zk.money counts 1 DAI, USDC or USDT as $1** for this limit. This is a fixed rate, not a market
+  price. A USDC or USDT deposit is still swapped to DAI at the market rate.
+
+zk.money stops a deposit or a withdrawal over the limit before you send it, and offers the largest
+amount that fits. It does not change the amount for you. A payment is not checked before you send
+it.
 
 Deposits also share one limit of **$50,000 per day, across all users**. Every deposit
 draws from the same bucket, and it fills again as time passes: there is no daily reset, and no share
