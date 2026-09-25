@@ -1,0 +1,346 @@
+/**
+ * Copy for the About limits sheet. The sheet explains three separate controls: the per-transaction
+ * product maximum, the deposit capacity every user shares, and the account's sponsored-transaction
+ * allowance. Every value is supplied by its owner; a value that was not read stays unknown rather
+ * than falling back to a default.
+ */
+import { formatUnits } from "viem"
+
+/** Product maximum for one kind of transaction, as the product-limit policy defines it. */
+export interface OperationLimitFact {
+  /** Decimal USD string. */
+  maximumUsd: string
+  /** Deposits count the value sent; withdrawals count the balance debit. Both include fees. */
+  basis: "sent-including-fees" | "debited-including-fees"
+}
+
+/** The fixed USD value the policy assigns to each listed token. It is not a market price. */
+export interface NominalValuationFact {
+  usdPerToken: string
+  tokens: string[]
+}
+
+export interface ProductLimitFacts {
+  deposit?: OperationLimitFact
+  withdrawal?: OperationLimitFact
+  valuation?: NominalValuationFact
+}
+
+export type CapacityReadState = "loading" | "fresh" | "stale" | "unavailable" | "unsupported"
+
+/** One read of the shared deposit capacity, in the settlement token's base units. */
+export interface CapacityObservation {
+  available: bigint
+  ceiling: bigint
+  ratePerSecond: bigint
+  decimals: number
+  tokenSymbol: string
+  /** Epoch ms. */
+  observedAt: number
+}
+
+export interface CapacityFacts {
+  state: CapacityReadState
+  /** Shown only for a fresh or stale read. */
+  observation?: CapacityObservation
+}
+
+/**
+ * `refill-due`: no stored uses, but the next eligible action renews the allowance. `exhausted`: the
+ * allowance renews but its window has not passed. `spent`: a non-renewing allowance is used up.
+ */
+export type SponsorshipFacts =
+  | { state: "loading" | "unavailable" | "unsupported" | "none" }
+  | { state: "available"; uses: number; renews?: boolean; refillPeriodSeconds?: number }
+  | { state: "refill-due"; refillPeriodSeconds?: number }
+  | { state: "exhausted"; renewsAt?: number; refillPeriodSeconds?: number }
+  | { state: "spent" }
+
+export type SponsorshipState = SponsorshipFacts["state"]
+
+export interface AboutLimitsFacts {
+  product: ProductLimitFacts
+  capacity: CapacityFacts
+  sponsorship: SponsorshipFacts
+}
+
+export interface AboutLimitsFormat {
+  /** Clock time of a capacity read. */
+  time: (ms: number) => string
+  /** Date and time of an allowance renewal. */
+  dateTime: (ms: number) => string
+}
+
+const DEFAULT_FORMAT: AboutLimitsFormat = {
+  time: (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+  dateTime: (ms) => new Date(ms).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }),
+}
+
+export type LimitsStatusIcon =
+  | "hourglass"
+  | "check-circle"
+  | "clock"
+  | "alert-triangle"
+  | "info-circle"
+  | "x-circle"
+
+export interface LimitsRow {
+  label: string
+  value: string
+}
+
+export interface LimitsSectionView<S extends string> {
+  state: S
+  /** Live-region text. It holds the state only, so a clock change is not announced. */
+  status?: { text: string; icon: LimitsStatusIcon }
+  rows: LimitsRow[]
+  notes: string[]
+}
+
+export interface AboutLimitsView {
+  operation: LimitsSectionView<"known" | "partial" | "unknown">
+  capacity: LimitsSectionView<CapacityReadState> & { canRetry: boolean }
+  sponsorship: LimitsSectionView<SponsorshipState>
+}
+
+export const CAPACITY_DISCLOSURE =
+  "Capacity is shared by everyone and refills continuously. It does not reset at midnight."
+
+const NO_REFILL_DISCLOSURE =
+  "Capacity is shared by everyone. No automatic refill is configured. It does not reset at midnight."
+
+const NO_RESERVATION_NOTE =
+  "A check does not reserve capacity. The available amount can change before your deposit is processed."
+
+const UNAVAILABLE = "Unavailable"
+
+const group = (digits: string) => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",")
+
+function usdLabel(decimal: string): string | undefined {
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(decimal)
+  if (!match) return undefined
+  const cents = match[2]?.replace(/0+$/, "")
+  return `$${group(match[1])}${cents ? `.${cents.padEnd(2, "0")}` : ""}`
+}
+
+/** Floored to two places, so capacity is never shown as larger than the read. */
+function tokenLabel(atomic: bigint, decimals: number, symbol: string): string {
+  const step = 10n ** BigInt(Math.max(decimals - 2, 0))
+  const [whole, fraction] = formatUnits(atomic - (atomic % step), decimals).split(".")
+  return `${group(whole)}${fraction ? `.${fraction}` : ""} ${symbol}`
+}
+
+function rateLabel({ ratePerSecond, decimals, tokenSymbol }: CapacityObservation): string {
+  if (ratePerSecond === 0n) return "No automatic refill"
+  const perMinute = ratePerSecond * 60n
+  const cent = 10n ** BigInt(Math.max(decimals - 2, 0))
+  return perMinute < cent
+    ? `Less than 0.01 ${tokenSymbol} per minute`
+    : `${tokenLabel(perMinute, decimals, tokenSymbol)} per minute`
+}
+
+function periodLabel(seconds: number): string {
+  if (seconds >= 3 * 86_400 && seconds % 86_400 === 0) return `${seconds / 86_400} days`
+  if (seconds % 3_600 === 0) return seconds === 3_600 ? "1 hour" : `${seconds / 3_600} hours`
+  const minutes = Math.ceil(seconds / 60)
+  return minutes === 1 ? "1 minute" : `${minutes} minutes`
+}
+
+function listLabel(items: string[]): string {
+  return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`
+}
+
+function operationView(product: ProductLimitFacts): AboutLimitsView["operation"] {
+  const deposit = product.deposit && usdLabel(product.deposit.maximumUsd)
+  const withdrawal = product.withdrawal && usdLabel(product.withdrawal.maximumUsd)
+  const notes: string[] = []
+  const basis = (kind: string, fact: OperationLimitFact) =>
+    fact.basis === "sent-including-fees"
+      ? `The ${kind} limit counts the value you send, including fees.`
+      : `The ${kind} limit counts the value taken from your balance, including fees.`
+  if (deposit) notes.push(basis("deposit", product.deposit!))
+  if (withdrawal) notes.push(basis("withdrawal", product.withdrawal!))
+  const valuation = product.valuation
+  const perToken = valuation && valuation.tokens.length > 0 && usdLabel(valuation.usdPerToken)
+  if (perToken) {
+    notes.push(
+      `Limits value ${listLabel(valuation!.tokens)} at ${perToken} per token. This is a fixed policy value, not a market price. A converted deposit can credit a different amount.`,
+    )
+  }
+  if (deposit || withdrawal) {
+    notes.push(
+      "The limit applies to each transaction and does not change over time. There is no daily limit per person on the amount you move, and no limit on your balance.",
+      "To move more, make separate transactions. Each one has its own fee.",
+    )
+  }
+  return {
+    state: deposit && withdrawal ? "known" : deposit || withdrawal ? "partial" : "unknown",
+    rows: [
+      { label: "Per deposit", value: deposit || UNAVAILABLE },
+      { label: "Per withdrawal", value: withdrawal || UNAVAILABLE },
+    ],
+    notes,
+  }
+}
+
+const CAPACITY_STATUS: Record<CapacityReadState, { text: string; icon: LimitsStatusIcon }> = {
+  loading: { text: "Checking capacity…", icon: "hourglass" },
+  fresh: { text: "Up to date", icon: "check-circle" },
+  stale: { text: "Out of date", icon: "clock" },
+  unavailable: { text: "Capacity could not be checked.", icon: "alert-triangle" },
+  unsupported: { text: "Capacity is not available on this network.", icon: "info-circle" },
+}
+
+function capacityView(
+  capacity: CapacityFacts,
+  format: AboutLimitsFormat,
+): AboutLimitsView["capacity"] {
+  const read = capacity.state === "fresh" || capacity.state === "stale"
+  // A read state without its values is shown as a failed read, never as zero capacity.
+  const state = read && !capacity.observation ? "unavailable" : capacity.state
+  const observation = read ? capacity.observation : undefined
+  const rows = observation
+    ? [
+        {
+          label: "Available",
+          value: tokenLabel(observation.available, observation.decimals, observation.tokenSymbol),
+        },
+        {
+          label: "Total capacity",
+          value: tokenLabel(observation.ceiling, observation.decimals, observation.tokenSymbol),
+        },
+        { label: "Refill rate", value: rateLabel(observation) },
+        { label: "Last checked", value: format.time(observation.observedAt) },
+      ]
+    : []
+  const noRefill = observation?.ratePerSecond === 0n
+  return {
+    state,
+    status: CAPACITY_STATUS[state],
+    rows,
+    notes: [
+      noRefill ? NO_REFILL_DISCLOSURE : CAPACITY_DISCLOSURE,
+      "Withdrawals do not restore deposit capacity.",
+      NO_RESERVATION_NOTE,
+    ],
+    canRetry: state === "stale" || state === "unavailable",
+  }
+}
+
+function renewalNote(refillPeriodSeconds?: number): string {
+  const after = refillPeriodSeconds ? periodLabel(refillPeriodSeconds) : "a set time"
+  return `It renews ${after} after its last renewal, on your next eligible action. It does not reset at midnight.`
+}
+
+const SCOPE_NOTE =
+  "Applies to your account. Each eligible action uses one, whatever its amount. It is separate from deposit capacity."
+
+const NO_RENEWAL_NOTE = "This allowance does not renew."
+
+const status = (text: string, icon: LimitsStatusIcon) => ({ text, icon })
+
+function sponsorshipView(
+  sponsorship: SponsorshipFacts,
+  format: AboutLimitsFormat,
+): AboutLimitsView["sponsorship"] {
+  const { state } = sponsorship
+  switch (sponsorship.state) {
+    case "loading":
+      return {
+        state,
+        status: status("Checking allowance…", "hourglass"),
+        rows: [],
+        notes: [SCOPE_NOTE],
+      }
+    case "unavailable":
+      return {
+        state,
+        status: status("Allowance could not be checked.", "alert-triangle"),
+        rows: [],
+        notes: [SCOPE_NOTE],
+      }
+    case "unsupported":
+      return {
+        state,
+        status: status("Allowance details are not available for this deployment.", "info-circle"),
+        rows: [],
+        notes: [SCOPE_NOTE],
+      }
+    case "none":
+      return {
+        state,
+        status: status("No sponsored transactions", "info-circle"),
+        rows: [],
+        notes: [SCOPE_NOTE],
+      }
+    case "available": {
+      const { uses, renews, refillPeriodSeconds } = sponsorship
+      const renewal = renews
+        ? [renewalNote(refillPeriodSeconds)]
+        : renews === false
+        ? [NO_RENEWAL_NOTE]
+        : []
+      const renewsValue =
+        renews === undefined
+          ? "Unknown"
+          : !renews
+          ? "No"
+          : refillPeriodSeconds
+          ? `${periodLabel(refillPeriodSeconds)} after the last renewal`
+          : "Yes"
+      return {
+        state,
+        status: status(`${uses} available`, "check-circle"),
+        rows: [
+          { label: "Available", value: String(uses) },
+          { label: "Renews", value: renewsValue },
+        ],
+        notes: [SCOPE_NOTE, ...renewal],
+      }
+    }
+    case "refill-due":
+      return {
+        state,
+        status: status("Renews on your next eligible action", "check-circle"),
+        rows: [{ label: "Renews", value: "On your next eligible action" }],
+        notes: [SCOPE_NOTE, renewalNote(sponsorship.refillPeriodSeconds)],
+      }
+    case "exhausted":
+      return {
+        state,
+        status: status("Used up until it renews", "clock"),
+        rows: [
+          {
+            label: "Next renewal",
+            value:
+              sponsorship.renewsAt !== undefined
+                ? format.dateTime(sponsorship.renewsAt)
+                : "Renewal time unavailable",
+          },
+        ],
+        notes: [
+          SCOPE_NOTE,
+          renewalNote(sponsorship.refillPeriodSeconds),
+          "Actions that need sponsorship wait until it renews.",
+        ],
+      }
+    case "spent":
+      return {
+        state,
+        status: status("Used up", "x-circle"),
+        rows: [{ label: "Renews", value: "No" }],
+        notes: [SCOPE_NOTE, NO_RENEWAL_NOTE],
+      }
+  }
+}
+
+export function aboutLimitsView(
+  facts: AboutLimitsFacts,
+  format: AboutLimitsFormat = DEFAULT_FORMAT,
+): AboutLimitsView {
+  return {
+    operation: operationView(facts.product),
+    capacity: capacityView(facts.capacity, format),
+    sponsorship: sponsorshipView(facts.sponsorship, format),
+  }
+}

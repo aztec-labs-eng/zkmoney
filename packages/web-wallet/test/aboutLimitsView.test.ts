@@ -1,0 +1,281 @@
+import { describe, expect, it } from "vitest"
+import {
+  aboutLimitsView,
+  CAPACITY_DISCLOSURE,
+  type AboutLimitsFacts,
+  type AboutLimitsView,
+  type CapacityFacts,
+  type CapacityObservation,
+  type ProductLimitFacts,
+  type SponsorshipFacts,
+} from "../src/features/limits/aboutLimitsView"
+
+const E18 = 10n ** 18n
+const format = { time: (ms: number) => `time:${ms}`, dateTime: (ms: number) => `date:${ms}` }
+
+const product: ProductLimitFacts = {
+  deposit: { maximumUsd: "2500", basis: "sent-including-fees" },
+  withdrawal: { maximumUsd: "2500", basis: "debited-including-fees" },
+  valuation: { usdPerToken: "1", tokens: ["DAI", "USDC", "USDT"] },
+}
+
+const dai: CapacityObservation = {
+  available: 1_234_567_890_000_000_000_000n,
+  ceiling: 50_000n * E18,
+  // 50,000 per 86,400 s, floored to base units.
+  ratePerSecond: 578_703_703_703_703_703n,
+  decimals: 18,
+  tokenSymbol: "DAI",
+  observedAt: 1_000,
+}
+
+const view = (facts: Partial<AboutLimitsFacts>) =>
+  aboutLimitsView(
+    {
+      product,
+      capacity: { state: "fresh", observation: dai },
+      sponsorship: { state: "available", uses: 3, renews: true, refillPeriodSeconds: 86_400 },
+      ...facts,
+    },
+    format,
+  )
+
+const row = (section: { rows: { label: string; value: string }[] }, label: string) =>
+  section.rows.find((r) => r.label === label)?.value
+
+const sectionText = (section: AboutLimitsView[keyof AboutLimitsView]) =>
+  [
+    section.status?.text ?? "",
+    ...section.rows.flatMap((r) => [r.label, r.value]),
+    ...section.notes,
+  ].join("\n")
+
+const allText = (v: AboutLimitsView) =>
+  [v.operation, v.capacity, v.sponsorship].map(sectionText).join("\n")
+
+const CAPACITY_STATES: CapacityFacts[] = [
+  { state: "loading" },
+  { state: "fresh", observation: dai },
+  { state: "fresh", observation: { ...dai, ratePerSecond: 0n } },
+  { state: "stale", observation: dai },
+  { state: "unavailable" },
+  { state: "unavailable", observation: dai },
+  { state: "unsupported" },
+  { state: "fresh" },
+]
+
+const SPONSORSHIP_STATES: SponsorshipFacts[] = [
+  { state: "loading" },
+  { state: "unavailable" },
+  { state: "unsupported" },
+  { state: "none" },
+  { state: "available", uses: 1, renews: true, refillPeriodSeconds: 86_400 },
+  { state: "available", uses: 1, renews: false },
+  { state: "available", uses: 1 },
+  { state: "refill-due", refillPeriodSeconds: 86_400 },
+  { state: "exhausted", renewsAt: 5_000 },
+  { state: "exhausted" },
+  { state: "spent" },
+]
+
+describe("aboutLimitsView per-transaction maximum", () => {
+  it("states each supplied maximum with its amount basis and the nominal valuation", () => {
+    const { operation } = view({})
+    expect(operation.state).toBe("known")
+    expect(row(operation, "Per deposit")).toBe("$2,500")
+    expect(row(operation, "Per withdrawal")).toBe("$2,500")
+    expect(operation.notes).toContain(
+      "The deposit limit counts the value you send, including fees.",
+    )
+    expect(operation.notes).toContain(
+      "The withdrawal limit counts the value taken from your balance, including fees.",
+    )
+    const valuation = operation.notes.find((n) => n.startsWith("Limits value"))
+    expect(valuation).toContain("DAI, USDC and USDT at $1 per token")
+    expect(valuation).toContain("not a market price")
+    expect(valuation).toContain("A converted deposit can credit a different amount.")
+  })
+
+  it("keeps a missing or malformed maximum unknown instead of inventing one", () => {
+    const partial = view({ product: { deposit: product.deposit } }).operation
+    expect(partial.state).toBe("partial")
+    expect(row(partial, "Per withdrawal")).toBe("Unavailable")
+    expect(partial.notes.some((n) => n.startsWith("Limits value"))).toBe(false)
+
+    const malformed = view({
+      product: { deposit: { maximumUsd: "2,500", basis: "sent-including-fees" } },
+    })
+    expect(malformed.operation.state).toBe("unknown")
+    expect(row(malformed.operation, "Per deposit")).toBe("Unavailable")
+
+    const none = view({ product: {} }).operation
+    expect(none.state).toBe("unknown")
+    expect(none.notes).toEqual([])
+  })
+
+  it("scopes the maximum to each transaction, not a day or a balance", () => {
+    const text = sectionText(view({}).operation)
+    expect(text).toContain("applies to each transaction and does not change over time")
+    expect(text).toContain(
+      "no daily limit per person on the amount you move, and no limit on your balance",
+    )
+    expect(text).toContain("Each one has its own fee.")
+  })
+})
+
+describe("aboutLimitsView shared capacity", () => {
+  it("shows a fresh read in token units, floored, with the injected check time", () => {
+    const { capacity } = view({})
+    expect(capacity.state).toBe("fresh")
+    expect(capacity.status?.text).toBe("Up to date")
+    // 1,234.56789 must not round up to .57.
+    expect(row(capacity, "Available")).toBe("1,234.56 DAI")
+    expect(row(capacity, "Total capacity")).toBe("50,000 DAI")
+    expect(row(capacity, "Refill rate")).toBe("34.72 DAI per minute")
+    expect(row(capacity, "Last checked")).toBe("time:1000")
+    expect(capacity.rows.some((r) => r.value.includes("$"))).toBe(false)
+    expect(capacity.canRetry).toBe(false)
+  })
+
+  it("keeps 6-decimal precision and never shows a positive rate as zero", () => {
+    const usdc = {
+      ...dai,
+      decimals: 6,
+      tokenSymbol: "USDC",
+      available: 1_500_000_000n,
+      ceiling: 2_000_000_000n,
+    }
+    const at = (ratePerSecond: bigint) =>
+      view({ capacity: { state: "fresh", observation: { ...usdc, ratePerSecond } } }).capacity
+    const slow = at(1n)
+    expect(row(slow, "Available")).toBe("1,500 USDC")
+    expect(row(slow, "Refill rate")).toBe("Less than 0.01 USDC per minute")
+    expect(row(at(200n), "Refill rate")).toBe("0.01 USDC per minute")
+  })
+
+  it("states the refill model, that withdrawals do not restore it, and no reservation", () => {
+    const { notes } = view({}).capacity
+    expect(notes).toContain(CAPACITY_DISCLOSURE)
+    expect(CAPACITY_DISCLOSURE).toBe(
+      "Capacity is shared by everyone and refills continuously. It does not reset at midnight.",
+    )
+    expect(notes).toContain("Withdrawals do not restore deposit capacity.")
+    expect(notes.join(" ")).toContain("A check does not reserve capacity.")
+  })
+
+  it("does not claim a refill when the read shows a zero rate", () => {
+    const capacity = view({
+      capacity: { state: "fresh", observation: { ...dai, ratePerSecond: 0n } },
+    }).capacity
+    expect(row(capacity, "Refill rate")).toBe("No automatic refill")
+    expect(sectionText(capacity)).not.toContain("refills continuously")
+    expect(sectionText(capacity)).toContain("No automatic refill is configured.")
+  })
+
+  it("marks a stale read out of date and offers a retry", () => {
+    const capacity = view({ capacity: { state: "stale", observation: dai } }).capacity
+    expect(capacity.status?.text).toBe("Out of date")
+    expect(row(capacity, "Available")).toBe("1,234.56 DAI")
+    expect(capacity.canRetry).toBe(true)
+  })
+
+  it("never shows amounts for a failed, loading, unsupported or empty read", () => {
+    for (const facts of [
+      { state: "unavailable", observation: dai },
+      { state: "loading", observation: dai },
+      { state: "unsupported" },
+      { state: "fresh" },
+      { state: "stale" },
+    ] as CapacityFacts[]) {
+      const capacity = view({ capacity: facts }).capacity
+      expect(capacity.rows).toEqual([])
+      expect(sectionText(capacity)).not.toMatch(/\b0 DAI\b/)
+    }
+    expect(view({ capacity: { state: "fresh" } }).capacity.state).toBe("unavailable")
+    expect(view({ capacity: { state: "unavailable" } }).capacity.status?.text).toBe(
+      "Capacity could not be checked.",
+    )
+  })
+
+  it("offers a retry only when a read failed or went stale", () => {
+    const retry = (facts: CapacityFacts) => view({ capacity: facts }).capacity.canRetry
+    expect(retry({ state: "loading" })).toBe(false)
+    expect(retry({ state: "unsupported" })).toBe(false)
+    expect(retry({ state: "unavailable" })).toBe(true)
+    expect(retry({ state: "stale", observation: dai })).toBe(true)
+  })
+})
+
+describe("aboutLimitsView sponsorship allowance", () => {
+  const sponsorship = (facts: SponsorshipFacts) => view({ sponsorship: facts }).sponsorship
+
+  it("gives every allowance state its own status text", () => {
+    // Variants of one state share its status text; the rows tell them apart.
+    const variant = (s: SponsorshipFacts) =>
+      (s.state === "available" && s.renews !== true) || (s.state === "exhausted" && !s.renewsAt)
+    const texts = SPONSORSHIP_STATES.filter((s) => !variant(s)).map(
+      (s) => sponsorship(s).status?.text,
+    )
+    expect(new Set(texts).size).toBe(texts.length)
+    expect(texts.every(Boolean)).toBe(true)
+  })
+
+  it("shows remaining uses and a known renewal period", () => {
+    const available = sponsorship({
+      state: "available",
+      uses: 3,
+      renews: true,
+      refillPeriodSeconds: 86_400,
+    })
+    expect(available.status?.text).toBe("3 available")
+    expect(row(available, "Renews")).toBe("24 hours after the last renewal")
+    expect(available.notes.join(" ")).toContain("It renews 24 hours after its last renewal")
+    expect(row(sponsorship({ state: "available", uses: 3 }), "Renews")).toBe("Unknown")
+  })
+
+  it("does not show an allowance that renews on the next action as blocked", () => {
+    const due = sponsorship({ state: "refill-due" })
+    expect(due.status?.icon).toBe("check-circle")
+    expect(due.status?.text).toBe("Renews on your next eligible action")
+    expect(sectionText(due)).not.toMatch(/used up|wait until/i)
+  })
+
+  it("shows a renewal time only when one was supplied", () => {
+    const next = (facts: SponsorshipFacts) => row(sponsorship(facts), "Next renewal")
+    expect(next({ state: "exhausted", renewsAt: 5_000 })).toBe("date:5000")
+    expect(next({ state: "exhausted" })).toBe("Renewal time unavailable")
+  })
+
+  it("never describes a non-renewing allowance as renewing", () => {
+    const nonRenewing: SponsorshipFacts[] = [
+      { state: "spent" },
+      { state: "available", uses: 1, renews: false },
+    ]
+    for (const facts of nonRenewing) {
+      const text = sectionText(sponsorship(facts))
+      expect(text).toContain("This allowance does not renew.")
+      expect(text).not.toMatch(/renews (on|in|at|after|\d)|next renewal|daily|midnight/i)
+    }
+  })
+
+  it("separates the allowance from deposit value", () => {
+    for (const facts of SPONSORSHIP_STATES) {
+      expect(sponsorship(facts).notes.join(" ")).toContain("It is separate from deposit capacity.")
+    }
+  })
+})
+
+describe("aboutLimitsView wording across every state", () => {
+  it("never shows the internal ceiling or a daily-reset claim", () => {
+    for (const capacity of CAPACITY_STATES) {
+      for (const sponsorship of SPONSORSHIP_STATES) {
+        const text = allText(view({ capacity, sponsorship }))
+        expect(text).not.toMatch(/2,?583/)
+        const withoutNegation = text.replaceAll("It does not reset at midnight.", "")
+        expect(withoutNegation).not.toMatch(
+          /midnight|daily reset|resets? (daily|every day|each day)|tomorrow|per day/i,
+        )
+      }
+    }
+  })
+})

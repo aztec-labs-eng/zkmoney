@@ -1,0 +1,124 @@
+import React, { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { AboutLimitsFacts } from "../src/features/limits/aboutLimitsView"
+
+vi.mock("@obsidion/web-ds", () => ({
+  Icon: ({ name }: { name: string }) => <svg data-icon={name} />,
+}))
+
+const { AboutLimitsContent } = await import("../src/features/limits/AboutLimitsContent")
+
+const E18 = 10n ** 18n
+const format = { time: (ms: number) => `time:${ms}`, dateTime: (ms: number) => `date:${ms}` }
+const observation = {
+  available: 500n * E18,
+  ceiling: 50_000n * E18,
+  ratePerSecond: 578_703_703_703_703_703n,
+  decimals: 18,
+  tokenSymbol: "DAI",
+  observedAt: 1_000,
+}
+const facts = (overrides: Partial<AboutLimitsFacts> = {}): AboutLimitsFacts => ({
+  product: {
+    deposit: { maximumUsd: "2500", basis: "sent-including-fees" },
+    withdrawal: { maximumUsd: "2500", basis: "debited-including-fees" },
+    valuation: { usdPerToken: "1", tokens: ["DAI", "USDC", "USDT"] },
+  },
+  capacity: { state: "fresh", observation },
+  sponsorship: { state: "exhausted" },
+  ...overrides,
+})
+
+let root: Root
+let container: HTMLDivElement
+
+beforeEach(() => {
+  container = document.createElement("div")
+  document.body.appendChild(container)
+  root = createRoot(container)
+})
+
+afterEach(async () => {
+  await act(async () => root.unmount())
+  container.remove()
+})
+
+const render = (props: React.ComponentProps<typeof AboutLimitsContent>) =>
+  act(async () => root.render(<AboutLimitsContent format={format} {...props} />))
+
+const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+
+describe("AboutLimitsContent", () => {
+  it("renders the three controls as named regions with machine-readable states", async () => {
+    await render({ facts: facts() })
+    const regions = [...container.querySelectorAll("section")].map((section) => ({
+      name: document.getElementById(section.getAttribute("aria-labelledby")!)?.textContent,
+      testId: section.dataset.testid,
+      state: section.dataset.state,
+    }))
+    expect(regions).toEqual([
+      { name: "Maximum per transaction", testId: "about-limits-operation", state: "known" },
+      { name: "Shared deposit capacity", testId: "about-limits-capacity", state: "fresh" },
+      { name: "Sponsored transactions", testId: "about-limits-sponsorship", state: "exhausted" },
+    ])
+    expect(byTestId("about-limits-sponsorship")?.textContent).toContain("Renewal time unavailable")
+  })
+
+  it("announces the capacity state without announcing the check time", async () => {
+    await render({ facts: facts() })
+    const status = byTestId("about-limits-capacity-state")!
+    expect(status.getAttribute("role")).toBe("status")
+    expect(status.textContent).toBe("Up to date")
+    expect(byTestId("about-limits-capacity")?.textContent).toContain("time:1000")
+
+    const later = { ...observation, observedAt: 61_000 }
+    await render({ facts: facts({ capacity: { state: "fresh", observation: later } }) })
+    expect(byTestId("about-limits-capacity-state")).toBe(status)
+    expect(status.textContent).toBe("Up to date")
+    expect(byTestId("about-limits-capacity")?.textContent).toContain("time:61000")
+
+    await render({ facts: facts({ capacity: { state: "stale", observation } }) })
+    expect(status.textContent).toBe("Out of date")
+  })
+
+  it("pairs every state label with an icon hidden from assistive technology", async () => {
+    await render({
+      facts: facts({ capacity: { state: "unavailable" }, sponsorship: { state: "spent" } }),
+    })
+    for (const id of ["about-limits-capacity-state", "about-limits-sponsorship-state"]) {
+      const status = byTestId(id)!
+      expect(status.textContent?.trim()).not.toBe("")
+      expect(status.querySelector('[aria-hidden="true"] svg[data-icon]')).not.toBeNull()
+    }
+    expect(byTestId("about-limits-capacity-state")?.textContent).toBe(
+      "Capacity could not be checked.",
+    )
+  })
+
+  it("offers Check again for a failed read and calls the supplied retry", async () => {
+    const retry = vi.fn()
+    await render({ facts: facts({ capacity: { state: "unavailable" } }), onRetryCapacity: retry })
+    const button = byTestId("about-limits-capacity-retry") as HTMLButtonElement
+    expect(button.tagName).toBe("BUTTON")
+    expect(button.type).toBe("button")
+    expect(button.textContent).toBe("Check again")
+    expect(byTestId("about-limits-capacity")?.contains(button)).toBe(true)
+    await act(async () => button.click())
+    expect(retry).toHaveBeenCalledTimes(1)
+  })
+
+  it("hides Check again for a current read or when no retry is supplied", async () => {
+    await render({ facts: facts(), onRetryCapacity: vi.fn() })
+    expect(byTestId("about-limits-capacity-retry")).toBeNull()
+    await render({ facts: facts({ capacity: { state: "stale", observation } }) })
+    expect(byTestId("about-limits-capacity-retry")).toBeNull()
+  })
+
+  it("shows no capacity amount when the read failed", async () => {
+    await render({ facts: facts({ capacity: { state: "unavailable", observation } }) })
+    const capacity = byTestId("about-limits-capacity")!
+    expect(capacity.querySelector(".ww-deposit__fact")).toBeNull()
+    expect(capacity.textContent).not.toMatch(/\d DAI/)
+  })
+})
