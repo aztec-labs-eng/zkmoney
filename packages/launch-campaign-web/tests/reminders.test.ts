@@ -6,8 +6,10 @@ import type { OutboundEmail } from "../src/api/email"
 import type { ServerEvent } from "../src/api/posthog"
 import {
   DELIVERY_LEASE_MS,
+  enableReminders,
   formatExpiry,
   renderReminderEmail,
+  RETRY_BACKOFF_MS,
   sendDueReminders,
   unsubscribeReminders,
   type ReminderDeps,
@@ -220,7 +222,7 @@ describe("the 24h expiry sweep", () => {
     expect(sent).toHaveLength(0)
   })
 
-  it("a failed send releases its ledger claim so the next sweep retries", async () => {
+  it("a failed send backs off, then the sweep retries it", async () => {
     const endsAt = new Date(Date.now() + 23 * HOUR)
     const { db, sent, deps } = await sweepFixture(endsAt)
     let fail = true
@@ -234,9 +236,15 @@ describe("the 24h expiry sweep", () => {
         },
       },
     }
-    expect(await sendDueReminders(db, flaky, { now: new Date() })).toEqual({ sent: 0, failed: 1 })
+    const now = new Date()
+    expect(await sendDueReminders(db, flaky, { now })).toEqual({ sent: 0, failed: 1 })
     fail = false
-    expect(await sendDueReminders(db, flaky, { now: new Date() })).toEqual({ sent: 1, failed: 0 })
+    const retryAt = new Date(now.getTime() + RETRY_BACKOFF_MS)
+    expect(await sendDueReminders(db, flaky, { now: new Date(retryAt.getTime() - 1000) })).toEqual({
+      sent: 0,
+      failed: 0,
+    })
+    expect(await sendDueReminders(db, flaky, { now: retryAt })).toEqual({ sent: 1, failed: 0 })
     expect(sent).toHaveLength(1)
   })
 
@@ -524,13 +532,67 @@ describe("the send ledger under failure and contention", () => {
     const db = backend.db as unknown as Db
     const deps: ReminderDeps = { mailer, events, siteUrl: backend.baseURL }
     accept = true
-    expect(await sendDueReminders(db, deps, { now: new Date() })).toEqual({ sent: 1, failed: 0 })
+    const retryAt = new Date(Date.now() + RETRY_BACKOFF_MS)
+    expect(await sendDueReminders(db, deps, { now: retryAt })).toEqual({ sent: 1, failed: 0 })
     expect(sent[0].subject).toBe("Reminders on for @taga")
     expect(captured[0].properties).toMatchObject({ type: "confirmation", tag: "taga" })
     // Consent stood throughout: a repeat is a no-op, and nothing is owed any more.
     expect(await (await enable(backend, user.jar.header())).json()).toMatchObject({ alreadyOn: true })
-    expect(await sendDueReminders(db, deps, { now: new Date() })).toEqual({ sent: 0, failed: 0 })
+    expect(await sendDueReminders(db, deps, { now: retryAt })).toEqual({ sent: 0, failed: 0 })
     expect(sent).toHaveLength(1)
+  })
+
+  it("confirmations the provider keeps refusing back off and cannot starve a due expiry reminder", async () => {
+    const backend = await createTestBackend()
+    const db = backend.db as unknown as Db
+    const attempts: string[] = []
+    const deps: ReminderDeps = {
+      mailer: {
+        async send(email) {
+          attempts.push(email.to)
+          return email.to === "healthy@example.com"
+        },
+      },
+      events: null,
+      siteUrl: backend.baseURL,
+    }
+    // The opt-ins below take their failed attempt just after this; a minute covers the setup.
+    const firstTick = Date.now() + RETRY_BACKOFF_MS + MINUTE
+    const addUser = async (id: string, endsAt: number) => {
+      const now = new Date().toISOString()
+      await dbRun(
+        db,
+        `insert into "user" ("id", "name", "sign_in_identifier", "email", "handle", "email_verified", "created_at", "updated_at", "reservation_ends_at")
+         values (?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+        [
+          id,
+          id,
+          `${id}@signin.invalid`,
+          `${id}@example.com`,
+          id,
+          now,
+          now,
+          new Date(endsAt).toISOString(),
+        ],
+      )
+      await enableReminders(db, deps, id, null)
+    }
+    // More refused confirmations than one sweep sends, and one user whose expiry reminder is due.
+    const failing = Array.from({ length: 25 }, (_, i) => `refused${i}`)
+    for (const id of failing) await addUser(id, firstTick + 5 * 24 * HOUR)
+    await addUser("healthy", firstTick + 23 * HOUR)
+    attempts.length = 0
+
+    const tick = (n: number) =>
+      sendDueReminders(db, deps, { now: new Date(firstTick + n * 5 * MINUTE) })
+    expect(await tick(0)).toEqual({ sent: 1, failed: 19 })
+    expect(attempts[0]).toBe("healthy@example.com")
+    expect(await tick(1)).toEqual({ sent: 0, failed: 6 })
+    // Every refused confirmation had one retry; each now waits out its backoff.
+    expect(new Set(attempts.slice(1))).toEqual(new Set(failing.map((id) => `${id}@example.com`)))
+    expect(attempts).toHaveLength(26)
+    expect(await tick(2)).toEqual({ sent: 0, failed: 0 })
+    expect(await tick(3)).toEqual({ sent: 0, failed: 19 })
   })
 
   it("the claim CTA names the tag and opens the sign-in page", () => {

@@ -8,8 +8,10 @@
  * A row is a lease while its send is in flight (claimed_at set, sent_at null) and a receipt once
  * the provider accepted the mail (sent_at set). A lease older than DELIVERY_LEASE_MS is presumed
  * interrupted — the function timed out mid-send — and is claimed again by the next sweep, so a
- * reminder is never lost, and a failed send releases its lease on the spot. The confirmation rides
- * the same ledger: one that could not be sent at opt-in stays pending and the sweep delivers it.
+ * reminder is never lost. A refused send keeps a lease that runs out RETRY_BACKOFF_MS later, and
+ * the sweep serves the sends tried longest ago first, so failures that keep failing cannot crowd
+ * out the rest. The confirmation rides the same ledger: one that could not be sent at opt-in stays
+ * pending and the sweep delivers it.
  * A tag whose claim the wallet reported (user.tag_claimed_at) is never reminded.
  */
 
@@ -26,8 +28,8 @@ export const EXPIRY_REMINDER_LEAD_MS = 24 * 3_600_000
 /** A delivery lease older than this is presumed interrupted and is claimed again. */
 export const DELIVERY_LEASE_MS = 2 * 60_000
 
-/** The claimed_at of a released lease: stale on sight, so the next sweep takes it at once. */
-const RELEASED_AT = new Date(0).toISOString()
+/** How long a send the provider refused waits before the sweep tries it again. */
+export const RETRY_BACKOFF_MS = 15 * 60_000
 
 export interface ReminderDeps {
   /** null = email unconfigured; reminders still enable, nothing is sent. */
@@ -252,13 +254,15 @@ async function markDelivered(db: Db, key: DeliveryKey, now: Date): Promise<void>
   )
 }
 
-/** A send the provider refused: keep the row so the sweep retries, with a lease that is already stale. */
-async function releaseDelivery(db: Db, key: DeliveryKey): Promise<void> {
+/** A send the provider refused: keep the row so the sweep retries, under a lease that runs out
+ * RETRY_BACKOFF_MS from now. */
+async function releaseDelivery(db: Db, key: DeliveryKey, now: Date): Promise<void> {
+  const retryAt = now.getTime() + RETRY_BACKOFF_MS
   await dbRun(
     db,
     `update "reminder_email" set "claimed_at" = ?
      where "user_id" = ? and "type" = ? and "expiry_at" = ? and "sent_at" is null`,
-    [RELEASED_AT, key.userId, key.type, iso(key.expiryAt)],
+    [new Date(retryAt - DELIVERY_LEASE_MS).toISOString(), key.userId, key.type, iso(key.expiryAt)],
   )
 }
 
@@ -340,7 +344,7 @@ async function deliver(
   })
   const sent = await mailer.send({ to: job.email, ...email })
   if (!sent) {
-    await releaseDelivery(db, job)
+    await releaseDelivery(db, job, now)
     return false
   }
   await markDelivered(db, job, now)
@@ -442,36 +446,46 @@ export async function recordTagClaimed(db: Db, userId: string): Promise<void> {
 // The sweep.
 // ---------------------------------------------------------------------------
 
-/** Sends the sweep owes, oldest debt first: confirmations that failed at opt-in, then the expiry
- * reminders whose window has opened. A send holding a live lease is somebody else's. */
+interface DueRow {
+  userId: string
+  expiryAt: string | Date
+  /** The ledger row's lease; null for a send never tried. */
+  claimedAt: string | Date | null
+}
+
+/** Sends the sweep owes: confirmations that failed at opt-in and the expiry reminders whose window
+ * has opened. A send never tried comes first, then the one tried longest ago, so sends that keep
+ * failing take their turn behind the rest; ties go to the nearest deadline. A send holding a live
+ * lease is somebody else's. */
 async function dueDeliveries(db: Db, now: Date): Promise<DeliveryKey[]> {
   const staleBefore = new Date(now.getTime() - DELIVERY_LEASE_MS).toISOString()
-  const confirmations = await dbAll<{ userId: string; expiryAt: string | Date }>(
+  const confirmations = await dbAll<DueRow>(
     db,
-    `select r."user_id" as "userId", r."expiry_at" as "expiryAt"
+    `select r."user_id" as "userId", r."expiry_at" as "expiryAt", r."claimed_at" as "claimedAt"
      from "reminder_email" r join "user" u on u."id" = r."user_id"
      where r."type" = 'confirmation' and r."sent_at" is null and r."claimed_at" <= ?
        and u."reminder_opted_in_at" is not null and u."reminder_unsubscribed_at" is null
        and u."email" is not null`,
     [staleBefore],
   )
-  const expiries = await dbAll<{ userId: string; expiryAt: string | Date }>(
+  const expiries = await dbAll<DueRow>(
     db,
-    `select u."id" as "userId", u."reservation_ends_at" as "expiryAt"
+    `select u."id" as "userId", u."reservation_ends_at" as "expiryAt", r."claimed_at" as "claimedAt"
      from "user" u
+     left join "reminder_email" r
+       on r."user_id" = u."id" and r."type" = 'expiry_24h'
+         and r."expiry_at" = u."reservation_ends_at"
      where u."reminder_opted_in_at" is not null
        and u."reminder_unsubscribed_at" is null
        and u."tag_claimed_at" is null
        and u."email" is not null
        and u."handle" is not null
        and u."reservation_ends_at" is not null
-       and not exists (
-         select 1 from "reminder_email" r
-         where r."user_id" = u."id" and r."type" = 'expiry_24h'
-           and r."expiry_at" = u."reservation_ends_at"
-           and (r."sent_at" is not null or r."claimed_at" > ?))`,
+       and (r."id" is null or (r."sent_at" is null and r."claimed_at" <= ?))`,
     [staleBefore],
   )
+  const lastTried = (r: DueRow) =>
+    r.claimedAt === null ? -Infinity : new Date(r.claimedAt).getTime()
   return [
     ...confirmations.map((r) => ({ ...r, type: "confirmation" as const })),
     // Window math in JS: the two dialects store timestamps differently, and the table is small.
@@ -479,6 +493,12 @@ async function dueDeliveries(db: Db, now: Date): Promise<DeliveryKey[]> {
       .filter((r) => inExpiryWindow(r.expiryAt, now))
       .map((r) => ({ ...r, type: "expiry_24h" as const })),
   ]
+    .sort(
+      (a, b) =>
+        lastTried(a) - lastTried(b) ||
+        new Date(a.expiryAt).getTime() - new Date(b.expiryAt).getTime(),
+    )
+    .map(({ userId, expiryAt, type }) => ({ userId, expiryAt, type }))
 }
 
 export interface ReminderSweepSummary {
