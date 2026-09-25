@@ -212,9 +212,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Each group's files share no on-chain state and run side by side against the one sandbox,
-        # each with its own PXE; the deployer task runs beside them. A group lasts about as long as
-        # its longest file: claimFpcOxideTee is 330s run alone.
+        # Independent SDK files run side by side against one sandbox, each with its own PXE.
+        # The helpers + bench group runs sequentially: its concurrent activity coincided with the
+        # benchmark losing its anchor block during token deployment.
         group:
           - name: claim
             sdk: "fpc/claimFpc/"
@@ -278,30 +278,26 @@ jobs:
         if: matrix.group.name == 'helpers + bench'
         run: pnpm --filter @obsidion/service-runtime build
 
-      # Here rather than in the sdk-tests matrix: same sandbox and sdk build. The deployer's helper
-      # task runs beside the sdk files; its log is printed once both finish.
+      # Here rather than in the sdk-tests matrix: same sandbox and sdk build. Run the helpers +
+      # bench group one suite at a time so all three suites have the sandbox to themselves.
       - name: Run FPC tests
         env:
           CI: true
           DEPLOYER_TASK: ${{ matrix.group.deployer }}
         run: |
           if [ -n "$DEPLOYER_TASK" ]; then
-            (cd packages/tooling/l2-contracts-deployer && pnpm "$DEPLOYER_TASK") > /tmp/deployer-fpc.log 2>&1 &
-            deployer=$!
+            sdk=0
+            for suite in ${{ matrix.group.sdk }}; do
+              (cd packages/sdk && pnpm test:sandbox:parallel "$suite") || sdk=$?
+            done
+            deployer=0
+            (cd packages/tooling/l2-contracts-deployer && pnpm "$DEPLOYER_TASK") || deployer=$?
+            [ "$deployer" = 0 ] || exit "$deployer"
+            exit "$sdk"
           fi
-          sdk=0
-          (cd packages/sdk && pnpm test:sandbox:parallel ${{ matrix.group.sdk }}) || sdk=$?
-          if [ -n "$DEPLOYER_TASK" ]; then
-            status=0
-            wait "$deployer" || status=$?
-            echo "::group::deployer $DEPLOYER_TASK (exit $status)"
-            cat /tmp/deployer-fpc.log
-            echo "::endgroup::"
-            [ "$status" = 0 ] || exit "$status"
-          fi
-          exit "$sdk"
+          (cd packages/sdk && pnpm test:sandbox:parallel ${{ matrix.group.sdk }})
 
-      # claimFpcBench.sandbox.test.ts (part of the fpc/ run above) writes gates + metered gas +
+      # claimFpcBench.sandbox.test.ts (in helpers + bench) writes gates + metered gas +
       # mined fee per batch shape; render its table in the job summary and keep the raw
       # results for diffing against the committed baseline.
       - name: Report ClaimFPC benchmark
