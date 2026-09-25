@@ -10,6 +10,7 @@ import { App } from "./App"
 import { captureInviteParam } from "./invites"
 import { captureTrafficSource } from "./lib/trafficSource"
 import { preloadImages } from "./preloadImages"
+import { captureRemindersIntent } from "./reminders"
 import { stripWalletSignInReturn, walletSignInReturn } from "./registration/walletSignIn"
 import { SigningOutGate } from "./screens/SigningOut"
 import { WalletSignInGate } from "./screens/WalletSignIn"
@@ -19,6 +20,7 @@ import { wagmiAdapter } from "./wallet/config"
 // Source first: it reads ?invite before captureInviteParam strips it.
 captureTrafficSource()
 captureInviteParam()
+captureRemindersIntent()
 preloadImages()
 
 if (discardIncompatibleCampaignSession()) {

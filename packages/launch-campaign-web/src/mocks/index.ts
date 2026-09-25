@@ -116,10 +116,6 @@ export const initialScreenParam = DEV_TOOLS_ENABLED ? params.get("screen") : nul
 const claimParam = params.get("claim")?.trim().toLowerCase() ?? null
 export const claimTagParam = claimParam && isBareTag(claimParam) ? claimParam : null
 
-/** The unsubscribe page sends someone who wants reminders back here: `?reminders=on` opens the
- * notifications sheet once the session is in. */
-export const remindersOnParam = params.get("reminders") === "on"
-
 function readJson<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key)

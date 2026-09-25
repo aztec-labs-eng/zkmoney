@@ -15,8 +15,8 @@ type EmailError = null | "empty" | "invalid" | "failed" | "reminders"
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 /**
- * How to remind the user before their reservation ends (push or email); opened only from Tag
- * Reserved's deadline pill.
+ * How to remind the user before their reservation ends (push or email); opened from Tag Reserved's
+ * deadline pill, and once on the unsubscribe page's way back (`captureRemindersIntent`).
  */
 export function NotificationsFlow() {
   const { closeFlow } = useApp()

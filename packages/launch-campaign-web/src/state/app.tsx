@@ -24,7 +24,6 @@ import {
   isJoined,
   claimTagParam,
   isReturning,
-  remindersOnParam,
   isTagShared,
   mockUser,
   setJoined,

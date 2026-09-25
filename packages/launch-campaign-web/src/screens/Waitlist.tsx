@@ -8,6 +8,7 @@ import { TagCard } from "../components/TagCard"
 import { pingOncePerVisit } from "../lib/metrics"
 import { FREE_TAG_WINDOW_MS, freeTagWindowEndsAt } from "../registration/handoff"
 import { buyTagHelper, registrationKind } from "../registration/registrationFee"
+import { takeRemindersIntent } from "../reminders"
 import { mountWalletBridge, openWalletHandoff } from "../registration/walletBridge"
 import { useApp } from "../state/app"
 
@@ -32,6 +33,11 @@ export function Waitlist() {
     pingOncePerVisit("campaign_queue_viewed")
     mountWalletBridge()
   }, [])
+  // The unsubscribe page's "turn them on now" opens the reminder options once the session is in.
+  const signedIn = user !== null
+  useEffect(() => {
+    if (signedIn && takeRemindersIntent()) openFlow("notifications")
+  }, [signedIn, openFlow])
   // Escape hides the tooltip even when the pill is only hovered, not focused.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setTipSuppressed(true)
