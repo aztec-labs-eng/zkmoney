@@ -142,17 +142,17 @@
       "ms": 1500
     },
     {
-      "action": "screenshot",
-      "file": "quote-unavailable.png",
-      "state": "quote unavailable"
-    },
-    {
       "action": "waitFor",
       "selector": "dialog[open] .ww-withdraw__warning:has-text(\"Swap fee unavailable. Withdraw DAI instead.\")"
     },
     {
       "action": "waitFor",
       "selector": "dialog[open] button:disabled:has-text(\"Withdraw funds\")"
+    },
+    {
+      "action": "screenshot",
+      "file": "quote-unavailable.png",
+      "state": "quote unavailable"
     }
   ],
   "finalScreenshot": false,
