@@ -163,8 +163,9 @@ function operationView(product: ProductLimitFacts): AboutLimitsView["operation"]
   const valuation = product.valuation
   const perToken = valuation && valuation.tokens.length > 0 && usdLabel(valuation.usdPerToken)
   if (perToken) {
+    const tokens = listLabel(valuation!.tokens)
     notes.push(
-      `Limits value ${listLabel(valuation!.tokens)} at ${perToken} per token. This is a fixed policy value, not a market price. A converted deposit can credit a different amount.`,
+      `Limits value ${tokens} at ${perToken} per token. This is a fixed policy value, not a market price. A converted deposit can credit a different amount.`,
     )
   }
   if (deposit || withdrawal) {
