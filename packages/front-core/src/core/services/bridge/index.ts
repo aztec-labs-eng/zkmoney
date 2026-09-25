@@ -7,6 +7,7 @@ export { WITHDRAWAL_TERMINAL_PHASES } from "./types"
 export type {
   WithdrawalCancelReason,
   WithdrawalPhase,
+  WithdrawalGroupLeg,
   WithdrawalProvenance,
   WithdrawalDeployment,
   WithdrawalRecord,
@@ -22,6 +23,15 @@ export type { SwapEscrowTarget } from "./swapEscrowArgs"
 
 export { rebuildWithdrawals } from "./withdrawalRescan"
 export type { WithdrawalRescanDeps } from "./withdrawalRescan"
+
+export {
+  isWithdrawalGroupTerminal,
+  withdrawalGroupAmount,
+  withdrawalGroupTime,
+  withdrawalGroupsOf,
+  worstWithdrawalPhase,
+} from "./withdrawalGroups"
+export type { WithdrawalGroup } from "./withdrawalGroups"
 
 export { WITHDRAWAL_STEPS, withdrawalStepIndex, withdrawalSteps } from "./withdrawalSteps"
 export { WITHDRAWAL_PHASE_COPY } from "./withdrawalCopy"

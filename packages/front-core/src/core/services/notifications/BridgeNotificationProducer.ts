@@ -1,8 +1,16 @@
 import {
   isBridgeActivityItem,
+  isWithdrawalGroupTerminal,
   withdrawalAmounts,
+  withdrawalGroupAmount,
+  withdrawalGroupTime,
+  withdrawalGroupsOf,
+  worstWithdrawalPhase,
+  WITHDRAWAL_TERMINAL_PHASES,
   type ActivityItem,
   type BridgeActivityItem,
+  type WithdrawalGroup,
+  type WithdrawalPhase,
   type WithdrawalRecord,
 } from "../bridge"
 import { depositAmounts } from "../deposits/depositAmounts"
@@ -95,6 +103,46 @@ function inflightLabel(item: BridgeActivityItem, migration: boolean): string | u
   return isUnfundedSipaDeposit(item.record) ? undefined : SIPA_INFLIGHT[item.record.phase]
 }
 
+/** Live copy in machine order; the least advanced in-flight leg names its group's row. */
+const LIVE_PHASE_ORDER: readonly WithdrawalPhase[] = [
+  "submitting",
+  "l2_mined",
+  "awaiting_proven",
+  "finalizing_l1",
+  "swapping",
+]
+
+/**
+ * A group's live row names its least advanced in-flight leg. No row while every in-flight leg is
+ * still the front's own operation (`submitting`): the sheet is open on the first burn, or on a
+ * funds leg sent again on its own.
+ */
+function groupInflightLabel(group: WithdrawalGroup): string | undefined {
+  const inflight = groupLegs(group).filter((r) => !WITHDRAWAL_TERMINAL_PHASES.has(r.phase))
+  if (!inflight.length || inflight.every((r) => r.phase === "submitting")) return undefined
+  const phases = new Set(inflight.map((r) => r.phase))
+  const phase = LIVE_PHASE_ORDER.find((p) => phases.has(p))
+  return phase && WITHDRAWAL_PHASE_COPY[phase].live
+}
+
+function groupLegs(group: WithdrawalGroup): WithdrawalRecord[] {
+  return [group.legs.gas, group.legs.funds].filter((r): r is WithdrawalRecord => r !== undefined)
+}
+
+/** The record a group's row opens: the funds leg is the withdrawal proper, the gas leg its escort. */
+function groupPrimary(group: WithdrawalGroup): WithdrawalRecord {
+  return group.legs.funds ?? group.legs.gas ?? group.records[0]
+}
+
+/** A leg of a fresh-address withdrawal reports through its group, never on its own. */
+function isGroupedLeg(item: BridgeActivityItem): boolean {
+  return item.kind === "bridge.withdrawal" && item.record.groupId !== undefined
+}
+
+function withdrawalRecords(items: BridgeActivityItem[]): WithdrawalRecord[] {
+  return items.flatMap((i) => (i.kind === "bridge.withdrawal" ? [i.record] : []))
+}
+
 /**
  * A migration is one exit (a withdrawal record with `intent: "migration"`) and one arrival (the
  * SIPA that exit pays), reported as one move of funds rather than a withdrawal and a deposit.
@@ -151,6 +199,27 @@ function inflightInput(
   }
 }
 
+function groupInflightSourceId(group: WithdrawalGroup): string {
+  return `bridge:withdrawal-group:${group.groupId.toLowerCase()}:inflight`
+}
+
+function groupInflightInput(group: WithdrawalGroup, label: string): CreateAppNotificationInput {
+  const id = groupInflightSourceId(group)
+  return {
+    id,
+    producer: "bridge",
+    domain: "bridge",
+    sourceId: id,
+    title: "Withdrawal in progress",
+    description: `${groupAmountLabel(group)} · ${label}`,
+    timestampMs: Math.min(...group.records.map((r) => r.startTime)),
+    systemIcon: "arrow.up.right",
+    severity: "info",
+    pending: true,
+    target: withdrawalTarget(groupPrimary(group)),
+  }
+}
+
 function bridgeNotificationSourceId(item: BridgeActivityItem, phase: TerminalBridgePhase): string {
   if (item.kind === "bridge.withdrawal") {
     return `bridge:withdrawal:${item.record.localId.toLowerCase()}:${phase}`
@@ -174,9 +243,18 @@ function notificationTimestamp(item: BridgeActivityItem): number | undefined {
 function amountLabel(item: BridgeActivityItem, migration: boolean): string {
   const amount = item.kind === "bridge.withdrawal" ? item.record.amount : depositFigure(item.record)
   if (migration) return dollars(Number(amount))
-  // At cents like the activity row; a sweep is stamped at the deposit token's full precision.
+  return tokenLabel(amount, item.record.tokenSymbol)
+}
+
+/** At cents like the activity row; a sweep is stamped at the deposit token's full precision. */
+function tokenLabel(amount: string, symbol: string): string {
   const cents = formatUnits(parseUnits(amount, AMOUNT_MAX_DECIMALS), AMOUNT_MAX_DECIMALS)
-  return `${cents} ${item.record.tokenSymbol}`
+  return `${cents} ${symbol}`
+}
+
+/** Both legs burn the same token, so the group names the total burned. */
+function groupAmountLabel(group: WithdrawalGroup): string {
+  return tokenLabel(withdrawalGroupAmount(group), groupPrimary(group).tokenSymbol)
 }
 
 /**
@@ -188,15 +266,17 @@ function depositFigure(record: SIPADepositRecord): string {
   return record.phase === "recovered" ? amounts.grossDisplay : amounts.netDisplay
 }
 
-function targetForItem(item: BridgeActivityItem): BridgeNotificationTarget {
-  if (item.kind === "bridge.withdrawal") {
-    return {
-      type: "bridge.txDetail",
-      bridgeKind: "withdrawal",
-      sourceId: item.record.localId,
-      l2TxHash: item.record.l2TxHash,
-    }
+function withdrawalTarget(record: WithdrawalRecord): BridgeNotificationTarget {
+  return {
+    type: "bridge.txDetail",
+    bridgeKind: "withdrawal",
+    sourceId: record.localId,
+    l2TxHash: record.l2TxHash,
   }
+}
+
+function targetForItem(item: BridgeActivityItem): BridgeNotificationTarget {
+  if (item.kind === "bridge.withdrawal") return withdrawalTarget(item.record)
   // Reuses the deposit target shape; the SIPA row is keyed by its address.
   return {
     type: "bridge.txDetail",
@@ -213,11 +293,15 @@ function titleForItem(
   if (migration) return phase === "done" ? "Migration complete" : "Migration failed"
   if (item.kind === "bridge.withdrawal") {
     const what = item.record.source === "paylink" ? "Paylink withdrawal" : "Withdrawal"
-    if (item.record.phase === "recovered") return `${what} recovered`
-    return phase === "done" ? `${what} complete` : `${what} failed`
+    return withdrawalTitle(what, item.record.phase === "recovered", phase)
   }
   if (item.record.phase === "recovered") return "Deposit recovered"
   return phase === "done" ? "Deposit complete" : "Deposit failed"
+}
+
+function withdrawalTitle(what: string, recovered: boolean, phase: TerminalBridgePhase): string {
+  if (recovered) return `${what} recovered`
+  return phase === "done" ? `${what} complete` : `${what} failed`
 }
 
 function descriptionForItem(
@@ -225,16 +309,27 @@ function descriptionForItem(
   phase: TerminalBridgePhase,
   migration: boolean,
 ): string {
+  return settledDescription(
+    phase,
+    amountLabel(item, migration),
+    item.record.phase === "recovered",
+    item.kind === "bridge.withdrawal",
+    item.record.error,
+  )
+}
+
+function settledDescription(
+  phase: TerminalBridgePhase,
+  amountDisplay: string,
+  recovered: boolean,
+  withdrawal: boolean,
+  error: string | undefined,
+): string {
   if (phase === "done") {
-    const amountDisplay = amountLabel(item, migration)
-    if (item.record.phase === "recovered") {
-      return `${amountDisplay} returned to your wallet`
-    }
-    return item.kind === "bridge.withdrawal"
-      ? `${amountDisplay} sent to L1`
-      : `${amountDisplay} arrived`
+    if (recovered) return `${amountDisplay} returned to your wallet`
+    return withdrawal ? `${amountDisplay} sent to L1` : `${amountDisplay} arrived`
   }
-  return item.record.error ?? "Tap to view details"
+  return error ?? "Tap to view details"
 }
 
 function iconForPhase(phase: TerminalBridgePhase): string {
@@ -262,6 +357,29 @@ function inputForItem(
     systemIcon: iconForPhase(phase),
     severity: severityForPhase(phase),
     target: targetForItem(item),
+  }
+}
+
+/** Keyed by the group's worst phase, so a funds leg sent again after a failure reports anew. */
+function groupInput(
+  group: WithdrawalGroup,
+  worst: WithdrawalPhase,
+  phase: TerminalBridgePhase,
+): CreateAppNotificationInput {
+  const id = `bridge:withdrawal-group:${group.groupId.toLowerCase()}:${worst}`
+  const recovered = worst === "recovered"
+  const failed = groupLegs(group).find((r) => r.phase === "failed")
+  return {
+    id,
+    producer: "bridge",
+    domain: "bridge",
+    sourceId: id,
+    title: withdrawalTitle("Withdrawal", recovered, phase),
+    description: settledDescription(phase, groupAmountLabel(group), recovered, true, failed?.error),
+    timestampMs: withdrawalGroupTime(group),
+    systemIcon: iconForPhase(phase),
+    severity: severityForPhase(phase),
+    target: withdrawalTarget(failed ?? groupPrimary(group)),
   }
 }
 
@@ -342,21 +460,29 @@ export class BridgeNotificationProducer implements NotificationProducer {
   private async syncLiveRows(
     items: BridgeActivityItem[],
     isMigration: (item: BridgeActivityItem) => boolean,
+    groups: WithdrawalGroup[],
   ): Promise<void> {
     // Preserve restored rows during initial loading. Once records have appeared, an empty
     // snapshot means the last record was removed (for example, a cancelled withdrawal).
     if (items.length) this.hasSeenBridgeItems = true
     if (!this.hasSeenBridgeItems) return
     await this.notifications.load()
-    const stillFlying = new Set<string>()
+    // No baseline gate: a deposit that started before this session is still worth a live row.
+    const live: CreateAppNotificationInput[] = []
     for (const item of items) {
+      if (isGroupedLeg(item)) continue
       const migration = isMigration(item)
       const label = inflightLabel(item, migration)
-      if (!label) continue
-      // No baseline gate: a deposit that started before this session is still worth a live row.
-      stillFlying.add(inflightSourceId(item))
+      if (label) live.push(inflightInput(item, label, migration))
+    }
+    for (const group of groups) {
+      const label = groupInflightLabel(group)
+      if (label) live.push(groupInflightInput(group, label))
+    }
+    const stillFlying = new Set(live.map((input) => input.id))
+    for (const input of live) {
       try {
-        await this.notifications.upsert(inflightInput(item, label, migration))
+        await this.notifications.upsert(input)
       } catch (err) {
         logger.warn("[BridgeNotificationProducer] failed to update in-flight notification:", err)
       }
@@ -370,9 +496,11 @@ export class BridgeNotificationProducer implements NotificationProducer {
   private async process(items: ActivityItem[], baseline: number): Promise<void> {
     const bridgeItems = items.filter(isBridgeActivityItem)
     const isMigration = migrationMatcher(bridgeItems)
-    if (this.liveRows) await this.syncLiveRows(bridgeItems, isMigration)
+    const groups = withdrawalGroupsOf(withdrawalRecords(bridgeItems))
+    if (this.liveRows) await this.syncLiveRows(bridgeItems, isMigration, groups)
 
     for (const item of bridgeItems) {
+      if (isGroupedLeg(item)) continue
       const phase = terminalPhaseForItem(item)
       if (!phase) continue
       const migration = isMigration(item)
@@ -392,6 +520,19 @@ export class BridgeNotificationProducer implements NotificationProducer {
 
       try {
         await this.notifications.createIfAbsent(inputForItem(item, phase, migration))
+      } catch (err) {
+        logger.warn("[BridgeNotificationProducer] failed to create notification:", err)
+      }
+    }
+
+    // A group reports once, when every leg has settled, under its worst leg's phase.
+    for (const group of groups) {
+      if (!isWithdrawalGroupTerminal(group)) continue
+      const worst = worstWithdrawalPhase(group)
+      const phase = withdrawalTerminalPhase(worst)
+      if (!phase || withdrawalGroupTime(group) < baseline) continue
+      try {
+        await this.notifications.createIfAbsent(groupInput(group, worst, phase))
       } catch (err) {
         logger.warn("[BridgeNotificationProducer] failed to create notification:", err)
       }
