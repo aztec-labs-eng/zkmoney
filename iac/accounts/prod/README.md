@@ -39,14 +39,16 @@ terraform -chdir=iac/accounts/prod validate
 terraform -chdir=iac/accounts/prod plan -input=false \
   -var 'slack_alerts_workspace_id=PLACEHOLDER' \
   -var 'slack_alerts_channel_id=PLACEHOLDER' \
-  -out=/tmp/ult-856.tfplan
-terraform -chdir=iac/accounts/prod show /tmp/ult-856.tfplan
+  -out=/tmp/ult-896.tfplan
+terraform -chdir=iac/accounts/prod show /tmp/ult-896.tfplan
 ```
 
-For an existing, reconciled account root, the Mailgun change adds five record sets. Inspect any other proposed changes, especially hosted-zone or DNSSEC changes, before applying the saved plan. If a Mailgun record was created manually, import it into the corresponding resource before planning.
+The ULT-896 change updates one existing record set in place: `aws_route53_record.txt["_dmarc.mailgun"]`. If ULT-856 is already applied and the account root is otherwise reconciled, the plan reports `0 to add, 1 to change, 0 to destroy`. Inspect any other proposed changes, especially hosted-zone or DNSSEC changes, before applying the saved plan.
 
 ```sh
-terraform -chdir=iac/accounts/prod apply /tmp/ult-856.tfplan
+terraform -chdir=iac/accounts/prod apply /tmp/ult-896.tfplan
 ```
+
+For the initial ULT-856 setup only: if the Mailgun records are not yet in Terraform state, the plan adds all five Mailgun record sets instead of changing one. If a Mailgun record was created manually, import it into the corresponding resource before planning.
 
 Check the TXT records at `mailgun.zk.money`, `krs._domainkey.mailgun.zk.money`, and `_dmarc.mailgun.zk.money`, the MX record at `mailgun.zk.money`, and the CNAME at `email.mailgun.zk.money`. Then use **Verify DNS settings** in Mailgun. With `MAILGUN_DOMAIN=mailgun.zk.money`, the wallet's feedback sender uses `feedback@mailgun.zk.money`; it also requires the matching API key and `FEEDBACK_EMAIL_TO`. After a DMARC change, send a feedback email and check that the recipient's `Authentication-Results` header shows `dmarc=pass` with SPF or DKIM passing for exactly `mailgun.zk.money`.
