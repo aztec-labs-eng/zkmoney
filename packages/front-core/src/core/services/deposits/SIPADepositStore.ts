@@ -246,6 +246,18 @@ export class SIPADepositStore {
     return this.store.setRecord(key, next)
   }
 
+  /** Stop watching a broadcast once it is final. A newer broadcast's hash is left in place. */
+  async clearBroadcastTx(sipaAddress: Address, txHash: string): Promise<void> {
+    await this.store.load()
+    const record = this.get(sipaAddress)
+    if (record?.broadcastTx?.txHash.toLowerCase() !== txHash.toLowerCase()) return
+    await this.upsert(sipaAddress, {
+      phase: record.phase,
+      reorgEpoch: record.reorgEpoch,
+      broadcastTx: undefined,
+    })
+  }
+
   /**
    * Reorg demote. Only `claimed` is demotable — it is the sole phase advanced
    * by an L2 tx (the store_unclaimed_deposit claim); every other phase is

@@ -1,9 +1,12 @@
 /**
  * Side-effect-only mount for in-app notifications: registers the shared producers (bridge,
  * transfer-receive, paylink-claimed, reorg) and runs the reorg monitor while the tab is visible.
+ * A deposit-address broadcast the monitor sees dropped is sent again.
  */
 
 import { useEffect } from "react"
+import { ContractService } from "@obsidion/sdk"
+import type { Address } from "viem"
 import {
   ActivityFeed,
   AppNotificationStore,
@@ -19,6 +22,7 @@ import {
 } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { whenVisibilityChanges } from "../../platform/visibilityScheduler"
+import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 
 export function NotificationsMount(): null {
@@ -52,6 +56,12 @@ export function NotificationsMount(): null {
   useEffect(() => {
     if (!obsidionWallet) return
     const monitor = createReorgMonitor({ wallet: obsidionWallet, storage: webStorage })
+    const unsubscribe = monitor.subscribe((outcome) => {
+      if (outcome.type !== "broadcast-dropped") return
+      getSipaDepositGateway()
+        .rebroadcast(obsidionWallet, ContractService.getInstance(), outcome.sipaAddress as Address)
+        .catch((err) => console.warn("[NotificationsMount] SIPA re-broadcast failed", err))
+    })
     // A pass costs a receipt read per watched payment, and nothing reads the result until the tab
     // is looked at again; returning to it runs a side-effect pass before the loop resumes.
     const unwatch = whenVisibilityChanges({
@@ -63,6 +73,7 @@ export function NotificationsMount(): null {
     })
     return () => {
       unwatch()
+      unsubscribe()
       monitor.stop()
     }
   }, [obsidionWallet])

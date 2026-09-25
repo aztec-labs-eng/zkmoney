@@ -21,6 +21,7 @@ import type { WithdrawalStorage } from "../bridge/WithdrawalStorage"
 import type { SIPADepositStore } from "../deposits/SIPADepositStore"
 import type { Transaction } from "src/types"
 import { makeLimiter } from "src/utils/makeLimiter"
+import { broadcastWatchAction } from "../transactions/trackSubmission"
 import { TxExecutionResult, TxStatus } from "@aztec/stdlib/tx"
 
 // `reorgEpoch` identifies the reorg episode the outcome belongs to (notification identity).
@@ -31,6 +32,7 @@ export type ConfirmationOutcome = { txHash: string } & (
   | { type: "grace-expired"; reorgEpoch?: number }
   | { type: "finalized" }
   | { type: "exit-required" }
+  | { type: "broadcast-dropped"; sipaAddress: string }
 )
 
 export type ConfirmationListener = (outcome: ConfirmationOutcome) => void
@@ -40,7 +42,7 @@ export type ReorgTransactionStore = Pick<
   "getTransactions" | "demoteByTxHash" | "updateByTxHash" | "updateTransaction"
 >
 export type ReorgWithdrawalStore = Pick<WithdrawalStorage, "load" | "list" | "demote">
-export type ReorgSipaStore = Pick<SIPADepositStore, "load" | "list" | "demote">
+export type ReorgSipaStore = Pick<SIPADepositStore, "load" | "list" | "demote" | "clearBroadcastTx">
 
 export interface ReorgMonitorDeps {
   node: ReorgNodeLike
@@ -290,6 +292,24 @@ export class ReorgMonitor {
           await sipaStore.demote(row.sipaAddress, "pendingClaim")
           summary.demoted++
           this.emit({ type: "demoted", txHash: row.claimTxHash as string })
+        })
+      }
+
+      // The address's broadcast is what tells the relayer to sweep it. Nothing on chain replaces a
+      // dropped one, so the owner is told to send it again.
+      const broadcasts = sipaStore
+        .list()
+        .filter((r) => !!r.broadcastTx && isActiveNetwork(r.networkId))
+      for (const row of broadcasts) {
+        const txHash = row.broadcastTx!.txHash
+        push(async () => {
+          const receipt = await fetchReceipt(txHash)
+          if (!receipt) return
+          const action = broadcastWatchAction(receipt)
+          if (action === "done") await sipaStore.clearBroadcastTx(row.sipaAddress, txHash)
+          if (action === "rebroadcast") {
+            this.emit({ type: "broadcast-dropped", txHash, sipaAddress: row.sipaAddress })
+          }
         })
       }
     }

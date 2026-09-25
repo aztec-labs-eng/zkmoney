@@ -64,7 +64,6 @@ import {
   TX_AMOUNT_CAP,
 } from "@obsidion/sdk"
 import {
-  broadcastWatchAction,
   deploymentScanRange,
   depositSipaImplementation,
   deriveStealthKey,
@@ -450,6 +449,12 @@ export interface SipaDepositGateway {
     sipa: SelfResolvedSipa,
     operationId?: string,
   ): Promise<void>
+  /** Send an address's broadcast again after a reorg dropped it; see `ReorgMonitor`. */
+  rebroadcast(
+    wallet: ObsidionWallet,
+    contractService: ContractService,
+    sipaAddress: Address,
+  ): Promise<void>
 }
 
 let singleton: RealSipaDepositGateway | undefined
@@ -804,45 +809,28 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     })
   }
 
-  private rewatching = false
-
   /**
-   * Re-broadcast any address whose broadcast a reorg dropped after inclusion. Nothing else notices:
-   * the address was already handed out as published, and the relayer only sweeps what it was told.
-   * A reorged tx that returns to the mempool reads as pending and is left to land again.
+   * Send an address's broadcast again after the reorg monitor saw it dropped. `(day, nonce)` re-derive
+   * the same address. A failure keeps the dropped hash on the record, so the next pass retries.
    */
-  private async rewatchBroadcasts(
+  async rebroadcast(
     wallet: ObsidionWallet,
     contractService: ContractService,
-    tuple: OxideEnvTuple,
-    cacheKey: string,
+    sipaAddress: Address,
   ): Promise<void> {
-    if (this.rewatching) return
-    this.rewatching = true
-    try {
-      await this.store.load()
-      const sipaFactory = requireTupleField(tuple, "sipaFactory").toLowerCase()
-      const watched = this.store
-        .list()
-        .filter((r) => r.broadcastTx && r.origin?.sipaFactory.toLowerCase() === sipaFactory)
-      for (const record of watched) {
-        const { txHash, day, nonce } = record.broadcastTx!
-        const receipt = await wallet.node.getTxReceipt(TxHash.fromString(txHash)).catch(() => null)
-        const action = receipt ? broadcastWatchAction(receipt) : "wait"
-        if (action === "done") {
-          await this.patchRecord(record.sipaAddress, { broadcastTx: undefined })
-          continue
-        }
-        if (action === "wait") continue
-        if (this.publishing.size > 0 || userFlowActive()) return
-        const entry: CachedSipa = { address: record.sipaAddress, day, nonce, published: false }
-        await this.publish(wallet, contractService, tuple, entry, cacheKey).catch((err) =>
-          console.warn("[sipaGateway] re-broadcast after reorg failed", err),
-        )
-      }
-    } finally {
-      this.rewatching = false
+    if (this.publishing.size > 0 || userFlowActive()) return
+    this.bind(wallet)
+    const tuple = await getOxideTuple(this.config)
+    const tag = loadWalletIdentity()?.handle
+    await this.store.load()
+    const record = this.store.get(sipaAddress)
+    const sipaFactory = requireTupleField(tuple, "sipaFactory").toLowerCase()
+    if (!tag || !record?.broadcastTx || record.origin?.sipaFactory.toLowerCase() !== sipaFactory) {
+      return
     }
+    const { day, nonce } = record.broadcastTx
+    const entry: CachedSipa = { address: record.sipaAddress, day, nonce, published: false }
+    await this.publish(wallet, contractService, tuple, entry, this.addressCacheKey(tuple, tag))
   }
 
   private refilling = false
@@ -1370,11 +1358,12 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // retries failed fills. No-ops while full, locked, or pre-claim (no handle yet).
     const tag = loadWalletIdentity()?.handle
     if (tag) {
-      const contractService = ContractService.getInstance()
-      const cacheKey = this.addressCacheKey(tuple, tag)
-      void this.rewatchBroadcasts(wallet, contractService, tuple, cacheKey)
-        .catch((err) => console.warn("[sipaGateway] broadcast rewatch failed", err))
-        .then(() => this.refillPool(wallet, contractService, tuple, cacheKey))
+      void this.refillPool(
+        wallet,
+        ContractService.getInstance(),
+        tuple,
+        this.addressCacheKey(tuple, tag),
+      )
     }
     return result
   }

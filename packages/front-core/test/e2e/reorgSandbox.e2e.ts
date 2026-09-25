@@ -57,7 +57,7 @@ import {
 import type { ReorgTxReceiptLike } from "../../src/core/services/chain/receiptTypes"
 import { setActiveNetworkId } from "../../src/core/activeNetworkId"
 import { TRANSACTION_STATUS } from "../../src/core/services/transactions/constants"
-import { broadcastWatchAction } from "../../src/core/services/transactions/trackSubmission"
+import { SIPADepositStore } from "../../src/core/services/deposits/SIPADepositStore"
 import type { TokenInTxService } from "../../src/types/tokens"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 import { PausableSerialTask } from "./PausableSerialTask"
@@ -847,7 +847,7 @@ describe("reorg e2e (sandbox)", () => {
       }
     })
 
-    it("a reorg that evicts the broadcast reads dropped, and re-broadcasting publishes the same address", async () => {
+    it("the monitor reports a broadcast a reorg evicted, and re-broadcasting publishes the same address", async () => {
       const sipa = await resolveSipa(2)
       // Build past the subscribe, so the rollback below leaves the subscription standing.
       await waitForWithActivity(
@@ -870,6 +870,32 @@ describe("reorg e2e (sandbox)", () => {
       expect(await publishedSalts()).toContain(sipa.resolution.messageSecret.toString())
       expect(anchorBlock).toBeGreaterThan(subscribedBlock)
 
+      // The record the wallet keeps once its broadcast lands.
+      const sipaStore = SIPADepositStore.get(new InMemoryStorageAdapter())
+      await sipaStore.upsert(
+        sipa.sipaAddress,
+        { phase: "broadcast", broadcastTx: { txHash: tx.hash, day, nonce: 2 } },
+        {
+          recipientL2Address: user.getAddress().toString(),
+          messageSecret: sipa.resolution.messageSecret.toString(),
+          recipientHash: sipa.resolution.recipientHash.toString(),
+          recoveryAddress: "",
+          l1ChainId: 31337,
+          amount: "0",
+          tokenSymbol: "TEST",
+          startTime: Date.now(),
+        },
+      )
+      outcomes.length = 0
+      const monitor = new ReorgMonitor({
+        node: receiptNode,
+        sipaDepositStore: sipaStore,
+        pollIntervalMs: 400,
+        onOutcome: (o) => outcomes.push(o),
+      })
+      monitor.start()
+      activeMonitors.add(monitor)
+
       // Unwinding the anchor's checkpoint invalidates the proof, so the pool cannot restore it.
       await rollBackAndHold(
         await checkpointOf(anchorBlock),
@@ -881,10 +907,16 @@ describe("reorg e2e (sandbox)", () => {
         },
       )
       await waitForWithActivity(
-        "evicted broadcast reads dropped",
-        async () => broadcastWatchAction(await receiptNode.getTxReceipt(tx.hash)) === "rebroadcast",
+        "monitor reported the evicted broadcast",
+        () =>
+          outcomesFor(tx.hash).some(
+            (o) =>
+              o.type === "broadcast-dropped" &&
+              o.sipaAddress.toLowerCase() === sipa.sipaAddress.toLowerCase(),
+          ),
         REORG_DETECT_MS,
       )
+      monitor.stop()
 
       const again = await resolveSipa(2)
       expect(again.sipaAddress).toBe(sipa.sipaAddress)
