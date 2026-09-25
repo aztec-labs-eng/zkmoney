@@ -148,6 +148,7 @@ const onClose = vi.fn()
 const onSent = vi.fn()
 const onSendFailed = vi.fn()
 const onSendUnresolved = vi.fn()
+const onFeeChanged = vi.fn()
 
 async function render(
   fee?: string,
@@ -167,6 +168,7 @@ async function render(
         onSent={onSent}
         onSendFailed={onSendFailed}
         onSendUnresolved={onSendUnresolved}
+        onFeeChanged={onFeeChanged}
       />,
     )
   })
@@ -203,6 +205,7 @@ beforeEach(() => {
   onSent.mockClear()
   onSendFailed.mockClear()
   onSendUnresolved.mockClear()
+  onFeeChanged.mockClear()
   capacity.availableAtomic = 50_000n * DAI
   capacity.fail = false
   capacity.keyFails = false
@@ -467,6 +470,22 @@ describe("DepositFromWalletModal shared capacity", () => {
     await act(async () => button("Confirm deposit").click())
     expect(transfer).not.toHaveBeenCalled()
     expect(reason()).toBe("The deposit fee changed. Review the new amount before sending.")
+    expect(onFeeChanged).toHaveBeenCalledOnce()
+  })
+
+  it("explains an outdated desktop launcher next to the action instead of filing an error report", async () => {
+    const { DesktopBridgeUpdateRequiredError } = await import("../src/platform/desktopBridge")
+    const { showReportableError } = await import("../src/errors/errorModal")
+    vi.mocked(showReportableError).mockClear()
+    await render("0.5")
+    await type("2")
+    await act(async () => button("Deposit funds").click())
+    deposit.mockImplementationOnce(async () => {
+      throw new DesktopBridgeUpdateRequiredError()
+    })
+    await act(async () => button("Confirm deposit").click())
+    expect(reason()).toBe("Update zk.money Desktop to send this transfer from your browser wallet.")
+    expect(showReportableError).not.toHaveBeenCalled()
   })
 
   it("pauses funding while capacity cannot be read, and Check again reads it again", async () => {

@@ -10,6 +10,7 @@ import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analyt
 import { amountError, decimalInput, parseAmount, shortAddr } from "../../ui/format"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import {
+  DesktopBridgeUpdateRequiredError,
   DesktopRecheckTimeoutError,
   DesktopSendUnresolvedError,
   isDesktopL1SubmitActive,
@@ -80,6 +81,7 @@ export function DepositFromWalletModal({
   onSent,
   onSendFailed,
   onSendUnresolved,
+  onFeeChanged,
 }: {
   l1: ReturnType<typeof useL1Wallet>
   deposit: DepositAddress
@@ -97,6 +99,8 @@ export function DepositFromWalletModal({
    * offered again and nothing may say the transfer did not happen.
    */
   onSendUnresolved: () => void
+  /** The fee read for a send differed from `fee`; the caller reloads it. */
+  onFeeChanged?: () => void
 }) {
   const config = getConfig()
   const isSandbox = config.network === Network.SANDBOX
@@ -237,7 +241,12 @@ export function DepositFromWalletModal({
         return
       }
       // Stopped before any transfer: the form shows the new capacity and fee.
-      if (e instanceof FundingPreflightError || e instanceof DesktopRecheckTimeoutError) {
+      if (
+        e instanceof FundingPreflightError ||
+        e instanceof DesktopRecheckTimeoutError ||
+        e instanceof DesktopBridgeUpdateRequiredError
+      ) {
+        if (e instanceof FundingPreflightError && e.reason === "quote-changed") onFeeChanged?.()
         setPreflightNote(e.message)
         setPhase("form")
         return

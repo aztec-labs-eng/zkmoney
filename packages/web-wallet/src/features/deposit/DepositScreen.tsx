@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom"
 import {
   depositTokenValuation,
   SIPADepositStore,
+  type SIPADepositRecord,
   type UsdValuation,
   useAztecContext,
   useCachedRecords,
@@ -43,6 +44,12 @@ import {
   isDepositPrivacyDisclaimerHidden,
 } from "./DepositPrivacyDisclaimer"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
+import {
+  clearUnresolvedSend,
+  loadUnresolvedSend,
+  saveUnresolvedSend,
+  type UnresolvedSend,
+} from "./unresolvedSend"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
 
@@ -128,8 +135,13 @@ export function DepositScreen() {
   const [fundOpen, setFundOpen] = useState(false)
   // A funding click made while disconnected, waiting on the wallet the picker is asking for.
   const [fundOnConnect, setFundOnConnect] = useState(false)
-  // A desktop hand-off was approved but reported no hash: the old address may be funded.
-  const [sendUnresolved, setSendUnresolved] = useState(false)
+  // A desktop hand-off was approved but reported no hash: that address may still be funded, so new
+  // funding waits until it is discovered or the user starts again.
+  const unresolvedScope = loadWalletIdentity()?.address ?? "unknown"
+  const [unresolved, setUnresolved] = useState<UnresolvedSend | undefined>(() =>
+    loadUnresolvedSend(network, unresolvedScope),
+  )
+  const [discovered, setDiscovered] = useState<SIPADepositRecord>()
   // After the wallet broadcasts a deposit the detail sheet tracks it: a client-side `funding` view
   // until event discovery creates the store record, then that record as it advances.
   const [sent, setSent] = useState<SentDeposit>()
@@ -138,6 +150,20 @@ export function DepositScreen() {
   const stored = sent
     ? records.find((r) => r.sipaAddress.toLowerCase() === sent.address.toLowerCase())
     : undefined
+  const endUnresolved = useCallback(() => {
+    clearUnresolvedSend(network, unresolvedScope)
+    setUnresolved(undefined)
+  }, [network, unresolvedScope])
+  // Discovery found the address the unresolved send was going to: show that deposit.
+  useEffect(() => {
+    if (!unresolved) return
+    const record = records.find(
+      (r) => r.sipaAddress.toLowerCase() === unresolved.address.toLowerCase(),
+    )
+    if (!record) return
+    endUnresolved()
+    setDiscovered(record)
+  }, [unresolved, records, endUnresolved])
   const tokens = depositTokensFor(network)
   const [token, setToken] = useState<DepositTokenOption>(tokens[0])
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -198,7 +224,8 @@ export function DepositScreen() {
   // slot was spent at fill time — so it appears on open. Popping consumes the entry, so the next
   // open shows a different address, same as clicking Generate.
   useEffect(() => {
-    if (claiming || deposit || generating || !handle || !obsidionWallet || !contractService) return
+    if (claiming || deposit || generating || unresolved || !handle) return
+    if (!obsidionWallet || !contractService) return
     let stale = false
     gateway
       .pooledDepositAddress(obsidionWallet, contractService, handle)
@@ -212,7 +239,7 @@ export function DepositScreen() {
     return () => {
       stale = true
     }
-  }, [claiming, deposit, generating, handle, obsidionWallet, contractService, gateway])
+  }, [claiming, deposit, generating, unresolved, handle, obsidionWallet, contractService, gateway])
 
   // The fallback stays behind a click: an empty-pool derivation costs an in-browser proof and one
   // sponsored-broadcast slot, and a first-ever publish batches the account-setup passkey
@@ -398,6 +425,36 @@ export function DepositScreen() {
               Check on your claim
             </button>
           </div>
+        ) : unresolved ? (
+          <div
+            className="ww-deposit__unresolved"
+            role="status"
+            data-testid="deposit-send-unresolved"
+          >
+            <b>Waiting for your browser wallet</b>
+            <p>
+              A transfer to {shortAddr(unresolved.address)} may still be sent from your browser
+              wallet. If it is, the deposit appears in your activity.
+            </p>
+            <p>New deposits are paused here so the same funds are not sent twice.</p>
+            <div className="ww-deposit__unresolved-actions">
+              <button
+                type="button"
+                className="zkm-btn-reset ww-deposit__link"
+                onClick={() => navigate("/activity")}
+              >
+                View activity
+              </button>
+              <button
+                type="button"
+                className="zkm-btn-reset ww-deposit__link"
+                data-testid="deposit-send-unresolved-restart"
+                onClick={endUnresolved}
+              >
+                Start a new deposit
+              </button>
+            </div>
+          </div>
         ) : (
           <>
             <div className="ww-deposit__fields">
@@ -540,53 +597,57 @@ export function DepositScreen() {
         )}
       </div>
 
-      <div className="ww-deposit__or">
-        <hr className="ww-divider" />
-        <span>or</span>
-        <hr className="ww-divider" />
-      </div>
+      {!unresolved && (
+        <>
+          <div className="ww-deposit__or">
+            <hr className="ww-divider" />
+            <span>or</span>
+            <hr className="ww-divider" />
+          </div>
 
-      <button
-        type="button"
-        className="zkm-btn-reset zkm-pressable ww-deposit__connect"
-        disabled={fee == null || !!deposit?.deferred || claiming}
-        onClick={() => {
-          if (!canFund) {
-            setFundOnConnect(true)
-            return void l1.connect()
-          }
-          beginFunding()
-        }}
-      >
-        <span className="ww-deposit__connect-icon">
-          <img src={connectIcon} alt="" width={24} height={24} />
-        </span>
-        <span className="ww-deposit__connect-text">
-          <b>
-            {canFund
-              ? bridgeMode
-                ? "Deposit from your browser"
-                : "Wallet connected"
-              : "Connect your wallet"}
-          </b>
-          <span>
-            {l1.account
-              ? shortAddr(l1.account)
-              : bridgeMode
-              ? "Approve the transfer in your browser"
-              : "Use WalletConnect, Rainbow, or MetaMask"}
-          </span>
-        </span>
-        <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-      </button>
-      {l1.account && (
-        <button
-          type="button"
-          className="zkm-btn-reset ww-deposit__disconnect"
-          onClick={l1.disconnect}
-        >
-          Disconnect
-        </button>
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-pressable ww-deposit__connect"
+            disabled={fee == null || !!deposit?.deferred || claiming}
+            onClick={() => {
+              if (!canFund) {
+                setFundOnConnect(true)
+                return void l1.connect()
+              }
+              beginFunding()
+            }}
+          >
+            <span className="ww-deposit__connect-icon">
+              <img src={connectIcon} alt="" width={24} height={24} />
+            </span>
+            <span className="ww-deposit__connect-text">
+              <b>
+                {canFund
+                  ? bridgeMode
+                    ? "Deposit from your browser"
+                    : "Wallet connected"
+                  : "Connect your wallet"}
+              </b>
+              <span>
+                {l1.account
+                  ? shortAddr(l1.account)
+                  : bridgeMode
+                  ? "Approve the transfer in your browser"
+                  : "Use WalletConnect, Rainbow, or MetaMask"}
+              </span>
+            </span>
+            <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+          </button>
+          {l1.account && (
+            <button
+              type="button"
+              className="zkm-btn-reset ww-deposit__disconnect"
+              onClick={l1.disconnect}
+            >
+              Disconnect
+            </button>
+          )}
+        </>
       )}
 
       {fundOpen && deposit && canFund && (
@@ -604,18 +665,19 @@ export function DepositScreen() {
             setDeposit(undefined)
           }}
           onSendFailed={() => setSent(undefined)}
+          onFeeChanged={reloadFacts}
           onSendUnresolved={() => {
+            const next = { address: deposit.address, at: Date.now() }
+            saveUnresolvedSend(network, unresolvedScope, next)
+            setUnresolved(next)
             setFundOpen(false)
-            // That address may already hold the transfer; the next funding uses a fresh one.
+            // That address may already hold the transfer; it is never offered again.
             setDeposit(undefined)
-            setSendUnresolved(true)
           }}
         />
       )}
-      {sendUnresolved && (
-        <p className="ww-deposit__note" role="status" data-testid="deposit-send-unresolved">
-          Your browser wallet may still send this deposit. If it does, it appears in your activity.
-        </p>
+      {discovered && (
+        <DepositDetailModal record={discovered} onClose={() => setDiscovered(undefined)} />
       )}
 
       {sentRecord && <DepositDetailModal record={sentRecord} onClose={() => setSent(undefined)} />}

@@ -300,7 +300,7 @@ describe("submitViaDesktopBridge with a recheck", () => {
     expect(answers()).toEqual([{ check: 1, ok: false, message: (error as Error).message }])
   })
 
-  it("leaves a check first seen less than a second before the deadline unanswered", async () => {
+  it("leaves a check first seen too close to the deadline to watch its send unanswered", async () => {
     const recheck = vi.fn(async () => {})
     statuses = [
       ...Array.from({ length: 8 }, () => ({ state: "pending", check: 0 })),
