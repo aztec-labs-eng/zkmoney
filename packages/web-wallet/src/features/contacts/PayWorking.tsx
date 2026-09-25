@@ -1,7 +1,10 @@
 import { GradientSpinner } from "@obsidion/web-ds"
 
-/** What the user waits on until the passkey ceremony ends and the flow hands off to the bell. */
-export type PayWorkingBeat = "preparing" | "signing"
+/**
+ * What the user waits on until the passkey ceremony ends and the flow hands off to the bell; a flow
+ * that holds the page until its transaction is sent also waits on the proof.
+ */
+export type PayWorkingBeat = "preparing" | "signing" | "proving"
 
 /** The warning every working beat shows, as its two lines. */
 export const WORKING_WARNING = [
@@ -12,6 +15,7 @@ export const WORKING_WARNING = [
 const LABEL: Record<PayWorkingBeat, string> = {
   preparing: "Preparing transaction…",
   signing: "Confirm with passkey…",
+  proving: "Proving privately…",
 }
 
 /**

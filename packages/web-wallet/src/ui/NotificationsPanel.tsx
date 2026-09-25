@@ -14,7 +14,7 @@ import { Modal } from "./Modal"
 import { usePhoneLayout } from "./usePhoneLayout"
 import { flowCopy } from "../features/operations/operationCopy"
 import { operationEntry, operationIdOf } from "../features/operations/operationEntries"
-import { TabLine } from "../features/operations/TabLine"
+import { TabLine, type TabPlace } from "../features/operations/TabLine"
 import {
   getOperationStore,
   useEndedOperations,
@@ -72,6 +72,23 @@ export function notificationRoute(entry: AppNotificationEntry): NotificationRout
     }
   }
   return t.txHash ? { to: "/activity", state: { openTxHash: t.txHash, notice } } : null
+}
+
+/** What opening an entry does; null when it has nothing to open here. */
+export type EntryOpener = (entry: AppNotificationEntry) => (() => void) | null
+
+/** The wallet's opener: every entry's detail is a route. */
+export function useRouteOpener(): EntryOpener {
+  const navigate = useNavigate()
+  return useCallback(
+    (entry: AppNotificationEntry) => {
+      const route = notificationRoute(entry)
+      return route
+        ? () => navigate(route.to, route.state ? { state: route.state } : undefined)
+        : null
+    },
+    [navigate],
+  )
 }
 
 /**
@@ -143,8 +160,17 @@ export function useNotificationList() {
   }
 }
 
-export function NotificationsPanel({ onClose }: { onClose: () => void }) {
-  const navigate = useNavigate()
+export function NotificationsPanel({
+  onClose,
+  openEntry,
+  place,
+}: {
+  onClose: () => void
+  openEntry?: EntryOpener
+  place?: TabPlace
+}) {
+  const byRoute = useRouteOpener()
+  const opener = openEntry ?? byRoute
   const phone = usePhoneLayout()
   const { entries, unreadCount, dismiss, opened, clearAll } = useNotificationList()
   // A sent withdrawal is already its own record's live row.
@@ -159,8 +185,7 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
   const open = (entry: AppNotificationEntry) => {
     opened(entry)
     onClose()
-    const route = notificationRoute(entry)
-    if (route) navigate(route.to, route.state ? { state: route.state } : undefined)
+    opener(entry)?.()
   }
 
   const content = (
@@ -185,7 +210,7 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
         {rows.length === 0 && <p className="ww-notifications__empty">No notifications yet</p>}
         {rows.map(({ key, op, entry }) =>
           op ? (
-            <OperationRow key={key} operation={op} />
+            <OperationRow key={key} operation={op} place={place} />
           ) : (
             <EntryRow
               key={key}
@@ -251,7 +276,7 @@ function EntryRow({
 }
 
 /** A transaction still in progress, read off its operation. */
-function OperationRow({ operation }: { operation: OperationRecord }) {
+function OperationRow({ operation, place }: { operation: OperationRecord; place?: TabPlace }) {
   const copy = flowCopy(operation.flow)
   return (
     <div className="ww-notifications__item" role="status">
@@ -262,7 +287,7 @@ function OperationRow({ operation }: { operation: OperationRecord }) {
         <span className="ww-notifications__body">
           <span className="ww-notifications__title">{copy.live}</span>
           <span className="ww-notifications__desc">{operation.summary}</span>
-          <TabLine operationId={operation.operationId} />
+          <TabLine operationId={operation.operationId} place={place} />
         </span>
         <span className="ww-notifications__time">
           <Spinner size={14} />

@@ -17,6 +17,10 @@ const voucher: { uses: number | undefined; deps: unknown; error?: string; retry:
 }
 /** A cash-out this browser already made for the link under test. */
 const withdrawal: { record: unknown } = { record: undefined }
+/** Every cash-out this browser made, as the withdrawal store lists them. */
+const withdrawals: { records: unknown[] } = { records: [] }
+/** What the bell was handed to open its entries with. */
+const bell: { openEntry?: (entry: unknown) => (() => void) | null } = {}
 const stashClaimLink = vi.fn()
 const fireEvent = vi.fn()
 /** The portal's cut, answered on demand so the caption can be read before and after it lands. */
@@ -61,7 +65,22 @@ vi.mock("../src/features/paylink/ticketContinuation", () => ({
 vi.mock("../src/features/fees/fpcFundingCut", () => ({ currentFpcFundingCut: () => cut.read() }))
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
 vi.mock("../src/features/paylink/ClaimProgressModal", () => ({
-  ClaimProgressModal: () => <div data-testid="progress" />,
+  ClaimProgressModal: ({ record }: { record: { localId: string } }) => (
+    <div data-testid="receipt">{record.localId}</div>
+  ),
+  hasClaimReceipt: (record: { phase: string }) => record.phase === "done",
+}))
+vi.mock("../src/features/withdraw/useWithdrawals", () => ({
+  useWithdrawals: () => ({ records: withdrawals.records }),
+}))
+vi.mock("../src/features/notifications/NotificationsMount", () => ({
+  NotificationsMount: () => <div data-testid="producers" />,
+}))
+vi.mock("../src/ui/NotificationsBell", () => ({
+  NotificationsBell: ({ openEntry }: { openEntry: typeof bell.openEntry }) => {
+    bell.openEntry = openEntry
+    return <div data-testid="bell" />
+  },
 }))
 vi.mock("../src/lib/analytics", () => ({ fireEvent }))
 vi.mock("../src/features/paylink/paylinkExit", () => ({ cashOutLink: vi.fn() }))
@@ -69,7 +88,18 @@ vi.mock("../src/ui/screens/WithdrawalDetailModal", () => ({
   withdrawalStatus: () => ({ label: "Releasing on Ethereum", badge: "pending" }),
 }))
 vi.mock("../src/features/onboarding/InvitationChrome", () => ({
-  InvitationChrome: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  InvitationChrome: ({
+    actions,
+    children,
+  }: {
+    actions?: React.ReactNode
+    children?: React.ReactNode
+  }) => (
+    <div>
+      {actions}
+      {children}
+    </div>
+  ),
 }))
 vi.mock("../src/features/onboarding/OnboardingScreen", () => ({
   OnboardingScreen: ({
@@ -114,6 +144,8 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { PaylinkVisitorScreen } = await import("../src/features/paylink/PaylinkVisitorScreen")
+const { getOperationStore } = await import("../src/features/operations/operations")
+const { provingProgress } = await import("@obsidion/proving-progress")
 
 const link = (over: Record<string, unknown> = {}) =>
   ({
@@ -142,6 +174,8 @@ beforeEach(() => {
   voucher.uses = 0
   voucher.deps = { _id: "deps" }
   withdrawal.record = undefined
+  withdrawals.records = []
+  bell.openEntry = undefined
   cut.read = async () => 250_000_000_000_000_000n
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -408,7 +442,10 @@ describe("PaylinkVisitorScreen", () => {
     expect(container.textContent).toContain("Ethereum releases the funds on its own")
     expect(container.textContent).not.toContain("already claimed")
     expect(testId("signup")).toBeNull()
-    expect(testId("progress")).toBeTruthy()
+    // The page is the row: no sheet waits on the chain over it.
+    expect(testId("receipt")).toBeNull()
+    expect(button("View receipt")).toBeUndefined()
+    expect(testId("bell")).toBeTruthy()
   })
 
   it("promises Ethereum's release only once the burn is sent", () => {
@@ -418,6 +455,56 @@ describe("PaylinkVisitorScreen", () => {
 
     expect(container.textContent).toContain("You withdrew")
     expect(container.textContent).not.toContain("Ethereum releases")
+  })
+
+  it("says on the page whether it may close, off the cash-out's operation", async () => {
+    const store = getOperationStore()
+    await store.begin({
+      operationId: "op-visit",
+      flow: "paylink-claim-l1",
+      summary: "$5",
+      scope: null,
+    })
+    voucher.uses = 0
+    withdrawal.record = {
+      localId: "w1",
+      recipient: `0x${"dd".repeat(20)}`,
+      phase: "submitting",
+      operationId: "op-visit",
+    }
+    render({ link: link({ status: "claimed" }) })
+    expect(container.textContent).toContain("Keep this page open until it's sent")
+
+    await act(async () => {
+      provingProgress.emitTxHashSaved("op-visit", `0x${"cd".repeat(32)}`)
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(container.textContent).toContain("Sent · You can close this page")
+    store.release("op-visit")
+    await store.remove("op-visit")
+  })
+
+  it("an ended cash-out opens its receipt from the page, and the bell opens any of them", () => {
+    voucher.uses = 0
+    const mine = { localId: "w1", recipient: `0x${"dd".repeat(20)}`, phase: "done" }
+    const earlier = { localId: "w0", recipient: `0x${"ee".repeat(20)}`, phase: "done" }
+    const moving = { localId: "w2", recipient: `0x${"ff".repeat(20)}`, phase: "finalizing_l1" }
+    withdrawal.record = mine
+    withdrawals.records = [mine, earlier, moving]
+    render({ link: link({ status: "claimed" }) })
+    expect(testId("producers")).toBeTruthy()
+
+    act(() => button("View receipt")!.click())
+    expect(testId("receipt")?.textContent).toBe("w1")
+
+    const entry = (sourceId: string) => ({
+      target: { type: "bridge.txDetail", bridgeKind: "withdrawal", sourceId },
+    })
+    act(() => bell.openEntry!(entry("w0"))!())
+    expect(testId("receipt")?.textContent).toBe("w0")
+    // Still moving: its row is the page's, with nothing to open yet.
+    expect(bell.openEntry!(entry("w2"))).toBeNull()
+    expect(bell.openEntry!({ target: { type: "transfer.pending" } })).toBeNull()
   })
 })
 

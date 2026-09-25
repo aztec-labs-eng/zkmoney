@@ -1,13 +1,9 @@
-/**
- * The visitor's post-mine sheet: one waiting state for every Ethereum leg, then the claimed detail
- * with the L1 hash linked out.
- */
+/** The visitor's cash-out receipt: nothing while it runs, then the ended detail with the L1 hash linked out. */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("@obsidion/web-ds", () => ({
-  GradientSpinner: () => <div data-testid="spinner" />,
   GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
   PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
@@ -31,9 +27,9 @@ vi.mock("../src/ui/screens/DepositStatusValue", () => ({
   DepositStatusValue: ({ label }: { label: string }) => <b>{label}</b>,
 }))
 
-const { ClaimProgressModal } = await import("../src/features/paylink/ClaimProgressModal")
-const { getOperationStore } = await import("../src/features/operations/operations")
-const { provingProgress } = await import("@obsidion/proving-progress")
+const { ClaimProgressModal, hasClaimReceipt } = await import(
+  "../src/features/paylink/ClaimProgressModal"
+)
 
 const record = (over: Record<string, unknown> = {}) =>
   ({
@@ -69,39 +65,20 @@ afterEach(() => {
 })
 
 describe("ClaimProgressModal", () => {
-  it("waits on the Ethereum legs with the live status", () => {
-    act(() => root.render(<ClaimProgressModal record={record()} memo="Pizza" onClose={onClose} />))
-    expect(container.textContent).toContain("Claiming payment")
-    expect(container.textContent).toContain("Releasing on Ethereum")
-    expect(container.querySelector('[data-testid="spinner"]')).toBeTruthy()
-    expect(container.textContent).not.toContain("View on Etherscan")
-  })
-
-  it("says whether the page may close, and that Ethereum takes it only once it is sent", async () => {
-    const store = getOperationStore()
-    await store.begin({
-      operationId: "op-visit",
-      flow: "paylink-claim-l1",
-      summary: "$5",
-      scope: null,
-    })
-    const proving = record({ phase: "submitting", operationId: "op-visit" })
-    act(() => root.render(<ClaimProgressModal record={proving} onClose={onClose} />))
-    expect(container.textContent).toContain("Keep this page open until it's sent")
-    expect(container.textContent).not.toContain("Ethereum releases")
-
-    const l2TxHash = `0x${"cd".repeat(32)}`
-    await act(async () => {
-      provingProgress.emitTxHashSaved("op-visit", l2TxHash)
-      await new Promise((r) => setTimeout(r, 0))
-    })
-    const sent = record({ phase: "submitting", operationId: "op-visit", l2TxHash })
-    act(() => root.render(<ClaimProgressModal record={sent} onClose={onClose} />))
-    expect(container.textContent).toContain("Sent · You can close this page")
-    expect(container.textContent).toContain(
-      "Ethereum releases the funds on its own, usually in about 15 minutes.",
-    )
-    store.release("op-visit")
+  it("has no sheet while the cash-out runs: the page carries it", () => {
+    for (const phase of [
+      "submitting",
+      "l2_mined",
+      "awaiting_proven",
+      "finalizing_l1",
+      "swapping",
+    ]) {
+      act(() => root.render(<ClaimProgressModal record={record({ phase })} onClose={onClose} />))
+      expect(container.textContent).toBe("")
+      expect(hasClaimReceipt({ phase } as never)).toBe(false)
+    }
+    for (const phase of ["done", "recovered", "recoverable", "failed"])
+      expect(hasClaimReceipt({ phase } as never)).toBe(true)
   })
 
   it("names the held DAI, not a receipt, while a swap awaits recovery", () => {
