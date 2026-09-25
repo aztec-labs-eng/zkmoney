@@ -8,6 +8,7 @@ const REGISTERED_RAIL_CONTEXTS = new Set([
   "paylink:create",
   "withdraw:submit",
   "deposit:resolve",
+  "request-link:create",
 ])
 
 /**

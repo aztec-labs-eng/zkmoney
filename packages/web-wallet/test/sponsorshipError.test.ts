@@ -11,15 +11,18 @@ const exhausted = new Error("Simulation failed", {
 })
 
 describe("sponsorshipErrorCopy", () => {
-  it.each(["contact:send", "paylink:create", "withdraw:submit", "deposit:resolve"])(
-    "explains a refused %s batch, wherever the reason sits",
-    (context) => {
-      const copy = sponsorshipErrorCopy(exhausted, context)
-      expect(copy?.title).toBe("No sponsored transactions left")
-      expect(copy?.message).toMatch(/was not sent/)
-      expect(copy?.message).not.toMatch(/pay|fee/i)
-    },
-  )
+  it.each([
+    "contact:send",
+    "paylink:create",
+    "withdraw:submit",
+    "deposit:resolve",
+    "request-link:create",
+  ])("explains a refused %s batch, wherever the reason sits", (context) => {
+    const copy = sponsorshipErrorCopy(exhausted, context)
+    expect(copy?.title).toBe("No sponsored transactions left")
+    expect(copy?.message).toMatch(/was not sent/)
+    expect(copy?.message).not.toMatch(/pay|fee/i)
+  })
 
   it("leaves a voucher or registration refusal to its flow's own report", () => {
     expect(sponsorshipErrorCopy(exhausted, "paylink:claim")).toBeUndefined()
