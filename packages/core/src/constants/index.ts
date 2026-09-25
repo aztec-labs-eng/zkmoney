@@ -142,7 +142,9 @@ export const YUBIKEY_5_SERIES_AAGUID = "fa2b99dc-9e39-4257-8f92-4a30d23c4118"
 /**
  * Every Yubico FIDO2 authenticator the FIDO Metadata Service lists, per firmware and profile:
  * YubiKey 5, 5 FIPS, 5 CCN, Bio and Security Key. Read off the MDS-backed
- * passkeydeveloper/passkey-authenticator-aaguids list on 2026-09-25; a new firmware ships a new id.
+ * passkeydeveloper/passkey-authenticator-aaguids list on 2026-09-25 and checked against MDS blob 285:
+ * every id's metadata lists the `hmac-secret` extension the PRF output rides on. A new firmware
+ * ships a new id.
  */
 export const YUBICO_AAGUIDS: readonly string[] = [
   "a4e9fc6d-4cbe-4758-b8ba-37598bb5bbaa", // Security Key NFC by Yubico
