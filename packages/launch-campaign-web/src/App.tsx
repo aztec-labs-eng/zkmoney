@@ -1,3 +1,4 @@
+import { useEffect } from "react"
 import { Backdrop } from "./components/Chrome"
 import { Spinner } from "./components/Modal"
 import { DevPanel } from "./dev/DevPanel"
@@ -12,6 +13,7 @@ import { Landing } from "./screens/Landing"
 import { TagClaimed } from "./screens/TagClaimed"
 import { Verified } from "./screens/Verified"
 import { Waitlist } from "./screens/Waitlist"
+import { openWalletHandoff } from "./registration/walletBridge"
 import { AppProvider, useApp } from "./state/app"
 
 /** Boot fallback for a restored session (this SPA's stand-in for a Suspense fallback): shown
@@ -28,7 +30,23 @@ function BootSplash() {
 }
 
 function Shell() {
-  const { screen, flow, admissionStatus, devWindowOpen, booting, user, friendsReserved } = useApp()
+  const {
+    screen,
+    flow,
+    admissionStatus,
+    devWindowOpen,
+    booting,
+    user,
+    friendsReserved,
+    tagEarned,
+  } = useApp()
+  // A signed-in user with a tag is the wallet's: the campaign hands them straight over, key
+  // material included when this page derived it, and the wallet asks for the passkey otherwise.
+  const handle = user?.handle ?? null
+  useEffect(() => {
+    if (booting || screen !== "queue" || flow !== null || !handle) return
+    void openWalletHandoff(handle, tagEarned)
+  }, [booting, screen, flow, handle, tagEarned])
   if (booting) return <BootSplash />
   // The third friend earns the tag: that user never sees Tag Reserved again. Friends count from
   // the moment they reserve, the same ledger the invite sheet quotes.

@@ -64,6 +64,15 @@ function fakeHost() {
   return { host, frames, opened, order, ack }
 }
 
+const ackLast = (frame: FakeFrame, ack: ReturnType<typeof fakeHost>["ack"]) =>
+  ack({
+    data: {
+      v: 1,
+      type: "handoff-ack",
+      nonce: (frame.posted.at(-1)![0] as { nonce: string }).nonce,
+    },
+  })
+
 function installLocalStorage(): void {
   const store = new Map<string, string>()
   Object.defineProperty(globalThis, "localStorage", {
@@ -144,7 +153,7 @@ describe("mountWalletBridge", () => {
     const { host, frames, opened } = fakeHost()
     expect(() => mountWalletBridge(host)).not.toThrow()
     expect(frames).toHaveLength(0)
-    openWalletHandoff("alice", false, host)
+    await openWalletHandoff("alice", false, host)
     expect(opened).toHaveLength(1)
     vi.unstubAllEnvs()
   })
@@ -182,32 +191,37 @@ describe("mountWalletBridge", () => {
 })
 
 describe("openWalletHandoff", () => {
-  it("opens the wallet as before when the frame has not loaded, posting nothing", async () => {
+  it("a click before the frame has loaded waits for its load and the wallet's ack, then leaves", async () => {
     await createPhoneIdentity()
-    const { host, frames, opened } = fakeHost()
+    const { host, frames, opened, ack } = fakeHost()
     mountWalletBridge(host)
-    openWalletHandoff("alice", true, host)
+    const leaving = openWalletHandoff("alice", true, host)
+    // Nothing yet: the frame is not there to receive it, and the page stays until it is.
     expect(frames[0].posted).toEqual([])
-    expect(opened).toEqual([walletHandoffUrl("alice", true)])
-  })
-
-  it("a click before the frame has loaded posts the material the moment it does", async () => {
-    await createPhoneIdentity()
-    const { host, frames, opened } = fakeHost()
-    mountWalletBridge(host)
-    openWalletHandoff("alice", false, host)
-    // Nothing yet: the frame is not there to receive it. The wallet still opens at once.
-    expect(frames[0].posted).toEqual([])
-    expect(opened).toEqual([walletHandoffUrl("alice")])
+    expect(opened).toEqual([])
 
     frames[0].fireLoad()
     expect(frames[0].posted).toHaveLength(1)
     const [message, target] = frames[0].posted[0]
     expect(target).toBe(walletOrigin())
     expect(validateBridgeMessage(message, { rpId: "localhost" }).ok).toBe(true)
+    expect(opened).toEqual([])
+    ackLast(frames[0], ack)
+    await leaving
+    expect(opened).toEqual([walletHandoffUrl("alice", true)])
   })
 
-  it("still opens the wallet when the post itself throws", async () => {
+  it("leaves at the deadline when the wallet never answers", async () => {
+    await createPhoneIdentity()
+    const { host, frames, opened } = fakeHost()
+    mountWalletBridge(host)
+    frames[0].fireLoad()
+    await openWalletHandoff("alice", false, host, 5)
+    expect(frames[0].posted).toHaveLength(1)
+    expect(opened).toEqual([walletHandoffUrl("alice")])
+  })
+
+  it("still leaves for the wallet when the post itself throws", async () => {
     await createPhoneIdentity()
     const { host, frames, opened } = fakeHost()
     mountWalletBridge(host)
@@ -215,24 +229,39 @@ describe("openWalletHandoff", () => {
     ;(frames[0].contentWindow as unknown as { postMessage: () => void }).postMessage = () => {
       throw new DOMException("closed", "InvalidStateError")
     }
-    expect(() => openWalletHandoff("alice", false, host)).not.toThrow()
+    await expect(openWalletHandoff("alice", false, host)).resolves.toBeUndefined()
     expect(opened).toEqual([walletHandoffUrl("alice")])
   })
 
-  it("opens the wallet as before on a page with no identity", () => {
+  it("leaves at once on a page with no identity", async () => {
     const { host, frames, opened } = fakeHost()
     mountWalletBridge(host)
-    openWalletHandoff("alice", false, host)
+    await openWalletHandoff("alice", false, host)
     expect(frames).toHaveLength(0)
     expect(opened).toEqual([walletHandoffUrl("alice")])
   })
 
-  it("posts the ceremony's material to the wallet origin, then opens, in one task", async () => {
+  it("mounts the frame itself when no screen has, so a redirect still carries the material", async () => {
+    await createPhoneIdentity()
+    const { host, frames, opened, ack } = fakeHost()
+    const leaving = openWalletHandoff("alice", false, host)
+    expect(frames).toHaveLength(1)
+    frames[0].fireLoad()
+    ackLast(frames[0], ack)
+    await leaving
+    expect(frames[0].posted).toHaveLength(1)
+    expect(opened).toEqual([walletHandoffUrl("alice")])
+  })
+
+  it("posts the ceremony's material to the wallet origin, then leaves once it is acknowledged", async () => {
     const identity = await createPhoneIdentity()
-    const { host, frames, opened, order } = fakeHost()
+    const { host, frames, opened, order, ack } = fakeHost()
     mountWalletBridge(host)
     frames[0].fireLoad()
-    openWalletHandoff("alice", false, host)
+    const leaving = openWalletHandoff("alice", false, host)
+    expect(order).toEqual(["post"])
+    ackLast(frames[0], ack)
+    await leaving
 
     expect(order).toEqual(["post", "open"])
     expect(opened).toEqual([walletHandoffUrl("alice")])
@@ -256,7 +285,7 @@ describe("openWalletHandoff", () => {
     const { host, frames } = fakeHost()
     mountWalletBridge(host)
     frames[0].fireLoad()
-    openWalletHandoff("alice", false, host)
+    void openWalletHandoff("alice", false, host, 5)
     const [message] = frames[0].posted[0] as [Record<string, unknown>]
 
     expect(validateBridgeMessage(message, { rpId: "localhost" })).toMatchObject({ ok: true })
@@ -281,7 +310,7 @@ describe("openWalletHandoff", () => {
     const { host, frames } = fakeHost()
     mountWalletBridge(host)
     frames[0].fireLoad()
-    openWalletHandoff("alice", false, host)
+    void openWalletHandoff("alice", false, host, 5)
     const [message] = frames[0].posted[0] as [Record<string, unknown>]
 
     expect(message.transports).toEqual(["usb"])
@@ -320,7 +349,7 @@ describe("openWalletHandoff", () => {
     __resetWalletBridgeForTests()
     mountWalletBridge(host)
     frames[0].fireLoad()
-    openWalletHandoff("alice", false, host)
+    await openWalletHandoff("alice", false, host)
     expect(frames[0].posted).toEqual([])
     expect(opened).toHaveLength(1)
   })
@@ -330,7 +359,7 @@ describe("openWalletHandoff", () => {
     const { host, frames, ack } = fakeHost()
     mountWalletBridge(host)
     frames[0].fireLoad()
-    openWalletHandoff("alice", false, host)
+    void openWalletHandoff("alice", false, host, 5)
     const first = (frames[0].posted[0][0] as { nonce: string }).nonce
 
     ack({ origin: "https://evil.example", data: { v: 1, type: "handoff-ack", nonce: first } })
@@ -344,7 +373,7 @@ describe("openWalletHandoff", () => {
     ack({ data: { v: 1, type: "handoff-ack", nonce: first } })
     expect(walletBridgeAcked()).toBe(true)
 
-    openWalletHandoff("alice", false, host)
+    void openWalletHandoff("alice", false, host, 5)
     const second = (frames[0].posted[1][0] as { nonce: string }).nonce
     expect(second).not.toBe(first)
     expect(walletBridgeAcked()).toBe(false)
