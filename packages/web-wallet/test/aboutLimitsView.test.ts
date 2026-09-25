@@ -71,6 +71,7 @@ const SPONSORSHIP_STATES: SponsorshipFacts[] = [
   { state: "loading" },
   { state: "unavailable" },
   { state: "unsupported" },
+  { state: "no-account" },
   { state: "not-subscribed", maxTx: 100, renews: true, refillPeriodSeconds: 86_400 },
   { state: "not-subscribed", maxTx: 1, renews: false },
   { state: "available", uses: 1, renews: true, refillPeriodSeconds: 86_400 },

@@ -67,7 +67,7 @@ export type CapacityViewState = CapacityReadState | "general"
  * `spent`: a non-renewing allowance is used up.
  */
 export type SponsorshipFacts =
-  | { state: "loading" | "unavailable" | "unsupported" }
+  | { state: "loading" | "unavailable" | "unsupported" | "no-account" }
   | { state: "not-subscribed"; maxTx: number; renews?: boolean; refillPeriodSeconds?: number }
   | { state: "available"; uses: number; renews?: boolean; refillPeriodSeconds?: number }
   | { state: "refill-due"; refillPeriodSeconds?: number }
@@ -310,6 +310,8 @@ function sponsorshipView(
         "Sponsored transaction details are not available for this deployment.",
         "info-circle",
       )
+    case "no-account":
+      return section("Sponsored transactions come with a zk.money account.", "info-circle")
     case "not-subscribed": {
       // The first sponsored batch opens the allowance and spends one of its uses.
       const { maxTx, renews, refillPeriodSeconds } = sponsorship

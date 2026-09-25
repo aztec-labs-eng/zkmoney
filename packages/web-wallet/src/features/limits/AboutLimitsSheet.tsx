@@ -12,7 +12,7 @@ import { AboutLimitsContent } from "./AboutLimitsContent"
 import { sourceFromSipaKey } from "./capacitySources"
 import { useAboutLimitsCapacity, type CapacitySource } from "./useAboutLimitsCapacity"
 import { productLimitFacts, sponsorshipFacts } from "./aboutLimitsFacts"
-import type { AboutLimitsFacts, AboutLimitsFormat } from "./aboutLimitsView"
+import type { AboutLimitsFacts, AboutLimitsFormat, SponsorshipFacts } from "./aboutLimitsView"
 
 /** The About limits sheet, drawn from the facts it is given. */
 export function AboutLimitsSheet({
@@ -42,24 +42,24 @@ export function AboutLimitsSheet({
   )
 }
 
-/**
- * The sheet for the signed-in wallet: the product policy, the token valuation matched by address,
- * the capacity bucket `capacity` names, and the account's allowance.
- */
-export function WalletAboutLimitsSheet({
-  onClose,
-  capacity = { kind: "active" },
-  settlementSymbol,
-}: {
+interface WalletSheetProps {
   onClose: () => void
   capacity?: CapacitySource
   /** The token the bucket is metered in; defaults to the deployment's settlement token. */
   settlementSymbol?: string
-}) {
+}
+
+/** The product policy, the token valuation matched by address and the bucket `capacity` names. */
+function PolicyAndCapacitySheet({
+  onClose,
+  capacity = { kind: "active" },
+  settlementSymbol,
+  sponsorship,
+  onRetrySponsorship,
+}: WalletSheetProps & { sponsorship: SponsorshipFacts; onRetrySponsorship?: () => void }) {
   const config = getConfig()
   const tokens = depositTokensFor(config.network)
   const [manifestToken, setManifestToken] = useState<Address>()
-  const { snapshot, refresh } = useSponsoredAllowance()
   const shared = useAboutLimitsCapacity(capacity, settlementSymbol ?? tokens[0].symbol)
 
   useEffect(() => {
@@ -73,8 +73,6 @@ export function WalletAboutLimitsSheet({
         },
         (error: unknown) => console.warn("[limits] deposit token read failed:", error),
       )
-    // Uses change with every sponsored batch, so opening the sheet reads again.
-    refresh()
     return () => {
       live = false
     }
@@ -89,15 +87,47 @@ export function WalletAboutLimitsSheet({
         : undefined,
     }),
     capacity: shared.facts,
-    sponsorship: sponsorshipFacts(snapshot),
+    sponsorship,
   }
   return (
     <AboutLimitsSheet
       facts={facts}
       onClose={onClose}
       onRetryCapacity={shared.retry}
+      onRetrySponsorship={onRetrySponsorship}
+    />
+  )
+}
+
+/** Adds the signed-in account's allowance, which needs the account context. */
+function AccountAboutLimitsSheet(props: WalletSheetProps) {
+  const { snapshot, refresh } = useSponsoredAllowance()
+  useEffect(() => {
+    // Uses change with every sponsored batch, so opening the sheet reads again.
+    refresh()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per opening
+  }, [])
+  return (
+    <PolicyAndCapacitySheet
+      {...props}
+      sponsorship={sponsorshipFacts(snapshot)}
       onRetrySponsorship={refresh}
     />
+  )
+}
+
+/**
+ * The About limits sheet for a wallet surface. `account` is false where no account context exists,
+ * such as the request page a visitor pays from; the allowance section then says it needs an account.
+ */
+export function WalletAboutLimitsSheet({
+  account = true,
+  ...props
+}: WalletSheetProps & { account?: boolean }) {
+  return account ? (
+    <AccountAboutLimitsSheet {...props} />
+  ) : (
+    <PolicyAndCapacitySheet {...props} sponsorship={{ state: "no-account" }} />
   )
 }
 
@@ -122,9 +152,11 @@ export function PendingLimitsLink({
 export function AboutLimitsLink({
   capacity,
   settlementSymbol,
+  account,
 }: {
   capacity: CapacitySource
   settlementSymbol?: string
+  account?: boolean
 }) {
   const [open, setOpen] = useState(false)
   return (
@@ -141,6 +173,7 @@ export function AboutLimitsLink({
         <WalletAboutLimitsSheet
           capacity={capacity}
           settlementSymbol={settlementSymbol}
+          account={account}
           onClose={() => setOpen(false)}
         />
       )}

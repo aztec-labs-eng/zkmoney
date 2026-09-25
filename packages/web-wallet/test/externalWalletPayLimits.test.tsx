@@ -27,13 +27,11 @@ vi.mock("../src/config/env", () => ({
   getConfig: () => ({ network: "sandbox", l1ChainId: 31337 }),
 }))
 vi.mock("uqr", () => ({ renderSVG: (value: string) => `<svg data-uri="${value}"></svg>` }))
-// About limits reads these for its policy and allowance sections; this suite covers its capacity source.
+// About limits reads the manifest for its policy section. The allowance hook is NOT mocked: the request page has no
+// AccountProvider, so the sheet must not reach useSponsoredAllowance here.
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
   getOxideTuple: () => Promise.reject(new Error("no manifest in this suite")),
-}))
-vi.mock("../src/features/allowance/useSponsoredAllowance", () => ({
-  useSponsoredAllowance: () => ({ snapshot: { status: "signed-out" }, refresh: () => {} }),
 }))
 vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
@@ -209,6 +207,11 @@ describe("ExternalWalletPayModal limits", () => {
       expect(section.dataset.state).toBe("unavailable")
       expect(sheet.querySelector("[data-testid='about-limits-capacity-retry']")).toBeNull()
       expect(capacity.keys).toEqual([])
+      // No account context on the request page: the allowance section says so instead of reading one.
+      const sponsorship = sheet.querySelector<HTMLElement>(
+        "[data-testid='about-limits-sponsorship']",
+      )!
+      expect(sponsorship.dataset.state).toBe("no-account")
       vi.restoreAllMocks()
     })
 

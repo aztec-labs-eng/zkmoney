@@ -312,6 +312,8 @@ export function ExternalWalletPayModal({
       {aboutLimits && (
         <WalletAboutLimitsSheet
           capacity={sourceFromTarget(capacity)}
+          // The request page sits outside the account context; a visitor may have no account.
+          account={false}
           onClose={() => setAboutLimits(false)}
         />
       )}
