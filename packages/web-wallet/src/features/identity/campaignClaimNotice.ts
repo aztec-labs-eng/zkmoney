@@ -11,13 +11,14 @@ import {
   type CampaignClaimSigner,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
+import { campaignClaimNoticesWriteLock } from "../../platform/storage/contactsLock"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 
 const OWED_EVENT = "webwallet:campaign-claim-notice-owed"
 /** How often an owed notice looks for a signer: the backoff lives on each notice. */
 const RECHECK_MS = 30_000
 
-const claimNotices = () => new CampaignClaimNoticeStore(webStorage)
+const claimNotices = () => new CampaignClaimNoticeStore(webStorage, campaignClaimNoticesWriteLock)
 
 /** Owes the notice for a name the Registry holds for `l2Address`. Never throws. */
 export async function oweCampaignClaimNotice(subject: {

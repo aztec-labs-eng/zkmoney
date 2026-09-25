@@ -9,7 +9,7 @@
 import { campaignTagClaimedPreimage } from "@obsidion/core/constants"
 import type { PrivateKeyAccount } from "viem/accounts"
 
-import type { IStorageAdapter } from "../../storages/adapter"
+import type { IStorageAdapter, StorageLock } from "../../storages/adapter"
 
 export const CAMPAIGN_CLAIM_NOTICE_STORAGE_KEY = "obsidion_campaign_claim_notices"
 
@@ -33,40 +33,59 @@ export interface CampaignClaimNotice {
   nextAttemptAt?: number
 }
 
+type NoticeSubject = Pick<CampaignClaimNotice, "l2Address" | "tag">
+
 /**
  * Read and written straight through to storage on every call, with no in-memory copy, so every tab
- * sees the same notices.
+ * sees the same notices. Every change is a read-modify-write of the one map, run under `lock`.
  */
 export class CampaignClaimNoticeStore {
-  constructor(private readonly storage: IStorageAdapter) {}
+  constructor(
+    private readonly storage: IStorageAdapter,
+    /** Shared by every store over this storage, in every tab (web: a Web Lock). */
+    private readonly lock: StorageLock,
+  ) {}
 
   async list(): Promise<CampaignClaimNotice[]> {
     return Object.values(await this.read())
   }
 
   /** Owes the notice for a confirmed name. One already owed for it keeps its backoff. */
-  async owe(subject: { l2Address: string; tag: string }, now = Date.now()): Promise<void> {
+  owe(subject: NoticeSubject, now = Date.now()): Promise<void> {
     const key = subject.l2Address.toLowerCase()
-    const notices = await this.read()
-    if (notices[key]?.tag === subject.tag) return
-    notices[key] = { l2Address: key, tag: subject.tag, owedAt: now, attempts: 0 }
-    await this.write(notices)
+    return this.update((notices) => {
+      if (notices[key]?.tag === subject.tag) return false
+      notices[key] = { l2Address: key, tag: subject.tag, owedAt: now, attempts: 0 }
+      return true
+    })
   }
 
-  async remove(l2Address: string): Promise<void> {
-    const notices = await this.read()
-    if (!delete notices[l2Address.toLowerCase()]) return
-    await this.write(notices)
+  /** Forgets `notice`; a notice owed for another tag since is kept. */
+  remove(notice: NoticeSubject): Promise<void> {
+    const key = notice.l2Address.toLowerCase()
+    return this.update((notices) => {
+      if (notices[key]?.tag !== notice.tag) return false
+      delete notices[key]
+      return true
+    })
   }
 
-  /** Records a failed delivery and when the next may be tried. */
-  async defer(l2Address: string, now = Date.now()): Promise<void> {
-    const notices = await this.read()
-    const notice = notices[l2Address.toLowerCase()]
-    if (!notice) return
-    notice.nextAttemptAt = now + Math.min(RETRY_BASE_MS * 2 ** notice.attempts, RETRY_MAX_MS)
-    notice.attempts += 1
-    await this.write(notices)
+  /** Records a failed delivery of `notice` and when the next may be tried. */
+  defer(notice: NoticeSubject, now = Date.now()): Promise<void> {
+    return this.update((notices) => {
+      const stored = notices[notice.l2Address.toLowerCase()]
+      if (stored?.tag !== notice.tag) return false
+      stored.nextAttemptAt = now + Math.min(RETRY_BASE_MS * 2 ** stored.attempts, RETRY_MAX_MS)
+      stored.attempts += 1
+      return true
+    })
+  }
+
+  private update(change: (notices: Record<string, CampaignClaimNotice>) => boolean): Promise<void> {
+    return this.lock(async () => {
+      const notices = await this.read()
+      if (change(notices)) await this.write(notices)
+    })
   }
 
   private async read(): Promise<Record<string, CampaignClaimNotice>> {
@@ -137,7 +156,7 @@ export async function deliverCampaignClaimNotices(
   let owed = 0
   for (const notice of await deps.store.list()) {
     if (now() - notice.owedAt > CAMPAIGN_CLAIM_NOTICE_TTL_MS) {
-      await deps.store.remove(notice.l2Address)
+      await deps.store.remove(notice)
       continue
     }
     owed += 1
@@ -146,9 +165,9 @@ export async function deliverCampaignClaimNotices(
     if (!signer) continue
     const sent = await sendCampaignClaimNotice(deps.campaignUrl, signer, notice.tag, now)
     if (sent === "retry") {
-      await deps.store.defer(notice.l2Address, now())
+      await deps.store.defer(notice, now())
     } else {
-      await deps.store.remove(notice.l2Address)
+      await deps.store.remove(notice)
       owed -= 1
     }
   }

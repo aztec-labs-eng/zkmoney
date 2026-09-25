@@ -4,6 +4,7 @@ import { privateKeyToAccount } from "viem/accounts"
 import { campaignTagClaimedPreimage } from "@obsidion/core/constants"
 
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
+import type { StorageLock } from "../../../src/core/storages/adapter"
 import {
   CAMPAIGN_CLAIM_NOTICE_TTL_MS,
   CampaignClaimNoticeStore,
@@ -30,16 +31,28 @@ const CONTRACT_BODY = {
     "0xbf0270faa9edbc5b2ebf0727e6bc7acdad4640a6e57a824d905569f0f6c201a01b28f60f6848c6624e1c8014f383007d5e2048e15e381e2200bf723ffdaf41d51c",
 }
 
+/** A same-realm stand-in for the wallet's Web Lock. */
+function queueLock(): StorageLock {
+  let tail: Promise<unknown> = Promise.resolve()
+  return <T>(fn: () => Promise<T>) => {
+    const run = tail.then(fn, fn)
+    tail = run.catch(() => {})
+    return run
+  }
+}
+
 let now: number
 let calls: { url: string; body: Record<string, unknown> }[]
 let answers: (number | Error)[]
+let lock: StorageLock
 let store: CampaignClaimNoticeStore
 
 beforeEach(() => {
   now = T0
   calls = []
   answers = []
-  store = new CampaignClaimNoticeStore(new InMemoryStorageAdapter())
+  lock = queueLock()
+  store = new CampaignClaimNoticeStore(new InMemoryStorageAdapter(), lock)
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init: RequestInit) => {
@@ -163,10 +176,39 @@ describe("deliverCampaignClaimNotices", () => {
 
   it("keeps state in storage, so another store over it sees the same notices", async () => {
     const storage = new InMemoryStorageAdapter()
-    await new CampaignClaimNoticeStore(storage).owe({ l2Address: L2, tag: "alice" }, now)
-    store = new CampaignClaimNoticeStore(storage)
+    await new CampaignClaimNoticeStore(storage, lock).owe({ l2Address: L2, tag: "alice" }, now)
+    store = new CampaignClaimNoticeStore(storage, lock)
     answers.push(503)
     await pass()
-    expect(await new CampaignClaimNoticeStore(storage).list()).toMatchObject([{ attempts: 1 }])
+    expect(await new CampaignClaimNoticeStore(storage, lock).list()).toMatchObject([
+      { attempts: 1 },
+    ])
+  })
+
+  it("stores sharing storage and lock never drop each other's concurrent writes", async () => {
+    const storage = new InMemoryStorageAdapter()
+    const [a, b] = [
+      new CampaignClaimNoticeStore(storage, lock),
+      new CampaignClaimNoticeStore(storage, lock),
+    ]
+    await a.owe({ l2Address: OTHER_L2, tag: "carol" }, now)
+    await Promise.all([
+      a.owe({ l2Address: L2, tag: "alice" }, now),
+      b.defer({ l2Address: OTHER_L2, tag: "carol" }, now),
+    ])
+    expect(await a.list()).toMatchObject([
+      { l2Address: OTHER_L2, tag: "carol", attempts: 1 },
+      { l2Address: L2.toLowerCase(), tag: "alice", attempts: 0 },
+    ])
+  })
+
+  it("a notice owed for another tag while one is on the wire outlives that delivery", async () => {
+    await store.owe({ l2Address: L2, tag: "alice" }, now)
+    vi.stubGlobal("fetch", async () => {
+      await store.owe({ l2Address: L2, tag: "bob" }, now + 1)
+      return new Response(null, { status: 200 })
+    })
+    expect(await pass()).toBe(0)
+    expect(await store.list()).toMatchObject([{ tag: "bob", attempts: 0 }])
   })
 })
