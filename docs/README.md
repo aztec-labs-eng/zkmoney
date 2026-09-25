@@ -24,6 +24,12 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | `ops`     | [`account/web-passkey-rps.md`](account/web-passkey-rps.md)               | Browser and desktop RP selection, deployment order, disposable state and validation.                                                                  |
 | `current` | [`account/secret-key.md`](account/secret-key.md) | Passkey WebAuthn-PRF derivation of the MSK, provider compatibility, persistence, recovery, and failure modes. |
 
+## Launch campaign
+
+| Lifecycle | Document | Scope |
+| --- | --- | --- |
+| `current` | [`campaign/same-origin.md`](campaign/same-origin.md) | The campaign served under `/launch` on the wallet's origin: why one origin, where each path is served from, the origin boundary given up for the hand-off, and the CSP, header and dependency rules that replace it. |
+
 ## Deposits and withdrawals
 
 | Lifecycle | Document | Scope |

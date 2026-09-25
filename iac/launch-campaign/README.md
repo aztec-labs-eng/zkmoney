@@ -1,6 +1,6 @@
 # iac/launch-campaign
 
-Per-environment AWS resources for the launch campaign (see `packages/launch-campaign-web`): the campaign API (Lambda + API Gateway HTTP API + KMS key + Secrets Manager secret), the S3 bucket + writer IAM user for invite-link OG card images, the SQS queue (+ DLQ + IAM user) that fans out web push notification broadcasts, and the S3 + CloudFront hosts for the static front end and staging-backed PR previews (`frontend.tf`, `invite.tf`; see "The AWS front end" below). Vercel remains only for the dev hostname until its separate AWS slot is added.
+Per-environment AWS resources for the launch campaign (see `packages/launch-campaign-web`): the campaign API (Lambda + API Gateway HTTP API + KMS key + Secrets Manager secret), the S3 bucket + writer IAM user for invite-link OG card images, the SQS queue (+ DLQ + IAM user) that fans out web push notification broadcasts, the invite host, and the campaign's old site hosts, which now redirect to the wallet's origin (`frontend.tf`, `invite.tf`; see "The AWS front end" below). The bundle itself is served by the wallet's CDN under `/launch` ([docs/campaign/same-origin.md](../../docs/campaign/same-origin.md)).
 
 One root, three environments (`dev`, `staging`, `prod`), each in its **own AWS account** with its own state. The account interlock in `main.tf` refuses a mismatched `-var environment` before anything is planned. Staging and prod run every regional resource in `us-east-1` (`aws_region`, validated to a US region): their database holds user emails and IPs, which must reside in the US. Dev stays in `eu-west-2`; its data lives in Neon. Terraform state buckets stay in `eu-west-2`.
 
@@ -31,24 +31,24 @@ Then run via the per-env wrapper (`iac/scripts/tf.sh`): it keeps each environmen
 
 (Raw `terraform` still works with the `-backend-config` flags in `main.tf`'s header, at the cost of re-running `init` on every environment switch.)
 
-The API's custom domain (the origin the Vercel rewrite targets) is driven by `api_domain`. Dev and staging need no flags: the domain defaults to `api.launch.<env>.zk.money`, and its certificate, validation records and alias record are created in the zone the account root owns (`iac/accounts/<env>`, looked up by name — apply that root first; `-var api_domain=""` opts out, leaving just the execute-api endpoint). Prod's zone is the `zk.money` apex (`iac/accounts/prod`) and is wired the same way, its default dropping the environment segment: `api.launch.zk.money`. With a custom domain, execute-api is disabled and `api_endpoint` is null. Without one, execute-api remains CloudFront's stamped origin. Run smoke tests through the site URL; all API origins require the edge stamp. Redeploying API code is `pnpm deploy:backend <env>`, not an apply: the function ignores `filename` and `source_code_hash`, so a rebuilt zip reaches it only through `update-function-code`.
+The API's custom domain (the origin the wallet CDN's `/launch/api/*` behavior targets) is driven by `api_domain`. Dev and staging need no flags: the domain defaults to `api.launch.<env>.zk.money`, and its certificate, validation records and alias record are created in the zone the account root owns (`iac/accounts/<env>`, looked up by name — apply that root first; `-var api_domain=""` opts out, leaving just the execute-api endpoint). Prod's zone is the `zk.money` apex (`iac/accounts/prod`) and is wired the same way, its default dropping the environment segment: `api.launch.zk.money`. With a custom domain, execute-api is disabled and `api_endpoint` is null. Without one, execute-api remains CloudFront's stamped origin. Run smoke tests through the site URL; all API origins require the edge stamp. Redeploying API code is `pnpm deploy:backend <env>`, not an apply: the function ignores `filename` and `source_code_hash`, so a rebuilt zip reaches it only through `update-function-code`.
 
 Switching environments is just running the wrapper with the other environment name; no re-init needed once each has been initialized.
 
 ## What it creates
 
 - A shared CloudFront WAF ACL for the site, preview and invite hosts: count mode by default, scoped rate limiting and 30-day redacted logs. Sampling is disabled; the OG CDN is excluded.
-- `launch-campaign-authorizer-<env>` Lambda (`authorizer.tf`): a 128 MB / 5 s origin-stamp checker from the API ZIP, outside the VPC. API Gateway requires a valid stamp before invoking the API; the app checks again before DB-backed rate limiting. Two stamps: `CAMPAIGN_ORIGIN_SECRET` (the canonical edges, any host) and, on prod, `CAMPAIGN_PREVIEW_ORIGIN_SECRET`, accepted only when `x-forwarded-host` is `launch-pr-<n>.preview.zk.money` — the prod-backed PR previews the staging account hosts (`iac/zkmoney-app`). The gateway keys its 300 s result cache on both headers, so every stamping edge must send `x-forwarded-host` (the CloudFront functions write it; Vercel adds it on proxied rewrites).
+- `launch-campaign-authorizer-<env>` Lambda (`authorizer.tf`): a 128 MB / 5 s origin-stamp checker from the API ZIP, outside the VPC. API Gateway requires a valid stamp before invoking the API; the app checks again before DB-backed rate limiting. Two stamps: `CAMPAIGN_ORIGIN_SECRET` (the canonical edges, any host) and, on prod, `CAMPAIGN_PREVIEW_ORIGIN_SECRET`, accepted only when `x-forwarded-host` is `wallet-pr-<n>.preview.zk.money` — the prod-backed PR previews the staging account hosts (`iac/zkmoney-app`). The gateway keys its 300 s result cache on both headers, so every stamping edge must send `x-forwarded-host` (the CloudFront functions write it).
 - `launch-campaign-api-<env>` Lambda (`api.tf`): the whole campaign backend (`src/api/lambda.ts`, Node 22) behind an API Gateway HTTP API with payload v2 and a `$default` route/stage, access-logged to CloudWatch. Its role is least-privilege: its own log group, `kms:Encrypt`/`kms:Decrypt` on the campaign key, `GetSecretValue` on the campaign secret, OG-bucket read/write, and async self-invocation (off-request OG card generation). Plus the `alias/launch-campaign-api-<env>` KMS CMK (rotation enabled; encrypts the X OAuth tokens at rest) and the `launch-campaign-api-<env>` Secrets Manager secret.
 - `zkmoney-launch-campaign-og-<env>-<region>` bucket, BucketOwnerEnforced, ACLs blocked. Objects under `og/*` are public-read via bucket policy: link previews (Slack, iMessage, X) fetch `og:image` unauthenticated.
 - A CloudFront distribution in front of the bucket (`cdn.tf`; `cdn.launch.<env>.zk.money`, prod `cdn.launch.zk.money`) reading via Origin Access Control, with the same variable scheme as the API domain: every environment defaults on, its us-east-1 certificate and alias records created in the account root's zone, `-var cdn_domain=""` opts out. Set `OG_IMAGE_PUBLIC_BASE_URL` to the `cdn_url` output so served card URLs go through it; direct S3 read keeps working either way.
-- The campaign's DNS (`dns.tf`): API, CDN, canonical site, invite, and staging preview-wildcard certificates with their validation records and aliases. The legacy `web_domain` / `web_vercel_target` record remains for dev until its cutover.
+- The campaign's DNS (`dns.tf`): API, CDN, the old site, invite, and staging preview-wildcard certificates with their validation records and aliases. The legacy `web_domain` / `web_vercel_target` record remains on dev; nothing serves it.
 - `launch-campaign-og-writer-<env>` IAM user with `GetObject`/`PutObject` on `og/*` and `ListBucket` (so a missing-key `HeadObject` answers 404, which the app's exists-check requires). The deployed API writes with its Lambda role instead; the user is for writers outside AWS.
 - `zkmoney-launch-campaign-push-<env>` SQS queue (long polling, 60s visibility timeout) with a DLQ redrive after 5 receives, plus the `launch-campaign-push-<env>` IAM user (send + receive + delete) for out-of-AWS senders that need static credentials; the broadcast CLI and dev drain otherwise use the ambient credential chain.
-- `launch-campaign-ci-deploy-<env>` IAM role (dev/staging only; `oidc.tf`): GitHub Actions assumes it via OIDC for code-only deploys of the API, worker and authorizer plus front-end publishing; staging additionally has write/delete access under `frontend/previews/*`. It is now the PR-preview path's role only — `deploy-launch-campaign-preview.yml` and `cleanup-preview-app.yml`, which publish unreviewed pull-request bundles, so the `previews/*`-scoped delete is load-bearing; they read it from the `launch-campaign-staging` environment's `AWS_PREVIEW_ROLE_ARN`. The canonical deploys read that environment's `AWS_DEPLOY_ROLE_ARN`, which points at the tier admin role. The dev role exists but no CI job uses it since the auto dev-tier label path was retired. Point the `AWS_LAUNCH_CAMPAIGN_DEPLOY_ROLE_STAGING` repo secret and the `launch-campaign-staging` environment's `AWS_DEPLOY_ROLE_ARN` variable at staging's `ci_deploy_role_arn` output. Code deploys and applies no longer race: those functions `ignore_changes` on their zip attrs, so an apply against an existing environment leaves CI's code in place.
+- `launch-campaign-ci-deploy-<env>` IAM role (dev/staging only; `oidc.tf`): a code-only OIDC role (API, worker and authorizer updates, this root's front-end bucket, invalidations, SSM facts). No workflow assumes it any more: the canonical deploys read the `launch-campaign-<env>` environment's `AWS_DEPLOY_ROLE_ARN`, which points at the tier admin role, and the campaign's front end and PR previews publish into the wallet's buckets under the wallet tier's roles. It goes with the front-end decommission. Code deploys and applies do not race: those functions `ignore_changes` on their zip attrs, so an apply against an existing environment leaves CI's code in place.
 - `launch-campaign-ci-plan-staging` IAM role (staging only; `plan-role.tf`): the read-only identity `ci-infra.yml`'s `plan-staging-campaign` job assumes on a pull request to `terraform plan` this root, trusted on subject `repo:<repo>:pull_request`. Enumerated reads plus the root's own state key; `secretsmanager:GetSecretValue` is deliberately absent, since an unmerged pull request can assume it. Point the `AWS_LAUNCH_CAMPAIGN_PLAN_ROLE_STAGING` repo secret at the `ci_plan_role_arn` output. No apply job exists — applies stay operator-run.
-- `zkmoney-launch-campaign-frontend-<env>-<region>` bucket + `launch-campaign-frontend-<env>` CloudFront distribution (`frontend.tf`): the canonical host for the Vite bundle, private bucket behind Origin Access Control, `/api/*` and `/invite/*` proxied to the API on the same origin. Staging also creates one shared wildcard preview distribution for `pr-<number>.launch.staging.zk.money`; its viewer-request function maps each host to `previews/pr-<number>/` in the same bucket while keeping API traffic on staging. Both distributions share the basic-auth/origin-stamp KeyValueStore. Hostnames: prod `launch.zk.money`, staging `launch.staging.zk.money`, dev `launch-aws.dev.zk.money` until its cutover.
-- `launch-campaign-frontend-<env>` invite distribution (`invite.tf`; `invite_domain`, staging `invite.staging.zk.money`, prod `invite.zk.money`, dev `invite-aws.dev.zk.money`): the bare-domain invite flavor, API as its only origin, the same function in `invite` mode applying the site's KeyValueStore basic-auth curtain and turning `<host>/<code>` into the stamped `/invite/<code>` and `<host>/@<tag>` into `/invite/@<tag>`, while redirecting other paths to the gated site. Only the configured invite Host is accepted (case-insensitively); raw CloudFront and explicit-port Host values return 403. Shares the site certificate as a SAN.
+- `zkmoney-launch-campaign-frontend-<env>-<region>` bucket + `launch-campaign-frontend-<env>` CloudFront distribution (`frontend.tf`): the campaign's old site host, now a redirect. Its viewer-request function answers every request with a 301 to the same path and query under `/launch` on the wallet host (`wallet_host`, defaulting per environment), so invite `?ref=` links and share links in the wild keep working. Staging's shared wildcard preview distribution for `pr-<number>.launch.staging.zk.money` redirects each host to `https://wallet-pr-<number>.staging.zk.money/launch` the same way. The bucket and the origin stay until the decommission; nothing is published to them. Hostnames: prod `launch.zk.money`, staging `launch.staging.zk.money`, dev `launch-aws.dev.zk.money`.
+- `launch-campaign-frontend-<env>` invite distribution (`invite.tf`; `invite_domain`, staging `invite.staging.zk.money`, prod `invite.zk.money`, dev `invite-aws.dev.zk.money`): the bare-domain invite flavor, API as its only origin, the function in `invite` mode applying this root's KeyValueStore basic-auth curtain and turning `<host>/<code>` into the stamped `/invite/<code>` and `<host>/@<tag>` into `/invite/@<tag>`, while redirecting other paths to the campaign on the wallet host. Only the configured invite Host is accepted (case-insensitively); raw CloudFront and explicit-port Host values return 403. Shares the site certificate as a SAN.
 - `launch-campaign-push-worker-<env>` Lambda + SQS event source mapping: the serverless queue consumer (batch size 10, `ReportBatchItemFailures`, max concurrency 5). Its secret contains `DATABASE_URL` and VAPID values; Terraform sets the database connection mode and proxy details.
 - `launch-campaign-<env>` RDS Proxy for staging/prod when `rds_proxy_enabled=true`: Lambda clients use IAM tokens and verified TLS; the proxy uses the dedicated `launch-campaign-db-proxy-<env>` credential secret for Postgres.
 
@@ -115,43 +115,30 @@ The same tunnel serves any later ad-hoc psql (step 0, then connect to `127.0.0.1
 
 ## The AWS front end
 
-`frontend.tf` and `invite.tf` host the campaign's static bundle. Staging serves the canonical `launch.staging.zk.money`, `invite.staging.zk.money` and the scoped preview wildcard `*.launch.staging.zk.money` from AWS; dev serves the parallel `launch-aws.dev.zk.money` beside Vercel's `launch.dev.zk.money` until its own cutover. The wallet tier's preview distribution holds `*.staging.zk.money` in the same account, so the exact invite alias and record win over it.
-
-Prod defaults to `launch.zk.money`: applying this root creates its certificate, CloudFront alias and Route 53 A/AAAA aliases. An existing CNAME at that name must be removed before creating the aliases. Basic auth is required by default; populate the KeyValueStore keys below before expecting the site to serve. Set `site_domain=""` to provision without the custom hostname.
+The bundle is served by the wallet's CDN under `/launch` (`iac/modules/app-tier/modules/web-wallet`, applied through `iac/zkmoney-app`): the `launch/` subtree of the wallet's bucket, `/launch/api/*` and `/launch/invite/*` proxied to this root's API with the prefix stripped and the origin stamp added from the wallet distribution's KVS. This root keeps three edges: the invite host, and the campaign's old site and preview hosts as redirects.
 
 ```text
-Route 53 -> CloudFront, site distribution (viewer-request function on every behavior)
-  /api/*      -> the campaign API (api_domain, else the execute-api endpoint)
-  /invite/*   -> the campaign API
-  everything  -> private S3 bucket through Origin Access Control
 Route 53 -> CloudFront, invite distribution (bare-domain invite links)
   /<code>     -> the campaign API, as /invite/<code>
   /@<tag>     -> the campaign API, as /invite/@<tag>
-  everything  -> 302 to the site
+  everything  -> 302 to <wallet host>/launch<path>
+Route 53 -> CloudFront, site distribution (launch.<zone>)
+  everything  -> 301 to https://<wallet host>/launch<path>?<query>, cached five minutes
 Route 53 -> CloudFront, shared staging preview distribution
-  pr-<n>.launch.staging.zk.money -> previews/pr-<n>/ in the private site bucket
-  /api/* and /invite/*           -> the deployed staging API
+  pr-<n>.launch.staging.zk.money -> 301 to https://wallet-pr-<n>.staging.zk.money/launch<path>?<query>
 ```
 
-The API behaviors use `Managed-CachingDisabled` and `Managed-AllViewerExceptHostHeader`: every method, every viewer header except `Host` (API Gateway needs its own), all cookies and query strings, plus CloudFront's viewer-location headers, which the API reads for invite geo attribution. CloudFront removes a viewer's `x-real-ip` and only appends to `x-forwarded-for`, so the function deletes the viewer's `x-forwarded-for` and writes the address it saw into `x-campaign-viewer-ip`; the API believes that header only behind the stamp. It also writes the site host into `x-forwarded-host`, which the API matches against `BETTER_AUTH_URL` and the exact entries of `TRUSTED_ORIGINS` to keep an invite visitor on the host they arrived through, and drops `x-vercel-ip-*`, the API's geo fallback, so a viewer cannot supply them. The browser stays on one origin: no CORS is involved. `packages/launch-campaign-web/tests/cloudfront-function.test.ts` drives both function modes against the shared `lib/basicAuth.ts` and `lib/originTrust.ts` rules, so the edges cannot drift silently.
+`wallet_host` names the redirect target (defaults: prod `wallet.zk.money`, staging `wallet.staging.zk.money`, dev none, which answers 404); the `frontend/site-url` SSM fact carries the resulting `https://<wallet host>/launch`. The invite behavior uses `Managed-CachingDisabled` and `Managed-AllViewerExceptHostHeader`: every method, every viewer header except `Host` (API Gateway needs its own), all cookies and query strings, plus CloudFront's viewer-location headers, which the API reads for invite geo attribution. CloudFront removes a viewer's `x-real-ip` and only appends to `x-forwarded-for`, so the function deletes the viewer's `x-forwarded-for` and writes the address it saw into `x-campaign-viewer-ip`; the API believes that header only behind the stamp. It also writes the wallet host into `x-forwarded-host`, which the API matches against `BETTER_AUTH_URL` and the exact entries of `TRUSTED_ORIGINS`. `packages/launch-campaign-web/tests/cloudfront-function.test.ts` drives both function modes against the shared `lib/basicAuth.ts` and `lib/originTrust.ts` rules, so the edges cannot drift silently.
 
-Static behaviors: `/assets/*` uses `Managed-CachingOptimized` (immutable hashed files); everything else uses a policy that honors the object's own `Cache-Control` and otherwise caches for at most a minute, so an upload that forgot its headers cannot pin a stale `index.html` for a day.
+Every environment defaults all four hostnames, so an ordinary prod apply enables the site redirect, API, CDN and invite hosts and their certificates and records: `launch.zk.money`, `api.launch.zk.money`, `cdn.launch.zk.money`, `invite.zk.money`. Pass `-var <name>=""` to opt any of them out (`invite_domain` needs `site_domain`). Invite links default to `invite.staging.zk.money` on staging and `invite-aws.dev.zk.money` on dev; generated links follow the API's `INVITE_LINK_BASE_URL` (unset on dev and staging, so they use the path flavor and the invite host is reachable by hand only). The `.<env>.zk.money` `INVITE_COOKIE_DOMAIN` spans the invite host and the wallet host.
 
-Every environment defaults all four hostnames, so an ordinary prod apply enables the site, API, CDN and invite hosts and their certificates and records: `launch.zk.money`, `api.launch.zk.money`, `cdn.launch.zk.money`, `invite.zk.money`. Pass `-var <name>=""` to opt any of them out (`invite_domain` needs `site_domain`). Invite links default to `invite.staging.zk.money` on staging and `invite-aws.dev.zk.money` on dev, which still runs beside Vercel; generated links follow the API's `INVITE_LINK_BASE_URL` (unset on dev and staging, so they use the path flavor and the invite host is reachable by hand only). Cutting a remaining hostname over is the section below; the `.<env>.zk.money` `INVITE_COOKIE_DOMAIN` spans both hosts.
-
-### Differences from the Vercel host
-
-- No `/?user=&pass=` root bypass: the credentials would ride in URLs and logs. The root OG card cannot be previewed while the gate is on.
-- On Vercel the invite hostname also serves the app for non-link paths; here they redirect to the site.
-- Sign-in is bound to `BETTER_AUTH_URL`: better-auth's SIWE plugin accepts only messages whose domain is that host. The client therefore signs the host of `VITE_SITE_ORIGIN`, so a bundle built with the canonical origin signs in from either host; `index.html`'s OG tags then name the canonical host too.
-- The staging passkey rpId, `staging.zk.money`, is a registrable suffix of the AWS hostname, so passkeys created on either host verify on both.
-- Sessions are host-only cookies and push subscriptions are per origin: signed in on one host is not signed in on the other.
+Sign-in is bound to `BETTER_AUTH_URL`: better-auth's SIWE plugin accepts only messages whose domain is that host, so the secret's value is the wallet origin and the client signs the host of `VITE_SITE_ORIGIN`. Sessions and the invite cookie carry `Path=/launch`; push subscriptions are per origin.
 
 ### Edge secrets (KeyValueStore)
 
-Both keys must exist before the hosts serve anything useful: the site and valid invite-host links answer `503` until `basic-auth` exists (while `basic_auth_required` holds), and `/api/*`, `/invite/*` and valid invite-host links answer `503` until `origin-secret` exists. Neither enters Terraform state.
+This root's KVS serves the invite host; the redirect hosts read nothing. Both keys must exist before it serves anything useful: valid invite-host links answer `503` until `basic-auth` exists (while `basic_auth_required` holds) and until `origin-secret` exists. Neither enters Terraform state. The campaign's own edge is the wallet distribution: its KVS holds `basic-auth` for the wallet and the campaign alike, and `campaign-origin-secret`, the same value as `origin-secret` here, which stamps `/launch/api/*` and `/launch/invite/*` (`docs/deploy-runbook.md` §3.3; the prod-backed preview host takes the preview stamp under `origin-secret`).
 
-`basic-auth` holds the full expected `Authorization` value. A header login is remembered: the `launch-campaign-frontend-<env>-viewer-response` function (default behavior of the site, preview and invite distributions) sets a one-year `__Host-basic-auth` cookie holding a SHA-256 of that value, and the viewer-request function accepts it in place of the header. Rewriting the key revokes those cookies; with the key deleted and `basic_auth_required = false` the cookie is never read. All invite landing-page flavors follow the curtain until launch; only their static OG images stay public so preview crawlers can fetch them directly.
+`basic-auth` holds the full expected `Authorization` value. A header login is remembered: the `launch-campaign-frontend-<env>-viewer-response` function (default behavior of the invite distribution) sets a one-year `__Host-basic-auth` cookie holding a SHA-256 of that value, and the viewer-request function accepts it in place of the header. Rewriting the key revokes those cookies; with the key deleted and `basic_auth_required = false` the cookie is never read. All invite landing-page flavors follow the curtain until launch; only their static OG images stay public so preview crawlers can fetch them directly.
 
 ```shell
 ENV=staging
@@ -168,7 +155,7 @@ unset AUTH_USER AUTH_PASS AUTH_VALUE
 
 Set `basic_auth_required = false` only when intentional public access begins; deleting the key while it holds fails closed. Delete an obsolete key with `delete-key --key basic-auth` and a fresh ETag.
 
-`origin-secret` holds the same value as `CAMPAIGN_ORIGIN_SECRET` in the API secret. The function stamps every API-bound request and returns 503 if its key is missing. API Gateway rejects missing/incorrect stamps before invoking the API; the application also rejects before DB-backed rate limiting. Only matching stamps authenticate forwarded viewer addresses.
+`origin-secret` holds the same value as `CAMPAIGN_ORIGIN_SECRET` in the API secret. The function stamps every API-bound request and returns 503 if its key is missing. API Gateway rejects missing/incorrect stamps before invoking the API; the application also rejects before DB-backed rate limiting. Only matching stamps authenticate forwarded viewer addresses. A rotation writes the new value here and as `campaign-origin-secret` in the wallet distributions' KVS (`iac/zkmoney-app`'s `web_wallet_auth_kvs_arn` output), on both tiers.
 
 ```shell
 ETAG="$(AWS_PROFILE="zkmoney-$ENV" aws cloudfront-keyvaluestore describe-key-value-store \
@@ -189,7 +176,7 @@ AWS_PROFILE="zkmoney-$ENV" aws apigatewayv2 reset-authorizers-cache \
 
 ### Publish a bundle
 
-Canonical site and service inputs are variables of the GitHub environment `launch-campaign-<env>`: the public `VITE_*` values the bundle reads (`VITE_SITE_ORIGIN` must stay on the API's `BETTER_AUTH_URL` origin, because the sign-in message names its host) and `AWS_DEPLOY_ROLE_ARN`. `VITE_WALLET_URL` is required: staging uses `https://wallet.staging.zk.money`; production uses `https://wallet.zk.money`. The workflow selects `VITE_PASSKEY_ENVIRONMENT` from its deployment target: staging uses RP `staging.zk.money`; production uses RP `auth.zk.money`. It ignores environment RP overrides and validates the built target before publication. See the [web passkey RP runbook](../../docs/account/web-passkey-rps.md) for deployment order. The `publish` job of `deploy-launch-campaign.yml` runs inside that environment, exports the `VITE_*` variables, builds, asserts they are baked in, and runs `scripts/publish-frontend.ts`: hashed assets first, the unhashed root next and `index.html` last, with the right content types and cache headers, then an invalidation. Bucket and distribution come from the SSM facts this root publishes (`/launch-campaign/<env>/facts/frontend/*`), so nothing is pasted in, and an `index.html` built for another origin is refused. An operator runs the same two commands, including for prod, which has no CI role yet:
+Build inputs are variables of the GitHub environment `launch-campaign-<env>`: the public `VITE_*` values the bundle reads. `VITE_SITE_ORIGIN` is the wallet's origin (`https://wallet.staging.zk.money`, `https://wallet.zk.money`) and must stay on the API's `BETTER_AUTH_URL` origin, because the sign-in message names its host; the campaign's own URL is that origin plus `/launch`. `VITE_WALLET_URL` is not set: hand-off links are root-relative on the shared origin. The workflow selects `VITE_PASSKEY_ENVIRONMENT` from its deployment target: staging uses RP `staging.zk.money`; production uses RP `auth.zk.money`. It ignores environment RP overrides and validates the built target before publication. See the [web passkey RP runbook](../../docs/account/web-passkey-rps.md) for deployment order. `campaign-frontend.yml` (called by `deploy-launch-campaign.yml` and `deploy-new-campaign.yml`) builds in that environment, asserts the origin is baked in, then publishes in the wallet tier's environment (`staging` / `production`, its `AWS_DEPLOY_ROLE_*`) with `scripts/publish-frontend.ts`: hashed assets first, the unhashed root next and `index.html` last, with the right content types and cache headers, into the `launch/` subtree of the wallet's bucket, then an invalidation of the wallet distribution's `/launch` paths. Bucket and distribution come from the wallet tier's SSM facts (`/obsidion/<env>/facts/web-wallet/*`), so nothing is pasted in, and an `index.html` built for another origin is refused. An operator runs the same two commands under the wallet tier's profile:
 
 ```shell
 cd packages/launch-campaign-web
@@ -197,64 +184,32 @@ pnpm build:frontend staging              # exports launch-campaign-staging's VIT
 pnpm publish:frontend staging            # AWS_PROFILE defaults to zkmoney-staging; --dry-run prints the plan
 ```
 
-PR previews use the same publisher with `--preview pr-<number>`. The untrusted CI workflow builds `dist/` from the PR head with public `LAUNCH_CAMPAIGN_PREVIEW_*` variables in the GitHub `Preview` environment; the trusted deploy workflow checks that those values match staging's `VITE_*` configuration, then publishes the artifact to the deterministic prefix without invalidating CloudFront. Preview entrypoints are `no-store`, the daily `cleanup-previews.yml` job deletes preview prefixes with no uploads in the last three days, and the 14-day `previews/` lifecycle is a safety net.
+PR previews use the same publisher with `--preview wallet-pr-<number>`, into `previews/wallet-pr-<number>/launch/` of the wallet's bucket (`--prod-backed`: the prod-preview bucket, under its publish role). The untrusted CI workflow builds `dist/` from the PR head with public `LAUNCH_CAMPAIGN_PREVIEW_*` variables in the GitHub `Preview` environment; the trusted deploy workflow checks that those values match staging's `VITE_*` configuration, then publishes the artifact to the deterministic prefix and invalidates the preview distribution's `/launch` paths. Preview entrypoints are `no-store`, the daily `cleanup-previews.yml` job deletes wallet preview prefixes with no uploads in the last three days, and the wallet bucket's 14-day `previews/` lifecycle is a safety net.
 
-Adding an environment: create the GitHub environment `launch-campaign-<env>` with its deployment-branch policy, set its `VITE_*` variables and `AWS_DEPLOY_ROLE_ARN` (`gh variable set ... --env launch-campaign-<env>`), and apply this root so the role trusts the environment subject.
+Adding an environment: create the GitHub environment `launch-campaign-<env>` with its deployment-branch policy and set its `VITE_*` variables (`gh variable set ... --env launch-campaign-<env>`); the publish half needs the wallet tier's environment of the same target.
 
 Canonical files are never deleted: older hashed assets keep serving viewers on a cached `index.html`, and with versioning on, restoring a previous `index.html` is a safe rollback. Only disposable preview prefixes expire or are removed.
 
 ### Backend configuration and smoke checks
 
-Add the `site_url` output to the API secret's `TRUSTED_ORIGINS`, plus `https://*.launch.staging.zk.money` on staging, then recycle the API Lambda (`pnpm secrets:push <env>`). Better Auth rejects state-changing requests from an origin it does not list. Keep `BETTER_AUTH_URL` and `VITE_SITE_ORIGIN` on the canonical site origin; previews deliberately sign that canonical domain while CloudFront transports their same-origin API requests to staging.
+Set the API secret's `BETTER_AUTH_URL` to the wallet origin, add `https://wallet-pr-*.staging.zk.money` to its `TRUSTED_ORIGINS` on staging (`https://wallet-pr-*.preview.zk.money` on prod), then recycle the API Lambda (`pnpm secrets:push <env>`). Better Auth rejects state-changing requests from an origin it does not list. Keep `BETTER_AUTH_URL` and `VITE_SITE_ORIGIN` on the canonical wallet origin; previews deliberately sign that canonical domain while CloudFront transports their same-origin API requests to staging.
 
 ```shell
-SITE_URL="$(./iac/scripts/tf.sh staging launch-campaign output -raw site_url)"
+SITE_URL="$(./iac/scripts/tf.sh staging launch-campaign output -raw site_url)"   # https://wallet.staging.zk.money/launch
 INVITE_URL="$(./iac/scripts/tf.sh staging launch-campaign output -raw invite_url)"
-curl -I "$SITE_URL/"
-curl -I "$SITE_URL/assets/<built-wasm-name>.wasm"
+curl -I -u user:pass "$SITE_URL"
+curl -I -u user:pass "$SITE_URL/assets/<built-wasm-name>.wasm"
 curl -sS -o /dev/null -w '%{http_code}\n' -u user:pass "$SITE_URL/api/auth/get-session"   # 200, not 503
 curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "$INVITE_URL/"                  # 302 to the site
+curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "https://launch.staging.zk.money/?ref=x"   # 301 to $SITE_URL/?ref=x
 DEPLOYED_URL="$SITE_URL" DEPLOYED_BASIC_AUTH=user:pass pnpm --filter @obsidion/launch-campaign-web test
 ```
 
 Verify `Content-Type: application/wasm`, compressed asset responses, sign-in from this host, Better Auth cookies, an invite visit through `$INVITE_URL/<code>` landing back on `$SITE_URL` with its country/city recorded, per-viewer `RateLimit-Remaining` (two browsers must not share a budget), passkey creation, eligibility proving, and Web Push before considering a DNS cutover.
 
-### Cutting a hostname over from Vercel
+### Retired hosting
 
-The hostname's own certificate cannot issue while its Vercel CNAME exists: the CAA lookup follows the CNAME to Vercel's CA policy (`globalsign.com`, `sectigo.com`), which excludes Amazon. Where the account holds the wallet tier's `*.<zone>` certificate (staging does), the switch is three applies with no gap; without one (dev), skip step 1 and accept the minutes ACM needs after step 2.
-
-```shell
-CERT="$(AWS_PROFILE=zkmoney-staging aws acm list-certificates --region us-east-1 --query "CertificateSummaryList[?DomainName=='*.staging.zk.money'].CertificateArn" --output text)"
-# 1. CloudFront accepts the Host before DNS moves; Vercel still serves.
-./iac/scripts/tf.sh staging launch-campaign apply -var site_certificate_arn="$CERT" -var 'site_aliases=["launch.staging.zk.money"]'
-# 2. The Vercel CNAME goes; cached answers (TTL 300) keep landing on Vercel for a few minutes.
-./iac/scripts/tf.sh staging launch-campaign apply -var site_certificate_arn="$CERT" -var 'site_aliases=["launch.staging.zk.money"]' -var web_domain=""
-# 3. launch.staging becomes the site. The A/AAAA records follow site_domain, so launch-aws stops
-#    resolving here; site_aliases adds CloudFront aliases and certificate names only, never DNS.
-./iac/scripts/tf.sh staging launch-campaign apply -var site_certificate_arn="$CERT" -var site_domain=launch.staging.zk.money -var web_domain=""
-```
-
-Then bake the new values as that environment's defaults (`default_site_domains`, `web_domain`), so the `-var`s disappear, and take the parallel name out of the API secret's `TRUSTED_ORIGINS`. `BETTER_AUTH_URL`, `VITE_SITE_ORIGIN`, cookies, passkeys and push subscriptions all keep working: the origin string never changed. Rollback is the reverse: put `web_domain` back and `site_domain` on the parallel name. Once the CNAME is gone, an apply without `site_certificate_arn` issues the root's own certificate again (the CAA climb now stops at the zone) and moves the distributions onto it.
-
-### Retiring Vercel
-
-AWS PR previews have replaced the Vercel preview job; `ci-vercel-pages.yml` now builds only the desktop download project. Full Vercel retirement waits for the separate dev-slot cutover:
-
-1. Add an explicit AWS `dev` slot matching the old dev behavior and move `launch.dev.zk.money` to its site distribution.
-2. In `packages/launch-campaign-web`, delete `vercel.ts`, `middleware.ts`, `scripts/deploy-frontend.ts`, the `@vercel/config` dependency and `tests/origin-stamp.test.ts`. Drop the `x-vercel-ip-*` fallbacks in `src/api/app.ts`.
-3. In this root, remove `web_domain` / `web_vercel_target` and the `web` record; update the remaining CAA comments.
-4. Delete `VERCEL_LAUNCH_CAMPAIGN_PROJECT_ID` and any launch-only Vercel environment configuration. Delete the shared Vercel token/org secrets only if the desktop workflow no longer uses them; then remove the Vercel project.
-5. Update the remaining Vercel references in `packages/launch-campaign-web/README.md`, this README, `iac/README.md`, and the staging runbook.
-
-## Wiring into Vercel
-
-Until the dev cutover, Vercel only needs what the dev front-end build and edge middleware read:
-
-| Env var                 | Value                                                                              |
-| ----------------------- | ---------------------------------------------------------------------------------- |
-| `CAMPAIGN_API_ORIGIN`   | `https://<api_domain>` (alias record managed in `api.tf`)                          |
-| `INVITE_LINK_BASE_URL`  | the invite domain (middleware); also goes in the API secret                        |
-| `BASIC_AUTH_USER/_PASS` | the Vercel basic-auth curtain (middleware only; the API ignores these keys)       |
+Vercel served nothing of the campaign any more: `ci-vercel-pages.yml` builds only the desktop download project, and the `launch.dev.zk.money` dev slot went with the move to the wallet's origin (a campaign served alone has no wallet to hand off to). Left for the decommission of this root's front end, once the redirects have done their work: the `web_domain` / `web_vercel_target` record and its CAA comments, `site_aliases` / `site_certificate_arn`, the site bucket, the site and preview distributions with their certificates, and the `launch-campaign-ci-deploy-<env>` role. The API, RDS, SQS, the OG CDN, the invite host and the WAF stay.
 
 ## Access keys for out-of-AWS writers
 

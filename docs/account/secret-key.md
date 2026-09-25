@@ -347,7 +347,7 @@ what, if anything, it opens; the device's own answer is still refused. That same
 sign-in, unlock and signature that sees it keeps USB, NFC and smart card as the credential's
 transports and, where this browser's record for it carries no list from creation, writes them
 beside the record as a best-effort hint. Never `ble`: Chrome reads it as the phone route and opens
-its own chooser again. When adopted bridge material from a campaign hand-off includes the creation
+its own chooser again. When adopted hand-off material from the campaign includes the creation
 transports and this browser's record holds no creation list yet, the browser records that list as
 the credential's own, as it is, and needs no inference; a list already recorded stays. A signature
 sends a hardware key's transports so the browser's sheet opens on the key instead of asking where
@@ -390,7 +390,15 @@ nameless account has no Registry record and therefore opens only on a browser th
 record, where a campaign is configured through the campaign's record, or through account-service's
 claim ledger once its signup has claimed a tag — both below.
 
-A campaign hand-off (`/claim/:handle?entry=passkey`) arrives before the deposit has registered the
+A campaign hand-off (`/claim/:handle?entry=passkey`) arrives from the campaign on the wallet's own
+origin (`docs/campaign/same-origin.md`). The campaign leaves the passkey's public key, every PRF
+candidate it evaluated and the creation transports in the origin's hand-off store
+(`@obsidion/passkey-web`, `handoff/`), validated by the shared schema before the write; the wallet
+takes it once, for its own relying party, within ten minutes of the campaign's stamp, and skips the
+ceremony. Material that fails any of that leaves the wallet to assert the passkey itself. Either way
+the candidates then meet the anchors below: the material only saves a prompt, it never decides.
+
+The hand-off arrives before the deposit has registered the
 name, so the Registry has no record for either candidate. Its second anchor is the campaign's own
 record of the signup: the campaign signed the user up under the bootstrap key it derived from the same
 passkey, so the wallet asks the campaign's existing admission endpoint about each candidate's key

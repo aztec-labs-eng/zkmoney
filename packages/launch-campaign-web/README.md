@@ -5,10 +5,13 @@ zk.money waitlist flow front end (ULT-560 and sub-issues ULT-562..566). React + 
 also ships the campaign backend under `/api` (a passkey-backed campaign account via Better Auth's
 `siwe` plugin, see "Backend" below — registration-fee.md removed the earlier Sign in with X gate).
 The campaign owns picking and reserving a name (`src/screens/Register.tsx`) and hands off to the
-wallet (`packages/web-wallet`) for the deposit + register step — see "Registration" below.
+wallet (`packages/web-wallet`) for the deposit + register step — see "Registration" below. It is
+served on the wallet's origin under `/launch` (the page, `/launch/assets/`, `/launch/api/*`), the
+one origin the hand-off needs: [docs/campaign/same-origin.md](../../docs/campaign/same-origin.md).
+`lib/sitePath.ts` carries the prefix for everything here.
 
 ```shell
-DEBUG=zkmoney pnpm dev   # vite: the whole stack on localhost:3000 (SPA with HMR + the /api backend in-process)
+DEBUG=zkmoney pnpm dev   # vite: the whole stack on localhost:3000/launch (SPA with HMR + the /api backend in-process)
 pnpm build               # Production front-end build to dist/
 pnpm typecheck           # tsc --noEmit
 pnpm test                # Vitest integration tests (a real signer over the siwe flow, in-memory SQLite)
@@ -24,22 +27,23 @@ pipeline: scheduling, the xAI round trip with timing, store writes) show in the 
 Local development is plain `vite`, nothing else: one process, one port (3000; a busy port falls
 back to the next free one, where everything still works), no second server and no CORS. `@hono/vite-dev-server`
 mounts the backend (entry `src/api/dev.ts`, which loads `.env` itself) inside the Vite dev server:
-only `/api/*` and `/invite/:code` reach it (an inverted `exclude` regex in `vite.config.ts`), so
-Vite keeps serving the SPA, HMR and modules while API behavior matches production exactly, JSON
-404s for unknown `/api` paths included. No `vercel dev`, SAM, Docker or LocalStack anywhere. The
-only prerequisite is a filled-in `.env` (below).
+only `/launch/api/*` and `/launch/invite/:code` reach it (an inverted `exclude` regex in
+`vite.config.ts`), and the entry strips `/launch` as the deployed edge does, so Vite keeps serving
+the SPA, HMR and modules while API behavior matches production exactly, JSON 404s for unknown
+`/api` paths included. No SAM, Docker or LocalStack anywhere. The only prerequisite is a filled-in
+`.env` (below). For the full local pair, run the wallet's `pnpm dev` too: it proxies `/launch` here,
+so `http://localhost:5173/launch` is the campaign on the wallet's origin.
 
 ## Backend
 
 The backend is one shared [Hono](https://hono.dev) app: every route lives in `src/api/app.ts`
-(domain logic in the sibling `src/api/*.ts` modules); new API routes go there. Deployed, Vercel
-hosts **only the static Vite front end** (no Vercel Functions) and AWS hosts the entire backend:
+(domain logic in the sibling `src/api/*.ts` modules); new API routes go there. Deployed, the
+wallet's CDN serves the static Vite front end under `/launch` and AWS hosts the entire backend:
 `src/api/lambda.ts` is a thin `hono/aws-lambda` adapter on a single Node 22 Lambda behind an API
 Gateway HTTP API (payload v2, `$default` route and stage), provisioned by
-`iac/launch-campaign/api.tf`. `vercel.ts` configures external rewrites from `/api/:path*` (and
-`/invite/:code`) on the site origin to the API's custom domain (`CAMPAIGN_API_ORIGIN`, a
-per-environment Vercel project env var read at `vercel build` time), so the browser stays on one
-origin and cookies, the OAuth callback and basic auth behave as before. AWS-specific wiring (KMS
+`iac/launch-campaign/api.tf`. The wallet CDN's `/launch/api/*` and `/launch/invite/*` behaviors
+proxy to the API's custom domain with the prefix stripped, so the browser stays on one origin and
+cookies, the OAuth callback and basic auth behave as one site. AWS-specific wiring (KMS
 crypto, Secrets Manager, async self-invocation) lives under `src/api/aws/` and is injected;
 `app.ts` never imports it. On cold start the Lambda loads its static secrets from one Secrets
 Manager JSON document into `process.env` (`src/api/aws/secrets.ts`); the server context (auth, the
@@ -129,12 +133,8 @@ prompt.
 
 **Env.** Copy `.env.example` to `.env` (the dev server entry and the CLIs load it) and fill it in.
 Deployed environments read the same variables from the Secrets Manager JSON document
-`iac/launch-campaign` provisions (see "Deploy" below), not from Vercel: the only backend-relevant
-Vercel project env var left is `CAMPAIGN_API_ORIGIN` (plus `BASIC_AUTH_*`,
-`INVITE_LINK_BASE_URL` and `CAMPAIGN_ORIGIN_SECRET` for the middleware, which snapshot per
-deployment as before). All secrets
-are server-only: nothing here is `VITE_`-prefixed, and `src/api/` is never imported from client
-code. `ACCOUNT_SERVICE_URL` needs no registration anywhere (unlike the removed X OAuth app) — it's
+`iac/launch-campaign` provisions (see "Deploy" below). All secrets are server-only: nothing here is
+`VITE_`-prefixed, and `src/api/` is never imported from client code. `ACCOUNT_SERVICE_URL` needs no registration anywhere (unlike the removed X OAuth app) — it's
 a plain server-to-server HTTP call to the claim server.
 
 **Tests.** `pnpm test` runs the full sign-in/session/sign-out flow against the real handler stack
@@ -145,8 +145,9 @@ Gateway payload v2 events, confirming `/api/auth/*` and `/api/invites/*` reach t
 the hono/aws-lambda translation (path, query string, cookies) and unknown `/api` routes get the
 API's JSON 404 instead of the SPA. Two opt-ins: point `TEST_DATABASE_URL` at a disposable Postgres
 to cover the Postgres migrations (it drops the Better Auth tables around the run), and point
-`DEPLOYED_URL` (plus `DEPLOYED_BASIC_AUTH=user:pass` if the gate is on) at a real deployment to
-run the routing expectations against it live, through the Vercel rewrite.
+`DEPLOYED_URL` (plus `DEPLOYED_BASIC_AUTH=user:pass` if the gate is on) at a real deployment
+(`https://wallet.staging.zk.money/launch`) to run the routing expectations against it live,
+through the wallet CDN's behaviors.
 
 ## Registration (name pick, reserve, hand off to the wallet)
 
@@ -218,16 +219,17 @@ own `/domain/sign` replays the campaign's claim while it is in window
 (`OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS`, account-service) — no token crosses the link; the
 shared credential is the link.
 
-**Bridge** (`src/registration/walletBridge.ts`): the completion screens also mount a hidden frame of
-the wallet's `/bridge.html` while this page still holds the identity it derived, and the hand-off
-click posts the passkey's public key, the derived master-key candidates and, when the creation
-reported them, the passkey's transports into it (`postMessage`, targeted at the wallet origin only)
-before opening the wallet, so the wallet enters without a second passkey prompt and records how the
-passkey is reached before its first signature. The master-key candidates never touch this origin's
-storage or the URL (the public key and transports live on the stored passkey hint, and the public
-key also rides the deep link); a reloaded screen holds no candidates and posts nothing. The wallet accepts the frame only from the campaign origin it was built with
-(`VITE_CAMPAIGN_URL`, web-wallet) and answers with an ack the campaign never waits for, so a wallet
-without the page, or one built for another campaign, degrades to the deep link above. So does every WebKit browser (Safari, all of iOS): WebKit gives a cross-origin frame storage keyed on the top-level origin, so the wallet tab never sees the write. Accepted for now.
+**Hand-off material** (`openWalletHandoff` in `src/registration/handoff.ts`): the hand-off tap also
+leaves the passkey's public key, the derived master-key candidates and, when the creation reported
+them, the passkey's transports in the hand-off store the wallet takes from
+(`@obsidion/passkey-web`, `handoff/`: this origin's `localStorage`, since the wallet shares it),
+validated by the shared schema first, then opens the wallet, so the wallet enters without a second
+passkey prompt and records how the passkey is reached before its first signature. The candidates
+live in memory until that write and never ride the URL (the public key and transports live on the
+stored passkey hint, and the public key also rides the deep link); a reloaded screen holds no
+candidates and writes nothing. The wallet takes the material once, for its own relying party,
+within ten minutes of this page's stamp; anything short of that, or a write that fails, leaves the
+deep link above to open the wallet, which then runs its own ceremony.
 
 ## Eligibility
 
@@ -281,10 +283,10 @@ address (category 2). One Poseidon2 Merkle tree (depth 19) commits every eligibl
 
   Why static and not an endpoint: the client downloads `leafCount × 32` bytes, 11.2 MB for the
   348,996-leaf production list, and `/api/*` reaches a Lambda through API Gateway, whose response
-  caps at 6 MB (less, since a binary body is base64-expanded first). Static assets skip the Lambda
-  on both hosting paths — Vercel serves `dist/`, and the CloudFront viewer-request function sends
-  everything that is not `/api/*` or `/invite/*` to S3 — and naming the file by its root makes it
-  immutable, so both paths cache it for a year. The trust anchor is unaffected: the root still comes
+  caps at 6 MB (less, since a binary body is base64-expanded first). Static assets skip the Lambda:
+  the wallet CDN sends everything under `/launch` that is not `/launch/api/*` or
+  `/launch/invite/*` to S3, and naming the file by its root makes it immutable, so it caches for a
+  year. The trust anchor is unaffected: the root still comes
   from `/api/eligibility/root`, and the client still refuses bytes that do not reproduce it.
 
 - `circuits/eligibility/` — the Noir circuit (own README), one (category, address) per proof. The
@@ -354,13 +356,13 @@ pnpm push:broadcast -- --title "You're in" --url / --handles <handles printed by
 
 ## Invite links
 
-Opaque short links that attribute where a sign-up came from: `invite.zk.money/k7mv2xq` in deployed environments (dedicated domain via `INVITE_LINK_BASE_URL`; the edge middleware in `middleware.ts` rewrites `<invite-host>/<code>` to the AWS API's `/invite/<code>` landing page via `CAMPAIGN_API_ORIGIN`), `http://localhost:3000/invite/k7mv2xq` locally (path flavor, served by the in-process dev backend; deployed app origins proxy it through the `vercel.ts` rewrite). Codes are 7 chars from a 27-symbol alphabet (consonants minus l, digits 2-9: no vowels so codes can't spell words, no 0/1/l ambiguity, ~10.5 billion possibilities), generated with rejection sampling in `src/api/invites.ts`. The share surfaces hand out the tag form instead, `invite.zk.money/@alice` (`tagInviteUrl` in `src/invites.ts`; `/invite/@alice` in the path flavor): the landing page resolves `@<tag>` to the owner's general-invite link, so attribution still rides the coded cookie. The `@` prefix is what tells the two forms apart — a 7-char tag with no vowels is also a valid code, so a bare segment is always read as a code and a prefixed one always as a tag, and coded links already shared keep working. Both edges (`middleware.ts` and the CloudFront function in `iac/launch-campaign/function/viewer-request.js.tftpl`) route both forms; `tests/cloudfront-function.test.ts` and `tests/invites.test.ts` drive them.
+Opaque short links that attribute where a sign-up came from: `invite.zk.money/k7mv2xq` in deployed environments (dedicated domain via `INVITE_LINK_BASE_URL`; the invite host's CloudFront function rewrites `<invite-host>/<code>` to the API's `/invite/<code>` landing page), `http://localhost:3000/launch/invite/k7mv2xq` locally (path flavor, served by the in-process dev backend; deployed, the wallet CDN's `/launch/invite/*` behavior proxies it). Codes are 7 chars from a 27-symbol alphabet (consonants minus l, digits 2-9: no vowels so codes can't spell words, no 0/1/l ambiguity, ~10.5 billion possibilities), generated with rejection sampling in `src/api/invites.ts`. The share surfaces hand out the tag form instead, `invite.zk.money/@alice` (`tagInviteUrl` in `src/invites.ts`; `/invite/@alice` in the path flavor): the landing page resolves `@<tag>` to the owner's general-invite link, so attribution still rides the coded cookie. The `@` prefix is what tells the two forms apart — a 7-char tag with no vowels is also a valid code, so a bare segment is always read as a code and a prefixed one always as a tag, and coded links already shared keep working. The invite host's CloudFront function (`iac/launch-campaign/function/viewer-request.js.tftpl`) routes both forms; `tests/cloudfront-function.test.ts` and `tests/invites.test.ts` drive them.
 
 Every user gets two links at sign-up (created lazily by `GET /api/invites/mine` for accounts that predate the feature), one per source type: `share-tag-on-x` (pre-filled into the share-on-X compose) and `general-invite` (the copyable link + share sheet). Both carry the same OG card. The `invite_link.user_id` column is nullable so we can mint bot-issued links that attribute to us rather than a user.
 
 **OG cards.** One 1200x630 image per handle, generated by the xAI Imagine edit endpoint from the base template `lib/invite/og-template.png` (currently a placeholder; replace with the designed card) with the handle spliced into `OG_IMAGE_PROMPT` (`lib/invite/constants.ts`), stored in S3 under `og/<handle>.png` and public-read (previews fetch og:image unauthenticated). Generation is ensure-style: S3 is checked first, so a handle is only ever generated once. Sign-up generates inline, blocking the OAuth callback up to 15s so the card exists the moment the redirect lands; past the cap (or on failure) the work moves off-request (`BackgroundTasks`, a Lambda self-invocation in deployed environments) and the invites poll re-ensures. The bucket per environment (separate AWS accounts for dev/staging/prod) is provisioned by `iac/launch-campaign`; the deployed API writes with its Lambda role (no static keys), while the writer IAM user remains for anything running outside AWS; the iac README maps the Terraform outputs onto the `OG_IMAGE_*` / `XAI_*` env vars. Unset env just disables cards, never the deploy. Local dev without a bucket falls back to a disk store: cards land in `.data/og-images` and `GET /api/og-images/<key>` serves them, so `XAI_API_KEY` alone is enough to see real cards locally (deployed environments never use the disk; serverless filesystems are ephemeral). The whole pipeline logs through the debug package under the `zkmoney` namespace: `DEBUG=zkmoney pnpm dev` shows scheduling, template load, the xAI round trip with timing, and the store writes.
 
-**Visits and attribution.** `GET /invite/:code` records an `invite_link_visit` row (ip, user agent, referer, accept-language, the edge's geo headers: CloudFront's, else Vercel's), sets the `lcw_invite` cookie (Domain from `INVITE_COOKIE_DOMAIN` so it spans invite.zk.money → zk.money; the redirect also carries `?invite=<code>`, which the app re-sets first-party as a fallback), and serves an HTML page whose OG tags carry the link's card, with an instant redirect to the site for humans. On first sign-up the Better Auth `user.create` after-hook reads that cookie and records the referral: `referred_by_invite_code` on the new user row (denormalised for easy reading) and a pending `invite_referral` row referencing both users. The invited-user unique key means a user is attributable exactly once, ever; later sign-ins re-attribute nothing. Migration 0006 holds the tables.
+**Visits and attribution.** `GET /invite/:code` records an `invite_link_visit` row (ip, user agent, referer, accept-language, CloudFront's viewer-location headers), sets the `lcw_invite` cookie (Domain from `INVITE_COOKIE_DOMAIN` so it spans invite.zk.money → zk.money; the redirect also carries `?invite=<code>`, which the app re-sets first-party as a fallback), and serves an HTML page whose OG tags carry the link's card, with an instant redirect to the site for humans. On first sign-up the Better Auth `user.create` after-hook reads that cookie and records the referral: `referred_by_invite_code` on the new user row (denormalised for easy reading) and a pending `invite_referral` row referencing both users. The invited-user unique key means a user is attributable exactly once, ever; later sign-ins re-attribute nothing. Migration 0006 holds the tables.
 
 **Credit.** The inviter earns the referral when the invited user reserves a tag, not when they sign in: a reserve that the claim server refuses (taken, blocked, rate-limited) or that never happens adds nothing. On a `/api/registration/reserve` 200, `confirmReferral` (`src/api/invites.ts`) stamps `invite_referral.reserved_at` where it is still null, and only when that touches a row bumps the inviter's per-source-type tally on their own user row (`invite_count_general` / `invite_count_share_on_x`, migration 0007, both starting at 0) and awards the invite-signup reward — once per invitee for life, whatever they reserve later. All of it commits with the handle binding in one transaction; migration 0019 recomputes the tallies from reserved referrals, so a friend counted at sign-in who never reserved is counted once, when they do. `FRIENDS_FOR_FREE_TAG` credited referrals put the inviter in the invites camp (`src/api/campaignStatus.ts`), which pushes their entitlement to account-service inside the invitee's request, bounded by `entitlementsTimeoutMs` so a silent claim server cannot hold the invitee's reserve; the push is retried on the inviter's next poll. The inviter's next `/domain/sign` from the wallet then quotes the reduced schedule without them visiting the campaign. Nothing revokes a credit when a friend's hold lapses. `GET /api/admission` returns the credited count as `friendsReserved`, which the queue screens count against `FRIENDS_FOR_FREE_TAG`.
 
@@ -398,7 +400,7 @@ The waitlist funnel reports through **identifier-free pings** (`src/lib/metrics.
 
 ## Deploy
 
-**Front end (AWS).** `iac/launch-campaign` (`frontend.tf`, `invite.tf`) serves the bundle from S3 + CloudFront, proxying `/api/*` and `/invite/*` to the environment's API. A push to `next` builds and publishes the canonical staging site after the staging Lambdas and migrations succeed; a push to `main` does the same for production once that environment is provisioned. Build inputs are variables of the GitHub environment `launch-campaign-<env>` (the public `VITE_*` values plus `AWS_DEPLOY_ROLE_ARN`). Operators can run `pnpm build:frontend staging` and then `pnpm publish:frontend staging`; `scripts/publish-frontend.ts` resolves the bucket and distribution from SSM facts, checks the bundle's origin, uploads entrypoints last, and invalidates the canonical distribution.
+**Front end (AWS).** The bundle is served by the wallet's CDN under `/launch` (`iac/modules/app-tier/modules/web-wallet`: the `launch/` subtree of the wallet's bucket, `/launch/api/*` and `/launch/invite/*` proxied to the environment's API with the prefix stripped). A push to `next` builds and publishes the staging bundle after the staging Lambdas and migrations succeed; a release tag does the same for production. Build inputs are variables of the GitHub environment `launch-campaign-<env>` (the public `VITE_*` values; `VITE_SITE_ORIGIN` is the wallet's origin); the publish runs in the wallet tier's environment under its deploy role. Operators can run `pnpm build:frontend staging` and then `pnpm publish:frontend staging`; `scripts/publish-frontend.ts` resolves the wallet's bucket and distribution from the SSM facts `iac/zkmoney-app` publishes, checks the bundle's origin, uploads entrypoints last, and invalidates the distribution's `/launch` paths. The campaign's old hosts (`launch.<zone>`, `iac/launch-campaign/frontend.tf`) answer 301 to the same path on the wallet host.
 
 **Backend (AWS).**
 
@@ -417,22 +419,21 @@ pnpm deploy:backend <dev|staging|prod>       # AWS_PROFILE defaults to zkmoney-<
 
 This is the local equivalent of CI's staging backend job, which runs automatically on relevant pushes to `next`, and the only way a rebuilt zip reaches an existing function: the three Lambdas `ignore_changes` on `filename` and `source_code_hash`, so re-applying Terraform will not deploy code. Code deploys skip a missing authorizer, but fail on permission or update errors.
 
-**PR previews (AWS, staging-backed).** The `preview-campaign` or `preview-full` label on a same-repo PR targeting `next` or `feature/*` requests `https://pr-<number>.launch.staging.zk.money`. Draft and ready PRs follow the same rule; there are no automatic previews or changed-file filters. `preview-full` builds both apps; `preview-wallet` selects only the wallet. The `vercel-deploy` label applies only to desktop download previews. They are front-end only: the PR bundle uses the canonical staging site origin, wallet URL, passkey RP ID, and ENS domain and routes `/api/*` and `/invite/*` to the already-deployed staging backend. Backend, migration, and contract changes in the PR are therefore not represented.
+**PR previews (AWS, staging-backed).** The `preview-campaign` or `preview-full` label on a same-repo PR targeting `next` or `feature/*` requests `https://wallet-pr-<number>.staging.zk.money/launch`, the campaign under the PR's wallet preview host. Draft and ready PRs follow the same rule; there are no automatic previews or changed-file filters. `preview-full` builds both apps; `preview-wallet` selects only the wallet; `preview-campaign` alone publishes the campaign under a host that may hold no wallet. The `vercel-deploy` label applies only to desktop download previews. They are front-end only: the PR bundle uses the canonical staging site origin (`https://wallet.staging.zk.money`, the SIWE domain), passkey RP ID and ENS domain, and its `/launch/api/*` reaches the already-deployed staging backend. Backend, migration, and contract changes in the PR are therefore not represented.
 
-Previews take two workflow runs because the split is a security boundary. `.github/workflows/ci-launch-campaign-preview.yml` checks out and builds the unreviewed PR head with public `Preview` environment variables and no AWS credentials, then uploads only `dist/`. The default branch's trusted `.github/workflows/deploy-launch-campaign-preview.yml` consumes that immutable artifact over `workflow_run`, checks that it still matches the PR head, checks out only the PR base for the publisher code, and writes the files to the staging bucket's `previews/pr-<number>/` prefix. A shared wildcard CloudFront distribution maps the PR hostname to that prefix without per-PR infrastructure. Closing the PR, changing its base, or removing preview labels does not delete an existing preview. `.github/workflows/cleanup-previews.yml` runs daily at 23:55 UTC and removes entire preview prefixes whose newest S3 object is older than three days, regardless of PR state or labels. It waits behind publishing for that preview and rechecks its age before deleting. Rebuilding refreshes the three-day window; the bucket's 14-day lifecycle is the fallback. Pushes and changes to the campaign/full labels rebuild the preview while it remains selected.
+Previews take two workflow runs because the split is a security boundary. `.github/workflows/ci-launch-campaign-preview.yml` checks out and builds the unreviewed PR head with public `Preview` environment variables and no AWS credentials, then uploads only `dist/`. The default branch's trusted `.github/workflows/deploy-launch-campaign-preview.yml` consumes that immutable artifact over `workflow_run`, checks that it still matches the PR head, checks out only the default branch for the publisher code, and writes the files to the `launch/` subtree of the staging wallet bucket's `previews/wallet-pr-<number>/` prefix, under staging's deploy role. The wallet's shared preview distribution maps the PR hostname to that prefix without per-PR infrastructure. Closing the PR, changing its base, or removing preview labels does not delete an existing preview. `.github/workflows/cleanup-previews.yml` runs daily at 23:55 UTC and removes entire wallet preview prefixes, the campaign's subtree included, whose newest S3 object is older than three days, regardless of PR state or labels. It waits behind publishing for that preview and rechecks its age before deleting. Rebuilding refreshes the three-day window; the bucket's 14-day lifecycle is the fallback. Pushes and changes to the campaign/full labels rebuild the preview while it remains selected.
 
-**Prod-backed previews.** `preview-prod` (never with the staging preview labels) builds in the `preview-prod` environment against the PROD campaign API (`VITE_CAMPAIGN_ENV=prod`, canonical site origin and ENS) and serves at `https://launch-pr-<n>.preview.zk.money` on the staging-hosted prod-preview distribution (`iac/zkmoney-app`; prefix `campaign/previews/launch-pr-<n>/`), always paired with the PR's wallet preview under the shared RP `preview.zk.money`. `/api/*` and `/invite/*` reach `api.launch.zk.money` stamped with the KVS `origin-secret` = `CAMPAIGN_PREVIEW_ORIGIN_SECRET`, which `src/api/authorizer.ts` accepts only for that host shape. Real campaign, real accounts, permanent basic auth. Publish: `publish:frontend prod --preview launch-pr-<n> --prod-backed` under the prod-preview host's role. Set-up and containment: docs/deploy-runbook.md §3.7, iac/docs/staging-deploy-runbook.md.
+**Prod-backed previews.** `preview-prod` (never with the staging preview labels) builds in the `preview-prod` environment against the PROD campaign API (`VITE_CAMPAIGN_ENV=prod`, the prod wallet's site origin and ENS) and serves at `https://wallet-pr-<n>.preview.zk.money/launch` on the staging-hosted prod-preview host (`iac/zkmoney-app`; the `launch/` subtree of `previews/wallet-pr-<n>/`), under the PR's wallet preview and the shared RP `preview.zk.money`. `/launch/api/*` and `/launch/invite/*` reach `api.launch.zk.money` stamped with the KVS `origin-secret` = `CAMPAIGN_PREVIEW_ORIGIN_SECRET`, which `src/api/authorizer.ts` accepts only for `wallet-pr-<n>.preview.zk.money`. Real campaign, real accounts, permanent basic auth. Publish: `publish:frontend prod --preview wallet-pr-<n> --prod-backed` under the prod-preview host's role. Set-up and containment: docs/deploy-runbook.md §3.7, iac/docs/staging-deploy-runbook.md.
 
-Only `preview-full` (staging) and `preview-prod` (prod-backed) pair the two front ends: campaign hands off to `https://wallet-pr-<n>.<zone>`, and the wallet accepts the campaign bridge from `https://pr-<n>.launch.staging.zk.money` / `https://launch-pr-<n>.preview.zk.money`. `preview-wallet` and `preview-campaign` stay standalone even when both labels are present: campaign keeps the canonical staging wallet destination, and wallet has no campaign bridge origin. Changing `preview-full` rebuilds both selected apps with the new routing; a publish refuses an artifact built for a different pairing mode. Both previews must finish publishing before the paired handoff can be tested.
+`preview-full` (staging) and `preview-prod` (prod-backed) pair the two front ends on one host: the wallet bakes `VITE_CAMPAIGN_URL=/launch` and the campaign hands off to `/claim` beside it. Changing `preview-full` rebuilds both selected apps; a publish refuses an artifact built for a different pairing mode. Both previews must finish publishing before the paired hand-off can be tested.
 
 One-time setup:
 
-- Apply `iac/launch-campaign` for staging so the wildcard certificate, DNS record, shared preview distribution, SSM facts, lifecycle rule, and preview publish/delete permissions exist.
-- In the GitHub `Preview` environment, set `LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN`, `LAUNCH_CAMPAIGN_PREVIEW_WALLET_URL`, and `LAUNCH_CAMPAIGN_PREVIEW_ENS_DOMAIN` equal to staging's corresponding `VITE_*` variables. Copy the optional `LAUNCH_CAMPAIGN_PREVIEW_REGISTRATION_*`, `LAUNCH_CAMPAIGN_PREVIEW_WALLETCONNECT_PROJECT_ID`, and `LAUNCH_CAMPAIGN_PREVIEW_ZKMONEY_API_URL` values too when staging defines them. These are Actions variables, not secrets; every value is already public in the staging bundle.
-- Add `https://*.launch.staging.zk.money` to the staging API secret's `TRUSTED_ORIGINS`, then run `pnpm secrets:push staging`. Keep `BETTER_AUTH_URL` and `VITE_SITE_ORIGIN` canonical at `https://launch.staging.zk.money`; the preview hostname is a transport host, not a second campaign identity.
-- Ensure the existing `launch-campaign-staging` environment has `AWS_DEPLOY_ROLE_ARN` set to Terraform's `ci_deploy_role_arn` output.
+- Apply `iac/zkmoney-app` for staging with the wallet previews on (the wallet's shared preview distribution carries the campaign behaviors) and write `campaign-origin-secret` into its KVS.
+- In the GitHub `Preview` environment, set `LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN` (`https://wallet.staging.zk.money`) and `LAUNCH_CAMPAIGN_PREVIEW_ENS_DOMAIN` equal to staging's corresponding `VITE_*` variables. Copy the optional `LAUNCH_CAMPAIGN_PREVIEW_REGISTRATION_*`, `LAUNCH_CAMPAIGN_PREVIEW_WALLETCONNECT_PROJECT_ID`, and `LAUNCH_CAMPAIGN_PREVIEW_ZKMONEY_API_URL` values too when staging defines them. These are Actions variables, not secrets; every value is already public in the staging bundle.
+- Add `https://wallet-pr-*.staging.zk.money` to the staging API secret's `TRUSTED_ORIGINS`, then run `pnpm secrets:push staging`. Keep `BETTER_AUTH_URL` and `VITE_SITE_ORIGIN` canonical at `https://wallet.staging.zk.money`; the preview hostname is a transport host, not a second campaign identity.
 
-The Vercel preview job is retired by this flow. Vercel-specific package code, DNS, and secrets remain only for `launch.dev.zk.money` until the separate dev-slot AWS cutover; `.github/workflows/ci-vercel-pages.yml` now serves only the desktop download project.
+Nothing here deploys to Vercel any more: `.github/workflows/ci-vercel-pages.yml` serves only the desktop download project, and the `launch.dev.zk.money` dev slot is retired with it (a campaign served on its own origin has no wallet to hand off to).
 
 ## Screens and flows
 
@@ -524,26 +525,18 @@ defined in `src/app.css`.
 Joining and email capture now go through the backend for real, but verification, queue positions,
 and referral counts are still mocks: a public deployment would show users queue movement and
 completed actions that nothing tracks. Until the real services land
-(ULT-453), keep every deployment behind the basic auth gate below or Vercel access protection.
+(ULT-453), keep every deployment behind the basic auth gate below.
 
 ## Basic auth
 
-Basic auth is an edge-only pre-launch curtain: Vercel reads `BASIC_AUTH_USER`/`BASIC_AUTH_PASS`, and CloudFront reads its KVS `basic-auth` key. Vercel credential changes require redeployment. Separately, API Gateway and the app require the edge origin stamp; direct API calls without it are rejected. Better Auth sessions still protect user operations. Local `pnpm dev` runs without the edge curtain and may omit the origin secret.
+Basic auth is an edge-only pre-launch curtain, the wallet host's: its CloudFront function reads the wallet distribution's KVS `basic-auth` key, and one login covers the wallet and the campaign under `/launch` (`iac/modules/app-tier/modules/web-wallet`). The invite host keeps its own curtain from this root's KVS (`iac/launch-campaign/function`). Separately, API Gateway and the app require the edge origin stamp; direct API calls without it are rejected. Better Auth sessions still protect user operations. Local `pnpm dev` runs without the edge curtain and may omit the origin secret.
 
-A browser is prompted once, not once per session. Browsers forget basic-auth credentials when they quit, so both edges answer a header login with a one-year `__Host-basic-auth` cookie (`HttpOnly`, a SHA-256 of the credentials) and accept that cookie in place of the header: `gateBasicAuth` in `lib/basicAuth.ts` on Vercel, the viewer-request/viewer-response function pair in `iac/launch-campaign/function` on CloudFront. The cookie is only compared while the curtain is up, so removing the curtain (unset `BASIC_AUTH_USER`, or `basic_auth_required = false` with the KVS key deleted) works exactly as before, and changing the credentials revokes every remembered browser. It is host-only: the site, each preview host and the invite domain each remember their own login. The query-param hatch below issues no cookie.
+A browser is prompted once, not once per session. Browsers forget basic-auth credentials when they quit, so both edges answer a header login with a one-year `__Host-basic-auth` cookie (`HttpOnly`, a SHA-256 of the credentials) and accept that cookie in place of the header. The cookie is only compared while the curtain is up, so removing the curtain (`basic_auth_required = false` with the KVS key deleted) works exactly as before, and changing the credentials revokes every remembered browser. It is host-only: the wallet host, each preview host and the invite domain each remember their own login.
 
-Two things stay reachable without credentials while the gate is on. The wallet's admission check, `POST /api/admission/verify` (every method, so the CORS preflight passes): the wallet calls it cross-origin on each campaign hand-off and cannot answer a 401, and the route is cookie-free and signature-authenticated. And the OG card images (`/og.png` and the dev-only `/api/og-images/*`): link-preview crawlers (Slack, iMessage, X) fetch those anonymously, and a 401 would prevent the image from loading. Invite landing pages pay the gate in every flavor — `/invite/:code`, the legacy `/api/invite-visit/:code`, and the dedicated invite domain's `/<code>` — so link previews intentionally remain unavailable until the curtain is removed at launch. Everything else, including the SPA the landing redirects to, also pays the gate.
-
-The root landing page (`/` exactly) additionally accepts the credentials as query params:
-`/?user=<BASIC_AUTH_USER>&pass=<BASIC_AUTH_PASS>` renders without the header, so the landing
-page's own OG card can be checked in preview tools and shared to Slack/iMessage while the gate is
-on. Only the document itself: assets and `/api` fetches still challenge, so a human opening the
-link gets the prompt once (the credentials are right there in the URL). The params ride along in
-logs and history, so this is a gated-staging convenience, not something to keep once the gate
-drops for launch.
+Two things stay reachable without credentials while the gate is on. The desktop wallet's admission check, `POST /launch/api/admission/verify` (every method, so the CORS preflight passes): the desktop launcher's page is its own origin, cannot answer a 401, and the route is cookie-free and signature-authenticated (the web wallet asks it same-origin). And the OG card image `/launch/og.png`: link-preview crawlers (Slack, iMessage, X) fetch it anonymously, and a 401 would prevent the image from loading. Invite landing pages pay the gate in every flavor — `/launch/invite/:code`, the legacy `/launch/api/invite-visit/:code`, and the dedicated invite domain's `/<code>` — so link previews intentionally remain unavailable until the curtain is removed at launch. Everything else, including the SPA the landing redirects to, also pays the gate.
 
 ## Passkey deployment environment
 
-`VITE_PASSKEY_ENVIRONMENT` selects the shared browser RP: `production` uses `auth.zk.money`, `staging` and `preview` use `staging.zk.money`, `prod-preview` uses `preview.zk.money` (the campaign keeps its production site origin for sign-in), and `local` uses `localhost`. Workflows set it directly and exclude the obsolete `VITE_PASSKEY_RP_ID` GitHub variable from their export. Local overrides must agree with the shared policy. Production needs the auth-domain related-origins document published first; staging and paired previews use the domain-suffix rule. Builds reject wallet/campaign origins from another environment and emit `passkey-target.json` for deployment checks.
+`VITE_PASSKEY_ENVIRONMENT` selects the shared browser RP: `production` uses `auth.zk.money`, `staging` and `preview` use `staging.zk.money`, `prod-preview` uses `preview.zk.money` (the campaign keeps the production wallet's site origin for sign-in), and `local` uses `localhost`. Workflows set it directly and exclude the obsolete `VITE_PASSKEY_RP_ID` GitHub variable from their export. Local overrides must agree with the shared policy. Production needs the auth-domain related-origins document published first; staging and previews use the domain-suffix rule. Builds reject an explicit `VITE_WALLET_URL` from another environment and emit `passkey-target.json` for deployment checks.
 
 Session markers, saved passkey hints, reservations and handoff URLs are RP-scoped. Stale or unmarked state returns to onboarding. See the [browser RP runbook](../../docs/account/web-passkey-rps.md) for build variables, deployment order and verification.

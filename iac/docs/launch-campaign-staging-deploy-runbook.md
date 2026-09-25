@@ -55,7 +55,7 @@ sso_registration_scopes = sso:account:access
 
 ### 3. The zone
 
-Staging's zone belongs to `iac/accounts/staging`, applied first from its own directory (see its README). The campaign root creates its certificates and records in it by name; certificates validate on their own within minutes of the campaign apply (its CAA records are what allow ACM under the Vercel CNAME).
+Staging's zone belongs to `iac/accounts/staging`, applied first from its own directory (see its README). The campaign root creates its certificates and records in it by name; certificates validate on their own within minutes of the campaign apply.
 
 ### 4. Campaign root
 
@@ -96,7 +96,7 @@ echo "DATABASE_URL=postgres://campaign_app:$APP_PW@$(./iac/scripts/tf.sh staging
 
 ### 6. Secrets, migrations, front end
 
-Configure the staging GitHub environment and CloudFront KVS as described in the [AWS front-end README](../launch-campaign/README.md#the-aws-front-end). Populate the API secret including `CAMPAIGN_ORIGIN_SECRET`, and set the matching KVS `origin-secret`; credentials belong on the edge, not in the browser build. Then, from `packages/launch-campaign-web`:
+Configure the staging GitHub environment and the CloudFront KVS keys as described in the [AWS front-end README](../launch-campaign/README.md#the-aws-front-end): the campaign is served by the wallet's CDN under `/launch`, so the API stamp goes into the wallet distribution's KVS as `campaign-origin-secret` (`iac/zkmoney-app`), and this root's KVS serves the invite host alone. Populate the API secret including `CAMPAIGN_ORIGIN_SECRET` and `BETTER_AUTH_URL=https://wallet.staging.zk.money`; credentials belong on the edge, not in the browser build. Then, from `packages/launch-campaign-web`:
 
 ```sh
 pnpm secrets:push staging
@@ -109,4 +109,4 @@ Migrations answer `{"applied":[...]}` with the migration filenames; a second run
 
 ### 7. Smoke test
 
-Open https://launch.staging.zk.money (expect the basic-auth gate), complete a Sign in with X round trip, and check the invite card URL points at https://cdn.launch.staging.zk.money. If anything misbehaves, tail the API logs (day-to-day above).
+Open https://wallet.staging.zk.money/launch (expect the wallet's basic-auth gate), complete a Sign in with X round trip, and check the invite card URL points at https://cdn.launch.staging.zk.money; https://launch.staging.zk.money must answer 301 to the same path. If anything misbehaves, tail the API logs (day-to-day above).

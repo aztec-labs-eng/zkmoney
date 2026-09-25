@@ -613,9 +613,9 @@ new material, new Ethereum address — so it's a short ceremony, in this order:
 ## Prod-backed wallet previews (one-time host bring-up)
 
 `preview-prod` on a PR publishes its wallet and campaign bundles — built against PROD's backend —
-to `https://wallet-pr-<n>.preview.zk.money` and `https://launch-pr-<n>.preview.zk.money`, one
-preview host in THIS account under its own passkey namespace (docs/deploy-runbook.md §3.7 has the
-model). In order:
+to `https://wallet-pr-<n>.preview.zk.money` (the campaign under its `/launch`), one preview host
+in THIS account under its own passkey namespace (docs/deploy-runbook.md §3.7 has the model). In
+order:
 
 1. **Zone.** Apply `iac/accounts/staging` (workstation): creates the `preview.zk.money` hosted
    zone. Note `terraform output preview_zone_name_servers`.
@@ -624,7 +624,7 @@ model). In order:
    before step 3: the certificate validates inside the new zone.
 3. **Host.** Apply `iac/zkmoney-app` as staging: the `*.preview.zk.money` us-east-1 certificate,
    the wildcard record, the `obsidion-staging-web-wallet-prod-previews` bucket + distribution
-   (both apps; `/api/*` origin `api.launch.zk.money`) + KVS,
+   (both apps; `/launch/api/*` origin `api.launch.zk.money`) + KVS,
    `github-actions-web-wallet-prod-preview-staging`, and the
    `web-wallet/prod-preview/{bucket,distribution-id,host-zone}` facts. Note
    `terraform output web_wallet_prod_preview_publish_role_arn` and
@@ -632,8 +632,8 @@ model). In order:
    blocks; managed groups and geo count).
 4. **Gate.** Write the `preview-basic-auth` key into that KVS
    (`aws cloudfront-keyvaluestore put-key --kvs-arn <arn> --if-match <etag> --key preview-basic-auth --value 'Basic <base64(user:pass)>'`)
-   — a credential distinct from staging's — and hand it to testers. Both hosts 503 until it exists
-   and never disarm.
+   — a credential distinct from staging's — and hand it to testers. The host 503s until it exists
+   and never disarms.
 5. **Campaign stamp (prod).** From `packages/launch-campaign-web`, run
    `pnpm build:api-lambda`, then apply `iac/launch-campaign` as prod. That apply gives the API and
    authorizer Lambdas `CAMPAIGN_PREVIEW_HOST_SUFFIX` and keys the authorizer cache on
@@ -652,17 +652,13 @@ model). In order:
    `WEB_WALLET_PREVIEW_{NETWORK=mainnet, HOST_ZONE=preview.zk.money, ADMISSION_GATE=true, CONFIG_PROFILE_URL=https://cdn.zk.money/profiles/prod-v5.json,
    CONFIG_EXPECTED_PROFILE_ID=prod-v5, ACCOUNT_SERVICE_URL=https://account.zk.money, NODE_URL,
    NODE_API_KEY, L1_RPC_URL, PREDICATE_VERIFICATION_HASH, PREDICATE_CHAIN}` copied from
-   `production`, `WEB_WALLET_GOOGLE_CLIENT_ID`, `LAUNCH_CAMPAIGN_PREVIEW_HOST_ZONE=preview.zk.money`,
-   and the campaign set `LAUNCH_CAMPAIGN_PREVIEW_{SITE_ORIGIN=https://launch.zk.money,
-   ENS_DOMAIN=zk.money, WALLET_URL=https://wallet.zk.money,
+   `production`, `WEB_WALLET_GOOGLE_CLIENT_ID`, and the campaign set
+   `LAUNCH_CAMPAIGN_PREVIEW_{SITE_ORIGIN=https://wallet.zk.money, ENS_DOMAIN=zk.money,
    REGISTRATION_*, WALLETCONNECT_PROJECT_ID}` copied from `launch-campaign-production`. Leave
    `LAUNCH_CAMPAIGN_PREVIEW_ZKMONEY_API_URL` unset (or staging's
    `https://wallet.staging.zk.money/svc/usage`): every preview is a staging-metrics bundle, and a
    prod value fails the build. Variables, not secrets: every value is already baked into a public
-   prod bundle. The existing `Preview` environment carries
-   `LAUNCH_CAMPAIGN_PREVIEW_HOST_ZONE=launch.staging.zk.money`, which every `preview-full` build
-   now needs (the wallet no longer derives it from the site origin); keep it. Labels `preview-prod`
-   and `preview-keep`.
+   prod bundle. Labels `preview-prod` and `preview-keep`.
 7. **Google sign-in (optional).** Open one long-lived PR that is never merged, label it
    `preview-prod` + `preview-keep`, register `https://wallet-pr-<n>.preview.zk.money`
    (+ `/auth/google/callback`) on the prod Google client, and record its number here:
@@ -672,10 +668,8 @@ model). In order:
 
 Before the first preview, confirm prod's node gateway and L1 RPC keys accept a
 `*.preview.zk.money` origin (staging's accept `*.staging.zk.money`; prod's allowlists may differ),
-that the enclave endpoint in the prod profile answers CORS for it, that Predicate accepts
-staging's key for prod's policy hash, and — before applying the authorizer change to dev — that
-Vercel's rewrite proxy delivers `x-forwarded-host` to the dev campaign API (the CloudFront edges
-write it themselves).
+that the enclave endpoint in the prod profile answers CORS for it, and that Predicate accepts
+staging's key for prod's policy hash.
 
 ## What you do not need to do
 
