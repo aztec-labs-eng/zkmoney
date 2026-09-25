@@ -20,4 +20,15 @@ describe("inbound name grant", () => {
     expect(nameGrantToken("tagb")).toBeUndefined()
     expect(sessionStorage.getItem("obsidion.name-grant-handle")).toBe("taga")
   })
+
+  it("keeps an unscoped grant from following a different signup", () => {
+    sessionStorage.setItem("obsidion.name-grant", "used-token")
+    expect(nameGrantToken("new-user")).toBeUndefined()
+    expect(sessionStorage.getItem("obsidion.name-grant")).toBeNull()
+
+    window.history.replaceState(null, "", "/claim?grant=used-token")
+    stashInboundNameGrant()
+    expect(nameGrantToken("new-user")).toBeUndefined()
+    expect(sessionStorage.getItem("obsidion.name-grant")).toBeNull()
+  })
 })

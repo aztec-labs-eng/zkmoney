@@ -44,7 +44,8 @@ export function stashInboundNameGrant(): void {
   } catch {
     handle = undefined
   }
-  writeGrant(token ? { token, handle } : undefined)
+  if (token && handle) writeGrant({ token, handle })
+  else if (!token) writeGrant(undefined)
 
   url.searchParams.delete("grant")
   window.history.replaceState(window.history.state, "", url)
@@ -52,7 +53,11 @@ export function stashInboundNameGrant(): void {
 
 export function nameGrantToken(handle?: string): string | undefined {
   const grant = storedGrant()
-  return grant && (!handle || !grant.handle || grant.handle === handle) ? grant.token : undefined
+  if (grant && !grant.handle) {
+    writeGrant(undefined)
+    return undefined
+  }
+  return grant && (!handle || grant.handle === handle) ? grant.token : undefined
 }
 
 export function scopeNameGrant(handle: string, token: string): void {
