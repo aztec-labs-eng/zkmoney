@@ -18,7 +18,10 @@ export const L1_RPC = process.env.E2E_L1_RPC ?? "http://localhost:8545"
 const MINT_KEY =
   process.env.E2E_MINT_KEY ?? "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 
-const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../backend")
+const SANDBOX_ENV_DIR = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../../tooling/sandbox-env",
+)
 
 /** anvil #9 — never a deployer or relayer key, so a withdrawal to it is unambiguous. */
 export const L1_RECIPIENT =
@@ -202,7 +205,7 @@ export async function fundWalletBalance(page: Page, l2Address: string, amount: b
     return
   }
   const out = execSync(`pnpm exec tsx scripts/fundSandboxOxideDeposit.ts ${l2Address} ${amount}`, {
-    cwd: BACKEND_DIR,
+    cwd: SANDBOX_ENV_DIR,
     stdio: "pipe",
     timeout: 400_000,
   }).toString()

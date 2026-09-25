@@ -46,8 +46,8 @@ import {
 const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)
 const MIGRATE_TIMEOUT = 1_800_000
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
-const BACKEND_DIR = resolve(REPO_ROOT, "packages/backend")
-const RELAYER_DIR = resolve(BACKEND_DIR, "oxide-relayer")
+const SANDBOX_ENV_DIR = resolve(REPO_ROOT, "packages/tooling/sandbox-env")
+const RELAYER_DIR = resolve(SANDBOX_ENV_DIR, "oxide-relayer")
 const LOG_DIR = resolve(REPO_ROOT, "packages/web-wallet/test-results/migration-relayers")
 const FUND_AMOUNT = 100n * 10n ** 18n
 const REGISTRY_URL = "http://localhost:8083"
@@ -332,7 +332,7 @@ async function rollPortal(page: import("@playwright/test").Page, name: string) {
   const log = openSync(path, "w")
   try {
     execSync("pnpm oxide:sandbox:roll-portal --no-relayers", {
-      cwd: BACKEND_DIR,
+      cwd: SANDBOX_ENV_DIR,
       stdio: ["ignore", log, log],
       env: { ...process.env, LOG_LEVEL: "info" },
       timeout: 600_000,

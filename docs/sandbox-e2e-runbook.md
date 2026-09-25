@@ -21,9 +21,8 @@ Also check wrong email, popup cancellation, editing the address after verificati
 | Tool | Why | Check |
 | --- | --- | --- |
 | Foundry (`anvil`, `cast`) | L1, with the P256 precompile at `0x100` — onboarding reverts `AA23` without it | `anvil --version` |
-| Aztec CLI at the repo's pin | the node, `aztec-nargo`, `@aztec/builder` must all match | `node -p "require('./packages/backend/package.json').dependencies['@aztec/aztec.js']"` |
-| Docker | postgres for account-service and zkmoney-api | `docker ps` |
-| `redis-server` | the resolver's CCIP gateway rate-limiter, which fails closed | `command -v redis-server` |
+| Aztec CLI at the repo's pin | the node, `aztec-nargo`, `@aztec/builder` must all match | `node -p "require('./packages/tooling/sandbox-env/package.json').dependencies['@aztec/aztec.js']"` |
+| Docker | postgres for account-service and zkmoney-api, redis for the resolver's CCIP gateway rate-limiter (which fails closed) | `docker ps` |
 | `jq` | reading the manifest in the verification steps | `jq --version` |
 
 ## 2. Bring the stack up
@@ -51,7 +50,7 @@ What comes up:
 | 8082 | address-registry | contract addresses + the oxide manifest |
 | 5060 | account-service | onboarding, gasless tag claim |
 | 5070 | resolver-service | SIPA address resolution **and** the broadcast that makes a deposit sweepable |
-| 5079 | resolver redis | the gateway's rate limiter; no redis, no resolves |
+| 6379 | resolver redis | the gateway's rate limiter; no redis, no resolves |
 | 5071 | mock TEE enclave | TEE-signed sends, withdrawal finalization |
 | 5090 | zkmoney-api | analytics ingest |
 | 5097 | sanctions fixture | a one-address OFAC SDN list the relayer and resolver screen against instead of downloading the real 29MB one; set `OXIDE_RELAYER_SDN_URL` / `OXIDE_RESOLVER_SDN_URL` to override |
@@ -162,17 +161,17 @@ A no-op tells you the escrow was not funded when you called: `ESCROW_DAI: 0`, no
 Read the escrow arguments the wallet committed to — DevTools → Application → Local Storage → `obsidion.<id>.@obsidion/withdrawals/records` — and take `recipient`, `swapRecoveryCommitment`, `swapNonce`, `swapRelayerTip` and `swapOutput` from the record. The tip is the record's, not a constant: the escrow address commits to it, so any other value derives a different, unfunded escrow. Then:
 
 ```shell
-cd packages/backend
+cd packages/tooling/sandbox-env
 pnpm exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryCommitment> <swapRelayerTip> <swapNonce>
 ```
 
-The arguments are the record's fields under their own names, so they transcribe straight across — `swapOutput` is `USDC`, `USDT` or `ETH`. Run it through `pnpm exec`: `tsx` is a `packages/backend` dependency, not a global binary.
+The arguments are the record's fields under their own names, so they transcribe straight across — `swapOutput` is `USDC`, `USDT` or `ETH`. Run it through `pnpm exec`: `tsx` is a `@obsidion/sandbox-env` dependency, not a global binary.
 
 It prints `SWAP_OUTPUT_DELTA: <raw units>` — the recipient's output-token gain — and `RELAYER_TIP_PAID: <raw units>`, the DAI the escrow paid the sending account, which is the record's `swapRelayerTip` exactly. Point `recipient` at an address you are not also signing from: the script sends from Anvil account #0, so on the ETH route naming that same account makes the delta read low by the gas it just spent.
 
 ### Verify the L1 payout independently
 
-Run these from the **repo root** — the manifest path is root-relative, unlike the `cd packages/backend` block above.
+Run these from the **repo root** — the manifest path is root-relative, unlike the `cd packages/tooling/sandbox-env` block above.
 
 Pick an L1 recipient you are not otherwise using — Anvil account #1, `0x70997970C51812dc3A010C7d01b50e0d17dc79C8`, is what the browser e2e uses. Anvil account #0 is unusable as a proof: it publishes L2 blocks, so it spends far more gas per minute than a swap pays out, and on this sandbox it is also the relayer being tipped. Its balance moves for three unrelated reasons at once.
 
@@ -217,14 +216,14 @@ Teardown exits non-zero when a sandbox port still has a listener, so a shared E2
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| Deposit accepted, never credited; resolver logs `broadcast failed … Insufficient fee payer balance` | the resolver's L2 account pays for every SIPA publish (`notify_sipa_recipient` plus its `broadcast_l1_operation_*` calls) from its own fee juice and has run dry | `cd packages/backend && pnpm oxide:sandbox:fund-resolver` (idempotent; the bring-up runs it too) |
+| Deposit accepted, never credited; resolver logs `broadcast failed … Insufficient fee payer balance` | the resolver's L2 account pays for every SIPA publish (`notify_sipa_recipient` plus its `broadcast_l1_operation_*` calls) from its own fee juice and has run dry | `cd packages/tooling/sandbox-env && pnpm oxide:sandbox:fund-resolver` (idempotent; the bring-up runs it too) |
 | Blank page, or a `SyntaxError` / "sourcemap points to missing source files" naming a module you never touched | stale `dist`/`dest` from another branch or oxide pin | §2b — rebuild, then restart vite with `--force` |
-| Nothing on 5070; `servers.log` says `all mode requires OXIDE_RESOLVER_REDIS_URL` | no redis for the gateway's rate limiter, which fails closed | install `redis-server`; the launcher starts one on 5079 |
+| Nothing on 5070; `servers.log` says `all mode requires OXIDE_RESOLVER_REDIS_URL` | no redis for the gateway's rate limiter, which fails closed | start Docker; the launcher runs redis from `packages/tooling/sandbox-env/resolver-service/docker-compose.yml` |
 | `servers.log` says `error: unknown option '--env-registry'` | `oxide-relayer/run.sh` has drifted from the vendored relayer CLI | flag rename in `run.sh`; check `runtime/yarn-project/oxide-relayer/src/cli/options.ts` for the current names |
 | `fund:sipa` errors `at/below deposit fee` | amount under the 0.25 DAI floor | raise `--amount`, or pass `--allowBelowFee` to test the floor |
 | `no wallet is registered as "<tag>.sandbox.oxide"` | tag never claimed, or a different handle | re-check the handle from §4, or pass `--sipa <address>` directly |
 | Withdrawal burns but nothing lands on L1; relayer logs `l1_operation_deferred` with `evaluation_error` or `unprofitable` | stack deployed before the relayer price-feed etch (`etchRelayerPriceFeed`) | redeploy (`pnpm sandbox:down --wipe && pnpm sandbox:up`), or execute the escrow by hand per §6 |
-| Deposits and messages hang with no error | nothing is producing L2 blocks | `cd packages/backend && pnpm sandbox:drive-blocks` |
+| Deposits and messages hang with no error | nothing is producing L2 blocks | `cd packages/tooling/sandbox-env && pnpm sandbox:drive-blocks` |
 | Onboarding reverts `AA23` | anvil without the P256 precompile at `0x100` | restart anvil with `--odyssey` (Foundry ≤1.3) or `--hardfork osaka` |
 | Services point at dead contracts after a chain restart | stale `sandbox.json` | `pnpm sandbox:down --wipe && pnpm sandbox:up` |
 | Registration deposit stuck "Waiting to be swept"; relayer logs `deposit_sweep_deferred` / `gas_estimate_failed` every 30s | the sweep reverts with `RegistrationController__TermsExpired()`: claim deadlines are signed against the chain clock, which the ticker warps ~7x wall speed, so the claim expires minutes after onboarding | the launcher now signs claims with a 24h window (`OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS`, ≈3.4h wall); on an older stack, restart it and re-onboard — an expired claim's SIPA cannot be swept |

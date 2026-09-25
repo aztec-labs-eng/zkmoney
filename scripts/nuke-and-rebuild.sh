@@ -180,10 +180,11 @@ fi
 if [[ $RESET_DB -eq 1 ]]; then
   step "1c  Tearing down backend DB stacks (docker compose down -v)"
   if command -v docker >/dev/null 2>&1; then
-    dir="$REPO_ROOT/packages/backend"
-    if [[ -f "$dir/docker-compose.yml" ]]; then
-      (cd "$dir" && docker compose down -v 2>&1) || warn "  backend: compose down failed (continuing)"
-    fi
+    for dir in "$REPO_ROOT/packages/backend/"*/ "$REPO_ROOT/packages/tooling/sandbox-env/"*/; do
+      if [[ -f "$dir/docker-compose.yml" ]]; then
+        (cd "$dir" && docker compose down -v 2>&1) || warn "  $(basename "$dir"): compose down failed (continuing)"
+      fi
+    done
   else
     warn "docker not in PATH — skipping docker volume wipe"
   fi
