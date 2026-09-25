@@ -11,6 +11,7 @@ import connectIcon from "../../assets/deposit/eth-fill.svg"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
+import { failureCode, fireEvent } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { shortAddr, usdFigure } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
@@ -339,9 +340,12 @@ export function ClaimToL1Modal({
       // A confirm that ran no operation (the claim was already running) has nothing to hand off.
       if (!left.current) onClose()
     } catch (e) {
+      const userCancelled = e === cancellation || isPasskeyCancelled(e)
+      if (!userCancelled)
+        fireEvent("action_failed", { action: "paylink:claim-l1", code: failureCode(e) })
       // Past the hand-off the caller's own surface reports the failure.
       if (left.current) return
-      if (e === cancellation || isPasskeyCancelled(e)) {
+      if (userCancelled) {
         outcome.cancel()
         setPhase("confirm")
         return

@@ -20,6 +20,9 @@ export type AnalyticsEvent =
   | "onboarding_oxide_stage"
   // `named` separates tag-claiming completions from nameless wallets, which skip the tag events.
   | "onboarding_completed"
+  // A finished signup leaving for the wallet with analytics on. Consent is asked at that exit, so for
+  // a first signup this is the first event the device sends; nothing before it is sent after.
+  | "wallet_entered"
   // Screen-action failures, reported by useAsyncAction for any named action.
   | "action_failed"
   // A Predicate verdict blocked a flow (`flow` prop only — never the address).
@@ -323,7 +326,7 @@ export function fireEvent(event: AnalyticsEvent, props?: AnalyticsProps) {
 }
 
 /** Ascending ladder; anything at or above the last threshold clamps to ">=1k". */
-const AMOUNT_BUCKETS: [bigint, string][] = [
+const AMOUNT_BUCKETS: [bigint, AmountRange][] = [
   [5n, "<5"],
   [10n, "<10"],
   [50n, "<50"],
@@ -332,8 +335,10 @@ const AMOUNT_BUCKETS: [bigint, string][] = [
   [1000n, "<1k"],
 ]
 
+export type AmountRange = "<5" | "<10" | "<50" | "<100" | "<500" | "<1k" | ">=1k"
+
 /** Compares in atomic units — an exact amount never becomes a float and never leaves the device. */
-export function amountBucket(amount: bigint, decimals: number): string {
+export function amountBucket(amount: bigint, decimals: number): AmountRange {
   const scale = 10n ** BigInt(decimals)
   for (const [threshold, label] of AMOUNT_BUCKETS) if (amount < threshold * scale) return label
   return ">=1k"
@@ -382,11 +387,22 @@ export async function paylinkPh(input: {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("")
 }
 
+/** A range, or `unknown` when this device could not read the amount — never a guessed range. */
+export type PaylinkAmountBucket = AmountRange | "unknown"
+
+export function paylinkAmountBucket(
+  amount: bigint | undefined,
+  decimals: number,
+): PaylinkAmountBucket {
+  return amount === undefined ? "unknown" : amountBucket(amount, decimals)
+}
+
 export interface PaylinkEvent {
-  // `link_opened` is the funnel top: any /link mount by a link holder, claimed or not.
+  // `link_opened` is the funnel top: any /link mount by a link holder, claimed or not. `claimed`
+  // is the escrow spent on L2, into an account or to Ethereum; the L1 payout is not part of it.
   stage: "created" | "link_opened" | "claimed" | "refunded"
   flavor: PaylinkFlavor
-  amount_bucket: string
+  amount_bucket: PaylinkAmountBucket
   paylink_ph: string
 }
 

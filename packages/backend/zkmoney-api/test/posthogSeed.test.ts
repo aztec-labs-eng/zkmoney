@@ -4,6 +4,7 @@ import {
   PASSKEY_CEREMONY_ENUM_PROPS,
   PASSKEY_TELEMETRY_PLATFORMS,
 } from "../../../passkey-web/src/policy/passkeyTelemetryVocabulary.ts"
+import { FORWARDED_EVENTS, FORWARDED_PROPS } from "../src/routes/events.js"
 import { isSubset, planReset, runSeed, type SeedTarget } from "../src/posthog/seed.js"
 import {
   ERROR_REPORT_DASHBOARD,
@@ -108,6 +109,86 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
           }
           for (const prop of props) {
             expect(KNOWN_PROPS.has(prop), `${insight.name}: ${prop}`).toBe(true)
+          }
+        })
+      }
+    }
+  })
+
+  it("names every exported event on some panel, or says why it has none", () => {
+    // An event exported for ad-hoc queries only goes here, with the reason no panel reads it.
+    const unpanelled = new Map<string, string>()
+    const referenced = new Set<string>()
+    for (const dashboard of DASHBOARDS) {
+      for (const insight of dashboard.insights) {
+        walk(insight.query, (obj) => {
+          if (obj.kind === "EventsNode" && obj.event !== null) referenced.add(String(obj.event))
+          if (obj.kind === "HogQLQuery") {
+            for (const [, token] of String(obj.query).matchAll(/'([^']+)'/g)) referenced.add(token)
+          }
+        })
+      }
+    }
+    const missing = [...FORWARDED_EVENTS].filter((e) => !referenced.has(e) && !unpanelled.has(e))
+    expect(missing).toEqual([])
+    for (const event of unpanelled.keys()) {
+      expect(FORWARDED_EVENTS.has(event), event).toBe(true)
+      expect(referenced.has(event), `${event} has a panel now; drop its exemption`).toBe(false)
+    }
+  })
+
+  it("knows only events the export sends, plus the server-made streams", () => {
+    const serverMade = new Set([
+      "error_reported",
+      "paylink_funnel",
+      "campaign_signup",
+      "campaign_access_granted",
+      "campaign_reward_awarded",
+      "campaign_eligibility_claimed",
+      "campaign_invite_visited",
+      "campaign_invite_converted",
+      "campaign_invite_reserved",
+      "campaign_push_delivered",
+      "campaign_push_clicked",
+    ])
+    for (const event of KNOWN_EVENTS) {
+      expect(FORWARDED_EVENTS.has(event) || serverMade.has(event), event).toBe(true)
+    }
+  })
+
+  it("filters and breaks down exported events only on values the export keeps", () => {
+    const kept = (key: string, value: unknown) => {
+      const spec = FORWARDED_PROPS[key]
+      if (!spec) return false
+      if (spec.kind === "bool") return typeof value === "boolean"
+      if (spec.kind === "enum") return typeof value === "string" && spec.values.has(value)
+      return typeof value === "number"
+    }
+    for (const dashboard of DASHBOARDS) {
+      for (const insight of dashboard.insights) {
+        const events: string[] = []
+        walk(insight.query, (obj) => {
+          if (obj.kind !== "EventsNode" || obj.event === null) return
+          events.push(String(obj.event))
+          if (!FORWARDED_EVENTS.has(String(obj.event))) return
+          for (const filter of (obj.properties ?? []) as { key: string; value: unknown[] }[]) {
+            for (const value of filter.value) {
+              expect(kept(filter.key, value), `${insight.name}: ${filter.key}=${value}`).toBe(true)
+            }
+          }
+          if (typeof obj.math_property === "string") {
+            expect(FORWARDED_PROPS[obj.math_property]?.kind, insight.name).toBe("int")
+          }
+        })
+        if (events.length === 0 || !events.every((e) => FORWARDED_EVENTS.has(e))) continue
+        walk(insight.query, (obj) => {
+          const props: string[] = []
+          if (typeof obj.breakdown === "string") props.push(obj.breakdown)
+          if (Array.isArray(obj.breakdowns)) {
+            for (const b of obj.breakdowns as { property: string }[]) props.push(b.property)
+          }
+          for (const prop of props) {
+            expect(FORWARDED_PROPS[prop], `${insight.name}: ${prop}`).toBeDefined()
           }
         })
       }

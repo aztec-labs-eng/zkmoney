@@ -219,7 +219,11 @@ export function PaylinkVisitorScreen({
               className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod"
               disabled={!known || !canCashOut || !deps || signup}
               onClick={() => {
-                fireEvent("paylink_visitor_chose", { choice: "ethereum" })
+                fireEvent("paylink_visitor_chose", {
+                  choice: "ethereum",
+                  // Whether a free account was on offer; unset while that read is pending or failed.
+                  ...(offer !== undefined ? { ticket: Boolean(offer) } : {}),
+                })
                 setCashOut(true)
               }}
             >

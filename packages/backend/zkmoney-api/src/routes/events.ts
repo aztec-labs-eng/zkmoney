@@ -35,6 +35,7 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "onboarding_tag_custody",
   "onboarding_oxide_stage",
   "onboarding_completed",
+  "wallet_entered",
   "action_failed",
   "screening_blocked",
   "send_contact_selected",
@@ -44,6 +45,7 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "paylink_create_amount_confirmed",
   "paylink_create_submitted",
   "paylink_visitor_chose",
+  "paylink_ticket_paused",
   "request_created",
   "request_opened",
   "request_paid",
@@ -144,8 +146,12 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "enter:by-tag",
     "enter_passkey",
     "identity:unlock",
+    // Sign out to pick another passkey from the unlock pane (UnlockGate).
+    "identity:choose-passkey",
     "paylink:cancel",
     "paylink:claim",
+    // Claim to an Ethereum address: the signed-in claim and the no-account cash-out.
+    "paylink:claim-l1",
     "paylink:create",
     "paylink:reclaim",
     "paylink:signin",
@@ -311,6 +317,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // tx_timing outcomes + campaign_name_checked verdicts.
   status: enumOf("ok", "incomplete", "failed", "available", "taken", "blocked"),
   sync_ms: INT,
+  // paylink_visitor_chose: whether the network offered to pay the visitor's registration.
+  ticket: BOOL,
   time_to_claim: enumOf("<1h", "<1d", "<1w", ">=1w", "out_of_order"),
   total_duration_ms: INT,
   total_ms: INT,

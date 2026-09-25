@@ -1253,15 +1253,42 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     })
     await click("Let's go!")
     expect(h.navigate).not.toHaveBeenCalled()
+    const started = () => h.fireEvent.mock.calls.filter(([name]) => name === "onboarding_started")
+    const startsBeforeAnswer = started().length
     await click("Share anonymous data")
     await act(async () => {
       await Promise.resolve()
       await Promise.resolve()
     })
-    expect(h.fireEvent).toHaveBeenCalledWith("onboarding_started", {
+    // The answer comes at the end: the exit is reported as the wallet entry, never as a start.
+    expect(h.fireEvent).toHaveBeenCalledWith("wallet_entered", {
       has_claim_link: true,
       entry: "link",
     })
+    expect(started()).toHaveLength(startsBeforeAnswer)
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+  })
+
+  it("reports the start and the exit of a signup in a browser that answered before it", async () => {
+    h.asked = true
+    h.claimTag.mockResolvedValue({
+      kind: "custody",
+      confirmed: false,
+      oxideAccount: ACCOUNT,
+      claim: CLAIM,
+    })
+    await render("/claim/taga")
+    const started = h.fireEvent.mock.calls.filter(([name]) => name === "onboarding_started")
+    expect(started).toEqual([["onboarding_started", { has_claim_link: true, entry: "link" }]])
+    await click("landing-signin")
+    await clickDeposit()
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1_600))
+    })
+    await click("Let's go!")
+    expect(h.fireEvent.mock.calls.filter(([name]) => name === "wallet_entered")).toEqual([
+      ["wallet_entered", { has_claim_link: true, entry: "link" }],
+    ])
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
