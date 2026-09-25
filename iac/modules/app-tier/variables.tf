@@ -184,8 +184,13 @@ variable "account_service_test_mode" {
   }
 }
 
+variable "account_service_cpu" {
+  description = "Fargate CPU units for account-service."
+  type        = number
+}
+
 variable "account_service_autoscale" {
-  description = "Replica bounds for account-service. max is capped by the RDS connection budget, not CPU: the service opens 15 connections per task (limiter 5 + ledger 10) and Postgres refusing at connect time bypasses the pool's fail-closed handling. min >= 2 keeps a task loss or a deploy invisible behind the ALB."
+  description = "Replica bounds and CPU target for account-service."
   type = object({
     min        = number
     max        = number

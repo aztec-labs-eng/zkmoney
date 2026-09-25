@@ -28,10 +28,7 @@ module "account_service" {
   name        = "account-service"
   name_prefix = local.name_prefix
 
-  # One vCPU: the request path is single-threaded JS and the load sweep measured it wanting ~1.1
-  # cores, so half a vCPU capped a task below what the code can do. 2048 is the memory floor for
-  # 1024 CPU units anyway, and less than that OOM-kills esbuild at boot.
-  cpu    = 1024
+  cpu    = var.account_service_cpu
   memory = 2048
 
   image = "${module.ecr.url}:account-service-${var.account_service_image_tag}"
@@ -42,9 +39,6 @@ module "account_service" {
   track_deployed_image = var.account_service_track_deployed_image
   container_port       = 5060
 
-  # The service is per-request stateless (bundling is Pimlico-hosted), so replicas need no
-  # coordination beyond the shared Postgres. Bounds are per-tier — the connection budget differs
-  # 2x between the instance classes.
   desired_count = var.account_service_autoscale.min
   autoscale     = var.account_service_autoscale
   # Pin to on-demand FARGATE (no Spot) — the signer behind every registration.

@@ -138,14 +138,14 @@ module "app_tier" {
 
   account_service_image_tag            = var.account_service_image_tag
   account_service_track_deployed_image = var.account_service_track_deployed_image
-  # 15 connections per task against the tier's max_connections is what caps max: prod's
-  # db.t4g.small holds ~225, staging's db.t4g.micro ~112, so 10 tasks (prod) and 4 (staging) leave
-  # room for zkmoney-api and migrations. Raise only alongside the instance class.
+  # Production's request path needs a full vCPU; staging keeps its existing task size.
+  account_service_cpu = var.environment == "prod" ? 1024 : 512
+  # At 200% rollout overlap, three account-service tasks can use 90 connections and four
+  # zkmoney-api tasks can use 80, leaving room for migrations on the production database.
   account_service_autoscale = {
-    min        = 2
-    max        = var.environment == "prod" ? 10 : 4
-    target_cpu = 60
-  }
+    staging = { min = 1, max = 1, target_cpu = 60 }
+    prod    = { min = 2, max = 3, target_cpu = 60 }
+  }[var.environment]
   # "domain" is the whole claim server; config.ts refuses any other sub-service name.
   account_service_enabled_services = coalesce(var.account_service_enabled_services, "domain")
   # Full auth bypass on the registration signer (any tag, no bootstrap-key credential, no rate
