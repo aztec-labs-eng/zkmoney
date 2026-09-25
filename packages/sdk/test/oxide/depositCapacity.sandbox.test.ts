@@ -3,10 +3,11 @@
  * so nothing here drains or refills another suite's bucket. Neither suite warps the clock; the
  * positive-rate portal refills only as the chain produces blocks.
  *
- * - Zero rate: exact boundaries (one atomic unit short, exactly enough, empty, over the ceiling, over
- *   the operation cap), which revert each time reaches, and a withdrawal while the bucket is empty.
- * - Positive rate: a deposit that fit when funded is blocked by competing usage, keeps its funds, and
- *   is processed and credited on L2 once the bucket has refilled.
+ * - Zero rate: exact boundaries (one atomic unit over the free capacity, exactly the free capacity, an
+ *   empty bucket, the operation cap) and a withdrawal while the bucket is empty.
+ * - Positive rate: a full bucket still refuses an amount over its ceiling; a deposit that fit when
+ *   funded is blocked by competing usage, keeps its funds, and is processed and credited on L2 once
+ *   the bucket has refilled.
  *
  * A first sweep of an undeployed SIPA runs as a Multicall3 deploy-and-sweep batch, which replaces the
  * portal's revert data. There the evidence is the rollback, the unchanged SIPA balance and a capacity
@@ -61,6 +62,8 @@ const SETUP_TIMEOUT = 900_000
 const FORCED_GAS = 3_000_000n
 /** Bound on the empty L2 txs the refill may take; each one mines L1 blocks at a later time. */
 const REFILL_BLOCKS = 60
+/** The race waits for the refill and for the L1→L2 message. */
+const RACE_TIMEOUT = 900_000
 
 /** Fail with the endpoint named, instead of deep inside setup, when the selected sandbox is down. */
 async function requireSandbox(): Promise<void> {
@@ -219,6 +222,7 @@ function portalFixture(sandbox: OxideTokenSandbox) {
   }
 }
 
+// The cases run in order: with no refill, each starts from the bucket the previous one left.
 describe("deposit capacity: zero-rate portal, exact boundaries", () => {
   const GLOBAL_LIMIT = tokens(30n)
   const INITIAL_FUND = tokens(5n)
@@ -297,6 +301,7 @@ describe("deposit capacity: zero-rate portal, exact boundaries", () => {
   it(
     "a direct sweep of a deployed SIPA carries the portal's selector: empty bucket, ceiling, operation cap",
     async () => {
+      expect(deployed, "runs after the exact-capacity case").toBeDefined()
       expect(await fx.publicClient.getCode({ address: deployed.sipaAddress })).toBeTruthy()
 
       // Empty bucket: one atomic unit is already one unit too many.
@@ -304,13 +309,6 @@ describe("deposit capacity: zero-rate portal, exact boundaries", () => {
       const empty = await fx.failSweep(deployed)
       expect(classifyPortalCapError(empty.err)).toBe("global-limit")
       expect(await fx.availableAt(empty.receipt.blockNumber)).toBe(0n)
-
-      // Above the ceiling: no refill could ever make room, and the portal reports the same limit.
-      const overCeiling = GLOBAL_LIMIT + 1n
-      await fx.fundCredit(deployed.sipaAddress, overCeiling, fee)
-      const ceiling = await fx.failSweep(deployed)
-      expect(classifyPortalCapError(ceiling.err)).toBe("global-limit")
-      expect((await fx.capacity()).globalLimitAtomic).toBeLessThan(overCeiling)
 
       // Above the per-operation cap, which the portal checks before the bucket.
       await fx.fundCredit(deployed.sipaAddress, TX_AMOUNT_CAP + 1n, fee)
@@ -366,6 +364,19 @@ describe("deposit capacity: positive-rate portal, funded race and real refill", 
   let admin: BaseAccount
   let recipient: BaseAccount
 
+  /** Chain progress until the bucket satisfies `done`; returns the last read. */
+  async function progressUntil(done: (s: PortalCapacitySnapshot) => boolean) {
+    const start = await fx.capacity()
+    let now = start
+    let blocks = 0
+    while (!done(now) && blocks < REFILL_BLOCKS) {
+      await sendEmptyTx(sandbox.wallet, admin, sandbox.sponsoredFeePaymentMethod)
+      blocks++
+      now = await fx.capacity()
+    }
+    return { start, now, blocks }
+  }
+
   beforeAll(async () => {
     await requireSandbox()
     sandbox = await setupOxideTokenSandbox({
@@ -376,6 +387,21 @@ describe("deposit capacity: positive-rate portal, funded race and real refill", 
     admin = sandbox.accounts[0]!
     recipient = sandbox.accounts[2]!
   }, SETUP_TIMEOUT)
+
+  it(
+    "a full bucket still refuses an amount over its ceiling: no refill can make room",
+    async () => {
+      const { now: full } = await progressUntil((s) => s.availableAtomic === GLOBAL_LIMIT)
+      expect(full.availableAtomic).toBe(GLOBAL_LIMIT)
+      const sipa = await fx.resolve(recipient, 2)
+      const overCeiling = GLOBAL_LIMIT + 1n
+      await fx.fundCredit(sipa.sipaAddress, overCeiling, await fx.depositFee())
+
+      const { receipt } = await fx.failSweep(sipa)
+      expect(await fx.availableAt(receipt.blockNumber)).toBe(GLOBAL_LIMIT)
+    },
+    TIMEOUT,
+  )
 
   it(
     "a deposit that fit when funded waits after competing usage, keeps its funds, and is credited after the bucket refills",
@@ -401,14 +427,7 @@ describe("deposit capacity: positive-rate portal, funded race and real refill", 
       expect(await fx.balanceOf(sipa.sipaAddress)).toBe(REQUIRED + fee)
 
       // Refill: only chain progress, no clock warp. Each empty L2 tx mines L1 blocks at later times.
-      const start = await fx.capacity()
-      let now = start
-      let blocks = 0
-      while (now.availableAtomic < REQUIRED && blocks < REFILL_BLOCKS) {
-        await sendEmptyTx(sandbox.wallet, admin, sandbox.sponsoredFeePaymentMethod)
-        blocks++
-        now = await fx.capacity()
-      }
+      const { start, now, blocks } = await progressUntil((s) => s.availableAtomic >= REQUIRED)
       console.log(
         `[depositCapacity] refill: ${blocks} L2 blocks, L1 ${start.blockNumber}->${now.blockNumber}, ` +
           `${now.blockTimestamp - start.blockTimestamp}s, ` +
@@ -448,6 +467,6 @@ describe("deposit capacity: positive-rate portal, funded race and real refill", 
         .simulate({ from: recipient.getAddress() })
       expect((await sandbox.tokenService.getBalance(recipient)) - before).toBe(REQUIRED)
     },
-    SETUP_TIMEOUT,
+    RACE_TIMEOUT,
   )
 })
