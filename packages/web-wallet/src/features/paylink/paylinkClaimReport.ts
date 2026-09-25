@@ -13,7 +13,8 @@ import {
  * it (a broadcast recovered after an error, a closed tab), so the event is saved as the burn starts
  * and sent once its withdrawal record shows the burn mined on L2, by whichever surface sees that
  * first. Keyed by the record's `paylinkId`; only the link hash, flavor and amount range are kept, and
- * only while analytics is on. Sending deletes the entry under a Web Lock, so a claim counts once.
+ * only while analytics is on. Sending deletes the entry under a lock, so this browser sends a claim
+ * at most once; delivery is the usual unacknowledged POST.
  */
 
 const OWED_KEY = "analytics.paylinkClaims"
@@ -38,9 +39,15 @@ async function readOwed(storage: IStorageAdapter): Promise<Owed> {
   }
 }
 
+/** Serializes this tab where Web Locks are missing; Web Locks also cover the other tabs. */
+let tabQueue: Promise<void> = Promise.resolve()
+
 function withLock(fn: () => Promise<void>): Promise<void> {
   const locks = (navigator as Navigator & { locks?: LockManager }).locks
-  return locks ? locks.request(LOCK, fn) : fn()
+  if (locks) return locks.request(LOCK, fn)
+  const run = tabQueue.then(fn, fn)
+  tabQueue = run.catch(() => {})
+  return run
 }
 
 /** Past the burn: the escrow is spent on L2, whatever the L1 leg does next. */

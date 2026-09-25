@@ -1,6 +1,6 @@
 /**
  * The claimed event of a claim to Ethereum: saved when the burn starts, sent once its withdrawal
- * record shows the burn mined, exactly once, and only with consent.
+ * record shows the burn mined, at most once from this browser, and only with consent.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { IStorageAdapter, WithdrawalRecord } from "@obsidion/front-core"
@@ -92,13 +92,28 @@ describe("paylink claim report", () => {
     expect(a.firePaylinkEvent).toHaveBeenCalledTimes(1)
   })
 
-  it("counts a burn two surfaces see mined at once exactly once", async () => {
+  it("sends one event when two surfaces see the burn mined at once", async () => {
     await owe(storage)
     await Promise.all([
       reportPaylinkClaims([record("l2_mined")], storage),
       reportPaylinkClaims([record("awaiting_proven")], storage),
     ])
     expect(a.firePaylinkEvent).toHaveBeenCalledTimes(1)
+  })
+
+  it("still sends one event where Web Locks are missing", async () => {
+    const locks = Object.getOwnPropertyDescriptor(navigator, "locks")!
+    Object.defineProperty(navigator, "locks", { configurable: true, value: undefined })
+    try {
+      await owe(storage)
+      await Promise.all([
+        reportPaylinkClaims([record("l2_mined")], storage),
+        reportPaylinkClaims([record("l2_mined")], storage),
+      ])
+      expect(a.firePaylinkEvent).toHaveBeenCalledTimes(1)
+    } finally {
+      Object.defineProperty(navigator, "locks", locks)
+    }
   })
 
   it("waits through a failed attempt and reports the retry that mined", async () => {

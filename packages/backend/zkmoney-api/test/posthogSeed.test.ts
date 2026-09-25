@@ -5,6 +5,7 @@ import {
   PASSKEY_TELEMETRY_PLATFORMS,
 } from "../../../passkey-web/src/policy/passkeyTelemetryVocabulary.ts"
 import { FORWARDED_EVENTS, FORWARDED_PROPS } from "../src/routes/events.js"
+import { PAYLINK_AMOUNT_BUCKETS, PaylinkEventSchema } from "../src/routes/paylinkEvents.js"
 import { isSubset, planReset, runSeed, type SeedTarget } from "../src/posthog/seed.js"
 import {
   ERROR_REPORT_DASHBOARD,
@@ -193,6 +194,49 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
         })
       }
     }
+  })
+
+  it("filters and breaks down the paylink copy only on what it carries", () => {
+    const values: Record<string, ReadonlySet<string>> = {
+      stage: new Set(PaylinkEventSchema.shape.stage.options),
+      flavor: new Set(PaylinkEventSchema.shape.flavor.options),
+      amount_bucket: new Set(PAYLINK_AMOUNT_BUCKETS),
+    }
+    // paylinkForward.ts adds these two; neither is a filter any panel needs.
+    const breakdowns = new Set([...Object.keys(values), "time_to_claim", "app_version"])
+    let checked = 0
+    for (const dashboard of DASHBOARDS) {
+      for (const insight of dashboard.insights) {
+        const events: string[] = []
+        walk(insight.query, (obj) => {
+          if (obj.kind !== "EventsNode" || obj.event !== "paylink_funnel") {
+            if (obj.kind === "EventsNode") events.push(String(obj.event))
+            return
+          }
+          events.push("paylink_funnel")
+          for (const filter of (obj.properties ?? []) as { key: string; value: unknown[] }[]) {
+            for (const value of filter.value) {
+              checked++
+              expect(
+                values[filter.key]?.has(String(value)),
+                `${insight.name}: ${filter.key}=${value}`,
+              ).toBe(true)
+            }
+          }
+        })
+        if (!events.length || !events.every((e) => e === "paylink_funnel")) continue
+        walk(insight.query, (obj) => {
+          const props: string[] = []
+          if (typeof obj.breakdown === "string") props.push(obj.breakdown)
+          if (Array.isArray(obj.breakdowns)) {
+            for (const b of obj.breakdowns as { property: string }[]) props.push(b.property)
+          }
+          for (const prop of props)
+            expect(breakdowns.has(prop), `${insight.name}: ${prop}`).toBe(true)
+        })
+      }
+    }
+    expect(checked).toBeGreaterThan(0)
   })
 
   it("gives every funnel at least two steps", () => {
