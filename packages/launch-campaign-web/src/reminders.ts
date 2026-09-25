@@ -18,6 +18,18 @@ export async function enableReminderEmails(): Promise<void> {
   if (!res.ok) throw new Error(`enabling reminders failed: ${res.status}`)
 }
 
+/** The contact address the signed-in user saved; null when there is none or it cannot be read. */
+export async function fetchReminderContact(): Promise<string | null> {
+  try {
+    const res = await fetch("/api/reminders", { headers: { accept: "application/json" } })
+    if (!res.ok) return null
+    const { contactEmail } = (await res.json()) as { contactEmail?: unknown }
+    return typeof contactEmail === "string" ? contactEmail : null
+  } catch {
+    return null
+  }
+}
+
 const INTENT_KEY = "lcw.reminders-on"
 /** Long enough for the wallet sign-in round trip; a later visit is not asked. */
 const INTENT_MAX_AGE_MS = 15 * 60 * 1000

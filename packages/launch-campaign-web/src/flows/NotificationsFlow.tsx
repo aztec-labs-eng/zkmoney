@@ -1,9 +1,9 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import envelope from "../assets/envelope.webp"
 import { GradientButton, GlassPill } from "../components/Chrome"
 import { BackButton, Modal } from "../components/Modal"
 import { saveContactEmail } from "../auth"
-import { enableReminderEmails } from "../reminders"
+import { enableReminderEmails, fetchReminderContact } from "../reminders"
 import { ReportErrorLink } from "../components/ReportError"
 import { enableWebPush, isWebPushSupported, lastPushFailure } from "../push"
 import { useApp } from "../state/app"
@@ -26,8 +26,9 @@ export function NotificationsFlow() {
   const [pushState, setPushState] = useState<"idle" | "enabled" | "denied" | "retry">("idle")
   const [emailFailure, setEmailFailure] = useState<unknown>(null)
   const [saving, setSaving] = useState(false)
-  /** The contact email is saved; a retry only turns the reminders on. */
-  const [emailSaved, setEmailSaved] = useState(false)
+  /** The contact email the account holds: submitting it unchanged only turns the reminders on. */
+  const [savedEmail, setSavedEmail] = useState<string | null>(null)
+  const contactAsked = useRef(false)
   const invalidateAdmission = useInvalidateAdmission()
   // No push row where push can never work (iOS browser tabs, legacy browsers): prompting there
   // auto-denies without user input, so email is the only option shown.
@@ -46,24 +47,35 @@ export function NotificationsFlow() {
     else setPushState("idle")
   }
 
+  const openEmailStep = () => {
+    setStep("email")
+    if (contactAsked.current) return
+    contactAsked.current = true
+    void fetchReminderContact().then((saved) => {
+      if (!saved) return
+      setSavedEmail((known) => known ?? saved)
+      setEmail((typed) => typed || saved)
+    })
+  }
+
   const submitEmail = async () => {
     if (saving) return
-    if (!email.trim()) {
+    const address = email.trim()
+    if (!address) {
       setError("empty")
       return
     }
-    if (!EMAIL_RE.test(email.trim())) {
+    if (!EMAIL_RE.test(address)) {
       setError("invalid")
       return
     }
     setSaving(true)
-    // This render's `emailSaved` does not see the save below.
-    let saved = emailSaved
+    let saved = address === savedEmail
     try {
       if (!saved) {
-        await saveContactEmail(email.trim())
+        await saveContactEmail(address)
         saved = true
-        setEmailSaved(true)
+        setSavedEmail(address)
       }
       // Adding an email from the reminder entry point is asking for the reservation reminders; the
       // backend sends the confirmation email. The success sheet waits for the opt-in itself.
@@ -123,7 +135,6 @@ export function NotificationsFlow() {
                 disabled={saving}
                 onChange={(e) => {
                   setEmail(e.target.value)
-                  setEmailSaved(false)
                   setError(null)
                 }}
                 onKeyDown={(e) => e.key === "Enter" && void submitEmail()}
@@ -216,7 +227,7 @@ export function NotificationsFlow() {
             </svg>
           </span>
           <b>Email</b>
-          <GlassPill className="lcw-notif__cta" onClick={() => setStep("email")}>
+          <GlassPill className="lcw-notif__cta" onClick={openEmailStep}>
             Add
           </GlassPill>
         </div>

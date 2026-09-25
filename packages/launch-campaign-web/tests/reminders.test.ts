@@ -196,6 +196,19 @@ describe("enabling reminders", () => {
     )
     expect(res.status).toBe(401)
   })
+
+  it("names the saved contact address to its owner, never the sign-in identifier", async () => {
+    const { backend } = await backendWithMailer()
+    const read = (cookie?: string) =>
+      backend.handler(
+        new Request(`${backend.baseURL}/api/reminders`, { headers: cookie ? { cookie } : {} }),
+      )
+    const { jar } = await reservedUser(backend)
+    expect(await (await read(jar.header())).json()).toEqual({ contactEmail: "user@example.com" })
+    const bare = await signInWithSiwe(backend)
+    expect(await (await read(bare.header())).json()).toEqual({ contactEmail: null })
+    expect((await read()).status).toBe(401)
+  })
 })
 
 describe("the 24h expiry sweep", () => {

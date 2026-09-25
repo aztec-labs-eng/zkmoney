@@ -460,6 +460,17 @@ export async function enableReminders(
   return { kind: "enabled", confirmationSent: attempt === "sent" }
 }
 
+/** The contact address reminders go to: the user-entered `email` column, never the sign-in
+ * identifier. */
+export async function reminderContactEmail(db: Db, userId: string): Promise<string | null> {
+  const row = await dbGet<{ email: string | null }>(
+    db,
+    `select "email" from "user" where "id" = ?`,
+    [userId],
+  )
+  return row?.email ?? null
+}
+
 /**
  * One-click opt-out by unguessable token, sessionless so it works from any mail client. Stops the
  * reminder emails only — transactional sends are untouched. Returns false for an unknown token or

@@ -69,6 +69,7 @@ import {
 } from "./registration"
 import {
   enableReminders,
+  reminderContactEmail,
   remindersOnUrl,
   unsubscribeReminders,
   type ReminderDeps,
@@ -708,6 +709,13 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     events: ctx.serverEvents,
     siteUrl: ctx.siteUrl,
   }
+
+  /** The signed-in user's saved contact address, for the reminder sheet; get-session never carries
+   * it. */
+  app.get("/api/reminders", async (c) => {
+    const userId = await requireUserId(c)
+    return c.json({ contactEmail: await reminderContactEmail(db, userId) })
+  })
 
   /** Turns reminder emails on for the signed-in user's reservation and sends the confirmation
    * (ULT-1048). The browser's IANA zone rides along so the emails quote the deadline in the
