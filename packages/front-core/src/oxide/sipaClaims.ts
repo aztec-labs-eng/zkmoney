@@ -51,12 +51,8 @@ import {
   readDepositFee,
   readDepositMessageKey,
   readFpcFundingCut,
-  readFundingTransfers,
   readRecoveredEvents,
-  readSipaFundingStatus,
   readSweepEvents,
-  type SipaFundingStatus,
-  type SipaFundingTransfer,
   type SipaEvent,
   type TokenService,
 } from "@obsidion/sdk"
@@ -66,6 +62,7 @@ import { computeSIPAAddress as computeAccountSIPAAddress } from "@oxide/oxide-li
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { computeSIPAAddress } from "../core/services/deposits/sipa/sipaAddress"
 import { depositSipaImplementation, registrationSipaImplementation } from "./sipaImplementations"
+import { readFirstFunding, readSipaFunding, type SipaFundingToken } from "./sipaFunding"
 import {
   computeStealthRecipientHash,
   deriveRecoveryAddress,
@@ -127,21 +124,6 @@ async function isSweepMessageReady(node: SipaClaimsNode, messageHash: Fr): Promi
     return latest !== undefined && latest.checkpointNumber >= checkpoint
   }
   return isL1ToL2MessageReady(node as never, messageHash as never)
-}
-
-/** An L1 ERC-20 a SIPA can be funded with. */
-export interface SipaFundingToken {
-  address: Address
-  symbol: string
-  decimals: number
-}
-
-/**
- * Balance multiplier normalizing a sent token into the fee token's denomination for the sweep
- * window check (mainnet stables swap ~1:1 into DAI). Identity when decimals already match.
- */
-function feeScale(feeToken: SipaFundingToken, sent: SipaFundingToken): bigint {
-  return 10n ** BigInt(Math.max(feeToken.decimals - sent.decimals, 0))
 }
 
 /** The funder proven by the on-chain funding transfer — the legacy gateway hook's shape. */
@@ -430,30 +412,15 @@ async function attributeFunding(
   toBlock: bigint,
   fundingTokens: SipaFundingToken[],
 ): Promise<bigint | undefined> {
-  // Earliest transfer across every accepted funding token — a SIPA is single-use, so the first
-  // transfer in is the deposit whatever token carried it.
-  const perToken = await Promise.all(
-    fundingTokens.map((fundingToken) =>
-      readFundingTransfers(
-        deps.publicClient as never,
-        fundingToken.address as never,
-        sipaAddress as never,
-        fromBlock,
-        toBlock,
-      ),
-    ),
+  const found = await readFirstFunding(
+    deps.publicClient,
+    sipaAddress,
+    fundingTokens,
+    fromBlock,
+    toBlock,
   )
-  let first: SipaFundingTransfer | undefined
-  let fundedWith: SipaFundingToken | undefined
-  // List order breaks a tie on block number.
-  for (let i = 0; i < perToken.length; i++) {
-    const candidate = perToken[i][0]
-    if (candidate && (!first || candidate.blockNumber < first.blockNumber)) {
-      first = candidate
-      fundedWith = fundingTokens[i]
-    }
-  }
-  if (!first || !fundedWith) return undefined
+  if (!found) return undefined
+  const { transfer: first, token: fundedWith } = found
 
   const current = deps.store.get(sipaAddress)
   const patch: Partial<SIPADepositRecord> = {
@@ -766,40 +733,15 @@ async function syncOneEvent(
       !unsweepable && (!schedule || balance >= registrationFloor(schedule, cut))
     // `sweepable` covers the per-transaction window alone. The portal meters a global rate-limited
     // cap besides, which nothing here reads, so a balance inside the window can still be refused.
-    const classify = (status: SipaFundingStatus): SipaFundingStatus =>
-      status.sweepable && !accepted(status.scaledBalance) ? { ...status, sweepable: false } : status
-    // Prefer a sweepable token, otherwise the largest normalized balance for recovery.
-    // Dust in an earlier token must not hide funding in another accepted token. An undecided pass
-    // prices the floor at zero, so `sweepable` means nothing: every token is probed and the
-    // largest balance wins.
-    let fundedWith = deps.token
-    let funding = classify(
-      await readSipaFundingStatus(deps.publicClient as never, {
-        sipa: sipaAddress as never,
-        token: deps.token.address as never,
-        implementation: implementation.toString() as never,
-        fee,
-        fpcFundingCut: cut,
-      }),
-    )
-    for (const fundingToken of run.fundingTokens) {
-      if (!undecided && funding.sweepable) break
-      if (fundingToken.address.toLowerCase() === deps.token.address.toLowerCase()) continue
-      const status = classify(
-        await readSipaFundingStatus(deps.publicClient as never, {
-          sipa: sipaAddress as never,
-          token: fundingToken.address as never,
-          implementation: implementation.toString() as never,
-          fee,
-          fpcFundingCut: cut,
-          balanceScale: feeScale(deps.token, fundingToken),
-        }),
-      )
-      if ((!undecided && status.sweepable) || status.scaledBalance > funding.scaledBalance) {
-        funding = status
-        fundedWith = fundingToken
-      }
-    }
+    const { token: fundedWith, status: funding } = await readSipaFunding(deps.publicClient, {
+      sipa: sipaAddress,
+      feeToken: deps.token,
+      fundingTokens: run.fundingTokens,
+      fee,
+      fpcFundingCut: cut,
+      accepted,
+      decided: !undecided,
+    })
     // Capture the gross funding + fee here — the third-party flow has no hook
     // to stamp them, and this is the only point both are in hand before a
     // sweep overwrites `amount` with the net. An unpriced pass writes neither, and the UI shows

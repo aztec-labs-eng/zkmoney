@@ -5,7 +5,7 @@ import { predictLegacySIPA, type LegacySipaDeployArgs } from "@oxide/l1-contract
  * L1 reads backed by a viem PublicClient + @oxide/l1-contracts.
  */
 
-import { erc20Abi, type Address, type Hex, type PublicClient } from "viem"
+import { type Address, type Hex, type PublicClient } from "viem"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
@@ -30,6 +30,7 @@ import type { OxideEnvTuple, RegistrationIntent, RegistrationSchedule } from "@o
 import { registrationFloor } from "@obsidion/core/constants"
 import { requireNonZeroL1Address } from "@obsidion/core/oxide"
 import { deploymentScanRange } from "./deploymentScanRange"
+import { readFirstFunding, readSipaBalance, type SipaFundingToken } from "./sipaFunding"
 import {
   MAX_NONCE,
   deriveRecoveryAddress,
@@ -38,7 +39,6 @@ import {
   fetchSipaResolverOperators,
   readDepositFee,
   readFpcFundingCut,
-  readFundingTransfers,
   readRegistrationSIPAImplementation,
   readSweepEvents,
   resolverSelectionPolicy,
@@ -343,10 +343,18 @@ export function createRegistrationDepositReader(deps: {
   /** This account's signed-terms amounts when the wallet holds them (the record has no bearer
    *  material); undefined prices the floor off the immutable schedule. */
   termsFor?: (account: string) => { fee: bigint; minDeposit: bigint } | undefined
-  /** Other ERC-20s the sweep swaps into the fee token (mainnet USDC/USDT), each with the multiplier
-   *  into fee-token base units. */
-  fundingTokens?: { address: Address; balanceScale: bigint }[]
+  /** Every token the address may be funded with, the fee token among them. Defaults to the fee token. */
+  fundingTokens?: SipaFundingToken[]
 }): RegistrationDepositReader {
+  // The fee token first: the one balances are scaled into.
+  const acceptedTokens = (feeToken: Address): [SipaFundingToken, ...SipaFundingToken[]] => {
+    const listed = deps.fundingTokens ?? []
+    const fee = listed.find((t) => t.address.toLowerCase() === feeToken.toLowerCase())
+    return fee
+      ? [fee, ...listed.filter((t) => t !== fee)]
+      : // A lone token scales by 1 whatever its decimals.
+        [{ address: feeToken, symbol: "", decimals: 0 }]
+  }
   const scheduleHolder = deps.registrationController ?? deps.registry
   let immutables: Promise<RegistrationSchedule | undefined> | undefined
   const registrationImmutables = () =>
@@ -392,24 +400,11 @@ export function createRegistrationDepositReader(deps: {
       },
     ))
   return {
-    readFunding: async (sipa, token) =>
-      (await readFundingTransfers(deps.publicClient, token, sipa)).map((t) => ({
-        amount: t.amount,
-        txHash: t.txHash,
-      })),
-    // The largest balance across accepted tokens, in `token` units: a sweep takes one token.
-    readBalance: async (sipa, token) => {
-      const reads = [{ address: token, balanceScale: 1n }, ...(deps.fundingTokens ?? [])].map(
-        async ({ address, balanceScale }) =>
-          (await deps.publicClient.readContract({
-            address,
-            abi: erc20Abi,
-            functionName: "balanceOf",
-            args: [sipa],
-          })) * balanceScale,
-      )
-      return (await Promise.all(reads)).reduce((a, b) => (b > a ? b : a), 0n)
+    readFunding: async (sipa, token) => {
+      const found = await readFirstFunding(deps.publicClient, sipa, acceptedTokens(token))
+      return found ? [{ amount: found.transfer.amount, txHash: found.transfer.txHash }] : []
     },
+    readBalance: (sipa, token) => readSipaBalance(deps.publicClient, sipa, acceptedTokens(token)),
     readSweeps: async (sipa) =>
       (await readSweepEvents(deps.publicClient, sipa)).map((s) => ({ txHash: s.txHash })),
     floor: async (token, account) => {
