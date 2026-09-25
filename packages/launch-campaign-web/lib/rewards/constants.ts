@@ -38,7 +38,7 @@ export const REWARD_ACTION_TYPE_IDS = REWARD_ACTION_TYPES.map((t) => t.id)
 export const QUEUE_SPREAD_FACTOR = 100
 
 /** People who came through a user's invite links and reserved a tag; this many earn the tag. */
-export const FRIENDS_FOR_FREE_TAG = 3
+export const FRIENDS_FOR_FREE_TAG = 1
 
 /** A user's admission: a 1-based queue position until an operator grants access. */
 export type AdmissionState =

@@ -256,7 +256,7 @@ forwarded email link may redeem its ticket (the funds stay behind the zkJWT); on
   server without the flag is read by a waived fee above zero, since a zero fee cannot sweep): an
   earned quote, whose minimum the link would also have to cover, is not the link's to fund.
 - **Deposit rows.** A signed waiver's fee is the relayer's sweep, owed with the deposit even though
-  the tag price is not: the rows show it as a network fee and the total includes it. A campaign hint
+  the tag price is not: the rows fold it into network funding and the total includes it. A campaign hint
   over the chain schedule still waives the tag price alone.
 - **Settlement re-checks the terms.** The claim into the SIPA runs only against terms that waive the
   tag and can sweep; a paid quote at settlement is refused with the same copy as at signup.

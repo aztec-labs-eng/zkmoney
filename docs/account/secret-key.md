@@ -387,36 +387,33 @@ passkey list (the r1 key registration installs, with the credential id as its me
 credential, not an L2 address, so it cannot anchor either; it only picks the signing key. Two candidates named is an ambiguity error; none is "no wallet found"; a probe that cannot
 answer aborts. In every non-answer during resolution nothing is committed and nothing is written. A
 nameless account has no Registry record and therefore opens only on a browser that already holds its
-record, where a campaign is configured through the campaign's record, or through account-service's
-claim ledger once its signup has claimed a tag — both below.
+record, through the campaign's own word on a hand-off it posted material for, or through
+account-service's claim ledger once its signup has claimed a tag — both below.
 
 A campaign hand-off (`/claim/:handle?entry=passkey`) arrives before the deposit has registered the
 name, so the Registry has no record for either candidate. Its second anchor is the campaign's own
-record of the signup: the campaign signed the user up under the bootstrap key it derived from the same
-passkey, so the wallet asks the campaign's existing admission endpoint about each candidate's key
-(signing with that key, as the admission gate already does), and the one the campaign has seen is the
-account. A Registry record still wins, a campaign that cannot answer (or does not answer within the
-verify's timeout) aborts the flow, and the tier only exists where a campaign is configured. What the
-campaign receives is each candidate's bootstrap address with a possession signature, so it learns the
-sibling's address; it never receives the credential id, the passkey's public key, a PRF output or an L2
-address.
+word: the bridge material the campaign posts into the wallet's frame names the PRF slot it signed the
+user up under (`slot`, beside the candidates), and only the campaign origin can post that material,
+so the candidate at that slot is the account and the sibling is not. Nothing is sent to decide it. A
+Registry record still wins, and material naming no slot, expired material, or a ceremony's keys leave
+the decision to the ledger below.
 
-A sign-in at `/enter` asks one tier more, after the Registry and the campaign: account-service's claim
+The last tier, for a hand-off and a sign-in at `/enter` alike, is account-service's claim
 ledger. A signup files its tag claim under its bootstrap key when it reaches the deposit address,
-long before the registration lands on-chain, so a passkey whose signup claimed a tag, never
-registered, and never went through the campaign is still named. The wallet asks
+long before the registration lands on-chain, and the campaign reserves a tag through the same
+ledger, so a passkey whose signup claimed a tag and never registered is still named. The wallet asks
 `POST /domain/reservation` about each candidate's key, signed by that key over a timestamped preimage
 the server refuses more than 300 seconds from its clock; a key with any claim anchors, whatever the
 claim's status or deadline, and none is absent. A claim row becomes eligible for account-service's
 retention sweep only once its deadline and its creation are both more than a day past, so this tier
-names a signup for at least the claim window. The tier is only reached when every earlier tier named no one, the hand-off never asks
-it, and in account-service test mode — where every web claim shares one keyId, so both candidates
+names a signup for at least the claim window. The tier is only reached when every earlier tier named
+no one, and in account-service test mode — where every web claim shares one keyId, so both candidates
 would look like the holder — it is left out. Any non-answer (an outage, a freeze, a rate limit, a
 missing route, a malformed reply, a reply slower than 15 seconds) aborts like every tier, and the
-refusal still offers "Find my passkey by tag". What account-service learns is what the campaign
-learns: each candidate's bootstrap address with a possession signature. Its trust is the campaign's
-too: a compromised or buggy account-service can name the sibling, and the browser keeps that choice
-for later sign-ins.
+refusal still offers "Find my passkey by tag". What account-service learns is each candidate's
+bootstrap address with a possession signature, so it learns the sibling's address; it never receives
+the credential id, the passkey's public key, a PRF output or an L2 address. A compromised or buggy
+account-service can name the sibling, and the browser keeps that choice for later sign-ins.
 
 The account the ledger names is nameless, so the entry screen asks account-service again for the
 committed key — adopting can reload the page, and after a reload this browser's record, not the

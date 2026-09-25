@@ -5,7 +5,6 @@ import { Backdrop, GlassPill, GradientButton, VerifiedHeader } from "../componen
 import { ShareCard } from "../components/ShareCard"
 import { tagInviteUrl, useInviteUrl } from "../invites"
 import { pingOncePerVisit } from "../lib/metrics"
-import { openWalletEnter } from "../registration/handoff"
 import { openWalletHandoff, prepareWalletHandoff } from "../registration/walletHandoff"
 import { openXCompose } from "../share"
 import { useApp } from "../state/app"
@@ -26,7 +25,7 @@ export function Verified() {
   return (
     <div className="lcw-screen lcw-verified">
       <Backdrop dim />
-      <VerifiedHeader user={user} onSignIn={openWalletEnter} />
+      <VerifiedHeader user={user} signIn />
       <main className="lcw-verified__content">
         <h1 className="lcw-verified__headline">
           Welcome back

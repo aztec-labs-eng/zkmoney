@@ -4,6 +4,7 @@
  * reported when the campaign had them. Held in memory only; the hand-off naming its credential
  * takes it, once.
  */
+import type { PrfSlot } from "@obsidion/core/types"
 
 export type HandoffMaterial = {
   v: 1
@@ -12,6 +13,7 @@ export type HandoffMaterial = {
   credentialId: string
   pubkeyHex: string
   candidates: { first?: string; second?: string }
+  slot?: PrfSlot
   transports?: readonly string[]
 }
 

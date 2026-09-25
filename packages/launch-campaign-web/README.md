@@ -67,11 +67,7 @@ Routes:
 - `/api/auth/*` — Better Auth. The ones the front end uses: `POST /api/auth/siwe/nonce`,
   `POST /api/auth/siwe/verify` (the campaign account sign-in, `src/registration/campaignAccount.ts`
   — a locally-held, passkey-derived key signs a Sign-In-with-Ethereum message; no injected wallet,
-  no OAuth redirect), `POST /api/auth/wallet-session` (the signed-in return leg of a wallet
-  sign-in, see "Sign in" below: a personal-sign over `lib/walletSession.ts`'s preimage by the
-  bootstrap key opens the same session for a key the campaign knows; 404 for one it never saw, 401
-  for a bad or stale signature or a `state` already used), `GET /api/auth/get-session`,
-  `POST /api/auth/sign-out`. No email is
+  no OAuth redirect), `GET /api/auth/get-session`, `POST /api/auth/sign-out`. No email is
   collected, so Better Auth's required unique account identifier is synthetic
   (`<address>@wallet.invalid`, `emailDomainName` in `createCampaignSiwePlugin`, in the
   `sign_in_identifier` column); the `email` column holds the user-entered notification contact
@@ -86,6 +82,9 @@ Routes:
 - `POST /api/registration/reservation` — records a reservation the claim server holds but the
   campaign never wrote (a 200 whose recording failed), from the claim server's own ledger
   (`POST /domain/reservation`, signed by the same key) and without another claim.
+- `GET /api/registration/owner` — the session's handle and the OxideAccount predicted for its key,
+  so the queue page hands a registered tag to the wallet only when the Registry names that account
+  (see "Registered tags leave" below).
 - `GET /api/invites/mine`, `GET /invite/:code` — invite links (see "Invite links" below).
 - `GET /api/admission` (the admission state: queue position, or granted), `POST /api/actions/:action` — reward actions (see "Reward actions" below). The signed-in client fetches admission immediately, refreshes when a visible tab regains focus after at least one minute, and uses a jittered 5–10 minute fallback while visible; polling stops once access is granted.
 
@@ -218,7 +217,10 @@ own `/domain/sign` replays the campaign's claim while it is in window
 (`OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS`, account-service) — no token crosses the link; the
 shared credential is the link.
 
-**Sealed material** (`src/registration/walletHandoff.ts`, `@obsidion/passkey-web` `sealed.ts`): the completion screens seal the passkey's public key, the derived master-key candidates and, when the creation reported them, the passkey's transports under a fresh AES-GCM key while this page still holds the identity it derived. The hand-off click puts the ciphertext in the deep link's fragment (never sent to a server) and the key in a `__Secure-zkm_handoff` cookie on the domain the campaign and wallet share (10 minutes), so the wallet enters without a second passkey prompt, on WebKit too. The wallet takes the key only when its referrer is the campaign origin it was built with (`VITE_CAMPAIGN_URL`, web-wallet), and clears the cookie either way. A reloaded screen holds no candidates and seals nothing; the deep link above still works, and the wallet asks for the passkey.
+**Registered tags leave** (`src/registration/registryOwner.ts`). A signed-in user whose tag is already on the L1 Registry belongs in the wallet, so the queue page hands them over on arrival instead of showing the waitlist again. The campaign reads that from the chain itself: `VITE_CONFIG_PROFILE_URL` names the config profile the paired wallet boots from (`@obsidion/config-client`), its live version supplies the L1 RPC and the oxide manifest pin, and the manifest's pinned entry names the Registry (`@obsidion/core/oxide`); `ownerOf(nameHash)` non-zero is registered. The owner must also be the user's own account: `GET /api/registration/owner` answers the session's handle and the OxideAccount predicted for the key it signs in with, since a handle stays on a user after their hold lapses and another key may register the tag. A reserved-but-unregistered tag keeps the queue page, whose invite link and deposit route are still the way forward. The page asks again whenever its tab becomes visible, since the tag usually registers from the wallet in another tab or on another device, and hands over at most once. A tag another account registered, no profile URL, or a failed read also keeps the queue page.
+
+**Sealed material** (`src/registration/walletHandoff.ts`, `@obsidion/passkey-web` `sealed.ts`): the completion screens seal the passkey's public key, the derived master-key candidates and, when the creation reported them, the passkey's transports under a fresh AES-GCM key while this page still holds the identity it derived. The hand-off click puts the ciphertext in the deep link's fragment (never sent to a server) and the key in a `__Secure-zkm_handoff_<id>` cookie unique to that click on the domain the campaign and wallet share (10 minutes), so the wallet enters without a second passkey prompt, on WebKit too. The wallet takes the key only when its referrer is the campaign origin it was built with (`VITE_CAMPAIGN_URL`, web-wallet), and clears only that hand-off’s cookie after validating the decrypted material. A reloaded screen holds no candidates and seals nothing; the deep link above still works, and the wallet asks for the passkey.
+
 
 ## Eligibility
 
@@ -429,7 +431,6 @@ The Vercel preview job is retired by this flow. Vercel-specific package code, DN
 
 - **Landing** (`src/screens/Landing.tsx`): hero + blinking "EARLY ACCESS OPEN" badge + live rolling
   24h join counter. The CTA opens **Register** (below), a modal over the landing page, no redirect.
-- **Sign in** (`src/registration/handoff.ts`, `walletSignIn.ts`, `signedOut.ts`): the campaign signs nobody in itself. Every "Sign in" (the header pill, the landing microcopy, the tag sheet, the verified screen) mints an intent `state` this tab keeps in sessionStorage and opens the wallet's `/enter?campaign=<state>`. A named account enters the wallet. A nameless one — a reservation owner — is sent back to `/#signin=<proof>` with the bootstrap key's signature over `(address, state, timestamp)`; `WalletSignInGate` (`src/screens/WalletSignIn.tsx`) holds the shell, refuses a return whose `state` is not this tab's (a crafted link signs nobody in) and posts the proof from this origin to `POST /api/auth/wallet-session`, which opens the session the reservation screens need. A key the campaign never saw is told to choose a tag; an expired or reused proof is told to sign in again; a request that did not answer keeps the same proof for a retry. Signing out of the wallet lands on `/?signedout=1`: `SigningOutGate` (`src/screens/SigningOut.tsx`) holds the shell. The marker is public (any site can send a visitor there), so a browser holding a campaign session is asked "Sign out of the waitlist?" first, with nothing cleared or sent until the user confirms; "Stay signed in" strips the marker and mounts the shell with the session intact, and a browser holding no session goes straight on with no request. On confirmation the gate clears the joined flag, the completion state and the session marker before anything paints, shows "Signing you out…", and mounts the shell only once `POST /api/auth/sign-out` answered 2xx; a refusal, a rejected request or a 10 s timeout holds a retry sheet with the marker kept, so a reload asks again, and "Continue anyway" mounts a shell that reads no session.
 - **Register** (`src/screens/Register.tsx`, registration-fee.md Campaign): pick a name, reserve it
   through the claim server, hand off to the wallet. Submitting creates the campaign account (a
   passkey-backed identity signed in via Better Auth's `siwe` plugin, replacing Sign in with X — see
