@@ -2036,6 +2036,19 @@
   margin-bottom: 12px;
   object-fit: contain;
 }
+.ww-carousel__copy {
+  display: grid;
+  width: 100%;
+}
+.ww-carousel__slide {
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.ww-carousel__slide--hidden {
+  visibility: hidden;
+}
 .ww-carousel__title {
   margin: 0 0 12px;
   font-family: var(--font-display);
@@ -3591,6 +3604,13 @@
 }
 .ww-logout__actions > * {
   flex: 1;
+}
+/* The way past the block, kept small under OK so it reads as the exception. */
+.ww-logout__anyway {
+  margin-top: -8px;
+  font-size: 14px;
+  color: var(--text-secondary);
+  cursor: pointer;
 }
 
 /* Passkey policy: the phone steps before a laptop ceremony, and a refusal in place of a spinner. */

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import { CAMP, creditedReferrals, resolveCamp, subjectAddress } from "../src/api/campaignStatus"
 import { dbRun, type Db } from "../src/api/db"
 import { migrate } from "../src/api/migrate"
+import { FRIENDS_FOR_FREE_TAG } from "../lib/rewards/constants"
 
 async function userDb(): Promise<Db> {
   const db: Db = { kind: "sqlite", database: new DatabaseSync(":memory:") }
@@ -65,21 +66,19 @@ describe("resolveCamp", () => {
     expect(await resolveCamp(db, "u1")).toBeNull()
   })
 
-  it("needs three friends who reserved a tag, not two", async () => {
+  it("needs every friend the free tag asks for to have reserved a tag, not one fewer", async () => {
     const db = await userDb()
-    await addFriend(db, 1)
-    await addFriend(db, 2)
+    for (let n = 1; n < FRIENDS_FOR_FREE_TAG; n++) await addFriend(db, n)
     expect(await resolveCamp(db, "u1")).toBeNull()
-    await addFriend(db, 3)
+    await addFriend(db, FRIENDS_FOR_FREE_TAG)
     expect(await resolveCamp(db, "u1")).toBe(CAMP.INVITES)
   })
 
-  it("two reserved plus one pending is null: a sign-in alone counts for nothing", async () => {
+  it("a friend who only signed in counts for nothing", async () => {
     const db = await userDb()
-    await addFriend(db, 1)
-    await addFriend(db, 2)
-    await addFriend(db, 3, false)
-    expect(await creditedReferrals(db, "u1")).toBe(2)
+    for (let n = 1; n < FRIENDS_FOR_FREE_TAG; n++) await addFriend(db, n)
+    await addFriend(db, FRIENDS_FOR_FREE_TAG, false)
+    expect(await creditedReferrals(db, "u1")).toBe(FRIENDS_FOR_FREE_TAG - 1)
     expect(await resolveCamp(db, "u1")).toBeNull()
   })
 })

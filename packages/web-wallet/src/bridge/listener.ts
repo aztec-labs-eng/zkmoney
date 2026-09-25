@@ -33,6 +33,7 @@ export function materialFrom(m: BridgeMessage): HandoffMaterial {
     credentialId: m.credentialId,
     pubkeyHex: `0x${m.pubkeyHex}`,
     candidates: m.candidates,
+    ...(m.slot ? { slot: m.slot } : {}),
     ...(m.transports ? { transports: m.transports } : {}),
   }
 }

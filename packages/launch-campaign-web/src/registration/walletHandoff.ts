@@ -17,7 +17,7 @@ import {
 import { currentCampaignIdentity, rpId, type CampaignIdentity } from "./campaignAccount"
 import { walletHandoffUrl, walletOrigin } from "./handoff"
 
-/** The tap must open the tab synchronously, so the async seal runs as the screen mounts. */
+/** Prepare encryption as the screen mounts so navigation remains synchronous. */
 let sealed: { identity: CampaignIdentity; key: string; sealed: string } | undefined
 
 function bridgeMessageFor(identity: CampaignIdentity, pubkeyHex: string): BridgeMessage {
@@ -30,6 +30,7 @@ function bridgeMessageFor(identity: CampaignIdentity, pubkeyHex: string): Bridge
     credentialId: identity.passkey.credentialId,
     pubkeyHex,
     candidates: identity.candidates,
+    slot: identity.slot,
     ...(identity.passkey.transports ? { transports: identity.passkey.transports } : {}),
   }
 }
@@ -63,7 +64,7 @@ export function withSealedMaterial(url: string): string {
 export function openWalletHandoff(
   handle: string,
   tagEarned = false,
-  open: (url: string) => void = (url) => void window.open(url, "_blank", "noopener"),
+  open: (url: string) => void = (url) => window.location.assign(url),
 ): void {
   let url = walletHandoffUrl(handle, tagEarned)
   try {
