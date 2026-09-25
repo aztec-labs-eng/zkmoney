@@ -26,9 +26,13 @@ const client = vi.hoisted(() => ({
   },
 }))
 vi.mock("../src/config/env", () => ({ getConfig: () => config }))
+const tuple = vi.hoisted(() => ({ fail: false, chainId: "11155111" as string | undefined }))
 vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => client,
-  getOxideTuple: async () => ({ chainId: String(CHAIN), portal: PORTAL, token: TOKEN }),
+  getOxideTuple: async () => {
+    if (tuple.fail) throw new Error("manifest fetch failed")
+    return { chainId: tuple.chainId, portal: PORTAL, token: TOKEN }
+  },
 }))
 
 const load = () => import("../src/features/deposit/capacityStore")
@@ -41,6 +45,8 @@ beforeEach(() => {
   vi.resetModules()
   reads.length = 0
   config.network = "testnet"
+  tuple.fail = false
+  tuple.chainId = String(CHAIN)
 })
 
 describe("capacityStore", () => {
@@ -76,6 +82,17 @@ describe("capacityStore", () => {
       portal: PORTAL.toLowerCase(),
       token: TOKEN,
     })
+  })
+
+  it("rejects the active key when the manifest cannot be loaded or has no chain, and recovers on the next call", async () => {
+    const { activeCapacityKey } = await load()
+    tuple.fail = true
+    await expect(activeCapacityKey()).rejects.toThrow("manifest fetch failed")
+    tuple.fail = false
+    tuple.chainId = undefined
+    await expect(activeCapacityKey()).rejects.toThrow(/invalid chainId/)
+    tuple.chainId = String(CHAIN)
+    await expect(activeCapacityKey()).resolves.toMatchObject({ chainId: CHAIN })
   })
 
   it("turns the head-age checks off only on the sandbox", async () => {

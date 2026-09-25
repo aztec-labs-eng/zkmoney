@@ -276,13 +276,26 @@ describe("submitViaDesktopBridge with a recheck", () => {
   it("refuses a check whose recheck would leave no time to watch for the send", async () => {
     let finish = () => {}
     const recheck = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)))
-    // Seen at 2 s with 3 s left: the recheck gets 2 s, then the send is refused.
+    // Seen at 2 s with 5 s left: the recheck gets 1 s, then the send is refused.
     statuses = [{ state: "checking", check: 1 }]
     const error = await settle(
-      submitViaDesktopBridge({ ...params, recheck, timeoutMs: 5_000 }),
+      submitViaDesktopBridge({ ...params, recheck, timeoutMs: 7_000 }),
     ).catch((e: unknown) => e)
     finish()
     await vi.advanceTimersByTimeAsync(2_000)
+    expect(error).toBeInstanceOf(DesktopRecheckTimeoutError)
+    expect(answers()).toEqual([{ check: 1, ok: false, message: (error as Error).message }])
+  })
+
+  it("reads the clock before approving, instead of trusting a budget timer that fired late", async () => {
+    // The recheck passes, but by then the clock is 3 s from the deadline, as after a delayed timer.
+    const recheck = vi.fn(async () => {
+      vi.setSystemTime(Date.now() + 15_000)
+    })
+    statuses = [{ state: "checking", check: 1 }]
+    const error = await settle(
+      submitViaDesktopBridge({ ...params, recheck, timeoutMs: 20_000 }),
+    ).catch((e: unknown) => e)
     expect(error).toBeInstanceOf(DesktopRecheckTimeoutError)
     expect(answers()).toEqual([{ check: 1, ok: false, message: (error as Error).message }])
   })

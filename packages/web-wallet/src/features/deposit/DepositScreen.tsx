@@ -128,6 +128,8 @@ export function DepositScreen() {
   const [fundOpen, setFundOpen] = useState(false)
   // A funding click made while disconnected, waiting on the wallet the picker is asking for.
   const [fundOnConnect, setFundOnConnect] = useState(false)
+  // A desktop hand-off was approved but reported no hash: the old address may be funded.
+  const [sendUnresolved, setSendUnresolved] = useState(false)
   // After the wallet broadcasts a deposit the detail sheet tracks it: a client-side `funding` view
   // until event discovery creates the store record, then that record as it advances.
   const [sent, setSent] = useState<SentDeposit>()
@@ -602,7 +604,18 @@ export function DepositScreen() {
             setDeposit(undefined)
           }}
           onSendFailed={() => setSent(undefined)}
+          onSendUnresolved={() => {
+            setFundOpen(false)
+            // That address may already hold the transfer; the next funding uses a fresh one.
+            setDeposit(undefined)
+            setSendUnresolved(true)
+          }}
         />
+      )}
+      {sendUnresolved && (
+        <p className="ww-deposit__note" role="status" data-testid="deposit-send-unresolved">
+          Your browser wallet may still send this deposit. If it does, it appears in your activity.
+        </p>
       )}
 
       {sentRecord && <DepositDetailModal record={sentRecord} onClose={() => setSent(undefined)} />}

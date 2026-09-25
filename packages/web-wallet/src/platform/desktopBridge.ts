@@ -60,10 +60,9 @@ export class DesktopSendUnresolvedError extends Error {
 const REFUSAL_MESSAGE_MAX = 500
 /** Below the helper's 20 s wait, so an approval can still reach it. */
 const RECHECK_BUDGET_MS = 15_000
-/** Time that must remain after an approval to watch for its hash; with less, a check is not answered. */
-const APPROVAL_MIN_WATCH_MS = 1_000
-
 const POLL_INTERVAL_MS = 2_000
+/** Time that must remain when an approval is posted, so at least one status read follows it. */
+const APPROVAL_MIN_WATCH_MS = 2 * POLL_INTERVAL_MS
 const DEFAULT_TIMEOUT_MS = 5 * 60_000
 
 export function getDesktopL1Bridge(): DesktopL1Bridge | null {
@@ -220,8 +219,9 @@ async function byDeadline<T>(
 type CheckAnswer = { ok: true } | { ok: false; error: unknown }
 
 /**
- * Answers one helper check. The recheck must settle early enough to leave `APPROVAL_MIN_WATCH_MS`
- * before the deadline; otherwise the send is refused. A refusal is posted so the helper stops too.
+ * Answers one helper check. The approval needs `APPROVAL_MIN_WATCH_MS` left on the clock when it is
+ * posted, checked then rather than trusted to the budget timer, which a hidden tab can delay;
+ * otherwise the send is refused. A refusal is posted so the helper stops too.
  */
 async function answerCheck(
   url: string,
@@ -256,11 +256,13 @@ async function answerCheck(
     budget,
   ])
   clearTimeout(timer)
-  if (!answer.ok) {
-    const { error } = answer
+  const late = answer.ok && deadline - Date.now() < APPROVAL_MIN_WATCH_MS
+  const refusal = late ? { ok: false as const, error: new DesktopRecheckTimeoutError() } : answer
+  if (!refusal.ok) {
+    const { error } = refusal
     const message = error instanceof Error && error.message ? error.message : "Check failed"
     await post({ ok: false, message: message.slice(0, REFUSAL_MESSAGE_MAX) })
-    return answer
+    return refusal
   }
   onApprove()
   await post({ ok: true })
