@@ -30,6 +30,7 @@ import {
   useOutlet,
 } from "react-router-dom"
 import { ScanNavigationProvider } from "./features/scan/ScanNavigation"
+import { clearAllEndpointOverrides } from "./config/endpointOverrides"
 import { getConfig, type WebBootConfig } from "./config/env"
 import { isDemoMode } from "./dev/demoFlag"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
@@ -67,6 +68,7 @@ import { hasConnectStash, stashInboundConnect } from "./features/contacts/connec
 import { stashInboundNameGrant } from "./features/onboarding/oxideOnboarding"
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
+import { getDesktopL1Bridge } from "./platform/desktopBridge"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount"
 import { NotificationsMount } from "./features/notifications/NotificationsMount"
@@ -202,13 +204,16 @@ function RegistrationDetectionMount() {
  * wallet screens all drive the shared front-core contexts (useAccount,
  * useAssetContext).
  */
-function AccountGate() {
-  const { bootStatus, retryBoot } = usePxeBoot()
+export function AccountGate() {
+  const { bootStatus, bootError, retryBoot } = usePxeBoot()
   const { contractService } = useContractServiceContext()
 
   if (bootStatus === "error")
     return (
       <div
+        role="alert"
+        data-testid="boot-error"
+        data-kind={bootError?.kind}
         style={{
           display: "flex",
           flexDirection: "column",
@@ -218,7 +223,22 @@ function AccountGate() {
           margin: "0 auto",
         }}
       >
+        {bootError && (
+          <>
+            {/* Both can carry a user's endpoint URL, which has no break point of its own. */}
+            <span className="zkm-type-card-title" style={{ overflowWrap: "anywhere" }}>
+              {bootError.title}
+            </span>
+            <span
+              className="zkm-type-body"
+              style={{ color: "var(--text-secondary)", overflowWrap: "anywhere" }}
+            >
+              {bootError.message}
+            </span>
+          </>
+        )}
         <PrimaryGradientButton title="Retry" onClick={retryBoot} />
+        <BootRecovery />
       </div>
     )
   // Demo mode never boots a PXE, so no contract service is ever created.
@@ -227,6 +247,63 @@ function AccountGate() {
     <AccountProvider useAuthenticator={useAuthenticator}>
       <Outlet />
     </AccountProvider>
+  )
+}
+
+/**
+ * The way back from a boot the endpoints caused. Settings is behind the boot, so overrides saved
+ * there clear from here; on desktop the launcher's page owns every endpoint (it may have changed the
+ * L1 RPC alone, so the link shows whatever the sources say); anyone else has only the operator.
+ */
+function BootRecovery() {
+  const [clearError, setClearError] = useState<string>()
+  const fromSettings = Object.values(getConfig().endpoints).some((e) => e.source === "settings")
+  const useDefaults = async () => {
+    const { ok } = await clearAllEndpointOverrides()
+    if (ok) window.location.reload()
+    else
+      setClearError(
+        "The saved endpoints could not be cleared. Clear this site's data in your browser, then reload.",
+      )
+  }
+  return (
+    <>
+      {fromSettings && (
+        <PrimaryGradientButton
+          title="Use default endpoints"
+          buttonStyle="dark"
+          testId="boot-use-default-endpoints"
+          onClick={() => void useDefaults()}
+        />
+      )}
+      {clearError && (
+        <span
+          className="zkm-type-body-sm"
+          style={{ color: "var(--accent-pink)" }}
+          data-testid="boot-clear-error"
+        >
+          {clearError}
+        </span>
+      )}
+      {getDesktopL1Bridge() ? (
+        <a
+          href="/desktop-settings"
+          className="zkm-type-body"
+          style={{ color: "var(--text-secondary)" }}
+          data-testid="boot-desktop-settings"
+        >
+          Change the endpoints in the launcher settings
+        </a>
+      ) : (
+        <span
+          className="zkm-type-body-sm"
+          style={{ color: "var(--text-secondary)" }}
+          data-testid="boot-contact-operator"
+        >
+          If this keeps happening, contact the operator of this wallet.
+        </span>
+      )}
+    </>
   )
 }
 

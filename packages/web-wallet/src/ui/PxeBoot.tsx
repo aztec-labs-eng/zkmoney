@@ -1,32 +1,51 @@
-import { useAztecContext, type InitializePXEOptions } from "@obsidion/front-core"
+import {
+  L1IdentityUnavailableError,
+  NodeIdentityMismatchError,
+  PortalIdentityMismatchError,
+  profileRollupSkew,
+  useAztecContext,
+  verifyNodeIdentity,
+  type InitializePXEOptions,
+  type NodeIdentityField,
+  type NodeIdentityInfo,
+} from "@obsidion/front-core"
+import { readPortalChainIdentity } from "@obsidion/sdk"
+import type { ChainIdentity } from "@obsidion/core/types"
 import { Spinner } from "@obsidion/web-ds"
 import type { ReactNode } from "react"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import { NoRetryError, makeBackoff, retry } from "@aztec/foundation/retry"
+import type { Hex } from "viem"
 import { createContext, useCallback, useContext, useEffect, useState } from "react"
-import { getConfig } from "../config/env"
+import { getConfig, type WebWalletConfig } from "../config/env"
+import { l1PublicClient } from "../config/oxideTuple"
 import { isDemoMode } from "../dev/demoFlag"
 import { showErrorModal, showReportableError } from "../errors/errorModal"
-import { failureCode, fireEvent, lapTimer } from "../lib/analytics"
+import { fireEvent, lapTimer } from "../lib/analytics"
 import { createPxeStore } from "../platform/storage/createPxeStore"
-import { activeRollup } from "../platform/storage/rollupStorage"
 
 type BootStatus = "booting" | "ready" | "error"
 
-/** The node serves another rollup than the one the profile, and so the wallet database, names. */
-export class RollupMismatchError extends Error {
-  constructor(nodeRollup: string, profileRollup: string) {
-    super(
-      `The node is on rollup ${nodeRollup}, but this wallet is configured for rollup ${profileRollup}. ` +
-        "Check the node address in your settings.",
-    )
-    this.name = "RollupMismatchError"
-  }
+export type BootErrorKind =
+  | "mismatch"
+  | "profile-skew"
+  | "l1-unavailable"
+  | "unreachable"
+  | "pool-busy"
+  | "other"
+
+/** Why the boot stopped, worded for the persistent error screen. */
+export interface BootError {
+  kind: BootErrorKind
+  /** The disagreeing field on a mismatch: a node field, or `l1RpcChainId` for a wrong-chain RPC. */
+  field?: NodeIdentityField | "l1RpcChainId"
+  title: string
+  message: string
 }
 
 interface PxeBootState {
   bootStatus: BootStatus
-  bootError?: string
+  bootError?: BootError
   /** Re-attempt a failed boot (e.g. the node was unreachable). */
   retryBoot: () => void
 }
@@ -41,10 +60,128 @@ export function usePxeBoot() {
 }
 
 /**
+ * The config profile's rollup version is not the pinned one. Browser storage is partitioned by the
+ * profile's version and the PXE store by the pinned identity, so booting would split wallet state.
+ */
+class ProfileRollupSkewError extends Error {
+  constructor(readonly profile: string, readonly pinned: string) {
+    super(`config profile says rollupVersion ${profile}, the wallet is pinned to ${pinned}`)
+    this.name = "ProfileRollupSkewError"
+  }
+}
+
+/** Refuses a pinned identity the profile disagrees with, and reports the skew. */
+function assertProfileAgrees(config: WebWalletConfig, identity: ChainIdentity): ChainIdentity {
+  const skew = profileRollupSkew(config.profileRollupVersion, identity)
+  if (!skew) return identity
+  fireEvent("profile_rollup_skew", {
+    profile_version: Number(skew.profile),
+    l1_version: Number(skew.l1),
+  })
+  throw new ProfileRollupSkewError(skew.profile, skew.l1)
+}
+
+/** The node did not answer `getNodeInfo()`; the transport error rides as `cause`. */
+class NodeUnreachableError extends Error {
+  constructor(cause: unknown) {
+    super("node did not answer getNodeInfo", { cause })
+    this.name = "NodeUnreachableError"
+  }
+}
+
+/** Another tab holds the wallet lock: it booted, on this node or another. */
+class WalletOpenElsewhereError extends Error {
+  constructor() {
+    super("the wallet is open in another tab")
+    this.name = "WalletOpenElsewhereError"
+  }
+}
+
+const WALLET_LOCK = "wallet-open"
+let releaseWalletLock: (() => void) | undefined
+
+/**
+ * One wallet per origin. The OPFS pool lock covers one store directory and a custom node has its
+ * own, so the exclusion that keeps two tabs off the shared rows is this lock, held until the page
+ * goes away or the boot fails. Without Web Locks nothing gates the boot: the store is in memory
+ * then, with no pool lock either.
+ */
+function holdWalletLock(): Promise<boolean> {
+  const locks = navigator.locks
+  if (typeof locks?.request !== "function") return Promise.resolve(true)
+  return new Promise((resolve) => {
+    locks
+      .request(WALLET_LOCK, { ifAvailable: true }, (lock) => {
+        if (!lock) {
+          resolve(false)
+          return
+        }
+        resolve(true)
+        return new Promise<void>((release) => {
+          releaseWalletLock = release
+        })
+      })
+      // A request that settles without the callback (a partial polyfill) counts as no lock support.
+      .then(
+        () => resolve(true),
+        () => resolve(true),
+      )
+  })
+}
+
+function identityFromNode(info: NodeIdentityInfo): ChainIdentity {
+  return {
+    l1ChainId: info.l1ChainId,
+    rollupVersion: String(info.rollupVersion),
+    rollupAddress: info.l1ContractAddresses.rollupAddress.toString().toLowerCase(),
+    inboxAddress: info.l1ContractAddresses.inboxAddress.toString().toLowerCase(),
+  }
+}
+
+/**
+ * The identity the wallet boots on. L1 is the source and the node must agree with it. Only the
+ * default node may boot on its own answers, and only when L1 yields no identity at all and the
+ * node names this network's chain: a wrong-chain RPC or a disagreeing node refuses whichever node
+ * it is, and a custom node refuses on anything but agreement.
+ */
+async function verifiedIdentity(config: WebWalletConfig, node: AztecNode): Promise<ChainIdentity> {
+  const [l1, info] = await Promise.allSettled([
+    readPortalChainIdentity(
+      l1PublicClient(config),
+      config.oxideProfile.portal as Hex,
+      config.l1ChainId,
+    ),
+    node.getNodeInfo(),
+  ])
+  // A wrong-chain RPC is the more specific finding, whatever the node did.
+  if (l1.status === "rejected" && l1.reason instanceof PortalIdentityMismatchError) throw l1.reason
+  if (info.status === "rejected") throw new NodeUnreachableError(info.reason)
+  if (l1.status === "fulfilled") {
+    verifyNodeIdentity({ nodeInfo: info.value, expected: l1.value })
+    return assertProfileAgrees(config, l1.value)
+  }
+  const failure: unknown = l1.reason
+  if (!(failure instanceof L1IdentityUnavailableError) || !config.endpoints.node.isDefault) {
+    throw failure
+  }
+  // The chain id needs no L1 read, so a default node on another chain is refused even now.
+  if (info.value.l1ChainId !== config.l1ChainId) {
+    throw new NodeIdentityMismatchError({
+      field: "l1ChainId",
+      expected: config.l1ChainId,
+      got: info.value.l1ChainId,
+    })
+  }
+  console.error("L1 identity read failed; the default node boots on its own answers", failure.cause)
+  fireEvent("node_identity_unverified", { call: failure.call })
+  return assertProfileAgrees(config, identityFromNode(info.value))
+}
+
+/**
  * The OPFS SAH pool takes an exclusive lock on its directory, so the store +
  * PXE must be created exactly once per page load even under StrictMode's
- * double-mounted effects — the in-flight promise is shared, and only a
- * FAILED boot clears it so a retry can re-attempt.
+ * double-mounted effects — the in-flight promise is shared; a FAILED boot
+ * clears it so nothing later inherits the failure.
  */
 let bootPromise: Promise<void> | undefined
 
@@ -65,33 +202,42 @@ function bootOnce(
     let store: Awaited<ReturnType<typeof createPxeStore>> | undefined
     try {
       const config = getConfig()
-      // An unreachable node rejects here (after the client's built-in retries) and surfaces as a
-      // boot error with a retry, before the OPFS pool lock is taken.
-      const info = await node.getNodeInfo()
-      // The wallet database is named after the profile's rollup; the PXE's store after the node's.
-      // Both must be the same rollup, or one rollup's notes pair with another's wallet state.
-      const nodeRollup = String(info.rollupVersion)
-      if (nodeRollup !== activeRollup()) throw new RollupMismatchError(nodeRollup, activeRollup())
-      const rollupAddress = info.l1ContractAddresses.rollupAddress.toString()
+      // Both reads settle before the OPFS pool lock is taken, so a refused or unreachable node
+      // surfaces as a boot error with a retry and never opens a store. The wallet database is named
+      // after the profile's rollup: a node on another rollup fails the profile check here.
+      const identity = await verifiedIdentity(config, node)
+      if (!(await holdWalletLock())) throw new WalletOpenElsewhereError()
       store = await retry(
         () => {
           attempts++
-          return createPxeStore(rollupAddress).catch((e: unknown) => {
-            throw isPoolBusy(e) ? new NoRetryError(e.message, { cause: e }) : e
-          })
+          return createPxeStore(identity.rollupAddress, config.nodeEndpointDigest).catch(
+            (e: unknown) => {
+              throw isPoolBusy(e) ? new NoRetryError(e.message, { cause: e }) : e
+            },
+          )
         },
         "pxe store open",
         makeBackoff(BOOT_BACKOFF_S),
       )
-      // The same client the pre-boot read used, so the wallet does not build a second one.
-      await initializePXE({ node, proverEnabled: config.proverEnabled, store })
+      await initializePXE({
+        node,
+        proverEnabled: config.proverEnabled,
+        store,
+        chainIdentity: identity,
+      })
       fireEvent("pxe_boot_completed", { duration_ms: elapsed(), attempts })
     } catch (e) {
       // Release the OPFS pool lock, or every retry after a post-open failure
       // collides with our own leaked store.
       await store?.close().catch(() => {})
+      releaseWalletLock?.()
+      releaseWalletLock = undefined
       bootPromise = undefined
-      fireEvent("pxe_boot_failed", { duration_ms: elapsed(), code: failureCode(e), attempts })
+      fireEvent("pxe_boot_failed", {
+        duration_ms: elapsed(),
+        code: describeBootError(e).kind,
+        attempts,
+      })
       throw e
     }
   })()
@@ -107,6 +253,83 @@ function isPoolBusy(e: unknown): e is Error {
   return e instanceof Error && (e.name === "SqlitePoolBusyError" || isPoolBusy(e.cause))
 }
 
+/** The default L1 RPC carries its provider key in the path; a URL the user typed is theirs to see. */
+function shownL1Rpc(config: WebWalletConfig): string {
+  if (!config.endpoints.l1Rpc.isDefault) return config.l1RpcUrl
+  try {
+    return new URL(config.l1RpcUrl).host
+  } catch {
+    return config.l1RpcUrl
+  }
+}
+
+/** Titles name the endpoint at fault — the node, or the L1 RPC — so the user knows which to change. */
+function describeBootError(e: unknown): BootError {
+  if (e instanceof NodeIdentityMismatchError) {
+    // The chain id is the network's constant, which L1 need not have answered.
+    const expected =
+      e.field === "l1ChainId" ? `this network is chain ${e.expected}` : `L1 says ${e.expected}`
+    return {
+      kind: "mismatch",
+      field: e.field,
+      title: `The node at ${getConfig().nodeUrl} is not on this rollup`,
+      message: `It reports ${e.field} ${e.got}; ${expected}. The wallet does not use a node that disagrees with L1.`,
+    }
+  }
+  if (e instanceof ProfileRollupSkewError) {
+    // Only a custom node or RPC can make the pinned version the user's doing; the enclave cannot.
+    const { node, l1Rpc } = getConfig().endpoints
+    const custom = !node.isDefault || !l1Rpc.isDefault
+    return {
+      kind: "profile-skew",
+      field: "rollupVersion",
+      title: "This wallet's configuration disagrees with L1",
+      message:
+        `The config profile names rollup version ${e.profile}; the rollup is on ${e.pinned}. ` +
+        "The wallet stops rather than file your data under the wrong rollup. " +
+        (custom
+          ? "Your custom node or L1 RPC may be pointing at another rollup: go back to the defaults."
+          : "The operator needs to publish a corrected profile."),
+    }
+  }
+  if (e instanceof PortalIdentityMismatchError) {
+    return {
+      kind: "mismatch",
+      field: e.field,
+      title: `The L1 RPC at ${shownL1Rpc(getConfig())} is on the wrong chain`,
+      message: `It answered chain id ${e.got}; this network is chain ${e.expected}.`,
+    }
+  }
+  if (e instanceof L1IdentityUnavailableError) {
+    const config = getConfig()
+    return {
+      kind: "l1-unavailable",
+      title: `The L1 RPC at ${shownL1Rpc(config)} gave no rollup identity`,
+      message: `Its ${e.call} read failed, so the node at ${config.nodeUrl} could not be checked against L1. A custom node only boots once L1 confirms it.`,
+    }
+  }
+  if (e instanceof NodeUnreachableError) {
+    return {
+      kind: "unreachable",
+      title: `The node at ${getConfig().nodeUrl} did not answer`,
+      message: "Check the URL and your connection, then retry.",
+    }
+  }
+  if (isPoolBusy(e) || e instanceof WalletOpenElsewhereError) {
+    return {
+      kind: "pool-busy",
+      title: "zk.money is already open",
+      message:
+        "You can only have zk.money running in one tab at a time — sorry for the inconvenience! Close the other tab, then retry.",
+    }
+  }
+  return {
+    kind: "other",
+    title: "PXE failed to start",
+    message: e instanceof Error ? e.message : String(e),
+  }
+}
+
 /**
  * Kicks off PXE init. MUST sit inside ObsidionCoreProvider but OUTSIDE
  * ObsidionAppProvider: the app provider renders null until the contract
@@ -116,7 +339,6 @@ function isPoolBusy(e: unknown): e is Error {
 export function PxeBootProvider({ node, children }: { node: AztecNode; children: ReactNode }) {
   const { currentNetwork, initializePXE } = useAztecContext()
   const [state, setState] = useState<Omit<PxeBootState, "retryBoot">>({ bootStatus: "booting" })
-  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     // Demo mode has no node to boot against — its fixtures are already in storage.
@@ -133,25 +355,30 @@ export function PxeBootProvider({ node, children }: { node: AztecNode; children:
       .then(() => !cancelled && setState({ bootStatus: "ready" }))
       .catch((e: unknown) => {
         if (cancelled) return
-        if (isPoolBusy(e)) {
+        const bootError = describeBootError(e)
+        // The inline copy names no cause; devtools keeps the transport error.
+        if (e instanceof NodeUnreachableError) console.error(e.message, e.cause)
+        // The identity refusals render in place with their exits; only these two need a modal.
+        if (bootError.kind === "pool-busy") {
           showErrorModal({
-            title: "zk.money is already open",
-            message:
-              "You can only have zk.money running in one tab at a time — sorry for the inconvenience! Close the other tab, then retry.",
+            title: bootError.title,
+            message: bootError.message,
             context: "pxe:boot",
           })
-        } else {
+        } else if (bootError.kind === "other") {
           showReportableError(e, "pxe:boot", { title: "PXE failed to start" })
         }
-        setState({ bootStatus: "error", bootError: e instanceof Error ? e.message : String(e) })
+        setState({ bootStatus: "error", bootError })
       })
     return () => {
       cancelled = true
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- boot when the network is known; `attempt` re-runs a failed boot
-  }, [currentNetwork, attempt])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- boot once the network is known
+  }, [currentNetwork])
 
-  const retryBoot = useCallback(() => setAttempt((n) => n + 1), [])
+  // A reload, not a re-run: the node client memoizes `getNodeInfo` for minutes, so a corrected
+  // node would still be judged on its old answer.
+  const retryBoot = useCallback(() => window.location.reload(), [])
 
   return (
     <PxeBootContext.Provider value={{ ...state, retryBoot }}>{children}</PxeBootContext.Provider>
