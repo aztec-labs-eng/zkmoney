@@ -9,6 +9,12 @@ const hasSwapStack = (network: Network) =>
   network === Network.MAINNET || network === Network.SANDBOX
 
 /**
+ * Preview builds set this so the fresh-address screens can be viewed on a network without a swap
+ * stack. The sheet's quotes stay unavailable there, so nothing can be confirmed.
+ */
+const SHOWCASE = import.meta.env.VITE_FRESH_ADDRESS_SHOWCASE === "true"
+
+/**
  * Whether this deployment can run a fresh-address withdrawal: both legs ride the swap escrow
  * routes, so the manifest must name the factory and the network must carry a swap stack.
  */
@@ -25,11 +31,11 @@ export function freshAddressAvailable(
  */
 export function useFreshAddressAvailable(): boolean | undefined {
   const [available, setAvailable] = useState<boolean | undefined>(() =>
-    hasSwapStack(getConfig().network) ? undefined : false,
+    SHOWCASE ? true : hasSwapStack(getConfig().network) ? undefined : false,
   )
   useEffect(() => {
     const config = getConfig()
-    if (!hasSwapStack(config.network)) return
+    if (SHOWCASE || !hasSwapStack(config.network)) return
     let active = true
     void (async () => {
       try {
