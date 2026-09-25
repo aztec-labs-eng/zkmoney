@@ -4,6 +4,7 @@
  * manual sweep — asks here and gets the same answer.
  */
 import type { Address, PublicClient } from "viem"
+import { SIPA_SWAP_MAX_SLIPPAGE_BPS } from "@obsidion/core/constants"
 import {
   readFundingTransfers,
   readSipaFundingStatus,
@@ -32,6 +33,16 @@ export function feeScale(feeToken: SipaFundingToken, sent: SipaFundingToken): bi
   return 10n ** BigInt(Math.max(feeToken.decimals - sent.decimals, 0))
 }
 
+/** The least `feeToken` a `scaledBalance` of `sent` settles into: parity, less the swap's allowed loss. */
+export function settledBalance(
+  feeToken: SipaFundingToken,
+  sent: SipaFundingToken,
+  scaledBalance: bigint,
+): bigint {
+  if (sameToken(feeToken, sent)) return scaledBalance
+  return (scaledBalance * (10_000n - SIPA_SWAP_MAX_SLIPPAGE_BPS)) / 10_000n
+}
+
 /**
  * The token a sweep of `sipa` takes: the first sweepable one in list order, otherwise the largest
  * balance in fee-token units, so dust in one token never hides funding in another. `accepted`
@@ -48,7 +59,7 @@ export async function readSipaFunding(
     fundingTokens: readonly SipaFundingToken[]
     fee: bigint
     fpcFundingCut: bigint
-    accepted?: (scaledBalance: bigint) => boolean
+    accepted?: (scaledBalance: bigint, token: SipaFundingToken) => boolean
     decided?: boolean
   },
 ): Promise<SipaFunding> {
@@ -61,7 +72,8 @@ export async function readSipaFunding(
       fpcFundingCut: params.fpcFundingCut,
       balanceScale: feeScale(params.feeToken, token),
     })
-    const refused = status.sweepable && params.accepted && !params.accepted(status.scaledBalance)
+    const refused =
+      status.sweepable && params.accepted && !params.accepted(status.scaledBalance, token)
     return { token, status: refused ? { ...status, sweepable: false } : status }
   }
   const others = params.fundingTokens.filter((token) => !sameToken(token, params.feeToken))
