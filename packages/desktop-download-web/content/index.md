@@ -27,17 +27,18 @@ Every deposit, payment, and withdrawal will initially be restricted to be below 
 There is a larger glossary at [Glossary](/docs/glossary). This is a high-level overview of important
 terms.
 
-**zk.money** is the name of the wallet. zk.money can be run as a web wallet at the zk.money domain,
-or as a [locally-run desktop app](/docs/desktop). The same passkey gives you access to the same
-wallet on a different device.
+**[zk.money](/docs/glossary#zkmoney)** is the name of the wallet. zk.money can be run as a web
+wallet at the zk.money domain, or as a [locally-run desktop app](/docs/desktop). The same passkey
+gives you access to the same wallet on a different device.
 
-**[Oxide](/docs/glossary)** is a protocol that runs "alongside" the Aztec Network. It provides an
-independent layer of security against vulnerabilities in the Aztec Network's proving system. It is
-built on AWS Nitro Enclaves and works by having the user simulate the Aztec Network transaction.
+**[Oxide](/docs/glossary#oxide)** is a protocol that runs "alongside" the Aztec Network. It
+provides an independent layer of security against vulnerabilities in the Aztec Network's proving
+system. It is built on AWS Nitro Enclaves and works by having the user simulate the Aztec Network
+transaction.
 
 Oxide is a separate protocol from zk.money, and every role in it is permissionless. zk.money runs
 the default enclave and resolver, but anyone, including you, can run their own and point the wallet
 at it.
 
-**Aztec Network** is the decentralized and private network on which your notes and zk.money balance
-ultimately live.
+**[Aztec Network](/docs/glossary#aztec-network)** is the decentralized and private network on which
+your notes and zk.money balance ultimately live.
