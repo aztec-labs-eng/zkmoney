@@ -11,11 +11,11 @@
 #
 # The key is read from a hidden prompt (or stdin if piped) — never a CLI arg, so
 # it can't leak via `ps`/shell history. A temp PEM is written and removed on
-# exit. kms-import-material.sh prints the derived ETH address on success;
+# exit. kms-import-material.sh attempts to print the derived ETH address on success;
 # confirm it matches the expected domainOwner (the Registry-authorized address).
 #
 # Requires: openssl, xxd, terraform, plus kms-import-material.sh's deps (aws, jq,
-# node). Run in a shell with prod AWS credentials.
+# pnpm and a workspace install). Run in a shell with prod AWS credentials.
 
 set -euo pipefail
 

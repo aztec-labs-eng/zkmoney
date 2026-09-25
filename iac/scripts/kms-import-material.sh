@@ -165,8 +165,10 @@ echo "Done. Key state: $new_state"
 
 # 6. Print the derived Ethereum address so the operator can confirm it
 # matches what the offline backup yields independently.
-addr=$(node iac/scripts/kms-eoa-address.mjs "$KEY_ID" 2>/dev/null || true)
-if [ -n "$addr" ]; then
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if addr=$(AWS_REGION="$REGION" pnpm --silent --dir "$SCRIPT_DIR/../../packages/tooling/kms-ops" address "$KEY_ID" 2>/dev/null); then
   echo "Ethereum address: $addr"
   echo "(Verify against your offline-derived address before funding.)"
+else
+  echo "Could not derive the KMS address; run the kms-ops address command after installing the workspace." >&2
 fi
