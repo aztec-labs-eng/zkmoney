@@ -5,7 +5,7 @@ import { predictLegacySIPA, type LegacySipaDeployArgs } from "@oxide/l1-contract
  * L1 reads backed by a viem PublicClient + @oxide/l1-contracts.
  */
 
-import { type Address, type Hex, type PublicClient } from "viem"
+import { erc20Abi, type Address, type Hex, type PublicClient } from "viem"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
@@ -39,7 +39,6 @@ import {
   readDepositFee,
   readFpcFundingCut,
   readFundingTransfers,
-  readSipaFundingStatus,
   readRegistrationSIPAImplementation,
   readSweepEvents,
   resolverSelectionPolicy,
@@ -344,6 +343,9 @@ export function createRegistrationDepositReader(deps: {
   /** This account's signed-terms amounts when the wallet holds them (the record has no bearer
    *  material); undefined prices the floor off the immutable schedule. */
   termsFor?: (account: string) => { fee: bigint; minDeposit: bigint } | undefined
+  /** Other ERC-20s the sweep swaps into the fee token (mainnet USDC/USDT), each with the multiplier
+   *  into fee-token base units. */
+  fundingTokens?: { address: Address; balanceScale: bigint }[]
 }): RegistrationDepositReader {
   const scheduleHolder = deps.registrationController ?? deps.registry
   let immutables: Promise<RegistrationSchedule | undefined> | undefined
@@ -395,16 +397,19 @@ export function createRegistrationDepositReader(deps: {
         amount: t.amount,
         txHash: t.txHash,
       })),
-    readBalance: async (sipa, token) =>
-      (
-        await readSipaFundingStatus(deps.publicClient, {
-          sipa,
-          token,
-          implementation: deps.registrationImplementation,
-          // Only the balance is taken here; the sweep verdict this would feed is never read.
-          fpcFundingCut: 0n,
-        })
-      ).balance,
+    // The largest balance across accepted tokens, in `token` units: a sweep takes one token.
+    readBalance: async (sipa, token) => {
+      const reads = [{ address: token, balanceScale: 1n }, ...(deps.fundingTokens ?? [])].map(
+        async ({ address, balanceScale }) =>
+          (await deps.publicClient.readContract({
+            address,
+            abi: erc20Abi,
+            functionName: "balanceOf",
+            args: [sipa],
+          })) * balanceScale,
+      )
+      return (await Promise.all(reads)).reduce((a, b) => (b > a ? b : a), 0n)
+    },
     readSweeps: async (sipa) =>
       (await readSweepEvents(deps.publicClient, sipa)).map((s) => ({ txHash: s.txHash })),
     floor: async (token, account) => {
