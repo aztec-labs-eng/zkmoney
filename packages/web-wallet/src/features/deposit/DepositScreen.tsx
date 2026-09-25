@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import {
+  addressShareDecision,
   depositTokenValuation,
   isUnfundedSipaDeposit,
   maximumCreditAtomic,
   maximumSendAtomic,
+  maximumSendForCapacity,
   SIPADepositStore,
   type AddressRoute,
   type SIPADepositRecord,
@@ -39,7 +41,9 @@ import {
   type DepositTokenOption,
 } from "./loadDepositFacts"
 import { sentDepositRecord } from "./sentDepositRecord"
-import { AddressLimits } from "./AddressLimits"
+import { AddressLimits, tokenAmountLabel } from "./AddressLimits"
+import { AddressCapacityPanel, capacityShareWarning } from "./AddressCapacity"
+import { targetCapacityView, targetEligibility, useTargetCapacity } from "./addressCapacity"
 import { useL1Wallet } from "./l1Wallet"
 import { readL1TokenBalance } from "./l1DepositTokenBalance"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
@@ -370,15 +374,47 @@ export function DepositScreen() {
     feeAtomic: facts && quotedDepositFee(facts.sweepFeeAtomic, facts.fpcFundingCutAtomic),
   }
   const valuation = manifestToken && depositValuation(token, manifestToken, l1ChainId)
-  const limits = (
-    <AddressLimits
-      symbol={token.symbol}
-      decimals={token.decimals}
-      checking={quoteLoading}
-      maxSendAtomic={maximumSendAtomic(route, valuation)}
-      maxCreditAtomic={maximumCreditAtomic(route, valuation)}
-      swapInto={swap ? tokens[0].symbol : undefined}
-    />
+  const maxSend = maximumSendAtomic(route, valuation)
+  const settlement = tokens[0]
+  // The address on this screen is derived from the active deployment, so its bucket is the active one.
+  const capacity = useTargetCapacity({ kind: "active" })
+  const capacityEligibility = targetEligibility(capacity, { status: "unknown" })
+  const capacityView = targetCapacityView(capacity, {
+    eligibility: capacityEligibility,
+    mode: "address",
+    symbol: settlement.symbol,
+    sentSymbol: token.symbol,
+    exactCredit: !swap,
+  })
+  const capacityWarning = capacityShareWarning(addressShareDecision(capacityEligibility, false))
+  const fitsNow =
+    capacityEligibility.kind === "amount-unknown" && !capacityEligibility.zero
+      ? maximumSendForCapacity(route, capacityEligibility.snapshot.availableAtomic, valuation)
+      : undefined
+  const fitsLabel =
+    fitsNow !== undefined && maxSend !== undefined && fitsNow < maxSend
+      ? tokenAmountLabel(fitsNow, token.decimals, token.symbol)
+      : undefined
+  const capacityDetail = swap
+    ? `Maximum send amount for current capacity unavailable: the ${settlement.symbol} credited from ${token.symbol} is set by the swap.`
+    : fitsLabel && `To fit current capacity, send at most ${fitsLabel}.`
+  const limits = (compact: boolean) => (
+    <>
+      <AddressLimits
+        symbol={token.symbol}
+        decimals={token.decimals}
+        checking={quoteLoading}
+        maxSendAtomic={maxSend}
+        maxCreditAtomic={maximumCreditAtomic(route, valuation)}
+        swapInto={swap ? settlement.symbol : undefined}
+      />
+      <AddressCapacityPanel
+        view={capacityView}
+        onRetry={capacity.retry}
+        detail={capacityDetail}
+        compact={compact}
+      />
+    </>
   )
 
   // A third-party send leaves no local trace, and the sync loop's own funding read drops to a
@@ -438,15 +474,17 @@ export function DepositScreen() {
     }
   }, [deposit, handle, gateway])
 
-  // The warning gates first use: the clipboard is written on "Got it", not before.
+  // The warning gates first use, and every use while capacity is zero or unconfirmed: the
+  // clipboard is written on "Got it", not before.
+  const warnBeforeSharing = () => !!capacityWarning || !isOneTimeAddressWarningHidden()
   const copyAddress = () => {
-    if (isOneTimeAddressWarningHidden()) void copy(deposit!.address)
-    else setWarning("copy")
+    if (warnBeforeSharing()) setWarning("copy")
+    else void copy(deposit!.address)
   }
 
   const showQrCode = () => {
-    if (isOneTimeAddressWarningHidden()) setShowQr(true)
-    else setWarning("qr")
+    if (warnBeforeSharing()) setWarning("qr")
+    else setShowQr(true)
   }
 
   return (
@@ -619,7 +657,7 @@ export function DepositScreen() {
                   </button>
                 )}
               </div>
-              {limits}
+              {limits(false)}
             </div>
 
             <div className="ww-deposit__actions">
@@ -780,6 +818,8 @@ export function DepositScreen() {
       {warning && (
         <OneTimeAddressWarning
           symbol={token.symbol}
+          capacityWarning={capacityWarning}
+          privacy={!isOneTimeAddressWarningHidden()}
           onClose={() => setWarning(undefined)}
           onGotIt={() => {
             if (warning === "qr") setShowQr(true)
@@ -798,7 +838,7 @@ export function DepositScreen() {
             to: deposit.address,
           })}
           copied={copied}
-          limits={limits}
+          limits={limits(true)}
           onCopy={() => void copy(deposit.address)}
           onClose={() => setShowQr(false)}
         />

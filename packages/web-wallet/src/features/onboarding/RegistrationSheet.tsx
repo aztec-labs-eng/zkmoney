@@ -6,7 +6,13 @@ import { Icon } from "@obsidion/web-ds"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
 import type { PaylinkSignupQuote } from "../paylink/paylinkSignupQuote"
 import { OnboardingCard } from "./OnboardingCard"
-import { DepositAddressRow, DepositPayBlock, registrationOverLimit } from "./steps/DepositAddress"
+import {
+  DepositAddressRow,
+  DepositPayBlock,
+  registrationOverLimit,
+  useRegistrationFunding,
+} from "./steps/DepositAddress"
+import { AddressCapacityPanel } from "../deposit/AddressCapacity"
 import {
   DepositTermsRows,
   formatDepositAmount,
@@ -41,6 +47,8 @@ export interface RegistrationSheetProps {
     tokenSymbol: string
     /** What the user may send: the settlement token and anything the sweep swaps into it. */
     fundingAssets: string
+    /** The funding tokens the sweep swaps into the settlement token; unset where none are. */
+    swapAssets?: string
     tokenDecimals: number
     /** The reserved address, once the claim has published one. */
     address?: Address
@@ -161,6 +169,13 @@ function RegistrationSheetPayment({
   const covered =
     seen !== undefined &&
     ((floor !== undefined && seen >= floor) || (total !== undefined && seen >= total))
+  // Once nothing more is asked, the address's capacity is not read.
+  const registration = useRegistrationFunding({
+    address: funded || covered ? undefined : address,
+    askAtomic: total,
+    decimals: tokenDecimals,
+    tokenSymbol,
+  })
   if (funded || covered) {
     return (
       <div className="ww-deposit-panel ww-deposit-panel--funded">
@@ -227,7 +242,21 @@ function RegistrationSheetPayment({
 
       <div className="ww-reg-sheet__details">
         {address && (
-          <DepositAddressRow address={address} kind={kind} note={checkNote} overLimit={overLimit} />
+          <>
+            <DepositAddressRow
+              address={address}
+              kind={kind}
+              note={checkNote}
+              overLimit={overLimit}
+              share={registration.share}
+              capacityWarning={registration.capacityWarning}
+            />
+            <AddressCapacityPanel
+              view={registration.view}
+              onRetry={registration.capacity.retry}
+              compact
+            />
+          </>
         )}
         <div className="ww-reg-sheet__amounts">
           <DepositTermsRows {...terms} fundingAssets={fundingAssets} networkLabel={chainLabel} />
@@ -240,6 +269,7 @@ function RegistrationSheetPayment({
             chainId={chainId}
             total={remaining ?? total}
             overLimit={overLimit}
+            funding={registration.funding}
             note={warning}
           />
         ) : (

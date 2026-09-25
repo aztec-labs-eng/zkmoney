@@ -54,6 +54,16 @@ export function fundingAssetsLabel(network: Network): string {
   return `${assets.slice(0, -1).join(", ")} or ${assets[assets.length - 1]}`
 }
 
+/** The tokens a registration may be funded with that are swapped into the settlement token first. */
+export function swapAssetsLabel(network: Network): string | undefined {
+  const swapped = depositTokensFor(network)
+    .slice(1)
+    .map((token) => token.symbol)
+  if (swapped.length === 0) return undefined
+  if (swapped.length === 1) return swapped[0]
+  return `${swapped.slice(0, -1).join(", ")} or ${swapped[swapped.length - 1]}`
+}
+
 /** Stands in for a figure whose inputs are still being read. */
 export const DEPOSIT_TERMS_PENDING = "Checking…"
 
@@ -76,6 +86,8 @@ export interface DepositTerms {
   scheduleUnavailable?: boolean
   /** What the deposit may be sent in, e.g. "DAI, USDC or USDT"; names the valuation the limit uses. */
   fundingAssets?: string
+  /** Tokens swapped into the settlement token before crediting, e.g. "USDC or USDT". */
+  swapAssets?: string
 }
 
 /** Every figure carries its own test id, so a check reads the figure, not the sentence around it. */
@@ -115,7 +127,7 @@ export function DepositTermsRows({
   networkLabel?: string
 }) {
   const { total, fee, sweepFee, tokenDecimals, kind, fpcCut, scheduleUnavailable } = terms
-  const { tokenSymbol, fundingAssets } = terms
+  const { tokenSymbol, fundingAssets, swapAssets } = terms
   const amount = (v: bigint) => formatDepositAmount(v, tokenDecimals)
   const spent = fee === undefined || fpcCut === undefined ? undefined : fee + fpcCut
   const opening =
@@ -168,6 +180,12 @@ export function DepositTermsRows({
           label="Opening balance"
           value={opening === undefined ? DEPOSIT_TERMS_PENDING : amount(opening)}
         />
+      )}
+      {priced && swapAssets && (
+        <p className="ww-limits__note" data-testid="deposit-terms-swap-note">
+          The opening balance assumes you send {tokenSymbol}. {swapAssets} is swapped to{" "}
+          {tokenSymbol} at the market rate, so the balance can differ.
+        </p>
       )}
       {networkLabel && <TermsRow id="network" label="Network" value={networkLabel} />}
       <DepositLimitRows assets={fundingAssets ?? tokenSymbol} />

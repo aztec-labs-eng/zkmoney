@@ -1,7 +1,15 @@
-import { useEffect, useSyncExternalStore, type ReactNode } from "react"
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 import { erc20Abi, type Address, type Hex } from "viem"
 import type { RegistrationKind } from "@obsidion/core/types"
-import { depositTokenValuation, fixedAmountLimits } from "@obsidion/front-core"
+import {
+  addressShareDecision,
+  depositTokenValuation,
+  fixedAmountLimits,
+  isCapacityAffirmative,
+  type AddressShareDecision,
+  type PortalCapacityStore,
+  type RequiredCredit,
+} from "@obsidion/front-core"
 import { Icon } from "@obsidion/web-ds"
 import { getConfig } from "../../../config/env"
 import { l1PublicClient } from "../../../config/oxideTuple"
@@ -10,6 +18,17 @@ import { shortAddr } from "../../../ui/format"
 import { useCopy } from "../../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import { getL1Clients, isWalletRejection, useL1Wallet } from "../../deposit/l1Wallet"
+import {
+  registrationRequiredCredit,
+  targetCapacityView,
+  targetEligibility,
+  useTargetCapacity,
+  type TargetCapacity,
+} from "../../deposit/addressCapacity"
+import { capacityShareWarning } from "../../deposit/AddressCapacity"
+import type { FundingCapacityView } from "../../deposit/fundingCapacity"
+import { FundingPreflightError, runFundingPreflight } from "../../deposit/fundingPreflight"
+import { OneTimeAddressWarning } from "../../deposit/OneTimeAddressWarning"
 import { formatPublicLimit } from "../../limits/publicLimit"
 import { reportRegistrationDepositShown } from "../registrationFunnel"
 import connectIcon from "../../../assets/deposit/eth-fill.svg"
@@ -21,9 +40,69 @@ function shorten(address: Address): string {
 
 type OverLimit = "public" | "protocol"
 
-const OVER_LIMIT_COPY: Record<OverLimit, string> = {
+const OVER_LIMIT_COPY: Record<OverLimit | "capacity", string> = {
   public: `This deposit is over the ${formatPublicLimit()} maximum per deposit, which counts the amount sent, including fees.`,
   protocol: "This deposit is over the network's maximum per deposit.",
+  capacity:
+    "This deposit doesn't fit the network's current capacity, so its address isn't offered to copy. Check again later.",
+}
+
+const CAPACITY_UNCONFIRMED = "Paying from your wallet waits until network capacity is confirmed."
+
+/** What a connected payment to a registration address needs from shared capacity. */
+export interface RegistrationFunding {
+  /** The bucket of the portal the address forwards to; unset while it is not known. */
+  store?: PortalCapacityStore
+  required: RequiredCredit
+  /** A fresh reading fits the ask, so a new payment may start. */
+  canFund: boolean
+  /** Why a new payment is held, when it is. */
+  reason?: string
+}
+
+/**
+ * Shared capacity for a registration address, from the bucket of the portal its recorded origin
+ * names. The ask counts whole, whatever part of it has arrived: the sweep forwards the balance.
+ */
+export function useRegistrationFunding(input: {
+  address?: Address
+  askAtomic?: bigint
+  decimals: number
+  /** The settlement token the ask is quoted in. */
+  tokenSymbol: string
+}): {
+  capacity: TargetCapacity
+  view: FundingCapacityView
+  share: AddressShareDecision
+  capacityWarning?: string
+  funding: RegistrationFunding
+} {
+  const capacity = useTargetCapacity(
+    input.address ? { kind: "recorded", sipaAddress: input.address } : { kind: "unproven" },
+  )
+  const required = registrationRequiredCredit(capacity, input.askAtomic, input.decimals)
+  const eligibility = targetEligibility(capacity, required)
+  const view = targetCapacityView(capacity, {
+    eligibility,
+    mode: "fixed",
+    symbol: input.tokenSymbol,
+    sentSymbol: input.tokenSymbol,
+    exactCredit: true,
+  })
+  const share = addressShareDecision(eligibility, true)
+  const canFund = isCapacityAffirmative(eligibility)
+  return {
+    capacity,
+    view,
+    share,
+    capacityWarning: capacityShareWarning(share),
+    funding: {
+      store: capacity.store,
+      required,
+      canFund,
+      reason: canFund ? undefined : view.statusText ?? CAPACITY_UNCONFIRMED,
+    },
+  }
 }
 
 /**
@@ -58,6 +137,8 @@ export function DepositAddressRow({
   kind,
   note,
   overLimit,
+  share = "allow",
+  capacityWarning,
 }: {
   address: Address
   /** The schedule the deposit this row asks for was quoted on; rides the funnel event. */
@@ -66,8 +147,14 @@ export function DepositAddressRow({
   note?: ReactNode
   /** The ask is over a per-deposit limit: the address stays visible but is not offered to copy. */
   overLimit?: OverLimit
+  /** What the address's capacity reading allows; `block` holds copy like `overLimit`. */
+  share?: AddressShareDecision
+  /** Said on every copy while capacity is zero or unconfirmed. */
+  capacityWarning?: string
 }) {
   const { copied, copy } = useCopy()
+  const [warning, setWarning] = useState(false)
+  const held = overLimit ?? (share === "block" ? "capacity" : undefined)
   useEffect(() => {
     reportRegistrationDepositShown(address, kind)
   }, [address, kind])
@@ -79,8 +166,8 @@ export function DepositAddressRow({
           className="zkm-btn-reset zkm-pressable ww-send-to__copy"
           aria-label={`Copy deposit address ${address}`}
           title={address}
-          disabled={!!overLimit}
-          onClick={() => copy(address)}
+          disabled={!!held}
+          onClick={() => (capacityWarning ? setWarning(true) : copy(address))}
         >
           <span className="ww-send-to__label">Send to</span>
           <span className="ww-send-to__value">{shorten(address)}</span>
@@ -94,10 +181,22 @@ export function DepositAddressRow({
         </button>
       </div>
       {note != null && <div className="ww-send-to__note">{note}</div>}
-      {overLimit && (
+      {held && (
         <p className="ww-limits__notice" role="alert" data-testid="registration-over-limit">
-          {OVER_LIMIT_COPY[overLimit]}
+          {OVER_LIMIT_COPY[held]}
         </p>
+      )}
+      {warning && (
+        <OneTimeAddressWarning
+          symbol=""
+          capacityWarning={capacityWarning}
+          privacy={false}
+          onClose={() => setWarning(false)}
+          onGotIt={() => {
+            void copy(address)
+            setWarning(false)
+          }}
+        />
       )}
     </>
   )
@@ -111,6 +210,7 @@ interface PayTarget {
   total: bigint
   /** The ask is over a per-deposit limit, so no new payment starts. */
   overLimit?: OverLimit
+  funding: RegistrationFunding
 }
 
 /** The network warning, then the deposit screen's connect row. */
@@ -131,7 +231,7 @@ export function DepositPayBlock({
 
 // Session-scoped: closing a sheet or disconnecting must not forget an in-flight payment.
 // The target, not the payer or quoted amount, owns the lock across both registration surfaces.
-type Payment = { state: "sending" | "confirming" | "check" | "sent"; hash?: Hex }
+type Payment = { state: "checking" | "sending" | "confirming" | "check" | "sent"; hash?: Hex }
 const payments = new Map<string, Payment>()
 const paymentListeners = new Set<() => void>()
 function subscribePayments(listener: () => void) {
@@ -150,25 +250,34 @@ function setPayment(key: string, payment?: Payment) {
  * The deposit screen's connect row: RainbowKit to connect, then one click transfers `total` from
  * the screened account. The sheet's own check spots the deposit landing.
  */
-function ConnectedWalletPay({ address, token, chainId, total, overLimit }: PayTarget) {
+function ConnectedWalletPay({ address, token, chainId, total, overLimit, funding }: PayTarget) {
   const l1 = useL1Wallet({ expectedChainId: chainId })
   const { verdict, cleared, rescreen } = useScreenedAddress(l1.account, "deposit")
   const key = `${chainId}:${token.toLowerCase()}:${address.toLowerCase()}`
   const payment = useSyncExternalStore(subscribePayments, () => payments.get(key))
   const state = payment?.state ?? "idle"
+  // The last check refused this payment; nothing was sent.
+  const [refusal, setRefusal] = useState<string>()
 
   const pay = async () => {
     const current = payments.get(key)
     if (current && current.state !== "check") return
-    if (!current && (overLimit || !l1.account || !cleared || total <= 0n)) return
+    if (!current && (overLimit || !funding.canFund || !l1.account || !cleared || total <= 0n)) {
+      return
+    }
     let hash = current?.hash
     let failed = false
-    setPayment(key, { state: hash ? "confirming" : "sending", hash })
+    setRefusal(undefined)
+    setPayment(key, { state: hash ? "confirming" : "checking", hash })
     try {
       const config = getConfig()
       if (config.l1ChainId !== chainId) throw new Error("Switch to the registration network first.")
       const publicClient = l1PublicClient(config)
       if (!hash) {
+        // A new read of the address's own bucket right before the wallet prompt. It reserves nothing.
+        if (!funding.store) throw new FundingPreflightError("capacity", CAPACITY_UNCONFIRMED)
+        await runFundingPreflight({ store: funding.store, required: funding.required })
+        setPayment(key, { state: "sending" })
         const { walletClient, account, chain } = await getL1Clients(chainId, l1.account!)
         hash = await walletClient.writeContract({
           address: token,
@@ -193,7 +302,8 @@ function ConnectedWalletPay({ address, token, chainId, total, overLimit }: PayTa
     } catch (e) {
       // An RPC error or timeout does not prove failure: recheck the same hash, never resend it.
       setPayment(key, hash && !failed ? { state: "check", hash } : undefined)
-      if (!isWalletRejection(e)) showReportableError(e, "registration:fund")
+      if (e instanceof FundingPreflightError) setRefusal(e.message)
+      else if (!isWalletRejection(e)) showReportableError(e, "registration:fund")
     }
   }
 
@@ -201,6 +311,8 @@ function ConnectedWalletPay({ address, token, chainId, total, overLimit }: PayTa
   const title =
     state === "sent"
       ? "Payment sent"
+      : state === "checking"
+      ? "Checking network capacity…"
       : state === "sending"
       ? "Approve in your wallet…"
       : state === "confirming"
@@ -220,7 +332,13 @@ function ConnectedWalletPay({ address, token, chainId, total, overLimit }: PayTa
   // A payment already sent can still be rechecked; only a new one is held.
   const disabled =
     state !== "check" &&
-    (state !== "idle" || !!overLimit || (!!l1.account && (!cleared || total === 0n)))
+    (state !== "idle" ||
+      !!overLimit ||
+      (!!l1.account && (!cleared || total === 0n || !funding.canFund)))
+  const reason =
+    state === "idle" && l1.account && total > 0n && !overLimit
+      ? refusal ?? funding.reason
+      : undefined
   return (
     <>
       <div className="ww-deposit__or">
@@ -252,6 +370,11 @@ function ConnectedWalletPay({ address, token, chainId, total, overLimit }: PayTa
         </span>
         <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
       </button>
+      {reason && (
+        <p className="ww-capacity__reason" role="status" data-testid="registration-pay-reason">
+          {reason}
+        </p>
+      )}
       {l1.account && state !== "sending" && (
         <button
           type="button"

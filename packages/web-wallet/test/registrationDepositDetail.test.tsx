@@ -25,6 +25,8 @@ const h = vi.hoisted(() => ({
   writeContract: vi.fn(async () => "0xtx"),
   getL1Clients: vi.fn(),
   processing: { current: undefined as unknown },
+  termsReads: [] as string[],
+  termsFail: false,
 }))
 h.getL1Clients.mockImplementation(async () => ({
   walletClient: { writeContract: h.writeContract },
@@ -57,7 +59,21 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   readFundingTransfers: async () => [],
   readSweepEvents: async () => [],
+  readSipaPortalTerms: async (_client: unknown, implementation: string) => {
+    h.termsReads.push(implementation)
+    if (h.termsFail) throw new Error("terms read failed")
+    return (await import("./recordedRegistration")).originalTerms(TOKEN)
+  },
 }))
+// Plenty of capacity in every bucket; the test reads which buckets were asked for.
+const capacity = vi.hoisted(() => ({
+  availableAtomic: 40_000n * 10n ** 18n,
+  epoch: 0,
+  keys: [] as string[],
+}))
+vi.mock("../src/features/deposit/capacityStore", async () =>
+  (await import("./fakeCapacity")).fakeCapacityStore(capacity),
+)
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   // The modal reads the Aztec context at render (manual-sweep action).
@@ -99,6 +115,7 @@ vi.mock("../src/lib/analytics", async (importOriginal) => ({
 }))
 vi.mock("@obsidion/web-ds", () => ({
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Icon: ({ name }: { name: string }) => <span data-icon={name} />,
   NumberedStepRow: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   PrimaryGradientButton: ({
@@ -128,6 +145,8 @@ const { RegistrationDepositDetailModal, ManualSweepAction } = await import(
   "../src/features/onboarding/RegistrationDepositDetailModal"
 )
 const { DepositAddressRow } = await import("../src/features/onboarding/steps/DepositAddress")
+const { seedRecordedRegistration, ORIGINAL_PORTAL } = await import("./recordedRegistration")
+const { FAKE_ACTIVE_KEY } = await import("./fakeCapacity")
 const { registrationDepositGross } = await import("../src/features/onboarding/registrationTerms")
 
 const SIPA = "0x00000000000000000000000000000000000000c3"
@@ -151,8 +170,20 @@ const record = (over: Partial<PendingRegistrationRecord> = {}): PendingRegistrat
 let container: HTMLDivElement
 let root: Root
 
-beforeEach(() => {
+beforeEach(async () => {
   localStorage.clear()
+  capacity.availableAtomic = 40_000n * 10n ** 18n
+  capacity.epoch += 1
+  capacity.keys.length = 0
+  h.termsReads.length = 0
+  h.termsFail = false
+  // The pending registration's own SIPA, as recorded when its address was derived.
+  await seedRecordedRegistration({
+    sipaAddress: SIPA,
+    token: TOKEN,
+    registrationFee: 10n ** 18n,
+    l1ChainId: 11155111,
+  })
   h.copied.length = 0
   h.writeContract.mockClear()
   h.reusePasskeyAccount.mockReset()
@@ -258,6 +289,8 @@ describe("RegistrationDepositDetailModal", () => {
     h.l1.account = "0x00000000000000000000000000000000000000aa"
     h.l1.walletName = "Rainbow"
     render(<RegistrationDepositDetailModal record={record()} {...base} pay={pay} />)
+    // The address's own bucket is read before a payment may start.
+    for (let i = 0; i < 6; i++) await act(async () => {})
     await act(async () =>
       buttons()
         .find((b) => b.textContent?.includes("Pay from Rainbow"))!
@@ -330,6 +363,101 @@ describe("RegistrationDepositDetailModal", () => {
       h.l1.account = null
       h.l1.walletName = null
     }
+  })
+
+  describe("shared capacity of a resumed registration", () => {
+    const pay = {
+      token: TOKEN as never,
+      chainId: 11155111,
+      total: 11n * 10n ** 18n,
+      tokenSymbol: "DAI",
+    }
+    const settle = async () => {
+      for (let i = 0; i < 6; i++) await act(async () => {})
+    }
+    const panel = () => container.querySelector("[data-testid='funding-capacity-panel']")
+    const payButton = () => buttons().find((b) => b.textContent?.includes("Pay from Rainbow"))!
+    // Each test pays its own address: the payment lock and the terms read are session-wide.
+    let next = 0xd0
+    const openFor = async (
+      over: { implementation?: `0x${string}`; withoutOrigin?: boolean } = {},
+    ) => {
+      const sipaAddress = `0x${(next++).toString(16).padStart(40, "0")}`
+      const implementation =
+        over.implementation ?? (`0x${"77".repeat(18)}${sipaAddress.slice(-4)}` as `0x${string}`)
+      await seedRecordedRegistration({
+        sipaAddress,
+        token: TOKEN,
+        registrationFee: 10n ** 18n,
+        l1ChainId: 11155111,
+        implementation,
+        withoutOrigin: over.withoutOrigin,
+      })
+      render(
+        <RegistrationDepositDetailModal record={record({ sipaAddress })} {...base} pay={pay} />,
+      )
+      await settle()
+      return implementation
+    }
+
+    beforeEach(() => {
+      h.l1.account = "0x00000000000000000000000000000000000000aa"
+      h.l1.walletName = "Rainbow"
+    })
+    afterEach(() => {
+      h.l1.account = null
+      h.l1.walletName = null
+    })
+
+    it("reads the bucket of the portal its recorded implementation names, never the active one", async () => {
+      const implementation = await openFor()
+      expect(h.termsReads).toEqual([implementation])
+      expect(capacity.keys.some((id) => id.includes(ORIGINAL_PORTAL.toLowerCase()))).toBe(true)
+      expect(capacity.keys.some((id) => id.includes(FAKE_ACTIVE_KEY.portal))).toBe(false)
+      expect(panel()?.textContent).toContain("Fits the current capacity.")
+      expect(payButton().disabled).toBe(false)
+    })
+
+    it("holds copy and payment when the ask can't fit the original bucket, and keeps the ask", async () => {
+      // 11 DAI ask less the 1 DAI signed fee and the 0.1 DAI cut needs 9.9 DAI.
+      capacity.availableAtomic = 5n * 10n ** 18n
+      await openFor()
+      expect(panel()?.textContent).toContain("This payment needs 9.9 DAI; 5 DAI is available now.")
+      expect(container.querySelector<HTMLButtonElement>(".ww-send-to__copy")!.disabled).toBe(true)
+      expect(payButton().disabled).toBe(true)
+      await act(async () => payButton().click())
+      expect(h.writeContract).not.toHaveBeenCalled()
+    })
+
+    it("keeps capacity unknown for a record with no origin: no read, payment held, copy warns", async () => {
+      await openFor({ withoutOrigin: true })
+      expect(h.termsReads).toEqual([])
+      expect(capacity.keys).toEqual([])
+      expect(panel()?.textContent).toContain("Capacity can't be checked for this deposit.")
+      expect(payButton().disabled).toBe(true)
+      await act(async () =>
+        container.querySelector<HTMLButtonElement>(".ww-send-to__copy")!.click(),
+      )
+      expect(
+        document.querySelector("[data-testid='address-capacity-warning']")?.textContent,
+      ).toContain("isn't confirmed")
+    })
+
+    it("offers Check again after the original terms fail to read, and reads them again", async () => {
+      h.termsFail = true
+      const implementation = await openFor()
+      expect(panel()?.textContent).toContain("Capacity could not be checked.")
+      expect(capacity.keys).toEqual([])
+      h.termsFail = false
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>("[data-testid='funding-capacity-retry']")!
+          .click(),
+      )
+      await settle()
+      expect(h.termsReads).toEqual([implementation, implementation])
+      expect(panel()?.textContent).toContain("Fits the current capacity.")
+    })
   })
 
   it("removes payment controls when the promised deposit admits the wallet", async () => {

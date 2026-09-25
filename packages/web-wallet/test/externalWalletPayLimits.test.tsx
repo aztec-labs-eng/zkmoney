@@ -13,6 +13,14 @@ const SIPA = `0x${"aa".repeat(20)}`
 const L1_TOKEN = `0x${"22".repeat(20)}` as const
 const FEE = parseUnits("0.35", 18)
 
+const capacity = vi.hoisted(() => ({
+  availableAtomic: 40_000n * 10n ** 18n,
+  epoch: 0,
+  keys: [] as string[],
+}))
+vi.mock("../src/features/deposit/capacityStore", async () =>
+  (await import("./fakeCapacity")).fakeCapacityStore(capacity),
+)
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ network: "sandbox", l1ChainId: 31337 }),
 }))
@@ -20,12 +28,18 @@ vi.mock("uqr", () => ({ renderSVG: (value: string) => `<svg data-uri="${value}">
 vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
+  PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
+    <button type="button" onClick={onClick}>
+      {title}
+    </button>
+  ),
   TopNavIconButton: () => null,
 }))
 
 const { ExternalWalletPayModal } = await import("../src/features/requests/ExternalWalletPayModal")
 
-function packet(amount: string): RequestInlinePacket {
+/** `embedded`: the link carries the payee's address; otherwise it was resolved from the active deployment. */
+function packet(amount: string, embedded = true): RequestInlinePacket {
   return {
     requestId: `0x${"0a".repeat(32)}`,
     requesterTag: "alice",
@@ -34,7 +48,7 @@ function packet(amount: string): RequestInlinePacket {
     tokenDecimals: 18,
     tokenSymbol: "DAI",
     networkId: "0xrollup",
-    sipaAddress: SIPA,
+    ...(embedded ? { sipaAddress: SIPA } : {}),
   } as RequestInlinePacket
 }
 
@@ -53,6 +67,10 @@ let container: HTMLDivElement
 let root: Root
 
 beforeEach(() => {
+  capacity.availableAtomic = 40_000n * 10n ** 18n
+  capacity.epoch += 1
+  capacity.keys.length = 0
+  Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -63,10 +81,13 @@ afterEach(() => {
   container.remove()
 })
 
-const render = (p: RequestInlinePacket) =>
-  act(async () => {
+const render = async (p: RequestInlinePacket) => {
+  await act(async () => {
     root.render(<ExternalWalletPayModal packet={p} result={result(p)} onClose={() => {}} />)
   })
+  // The capacity key, then the bucket's first read.
+  for (let i = 0; i < 5; i++) await act(async () => {})
+}
 
 const buttonNamed = (text: string) =>
   [...document.querySelectorAll("button")].find((b) => b.textContent?.trim().startsWith(text))
@@ -75,6 +96,12 @@ const click = (el: Element) =>
   act(async () => {
     el.dispatchEvent(new MouseEvent("click", { bubbles: true }))
   })
+const gotIt = () =>
+  [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+    b.textContent?.includes("Got it!"),
+  )!
+const capacityWarning = () => document.querySelector("[data-testid='address-capacity-warning']")
+const panel = () => document.querySelector("[data-testid='funding-capacity-panel']")
 const maxSend = (scope: ParentNode) =>
   scope.querySelector("[data-testid='address-limits-max-send']")?.textContent
 const maxCredit = (scope: ParentNode) =>
@@ -91,6 +118,8 @@ describe("ExternalWalletPayModal limits", () => {
     expect(maxCredit(document)).toBe("2,499.65 TEST")
     expect(document.body.textContent).toContain("counts 1 TEST as $1")
     await click(buttonNamed("Show")!)
+    // The link's address has no proven portal, so its capacity is unconfirmed.
+    await click(gotIt())
     const qr = document.querySelector("dialog[aria-label='Payment address']")!
     expect(qr.querySelector("[data-testid='address-limits']")).not.toBeNull()
     expect(maxSend(qr)).toBe("2,500 TEST")
@@ -128,5 +157,64 @@ describe("ExternalWalletPayModal limits", () => {
     expect(maxSend(document)).toBe("2,500 TEST")
     expect(buttonNamed("Copy")?.disabled).toBe(false)
     expect(buttonNamed("Show")?.disabled).toBe(false)
+  })
+
+  describe("shared capacity", () => {
+    it("never takes the active bucket for a link's own address", async () => {
+      await render(packet("100"))
+      expect(panel()?.textContent).toContain("Capacity can't be checked for this deposit.")
+      expect(panel()?.textContent).toContain("Unavailable")
+      expect(panel()?.textContent).not.toContain("Checking capacity")
+      expect(capacity.keys).toEqual([])
+      // Unconfirmed capacity warns on every copy, and never holds the payment.
+      // The Copy button reads "Copied" for a moment after a copy.
+      const copyAction = () => document.querySelectorAll(".ww-deposit__actions button")[1]
+      for (let i = 0; i < 2; i++) {
+        await click(copyAction())
+        expect(capacityWarning()?.textContent).toContain("isn't confirmed")
+        await click(gotIt())
+      }
+      expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(2)
+      expect(document.querySelector("[data-testid='request-over-limit']")).toBeNull()
+    })
+
+    it("checks an address resolved from the active deployment against its bucket", async () => {
+      await render(packet("100", false))
+      expect(capacity.keys.length).toBeGreaterThan(0)
+      expect(panel()?.textContent).toContain("Fits the current capacity.")
+      await click(buttonNamed("Copy")!)
+      expect(capacityWarning()).toBeNull()
+      expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1)
+    })
+
+    it("holds copy and scan when known capacity can't take the fixed amount, and keeps it", async () => {
+      capacity.availableAtomic = 50n * 10n ** 18n
+      await render(packet("100", false))
+      expect(addressButton()?.disabled).toBe(true)
+      expect(buttonNamed("Show")?.disabled).toBe(true)
+      expect(buttonNamed("Copy")?.disabled).toBe(true)
+      expect(panel()?.textContent).toContain(
+        "This payment needs 100 TEST; 50 TEST is available now.",
+      )
+      expect(document.querySelector("[data-testid='request-over-limit']")?.textContent).toContain(
+        "doesn't fit the network's current capacity",
+      )
+      expect(document.body.textContent).toContain("$100.00")
+    })
+
+    it("warns before sharing an open request's address while capacity is zero", async () => {
+      capacity.availableAtomic = 0n
+      await render(packet("0", false))
+      await click(buttonNamed("Show")!)
+      expect(capacityWarning()?.textContent).toContain("No network capacity is available right now")
+    })
+
+    it("names the most that fits current capacity for an open request", async () => {
+      capacity.availableAtomic = 500n * 10n ** 18n
+      await render(packet("0", false))
+      expect(document.querySelector("[data-testid='address-capacity-detail']")?.textContent).toBe(
+        "To fit current capacity, send at most 500.35 TEST.",
+      )
+    })
   })
 })

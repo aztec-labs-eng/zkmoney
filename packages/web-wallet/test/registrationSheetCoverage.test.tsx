@@ -40,8 +40,14 @@ vi.mock("../src/features/onboarding/steps/DepositAddress", async (importOriginal
 }))
 
 const { RegistrationSheet } = await import("../src/features/onboarding/RegistrationSheet")
-const { DEPOSIT_TERMS_PENDING, formatDepositAmount, formatDepositDue, formatDepositSeen } =
-  await import("../src/features/onboarding/steps/DepositTermsRows")
+const {
+  DEPOSIT_TERMS_PENDING,
+  formatDepositAmount,
+  formatDepositDue,
+  formatDepositSeen,
+  swapAssetsLabel,
+} = await import("../src/features/onboarding/steps/DepositTermsRows")
+const { Network } = await import("@obsidion/core/types")
 
 const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
 /** Figures are built from the formatters the sheet prices with, never from its sentences. */
@@ -76,7 +82,11 @@ const summary = () =>
   container.querySelector('[data-testid="registration-sheet-summary"]')?.textContent ?? ""
 
 const render = (
-  over: Partial<typeof payment> & { received?: bigint; scheduleUnavailable?: boolean },
+  over: Partial<typeof payment> & {
+    received?: bigint
+    scheduleUnavailable?: boolean
+    swapAssets?: string
+  },
 ) =>
   act(() => {
     root.render(
@@ -296,5 +306,28 @@ describe("the sheet's per-deposit limit", () => {
     expect(overLimit("address-row")).toBe("public")
     expect(overLimit("pay-block")).toBe("public")
     expect(payBlock()?.getAttribute("data-total")).toBe(String(dai(1500) + 1n))
+  })
+})
+
+describe("an opening balance for a deposit that may be swapped", () => {
+  const note = () =>
+    container.querySelector('[data-testid="deposit-terms-swap-note"]')?.textContent ?? undefined
+
+  it("names the swapped tokens on mainnet and none elsewhere", () => {
+    expect(swapAssetsLabel(Network.MAINNET)).toBe("USDC or USDT")
+    expect(swapAssetsLabel(Network.TESTNET)).toBeUndefined()
+  })
+
+  it("states the balance only for the settlement token, never 1:1 for a swapped one", async () => {
+    await render({ swapAssets: "USDC or USDT" })
+    expect(note()).toBe(
+      "The opening balance assumes you send DAI. USDC or USDT is swapped to DAI at the market rate, so the balance can differ.",
+    )
+    expect(termsValue("opening-balance")).toBe(usd(dai(9.75)))
+  })
+
+  it("adds nothing where no token is swapped", async () => {
+    await render({})
+    expect(note()).toBeUndefined()
   })
 })

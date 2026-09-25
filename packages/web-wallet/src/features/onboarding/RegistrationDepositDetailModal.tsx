@@ -41,10 +41,16 @@ import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { canManualRegistrationSweep, manualRegistrationSweep } from "./registrationSweep"
 import type { RegistrationTerms, SweepDeductions } from "./registrationTerms"
 import { registrationNeedsRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
-import { DepositAddressRow, DepositPayBlock, registrationOverLimit } from "./steps/DepositAddress"
 import { DepositProcessingNotice } from "../deposit/DepositProcessingNotice"
 import { useSipaProcessing } from "../deposit/sipaProcessing"
 import { depositTokensFor } from "../deposit/loadDepositFacts"
+import {
+  DepositAddressRow,
+  DepositPayBlock,
+  registrationOverLimit,
+  useRegistrationFunding,
+} from "./steps/DepositAddress"
+import { AddressCapacityPanel } from "../deposit/AddressCapacity"
 import { DepositLimitRows, fundingAssetsLabel } from "./steps/DepositTermsRows"
 import type { RegistrationFunding } from "./registrationFunding"
 
@@ -267,18 +273,38 @@ function PayAtAddress({
   pay,
 }: {
   address: Address
-  pay: { token: Address; chainId: number; total: bigint; kind?: RegistrationKind }
+  pay: {
+    token: Address
+    chainId: number
+    total: bigint
+    tokenSymbol: string
+    kind?: RegistrationKind
+  }
 }) {
   const { network } = getConfig()
+  const decimals = tokenDecimalsForNetwork(network)
   const overLimit = registrationOverLimit({
     token: pay.token,
     chainId: pay.chainId,
-    decimals: tokenDecimalsForNetwork(network),
+    decimals,
     askAtomic: pay.total,
+  })
+  const { capacity, view, share, capacityWarning, funding } = useRegistrationFunding({
+    address,
+    askAtomic: pay.total,
+    decimals,
+    tokenSymbol: pay.tokenSymbol,
   })
   return (
     <div style={{ marginTop: 16 }}>
-      <DepositAddressRow address={address} kind={pay.kind} overLimit={overLimit} />
+      <DepositAddressRow
+        address={address}
+        kind={pay.kind}
+        overLimit={overLimit}
+        share={share}
+        capacityWarning={capacityWarning}
+      />
+      <AddressCapacityPanel view={view} onRetry={capacity.retry} compact />
       <DepositLimitRows assets={fundingAssetsLabel(network)} />
       <DepositPayBlock
         address={address}
@@ -286,6 +312,7 @@ function PayAtAddress({
         chainId={pay.chainId}
         total={pay.total}
         overLimit={overLimit}
+        funding={funding}
       />
     </div>
   )

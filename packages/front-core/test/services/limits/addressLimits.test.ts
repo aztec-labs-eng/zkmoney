@@ -8,10 +8,13 @@ import { parseUnits } from "viem"
 import { TX_AMOUNT_CAP } from "@obsidion/sdk"
 import {
   addressAmountBasis,
+  addressShareDecision,
   fixedAmountLimits,
   maximumCreditAtomic,
   maximumSendAtomic,
+  maximumSendForCapacity,
 } from "../../../src/core/services/limits/addressLimits"
+import type { CapacityEligibility } from "../../../src/oxide/portalCapacityEligibility"
 import {
   NOMINAL_USD_VALUATION,
   type UsdValuation,
@@ -243,5 +246,113 @@ describe("fixed amount limits", () => {
       NOMINAL_USD_VALUATION,
     )
     expect(limits).toEqual({ publicLimit: "within", protocolCeiling: "credit-unknown" })
+  })
+})
+
+describe("maximum send for current capacity", () => {
+  const deposit = { kind: "deposit", decimals: 18, swap: false, feeAtomic: FEE } as const
+
+  it("is the available capacity plus the route's deductions", () => {
+    expect(maximumSendForCapacity(deposit, dai("500"), NOMINAL_USD_VALUATION)).toBe(dai("500.35"))
+  })
+
+  it("never exceeds the per-deposit maximum", () => {
+    expect(maximumSendForCapacity(deposit, dai("50000"), NOMINAL_USD_VALUATION)).toBe(dai("2500"))
+  })
+
+  it("adds a registration's schedule fee and funding cut", () => {
+    const registration = {
+      kind: "registration",
+      decimals: 18,
+      scheduleFeeAtomic: dai("5"),
+      fpcCutAtomic: dai("0.25"),
+    } as const
+    expect(maximumSendForCapacity(registration, dai("100"), NOMINAL_USD_VALUATION)).toBe(
+      dai("105.25"),
+    )
+  })
+
+  it("is unknown for a swapped token and before the fee is read", () => {
+    const swapped = { kind: "deposit", decimals: 6, swap: true, feeAtomic: FEE } as const
+    expect(maximumSendForCapacity(swapped, dai("500"), NOMINAL_USD_VALUATION)).toBeUndefined()
+    const unread = { kind: "deposit", decimals: 18, swap: false } as const
+    expect(maximumSendForCapacity(unread, dai("500"), NOMINAL_USD_VALUATION)).toBeUndefined()
+  })
+
+  it("rounds down to a typeable amount", () => {
+    expect(maximumSendForCapacity(deposit, dai("500") + 1n, NOMINAL_USD_VALUATION)).toBe(
+      dai("500.35"),
+    )
+  })
+})
+
+describe("address share decision", () => {
+  const observed = {
+    snapshot: {
+      chainId: 1,
+      portal: "0x0000000000000000000000000000000000000001",
+      token: "0x0000000000000000000000000000000000000002",
+      decimals: 18,
+      blockNumber: 1n,
+      blockTimestamp: 1n,
+      rateAtomicPerSecond: 0n,
+      globalLimitAtomic: dai("50000"),
+      availableAtomic: 0n,
+    },
+    fetchedAt: 0,
+  } as const
+  const e = (value: object) => value as CapacityEligibility
+
+  it("holds a fixed amount that known capacity cannot take", () => {
+    const short = e({
+      kind: "exceeds-available",
+      requiredAtomic: 2n,
+      shortfallAtomic: 1n,
+      estimate: { status: "none" },
+      ...observed,
+    })
+    expect(addressShareDecision(short, true)).toBe("block")
+    expect(
+      addressShareDecision(e({ kind: "exceeds-ceiling", requiredAtomic: 2n, ...observed }), true),
+    ).toBe("block")
+    expect(
+      addressShareDecision(
+        e({
+          kind: "exceeds-operation-cap",
+          operationCap: { status: "unverified", sourceAtomic: 1n },
+        }),
+        true,
+      ),
+    ).toBe("block")
+  })
+
+  it("allows a fixed amount that fits, even when capacity is low", () => {
+    expect(
+      addressShareDecision(e({ kind: "fits", requiredAtomic: 1n, low: true, ...observed }), true),
+    ).toBe("allow")
+  })
+
+  it("warns about zero capacity with or without an amount", () => {
+    const zero = e({ kind: "amount-unknown", low: true, zero: true, ...observed })
+    expect(addressShareDecision(zero, false)).toBe("warn-zero")
+    expect(addressShareDecision(zero, true)).toBe("warn-zero")
+  })
+
+  it("allows an open amount when capacity is known and above zero", () => {
+    const some = e({ kind: "amount-unknown", low: true, zero: false, ...observed })
+    expect(addressShareDecision(some, false)).toBe("allow")
+    // A fixed amount whose credit is unknown cannot be matched to it.
+    expect(addressShareDecision(some, true)).toBe("warn-unknown")
+  })
+
+  it("warns while capacity is being read, out of date, unavailable or unsupported", () => {
+    for (const kind of ["checking", "stale", "unavailable", "unsupported"]) {
+      expect(addressShareDecision(e({ kind, reason: "age", ...observed }), false)).toBe(
+        "warn-unknown",
+      )
+      expect(addressShareDecision(e({ kind, reason: "age", ...observed }), true)).toBe(
+        "warn-unknown",
+      )
+    }
   })
 })

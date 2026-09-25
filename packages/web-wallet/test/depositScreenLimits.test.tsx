@@ -16,6 +16,15 @@ const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb"
 const loadDepositDisplayFacts = vi.hoisted(() => vi.fn())
 const demo = vi.hoisted(() => ({ on: false }))
 
+// Plenty of shared capacity, read from a fake bucket instead of the network.
+const capacity = vi.hoisted(() => ({
+  availableAtomic: 40_000n * 10n ** 18n,
+  readFails: false,
+  epoch: 0,
+}))
+vi.mock("../src/features/deposit/capacityStore", async () =>
+  (await import("./fakeCapacity")).fakeCapacityStore(capacity),
+)
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => vi.fn(),
@@ -113,6 +122,10 @@ describe("DepositScreen — limits beside the address", () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    capacity.availableAtomic = 40_000n * 10n ** 18n
+    capacity.readFails = false
+    capacity.epoch += 1
+    Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
     demo.on = false
     localStorage.clear()
     localStorage.setItem("webwallet.hide-deposit-privacy-disclaimer", "true")
@@ -126,6 +139,8 @@ describe("DepositScreen — limits beside the address", () => {
     await act(async () => root.unmount())
     container.remove()
   })
+
+  const loadDepositFacts = () => loadDepositDisplayFacts.mockResolvedValue(FACTS)
 
   it("keeps the limits beside the address after the one-time warning is hidden", async () => {
     localStorage.setItem("webwallet.hide-one-time-address-warning", "true")
@@ -187,5 +202,113 @@ describe("DepositScreen — limits beside the address", () => {
     expect(maxCredit()).toBe(MAX_SEND_UNAVAILABLE)
     expect(limits()?.textContent).toContain("counts 1 USDC as $1")
     expect(limits()?.textContent).toContain("USDC is swapped to DAI at the market rate")
+  })
+
+  describe("shared capacity", () => {
+    const panel = (scope: ParentNode = container) =>
+      scope.querySelector("[data-testid='funding-capacity-panel']")
+    const warning = () => document.querySelector("[data-testid='address-capacity-warning']")
+    const gotIt = () =>
+      [...document.querySelectorAll<HTMLButtonElement>(".ww-deposit-warning button")].find((b) =>
+        b.textContent?.includes("Got it!"),
+      )!
+    // The Copy button reads "Copied" for a moment after a copy.
+    const action = (name: string) =>
+      container.querySelectorAll<HTMLButtonElement>(".ww-deposit__actions button")[
+        name === "Show" ? 0 : 1
+      ]
+    const hidePrivacy = () =>
+      localStorage.setItem("webwallet.hide-one-time-address-warning", "true")
+
+    it("shows current capacity beside the address and in the QR sheet", async () => {
+      hidePrivacy()
+      loadDepositDisplayFacts.mockResolvedValue(FACTS)
+      await render()
+      expect(panel()?.textContent).toContain("40,000 TEST")
+      expect(panel()?.textContent).toContain("A saved address or QR code doesn't keep this")
+      await act(async () => buttonNamed("Show")!.click())
+      const sheet = document.querySelector("dialog[aria-label='Deposit address']")!
+      expect(panel(sheet)?.textContent).toContain("40,000 TEST")
+      expect(warning()).toBeNull()
+    })
+
+    it("names the most that fits current capacity, net of the fee", async () => {
+      hidePrivacy()
+      capacity.availableAtomic = 500n * 10n ** 18n
+      loadDepositFacts()
+      await render()
+      expect(container.querySelector("[data-testid='address-capacity-detail']")?.textContent).toBe(
+        "To fit current capacity, send at most 500.35 TEST.",
+      )
+    })
+
+    it("repeats a zero-capacity warning on every copy and scan, with no way to hide it", async () => {
+      hidePrivacy()
+      capacity.availableAtomic = 0n
+      loadDepositFacts()
+      await render()
+      for (const name of ["Copy", "Show", "Copy"]) {
+        await act(async () => action(name).click())
+        expect(warning()?.textContent).toContain("No network capacity is available right now")
+        expect(document.querySelector(".ww-deposit-warning__again")).toBeNull()
+        await act(async () => gotIt().click())
+        if (name === "Show") {
+          await act(async () =>
+            document
+              .querySelector<HTMLButtonElement>(
+                "dialog[aria-label='Deposit address'] [aria-label='Close']",
+              )
+              ?.click(),
+          )
+        }
+      }
+      expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(2)
+    })
+
+    it("warns that capacity isn't confirmed when it can't be read, and still allows sharing", async () => {
+      hidePrivacy()
+      capacity.readFails = true
+      loadDepositFacts()
+      await render()
+      expect(panel()?.textContent).toContain("Capacity could not be checked.")
+      await act(async () => buttonNamed("Copy")!.click())
+      expect(warning()?.textContent).toContain("isn't confirmed")
+      await act(async () => gotIt().click())
+      expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1)
+    })
+
+    it("lets the checkbox hide the privacy tips but never the capacity warning", async () => {
+      capacity.availableAtomic = 0n
+      loadDepositFacts()
+      await render()
+      await act(async () => buttonNamed("Copy")!.click())
+      expect(warning()).not.toBeNull()
+      expect(document.body.textContent).toContain("Don't show the privacy tips again")
+      await act(async () =>
+        document.querySelector<HTMLInputElement>(".ww-deposit-warning__again input")!.click(),
+      )
+      await act(async () => gotIt().click())
+      await act(async () => action("Copy").click())
+      expect(warning()).not.toBeNull()
+      expect(document.body.textContent).not.toContain("This is a unique")
+    })
+
+    it("does not match a swapped token to capacity", async () => {
+      hidePrivacy()
+      demo.on = true
+      capacity.availableAtomic = 500n * 10n ** 18n
+      loadDepositFacts()
+      await render()
+      await act(async () =>
+        container.querySelector<HTMLButtonElement>(".ww-deposit__pill")!.click(),
+      )
+      const usdc = [...container.querySelectorAll(".ww-deposit__picker-row")].find((row) =>
+        row.textContent?.includes("USDC"),
+      ) as HTMLButtonElement
+      await act(async () => usdc.click())
+      expect(container.querySelector("[data-testid='address-capacity-detail']")?.textContent).toBe(
+        "Maximum send amount for current capacity unavailable: the DAI credited from USDC is set by the swap.",
+      )
+    })
   })
 })

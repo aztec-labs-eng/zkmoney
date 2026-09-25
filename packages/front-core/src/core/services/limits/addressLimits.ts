@@ -5,6 +5,7 @@
  * check.
  */
 import { TX_AMOUNT_CAP } from "@obsidion/sdk"
+import type { CapacityEligibility } from "../../../oxide/portalCapacityEligibility"
 import {
   checkProtocolCeiling,
   checkPublicLimit,
@@ -123,4 +124,47 @@ export function fixedAmountLimits(
   const over =
     publicLimit === "over" ? "public" : protocolCeiling === "over" ? "protocol" : undefined
   return { publicLimit, protocolCeiling, ...(over ? { over } : {}) }
+}
+
+/**
+ * The most one transfer can send and still fit `availableAtomic` of shared capacity, or undefined
+ * when the route does not state its deductions up front. Never above `maximumSendAtomic`.
+ */
+export function maximumSendForCapacity(
+  route: AddressRoute,
+  availableAtomic: bigint,
+  valuation: UsdValuation | undefined,
+): bigint | undefined {
+  const maxSend = maximumSendAtomic(route, valuation)
+  if (maxSend === undefined || (route.kind === "deposit" && route.swap)) return undefined
+  const { deductionAtomic } = addressAmountBasis(route)
+  if (deductionAtomic === undefined) return undefined
+  const fits = floorToTypeable(availableAtomic + deductionAtomic, route.decimals)
+  return fits < maxSend ? fits : maxSend
+}
+
+/**
+ * Whether an address or QR code for a payment may be shared, given its capacity reading. A fixed
+ * amount that known capacity cannot take is held. Anything short of a fresh reading that fits
+ * warns, because the wallet cannot stop a transfer once the address is shared.
+ */
+export type AddressShareDecision = "allow" | "warn-zero" | "warn-unknown" | "block"
+
+export function addressShareDecision(
+  eligibility: CapacityEligibility,
+  fixedAmount: boolean,
+): AddressShareDecision {
+  switch (eligibility.kind) {
+    case "exceeds-operation-cap":
+    case "exceeds-ceiling":
+    case "exceeds-available":
+      return "block"
+    case "fits":
+      return "allow"
+    case "amount-unknown":
+      if (eligibility.zero) return "warn-zero"
+      return fixedAmount ? "warn-unknown" : "allow"
+    default:
+      return "warn-unknown"
+  }
 }

@@ -11,12 +11,15 @@ import { Modal } from "../../ui/Modal"
 import { useState } from "react"
 import { formatUnits } from "viem"
 import {
+  addressShareDecision,
   depositTokenValuation,
   fixedAmountLimits,
   maximumCreditAtomic,
   maximumSendAtomic,
+  maximumSendForCapacity,
   type AddressRoute,
   type RequestInlinePacket,
+  type RequiredCredit,
 } from "@obsidion/front-core"
 import { GradientText, Icon, TopNavIconButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
@@ -24,8 +27,19 @@ import { shortAddr, usdBalance, usdFigure } from "../../ui/format"
 import { useCopy } from "../../ui/hooks"
 import { DepositQrSheet } from "../deposit/DepositQrSheet"
 import { depositTokensFor } from "../deposit/loadDepositFacts"
-import { OneTimeAddressPoints, oneTimeAddressPoints } from "../deposit/OneTimeAddressWarning"
-import { AddressLimits } from "../deposit/AddressLimits"
+import {
+  OneTimeAddressPoints,
+  oneTimeAddressPoints,
+  OneTimeAddressWarning,
+} from "../deposit/OneTimeAddressWarning"
+import { AddressLimits, tokenAmountLabel } from "../deposit/AddressLimits"
+import { AddressCapacityPanel, capacityShareWarning } from "../deposit/AddressCapacity"
+import {
+  targetCapacityView,
+  targetEligibility,
+  useTargetCapacity,
+  type CapacityTarget,
+} from "../deposit/addressCapacity"
 import { formatPublicLimit } from "../limits/publicLimit"
 import type { AccountlessResolveResult } from "./accountlessRequest"
 import { requestAmountDisplay } from "./requestLink"
@@ -36,6 +50,8 @@ const OVER_LIMIT_COPY = {
   public: `This request is over the ${formatPublicLimit()} maximum per deposit, which counts the amount sent, including fees. Ask the requester for a new request with a smaller amount.`,
   protocol:
     "This request is over the network's maximum per deposit. Ask the requester for a new request with a smaller amount.",
+  capacity:
+    "This payment doesn't fit the network's current capacity, so it isn't offered to copy or scan. The requested amount stays as asked. Check again later.",
 }
 
 export function ExternalWalletPayModal({
@@ -50,6 +66,8 @@ export function ExternalWalletPayModal({
   const config = getConfig()
   const { copied, copy } = useCopy()
   const [qr, setQr] = useState(false)
+  // Copy or Show QR waiting on the capacity warning.
+  const [warning, setWarning] = useState<"copy" | "qr">()
 
   const token = depositTokensFor(config.network)[0]
   // The token's own decimals; the resolve refuses a link that declares others.
@@ -74,16 +92,68 @@ export function ExternalWalletPayModal({
     portalToken: result.token,
     token: result.token,
   })
-  // The address stays on screen, but nothing offers to pay an amount the limits refuse.
-  const over = fixedAmountLimits(route, valuation)?.over
-  const limits = (
-    <AddressLimits
-      symbol={token.symbol}
-      decimals={decimals}
-      maxSendAtomic={maximumSendAtomic(route, valuation)}
-      maxCreditAtomic={maximumCreditAtomic(route, valuation)}
-    />
+  const fixed = packet.amountAtomic > 0n
+  const maxSend = maximumSendAtomic(route, valuation)
+  // A link carries the payee's address but nothing that proves its portal, so its capacity is not
+  // known. An address resolved from the active deployment just now uses the active bucket.
+  const target: CapacityTarget = packet.sipaAddress ? { kind: "unproven" } : { kind: "active" }
+  const capacity = useTargetCapacity(target)
+  const required: RequiredCredit =
+    fixed && capacity.store
+      ? {
+          status: "known",
+          atomic: packet.amountAtomic,
+          token: capacity.store.key.token,
+          decimals,
+        }
+      : { status: "unknown" }
+  const eligibility = targetEligibility(capacity, required)
+  const capacityView = targetCapacityView(capacity, {
+    eligibility,
+    mode: fixed ? "fixed" : "address",
+    symbol: token.symbol,
+    sentSymbol: token.symbol,
+    exactCredit: true,
+  })
+  const share = addressShareDecision(eligibility, fixed)
+  const capacityWarning = capacityShareWarning(share)
+  const fitsNow =
+    !fixed && eligibility.kind === "amount-unknown" && !eligibility.zero
+      ? maximumSendForCapacity(route, eligibility.snapshot.availableAtomic, valuation)
+      : undefined
+  const fitsLabel =
+    fitsNow !== undefined && maxSend !== undefined && fitsNow < maxSend
+      ? tokenAmountLabel(fitsNow, decimals, token.symbol)
+      : undefined
+  const capacityDetail = fitsLabel && `To fit current capacity, send at most ${fitsLabel}.`
+  // The address stays on screen, but nothing offers to pay an amount the limits or known capacity
+  // refuse. The amount is never changed to fit.
+  const over =
+    fixedAmountLimits(route, valuation)?.over ?? (share === "block" ? "capacity" : undefined)
+  const limits = (compact: boolean) => (
+    <>
+      <AddressLimits
+        symbol={token.symbol}
+        decimals={decimals}
+        maxSendAtomic={maxSend}
+        maxCreditAtomic={maximumCreditAtomic(route, valuation)}
+      />
+      <AddressCapacityPanel
+        view={capacityView}
+        onRetry={capacity.retry}
+        detail={capacityDetail}
+        compact={compact}
+      />
+    </>
   )
+  const copyAddress = () => {
+    if (capacityWarning) setWarning("copy")
+    else void copy(result.sipaAddress)
+  }
+  const showQr = () => {
+    if (capacityWarning) setWarning("qr")
+    else setQr(true)
+  }
 
   return (
     <>
@@ -141,14 +211,14 @@ export function ExternalWalletPayModal({
                 type="button"
                 className="zkm-btn-reset ww-deposit__addr"
                 disabled={!!over}
-                onClick={() => void copy(result.sipaAddress)}
+                onClick={copyAddress}
                 title={result.sipaAddress}
               >
                 {shortAddr(result.sipaAddress)}
                 <Icon name={copied ? "check" : "copy"} size={16} />
               </button>
             </div>
-            {limits}
+            {limits(false)}
           </div>
 
           <div className="ww-deposit__actions">
@@ -156,7 +226,7 @@ export function ExternalWalletPayModal({
               type="button"
               className={`zkm-btn-reset ww-deposit__btn${over ? "" : " zkm-pressable"}`}
               disabled={!!over}
-              onClick={() => setQr(true)}
+              onClick={showQr}
             >
               Show <Icon name="qr-code" size={24} />
             </button>
@@ -164,7 +234,7 @@ export function ExternalWalletPayModal({
               type="button"
               className={`zkm-btn-reset ww-deposit__btn${over ? "" : " zkm-pressable"}`}
               disabled={!!over}
-              onClick={() => void copy(result.sipaAddress)}
+              onClick={copyAddress}
             >
               {copied ? "Copied" : "Copy"}
             </button>
@@ -204,9 +274,23 @@ export function ExternalWalletPayModal({
           address={result.sipaAddress}
           paymentUri={result.paymentUri}
           copied={copied}
-          limits={limits}
+          limits={limits(true)}
           onCopy={() => void copy(result.sipaAddress)}
           onClose={() => setQr(false)}
+        />
+      )}
+
+      {warning && (
+        <OneTimeAddressWarning
+          symbol={token.symbol}
+          capacityWarning={capacityWarning}
+          privacy={false}
+          onClose={() => setWarning(undefined)}
+          onGotIt={() => {
+            if (warning === "qr") setQr(true)
+            else void copy(result.sipaAddress)
+            setWarning(undefined)
+          }}
         />
       )}
     </>
