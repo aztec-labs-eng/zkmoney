@@ -310,6 +310,65 @@ describe("the 24h expiry sweep", () => {
     expect(sent).toHaveLength(1)
   })
 
+  it("a reminder accepted for an address replaced mid-send goes to the new address, once", async () => {
+    const endsAt = new Date(Date.now() + 23 * HOUR)
+    const { backend, db, sent, deps, jar } = await sweepFixture(endsAt)
+    const switching: ReminderDeps = {
+      ...deps,
+      mailer: {
+        async send(email) {
+          sent.push(email)
+          expect((await saveContact(backend, jar.header(), "new@example.com")).status).toBe(200)
+          return true
+        },
+      },
+    }
+    expect(await sendDueReminders(db, switching)).toEqual({ sent: 1, failed: 0 })
+    expect(await sendDueReminders(db, deps)).toEqual({ sent: 1, failed: 0 })
+    expect(await sendDueReminders(db, deps)).toEqual({ sent: 0, failed: 0 })
+    expect(sent.map((e) => [e.to, e.subject])).toEqual([
+      ["user@example.com", "@taga expires tomorrow"],
+      ["new@example.com", "@taga expires tomorrow"],
+    ])
+  })
+
+  it("a reminder owed to a replaced address still honors an opt-out, a claim and a lapse", async () => {
+    const endsAt = new Date(Date.now() + 23 * HOUR)
+    async function owedToNewAddress() {
+      const fixture = await sweepFixture(endsAt)
+      let token = ""
+      const switching: ReminderDeps = {
+        ...fixture.deps,
+        mailer: {
+          async send(email) {
+            token = new URL(unsubscribeLink(email)).searchParams.get("token")!
+            await saveContact(fixture.backend, fixture.jar.header(), "new@example.com")
+            return true
+          },
+        },
+      }
+      expect(await sendDueReminders(fixture.db, switching)).toEqual({ sent: 1, failed: 0 })
+      return { ...fixture, token }
+    }
+
+    const optedOut = await owedToNewAddress()
+    expect(await unsubscribeReminders(optedOut.db, optedOut.token)).toBe(true)
+    const claimed = await owedToNewAddress()
+    expect((await reportClaim(claimed.backend, claimed.signer, claimed.handle)).status).toBe(200)
+    const lapsed = await owedToNewAddress()
+    for (const [fixture, now] of [
+      [optedOut, new Date()],
+      [claimed, new Date()],
+      [lapsed, new Date(endsAt.getTime() + 1000)],
+    ] as const) {
+      expect(await sendDueReminders(fixture.db, fixture.deps, { now })).toEqual({
+        sent: 0,
+        failed: 0,
+      })
+      expect(fixture.sent).toHaveLength(0)
+    }
+  })
+
   it("skips a tag the wallet reported claimed", async () => {
     const endsAt = new Date(Date.now() + 23 * HOUR)
     const { backend, db, sent, deps, signer } = await sweepFixture(endsAt)

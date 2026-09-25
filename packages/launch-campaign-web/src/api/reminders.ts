@@ -550,7 +550,8 @@ async function dueDeliveries(db: Db, now: Date): Promise<DeliveryKey[]> {
        and u."email" is not null
        and u."handle" is not null
        and u."reservation_ends_at" is not null
-       and (r."id" is null or (r."sent_at" is null and r."claimed_at" <= ?))`,
+       and (r."id" is null
+         or (r."sent_at" is null and (r."claimed_at" is null or r."claimed_at" <= ?)))`,
     [staleBefore],
   )
   const lastTried = (r: DueRow) =>
