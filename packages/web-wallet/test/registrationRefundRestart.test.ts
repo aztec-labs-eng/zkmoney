@@ -491,9 +491,14 @@ describe("refund then restart the earned registration", () => {
     expect(hasWalletEntry()).toBe(true)
     h.receipt.mockResolvedValue(refundOf(15n * DAI))
     await reconcileRegistrationRefund(getPendingStore().get(OWNER)!, h.config)
+    // The 0.2 DAI sized while the stamp stood pools with the 15 DAI that bought entry.
     expect(getPendingStore().get(OWNER)).toMatchObject({
       phase: "awaiting_deposit",
-      refundedEntry: { sipaAddress: OLD, recoveryTxHash: HASH, amount: String(15n * DAI) },
+      refundedEntry: {
+        sipaAddress: OLD,
+        recoveryTxHash: HASH,
+        amount: String((152n * DAI) / 10n),
+      },
     })
     signOutNow()
     await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 5 })

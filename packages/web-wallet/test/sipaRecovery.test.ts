@@ -165,7 +165,7 @@ describe("recoverSipaDeposit", () => {
               eventName: "Transfer",
               args: { from: SIPA, to: WALLET },
             }),
-            data: encodeAbiParameters([{ type: "uint256" }], [5n]),
+            data: encodeAbiParameters([{ type: "uint256" }], [5n * 10n ** 18n]),
           },
         ],
       } as never),
@@ -207,14 +207,12 @@ describe("recoverSipaDeposit", () => {
   })
 
   it("runs the recovery against the channel's target and the record's token", async () => {
-    const readHolding = holding(5n)
+    const RECORD = { address: RECORD_TOKEN, symbol: "DAI", decimals: 18 }
+    const readHolding = holding(5n, RECORD)
     const rec = record({ tokenAddress: RECORD_TOKEN })
     await expect(recoverSipaDeposit(rec, deps(readHolding))).resolves.toBe(HASH)
-    // The record's token is read first, the other accepted tokens after it.
-    expect(readHolding).toHaveBeenCalledWith(SIPA, [
-      expect.objectContaining({ address: RECORD_TOKEN, symbol: "DAI" }),
-      DAI,
-    ])
+    // The manifest token leads so the others scale into its units; a token the list lacks is added.
+    expect(readHolding).toHaveBeenCalledWith(SIPA, [DAI, RECORD])
     expect(run).toHaveBeenCalledWith(
       expect.objectContaining({
         record: rec,
@@ -239,9 +237,11 @@ describe("recoverSipaDeposit", () => {
 
   it("moves the accepted token that holds the funds, not the one the record names", async () => {
     const rec = record({ tokenAddress: TUPLE_TOKEN })
-    await expect(
-      recoverSipaDeposit(rec, deps(holding(5_000_000n, USDC), [DAI, USDC])),
-    ).resolves.toBe(HASH)
+    const readHolding = holding(5_000_000n, USDC)
+    await expect(recoverSipaDeposit(rec, deps(readHolding, [DAI, USDC]))).resolves.toBe(HASH)
+    // The manifest token leads even when the record names another: DAI dust must not outrank a
+    // six-decimal stable read in raw units.
+    expect(readHolding).toHaveBeenCalledWith(SIPA, [DAI, USDC])
     expect(run).toHaveBeenCalledWith(
       expect.objectContaining({
         token: TYPED,
@@ -284,7 +284,10 @@ describe("recoverSipaDeposit", () => {
     await recoverSipaDeposit(record(), deps(holding(5n)))
     expect(registrationRefunded(pending)).toBe(false)
     expect(getPendingStore().get(WALLET)?.phase).toBe("funded")
-    await recoverSipaDeposit(record({ tokenAddress: RECORD_TOKEN }), deps(holding(5n)))
+    await recoverSipaDeposit(
+      record({ tokenAddress: RECORD_TOKEN }),
+      deps(holding(5n, { address: RECORD_TOKEN, symbol: "DAI", decimals: 18 })),
+    )
     expect(registrationRefunded(pending)).toBe(true)
     expect(getPendingStore().get(WALLET)).toMatchObject({ phase: "awaiting_deposit" })
   })

@@ -184,6 +184,8 @@ interface RefundEvidence {
   /** Remembered before their receipts were read: what they moved, and with it the registration
    *  record's settlement, is still owed. */
   unsized?: Hash[]
+  /** What each sized refund moved, registration-token units. */
+  amounts?: Record<string, string>
 }
 
 const REFUNDS_KEY = "webwallet.registration.refunds"
@@ -219,12 +221,22 @@ function unsizedRefunds(record: PendingRegistrationRecord): Hash[] {
   return evidenceFor(record)?.unsized ?? []
 }
 
+function sizedRefunds(record: PendingRegistrationRecord): Record<string, bigint> {
+  return Object.fromEntries(
+    Object.entries(evidenceFor(record)?.amounts ?? {}).map(([hash, amount]) => [
+      hash,
+      BigInt(amount),
+    ]),
+  )
+}
+
 /** A sized refund has settled the registration record off its receipt; an unsized one still owes that. */
 function rememberRefund(
   record: PendingRegistrationRecord,
   txHash: Hash,
   sized: boolean,
   notify = true,
+  amount?: bigint,
 ): void {
   const known = evidenceFor(record)
   const txHashes = known?.txHashes ?? []
@@ -236,12 +248,17 @@ function rememberRefund(
     ? [...unsized, txHash]
     : unsized
   if (!isNew && nextUnsized.length === unsized.length) return
+  const amounts = {
+    ...known?.amounts,
+    ...(sized && amount !== undefined ? { [txHash]: amount.toString() } : {}),
+  }
   const refunds = loadRefunds()
   refunds[record.sipaAddress.toLowerCase()] = {
     token: record.depositToken,
     l1ChainId: record.l1ChainId,
     txHashes: isNew ? [...txHashes, txHash] : txHashes,
     ...(nextUnsized.length > 0 ? { unsized: nextUnsized } : {}),
+    ...(Object.keys(amounts).length > 0 ? { amounts } : {}),
   }
   localStorage.setItem(REFUNDS_KEY, JSON.stringify(refunds))
   if (notify) refundListeners.forEach((fn) => fn())
@@ -249,9 +266,10 @@ function rememberRefund(
 
 /**
  * The live record of a refunded address is funded no longer, and holds the entry a refund of the
- * earned total bought as `refundedEntry`, so the wallet stays open before any restart. The funded
- * stamp is that entry until a marker replaces it: a refund that buys none leaves it alone while
- * another, still unsized, may.
+ * earned total bought as `refundedEntry`, so the wallet stays open before any restart. A deposit
+ * held in more than one token comes back one recovery per token: while the funded stamp stands the
+ * sized refunds pool toward the entry the deposit as a whole earned, and a refund that buys none
+ * leaves the stamp alone for the rest.
  *
  * False when the refund is still owed an answer, which keeps it unsized for the next reconcile.
  */
@@ -273,9 +291,14 @@ async function settleRefundedRegistration(
   // left open; the record is left alone instead and the next reconcile decides.
   const fpcCut = await currentFpcFundingCut().catch(() => undefined)
   if (fpcCut === undefined) return false
-  const entry = refundedEntry(live, { amount, txHash }, fpcCut)
-  if (!funded && !entry) return true
-  if (funded && !entry && unsizedRefunds(record).some((hash) => hash !== txHash)) return true
+  const pooled = funded
+    ? Object.entries(sizedRefunds(record)).reduce(
+        (sum, [hash, prior]) => (hash === txHash ? sum : sum + prior),
+        amount,
+      )
+    : amount
+  const entry = refundedEntry(live, { amount: pooled, txHash }, fpcCut)
+  if (!entry) return true
   await getPendingStore()
     .upsert(record.account, {
       ...(funded
@@ -346,7 +369,7 @@ export async function registrationRefundConfirmed(
   if (!receipt) return
   const amount = refundedAmount(receipt, record)
   if (amount > 0n && !(await settleRefundedRegistration(record, txHash, amount))) return
-  rememberRefund(record, txHash, true)
+  rememberRefund(record, txHash, true, true, amount)
 }
 
 const reconciling = new Map<string, Promise<void>>()
@@ -355,11 +378,10 @@ const reconciling = new Map<string, Promise<void>>()
  * Settle a refund whose receipt wait did not finish: the hash is stamped at submission, the
  * `recovered` phase only on confirmation, and only while the address holds nothing, since funds
  * can reach it again after the refund. A receipt is read once per hash; a reverted one is
- * unstamped so the address can be recovered again. The balance read is the registration token's,
- * so it settles the rail's record only while that record names the token. Under another token's
- * name the record keeps its phase: its hash is read only to learn whether it moved the
- * registration token. Refunds remembered unsized are sized here too, and settle the
- * registration's record.
+ * unstamped so the address can be recovered again. The balance read spans every token the
+ * registration accepts, so the rail's record settles while it names one of them. Under any other
+ * token's name the record keeps its phase: its hash is read only for what it moved in an accepted
+ * token. Refunds remembered unsized are sized here too, and settle the registration's record.
  */
 export function reconcileRegistrationRefund(
   record: PendingRegistrationRecord,
@@ -388,7 +410,7 @@ export function reconcileRegistrationRefund(
         if (!receipt) continue
         const amount = refundedAmount(receipt, record)
         if (amount > 0n && !(await settleRefundedRegistration(record, owed, amount))) continue
-        rememberRefund(record, owed, true)
+        rememberRefund(record, owed, true, true, amount)
       }
       if (unread && hash !== undefined) {
         const receipt = await client.getTransactionReceipt({ hash })
@@ -402,7 +424,7 @@ export function reconcileRegistrationRefund(
         }
         const amount = refundedAmount(receipt, record)
         if (amount > 0n && (await settleRefundedRegistration(record, hash, amount))) {
-          rememberRefund(record, hash, true)
+          rememberRefund(record, hash, true, true, amount)
         }
       }
       if (!unsettled || hash === undefined) return
@@ -555,6 +577,16 @@ export async function assertRegistrationRefunded(
     if (amount > 0n && (largest === undefined || amount >= largest.amount))
       largest = { amount, txHash: hashes[i] }
   })
+  // Refunds pooled on the record while it was funded outrank any one receipt.
+  const pooled = getPendingStore().get(record.account)?.refundedEntry
+  const pooledAt = pooled ? hashes.indexOf(pooled.recoveryTxHash as Hash) : -1
+  if (
+    pooled &&
+    pooledAt >= 0 &&
+    receipts[pooledAt].status === "fulfilled" &&
+    BigInt(pooled.amount) > (largest?.amount ?? 0n)
+  )
+    largest = { amount: BigInt(pooled.amount), txHash: pooled.recoveryTxHash as Hash }
   if (balance !== 0n || (largest === undefined && !unread))
     throw new Error(
       "The original refund is not complete. Check it before requesting a new address.",

@@ -124,20 +124,23 @@ export async function recoverSipaDeposit(
     )
   }
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-  // The record's token first. A registration address is stamped with the fee token before anything
-  // reaches it, so the other accepted tokens are read too and the one holding the funds is moved.
+  // Every accepted token is read, the manifest token first so the others scale into its units: a
+  // registration address is stamped with the fee token before anything reaches it, and the token
+  // holding the funds is the one moved. A record naming a token off the list (a historic
+  // deployment's) is read too.
   const named = record.tokenAddress
-  const head = named
-    ? deps.tokens.find((t) => same(t.address, named)) ?? {
-        address: named,
-        symbol: record.tokenSymbol ?? "",
-        decimals: record.tokenDecimals ?? deps.tokens[0].decimals,
-      }
-    : deps.tokens[0]
-  const { token, status } = await deps.readHolding(record.sipaAddress, [
-    head,
-    ...deps.tokens.filter((t) => !same(t.address, head.address)),
-  ])
+  const tokens: [SipaFundingToken, ...SipaFundingToken[]] =
+    named && !deps.tokens.some((t) => same(t.address, named))
+      ? [
+          ...deps.tokens,
+          {
+            address: named,
+            symbol: record.tokenSymbol ?? "",
+            decimals: record.tokenDecimals ?? deps.tokens[0].decimals,
+          },
+        ]
+      : deps.tokens
+  const { token, status } = await deps.readHolding(record.sipaAddress, tokens)
   if (status.balance === 0n) {
     // A record without its own token read the CURRENT deployment's token — on a historic-generation
     // SIPA that read is against the wrong contract, so zero is inconclusive there.
@@ -147,14 +150,15 @@ export async function recoverSipaDeposit(
         : "This deposit reads as already swept, but it predates token tracking — if it was made on an older deployment, report it from Settings before assuming the funds moved.",
     )
   }
-  const moved = same(token.address, head.address)
-    ? record
-    : {
-        ...record,
-        tokenAddress: token.address,
-        tokenSymbol: token.symbol,
-        tokenDecimals: token.decimals,
-      }
+  const moved =
+    named && same(token.address, named)
+      ? record
+      : {
+          ...record,
+          tokenAddress: token.address,
+          tokenSymbol: token.symbol,
+          tokenDecimals: token.decimals,
+        }
   const hash = await (deps.run ?? runSipaRecovery)({
     record: moved,
     stealthKey: await deps.stealthKey(),

@@ -64,6 +64,9 @@ export async function readSipaFunding(
   },
 ): Promise<SipaFunding> {
   const decided = params.decided ?? true
+  // Balances scale up into the fee token's units; a token with more decimals would rank by raw size.
+  const wider = params.fundingTokens.find((t) => t.decimals > params.feeToken.decimals)
+  if (wider) throw new Error(`${wider.symbol} has more decimals than the fee token`)
   const read = async (token: SipaFundingToken): Promise<SipaFunding> => {
     const status = await readSipaFundingStatus(publicClient as never, {
       sipa: params.sipa as never,
