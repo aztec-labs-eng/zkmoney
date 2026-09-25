@@ -5,6 +5,7 @@
  * than falling back to a default.
  */
 import { formatUnits } from "viem"
+import type { IconName } from "@obsidion/web-ds"
 
 /** Product maximum for one kind of transaction, as the product-limit policy defines it. */
 export interface OperationLimitFact {
@@ -46,8 +47,9 @@ export interface CapacityFacts {
 }
 
 /**
- * `refill-due`: no stored uses, but the next eligible action renews the allowance. `exhausted`: the
- * allowance renews but its window has not passed. `spent`: a non-renewing allowance is used up.
+ * `refill-due`: no stored uses, but the next eligible action renews the allowance. `exhausted`: a
+ * renewing allowance is used up; without `renewsAt` the wallet cannot tell whether it has renewed.
+ * `spent`: a non-renewing allowance is used up.
  */
 export type SponsorshipFacts =
   | { state: "loading" | "unavailable" | "unsupported" | "none" }
@@ -76,13 +78,10 @@ const DEFAULT_FORMAT: AboutLimitsFormat = {
   dateTime: (ms) => new Date(ms).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }),
 }
 
-export type LimitsStatusIcon =
-  | "hourglass"
-  | "check-circle"
-  | "clock"
-  | "alert-triangle"
-  | "info-circle"
-  | "x-circle"
+export type LimitsStatusIcon = Extract<
+  IconName,
+  "hourglass" | "check-circle" | "clock" | "alert-triangle" | "info-circle" | "x-circle"
+>
 
 export interface LimitsRow {
   label: string
@@ -165,7 +164,8 @@ function operationView(product: ProductLimitFacts): AboutLimitsView["operation"]
   if (perToken) {
     const tokens = listLabel(valuation!.tokens)
     notes.push(
-      `Limits value ${tokens} at ${perToken} per token. This is a fixed policy value, not a market price. A converted deposit can credit a different amount.`,
+      `The per-transaction maximums value ${tokens} at ${perToken} per token. This is a fixed policy value, not a market price.`,
+      "It does not set how much a converted deposit credits or how much deposit capacity it uses.",
     )
   }
   if (deposit || withdrawal) {
@@ -186,10 +186,10 @@ function operationView(product: ProductLimitFacts): AboutLimitsView["operation"]
 
 const CAPACITY_STATUS: Record<CapacityReadState, { text: string; icon: LimitsStatusIcon }> = {
   loading: { text: "Checking capacity…", icon: "hourglass" },
-  fresh: { text: "Up to date", icon: "check-circle" },
-  stale: { text: "Out of date", icon: "clock" },
+  fresh: { text: "Capacity up to date", icon: "check-circle" },
+  stale: { text: "Capacity out of date", icon: "clock" },
   unavailable: { text: "Capacity could not be checked.", icon: "alert-triangle" },
-  unsupported: { text: "Capacity is not available on this network.", icon: "info-circle" },
+  unsupported: { text: "Capacity can't be checked on this network.", icon: "info-circle" },
 }
 
 function capacityView(
@@ -228,9 +228,13 @@ function capacityView(
   }
 }
 
+// The contract renews only a used-up allowance, on the first eligible action once the period has
+// passed; while uses remain, each action spends one.
 function renewalNote(refillPeriodSeconds?: number): string {
-  const after = refillPeriodSeconds ? periodLabel(refillPeriodSeconds) : "a set time"
-  return `It renews ${after} after its last renewal, on your next eligible action. It does not reset at midnight.`
+  const wait = refillPeriodSeconds
+    ? `at least ${periodLabel(refillPeriodSeconds)} after its last renewal`
+    : "a set time after its last renewal"
+  return `Once used up, it renews on your first eligible action ${wait}. It does not reset at midnight.`
 }
 
 const SCOPE_NOTE =
@@ -249,21 +253,24 @@ function sponsorshipView(
     case "loading":
       return {
         state,
-        status: status("Checking allowance…", "hourglass"),
+        status: status("Checking sponsored transactions…", "hourglass"),
         rows: [],
         notes: [SCOPE_NOTE],
       }
     case "unavailable":
       return {
         state,
-        status: status("Allowance could not be checked.", "alert-triangle"),
+        status: status("Sponsored transactions could not be checked.", "alert-triangle"),
         rows: [],
         notes: [SCOPE_NOTE],
       }
     case "unsupported":
       return {
         state,
-        status: status("Allowance details are not available for this deployment.", "info-circle"),
+        status: status(
+          "Sponsored transaction details are not available for this deployment.",
+          "info-circle",
+        ),
         rows: [],
         notes: [SCOPE_NOTE],
       }
@@ -287,11 +294,14 @@ function sponsorshipView(
           : !renews
           ? "No"
           : refillPeriodSeconds
-          ? `${periodLabel(refillPeriodSeconds)} after the last renewal`
-          : "Yes"
+          ? `When used up, ${periodLabel(refillPeriodSeconds)} after the last renewal`
+          : "When used up"
       return {
         state,
-        status: status(`${uses} available`, "check-circle"),
+        status: status(
+          `${uses} sponsored ${uses === 1 ? "transaction" : "transactions"} available`,
+          "check-circle",
+        ),
         rows: [
           { label: "Available", value: String(uses) },
           { label: "Renews", value: renewsValue },
@@ -302,33 +312,39 @@ function sponsorshipView(
     case "refill-due":
       return {
         state,
-        status: status("Renews on your next eligible action", "check-circle"),
+        status: status("Sponsored transactions renew on your next eligible action", "check-circle"),
         rows: [{ label: "Renews", value: "On your next eligible action" }],
         notes: [SCOPE_NOTE, renewalNote(sponsorship.refillPeriodSeconds)],
       }
-    case "exhausted":
+    case "exhausted": {
+      const { renewsAt, refillPeriodSeconds } = sponsorship
+      if (renewsAt === undefined) {
+        return {
+          state,
+          status: status("Sponsored transactions used up; renewal time unavailable", "clock"),
+          rows: [{ label: "Next renewal", value: "Renewal time unavailable" }],
+          notes: [
+            SCOPE_NOTE,
+            renewalNote(refillPeriodSeconds),
+            "The wallet cannot tell when it renews. Your next eligible action may still be sponsored.",
+          ],
+        }
+      }
       return {
         state,
-        status: status("Used up until it renews", "clock"),
-        rows: [
-          {
-            label: "Next renewal",
-            value:
-              sponsorship.renewsAt !== undefined
-                ? format.dateTime(sponsorship.renewsAt)
-                : "Renewal time unavailable",
-          },
-        ],
+        status: status("Sponsored transactions used up until they renew", "clock"),
+        rows: [{ label: "Next renewal", value: format.dateTime(renewsAt) }],
         notes: [
           SCOPE_NOTE,
-          renewalNote(sponsorship.refillPeriodSeconds),
+          renewalNote(refillPeriodSeconds),
           "Actions that need sponsorship wait until it renews.",
         ],
       }
+    }
     case "spent":
       return {
         state,
-        status: status("Used up", "x-circle"),
+        status: status("Sponsored transactions used up", "x-circle"),
         rows: [{ label: "Renews", value: "No" }],
         notes: [SCOPE_NOTE, NO_RENEWAL_NOTE],
       }

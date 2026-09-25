@@ -69,17 +69,17 @@ describe("AboutLimitsContent", () => {
     await render({ facts: facts() })
     const status = byTestId("about-limits-capacity-state")!
     expect(status.getAttribute("role")).toBe("status")
-    expect(status.textContent).toBe("Up to date")
+    expect(status.textContent).toBe("Capacity up to date")
     expect(byTestId("about-limits-capacity")?.textContent).toContain("time:1000")
 
     const later = { ...observation, observedAt: 61_000 }
     await render({ facts: facts({ capacity: { state: "fresh", observation: later } }) })
     expect(byTestId("about-limits-capacity-state")).toBe(status)
-    expect(status.textContent).toBe("Up to date")
+    expect(status.textContent).toBe("Capacity up to date")
     expect(byTestId("about-limits-capacity")?.textContent).toContain("time:61000")
 
     await render({ facts: facts({ capacity: { state: "stale", observation } }) })
-    expect(status.textContent).toBe("Out of date")
+    expect(status.textContent).toBe("Capacity out of date")
   })
 
   it("pairs every state label with an icon hidden from assistive technology", async () => {
@@ -113,6 +113,33 @@ describe("AboutLimitsContent", () => {
     expect(byTestId("about-limits-capacity-retry")).toBeNull()
     await render({ facts: facts({ capacity: { state: "stale", observation } }) })
     expect(byTestId("about-limits-capacity-retry")).toBeNull()
+  })
+
+  it("keeps keyboard focus in the section when a retry succeeds", async () => {
+    await render({
+      facts: facts({ capacity: { state: "stale", observation } }),
+      onRetryCapacity: vi.fn(),
+    })
+    const button = byTestId("about-limits-capacity-retry")!
+    button.focus()
+    await act(async () => button.click())
+    await render({ facts: facts(), onRetryCapacity: vi.fn() })
+    expect(byTestId("about-limits-capacity-retry")).toBeNull()
+    expect(document.activeElement).toBe(byTestId("about-limits-capacity-state"))
+    expect(byTestId("about-limits-capacity-state")?.tabIndex).toBe(-1)
+  })
+
+  it("does not take focus back after the user moved it elsewhere", async () => {
+    const elsewhere = document.createElement("button")
+    document.body.appendChild(elsewhere)
+    await render({ facts: facts({ capacity: { state: "unavailable" } }), onRetryCapacity: vi.fn() })
+    const button = byTestId("about-limits-capacity-retry")!
+    button.focus()
+    await act(async () => button.click())
+    elsewhere.focus()
+    await render({ facts: facts(), onRetryCapacity: vi.fn() })
+    expect(document.activeElement).toBe(elsewhere)
+    elsewhere.remove()
   })
 
   it("shows no capacity amount when the read failed", async () => {

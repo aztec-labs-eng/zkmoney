@@ -90,17 +90,21 @@ describe("aboutLimitsView per-transaction maximum", () => {
     expect(operation.notes).toContain(
       "The withdrawal limit counts the value taken from your balance, including fees.",
     )
-    const valuation = operation.notes.find((n) => n.startsWith("Limits value"))
+    const valuation = operation.notes.find((n) =>
+      n.startsWith("The per-transaction maximums value"),
+    )
     expect(valuation).toContain("DAI, USDC and USDT at $1 per token")
     expect(valuation).toContain("not a market price")
-    expect(valuation).toContain("A converted deposit can credit a different amount.")
+    expect(operation.notes).toContain(
+      "It does not set how much a converted deposit credits or how much deposit capacity it uses.",
+    )
   })
 
   it("keeps a missing or malformed maximum unknown instead of inventing one", () => {
     const partial = view({ product: { deposit: product.deposit } }).operation
     expect(partial.state).toBe("partial")
     expect(row(partial, "Per withdrawal")).toBe("Unavailable")
-    expect(partial.notes.some((n) => n.startsWith("Limits value"))).toBe(false)
+    expect(partial.notes.some((n) => n.includes("per token"))).toBe(false)
 
     const malformed = view({
       product: { deposit: { maximumUsd: "2,500", basis: "sent-including-fees" } },
@@ -127,7 +131,7 @@ describe("aboutLimitsView shared capacity", () => {
   it("shows a fresh read in token units, floored, with the injected check time", () => {
     const { capacity } = view({})
     expect(capacity.state).toBe("fresh")
-    expect(capacity.status?.text).toBe("Up to date")
+    expect(capacity.status?.text).toBe("Capacity up to date")
     // 1,234.56789 must not round up to .57.
     expect(row(capacity, "Available")).toBe("1,234.56 DAI")
     expect(row(capacity, "Total capacity")).toBe("50,000 DAI")
@@ -174,7 +178,7 @@ describe("aboutLimitsView shared capacity", () => {
 
   it("marks a stale read out of date and offers a retry", () => {
     const capacity = view({ capacity: { state: "stale", observation: dai } }).capacity
-    expect(capacity.status?.text).toBe("Out of date")
+    expect(capacity.status?.text).toBe("Capacity out of date")
     expect(row(capacity, "Available")).toBe("1,234.56 DAI")
     expect(capacity.canRetry).toBe(true)
   })
@@ -194,6 +198,10 @@ describe("aboutLimitsView shared capacity", () => {
     expect(view({ capacity: { state: "fresh" } }).capacity.state).toBe("unavailable")
     expect(view({ capacity: { state: "unavailable" } }).capacity.status?.text).toBe(
       "Capacity could not be checked.",
+    )
+    // Unsupported means the wallet cannot read capacity, not that the network has none.
+    expect(view({ capacity: { state: "unsupported" } }).capacity.status?.text).toBe(
+      "Capacity can't be checked on this network.",
     )
   })
 
@@ -227,23 +235,46 @@ describe("aboutLimitsView sponsorship allowance", () => {
       renews: true,
       refillPeriodSeconds: 86_400,
     })
-    expect(available.status?.text).toBe("3 available")
-    expect(row(available, "Renews")).toBe("24 hours after the last renewal")
-    expect(available.notes.join(" ")).toContain("It renews 24 hours after its last renewal")
+    expect(available.status?.text).toBe("3 sponsored transactions available")
+    expect(row(available, "Renews")).toBe("When used up, 24 hours after the last renewal")
+    expect(available.notes).toContain(
+      "Once used up, it renews on your first eligible action at least 24 hours after its last renewal. It does not reset at midnight.",
+    )
+    expect(sponsorship({ state: "available", uses: 1 }).status?.text).toBe(
+      "1 sponsored transaction available",
+    )
     expect(row(sponsorship({ state: "available", uses: 3 }), "Renews")).toBe("Unknown")
+  })
+
+  it("does not say the next action renews an allowance that still has uses", () => {
+    // The contract spends a remaining use even after the period has passed.
+    const text = sectionText(
+      sponsorship({ state: "available", uses: 3, renews: true, refillPeriodSeconds: 86_400 }),
+    )
+    expect(text).not.toMatch(/renews? on your next eligible action/i)
+    expect(text).toContain("Once used up")
   })
 
   it("does not show an allowance that renews on the next action as blocked", () => {
     const due = sponsorship({ state: "refill-due" })
     expect(due.status?.icon).toBe("check-circle")
-    expect(due.status?.text).toBe("Renews on your next eligible action")
-    expect(sectionText(due)).not.toMatch(/used up|wait until/i)
+    expect(due.status?.text).toBe("Sponsored transactions renew on your next eligible action")
+    expect(due.status?.text).not.toMatch(/used up/i)
+    expect(sectionText(due)).not.toMatch(/wait until/i)
   })
 
   it("shows a renewal time only when one was supplied", () => {
     const next = (facts: SponsorshipFacts) => row(sponsorship(facts), "Next renewal")
     expect(next({ state: "exhausted", renewsAt: 5_000 })).toBe("date:5000")
     expect(next({ state: "exhausted" })).toBe("Renewal time unavailable")
+  })
+
+  it("claims a wait only when the renewal time is known", () => {
+    const known = sectionText(sponsorship({ state: "exhausted", renewsAt: 5_000 }))
+    expect(known).toContain("Actions that need sponsorship wait until it renews.")
+    const unknown = sectionText(sponsorship({ state: "exhausted" }))
+    expect(unknown).not.toMatch(/wait until/i)
+    expect(unknown).toContain("Your next eligible action may still be sponsored.")
   })
 
   it("never describes a non-renewing allowance as renewing", () => {

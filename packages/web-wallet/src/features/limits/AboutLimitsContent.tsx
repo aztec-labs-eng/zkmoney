@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react"
+import { useEffect, useId, useRef, type ReactNode, type Ref } from "react"
 import { Icon } from "@obsidion/web-ds"
 import {
   aboutLimitsView,
@@ -11,11 +11,14 @@ function LimitsSection({
   testId,
   title,
   view,
+  statusRef,
   children,
 }: {
   testId: string
   title: string
   view: LimitsSectionView<string>
+  /** Makes the status focusable, so focus can move to it when a button in the section is removed. */
+  statusRef?: Ref<HTMLParagraphElement>
   children?: ReactNode
 }) {
   const headingId = useId()
@@ -32,6 +35,8 @@ function LimitsSection({
       {view.status && (
         <p
           role="status"
+          ref={statusRef}
+          tabIndex={statusRef ? -1 : undefined}
           data-testid={`${testId}-state`}
           className="ww-deposit__note"
           style={{ display: "inline-flex", alignItems: "center", gap: 8, textAlign: "left" }}
@@ -73,6 +78,18 @@ export function AboutLimitsContent({
   format?: AboutLimitsFormat
 }) {
   const view = aboutLimitsView(facts, format)
+  const { canRetry } = view.capacity
+  const capacityStatus = useRef<HTMLParagraphElement>(null)
+  const retried = useRef(false)
+  // A successful retry removes the focused button. Keep keyboard focus in the section, unless the
+  // user already moved it elsewhere.
+  useEffect(() => {
+    if (canRetry || !retried.current) return
+    retried.current = false
+    const status = capacityStatus.current
+    const active = document.activeElement
+    if (status && (!active || active.contains(status))) status.focus()
+  }, [canRetry])
   return (
     <>
       <LimitsSection
@@ -84,13 +101,17 @@ export function AboutLimitsContent({
         testId="about-limits-capacity"
         title="Shared deposit capacity"
         view={view.capacity}
+        statusRef={capacityStatus}
       >
-        {view.capacity.canRetry && onRetryCapacity && (
+        {canRetry && onRetryCapacity && (
           <button
             type="button"
             className="zkm-btn-reset ww-deposit__link"
             data-testid="about-limits-capacity-retry"
-            onClick={onRetryCapacity}
+            onClick={() => {
+              retried.current = true
+              onRetryCapacity()
+            }}
           >
             Check again
           </button>
