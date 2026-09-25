@@ -33,7 +33,7 @@ framed or acknowledged; a write that fails leaves the wallet to run its ceremony
 
 | Path on the wallet host | Served by | Notes |
 | --- | --- | --- |
-| `/`, `/claim`, `/assets/*`, … | the wallet's bundle at the bucket root | the wallet's `security` headers policy: COOP `same-origin`, COEP `require-corp`, `X-Frame-Options: DENY` |
+| `/`, `/claim`, `/assets/*`, … | the wallet's bundle at the bucket root | the wallet's `security` headers policy: COOP `same-origin`, COEP `require-corp`, `X-Frame-Options: DENY`. A bare `/` on a browser holding no wallet goes to `/launch/` before the wallet boots (`visitorHome.ts`): the landing is the visitor's home |
 | `/svc/*` | the wallet's svc-proxy Lambda | unchanged |
 | `/launch`, `/launch/*` | the campaign's bundle in the bucket's `launch/` subtree | the `campaign` headers policy below; extension-less paths rewrite to `/launch/index.html` |
 | `/launch/api/*`, `/launch/invite/*` | the campaign API origin | the edge strips `/launch`, so the API serves `/api/*` and `/invite/*` as it always did, and stamps `x-campaign-origin-verify` (KVS key `campaign-origin-secret`), `x-campaign-viewer-ip` and the viewer's `x-forwarded-host` |

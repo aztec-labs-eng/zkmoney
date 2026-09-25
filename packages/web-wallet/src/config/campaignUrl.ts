@@ -5,7 +5,7 @@
  * https only, plus http://localhost for a local pair. Empty means no campaign.
  */
 
-type CampaignEnv = { VITE_CAMPAIGN_URL?: string }
+type CampaignEnv = Record<string, string | undefined>
 
 export function resolveCampaignUrl(env: CampaignEnv): string {
   const url = env.VITE_CAMPAIGN_URL ?? ""

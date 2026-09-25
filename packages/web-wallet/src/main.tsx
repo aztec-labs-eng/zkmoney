@@ -2,9 +2,11 @@ import React from "react"
 import ReactDOM from "react-dom/client"
 import { BootGate } from "./BootGate"
 import bakedProfile from "virtual:baked-config-profile"
+import { resolveCampaignUrl } from "./config/campaignUrl"
 import { resolveBootConfig, type WebBootConfig } from "./config/env"
 import { demoScenario } from "./dev/demoFlag"
 import { discardIncompatiblePasskeyState } from "./platform/auth/discardIncompatiblePasskeyState"
+import { visitorHomeUrl } from "./features/onboarding/visitorHome"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the
 // component imports to source too).
@@ -56,10 +58,19 @@ async function resolveAndSeed(): Promise<WebBootConfig> {
   return (await seedDemo(scenario)) ? resolved : resolveBootConfig({ bakedProfile })
 }
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
-    <RootErrorBoundary>
-      <BootGate resolveBoot={resolveAndSeed} />
-    </RootErrorBoundary>
-  </React.StrictMode>,
-)
+async function start(): Promise<void> {
+  const landing = await visitorHomeUrl(window.location, resolveCampaignUrl(import.meta.env))
+  if (landing) {
+    window.location.replace(landing)
+    return
+  }
+  ReactDOM.createRoot(document.getElementById("root")!).render(
+    <React.StrictMode>
+      <RootErrorBoundary>
+        <BootGate resolveBoot={resolveAndSeed} />
+      </RootErrorBoundary>
+    </React.StrictMode>,
+  )
+}
+
+void start()
