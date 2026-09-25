@@ -22,7 +22,9 @@ vi.mock("../src/features/deposit/l1DepositTokenBalance", async (importOriginal) 
   ...(await importOriginal<typeof import("../src/features/deposit/l1DepositTokenBalance")>()),
   readL1TokenBalance: vi.fn(async () => 0n),
 }))
-const feed = vi.hoisted(() => ({ records: [] as { sipaAddress: string; phase: string }[] }))
+const feed = vi.hoisted(() => ({
+  records: [] as { sipaAddress: string; phase: string; amount: string; sweepTxHash?: string }[],
+}))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAztecContext: () => ({ obsidionWallet: {} }),
@@ -143,7 +145,8 @@ describe("DepositScreen after an unresolved desktop send", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     localStorage.clear()
-    feed.records = []
+    // Discovery records every published address before anything is sent to it.
+    feed.records = [{ sipaAddress: FIRST, phase: "broadcast", amount: "0" }]
     pool.next = [FIRST, SECOND]
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     container = document.createElement("div")
@@ -187,12 +190,19 @@ describe("DepositScreen after an unresolved desktop send", () => {
     expect(byTestId("deposit-send-unresolved")).toBeNull()
   })
 
-  it("ends the wait and shows the deposit once discovery finds the old address", async () => {
+  it("keeps waiting on the address's unfunded record, and ends once funds reach it", async () => {
     await render()
     await sendUnresolved()
-    feed.records = [{ sipaAddress: FIRST.toUpperCase().replace("0X", "0x"), phase: "funded" }]
-    await render()
+    expect(byTestId("deposit-send-unresolved")).not.toBeNull()
+    expect(byTestId("deposit-detail")).toBeNull()
+    await remount()
+    expect(byTestId("deposit-send-unresolved")).not.toBeNull()
 
+    // The late transfer lands and discovery records it funded.
+    feed.records = [
+      { sipaAddress: FIRST.toUpperCase().replace("0X", "0x"), phase: "funded", amount: "24" },
+    ]
+    await render()
     expect(byTestId("deposit-send-unresolved")).toBeNull()
     expect(byTestId("deposit-detail")!.textContent).toBe(FIRST.toUpperCase().replace("0X", "0x"))
     await remount()

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   depositTokenValuation,
+  isUnfundedSipaDeposit,
   SIPADepositStore,
   type SIPADepositRecord,
   type UsdValuation,
@@ -154,11 +155,14 @@ export function DepositScreen() {
     clearUnresolvedSend(network, unresolvedScope)
     setUnresolved(undefined)
   }, [network, unresolvedScope])
-  // Discovery found the address the unresolved send was going to: show that deposit.
+  // Funds reached the address the unresolved send was going to: show that deposit. A published
+  // address already has an unfunded record from discovery, which proves nothing.
   useEffect(() => {
     if (!unresolved) return
     const record = records.find(
-      (r) => r.sipaAddress.toLowerCase() === unresolved.address.toLowerCase(),
+      (r) =>
+        r.sipaAddress.toLowerCase() === unresolved.address.toLowerCase() &&
+        !isUnfundedSipaDeposit(r),
     )
     if (!record) return
     endUnresolved()
