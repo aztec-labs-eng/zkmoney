@@ -124,7 +124,57 @@ describe("the queue page and the Registry", () => {
     state.flow = "invite"
     await act(async () => root.render(<App />))
     await act(async () => {})
+    await returnToTab()
     expect(registry.read).not.toHaveBeenCalled()
     expect(bridge.open).not.toHaveBeenCalled()
+  })
+})
+
+async function returnToTab() {
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"))
+  })
+  await act(async () => {})
+}
+
+// The tag registers from the wallet, often in another tab or on another device.
+describe("a tag that registers while the page is open", () => {
+  it("is handed over when the user returns to the tab", async () => {
+    await show("unregistered")
+    expect(bridge.open).not.toHaveBeenCalled()
+
+    registry.read.mockResolvedValue("registered")
+    await returnToTab()
+
+    expect(registry.read).toHaveBeenCalledTimes(2)
+    expect(bridge.open).toHaveBeenCalledTimes(1)
+    expect(bridge.open).toHaveBeenCalledWith("alice", false)
+  })
+
+  it("is handed over once, however often the user returns", async () => {
+    await show("registered")
+    await returnToTab()
+    await returnToTab()
+
+    expect(registry.read).toHaveBeenCalledTimes(1)
+    expect(bridge.open).toHaveBeenCalledTimes(1)
+  })
+
+  it("asks one read at a time", async () => {
+    await show("unregistered")
+    registry.read.mockReturnValue(new Promise(() => {}))
+    await returnToTab()
+    await returnToTab()
+
+    expect(registry.read).toHaveBeenCalledTimes(2)
+  })
+
+  it("asks nothing while the tab is hidden", async () => {
+    await show("unregistered")
+    const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden")
+    await returnToTab()
+    hidden.mockRestore()
+
+    expect(registry.read).toHaveBeenCalledTimes(1)
   })
 })

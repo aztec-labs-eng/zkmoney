@@ -5,8 +5,8 @@
  * handle on the user while another key registers the tag. The chain is reached the way the wallet
  * reaches it: `VITE_CONFIG_PROFILE_URL` names the config profile the wallet boots from, whose live
  * version holds the L1 RPC and the oxide manifest pin, and the manifest's pinned entry names the
- * Registry. The profile and manifest are fetched once per page; the owner read is remembered per
- * tag, except a failed read, which the next ask retries.
+ * Registry. The profile and manifest are fetched once per page. Asks for a tag share an owner read
+ * only while it is in flight, since the tag can register at any moment while the page is open.
  */
 
 import { fetchConfigProfile, resolveVersion } from "@obsidion/config-client"
@@ -32,7 +32,7 @@ const OWNER_ABI = parseAbi(["function ownerOf(bytes32 nameHash) view returns (ad
 type RegistryChain = { rpcUrl: string; registry: Address }
 
 let chain: { profileUrl: string; value: Promise<RegistryChain> } | undefined
-const owners = new Map<string, Promise<Address | undefined>>()
+const ownerReads = new Map<string, Promise<Address | undefined>>()
 
 function registryChain(profileUrl: string): Promise<RegistryChain> {
   if (chain?.profileUrl !== profileUrl) {
@@ -71,17 +71,14 @@ async function readOwner(handle: string, profileUrl: string): Promise<Address | 
   }
 }
 
-function ownerOnce(handle: string, profileUrl: string): Promise<Address | undefined> {
+function sharedOwnerRead(handle: string, profileUrl: string): Promise<Address | undefined> {
   const key = `${profileUrl}|${handle}`
-  let owner = owners.get(key)
-  if (!owner) {
-    owner = readOwner(handle, profileUrl).then((address) => {
-      if (!address) owners.delete(key)
-      return address
-    })
-    owners.set(key, owner)
+  let read = ownerReads.get(key)
+  if (!read) {
+    read = readOwner(handle, profileUrl).finally(() => ownerReads.delete(key))
+    ownerReads.set(key, read)
   }
-  return owner
+  return read
 }
 
 /** The account the session's tag registers to, when the session holds `handle`. */
@@ -107,7 +104,7 @@ export async function readTagRegistration(
   profileUrl: string | undefined = import.meta.env.VITE_CONFIG_PROFILE_URL || undefined,
 ): Promise<TagRegistration> {
   if (!profileUrl) return "unknown"
-  const owner = await ownerOnce(handle, profileUrl)
+  const owner = await sharedOwnerRead(handle, profileUrl)
   if (!owner) return "unknown"
   if (isAddressEqual(owner, zeroAddress)) return "unregistered"
   const account = await sessionAccount(handle)
@@ -117,5 +114,5 @@ export async function readTagRegistration(
 
 export function __resetRegistryOwnerForTests(): void {
   chain = undefined
-  owners.clear()
+  ownerReads.clear()
 }

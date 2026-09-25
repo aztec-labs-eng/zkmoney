@@ -1,6 +1,6 @@
 // The queue page's Registry read: the wallet's profile names the chain, the manifest names the
 // Registry, `ownerOf(nameHash)` says whether the tag registered, and the session's own account says
-// whose it is. Everything but the owner read happens once per page.
+// whose it is. The profile and manifest are read once per page; the owner on every ask.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { encodeFunctionData, namehash, padHex, parseAbi, zeroAddress, type Hex } from "viem"
 import { stagingDoc } from "../../config-client/test/fixture"
@@ -126,8 +126,30 @@ describe("readTagRegistration", () => {
     await expect(readTagRegistration("alice", PROFILE_URL)).resolves.toBe("unregistered")
 
     expect(fetched.filter((url) => url === new URL(PROFILE_URL).href)).toHaveLength(1)
-    expect(rpc).toHaveLength(2)
+    expect(rpc).toHaveLength(3)
     expect(fetched).not.toContain(SESSION_OWNER_PATH)
+  })
+
+  it("a tag that registers while the page is open is registered on the next ask", async () => {
+    stubHosts(zeroAddress)
+    await expect(readTagRegistration("alice", PROFILE_URL)).resolves.toBe("unregistered")
+
+    const { rpc } = stubHosts(OWNER)
+    await expect(readTagRegistration("alice", PROFILE_URL)).resolves.toBe("registered")
+    expect(rpc).toHaveLength(1)
+  })
+
+  it("asks made together share one owner read", async () => {
+    const { rpc } = stubHosts(zeroAddress)
+
+    await expect(
+      Promise.all([
+        readTagRegistration("alice", PROFILE_URL),
+        readTagRegistration("alice", PROFILE_URL),
+      ]),
+    ).resolves.toEqual(["unregistered", "unregistered"])
+
+    expect(rpc).toHaveLength(1)
   })
 
   // A hold that lapsed leaves the handle on this user while another key registers the tag.

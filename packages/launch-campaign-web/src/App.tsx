@@ -1,4 +1,4 @@
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
 import { Backdrop } from "./components/Chrome"
 import { Spinner } from "./components/Modal"
 import { DevPanel } from "./dev/DevPanel"
@@ -44,16 +44,32 @@ function Shell() {
   // A signed-in user whose tag is registered to their own account is the wallet's: the campaign
   // hands them straight over, key material included when this page derived it, and the wallet asks
   // for the passkey otherwise. Until the tag registers, the queue page stays: its invite link and
-  // deposit route are still the way forward.
+  // deposit route are still the way forward. The tag can register elsewhere while this tab waits,
+  // so returning to it asks again; a page hands over once.
   const handle = user?.handle ?? null
+  const handedOver = useRef(false)
   useEffect(() => {
     if (booting || screen !== "queue" || flow !== null || !handle) return
     let current = true
-    void readTagRegistration(handle).then((registration) => {
-      if (current && registration === "registered") void openWalletHandoff(handle, tagEarned)
-    })
+    let asking = false
+    const ask = () => {
+      if (asking || handedOver.current) return
+      asking = true
+      void readTagRegistration(handle).then((registration) => {
+        asking = false
+        if (!current || handedOver.current || registration !== "registered") return
+        handedOver.current = true
+        void openWalletHandoff(handle, tagEarned)
+      })
+    }
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") ask()
+    }
+    ask()
+    document.addEventListener("visibilitychange", onVisibilityChange)
     return () => {
       current = false
+      document.removeEventListener("visibilitychange", onVisibilityChange)
     }
   }, [booting, screen, flow, handle, tagEarned])
   if (booting) return <BootSplash />
