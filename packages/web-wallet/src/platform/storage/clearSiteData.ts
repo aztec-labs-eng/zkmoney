@@ -55,8 +55,9 @@ async function withDeadline<T>(work: Promise<T>, ms: number): Promise<T | "timeo
   }
 }
 
-async function withRetry(remove: () => Promise<void>): Promise<Outcome> {
+async function withRetry(remove: () => Promise<void>, stop: AbortSignal): Promise<Outcome> {
   for (let attempt = 0; ; attempt++) {
+    if (stop.aborted) return "busy"
     try {
       await remove()
       return "cleared"
@@ -93,22 +94,29 @@ function deleteDatabase(idb: IDBFactory, name: string): Promise<Outcome> {
   })
 }
 
-async function clearOpfs(deps: ClearSiteDataDeps, left: Leftover[]): Promise<void> {
+async function clearOpfs(
+  deps: ClearSiteDataDeps,
+  left: Leftover[],
+  stop: AbortSignal,
+): Promise<void> {
   const root = await deps.opfsRoot()
   const pools = await deps.loadPools().catch(() => undefined)
   const entries: [string, FileSystemHandleKind][] = []
   for await (const [name, handle] of root.entries()) entries.push([name, handle.kind])
   for (const [name, kind] of entries) {
+    if (stop.aborted) return
     // Aztec pools go through their lock. Without that module a directory may be a live pool, and
     // some browsers let a raw removal through under a live handle, so only plain files go.
     if (!pools && kind === "directory") {
       left.push({ kind: "files", item: name, reason: "unavailable" })
       continue
     }
-    const outcome = await withRetry(() =>
-      pools && name.startsWith(pools.prefix)
-        ? pools.deletePoolDirectory(name)
-        : root.removeEntry(name, { recursive: true }),
+    const outcome = await withRetry(
+      () =>
+        pools && name.startsWith(pools.prefix)
+          ? pools.deletePoolDirectory(name)
+          : root.removeEntry(name, { recursive: true }),
+      stop,
     )
     if (outcome !== "cleared") left.push({ kind: "files", item: name, reason: outcome })
   }
@@ -129,10 +137,15 @@ async function clearIndexedDb(deps: ClearSiteDataDeps, left: Leftover[]): Promis
  */
 export async function clearSiteData(deps: ClearSiteDataDeps = browserDeps): Promise<Leftover[]> {
   const left: Leftover[] = []
-  // Bounded so a hung import or removal can't hold the spinner forever; a late finish is ignored.
+  // Bounded so a hung import or removal can't hold the spinner forever. Past the deadline the pass
+  // starts no more removals, so it can't delete files a retry or another tab writes afterwards.
   const files: Leftover[] = []
+  const stop = new AbortController()
   try {
-    if ((await withDeadline(clearOpfs(deps, files), FILES_DEADLINE_MS)) === "timeout") {
+    if (
+      (await withDeadline(clearOpfs(deps, files, stop.signal), FILES_DEADLINE_MS)) === "timeout"
+    ) {
+      stop.abort()
       files.push({ kind: "files", item: "*", reason: "busy" })
     }
   } catch {

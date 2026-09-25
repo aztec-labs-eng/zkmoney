@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   clearSiteData,
   DB_DELETE_DEADLINE_MS,
+  FILES_DEADLINE_MS,
   type ClearSiteDataDeps,
 } from "../src/platform/storage/clearSiteData"
 
@@ -219,6 +220,19 @@ describe("clearSiteData", () => {
       expect(localStorage.length).toBe(0)
     },
   )
+
+  it("starts no more removals once the files deadline has passed", async () => {
+    const { root, removed } = fakeRoot(["slow", "later"], (name) =>
+      name === "slow"
+        ? new Promise((resolve) => setTimeout(resolve, FILES_DEADLINE_MS + 1_000))
+        : Promise.resolve(),
+    )
+    const left = await run(deps({ opfsRoot: async () => root }))
+    expect(left).toEqual([{ kind: "files", item: "*", reason: "busy" }])
+    // The in-flight removal finishes on its own; the entry after it is never touched.
+    await vi.runAllTimersAsync()
+    expect(removed).toEqual(["slow"])
+  })
 
   it("marks files unavailable when the browser has no private file storage", async () => {
     const left = await run(
