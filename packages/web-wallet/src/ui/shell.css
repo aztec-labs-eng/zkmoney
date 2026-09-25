@@ -2079,7 +2079,7 @@
   margin-bottom: 24px;
 }
 /* The bar stays 8px; the padding grows the tap target around it without moving the row. */
-.ww-carousel__dot {
+.zkm-btn-reset.ww-carousel__dot {
   position: relative;
   flex: 1;
   height: 8px;
