@@ -52,7 +52,7 @@ If a deposit does not arrive, one of these is usually the cause:
 
 - **No relayer picked up the transaction.** After 30 minutes, a "Sweep now" option becomes
   available, which allows you to send the transaction from your own Ethereum wallet and pay the
-  gas. The pool tip goes to you.
+  gas. The [tip](/docs/glossary#tip) goes to you.
 - **The amount is at or below the deposit fee, or above the cap, or the address was used before.**
   zk.money marks the deposit recoverable, and you send the funds back out to an Ethereum address
   that you provide.
@@ -62,3 +62,6 @@ If a deposit does not arrive, one of these is usually the cause:
 
 Every exit above needs your own Ethereum wallet and Ether for gas. These exits are in the web wallet
 and in zk.money Desktop.
+
+If none of these is it, Settings in the web wallet has Report a bug, and a
+place to send feedback.

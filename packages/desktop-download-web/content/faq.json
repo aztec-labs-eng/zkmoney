@@ -57,7 +57,7 @@
     "id": "refund-a-payment-link",
     "status": "published",
     "question": "How do I refund a payment link?",
-    "answer": "Until somebody claims a [payment link](/docs/glossary#payment-link) you can take the funds back, and both kinds of link work the same way. A link is never both claimed and refunded: the first of the two to land is the only one that counts.\n\n**Before the expiry**, cancel the link from your activity list and the funds return to you. The holder can still claim during that time, and the first transaction to land wins, so zk.money stops offering the cancel about half a minute before the expiry, to leave your refund time to land.\n\n**After the expiry**, reclaim the link from your activity list. Nobody can claim it any more, so there is nothing to race and no deadline.\n\nThe expiry is the claim window you chose (1, 7 or 30 days, 30 by default), which opens about two minutes after you create the link. Your refund window opens the moment you create the link and closes at that same expiry; you cannot set it separately. zk.money keeps what a refund needs in your activity list, on the browser that holds it."
+    "answer": "Until somebody claims a [payment link](/docs/glossary#payment-link) you can take the funds back: cancel it before the expiry, or reclaim it after. A link is never both claimed and refunded — the first of the two to land is the only one that counts.\n\n[Receive and send](/docs/receive-and-send) has the windows, the timing, and what a refund needs."
   },
   {
     "id": "paid-the-wrong-person",

@@ -72,6 +72,10 @@ runs offchain.
 <span id="tag"></span>
 **Tag.** A name you choose. Your tag and your account address are a public pair on Ethereum.
 
+<span id="tip"></span>
+**Tip.** The part of a deposit or withdrawal fee that pays whoever sends the Ethereum transaction. A
+relayer takes it; do that job yourself and you keep it.
+
 <span id="xmtp"></span>
 **XMTP.** The messaging network zk.money uses for payment requests and for finding a contact. It
 does not carry payments: a transfer's tag and memo travel on the Aztec Network, inside the

@@ -96,7 +96,7 @@ signature, and anyone can send the bundle to Ethereum for you.
 their rules.
 
 **The software can change.** Whoever controls how zk.money reaches you — the code repository, the
-app store account, the web deployment, or the domain — could push a version that asks you to sign
+web deployment, or the domain — could push a version that asks you to sign
 something harmful. A bad version cannot take your key, but you would be signing the transaction
 yourself, so fixed contracts do not help. Read what you sign.
 
