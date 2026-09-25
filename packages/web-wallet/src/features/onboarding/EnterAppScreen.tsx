@@ -114,6 +114,7 @@ type LastAction =
   | { kind: "probe" }
   | { kind: "enter" }
   | ({ kind: "pinned" } & Found)
+  | { kind: "bound-grant"; result: Unclaimed; entry: Omit<Entry, "op"> }
   | { kind: "nameless"; result: Unclaimed; entry: Omit<Entry, "op">; check: CampaignAnswer }
 
 /**
@@ -687,15 +688,29 @@ export function EnterAppScreen() {
       // A bound grant resumes only with the passkey that first used it.
       if (boundGrantToken && !config.accountServiceTestMode) {
         const nameHash = composeWireNameHash(entry.tag, result.ensDomain)
-        if (await boundNameGrantOwner(nameHash, boundGrantToken, result.bootstrap, config)) {
-          if (live()) claimRoute(`/${entry.tag}?resume=1`, entry.tag)
+        let owner: boolean
+        try {
+          owner = await boundNameGrantOwner(nameHash, boundGrantToken, result.bootstrap, config)
+        } catch (e) {
+          if (!live()) return
+          lastAction.current = {
+            kind: "bound-grant",
+            result,
+            entry: { tag: entry.tag, action: entry.action },
+          }
+          fireEvent("action_failed", { action: entry.action, code: failureCode(e) })
+          setRefusal({ name: "error", message: NETWORK_MESSAGE })
           return
         }
-        if (live())
-          setRefusal({
-            name: DIFFERENT_PASSKEY,
-            message: `This passkey cannot continue @${entry.tag}'s grant. Go back and choose the passkey used to begin signup.`,
-          })
+        if (!live()) return
+        if (owner) {
+          claimRoute(`/${entry.tag}?resume=1`, entry.tag)
+          return
+        }
+        setRefusal({
+          name: DIFFERENT_PASSKEY,
+          message: `This passkey cannot continue @${entry.tag}'s grant. Go back and choose the passkey used to begin signup.`,
+        })
         return
       }
       // A recovered account with no name has nothing to open — every route that moves money sits
@@ -916,10 +931,17 @@ export function EnterAppScreen() {
     )
   }
 
+  const retryBoundGrant = (last: Extract<LastAction, { kind: "bound-grant" }>) => {
+    const op = startOp()
+    setRefusal(undefined)
+    void run(() => settle(last.result, { ...last.entry, op }), last.entry.action, "enter")
+  }
+
   const rerun = () => {
     const last = lastAction.current
     if (last.kind === "probe") probe()
     else if (last.kind === "enter") enter()
+    else if (last.kind === "bound-grant") retryBoundGrant(last)
     else if (last.kind === "nameless") settleNamelessAgain(last)
     else pinned(last)
   }

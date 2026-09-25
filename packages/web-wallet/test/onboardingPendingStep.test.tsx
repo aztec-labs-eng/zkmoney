@@ -3316,6 +3316,7 @@ describe("the wallet keeps no signup of its own", () => {
 
   it("a name grant stays in the wallet, including after closing the terms sheet", async () => {
     sessionStorage.setItem("obsidion.name-grant", "grant-token")
+    sessionStorage.setItem("obsidion.name-grant-handle", "taga")
     await withStubbedAssign(async (assign) => {
       await render("/claim/taga")
       await settleReads()
@@ -3335,6 +3336,7 @@ describe("the wallet keeps no signup of its own", () => {
 
   it("clears a revoked grant and sends the visitor back to the campaign", async () => {
     sessionStorage.setItem("obsidion.name-grant", "revoked-token")
+    sessionStorage.setItem("obsidion.name-grant-handle", "taga")
     h.routeGrantIsCurrent.mockResolvedValue(false)
     await withStubbedAssign(async (assign) => {
       await render("/claim/taga")
@@ -3347,6 +3349,7 @@ describe("the wallet keeps no signup of its own", () => {
 
   it("keeps the grant when the validation request fails", async () => {
     sessionStorage.setItem("obsidion.name-grant", "grant-token")
+    sessionStorage.setItem("obsidion.name-grant-handle", "taga")
     h.routeGrantIsCurrent.mockRejectedValue(new Error("offline"))
     await withStubbedAssign(async (assign) => {
       await render("/claim/taga")

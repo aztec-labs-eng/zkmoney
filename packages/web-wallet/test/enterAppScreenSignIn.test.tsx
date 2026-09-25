@@ -932,6 +932,30 @@ describe("the pinned sign-in", () => {
     expect(h.reservedNameHashes).not.toHaveBeenCalled()
   })
 
+  it("retries a bound grant owner-check outage without another passkey prompt", async () => {
+    h.nameGrantToken.mockReturnValue("bound-token")
+    await reachFound("/enter?handle=alice&bound=1")
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    h.boundNameGrantOwner.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(true)
+
+    await click("sign-in-login")
+
+    expect(refused()?.dataset.reason).toBe("error")
+    expect(byTestId("enter-retry")).not.toBeNull()
+    expect(byTestId("enter-passkey")).toBeNull()
+    expect(h.showReportableError).not.toHaveBeenCalled()
+    expect(navigatedTo("/claim/alice?resume=1")).toBe(false)
+
+    const attempts = h.enterWithPasskey.mock.calls.length
+    await click("enter-retry")
+    expect(h.enterWithPasskey).toHaveBeenCalledTimes(attempts)
+    expect(h.boundNameGrantOwner).toHaveBeenCalledTimes(2)
+    expect(h.navigate).toHaveBeenCalledWith("/claim/alice?resume=1", {
+      replace: true,
+      state: { boundGrantOwner: "alice" },
+    })
+  })
+
   it("a pinned entry whose reservation lookup timed out is the network card, with Back", async () => {
     const { AccountServiceTimeoutError } = await import("@obsidion/front-core")
     await reachFound()
