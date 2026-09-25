@@ -5,7 +5,6 @@ import {
   ContactStorage,
   TransactionStorage,
   RequestStorage,
-  getActiveNetworkId,
   globalEventEmitter,
   contactRowFromEntry,
   isPaymentContactEntry,
@@ -37,12 +36,7 @@ import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
-import {
-  getRequestBroadcaster,
-  getXmtpInboxState,
-  subscribeXmtpInboxState,
-} from "../../platform/xmtp/xmtpLifecycle"
+import { getXmtpInboxState, subscribeXmtpInboxState } from "../../platform/xmtp/xmtpLifecycle"
 import emptyArt from "../../assets/contacts/empty-txns.webp"
 import { ChatBubble } from "./ChatBubble"
 import { DepositDetailModal } from "../../ui/screens/DepositDetailModal"
@@ -64,8 +58,8 @@ import {
   l2ContactLabel,
   removeIdentityOf,
 } from "./contactsView"
-import { declineRequestById, remindRequestById, resolveXmtpAddress } from "./requestActions"
-import { announceOutgoingRequest, newOutgoingRequest } from "./requestFlow"
+import { declineRequestById, deliverOutgoingRequest, remindRequestById } from "./requestActions"
+import { newOutgoingRequest } from "./requestFlow"
 import { RequestDetailModal } from "./RequestDetailModal"
 import { lookUpUnsavedContact, saveUnsavedContact } from "./unsavedContact"
 
@@ -281,37 +275,28 @@ export function ContactDetailScreen() {
   }
 
   // Compose: persist the outgoing row (the chat subscription renders the "Owes you" bubble
-  // immediately), then announce over XMTP in the background — delivery is best-effort.
+  // immediately), then announce over XMTP in the background. An unsent row waits for the next
+  // leader tab.
   const submitRequest = async () => {
     if (!entry?.tag || submitting) return
     setSubmitting(true)
     try {
       const config = getConfig()
       const walletAsset = resolveAssetConstants(config.network).DAI
-      const row = newOutgoingRequest(entry.tag, requestAmount, walletAsset.decimals)
-      if (!row) {
+      const composed = newOutgoingRequest(entry.tag, requestAmount, walletAsset.decimals)
+      if (!composed) {
         showReportableError(new Error("Enter a valid amount"), "contact:request-compose")
         return
+      }
+      const row = {
+        ...composed,
+        tokenAddress: tokenService?.tokenAddress?.toString(),
+        undelivered: true,
       }
       await RequestStorage.get().add(row)
       setRequesting(false)
       setRequestAmount("")
-      const broadcaster = getRequestBroadcaster()
-      const requesterTag = loadWalletIdentity()?.handle
-      const tokenAddress = tokenService?.tokenAddress?.toString()
-      if (!broadcaster || !requesterTag || !tokenAddress) return
-      void announceOutgoingRequest(row, {
-        broadcaster,
-        resolveXmtpAddress,
-        requesterTag,
-        // The rollup address published at boot — the wire value peers compare on receive.
-        networkId: getActiveNetworkId()!,
-        token: {
-          address: tokenAddress,
-          symbol: walletAsset.symbol,
-          decimals: walletAsset.decimals,
-        },
-      })
+      void deliverOutgoingRequest(row)
     } finally {
       setSubmitting(false)
     }
@@ -480,8 +465,6 @@ export function ContactDetailScreen() {
           {addError}
         </p>
       )}
-
-      <MessagingBanner />
 
       {inboxState === "catching-up" && !isL1 && (
         <div className="ww-chat__catchup">

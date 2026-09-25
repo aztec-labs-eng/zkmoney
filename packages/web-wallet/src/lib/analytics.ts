@@ -6,6 +6,8 @@ export type AnalyticsEvent =
   // ── PXE boot ──
   | "pxe_boot_completed"
   | "pxe_boot_failed"
+  // XMTP client construction failed or timed out; the lifecycle retries on its own.
+  | "xmtp_boot_failed"
   // Per-tx phase timings (sync/sim/enclave/witgen/proving), from the sdk benchmark registry.
   | "tx_timing"
   // ── Onboarding funnel ──

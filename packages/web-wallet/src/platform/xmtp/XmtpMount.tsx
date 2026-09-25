@@ -2,11 +2,10 @@
  * XmtpMount — side-effect-only component mounted inside WalletGate (unlocked wallet only). Runs the
  * resilient KTD-3 lifecycle: capability gate, visibility-scoped `xmtp-client` Web Lock, and — as
  * leader — the stage-3 inbox: payment-request receive and connect-back receive via the hoisted
- * driver, plus the pending connect-back outbox flush. (Transfer receive is chain-native —
- * `TransferScannerMount` — and independent of XMTP.) A catch-up drain runs on
+ * driver, plus the pending connect-back and undelivered-request flushes. (Transfer receive is
+ * chain-native — `TransferScannerMount` — and independent of XMTP.) A catch-up drain runs on
  * every leader acquisition (unlock / tab promotion); the inbox reads "ready" when it completes or
- * after a bounded wait (KTD-10). Non-leader / unsupported tabs render nothing and only publish the
- * shared UI state.
+ * after a bounded wait (KTD-10). Non-leader / unsupported tabs render nothing.
  */
 
 import { useEffect } from "react"
@@ -29,7 +28,9 @@ import {
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { resolveTagForCommit } from "../../features/contacts/registryResolution"
+import { flushUndeliveredRequests } from "../../features/contacts/requestActions"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
+import { failureCode, fireEvent } from "../../lib/analytics"
 import { getAuthService } from "../auth/useAuthenticator"
 import { webStorage, type WebStorageAdapter } from "../storage/WebStorageAdapter"
 import { createRequestBindingResolver, createRequestStoreWrites } from "./adapters"
@@ -39,7 +40,6 @@ import {
   messagingCapability,
   setXmtpInboxState,
   setXmtpSender,
-  setXmtpUiState,
   withTimeout,
   type XmtpClientHandle,
 } from "./xmtpLifecycle"
@@ -165,6 +165,9 @@ async function mountReceivePipeline(
     { sendConnectBack: (peer, content) => client.sendConnectBack(peer, content) },
     warnLog,
   ).catch((err) => console.warn("[XmtpMount] connect-back flush failed", err))
+  void flushUndeliveredRequests().catch((err) =>
+    console.warn("[XmtpMount] request flush failed", err),
+  )
 
   return {
     close: () => {
@@ -181,10 +184,7 @@ async function mountReceivePipeline(
 
 export function XmtpMount(): null {
   useEffect(() => {
-    if (messagingCapability() !== "ok") {
-      setXmtpUiState("unsupported")
-      return () => setXmtpUiState("off")
-    }
+    if (messagingCapability() !== "ok") return
     const lifecycle = new XmtpLifecycle({
       locks: navigator.locks,
       isVisible: () => document.visibilityState === "visible",
@@ -194,7 +194,7 @@ export function XmtpMount(): null {
       },
       deriveDbKey: () => getAuthService().getDerivedKey("xmtp-store"),
       createClient: (key) => createLeaderClient(key),
-      onState: setXmtpUiState,
+      onBootFailed: (err) => fireEvent("xmtp_boot_failed", { code: failureCode(err) }),
       log: (message, ...args) => console.warn(message, ...args),
     })
     lifecycle.start()

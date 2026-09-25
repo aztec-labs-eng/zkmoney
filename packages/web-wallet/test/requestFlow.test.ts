@@ -75,7 +75,7 @@ describe("announceOutgoingRequest", () => {
 
   it("announces over XMTP with the resolved address and requester identity", async () => {
     const announce = vi.fn().mockResolvedValue({ status: "sent", messageId: "m1" })
-    await announceOutgoingRequest(row, {
+    const sent = await announceOutgoingRequest(row, {
       broadcaster: { announce },
       resolveXmtpAddress: async () => "0xabc",
       requesterTag: "bob",
@@ -92,11 +92,24 @@ describe("announceOutgoingRequest", () => {
       note: undefined,
       expiresAt: undefined,
     })
+    expect(sent).toBe(true)
+  })
+
+  it("resolves false when the broadcast is not sent", async () => {
+    const announce = vi.fn().mockResolvedValue({ status: "failed", reason: "offline" })
+    const sent = await announceOutgoingRequest(row, {
+      broadcaster: { announce },
+      resolveXmtpAddress: async () => "0xabc",
+      requesterTag: "bob",
+      networkId: "testnet",
+      token: TOKEN,
+    })
+    expect(sent).toBe(false)
   })
 
   it("skips silently when the contact has no XMTP binding", async () => {
     const announce = vi.fn()
-    await announceOutgoingRequest(row, {
+    const sent = await announceOutgoingRequest(row, {
       broadcaster: { announce },
       resolveXmtpAddress: async () => null,
       requesterTag: "bob",
@@ -104,6 +117,7 @@ describe("announceOutgoingRequest", () => {
       token: TOKEN,
     })
     expect(announce).not.toHaveBeenCalled()
+    expect(sent).toBe(false)
   })
 
   it("never throws — a resolve failure is swallowed (the local row is authoritative)", async () => {
@@ -117,7 +131,7 @@ describe("announceOutgoingRequest", () => {
         networkId: "testnet",
         token: TOKEN,
       }),
-    ).resolves.toBeUndefined()
+    ).resolves.toBe(false)
   })
 })
 

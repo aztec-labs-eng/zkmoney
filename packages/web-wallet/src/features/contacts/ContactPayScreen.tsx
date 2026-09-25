@@ -22,7 +22,6 @@ import {
   lapTimer,
   requestAmountBucket,
 } from "../../lib/analytics"
-import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { PayModalChrome } from "../../ui/PayModalChrome"
 import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
@@ -307,8 +306,6 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
               name={handle}
               onClose={() => (phase === "confirm" && !request ? setPhase("amount") : back())}
             />
-            {/* Requests hard-fail without a live XMTP leader; surface the state before submit. */}
-            {!isSend && <MessagingBanner />}
             {isSend && <TeeSignerNotice />}
 
             {notFound && <div className="ww-pay__handle">Contact not found.</div>}

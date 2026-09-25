@@ -4,8 +4,9 @@
  * visible. The leader closes the client and releases on hide; a visible non-leader keeps a pending
  * lock request and auto-promotes when the leader releases. A hidden non-leader withdraws its
  * request so a background tab can never be promoted. A failed or timed-out client construction
- * surfaces as "error" and retries on the next visibility transition; "unsupported" is reserved for
- * the capability probe (browser genuinely can't run the client).
+ * surfaces as "error" and retries with backoff while visible, then again on the next visibility
+ * transition; "unsupported" is reserved for the capability probe (browser genuinely can't run the
+ * client).
  */
 
 import { RequestBroadcaster, type IXmtpSender } from "@obsidion/front-core"
@@ -14,28 +15,14 @@ import type { WebXmtpClient } from "./WebXmtpClient"
 
 export type XmtpUiState = "off" | "leader" | "another-tab" | "unsupported" | "error"
 
-/** User-facing prose per unusable messaging state. The banner renders these; send paths throw them. */
-export const XMTP_STATE_COPY: Partial<Record<XmtpUiState, string>> = {
-  "another-tab": "Wallet open in another tab — messaging paused here",
-  unsupported: "Messaging isn't supported in this browser — contacts still work",
-  error: "Messaging couldn't start — it will retry when you return to this tab",
-}
-
-export function xmtpUnavailableMessage(state: XmtpUiState): string {
-  return XMTP_STATE_COPY[state] ?? "Messaging is still starting up — try again in a moment"
-}
-
 const XMTP_LOCK_NAME = "xmtp-client"
 
 /** Bound on leader client construction; on expiry the tab lands on "error" and frees the lock. */
 export const XMTP_CREATE_CLIENT_TIMEOUT_MS = 60_000
 
-// ── Shared UI state (banner + screens read this; the lifecycle writes it) ────
-
-const uiState = createExternalState<XmtpUiState>("off")
-export const getXmtpUiState = uiState.get
-export const setXmtpUiState = uiState.set
-export const subscribeXmtpUiState = uiState.subscribe
+/** Backoff after a failed construction: base × 2^n, at most this many times per visible stretch. */
+export const XMTP_BOOT_RETRY_BASE_MS = 5_000
+export const XMTP_BOOT_RETRY_LIMIT = 5
 
 // ── Inbox catch-up state (KTD-10) ────────────────────────────────────────────
 //
@@ -111,6 +98,7 @@ export interface XmtpLifecycleDeps {
   deriveDbKey(): Promise<Uint8Array>
   createClient(dbEncryptionKey: Uint8Array): Promise<XmtpClientHandle>
   onState?(state: XmtpUiState): void
+  onBootFailed?(err: unknown): void
   log?(message: string, ...args: unknown[]): void
 }
 
@@ -129,6 +117,8 @@ export async function withTimeout<T>(promise: Promise<T>, ms: number, label: str
 export class XmtpLifecycle {
   private stopped = false
   private errored = false
+  private retries = 0
+  private retryTimer: ReturnType<typeof setTimeout> | null = null
   private requesting = false
   private client: XmtpClientHandle | null = null
   private abort: AbortController | null = null
@@ -145,6 +135,7 @@ export class XmtpLifecycle {
   /** Wallet lock / logout / unmount: close the client, release the lock, go dark. */
   stop(): void {
     this.stopped = true
+    this.clearRetry()
     this.unsubscribeVisibility?.()
     this.unsubscribeVisibility = null
     this.releaseHold?.()
@@ -157,6 +148,8 @@ export class XmtpLifecycle {
     if (this.stopped) return
     // A construction failure is transient: any visibility transition retries.
     this.errored = false
+    this.retries = 0
+    this.clearRetry()
     if (this.deps.isVisible()) {
       void this.acquire()
     } else {
@@ -206,12 +199,15 @@ export class XmtpLifecycle {
       void pending?.then((c) => c.close()).catch(() => {})
       this.errored = true
       this.setState("error")
+      this.deps.onBootFailed?.(err)
+      this.scheduleRetry()
       return
     }
     if (this.stopped || !this.deps.isVisible()) {
       await this.closeClient()
       return
     }
+    this.retries = 0
     this.setState("leader")
     await new Promise<void>((resolve) => {
       this.releaseHold = resolve
@@ -219,6 +215,22 @@ export class XmtpLifecycle {
     this.releaseHold = null
     await this.closeClient()
     if (!this.stopped) this.setState("another-tab")
+  }
+
+  private scheduleRetry(): void {
+    if (this.retries >= XMTP_BOOT_RETRY_LIMIT) return
+    const delay = XMTP_BOOT_RETRY_BASE_MS * 2 ** this.retries++
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null
+      if (this.stopped || !this.deps.isVisible()) return
+      this.errored = false
+      void this.acquire()
+    }, delay)
+  }
+
+  private clearRetry(): void {
+    if (this.retryTimer) clearTimeout(this.retryTimer)
+    this.retryTimer = null
   }
 
   private async closeClient(): Promise<void> {

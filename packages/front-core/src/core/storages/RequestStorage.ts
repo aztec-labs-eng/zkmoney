@@ -47,6 +47,8 @@ export interface PaymentRequest {
   requesterAddress?: string
   /** Self-broadcast L1 SIPA at mint time — rebuilt into the share URL. */
   sipaAddress?: string
+  /** Outgoing contact request not yet announced over XMTP; the next leader tab sends it. */
+  undelivered?: boolean
 }
 
 interface StoredShape {
@@ -184,6 +186,17 @@ export class RequestStorage {
       all[idx] = { ...all[idx], status, ...(txHash ? { fulfillmentTxHash: txHash } : {}) }
       await this.write(all)
       return { applied: true }
+    })
+  }
+
+  async markDelivered(id: string): Promise<void> {
+    await this.mutate(async () => {
+      const all = await this.read()
+      const idx = all.findIndex((r) => r.id === id)
+      if (idx < 0 || !all[idx].undelivered) return
+      const { undelivered: _, ...rest } = all[idx]
+      all[idx] = rest
+      await this.write(all)
     })
   }
 

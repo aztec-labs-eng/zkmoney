@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
   updateTransaction: vi.fn(async (..._args: unknown[]) => true),
   removeTransaction: vi.fn(async (..._args: unknown[]) => true),
   addEntry: vi.fn(async (_entry: object) => {}),
+  /** Null stands for a tab with no XMTP leader client. */
+  sender: {} as object | null,
   /** Set to a hash to stand for a send the node has already been handed. */
   survivingHash: undefined as string | undefined,
   TxInFlightError: class TxInFlightError extends Error {
@@ -70,9 +72,7 @@ vi.mock("@aztec/stdlib/aztec-address", () => ({
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 vi.mock("../src/platform/xmtp/xmtpLifecycle", () => ({
-  getXmtpSender: () => ({}),
-  getXmtpUiState: () => ({}),
-  xmtpUnavailableMessage: () => "unavailable",
+  getXmtpSender: () => h.sender,
 }))
 vi.mock("../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: () => {} }))
 vi.mock("../src/features/onboarding/claimSponsorship", () => ({
@@ -117,6 +117,33 @@ describe("contact pay note", () => {
     )
     expect(h.announce.mock.calls[0][0]).toMatchObject({ note: "dinner" })
     expect(h.requestAdd.mock.calls[0][0]).toMatchObject({ note: "dinner" })
+  })
+
+  it("queues the request undelivered, without announcing, when XMTP is down", async () => {
+    h.sender = null
+    h.announce.mockClear()
+    h.requestAdd.mockClear()
+    try {
+      await runContactPay(
+        {
+          mode: "request",
+          deps: { tokenService: token as never },
+          tag: "alice",
+          senderTag: "bob",
+          amountDisplay: "5",
+        },
+        () => {},
+      )
+    } finally {
+      h.sender = {}
+    }
+    expect(h.announce).not.toHaveBeenCalled()
+    expect(h.requestAdd.mock.calls[0][0]).toMatchObject({
+      contactTag: "alice",
+      tokenAddress: "0xtoken",
+      tokenDecimals: 18,
+      undelivered: true,
+    })
   })
 
   it("persists a send note in the same write as the transaction row", async () => {

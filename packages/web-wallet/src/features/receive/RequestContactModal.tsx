@@ -9,7 +9,6 @@ import {
 import { useState } from "react"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
-import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { decimalInput, usdBalance } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
@@ -73,9 +72,6 @@ export function RequestContactModal({
             <span className="ww-request-contact__handle">@{tag}.zk.money</span>
           </div>
         </div>
-
-        {/* Requests hard-fail without a live XMTP leader; surface the state before submit. */}
-        <MessagingBanner />
 
         {step === "form" ? (
           <>

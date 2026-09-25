@@ -88,9 +88,7 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
   loadWalletIdentity: () => ({ handle: "me" }),
 }))
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
-vi.mock("../src/platform/xmtp/MessagingBanner", () => ({ MessagingBanner: () => null }))
 vi.mock("../src/platform/xmtp/xmtpLifecycle", () => ({
-  getRequestBroadcaster: () => undefined,
   getXmtpInboxState: () => "idle",
   subscribeXmtpInboxState: () => () => {},
 }))
@@ -102,11 +100,10 @@ vi.mock("../src/features/contacts/contactChat", () => ({
 }))
 vi.mock("../src/features/contacts/requestActions", () => ({
   declineRequestById: vi.fn(),
+  deliverOutgoingRequest: vi.fn(),
   remindRequestById: vi.fn(),
-  resolveXmtpAddress: vi.fn(),
 }))
 vi.mock("../src/features/contacts/requestFlow", () => ({
-  announceOutgoingRequest: vi.fn(),
   newOutgoingRequest: vi.fn(),
 }))
 vi.mock("../src/features/contacts/RequestDetailModal", () => ({ RequestDetailModal: () => null }))

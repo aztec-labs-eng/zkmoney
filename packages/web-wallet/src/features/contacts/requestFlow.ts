@@ -48,15 +48,15 @@ export interface AnnounceDeps {
   token: { address: string; symbol?: string; decimals: number }
 }
 
-/** Best-effort announce of a persisted outgoing row. Never throws. */
+/** Best-effort announce of a persisted outgoing row. Never throws; resolves whether it was sent. */
 export async function announceOutgoingRequest(
   request: PaymentRequest,
   deps: AnnounceDeps,
-): Promise<void> {
+): Promise<boolean> {
   try {
     const xmtpAddress = await deps.resolveXmtpAddress(request.contactTag)
-    if (!xmtpAddress) return
-    await deps.broadcaster.announce({
+    if (!xmtpAddress) return false
+    const result = await deps.broadcaster.announce({
       recipientXmtpAddress: xmtpAddress,
       requestId: request.id,
       requesterTag: deps.requesterTag,
@@ -68,8 +68,10 @@ export async function announceOutgoingRequest(
       note: request.note,
       expiresAt: request.expiresAt,
     })
+    return result.status === "sent"
   } catch (err) {
     console.warn("[requestFlow] announce failed", err)
+    return false
   }
 }
 

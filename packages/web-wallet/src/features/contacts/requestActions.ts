@@ -3,7 +3,12 @@
  * singletons. Decline signals the requester over
  * XMTP, remind re-announces the stored row, cancel is a local status flip.
  */
-import { getActiveNetworkId, RequestStorage, resolveAssetConstants } from "@obsidion/front-core"
+import {
+  getActiveNetworkId,
+  RequestStorage,
+  resolveAssetConstants,
+  type PaymentRequest,
+} from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
@@ -58,12 +63,38 @@ export async function remindRequestById(id: string, tokenAddress?: string): Prom
   if (!target || !broadcaster || !requesterTag || !tokenAddress) return false
   const config = getConfig()
   const walletAsset = resolveAssetConstants(config.network).DAI
-  await announceOutgoingRequest(target, {
+  const sent = await announceOutgoingRequest(target, {
     broadcaster,
     resolveXmtpAddress,
     requesterTag,
     networkId: getActiveNetworkId()!,
     token: { address: tokenAddress, symbol: walletAsset.symbol, decimals: walletAsset.decimals },
   })
+  if (sent) await RequestStorage.get().markDelivered(id)
   return true
+}
+
+/** Announce a stored outgoing row and clear its `undelivered` flag once sent. No-op off-leader. */
+export async function deliverOutgoingRequest(row: PaymentRequest): Promise<void> {
+  const broadcaster = getRequestBroadcaster()
+  const requesterTag = loadWalletIdentity()?.handle
+  if (!broadcaster || !requesterTag || !row.tokenAddress || row.tokenDecimals === undefined) return
+  const sent = await announceOutgoingRequest(row, {
+    broadcaster,
+    resolveXmtpAddress,
+    requesterTag,
+    networkId: row.networkId ?? getActiveNetworkId()!,
+    token: { address: row.tokenAddress, symbol: row.asset, decimals: row.tokenDecimals },
+  })
+  if (sent) await RequestStorage.get().markDelivered(row.id)
+}
+
+/** Send every outgoing request queued while this tab had no XMTP client. */
+export async function flushUndeliveredRequests(): Promise<void> {
+  const rows = await RequestStorage.get().list()
+  for (const row of rows) {
+    if (row.undelivered && row.direction === "outgoing" && row.status === "pending") {
+      await deliverOutgoingRequest(row)
+    }
+  }
 }

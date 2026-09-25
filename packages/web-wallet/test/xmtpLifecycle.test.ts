@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import {
+  XMTP_BOOT_RETRY_BASE_MS,
+  XMTP_BOOT_RETRY_LIMIT,
   XMTP_CREATE_CLIENT_TIMEOUT_MS,
   XmtpLifecycle,
   messagingCapability,
@@ -57,6 +59,7 @@ const DB_KEY = new Uint8Array(32).fill(7)
 interface TabOptions {
   createClient?: (key: Uint8Array) => Promise<XmtpClientHandle>
   deriveDbKey?: () => Promise<Uint8Array>
+  onBootFailed?: (err: unknown) => void
 }
 
 /** A simulated tab: its own visibility + lifecycle over the shared lock. */
@@ -76,6 +79,7 @@ function makeTab(locks: FakeLocks, opts: TabOptions = {}) {
     deriveDbKey: opts.deriveDbKey ?? (async () => DB_KEY),
     createClient,
     onState: (s) => states.push(s),
+    onBootFailed: opts.onBootFailed,
   })
   return {
     lifecycle,
@@ -230,9 +234,6 @@ describe("XmtpLifecycle", () => {
     tab.lifecycle.start()
     await flush()
     expect(tab.states.at(-1)).toBe("error")
-    // No self-retry loop while the tab stays visible.
-    await flush()
-    expect(tab.createClient).toHaveBeenCalledTimes(1)
 
     fail = false
     tab.setVisible(false)
@@ -241,6 +242,77 @@ describe("XmtpLifecycle", () => {
     await flush()
     expect(tab.states.at(-1)).toBe("leader")
     expect(tab.createClient).toHaveBeenCalledTimes(2)
+  })
+
+  it("a failed construction retries with backoff while visible, then stops at the limit", async () => {
+    vi.useFakeTimers()
+    try {
+      const locks = new FakeLocks()
+      const onBootFailed = vi.fn()
+      const tab = makeTab(locks, {
+        createClient: async () => {
+          throw new Error("network down")
+        },
+        onBootFailed,
+      })
+      tab.lifecycle.start()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(tab.createClient).toHaveBeenCalledTimes(1)
+
+      await vi.advanceTimersByTimeAsync(XMTP_BOOT_RETRY_BASE_MS - 1)
+      expect(tab.createClient).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(tab.createClient).toHaveBeenCalledTimes(2)
+
+      await vi.advanceTimersByTimeAsync(XMTP_BOOT_RETRY_BASE_MS * 2 ** (XMTP_BOOT_RETRY_LIMIT + 1))
+      expect(tab.createClient).toHaveBeenCalledTimes(XMTP_BOOT_RETRY_LIMIT + 1)
+      expect(onBootFailed).toHaveBeenCalledTimes(XMTP_BOOT_RETRY_LIMIT + 1)
+      expect(tab.states.at(-1)).toBe("error")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("a backoff retry recovers into 'leader'", async () => {
+    vi.useFakeTimers()
+    try {
+      const locks = new FakeLocks()
+      let fail = true
+      const tab = makeTab(locks, {
+        createClient: async () => {
+          if (fail) throw new Error("network down")
+          return { close: vi.fn() }
+        },
+      })
+      tab.lifecycle.start()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(tab.states.at(-1)).toBe("error")
+
+      fail = false
+      await vi.advanceTimersByTimeAsync(XMTP_BOOT_RETRY_BASE_MS)
+      expect(tab.states.at(-1)).toBe("leader")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("stop() cancels a pending retry", async () => {
+    vi.useFakeTimers()
+    try {
+      const locks = new FakeLocks()
+      const tab = makeTab(locks, {
+        createClient: async () => {
+          throw new Error("network down")
+        },
+      })
+      tab.lifecycle.start()
+      await vi.advanceTimersByTimeAsync(0)
+      tab.lifecycle.stop()
+      await vi.advanceTimersByTimeAsync(XMTP_BOOT_RETRY_BASE_MS * 2)
+      expect(tab.createClient).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("a hung createClient times out into 'error' and frees the lock", async () => {

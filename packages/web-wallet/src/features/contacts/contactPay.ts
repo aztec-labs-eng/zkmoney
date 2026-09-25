@@ -3,7 +3,7 @@
  * `TokenService.sendTokenSponsored` — the same gasless rail as withdraw and paylink, so a first-ever
  * send folds the subscription (and account setup) into its own batch; the recipient discovers the
  * transfer from the chain (`Transfer.meta` carries tag / memo / request id). Request is an XMTP
- * announce, persisted to RequestStorage only on confirmed delivery.
+ * announce, persisted to RequestStorage on confirmed delivery or queued while XMTP is down.
  */
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -23,6 +23,7 @@ import {
   trackSubmission,
   TxInFlightError,
   resolveAssetConstants,
+  type PaymentRequest,
   type TokenTransaction,
   type Transaction,
 } from "@obsidion/front-core"
@@ -31,11 +32,7 @@ import { QueueStatus } from "@obsidion/core/constants"
 import { getConfig } from "../../config/env"
 import { isFlowCancelled, runOperation } from "../operations/operations"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import {
-  getXmtpSender,
-  getXmtpUiState,
-  xmtpUnavailableMessage,
-} from "../../platform/xmtp/xmtpLifecycle"
+import { getXmtpSender } from "../../platform/xmtp/xmtpLifecycle"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
@@ -236,20 +233,39 @@ async function sendToContactFlow(
   return { txHash }
 }
 
-/** Announce a payment request over XMTP and persist the outgoing row on delivery. */
+/**
+ * Announce a payment request over XMTP and persist the outgoing row on delivery. Without a leader
+ * client the row is persisted undelivered and the next leader tab announces it.
+ */
 export async function requestFromContact(
   deps: Pick<ContactPayDeps, "tokenService">,
   args: { tag: string; requesterTag: string; amountDisplay: string; note?: string },
 ): Promise<void> {
   const xmtp = getXmtpSender()
-  if (!xmtp) {
-    throw new Error(xmtpUnavailableMessage(getXmtpUiState()))
-  }
   const resolved = await resolveContact(args.tag)
   const token = await deps.tokenService.fetchTokenInformation()
   // A field: the fulfilling send carries it in the on-chain `Transfer.meta`.
   const requestId = Fr.random().toString()
   const amountAtomic = parseUnits(args.amountDisplay, token.decimals).toString()
+  const row: PaymentRequest = {
+    id: requestId,
+    contactTag: args.tag,
+    amount: Number(args.amountDisplay),
+    asset: token.symbol,
+    direction: "outgoing",
+    status: "pending",
+    note: args.note,
+    createdAt: Date.now(),
+    kind: "contact",
+    tokenAddress: token.address,
+    amountAtomic,
+    tokenDecimals: token.decimals,
+    networkId: networkId(),
+  }
+  if (!xmtp) {
+    await RequestStorage.get().add({ ...row, undelivered: true })
+    return
+  }
 
   const status = await new RequestBroadcaster(xmtp).announce({
     recipientXmtpAddress: resolved.xmtpAddress,
@@ -268,21 +284,7 @@ export async function requestFromContact(
     )
   }
 
-  await RequestStorage.get().add({
-    id: requestId,
-    contactTag: args.tag,
-    amount: Number(args.amountDisplay),
-    asset: token.symbol,
-    direction: "outgoing",
-    status: "pending",
-    note: args.note,
-    createdAt: Date.now(),
-    kind: "contact",
-    tokenAddress: token.address,
-    amountAtomic,
-    tokenDecimals: token.decimals,
-    networkId: networkId(),
-  })
+  await RequestStorage.get().add(row)
 }
 
 export type ContactPayRequest = {

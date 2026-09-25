@@ -50,7 +50,6 @@ vi.mock("@obsidion/front-core", async () => ({
 vi.mock("../src/features/identity/walletIdentity", () => ({
   loadWalletIdentity: () => ({ handle: "me" }),
 }))
-vi.mock("../src/platform/xmtp/MessagingBanner", () => ({ MessagingBanner: () => null }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
 

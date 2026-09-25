@@ -39,6 +39,13 @@ describe("RequestStorage", () => {
     expect((await store.findById("req-1"))?.amount).toBe(10)
   })
 
+  it("markDelivered clears the undelivered flag and leaves the row otherwise intact", async () => {
+    const store = new RequestStorage(new InMemoryStorageAdapter())
+    await store.add(request({ undelivered: true }))
+    await store.markDelivered("req-1")
+    expect(await store.findById("req-1")).toEqual(request())
+  })
+
   it("findById returns null for a missing id", async () => {
     const store = new RequestStorage(new InMemoryStorageAdapter())
     expect(await store.findById("nope")).toBeNull()

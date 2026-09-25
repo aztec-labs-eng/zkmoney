@@ -13,7 +13,6 @@ import { useBack } from "../../ui/hooks"
 import { TagSearchBar } from "./TagSearchBar"
 import { useContactActivity } from "./useContactActivity"
 import emptyArt from "../../assets/contacts/empty-contacts.webp"
-import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 
 function ContactGroup({ label, contacts, phone }: {
   label: string
@@ -88,7 +87,6 @@ export function ContactsScreen() {
           )}
         </div>
       )}
-      <MessagingBanner />
       {contacts.length === 0 ? (
         <div className="ww-empty">
           <img src={emptyArt} alt="" width={88} height={86} />

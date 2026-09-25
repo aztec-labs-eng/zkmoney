@@ -30,7 +30,6 @@ vi.mock("../src/lib/analytics", () => ({
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../src/ui/format", () => ({ parseAmount: Number, floorToCents: () => "100" }))
 vi.mock("../src/ui/PayModalChrome", () => ({ PayModalChrome: () => null }))
-vi.mock("../src/platform/xmtp/MessagingBanner", () => ({ MessagingBanner: () => null }))
 vi.mock("../src/features/identity/walletIdentity", () => ({
   loadWalletIdentity: () => ({ handle: "me" }),
 }))
