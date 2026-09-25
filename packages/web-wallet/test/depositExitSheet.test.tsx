@@ -15,11 +15,19 @@ import {
   type SIPADepositRecord,
 } from "@obsidion/front-core"
 import type { Address, Hex } from "viem"
+import type { PasskeyRequestScope } from "@obsidion/passkey-web"
+import {
+  type HeldRequest,
+  pageHide,
+  passkeyEvents,
+  passkeyTelemetryHarness,
+} from "./support/passkeyTelemetryHarness"
 
 const EXPLORER = "https://sepolia.etherscan.io"
 const SWEEP_HASH = `0x${"5e".repeat(32)}` as Hex
 
 const h = vi.hoisted(() => ({
+  fireEvent: vi.fn(),
   selfSweep: vi.fn(),
   manualRegistrationSweep: vi.fn(),
   reusePasskeyAccount: vi.fn(),
@@ -63,7 +71,7 @@ vi.mock("../src/features/onboarding/registrationSweep", async (importOriginal) =
   manualRegistrationSweep: h.manualRegistrationSweep,
 }))
 vi.mock("../src/lib/analytics", () => ({
-  fireEvent: vi.fn(),
+  fireEvent: h.fireEvent,
   failureCode: () => "x",
   lapTimer: () => () => 0,
 }))
@@ -236,15 +244,15 @@ describe("DepositExitModal — registration-backed deposit", () => {
 
   const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Address
 
-  const render = async () => {
+  const render = async (Exit = DepositExitModal, Screening = ScreeningProvider) => {
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
     await act(async () => {
       root.render(
-        <ScreeningProvider screener={passThroughScreener}>
-          <DepositExitModal record={stuck} reason="stuck" canSweep onClose={vi.fn()} />
-        </ScreeningProvider>,
+        <Screening screener={passThroughScreener}>
+          <Exit record={stuck} reason="stuck" canSweep onClose={vi.fn()} />
+        </Screening>,
       )
     })
     await act(() => new Promise((r) => setTimeout(r, 1)))
@@ -282,7 +290,9 @@ describe("DepositExitModal — registration-backed deposit", () => {
 
   const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
   const flush = () => act(() => new Promise((r) => setTimeout(r, 0)))
-  type Gate = () => Promise<void>
+  type GateResult = { signal: AbortSignal; reach: string }
+  type Gate = () => Promise<GateResult>
+  type GateWithAgain = (options?: { again?: AbortSignal }) => Promise<GateResult>
   /** A recovery that waits at the gate the way the real one does. */
   const gatedRecovery = (then: () => unknown) =>
     h.reusePasskeyAccount.mockImplementation(
@@ -351,6 +361,105 @@ describe("DepositExitModal — registration-backed deposit", () => {
     expect(byTestId("deposit-refused")?.dataset.reason).toBe("RotatedCredentialError")
     expect(byTestId("deposit-retry")).toBeNull()
     expect(button("Sweep now")).toBeUndefined()
+  })
+
+  describe("passkey telemetry", () => {
+    const events = () => passkeyEvents(h.fireEvent)
+    let harness: Awaited<ReturnType<typeof passkeyTelemetryHarness>>
+    /** Seeds the registration and opens this test's sheet at its sign-in step. */
+    let toSignInStep: () => Promise<void>
+
+    beforeEach(async () => {
+      // An attempt an earlier test left open ends here, before this test counts anything.
+      pageHide()
+      h.fireEvent.mockClear()
+      // A fresh page load: its own tracker, so attempt numbers and once-per-page events start over.
+      vi.resetModules()
+      const { ScreeningProvider: Screening } = await import("@obsidion/front-core")
+      const { DepositExitModal: Exit } = await import("../src/features/deposit/DepositExitModal")
+      const { getPendingStore: pendingStore } = await import(
+        "../src/features/onboarding/webRegistration"
+      )
+      harness = await passkeyTelemetryHarness()
+      toSignInStep = async () => {
+        await pendingStore().upsert(ACCOUNT, {}, registration())
+        await render(Exit, Screening)
+        await act(async () => button("Sweep now")!.click())
+        await flush()
+        expect(byTestId("sign-in-sheet")).not.toBeNull()
+      }
+    })
+
+    it("a cancel at the second prompt's step, then leaving at once, sends one in-app cancel", async () => {
+      // The first prompt answered; the key is settled by a second, which the gate holds for a tap.
+      h.reusePasskeyAccount.mockImplementation(
+        async (
+          _w: unknown,
+          _a: unknown,
+          _h: unknown,
+          gate: GateWithAgain,
+          _signal?: AbortSignal,
+          own?: PasskeyRequestScope,
+        ) => {
+          const { signal: attempt } = await gate()
+          harness.request("assert", attempt, own).answer()
+          await gate({ again: attempt })
+          return { secretKey: "0x1" }
+        },
+      )
+      await toSignInStep()
+      await act(async () => byTestId("sign-in-continue")!.click())
+      await flush()
+      expect(byTestId("approve-again")).not.toBeNull()
+      act(() => {
+        byTestId("approve-again-cancel")!.click()
+        root.unmount()
+        pageHide()
+      })
+      root = createRoot(container)
+      await flush()
+      expect(events()).toEqual([
+        expect.objectContaining({
+          ceremony: "unlock",
+          flow: "deposit",
+          outcome: "cancelled",
+          reason: "in_app_cancel",
+          prompts: "1",
+          attempt: "1",
+        }),
+      ])
+    })
+
+    it("leaving during the sweep's request sends nothing, then or when the page goes", async () => {
+      const held: { request?: HeldRequest } = {}
+      h.reusePasskeyAccount.mockImplementation(
+        async (
+          _w: unknown,
+          _a: unknown,
+          _h: unknown,
+          gate: Gate,
+          _signal?: AbortSignal,
+          own?: PasskeyRequestScope,
+        ) => {
+          const { signal } = await gate()
+          held.request = harness.request("assert", signal, own)
+          await held.request.settled
+          return { secretKey: "0x1" }
+        },
+      )
+      await toSignInStep()
+      await act(async () => byTestId("sign-in-continue")!.click())
+      await flush()
+      expect(held.request).toBeDefined()
+      act(() => {
+        root.unmount()
+        pageHide()
+      })
+      root = createRoot(container)
+      held.request!.reject(new DOMException("closed", "NotAllowedError"))
+      await flush()
+      expect(events()).toEqual([])
+    })
   })
 
   it("stops before the passkey when the registration settled while the sheet was open", async () => {

@@ -1,25 +1,18 @@
 import { useEffect, useState } from "react"
 import { useLocation } from "react-router-dom"
 import { getAddress, isAddress, type Address } from "viem"
-import {
-  ContactStorage,
-  L1_PLACEHOLDER_NAME,
-  useBalance,
-  type WithdrawalRecord,
-} from "@obsidion/front-core"
+import { ContactStorage, L1_PLACEHOLDER_NAME, useBalance } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
-import { shortAddr, tokenAmount, usd } from "../../ui/format"
+import { shortAddr, tokenAmount } from "../../ui/format"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
-import { WithdrawalDetailModal } from "../../ui/screens/WithdrawalDetailModal"
 import { useL1Wallet } from "../deposit/l1Wallet"
 import {
   WithdrawPrivacyDisclaimer,
   isWithdrawPrivacyDisclaimerHidden,
 } from "./WithdrawPrivacyDisclaimer"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { useWithdrawals } from "./useWithdrawals"
 import { WithdrawToWalletModal } from "./WithdrawToWalletModal"
 import {
   FEE_UNAVAILABLE_COPY,
@@ -64,8 +57,8 @@ export function useSavedL1Wallets(): SavedL1Wallet[] {
 /**
  * Withdraw to L1: name (optional) + recipient address — typed, pasted, picked from the connected
  * wallet, or picked from a saved L1 wallet — then amount → confirm → sponsored burn in
- * `WithdrawToWalletModal`. Finalization is oxide's relayer; the detail sheet that opens on success
- * tracks the record through the same phases the Activity tab shows.
+ * `WithdrawToWalletModal`, which hands the burn to the bell. Finalization is oxide's relayer; the
+ * withdrawal's own rows track it through the same phases the Activity tab shows.
  */
 export function WithdrawScreen() {
   const config = getConfig()
@@ -76,12 +69,8 @@ export function WithdrawScreen() {
   const [recipient, setRecipient] = useState(prefill.recipient ?? "")
   const [receiveAsset, setReceiveAsset] = useState<WithdrawalReceiveAsset>("DAI")
   const [amountOpen, setAmountOpen] = useState(false)
-  // The record just submitted; the detail sheet tracks its live store row from here.
-  const [done, setDone] = useState<WithdrawalRecord>()
 
   const { walletAsset } = useBalance()
-  // Arms the chain watcher and live-updates the open detail sheet as phases advance.
-  const { records } = useWithdrawals()
   const saved = useSavedL1Wallets()
   // Connected-wallet pick — withdrawing back to the wallet you funded from is the common case,
   // and the injected provider already knows it.
@@ -135,8 +124,6 @@ export function WithdrawScreen() {
       .readText()
       .then((text) => setRecipient(text.trim()))
       .catch(() => {})
-
-  const liveRecord = done ? records.find((r) => r.localId === done.localId) ?? done : undefined
 
   return (
     <div className="ww-panel ww-deposit ww-withdraw">
@@ -303,20 +290,11 @@ export function WithdrawScreen() {
           walletName={walletName.trim() || undefined}
           receiveAsset={receiveAsset}
           onClose={() => setAmountOpen(false)}
-          onDone={(record) => {
+          onDone={() => {
             setAmountOpen(false)
-            setDone(record)
             setRecipient("")
             setWalletName("")
           }}
-        />
-      )}
-
-      {liveRecord && (
-        <WithdrawalDetailModal
-          record={liveRecord}
-          amount={`-${usd(Number.parseFloat(liveRecord.amount))}`}
-          onClose={() => setDone(undefined)}
         />
       )}
 

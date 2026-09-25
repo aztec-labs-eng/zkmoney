@@ -11,10 +11,10 @@ Postgres views remain the precision path. The launch campaign's funnel and queue
 
 ## Two read paths
 
-| Path               | Data                                                                                                       | Access                        |
-| ------------------ | ---------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| PostHog dashboards | `/events` passthrough (near-realtime) + degraded paylink copy (~24h delay, day-truncated, HMAC'd link ids) | PostHog project members       |
-| Postgres k=5 views | `paylink_events` weekly aggregates, k=5 floor                                                              | `zkmoney_reporting` role only |
+| Path               | Data                                                                                                                                      | Access                        |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| PostHog dashboards | `/events` passthrough (near-realtime; campaign passkey pings hourly) + degraded paylink copy (~24h delay, day-truncated, HMAC'd link ids) | PostHog project members       |
+| Postgres k=5 views | `paylink_events` weekly aggregates, k=5 floor                                                                                             | `zkmoney_reporting` role only |
 
 PostHog event names: `/events` rows arrive under their wallet event name (`distinct_id` = the
 wallet's persistent anonymous device id). Cohort caveat: on 2026-08-28 (ULT-740) the device id
@@ -26,8 +26,8 @@ space, never joinable to a device.
 
 ## Dashboards
 
-Six dashboards — one per funnel, plus the cross-flow activation spine. Panels are Trends/Funnel
-insights over the named events unless a HogQL note says otherwise.
+Seven dashboards — one per funnel, the cross-flow activation spine, and passkey results. Panels are
+Trends/Funnel insights over the named events unless a HogQL note says otherwise.
 
 ### 1. Onboarding
 
@@ -58,7 +58,7 @@ double-count.
 | Funding lap             | Trends, avg `duration_ms` on funded (shown→funded) and swept (funded→swept, the relayer-latency ops lap)                                                                        | `registration_deposit_funded`, `registration_deposit_swept`                                                                 |
 | Lapsed reservations     | Trends, breakdown by `phase` — reservations that hit their deadline unfunded, previously completely silent                                                                      | `registration_lapsed`                                                                                                       |
 | Registration failures   | Trends, breakdown by `code`, filtered `action` in (`registration_deposit`, `admission_check`) — includes `reservation_lapsed`, `deposit_below_minimum`, `admission_unreachable` | `action_failed`                                                                                                             |
-| Passkey refusals        | Trends, breakdown by `code`, filtered `action` in (`enter`, `enter_passkey`, `create_account`, `identity:unlock`, `pending_retry`, `registration_deposit`, `deposit:self-sweep`, `deposit:recover`) — the web passkey policy's refusals: `passkey_wrong_device`, `passkey_device_bound`, `passkey_no_key_material`, `passkey_no_wallet`, `passkey_unsupported_provider`, `passkey_phone_unreachable` | `action_failed`                                                                                                             |
+| Passkey refusals        | Trends, breakdown by `code`, filtered `action` in (`enter`, `enter_passkey`, `create_account`, `identity:unlock`, `pending_retry`, `registration_deposit`, `deposit:self-sweep`, `deposit:recover`) — the web passkey policy's refusals: `passkey_wrong_device`, `passkey_device_bound`, `passkey_no_key_material`, `passkey_incomplete_creation`, `passkey_no_wallet`, `passkey_unsupported_provider`, `passkey_phone_unreachable` | `action_failed`                                                                                                             |
 
 ### 2. Send (contact send + pay-a-request)
 
@@ -126,11 +126,157 @@ streams out of the denominator.
 | Time-to-first-funding       | HogQL: per device, first `onboarding_completed` → first `deposit_funded` (p50/p90 hours), with the swept lap alongside — ULT-354's headline metric, reframed onboard→funded since the web has no install | `onboarding_completed`, `deposit_funded`, `deposit_swept` |
 | First-receive approximation | HogQL: devices that booted that week whose first-ever `deposit_swept` also lands that week / that week's booted devices — an approximation on purpose: no dedicated first-receive event exists           | `deposit_swept`, `pxe_boot_completed`                     |
 
+### 7. Passkeys
+
+Every passkey action in the launch campaign and the web wallet ends in at most one
+`passkey_ceremony` event: ceremony, outcome and reason, provider, whether a credential was created,
+route, request count (`prompts`), attempt number, last request duration (`elapsed`), device class,
+and OS and browser families with majors. The values are the closed list in
+`packages/passkey-web/src/policy/passkeyTelemetryVocabulary.ts`.
+
+This data sits on two footings, and `platform` is what tells them apart. A passkey step that the
+signup flow opened is identifier-free and no consent is asked for it — `campaign-web` on the
+campaign, `web-signup` in the wallet. Both are stored at hour precision and sent to PostHog in
+hourly batches under the distinct id `anonymous`, once the hour has closed. Every other passkey step
+in the wallet — signing in, unlocking, approving an ordinary transaction — is `web`: it goes through
+the consent-gated channel with the per-browser id, in real time, and only from a browser that
+agreed. The rule is about what opened the attempt, not which screen someone is on: a signup funded
+by a payment link counts as signup even when it finishes on the home screen, and a registration
+deposit swept by hand stays behind the opt-in even though it happens mid-signup.
+
+Every panel is HogQL and applies the dashboard's date and property filters, so filtering `platform`
+separates the three; panels marked campaign or wallet below filter it already. Rate panels compute a numerator and a denominator
+per group, then hide groups whose denominator is under 5 events. A chart draws at most seven series;
+complete results are in a table.
+
+| Panel | Insight | Events |
+| --- | --- | --- |
+| Passkey attempts, last 7 days | Big number, headline: actions that showed at least one passkey request (`prompts` `1` or `2+`) | `passkey_ceremony` |
+| Passkey success rate, last 7 days | Big number, headline: `succeeded` / actions with `prompts` ≥ 1, excluding `abandoned` | `passkey_ceremony` |
+| First passkey attempt success, last 7 days | Big number, headline and launch loss: `succeeded` / `attempt = 1` | `passkey_ceremony` |
+| Credentials created, last 7 days | Big number, headline: `credential_created = yes`, whatever the final outcome | `passkey_ceremony` |
+| Campaign creation share by provider, weekly | 100% stacked bar per week, provider policy: campaign `create` actions with `credential_created = yes` (any final outcome) per provider / all providers that week. Seven series: the top four named providers, `other` (every remaining named provider), `not_reported` and `unknown`, which are never folded | `passkey_ceremony` (campaign) |
+| Wallet signup creation share by provider, weekly | The same chart for the wallet's own signups, ranked within its own volume. Identifier-free, so it counts creations and cannot be read per person | `passkey_ceremony` (wallet signup) |
+| Creation share by provider, complete | Table, provider policy: every provider, including `not_reported` and `unknown`, with count and share per week **and front**, so one front's volume never sets the other's denominator | `passkey_ceremony` (both fronts) |
+| Refusals by reason and provider | Table, provider policy: `refused` counts, reason rows × provider columns | `passkey_ceremony` |
+| Phone-reach refusals by browser version | Table sorted by rate, browser floors: `reason = phone_unreachable` / laptop `create` and `sign_in` actions per OS × browser × browser major | `passkey_ceremony` |
+| Laptop route share by browser | 100% stacked bar per browser, segmented by route, laptop routes: laptop actions with `prompts` ≥ 1 per route / per browser | `passkey_ceremony` |
+| Laptop outcome by browser and route | Table, laptop routes: success, cancel, refusal and failure rates with counts per browser × route / laptop actions with `prompts` ≥ 1 | `passkey_ceremony` |
+| Success rate by OS and browser, weekly | Line per OS × browser pair for the seven pairs with the most actions, breakage detection: `succeeded` / actions with `prompts` ≥ 1, excluding `abandoned` | `passkey_ceremony` |
+| Success rate by OS and browser, current week | Table, breakage detection: the same rate for every pair this week | `passkey_ceremony` |
+| Campaign passkey step outcome split | Stacked bar per day by outcome, launch loss: campaign passkey actions, including those that ended before a request. Recent days are creations — the campaign no longer signs anyone in — and the `sign_in` filter only reaches days before that change | `passkey_ceremony` (campaign) |
+| First passkey attempt success, weekly | Line, launch loss: `succeeded` / `attempt = 1` | `passkey_ceremony` |
+| Sign-in second-request rate | Weekly line, launch loss: `sign_in` with `prompts = 2+` / `sign_in` with `prompts` ≥ 1 | `passkey_ceremony` |
+| Last request duration by route | Stacked bar of `elapsed` buckets per route × outcome, breakage detection: `prompts = 1` actions only, because `route` describes the first answered request and `elapsed` the last | `passkey_ceremony` |
+| Wallet approve_tx outcomes by flow | Stacked bar per flow by outcome, breakage detection: wallet `approve_tx` actions | `passkey_ceremony` (wallet) |
+| Error reports by provider and browser | Table, error-report triage: distinct `report_id` per provider × browser | `error_reported` with `export_version = 2` |
+
+PostHog SQL charts stack bars only vertically, so the route share is a vertical bar per browser.
+Chart groups that pair two fields join them into one label, such as `macos · safari` or
+`phone_qr · succeeded`.
+
+Caveats:
+
+- **Campaign pings arrive in hourly batches.** The API sends a campaign ping to PostHog only after
+  its UTC hour has closed, on the first 15-minute run at least five minutes later, so it arrives up
+  to about 80 minutes after it was sent when nothing is waiting. A run sends at most 24 hours, so a
+  backlog drains over several runs, and an hour PostHog refuses holds up every hour behind it (see
+  the recovery note below). Each closed hour goes out whole and shuffled, every ping at the hour
+  with an event id that does not follow arrival order, so the order in which different visitors'
+  pings arrived is not recoverable — but `attempt` still says which try each ping was inside one
+  visit, which matters most in a sparse hour. Campaign panels do not include the current hour. A
+  ping sent again after an unacknowledged delivery keeps its event id, hour, event name and distinct
+  id; PostHog treats such copies as duplicates but merges them only eventually, so a count can
+  include both for a while. Wallet signup rows (`web-signup`) ride those same batches; only the
+  consent-gated `web` rows arrive in real time.
+- **Only `in_app_cancel` is certainly the user's choice.** `prompt_closed` is the browser's
+  `NotAllowedError`, which covers a user dismissal, a timeout and "no eligible passkey" alike.
+- **Provider is reported only on creation.** Assertions carry no AAGUID, so sign-in, unlock and
+  approval events report `unknown`.
+- **`not_reported` readings are hypotheses.** An all-zero AAGUID names no provider (security keys
+  under `attestation: "none"` report one); panels always show its raw share.
+- **OS versions are as reported.** iOS versions come from the user agent, where iOS 26 Safari
+  reports 18; macOS, Windows and Android majors come only from client hints.
+- **Browser families are as detected.** Brave is counted only when its brand is exposed, so Brave
+  counts are incomplete, and Brave's majors are Chromium's.
+- **Attempts are per page load.** `attempt = 1` is the first action in a page load that showed a
+  request, and a reload counts from 1 again. A refusal before any request is sent once per page
+  load per ceremony and reason.
+- **An attempt number can be spent on an event that never arrives.** An action that showed a
+  prompt takes its number even when it sends nothing — a screen replacing a running attempt
+  suppresses it — so the first event of a page load can report `attempt = 2`. Read `attempt = 1`
+  as "nothing counted before it", not as "the user's first try".
+- **An action that never asks and succeeds sends nothing.** The wallet's arrival probe and the
+  campaign hand-off's attempt on page load take a key already in hand, with no prompt. Succeeding
+  there is no ceremony, so no event is sent; only a refusal that material itself earns is, with
+  `prompts = 0`. Success counts therefore cover prompted actions only.
+- **Prompt counts follow the attempt that asked.** `prompts`, `route` and `elapsed` describe the
+  requests an attempt made, and both fronts name the attempt behind each request, so a creation
+  replaced mid-ceremony keeps its own prompts rather than lending them to the attempt that replaced
+  it. Two exceptions, both narrow: a request made with no attempt running is its own `untracked`
+  event, and a second unlock that joins an unlock already asking is reported as that first attempt.
+- **Who lands in the signup numbers, besides first-time signups.** A browser that turned analytics
+  off in settings is still counted there: the ping carries no identifier of ours, so the switch is
+  not what permits it — but that is not what the person pictured, so read the number as "signup
+  steps", not "people who agreed to be counted". An existing wallet with no `@name` registering one
+  also walks back through signup, so its ceremony lands here. That last one is narrower than it
+  sounds: the creation-share panels count only ceremonies that actually made a credential, and a
+  name registration is an assertion, so it moves attempt counts, the mix of routes and first-attempt
+  success rather than provider share.
+- **What is missing from them.** Three passkey steps happen during signup and are not counted as
+  signup, because of the label their attempt carries — or the absence of one. A signup that cannot
+  find its key recovers through the sign-in screen, labelled `enter`. A registration deposit swept
+  by hand is labelled `deposit`. The registration refund path opens no attempt at all, so its
+  requests are reported separately with no flow, or not at all when it succeeds from material
+  already in hand; if another attempt happens to be open, the request joins that one and is counted
+  wherever it is. The first two are consent-gated, so neither appears unless that person consented.
+- **Three ways into a wallet signup, pooled together.** Starting from the wallet, being handed over
+  from the campaign, and opening a payment link and choosing to receive it into an account. The
+  numbers do not separate them.
+- **The campaign no longer signs anyone in.** Its sign-in sends the person to the wallet, where the
+  account lives, so `campaign-web` rows are creations and every sign-in belongs to the wallet.
+- **The 5-event floor is display-only.** Rate panels hide small groups, but the raw events stay
+  queryable by PostHog project members.
+
+Staging check (operator, not CI): seed with `pnpm posthog:seed --env staging --dry --prune` first and read what it would remove, then `pnpm posthog:seed --env staging --prune` (see [Metrics environments](./environments.md#dashboards)). The seeder matches insights by name, so without `--prune` a renamed panel — the wallet creation chart among them — leaves its predecessor published beside the new one. Then send a fixture set to the staging `/events`
+endpoint that includes a `SecurityError` creation, a created credential followed by a cancelled
+chained assertion, a failed create followed by a successful sign-in in one page load, a group under
+5 events, more than seven provider groups, and deliberately unequal route volumes (for example 990
+`phone_qr` and 10 `security_key` actions on one browser). Run each panel's query with its date
+filter, then open the seeded dashboard and compare the rendered values with the query results,
+including series count, percentage formatting, axis assignment, and the values after a date-filter
+change. Campaign fixtures reach PostHog only after their hour has closed; wait for them first.
+
+Apply migration `010_posthog_passkey_cursor.sql` before deploying the API. It adds the cursor and
+index the hourly campaign send reads; without them the send logs `[posthog-passkey] forward failed`
+every run and sends nothing, while ingest is unaffected.
+
+Recovery (campaign send): the job keeps its state in the single `posthog_passkey_cursor` row —
+`next_hour`, the oldest hour not yet sent, plus `attempts` and `last_error`. Its structured logs
+name the service and the metrics environment:
+
+| Log `event` | Meaning |
+| --- | --- |
+| `posthog.passkey.hour_blocked` | PostHog did not acknowledge that hour. It is retried every run and every later hour waits behind it; `hours_waiting` counts them. Alert on repeated attempts. |
+| `posthog.passkey.rows_behind` | Rows arrived in an hour already sent. They are never sent; Postgres keeps them. |
+| `posthog.passkey.hour_truncated` | The hour held more rows than the job ships (200,000). The rest stay in Postgres only. |
+| `posthog.passkey.cursor_stale` | Another writer moved the cursor mid-run; the run stops and the next one resumes. |
+
+Postgres holds every row either way, so a block is recoverable: fix the cause (usually the capture
+key or a quota) and the next run drains the backlog. To step over an hour that can never be
+accepted, move the cursor past it by hand — its rows are then never sent:
+
+```sql
+UPDATE posthog_passkey_cursor
+SET next_hour = timestamptz '2026-09-16T10:00:00Z' + interval '1 hour',
+    attempts = 0, last_error = 'skipped by operator';
+```
+
 ### Cross-cutting (pinned to every dashboard)
 
 | Panel                     | Insight                                                                                                                                                                                                                                     | Events                         |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| Proving health            | Funnel-adjacent trends: `proving_cancelled`, `proving_abandoned`, `retry_clicked` by `flow` and by `stage` — use `stage` for the coarse flow phase, which can include signing; success baseline from `tx_timing` (`status`) | proving outcomes + `tx_timing` |
+| Proving health            | Funnel-adjacent trends: `proving_cancelled`, `proving_abandoned`, `proving_leave_prompted`, `retry_clicked` by `flow` and by `stage` — use `stage` for the coarse flow phase, which can include signing; success baseline from `tx_timing` (`status`) | proving outcomes + `tx_timing` |
 | Tx phase durations        | Trends, percentiles of `sync_ms` / `simulation_ms` / `enclave_ms` / `user_witgen_ms` / `kernel_witgen_ms` / `proving_ms` by `flow`                                                                                                          | `tx_timing`                    |
 | Error rate by FailureCode | Trends, breakdown by `code`                                                                                                                                                                                                                 | `action_failed`                |
 | Screening blocks          | Trends by `flow`                                                                                                                                                                                                                            | `screening_blocked`            |
@@ -160,7 +306,7 @@ streams out of the denominator.
 | Error/empty-state impressions                        | **Not instrumented** — error _rates_ come from `action_failed` by FailureCode; state-impression counting would need new events (open in ULT-719)                     |
 | Device / breakpoint split                            | Viewport split                                                                                                                                                       |
 
-Proving outcomes cover an attempt while its initiating screen owns it. `proving_cancelled` records an accepted user cancellation or an in-app exit before handoff or completion; `proving_abandoned` records page teardown during that interval. Normal handoffs to background proving and successful or failed completion emit neither. These events do not confirm that a proof or on-chain transaction was cancelled. The `proving` stage also covers signing in sponsored flows, so it is not a precise proof-execution boundary. Dismissing the passkey prompt is currently reported as a failure, not `proving_cancelled`, so these rates do not include every user abort. Builds before ULT-857 can count normal handoffs as cancellations; use the Postgres `app_version` column to separate those builds when comparing rates. Deployed builds use commit-SHA versions, which the PostHog export allowlist currently drops; that build comparison is not available in PostHog.
+Proving outcomes cover an attempt while its initiating screen owns it. `proving_cancelled` records an accepted user cancellation or an in-app exit before handoff or completion; `proving_abandoned` records page teardown during that interval. Normal handoffs to background proving and successful or failed completion emit neither. `proving_leave_prompted` fires when the browser's leave prompt is raised over a running proof, before or after handoff; it carries `flow` only. These events do not confirm that a proof or on-chain transaction was cancelled. The `proving` stage also covers signing in sponsored flows, so it is not a precise proof-execution boundary. Dismissing the passkey prompt is currently reported as a failure, not `proving_cancelled`, so these rates do not include every user abort. Builds before ULT-857 can count normal handoffs as cancellations; use the Postgres `app_version` column to separate those builds when comparing rates. Deployed builds use commit-SHA versions, which the PostHog export allowlist currently drops; that build comparison is not available in PostHog.
 
 ## Postgres k=5 views (precision path)
 
@@ -212,13 +358,19 @@ Postgres stores the original report. `error_reported` is a separate, server-gene
 | `context`, `title` | Exact entries from the wallet and campaign callers in the reviewed lists in `errorReportExport.ts`, including the four `campaign:*` contexts and their fixed titles. Unknown contexts become `unknown`, and unknown titles become `Reported error`. |
 | `message`, `error_category` | Fixed descriptions for recognized timeout, network, balance, cancellation, storage, or proving failures. Unrecognized text is omitted and categorized as `unknown`. |
 | `error_type`, `diagnostic_detail` | Recognized JavaScript error types and up to ten stack locations with bounded line/column numbers. Reviewed source filenames are retained; other JavaScript filenames, including minified bundles, become `JavaScript`. Other content is omitted, including URLs, function names, arbitrary filenames, JSON, and nested messages. |
-| `export_version`, `diagnostic_policy` | `1` and `allowlist-v1`. The sanitized event is frozen before the first network attempt. |
+| `device_class` | `phone` or `laptop`, from the report's `env`. Only in version 2. |
+| `os` | `ios`, `macos`, `android`, `windows`, `linux`, `chromeos`, or `unknown`, from the report's `env`. Only in version 2. |
+| `browser` | `safari`, `chrome`, `edge`, `firefox`, `samsung`, `brave`, or `unknown`, from the report's `env`, as the client detected it. Only in version 2. |
+| `provider` | The passkey provider of the credential the latest passkey request targeted, from the report's `env`: one of the `passkey_ceremony` provider values, including `not_reported`, `other`, and `unknown`. Only in version 2. |
+| `export_version`, `diagnostic_policy` | `export_version` is `2` when the stored `env` is valid, otherwise `1`; `diagnostic_policy` is `allowlist-v1`. The sanitized event is frozen before the first network attempt, so a report frozen as version 1 stays version 1. |
 
-Free-text masking cannot reliably remove names, tags, addresses, tokens, or other user content, so no arbitrary message, title, or diagnostic string passes through. Unsupported diagnostics stay in Postgres, with an explicit omission notice in the exported detail. Stacks without an error-type header (including Firefox/Safari formats) retain their first frame but use `Unknown` for `error_type`. Extending the supported diagnostic format requires updating the export policy and its tests. Raw `session_id`, user agent, IP, and client-supplied metadata keys are excluded. `$process_person_profile` and `$process_person_profiles` are false; `$geoip_disable` is true. Native PostHog Error Tracking, automatic exception capture, and resolution workflows are outside this version.
+Free-text masking cannot reliably remove names, tags, addresses, tokens, or other user content, so no arbitrary message, title, or diagnostic string passes through. Unsupported diagnostics stay in Postgres, with an explicit omission notice in the exported detail. Stacks without an error-type header (including Firefox/Safari formats) retain their first frame but use `Unknown` for `error_type`. Extending the supported diagnostic format requires updating the export policy and its tests. Raw `session_id`, user agent, IP, and client-supplied metadata keys are excluded. The OS and browser major versions in `env` stay in Postgres. An `env` with a missing or extra key, or a value outside the lists above, is stored as null; the report is still accepted and exports as version 1. `$process_person_profile` and `$process_person_profiles` are false; `$geoip_disable` is true. Native PostHog Error Tracking, automatic exception capture, and resolution workflows are outside this version.
 
 ### Deployment, freshness, and recovery
 
 Apply migration `008_error_report_delivery.sql` before deploying the API. It adds delivery state to the report row, so a successful report INSERT also durably schedules its export. Migration replay preserves UUIDs and delivery state. The migration leaves existing rows' environments unset. During a rolling deployment, reports accepted by an older API instance also remain unclassified until the legacy backfill procedure is applied.
+
+Apply migration `009_error_report_env.sql` before deploying the API. It adds the nullable `env` column the report INSERT writes; without it every report INSERT fails. Existing rows keep a null `env` and their frozen payloads.
 
 The selected environment's existing PostHog capture key enables the worker; no extra service or queue is needed. The worker starts with the API, checks every five seconds, claims up to 50 reports per pass with live reports ahead of historical rows, and uses 60-second leases to recover from process death. Live and historical reports use separate requests and independent acknowledgements. Each request has a ten-second timeout. Retries back off from five seconds to five minutes, without dropping retained reports. The normal target is visibility within two minutes of submission, after refreshing the dashboard, when PostHog is healthy and there is no backlog. A large backlog, retries, or PostHog processing/cache delays can exceed this target; measure it in the deployed smoke check.
 

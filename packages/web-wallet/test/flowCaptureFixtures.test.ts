@@ -46,6 +46,13 @@ describe("capture service boundary contracts", () => {
       setItem: (key: string, value: string) => { session.set(key, value) },
       removeItem: (key: string) => { session.delete(key) },
     })
+    // The faked flows run inside real operations, whose store persists here.
+    const local = new Map<string, string>()
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => local.get(key) ?? null,
+      setItem: (key: string, value: string) => { local.set(key, value) },
+      removeItem: (key: string) => { local.delete(key) },
+    })
     state("success")
     events.length = 0
     const values = new Map<string, string>([["obsidion_transactions", "[]"]])

@@ -33,7 +33,6 @@ import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { deployL1Contract } from "@aztec/ethereum/deploy-l1-contract"
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import { EthAddress } from "@aztec/foundation/eth-address"
-import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import {
   SponsoredFPCContract,
   SponsoredFPCContractArtifact,
@@ -149,19 +148,6 @@ const registrationAmounts = (): SandboxRegistrationAmounts => ({
   sweepFee: registrationEarnedFee(),
   earnedAsk: registrationEarnedAsk(),
 })
-
-/** Direct then email — the order `paylinkClassIds` and ACCOUNT_GOLDEN_TICKET_CLASS_IDS share. */
-async function sandboxPaylinkClassIds(): Promise<[string, string]> {
-  const [direct, email] = await Promise.all([
-    getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkDirect),
-    getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkEmail),
-  ])
-  const [directClass, emailClass] = await Promise.all([
-    getContractClassFromArtifact(direct),
-    getContractClassFromArtifact(email),
-  ])
-  return [directClass.id.toString(), emailClass.id.toString()]
-}
 
 const DEFAULT_RESOLVER_L2_ACCOUNT_SECRET =
   "0x1111111111111111111111111111111111111111111111111111111111111111"
@@ -1268,17 +1254,10 @@ is already set, it skips deployment and only writes config from those supplied a
           // quote the same min/fee the controller was deployed with, and the earned schedule at
           // the sweep fee the RegistrationSIPA was deployed with.
           registrationTerms: outputs.registrationController ? registrationAmounts() : undefined,
-          goldenTicket: outputs.l2Token
-            ? {
-                threshold: env(
-                  "OXIDE_SANDBOX_GOLDEN_TICKET_THRESHOLD",
-                  SANDBOX_GOLDEN_TICKET_THRESHOLD,
-                ),
-                token: outputs.l2Token,
-                classIds: (await sandboxPaylinkClassIds()).join(","),
-                nodeUrl: aztecNodeUrl,
-              }
-            : undefined,
+          goldenTicketThreshold: env(
+            "OXIDE_SANDBOX_GOLDEN_TICKET_THRESHOLD",
+            SANDBOX_GOLDEN_TICKET_THRESHOLD,
+          ),
         }),
       ),
     )

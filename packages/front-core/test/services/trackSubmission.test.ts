@@ -93,3 +93,33 @@ it("stops listening after stop", async () => {
   expect(onSubmitted).not.toHaveBeenCalled()
   expect(submission.txHash).toBeUndefined()
 })
+
+// `tx-hash-saved` is what tells a UI a reload is safe, so it fires only once the write has landed.
+it.each([
+  ["a save that lands", async () => {}, [{ operationId: "op", txHash: hash }]],
+  ["a save that fails", async () => Promise.reject(new Error("disk full")), []],
+])("announces the hash as saved only after %s", async (_label, save, expected) => {
+  const saved = vi.fn()
+  provingProgress.on("tx-hash-saved", saved)
+  const submission = trackSubmission("op", save)
+  try {
+    provingProgress.emitStageStart(ProvingStage.Mining, "op", hash)
+    await submission.stop()
+    expect(saved.mock.calls.map(([event]) => event)).toEqual(expected)
+  } finally {
+    provingProgress.off("tx-hash-saved", saved)
+  }
+})
+
+it("announces nothing when the caller saves no hash", async () => {
+  const saved = vi.fn()
+  provingProgress.on("tx-hash-saved", saved)
+  const submission = trackSubmission("op")
+  try {
+    provingProgress.emitStageStart(ProvingStage.Mining, "op", hash)
+    await submission.stop()
+    expect(saved).not.toHaveBeenCalled()
+  } finally {
+    provingProgress.off("tx-hash-saved", saved)
+  }
+})

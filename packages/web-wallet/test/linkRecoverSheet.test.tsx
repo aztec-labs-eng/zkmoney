@@ -7,6 +7,7 @@ import React, { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
 import { PAYLINK_ALREADY_SPENT_MESSAGE } from "@obsidion/front-core"
+import { asOperation, endSigningAndHandOff } from "./support/handOff"
 
 const h = vi.hoisted(() => ({
   recoverSponsoredLink: vi.fn(),
@@ -16,7 +17,7 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
-  recoverSponsoredLink: h.recoverSponsoredLink,
+  recoverSponsoredLink: (...args: unknown[]) => asOperation(h.recoverSponsoredLink, "paylink-reclaim")(...args),
 }))
 vi.mock("../src/errors/errorModal", () => ({
   showErrorModal: h.showErrorModal,
@@ -31,7 +32,6 @@ vi.mock("@obsidion/web-ds", () => ({
       <span>{value}</span>
     </div>
   ),
-  DoubleCheckIcon: () => null,
   PrimaryGradientButton: ({
     title,
     isDisabled,
@@ -47,6 +47,7 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
   Spinner: () => null,
   TopNavIconButton: () => null,
+  Icon: () => null,
 }))
 
 const { LinkRecoverModal } = await import("../src/features/paylink/LinkRecoverModal")
@@ -66,6 +67,7 @@ describe("LinkRecoverModal", () => {
   const button = (title: string) =>
     Array.from(container.querySelectorAll("button")).find((b) => b.textContent === title)
 
+  const onClose = vi.fn()
   const render = (action: "reclaim" | "cancel", deps: unknown = DEPS) =>
     // `deps` is passed through as-is; pass null (not undefined) for the still-loading case, or the
     // default parameter takes over.
@@ -78,7 +80,7 @@ describe("LinkRecoverModal", () => {
           amount="30 DAI"
           createdMs={CREATED_MS}
           untilClaimableSec={Math.floor(CREATED_MS / 1000) + 86_400}
-          onClose={vi.fn()}
+          onClose={onClose}
         />,
       )
     })
@@ -113,18 +115,40 @@ describe("LinkRecoverModal", () => {
     expect(button("Cancel link")).toBeTruthy()
   })
 
-  it("runs the refund leg for a reclaim and reports the funds are back", async () => {
+  it("runs the refund leg for a reclaim and closes once it lands", async () => {
     await render("reclaim")
     await act(async () => button("Reclaim funds")!.click())
     expect(h.recoverSponsoredLink).toHaveBeenCalledOnce()
-    expect(container.textContent).toContain("30 DAI is back in your balance.")
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it("hands the recovery to the bell at the passkey", async () => {
+    let settle!: (hash: string) => void
+    h.recoverSponsoredLink.mockImplementation(() => new Promise((resolve) => (settle = resolve)))
+    await act(async () => {
+      root.render(
+        <LinkRecoverModal
+          action="reclaim"
+          deps={DEPS}
+          fragment="frag"
+          amount="30 DAI"
+          createdMs={CREATED_MS}
+          onClose={onClose}
+        />,
+      )
+    })
+    await act(async () => button("Reclaim funds")!.click())
+    await endSigningAndHandOff()
+    expect(onClose).toHaveBeenCalledOnce()
+
+    await act(async () => settle("0xrefund"))
   })
 
   it("runs the cancel leg for a cancel", async () => {
     await render("cancel")
     await act(async () => button("Cancel link")!.click())
     expect(h.recoverSponsoredLink).toHaveBeenCalledOnce()
-    expect(container.textContent).toContain("30 DAI is back in your balance.")
+    expect(onClose).toHaveBeenCalledOnce()
   })
 
   it("maps a lost race to the shared already-spent copy, not a stack", async () => {

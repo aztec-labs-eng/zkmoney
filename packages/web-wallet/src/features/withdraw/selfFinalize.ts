@@ -151,7 +151,7 @@ function finalizationFailureMessage(err: unknown): string {
     case "already-finalized":
       return ALREADY_RELEASED
     case "not-yet-finalizable":
-      return "This withdrawal can be finalized once it has been proven. Try again in a little while."
+      return "This withdrawal can't be finalized yet. Try again in a little while."
     case "enclave-unavailable":
       return "The signing service is unreachable. Try again in a little while."
   }

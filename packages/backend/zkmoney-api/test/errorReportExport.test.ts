@@ -138,6 +138,67 @@ describe("error report export", () => {
   )
 })
 
+describe("error report env export", () => {
+  const V1_KEYS = [
+    "report_id",
+    "reported_at",
+    "metrics_environment",
+    "export_version",
+    "platform",
+    "app_version",
+    "context",
+    "title",
+    "message",
+    "error_category",
+    "error_type",
+    "diagnostic_detail",
+    "diagnostic_policy",
+    "$process_person_profile",
+    "$process_person_profiles",
+    "$geoip_disable",
+  ]
+  const env = {
+    device_class: "phone",
+    os: "ios",
+    os_major: 18,
+    browser: "safari",
+    browser_major: 26,
+    provider: "icloud_keychain",
+  }
+
+  it("exports the device families under version 2 and never the majors", () => {
+    const { device_class, os, browser, provider, ...rest } = exportErrorReport({
+      ...report,
+      env,
+    }).properties
+    expect({ device_class, os, browser, provider }).toEqual({
+      device_class: "phone",
+      os: "ios",
+      browser: "safari",
+      provider: "icloud_keychain",
+    })
+    expect(rest).toEqual({ ...exportErrorReport(report).properties, export_version: 2 })
+  })
+
+  it("exports today's version 1 shape without an env", () => {
+    const event = exportErrorReport(report)
+    expect(Object.keys(event.properties).sort()).toEqual([...V1_KEYS].sort())
+    expect(event.properties.export_version).toBe(1)
+    expect(exportErrorReport({ ...report, env: null })).toEqual(event)
+  })
+
+  it.each([
+    ["an unlisted provider", { ...env, provider: "lastpass" }],
+    ["a negative major", { ...env, os_major: -1 }],
+    ["a fractional major", { ...env, os_major: 15.5 }],
+    ["an extra key", { ...env, user_agent: "Mozilla/5.0" }],
+    ["a missing family", { device_class: "phone", os: "ios", browser: "safari" }],
+    ["a non-object", "phone"],
+  ])("exports the version 1 shape for an env with %s", (_case, invalid) => {
+    expect(exportErrorReport({ ...report, env: invalid })).toEqual(exportErrorReport(report))
+  })
+})
+
 it("retains minified build locations without exporting bundle names or URLs", () => {
   const event = exportErrorReport({
     ...report,

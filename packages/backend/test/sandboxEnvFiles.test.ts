@@ -105,19 +105,20 @@ describe("accountServiceSandboxEnv", () => {
     expect(accountServiceSandboxEnv(values)).not.toHaveProperty("ACCOUNT_GOLDEN_TICKET_FEE")
   })
 
-  it("writes the golden ticket quartet when given", () => {
+  it("writes only the ticket threshold, leaving the token, node and class ids to the profile", () => {
+    expect(accountServiceSandboxEnv(values)).not.toHaveProperty("ACCOUNT_GOLDEN_TICKET_THRESHOLD")
+
     const env = accountServiceSandboxEnv({
       ...values,
-      goldenTicket: {
-        threshold: SANDBOX_GOLDEN_TICKET_THRESHOLD,
-        token: `0x${"ab".repeat(32)}`,
-        classIds: `0x${"11".repeat(32)},0x${"22".repeat(32)}`,
-        nodeUrl: "http://localhost:8080",
-      },
+      goldenTicketThreshold: SANDBOX_GOLDEN_TICKET_THRESHOLD,
     })
     expect(env.ACCOUNT_GOLDEN_TICKET_THRESHOLD).toBe(SANDBOX_GOLDEN_TICKET_THRESHOLD)
-    expect(env.ACCOUNT_GOLDEN_TICKET_TOKEN).toBe(`0x${"ab".repeat(32)}`)
-    expect(env.ACCOUNT_GOLDEN_TICKET_CLASS_IDS).toBe(`0x${"11".repeat(32)},0x${"22".repeat(32)}`)
-    expect(env.ACCOUNT_AZTEC_NODE_URL).toBe("http://localhost:8080")
+    for (const retired of [
+      "ACCOUNT_GOLDEN_TICKET_TOKEN",
+      "ACCOUNT_AZTEC_NODE_URL",
+      "ACCOUNT_GOLDEN_TICKET_CLASS_IDS",
+    ]) {
+      expect(env).not.toHaveProperty(retired)
+    }
   })
 })

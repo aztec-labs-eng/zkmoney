@@ -34,6 +34,7 @@ import {
   type Transaction,
   type WithdrawalRecord,
   useSyncCatchingUp,
+  WITHDRAWAL_PHASE_COPY,
 } from "@obsidion/front-core"
 import { declineRequestById, remindRequestById } from "../../features/contacts/requestActions"
 import { RequestDetailModal } from "../../features/contacts/RequestDetailModal"
@@ -65,6 +66,7 @@ import { SwapExitModal } from "../../features/withdraw/SwapExitModal"
 import { swapExitReasonFor, type SwapExitReason } from "../../features/withdraw/swapRecovery"
 import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal"
 import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
+import { migrationAmounts } from "../../features/migration/migrationFee"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { rowTimestamp, shortAddr, usdFigure } from "../format"
 import { writeClipboard } from "../hooks"
@@ -85,18 +87,10 @@ import { DepositDetailModal } from "./DepositDetailModal"
 import { TxDetailModal } from "./TxDetailModal"
 import { WithdrawalDetailModal, withdrawalHeroAmount } from "./WithdrawalDetailModal"
 
-/** Feed-row wording per phase; a `done` withdrawal carries no status at all. */
-export const WITHDRAWAL_PHASE_LABEL: Record<WithdrawalRecord["phase"], StatusLabel | undefined> = {
-  submitting: "Pending",
-  l2_mined: "Mined",
-  awaiting_proven: "Proving",
-  finalizing_l1: "Finalizing",
-  swapping: "Swapping",
-  recoverable: "Needs recovery",
-  recovered: "Recovered",
-  done: undefined,
-  failed: "Failed",
-}
+/** Feed-row wording per phase, from the shared copy table; a `done` withdrawal carries no status. */
+export const WITHDRAWAL_PHASE_LABEL = Object.fromEntries(
+  Object.entries(WITHDRAWAL_PHASE_COPY).map(([phase, copy]) => [phase, copy.pill]),
+) as Record<WithdrawalRecord["phase"], StatusLabel | undefined>
 
 /** One feed instance per page load, unioning SIPA deposits + withdrawals. */
 function getActivityFeed(): ActivityFeed {
@@ -176,22 +170,31 @@ function WithdrawalRow({
   const checkAgain = delayed && record.l2TxHash ? () => onCheckAgain(record.l2TxHash!) : undefined
   // A burn to this wallet's registration SIPA paid for its tag, not a withdrawal to a stranger.
   const registrationTag = registrationTagForSipa(record.recipient)
+  const migration = record.intent === "migration"
   return (
     <ActivityListRow
       counterparty={
-        registrationTag
+        migration
+          ? "Migration"
+          : registrationTag
           ? `@${registrationTag}`
           : record.recipientAlias ?? shortAddr(record.recipient)
       }
       counterpartyBadge={
-        registrationTag
+        migration
+          ? record.phase === "done"
+            ? "Left old network"
+            : "Leaving old network"
+          : registrationTag
           ? "Registration"
           : record.source === "paylink"
           ? "Paylink → Ethereum"
           : "Withdrawal"
       }
       timestamp={delayed ? STUCK_SUBLINE : rowTimestamp(record.endTime ?? record.startTime)}
-      amount={`-${record.amount} ${record.tokenSymbol}`}
+      amount={
+        migration ? `-${usdFigure(record.amount)}` : `-${record.amount} ${record.tokenSymbol}`
+      }
       statusLabel={WITHDRAWAL_PHASE_LABEL[record.phase]}
       avatarIcon="wallet"
       onClick={onOpen}
@@ -217,9 +220,18 @@ function WithdrawalRow({
 
 function DepositRow({
   row,
+  arriving,
+  time,
   onOpen,
   onExit,
 }: {
+  /**
+   * A migration's arrival before its funds land. `net` is what the exit brings, display units;
+   * unset while a fee is unknown, so the row shows no figure rather than a wrong one.
+   */
+  arriving?: { net?: string }
+  /** When the row is dated; the record's own time where unset. */
+  time?: number
   /** The deposit projected onto its intent: a plain DepositIntent, or a RegistrationIntent that
    *  keeps the `@name` identity. */
   row: SipaDepositIntentRow
@@ -229,13 +241,28 @@ function DepositRow({
   const { record } = row
   const offer = depositExitOffer(record)
   const registration = row.intent === "registration" ? row : undefined
+  const migration = row.intent === "migration"
   return (
     <ActivityListRow
-      counterparty={registration ? `@${registration.name}` : "Deposit"}
-      counterpartyBadge={registration ? "Registration" : undefined}
-      timestamp={offer?.waiting ? STUCK_SUBLINE : rowTimestamp(record.startTime)}
-      amount={depositRowAmount(record, !!offer)}
-      statusLabel={depositRowStatusLabel(record)}
+      counterparty={registration ? `@${registration.name}` : migration ? "Migration" : "Deposit"}
+      counterpartyBadge={
+        registration
+          ? "Registration"
+          : migration
+          ? isSettledSipaPhase(record.phase)
+            ? "Arrived"
+            : "Arriving on new network"
+          : undefined
+      }
+      timestamp={offer?.waiting ? STUCK_SUBLINE : rowTimestamp(time ?? record.startTime)}
+      amount={
+        arriving
+          ? arriving.net
+            ? `+${usdFigure(arriving.net)}`
+            : ""
+          : depositRowAmount(record, !!offer)
+      }
+      statusLabel={arriving ? "Pending" : depositRowStatusLabel(record)}
       avatarIcon="arrow-down-circle"
       onClick={onOpen}
       ariaLabel="Open deposit details"
@@ -417,7 +444,7 @@ export function useActivityEntries(): ActivityEntriesState {
   const navigate = useNavigate()
   const directory = useContactsDirectory()
   const { tokenService } = useAssetContext()
-  const { checkAgain, hydrated: withdrawalsHydrated } = useWithdrawals()
+  const { records: withdrawalRecords, checkAgain, hydrated: withdrawalsHydrated } = useWithdrawals()
   const paylinkDeps = usePaylinkDeps()
   const feed = useMemo(getActivityFeed, [])
   const registrationDeposit = useRegistrationDepositEntry()
@@ -643,6 +670,13 @@ export function useActivityEntries(): ActivityEntriesState {
 
   // Request-link SIPAs render as the request row, not a generic deposit.
   const linkedSipas = requestLinkedSipaAddresses(requests)
+  // A migration's arrival address, keyed to the burn that funds it: one whose burn failed never
+  // receives anything.
+  const migrationBurns = new Map(
+    withdrawalRecords
+      .filter((r) => r.intent === "migration")
+      .map((r) => [r.recipient.toLowerCase(), r] as const),
+  )
 
   const depositDetail =
     items.find(
@@ -787,16 +821,24 @@ export function useActivityEntries(): ActivityEntriesState {
         ]
       }
       if (item.kind === "bridge.sipaDeposit") {
+        const burn = migrationBurns.get(item.record.sipaAddress.toLowerCase())
+        // A migration's arrival shows from the burn on, funded or not; unfunded behind a failed
+        // burn, it never receives anything.
         if (
-          isUnfundedSipaDeposit(item.record) ||
+          ((!burn || burn.phase === "failed") && isUnfundedSipaDeposit(item.record)) ||
           linkedSipas.has(item.record.sipaAddress.toLowerCase())
         ) {
           return []
         }
+        const pending = !!burn && isUnfundedSipaDeposit(item.record)
+        // A migration's arrival sits directly above its exit, pending or funded.
+        const ts = burn
+          ? Math.max(pending ? 0 : bridgeItemTime(item), (burn.endTime ?? burn.startTime) + 1)
+          : bridgeItemTime(item)
         return [
           {
             id: item.record.sipaAddress,
-            ts: bridgeItemTime(item),
+            ts,
             direction: "in",
             pending: !isSettledSipaPhase(item.record.phase),
             node: (
@@ -805,7 +847,10 @@ export function useActivityEntries(): ActivityEntriesState {
                 row={sipaDepositIntentRow(
                   item.record,
                   registrationTagForSipa(item.record.sipaAddress),
+                  !!burn,
                 )}
+                arriving={pending ? { net: migrationAmounts(burn)?.netDisplay } : undefined}
+                time={burn ? ts : undefined}
                 onOpen={() => {
                   setNotice(undefined)
                   setDepositDetailId(item.record.sipaAddress)

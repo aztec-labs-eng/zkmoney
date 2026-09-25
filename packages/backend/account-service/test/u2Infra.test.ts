@@ -53,6 +53,8 @@ function profileFixture(overrides: Partial<ProfileSuppliedConfig> = {}): Profile
     chainId: 31337n,
     l1RpcUrl: "http://127.0.0.1:8545",
     registry: REGISTRY as ProfileSuppliedConfig["registry"],
+    l2Token: `0x${"ab".repeat(32)}`,
+    nodeUrl: "http://127.0.0.1:8080",
     ...overrides,
   }
 }

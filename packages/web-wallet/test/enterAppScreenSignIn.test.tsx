@@ -965,7 +965,7 @@ describe("the pinned sign-in", () => {
     await click("sign-in-login")
     expect(refused()?.dataset.reason).toBe("PasskeyNotOnDeviceError")
     expect(container.textContent).toContain("asked for @alice's passkey")
-    expect(container.textContent).toContain("Safari on this phone")
+    expect(container.textContent).toContain("open zk.money in your phone's default browser")
     // The card's whole text, causes included, points at what the card offers: Back, then the screen.
     expect(container.textContent).not.toMatch(/in the prompt/i)
     expect(container.textContent).toContain("Wait, then go back and try again")

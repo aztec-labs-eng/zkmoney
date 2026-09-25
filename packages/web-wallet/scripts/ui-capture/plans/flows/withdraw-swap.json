@@ -80,8 +80,8 @@
     },
     {
       "action": "screenshot",
-      "file": "notifications-pending.png",
-      "state": "notifications pending"
+      "file": "handed-off.png",
+      "state": "Handed off to the bell after simulated signing"
     },
     {
       "action": "wait",

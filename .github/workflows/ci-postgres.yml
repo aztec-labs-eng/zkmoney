@@ -117,5 +117,8 @@ jobs:
           key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
           restore-keys: pnpm-store-
       - run: pnpm install --frozen-lockfile
+      # The wallet's passkey code imports the built leaf, so the report path needs it on disk.
+      - name: Build the passkey leaf
+        run: pnpm build:passkey-web
       - name: Run Report-button integration tests
         run: pnpm --filter @obsidion/web-wallet test:reports

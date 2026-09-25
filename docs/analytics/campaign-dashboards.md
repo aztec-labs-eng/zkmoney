@@ -42,6 +42,7 @@ says otherwise.
 | Name-check verdicts      | Trends, breakdown `status` — how often the first pick is already taken/blocked                                                                                    | `campaign_name_checked`                                                                              |
 | Free-window share        | Trends, breakdown `fee_waived` — reserved under the waiver vs paying                                                                                              | `campaign_reserved`                                                                                  |
 | Queue → granted → launch | Funnel — the post-reserve wait resolving into a wallet entry; join with the wallet's `onboarding_started (entry=campaign)` panel (ULT-777) for the cross-app read | `campaign_queue_viewed` → `campaign_granted_seen` → `campaign_launch_app_clicked`                    |
+| Earned entries seen      | Trends over both — how often a visit reaches the past-user verified screen or the three-friends Tag Claimed screen; each fires once per page load                 | `campaign_verified_seen`, `campaign_tag_claimed_seen`                                                |
 
 ### 7. Campaign — queue mechanics (forwarded facts)
 
@@ -58,6 +59,12 @@ says otherwise.
 | Push funnel                | HogQL — `campaign_push_clicked / campaign_push_delivered` per broadcast day (CTR); delivered counts are self-reported by service workers, so a missing delivery means unknown, not failed                                               | `campaign_push_delivered`, `campaign_push_clicked`                            |
 | Reserve → granted → launch | Funnel over day-level counts — `campaign_reserved` (ping) → `campaign_access_granted` (fact) → `campaign_launch_app_clicked` (ping); counts joined by date, not by person (no shared id exists, on purpose)                             | `campaign_reserved`, `campaign_access_granted`, `campaign_launch_app_clicked` |
 
+### Passkey results
+
+The campaign's passkey step (creation, including the laptop phone-reach check) sends one `passkey_ceremony` ping per attempt. Signing in no longer runs a ceremony here — it sends the person to the wallet, where the account lives — so campaign rows are creations. Its panels share the **Passkeys** dashboard with the wallet's passkey events; panels, rate definitions and caveats are in [dashboards.md §7](./dashboards.md#7-passkeys), and the campaign-only panels filter `platform = campaign-web`.
+
+The wallet reports its own signups on the same footing, under `platform = web-signup`: no identifier, no consent asked, the same hourly batches. Nothing about the campaign's own collection changes.
+
 ## Data-quality caveats (write these into panel descriptions)
 
 - **Share-on-X is client-asserted.** `campaign_reward_awarded · type=share-tag-on-x` and the
@@ -72,6 +79,18 @@ says otherwise.
   belong in campaign Postgres (below).
 - **Day truncation.** Fact timestamps are truncated to the day; intra-day ordering questions are
   Postgres questions.
+- **Passkey pings count attempts, not people.** `passkey_ceremony` pings carry no identifier, and
+  the API stores them at hour precision with no id of any kind; the distinct id `anonymous` is
+  attached when they are sent. A visitor who retries counts once per attempt. Shuffling and the
+  shared hour stamp keep one visitor's pings from being ordered against another's, but `attempt`
+  (1 / 2 / 3+) orders the tries inside one visit, so in a sparse hour two pings from the same visit
+  can be told apart.
+- **Passkey pings arrive in hourly batches.** Each closed UTC hour reaches PostHog whole and
+  shuffled, every ping at that hour, up to about 80 minutes after it was sent when nothing is
+  waiting — a run sends at most 24 hours, so a backlog drains over several runs. Campaign passkey
+  panels never include the current hour, and a resent ping keeps its event id. Wallet signup pings
+  ride the same batches; the wallet's consent-gated passkey events forward in real time. Details in
+  [dashboards.md §7](./dashboards.md#7-passkeys).
 
 ## Postgres precision queries (authoritative store)
 

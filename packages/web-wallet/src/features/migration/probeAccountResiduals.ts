@@ -117,6 +117,7 @@ export async function probeAccountResiduals(
           tuple,
           network: config.network,
           resolverFallbackTuple: current,
+          scanHead,
         })
         const events = await fetchSipaEvents(
           wallet,

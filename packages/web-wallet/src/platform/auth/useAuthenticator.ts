@@ -5,9 +5,14 @@ import {
   type UseAuthenticator,
 } from "@obsidion/front-core"
 import { Network } from "@obsidion/core/constants"
-import { CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID } from "@obsidion/passkey-web"
+import {
+  BrowserPasskeyCeremony,
+  CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID,
+  DEFAULT_CEREMONY_TIMING,
+} from "@obsidion/passkey-web"
 import { AUTH_TYPE } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
+import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { webStorage } from "../storage/WebStorageAdapter"
 import { WebAlphaAuthService, type StoredAccountSnapshot } from "./WebAlphaAuthService"
 
@@ -32,6 +37,9 @@ export function getAuthService(): WebAlphaAuthService {
       storage: webStorage,
       rpId: config.rpId,
       rpName: config.rpName,
+      ceremony: passkeyTelemetry.wrap(
+        new BrowserPasskeyCeremony(DEFAULT_CEREMONY_TIMING, passkeyTelemetry.requestHook),
+      ),
       laptopHints: virtualAuthenticators ? null : undefined,
       extraProviders: virtualAuthenticators ? [CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID] : undefined,
     })

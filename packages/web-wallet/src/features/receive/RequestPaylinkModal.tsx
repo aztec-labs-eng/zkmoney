@@ -27,6 +27,8 @@ import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useTagPresentationPending } from "../onboarding/webRegistration"
 import { createAndStoreRequestLink } from "../requests/requestLinkCreation"
 import { parseRequestAmount } from "./receiveView"
+import { runUserFlow, useUserFlowActive } from "../provingGate"
+import { runOperation } from "../operations/operations"
 
 const MS_PER_DAY = 86_400_000
 
@@ -61,6 +63,7 @@ export function RequestPaylinkModal({
   const [amount, setAmount] = useState("")
   const [note, setNote] = useState("")
   const [busy, setBusy] = useState(false)
+  const otherFlow = useUserFlowActive() && !busy
   const [stage, setStage] = useState<DepositStage>()
   const [error, setError] = useState<string>()
 
@@ -83,19 +86,31 @@ export function RequestPaylinkModal({
       : null
 
   const create = async () => {
-    if (!deps || parsedAmount === null || busy) return
+    if (!deps || parsedAmount === null || busy || otherFlow) return
     setBusy(true)
     setStage(undefined)
     setError(undefined)
     try {
       const token = await deps.tokenService.fetchTokenInformation()
-      const { address, published } = await getSipaDepositGateway().depositAddress(
-        deps.obsidionWallet,
-        deps.contractService,
-        deps.handle,
-        { fresh: true, onStage: setStage },
-      )
-      if (published) await published
+      // The gate covers the derive too, so a refill proof cannot start under it.
+      const { address } = await runUserFlow(async () => {
+        const next = await getSipaDepositGateway().depositAddress(
+          deps.obsidionWallet,
+          deps.contractService,
+          deps.handle,
+          { fresh: true, onStage: setStage },
+        )
+        // The link is written only once the address is live, so the broadcast's hash is not saved
+        // and the operation stays tab-bound until it lands.
+        const { publish } = next
+        if (publish) {
+          const operationId = `request-link_${crypto.randomUUID()}`
+          await runOperation({ operationId, flow: "request-link", summary: "Request link" }, () =>
+            publish({ operationId }),
+          )
+        }
+        return next
+      })
       const minted = await createAndStoreRequestLink(
         {
           requestId: Fr.random().toString(),
@@ -132,6 +147,8 @@ export function RequestPaylinkModal({
 
   const createTitle = claiming
     ? "Tag still registering…"
+    : otherFlow
+    ? "Another transaction in progress…"
     : busy
     ? STAGE_LABEL[stage ?? "resolving"] ?? "Creating paylink"
     : deps
@@ -193,7 +210,7 @@ export function RequestPaylinkModal({
             <PrimaryGradientButton
               title={createTitle}
               isLoading={busy}
-              isDisabled={!deps || busy}
+              isDisabled={!deps || busy || otherFlow}
               onClick={() => void create()}
             />
           </>

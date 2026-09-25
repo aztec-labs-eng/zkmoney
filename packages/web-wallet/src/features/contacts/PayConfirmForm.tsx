@@ -1,5 +1,6 @@
 import { ConfirmationSheetDetailRow, PrimaryGradientButton } from "@obsidion/web-ds"
 import { usd } from "../../ui/format"
+import { useBusyLabel } from "../operations/operations"
 
 export function PayConfirmForm({
   title,
@@ -21,6 +22,7 @@ export function PayConfirmForm({
   isSend: boolean
   onConfirm: () => void
 }) {
+  const busyLabel = useBusyLabel()
   return (
     <div className="ww-pay__form">
       <div className="ww-pay__summary">
@@ -32,11 +34,7 @@ export function PayConfirmForm({
       {overspent && <span className="ww-pay__error">Balance not enough</span>}
       <PrimaryGradientButton
         title={
-          busy
-            ? "Another transaction in progress…"
-            : ready
-              ? `Confirm & ${isSend ? "send" : "request"}`
-              : "Connecting…"
+          busy ? busyLabel : ready ? `Confirm & ${isSend ? "send" : "request"}` : "Connecting…"
         }
         isDisabled={!ready || overspent || busy}
         onClick={onConfirm}

@@ -5,6 +5,7 @@ import express from "express"
 
 import { createEventsRouter } from "../src/routes/events.js"
 import type { Pool } from "../src/db/pool.js"
+import { PosthogForwarder } from "../src/posthog/forwarder.js"
 
 // Route-level coverage without a live Postgres: a stub pool captures the INSERT.
 const query = vi.fn(async () => ({ rows: [] }))
@@ -456,6 +457,443 @@ describe("POST /events", () => {
     } finally {
       await new Promise<void>((resolve) => server2.close(() => resolve()))
     }
+  })
+
+  describe("passkey_ceremony", () => {
+    const sid = "3b9f2c1a-4d5e-4f60-8a7b-9c0d1e2f3a4b"
+    const sha = "0123456789abcdef0123456789abcdef01234567"
+    const credentialId = "q1r0Jv6bXk3nZ8yLw2tHcA9pE4sUoGfM7dViKjNlB5Q"
+    const aaguid = "fbfc3007-154e-4ecc-8c0b-6e020557d7bd"
+    // Postgres truncates this instant to its UTC hour; the pg suite covers the SQL itself.
+    const clock = "2026-09-16T10:42:17.123Z"
+    const fetchFn = vi.fn(async (_url: string, _init: RequestInit) => ({ ok: true, status: 200 }))
+    const forwarder = new PosthogForwarder(
+      {
+        environment: "staging",
+        apiKey: "phc_test",
+        host: "https://ph.invalid",
+        flushIntervalMs: 60_000,
+        maxBatch: 100,
+        maxQueue: 100,
+      },
+      fetchFn,
+    )
+    const capture = vi.spyOn(forwarder, "capture")
+    const passkeyApp = express()
+    passkeyApp.use(express.json())
+    passkeyApp.use(
+      "/events",
+      createEventsRouter(pool, forwarder, () => new Date(clock)),
+    )
+    let passkeyServer: Server
+    let passkeyUrl: string
+
+    beforeAll(async () => {
+      await new Promise<void>((resolve) => {
+        passkeyServer = passkeyApp.listen(0, () => resolve())
+      })
+      passkeyUrl = `http://127.0.0.1:${(passkeyServer.address() as AddressInfo).port}/events`
+    })
+    afterAll(() => new Promise<void>((resolve) => passkeyServer.close(() => resolve())))
+    beforeEach(async () => {
+      await forwarder.flush()
+      capture.mockClear()
+      fetchFn.mockClear()
+    })
+
+    const postPasskey = (body: Record<string, unknown>) =>
+      fetch(passkeyUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json", "user-agent": "Mozilla/5.0 (iPhone)" },
+        body: JSON.stringify({ event: "passkey_ceremony", ...body }),
+      })
+    const insertParams = () =>
+      query.mock.calls.map((call) => (call as unknown as [string, unknown[]])[1])
+    const sentBatch = async () => {
+      await forwarder.flush()
+      return fetchFn.mock.calls.flatMap(([, init]) => JSON.parse(init.body as string).batch)
+    }
+
+    it("stores a campaign result at one UTC hour, with no ids and no inline capture", async () => {
+      const props = {
+        ceremony: "create",
+        outcome: "refused",
+        reason: "provider_not_supported",
+        provider: "bitwarden",
+        credential_created: "yes",
+        backup_eligible: "yes",
+        route: "phone_qr",
+        prompts: "1",
+        attempt: "3+",
+        elapsed: "10_60s",
+        device_class: "laptop",
+        os: "macos",
+        os_major: 15,
+        browser: "chrome",
+        browser_major: 140,
+      }
+      const res = await postPasskey({ platform: "campaign-web", app_version: "1", props })
+      expect(res.status).toBe(204)
+      const [sql] = query.mock.calls[0] as unknown as [string]
+      expect(sql).toContain("created_at")
+      expect(sql).toContain(
+        "date_trunc('hour', COALESCE($7::timestamptz, now()) AT TIME ZONE 'UTC')",
+      )
+      const [params] = insertParams()
+      expect(params).toEqual([
+        "passkey_ceremony",
+        null,
+        "campaign-web",
+        "1",
+        null,
+        expect.any(String),
+        clock,
+      ])
+      expect(JSON.parse(params[5] as string)).toEqual(props)
+      expect(capture).not.toHaveBeenCalled()
+      expect(await sentBatch()).toEqual([])
+    })
+
+    it("stores a signup result at one UTC hour, keeping its build version and no ids", async () => {
+      const props = {
+        ceremony: "create",
+        outcome: "succeeded",
+        provider: "icloud_keychain",
+        credential_created: "yes",
+        backup_eligible: "yes",
+        route: "same_device",
+        prompts: "1",
+        attempt: "1",
+        elapsed: "1_10s",
+        device_class: "phone",
+        os: "ios",
+        os_major: 18,
+        browser: "safari",
+        browser_major: 26,
+        // The signup front sends a flow; the projection drops it, as it does for the campaign.
+        flow: "onboarding",
+      }
+      const res = await postPasskey({
+        platform: "web-signup",
+        app_version: sha,
+        session_id: sid,
+        props,
+      })
+      expect(res.status).toBe(204)
+      const [sql] = query.mock.calls[0] as unknown as [string]
+      expect(sql).toContain(
+        "date_trunc('hour', COALESCE($7::timestamptz, now()) AT TIME ZONE 'UTC')",
+      )
+      const [params] = insertParams()
+      expect(params).toEqual([
+        "passkey_ceremony",
+        null,
+        "web-signup",
+        sha,
+        null,
+        expect.any(String),
+        clock,
+      ])
+      const { flow, ...withoutFlow } = props
+      expect(JSON.parse(params[5] as string)).toEqual(withoutFlow)
+      expect(capture).not.toHaveBeenCalled()
+      expect(await sentBatch()).toEqual([])
+    })
+
+    it("keeps the wallet session id and the default time, and exports no commit SHA", async () => {
+      const props = {
+        ceremony: "approve_tx",
+        outcome: "succeeded",
+        provider: "unknown",
+        backup_eligible: "unknown",
+        route: "same_device",
+        prompts: "1",
+        attempt: "2",
+        elapsed: "under_1s",
+        device_class: "phone",
+        os: "android",
+        os_major: 16,
+        browser: "chrome",
+        browser_major: 139,
+        flow: "paylink-claim-l1",
+      }
+      const res = await postPasskey({
+        session_id: sid,
+        platform: "web",
+        app_version: sha,
+        props: { viewport: "sm", ...props },
+      })
+      expect(res.status).toBe(204)
+      const [sql] = query.mock.calls[0] as unknown as [string]
+      expect(sql).not.toContain("created_at")
+      const [params] = insertParams()
+      expect(params).toEqual(["passkey_ceremony", sid, "web", sha, null, expect.any(String)])
+      expect(JSON.parse(params[5] as string)).toEqual(props)
+      expect(capture.mock.calls[0][0]).toStrictEqual({
+        event: "passkey_ceremony",
+        distinctId: sid,
+        properties: { ...props, platform: "web" },
+      })
+      const batch = await sentBatch()
+      expect(batch).toHaveLength(1)
+      expect(batch[0]).not.toHaveProperty("timestamp")
+      expect(batch[0].distinct_id).toBe(sid)
+      expect(JSON.stringify(batch)).not.toContain(sha)
+    })
+
+    interface EnvelopeCase {
+      name: string
+      body: Record<string, unknown>
+      stored: [sessionId: string | null, platform: string | null, appVersion: string | null]
+      /** The inline capture's envelope; null when the row is left to the hourly forward. */
+      forwarded: { platform?: string; app_version?: string } | null
+    }
+    it.each<EnvelopeCase>([
+      {
+        name: "a campaign session id",
+        body: { platform: "campaign-web", app_version: "1", session_id: sid },
+        stored: [null, "campaign-web", "1"],
+        forwarded: null,
+      },
+      {
+        name: "a credential id as the campaign version",
+        body: { platform: "campaign-web", app_version: credentialId },
+        stored: [null, "campaign-web", null],
+        forwarded: null,
+      },
+      {
+        name: "an AAGUID as the campaign version",
+        body: { platform: "campaign-web", app_version: aaguid },
+        stored: [null, "campaign-web", null],
+        forwarded: null,
+      },
+      {
+        name: "a wallet version as the campaign version",
+        body: { platform: "campaign-web", app_version: "dev" },
+        stored: [null, "campaign-web", null],
+        forwarded: null,
+      },
+      {
+        name: "a session id sent with a signup row",
+        body: { platform: "web-signup", session_id: sid, app_version: sha },
+        stored: [null, "web-signup", sha],
+        forwarded: null,
+      },
+      {
+        name: "a signup dev build",
+        body: { platform: "web-signup", app_version: "dev" },
+        stored: [null, "web-signup", "dev"],
+        forwarded: null,
+      },
+      {
+        name: "a malformed signup version",
+        body: { platform: "web-signup", app_version: credentialId },
+        stored: [null, "web-signup", null],
+        forwarded: null,
+      },
+      {
+        name: "a 64-character wallet version",
+        body: { platform: "web", session_id: sid, app_version: "x".repeat(64) },
+        stored: [sid, "web", null],
+        forwarded: { platform: "web" },
+      },
+      {
+        name: "the campaign version from the wallet",
+        body: { platform: "web", session_id: sid, app_version: "1" },
+        stored: [sid, "web", null],
+        forwarded: { platform: "web" },
+      },
+      {
+        name: "a wallet release version",
+        body: { platform: "web", session_id: sid, app_version: "1.4.0-rc.2" },
+        stored: [sid, "web", "1.4.0-rc.2"],
+        forwarded: { platform: "web" },
+      },
+      {
+        name: "a wallet dev build",
+        body: { platform: "web", session_id: sid, app_version: "dev" },
+        stored: [sid, "web", "dev"],
+        forwarded: { platform: "web", app_version: "dev" },
+      },
+      {
+        name: "a wallet session id that is not a UUID",
+        body: { platform: "web", session_id: "0x" + "ab".repeat(20), app_version: "dev" },
+        stored: [null, "web", "dev"],
+        forwarded: { platform: "web", app_version: "dev" },
+      },
+      {
+        name: "the ios platform",
+        body: { platform: "ios", session_id: sid, app_version: "dev" },
+        stored: [null, null, null],
+        forwarded: null,
+      },
+      {
+        name: "the paylink-web platform",
+        body: { platform: "paylink-web", session_id: sid, app_version: "1" },
+        stored: [null, null, null],
+        forwarded: null,
+      },
+      {
+        name: "no platform",
+        body: { session_id: sid, app_version: "1" },
+        stored: [null, null, null],
+        forwarded: null,
+      },
+      {
+        name: "an oversized wallet session id and version",
+        body: {
+          platform: "web",
+          session_id: sid.padEnd(80, "0"),
+          app_version: sha.padEnd(80, "0"),
+        },
+        stored: [null, "web", null],
+        forwarded: { platform: "web" },
+      },
+      {
+        name: "an oversized platform",
+        body: { platform: "campaign-web".padEnd(40, "x"), app_version: "1" },
+        stored: [null, null, null],
+        forwarded: null,
+      },
+      {
+        name: "a non-string wallet session id and version",
+        body: { platform: "web", session_id: 42, app_version: { sha } },
+        stored: [null, "web", null],
+        forwarded: { platform: "web" },
+      },
+      {
+        name: "a non-string platform",
+        body: { platform: ["campaign-web"], app_version: 1 },
+        stored: [null, null, null],
+        forwarded: null,
+      },
+    ])(
+      "stores and forwards $name only through the projection",
+      async ({ body, stored, forwarded }) => {
+        const res = await postPasskey({ ...body, props: { outcome: "succeeded" } })
+        expect(res.status).toBe(204)
+        const [sessionId, platform, appVersion] = stored
+        expect(insertParams()).toEqual([
+          [
+            "passkey_ceremony",
+            sessionId,
+            platform,
+            appVersion,
+            null,
+            '{"outcome":"succeeded"}',
+            // Only wallet rows keep full time; the rest are stored at their hour.
+            ...(platform === "web" ? [] : [clock]),
+          ],
+        ])
+        if (!forwarded) {
+          expect(capture).not.toHaveBeenCalled()
+          expect(await sentBatch()).toEqual([])
+          return
+        }
+        expect(capture.mock.calls[0][0]).toStrictEqual({
+          event: "passkey_ceremony",
+          distinctId: sessionId ?? "anonymous",
+          properties: { outcome: "succeeded", ...forwarded },
+        })
+        const [sent] = await sentBatch()
+        expect(sent.distinct_id).toBe(sessionId ?? "anonymous")
+        expect(sent).not.toHaveProperty("timestamp")
+        expect(sent).not.toHaveProperty("uuid")
+        expect(sent.properties.platform).toBe(forwarded.platform)
+        expect(sent.properties.app_version).toBe(forwarded.app_version)
+      },
+    )
+
+    it("keeps flow only on wallet rows", async () => {
+      const props = { ceremony: "sign_in", outcome: "succeeded", flow: "enter" }
+      for (const envelope of [
+        { platform: "web", session_id: sid, app_version: "dev" },
+        { platform: "campaign-web", app_version: "1" },
+        { platform: "ios" },
+        {},
+      ]) {
+        expect((await postPasskey({ ...envelope, props })).status).toBe(204)
+      }
+      const { flow: _flow, ...withoutFlow } = props
+      expect(insertParams().map((params) => JSON.parse(params[5] as string))).toEqual([
+        props,
+        withoutFlow,
+        withoutFlow,
+        withoutFlow,
+      ])
+      expect(capture.mock.calls.map(([event]) => event.properties)).toEqual([
+        { ...props, platform: "web", app_version: "dev" },
+      ])
+    })
+
+    it("stores and forwards only vocabulary props", async () => {
+      const kept = { ceremony: "sign_in", outcome: "failed", reason: "after_prompt" }
+      for (const major of [15.5, "15", 1000, 0]) {
+        const res = await postPasskey({
+          platform: "web",
+          session_id: sid,
+          app_version: "dev",
+          props: {
+            ...kept,
+            duration_ms: 1200,
+            code: "tag_taken",
+            aaguid,
+            credentialId,
+            provider: "lastpass",
+            route: { same_device: true },
+            constructor: "create",
+            os_major: major,
+            browser_major: major,
+          },
+        })
+        expect(res.status).toBe(204)
+      }
+      expect(insertParams().map((params) => JSON.parse(params[5] as string))).toEqual(
+        Array(4).fill(kept),
+      )
+      expect(capture.mock.calls.map(([event]) => event.properties)).toEqual(
+        Array(4).fill({ ...kept, platform: "web", app_version: "dev" }),
+      )
+      const batch = JSON.stringify(await sentBatch())
+      for (const dropped of [aaguid, credentialId, "lastpass", "tag_taken", "duration_ms"]) {
+        expect(batch).not.toContain(dropped)
+      }
+    })
+
+    it("rejects a body whose props are not an object", async () => {
+      const res = await postPasskey({ platform: "campaign-web", props: "create" })
+      expect(res.status).toBe(400)
+      expect(query).not.toHaveBeenCalled()
+      expect(capture).not.toHaveBeenCalled()
+    })
+
+    it("stores other events raw and forwards them through the shared prop schema", async () => {
+      const res = await postPasskey({
+        event: "campaign_reserve_started",
+        session_id: sid,
+        platform: "campaign-web",
+        app_version: "1",
+        props: { duration_ms: 12.4, aaguid },
+      })
+      expect(res.status).toBe(204)
+      const [sql] = query.mock.calls[0] as unknown as [string]
+      expect(sql).not.toContain("created_at")
+      expect(insertParams()).toEqual([
+        [
+          "campaign_reserve_started",
+          sid,
+          "campaign-web",
+          "1",
+          "Mozilla/5.0 (iPhone)",
+          JSON.stringify({ duration_ms: 12.4, aaguid }),
+        ],
+      ])
+      expect(capture.mock.calls[0][0]).toStrictEqual({
+        event: "campaign_reserve_started",
+        distinctId: sid,
+        properties: { duration_ms: 12, platform: "campaign-web", app_version: "1" },
+      })
+    })
   })
 
   // Last: the limiter counts every request this file has sent from 127.0.0.1.

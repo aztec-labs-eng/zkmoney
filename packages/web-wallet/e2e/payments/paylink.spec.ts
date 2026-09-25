@@ -83,8 +83,14 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   await mineBlocks(PXE_NOTE_LAG_BLOCKS)
   await page.getByRole("button", { name: "Cancel paylink" }).click({ timeout: 120_000 })
   await page.getByRole("button", { name: "Cancel link" }).click()
-  await raceErrorModal(page, "Link cancelled")
-  await page.getByRole("button", { name: "Done" }).click()
+  // The modal hands the refund to the bell as the passkey ceremony ends; the refund's outcome is
+  // the "Paylink recovered" entry there.
+  await expect(page.getByRole("dialog", { name: "Recover payment" })).toBeHidden({
+    timeout: 300_000,
+  })
+  await page.getByRole("button", { name: "Notifications" }).click()
+  await raceErrorModal(page, "Paylink recovered")
+  await page.getByRole("button", { name: "Notifications" }).click()
   await goHome(page)
 
   // ── A second direct link, this time claimed by someone else. /link hands every signed-in

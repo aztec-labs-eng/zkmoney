@@ -6,6 +6,7 @@ import {
   type ExportedErrorReport,
   type StoredErrorReport,
 } from "./errorReportExport.js"
+import { isPosthogAck } from "./forwarder.js"
 
 type Destination = NonNullable<ReturnType<typeof posthogDestination>>
 interface ClaimedReport extends StoredErrorReport {
@@ -113,7 +114,7 @@ export class ErrorReportForwarder {
       if (!response.ok) error = "http_error"
       else {
         const ack = await response.json().catch(() => null)
-        error = ack?.status === 1 || ack?.status === "Ok" ? null : "invalid_acknowledgement"
+        error = isPosthogAck(ack) ? null : "invalid_acknowledgement"
       }
     } catch {
       // Response bodies and transport errors may contain request data; persist only fixed codes.

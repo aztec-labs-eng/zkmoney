@@ -88,6 +88,12 @@ export async function setupSipaDiscovery(deps: {
    */
   artifactFor?: (address: AztecAddress) => Promise<ContractArtifact>
   sponsorFpc?: AztecAddress
+  /**
+   * Upper bound for the operator scan. A caller running several scans over one deployment passes
+   * the head it bounded the others by, so one pass reports against one tip; absent, the head is
+   * read here.
+   */
+  scanHead?: bigint
 }): Promise<SipaDiscoverySetup> {
   const { pxe, node, publicClient, tuple, network } = deps
   const { accountMetadataRegistry, portal, l2Broadcaster } = tuple
@@ -106,7 +112,7 @@ export async function setupSipaDiscovery(deps: {
     accountMetadataRegistry as Parameters<typeof fetchSipaResolverOperators>[1],
     // The retired tuple's own window: it starts before the live deployment, so the fallback
     // record is inside it too.
-    await deploymentScanRange(publicClient, tuple),
+    await deploymentScanRange(publicClient, tuple, deps.scanHead),
   )
   // updateResolverOperator is permissionless, so match the gateway URL too and apply the
   // shared per-network anti-squatter policy — a squatter can copy every record
