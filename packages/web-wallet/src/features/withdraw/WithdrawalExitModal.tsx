@@ -35,7 +35,7 @@ import { selfFinalize } from "./selfFinalize"
 const STAGE_LABEL: Record<L1ExitStage, string> = {
   "signing": "Approve the transaction in your wallet",
   "awaiting-browser": "Approve the transaction in your browser",
-  "confirming": "Waiting for L1 confirmation",
+  "confirming": "Waiting for Ethereum confirmation",
 }
 
 const EXPLAINER =

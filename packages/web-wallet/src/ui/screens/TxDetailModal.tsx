@@ -8,7 +8,7 @@
  * It starts from the stored row (front-core's paylinkStatusFor); opening rechecks the chain through
  * the shared claim reconciler, whose flip updates the feed row and this sheet together.
  *
- * A creator paylink row whose escrow is still spendable also carries its recovery: "Cancel paylink"
+ * A creator paylink row whose escrow is still spendable also carries its recovery: "Cancel link"
  * during the grace window, "Reclaim funds" once the claim window has closed (`creatorLinkActions.ts`).
  * The gate reads the refreshed status, so a link the refresh shows claimed offers neither, and stays
  * inert while that refresh is in flight. What the sheet offers is front-core's `paylinkRowView`, as
@@ -60,8 +60,10 @@ const PAYLINK_BADGE_STYLE: Record<PaylinkRowStatusLabel, StatusBadgeStyle> = {
   Failed: "failed",
   Cancelling: "pending",
   Reclaiming: "pending",
+  Cancelled: "cancelled",
+  Reclaimed: "cancelled",
   Unclaimed: "awaitingClaim",
-  Claimed: "pending",
+  Claimed: "paid",
   Refunded: "cancelled",
   Migrated: "pending",
   Expired: "failed",
@@ -221,7 +223,7 @@ export function TxDetailModal({
   const status = linkStatus ? (
     <StatusBadge label={statusLabel} badgeStyle={paylinkBadgeStyle} />
   ) : pending ? (
-    <StatusBadge label={outgoing ? "Sending" : "Receiving"} badgeStyle="pending" />
+    <StatusBadge label="Pending" badgeStyle="pending" />
   ) : row.status === "failed" ? (
     <StatusBadge label="Failed" badgeStyle="failed" />
   ) : (
@@ -344,7 +346,7 @@ export function TxDetailModal({
           )}
           {recovery && fragment && row.paylinkRow && (
             <PrimaryGradientButton
-              title={recovery === "reclaim" ? "Reclaim funds" : "Cancel paylink"}
+              title={recovery === "reclaim" ? "Reclaim funds" : "Cancel link"}
               buttonStyle="danger"
               isDisabled={checking}
               onClick={() => {

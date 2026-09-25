@@ -19,18 +19,21 @@ const LABEL: Record<PayWorkingBeat, string> = {
 }
 
 /**
- * `onCancel` is offered only while the caller can still honour it — each flow checks its cancel flag
+ * `onCancel` is offered only while the caller can still honor it — each flow checks its cancel flag
  * once, at its first stage boundary — so a caller withholds it once that gate has passed. `label`
- * names what the preparing beat waits on when it is more than the transaction.
+ * names what the preparing beat waits on when it is more than the transaction. `warn` is off for a
+ * beat with no transaction to lose.
  */
 export function PayWorking({
   beat,
   label,
   onCancel,
+  warn = true,
 }: {
   beat: PayWorkingBeat
   label?: string
   onCancel?: () => void
+  warn?: boolean
 }) {
   return (
     <div className="ww-pay__working">
@@ -42,11 +45,13 @@ export function PayWorking({
           Cancel
         </button>
       )}
-      <span className="ww-pay__warn">
-        {WORKING_WARNING[0]}
-        <br />
-        {WORKING_WARNING[1]}
-      </span>
+      {warn && (
+        <span className="ww-pay__warn">
+          {WORKING_WARNING[0]}
+          <br />
+          {WORKING_WARNING[1]}
+        </span>
+      )}
     </div>
   )
 }

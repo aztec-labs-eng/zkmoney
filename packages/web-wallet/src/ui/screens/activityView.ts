@@ -7,9 +7,9 @@ import { PaylinkActionEnum } from "@obsidion/core/constants"
 import type { StatusLabel } from "@obsidion/web-ds"
 import {
   depositAmounts,
+  depositPhaseCopy,
   formatDateLabel,
   formatTimeLabel,
-  isSettledSipaPhase,
   isZeroAddress,
   normalizeTag,
   PAYLINK_STATUS_LABEL,
@@ -145,22 +145,11 @@ export function depositRowAmount(record: SIPADepositRecord, exitable: boolean): 
 }
 
 /**
- * The badge under a deposit row's amount. A deposit no sweep can move leads, because what it asks
- * of the user outranks where it sits; anything still moving is simply pending; the settled phases
- * that never credited say which one they are, and a claimed deposit carries no badge at all.
- *
- * Keyed on the phase alone, in the words `depositStatus` uses for the same phases, so the row and
- * the detail sheet cannot read differently — including on a record whose recovery this device has no
- * key for, which still needs one.
+ * The badge under a deposit row's amount, from front-core's `DEPOSIT_PHASE_COPY` so the row, the
+ * detail sheet and the bell read the same word. A claimed deposit carries no badge.
  */
-export function depositRowStatusLabel(
-  record: Pick<SIPADepositRecord, "phase">,
-): StatusLabel | undefined {
-  if (record.phase === "recoverable") return "Needs recovery"
-  if (!isSettledSipaPhase(record.phase)) return "Pending"
-  if (record.phase === "recovered") return "Recovered"
-  if (record.phase === "failed") return "Cancelled"
-  return undefined
+export function depositRowStatusLabel(record: SIPADepositRecord): StatusLabel | undefined {
+  return depositPhaseCopy(record).pill as StatusLabel | undefined
 }
 
 /**
@@ -213,7 +202,7 @@ export function isPendingActivityRow(row: ActivityRowView): boolean {
 }
 
 // A refund is not a movement of its own: the escrow left and came back, so the creator's PAY row —
-// reading "Refunded", carrying both hashes — is the whole round trip in one row.
+// reading Cancelled or Reclaimed, carrying both hashes — is the whole round trip in one row.
 const VISIBLE_ACTIONS = new Set<string>([
   "send",
   "receive",
@@ -337,13 +326,7 @@ export function buildActivityRows(
         contact,
         counterpartyTag: contact?.addressKind === "aztec-l2" ? contact.tag : counterpartyTag,
         avatarIcon: isPaylink ? "link" : tx.status === "pending" ? "clock-outline" : undefined,
-        // A tx still waiting for the network says so where its time will go.
-        timestamp:
-          tx.status === "pending"
-            ? outgoing
-              ? "Sending…"
-              : "Receiving…"
-            : `${formatDateLabel(tx.timestamp)}, ${formatTimeLabel(tx.timestamp)}`,
+        timestamp: `${formatDateLabel(tx.timestamp)}, ${formatTimeLabel(tx.timestamp)}`,
         timestampMs: tx.timestamp,
         // Scanned rows carry no price; the wallet's assets are USD-pegged, so 1:1.
         amount: formatFiat(tx.token?.amount ?? 0, tx.token?.price || 1, outgoing ? "-" : "+"),
@@ -353,8 +336,8 @@ export function buildActivityRows(
         txHash: tx.txHash || undefined,
         note: "memo" in tx && typeof tx.memo === "string" && tx.memo ? tx.memo : undefined,
         paylink,
-        // A landed refund reads Refunded before the reconciler flags the row; the Pending tab follows it.
-        paylinkStatus: linkView?.statusLabel === "Refunded" ? "refunded" : paylinkStatus,
+        // A landed refund reads refunded before the reconciler flags the row; the Pending tab follows it.
+        paylinkStatus: linkView?.refunded ? "refunded" : paylinkStatus,
         refundTxHash,
         refundStatus,
         canShare: linkView?.canShare,

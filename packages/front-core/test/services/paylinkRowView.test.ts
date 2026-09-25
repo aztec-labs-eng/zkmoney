@@ -32,6 +32,7 @@ describe("paylinkRowView", () => {
       canShare: true,
       recovery: null,
       recovering: null,
+      refunded: false,
     })
   })
 
@@ -51,6 +52,7 @@ describe("paylinkRowView", () => {
       canShare: false,
       recovery: null,
       recovering: null,
+      refunded: false,
     })
   })
 
@@ -61,6 +63,7 @@ describe("paylinkRowView", () => {
       canShare: true,
       recovery: "cancel",
       recovering: null,
+      refunded: false,
     })
   })
 
@@ -101,6 +104,7 @@ describe("paylinkRowView", () => {
         canShare: false,
         recovery: null,
         recovering: "cancel",
+        refunded: false,
       })
     }
     const reclaiming = paylinkRowView(
@@ -137,19 +141,20 @@ describe("paylinkRowView", () => {
     ).toMatchObject({ statusLabel: "Cancelling", recovery: null })
   })
 
-  it("a refund that landed reads Refunded before the row is flagged", () => {
+  it("a refund that landed reads by its recovery before the row is flagged", () => {
     expect(
-      paylinkRowView(create({ refundTxHash: REFUND_HASH }), {
+      paylinkRowView(create({ refundTxHash: REFUND_HASH, refundKind: "cancel" }), {
         offer: "cancel",
         refundStatus: "success",
         nowSec: NOW_SEC,
       }),
     ).toEqual({
       title: "Sent via paylink",
-      statusLabel: "Refunded",
+      statusLabel: "Cancelled",
       canShare: false,
       recovery: null,
       recovering: null,
+      refunded: true,
     })
   })
 
@@ -164,17 +169,33 @@ describe("paylinkRowView", () => {
       canShare: true,
       recovery: "cancel",
       recovering: null,
+      refunded: false,
     })
   })
 
-  it("a landed refund reads Refunded", () => {
-    const view = paylinkRowView(
-      create({ refundTxHash: REFUND_HASH, isRefunded: true, paylink: undefined }),
-      {
-        nowSec: NOW_SEC,
-      },
-    )
-    expect(view).toMatchObject({ statusLabel: "Refunded", recovering: null })
+  it("a landed refund reads Cancelled or Reclaimed by the recovery that ran", () => {
+    const landed = (over: Partial<PaylinkTransaction>) =>
+      paylinkRowView(
+        create({ refundTxHash: REFUND_HASH, isRefunded: true, paylink: undefined, ...over }),
+        // Past expiry: a cancelled link still reads Cancelled.
+        { nowSec: NOW_SEC + 2 * 86_400 },
+      )
+    expect(landed({ refundKind: "cancel" })).toMatchObject({
+      statusLabel: "Cancelled",
+      recovering: null,
+      refunded: true,
+    })
+    expect(landed({ refundKind: "reclaim" })).toMatchObject({ statusLabel: "Reclaimed" })
+    // A row refunded before the recovery was recorded.
+    expect(landed({})).toMatchObject({ statusLabel: "Refunded", refunded: true })
+  })
+
+  it("a refund in flight reads the recovery the row recorded", () => {
+    const view = paylinkRowView(create({ refundTxHash: REFUND_HASH, refundKind: "reclaim" }), {
+      refundStatus: "pending",
+      nowSec: NOW_SEC,
+    })
+    expect(view).toMatchObject({ statusLabel: "Reclaiming", recovering: "reclaim" })
   })
 
   it("a claim row is a paylink until it settles", () => {
@@ -188,6 +209,7 @@ describe("paylinkRowView", () => {
       canShare: false,
       recovery: null,
       recovering: null,
+      refunded: false,
     })
   })
 })

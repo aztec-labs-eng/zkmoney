@@ -118,7 +118,7 @@ export const DEPOSIT_STAGE_LABEL: Record<DepositStage, string> = {
   "minting": "Minting test tokens",
   "sending": "Sending from your wallet",
   "awaiting-browser": "Approve the transfer in your browser",
-  "confirming": "Waiting for L1 confirmation",
+  "confirming": "Waiting for Ethereum confirmation",
   "done": "Done",
 }
 

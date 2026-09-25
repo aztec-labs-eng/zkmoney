@@ -38,11 +38,11 @@ test("request link: minted from Receive, read by a browser with no account", asy
   // Mint: amount + note → review → create. The CTA sits on "Deriving your payment address" until
   // the broadcast lands.
   await navigateTo(page, "Receive")
-  await page.getByRole("button", { name: /Request via paylink/ }).click()
+  await page.getByRole("button", { name: /^Request link/ }).click()
   await page.getByLabel("Amount (optional)", { exact: true }).fill(REQUEST_AMOUNT)
   await page.getByLabel("Add note (optional)").fill(REQUEST_NOTE)
   await page.getByRole("button", { name: "Request funds" }).click()
-  const create = page.getByRole("button", { name: "Create paylink" })
+  const create = page.getByRole("button", { name: "Create request link" })
   await expect(create).toBeEnabled({ timeout: 120_000 })
   await create.click()
 

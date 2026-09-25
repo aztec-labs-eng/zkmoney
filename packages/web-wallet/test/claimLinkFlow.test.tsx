@@ -370,7 +370,7 @@ describe("useClaimLinkFlow", () => {
     await act(async () => button("Accept")?.click())
     // The sheet holds the user through the beats that need them (never the proof); the row
     // mirrors each stage.
-    expect(container.textContent).toContain("Preparing transaction...")
+    expect(container.textContent).toContain("Preparing transaction…")
     expect(container.textContent).not.toContain("Proving")
     expect(container.textContent).toContain("Don't close this screen")
     expect(container.textContent).not.toContain("Claim your payment")
@@ -429,7 +429,7 @@ describe("useClaimLinkFlow", () => {
     await render()
     await act(async () => button("Accept")?.click())
     await act(async () => advance("building"))
-    expect(container.textContent).toContain("Preparing transaction...")
+    expect(container.textContent).toContain("Preparing transaction…")
 
     // Leave Home and come back while the stash still holds the fragment.
     await act(async () => root.unmount())
@@ -460,7 +460,7 @@ describe("useClaimLinkFlow", () => {
     )
     await render("fragA")
     await act(async () => button("Accept")?.click())
-    expect(container.textContent).toContain("Preparing transaction...")
+    expect(container.textContent).toContain("Preparing transaction…")
 
     // The user lands on another link while A is still proving.
     decodeLink.mockReturnValue({ ...directLink, fragment: "fragB", amount: "7" })

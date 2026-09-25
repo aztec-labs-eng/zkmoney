@@ -191,7 +191,7 @@ describe("TxDetailModal", () => {
     expect(value("Status")).toBe("Failed")
   })
 
-  it("pending send: -- date and hash, Sending badge, no See all", async () => {
+  it("pending send: -- date and hash, Pending badge, no See all", async () => {
     await show(
       <TxDetailModal
         row={{ ...fromContact, amount: "-$5.00", status: "pending", txHash: undefined }}
@@ -202,7 +202,7 @@ describe("TxDetailModal", () => {
     expect(container.querySelector(".ww-pay__title")?.textContent).toBe("Send")
     expect(value("Date")).toBe("--")
     expect(value("Tx hash")).toBe("--")
-    expect(value("Status")).toBe("Sending")
+    expect(value("Status")).toBe("Pending")
     expect(links()).toEqual([])
     expect(seeAll()).toBeNull()
   })
