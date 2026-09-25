@@ -13,6 +13,7 @@ import {
   isZeroAddress,
   normalizeTag,
   PAYLINK_STATUS_LABEL,
+  paylinkRowView,
   paylinkStatusFor,
   resolveContactByCounterparty,
   resolveContactForTx,
@@ -31,6 +32,7 @@ import {
   type TxContactDirectory,
   DETECTING_AMOUNT,
   INTERRUPTED_SEND_ERROR,
+  isRefundInFlight,
 } from "@obsidion/front-core"
 import {
   creatorLinkAction,
@@ -56,11 +58,11 @@ export interface ActivityRowView {
   timestampMs: number
   /** Signed fiat, e.g. "+$25.00" / "-$25.00". */
   amount: string
-  /** "Pending" / "Failed", or a settled creator paylink row's link status (`activityStatusLabel`). */
+  /** "Pending" / "Failed", or a settled creator paylink row's link status (`paylinkRowView`). */
   statusLabel?: StatusLabel
   /**
-   * The transaction's own state. Carried so the detail modal can re-derive the badge through
-   * `activityStatusLabel` off a refreshed link status instead of parsing the row's wording.
+   * The transaction's own state. Carried so the detail modal can re-derive the badge off a
+   * refreshed link status instead of parsing the row's wording.
    */
   status: TransactionStatus
   /**
@@ -78,6 +80,10 @@ export interface ActivityRowView {
   paylinkStatus?: PaylinkStatusKind
   /** The refund that returned this link's escrow, on a refunded creator row. */
   refundTxHash?: string
+  /** The state of the refund behind `refundTxHash`, as its own stored row has it. */
+  refundStatus?: TransactionStatus
+  /** The creator's link can still be handed out: Share / Copy. */
+  canShare?: boolean
   /**
    * The recovery this creator paylink row offers, off its own stored flags and the clock — the row
    * reads no chain. Present means the escrow is the user's to take back, and the row carries the
@@ -184,12 +190,8 @@ export function sipaDepositIntentRow(
 }
 
 /**
- * The badge under a row's amount. An in-flight or failed transaction says so first — nothing about a
- * link's lifecycle is settled while the transaction that created it isn't. Past that, a creator
- * paylink row reads out where its link stands, in the same words the detail modal uses.
- *
- * That standing comes from stored flags and the clock alone (`paylinkStatusFor`): the feed reads no
- * chain, so "Expired" is `untilClaimable` against now, and "Claimed" means this device saw the claim.
+ * The badge under a row's amount: "Pending" / "Failed" while the transaction is unsettled, else the
+ * given link status's label. The feed's paylink rows read theirs from `paylinkRowView`.
  */
 export function activityStatusLabel(
   status: TransactionStatus,
@@ -234,10 +236,6 @@ function formatFiat(amount: number, price: number, sign: "+" | "-"): string {
   return `${sign}$${Math.abs(amount * price).toFixed(2)}`
 }
 
-function paylinkLabel(action: string): string {
-  return action === PaylinkActionEnum.PAY ? "Sent via paylink" : "Received via paylink"
-}
-
 function sendLabel(to: string | undefined, contact: ContactRow | undefined, toTag?: string): string {
   if (contact) return contactDisplayName(contact)
   if (toTag) return `@${toTag}`
@@ -263,13 +261,18 @@ export function txNoteFor(row: ActivityRowView, requests: PaymentRequest[]): str
 /**
  * Projects TransactionStorage rows to enriched activity rows, newest first. `nowSec` is chain
  * time; while it is unknown no creator recovery is offered (the contract gates on block time, not
- * the wall clock).
+ * the wall clock). Reads this page's running refunds, so callers re-run it on
+ * `onRefundInFlightChanged`.
  */
 export function buildActivityRows(
   transactions: Transaction[],
   directory: TxContactDirectory,
   nowSec?: number,
 ): ActivityRowView[] {
+  // A refund files no activity row of its own, but its stored row settles like any other.
+  const statusByHash = new Map(
+    transactions.flatMap((tx) => (tx.txHash ? [[tx.txHash, tx.status] as const] : [])),
+  )
   return transactions
     .filter(isVisibleActivityRow)
     .sort((a, b) => b.timestamp - a.timestamp)
@@ -289,11 +292,33 @@ export function buildActivityRows(
           ? tx.senderL2Address
           : undefined
 
+      const clockSec = nowSec ?? Math.floor(Date.now() / 1000)
+      const paylinkStatus = isPaylinkCreate
+        ? paylinkStatusFor(tx as PaylinkTransaction, clockSec)
+        : undefined
+      const refundTxHash =
+        isPaylinkCreate && "refundTxHash" in tx && typeof tx.refundTxHash === "string"
+          ? tx.refundTxHash
+          : undefined
+      const refundStatus = refundTxHash ? statusByHash.get(refundTxHash) : undefined
+      const linkView = isPaylink
+        ? paylinkRowView(tx as PaylinkTransaction, {
+            linkStatus: paylinkStatus,
+            offer:
+              paylinkStatus && nowSec != null
+                ? creatorLinkAction(tx as PaylinkTransaction, { nowSec, liveStatus: paylinkStatus })
+                : null,
+            refundStatus,
+            refundStarting: isRefundInFlight((tx as PaylinkTransaction).payToEmailSecret ?? ""),
+            nowSec: clockSec,
+          })
+        : undefined
+
       let contact: ContactRow | undefined
       let counterparty: string
       let counterpartyTag: string | undefined
-      if (isPaylink) {
-        counterparty = paylinkLabel(tx.action)
+      if (linkView) {
+        counterparty = linkView.title
       } else if (isFaucet) {
         counterparty = "Faucet drip"
       } else if (isSend) {
@@ -308,13 +333,6 @@ export function buildActivityRows(
         counterpartyTag = from && !validateAddress(from) ? (normalizeTag(from) ?? undefined) : undefined
       }
 
-      const paylinkStatus = isPaylinkCreate
-        ? paylinkStatusFor(tx as PaylinkTransaction, nowSec ?? Math.floor(Date.now() / 1000))
-        : undefined
-      const creatorAction =
-        paylinkStatus && nowSec != null
-          ? creatorLinkAction(tx as PaylinkTransaction, { nowSec, liveStatus: paylinkStatus })
-          : null
       const outgoing = isSend || tx.action === PaylinkActionEnum.PAY
       return {
         id: tx.txHash || tx.queueId || String(tx.timestamp),
@@ -332,18 +350,18 @@ export function buildActivityRows(
         timestampMs: tx.timestamp,
         // Scanned rows carry no price; the wallet's assets are USD-pegged, so 1:1.
         amount: formatFiat(tx.token?.amount ?? 0, tx.token?.price || 1, outgoing ? "-" : "+"),
-        statusLabel: activityStatusLabel(tx.status, paylinkStatus),
+        statusLabel: linkView ? linkView.statusLabel : activityStatusLabel(tx.status, undefined),
         status: tx.status,
         error: tx.status === "failed" && tx.error === INTERRUPTED_SEND_ERROR ? tx.error : undefined,
         txHash: tx.txHash || undefined,
         note: "memo" in tx && typeof tx.memo === "string" && tx.memo ? tx.memo : undefined,
         paylink,
-        paylinkStatus,
-        refundTxHash:
-          isPaylinkCreate && "refundTxHash" in tx && typeof tx.refundTxHash === "string"
-            ? tx.refundTxHash
-            : undefined,
-        creatorAction: creatorAction ?? undefined,
+        // A landed refund reads Refunded before the reconciler flags the row; the Pending tab follows it.
+        paylinkStatus: linkView?.statusLabel === "Refunded" ? "refunded" : paylinkStatus,
+        refundTxHash,
+        refundStatus,
+        canShare: linkView?.canShare,
+        creatorAction: linkView?.recovery ?? undefined,
         paylinkRow: isPaylinkCreate ? (tx as PaylinkTransaction) : undefined,
       }
     })

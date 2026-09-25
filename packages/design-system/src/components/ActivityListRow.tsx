@@ -20,7 +20,7 @@ export interface ActivityListRowProps {
   timestamp: string
   /** Signed amount string; a "+" prefix renders green. */
   amount: string
-  /** Status label under the amount (Pending / Unclaimed / Unpaid / Claimed / Migrated / You owe / Failed / Needs recovery / Recovered / Cancelled / Refunded / Expired / Paid). */
+  /** Status label under the amount (Pending / Unclaimed / Unpaid / Claimed / Migrated / You owe / Failed / Needs recovery / Recovered / Cancelled / Cancelling / Reclaiming / Refunded / Expired / Paid). */
   statusLabel?: StatusLabel
   /** Avatar node; defaults to a deterministic gradient-initial avatar from `counterparty`. */
   avatar?: ReactNode
@@ -47,6 +47,9 @@ export const STATUS_STYLE = {
   // A withdrawal between the burn and the payout: still in flight, so the pending orange.
   "Releasing": "pending",
   "Swapping": "pending",
+  // A paylink refund on its way back to the creator.
+  "Cancelling": "pending",
+  "Reclaiming": "pending",
   // Money has arrived but is not credited yet — the same in-flight orange a deposit row wears,
   // since that is the deposit this row stands in for.
   "Payment detected": "pending",

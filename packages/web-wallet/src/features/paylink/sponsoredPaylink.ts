@@ -67,6 +67,7 @@ import {
   withdrawalRecipients,
   PendingRegistrationStore,
   goldenTicketCoverage,
+  withRefundInFlight,
 } from "@obsidion/front-core"
 import {
   loadRegistrationTerms,
@@ -1296,7 +1297,11 @@ export function recoverSponsoredLink(
       flow: "paylink-reclaim",
       summary: linkSummary(null),
     },
-    (op) => recoverSponsoredLinkFlow(op, deps, fragment, onStage),
+    // The link reads as refunding from here: its row learns the refund's hash only at submit.
+    (op) =>
+      withRefundInFlight(decodePaylinkInline(fragment).secret.toString(), () =>
+        recoverSponsoredLinkFlow(op, deps, fragment, onStage),
+      ),
     (txHash) => txHash,
   )
 }
