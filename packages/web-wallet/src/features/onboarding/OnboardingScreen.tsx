@@ -172,6 +172,7 @@ import {
   useRegistrationSchedule,
   useRegistrationTerms,
 } from "./registrationTerms"
+import { firstWalletEntry } from "./walletEntry"
 import {
   reportRegistrationDepositFunded,
   reportRegistrationDepositSwept,
@@ -569,8 +570,12 @@ export function OnboardingScreen({
     startedAtRef.current = performance.now()
     fireEvent("onboarding_started", { has_claim_link: !!routeHandle, entry: entryCohort })
   }, [routeHandle, entryCohort])
+  /** Every signup exit into the wallet; the entry is reported for the account's first one only. */
   const enterWallet = () => {
-    fireEvent("wallet_entered", { has_claim_link: !!routeHandle, entry: entryCohort })
+    const address = loadWalletIdentity()?.address
+    if (address === undefined || firstWalletEntry(address)) {
+      fireEvent("wallet_entered", { has_claim_link: !!routeHandle, entry: entryCohort })
+    }
     intoWallet()
   }
 
@@ -1401,8 +1406,6 @@ export function OnboardingScreen({
 
   /** Reloaded-tab completion: the record carries the identity and no wizard step remains. */
   const enterWithRecordIdentity = (rec: PendingRegistrationRecord) => {
-    // An identity for this account means the wallet was entered before, pending or not.
-    const entered = loadWalletIdentity()?.address.toLowerCase() === rec.l2Address.toLowerCase()
     saveWalletIdentity({
       handle: rec.tag,
       address: rec.l2Address,
@@ -1414,7 +1417,6 @@ export function OnboardingScreen({
     // A deposit grants access, but cannot recreate missing passkey metadata. Recover the
     // existing account instead of sending it to WalletGate, which bounces it back to /claim.
     if (!loadOnboardedIdentity()) go(`/enter?handle=${encodeURIComponent(rec.tag)}`)
-    else if (entered) intoWallet()
     else enterWallet()
   }
 

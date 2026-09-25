@@ -230,7 +230,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   deposit_intent: BOOL,
   email_locked: BOOL,
   enclave_ms: INT,
-  // onboarding_started's cohort crossing: the campaign hand-off's constant src=campaign label.
+  // onboarding_started and wallet_entered cohort crossing (Entry cohorts reads wallet_entered):
+  // the campaign hand-off's constant src=campaign label.
   entry: enumOf("campaign", "link", "direct"),
   fee_waived: BOOL,
   flavor: enumOf("direct", "email", "zk"),

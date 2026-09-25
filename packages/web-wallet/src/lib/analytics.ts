@@ -89,8 +89,9 @@ export type AnalyticsEvent =
   | "deposit_recovered"
   // ── Campaign crossing + admission gate (ULT-777) ── One emit per admission verify resolution
   // (`outcome`), tagged with the surface that asked (`gate` is the WalletGate bounce, which runs
-  // no verify and reports `unknown`). onboarding_started's `entry` prop is the cohort crossing:
-  // campaign hand-offs carry a constant src=campaign — a label, never a per-user id.
+  // no verify and reports `unknown`). The `entry` prop on onboarding_started and wallet_entered is
+  // the cohort crossing (Entry cohorts reads wallet_entered): campaign hand-offs carry a constant
+  // src=campaign — a label, never a per-user id.
   | "admission_checked"
   // ── Registration deposit (deposit-to-skip, ULT-777) ── The paid admission path between
   // onboarding_account_created and onboarding_tag_claimed. terms → shown → funded → swept, plus

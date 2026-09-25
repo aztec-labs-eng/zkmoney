@@ -462,6 +462,7 @@ const { loadRegistrationTerms, saveRegistrationTerms } = await import(
   "../src/features/onboarding/registrationTerms"
 )
 const { GateCancelledError } = await import("../src/features/identity/ceremonyGate")
+const { firstWalletEntry } = await import("../src/features/onboarding/walletEntry")
 const { CLAIM_STASH_KEY, TICKET_STASH_KEY, stashTicketSignup } = await import(
   "../src/features/paylink/claimStash"
 )
@@ -1078,15 +1079,41 @@ describe("pending step — a resumed signup's wallet entry", () => {
     expect(entries()).toHaveLength(1)
   })
 
-  it("an identity this browser already entered on is no new entry", async () => {
-    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+  it("resuming a registration after logging out of it is a return, not a second entry", async () => {
+    await seedRecord({ broadcast: false })
+    waivedTerms()
+    await render("/claim/taga")
+    await click("Enter now, deposit later")
+    expect(loadWalletIdentity()).toMatchObject({ address: L2_ADDRESS, pending: true })
+    expect(entries()).toHaveLength(1)
+
+    // Back on the pending sheet, logging out drops the identity and keeps the registration.
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await render("/claim/taga")
+    await click("Log out")
+    expect(loadWalletIdentity()).toBeNull()
+
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    h.navigate.mockClear()
+    await render("/claim/taga")
+    confirmOnTick()
+    await click("Retry")
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+    expect(entries()).toHaveLength(1)
+  })
+
+  it("another account's entry does not hold back this account's first", async () => {
+    const OTHER_L2 = `0x${"aa".repeat(32)}`
+    saveWalletIdentity({ address: OTHER_L2, claimedAt: 1 })
+    expect(firstWalletEntry(OTHER_L2)).toBe(true)
     await seedRecord({ broadcast: false })
     await render("/claim/taga")
     confirmOnTick()
     await click("Retry")
 
-    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-    expect(entries()).toEqual([])
+    expect(entries()).toEqual([["wallet_entered", { has_claim_link: true, entry: "link" }]])
   })
 
   it("adds no consent prompt: the entry goes to the consent-gated sender", async () => {
@@ -1365,6 +1392,8 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
       ["wallet_entered", { has_claim_link: true, entry: "link" }],
     ])
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+    // The exit marks the account, so resuming this registration later is no new entry.
+    expect(firstWalletEntry(L2_ADDRESS)).toBe(false)
   })
 
   it("an already-claimed handle stays on the invitation page with a log-in lead", async () => {
