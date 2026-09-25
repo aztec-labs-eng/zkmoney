@@ -6,6 +6,7 @@ const http = require("node:http")
 const https = require("node:https")
 const os = require("node:os")
 const path = require("node:path")
+const vm = require("node:vm")
 const {
   appPathsLookup,
   buildChromeArguments,
@@ -396,22 +397,22 @@ async function main() {
     assert.doesNotMatch(pageBakedExpiredOn, /the shipped copy has expired/)
 
     // startup profile probe: mirrors the wallet's own verdict on the document
-    const answer = (status, body) => async () =>
+    const reply = (status, body) => async () =>
       new Response(body === undefined ? null : JSON.stringify(body), { status })
     const probeNow = () => new Date("2026-09-01T00:00:00Z")
     const probe = (fetchImpl) =>
       probeConfigProfile("https://config.example/p.json", { fetchImpl, now: probeNow })
-    assert.equal((await probe(answer(200, { profileId: "x", expiresAt: "2099-01-01T00:00:00Z" }))).state, "ok")
-    assert.equal((await probe(answer(200, { profileId: "x" }))).state, "ok")
-    assert.deepEqual(await probe(answer(200, { profileId: "x", expiresAt: "2026-08-01T00:00:00Z" })), {
+    assert.equal((await probe(reply(200, { profileId: "x", expiresAt: "2099-01-01T00:00:00Z" }))).state, "ok")
+    assert.equal((await probe(reply(200, { profileId: "x" }))).state, "ok")
+    assert.deepEqual(await probe(reply(200, { profileId: "x", expiresAt: "2026-08-01T00:00:00Z" })), {
       state: "rejected",
       detail: "the document expired at 2026-08-01T00:00:00Z",
     })
-    assert.deepEqual(await probe(answer(403)), { state: "rejected", detail: "the server answered 403" })
-    assert.equal((await probe(answer(404))).state, "rejected")
-    assert.equal((await probe(answer(200, "not a profile"))).state, "rejected")
-    assert.equal((await probe(answer(200))).state, "rejected")
-    assert.equal((await probe(answer(503))).state, "unreachable")
+    assert.deepEqual(await probe(reply(403)), { state: "rejected", detail: "the server answered 403" })
+    assert.equal((await probe(reply(404))).state, "rejected")
+    assert.equal((await probe(reply(200, "not a profile"))).state, "rejected")
+    assert.equal((await probe(reply(200))).state, "rejected")
+    assert.equal((await probe(reply(503))).state, "unreachable")
     // a body cut short by the network is silence, not a verdict: the wallet falls back on it
     const cutShort = async () => ({
       ok: true,
@@ -432,8 +433,8 @@ async function main() {
       ).state,
       "unreachable",
     )
-    // the L1 probe is reachability only: any answer passes
-    assert.equal(await probeL1Rpc("https://rpc.example", answer(500)), true)
+    // the L1 probe is reachability only: any reply passes
+    assert.equal(await probeL1Rpc("https://rpc.example", reply(500)), true)
     assert.equal(
       await probeL1Rpc("https://rpc.example", async () => {
         throw new TypeError("fetch failed")
@@ -506,6 +507,7 @@ async function main() {
       l1Submit: {
         create: (body) => l1Bridge.create(body),
         get: (id) => l1Bridge.get(id),
+        resolveCheck: (id, body) => l1Bridge.resolveCheck(id, body),
         submitUrl: (id) => `http://127.0.0.1:9999/submit/${id}`,
         openSubmitPage: async (id) => openedSubmitPages.push(id),
       },
@@ -704,6 +706,112 @@ async function main() {
     })
     assert.equal(reportAgain.status, 400)
     await new Promise((resolve) => submitServer.close(resolve))
+
+    // recheck submissions: the helper asks before each send and only the wallet origin answers
+    assert.throws(() => l1Bridge.create({ tx: validTx, display: validDisplay, recheck: "yes" }))
+    const plain = l1Bridge.create({ tx: validTx, display: validDisplay })
+    assert.throws(() => l1Bridge.requestCheck(plain.id), /does not take a check/)
+    assert.equal(l1Bridge.get(plain.id).check, undefined)
+
+    const recheckServer = createL1SubmitHttpServer({
+      bridge: l1Bridge,
+      renderPage: renderL1SubmitPage,
+      renderGonePage: renderL1SubmitGonePage,
+    })
+    const recheckPort = await listenOnLoopback(recheckServer)
+    const helper = (id, suffix = "", init) =>
+      fetch(`http://127.0.0.1:${recheckPort}/submit/${id}${suffix}`, init)
+    const jsonPost = (body) => ({
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    })
+    const appStatus = async (id) =>
+      JSON.parse((await request(port, hostname, `/desktop/l1-submit/${id}`)).body)
+    const reportSent = async (id) =>
+      (await helper(id, "/status", jsonPost({ state: "submitted", txHash }))).status
+    const answer = (id, body) =>
+      request(port, hostname, `/desktop/l1-submit/${id}/recheck`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      })
+    const createRecheck = async () => {
+      const response = await request(port, hostname, "/desktop/l1-submit", {
+        method: "POST",
+        body: JSON.stringify({ tx: validTx, display: validDisplay, recheck: true }),
+      })
+      assert.equal(response.statusCode, 200)
+      return JSON.parse(response.body).id
+    }
+
+    const checked = await createRecheck()
+    assert.equal(l1Bridge.get(plain.id).state, "superseded")
+    assert.deepEqual(await appStatus(checked), {
+      state: "pending",
+      check: 0,
+    })
+    const checkedHtml = await (await helper(checked)).text()
+    assert.match(checkedHtml, /checks this transfer again/)
+    assert.match(checkedHtml, /const recheck = true/)
+    assert.match(checkedHtml, /\/check"/)
+    // the page's script parses; the plain page keeps recheck off
+    new vm.Script(/<script>([\s\S]*)<\/script>/.exec(checkedHtml)[1])
+    assert.match(helperHtml, /const recheck = false/)
+
+    // no send report before an approval
+    assert.equal(await reportSent(checked), 400)
+    // the helper listener has no approval route
+    assert.equal((await helper(checked, "/recheck", jsonPost({ check: 1, ok: true }))).status, 404)
+
+    const firstCheck = await (await helper(checked, "/check", { method: "POST" })).json()
+    assert.deepEqual(firstCheck, { state: "checking", check: 1 })
+    assert.deepEqual(await appStatus(checked), {
+      state: "checking",
+      check: 1,
+    })
+    assert.equal((await answer(checked, { check: 0, ok: true })).statusCode, 400)
+    assert.equal((await answer(checked, { check: 1 })).statusCode, 400)
+    assert.equal((await answer(checked, { check: 1, ok: false })).statusCode, 400)
+    assert.equal((await answer(checked, { check: 1, ok: true })).statusCode, 200)
+    assert.equal((await (await helper(checked, "/state")).json()).state, "authorized")
+    assert.equal((await answer(checked, { check: 1, ok: true })).statusCode, 400)
+    assert.match(await (await helper(checked)).text(), /Open wallet/)
+
+    // a second attempt (the wallet prompt was declined) needs a new approval; the old one is void
+    assert.equal((await (await helper(checked, "/check", { method: "POST" })).json()).check, 2)
+    assert.equal((await answer(checked, { check: 1, ok: true })).statusCode, 400)
+    const reason = "Network capacity changed."
+    assert.equal((await answer(checked, { check: 2, ok: false, message: reason })).statusCode, 200)
+    assert.deepEqual(await (await helper(checked, "/state")).json(), {
+      state: "refused",
+      check: 2,
+      message: reason,
+    })
+    assert.equal((await appStatus(checked)).message, reason)
+    assert.match(await (await helper(checked)).text(), /expired/)
+    assert.equal((await helper(checked, "/check", { method: "POST" })).status, 400)
+    assert.equal(await reportSent(checked), 400)
+
+    // an approved send reports its hash, even if a second tab has since asked for a new check
+    const approved = await createRecheck()
+    await helper(approved, "/check", { method: "POST" })
+    assert.equal((await answer(approved, { check: 1, ok: true })).statusCode, 200)
+    await helper(approved, "/check", { method: "POST" })
+    assert.equal(await reportSent(approved), 200)
+    assert.deepEqual(await appStatus(approved), {
+      state: "submitted",
+      txHash,
+      check: 2,
+    })
+
+    // a new create supersedes a submission that is waiting on a check
+    const waiting = await createRecheck()
+    await helper(waiting, "/check", { method: "POST" })
+    await createRecheck()
+    assert.equal(l1Bridge.get(waiting).state, "superseded")
+    assert.equal((await answer(waiting, { check: 1, ok: true })).statusCode, 400)
+    assert.equal((await helper(`${"0".repeat(32)}`, "/state")).status, 404)
+    await new Promise((resolve) => recheckServer.close(resolve))
 
     // a new create supersedes the previous pending one
     const first = l1Bridge.create({ tx: validTx, display: validDisplay })

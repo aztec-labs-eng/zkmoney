@@ -14,13 +14,28 @@ export interface DesktopL1Bridge {
   l1SubmitPath: string
   /** The launcher's endpoint-settings page, same origin. */
   settingsPath?: string
+  /** Features this launcher supports; `recheck` = the helper asks for approval before each send. */
+  capabilities: readonly string[]
 }
 
 interface SubmissionStatus {
-  state: "pending" | "submitted" | "superseded" | "error"
+  state: "pending" | "checking" | "authorized" | "refused" | "submitted" | "superseded" | "error"
   txHash?: Hex
   message?: string
+  /** Recheck submissions: the number of the helper's latest approval request. */
+  check?: number
 }
+
+/** The launcher predates the send check that this transfer requires. */
+export class DesktopBridgeUpdateRequiredError extends Error {
+  constructor() {
+    super("Update zk.money Desktop to send this transfer from your browser wallet.")
+    this.name = "DesktopBridgeUpdateRequiredError"
+  }
+}
+
+/** The helper shows the refusal reason; the launcher accepts at most this many characters. */
+const REFUSAL_MESSAGE_MAX = 500
 
 const POLL_INTERVAL_MS = 2_000
 const DEFAULT_TIMEOUT_MS = 5 * 60_000
@@ -28,11 +43,14 @@ const DEFAULT_TIMEOUT_MS = 5 * 60_000
 export function getDesktopL1Bridge(): DesktopL1Bridge | null {
   const raw = (globalThis as { __ZKMONEY_DESKTOP_BRIDGE__?: unknown }).__ZKMONEY_DESKTOP_BRIDGE__
   if (!raw || typeof raw !== "object") return null
-  const { l1SubmitPath, settingsPath } = raw as Record<string, unknown>
+  const { l1SubmitPath, settingsPath, capabilities } = raw as Record<string, unknown>
   if (typeof l1SubmitPath !== "string" || !l1SubmitPath.startsWith("/")) return null
   return {
     l1SubmitPath,
     ...(typeof settingsPath === "string" && settingsPath.startsWith("/") ? { settingsPath } : {}),
+    capabilities: Array.isArray(capabilities)
+      ? capabilities.filter((c): c is string => typeof c === "string")
+      : [],
   }
 }
 
@@ -54,6 +72,12 @@ export interface DesktopL1SubmitParams {
    *  user both as orientation and as the manual fallback if no page appeared. */
   onHelperOpened?: (submitUrl: string) => void
   timeoutMs?: number
+  /**
+   * Runs each time the helper asks to send, right before it opens the user's wallet. Resolving
+   * approves that send; rejecting refuses it, ends the submission, and rethrows from
+   * `submitViaDesktopBridge`. Requires a launcher with the `recheck` capability.
+   */
+  recheck?: () => Promise<void>
 }
 
 /**
@@ -65,11 +89,19 @@ export interface DesktopL1SubmitParams {
 export async function submitViaDesktopBridge(params: DesktopL1SubmitParams): Promise<Hex> {
   const bridge = getDesktopL1Bridge()
   if (!bridge) throw new Error("Desktop L1 bridge is not available")
+  // An older launcher would ignore `recheck` and let the helper send unchecked.
+  if (params.recheck && !bridge.capabilities.includes("recheck")) {
+    throw new DesktopBridgeUpdateRequiredError()
+  }
 
   const createResponse = await fetch(bridge.l1SubmitPath, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ tx: params.tx, display: params.display }),
+    body: JSON.stringify({
+      tx: params.tx,
+      display: params.display,
+      ...(params.recheck ? { recheck: true } : {}),
+    }),
   })
   if (!createResponse.ok) {
     throw new Error(`Desktop bridge refused the transaction: ${await createResponse.text()}`)
@@ -78,12 +110,21 @@ export async function submitViaDesktopBridge(params: DesktopL1SubmitParams): Pro
   if (submitUrl) params.onHelperOpened?.(submitUrl)
 
   const deadline = Date.now() + (params.timeoutMs ?? DEFAULT_TIMEOUT_MS)
+  let answered = 0
   while (Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS))
     const statusResponse = await fetch(`${bridge.l1SubmitPath}/${id}`)
     if (!statusResponse.ok) throw new Error("The transaction request expired — try again")
     const status = (await statusResponse.json()) as SubmissionStatus
     if (status.state === "submitted" && status.txHash) return status.txHash
+    if (params.recheck && status.state === "checking" && status.check && status.check > answered) {
+      answered = status.check
+      await answerCheck(`${bridge.l1SubmitPath}/${id}/recheck`, status.check, params.recheck)
+      continue
+    }
+    if (status.state === "refused") {
+      throw new Error(status.message ?? "This transaction request was stopped — try again")
+    }
     if (status.state === "superseded") {
       throw new Error("This transaction request was replaced by a newer one")
     }
@@ -94,4 +135,29 @@ export async function submitViaDesktopBridge(params: DesktopL1SubmitParams): Pro
   throw new Error(
     "Timed out waiting for the transaction from your browser. If you have already approved it, the deposit will still be detected automatically and will appear in your wallet.",
   )
+}
+
+/**
+ * Answers one helper check. A refusal is posted before rethrowing, so the helper stops too; an
+ * approval that fails to post only delays the helper, which asks again or gives up.
+ */
+async function answerCheck(
+  url: string,
+  check: number,
+  recheck: () => Promise<void>,
+): Promise<void> {
+  const post = (body: object) =>
+    fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ check, ...body }),
+    })
+  try {
+    await recheck()
+  } catch (error) {
+    const message = error instanceof Error && error.message ? error.message : "Check failed"
+    await post({ ok: false, message: message.slice(0, REFUSAL_MESSAGE_MAX) }).catch(() => {})
+    throw error
+  }
+  await post({ ok: true }).catch(() => {})
 }

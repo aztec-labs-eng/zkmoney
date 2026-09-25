@@ -1,5 +1,7 @@
 "use strict"
 
+const { isLiveSubmission } = require("./l1SubmitBridge")
+
 function escapeHtml(value) {
   return String(value ?? "")
     .replaceAll("&", "&amp;")
@@ -78,7 +80,7 @@ function renderL1SubmitGonePage() {
  * wallet's own confirmation UI is the actual review step.
  */
 function renderL1SubmitPage(id, record) {
-  if (!record || record.state !== "pending") return renderL1SubmitGonePage()
+  if (!isLiveSubmission(record)) return renderL1SubmitGonePage()
   const rows = record.display.lines
     .map(([label, value]) => `<tr><td>${escapeHtml(label)}</td><td>${escapeHtml(value)}</td></tr>`)
     .join("\n")
@@ -97,6 +99,12 @@ function renderL1SubmitPage(id, record) {
 Ethereum wallet installed here. When your wallet asks you to confirm, check before approving: the
 request should come from this page's address (<code id="page-origin">127.0.0.1</code>, as shown in
 your address bar), and what you're signing should match the details below.</p>
+${
+  record.recheck
+    ? `<p class="hint">Before your wallet opens, zk.money Desktop checks this transfer again. Keep
+zk.money Desktop open until you have approved it.</p>`
+    : ""
+}
 <table>
 ${rows}
 </table>
@@ -109,6 +117,10 @@ browser where your wallet extension is installed.</p>
 
 <script>
 const tx = ${JSON.stringify(record.tx).replaceAll("<", "\\u003c")}
+const recheck = ${record.recheck ? "true" : "false"}
+const CHECK_TIMEOUT_MS = 20000
+// Set once the request can no longer be sent from this page.
+let ended = false
 const statusEl = document.getElementById("status")
 const button = document.getElementById("send")
 // The exact origin string the wallet's confirmation shows (host:port).
@@ -116,6 +128,41 @@ document.getElementById("page-origin").textContent = location.host
 if (!window.ethereum) {
   button.disabled = true
   document.getElementById("no-wallet").hidden = false
+}
+// Asks zk.money Desktop to approve this send and waits for its answer. Only an
+// approval lets the page open the wallet; no answer means no send.
+async function approval() {
+  const gone = "This request has ended. Go back to zk.money Desktop and start again."
+  const response = await fetch("/submit/${id}/check", { method: "POST" })
+  if (!response.ok) {
+    ended = true
+    throw new Error(gone)
+  }
+  const { check } = await response.json()
+  const deadline = Date.now() + CHECK_TIMEOUT_MS
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+    const stateResponse = await fetch("/submit/${id}/state")
+    const state = stateResponse.ok ? await stateResponse.json() : undefined
+    if (!state || !["checking", "authorized", "refused"].includes(state.state)) {
+      ended = true
+      throw new Error(gone)
+    }
+    if (state.check !== check) throw new Error("Another check started for this request. Try again.")
+    if (state.state === "authorized") return
+    if (state.state === "refused") {
+      ended = true
+      throw new Error(
+        "zk.money Desktop stopped this transfer: " +
+          state.message +
+          " Go back to zk.money Desktop to review it.",
+      )
+    }
+  }
+  throw new Error(
+    "zk.money Desktop didn't confirm this transfer. " +
+      "Make sure zk.money Desktop is open, then try again.",
+  )
 }
 async function report(body) {
   await fetch("/submit/${id}/status", {
@@ -152,24 +199,31 @@ button.addEventListener("click", async () => {
           String((estimateError && estimateError.message) || estimateError),
       )
     }
+    if (recheck) {
+      statusEl.textContent = "Checking with zk.money Desktop…"
+      await approval()
+      statusEl.textContent = ""
+    }
     const txHash = await window.ethereum.request({
       method: "eth_sendTransaction",
       params: [{ ...call, gas }],
     })
     await report({ state: "submitted", txHash })
     document.body.innerHTML =
-      '<h1>Sent ✓</h1><p class="hint">You can close this tab. Your funds will arrive in zk.money Desktop shortly.</p>'
+      '<h1>Sent ✓</h1><p class="hint">You can close this tab. ' +
+      "zk.money Desktop shows the progress of this transaction.</p>"
   } catch (error) {
-    // Every failure here is retryable from the page (declined prompt, locked
-    // wallet, refused chain switch) — display it and let the user try again;
-    // only a successful submission is ever reported back.
+    // Most failures here are retryable from the page (declined prompt, locked
+    // wallet, refused chain switch, no answer to the check) — display it and let
+    // the user try again. A refused or ended request stays disabled. Only a
+    // successful submission is ever reported back.
     if (error && error.code === 4001) {
       statusEl.textContent = "Cancelled in wallet"
     } else {
       statusEl.textContent = String((error && error.message) || error)
       statusEl.className = "err"
     }
-    button.disabled = false
+    button.disabled = ended
   }
 })
 </script>

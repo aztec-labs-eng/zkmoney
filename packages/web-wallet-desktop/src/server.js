@@ -5,6 +5,7 @@ const fs = require("node:fs")
 const https = require("node:https")
 const path = require("node:path")
 const { pipeline } = require("node:stream")
+const { isLiveSubmission } = require("./l1SubmitBridge")
 const { matchProxy, proxyRequest } = require("./proxy")
 
 const SETTINGS_PATH = "/desktop-settings"
@@ -166,9 +167,11 @@ function tokenMatches(expected, provided) {
 
 // Wallet-origin side of the L1 submit bridge: the wallet page creates a prepared
 // transaction here (which also opens the helper page in the user's default
-// browser) and polls its status. Same-origin for the wallet — no CORS, no token:
-// only the wallet bundle runs on this origin, and the actual approval happens in
-// the user's own EVM wallet.
+// browser), polls its status and answers the helper's send checks. Same-origin
+// for the wallet — no CORS, no token: only the wallet bundle runs on this origin,
+// and the actual approval happens in the user's own EVM wallet. The check answer
+// is only served here, never on the helper listener, so the helper page cannot
+// approve its own send.
 function handleL1SubmitRoute(request, response, pathname, l1Submit) {
   if (pathname === L1_SUBMIT_PATH && request.method === "POST") {
     void (async () => {
@@ -180,6 +183,18 @@ function handleL1SubmitRoute(request, response, pathname, l1Submit) {
         const submitUrl = l1Submit.submitUrl ? l1Submit.submitUrl(id) : undefined
         await l1Submit.openSubmitPage(id)
         sendJson(response, 200, { id, submitUrl })
+      } catch (error) {
+        sendJson(response, 400, { error: error.message })
+      }
+    })()
+    return true
+  }
+  const recheck = new RegExp(`^${L1_SUBMIT_PATH}/([a-f0-9]{32})/recheck$`).exec(pathname)
+  if (recheck && request.method === "POST" && l1Submit.resolveCheck) {
+    void (async () => {
+      try {
+        const body = await readJsonBody(request)
+        sendJson(response, 200, l1Submit.resolveCheck(recheck[1], body))
       } catch (error) {
         sendJson(response, 400, { error: error.message })
       }
@@ -208,11 +223,13 @@ function handleL1SubmitRoute(request, response, pathname, l1Submit) {
  */
 function createL1SubmitHttpServer({ bridge, renderPage, renderGonePage }) {
   return require("node:http").createServer((request, response) => {
-    const match = /^\/submit\/([a-f0-9]{32})(\/status)?$/.exec(request.url?.split("?")[0] ?? "")
+    const match = /^\/submit\/([a-f0-9]{32})(?:\/(status|check|state))?$/.exec(
+      request.url?.split("?")[0] ?? "",
+    )
     if (match && !match[2] && ["GET", "HEAD"].includes(request.method)) {
       const record = bridge.getPayload(match[1])
       const body = Buffer.from(
-        record && record.state === "pending" ? renderPage(match[1], record) : renderGonePage(),
+        isLiveSubmission(record) ? renderPage(match[1], record) : renderGonePage(),
         "utf8",
       )
       response.writeHead(200, {
@@ -223,7 +240,7 @@ function createL1SubmitHttpServer({ bridge, renderPage, renderGonePage }) {
       response.end(request.method === "HEAD" ? undefined : body)
       return
     }
-    if (match && match[2] && request.method === "POST") {
+    if (match && match[2] === "status" && request.method === "POST") {
       void (async () => {
         try {
           const body = await readJsonBody(request)
@@ -232,6 +249,21 @@ function createL1SubmitHttpServer({ bridge, renderPage, renderGonePage }) {
           sendJson(response, 400, { error: error.message })
         }
       })()
+      return
+    }
+    if (match && match[2] === "check" && request.method === "POST") {
+      request.resume()
+      try {
+        sendJson(response, 200, bridge.requestCheck(match[1]))
+      } catch (error) {
+        sendJson(response, 400, { error: error.message })
+      }
+      return
+    }
+    if (match && match[2] === "state" && request.method === "GET") {
+      const state = bridge.getState(match[1])
+      if (state) sendJson(response, 200, state)
+      else sendJson(response, 404, { error: "Unknown or expired submission" })
       return
     }
     response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" })
@@ -323,7 +355,7 @@ function createLocalHttpsServer({
   injectBridge = null,
   // { token, renderPage, save, relaunch } — enables the /desktop-settings routes.
   settings = null,
-  // { create, get, openSubmitPage } — enables the /desktop/l1-submit routes.
+  // { create, get, resolveCheck, openSubmitPage } — enables the /desktop/l1-submit routes.
   l1Submit = null,
   // Launcher-shipped static files (favicon, the Sen font for the settings page):
   // urlPath -> { filePath, contentType }. A same-path file in the web root wins.

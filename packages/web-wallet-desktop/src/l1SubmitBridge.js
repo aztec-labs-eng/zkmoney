@@ -12,6 +12,12 @@ const HEX_TX_HASH = /^0x[0-9a-fA-F]{64}$/
 const MAX_DISPLAY_LINES = 10
 const MAX_STRING_LENGTH = 200
 const MAX_DATA_LENGTH = 200_000
+const MAX_MESSAGE_LENGTH = 500
+
+// A recheck submission waits for the wallet page to approve each send attempt:
+// pending → checking → authorized, or refused (terminal). A plain submission goes
+// straight from pending to submitted.
+const LIVE_STATES = new Set(["pending", "checking", "authorized"])
 
 function requireString(value, label, max = MAX_STRING_LENGTH) {
   if (typeof value !== "string" || value.length === 0 || value.length > max) {
@@ -25,6 +31,11 @@ function requireString(value, label, max = MAX_STRING_LENGTH) {
  * browser. The wallet page creates a submission and polls it; the helper page
  * renders it and reports the outcome. Ids are 128-bit random — the plain-HTTP
  * helper listener relies on their unguessability.
+ *
+ * A submission created with `recheck: true` can outlive the facts the wallet
+ * checked before creating it, so the helper asks for approval right before each
+ * send and only the wallet page (`resolveCheck`, wallet origin only) can give it.
+ * `check` numbers the requests so an answer to an earlier one is refused.
  */
 function createL1SubmitBridge({ now = () => Date.now() } = {}) {
   const submissions = new Map()
@@ -54,6 +65,9 @@ function createL1SubmitBridge({ now = () => Date.now() } = {}) {
       if (!Number.isInteger(tx.chainId) || tx.chainId <= 0) {
         throw new Error("tx.chainId must be a positive integer")
       }
+      if (body?.recheck !== undefined && typeof body.recheck !== "boolean") {
+        throw new Error("recheck must be a boolean when present")
+      }
       requireString(display.title, "display.title")
       if (!Array.isArray(display.lines) || display.lines.length > MAX_DISPLAY_LINES) {
         throw new Error(`display.lines must be an array of at most ${MAX_DISPLAY_LINES} entries`)
@@ -65,10 +79,10 @@ function createL1SubmitBridge({ now = () => Date.now() } = {}) {
         return [requireString(line[0], "line label"), requireString(line[1], "line value")]
       })
 
-      // One live submission at a time: a fresh create supersedes any pending one,
+      // One live submission at a time: a fresh create supersedes any live one,
       // so an abandoned helper tab can't submit a stale transaction later.
       for (const record of submissions.values()) {
-        if (record.state === "pending") record.state = "superseded"
+        if (LIVE_STATES.has(record.state)) record.state = "superseded"
       }
 
       const id = crypto.randomBytes(16).toString("hex")
@@ -77,6 +91,9 @@ function createL1SubmitBridge({ now = () => Date.now() } = {}) {
         createdAt: now(),
         tx: { to: tx.to, data: tx.data, value: tx.value, chainId: tx.chainId },
         display: { title: display.title, lines },
+        recheck: body?.recheck === true,
+        check: 0,
+        approved: false,
         txHash: undefined,
         message: undefined,
       })
@@ -88,7 +105,53 @@ function createL1SubmitBridge({ now = () => Date.now() } = {}) {
       prune()
       const record = submissions.get(id)
       if (!record) return null
-      return { state: record.state, txHash: record.txHash, message: record.message }
+      return {
+        state: record.state,
+        txHash: record.txHash,
+        message: record.message,
+        ...(record.recheck ? { check: record.check } : {}),
+      }
+    },
+
+    /** Helper-facing state view while it waits for approval. */
+    getState(id) {
+      prune()
+      const record = submissions.get(id)
+      if (!record) return null
+      return { state: record.state, check: record.check, message: record.message }
+    },
+
+    /** Helper asks the wallet page to approve a send attempt. Each call starts a new check. */
+    requestCheck(id) {
+      prune()
+      const record = submissions.get(id)
+      if (!record) throw new Error("Unknown or expired submission")
+      if (!record.recheck) throw new Error("This submission does not take a check")
+      if (!LIVE_STATES.has(record.state)) throw new Error(`Submission is already ${record.state}`)
+      record.state = "checking"
+      record.check += 1
+      return { state: record.state, check: record.check }
+    },
+
+    /** Wallet page answers the current check. Wallet origin only; never exposed to the helper. */
+    resolveCheck(id, body) {
+      prune()
+      const record = submissions.get(id)
+      if (!record) throw new Error("Unknown or expired submission")
+      if (record.state !== "checking") {
+        throw new Error(`Submission is ${record.state}, not checking`)
+      }
+      if (body?.check !== record.check) throw new Error("This answer is for an earlier check")
+      if (body?.ok === true) {
+        record.state = "authorized"
+        record.approved = true
+      } else if (body?.ok === false) {
+        record.message = requireString(body.message, "message", MAX_MESSAGE_LENGTH)
+        record.state = "refused"
+      } else {
+        throw new Error("ok must be a boolean")
+      }
+      return { state: record.state, check: record.check }
     },
 
     /** Helper-page-facing full view (tx + display) for rendering. */
@@ -102,14 +165,21 @@ function createL1SubmitBridge({ now = () => Date.now() } = {}) {
       prune()
       const record = submissions.get(id)
       if (!record) throw new Error("Unknown or expired submission")
-      if (record.state !== "pending") throw new Error(`Submission is already ${record.state}`)
+      if (record.recheck && !record.approved) throw new Error("Submission is not approved")
+      // A send approved once may still report after a second helper tab asked for a new check.
+      const open = record.recheck ? LIVE_STATES.has(record.state) : record.state === "pending"
+      if (!open) throw new Error(`Submission is already ${record.state}`)
       if (body?.state === "submitted") {
         if (!HEX_TX_HASH.test(body.txHash ?? "")) throw new Error("submitted requires a tx hash")
         record.state = "submitted"
         record.txHash = body.txHash
       } else if (body?.state === "error") {
+        record.message = requireString(
+          body.message ?? "unknown error",
+          "message",
+          MAX_MESSAGE_LENGTH,
+        )
         record.state = "error"
-        record.message = requireString(body.message ?? "unknown error", "message", 500)
       } else {
         throw new Error('state must be "submitted" or "error"')
       }
@@ -118,4 +188,9 @@ function createL1SubmitBridge({ now = () => Date.now() } = {}) {
   }
 }
 
-module.exports = { createL1SubmitBridge, SUBMISSION_TTL_MS }
+/** Whether the helper page may still act on a submission in this state. */
+function isLiveSubmission(record) {
+  return !!record && LIVE_STATES.has(record.state)
+}
+
+module.exports = { createL1SubmitBridge, isLiveSubmission, SUBMISSION_TTL_MS }
