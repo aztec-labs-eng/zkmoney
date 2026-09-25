@@ -159,8 +159,22 @@ export function ContactDetailScreen() {
       .finally(() => {
         if (!cancelled) setLookingUp(false)
       })
+    // The page stays mounted under its Send flow, which can save this person.
+    const unsubscribe = ContactStorage.get().onChange(() => {
+      void ContactStorage.get()
+        .getEntries()
+        .then((entries) => {
+          const found = findContactEntry(entries, idOrTag ?? "")
+          if (found && !cancelled) {
+            setSaved(true)
+            setEntry(found)
+          }
+        })
+        .catch(console.warn)
+    })
     return () => {
       cancelled = true
+      unsubscribe()
     }
   }, [idOrTag])
 

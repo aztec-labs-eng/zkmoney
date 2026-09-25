@@ -20,7 +20,7 @@ const m = vi.hoisted(() => ({
   save: vi.fn(),
 }))
 vi.mock("@obsidion/front-core", () => ({
-  ContactStorage: { get: () => ({ getEntries: async () => m.entries }) },
+  ContactStorage: { get: () => ({ getEntries: async () => m.entries, onChange: () => () => {} }) },
   TransactionStorage: { get: () => ({ getTransactions: async () => [] }) },
   RequestStorage: { get: () => ({ list: async () => [], subscribe: () => () => {} }) },
   getActiveNetworkId: () => "net",

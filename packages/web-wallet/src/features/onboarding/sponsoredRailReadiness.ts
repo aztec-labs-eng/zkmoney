@@ -37,15 +37,16 @@ const RECHECK_INTERVAL_MS = 12_000
  * the reads answer (a registered account is not pending in that window, only unknown), then
  * re-asked while pending so the held screen opens on its own. A message the rollup has yet to
  * import is waited on through the node rather than re-scanned from L1. A `false` here means the
- * account can ride the rail, not that any given batch is paid for.
+ * account can ride the rail, not that any given batch is paid for. Disabled, it reads nothing and
+ * keeps its last answer.
  */
-export function useSponsoredRailPending(): boolean | undefined {
+export function useSponsoredRailPending(enabled = true): boolean | undefined {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { contractService } = useContractServiceContext()
   const [pending, setPending] = useState<boolean>()
   useEffect(() => {
-    if (!obsidionWallet || !obsidionAccount || !contractService) return
+    if (!enabled || !obsidionWallet || !obsidionAccount || !contractService) return
     let timer: ReturnType<typeof setTimeout> | undefined
     let live = true
     const check = async () => {
@@ -71,6 +72,6 @@ export function useSponsoredRailPending(): boolean | undefined {
       live = false
       clearTimeout(timer)
     }
-  }, [obsidionWallet, obsidionAccount, contractService])
+  }, [enabled, obsidionWallet, obsidionAccount, contractService])
   return pending
 }

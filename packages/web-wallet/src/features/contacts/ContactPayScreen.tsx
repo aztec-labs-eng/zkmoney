@@ -35,8 +35,6 @@ import { lookUpUnsavedContact } from "./unsavedContact"
 import { PayAmountForm } from "./PayAmountForm"
 import { PayConfirmForm } from "./PayConfirmForm"
 import { PayWorking } from "./PayWorking"
-import { ContactDetailScreen } from "./ContactDetailScreen"
-import { SendScreen } from "./SendScreen"
 
 /** Router state: a fulfilling send carries the request (activity-row Send, or a decoded request
  *  link via `/request`); `from` marks entry from the contact detail, which stays as the backdrop
@@ -269,95 +267,95 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const title = isSend ? "Send" : "Request"
 
   return (
-    <>
-      {routerState?.from === "detail" ? <ContactDetailScreen /> : <SendScreen />}
-      <Modal
-        variant="bare"
-        label={title}
-        className="ww-pay"
-        onClose={
-          phase === "working" || phase === "sent"
-            ? undefined
-            : () => (phase === "confirm" && !request ? setPhase("amount") : back())
-        }
-      >
-        {phase === "sent" ? (
-          <div className="ww-pay__working">
-            <Icon name="check" size={36} color="var(--accent-green)" strokeWidth={2.5} />
-            <span className="ww-pay__title">Request sent</span>
-          </div>
-        ) : phase === "working" && isSend ? (
-          <OperationHandOff
-            onLeave={leave}
-            onCancel={
-              stage === "resolving"
-                ? () => {
-                    cancelled.current = true
-                  }
-                : undefined
-            }
+    <Modal
+      variant="bare"
+      label={title}
+      className="ww-pay"
+      onClose={
+        phase === "working" || phase === "sent"
+          ? undefined
+          : () => (phase === "confirm" && !request ? setPhase("amount") : back())
+      }
+    >
+      {phase === "sent" ? (
+        <div className="ww-pay__working">
+          <Icon name="check" size={36} color="var(--accent-green)" strokeWidth={2.5} />
+          <span className="ww-pay__title">Request sent</span>
+        </div>
+      ) : phase === "working" && isSend ? (
+        <OperationHandOff
+          onLeave={leave}
+          onCancel={
+            stage === "resolving"
+              ? () => {
+                  cancelled.current = true
+                }
+              : undefined
+          }
+        />
+      ) : phase === "working" ? (
+        <PayWorking beat="preparing" />
+      ) : (
+        <>
+          <PayModalChrome
+            title={title}
+            subtitle={`@${handle}.zk.money`}
+            name={handle}
+            onClose={() => (phase === "confirm" && !request ? setPhase("amount") : back())}
           />
-        ) : phase === "working" ? (
-          <PayWorking beat="preparing" />
-        ) : (
-          <>
-            <PayModalChrome
-              title={title}
-              subtitle={`@${handle}.zk.money`}
-              name={handle}
-              onClose={() => (phase === "confirm" && !request ? setPhase("amount") : back())}
+          {/* Requests hard-fail without a live XMTP leader; surface the state before submit. */}
+          {!isSend && <MessagingBanner />}
+          {isSend && <TeeSignerNotice />}
+
+          {notFound && <div className="ww-pay__handle">Contact not found.</div>}
+
+          {!notFound && phase === "amount" && (
+            <PayAmountForm
+              amount={amount}
+              note={note}
+              isSend={isSend}
+              walletBalance={walletBalance}
+              maxAmount={
+                walletAsset
+                  ? floorToCents(walletAsset.balanceAtomic, walletAsset.decimals)
+                  : undefined
+              }
+              overspent={overspent}
+              validAmount={validAmount}
+              onAmount={setAmount}
+              onNote={setNote}
+              onContinue={toConfirm}
             />
-            {/* Requests hard-fail without a live XMTP leader; surface the state before submit. */}
-            {!isSend && <MessagingBanner />}
-            {isSend && <TeeSignerNotice />}
+          )}
 
-            {notFound && <div className="ww-pay__handle">Contact not found.</div>}
-
-            {!notFound && phase === "amount" && (
-              <PayAmountForm
-                amount={amount}
-                note={note}
-                isSend={isSend}
-                walletBalance={walletBalance}
-                maxAmount={
-                  walletAsset
-                    ? floorToCents(walletAsset.balanceAtomic, walletAsset.decimals)
-                    : undefined
-                }
-                overspent={overspent}
-                validAmount={validAmount}
-                onAmount={setAmount}
-                onNote={setNote}
-                onContinue={toConfirm}
-              />
-            )}
-
-            {!notFound && phase === "confirm" && (
-              <PayConfirmForm
-                title={title}
-                amount={parsed}
-                note={note}
-                ready={ready}
-                busy={busy}
-                overspent={overspent}
-                isSend={isSend}
-                onConfirm={submit}
-              />
-            )}
-            {!notFound && phase === "confirm" && request?.source === "link" && request.hash && (
-              <button
-                type="button"
-                className="zkm-btn-reset ww-claim-modal__alt"
-                onClick={() =>
-                  navigate({ pathname: "/request", hash: request.hash }, { state: { external: true } })
-                }
-              >
-                Pay with an Ethereum wallet instead
-              </button>
-            )}
-          </>
-        )}
-      </Modal>
-    </>
+          {!notFound && phase === "confirm" && (
+            <PayConfirmForm
+              title={title}
+              amount={parsed}
+              note={note}
+              ready={ready}
+              busy={busy}
+              overspent={overspent}
+              isSend={isSend}
+              onConfirm={submit}
+            />
+          )}
+          {!notFound && phase === "confirm" && request?.source === "link" && request.hash && (
+            <button
+              type="button"
+              className="zkm-btn-reset ww-claim-modal__alt"
+              onClick={() =>
+                navigate(
+                  { pathname: "/request", hash: request.hash },
+                  { state: { external: true } },
+                )
+              }
+            >
+              Pay with an Ethereum wallet instead
+            </button>
+          )}
+        </>
+      )}
+    </Modal>
   )
 }

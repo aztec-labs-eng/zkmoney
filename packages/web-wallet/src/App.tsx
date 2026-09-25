@@ -20,7 +20,15 @@ import {
   useContractServiceContext,
 } from "@obsidion/front-core"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
-import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom"
+import {
+  BrowserRouter,
+  Navigate,
+  Outlet,
+  Route,
+  Routes,
+  useLocation,
+  useOutlet,
+} from "react-router-dom"
 import { ScanNavigationProvider } from "./features/scan/ScanNavigation"
 import { getConfig, type WebBootConfig } from "./config/env"
 import { isDemoMode } from "./dev/demoFlag"
@@ -302,17 +310,42 @@ function WalletGate() {
  * and say why — rather than hiding the action up front or letting the flow fail at the fee.
  */
 export function NameGate() {
-  const identity = loadWalletIdentity()
-  const registrationPending = useSponsoredRailPending()
-  if (identity && !identity.handle) return <NameRequiredScreen />
-  // Demo mode never creates the wallet services needed to check registration.
-  if (!isDemoMode()) {
-    // Not yet known: the services are booting or the first L1 read is in flight. A registered
-    // account spends a few seconds here on every cold load, so it reads as loading, not pending.
-    if (registrationPending === undefined) return <BootSplash />
-    if (registrationPending) return <NameRequiredScreen pending />
-  }
+  const gate = useNameGate()
+  // A registered account spends a few seconds checking on every cold load, so it reads as loading.
+  if (gate === "checking") return <BootSplash />
+  if (gate !== "open") return <NameRequiredScreen pending={gate === "pending"} />
   return <Outlet />
+}
+
+function useNameGate(enabled = true): "open" | "checking" | "pending" | "required" {
+  const identity = loadWalletIdentity()
+  const registrationPending = useSponsoredRailPending(enabled)
+  if (!enabled) return "open"
+  if (identity && !identity.handle) return "required"
+  // Demo mode never creates the wallet services needed to check registration.
+  if (isDemoMode()) return "open"
+  // Not yet known: the services are booting or the first L1 read is in flight.
+  if (registrationPending === undefined) return "checking"
+  return registrationPending ? "pending" : "open"
+}
+
+/**
+ * A contact's page with its Send flow as a child route, so opening Send keeps the page mounted.
+ * Send is name-gated like the NameGate routes, but a check still in flight holds only the modal.
+ */
+export function ContactRoute() {
+  const from = (useLocation().state as { from?: string } | null)?.from
+  const pay = useOutlet()
+  const gate = useNameGate(pay !== null)
+  if (gate === "pending" || gate === "required") {
+    return <NameRequiredScreen pending={gate === "pending"} />
+  }
+  return (
+    <>
+      {pay && from !== "detail" ? <SendScreen /> : <ContactDetailScreen />}
+      {gate === "open" && pay}
+    </>
+  )
 }
 
 export function App({ boot }: { boot: WebBootConfig }) {
@@ -426,10 +459,12 @@ export function App({ boot }: { boot: WebBootConfig }) {
                                     <Route path="receive" element={<ReceiveScreen />} />
                                     <Route path="contacts" element={<ContactsScreen />} />
                                     <Route path="connect" element={<ConnectReceiveScreen />} />
-                                    <Route
-                                      path="contacts/:idOrTag"
-                                      element={<ContactDetailScreen />}
-                                    />
+                                    <Route path="contacts/:idOrTag" element={<ContactRoute />}>
+                                      <Route
+                                        path="send"
+                                        element={<ContactPayScreen mode="send" />}
+                                      />
+                                    </Route>
                                     <Route element={<NameGate />}>
                                       <Route path="links/new" element={<NewLinkScreen />} />
                                       <Route
@@ -438,10 +473,6 @@ export function App({ boot }: { boot: WebBootConfig }) {
                                       />
                                       <Route path="deposit" element={<DepositScreen />} />
                                       <Route path="send" element={<SendScreen />} />
-                                      <Route
-                                        path="contacts/:idOrTag/send"
-                                        element={<ContactPayScreen mode="send" />}
-                                      />
                                       <Route path="withdraw" element={<WithdrawScreen />} />
                                     </Route>
                                   </Route>
