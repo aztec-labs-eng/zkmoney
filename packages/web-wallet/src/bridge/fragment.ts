@@ -6,6 +6,7 @@
 import {
   HANDOFF_FRAGMENT_PARAM,
   handoffCookie,
+  isHandoffId,
   openHandoff,
   readHandoffCookie,
   sharedCookieDomain,
@@ -49,23 +50,26 @@ export type FragmentEnv = { campaignUrl: string | undefined; rpId: string }
 
 /**
  * Any host on the shared domain can write the cookie, so a tab counts only when the campaign opened
- * it: the referrer stands in for the sender check. The cookie is cleared either way.
+ * it: the referrer stands in for the sender check. Only a validated hand-off consumes its own
+ * cookie; rejected fragments leave pending hand-offs untouched until their cookies expire.
  */
 export async function receiveHandoffFragment(
-  sealed: string,
+  fragment: string,
   env: FragmentEnv,
   doc: Document = document,
   hold: (material: HandoffMaterial) => void = holdHandoffMaterial,
 ): Promise<boolean> {
   const campaignOrigin = campaignOriginFrom(env.campaignUrl)
-  if (!campaignOrigin) return false
+  if (!campaignOrigin || originOf(doc.referrer) !== campaignOrigin) return false
+  const [id, sealed, extra] = fragment.split(".")
+  if (!id || !isHandoffId(id) || !sealed || extra !== undefined) return false
   const secure = doc.location.protocol === "https:"
-  const key = readHandoffCookie(doc.cookie, secure)
+  const key = readHandoffCookie(doc.cookie, secure, id)
   const domain = sharedCookieDomain(doc.location.hostname, new URL(campaignOrigin).hostname)
-  if (key && domain !== null) doc.cookie = handoffCookie("", domain, secure, 0)
-  if (!key || originOf(doc.referrer) !== campaignOrigin) return false
+  if (!key || domain === null) return false
   const verdict = validateBridgeMessage(await openHandoff(key, sealed), { rpId: env.rpId })
   if (!verdict.ok) return false
+  doc.cookie = handoffCookie("", domain, secure, id, 0)
   hold(materialFrom(verdict.message))
   return true
 }
