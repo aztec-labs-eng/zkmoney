@@ -68,6 +68,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 // Plenty of capacity in every bucket; the test reads which buckets were asked for.
 const capacity = vi.hoisted(() => ({
   availableAtomic: 40_000n * 10n ** 18n,
+  readFails: false,
   epoch: 0,
   keys: [] as string[],
 }))
@@ -147,6 +148,7 @@ const { RegistrationDepositDetailModal, ManualSweepAction } = await import(
 const { DepositAddressRow } = await import("../src/features/onboarding/steps/DepositAddress")
 const { seedRecordedRegistration, ORIGINAL_PORTAL } = await import("./recordedRegistration")
 const { FAKE_ACTIVE_KEY } = await import("./fakeCapacity")
+const { depositCapacityStore } = await import("../src/features/deposit/capacityStore")
 const { registrationDepositGross } = await import("../src/features/onboarding/registrationTerms")
 
 const SIPA = "0x00000000000000000000000000000000000000c3"
@@ -173,6 +175,7 @@ let root: Root
 beforeEach(async () => {
   localStorage.clear()
   capacity.availableAtomic = 40_000n * 10n ** 18n
+  capacity.readFails = false
   capacity.epoch += 1
   capacity.keys.length = 0
   h.termsReads.length = 0
@@ -441,6 +444,35 @@ describe("RegistrationDepositDetailModal", () => {
       expect(
         document.querySelector("[data-testid='address-capacity-warning']")?.textContent,
       ).toContain("isn't confirmed")
+    })
+
+    it("closes an open copy warning once the ask is known not to fit, and copies nothing", async () => {
+      capacity.readFails = true
+      await openFor()
+      await act(async () =>
+        container.querySelector<HTMLButtonElement>(".ww-send-to__copy")!.click(),
+      )
+      expect(document.querySelector("[data-testid='address-capacity-warning']")).not.toBeNull()
+      capacity.readFails = false
+      capacity.availableAtomic = 5n * 10n ** 18n
+      await act(async () => {
+        await depositCapacityStore({
+          chainId: 11155111,
+          portal: ORIGINAL_PORTAL,
+          token: TOKEN as `0x${string}`,
+        }).retry()
+      })
+      await settle()
+      // Acknowledging whatever is still open must not copy the held address.
+      const open = document.querySelector("dialog[aria-label='Network capacity']")
+      if (open) {
+        await act(async () =>
+          [...open.querySelectorAll("button")].find((b) => b.textContent === "Got it!")!.click(),
+        )
+      }
+      expect(document.querySelector("dialog[aria-label='Network capacity']")).toBeNull()
+      expect(container.querySelector<HTMLButtonElement>(".ww-send-to__copy")!.disabled).toBe(true)
+      expect(h.copied).toEqual([])
     })
 
     it("offers Check again after the original terms fail to read, and reads them again", async () => {

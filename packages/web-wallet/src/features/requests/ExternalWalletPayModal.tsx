@@ -8,7 +8,7 @@ import { Modal } from "../../ui/Modal"
  * offered: the quoted fee and the URI's amount are both in its units, so any other token would need
  * its own fee read and URI.
  */
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { formatUnits } from "viem"
 import {
   addressShareDecision,
@@ -146,14 +146,23 @@ export function ExternalWalletPayModal({
       />
     </>
   )
+  // Every share is checked when it happens: a reading can change while a sheet or warning is open.
   const copyAddress = () => {
+    if (over) return
     if (capacityWarning) setWarning("copy")
     else void copy(result.sipaAddress)
   }
   const showQr = () => {
+    if (over) return
     if (capacityWarning) setWarning("qr")
     else setQr(true)
   }
+  // A payment that becomes known not to fit is no longer offered: its QR and warning close.
+  useEffect(() => {
+    if (!over) return
+    setQr(false)
+    setWarning(undefined)
+  }, [over])
 
   return (
     <>
@@ -275,7 +284,7 @@ export function ExternalWalletPayModal({
           paymentUri={result.paymentUri}
           copied={copied}
           limits={limits(true)}
-          onCopy={() => void copy(result.sipaAddress)}
+          onCopy={copyAddress}
           onClose={() => setQr(false)}
         />
       )}
@@ -287,9 +296,10 @@ export function ExternalWalletPayModal({
           privacy={false}
           onClose={() => setWarning(undefined)}
           onGotIt={() => {
+            setWarning(undefined)
+            if (over) return
             if (warning === "qr") setQr(true)
             else void copy(result.sipaAddress)
-            setWarning(undefined)
           }}
         />
       )}

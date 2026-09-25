@@ -142,7 +142,8 @@ export function DepositScreen() {
   const canFund = bridgeMode || !!l1.account
   // The one-time-address warning fronts every copy / QR until the user checks "Don't show this
   // again" and confirms. "Got it" continues to the QR when that was the intent, otherwise dismisses.
-  const [warning, setWarning] = useState<"copy" | "qr">()
+  // `qr-copy`: Copy inside the open QR sheet, which repeats only the capacity warning.
+  const [warning, setWarning] = useState<"copy" | "qr" | "qr-copy">()
   const [showQr, setShowQr] = useState(false)
   const [fundOpen, setFundOpen] = useState(false)
   // A funding click made while disconnected, waiting on the wallet the picker is asking for.
@@ -819,7 +820,7 @@ export function DepositScreen() {
         <OneTimeAddressWarning
           symbol={token.symbol}
           capacityWarning={capacityWarning}
-          privacy={!isOneTimeAddressWarningHidden()}
+          privacy={warning !== "qr-copy" && !isOneTimeAddressWarningHidden()}
           onClose={() => setWarning(undefined)}
           onGotIt={() => {
             if (warning === "qr") setShowQr(true)
@@ -839,7 +840,8 @@ export function DepositScreen() {
           })}
           copied={copied}
           limits={limits(true)}
-          onCopy={() => void copy(deposit.address)}
+          // The capacity reading can change while the sheet is open, so each copy asks again.
+          onCopy={() => (capacityWarning ? setWarning("qr-copy") : void copy(deposit.address))}
           onClose={() => setShowQr(false)}
         />
       )}

@@ -85,6 +85,8 @@ vi.mock("@obsidion/web-ds", () => ({
 const { DepositScreen, QUOTE_PENDING } = await import("../src/features/deposit/DepositScreen")
 const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
 const { MAX_SEND_UNAVAILABLE } = await import("../src/features/deposit/AddressLimits")
+const { depositCapacityStore } = await import("../src/features/deposit/capacityStore")
+const { FAKE_ACTIVE_KEY } = await import("./fakeCapacity")
 import { seedBootConfig } from "./seedBootConfig"
 
 const FACTS = {
@@ -291,6 +293,26 @@ describe("DepositScreen — limits beside the address", () => {
       await act(async () => action("Copy").click())
       expect(warning()).not.toBeNull()
       expect(document.body.textContent).not.toContain("This is a unique")
+    })
+
+    it("asks before a copy inside the open QR once capacity drops to zero", async () => {
+      hidePrivacy()
+      loadDepositFacts()
+      await render()
+      await act(async () => action("Show").click())
+      expect(warning()).toBeNull()
+      capacity.availableAtomic = 0n
+      await act(async () => {
+        await depositCapacityStore(FAKE_ACTIVE_KEY).retry()
+      })
+      await act(async () =>
+        document.querySelector<HTMLButtonElement>(".ww-qr-card__label")!.click(),
+      )
+      expect(warning()?.textContent).toContain("No network capacity is available right now")
+      expect(document.body.textContent).not.toContain("This is a unique")
+      expect(navigator.clipboard.writeText).not.toHaveBeenCalled()
+      await act(async () => gotIt().click())
+      expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1)
     })
 
     it("does not match a swapped token to capacity", async () => {

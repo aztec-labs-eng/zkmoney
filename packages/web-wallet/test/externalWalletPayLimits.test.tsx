@@ -15,6 +15,7 @@ const FEE = parseUnits("0.35", 18)
 
 const capacity = vi.hoisted(() => ({
   availableAtomic: 40_000n * 10n ** 18n,
+  readFails: false,
   epoch: 0,
   keys: [] as string[],
 }))
@@ -37,6 +38,16 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { ExternalWalletPayModal } = await import("../src/features/requests/ExternalWalletPayModal")
+const { depositCapacityStore } = await import("../src/features/deposit/capacityStore")
+const { FAKE_ACTIVE_KEY } = await import("./fakeCapacity")
+
+/** A new read of the active bucket, as the store's poll or Check again would make. */
+const reread = async () => {
+  await act(async () => {
+    await depositCapacityStore(FAKE_ACTIVE_KEY).retry()
+  })
+  for (let i = 0; i < 3; i++) await act(async () => {})
+}
 
 /** `embedded`: the link carries the payee's address; otherwise it was resolved from the active deployment. */
 function packet(amount: string, embedded = true): RequestInlinePacket {
@@ -68,6 +79,7 @@ let root: Root
 
 beforeEach(() => {
   capacity.availableAtomic = 40_000n * 10n ** 18n
+  capacity.readFails = false
   capacity.epoch += 1
   capacity.keys.length = 0
   Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
@@ -215,6 +227,49 @@ describe("ExternalWalletPayModal limits", () => {
       expect(document.querySelector("[data-testid='address-capacity-detail']")?.textContent).toBe(
         "To fit current capacity, send at most 500.35 TEST.",
       )
+    })
+
+    it("closes the QR and holds copy when a fixed payment stops fitting while it is open", async () => {
+      await render(packet("100", false))
+      await click(buttonNamed("Show")!)
+      expect(document.querySelector("dialog[aria-label='Payment address']")).not.toBeNull()
+      capacity.availableAtomic = 50n * 10n ** 18n
+      await reread()
+      expect(document.querySelector("dialog[aria-label='Payment address']")).toBeNull()
+      expect(buttonNamed("Copy")?.disabled).toBe(true)
+      expect(buttonNamed("Show")?.disabled).toBe(true)
+      expect(navigator.clipboard.writeText).not.toHaveBeenCalled()
+      expect(document.body.textContent).toContain("$100.00")
+    })
+
+    it("asks again on each copy inside the QR while capacity is unconfirmed", async () => {
+      await render(packet("100"))
+      await click(buttonNamed("Show")!)
+      await click(gotIt())
+      const qrCopy = () => document.querySelector(".ww-qr-card__label")!
+      for (let i = 1; i <= 2; i++) {
+        await click(qrCopy())
+        expect(capacityWarning()).not.toBeNull()
+        expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(i - 1)
+        await click(gotIt())
+        expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(i)
+      }
+    })
+
+    it("does not act on a warning once the fixed payment is known not to fit", async () => {
+      capacity.readFails = true
+      await render(packet("100", false))
+      await click(buttonNamed("Copy")!)
+      expect(capacityWarning()).not.toBeNull()
+      capacity.readFails = false
+      capacity.availableAtomic = 50n * 10n ** 18n
+      await reread()
+      // Acknowledging whatever is still open must not copy the held address.
+      const ack = document.querySelector("dialog[aria-label='Network capacity']")
+      if (ack) await click(gotIt())
+      expect(document.querySelector("dialog[aria-label='Network capacity']")).toBeNull()
+      expect(navigator.clipboard.writeText).not.toHaveBeenCalled()
+      expect(buttonNamed("Copy")?.disabled).toBe(true)
     })
   })
 })

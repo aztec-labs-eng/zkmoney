@@ -155,6 +155,10 @@ export function DepositAddressRow({
   const { copied, copy } = useCopy()
   const [warning, setWarning] = useState(false)
   const held = overLimit ?? (share === "block" ? "capacity" : undefined)
+  // An address that becomes known not to fit is no longer offered: an open warning closes.
+  useEffect(() => {
+    if (held) setWarning(false)
+  }, [held])
   useEffect(() => {
     reportRegistrationDepositShown(address, kind)
   }, [address, kind])
@@ -193,8 +197,8 @@ export function DepositAddressRow({
           privacy={false}
           onClose={() => setWarning(false)}
           onGotIt={() => {
-            void copy(address)
             setWarning(false)
+            if (!held) void copy(address)
           }}
         />
       )}
