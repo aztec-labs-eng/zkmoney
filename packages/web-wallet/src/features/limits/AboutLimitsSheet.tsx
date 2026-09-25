@@ -6,7 +6,10 @@ import { getOxideTuple } from "../../config/oxideTuple"
 import { useSponsoredAllowance } from "../allowance/useSponsoredAllowance"
 import { depositValuation } from "../deposit/depositValuation"
 import { depositTokensFor } from "../deposit/loadDepositFacts"
+import type { SipaCapacityKey } from "@obsidion/front-core"
+import { sipaProcessingObserver } from "../deposit/sipaProcessing"
 import { AboutLimitsContent } from "./AboutLimitsContent"
+import { sourceFromSipaKey } from "./capacitySources"
 import { useAboutLimitsCapacity, type CapacitySource } from "./useAboutLimitsCapacity"
 import { productLimitFacts, sponsorshipFacts } from "./aboutLimitsFacts"
 import type { AboutLimitsFacts, AboutLimitsFormat } from "./aboutLimitsView"
@@ -61,12 +64,15 @@ export function WalletAboutLimitsSheet({
 
   useEffect(() => {
     let live = true
-    getOxideTuple(config).then(
-      (tuple) => {
-        if (live && tuple.token) setManifestToken(tuple.token as Address)
-      },
-      (error: unknown) => console.warn("[limits] deposit token read failed:", error),
-    )
+    // A profile that cannot name its manifest throws here; the sheet then shows no valuation.
+    Promise.resolve()
+      .then(() => getOxideTuple(config))
+      .then(
+        (tuple) => {
+          if (live && tuple.token) setManifestToken(tuple.token as Address)
+        },
+        (error: unknown) => console.warn("[limits] deposit token read failed:", error),
+      )
     // Uses change with every sponsored batch, so opening the sheet reads again.
     refresh()
     return () => {
@@ -93,6 +99,23 @@ export function WalletAboutLimitsSheet({
       onRetrySponsorship={refresh}
     />
   )
+}
+
+/** The link beside a recorded deposit's processing reason, on that deposit's own bucket. */
+export function PendingLimitsLink({
+  sipaAddress,
+  capacityKey,
+  settlementSymbol,
+}: {
+  sipaAddress: string
+  capacityKey: SipaCapacityKey | undefined
+  settlementSymbol?: string
+}) {
+  const capacity = sourceFromSipaKey(
+    capacityKey,
+    () => void sipaProcessingObserver()?.retry(sipaAddress),
+  )
+  return <AboutLimitsLink capacity={capacity} settlementSymbol={settlementSymbol} />
 }
 
 /** "About limits" beside a limit or reason; opens the sheet for this context's capacity bucket. */

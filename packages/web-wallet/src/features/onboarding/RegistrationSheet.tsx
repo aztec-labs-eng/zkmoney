@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import type { Address } from "viem"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import type { RegistrationKind } from "@obsidion/core/types"
@@ -13,6 +13,8 @@ import {
   useRegistrationFunding,
 } from "./steps/DepositAddress"
 import { AddressCapacityPanel } from "../deposit/AddressCapacity"
+import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
+import { sourceFromTarget } from "../limits/capacitySources"
 import {
   DepositTermsRows,
   formatDepositAmount,
@@ -176,6 +178,7 @@ function RegistrationSheetPayment({
     decimals: tokenDecimals,
     tokenSymbol,
   })
+  const [aboutLimits, setAboutLimits] = useState(false)
   if (funded || covered) {
     return (
       <div className="ww-deposit-panel ww-deposit-panel--funded">
@@ -255,7 +258,14 @@ function RegistrationSheetPayment({
               view={registration.view}
               onRetry={registration.capacity.retry}
               compact
+              onAboutLimits={() => setAboutLimits(true)}
             />
+            {aboutLimits && (
+              <WalletAboutLimitsSheet
+                capacity={sourceFromTarget(registration.capacity)}
+                onClose={() => setAboutLimits(false)}
+              />
+            )}
           </>
         )}
         <div className="ww-reg-sheet__amounts">

@@ -1,7 +1,7 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { AllowanceSnapshot } from "@obsidion/front-core"
+import type { AllowanceSnapshot, PortalCapacityKey } from "@obsidion/front-core"
 import type { DepositTokenOption } from "../src/features/deposit/loadDepositFacts"
 import type { AboutLimitsFacts } from "../src/features/limits/aboutLimitsView"
 
@@ -61,13 +61,16 @@ vi.mock("../src/features/deposit/capacityStore", () => ({
   activeCapacityKey: capacity.activeKey,
   depositCapacityStore: capacity.store,
 }))
+const observer = vi.hoisted(() => ({ retry: vi.fn() }))
+vi.mock("../src/features/deposit/sipaProcessing", () => ({
+  sipaProcessingObserver: () => observer,
+}))
 vi.mock("../src/features/allowance/useSponsoredAllowance", () => ({
   useSponsoredAllowance: () => ({ snapshot: allowance.snapshot, refresh: allowance.refresh }),
 }))
 
-const { AboutLimitsLink, AboutLimitsSheet, WalletAboutLimitsSheet } = await import(
-  "../src/features/limits/AboutLimitsSheet"
-)
+const { AboutLimitsLink, AboutLimitsSheet, PendingLimitsLink, WalletAboutLimitsSheet } =
+  await import("../src/features/limits/AboutLimitsSheet")
 
 let root: Root
 let container: HTMLDivElement
@@ -212,5 +215,67 @@ describe("AboutLimitsLink", () => {
     })
     expect(dialog()).toBeNull()
     expect(document.activeElement).toBe(link)
+  })
+})
+
+describe("PendingLimitsLink", () => {
+  const SIPA = "0x5150000000000000000000000000000000005150"
+  const ORIGINAL: PortalCapacityKey = {
+    chainId: 1,
+    portal: "0x9999999999999999999999999999999999999999",
+    token: DAI,
+  }
+  const open = async () => {
+    await act(async () => byTestId("about-limits-link")!.click())
+    return byTestId("about-limits-capacity")!
+  }
+
+  it("shows the deposit's original bucket, not the active one", async () => {
+    await act(async () =>
+      root.render(
+        <PendingLimitsLink sipaAddress={SIPA} capacityKey={{ status: "known", key: ORIGINAL }} />,
+      ),
+    )
+    const section = await open()
+    expect(capacity.store).toHaveBeenCalledWith(ORIGINAL)
+    expect(capacity.activeKey).not.toHaveBeenCalled()
+    expect(section.dataset.state).toBe("fresh")
+  })
+
+  it("retries a failed portal lookup through the processing observer", async () => {
+    observer.retry.mockClear()
+    await act(async () =>
+      root.render(
+        <PendingLimitsLink
+          sipaAddress={SIPA}
+          capacityKey={{ status: "unknown", retryable: true }}
+        />,
+      ),
+    )
+    const section = await open()
+    expect(section.dataset.state).toBe("unavailable")
+    await act(async () => byTestId("about-limits-capacity-retry")!.click())
+    expect(observer.retry).toHaveBeenCalledWith(SIPA)
+    expect(capacity.activeKey).not.toHaveBeenCalled()
+    expect(capacity.store).not.toHaveBeenCalled()
+  })
+
+  it("offers no Retry when no lookup can name the bucket, and says Checking while one runs", async () => {
+    await act(async () =>
+      root.render(
+        <PendingLimitsLink
+          sipaAddress={SIPA}
+          capacityKey={{ status: "unknown", retryable: false }}
+        />,
+      ),
+    )
+    const section = await open()
+    expect(section.dataset.state).toBe("unavailable")
+    expect(byTestId("about-limits-capacity-retry")).toBeNull()
+    await act(async () =>
+      root.render(<PendingLimitsLink sipaAddress={SIPA} capacityKey={{ status: "pending" }} />),
+    )
+    expect(byTestId("about-limits-capacity")!.dataset.state).toBe("loading")
+    expect(capacity.activeKey).not.toHaveBeenCalled()
   })
 })

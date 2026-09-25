@@ -40,6 +40,8 @@ import {
 import { sentDepositRecord } from "./sentDepositRecord"
 import { AddressLimits, tokenAmountLabel } from "./AddressLimits"
 import { AddressCapacityPanel, capacityShareWarning } from "./AddressCapacity"
+import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
+import { sourceFromTarget } from "../limits/capacitySources"
 import { targetCapacityView, targetEligibility, useTargetCapacity } from "./addressCapacity"
 import { useL1Wallet } from "./l1Wallet"
 import { readL1TokenBalance } from "./l1DepositTokenBalance"
@@ -128,6 +130,7 @@ export function DepositScreen() {
   const [warning, setWarning] = useState<"copy" | "qr" | "qr-copy">()
   const [showQr, setShowQr] = useState(false)
   const [fundOpen, setFundOpen] = useState(false)
+  const [aboutLimits, setAboutLimits] = useState(false)
   // A funding click made while disconnected, waiting on the wallet the picker is asking for.
   const [fundOnConnect, setFundOnConnect] = useState(false)
   // A desktop send may have been approved without a known hash: that address may still be funded, so
@@ -396,6 +399,7 @@ export function DepositScreen() {
         onRetry={capacity.retry}
         detail={capacityDetail}
         compact={compact}
+        onAboutLimits={() => setAboutLimits(true)}
       />
     </>
   )
@@ -825,6 +829,14 @@ export function DepositScreen() {
           // The capacity reading can change while the sheet is open, so each copy asks again.
           onCopy={() => (capacityWarning ? setWarning("qr-copy") : void copy(deposit.address))}
           onClose={() => setShowQr(false)}
+        />
+      )}
+
+      {aboutLimits && (
+        <WalletAboutLimitsSheet
+          capacity={sourceFromTarget(capacity)}
+          settlementSymbol={settlement.symbol}
+          onClose={() => setAboutLimits(false)}
         />
       )}
     </div>

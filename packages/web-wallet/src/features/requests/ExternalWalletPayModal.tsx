@@ -34,6 +34,8 @@ import {
 } from "../deposit/OneTimeAddressWarning"
 import { AddressLimits, tokenAmountLabel } from "../deposit/AddressLimits"
 import { AddressCapacityPanel, capacityShareWarning } from "../deposit/AddressCapacity"
+import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
+import { sourceFromTarget } from "../limits/capacitySources"
 import {
   capacityHold,
   targetCapacityView,
@@ -69,6 +71,7 @@ export function ExternalWalletPayModal({
   const config = getConfig()
   const { copied, copy } = useCopy()
   const [qr, setQr] = useState(false)
+  const [aboutLimits, setAboutLimits] = useState(false)
   // Copy or Show QR waiting on the capacity warning.
   const [warning, setWarning] = useState<"copy" | "qr">()
 
@@ -145,6 +148,7 @@ export function ExternalWalletPayModal({
         onRetry={capacity.retry}
         detail={capacityDetail}
         compact={compact}
+        onAboutLimits={() => setAboutLimits(true)}
       />
     </>
   )
@@ -303,6 +307,12 @@ export function ExternalWalletPayModal({
             if (warning === "qr") setQr(true)
             else void copy(result.sipaAddress)
           }}
+        />
+      )}
+      {aboutLimits && (
+        <WalletAboutLimitsSheet
+          capacity={sourceFromTarget(capacity)}
+          onClose={() => setAboutLimits(false)}
         />
       )}
     </>

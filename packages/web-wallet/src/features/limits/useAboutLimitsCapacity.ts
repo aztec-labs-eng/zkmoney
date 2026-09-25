@@ -12,12 +12,14 @@ import type { CapacityFacts } from "./aboutLimitsView"
 
 /**
  * Which capacity bucket the sheet shows. `active`: the bucket new deposits fund. `key`: the bucket a
- * recorded deposit was made to. `unresolved`: that bucket is not known; `retry` re-reads it through
- * the context that owns the record, and is omitted when the record has no original identity.
+ * recorded deposit was made to. `pending`: that bucket is still being named. `unresolved`: it is not
+ * known; `retry` re-reads it through the context that owns the record, and is omitted when no read
+ * can name it.
  */
 export type CapacitySource =
   | { kind: "active" }
   | { kind: "key"; key: PortalCapacityKey }
+  | { kind: "pending" }
   | { kind: "unresolved"; retry?: () => void }
 
 const noSubscribe = () => () => {}
@@ -61,6 +63,7 @@ export function useAboutLimitsCapacity(
     store ? store.getState : noState,
   )
 
+  if (source.kind === "pending") return { facts: { state: "loading" } }
   if (source.kind === "unresolved") return { facts: { state: "unavailable" }, retry: source.retry }
   if (active && keyFailed) {
     return { facts: { state: "unavailable" }, retry: () => setKeyAttempt((n) => n + 1) }

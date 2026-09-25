@@ -147,6 +147,14 @@ describe("useAboutLimitsCapacity", () => {
     expect(active.retry).not.toHaveBeenCalled()
   })
 
+  it("says Checking while the original bucket is being named, without reading any store", async () => {
+    await render({ kind: "pending" })
+    expect(latest.facts).toEqual({ state: "loading" })
+    expect(latest.retry).toBeUndefined()
+    expect(registry.activeKey).not.toHaveBeenCalled()
+    expect(registry.store).not.toHaveBeenCalled()
+  })
+
   it("shows an unknown original bucket as unavailable without reading any store", async () => {
     await render({ kind: "unresolved" })
     expect(latest.facts).toEqual({ state: "unavailable" })

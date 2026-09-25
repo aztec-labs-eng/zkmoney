@@ -23,6 +23,7 @@ import { Modal } from "../Modal"
 import { unsweepableCopy } from "../../features/deposit/unsweepableCopy"
 import { DepositProcessingNotice } from "../../features/deposit/DepositProcessingNotice"
 import { useSipaProcessing } from "../../features/deposit/sipaProcessing"
+import { PendingLimitsLink } from "../../features/limits/AboutLimitsSheet"
 import { l2TxUrl } from "../../lib/explorer"
 import { l1AddressUrl, l1TxUrl, whenLabel } from "../detailRows"
 import { shortAddr, usdFigure } from "../format"
@@ -86,7 +87,8 @@ export function DepositDetailModal({
   const sipaUrl = l1AddressUrl(record.sipaAddress)
   const depositTokens = depositTokensFor(config.network)
   const tokenIcon = depositTokens.find((t) => t.symbol === record.tokenSymbol)?.icon
-  const { shown: processing } = useSipaProcessing(record.sipaAddress)
+  const { shown: processing, capacityKey } = useSipaProcessing(record.sipaAddress)
+  const settlementSymbol = depositTokens[0]?.symbol ?? record.tokenSymbol
 
   return (
     <Modal
@@ -110,7 +112,14 @@ export function DepositDetailModal({
         <DepositProcessingNotice
           sipaAddress={record.sipaAddress}
           state={processing}
-          symbol={depositTokens[0]?.symbol ?? record.tokenSymbol}
+          symbol={settlementSymbol}
+          help={
+            <PendingLimitsLink
+              sipaAddress={record.sipaAddress}
+              capacityKey={capacityKey}
+              settlementSymbol={settlementSymbol}
+            />
+          }
         />
       )}
 

@@ -27,6 +27,14 @@ vi.mock("../src/config/env", () => ({
   getConfig: () => ({ network: "sandbox", l1ChainId: 31337 }),
 }))
 vi.mock("uqr", () => ({ renderSVG: (value: string) => `<svg data-uri="${value}"></svg>` }))
+// About limits reads these for its policy and allowance sections; this suite covers its capacity source.
+vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
+  getOxideTuple: () => Promise.reject(new Error("no manifest in this suite")),
+}))
+vi.mock("../src/features/allowance/useSponsoredAllowance", () => ({
+  useSponsoredAllowance: () => ({ snapshot: { status: "signed-out" }, refresh: () => {} }),
+}))
 vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
@@ -190,6 +198,30 @@ describe("ExternalWalletPayModal limits", () => {
       }
       expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(2)
       expect(document.querySelector("[data-testid='request-over-limit']")).toBeNull()
+    })
+
+    it("opens About limits as unavailable for a link's own address, with no active read or Retry", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {})
+      await render(packet("100"))
+      await click(buttonNamed("About limits")!)
+      const sheet = document.querySelector("dialog[aria-label='About limits']")!
+      const section = sheet.querySelector<HTMLElement>("[data-testid='about-limits-capacity']")!
+      expect(section.dataset.state).toBe("unavailable")
+      expect(sheet.querySelector("[data-testid='about-limits-capacity-retry']")).toBeNull()
+      expect(capacity.keys).toEqual([])
+      vi.restoreAllMocks()
+    })
+
+    it("opens About limits on the active bucket for an address resolved just now", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {})
+      await render(packet("100", false))
+      await click(buttonNamed("About limits")!)
+      for (let i = 0; i < 3; i++) await act(async () => {})
+      const sheet = document.querySelector("dialog[aria-label='About limits']")!
+      const section = sheet.querySelector<HTMLElement>("[data-testid='about-limits-capacity']")!
+      expect(section.dataset.state).toBe("fresh")
+      expect(section.textContent).toContain("40,000 TEST")
+      vi.restoreAllMocks()
     })
 
     it("checks an address resolved from the active deployment against its bucket", async () => {
