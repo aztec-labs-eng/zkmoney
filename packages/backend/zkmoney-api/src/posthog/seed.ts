@@ -31,6 +31,8 @@ export interface SeedOptions {
   prune?: boolean
   /** Soft-delete exactly these objects, then seed from scratch. */
   reset?: ResetPlan
+  /** Called after each reset delete lands. */
+  onDeleted?: (type: "dashboard" | "insight", name: string) => void
   dashboards?: DashboardSpec[]
 }
 
@@ -179,15 +181,19 @@ export async function runSeed(target: SeedTarget, options: SeedOptions = {}): Pr
     ] as const) {
       for (const row of rows) {
         actions.push({ kind: "delete", type, name: row.name })
-        if (!dry) await request(target, "PATCH", `${root}/${type}s/${row.id}/`, { deleted: true })
+        if (dry) continue
+        await request(target, "PATCH", `${root}/${type}s/${row.id}/`, { deleted: true })
+        options.onDeleted?.(type, row.name)
       }
     }
   }
 
-  // After a reset the project holds nothing to match, including under --dry.
-  const remoteDashboards = options.reset
-    ? new Map<string, RemoteDashboard>()
-    : byName(await listAll<RemoteDashboard>(target, "dashboards"))
+  // Planned rows are gone (or will be, under --dry); anything added since is matched, not duplicated.
+  const planned = new Set(
+    [...(options.reset?.dashboards ?? []), ...(options.reset?.insights ?? [])].map((r) => r.id),
+  )
+  const unplanned = <T extends { id: number }>(rows: T[]) => rows.filter((r) => !planned.has(r.id))
+  const remoteDashboards = byName(unplanned(await listAll<RemoteDashboard>(target, "dashboards")))
   const dashboardIds = new Map<string, number>()
 
   for (const dashboard of spec) {
@@ -219,9 +225,7 @@ export async function runSeed(target: SeedTarget, options: SeedOptions = {}): Pr
     }
   }
 
-  const remoteInsights = options.reset
-    ? new Map<string, RemoteInsight>()
-    : byName(await listAll<RemoteInsight>(target, "insights"))
+  const remoteInsights = byName(unplanned(await listAll<RemoteInsight>(target, "insights")))
 
   for (const dashboard of spec) {
     const dashboardId = dashboardIds.get(dashboard.name)

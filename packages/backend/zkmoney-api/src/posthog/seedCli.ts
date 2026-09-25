@@ -46,7 +46,12 @@ async function main(): Promise<void> {
     console.log("Aborted; nothing changed")
     process.exit(1)
   }
-  const summary = await runSeed(target, { dry: flags.dry, prune: flags.prune, reset })
+  const summary = await runSeed(target, {
+    dry: flags.dry,
+    prune: flags.prune,
+    reset,
+    onDeleted: (type, name) => console.log(`deleted: ${type} "${name}"`),
+  })
 
   for (const dashboard of summary.dashboardUrls) console.log(`${dashboard.name}: ${dashboard.url}`)
 
@@ -54,7 +59,7 @@ async function main(): Promise<void> {
   for (const action of summary.actions) {
     const key = `${action.kind} ${action.type}`
     counts.set(key, (counts.get(key) ?? 0) + 1)
-    // Deletes were listed with the reset plan.
+    // Deletes were printed as the plan and as each landed.
     if (action.kind !== "unchanged" && action.kind !== "delete")
       console.log(`${action.kind}: ${action.type} "${action.name}"`)
   }

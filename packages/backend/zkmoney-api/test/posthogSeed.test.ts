@@ -361,6 +361,29 @@ describe("runSeed", () => {
     expect(server.state.dashboards.find((d) => d.id === 2)?.deleted).toBeUndefined()
   })
 
+  it("matches a spec-named object added after planning instead of duplicating it", async () => {
+    const server = fakeServer({ dashboards: [{ id: 1, name: "Dash A", tags: [SEED_TAG] }] })
+    const reset = await planReset(target(server.fetchFn), SPEC)
+    server.state.dashboards.push({ id: 2, name: "Dash A", description: "dash a", tags: [SEED_TAG] })
+    const summary = await runSeed(target(server.fetchFn), { dashboards: SPEC, reset })
+    expect(summary.actions.find((a) => a.type === "dashboard" && a.kind !== "delete")?.kind).toBe(
+      "unchanged",
+    )
+    expect(server.state.dashboards.filter((d) => d.name === "Dash A" && !d.deleted)).toHaveLength(1)
+  })
+
+  it("reports each reset delete as it lands", async () => {
+    const server = fakeServer({ dashboards: [{ id: 1, name: "Old", tags: [] }] })
+    const reset = await planReset(target(server.fetchFn), SPEC)
+    const deleted: string[] = []
+    await runSeed(target(server.fetchFn), {
+      dashboards: SPEC,
+      reset,
+      onDeleted: (type, name) => deleted.push(`${type} ${name}`),
+    })
+    expect(deleted).toEqual(["dashboard Old"])
+  })
+
   it("plans a reset without writing when a list read fails", async () => {
     const server = fakeServer({ dashboards: [{ id: 1, name: "Old", tags: [] }] })
     const fetchFn = (async (url: string, init: { method?: string }) =>
