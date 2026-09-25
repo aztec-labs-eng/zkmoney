@@ -219,7 +219,7 @@ describe("WithdrawalDetailModal amount breakdown", () => {
     expect(labels().lastIndexOf("Sent")).toBe(labels().indexOf("Sent"))
   })
 
-  it("leads the swap and migration heroes with dollars, the direct hero with the token", () => {
+  it("leads swap, migration, and direct withdrawal heroes with dollars", () => {
     expect(withdrawalHeroAmount(record(swapPatch))).toBe("-$100.35")
     expect(withdrawalHeroAmount(record({ intent: "migration" }))).toBe("-$120")
     expect(withdrawalHeroAmount(record())).toBe("-$120")
