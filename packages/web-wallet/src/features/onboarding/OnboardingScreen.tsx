@@ -73,7 +73,7 @@ import {
   restartTicketSignupAccount,
   saveTicketSignupAccount,
 } from "../paylink/ticketSignupAccount"
-import { reloadTicketSignupSession } from "../paylink/ticketSignupSession"
+import { reloadIfSessionSwitched } from "./sessionReload"
 import {
   boundTicketSignup,
   ticketActivation,
@@ -692,7 +692,7 @@ export function OnboardingScreen({
     if (!binding || binding.l2Address.toLowerCase() !== address.toLowerCase())
       throw new Error("This signup's account was not saved. Reopen the payment link to continue.")
     setTicketAttempt(binding)
-    if (reloadTicketSignupSession(previousStorageId, address)) {
+    if (reloadIfSessionSwitched(previousStorageId, address)) {
       abandonOp()
       return true
     }
@@ -741,6 +741,7 @@ export function OnboardingScreen({
       addressRef.current = keys.account.getAddress().toString()
       if (gen !== opGen.current) return
       if (resumeTicketWithKeys(keys, previousStorageId)) return
+      if (reloadIfSessionSwitched(previousStorageId, addressRef.current)) return abandonOp()
       fireEvent("onboarding_account_created", { duration_ms: elapsed(), mode })
       setCreateBusyPhase("claim")
       await applyClaimOutcome(await claimWithAnalytics(keys))
@@ -1665,7 +1666,7 @@ export function OnboardingScreen({
               }
               throw err
             }
-            if (fromPaylink && reloadTicketSignupSession(previousStorageId, rec.l2Address)) return
+            if (reloadIfSessionSwitched(previousStorageId, rec.l2Address)) return
             setObsidionAccount(keys.account)
             keysRef.current = keys
             addressRef.current = keys.account.getAddress().toString()
@@ -1726,7 +1727,7 @@ export function OnboardingScreen({
                 own,
               ),
             )
-            if (fromPaylink && reloadTicketSignupSession(previousStorageId, rec.l2Address)) return
+            if (reloadIfSessionSwitched(previousStorageId, rec.l2Address)) return
             setObsidionAccount(keys.account)
             keysRef.current = keys
             addressRef.current = keys.account.getAddress().toString()

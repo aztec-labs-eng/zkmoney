@@ -12,7 +12,7 @@ import {
   restartTicketSignupAccount,
   saveTicketSignupAccount,
 } from "../src/features/paylink/ticketSignupAccount"
-import { setActiveCredentialId } from "../src/platform/storage/activeStorage"
+import { setActiveCredentialId, setActiveStorageId } from "../src/platform/storage/activeStorage"
 import { askedTotal } from "../src/features/onboarding/registrationAsk"
 import {
   DEPOSIT_TERMS_PENDING,
@@ -38,7 +38,7 @@ const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 
 const h = vi.hoisted(() => ({
   navigate: vi.fn(),
-  reloadTicketSignupSession: vi.fn(() => false),
+  reloadIfSessionSwitched: vi.fn(() => false),
   prepareRefund: vi.fn(),
   recoverDeposit: vi.fn(),
   fireEvent: vi.fn(),
@@ -362,8 +362,8 @@ vi.mock("../src/features/onboarding/steps/OnboardingCarousel", () => ({
     </>
   ),
 }))
-vi.mock("../src/features/paylink/ticketSignupSession", () => ({
-  reloadTicketSignupSession: h.reloadTicketSignupSession,
+vi.mock("../src/features/onboarding/sessionReload", () => ({
+  reloadIfSessionSwitched: h.reloadIfSessionSwitched,
 }))
 vi.mock("../src/features/onboarding/webRegistration", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/webRegistration")>()),
@@ -644,7 +644,7 @@ const ask = (kind: "standard" | "earned_tag") => due(askedTotal(kind))
 beforeEach(async () => {
   vi.clearAllMocks()
   h.getAuthService.mockReset()
-  h.reloadTicketSignupSession.mockReset().mockReturnValue(false)
+  h.reloadIfSessionSwitched.mockReset().mockReturnValue(false)
   // The asked total must come from the constants here, never from a developer's .env.local.
   vi.stubEnv("VITE_REGISTRATION_ASK_DEPOSIT_TOTAL", "")
   ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
@@ -3163,6 +3163,25 @@ describe("the intro's wait applies what the hand-off decides after the last tap"
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
+  it("a hand-off that commits another account than this page loaded reloads before the claim", async () => {
+    // This browser's stores loaded under an earlier account; the material names a new one.
+    setActiveStorageId("account-a")
+    h.resolveHandoff.mockResolvedValue(fakeResolved)
+    h.adoptHandoff.mockImplementationOnce(async () => {
+      setActiveStorageId("account-b")
+      return fakeKeys
+    })
+    h.reloadIfSessionSwitched.mockReturnValueOnce(true)
+    await render(HANDOFF)
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(h.reloadIfSessionSwitched).toHaveBeenCalledWith("account-a", L2_ADDRESS)
+    // Nothing is written for the new account in this document: the reloaded one claims.
+    expect(h.claimTag).not.toHaveBeenCalled()
+    expect(loadWalletIdentity()).toBeNull()
+  })
+
   it("a claim refused after the last tap shows its error, not the terms sheet", async () => {
     const claim = deferredClaim()
     await render(HANDOFF)
@@ -4310,7 +4329,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         setActiveStorageId("account-a")
         return fakeKeys
       })
-      h.reloadTicketSignupSession.mockReturnValueOnce(true)
+      h.reloadIfSessionSwitched.mockReturnValueOnce(true)
       await click("Continue with your passkey")
       expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
         h.aztec.obsidionWallet,
@@ -4320,7 +4339,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         expect.any(AbortSignal),
         expect.any(Function),
       )
-      expect(h.reloadTicketSignupSession).toHaveBeenCalledWith("account-b", L2_ADDRESS)
+      expect(h.reloadIfSessionSwitched).toHaveBeenCalledWith("account-b", L2_ADDRESS)
       expect(h.createAccount).not.toHaveBeenCalled()
       expect(h.claimTag).not.toHaveBeenCalled()
       await act(async () => root.unmount())
