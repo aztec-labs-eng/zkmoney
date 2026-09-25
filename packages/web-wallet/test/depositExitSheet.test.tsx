@@ -62,7 +62,8 @@ vi.mock("../src/features/deposit/sipaSweep", async (importOriginal) => ({
 }))
 vi.mock("../src/features/deposit/sipaRecovery", () => ({ recoverDeposit: vi.fn() }))
 vi.mock("../src/features/deposit/sipaProcessing", () => ({
-  useSipaProcessing: () => h.processing.current,
+  // Every deposit here is past the stuck clock, so what gates the sweep is also what the sheet states.
+  useSipaProcessing: () => ({ state: h.processing.current, shown: h.processing.current }),
   sipaProcessingObserver: () => ({ retry: h.retry }),
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({

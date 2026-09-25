@@ -9,7 +9,10 @@ import { readSipaPortalTerms } from "@obsidion/sdk"
 import {
   ActivityFeed,
   createSipaProcessingObserver,
+  isStuckSweep,
+  sipaReasonShown,
   SIPADepositStore,
+  STUCK_SWEEP_MS,
   type SipaProcessingObserver,
   type SipaProcessingState,
 } from "@obsidion/front-core"
@@ -58,14 +61,19 @@ export function bridgeActivityFeed(): ActivityFeed {
   return feed
 }
 
-/** The live processing state of one deposit; undefined while it is not waiting for a sweep. */
-export function useSipaProcessing(
-  sipaAddress: string | undefined,
-): SipaProcessingState | undefined {
+/**
+ * One deposit's live processing state. `state` gates the manual sweep; `shown` is what a sheet states, by the shared
+ * `sipaReasonShown` rule, and turns on by itself when the deposit reaches the stuck clock.
+ */
+export function useSipaProcessing(sipaAddress: string | undefined): {
+  state?: SipaProcessingState
+  shown?: SipaProcessingState
+} {
   const source = sipaProcessingObserver()
   const [state, setState] = useState(() =>
     sipaAddress ? source?.stateFor(sipaAddress) : undefined,
   )
+  const [, tick] = useState(0)
   useEffect(() => {
     if (!source || !sipaAddress) {
       setState(undefined)
@@ -76,5 +84,16 @@ export function useSipaProcessing(
     update()
     return stop
   }, [source, sipaAddress])
-  return state
+  const record = sipaAddress ? SIPADepositStore.get(webStorage).get(sipaAddress as Address) : null
+  const now = Date.now()
+  const stuckAt =
+    state && record && !isStuckSweep(record, now) ? record.startTime + STUCK_SWEEP_MS : undefined
+  useEffect(() => {
+    if (stuckAt === undefined) return
+    const timer = setTimeout(() => tick((n) => n + 1), Math.max(0, stuckAt - Date.now()))
+    return () => clearTimeout(timer)
+  }, [stuckAt])
+  // With no rail record the deposit is not on the stuck clock: only a blocker is stated.
+  const shown = sipaReasonShown(state, record ?? { phase: "funded", startTime: now }, now)
+  return { state, shown: shown ? state : undefined }
 }

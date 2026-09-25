@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { walletStorage } from "../src/platform/storage/walletStorage"
 import {
   encodeAbiParameters,
@@ -7,6 +7,7 @@ import {
   zeroAddress,
   type Address,
   type Hex,
+  toFunctionSelector,
 } from "viem"
 import { Fr } from "@aztec/aztec.js/fields"
 import {
@@ -54,6 +55,8 @@ const h = vi.hoisted(() => ({
   /** The controller's immutable schedule, counted: the sweep reads it exactly once. */
   schedule: vi.fn(async () => ({ fee: 10n * DAI, min: 5n * DAI })),
   config: {} as WebWalletConfig,
+  /** The pending-deposit observer; absent unless a test drives the capacity gate. */
+  observer: { current: undefined as { refreshForSweep: ReturnType<typeof vi.fn> } | undefined },
 }))
 vi.mock("@obsidion/front-core", async (original) => ({
   ...(await original<object>()),
@@ -119,6 +122,10 @@ vi.mock("../src/features/deposit/sipaRecovery", async (original) => ({
     waitForReceipt: h.wait,
   }),
 }))
+vi.mock("../src/features/deposit/sipaProcessing", async (original) => ({
+  ...(await original<object>()),
+  sipaProcessingObserver: () => h.observer.current,
+}))
 vi.mock("../src/features/deposit/sipaSweep", async (original) => ({
   ...(await original<object>()),
   readSipaDeployed: async () => false,
@@ -128,6 +135,7 @@ const { manualRegistrationSweep, SWEEP_PRICE_COMMITTED, SWEEP_QUOTE_UNUSABLE } =
   "../src/features/onboarding/registrationSweep"
 )
 const { claimTag } = await import("../src/features/onboarding/oxideOnboarding")
+const { SweepRefusedError } = await import("../src/features/deposit/sipaSweep")
 const OWNER = `0x${"11".repeat(20)}` as Address
 const OLD = `0x${"22".repeat(20)}` as Address
 const NEW = `0x${"33".repeat(20)}` as Address
@@ -286,6 +294,65 @@ describe("refund then restart the earned registration", () => {
     expect(h.send).toHaveBeenCalledWith(OWNER, "0x1234")
     expect(getPendingStore().get(OWNER)?.sweepTxHash).toBe(HASH)
   })
+  describe("the capacity gate", () => {
+    const blocked = {
+      reason: {
+        kind: "capacity",
+        requiredAtomic: 4n * DAI,
+        availableAtomic: DAI,
+        refill: { status: "unknown" },
+        decimals: 18,
+        observedAt: 1,
+      },
+      blocker: { kind: "capacity", observedAt: 1 },
+    }
+    const replacement = async () => {
+      await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
+      h.balance.mockResolvedValue(5n * DAI)
+      return getPendingStore().get(OWNER)!
+    }
+    afterEach(() => {
+      h.observer.current = undefined
+    })
+
+    it("re-reads the deposit's capacity and signs nothing while a blocker is confirmed", async () => {
+      const refreshForSweep = vi.fn(async () => blocked)
+      h.observer.current = { refreshForSweep }
+      const record = await replacement()
+      const sweep = manualRegistrationSweep(record, { keys })
+      await expect(sweep).rejects.toBeInstanceOf(SweepRefusedError)
+      await expect(sweep).rejects.toThrow(/stopped before signing/)
+      expect(refreshForSweep).toHaveBeenCalledWith(NEW)
+      expect(h.send).not.toHaveBeenCalled()
+    })
+
+    it("names a capacity refusal decoded from the estimate", async () => {
+      h.observer.current = { refreshForSweep: vi.fn(async () => undefined) }
+      h.send.mockRejectedValueOnce(
+        Object.assign(new Error("execution reverted"), {
+          cause: { data: toFunctionSelector("Caps__GlobalLimitSurpassed()") },
+        }),
+      )
+      const sweep = manualRegistrationSweep(await replacement(), { keys })
+      await expect(sweep).rejects.toBeInstanceOf(SweepRefusedError)
+      await expect(sweep).rejects.toThrow(
+        /insufficient for this deposit, so the sweep did not go through/,
+      )
+    })
+
+    it("after a reverted receipt, states a current blocker without calling it the cause", async () => {
+      h.observer.current = {
+        refreshForSweep: vi.fn().mockResolvedValueOnce(undefined).mockResolvedValueOnce(blocked),
+      }
+      h.wait.mockResolvedValueOnce(false)
+      const sweep = manualRegistrationSweep(await replacement(), { keys })
+      await expect(sweep).rejects.toThrow(
+        /could not determine why\. A relayer may have swept this deposit first, or the deposit is below the registration total\. Network capacity is currently insufficient for this deposit\.$/,
+      )
+      await expect(sweep).rejects.not.toBeInstanceOf(SweepRefusedError)
+    })
+  })
+
   it("restarts after a sign-out cleared the admission receipt and the refunded address holds nothing", async () => {
     await signOut()
     expect(hasDepositAdmission(old)).toBe(false)

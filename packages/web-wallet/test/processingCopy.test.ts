@@ -103,7 +103,8 @@ describe("processingCopy", () => {
       },
     })
     expect(line).toContain("50,000 DAI of network capacity is available now.")
-    expect(line).toContain("can't tell whether it fits")
+    expect(line).toContain("can't tell how much of this deposit the network would credit")
+    expect(line).not.toContain("converted")
   })
 
   it("keeps a failed read's last reading marked as possibly out of date", () => {
@@ -123,6 +124,19 @@ describe("processingCopy", () => {
       "The last reading showed 0 DAI available. It may have changed since.",
     )
     expect(copy.checkedAt).toBe(AT)
+  })
+
+  it("says why the sweep still waits when a read cannot clear a known blocker", () => {
+    const copy = processingCopy(
+      {
+        reason: { kind: "unavailable", cause: "capacity-unread" },
+        blocker: { kind: "capacity", observedAt: AT },
+      },
+      "DAI",
+    )
+    expect(copy.lines.at(-1)).toBe(
+      "Capacity was insufficient when last checked, so the manual sweep stays unavailable until a new reading shows enough.",
+    )
   })
 
   it("promises neither processing, a reset nor a reservation in any state", () => {

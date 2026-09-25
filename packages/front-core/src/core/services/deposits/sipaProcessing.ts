@@ -5,6 +5,7 @@
  * once capacity returns.
  */
 import { isUnfundedSipaDeposit, type SIPADepositRecord } from "./SIPADepositStore"
+import { isStuckSweep } from "./sipaStuck"
 
 /** Settlement-token amounts in base units, with the decimals to show them. */
 interface Observed {
@@ -114,6 +115,25 @@ export function nextSipaSweepBlocker(
     case "checking":
       return previous
   }
+}
+
+/**
+ * Whether a surface states `state`'s reason now, so the activity row, the sheets and the notification apply one rule.
+ * A confirmed blocker, or a remembered one, is said at once. Any other reason (waiting for processing, checking,
+ * unavailable) waits for the stuck clock: a healthy deposit a relayer is about to sweep is not labeled delayed, and
+ * until then each surface keeps its phase wording.
+ */
+export function sipaReasonShown(
+  state: SipaProcessingState | undefined,
+  record: Pick<SIPADepositRecord, "phase" | "startTime" | "sweepTxHash">,
+  now: number = Date.now(),
+): state is SipaProcessingState {
+  if (!state) return false
+  const kind = state.reason.kind
+  if (state.blocker || kind === "capacity" || kind === "ceiling" || kind === "operation-cap") {
+    return true
+  }
+  return isStuckSweep(record, now)
 }
 
 /**

@@ -141,7 +141,7 @@ export function RegistrationDepositDetailModal({
     ? { label: "Refund needed for earned price", badge: "pending" as const }
     : registrationDepositStatus(record)
   const fundingTxHash = record.fundingTxHash ?? funding?.txHash
-  const processing = useSipaProcessing(record.sipaAddress)
+  const { shown: processing } = useSipaProcessing(record.sipaAddress)
   const sweepTxHash = useSweepTx(record)
   // The manual sweep's passkey attempt: closing the modal is the user's cancel of it.
   const sweepAttempt = useRef<PasskeyAttemptHandle | undefined>(undefined)
@@ -261,7 +261,7 @@ export function RegistrationDepositDetailModal({
         </p>
       )}
       {!needsRefund && canManualRegistrationSweep(record) && (
-        <ManualSweepAction record={record} attempt={sweepAttempt} />
+        <ManualSweepAction record={record} attempt={sweepAttempt} showReason={false} />
       )}
     </Modal>
   )
@@ -280,10 +280,13 @@ const SWEEP_STAGE_LABELS: Record<L1ExitStage, string> = {
 export function ManualSweepAction({
   record,
   attempt,
+  showReason = true,
 }: {
   record: PendingRegistrationRecord
   /** This action's passkey attempt, held where the modal's close can mark it. */
   attempt: MutableRefObject<PasskeyAttemptHandle | undefined>
+  /** Whether to say why the sweep is held; false where the surface already states the reason. */
+  showReason?: boolean
 }) {
   const { obsidionWallet } = useAztecContext()
   const screener = useScreener()
@@ -307,7 +310,7 @@ export function ManualSweepAction({
   const [refusal, setRefusal] = useState<RefusalState>()
   const busy = stage !== "idle" && stage !== "destination"
   // Capacity gates the sweep live; recovery never waits on it.
-  const processing = useSipaProcessing(record.sipaAddress)
+  const { state: processing } = useSipaProcessing(record.sipaAddress)
   const sweepBlocked = !sipaSweepAllowed(processing)
 
   const run = async () => {
@@ -369,6 +372,13 @@ export function ManualSweepAction({
 
   return (
     <div style={{ marginTop: 10, textAlign: "center" }}>
+      {sweepBlocked && showReason && processing && (
+        <DepositProcessingNotice
+          sipaAddress={record.sipaAddress}
+          state={processing}
+          symbol={depositTokensFor(getConfig().network)[0]?.symbol ?? WALLET_TOKEN_SYMBOL}
+        />
+      )}
       {stage === "destination" && (
         <input
           className="ww-manual-sweep__destination"

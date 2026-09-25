@@ -86,7 +86,8 @@ export class ActivityFeed {
     const hidden = this.sipaDeposits
       .list()
       .filter((record) => hiddenBehindOwnWithdrawal(record, withdrawals, now))
-    this.wakeFor(hidden, now)
+    // A shown deposit's processing reason also waits for the stuck clock (`sipaReasonShown`).
+    this.wakeFor(this.processing ? this.sipaDeposits.list() : hidden, now)
     const items: ActivityItem[] = [
       ...this.sipaDeposits
         .list()
@@ -104,15 +105,17 @@ export class ActivityFeed {
   }
 
   /**
-   * A hidden deposit still sweeping surfaces on its own once its sweep has stalled; no store write
-   * marks that moment, so the feed re-emits when the earliest such clock runs out.
+   * A hidden deposit still sweeping surfaces on its own once its sweep has stalled, and a shown one
+   * then starts stating its processing reason; no store write marks that moment, so the feed
+   * re-emits when the earliest such clock runs out.
    */
-  private wakeFor(hidden: readonly SIPADepositRecord[], now: number): void {
+  private wakeFor(records: readonly SIPADepositRecord[], now: number): void {
     if (this.wake) clearTimeout(this.wake)
     this.wake = null
-    const due = hidden
+    const due = records
       .filter((r) => (r.phase === "sweeping" || r.phase === "broadcast") && !r.sweepTxHash)
       .map((r) => r.startTime + STUCK_SWEEP_MS)
+      .filter((at) => at > now)
     if (due.length === 0 || this.changedListeners.size === 0) return
     this.wake = setTimeout(() => this.emit(), Math.max(0, Math.min(...due) - now))
   }

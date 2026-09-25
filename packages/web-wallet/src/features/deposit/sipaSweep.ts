@@ -216,7 +216,7 @@ export function sweepDeployArgs(
 /**
  * Guard the sweep, then submit it. The funding read is the honest failure: a relayer that won the
  * race leaves nothing to sweep and the transaction would revert in the user's wallet, and a balance
- * that fell to the fee floor or was topped up past the per-transaction cap can never be swept at all.
+ * that fell to the fee floor or was topped up past the per-operation ceiling can never be swept at all.
  */
 export async function selfSweepDeposit(record: SIPADepositRecord, deps: SweepDeps): Promise<Hex> {
   const { manifest } = deps
@@ -231,14 +231,12 @@ export async function selfSweepDeposit(record: SIPADepositRecord, deps: SweepDep
     throw new Error("This deposit has already been swept. It will appear in your balance shortly.")
   }
   if (!funding.sweepable) {
-    // The fee and the portal's cut come off first, and the cap measures what is forwarded after
+    // The fee and the portal's cut come off first, and the ceiling measures what is forwarded after
     // them. `scaledBalance` is the balance in the fee's denomination.
-    const reason =
+    throw new SweepRefusedError(
       funding.scaledBalance - funding.fee - funding.fpcFundingCut > TX_AMOUNT_CAP
-        ? "is over the network's per-transaction deposit cap"
-        : "is at or below the network's deposit fee"
-    throw new Error(
-      `This deposit ${reason}, so it can't be moved into your private balance. Recover it to an Ethereum address instead.`,
+        ? BLOCKED["operation-cap"]
+        : `This deposit is at or below the network's deposit fee, so it can't be moved into your private balance. ${RECOVER_INSTEAD}`,
     )
   }
   await assertSweepCapacity(deps.checkCapacity)

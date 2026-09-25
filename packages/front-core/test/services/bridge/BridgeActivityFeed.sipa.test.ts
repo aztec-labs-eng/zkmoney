@@ -3,7 +3,7 @@
  * stores were removed with the ens-gateway/bridge decommission).
  */
 
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
 import { resetSingleton } from "../../__test-helpers__/resetSingleton"
@@ -16,6 +16,7 @@ import {
   type SipaProcessingSource,
 } from "../../../src/core/services/bridge/BridgeActivityFeed"
 import type { SipaProcessingState } from "../../../src/core/services/deposits/sipaProcessing"
+import { STUCK_SWEEP_MS } from "../../../src/core/services/deposits/sipaStuck"
 
 const RECIPIENT = "0x2589c51355cabd0722def6dabd818a309c4a8fc2d4cbc3ce2bf2eaaf59318456"
 
@@ -124,6 +125,26 @@ describe("ActivityFeed (SIPA-only union)", () => {
       expect(snapshots.at(-1)?.[0]).toMatchObject({ processing })
       // The source explains; it never changes the record.
       expect(sipaDeposits.get(WAITING)?.phase).toBe("sweeping")
+    })
+
+    it("re-emits when a shown deposit reaches the stuck clock", async () => {
+      vi.useFakeTimers()
+      try {
+        vi.setSystemTime(10_000_000)
+        const sipaDeposits = makeStore()
+        await sipaDeposits.upsert(WAITING, { phase: "sweeping" }, sipaFallback(Date.now() - 60_000))
+        const feed = ActivityFeed.get(sipaDeposits)
+        const snapshots: unknown[][] = []
+        feed.onChanged((items) => snapshots.push(items))
+        feed.setProcessingSource(source({ [WAITING]: { reason: { kind: "checking" } } }).src)
+        const count = snapshots.length
+        await vi.advanceTimersByTimeAsync(STUCK_SWEEP_MS - 60_000 - 1)
+        expect(snapshots.length).toBe(count)
+        await vi.advanceTimersByTimeAsync(1)
+        expect(snapshots.length).toBe(count + 1)
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
     it("detaches a replaced source", async () => {

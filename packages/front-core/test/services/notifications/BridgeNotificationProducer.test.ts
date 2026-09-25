@@ -10,6 +10,7 @@ import {
   AppNotificationStore,
   BridgeNotificationProducer,
   NotificationProducerRegistry,
+  STUCK_SWEEP_MS,
 } from "../../../src/index.js"
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
 import { resetSingleton } from "../../__test-helpers__/resetSingleton"
@@ -401,29 +402,31 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       record: sipaDeposit({ phase: "sweeping", endTime: undefined }).record as SIPADepositRecord,
       processing,
     })
+    const short: SipaProcessingState = {
+      reason: {
+        kind: "capacity",
+        requiredAtomic: 2n,
+        availableAtomic: 1n,
+        refill: { status: "unknown" },
+        decimals: 18,
+        observedAt: 1,
+      },
+      blocker: { kind: "capacity", observedAt: 1 },
+    }
 
-    feed.emit([
-      waiting({
-        reason: {
-          kind: "capacity",
-          requiredAtomic: 2n,
-          availableAtomic: 1n,
-          refill: { status: "unknown" },
-          decimals: 18,
-          observedAt: 1,
-        },
-        blocker: { kind: "capacity", observedAt: 1 },
-      }),
-    ])
+    // A confirmed blocker is said at once, even on a fresh deposit.
+    feed.emit([waiting(short)])
     await producer.flush()
     const [row] = notifications.list()
     expect(row).toMatchObject({ description: "10 DAI · Waiting for capacity", pending: true })
 
+    // Past the stuck clock, enough capacity reads as processing: the same live row changes, and
+    // nothing announces success.
+    vi.setSystemTime(900 + STUCK_SWEEP_MS)
     feed.emit([
       waiting({ reason: { kind: "processing", availableAtomic: 5n, decimals: 18, observedAt: 2 } }),
     ])
     await producer.flush()
-    // Enough capacity is not completion: the same live row changes, and nothing announces success.
     expect(notifications.list()).toMatchObject([
       { id: row.id, description: "10 DAI · Waiting for processing", pending: true },
     ])
@@ -435,6 +438,35 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       feed.emit([waiting({ reason })])
       await producer.flush()
       expect(notifications.list()).toMatchObject([{ id: row.id, description: `10 DAI · ${label}` }])
+    }
+  })
+
+  it("keeps a fresh healthy deposit's phase wording rather than a delay reason", async () => {
+    producer.start()
+    for (const reason of [
+      { kind: "processing", availableAtomic: 5n, decimals: 18, observedAt: 1 },
+      {
+        kind: "unavailable",
+        cause: "amount-unknown",
+        availableAtomic: 5n,
+        decimals: 18,
+        observedAt: 1,
+      },
+      { kind: "unavailable", cause: "capacity-unread" },
+      { kind: "checking" },
+    ] as const) {
+      feed.emit([
+        {
+          kind: "bridge.sipaDeposit",
+          record: sipaDeposit({ phase: "sweeping", endTime: undefined })
+            .record as SIPADepositRecord,
+          processing: { reason },
+        },
+      ])
+      await producer.flush()
+      expect(notifications.list()).toMatchObject([
+        { description: "10 DAI · Moving into the pool", pending: true },
+      ])
     }
   })
 

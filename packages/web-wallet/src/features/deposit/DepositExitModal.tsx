@@ -134,9 +134,9 @@ export function DepositExitModal({
   const [notice, setNotice] = useState<string>()
   const [txHash, setTxHash] = useState<Hex>()
   const [refused, setRefused] = useState<string>()
-  const processing = useSipaProcessing(record.sipaAddress)
+  const { state: processingState, shown: processing } = useSipaProcessing(record.sipaAddress)
   // Capacity gates the sweep live; recovery never waits on it.
-  const sweepBlocked = !sipaSweepAllowed(processing)
+  const sweepBlocked = !sipaSweepAllowed(processingState)
 
   const typedValid = isAddress(destination)
   const target = bridgeMode ? (typedValid ? (destination as Address) : null) : l1.account

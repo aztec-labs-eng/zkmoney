@@ -34,6 +34,18 @@ const FUNDS_STAY = "Your funds remain at your Ethereum deposit address."
 
 /** `symbol` is the settlement token capacity is metered in. */
 export function processingCopy(state: SipaProcessingState, symbol: string): ProcessingCopy {
+  const copy = reasonCopy(state, symbol)
+  const kind = state.reason.kind
+  // A blocker survives a read that cannot confirm it is gone; say why the sweep still waits.
+  if (state.blocker && kind !== "capacity" && kind !== "ceiling" && kind !== "operation-cap") {
+    copy.lines.push(
+      "Capacity was insufficient when last checked, so the manual sweep stays unavailable until a new reading shows enough.",
+    )
+  }
+  return copy
+}
+
+function reasonCopy(state: SipaProcessingState, symbol: string): ProcessingCopy {
   const { reason } = state
   const headline = SIPA_PROCESSING_COPY[reason.kind].headline
   const amount = (atomic: bigint, decimals: number) => capacityAmount(atomic, decimals, symbol)
@@ -113,7 +125,7 @@ export function processingCopy(state: SipaProcessingState, symbol: string): Proc
               `${amount(
                 reason.availableAtomic,
                 reason.decimals,
-              )} of network capacity is available now. This deposit is converted before it is credited, so the wallet can't tell whether it fits.`,
+              )} of network capacity is available now. The wallet can't tell how much of this deposit the network would credit, so it can't tell whether it fits.`,
               FUNDS_STAY,
             ],
             checkedAt: reason.observedAt,

@@ -257,7 +257,9 @@ describe("selfSweepDeposit", () => {
   })
 
   it("aborts on a balance that no longer clears the deposit fee, and says so", async () => {
-    await expect(selfSweepDeposit(record(), deps({ balance: FEE }))).rejects.toThrow(
+    const floor = selfSweepDeposit(record(), deps({ balance: FEE }))
+    await expect(floor).rejects.toBeInstanceOf(SweepRefusedError)
+    await expect(floor).rejects.toThrow(
       /at or below the network's deposit fee, so it can't be moved into your private balance/,
     )
     expect(channel.sendTransaction).not.toHaveBeenCalled()
@@ -273,13 +275,16 @@ describe("selfSweepDeposit", () => {
     await expect(selfSweepDeposit(record(), deps({ balance: FEE + CUT + 1n }))).resolves.toBe(HASH)
   })
 
-  it("blames the cap, not the fee, on a balance topped up past the per-transaction ceiling", async () => {
+  it("names the ceiling, not the fee, on a balance topped up past it, as a refusal", async () => {
     // Over the ceiling by one unit: the portal credits `balance − fee − cut`, so the window's top is
-    // the whole floor above the cap.
+    // the whole floor above the ceiling.
     const over = deps({ balance: TX_AMOUNT_CAP + FEE + CUT + 1n })
-    await expect(selfSweepDeposit(record(), over)).rejects.toThrow(
-      /over the network's per-transaction deposit cap, so it can't be moved into your private balance/,
+    const sweep = selfSweepDeposit(record(), over)
+    await expect(sweep).rejects.toBeInstanceOf(SweepRefusedError)
+    await expect(sweep).rejects.toThrow(
+      /larger than the network can process in one deposit, so it can't be swept\. Recover it/,
     )
+    await expect(sweep).rejects.not.toThrow(/cap|2[,.]?583/)
     expect(channel.sendTransaction).not.toHaveBeenCalled()
     // Exactly at it still sweeps.
     await expect(
@@ -287,7 +292,7 @@ describe("selfSweepDeposit", () => {
     ).resolves.toBe(HASH)
   })
 
-  it("blames the cap on a 6-decimal deposit measured against the 18-decimal fee it swaps into", async () => {
+  it("names the ceiling on a 6-decimal deposit measured against the 18-decimal fee it swaps into", async () => {
     // 5,000 USDC. In raw token units the balance reads as dust below the fee floor; in the fee's
     // own denomination it is far over the cap, which is what the sender has to be told.
     const usdc = deps({
@@ -297,7 +302,7 @@ describe("selfSweepDeposit", () => {
       cut: parseEther("0.1"),
     })
     await expect(selfSweepDeposit(record(), usdc)).rejects.toThrow(
-      /over the network's per-transaction deposit cap/,
+      /larger than the network can process in one deposit/,
     )
     expect(channel.sendTransaction).not.toHaveBeenCalled()
   })

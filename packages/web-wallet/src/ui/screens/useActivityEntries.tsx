@@ -263,7 +263,7 @@ function DepositRow({
 }) {
   const { record } = row
   const offer = depositExitOffer(record, processing)
-  const subline = depositRowSubline(processing, !!offer?.waiting)
+  const subline = depositRowSubline(processing, record, !!offer?.waiting)
   const registration = row.intent === "registration" ? row : undefined
   const migration = row.intent === "migration"
   return (

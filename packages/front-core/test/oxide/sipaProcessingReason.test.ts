@@ -12,9 +12,11 @@ import { sipaProcessingReason, sipaRequiredCredit } from "../../src/oxide/sipaPr
 import {
   isAwaitingSweep,
   nextSipaSweepBlocker,
+  sipaReasonShown,
   sipaSweepAllowed,
   type SipaProcessingReason,
 } from "../../src/core/services/deposits/sipaProcessing"
+import { STUCK_SWEEP_MS } from "../../src/core/services/deposits/sipaStuck"
 import type { SIPADepositRecord } from "../../src/core/services/deposits/SIPADepositStore"
 
 const E18 = 10n ** 18n
@@ -345,5 +347,49 @@ describe("isAwaitingSweep", () => {
     ] as const) {
       expect(isAwaitingSweep({ ...base, phase })).toBe(false)
     }
+  })
+})
+
+describe("sipaReasonShown", () => {
+  const fresh = { phase: "sweeping" as const, startTime: T, sweepTxHash: undefined }
+  const later = T + STUCK_SWEEP_MS
+
+  it("says a confirmed or remembered blocker at once", () => {
+    const short: SipaProcessingReason = {
+      kind: "capacity",
+      requiredAtomic: 2n,
+      availableAtomic: 1n,
+      refill: { status: "unknown" },
+      decimals: 18,
+      observedAt: T,
+    }
+    expect(sipaReasonShown({ reason: short }, fresh, T)).toBe(true)
+    expect(sipaReasonShown({ reason: { kind: "operation-cap", observedAt: T } }, fresh, T)).toBe(
+      true,
+    )
+    const remembered = {
+      reason: { kind: "unavailable" as const, cause: "capacity-unread" as const },
+      blocker: { kind: "capacity" as const, observedAt: T },
+    }
+    expect(sipaReasonShown(remembered, fresh, T)).toBe(true)
+  })
+
+  it("holds any other reason until the stuck clock, so a fresh deposit is not called delayed", () => {
+    for (const reason of [
+      { kind: "processing", availableAtomic: 1n, decimals: 18, observedAt: T },
+      {
+        kind: "unavailable",
+        cause: "amount-unknown",
+        availableAtomic: 1n,
+        decimals: 18,
+        observedAt: T,
+      },
+      { kind: "unavailable", cause: "capacity-unread" },
+      { kind: "checking" },
+    ] as SipaProcessingReason[]) {
+      expect(sipaReasonShown({ reason }, fresh, later - 1)).toBe(false)
+      expect(sipaReasonShown({ reason }, fresh, later)).toBe(true)
+    }
+    expect(sipaReasonShown(undefined, fresh, later)).toBe(false)
   })
 })

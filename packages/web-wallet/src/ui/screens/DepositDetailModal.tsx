@@ -86,7 +86,7 @@ export function DepositDetailModal({
   const sipaUrl = l1AddressUrl(record.sipaAddress)
   const depositTokens = depositTokensFor(config.network)
   const tokenIcon = depositTokens.find((t) => t.symbol === record.tokenSymbol)?.icon
-  const processing = useSipaProcessing(record.sipaAddress)
+  const { shown: processing } = useSipaProcessing(record.sipaAddress)
 
   return (
     <Modal

@@ -6,6 +6,7 @@ import {
   formatTimeLabel,
   SIPA_PROCESSING_COPY,
   sipaDepositInflightLabel,
+  sipaReasonShown,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
@@ -49,7 +50,8 @@ function claimingRecord(): PendingRegistrationRecord | null {
 
 /**
  * Where the open registration's deposit is on the rail, as the bell's live row words it, or null
- * before the funds are seen and once they are credited. A deposit waiting for its sweep says why.
+ * before the funds are seen and once they are credited. A deposit waiting for its sweep says why,
+ * by the shared `sipaReasonShown` rule.
  */
 function railStage(): string | null {
   const open = getPendingStore().current()
@@ -57,7 +59,7 @@ function railStage(): string | null {
   const deposit = SIPADepositStore.get(webStorage).get(open.sipaAddress as never)
   if (!deposit) return null
   const processing = sipaProcessingObserver()?.stateFor(deposit.sipaAddress)
-  return processing
+  return sipaReasonShown(processing, deposit)
     ? SIPA_PROCESSING_COPY[processing.reason.kind].short
     : sipaDepositInflightLabel(deposit) ?? null
 }

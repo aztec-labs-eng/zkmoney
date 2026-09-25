@@ -16,6 +16,7 @@ import {
   paylinkRowView,
   paylinkStatusFor,
   SIPA_PROCESSING_COPY,
+  sipaReasonShown,
   resolveContactByCounterparty,
   resolveContactForTx,
   truncateMiddle,
@@ -357,16 +358,15 @@ export function buildActivityRows(
 }
 
 /**
- * What a pending deposit row says in its timestamp slot, or undefined for the time. A blocker is said at once; any
- * other reason only once the deposit has waited past the stuck clock (`stuck`), in the words its notification uses.
+ * What a pending deposit row says in its timestamp slot, or undefined for the time: the processing reason by the
+ * shared `sipaReasonShown` rule, in the words its notification uses, else the stuck wording once `stuck`.
  */
 export function depositRowSubline(
   processing: SipaProcessingState | undefined,
+  record: Pick<SIPADepositRecord, "phase" | "startTime" | "sweepTxHash">,
   stuck: boolean,
 ): string | undefined {
-  const kind = processing?.reason.kind
-  const blocker = kind === "capacity" || kind === "ceiling" || kind === "operation-cap"
-  if (kind && (blocker || stuck)) return SIPA_PROCESSING_COPY[kind].short
+  if (sipaReasonShown(processing, record)) return SIPA_PROCESSING_COPY[processing.reason.kind].short
   return stuck ? STUCK_SUBLINE : undefined
 }
 
