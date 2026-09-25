@@ -29,7 +29,7 @@ export const getSipaDepositGateway: typeof actual.getSipaDepositGateway = () => 
       if (desktopState()) {
         // The helper approved the send, then no hash arrived: the browser wallet may still send it.
         await params.preflight({ feeDisplay: await gateway!.depositFee() })
-        params.onStage?.("connecting")
+        params.onStage?.("awaiting-browser")
         await pause()
         sendUnresolved(params.target.address)
         throw new DesktopSendUnresolvedError(new Error("Capture: approved without a hash"))
