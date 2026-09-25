@@ -1464,7 +1464,9 @@ export function OnboardingScreen({
     setModalBusy(false)
     keysRef.current = undefined
     recoveredRef.current = false
-    void signOut({ keepPointers: true }).catch((e) => showReportableError(e, "onboarding:sign-out"))
+    void signOut({ keepPointers: true, localOnly: true }).catch((e) =>
+      showReportableError(e, "onboarding:sign-out"),
+    )
     const account = oxideAccountRef.current
     if (account && !registrationTermsAreInUse(account, tag)) clearRegistrationTerms(account, tag)
     steerToInvite(takenNotice(tag))

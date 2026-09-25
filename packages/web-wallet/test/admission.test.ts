@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { rollupKey } from "../src/platform/storage/rollupStorage"
 
 const getConfig = vi.fn()
 vi.mock("../src/config/env", () => ({ getConfig }))
@@ -306,7 +307,7 @@ describe("observed campaign deposit grants pending entry independently of sweep 
     expect(recordDepositAdmission(record, 5n * DAI)).toBe(true)
   })
   it("holds the asked total as the bar while no schedule is signed", () => {
-    localStorage.removeItem("webwallet.registration.terms")
+    localStorage.removeItem(rollupKey("webwallet.registration.terms"))
     saveWalletIdentity({ address: L2_A, handle: "taga", pending: true, claimedAt: 1 })
     expect(recordDepositAdmission(record, EARNED_FLOOR)).toBe(false)
     expect(recordDepositAdmission(record, 5n * DAI)).toBe(true)

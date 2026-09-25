@@ -39,6 +39,7 @@ import {
 import { getConfig, type WebWalletConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { rollupStorage } from "../../platform/storage/rollupStorage"
 import {
   confirmWalletIdentity,
   loadWalletIdentity,
@@ -108,19 +109,19 @@ export function archiveReplacedRegistration(record: PendingRegistrationRecord): 
     phase: "failed_terminal",
     endTime: Date.now(),
   }
-  localStorage.setItem(REPLACED_KEY, JSON.stringify([closed, ...kept]))
+  rollupStorage.setItem(REPLACED_KEY, JSON.stringify([closed, ...kept]))
 }
 
 /** An address the session re-entered is live again; its archived copy has nothing left to serve. */
 export function forgetReplacedRegistration(sipaAddress: string): void {
   const key = sipaAddress.toLowerCase()
   const kept = replacedRegistrations().filter((r) => r.sipaAddress.toLowerCase() !== key)
-  localStorage.setItem(REPLACED_KEY, JSON.stringify(kept))
+  rollupStorage.setItem(REPLACED_KEY, JSON.stringify(kept))
 }
 
 function replacedRegistrations(): PendingRegistrationRecord[] {
   try {
-    const raw = localStorage.getItem(REPLACED_KEY)
+    const raw = rollupStorage.getItem(REPLACED_KEY)
     return raw ? (JSON.parse(raw) as PendingRegistrationRecord[]) : []
   } catch {
     return []
@@ -358,7 +359,7 @@ function reconcilePendingIdentity(store: PendingRegistrationStore): void {
   // A live record belongs to the tick; deciding it from an older closed one would settle the
   // wrong registration.
   if (store.current()) return
-  if (localStorage.getItem(RECOVERY_NOTICE_KEY) === identity.handle) {
+  if (rollupStorage.getItem(RECOVERY_NOTICE_KEY) === identity.handle) {
     retractPendingWalletIdentity()
     return
   }
@@ -611,8 +612,8 @@ const NOTICE_ACK_KEY = "webwallet.registration.noticeAck"
  * outcome is the one that lost the name.
  */
 function markRecoveryNotice(tag: string): void {
-  if (localStorage.getItem(RECOVERY_NOTICE_KEY)) return
-  localStorage.setItem(RECOVERY_NOTICE_KEY, tag)
+  if (rollupStorage.getItem(RECOVERY_NOTICE_KEY)) return
+  rollupStorage.setItem(RECOVERY_NOTICE_KEY, tag)
 }
 
 /**
@@ -629,10 +630,10 @@ function noticeEventId(record: PendingRegistrationRecord): string {
  * the steer survives the reload that a lost race otherwise sends the user through as a stranger.
  */
 export function lostRegistrationNotice(): LostRegistrationNotice | null {
-  const recoveryTag = localStorage.getItem(RECOVERY_NOTICE_KEY)
+  const recoveryTag = rollupStorage.getItem(RECOVERY_NOTICE_KEY)
   if (recoveryTag) return { kind: "recovery", tag: recoveryTag }
   const failed = getPendingStore().latestFailed()
-  if (!failed || noticeEventId(failed) === localStorage.getItem(NOTICE_ACK_KEY)) return null
+  if (!failed || noticeEventId(failed) === rollupStorage.getItem(NOTICE_ACK_KEY)) return null
   return { kind: failed.phase === "failed_taken" ? "taken" : "failed", tag: failed.tag }
 }
 
@@ -642,12 +643,12 @@ export function lostRegistrationNotice(): LostRegistrationNotice | null {
  * unrelated failed record. A later loss is a different event and surfaces its own.
  */
 export function acknowledgeLostRegistration(): void {
-  if (localStorage.getItem(RECOVERY_NOTICE_KEY)) {
-    localStorage.removeItem(RECOVERY_NOTICE_KEY)
+  if (rollupStorage.getItem(RECOVERY_NOTICE_KEY)) {
+    rollupStorage.removeItem(RECOVERY_NOTICE_KEY)
     return
   }
   const failed = getPendingStore().latestFailed()
-  if (failed) localStorage.setItem(NOTICE_ACK_KEY, noticeEventId(failed))
+  if (failed) rollupStorage.setItem(NOTICE_ACK_KEY, noticeEventId(failed))
 }
 
 /**
@@ -672,6 +673,6 @@ export async function abandonPendingRegistration(account?: string): Promise<bool
   )
     retractPendingWalletIdentity()
   // The user chose this exit, so it is not also reported back to them as a loss.
-  localStorage.setItem(NOTICE_ACK_KEY, noticeEventId(closed))
+  rollupStorage.setItem(NOTICE_ACK_KEY, noticeEventId(closed))
   return true
 }

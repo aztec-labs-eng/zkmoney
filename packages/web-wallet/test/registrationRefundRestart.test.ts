@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { rollupKey } from "../src/platform/storage/rollupStorage"
 import {
   encodeAbiParameters,
   encodeEventTopics,
@@ -661,7 +662,7 @@ describe("refund then restart the earned registration", () => {
     // The receipt vouched for the refunded deposit: the resumed registration must ask for a new one.
     expect(hasDepositAdmission(getPendingStore().get(OWNER)!)).toBe(false)
     expect(registrationRecordForSipa(OLD)?.phase).toBe("awaiting_deposit")
-    expect(localStorage.getItem("webwallet.registration.replaced")).toBe("[]")
+    expect(localStorage.getItem(rollupKey("webwallet.registration.replaced"))).toBe("[]")
     expect(loadRegistrationTerms(OWNER, "demo")).toMatchObject({
       fee: String(DAI / 2n),
       minDeposit: String((45n * DAI) / 10n),
@@ -692,7 +693,7 @@ describe("refund then restart the earned registration", () => {
       claimTag("demo", keys, h.config, {} as never, undefined, true, undefined, old),
     ).rejects.toThrow("rpc down")
     expect(getPendingStore().get(OWNER)?.sipaAddress).toBe(OLD)
-    expect(JSON.parse(localStorage.getItem("webwallet.registration.replaced")!)).toMatchObject([
+    expect(JSON.parse(localStorage.getItem(rollupKey("webwallet.registration.replaced"))!)).toMatchObject([
       { sipaAddress: OLD, phase: "failed_terminal" },
     ])
   })

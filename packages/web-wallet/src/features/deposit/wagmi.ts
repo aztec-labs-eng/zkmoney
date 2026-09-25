@@ -111,7 +111,5 @@ export function wagmiConfig() {
     // rk-recent key, so nothing about reconnecting gets harder.
     storage: null,
   })
-  // Sweep up the store earlier builds persisted, so a returning browser carries no stale connection.
-  if (typeof window !== "undefined") window.localStorage.removeItem("wagmi.store")
   return cached
 }

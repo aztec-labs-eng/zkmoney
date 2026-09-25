@@ -703,7 +703,9 @@ compares complete addresses, which tells them apart.
 ## Where the MSK lives at rest
 
 The PRF output is the **source of truth**. The web wallet caches the derived MSK **in the clear** in
-the wallet origin's `localStorage` (`webwallet.msk`, beside the session pointers), an accepted risk:
+the wallet origin's `localStorage` (`webwallet.msk`, beside the session pointers, all inside the
+booted rollup's partition; logout removes the cache and the pointers from every partition), an
+accepted risk:
 re-deriving costs a ceremony — a Touch ID prompt on a laptop that holds a working synced copy, a QR
 scan or a security key otherwise — and a refresh, a later tab, or a pasted payment link would
 otherwise pay it each time (the PXE's storage lock admits one tab at a time, so tabs open in turn).
