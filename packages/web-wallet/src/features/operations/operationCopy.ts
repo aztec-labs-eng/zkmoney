@@ -119,7 +119,7 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     // It runs before the burn: one the store ended burned nothing, and the move is offered again.
     causes: { interrupted: null, dropped: null },
   },
-  // This tab proves and sends the broadcast that publishes the deposit address; the row ends the
+  // This tab proves and sends the broadcast that registers a funded deposit; the row ends the
   // moment the bundler holds it. A failed attempt is re-sent by the detection tick.
   "registration-broadcast": {
     live: "Sending registration",
@@ -131,12 +131,21 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     causes: causes(false),
   },
   // Chain-owned from the start: oxide's relayer sweeps the deposit, so the record is `sent` with no
-  // L2 hash and the detection tick ends it. No settled row and no failure row: Home's own
-  // registration rows report the ending.
+  // L2 hash and the detection tick ends it. The claim row that follows reports the ending.
+  "registration-sweep": {
+    live: "Sweeping deposit",
+    failed: "Sweep failed",
+    busy: "Waiting for your deposit to sweep",
+    icon: "arrow.down.left",
+    outcome: "operation",
+    causes: causes(false),
+  },
+  // Chain-owned too: the sweep registers the name, and the detection tick's Registry read ends it.
   "registration": {
-    live: "Registering",
-    failed: "Registration failed",
-    busy: "Waiting for your name to register",
+    live: "Claiming",
+    settled: "Claimed",
+    failed: "Claim failed",
+    busy: "Waiting for your tag to be claimed",
     icon: "person.crop.circle.badge.plus",
     outcome: "operation",
     causes: causes(false),
