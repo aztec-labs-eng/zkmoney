@@ -81,4 +81,4 @@ the service can't connect. Mitigation: read the script before reasoning about wh
 
 ## KMS operator checks
 
-The KMS address and Sepolia signing commands live in [`@obsidion/kms-ops`](../../packages/tooling/kms-ops/README.md), which uses the same KMS signer as account-service and the L2 deployer. The BYOK import shell scripts remain here because they operate on Terraform-created KMS keys.
+The KMS address and Sepolia signing commands live in [`@obsidion/kms-ops`](../../packages/tooling/kms-ops/README.md), which uses the same KMS signer as account-service and the L2 deployer. `kms-eoa-address.mjs` and `kms-eoa-send.mjs` forward existing operator commands to that package. The BYOK import shell scripts remain here because they operate on Terraform-created KMS keys.
