@@ -319,7 +319,7 @@ cast call "$IMPL" "depositFee()(uint256)" --rpc-url "$RPC"
 ### AS-4 — Verify the domainOwner key (read-only)
 
 - **domainOwner** — is Registry-authorized to sign `NameClaim`: derive the KMS
-  key's address (`node iac/scripts/kms-eoa-address.mjs "$(terraform -chdir=iac/zkmoney-app
+  key's address (`pnpm --silent --dir packages/tooling/kms-ops address "$(terraform -chdir=iac/zkmoney-app
   output -raw domain_owner_alias)"`) and confirm it is the address the Registry trusts.
 If the domainOwner is not authorized, do the Registry authorization from the
 domain owner, then re-check.

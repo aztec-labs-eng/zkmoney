@@ -66,7 +66,7 @@ previews, created on staging beside the bucket it scopes (docs/deploy-runbook.md
 Full sequences live in the runbooks: `iac/docs/staging-deploy-runbook.md` and
 `iac/docs/prod-deploy-runbook.md` (prod adds DB bootstrap, secret seeding, and the
 domainOwner KMS BYOK import — `iac/scripts/kms-import-hex.sh` /
-`kms-import-material.sh`, then derive the EOA with `iac/scripts/kms-eoa-address.mjs`).
+`kms-import-material.sh`, then derive the EOA with `pnpm --silent --dir packages/tooling/kms-ops address <key-id>`).
 `publish_dns = false` keeps a pre-launch bring-up publicly undiscoverable (services stand up
 on `*.cloudfront.net` only; the wildcard ACM cert is still issued and visible in CT logs).
 

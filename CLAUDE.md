@@ -160,6 +160,7 @@ packages/
     oidc-jwk-cron/    — Scheduled OIDC JWK/AUD updater; no HTTP service
     zkmoney-api/      — Receives analytics events and user-submitted error reports
   tooling/           — Operator and developer tooling (see "Where the tooling packages sit" below)
+    kms-ops/           — @obsidion/kms-ops: KMS-backed EOA address and Sepolia signing checks using the shared service-runtime signer
     l2-contracts-deployer/ — @obsidion/l2-contracts-deployer: deploys, seeds and funds the Obsidion L2 contract graph on every network, plus the FPC deploy helpers
     sandbox-env/      — @obsidion/sandbox-env: local sandbox bring-up, funding, generated manifest and .env.sandbox files
       mock-oxide-tee/   — Mock Oxide TEE and proxy
@@ -250,7 +251,7 @@ reaches every front that composes it, the funded wallet among them.
 
 ### Where the tooling packages sit
 
-`packages/tooling/*` sit above sdk, beside the backend services, and nothing in the chain imports them. `@obsidion/l2-contracts-deployer` is operator code: it deploys and calls the L2 contracts, but with L1 keys, secrets and resume state that do not belong in the client-bundled sdk, so the FPC deploy helpers live there too. It reads every network's inputs from env and never reaches into sandbox files. `@obsidion/sandbox-env` owns the local sandbox and depends on the deployer, never the other way round; its `deploy:contracts` supplies the sandbox's inputs to the deployer.
+`packages/tooling/*` sit beside the backend services, and nothing in the chain imports them. `@obsidion/kms-ops` owns operator checks for KMS-backed Ethereum keys and uses the signer in `@obsidion/service-runtime`. `@obsidion/l2-contracts-deployer` is operator code: it deploys and calls the L2 contracts, but with L1 keys, secrets and resume state that do not belong in the client-bundled sdk, so the FPC deploy helpers live there too. It reads every network's inputs from env and never reaches into sandbox files. `@obsidion/sandbox-env` owns the local sandbox and depends on the deployer, never the other way round; its `deploy:contracts` supplies the sandbox's inputs to the deployer.
 
 ### Decision tree
 
@@ -268,6 +269,7 @@ persists state, talks to an HTTP backend, or transforms
   data without contract calls                               → front-core
 browser-only runtime adapters or wallet UI                  → web-wallet
 deploys or funds L2 contracts as an operator                → tooling/l2-contracts-deployer
+checks a KMS-backed Ethereum key as an operator            → tooling/kms-ops
 stands up, funds, or stands in for the local sandbox        → tooling/sandbox-env
 ```
 

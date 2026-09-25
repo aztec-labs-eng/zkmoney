@@ -25,8 +25,10 @@ packages:
   - packages/recovery-kit-web
   - packages/design-system
   - packages/e2e-harness
-  # Operator and developer tooling: the contract deployer and the local sandbox environment.
-  - packages/tooling/*
+  # Operator and developer tooling.
+  - packages/tooling/kms-ops
+  - packages/tooling/l2-contracts-deployer
+  - packages/tooling/sandbox-env
   # Graph-only CI capability owners. They have no runtime code or tasks; their dependencies state
   # which package changes can invalidate each environment-backed suite.
   - packages/ci/*

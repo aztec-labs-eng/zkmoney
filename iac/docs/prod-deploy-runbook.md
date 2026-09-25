@@ -37,7 +37,7 @@ The prod root's first slice — account-service's KMS signing keys plus the SSM 
   deletion and the derived Ethereum address rotates. No import step: the material never
   exists outside KMS.
 - **todo** — Derive + record the key address for the Phase 6 on-chain wiring, e.g.
-  `node iac/scripts/kms-eoa-address.mjs "$(TF_DATA_DIR=.terraform-prod terraform
+  `pnpm --silent --dir packages/tooling/kms-ops address "$(TF_DATA_DIR=.terraform-prod terraform
   -chdir=iac/zkmoney-app output -raw domain_owner_alias)"`.
 - **todo** — Retire the paymaster-signer KMS key + bundler SSM param (created by an earlier slice;
   the claim server neither sponsors nor bundles, so neither is used): the next `terraform apply`
