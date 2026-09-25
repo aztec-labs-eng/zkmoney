@@ -310,9 +310,20 @@ describe("WithdrawToWalletModal", () => {
     expect(notice).not.toMatch(/2,?583/)
     expect(input().value).toBe("2500.01")
 
-    await click("Use maximum ($2500)")
+    await click("Use maximum ($2,500)")
     expect(input().value).toBe("2500")
     expect(button("Withdraw funds").disabled).toBe(false)
+  })
+
+  it("names the balance, not the limit, when an amount is over both", async () => {
+    balance.walletAsset = { balance: 2400, balanceAtomic: parseUnits("2400", 18) }
+    await type("2600")
+    expect(button("Withdraw funds").disabled).toBe(true)
+    expect(container.textContent).toContain("Balance not enough")
+    expect(container.querySelector('[data-testid="limit-notice"]')).toBeNull()
+    await click("MAX")
+    expect(input().value).toBe("2400")
+    expect(container.textContent).not.toContain("Balance not enough")
   })
 
   it("blocks a burn above the balance by one atomic unit", async () => {

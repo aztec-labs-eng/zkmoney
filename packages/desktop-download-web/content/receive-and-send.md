@@ -48,7 +48,8 @@ Two things to watch for:
 - **Payments are final.** Check the recipient zk.money shows you before you confirm, because
   nothing can reverse a payment once it lands. To pay someone you do not fully trust, send a
   payment link instead: if they never claim it, you get the funds back.
-- **Each payment must stay below $2,500.** Read [Limits](/docs/limits) for more details.
+- **Each payment can be up to $2,500.** zk.money does not check this before you send. Read
+  [Limits](/docs/limits) for more details.
 
 ### To someone who does not have a zk.money wallet
 

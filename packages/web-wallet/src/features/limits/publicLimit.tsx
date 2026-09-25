@@ -1,8 +1,18 @@
 import { PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
 
+/** `$2,499.65` / `$2,500` / `<$0.01`: dollars with thousands separators, so an amount and the limit
+ *  it is checked against read alike in the deposit and withdrawal sheets. */
+export function usdFigureGrouped(display: string): string {
+  const n = Number(display)
+  if (!Number.isFinite(n)) return display
+  if (n > 0 && n < 0.005) return "<$0.01"
+  const grouped = n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return `$${grouped}`.replace(/\.00$/, "")
+}
+
 /** `$2,500`: the published per-operation limit. */
 export function formatPublicLimit(): string {
-  return `$${PUBLIC_TX_LIMIT_USD.toLocaleString("en-US")}`
+  return usdFigureGrouped(String(PUBLIC_TX_LIMIT_USD))
 }
 
 export const DEPOSIT_LIMIT_BASIS = "sent, including fees"

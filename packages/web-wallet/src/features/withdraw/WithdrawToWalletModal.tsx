@@ -23,7 +23,7 @@ import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@ob
 import { chargedAmount } from "../deposit/DepositFromWalletModal"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { amountError, decimalInput, parseAmount, shortAddr, usdFigure } from "../../ui/format"
+import { amountError, decimalInput, parseAmount, shortAddr } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
 import { useUserFlowActive } from "../provingGate"
 import { useBusyLabel } from "../operations/operations"
@@ -42,7 +42,12 @@ import {
 } from "./withdrawQuote"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
 import ethIcon from "../../assets/deposit/ethereum.webp"
-import { LimitNotice, OperationLimits, type LimitProblem } from "../limits/publicLimit"
+import {
+  LimitNotice,
+  OperationLimits,
+  usdFigureGrouped,
+  type LimitProblem,
+} from "../limits/publicLimit"
 
 const bigIntMax = (a: bigint, b: bigint) => (a > b ? a : b)
 
@@ -159,9 +164,9 @@ export function WithdrawToWalletModal({
       : undefined
   const confirmable = receiveOption.direct || swapCommit !== undefined
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
+  // Checked apart from `valid`: an amount over both the balance and the limit names the balance.
   const overspent =
     assetsLoaded &&
-    valid &&
     chargedAtomic !== undefined &&
     chargedAtomic > (walletAsset?.balanceAtomic ?? 0n)
   // The fee comes out of what is typed, so MAX needs no room for it.
@@ -274,11 +279,11 @@ export function WithdrawToWalletModal({
       {!receiveOption.direct && <WithdrawalEstimate receiveAsset={receiveAsset} state={quote} />}
       <div className="ww-deposit__fact">
         <span>From your balance</span>
-        <b>{charged ? usdFigure(charged) : "$--"}</b>
+        <b>{charged ? usdFigureGrouped(charged) : "$--"}</b>
       </div>
       <div className="ww-deposit__fact">
         <span>Fee</span>
-        <b>{feeDisplay === undefined ? "$--" : `-${usdFigure(feeDisplay)}`}</b>
+        <b>{feeDisplay === undefined ? "$--" : `-${usdFigureGrouped(feeDisplay)}`}</b>
       </div>
       {receiveOption.direct ? (
         quote.status === "unavailable" && (
@@ -293,7 +298,7 @@ export function WithdrawToWalletModal({
       {receiveOption.direct && (
         <div className="ww-deposit__fact">
           <span>You receive</span>
-          <b>{valid && receives !== undefined ? usdFigure(receives) : "$--"}</b>
+          <b>{valid && receives !== undefined ? usdFigureGrouped(receives) : "$--"}</b>
         </div>
       )}
     </div>
@@ -330,7 +335,7 @@ export function WithdrawToWalletModal({
             <span className="ww-fund__label ww-withdraw__amount-label">
               <span>Amount from your balance</span>
               <span>
-                Available: <b>${walletBalance}</b>
+                Available: <b>{usdFigureGrouped(String(walletBalance))}</b>
               </span>
             </span>
             <label className="ww-deposit__input ww-fund__amount">
@@ -340,14 +345,14 @@ export function WithdrawToWalletModal({
                   inputMode="decimal"
                   autoFocus
                   data-autofocus
-                  placeholder={`Minimum ${usdFigure(String(minimum))}`}
+                  placeholder={`Minimum ${usdFigureGrouped(String(minimum))}`}
                   value={amount}
                   onChange={(e) => setAmount(decimalInput(e.target.value))}
                 />
                 <small>
                   {problem === "public" || problem === "protocol"
                     ? "Over the maximum per withdrawal"
-                    : `$${valid ? parsed : 0}`}
+                    : usdFigureGrouped(String(valid ? parsed : 0))}
                 </small>
               </span>
               <span className="ww-withdraw__amount-side">
@@ -362,13 +367,13 @@ export function WithdrawToWalletModal({
                 <span className="ww-deposit__pill">{WALLET_DISPLAY_CURRENCY}</span>
               </span>
             </label>
-            {problem && (
+            {problem && !overspent && (
               <LimitNotice
                 operation="withdrawal"
                 problem={problem}
                 maximum={
                   maxAmount && max?.status === "available" && max.bound !== "protocol-ceiling"
-                    ? usdFigure(maxAmount)
+                    ? usdFigureGrouped(maxAmount)
                     : undefined
                 }
                 onUseMaximum={maxAmount ? () => setAmount(maxAmount) : undefined}
@@ -378,7 +383,7 @@ export function WithdrawToWalletModal({
             {amountError(amount) && <span className="ww-pay__error">{amountError(amount)}</span>}
             <OperationLimits
               operation="withdrawal"
-              minimum={usdFigure(String(minimum))}
+              minimum={usdFigureGrouped(String(minimum))}
               symbol={symbol}
             />
             {breakdown}

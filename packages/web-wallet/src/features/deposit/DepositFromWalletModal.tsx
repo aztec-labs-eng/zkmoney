@@ -7,7 +7,7 @@ import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@ob
 import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { amountError, decimalInput, parseAmount, shortAddr, usdFigure } from "../../ui/format"
+import { amountError, decimalInput, parseAmount, shortAddr } from "../../ui/format"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { useCopy } from "../../ui/hooks"
@@ -21,7 +21,12 @@ import type { DepositTokenOption } from "./loadDepositFacts"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { useL1TokenBalance } from "./useL1TokenBalance"
-import { LimitNotice, OperationLimits, type LimitProblem } from "../limits/publicLimit"
+import {
+  LimitNotice,
+  OperationLimits,
+  usdFigureGrouped,
+  type LimitProblem,
+} from "../limits/publicLimit"
 
 const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
   "connecting": "Connecting your wallet",
@@ -199,16 +204,16 @@ export function DepositFromWalletModal({
     <>
       <div className="ww-deposit__fact">
         <span>You send</span>
-        <b>{charged ? usdFigure(charged) : "$--"}</b>
+        <b>{charged ? usdFigureGrouped(charged) : "$--"}</b>
       </div>
       <div className="ww-deposit__fact">
         <span>Fee</span>
-        <b>{fee != null ? usdFigure(fee) : "—"}</b>
+        <b>{fee != null ? usdFigureGrouped(fee) : "—"}</b>
       </div>
       <hr className="ww-divider" />
       <div className="ww-deposit__fact">
         <span>You receive</span>
-        <b>{valid ? usdFigure(amount) : "$--"}</b>
+        <b>{valid ? usdFigureGrouped(amount) : "$--"}</b>
       </div>
       {token.address && (
         <p className="ww-limits__note">
@@ -278,7 +283,7 @@ export function DepositFromWalletModal({
                 <input
                   aria-label="Amount to receive"
                   inputMode="decimal"
-                  placeholder={`Minimum ${usdFigure(String(minimum))}`}
+                  placeholder={`Minimum ${usdFigureGrouped(String(minimum))}`}
                   value={amount}
                   onChange={(e) => setAmount(decimalInput(e.target.value))}
                 />
@@ -287,7 +292,7 @@ export function DepositFromWalletModal({
                     ? `Not enough funds — your wallet holds ${ceiling!.display}`
                     : problem === "public" || problem === "protocol"
                     ? "Over the maximum per deposit"
-                    : amountError(amount) ?? `$${valid ? parsed : 0}`}
+                    : amountError(amount) ?? usdFigureGrouped(String(valid ? parsed : 0))}
                 </small>
               </span>
               <span className="ww-deposit__pill">
@@ -299,13 +304,13 @@ export function DepositFromWalletModal({
               <LimitNotice
                 operation="deposit"
                 problem={problem}
-                maximum={problem === "public" && maximum ? usdFigure(maximum) : undefined}
+                maximum={problem === "public" && maximum ? usdFigureGrouped(maximum) : undefined}
                 onUseMaximum={maximum ? () => setAmount(maximum) : undefined}
               />
             )}
             <OperationLimits
               operation="deposit"
-              minimum={usdFigure(String(minimum))}
+              minimum={usdFigureGrouped(String(minimum))}
               symbol={token.symbol}
             />
             <div className="ww-deposit__facts">{breakdown}</div>
@@ -324,7 +329,7 @@ export function DepositFromWalletModal({
         <>
           <div>
             <GradientText size={32} weight={700}>
-              {usdFigure(amount)}
+              {usdFigureGrouped(amount)}
             </GradientText>
             <div className="ww-fund__addr">Deposit</div>
           </div>

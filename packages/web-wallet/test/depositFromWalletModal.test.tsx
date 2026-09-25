@@ -195,7 +195,7 @@ describe("DepositFromWalletModal", () => {
     await render("0.5")
     await type("2499.5")
     expect(button("Deposit funds").disabled).toBe(false)
-    expect(container.textContent).toContain("You send$2500")
+    expect(container.textContent).toContain("You send$2,500")
     expect(container.querySelector('[data-testid="limit-notice"]')).toBeNull()
 
     await type("2499.51")
@@ -210,7 +210,7 @@ describe("DepositFromWalletModal", () => {
 
     // The correction is the user's choice, never applied on its own.
     expect(container.querySelector("input")!.value).toBe("2499.51")
-    await act(async () => button("Use maximum ($2499.50)").click())
+    await act(async () => button("Use maximum ($2,499.50)").click())
     expect(container.querySelector("input")!.value).toBe("2499.5")
     expect(button("Deposit funds").disabled).toBe(false)
   })
