@@ -56,7 +56,10 @@ export function portalCapacityKeyId(key: PortalCapacityKey): string {
   return [key.chainId, key.portal.toLowerCase(), key.token.toLowerCase()].join("|")
 }
 
-/** Proposed product defaults, not protocol rules. */
+/**
+ * Proposed product defaults, not protocol rules. `refreshMs`, `staleAfterMs` and `readTimeoutMs` must be positive
+ * whole milliseconds that a timer can hold (at most 2^31 - 1); only `maxHeadAgeMs` accepts `Infinity`.
+ */
 export interface PortalCapacityPolicy {
   /** Poll interval while a subscriber is mounted and the page is visible. */
   refreshMs: number
@@ -77,6 +80,21 @@ export const DEFAULT_PORTAL_CAPACITY_POLICY: PortalCapacityPolicy = Object.freez
   maxHeadAgeMs: 60_000,
   readTimeoutMs: 20_000,
 })
+
+const MAX_TIMER_MS = 2 ** 31 - 1
+
+function checkedPolicy(policy: PortalCapacityPolicy): PortalCapacityPolicy {
+  for (const field of ["refreshMs", "staleAfterMs", "readTimeoutMs"] as const) {
+    const value = policy[field]
+    if (!Number.isSafeInteger(value) || value <= 0 || value > MAX_TIMER_MS) {
+      throw new Error(`portal capacity policy: invalid ${field} ${value}`)
+    }
+  }
+  if (Number.isNaN(policy.maxHeadAgeMs) || policy.maxHeadAgeMs < 0) {
+    throw new Error(`portal capacity policy: invalid maxHeadAgeMs ${policy.maxHeadAgeMs}`)
+  }
+  return policy
+}
 
 export type CapacityUnsupportedReason = PortalCapacityUnsupportedReason | "portal-mismatch"
 
@@ -179,11 +197,13 @@ export interface PortalCapacityStore {
   refreshForSubmit(): Promise<PortalCapacityState>
 }
 
+/** Throws on a malformed key or policy. The key is normalized, so a checksummed key names the same bucket. */
 export function createPortalCapacityStore(
-  key: PortalCapacityKey,
+  bucket: PortalCapacityKey,
   options: PortalCapacityStoreOptions,
 ): PortalCapacityStore {
-  const policy = { ...DEFAULT_PORTAL_CAPACITY_POLICY, ...options.policy }
+  const key = portalCapacityKey(bucket)
+  const policy = checkedPolicy({ ...DEFAULT_PORTAL_CAPACITY_POLICY, ...options.policy })
   const now = options.now ?? Date.now
   const visibility = options.visibility ?? browserVisibility()
   const listeners = new Set<() => void>()
@@ -370,9 +390,11 @@ export interface PortalCapacityRegistry {
 export function createPortalCapacityRegistry(
   options: PortalCapacityStoreOptions,
 ): PortalCapacityRegistry {
+  checkedPolicy({ ...DEFAULT_PORTAL_CAPACITY_POLICY, ...options.policy })
   const stores = new Map<string, PortalCapacityStore>()
   return {
-    store(key) {
+    store(bucket) {
+      const key = portalCapacityKey(bucket)
       const id = portalCapacityKeyId(key)
       let store = stores.get(id)
       if (!store) {

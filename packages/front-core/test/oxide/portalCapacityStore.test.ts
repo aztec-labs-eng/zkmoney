@@ -136,6 +136,19 @@ describe("createPortalCapacityStore", () => {
     })
   })
 
+  it("normalizes a checksummed key and compares the answer without regard to case", async () => {
+    const h = harness()
+    const upper = (address: string) => `0x${address.slice(2).toUpperCase()}` as const
+    const store = createPortalCapacityStore(
+      { chainId: KEY.chainId, portal: upper(KEY.portal), token: upper(KEY.token) },
+      h.options,
+    )
+    expect(store.key).toEqual(KEY)
+    store.subscribe(() => {})
+    await h.answer(snapshot({ portal: upper(KEY.portal), token: upper(KEY.token) }))
+    expect(store.getState().status).toBe("fresh")
+  })
+
   it("keeps a read of zero capacity as a fresh value", async () => {
     const h = harness()
     const store = createPortalCapacityStore(KEY, h.options)
@@ -431,7 +444,54 @@ describe("createPortalCapacityStore", () => {
   })
 })
 
+describe("policy", () => {
+  const read = async () => snapshot()
+
+  it("refuses timer values a timer cannot hold, and accepts Infinity only for the head limit", () => {
+    for (const field of ["refreshMs", "staleAfterMs", "readTimeoutMs"] as const) {
+      for (const value of [Infinity, NaN, 0, -1, 1.5, 2 ** 31]) {
+        expect(() => createPortalCapacityStore(KEY, { read, policy: { [field]: value } })).toThrow(
+          field,
+        )
+        expect(() => createPortalCapacityRegistry({ read, policy: { [field]: value } })).toThrow(
+          field,
+        )
+      }
+      expect(() =>
+        createPortalCapacityStore(KEY, { read, policy: { [field]: 2 ** 31 - 1 } }),
+      ).not.toThrow()
+    }
+    expect(() =>
+      createPortalCapacityStore(KEY, { read, policy: { maxHeadAgeMs: Infinity } }),
+    ).not.toThrow()
+    expect(() => createPortalCapacityStore(KEY, { read, policy: { maxHeadAgeMs: NaN } })).toThrow(
+      "maxHeadAgeMs",
+    )
+    expect(() => createPortalCapacityStore(KEY, { read, policy: { maxHeadAgeMs: -1 } })).toThrow(
+      "maxHeadAgeMs",
+    )
+  })
+})
+
 describe("createPortalCapacityRegistry", () => {
+  it("normalizes a checksummed key from the first caller, so every consumer of the bucket can read it", async () => {
+    const h = harness()
+    const registry = createPortalCapacityRegistry(h.options)
+    const checksummed = {
+      chainId: KEY.chainId,
+      portal: `0x${KEY.portal.slice(2).toUpperCase()}` as const,
+      token: `0x${KEY.token.slice(2).toUpperCase()}` as const,
+    }
+    const first = registry.store(checksummed)
+    expect(first.key).toEqual(KEY)
+    expect(registry.store(KEY)).toBe(first)
+
+    const submit = first.refreshForSubmit()
+    expect(h.pending[0].key).toEqual(KEY)
+    await h.answer(snapshot({ token: checksummed.token }))
+    expect(await submit).toMatchObject({ status: "fresh" })
+  })
+
   it("shares one store and one request per key", async () => {
     const h = harness()
     const registry = createPortalCapacityRegistry(h.options)
