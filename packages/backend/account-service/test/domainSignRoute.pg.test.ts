@@ -238,3 +238,41 @@ describe("GET /domain/available — unauthenticated availability probe", () => {
     })
   })
 })
+
+describe("POST /domain/available — read-only grant probe", () => {
+  it("reflects revocation without spending the token", async () => {
+    const token = "grant-token"
+    const tokenHash = createHash("sha256").update(token).digest()
+    await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [
+      Buffer.from(NAME_HASH.slice(2), "hex"),
+    ])
+    await pool.query("INSERT INTO name_grants (token_hash, name_hash) VALUES ($1, $2)", [
+      tokenHash,
+      Buffer.from(NAME_HASH.slice(2), "hex"),
+    ])
+    await withServer(buildApp(), async (base) => {
+      const probe = (nameHash: Hex = NAME_HASH) =>
+        fetch(`${base}/domain/available`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ nameHash, grantToken: token }),
+        })
+
+      const valid = await probe()
+      expect(valid.status).toBe(200)
+      expect(await valid.json()).toEqual({ status: "blocked", blocked: true, grantValid: true })
+      expect((await pool.query("SELECT used_at FROM name_grants")).rows[0].used_at).toBeNull()
+      expect(await (await probe(`0x${"cd".repeat(32)}` as Hex)).json()).toEqual({
+        status: "available",
+        blocked: false,
+        grantValid: false,
+      })
+
+      await pool.query("UPDATE name_grants SET revoked_at = now() WHERE token_hash = $1", [
+        tokenHash,
+      ])
+      const revoked = await probe()
+      expect(await revoked.json()).toEqual({ status: "blocked", blocked: true, grantValid: false })
+    })
+  })
+})

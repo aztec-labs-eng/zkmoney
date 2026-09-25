@@ -2,7 +2,7 @@ import { useState } from "react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { normalizeTag } from "@obsidion/front-core"
 import { OnboardingCard } from "../OnboardingCard"
-import { nameIsUnavailable, useNameAvailability } from "../nameAvailability"
+import { nameIsUnavailable, useNameAvailability, type RouteNameGrant } from "../nameAvailability"
 import { SignupStepper } from "./SignupStepper"
 import { TagAvailabilityNotes, type InviteNotice } from "./TagAvailabilityNotes"
 
@@ -16,7 +16,7 @@ export function ChooseTagStep({
   busy,
   notice,
   resuming = false,
-  allowBlocked = false,
+  grant,
   onClaim,
   onLogIn,
   onCancel,
@@ -26,7 +26,7 @@ export function ChooseTagStep({
   busy: boolean
   notice?: InviteNotice
   resuming?: boolean
-  allowBlocked?: boolean
+  grant?: RouteNameGrant
   onClaim: (handle: string) => void
   onLogIn: () => void
   /** Abandons the claim-status read the busy state is waiting on. */
@@ -35,9 +35,16 @@ export function ChooseTagStep({
 }) {
   const [typed, setTyped] = useState(normalizeTag(initialHandle ?? "") ?? "")
   const valid = normalizeTag(typed) !== null
-  const { status: availability, checking } = useNameAvailability(typed, true)
+  const grantToken = grant?.handle === normalizeTag(typed) ? grant.token : undefined
+  const {
+    status: availability,
+    checking,
+    grantValid,
+  } = useNameAvailability(typed, true, grantToken)
+  const allowBlocked = Boolean(grantToken && grantValid)
+  const grantUnverified = Boolean(grantToken && availability === "unknown" && !checking)
   const taken = nameIsUnavailable(availability, { resuming, allowBlocked })
-  const submittable = valid && !taken && !checking
+  const submittable = valid && !taken && !checking && !grantUnverified
   const submit = () => {
     if (submittable && !busy) onClaim(typed)
   }
@@ -86,6 +93,7 @@ export function ChooseTagStep({
           checking={checking}
           resuming={resuming}
           allowBlocked={allowBlocked}
+          grantUnverified={grantUnverified}
           notice={notice}
           onLogIn={onLogIn}
         />

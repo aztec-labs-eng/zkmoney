@@ -15,6 +15,7 @@ export function TagAvailabilityNotes({
   checking,
   resuming,
   allowBlocked = false,
+  grantUnverified = false,
   notice,
   onLogIn,
 }: {
@@ -24,6 +25,7 @@ export function TagAvailabilityNotes({
   checking: boolean
   resuming: boolean
   allowBlocked?: boolean
+  grantUnverified?: boolean
   notice?: InviteNotice
   onLogIn?: () => void
 }) {
@@ -48,6 +50,11 @@ export function TagAvailabilityNotes({
           {reserved && (!blocked || allowBlocked)
             ? `@${typed} is being claimed by someone else.`
             : `@${typed} isn't available.`}
+        </p>
+      )}
+      {!notice && grantUnverified && (
+        <p className="ww-invite__error" role="alert">
+          We couldn't check this grant. Reload to try again.
         </p>
       )}
       {!notice && resuming && reserved && !taken && (

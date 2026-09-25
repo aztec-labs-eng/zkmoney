@@ -37,7 +37,11 @@ export type ReservationOutcome =
   | { kind: "blocked" }
   | { kind: "held-by-other" }
 export type AvailabilityStatus = "available" | "reserved" | "blocked"
-export type AvailabilityResult = { status: AvailabilityStatus; blocked: boolean }
+export type AvailabilityResult = {
+  status: AvailabilityStatus
+  blocked: boolean
+  grantValid?: boolean
+}
 export type TermsSchedule = { fee: bigint; minDeposit: bigint }
 /** `ticket` marks a reduced grant a golden ticket bought; an earned grant leaves it unset. */
 export type TermsGrant = {
@@ -214,11 +218,15 @@ export class PgNamePolicyStore {
   }
 
   /**
-   * Read-only sibling of checkAndReserve for the unauthenticated availability probe
-   * (GET /domain/available): returns both blocklist and live-reservation state without an upsert or
-   * key_id. A reservation counts only while its deadline (chain time) is still ahead of nowSeconds.
+   * Read-only sibling of checkAndReserve for /domain/available. A reservation counts only while
+   * its deadline (chain time) is still ahead of nowSeconds. A grant probe reads revocation without
+   * binding the token to a key.
    */
-  async checkAvailability(nameHash: Hex, nowSeconds: number): Promise<AvailabilityResult> {
+  async checkAvailability(
+    nameHash: Hex,
+    nowSeconds: number,
+    grantTokenHash?: Buffer,
+  ): Promise<AvailabilityResult> {
     // Reservation remains the primary status for grant links. Report the blocklist separately so
     // an ungranted resume cannot mistake a blocked, reserved name for one it may reclaim.
     const reserved = await this.pool.query(
@@ -228,10 +236,20 @@ export class PgNamePolicyStore {
     const blocked = await this.pool.query(`SELECT 1 FROM name_blocklist WHERE name_hash = $1`, [
       hexToBuf(nameHash),
     ])
+    const grantValid = grantTokenHash
+      ? (
+          await this.pool.query(
+            `SELECT 1 FROM name_grants
+             WHERE token_hash = $1 AND name_hash = $2 AND revoked_at IS NULL`,
+            [grantTokenHash, hexToBuf(nameHash)],
+          )
+        ).rows.length > 0
+      : undefined
     const isBlocked = blocked.rows.length > 0
     return {
       status: reserved.rows.length > 0 ? "reserved" : isBlocked ? "blocked" : "available",
       blocked: isBlocked,
+      ...(grantValid === undefined ? {} : { grantValid }),
     }
   }
 

@@ -199,7 +199,11 @@ export class AccountServiceError extends Error {
 /** How the global name gate sees a tag: blocklisted, held by a live reservation, or free. */
 export type AvailabilityStatus = "available" | "reserved" | "blocked"
 /** A name can be both reserved and blocklisted; status keeps the existing primary result. */
-export type AvailabilityDetails = { status: AvailabilityStatus; blocked: boolean }
+export type AvailabilityDetails = {
+  status: AvailabilityStatus
+  blocked: boolean
+  grantValid?: boolean
+}
 
 /** Reads retry a rejected fetch this many times before giving up. */
 const READ_ATTEMPTS = 3
@@ -540,17 +544,22 @@ export class AccountServiceClient {
   }
 
   /**
-   * GET /domain/available — open route, no credential, issues nothing. The pre-commit probe of
-   * the global blocklist and live reservations; `/domain/sign` still decides the claim.
+   * GET /domain/available probes the global name policy. With a grant, POST keeps the bearer token
+   * out of the URL and checks revocation without consuming it. `/domain/sign` still decides the claim.
    */
-  async availableNameDetails(nameHash: Hex): Promise<AvailabilityDetails> {
-    const { status, blocked } = await this.get<{
-      status: AvailabilityStatus
-      blocked?: boolean
-    }>(
-      `/domain/available?nameHash=${nameHash}`,
-    )
-    return { status, blocked: blocked ?? (status === "blocked") }
+  async availableNameDetails(nameHash: Hex, grantToken?: string): Promise<AvailabilityDetails> {
+    const details = grantToken
+      ? await this.post<AvailabilityDetails>("/domain/available", { nameHash, grantToken })
+      : await this.get<AvailabilityDetails>(`/domain/available?nameHash=${nameHash}`)
+    const { status, blocked, grantValid } = details
+    if (grantToken && typeof grantValid !== "boolean") {
+      throw new Error("account-service /domain/available omitted grant validity")
+    }
+    return {
+      status,
+      blocked: blocked ?? status === "blocked",
+      ...(grantToken ? { grantValid } : {}),
+    }
   }
 
   /** Existing status-only view for callers that do not need the simultaneous blocklist state. */
