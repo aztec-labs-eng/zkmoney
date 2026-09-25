@@ -14,6 +14,7 @@ export function flowFixturePlugin(walletDir) {
     ["features/deposit/l1DepositTokenBalance.ts", "deposit-balance.ts"],
     ["features/deposit/capacityStore.ts", "capacity.ts"],
     ["features/deposit/sipaProcessingObserver.ts", "deposit-processing.ts"],
+    ["features/allowance/readAllowance.ts", "allowance.ts"],
     ["features/withdraw/withdrawQuote.tsx", "withdraw-quote.ts"],
     ["features/requests/accountlessRequest.ts", "request-landing.ts"],
     ["lib/feedback.ts", "feedback.ts"],
@@ -22,6 +23,7 @@ export function flowFixturePlugin(walletDir) {
     ["features/onboarding/oxideOnboarding.ts", "registration-account.ts"],
   ].map(([source, fixture]) => [path.join(walletDir, "src", source), path.join(fixtures, fixture)]))
   const contextConsumers = new Set([
+    "features/allowance/useSponsoredAllowance.ts",
     "features/contacts/ContactPayScreen.tsx",
     "features/onboarding/OnboardingScreen.tsx",
     "features/receive/RequestContactModal.tsx",
