@@ -4,10 +4,15 @@ import {
   depositTokenValuation,
   NOMINAL_USD_VALUATION,
   type AllowanceSnapshot,
+  type PortalCapacityState,
 } from "@obsidion/front-core"
 import type { ClaimFpcAllowance } from "@obsidion/sdk"
 import type { DepositTokenOption } from "../src/features/deposit/loadDepositFacts"
-import { productLimitFacts, sponsorshipFacts } from "../src/features/limits/aboutLimitsFacts"
+import {
+  capacityFacts,
+  productLimitFacts,
+  sponsorshipFacts,
+} from "../src/features/limits/aboutLimitsFacts"
 import { aboutLimitsView } from "../src/features/limits/aboutLimitsView"
 
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
@@ -143,5 +148,66 @@ describe("sponsorshipFacts", () => {
     vi.setSystemTime(1_000_000 + 4 * 3_600_000)
     expect(sponsorshipFacts(snapshot)).toEqual(first)
     expect(shown()).toBe("at 10000000")
+  })
+})
+
+describe("capacityFacts", () => {
+  const key = { chainId: 1, portal: "0xportal", token: DAI } as PortalCapacityState["key"]
+  const snapshot = {
+    chainId: 1,
+    portal: "0xportal",
+    token: DAI,
+    decimals: 18,
+    blockNumber: 9n,
+    blockTimestamp: 1_000n,
+    rateAtomicPerSecond: 5n,
+    globalLimitAtomic: 50_000n * 10n ** 18n,
+    availableAtomic: 1_234_567n * 10n ** 15n,
+  } as Extract<PortalCapacityState, { status: "fresh" }>["snapshot"]
+
+  it("maps a read with its values and the funding panel's figure", () => {
+    const fresh = capacityFacts({ status: "fresh", key, snapshot, fetchedAt: 42 }, "DAI")
+    expect(fresh).toEqual({
+      state: "fresh",
+      observation: {
+        available: snapshot.availableAtomic,
+        ceiling: snapshot.globalLimitAtomic,
+        ratePerSecond: 5n,
+        decimals: 18,
+        tokenSymbol: "DAI",
+        observedAt: 42,
+      },
+      label: "1,234.56 DAI",
+      low: false,
+    })
+    expect(capacityFacts({ status: "fresh", key, snapshot, fetchedAt: 42 }, "DAI", true).low).toBe(
+      true,
+    )
+    const stale = capacityFacts(
+      { status: "stale", key, snapshot, fetchedAt: 42, reason: "age" },
+      "DAI",
+    )
+    expect(stale.state).toBe("stale")
+    expect(stale.label).toBe("1,234.56 DAI (not current)")
+  })
+
+  it("keeps a pending, failed or unsupported read free of amounts", () => {
+    expect(capacityFacts(undefined, "DAI")).toEqual({ state: "loading" })
+    expect(capacityFacts({ status: "loading", key }, "DAI")).toEqual({ state: "loading" })
+    const failed = capacityFacts(
+      {
+        status: "unavailable",
+        key,
+        error: new Error("rpc"),
+        failedAt: 1,
+        lastSnapshot: snapshot,
+        lastFetchedAt: 1,
+      },
+      "DAI",
+    )
+    expect(failed).toEqual({ state: "unavailable" })
+    expect(
+      capacityFacts({ status: "unsupported", key, reason: "token-mismatch", detail: "x" }, "DAI"),
+    ).toEqual({ state: "unsupported" })
   })
 })

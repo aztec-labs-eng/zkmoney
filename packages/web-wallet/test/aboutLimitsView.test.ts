@@ -10,6 +10,7 @@ import {
   type SponsorshipFacts,
 } from "../src/features/limits/aboutLimitsView"
 import { ALLOWANCE_SCOPE } from "../src/features/allowance/allowanceView"
+import { CAPACITY_NOT_RESERVED_NOTE } from "../src/features/deposit/fundingCapacity"
 
 const E18 = 10n ** 18n
 const format = { time: (ms: number) => `time:${ms}`, dateTime: (ms: number) => `date:${ms}` }
@@ -124,7 +125,17 @@ describe("aboutLimitsView per-transaction maximum", () => {
     expect(text).toContain(
       "no daily limit per person on the amount you move, and no limit on your balance",
     )
-    expect(text).toContain("Each one has its own fee.")
+    // A deposit address is single-use: more funds mean more deposits, each to a new address.
+    expect(text).toContain(
+      "To deposit more, make separate deposits. Each one uses a new address and pays its own fee.",
+    )
+    expect(text).toContain(
+      "To withdraw more, make separate withdrawals. Each one pays its own fee.",
+    )
+    expect(text).not.toMatch(/separate transactions|same address/i)
+    const depositOnly = sectionText(view({ product: { deposit: product.deposit } }).operation)
+    expect(depositOnly).toContain("Each one uses a new address")
+    expect(depositOnly).not.toContain("To withdraw more")
   })
 })
 
@@ -165,7 +176,7 @@ describe("aboutLimitsView shared capacity", () => {
       "Capacity is shared by everyone and refills continuously. It does not reset at midnight.",
     )
     expect(notes).toContain("Withdrawals do not restore deposit capacity.")
-    expect(notes.join(" ")).toContain("A check does not reserve capacity.")
+    expect(notes).toContain(CAPACITY_NOT_RESERVED_NOTE)
   })
 
   it("does not claim a refill when the read shows a zero rate", () => {
@@ -175,6 +186,22 @@ describe("aboutLimitsView shared capacity", () => {
     expect(row(capacity, "Refill rate")).toBe("No automatic refill")
     expect(sectionText(capacity)).not.toContain("refills continuously")
     expect(sectionText(capacity)).toContain("No automatic refill is configured.")
+  })
+
+  it("uses the funding panel's figure for the available amount when it is given", () => {
+    const capacity = view({
+      capacity: { state: "stale", observation: dai, label: "1,234.56 DAI (not current)" },
+    }).capacity
+    expect(row(capacity, "Available")).toBe("1,234.56 DAI (not current)")
+    expect(row(capacity, "Total capacity")).toBe("50,000 DAI")
+  })
+
+  it("warns when a current read shows low capacity, as the funding panel does", () => {
+    const low = view({ capacity: { state: "fresh", observation: dai, low: true } }).capacity
+    expect(low.state).toBe("fresh")
+    expect(low.status).toEqual({ text: "Network capacity is low.", icon: "alert-triangle" })
+    const staleLow = view({ capacity: { state: "stale", observation: dai, low: true } }).capacity
+    expect(staleLow.status?.text).toBe("Capacity out of date")
   })
 
   it("marks a stale read out of date and offers a retry", () => {
@@ -215,7 +242,7 @@ describe("aboutLimitsView shared capacity", () => {
     expect(capacity.notes).toEqual([
       CAPACITY_DISCLOSURE,
       "Withdrawals do not restore deposit capacity.",
-      "A check does not reserve capacity. The available amount can change before your deposit is processed.",
+      CAPACITY_NOT_RESERVED_NOTE,
     ])
   })
 

@@ -7,6 +7,7 @@ import { useSponsoredAllowance } from "../allowance/useSponsoredAllowance"
 import { depositValuation } from "../deposit/depositValuation"
 import { depositTokensFor } from "../deposit/loadDepositFacts"
 import { AboutLimitsContent } from "./AboutLimitsContent"
+import { useAboutLimitsCapacity, type CapacitySource } from "./useAboutLimitsCapacity"
 import { productLimitFacts, sponsorshipFacts } from "./aboutLimitsFacts"
 import type { AboutLimitsFacts, AboutLimitsFormat } from "./aboutLimitsView"
 
@@ -40,13 +41,23 @@ export function AboutLimitsSheet({
 
 /**
  * The sheet for the signed-in wallet: the product policy, the token valuation matched by address,
- * and the account's allowance. The shared capacity source is not connected here, so that section
- * shows its explanation only.
+ * the capacity bucket `capacity` names, and the account's allowance.
  */
-export function WalletAboutLimitsSheet({ onClose }: { onClose: () => void }) {
+export function WalletAboutLimitsSheet({
+  onClose,
+  capacity = { kind: "active" },
+  settlementSymbol,
+}: {
+  onClose: () => void
+  capacity?: CapacitySource
+  /** The token the bucket is metered in; defaults to the deployment's settlement token. */
+  settlementSymbol?: string
+}) {
   const config = getConfig()
+  const tokens = depositTokensFor(config.network)
   const [manifestToken, setManifestToken] = useState<Address>()
   const { snapshot, refresh } = useSponsoredAllowance()
+  const shared = useAboutLimitsCapacity(capacity, settlementSymbol ?? tokens[0].symbol)
 
   useEffect(() => {
     let live = true
@@ -66,12 +77,50 @@ export function WalletAboutLimitsSheet({ onClose }: { onClose: () => void }) {
 
   const facts: AboutLimitsFacts = {
     product: productLimitFacts({
-      tokens: depositTokensFor(config.network),
+      tokens,
       valuationOf: manifestToken
         ? (token) => depositValuation(token, manifestToken, config.l1ChainId)
         : undefined,
     }),
+    capacity: shared.facts,
     sponsorship: sponsorshipFacts(snapshot),
   }
-  return <AboutLimitsSheet facts={facts} onClose={onClose} onRetrySponsorship={refresh} />
+  return (
+    <AboutLimitsSheet
+      facts={facts}
+      onClose={onClose}
+      onRetryCapacity={shared.retry}
+      onRetrySponsorship={refresh}
+    />
+  )
+}
+
+/** "About limits" beside a limit or reason; opens the sheet for this context's capacity bucket. */
+export function AboutLimitsLink({
+  capacity,
+  settlementSymbol,
+}: {
+  capacity: CapacitySource
+  settlementSymbol?: string
+}) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button
+        type="button"
+        className="zkm-btn-reset ww-about-limits__link"
+        data-testid="about-limits-link"
+        onClick={() => setOpen(true)}
+      >
+        About limits
+      </button>
+      {open && (
+        <WalletAboutLimitsSheet
+          capacity={capacity}
+          settlementSymbol={settlementSymbol}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </>
+  )
 }

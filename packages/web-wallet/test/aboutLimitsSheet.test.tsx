@@ -7,6 +7,31 @@ import type { AboutLimitsFacts } from "../src/features/limits/aboutLimitsView"
 
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+const ACTIVE_KEY = { chainId: 1, portal: "0x1111111111111111111111111111111111111111", token: DAI }
+const freshState = {
+  status: "fresh",
+  key: ACTIVE_KEY,
+  fetchedAt: Date.now(),
+  snapshot: {
+    chainId: 1,
+    portal: ACTIVE_KEY.portal,
+    token: DAI,
+    decimals: 18,
+    blockNumber: 1n,
+    blockTimestamp: 1n,
+    rateAtomicPerSecond: 10n ** 18n,
+    globalLimitAtomic: 50_000n * 10n ** 18n,
+    availableAtomic: 124_005n * 10n ** 17n,
+  },
+}
+// `getState` must return the same object between changes, as the real store does.
+const freshStore = {
+  key: ACTIVE_KEY,
+  policy: { refreshMs: 15_000, staleAfterMs: 30_000, maxHeadAgeMs: 60_000 },
+  getState: () => freshState,
+  subscribe: () => () => {},
+  retry: vi.fn(),
+}
 
 vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
@@ -28,11 +53,19 @@ const allowance = vi.hoisted(() => ({
   snapshot: { status: "loading", scope: "s" } as unknown,
   refresh: vi.fn(),
 }))
+const capacity = vi.hoisted(() => ({
+  activeKey: vi.fn(),
+  store: vi.fn(),
+}))
+vi.mock("../src/features/deposit/capacityStore", () => ({
+  activeCapacityKey: capacity.activeKey,
+  depositCapacityStore: capacity.store,
+}))
 vi.mock("../src/features/allowance/useSponsoredAllowance", () => ({
   useSponsoredAllowance: () => ({ snapshot: allowance.snapshot, refresh: allowance.refresh }),
 }))
 
-const { AboutLimitsSheet, WalletAboutLimitsSheet } = await import(
+const { AboutLimitsLink, AboutLimitsSheet, WalletAboutLimitsSheet } = await import(
   "../src/features/limits/AboutLimitsSheet"
 )
 
@@ -43,8 +76,10 @@ beforeEach(() => {
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
-  tuple.read.mockReset()
+  tuple.read.mockReset().mockResolvedValue({ token: DAI })
   allowance.refresh.mockReset()
+  capacity.activeKey.mockReset().mockResolvedValue(ACTIVE_KEY)
+  capacity.store.mockReset().mockReturnValue(freshStore)
   allowance.snapshot = { status: "loading", scope: "s" }
 })
 
@@ -134,9 +169,10 @@ describe("WalletAboutLimitsSheet", () => {
       "The limit counts 1 DAI or USDC as $1. This is a fixed rate, not a market price.",
     )
     expect(byTestId("about-limits-sponsorship")?.dataset.state).toBe("not-subscribed")
-    // The live capacity source is not connected here: explanation only, no status or amounts.
-    expect(byTestId("about-limits-capacity")?.dataset.state).toBe("general")
-    expect(byTestId("about-limits-capacity-state")).toBeNull()
+    // Settings and new funding show the active bucket from the shared registry.
+    expect(capacity.store).toHaveBeenCalledWith(ACTIVE_KEY)
+    expect(byTestId("about-limits-capacity")?.dataset.state).toBe("fresh")
+    expect(byTestId("about-limits-capacity")?.textContent).toContain("12,400.5 DAI")
   })
 
   it("leaves the valuation out when the deposit token cannot be read", async () => {
@@ -155,5 +191,26 @@ describe("WalletAboutLimitsSheet", () => {
     await act(async () => root.render(<WalletAboutLimitsSheet onClose={vi.fn()} />))
     await act(async () => byTestId("about-limits-sponsorship-retry")!.click())
     expect(allowance.refresh).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("AboutLimitsLink", () => {
+  it("opens the sheet for its context and returns focus to the link on Escape", async () => {
+    await act(async () => root.render(<AboutLimitsLink capacity={{ kind: "unresolved" }} />))
+    const link = byTestId("about-limits-link")!
+    expect(link.tagName).toBe("BUTTON")
+    expect(link.textContent).toBe("About limits")
+    link.focus()
+    await act(async () => link.click())
+    expect(dialog()?.open).toBe(true)
+    // An unknown original bucket shows unavailable and reads no store.
+    expect(byTestId("about-limits-capacity")?.dataset.state).toBe("unavailable")
+    expect(capacity.store).not.toHaveBeenCalled()
+    expect(capacity.activeKey).not.toHaveBeenCalled()
+    await act(async () => {
+      dialog()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+    })
+    expect(dialog()).toBeNull()
+    expect(document.activeElement).toBe(link)
   })
 })

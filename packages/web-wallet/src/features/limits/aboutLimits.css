@@ -28,7 +28,8 @@
   line-height: 1.4;
 }
 .ww-about-limits__status:focus-visible,
-.ww-about-limits__retry:focus-visible {
+.ww-about-limits__retry:focus-visible,
+.ww-about-limits__link:focus-visible {
   outline: 2px solid var(--accent-green, #6c9);
   outline-offset: 2px;
   border-radius: 4px;
@@ -75,6 +76,15 @@
 }
 /* Beats `.zkm-btn-reset { font/padding }`; the height keeps a touch target. */
 .zkm-btn-reset.ww-about-limits__retry {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0 4px;
+  color: var(--accent-green, #6c9);
+  font-size: 14px;
+  font-weight: 600;
+}
+/* The entry beside a limit or reason. */
+.zkm-btn-reset.ww-about-limits__link {
   align-self: flex-start;
   min-height: 44px;
   padding: 0 4px;

@@ -4,9 +4,15 @@
  * allowance. Every value is supplied by its owner; a value that was not read stays unknown rather
  * than falling back to a default.
  */
-import { formatUnits } from "viem"
 import type { IconName } from "@obsidion/web-ds"
 import { ALLOWANCE_SCOPE, formatPeriod } from "../allowance/allowanceView"
+import {
+  capacityAmount,
+  CAPACITY_CHECKING,
+  CAPACITY_LOW,
+  CAPACITY_NOT_RESERVED_NOTE,
+  CAPACITY_UNAVAILABLE,
+} from "../deposit/fundingCapacity"
 import { DEPOSIT_LIMIT_BASIS, nominalValuationNote, WITHDRAWAL_LIMIT_BASIS } from "./publicLimit"
 
 /** Product maximum for one kind of transaction, as the product-limit policy defines it. */
@@ -45,6 +51,10 @@ export interface CapacityFacts {
   state: CapacityReadState
   /** Shown only for a fresh or stale read. */
   observation?: CapacityObservation
+  /** The available figure in the funding panel's words; the view formats `observation` without it. */
+  label?: string
+  /** A current read shows less than one maximum deposit left. */
+  low?: boolean
 }
 
 /** `general`: no capacity source is connected, so only the explanation is shown. */
@@ -118,9 +128,6 @@ export const CAPACITY_DISCLOSURE =
 const NO_REFILL_DISCLOSURE =
   "Capacity is shared by everyone. No automatic refill is configured. It does not reset at midnight."
 
-const NO_RESERVATION_NOTE =
-  "A check does not reserve capacity. The available amount can change before your deposit is processed."
-
 const UNAVAILABLE = "Unavailable"
 
 const group = (digits: string) => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",")
@@ -132,20 +139,13 @@ function usdLabel(decimal: string): string | undefined {
   return `$${group(match[1])}${cents ? `.${cents.padEnd(2, "0")}` : ""}`
 }
 
-/** Floored to two places, so capacity is never shown as larger than the read. */
-function tokenLabel(atomic: bigint, decimals: number, symbol: string): string {
-  const step = 10n ** BigInt(Math.max(decimals - 2, 0))
-  const [whole, fraction] = formatUnits(atomic - (atomic % step), decimals).split(".")
-  return `${group(whole)}${fraction ? `.${fraction}` : ""} ${symbol}`
-}
-
 function rateLabel({ ratePerSecond, decimals, tokenSymbol }: CapacityObservation): string {
   if (ratePerSecond === 0n) return "No automatic refill"
   const perMinute = ratePerSecond * 60n
   const cent = 10n ** BigInt(Math.max(decimals - 2, 0))
   return perMinute < cent
     ? `Less than 0.01 ${tokenSymbol} per minute`
-    : `${tokenLabel(perMinute, decimals, tokenSymbol)} per minute`
+    : `${capacityAmount(perMinute, decimals, tokenSymbol)} per minute`
 }
 
 function orList(items: string[]): string {
@@ -172,9 +172,16 @@ function operationView(product: ProductLimitFacts): AboutLimitsView["operation"]
   if (deposit || withdrawal) {
     notes.push(
       "The limit applies to each transaction and does not change over time. There is no daily limit per person on the amount you move, and no limit on your balance.",
-      "To move more, make separate transactions. Each one has its own fee.",
     )
   }
+  // A deposit address is single-use, so a larger deposit is several deposits, not several transfers.
+  if (deposit) {
+    notes.push(
+      "To deposit more, make separate deposits. Each one uses a new address and pays its own fee.",
+    )
+  }
+  if (withdrawal)
+    notes.push("To withdraw more, make separate withdrawals. Each one pays its own fee.")
   return {
     state: deposit && withdrawal ? "known" : deposit || withdrawal ? "partial" : "unknown",
     rows: [
@@ -186,10 +193,10 @@ function operationView(product: ProductLimitFacts): AboutLimitsView["operation"]
 }
 
 const CAPACITY_STATUS: Record<CapacityReadState, { text: string; icon: LimitsStatusIcon }> = {
-  loading: { text: "Checking capacity…", icon: "hourglass" },
+  loading: { text: CAPACITY_CHECKING, icon: "hourglass" },
   fresh: { text: "Capacity up to date", icon: "check-circle" },
   stale: { text: "Capacity out of date", icon: "clock" },
-  unavailable: { text: "Capacity could not be checked.", icon: "alert-triangle" },
+  unavailable: { text: CAPACITY_UNAVAILABLE, icon: "alert-triangle" },
   unsupported: { text: "Capacity can't be checked on this network.", icon: "info-circle" },
 }
 
@@ -203,7 +210,7 @@ function capacityView(
     return {
       state: "general",
       rows: [],
-      notes: [CAPACITY_DISCLOSURE, WITHDRAWALS_NOTE, NO_RESERVATION_NOTE],
+      notes: [CAPACITY_DISCLOSURE, WITHDRAWALS_NOTE, CAPACITY_NOT_RESERVED_NOTE],
       canRetry: false,
     }
   }
@@ -215,11 +222,13 @@ function capacityView(
     ? [
         {
           label: "Available",
-          value: tokenLabel(observation.available, observation.decimals, observation.tokenSymbol),
+          value:
+            capacity.label ??
+            capacityAmount(observation.available, observation.decimals, observation.tokenSymbol),
         },
         {
           label: "Total capacity",
-          value: tokenLabel(observation.ceiling, observation.decimals, observation.tokenSymbol),
+          value: capacityAmount(observation.ceiling, observation.decimals, observation.tokenSymbol),
         },
         { label: "Refill rate", value: rateLabel(observation) },
         { label: "Last checked", value: format.time(observation.observedAt) },
@@ -228,12 +237,15 @@ function capacityView(
   const noRefill = observation?.ratePerSecond === 0n
   return {
     state,
-    status: CAPACITY_STATUS[state],
+    status:
+      state === "fresh" && capacity.low
+        ? { text: CAPACITY_LOW, icon: "alert-triangle" }
+        : CAPACITY_STATUS[state],
     rows,
     notes: [
       noRefill ? NO_REFILL_DISCLOSURE : CAPACITY_DISCLOSURE,
       WITHDRAWALS_NOTE,
-      NO_RESERVATION_NOTE,
+      CAPACITY_NOT_RESERVED_NOTE,
     ],
     canRetry: state === "stale" || state === "unavailable",
   }

@@ -6,10 +6,12 @@ import { PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
 import {
   NOMINAL_USD_VALUATION,
   type AllowanceSnapshot,
+  type PortalCapacityState,
   type UsdValuation,
 } from "@obsidion/front-core"
+import { capacityStateLabel } from "../deposit/fundingCapacity"
 import type { DepositTokenOption } from "../deposit/loadDepositFacts"
-import type { ProductLimitFacts, SponsorshipFacts } from "./aboutLimitsView"
+import type { CapacityFacts, ProductLimitFacts, SponsorshipFacts } from "./aboutLimitsView"
 
 /**
  * `valuationOf` values one deposit token by its address. Without it, no token list is shown. A token
@@ -77,5 +79,33 @@ export function sponsorshipFacts(snapshot: AllowanceSnapshot): SponsorshipFacts 
       return { state: "exhausted", refillPeriodSeconds }
     case "does-not-renew":
       return { state: "spent" }
+  }
+}
+
+/**
+ * One capacity store state. The last snapshot of a failed read is not shown; the sheet only says the
+ * read failed. `symbol` is the settlement token the bucket is metered in.
+ */
+export function capacityFacts(
+  state: PortalCapacityState | undefined,
+  symbol: string,
+  low = false,
+): CapacityFacts {
+  if (!state || state.status === "loading") return { state: "loading" }
+  if (state.status === "unavailable" || state.status === "unsupported")
+    return { state: state.status }
+  const { snapshot, fetchedAt } = state
+  return {
+    state: state.status,
+    observation: {
+      available: snapshot.availableAtomic,
+      ceiling: snapshot.globalLimitAtomic,
+      ratePerSecond: snapshot.rateAtomicPerSecond,
+      decimals: snapshot.decimals,
+      tokenSymbol: symbol,
+      observedAt: fetchedAt,
+    },
+    label: capacityStateLabel(state, symbol),
+    low,
   }
 }
