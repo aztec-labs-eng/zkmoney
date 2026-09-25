@@ -1,7 +1,7 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { depositTokenValuation, type AllowanceSnapshot } from "@obsidion/front-core"
+import type { AllowanceSnapshot } from "@obsidion/front-core"
 import type { DepositTokenOption } from "../src/features/deposit/loadDepositFacts"
 import type { AboutLimitsFacts } from "../src/features/limits/aboutLimitsView"
 
@@ -23,15 +23,6 @@ vi.mock("../src/features/deposit/loadDepositFacts", () => ({
     { symbol: "DAI", decimals: 18, icon: "" },
     { symbol: "USDC", address: USDC, decimals: 6, icon: "" },
   ],
-}))
-// Stands in for the deposit screen's address match so the test does not load that screen.
-vi.mock("../src/features/deposit/DepositScreen", () => ({
-  depositValuation: (token: DepositTokenOption, manifestToken: string, chainId: number) =>
-    depositTokenValuation({
-      chainId,
-      portalToken: manifestToken,
-      token: token.address ?? manifestToken,
-    }),
 }))
 const allowance = vi.hoisted(() => ({
   snapshot: { status: "loading", scope: "s" } as unknown,
