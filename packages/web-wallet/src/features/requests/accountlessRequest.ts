@@ -68,10 +68,10 @@ export async function resolveAccountlessRequest(
     deps.publicClient.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
   ])
   // The URI asks for the link's amount in this token's base units, so a link that scales it
-  // differently would ask for a different amount than it shows.
-  if (packet.tokenDecimals !== undefined && packet.tokenDecimals !== decimals) {
-    throw new RequestDecimalsMismatchError(packet.tokenDecimals, decimals)
-  }
+  // differently would ask for a different amount than it shows. A link without decimals is read
+  // as 6, as the codec defines.
+  const declared = packet.tokenDecimals ?? 6
+  if (declared !== decimals) throw new RequestDecimalsMismatchError(declared, decimals)
   const feeAtomic = quotedDepositFee(relayerFee, cut)
 
   const pin = await pinRequester(packet, deps)

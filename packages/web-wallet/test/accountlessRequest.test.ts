@@ -113,12 +113,22 @@ describe("resolveAccountlessRequest", () => {
     expect(resolveSipaAddressMock).not.toHaveBeenCalled()
   })
 
-  it("takes the token's decimals for a link that declares none", async () => {
+  it("reads a link without decimals as 6, as the codec defines", async () => {
     const result = await resolveAccountlessRequest(
       packet({ sipaAddress: SIPA, tokenDecimals: undefined }),
       deps(),
     )
     expect(result.decimals).toBe(6)
+  })
+
+  it("refuses a link without decimals when the token does not have 6", async () => {
+    const client = { readContract: async () => 18 } as unknown as PublicClient
+    await expect(
+      resolveAccountlessRequest(packet({ sipaAddress: SIPA, tokenDecimals: undefined }), {
+        ...deps(),
+        publicClient: client,
+      }),
+    ).rejects.toBeInstanceOf(RequestDecimalsMismatchError)
   })
 
   it("omits uint256 for an any-amount request", async () => {

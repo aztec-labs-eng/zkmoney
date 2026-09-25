@@ -3536,7 +3536,7 @@
 .ww-pending-reason p {
   margin: 0;
 }
-/* An address held for a limit stays readable but no longer reads as a copy action. */
+/* An address that cannot be copied stays readable but no longer reads as a copy action. */
 .zkm-btn-reset.ww-send-to__copy:disabled,
 .zkm-btn-reset.ww-deposit__addr:disabled {
   cursor: default;

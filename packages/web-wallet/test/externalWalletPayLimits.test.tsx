@@ -129,10 +129,4 @@ describe("ExternalWalletPayModal limits", () => {
     expect(buttonNamed("Copy")?.disabled).toBe(false)
     expect(buttonNamed("Show")?.disabled).toBe(false)
   })
-
-  it("checks and shows a link without declared decimals in the token's own units", async () => {
-    await render({ ...packet("2500"), tokenDecimals: undefined })
-    expect(document.body.textContent).toContain("$2,500.00")
-    expect(document.querySelector("[data-testid='request-over-limit']")).not.toBeNull()
-  })
 })

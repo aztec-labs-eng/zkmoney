@@ -52,9 +52,9 @@ export function ExternalWalletPayModal({
   const [qr, setQr] = useState(false)
 
   const token = depositTokensFor(config.network)[0]
-  // The token's own decimals: the landing refuses a link that declares others.
+  // The token's own decimals; the resolve refuses a link that declares others.
   const decimals = result.decimals
-  const amountDisplay = requestAmountDisplay({ ...packet, tokenDecimals: decimals })
+  const amountDisplay = requestAmountDisplay(packet)
   const fee = formatUnits(result.feeAtomic, decimals)
   // Fixed-amount requests are paid gross: what the requester asked for plus the deposit fee.
   const total = packet.amountAtomic > 0n ? formatUnits(result.grossAtomic, decimals) : undefined
