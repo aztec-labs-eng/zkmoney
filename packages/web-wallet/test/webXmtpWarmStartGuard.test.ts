@@ -102,6 +102,19 @@ async function createWith(storage: IStorageAdapter, msk: FieldLike = MSK, signal
   })
 }
 
+/** Runs a cold start on fake timers so the cap-check backoff elapses instantly. */
+async function createThroughBackoff(storage: IStorageAdapter, signal?: AbortSignal) {
+  vi.useFakeTimers()
+  try {
+    const pending = createWith(storage, MSK, signal)
+    pending.catch(() => {})
+    await vi.runAllTimersAsync()
+    return await pending
+  } finally {
+    vi.useRealTimers()
+  }
+}
+
 function expectNoCapCheck() {
   expect(createBackend).not.toHaveBeenCalled()
   expect(fetchInboxStates).not.toHaveBeenCalled()
@@ -365,12 +378,48 @@ describe("WebXmtpClient installation cap preflight", () => {
     expect(revokeInstallations).toHaveBeenCalledTimes(3)
   })
 
+  it("retries the check after a transient backend failure and still revokes", async () => {
+    create.mockResolvedValue(fakeClient())
+    createBackend.mockRejectedValueOnce(new Error("offline")).mockResolvedValue(BACKEND)
+    inboxWith(installations(10))
+    await createThroughBackoff(memoryStorage())
+    expect(createBackend).toHaveBeenCalledTimes(2)
+    expect(revokeInstallations).toHaveBeenCalledTimes(1)
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(console.warn).not.toHaveBeenCalledWith(
+      "[xmtp] installation cap check failed",
+      expect.anything(),
+    )
+  })
+
+  it("backs off before retrying the check", async () => {
+    create.mockResolvedValue(fakeClient())
+    createBackend.mockRejectedValue(new Error("offline"))
+    vi.useFakeTimers()
+    try {
+      const pending = createWith(memoryStorage())
+      await vi.advanceTimersByTimeAsync(0)
+      expect(createBackend).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(499)
+      expect(createBackend).toHaveBeenCalledTimes(1)
+      expect(create).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(createBackend).toHaveBeenCalledTimes(2)
+      await vi.runAllTimersAsync()
+      await pending
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("builds the client anyway when the backend cannot be created", async () => {
     create.mockResolvedValue(fakeClient())
     createBackend.mockRejectedValue(new Error("offline"))
-    await createWith(memoryStorage())
+    await createThroughBackoff(memoryStorage())
+    expect(createBackend).toHaveBeenCalledTimes(3)
     expect(create).toHaveBeenCalledTimes(1)
     expect(revokeInstallations).not.toHaveBeenCalled()
+    expect(console.warn).toHaveBeenCalledTimes(1)
     expect(console.warn).toHaveBeenCalledWith(
       "[xmtp] installation cap check failed",
       expect.any(Error),
@@ -381,30 +430,46 @@ describe("WebXmtpClient installation cap preflight", () => {
     create.mockResolvedValue(fakeClient())
     getInboxIdForIdentifier.mockResolvedValue(INBOX_ID)
     fetchInboxStates.mockRejectedValue(new Error("offline"))
-    await createWith(memoryStorage())
+    await createThroughBackoff(memoryStorage())
+    expect(fetchInboxStates).toHaveBeenCalledTimes(3)
     expect(create).toHaveBeenCalledTimes(1)
     expect(revokeInstallations).not.toHaveBeenCalled()
   })
 
-  it("builds the client anyway when the revoke fails, releasing the cooldown", async () => {
+  it("builds the client anyway when the revoke keeps failing, releasing the cooldown", async () => {
     create.mockResolvedValue(fakeClient())
     inboxWith(installations(10))
     revokeInstallations.mockRejectedValue(new Error("signature rejected"))
     const storage = memoryStorage()
-    await createWith(storage)
+    await createThroughBackoff(storage)
+    expect(revokeInstallations).toHaveBeenCalledTimes(3)
     expect(create).toHaveBeenCalledTimes(1)
     expect(storage.map.has(REVOKED_AT_KEY)).toBe(false)
   })
 
-  it("revokes again on the next attempt after a failed revoke", async () => {
-    create.mockRejectedValueOnce(CAP_ERROR).mockResolvedValue(fakeClient())
+  it("retries the revoke within the same cold start after a transient failure", async () => {
+    create.mockResolvedValue(fakeClient())
     inboxWith(installations(10))
     revokeInstallations.mockRejectedValueOnce(new Error("network down"))
     const storage = memoryStorage()
-    await expect(createWith(storage)).rejects.toBe(CAP_ERROR)
-    await createWith(storage)
+    await createThroughBackoff(storage)
     expect(revokeInstallations).toHaveBeenCalledTimes(2)
+    expect(create).toHaveBeenCalledTimes(1)
     expect(storage.map.has(REVOKED_AT_KEY)).toBe(true)
+  })
+
+  it("skips the retry revoke when the failed one had landed", async () => {
+    create.mockResolvedValue(fakeClient())
+    getInboxIdForIdentifier.mockResolvedValue(INBOX_ID)
+    fetchInboxStates
+      .mockResolvedValueOnce([{ inboxId: INBOX_ID, installations: installations(10) }])
+      .mockResolvedValue([{ inboxId: INBOX_ID, installations: installations(9) }])
+    revokeInstallations.mockRejectedValueOnce(new Error("timeout"))
+    const storage = memoryStorage()
+    await createThroughBackoff(storage)
+    expect(revokeInstallations).toHaveBeenCalledTimes(1)
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(storage.map.has(REVOKED_AT_KEY)).toBe(false)
   })
 
   it("does not revoke when the cooldown cannot be reserved", async () => {
@@ -416,7 +481,7 @@ describe("WebXmtpClient installation cap preflight", () => {
       if (key === REVOKED_AT_KEY) throw new Error("quota")
       return setItem(key, value)
     }
-    await createWith(storage)
+    await createThroughBackoff(storage)
     expect(revokeInstallations).not.toHaveBeenCalled()
     expect(create).toHaveBeenCalledTimes(1)
   })
@@ -565,5 +630,23 @@ describe("WebXmtpClient abandoned cold start", () => {
     await expect(createWith(storage, MSK, ac.signal)).rejects.toThrow("abandoned")
     expect(built.close).toHaveBeenCalledTimes(1)
     expect(storage.map.get(CACHE_KEY)).toBe("inbox-fresh")
+  })
+
+  it("stops retrying the check when abandoned during the backoff", async () => {
+    const ac = new AbortController()
+    createBackend.mockRejectedValue(new Error("offline"))
+    vi.useFakeTimers()
+    try {
+      const pending = createWith(memoryStorage(), MSK, ac.signal)
+      pending.catch(() => {})
+      await vi.advanceTimersByTimeAsync(0)
+      expect(createBackend).toHaveBeenCalledTimes(1)
+      ac.abort()
+      await expect(pending).rejects.toThrow("abandoned")
+      expect(createBackend).toHaveBeenCalledTimes(1)
+      expect(create).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

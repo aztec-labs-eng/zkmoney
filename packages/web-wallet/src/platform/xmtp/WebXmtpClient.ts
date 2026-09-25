@@ -61,6 +61,10 @@ const XMTP_INSTALLATION_CAP = 10
 /** One eviction per inbox per window, so a retry loop cannot empty the inbox device by device. */
 const XMTP_REVOKE_COOLDOWN_MS = 10 * 60_000
 
+/** At 10/10 a cap check lost to a transient error hands `Client.create` a full inbox, so retry it. */
+const XMTP_CAP_CHECK_ATTEMPTS = 3
+const XMTP_CAP_CHECK_BACKOFF_MS = 500
+
 const XMTP_ABANDONED = "xmtp cold start abandoned"
 
 function revokedAtStorageKey(inboxId: string): string {
@@ -136,6 +140,21 @@ function closeQuietly(client: NativeClient): void {
   } catch {}
 }
 
+/** Resolves after `ms`, or at once when `signal` fires. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer)
+      resolve()
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort)
+      resolve()
+    }, ms)
+    signal?.addEventListener("abort", onAbort, { once: true })
+  })
+}
+
 function createdAt(installation: Installation): bigint {
   return installation.clientTimestampNs ?? 0n
 }
@@ -189,13 +208,20 @@ async function coldStart(
   storage: IStorageAdapter,
   signal?: AbortSignal,
 ): Promise<NativeClient> {
-  if (signal?.aborted) throw new Error(XMTP_ABANDONED)
-  try {
-    await freeInstallationSlot(signer, identifier, env, storage, signal)
-  } catch (err) {
-    if (signal?.aborted) throw err
-    // A failed check does not block construction.
-    console.warn("[xmtp] installation cap check failed", err)
+  for (let attempt = 1; ; attempt++) {
+    if (signal?.aborted) throw new Error(XMTP_ABANDONED)
+    try {
+      await freeInstallationSlot(signer, identifier, env, storage, signal)
+      break
+    } catch (err) {
+      if (signal?.aborted) throw err
+      if (attempt === XMTP_CAP_CHECK_ATTEMPTS) {
+        // A failed check does not block construction.
+        console.warn("[xmtp] installation cap check failed", err)
+        break
+      }
+      await sleep(XMTP_CAP_CHECK_BACKOFF_MS * attempt, signal)
+    }
   }
   if (signal?.aborted) throw new Error(XMTP_ABANDONED)
   const client = (await Client.create(signer, {
