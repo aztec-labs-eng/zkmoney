@@ -23,7 +23,7 @@ const facts = (overrides: Partial<AboutLimitsFacts> = {}): AboutLimitsFacts => (
   product: {
     deposit: { maximumUsd: "2500", basis: "sent-including-fees" },
     withdrawal: { maximumUsd: "2500", basis: "debited-including-fees" },
-    valuation: { usdPerToken: "1", tokens: ["DAI", "USDC", "USDT"] },
+    valuation: { tokens: ["DAI", "USDC", "USDT"] },
   },
   capacity: { state: "fresh", observation },
   sponsorship: { state: "exhausted" },
@@ -145,7 +145,45 @@ describe("AboutLimitsContent", () => {
   it("shows no capacity amount when the read failed", async () => {
     await render({ facts: facts({ capacity: { state: "unavailable", observation } }) })
     const capacity = byTestId("about-limits-capacity")!
-    expect(capacity.querySelector(".ww-deposit__fact")).toBeNull()
+    expect(capacity.querySelector("dl")).toBeNull()
     expect(capacity.textContent).not.toMatch(/\d DAI/)
+  })
+
+  it("presents rows as a description list", async () => {
+    await render({ facts: facts() })
+    const rows = [...byTestId("about-limits-operation")!.querySelectorAll("dl > div")].map(
+      (row) => [row.querySelector("dt")?.textContent, row.querySelector("dd")?.textContent],
+    )
+    expect(rows).toEqual([
+      ["Per deposit", "$2,500"],
+      ["Per withdrawal", "$2,500"],
+    ])
+  })
+
+  it("shows only the capacity explanation when no source is connected", async () => {
+    await render({ facts: facts({ capacity: undefined }), onRetryCapacity: vi.fn() })
+    const capacity = byTestId("about-limits-capacity")!
+    expect(capacity.dataset.state).toBe("general")
+    expect(byTestId("about-limits-capacity-state")).toBeNull()
+    expect(byTestId("about-limits-capacity-retry")).toBeNull()
+    expect(capacity.textContent).toContain("It does not reset at midnight.")
+  })
+
+  it("offers Check again for a failed allowance read and keeps focus when it succeeds", async () => {
+    const retry = vi.fn()
+    await render({
+      facts: facts({ sponsorship: { state: "unavailable" } }),
+      onRetrySponsorship: retry,
+    })
+    const button = byTestId("about-limits-sponsorship-retry")!
+    button.focus()
+    await act(async () => button.click())
+    expect(retry).toHaveBeenCalledTimes(1)
+    await render({
+      facts: facts({ sponsorship: { state: "available", uses: 4, renews: true } }),
+      onRetrySponsorship: retry,
+    })
+    expect(byTestId("about-limits-sponsorship-retry")).toBeNull()
+    expect(document.activeElement).toBe(byTestId("about-limits-sponsorship-state"))
   })
 })

@@ -9,6 +9,7 @@ import {
   type ProductLimitFacts,
   type SponsorshipFacts,
 } from "../src/features/limits/aboutLimitsView"
+import { ALLOWANCE_SCOPE } from "../src/features/allowance/allowanceView"
 
 const E18 = 10n ** 18n
 const format = { time: (ms: number) => `time:${ms}`, dateTime: (ms: number) => `date:${ms}` }
@@ -16,7 +17,7 @@ const format = { time: (ms: number) => `time:${ms}`, dateTime: (ms: number) => `
 const product: ProductLimitFacts = {
   deposit: { maximumUsd: "2500", basis: "sent-including-fees" },
   withdrawal: { maximumUsd: "2500", basis: "debited-including-fees" },
-  valuation: { usdPerToken: "1", tokens: ["DAI", "USDC", "USDT"] },
+  valuation: { tokens: ["DAI", "USDC", "USDT"] },
 }
 
 const dai: CapacityObservation = {
@@ -53,7 +54,8 @@ const sectionText = (section: AboutLimitsView[keyof AboutLimitsView]) =>
 const allText = (v: AboutLimitsView) =>
   [v.operation, v.capacity, v.sponsorship].map(sectionText).join("\n")
 
-const CAPACITY_STATES: CapacityFacts[] = [
+const CAPACITY_STATES: (CapacityFacts | undefined)[] = [
+  undefined,
   { state: "loading" },
   { state: "fresh", observation: dai },
   { state: "fresh", observation: { ...dai, ratePerSecond: 0n } },
@@ -68,7 +70,8 @@ const SPONSORSHIP_STATES: SponsorshipFacts[] = [
   { state: "loading" },
   { state: "unavailable" },
   { state: "unsupported" },
-  { state: "none" },
+  { state: "not-subscribed", maxTx: 100, renews: true, refillPeriodSeconds: 86_400 },
+  { state: "not-subscribed", maxTx: 1, renews: false },
   { state: "available", uses: 1, renews: true, refillPeriodSeconds: 86_400 },
   { state: "available", uses: 1, renews: false },
   { state: "available", uses: 1 },
@@ -84,17 +87,13 @@ describe("aboutLimitsView per-transaction maximum", () => {
     expect(operation.state).toBe("known")
     expect(row(operation, "Per deposit")).toBe("$2,500")
     expect(row(operation, "Per withdrawal")).toBe("$2,500")
+    expect(operation.notes).toContain("Maximum per deposit is the amount sent, including fees.")
     expect(operation.notes).toContain(
-      "The deposit limit counts the value you send, including fees.",
+      "Maximum per withdrawal is the amount taken from your balance, including fees.",
     )
     expect(operation.notes).toContain(
-      "The withdrawal limit counts the value taken from your balance, including fees.",
+      "The limit counts 1 DAI, USDC or USDT as $1. This is a fixed rate, not a market price.",
     )
-    const valuation = operation.notes.find((n) =>
-      n.startsWith("The per-transaction maximums value"),
-    )
-    expect(valuation).toContain("DAI, USDC and USDT at $1 per token")
-    expect(valuation).toContain("not a market price")
     expect(operation.notes).toContain(
       "It does not set how much a converted deposit credits or how much deposit capacity it uses.",
     )
@@ -104,7 +103,7 @@ describe("aboutLimitsView per-transaction maximum", () => {
     const partial = view({ product: { deposit: product.deposit } }).operation
     expect(partial.state).toBe("partial")
     expect(row(partial, "Per withdrawal")).toBe("Unavailable")
-    expect(partial.notes.some((n) => n.includes("per token"))).toBe(false)
+    expect(partial.notes.some((n) => n.includes("as $1"))).toBe(false)
 
     const malformed = view({
       product: { deposit: { maximumUsd: "2,500", basis: "sent-including-fees" } },
@@ -115,6 +114,8 @@ describe("aboutLimitsView per-transaction maximum", () => {
     const none = view({ product: {} }).operation
     expect(none.state).toBe("unknown")
     expect(none.notes).toEqual([])
+    // A valuation with no maximum to apply it to says nothing.
+    expect(view({ product: { valuation: product.valuation } }).operation.notes).toEqual([])
   })
 
   it("scopes the maximum to each transaction, not a day or a balance", () => {
@@ -205,6 +206,19 @@ describe("aboutLimitsView shared capacity", () => {
     )
   })
 
+  it("shows only the explanation when no capacity source is connected", () => {
+    const { capacity } = aboutLimitsView({ product, sponsorship: { state: "loading" } }, format)
+    expect(capacity.state).toBe("general")
+    expect(capacity.status).toBeUndefined()
+    expect(capacity.rows).toEqual([])
+    expect(capacity.canRetry).toBe(false)
+    expect(capacity.notes).toEqual([
+      CAPACITY_DISCLOSURE,
+      "Withdrawals do not restore deposit capacity.",
+      "A check does not reserve capacity. The available amount can change before your deposit is processed.",
+    ])
+  })
+
   it("offers a retry only when a read failed or went stale", () => {
     const retry = (facts: CapacityFacts) => view({ capacity: facts }).capacity.canRetry
     expect(retry({ state: "loading" })).toBe(false)
@@ -220,7 +234,9 @@ describe("aboutLimitsView sponsorship allowance", () => {
   it("gives every allowance state its own status text", () => {
     // Variants of one state share its status text; the rows tell them apart.
     const variant = (s: SponsorshipFacts) =>
-      (s.state === "available" && s.renews !== true) || (s.state === "exhausted" && !s.renewsAt)
+      (s.state === "available" && s.renews !== true) ||
+      (s.state === "exhausted" && !s.renewsAt) ||
+      (s.state === "not-subscribed" && s.maxTx === 1)
     const texts = SPONSORSHIP_STATES.filter((s) => !variant(s)).map(
       (s) => sponsorship(s).status?.text,
     )
@@ -255,6 +271,37 @@ describe("aboutLimitsView sponsorship allowance", () => {
     expect(text).toContain("Once used up")
   })
 
+  it("says the first sponsored transaction opens the allowance", () => {
+    const opening = sponsorship({
+      state: "not-subscribed",
+      maxTx: 100,
+      renews: true,
+      refillPeriodSeconds: 86_400,
+    })
+    expect(opening.status?.text).toBe("Sponsored transactions not started yet")
+    expect(row(opening, "First allowance")).toBe("100")
+    expect(row(opening, "Renews")).toBe("When used up, 24 hours after it opened")
+    expect(opening.notes).toContain(
+      "Your first sponsored transaction opens an allowance of 100 and uses one of them.",
+    )
+    expect(opening.notes).toContain(
+      "Once used up, it renews on your first eligible action at least 24 hours after it opened. It does not reset at midnight.",
+    )
+    expect(sectionText(opening)).not.toMatch(/no sponsored|used up until|wait until/i)
+
+    const single = sponsorship({ state: "not-subscribed", maxTx: 1, renews: false })
+    expect(single.notes).toContain(
+      "Your first sponsored transaction opens a one-use allowance and uses it.",
+    )
+    expect(single.notes).toContain("This allowance does not renew.")
+  })
+
+  it("offers a retry only when the allowance read failed", () => {
+    for (const facts of SPONSORSHIP_STATES) {
+      expect(sponsorship(facts).canRetry).toBe(facts.state === "unavailable")
+    }
+  })
+
   it("does not show an allowance that renews on the next action as blocked", () => {
     const due = sponsorship({ state: "refill-due" })
     expect(due.status?.icon).toBe("check-circle")
@@ -281,6 +328,7 @@ describe("aboutLimitsView sponsorship allowance", () => {
     const nonRenewing: SponsorshipFacts[] = [
       { state: "spent" },
       { state: "available", uses: 1, renews: false },
+      { state: "not-subscribed", maxTx: 1, renews: false },
     ]
     for (const facts of nonRenewing) {
       const text = sectionText(sponsorship(facts))
@@ -289,9 +337,9 @@ describe("aboutLimitsView sponsorship allowance", () => {
     }
   })
 
-  it("separates the allowance from deposit value", () => {
+  it("states the allowance scope with the allowance sheet's wording", () => {
     for (const facts of SPONSORSHIP_STATES) {
-      expect(sponsorship(facts).notes.join(" ")).toContain("It is separate from deposit capacity.")
+      expect(sponsorship(facts).notes[0]).toBe(ALLOWANCE_SCOPE)
     }
   })
 })

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode, type Ref } from "react"
+import { useEffect, useId, useRef } from "react"
 import { Icon } from "@obsidion/web-ds"
 import {
   aboutLimitsView,
@@ -6,63 +6,84 @@ import {
   type AboutLimitsFormat,
   type LimitsSectionView,
 } from "./aboutLimitsView"
+import "./aboutLimits.css"
 
 function LimitsSection({
   testId,
   title,
   view,
-  statusRef,
-  children,
+  onRetry,
 }: {
   testId: string
   title: string
-  view: LimitsSectionView<string>
-  /** Makes the status focusable, so focus can move to it when a button in the section is removed. */
-  statusRef?: Ref<HTMLParagraphElement>
-  children?: ReactNode
+  view: LimitsSectionView<string> & { canRetry?: boolean }
+  onRetry?: () => void
 }) {
   const headingId = useId()
+  const statusRef = useRef<HTMLParagraphElement>(null)
+  const retried = useRef(false)
+  const showRetry = !!view.canRetry && !!onRetry
+  // A successful retry removes the focused button. Keep keyboard focus in the section, unless the
+  // user already moved it elsewhere.
+  useEffect(() => {
+    if (showRetry || !retried.current) return
+    retried.current = false
+    const status = statusRef.current
+    const active = document.activeElement
+    if (status && (!active || active.contains(status))) status.focus()
+  }, [showRetry])
   return (
     <section
       aria-labelledby={headingId}
       data-testid={testId}
       data-state={view.state}
-      className="ww-fund__fields"
+      className="ww-about-limits__section"
     >
-      <h3 id={headingId} className="ww-fund__label">
+      <h3 id={headingId} className="ww-about-limits__title">
         {title}
       </h3>
       {view.status && (
         <p
           role="status"
           ref={statusRef}
-          tabIndex={statusRef ? -1 : undefined}
+          tabIndex={-1}
           data-testid={`${testId}-state`}
-          className="ww-deposit__note"
-          style={{ display: "inline-flex", alignItems: "center", gap: 8, textAlign: "left" }}
+          className="ww-about-limits__status"
         >
-          <span aria-hidden="true" style={{ display: "inline-flex" }}>
+          <span aria-hidden="true" className="ww-about-limits__icon">
             <Icon name={view.status.icon} size={16} />
           </span>
           {view.status.text}
         </p>
       )}
       {view.rows.length > 0 && (
-        <div className="ww-deposit__facts">
+        <dl className="ww-about-limits__rows">
           {view.rows.map((row) => (
-            <div key={row.label} className="ww-deposit__fact">
-              <span>{row.label}</span>
-              <b>{row.value}</b>
+            <div key={row.label} className="ww-about-limits__row">
+              <dt>{row.label}</dt>
+              <dd>{row.value}</dd>
             </div>
           ))}
-        </div>
+        </dl>
       )}
       {view.notes.map((note) => (
-        <p key={note} className="ww-deposit__note" style={{ textAlign: "left" }}>
+        <p key={note} className="ww-about-limits__note">
           {note}
         </p>
       ))}
-      {children}
+      {showRetry && (
+        <button
+          type="button"
+          className="zkm-btn-reset ww-about-limits__retry"
+          data-testid={`${testId}-retry`}
+          onClick={() => {
+            retried.current = true
+            onRetry!()
+          }}
+        >
+          Check again
+        </button>
+      )}
     </section>
   )
 }
@@ -71,27 +92,17 @@ function LimitsSection({
 export function AboutLimitsContent({
   facts,
   onRetryCapacity,
+  onRetrySponsorship,
   format,
 }: {
   facts: AboutLimitsFacts
   onRetryCapacity?: () => void
+  onRetrySponsorship?: () => void
   format?: AboutLimitsFormat
 }) {
   const view = aboutLimitsView(facts, format)
-  const { canRetry } = view.capacity
-  const capacityStatus = useRef<HTMLParagraphElement>(null)
-  const retried = useRef(false)
-  // A successful retry removes the focused button. Keep keyboard focus in the section, unless the
-  // user already moved it elsewhere.
-  useEffect(() => {
-    if (canRetry || !retried.current) return
-    retried.current = false
-    const status = capacityStatus.current
-    const active = document.activeElement
-    if (status && (!active || active.contains(status))) status.focus()
-  }, [canRetry])
   return (
-    <>
+    <div className="ww-about-limits">
       <LimitsSection
         testId="about-limits-operation"
         title="Maximum per transaction"
@@ -101,27 +112,14 @@ export function AboutLimitsContent({
         testId="about-limits-capacity"
         title="Shared deposit capacity"
         view={view.capacity}
-        statusRef={capacityStatus}
-      >
-        {canRetry && onRetryCapacity && (
-          <button
-            type="button"
-            className="zkm-btn-reset ww-deposit__link"
-            data-testid="about-limits-capacity-retry"
-            onClick={() => {
-              retried.current = true
-              onRetryCapacity()
-            }}
-          >
-            Check again
-          </button>
-        )}
-      </LimitsSection>
+        onRetry={onRetryCapacity}
+      />
       <LimitsSection
         testId="about-limits-sponsorship"
         title="Sponsored transactions"
         view={view.sponsorship}
+        onRetry={onRetrySponsorship}
       />
-    </>
+    </div>
   )
 }
