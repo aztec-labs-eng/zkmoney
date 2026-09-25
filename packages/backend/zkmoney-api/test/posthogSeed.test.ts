@@ -382,6 +382,39 @@ describe("runSeed", () => {
     expect(server.state.dashboards.filter((d) => d.name === "Dash A" && !d.deleted)).toHaveLength(1)
   })
 
+  it.each(["/dashboards/", "/insights/"])(
+    "writes nothing when a reset's %s read fails after planning",
+    async (failing) => {
+      const server = fakeServer({
+        dashboards: [{ id: 1, name: "Old", tags: [] }],
+        insights: [{ id: 2, name: "Old insight", tags: [SEED_TAG] }],
+      })
+      const reset = await planReset(target(server.fetchFn), SPEC)
+      const fetchFn = (async (url: string, init: { method?: string }) =>
+        (init.method ?? "GET") === "GET" && url.includes(failing)
+          ? { ok: false, status: 500, json: async () => ({}), text: async () => "boom" }
+          : (server.fetchFn as unknown as (u: string, i: unknown) => Promise<unknown>)(
+              url,
+              init,
+            )) as unknown as typeof fetch
+      await expect(runSeed(target(fetchFn), { dashboards: SPEC, reset })).rejects.toThrow(/500/)
+      expect(server.calls.every((c) => c.method === "GET")).toBe(true)
+    },
+  )
+
+  it("does not prune outside the confirmed reset plan", async () => {
+    const server = fakeServer()
+    const reset = await planReset(target(server.fetchFn), SPEC)
+    server.state.insights.push({ id: 9, name: "Added during the prompt", tags: [SEED_TAG] })
+    const summary = await runSeed(target(server.fetchFn), { dashboards: SPEC, reset, prune: true })
+    expect(server.state.insights.find((i) => i.id === 9)?.deleted).toBeUndefined()
+    expect(summary.actions).toContainEqual({
+      kind: "orphan",
+      type: "insight",
+      name: "Added during the prompt",
+    })
+  })
+
   it("reports each reset delete as it lands", async () => {
     const server = fakeServer({ dashboards: [{ id: 1, name: "Old", tags: [] }] })
     const reset = await planReset(target(server.fetchFn), SPEC)

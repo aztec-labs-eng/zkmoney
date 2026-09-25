@@ -27,7 +27,7 @@ export interface SeedTarget {
 export interface SeedOptions {
   /** Report the plan without writing. */
   dry?: boolean
-  /** Soft-delete seeded insights whose name is no longer in the spec. */
+  /** Soft-delete seeded insights whose name is no longer in the spec. Ignored with `reset`. */
   prune?: boolean
   /** Soft-delete exactly these objects, then seed from scratch. */
   reset?: ResetPlan
@@ -174,6 +174,21 @@ export async function runSeed(target: SeedTarget, options: SeedOptions = {}): Pr
   const root = apiRoot(target)
 
   const specInsightNames = new Set(spec.flatMap((d) => d.insights.map((i) => i.name)))
+
+  // Both lists are read before any write, so a failed read never leaves a half-reset project. Planned
+  // rows are excluded; anything added since planning is matched, not duplicated. Dashboard and
+  // insight IDs are separate sequences, so each list is filtered by its own plan.
+  const unplanned = <T extends { id: number }>(rows: T[], plan: { id: number }[] = []) => {
+    const ids = new Set(plan.map((r) => r.id))
+    return rows.filter((r) => !ids.has(r.id))
+  }
+  const [dashboardRows, insightRows] = await Promise.all([
+    listAll<RemoteDashboard>(target, "dashboards"),
+    listAll<RemoteInsight>(target, "insights"),
+  ])
+  const remoteDashboards = byName(unplanned(dashboardRows, options.reset?.dashboards))
+  const remoteInsights = byName(unplanned(insightRows, options.reset?.insights))
+
   if (options.reset) {
     for (const [type, rows] of [
       ["dashboard", options.reset.dashboards],
@@ -188,15 +203,6 @@ export async function runSeed(target: SeedTarget, options: SeedOptions = {}): Pr
     }
   }
 
-  // Planned rows are gone (or will be, under --dry); anything added since is matched, not duplicated.
-  // Dashboard and insight IDs are separate sequences, so each list is filtered by its own plan.
-  const unplanned = <T extends { id: number }>(rows: T[], plan: { id: number }[] = []) => {
-    const ids = new Set(plan.map((r) => r.id))
-    return rows.filter((r) => !ids.has(r.id))
-  }
-  const remoteDashboards = byName(
-    unplanned(await listAll<RemoteDashboard>(target, "dashboards"), options.reset?.dashboards),
-  )
   const dashboardIds = new Map<string, number>()
 
   for (const dashboard of spec) {
@@ -227,10 +233,6 @@ export async function runSeed(target: SeedTarget, options: SeedOptions = {}): Pr
       }
     }
   }
-
-  const remoteInsights = byName(
-    unplanned(await listAll<RemoteInsight>(target, "insights"), options.reset?.insights),
-  )
 
   for (const dashboard of spec) {
     const dashboardId = dashboardIds.get(dashboard.name)
@@ -279,7 +281,8 @@ export async function runSeed(target: SeedTarget, options: SeedOptions = {}): Pr
   // dashboard leaves it in place for a human to delete.
   for (const [name, insight] of remoteInsights) {
     if (specInsightNames.has(name) || !(insight.tags ?? []).includes(SEED_TAG)) continue
-    if (options.prune) {
+    // A reset deletes only its confirmed plan, which already holds every seeded orphan.
+    if (options.prune && !options.reset) {
       actions.push({ kind: "prune", type: "insight", name })
       if (!dry) await request(target, "PATCH", `${root}/insights/${insight.id}/`, { deleted: true })
     } else {
