@@ -18,13 +18,18 @@ import {
   isSettledSipaPhase,
   isUnfundedSipaDeposit,
   isWithdrawalDelayed,
+  isWithdrawalGroupTerminal,
   payerForPaidLink,
   requestLinkedSipaAddresses,
   useAssetContext,
   useCachedRecords,
   useContactsDirectory,
+  withdrawalGroupAmount,
+  withdrawalGroupTime,
+  withdrawalGroupsOf,
   withoutPaidLinkReceives,
   withoutAnsweredRequests,
+  worstWithdrawalPhase,
   WITHDRAWAL_TERMINAL_PHASES,
   type ActivityItem,
   type BridgeActivityItem,
@@ -32,6 +37,8 @@ import {
   type RequestRowView,
   type SIPADepositRecord,
   type Transaction,
+  type WithdrawalGroup,
+  type WithdrawalGroupLeg,
   type WithdrawalRecord,
   useSyncCatchingUp,
   WITHDRAWAL_PHASE_COPY,
@@ -65,6 +72,7 @@ import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
 import { SwapExitModal } from "../../features/withdraw/SwapExitModal"
 import { swapExitReasonFor, type SwapExitReason } from "../../features/withdraw/swapRecovery"
 import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal"
+import { WithdrawFreshModal } from "../../features/withdraw/WithdrawFreshModal"
 import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
 import { migrationAmounts } from "../../features/migration/migrationFee"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -84,6 +92,7 @@ import {
   type SipaDepositIntentRow,
 } from "./activityView"
 import { DepositDetailModal } from "./DepositDetailModal"
+import { FreshWithdrawalDetailModal } from "./FreshWithdrawalDetailModal"
 import { TxDetailModal } from "./TxDetailModal"
 import { WithdrawalDetailModal, withdrawalHeroAmount } from "./WithdrawalDetailModal"
 
@@ -212,6 +221,79 @@ function WithdrawalRow({
           : []),
         ...(offer
           ? [{ title: offer.title, actionStyle: "gradient" as const, onClick: onSwapExit }]
+          : []),
+      ]}
+    />
+  )
+}
+
+/** The exit a leg of a fresh withdrawal offers, in the words its own row uses. */
+type LegExit = (record: WithdrawalRecord) => { title: string; onStart: () => void } | undefined
+
+const FRESH_LEGS: readonly WithdrawalGroupLeg[] = ["gas", "funds"]
+
+/** The present legs, gas first; every record when none names its leg. */
+function freshLegs(group: WithdrawalGroup): WithdrawalRecord[] {
+  const legs = FRESH_LEGS.flatMap((leg) => group.legs[leg] ?? [])
+  return legs.length ? legs : group.records
+}
+
+/**
+ * Whether the funds leg may be sent again under this group: the gas leg is on chain, and the
+ * funds leg never started or failed before its burn was mined.
+ */
+export function canSendRemainingFunds(group: WithdrawalGroup): boolean {
+  const { gas, funds } = group.legs
+  if (!gas || gas.phase === "submitting" || gas.phase === "failed") return false
+  return !funds || funds.phase === "failed"
+}
+
+/** One row for the two burns of a fresh-address withdrawal: worst leg's status, total burned. */
+function FreshWithdrawalRow({
+  group,
+  legExit,
+  onCheckAgain,
+  onOpen,
+  onSendRemaining,
+}: {
+  group: WithdrawalGroup
+  legExit: LegExit
+  onCheckAgain: (l2TxHash: string) => void
+  onOpen: () => void
+  /** Set when the funds leg may be sent again under this group. */
+  onSendRemaining?: () => void
+}) {
+  const head = group.legs.gas ?? group.records[0]
+  const legs = freshLegs(group)
+  const delayed = legs.find(
+    (r) => isWithdrawalDelayed(r) || withdrawalExitOffer(r)?.reason === "stuck",
+  )
+  const exit = legs.flatMap((r) => legExit(r) ?? [])[0]
+  return (
+    <ActivityListRow
+      counterparty={head.recipientAlias ?? shortAddr(head.recipient)}
+      counterpartyBadge="Fresh address"
+      timestamp={delayed ? STUCK_SUBLINE : rowTimestamp(withdrawalGroupTime(group))}
+      amount={`-${usdFigure(withdrawalGroupAmount(group))}`}
+      statusLabel={WITHDRAWAL_PHASE_LABEL[worstWithdrawalPhase(group)]}
+      avatarIcon="wallet"
+      onClick={onOpen}
+      ariaLabel="Open withdrawal details"
+      actions={[
+        ...(delayed?.l2TxHash
+          ? [{ title: "Check again", onClick: () => onCheckAgain(delayed.l2TxHash!) }]
+          : []),
+        ...(onSendRemaining
+          ? [
+              {
+                title: "Send remaining funds",
+                actionStyle: "gradient" as const,
+                onClick: onSendRemaining,
+              },
+            ]
+          : []),
+        ...(exit
+          ? [{ title: exit.title, actionStyle: "gradient" as const, onClick: exit.onStart }]
           : []),
       ]}
     />
@@ -462,6 +544,7 @@ export function useActivityEntries(): ActivityEntriesState {
   // Held by id, not by value: the tracker advances the record while the sheet is
   // open and the ladder has to follow it.
   const [withdrawalDetailId, setWithdrawalDetailId] = useState<string | null>(null)
+  const [groupDetailId, setGroupDetailId] = useState<string | null>(null)
   const [depositDetailId, setDepositDetailId] = useState<string | null>(null)
   const [requestLinkDetail, setRequestLinkDetail] = useState<PaymentRequest | null>(null)
   const [cancelRequestId, setCancelRequestId] = useState<string | null>(null)
@@ -470,6 +553,8 @@ export function useActivityEntries(): ActivityEntriesState {
   // Held by value, unlike the details above: a submitted exit advances its record straight out of
   // the filtered list, and a sheet mid-submit must not go with it.
   const [exit, setExit] = useState<BridgeExit | null>(null)
+  // The group whose funds leg is being sent again, held by value: the rerun adds a record to it.
+  const [resume, setResume] = useState<WithdrawalGroup | null>(null)
   const [linkRecovery, setLinkRecovery] = useState<LinkRecovery | null>(null)
   // Rows offer Cancel during grace and Reclaim after expiry; a mounted list must flip as chain
   // time crosses those boundaries, and offers neither until the tip has been read.
@@ -594,7 +679,9 @@ export function useActivityEntries(): ActivityEntriesState {
   useEffect(() => {
     const hit = findBridgeItem(items, { openWithdrawalId, openDepositAddress, openTxHash })
     if (!hit) return
-    if (hit.kind === "bridge.withdrawal") setWithdrawalDetailId(hit.record.localId)
+    // A leg of a fresh withdrawal opens as its group.
+    if (hit.kind === "bridge.withdrawal" && hit.record.groupId) setGroupDetailId(hit.record.groupId)
+    else if (hit.kind === "bridge.withdrawal") setWithdrawalDetailId(hit.record.localId)
     else if (hit.kind === "bridge.sipaDeposit") setDepositDetailId(hit.record.sipaAddress)
     setNotice(routerNotice)
     navigate(".", { replace: true, state: null })
@@ -658,6 +745,7 @@ export function useActivityEntries(): ActivityEntriesState {
 
   const openWithdrawalExit = (record: WithdrawalRecord) => {
     setWithdrawalDetailId(null)
+    setGroupDetailId(null)
     setExit({ kind: "withdrawal", record })
   }
 
@@ -665,8 +753,26 @@ export function useActivityEntries(): ActivityEntriesState {
     const offer = withdrawalExitOffer(record)
     if (!offer) return
     setWithdrawalDetailId(null)
+    setGroupDetailId(null)
     setExit({ kind: "swap", record, reason: offer.reason })
   }
+
+  const withdrawalLegExit: LegExit = (record) => {
+    if (canSelfFinalizeWithdrawal(record)) {
+      return { title: "Finalize manually", onStart: () => openWithdrawalExit(record) }
+    }
+    const offer = withdrawalExitOffer(record)
+    return offer ? { title: offer.title, onStart: () => openSwapExit(record) } : undefined
+  }
+
+  const openResume = (group: WithdrawalGroup) => {
+    setGroupDetailId(null)
+    setResume(group)
+  }
+
+  // Records with a groupId show as their group, never as plain withdrawal rows.
+  const withdrawalGroups = useMemo(() => withdrawalGroupsOf(withdrawalRecords), [withdrawalRecords])
+  const groupDetail = withdrawalGroups.find((g) => g.groupId === groupDetailId) ?? null
 
   // Request-link SIPAs render as the request row, not a generic deposit.
   const linkedSipas = requestLinkedSipaAddresses(requests)
@@ -796,8 +902,30 @@ export function useActivityEntries(): ActivityEntriesState {
         />
       ),
     })),
+    ...withdrawalGroups.map(
+      (group): ActivityEntry => ({
+        id: group.groupId,
+        ts: withdrawalGroupTime(group),
+        direction: "out",
+        pending: !isWithdrawalGroupTerminal(group),
+        node: (
+          <FreshWithdrawalRow
+            key={group.groupId}
+            group={group}
+            legExit={withdrawalLegExit}
+            onCheckAgain={(hash) => void checkAgain(hash)}
+            onOpen={() => {
+              setNotice(undefined)
+              setGroupDetailId(group.groupId)
+            }}
+            onSendRemaining={canSendRemainingFunds(group) ? () => openResume(group) : undefined}
+          />
+        ),
+      }),
+    ),
     ...items.flatMap((item): ActivityEntry[] => {
       if (item.kind === "bridge.withdrawal") {
+        if (item.record.groupId) return []
         return [
           {
             id: item.record.localId,
@@ -922,6 +1050,34 @@ export function useActivityEntries(): ActivityEntriesState {
                   }
                 : undefined
             }
+          />
+        )}
+        {groupDetail && (
+          <FreshWithdrawalDetailModal
+            group={groupDetail}
+            notice={notice}
+            legExit={withdrawalLegExit}
+            onViewLeg={(record) => {
+              setGroupDetailId(null)
+              setWithdrawalDetailId(record.localId)
+            }}
+            onSendRemaining={
+              canSendRemainingFunds(groupDetail) ? () => openResume(groupDetail) : undefined
+            }
+            onClose={() => setGroupDetailId(null)}
+          />
+        )}
+        {resume && (
+          <WithdrawFreshModal
+            recipient={(resume.legs.gas ?? resume.records[0]).recipient}
+            walletName={resume.legs.gas?.recipientAlias}
+            resume={{
+              groupId: resume.groupId,
+              fundsDisplay:
+                resume.legs.funds?.phase === "failed" ? resume.legs.funds.amount : undefined,
+            }}
+            onClose={() => setResume(null)}
+            onDone={() => setResume(null)}
           />
         )}
         {depositDetail && (
