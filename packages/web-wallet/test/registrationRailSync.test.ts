@@ -63,10 +63,12 @@ async function seedRail(over: Record<string, unknown> = {}) {
   )
 }
 
-beforeEach(() => {
+function resetRail() {
   localStorage.clear()
   ;(SIPADepositStore as unknown as { instance: unknown }).instance = null
-})
+}
+
+beforeEach(resetRail)
 
 describe("funds seen at the address", () => {
   it("put the deposit on the rail at the amount seen, and the bell's live row with it", async () => {
@@ -133,5 +135,41 @@ describe("the tick's stamps reach the rail", () => {
       expect(sweptPhase(phase)).toBe("sweeping")
     }
     expect(sweptPhase("claimed")).toBe("claimed")
+  })
+})
+
+// The address watch, the tick and the rail's own scan report on the same deposit independently.
+describe("observations that land together", () => {
+  const swept = () => record({ fundedAt: 1, sweptAt: 2, sweepTxHash: HASH, phase: "funded" })
+
+  it("keep the sweep whichever lands first", async () => {
+    await seedRail()
+    await Promise.all([
+      syncRegistrationRail([swept()]),
+      noteRegistrationDepositSeen(SIPA, 15n * DAI),
+    ])
+    expect(deposit()).toMatchObject({ phase: "sweeping", sweepTxHash: HASH })
+
+    resetRail()
+    await seedRail()
+    await Promise.all([
+      noteRegistrationDepositSeen(SIPA, 15n * DAI),
+      syncRegistrationRail([swept()]),
+    ])
+    expect(deposit()).toMatchObject({ phase: "sweeping", sweepTxHash: HASH, amount: "15" })
+  })
+
+  // The scan's write lands anywhere inside the observations' own reads and writes.
+  it("never undo a phase the scan moves the deposit to meanwhile", async () => {
+    for (const phase of ["pendingClaim", "claimed", "recovered"] as const) {
+      for (let ticks = 0; ticks < 4; ticks++) {
+        resetRail()
+        await seedRail()
+        const seen = [noteRegistrationDepositSeen(SIPA, 15n * DAI), syncRegistrationRail([swept()])]
+        for (let i = 0; i < ticks; i++) await Promise.resolve()
+        await Promise.all([...seen, rail().upsert(SIPA as never, { phase })])
+        expect(deposit()).toMatchObject({ phase, sweepTxHash: HASH })
+      }
+    }
   })
 })

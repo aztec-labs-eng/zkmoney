@@ -166,6 +166,38 @@ export function isUnfundedSipaDeposit(record: SIPADepositRecord): boolean {
   )
 }
 
+type SIPADepositPatch = Partial<SIPADepositRecord> & Pick<SIPADepositRecord, "phase">
+
+/** The record a patch leaves, or null when the reorg-epoch guard refuses it. */
+function merge(
+  sipaAddress: Address,
+  existing: SIPADepositRecord | null,
+  patch: SIPADepositPatch,
+  fallback?: Omit<SIPADepositRecord, "sipaAddress" | "phase">,
+): SIPADepositRecord | null {
+  let next: SIPADepositRecord
+  if (existing) {
+    // Reorg-epoch guard: a demoted record (epoch > 0) ignores forward writes
+    // that don't carry the matching epoch.
+    const epoch = existing.reorgEpoch ?? 0
+    if (epoch > 0 && (patch.reorgEpoch ?? 0) !== epoch) return null
+    next = { ...existing, ...patch, sipaAddress }
+  } else {
+    if (!fallback) {
+      throw new Error(
+        `SIPADepositStore.upsert: no existing record for ${sipaAddress} and no fallback supplied`,
+      )
+    }
+    next = { ...fallback, ...patch, sipaAddress }
+    next.networkId ??= getActiveNetworkId()
+  }
+
+  if (SETTLED_PHASES.has(next.phase) && !next.endTime) {
+    next.endTime = Date.now()
+  }
+  return next
+}
+
 export class SIPADepositStore {
   private static instance: SIPADepositStore | null = null
   private store: RecordStorage<SIPADepositRecord>
@@ -209,36 +241,28 @@ export class SIPADepositStore {
    */
   async upsert(
     sipaAddress: Address,
-    patch: Partial<SIPADepositRecord> & Pick<SIPADepositRecord, "phase">,
+    patch: SIPADepositPatch,
     fallback?: Omit<SIPADepositRecord, "sipaAddress" | "phase">,
   ): Promise<SIPADepositRecord> {
-    await this.store.load()
+    const stored = await this.store.updateRecord(sipaAddress.toLowerCase(), (existing) =>
+      merge(sipaAddress, existing, patch, fallback),
+    )
+    return stored as SIPADepositRecord
+  }
 
-    const key = sipaAddress.toLowerCase()
-    const existing = this.store.getByKey(key)
-
-    let next: SIPADepositRecord
-    if (existing) {
-      // Reorg-epoch guard: a demoted record (epoch > 0) ignores forward writes
-      // that don't carry the matching epoch.
-      const epoch = existing.reorgEpoch ?? 0
-      if (epoch > 0 && (patch.reorgEpoch ?? 0) !== epoch) return existing
-      next = { ...existing, ...patch, sipaAddress }
-    } else {
-      if (!fallback) {
-        throw new Error(
-          `SIPADepositStore.upsert: no existing record for ${sipaAddress} and no fallback supplied`,
-        )
-      }
-      next = { ...fallback, ...patch, sipaAddress }
-      next.networkId ??= getActiveNetworkId()
-    }
-
-    if (SETTLED_PHASES.has(next.phase) && !next.endTime) {
-      next.endTime = Date.now()
-    }
-
-    return this.store.setRecord(key, next)
+  /**
+   * Merge a patch worked out from the record as it stands at the write, so a check on the record
+   * and the write it decides cannot straddle another writer. `patch` returns null to write nothing;
+   * a missing record is left missing.
+   */
+  async update(
+    sipaAddress: Address,
+    patch: (current: SIPADepositRecord) => SIPADepositPatch | null,
+  ): Promise<SIPADepositRecord | null> {
+    return this.store.updateRecord(sipaAddress.toLowerCase(), (existing) => {
+      const next = existing && patch(existing)
+      return next ? merge(existing.sipaAddress, existing, next) : null
+    })
   }
 
   /**
@@ -250,21 +274,18 @@ export class SIPADepositStore {
    * Returns null when no record exists.
    */
   async demote(sipaAddress: Address, toPhase: SIPADepositPhase): Promise<SIPADepositRecord | null> {
-    await this.store.load()
-    const key = sipaAddress.toLowerCase()
-    const existing = this.store.getByKey(key)
-    if (!existing) return null
-    if (existing.phase !== "claimed" || SETTLED_PHASES.has(toPhase)) return existing
-    const next: SIPADepositRecord = {
-      ...existing,
-      phase: toPhase,
-      endTime: undefined,
-      reorgEpoch: (existing.reorgEpoch ?? 0) + 1,
-      // The reorged-out claim is the record's latest (`inboxIndex`); drop it
-      // from the dedup set so the next scan re-attempts the claim.
-      claimedInboxIndexes: existing.claimedInboxIndexes?.filter((i) => i !== existing.inboxIndex),
-    }
-    return this.store.setRecord(key, next)
+    return this.store.updateRecord(sipaAddress.toLowerCase(), (existing) => {
+      if (!existing || existing.phase !== "claimed" || SETTLED_PHASES.has(toPhase)) return null
+      return {
+        ...existing,
+        phase: toPhase,
+        endTime: undefined,
+        reorgEpoch: (existing.reorgEpoch ?? 0) + 1,
+        // The reorged-out claim is the record's latest (`inboxIndex`); drop it
+        // from the dedup set so the next scan re-attempts the claim.
+        claimedInboxIndexes: existing.claimedInboxIndexes?.filter((i) => i !== existing.inboxIndex),
+      }
+    })
   }
 
   async remove(sipaAddress: Address): Promise<void> {

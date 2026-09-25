@@ -29,21 +29,20 @@ export function sweptPhase(phase: SIPADepositPhase): SIPADepositPhase {
 const swept = (record: PendingRegistrationRecord) =>
   record.sweptAt !== undefined || record.sweepTxHash !== undefined
 
-/** Funds seen at a registration SIPA. A rail record that already holds an amount keeps it. */
+/** Funds seen at a registration SIPA, written only onto a rail record that still shows none. */
 export async function noteRegistrationDepositSeen(
   sipaAddress: string,
   amount: bigint,
 ): Promise<void> {
   if (amount <= 0n) return
-  const rail = SIPADepositStore.get(webStorage)
-  await rail.load()
-  const deposit = rail.get(sipaAddress as Address)
-  if (!deposit || !isUnfundedSipaDeposit(deposit)) return
-  const decimals = deposit.tokenDecimals ?? tokenDecimalsForNetwork(getConfig().network)
-  await rail.upsert(deposit.sipaAddress, {
-    phase: deposit.phase,
-    reorgEpoch: deposit.reorgEpoch,
-    amount: formatUnits(amount, decimals),
+  await SIPADepositStore.get(webStorage).update(sipaAddress as Address, (deposit) => {
+    if (!isUnfundedSipaDeposit(deposit)) return null
+    const decimals = deposit.tokenDecimals ?? tokenDecimalsForNetwork(getConfig().network)
+    return {
+      phase: deposit.phase,
+      reorgEpoch: deposit.reorgEpoch,
+      amount: formatUnits(amount, decimals),
+    }
   })
 }
 
@@ -55,22 +54,21 @@ export async function syncRegistrationRail(
   records: readonly PendingRegistrationRecord[],
 ): Promise<void> {
   const rail = SIPADepositStore.get(webStorage)
-  await rail.load()
   for (const record of records) {
-    const deposit = rail.get(record.sipaAddress as Address)
-    if (!deposit) continue
     if (swept(record)) {
-      const phase = sweptPhase(deposit.phase)
-      const hash = record.sweepTxHash !== undefined && !deposit.sweepTxHash
-      if (phase === deposit.phase && !hash) continue
-      await rail.upsert(deposit.sipaAddress, {
-        phase,
-        reorgEpoch: deposit.reorgEpoch,
-        ...(hash ? { sweepTxHash: record.sweepTxHash } : {}),
+      await rail.update(record.sipaAddress as Address, (deposit) => {
+        const phase = sweptPhase(deposit.phase)
+        const hash = record.sweepTxHash !== undefined && !deposit.sweepTxHash
+        if (phase === deposit.phase && !hash) return null
+        return {
+          phase,
+          reorgEpoch: deposit.reorgEpoch,
+          ...(hash ? { sweepTxHash: record.sweepTxHash } : {}),
+        }
       })
       continue
     }
-    if (record.fundedAt === undefined || !isUnfundedSipaDeposit(deposit)) continue
+    if (record.fundedAt === undefined) continue
     const stamped = loadRegistrationTerms(record.account, record.tag)?.depositAmount
     if (stamped) await noteRegistrationDepositSeen(record.sipaAddress, BigInt(stamped))
   }
