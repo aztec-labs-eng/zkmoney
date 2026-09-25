@@ -28,8 +28,9 @@ function CopiesGlyph() {
 /**
  * What a laptop sign-up gets before its ceremony: the passkey in two lines, and one button that
  * opens the browser's sheet on every route the probe found, a phone over QR or a security key. The
- * routes come from the package, so both web fronts offer the same ones; a key-only route promises
- * no backup, since a security key keeps the only copy of what it holds.
+ * routes come from the package, so both web fronts offer the same ones. Only a phone's passkey is
+ * backed up: a security key keeps the only copy of what it holds, so the sheet never promises a
+ * backup while it offers a key.
  */
 export function PhoneSteps({
   handle,
@@ -61,7 +62,7 @@ export function PhoneSteps({
           <CopiesGlyph />
           <span>
             {phone
-              ? "Backed up automatically. Nothing to write down or remember."
+              ? "A phone backs it up automatically. A security key keeps the only copy, so keep it safe."
               : "Kept on your security key. Nothing to write down or remember."}
           </span>
         </li>

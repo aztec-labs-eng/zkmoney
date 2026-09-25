@@ -173,6 +173,25 @@ describe("laptop preflight", () => {
     expect(join).toHaveBeenCalled()
   })
 
+  // The one button may create the passkey on a security key, which keeps the only copy.
+  it("promises a backup only for a phone while it offers a security key", async () => {
+    await render()
+    await signUp()
+    const steps = container.querySelector('[data-testid="phone-steps"]')!.textContent ?? ""
+    expect(steps).not.toContain("Backed up automatically")
+    expect(steps).toContain("A phone backs it up automatically")
+    expect(steps).toContain("A security key keeps the only copy")
+
+    await act(async () => clickText("Sign up with passkey"))
+    await flush()
+    expect(account.select).toHaveBeenCalledWith(
+      "create",
+      "alice",
+      ["hybrid", "security-key"],
+      expect.any(Function),
+    )
+  })
+
   it("refuses a browser below the floor, without a ceremony", async () => {
     posture.reach = "below-floor"
     await render()
