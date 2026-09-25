@@ -386,13 +386,24 @@ describe("WebXmtpClient installation cap preflight", () => {
     expect(revokeInstallations).not.toHaveBeenCalled()
   })
 
-  it("builds the client anyway when the revoke fails, keeping the cooldown reserved", async () => {
+  it("builds the client anyway when the revoke fails, releasing the cooldown", async () => {
     create.mockResolvedValue(fakeClient())
     inboxWith(installations(10))
     revokeInstallations.mockRejectedValue(new Error("signature rejected"))
     const storage = memoryStorage()
     await createWith(storage)
     expect(create).toHaveBeenCalledTimes(1)
+    expect(storage.map.has(REVOKED_AT_KEY)).toBe(false)
+  })
+
+  it("revokes again on the next attempt after a failed revoke", async () => {
+    create.mockRejectedValueOnce(CAP_ERROR).mockResolvedValue(fakeClient())
+    inboxWith(installations(10))
+    revokeInstallations.mockRejectedValueOnce(new Error("network down"))
+    const storage = memoryStorage()
+    await expect(createWith(storage)).rejects.toBe(CAP_ERROR)
+    await createWith(storage)
+    expect(revokeInstallations).toHaveBeenCalledTimes(2)
     expect(storage.map.has(REVOKED_AT_KEY)).toBe(true)
   })
 

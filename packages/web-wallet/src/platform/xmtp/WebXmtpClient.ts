@@ -171,7 +171,13 @@ async function freeInstallationSlot(
     await storage.removeItem(revokedAtStorageKey(inboxId))
     throw new Error(XMTP_ABANDONED)
   }
-  await Client.revokeInstallations(signer, inboxId, [oldest.bytes], backend)
+  try {
+    await Client.revokeInstallations(signer, inboxId, [oldest.bytes], backend)
+  } catch (err) {
+    // Safe to retry at once: a revoke that landed anyway leaves nine, which the count check skips.
+    await storage.removeItem(revokedAtStorageKey(inboxId))
+    throw err
+  }
   console.warn("[xmtp] revoked installation", oldest.id, "created", String(createdAt(oldest)))
 }
 
