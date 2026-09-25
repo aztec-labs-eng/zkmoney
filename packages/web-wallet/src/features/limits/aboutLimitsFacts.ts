@@ -84,12 +84,13 @@ export function sponsorshipFacts(snapshot: AllowanceSnapshot): SponsorshipFacts 
 
 /**
  * One capacity store state. The last snapshot of a failed read is not shown; the sheet only says the
- * read failed. `symbol` is the settlement token the bucket is metered in.
+ * read failed. `symbol` is the settlement token the bucket is metered in. `panel` is the funding
+ * panel's view of a current read with no amount, so both surfaces word it the same way.
  */
 export function capacityFacts(
   state: PortalCapacityState | undefined,
   symbol: string,
-  low = false,
+  panel?: { statusText?: string; offerRetry: boolean },
 ): CapacityFacts {
   if (!state || state.status === "loading") return { state: "loading" }
   if (state.status === "unavailable" || state.status === "unsupported")
@@ -106,6 +107,7 @@ export function capacityFacts(
       observedAt: fetchedAt,
     },
     label: capacityStateLabel(state, symbol),
-    low,
+    notice: panel?.statusText,
+    offerRetry: panel?.offerRetry,
   }
 }

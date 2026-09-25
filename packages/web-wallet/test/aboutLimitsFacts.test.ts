@@ -178,11 +178,13 @@ describe("capacityFacts", () => {
         observedAt: 42,
       },
       label: "1,234.56 DAI",
-      low: false,
+      notice: undefined,
+      offerRetry: undefined,
     })
-    expect(capacityFacts({ status: "fresh", key, snapshot, fetchedAt: 42 }, "DAI", true).low).toBe(
-      true,
-    )
+    const panel = { statusText: "Network capacity is low.", offerRetry: false }
+    expect(
+      capacityFacts({ status: "fresh", key, snapshot, fetchedAt: 42 }, "DAI", panel),
+    ).toMatchObject({ notice: "Network capacity is low.", offerRetry: false })
     const stale = capacityFacts(
       { status: "stale", key, snapshot, fetchedAt: 42, reason: "age" },
       "DAI",

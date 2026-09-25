@@ -20,6 +20,7 @@ export const CAPACITY_CHECKING = "Checking capacity…"
 export const CAPACITY_UNAVAILABLE = "Capacity could not be checked."
 export const CAPACITY_FITS = "Fits the current capacity."
 export const CAPACITY_LOW = "Network capacity is low."
+export const CAPACITY_NONE = "No network capacity is available right now."
 
 export interface FundingCapacityInput {
   state: PortalCapacityState | undefined
@@ -147,7 +148,7 @@ export function fundingCapacityView(input: FundingCapacityInput): FundingCapacit
         return {
           ...base,
           tone: "warn",
-          statusText: "No network capacity is available right now.",
+          statusText: CAPACITY_NONE,
           canFund: false,
           offerRetry: true,
         }

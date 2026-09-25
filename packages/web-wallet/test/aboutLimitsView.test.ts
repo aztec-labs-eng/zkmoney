@@ -10,7 +10,7 @@ import {
   type SponsorshipFacts,
 } from "../src/features/limits/aboutLimitsView"
 import { ALLOWANCE_SCOPE } from "../src/features/allowance/allowanceView"
-import { CAPACITY_NOT_RESERVED_NOTE } from "../src/features/deposit/fundingCapacity"
+import { CAPACITY_NONE, CAPACITY_NOT_RESERVED_NOTE } from "../src/features/deposit/fundingCapacity"
 
 const E18 = 10n ** 18n
 const format = { time: (ms: number) => `time:${ms}`, dateTime: (ms: number) => `date:${ms}` }
@@ -196,12 +196,28 @@ describe("aboutLimitsView shared capacity", () => {
     expect(row(capacity, "Total capacity")).toBe("50,000 DAI")
   })
 
-  it("warns when a current read shows low capacity, as the funding panel does", () => {
-    const low = view({ capacity: { state: "fresh", observation: dai, low: true } }).capacity
+  it("shows the funding panel's sentence and retry for a current read", () => {
+    const low = view({
+      capacity: {
+        state: "fresh",
+        observation: dai,
+        notice: "Network capacity is low.",
+        offerRetry: false,
+      },
+    }).capacity
     expect(low.state).toBe("fresh")
     expect(low.status).toEqual({ text: "Network capacity is low.", icon: "alert-triangle" })
-    const staleLow = view({ capacity: { state: "stale", observation: dai, low: true } }).capacity
-    expect(staleLow.status?.text).toBe("Capacity out of date")
+    expect(low.canRetry).toBe(false)
+    const empty = view({
+      capacity: { state: "fresh", observation: dai, notice: CAPACITY_NONE, offerRetry: true },
+    }).capacity
+    expect(empty.status).toEqual({ text: CAPACITY_NONE, icon: "alert-triangle" })
+    expect(empty.canRetry).toBe(true)
+    // A stale read keeps its own status: the panel's sentence describes a current read only.
+    const stale = view({
+      capacity: { state: "stale", observation: dai, notice: CAPACITY_NONE, offerRetry: true },
+    }).capacity
+    expect(stale.status?.text).toBe("Capacity out of date")
   })
 
   it("marks a stale read out of date and offers a retry", () => {

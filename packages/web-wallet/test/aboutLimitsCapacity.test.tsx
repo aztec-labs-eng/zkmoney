@@ -60,6 +60,7 @@ vi.mock("../src/features/deposit/capacityStore", () => ({
 }))
 
 const { useAboutLimitsCapacity } = await import("../src/features/limits/useAboutLimitsCapacity")
+const { CAPACITY_LOW, CAPACITY_NONE } = await import("../src/features/deposit/fundingCapacity")
 
 let root: Root
 let container: HTMLDivElement
@@ -100,7 +101,8 @@ describe("useAboutLimitsCapacity", () => {
     expect(registry.store).toHaveBeenCalledWith(ACTIVE)
     expect(latest.facts.state).toBe("fresh")
     expect(latest.facts.label).toBe("48,000 DAI")
-    expect(latest.facts.low).toBe(false)
+    expect(latest.facts.notice).toBeUndefined()
+    expect(latest.facts.offerRetry).toBe(false)
     latest.retry!()
     expect(active.retry).toHaveBeenCalledTimes(1)
 
@@ -126,8 +128,9 @@ describe("useAboutLimitsCapacity", () => {
     expect(registry.store).toHaveBeenCalledWith(ORIGINAL)
     expect(registry.store).not.toHaveBeenCalledWith(ACTIVE)
     expect(latest.facts.label).toBe("700 DAI")
-    // Below one maximum deposit, by the same rule as the funding panel.
-    expect(latest.facts.low).toBe(true)
+    // Below one maximum deposit, by the same rule and words as the funding panel.
+    expect(latest.facts.notice).toBe(CAPACITY_LOW)
+    expect(latest.facts.offerRetry).toBe(false)
     latest.retry!()
     expect(original.retry).toHaveBeenCalledTimes(1)
     expect(active.retry).not.toHaveBeenCalled()
@@ -164,6 +167,17 @@ describe("useAboutLimitsCapacity", () => {
     expect(latest.facts.label).toBe("700 DAI")
     expect(registry.activeKey).not.toHaveBeenCalled()
   })
+  it("says an empty bucket has no capacity and offers Check again, as the funding panel does", async () => {
+    active = fakeStore(ACTIVE, 0n)
+    await render({ kind: "active" })
+    expect(latest.facts.state).toBe("fresh")
+    expect(latest.facts.label).toBe("0 DAI")
+    expect(latest.facts.notice).toBe(CAPACITY_NONE)
+    expect(latest.facts.offerRetry).toBe(true)
+    latest.retry!()
+    expect(active.retry).toHaveBeenCalledTimes(1)
+  })
+
   it("calls a read out of date once it is older than the store's stale age", async () => {
     await render({ kind: "active" })
     await act(async () =>

@@ -9,7 +9,6 @@ import { ALLOWANCE_SCOPE, formatPeriod } from "../allowance/allowanceView"
 import {
   capacityAmount,
   CAPACITY_CHECKING,
-  CAPACITY_LOW,
   CAPACITY_NOT_RESERVED_NOTE,
   CAPACITY_UNAVAILABLE,
 } from "../deposit/fundingCapacity"
@@ -53,8 +52,10 @@ export interface CapacityFacts {
   observation?: CapacityObservation
   /** The available figure in the funding panel's words; the view formats `observation` without it. */
   label?: string
-  /** A current read shows less than one maximum deposit left. */
-  low?: boolean
+  /** The funding panel's sentence for a current read, such as low or no capacity. */
+  notice?: string
+  /** The funding panel offers Check again for this current read. */
+  offerRetry?: boolean
 }
 
 /** `general`: no capacity source is connected, so only the explanation is shown. */
@@ -238,8 +239,8 @@ function capacityView(
   return {
     state,
     status:
-      state === "fresh" && capacity.low
-        ? { text: CAPACITY_LOW, icon: "alert-triangle" }
+      state === "fresh" && capacity.notice
+        ? { text: capacity.notice, icon: "alert-triangle" }
         : CAPACITY_STATUS[state],
     rows,
     notes: [
@@ -247,7 +248,8 @@ function capacityView(
       WITHDRAWALS_NOTE,
       CAPACITY_NOT_RESERVED_NOTE,
     ],
-    canRetry: state === "stale" || state === "unavailable",
+    canRetry:
+      state === "stale" || state === "unavailable" || (state === "fresh" && !!capacity.offerRetry),
   }
 }
 

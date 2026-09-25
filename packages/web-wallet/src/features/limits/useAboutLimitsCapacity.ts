@@ -6,6 +6,7 @@ import {
 } from "@obsidion/front-core"
 import { SOURCE_OPERATION_CAP } from "@obsidion/sdk"
 import { activeCapacityKey, depositCapacityStore } from "../deposit/capacityStore"
+import { fundingCapacityView } from "../deposit/fundingCapacity"
 import { capacityFacts } from "./aboutLimitsFacts"
 import type { CapacityFacts } from "./aboutLimitsView"
 
@@ -64,7 +65,7 @@ export function useAboutLimitsCapacity(
   if (active && keyFailed) {
     return { facts: { state: "unavailable" }, retry: () => setKeyAttempt((n) => n + 1) }
   }
-  // The same low-capacity rule as the funding panel, with no amount to compare.
+  // The funding panel's rules and words for a current read with no amount: low, or none available.
   const eligibility =
     store && state
       ? evaluateCapacityEligibility({
@@ -75,11 +76,21 @@ export function useAboutLimitsCapacity(
           staleAfterMs: store.policy.staleAfterMs,
         })
       : undefined
-  const low = eligibility?.kind === "amount-unknown" && eligibility.low
+  const panel =
+    eligibility?.kind === "amount-unknown"
+      ? fundingCapacityView({
+          state,
+          eligibility,
+          mode: "address",
+          symbol,
+          sentSymbol: symbol,
+          exactCredit: true,
+        })
+      : undefined
   // A late timer can leave an old read marked fresh; the panel calls it out of date, and so does the sheet.
   const shown: PortalCapacityState | undefined =
     state?.status === "fresh" && eligibility?.kind === "stale"
       ? { ...state, status: "stale", reason: "age" }
       : state
-  return { facts: capacityFacts(shown, symbol, low), retry: store && (() => void store.retry()) }
+  return { facts: capacityFacts(shown, symbol, panel), retry: store && (() => void store.retry()) }
 }
