@@ -3,10 +3,12 @@
  * funding, addresses, pending deposits) takes its store from here, so each bucket has one poll and one observation.
  * The UI capture server replaces this module to drive capacity states without a chain.
  */
+import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Network, readPortalCapacity } from "@obsidion/sdk"
 import {
   browserVisibility,
   createPortalCapacityRegistry,
+  getActiveGenerationNode,
   portalCapacityKey,
   type PortalCapacityKey,
   type PortalCapacityRegistry,
@@ -14,8 +16,11 @@ import {
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
+import { nodeCapacityReference } from "./capacityReference"
 
 let registry: PortalCapacityRegistry | undefined
+/** Before boot (request landing, registration terms) no node client exists yet. */
+let preBootNode: ReturnType<typeof createAztecNodeClient> | undefined
 
 function capacityRegistry(): PortalCapacityRegistry {
   if (!registry) {
@@ -24,6 +29,10 @@ function capacityRegistry(): PortalCapacityRegistry {
     registry = createPortalCapacityRegistry({
       // The key's chain id goes to the reader, so a key for another chain fails closed on this client.
       read: (key) => readPortalCapacity(client, key),
+      // The booted node's synced L1 time bounds a lagging capacity RPC even with a slow device clock.
+      reference: nodeCapacityReference(
+        () => getActiveGenerationNode() ?? (preBootNode ??= createAztecNodeClient(config.nodeUrl)),
+      ),
       // The sandbox L1 mines on demand, so its head can be old or unchanged while still current.
       policy: config.network === Network.SANDBOX ? { maxHeadAgeMs: Infinity } : undefined,
       visibility: browserVisibility(),

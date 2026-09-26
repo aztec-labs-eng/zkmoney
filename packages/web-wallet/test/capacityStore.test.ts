@@ -1,6 +1,7 @@
 /**
  * The shared capacity registry: one store per bucket for every consumer, reads bound to the configured L1 client
- * and the key's chain, and the active deployment's key taken from the manifest tuple.
+ * and the key's chain, bounded by the Aztec node's synced L1 time (the pre-boot client, then the booted one), and
+ * the active deployment's key taken from the manifest tuple.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -9,11 +10,35 @@ const PORTAL = "0xAbCdEf0123456789aBcDeF0123456789AbCdEf01"
 const OTHER_PORTAL = "0x1111111111111111111111111111111111111111"
 const TOKEN = "0x2222222222222222222222222222222222222222"
 
-const config = vi.hoisted(() => ({ network: "testnet" as string }))
+const config = vi.hoisted(() => ({ network: "testnet" as string, nodeUrl: "http://node.invalid" }))
+const nowSeconds = () => BigInt(Math.floor(Date.now() / 1000))
+/** An Aztec node as the reference sees it; `synced` is read on every call. */
+const makeNode = (chainId = 11155111) => {
+  const node = {
+    synced: undefined as bigint | undefined | "now",
+    down: false,
+    getNodeInfo: vi.fn(async () => {
+      if (node.down) throw new Error("node down")
+      return { l1ChainId: chainId }
+    }),
+    getSyncedL1Timestamp: vi.fn(async () => (node.synced === "now" ? nowSeconds() : node.synced)),
+  }
+  node.synced = "now"
+  return node
+}
+const nodes = vi.hoisted(() => ({ preBoot: undefined as unknown }))
+vi.mock("@aztec/aztec.js/node", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@aztec/aztec.js/node")>()),
+  createAztecNodeClient: vi.fn(() => nodes.preBoot),
+}))
 const reads = vi.hoisted(() => [] as { address: string; functionName: string }[])
 const client = vi.hoisted(() => ({
   getChainId: async () => 11155111,
-  getBlock: async () => ({ number: 10n, timestamp: BigInt(Math.floor(Date.now() / 1000)) }),
+  blockAgeSeconds: 0n,
+  getBlock: async () => ({
+    number: 10n,
+    timestamp: BigInt(Math.floor(Date.now() / 1000)) - client.blockAgeSeconds,
+  }),
   readContract: async ({ address, functionName }: { address: string; functionName: string }) => {
     reads.push({ address, functionName })
     return {
@@ -44,6 +69,8 @@ beforeAll(() => load(), 60_000)
 beforeEach(() => {
   vi.resetModules()
   reads.length = 0
+  client.blockAgeSeconds = 0n
+  nodes.preBoot = makeNode()
   config.network = "testnet"
   tuple.fail = false
   tuple.chainId = String(CHAIN)
@@ -107,5 +134,59 @@ describe("capacityStore", () => {
   it("throws on a malformed key", async () => {
     const { depositCapacityStore } = await load()
     expect(() => depositCapacityStore(key("0x1234"))).toThrow(/invalid portal/)
+  })
+
+  it("bounds reads with the pre-boot node, then with the node the wallet booted", async () => {
+    const { setActiveGenerationNode } = await import("@obsidion/front-core")
+    const { createAztecNodeClient } = await import("@aztec/aztec.js/node")
+    setActiveGenerationNode(undefined)
+    const { depositCapacityStore } = await load()
+    const store = depositCapacityStore(key(PORTAL))
+    expect((await store.retry()).status).toBe("fresh")
+    expect(createAztecNodeClient).toHaveBeenCalledWith(config.nodeUrl)
+    const preBoot = nodes.preBoot as ReturnType<typeof makeNode>
+    expect(preBoot.getSyncedL1Timestamp).toHaveBeenCalled()
+
+    const booted = makeNode()
+    setActiveGenerationNode(booted as never)
+    expect((await store.retry()).status).toBe("fresh")
+    expect(booted.getSyncedL1Timestamp).toHaveBeenCalled()
+    setActiveGenerationNode(undefined)
+  })
+
+  it("marks a capacity block behind the node's L1 time as stale, even with a slow device clock", async () => {
+    // The block looks current by this device's clock, which runs 5 minutes behind the chain.
+    ;(nodes.preBoot as ReturnType<typeof makeNode>).synced = nowSeconds() + 300n
+    const { depositCapacityStore } = await load()
+    const state = await depositCapacityStore(key(PORTAL)).retry()
+    expect(state).toMatchObject({
+      status: "stale",
+      reason: "head",
+      head: { cause: "behind-reference" },
+    })
+  })
+
+  it.each([
+    ["the node follows another L1 chain", () => (nodes.preBoot = makeNode(1))],
+    [
+      "the node has not synced L1",
+      () => ((nodes.preBoot as ReturnType<typeof makeNode>).synced = undefined),
+    ],
+    ["the node cannot be read", () => ((nodes.preBoot as ReturnType<typeof makeNode>).down = true)],
+  ])("is unavailable, and reads no capacity, when %s", async (_case, arrange) => {
+    arrange()
+    const { depositCapacityStore } = await load()
+    const state = await depositCapacityStore(key(PORTAL)).retry()
+    expect(state.status).toBe("unavailable")
+    expect(reads).toEqual([])
+  })
+
+  it("never asks the node on the sandbox", async () => {
+    config.network = "sandbox"
+    const { createAztecNodeClient } = await import("@aztec/aztec.js/node")
+    vi.mocked(createAztecNodeClient).mockClear()
+    const { depositCapacityStore } = await load()
+    expect((await depositCapacityStore(key(PORTAL)).retry()).status).toBe("fresh")
+    expect(createAztecNodeClient).not.toHaveBeenCalled()
   })
 })
