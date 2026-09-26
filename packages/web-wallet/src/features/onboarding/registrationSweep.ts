@@ -191,9 +191,9 @@ export async function manualRegistrationSweep(
   if (!covers(status.scaledBalance, token)) {
     throw new Error("The deposit does not yet cover this registration's fee and opening balance.")
   }
-  // With no rail record, the re-derived address still pins this deposit's implementation. The
+  // The rail can lag this balance or lack the record; the re-derived address pins its origin. The
   // amount is in the token the SIPA holds, which may not be the fee token.
-  const deposit: Omit<SipaSweepSubject, "sipaAddress"> = {
+  const live: Omit<SipaSweepSubject, "sipaAddress"> = {
     l1ChainId: record.l1ChainId,
     origin: derivation.origin,
     phase: "funded",
@@ -204,7 +204,7 @@ export async function manualRegistrationSweep(
     registrationFee: record.fee,
   }
   const checkCapacity = () =>
-    sipaProcessingObserver()?.refreshForSweep(record.sipaAddress, deposit) ??
+    sipaProcessingObserver()?.refreshForSweep(record.sipaAddress, live) ??
     Promise.resolve(undefined)
   await assertSweepCapacity(checkCapacity)
 

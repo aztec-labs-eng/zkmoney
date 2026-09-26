@@ -5,8 +5,20 @@
  * the SIPA-intents encoder (the local mirror until it vendors).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { decodeFunctionData, multicall3Abi, parseEther, type Address, type Hex } from "viem"
-import type { SIPADepositRecord } from "@obsidion/front-core"
+import {
+  decodeFunctionData,
+  formatUnits,
+  multicall3Abi,
+  parseEther,
+  type Address,
+  type Hex,
+} from "viem"
+import {
+  createPortalCapacityRegistry,
+  createSipaProcessingObserver,
+  type PortalCapacityKey,
+  type SIPADepositRecord,
+} from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
 const SIPA = `0x${"11".repeat(20)}` as Address
@@ -437,6 +449,74 @@ describe("selfSweepDeposit", () => {
       })
       channel.sendTransaction.mockRejectedValueOnce(batch)
       await expect(selfSweepDeposit(record(), deps())).rejects.toBe(batch)
+    })
+
+    it("gives the capacity check the funding it just read", async () => {
+      const checkCapacity = vi.fn(async () => undefined)
+      await selfSweepDeposit(record(), { ...deps({ balance: 1_000n }), checkCapacity })
+      expect(checkCapacity).toHaveBeenCalledWith({
+        l1ChainId: 11155111,
+        origin: undefined,
+        phase: "sweeping",
+        amount: formatUnits(1_000n, 18),
+        tokenAddress: TUPLE_TOKEN,
+        tokenDecimals: 18,
+      })
+    })
+
+    it("reads capacity for a funded deposit the rail still records as unfunded", async () => {
+      const placeholder = record({
+        phase: "broadcast",
+        amount: "0",
+        startTime: 0,
+        origin: {
+          protocol: "legacy-eoa",
+          sipaFactory: SIPA_FACTORY,
+          implementation: IMPL,
+          intentHash: HASH,
+          rollupVersion: "4127419662",
+          resweepable: true,
+          recoveryAddress: RECOVERY_ADDRESS,
+        },
+      })
+      const read = vi.fn(async (key: PortalCapacityKey) => ({
+        ...key,
+        decimals: 18,
+        blockNumber: 1n,
+        blockTimestamp: BigInt(Math.floor(Date.now() / 1000)),
+        rateAtomicPerSecond: 0n,
+        globalLimitAtomic: 10_000n,
+        availableAtomic: 100n,
+      }))
+      const registry = createPortalCapacityRegistry({
+        read,
+        visibility: { isVisible: () => true, onResume: () => () => {} },
+        policy: { maxHeadAgeMs: Infinity },
+      })
+      const observer = createSipaProcessingObserver({
+        deposits: {
+          get: () => placeholder,
+          list: () => [placeholder],
+          onListChanged: () => () => {},
+        } as never,
+        capacity: (key) => registry.store(key),
+        readTerms: async () => ({
+          portal: PORTAL,
+          token: TUPLE_TOKEN,
+          depositFee: FEE,
+          fpcFundingCut: CUT,
+        }),
+        l1ChainId: 11155111,
+      })
+      const sweep = selfSweepDeposit(placeholder, {
+        ...deps(),
+        checkCapacity: (live) => observer.refreshForSweep(SIPA, live),
+      })
+      await expect(sweep).rejects.toBeInstanceOf(SweepRefusedError)
+      expect(read).toHaveBeenCalledWith(
+        expect.objectContaining({ portal: PORTAL, token: TUPLE_TOKEN }),
+      )
+      expect(channel.sendTransaction).not.toHaveBeenCalled()
     })
 
     it("after a reverted receipt, states a current blocker without calling it the cause", async () => {

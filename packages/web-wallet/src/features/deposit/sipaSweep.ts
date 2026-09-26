@@ -15,7 +15,14 @@
  * Nothing is settled here. A confirmed sweep only moves the funds into the portal; the L2 claim is
  * the sync loop's job on its next pass, which reads the very `Sweep` event this transaction emits.
  */
-import { createPublicClient, isAddress, type Address, type Hex, type PublicClient } from "viem"
+import {
+  createPublicClient,
+  formatUnits,
+  isAddress,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem"
 import { Fr } from "@aztec/aztec.js/fields"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
@@ -40,6 +47,7 @@ import {
   type SIPADepositRecord,
   type SipaProcessingState,
   type SipaSweepBlocker,
+  type SipaSweepSubject,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
@@ -168,8 +176,13 @@ export interface SweepDeps {
   /** Offline create2 prediction (`computeSIPAAddress`), checked before any deploy. */
   predict: (args: SipaSweepDeployArgs) => Promise<Address>
   store: Pick<SIPADepositStore, "upsert" | "get">
-  /** A new capacity read of the deposit's own portal; undefined where no observer runs. */
-  checkCapacity?: () => Promise<SipaProcessingState | undefined>
+  /**
+   * A new capacity read of the deposit's own portal, given the funding just read; undefined where
+   * no observer runs.
+   */
+  checkCapacity?: (
+    live: Omit<SipaSweepSubject, "sipaAddress">,
+  ) => Promise<SipaProcessingState | undefined>
   /** Injectable for tests. */
   build?: typeof buildSipaSweepCall
 }
@@ -239,7 +252,17 @@ export async function selfSweepDeposit(record: SIPADepositRecord, deps: SweepDep
         : `This deposit is at or below the network's deposit fee, so it can't be moved into your private balance. ${RECOVER_INSTEAD}`,
     )
   }
-  await assertSweepCapacity(deps.checkCapacity)
+  // The rail may not have seen this funding yet.
+  const decimals = record.tokenDecimals ?? DEFAULT_DECIMALS
+  const live = {
+    l1ChainId: record.l1ChainId,
+    origin: record.origin,
+    phase: record.phase,
+    amount: formatUnits(funding.balance, decimals),
+    tokenAddress: token,
+    tokenDecimals: decimals,
+  }
+  await assertSweepCapacity(deps.checkCapacity && (() => deps.checkCapacity!(live)))
 
   // The deposit intent: forward the whole balance to the recipient, no fee, no proofs. The record
   // revealed at sweep is `abi.encode(recipientCommitment)`; the clone delegates to the deposit impl.
@@ -273,7 +296,7 @@ export async function selfSweepDeposit(record: SIPADepositRecord, deps: SweepDep
 
   const hash = await submitSweep(deps.channel, call.to, call.data)
   if (!(await deps.channel.waitForReceipt(hash))) {
-    const state = await deps.checkCapacity?.().catch(() => undefined)
+    const state = await deps.checkCapacity?.(live).catch(() => undefined)
     throw new Error(
       revertedSweepMessage(
         hash,
@@ -391,8 +414,9 @@ export async function selfSweep(
         sipaAddressFromArgs(record.origin?.sipaFactory ?? manifest.sipaFactory, args),
       ),
     store: SIPADepositStore.get(new WebStorageAdapter()),
-    checkCapacity: () =>
-      sipaProcessingObserver()?.refreshForSweep(record.sipaAddress) ?? Promise.resolve(undefined),
+    checkCapacity: (live) =>
+      sipaProcessingObserver()?.refreshForSweep(record.sipaAddress, live) ??
+      Promise.resolve(undefined),
   })
 }
 

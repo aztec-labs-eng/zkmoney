@@ -329,6 +329,38 @@ describe("createSipaProcessingObserver", () => {
     expect(readTerms).not.toHaveBeenCalledWith(ACTIVE_IMPL)
   })
 
+  it("funds a stored placeholder from the live read, keeping its origin", async () => {
+    const { observer, read, readTerms, upsert } = setup()
+    await upsert({ amount: "0" }, "broadcast")
+    const { origin, ...rest } = described()
+    const state = await observer.refreshForSweep(SIPA, {
+      ...rest,
+      origin: { ...origin!, implementation: ACTIVE_IMPL },
+    })
+    expect(readTerms).not.toHaveBeenCalledWith(ACTIVE_IMPL)
+    expect(read).toHaveBeenCalledWith(expect.objectContaining({ portal: OLD_PORTAL }))
+    expect(state?.reason).toMatchObject({ kind: "capacity", requiredAtomic: 100n * E18 })
+    expect(sipaSweepAllowed(state)).toBe(false)
+  })
+
+  it("keeps a placeholder's confirmed blocker through a failed read", async () => {
+    const { observer, capacity, upsert } = setup()
+    await upsert({ amount: "0" }, "broadcast")
+    expect(sipaSweepAllowed(await observer.refreshForSweep(SIPA, described()))).toBe(false)
+    capacity.set(OLD_PORTAL, new Error("rpc down"))
+    await vi.advanceTimersByTimeAsync(1_000)
+    const failed = await observer.refreshForSweep(SIPA, described())
+    expect(failed?.reason).toMatchObject({ kind: "unavailable", cause: "capacity-unread" })
+    expect(sipaSweepAllowed(failed)).toBe(false)
+  })
+
+  it("leaves a record past its sweep as stored, whatever the live read says", async () => {
+    const { observer, read, upsert } = setup()
+    await upsert({ sweepTxHash: `0x${"5e".repeat(32)}` as Hex })
+    expect(await observer.refreshForSweep(SIPA, described())).toBeUndefined()
+    expect(read).not.toHaveBeenCalled()
+  })
+
   it("tells subscribers when the reason changes, and only then", async () => {
     const { observer, capacity, upsert } = setup()
     await upsert()

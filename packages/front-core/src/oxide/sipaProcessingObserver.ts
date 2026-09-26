@@ -9,9 +9,10 @@
  */
 import type { Address } from "viem"
 import { SOURCE_OPERATION_CAP, type OperationCapFact, type SipaPortalTerms } from "@obsidion/sdk"
-import type {
-  SIPADepositRecord,
-  SIPADepositStore,
+import {
+  isUnfundedSipaDeposit,
+  type SIPADepositRecord,
+  type SIPADepositStore,
 } from "../core/services/deposits/SIPADepositStore"
 import {
   isAwaitingSweep,
@@ -86,12 +87,13 @@ export interface SipaProcessingObserver {
    */
   retry(sipaAddress: string): Promise<SipaProcessingState | undefined>
   /**
-   * Before a manual sweep: a read that starts after this call. `fallback` describes a deposit the store holds no record
-   * for, from details its address commits to. Never rejects.
+   * Before a manual sweep: a read that starts after this call. `live` is the caller's own read of the deposit: it
+   * stands in for a record the store lacks, and funds a stored record written before its funds were seen. A stored
+   * origin and a record past that point stay as stored. Never rejects.
    */
   refreshForSweep(
     sipaAddress: string,
-    fallback?: Omit<SipaSweepSubject, "sipaAddress">,
+    live?: Omit<SipaSweepSubject, "sipaAddress">,
   ): Promise<SipaProcessingState | undefined>
 }
 
@@ -166,7 +168,8 @@ export function createSipaProcessingObserver(
   ): { state: SipaProcessingState; key?: PortalCapacityKey } | undefined => {
     const id = record.sipaAddress.toLowerCase()
     if (!isAwaitingSweep(record)) {
-      blockers.delete(id)
+      // An unfunded record keeps what a sweep's live read confirmed.
+      if (!isUnfundedSipaDeposit(record as SIPADepositRecord)) blockers.delete(id)
       return undefined
     }
     const portal = portalOf(record)
@@ -230,17 +233,30 @@ export function createSipaProcessingObserver(
 
   const subjectOf = (
     sipaAddress: string,
-    fallback?: Omit<SipaSweepSubject, "sipaAddress">,
-  ): SipaSweepSubject | undefined =>
-    recordOf(sipaAddress) ?? (fallback && { ...fallback, sipaAddress: sipaAddress as Address })
+    live?: Omit<SipaSweepSubject, "sipaAddress">,
+  ): SipaSweepSubject | undefined => {
+    const stored = recordOf(sipaAddress)
+    if (!live) return stored ?? undefined
+    if (!stored) return { ...live, sipaAddress: sipaAddress as Address }
+    if (!isUnfundedSipaDeposit(stored)) return stored
+    return {
+      ...stored,
+      amount: live.amount,
+      tokenAddress: live.tokenAddress ?? stored.tokenAddress,
+      tokenDecimals: live.tokenDecimals ?? stored.tokenDecimals,
+      intent: stored.intent ?? live.intent,
+      registrationFee: stored.registrationFee ?? live.registrationFee,
+      origin: stored.origin ?? live.origin,
+    }
+  }
 
   /** Waits for the deposit's portal, then runs `read` on its store. */
   const reread = async (
     sipaAddress: string,
     read: (store: PortalCapacityStore) => Promise<PortalCapacityState>,
-    fallback?: Omit<SipaSweepSubject, "sipaAddress">,
+    live?: Omit<SipaSweepSubject, "sipaAddress">,
   ): Promise<SipaProcessingState | undefined> => {
-    const record = subjectOf(sipaAddress, fallback)
+    const record = subjectOf(sipaAddress, live)
     if (!record) return undefined
     // The portal lookup serves the key of any recorded deposit, so a failed one is repeated first.
     if (record.origin && record.l1ChainId === options.l1ChainId) {
@@ -252,7 +268,7 @@ export function createSipaProcessingObserver(
       }
     }
     update()
-    const current = subjectOf(sipaAddress, fallback)
+    const current = subjectOf(sipaAddress, live)
     return current && compute(current)?.state
   }
 
@@ -286,7 +302,7 @@ export function createSipaProcessingObserver(
       }
     },
     retry: (sipaAddress) => reread(sipaAddress, (store) => store.retry()),
-    refreshForSweep: (sipaAddress, fallback) =>
-      reread(sipaAddress, (store) => store.refreshForSubmit(), fallback),
+    refreshForSweep: (sipaAddress, live) =>
+      reread(sipaAddress, (store) => store.refreshForSubmit(), live),
   }
 }

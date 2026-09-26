@@ -345,9 +345,8 @@ describe("refund then restart the earned registration", () => {
       expect(h.send).not.toHaveBeenCalled()
     })
 
-    it("reads its own portal without a rail record and refuses before signing", async () => {
-      const record = await replacement()
-      expect(SIPADepositStore.get(webStorage).get(NEW)).toBeNull()
+    /** The production observer over the rail store, against a portal with 1 DAI left. */
+    const exhausted = () => {
       const readTerms = vi.fn(async () => ({
         portal: PORTAL,
         token: TOKEN,
@@ -374,6 +373,13 @@ describe("refund then restart the earned registration", () => {
         readTerms,
         l1ChainId: 11155111,
       })
+      return { readTerms, read }
+    }
+
+    const refusedBeforeSigning = async (
+      record: PendingRegistrationRecord,
+      { readTerms, read }: ReturnType<typeof exhausted>,
+    ) => {
       const sweep = manualRegistrationSweep(record, { keys })
       await expect(sweep).rejects.toBeInstanceOf(SweepRefusedError)
       await expect(sweep).rejects.toThrow(/stopped before signing/)
@@ -383,6 +389,47 @@ describe("refund then restart the earned registration", () => {
       )
       expect(h.buildSweep).not.toHaveBeenCalled()
       expect(h.send).not.toHaveBeenCalled()
+    }
+
+    it("reads its own portal without a rail record and refuses before signing", async () => {
+      const record = await replacement()
+      expect(SIPADepositStore.get(webStorage).get(NEW)).toBeNull()
+      await refusedBeforeSigning(record, exhausted())
+    })
+
+    it("reads its own portal while the rail record is still the unfunded placeholder", async () => {
+      const record = await replacement()
+      // What the registration seeder writes once the address is derived, before funds are seen.
+      await SIPADepositStore.get(webStorage).upsert(
+        NEW,
+        { phase: "broadcast", registrationFee: String(DAI / 2n) },
+        {
+          recipientL2Address: L2,
+          messageSecret: HASH,
+          recipientHash: HASH,
+          recoveryAddress: OWNER,
+          origin: {
+            protocol: "legacy-eoa",
+            sipaFactory: OWNER,
+            implementation: IMPL,
+            intentHash: HASH,
+            rollupVersion: "1",
+            resweepable: false,
+            recoveryAddress: OWNER,
+          },
+          l1ChainId: 11155111,
+          amount: "0",
+          tokenSymbol: "DAI",
+          startTime: Date.now(),
+          tokenAddress: TOKEN,
+          intent: "registration",
+        },
+      )
+      await refusedBeforeSigning(record, exhausted())
+      expect(SIPADepositStore.get(webStorage).get(NEW)).toMatchObject({
+        phase: "broadcast",
+        amount: "0",
+      })
     })
 
     it("names a capacity refusal decoded from the estimate", async () => {
