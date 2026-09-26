@@ -96,7 +96,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // Only dev screen jumps start on the placeholder identity; a real restored session starts
   // empty behind the boot splash and paints nothing until get-session answers.
   const [user, setUser] = useState<WaitlistUser | null>(devScreen ? mockUser : null)
-  // A reminder email's claim link also waits: without a session it leaves for the wallet.
+  // A reminder email's claim link also waits: without its tag's session it leaves for the wallet.
   const [booting, setBooting] = useState(
     () => !devScreen && (initialScreen !== "landing" || claimLinkTag() !== null),
   )
@@ -196,14 +196,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       try {
         const sessionUser = await fetchSessionUser()
         if (cancelled) return
-        if (sessionUser) {
+        // A claim link for another account's tag goes to the wallet as with no session, unadopted.
+        if (claimTag && sessionUser?.handle.toLowerCase() !== claimTag) {
+          leaving = true
+          handOverClaimLink(claimTag)
+        } else if (sessionUser) {
           if (isJoined()) {
             adoptSession(sessionUser)
             setUser(sessionUser)
           } else join(sessionUser)
-        } else if (claimTag) {
-          leaving = true
-          handOverClaimLink(claimTag)
         } else if (isJoined()) {
           setJoined(false)
           clearCompletionState()

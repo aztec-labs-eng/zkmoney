@@ -73,9 +73,9 @@ export function claimLinkTag(): string | null {
 }
 
 /**
- * A claim link opened without a campaign session. Claiming is the wallet's, so the tag goes to the
- * wallet's hand-off, where the passkey and the claim server decide. The link leaves history first,
- * so Back from the wallet lands on the site instead of handing over again.
+ * A claim link opened without the campaign session for its tag. Claiming is the wallet's, so the
+ * tag goes to the wallet's hand-off, where the passkey and the claim server decide. The link leaves
+ * history first, so Back from the wallet lands on the site instead of handing over again.
  */
 export function handOverClaimLink(tag: string): void {
   const url = new URL(window.location.href)

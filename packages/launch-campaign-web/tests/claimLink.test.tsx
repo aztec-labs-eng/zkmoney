@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 //
-// A reminder email's claim link (`claimCtaUrl`) opened in a browser. With the campaign session the
-// reservation shows; without it the landing page never paints and the tag goes to the wallet's
-// claim hand-off, once the click is counted.
+// A reminder email's claim link (`claimCtaUrl`) opened in a browser. With the campaign session for
+// that tag the reservation shows; without it, or with another account's session, the landing page
+// never paints and the tag goes to the wallet's claim hand-off, once the click is counted.
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -16,7 +16,12 @@ declare global {
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-const h = vi.hoisted(() => ({ fetchSession: vi.fn(), dev: true }))
+const h = vi.hoisted(() => ({
+  fetchSession: vi.fn(),
+  dev: true,
+  claimedRoles: vi.fn(async () => []),
+  prefetchLinks: vi.fn(async () => null),
+}))
 vi.mock("../src/mocks", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/mocks")>()
   return {
@@ -27,9 +32,9 @@ vi.mock("../src/mocks", async (importOriginal) => {
   }
 })
 vi.mock("../src/auth", () => ({ fetchSessionUser: h.fetchSession, saveContactEmail: vi.fn() }))
-vi.mock("../src/eligibility", () => ({ fetchClaimedRoles: vi.fn(async () => []) }))
+vi.mock("../src/eligibility", () => ({ fetchClaimedRoles: h.claimedRoles }))
 vi.mock("../src/invites", () => ({
-  prefetchInviteLinks: vi.fn(async () => null),
+  prefetchInviteLinks: h.prefetchLinks,
   resetInviteLinks: vi.fn(),
   arrivedViaInvite: () => false,
 }))
@@ -53,7 +58,15 @@ vi.mock("../src/dev/DevWindow", () => ({ DevWindow: () => null }))
 const { App } = await import("../src/App")
 const { captureTrafficSource } = await import("../src/lib/trafficSource")
 const { resetPingDedupe } = await import("../src/lib/metrics")
-const { resetAllPersistence, setJoined } = await import("../src/mocks")
+const {
+  getLastUserHandle,
+  getVerifiedRoles,
+  isJoined,
+  resetAllPersistence,
+  setJoined,
+  setLastUserHandle,
+  setVerifiedRoles,
+} = await import("../src/mocks")
 const { walletHandoffUrl } = await import("../src/registration/handoff")
 const { rpId } = await import("../src/registration/campaignAccount")
 
@@ -96,6 +109,8 @@ const pings = () => order.filter((o) => o.startsWith("ping ")).map((o) => o.slic
 beforeEach(() => {
   resetAllPersistence()
   h.fetchSession.mockReset()
+  h.claimedRoles.mockClear()
+  h.prefetchLinks.mockClear()
   h.dev = true
   order = []
   assign.mockClear()
@@ -169,6 +184,42 @@ describe("a reminder email's claim link", () => {
     expect(pings()[0]).toBe("campaign_reminder_clicked")
   })
 
+  it("matches the session's handle regardless of the link's letter case", async () => {
+    h.fetchSession.mockResolvedValue(USER)
+    await arrive(claimCtaUrl("https://launch.zk.money", "Alice"))
+    expect(container.querySelector(".lcw-waitlist")).not.toBeNull()
+    expect(assign).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["never joined", false, null],
+    ["joined as the session's account", true, "bob"],
+    ["joined as the link's account", true, "alice"],
+  ])(
+    "with another account's session (%s) hands the link's tag over and adopts nothing",
+    async (_, joined, lastHandle) => {
+      setJoined(joined)
+      if (lastHandle) {
+        setLastUserHandle(lastHandle)
+        setVerifiedRoles(["past-zk-user"])
+      }
+      const local = () => [isJoined(), getLastUserHandle(), getVerifiedRoles()]
+      const before = local()
+      h.fetchSession.mockResolvedValue({ ...USER, handle: "bob", tag: "bob.zk.money" })
+      await arrive(claimCtaUrl("https://launch.zk.money", "alice"))
+
+      expect(order).toEqual(["ping campaign_reminder_clicked", `open ${walletHandoffUrl("alice")}`])
+      expect(container.querySelector(".lcw-waitlist")).toBeNull()
+      expect(container.querySelector(".lcw-landing")).toBeNull()
+      expect(container.querySelector(".lcw-signing-in")).not.toBeNull()
+      expect(container.textContent).not.toContain("bob")
+      expect(new URLSearchParams(realLocation.search).has("claim")).toBe(false)
+      expect(h.claimedRoles).not.toHaveBeenCalled()
+      expect(h.prefetchLinks).not.toHaveBeenCalled()
+      expect(local()).toEqual(before)
+    },
+  )
+
   it("a production shell that cannot reach the API still hands the tag over", async () => {
     h.dev = false
     h.fetchSession.mockRejectedValue(new Error("offline"))
@@ -183,5 +234,13 @@ describe("a reminder email's claim link", () => {
     expect(assign).not.toHaveBeenCalled()
     expect(container.querySelector(".lcw-landing")).not.toBeNull()
     expect(pings()).toEqual(["campaign_landing_view"])
+  })
+
+  it("an ordinary visit with a session shows the reservation and hands nothing over", async () => {
+    h.fetchSession.mockResolvedValue(USER)
+    await arrive("https://launch.zk.money/")
+    expect(container.querySelector(".lcw-waitlist")).not.toBeNull()
+    expect(assign).not.toHaveBeenCalled()
+    expect(pings()).not.toContain("campaign_reminder_clicked")
   })
 })
