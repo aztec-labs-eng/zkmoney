@@ -15,7 +15,7 @@ import {
 } from "viem"
 import { mineBlocks } from "../support/chain"
 import { dismissWithdrawDisclaimer } from "../support/wallet"
-import { addVirtualAuthenticator, forwardBrowserProblems } from "../support/browser"
+import { addVirtualAuthenticator, forwardBrowserProblems, walletKey } from "../support/browser"
 import { L1_RPC, pinnedDeployment } from "../support/l1"
 import { onboard } from "../support/onboarding"
 
@@ -33,7 +33,10 @@ import { onboard } from "../support/onboarding"
 // operator script because this browser has no injected L1 wallet. Either way the assertion is the
 // swap itself, not the release: a "Paid" phase alone would pass with the swap never happening.
 const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)
-const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../backend")
+const SANDBOX_ENV_DIR = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../../tooling/sandbox-env",
+)
 // The balance is the registration deposit's change: the asked total less the schedule fee, which the
 // sweep's own cut is carved out of, and less the portal's funding cut, zero in the sandbox — ≈$10.
 // `webwallet.pendingDeposits` is redeemed by the paylink rail only, so a parked portal deposit would
@@ -137,9 +140,11 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   // relayer's real L1 release — deliberately stronger than a UI toast. The proven tip only advances
   // with mined L2 blocks, so drive between checks. The record is also the documented recovery
   // handle: with the recipient it rebuilds the factory deploy args by hand.
-  const swapRecord = () =>
-    page.evaluate(() => {
-      const key = Object.keys(localStorage).find((k) => k.endsWith("@obsidion/withdrawals/records"))
+  const swapRecord = async () =>
+    page.evaluate((prefix) => {
+      const key = Object.keys(localStorage).find(
+        (k) => k.startsWith(prefix) && k.endsWith("@obsidion/withdrawals/records"),
+      )
       const records = Object.values(
         JSON.parse(localStorage.getItem(key!) ?? "{}") as Record<
           string,
@@ -157,7 +162,7 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
         >,
       )
       return records.find((r) => r.swapOutput) ?? null
-    })
+    }, await walletKey(""))
   // The release parks a swap record at `swapping` (the tracker now watches the escrow itself);
   // `done` means a relayer already ran the swap. Either proves the burn was released to the escrow.
   const released = (phase?: string) => phase === "swapping" || phase === "done"
@@ -180,7 +185,7 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
     const out = execSync(
       `pnpm exec tsx scripts/executeSandboxSwapEscrow.ts ${swap!.swapOutput} ${swap!.recipient} ` +
         `${swap!.swapRecoveryCommitment} ${swap!.swapRelayerTip} ${swap!.swapNonce}`,
-      { cwd: BACKEND_DIR, stdio: "pipe", timeout: 300_000 },
+      { cwd: SANDBOX_ENV_DIR, stdio: "pipe", timeout: 300_000 },
     ).toString()
 
     // The escrow must have been funded by the release, and the swap must have paid the recipient.

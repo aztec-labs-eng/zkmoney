@@ -8,6 +8,7 @@ import {
   forwardBrowserProblems,
   raceErrorModal,
   FLOW_TIMEOUT,
+  walletKey,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
 import { fundWalletBalance } from "../support/l1"
@@ -60,24 +61,27 @@ test("visitor with no account withdraws a direct paylink as USDC through the rel
     await visitor.getByRole("button", { name: /^Claim \$/ }).click()
     await visitor.getByRole("button", { name: /^Confirm and claim/ }).click({ timeout: 180_000 })
 
-    const readSwap = () =>
-      visitor.evaluate((address) => {
-        const key = Object.keys(localStorage).find((k) =>
-          k.endsWith("@obsidion/withdrawals/records"),
-        )
-        const records = Object.values(
-          JSON.parse(key ? localStorage.getItem(key) ?? "{}" : "{}"),
-        ) as {
-          recipient: string
-          phase: string
-          swapOutput?: string
-          swapEscrow?: string
-          swapEstimatedOut?: string
-          l2TxHash?: string
-          error?: string
-        }[]
-        return records.find((r) => r.recipient.toLowerCase() === address.toLowerCase()) ?? null
-      }, payout)
+    const readSwap = async () =>
+      visitor.evaluate(
+        ({ address, prefix }) => {
+          const key = Object.keys(localStorage).find(
+            (k) => k.startsWith(prefix) && k.endsWith("@obsidion/withdrawals/records"),
+          )
+          const records = Object.values(
+            JSON.parse(key ? localStorage.getItem(key) ?? "{}" : "{}"),
+          ) as {
+            recipient: string
+            phase: string
+            swapOutput?: string
+            swapEscrow?: string
+            swapEstimatedOut?: string
+            l2TxHash?: string
+            error?: string
+          }[]
+          return records.find((r) => r.recipient.toLowerCase() === address.toLowerCase()) ?? null
+        },
+        { address: payout, prefix: await walletKey("") },
+      )
     const waitForSubmittedSwap = async () => {
       const deadline = Date.now() + 300_000
       while (Date.now() < deadline) {

@@ -1,12 +1,13 @@
 import { useSyncExternalStore } from "react"
 import { createExternalState } from "../lib/externalState"
+import { deviceStorage } from "../platform/storage/rollupStorage"
 
 const HIDE_BALANCES_KEY = "webwallet.hide-balances"
 
-const hideBalances = createExternalState(localStorage.getItem(HIDE_BALANCES_KEY) === "true")
+const hideBalances = createExternalState(deviceStorage.getItem(HIDE_BALANCES_KEY) === "true")
 
 function saveHideBalances(hidden: boolean): void {
-  localStorage.setItem(HIDE_BALANCES_KEY, String(hidden))
+  deviceStorage.setItem(HIDE_BALANCES_KEY, String(hidden))
   hideBalances.set(hidden)
 }
 

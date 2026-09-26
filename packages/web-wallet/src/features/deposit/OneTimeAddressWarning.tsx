@@ -1,15 +1,16 @@
 import { Modal } from "../../ui/Modal"
+import { deviceStorage } from "../../platform/storage/rollupStorage"
 import { useState } from "react"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 
 const HIDE_KEY = "webwallet.hide-one-time-address-warning"
 
 export function isOneTimeAddressWarningHidden(): boolean {
-  return localStorage.getItem(HIDE_KEY) === "true"
+  return deviceStorage.getItem(HIDE_KEY) === "true"
 }
 
 export function hideOneTimeAddressWarning(): void {
-  localStorage.setItem(HIDE_KEY, "true")
+  deviceStorage.setItem(HIDE_KEY, "true")
 }
 
 export interface OneTimeAddressPoint {

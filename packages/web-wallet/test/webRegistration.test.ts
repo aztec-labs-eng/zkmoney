@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { rollupKey } from "../src/platform/storage/rollupStorage"
 import { zeroAddress, type Address, type Hex } from "viem"
 import {
   ESCALATION_MAX_AGE_MS,
@@ -301,7 +302,7 @@ describe("logout gate", () => {
 
       // Another tab's write reaches localStorage without touching this store's memory; the
       // browser then fires `storage` here.
-      const scopedKey = `${WEB_STORAGE_PREFIX}@obsidion/pending-registration/records`
+      const scopedKey = rollupKey(`${WEB_STORAGE_PREFIX}@obsidion/pending-registration/records`)
       const written = { ...record({ startTime: Date.now() }), account: ACCOUNT }
       localStorage.setItem(scopedKey, JSON.stringify({ [ACCOUNT.toLowerCase()]: written }))
       expect(isLogoutBlockedByRegistration()).toBe(false)
