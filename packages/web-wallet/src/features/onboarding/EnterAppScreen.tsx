@@ -694,7 +694,14 @@ export function EnterAppScreen() {
 
   /** The branches every sign-in result takes, whichever prompt produced it. */
   const settle = async (result: EnterResult, entry: Entry) => {
-    if (reloadIfSwitched(entry)) return
+    // A reserved recovery commits and reloads to shed record stores this document already read
+    // stale; the passkey's own name rides that reload as the tag, so the re-entry (recovered from
+    // the cache, which carries no name) still names the held reservation.
+    const reloadEntry =
+      !result.entered && result.reason === "unclaimed" && !entry.tag && result.userHandle
+        ? { ...entry, tag: result.userHandle }
+        : entry
+    if (reloadIfSwitched(reloadEntry)) return
     const live = () => !entry.op.signal.aborted
     // An entry is committed by the time it is reported; the identity save and the move into the
     // wallet are still the attempt's, and stop at its cancel.

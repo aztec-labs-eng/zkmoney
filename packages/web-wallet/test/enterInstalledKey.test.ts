@@ -196,6 +196,28 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     )
   })
 
+  it("a record-present discoverable sign-in still carries the passkey's name on the unclaimed result", async () => {
+    const { created, wallet } = await freshBrowserWithPasskey()
+    // A device record for the credential (as adoptHandoff/storeAccount writes on the campaign
+    // hand-off), so the returning discoverable sign-in takes beginRecovery's record branch instead
+    // of the unsettled one. The name the passkey carries must survive that branch.
+    await (h.service as WebAlphaAuthService).recordRecoveryMetadata({
+      credentialId: created.credentialId,
+      l2Address: ADDR,
+      pubkey: created.pubkey,
+      isMskRoot: true,
+    })
+    const { gate } = gateFor()
+    const result = await enterWithPasskey(wallet as never, config, undefined, {
+      contractService: {} as never,
+      gate,
+      tiers: masterKeyOnly(created.secretKey),
+      chooser: true,
+    })
+    expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
+    expect((result as { userHandle?: string }).userHandle).toBe("@alice")
+  })
+
   it("the name the passkey carries names a registered claim, with nothing typed", async () => {
     const { composeWireNameHash } = await import("@obsidion/front-core")
     const { created, wallet } = await freshBrowserWithPasskey()

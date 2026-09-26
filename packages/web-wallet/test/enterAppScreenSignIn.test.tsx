@@ -1011,6 +1011,22 @@ describe("the pinned sign-in", () => {
     expect(byTestId("enter-continue")).toBeNull()
   })
 
+  it("a reserved recovery that commits reloads carrying the passkey's name", async () => {
+    // The unclaimed recovery adopts and switches the session, so the screen reloads to shed the
+    // stale record stores; the passkey's own name must ride that reload, or the re-entry (recovered
+    // from the cache, which carries no name) lands on the confirm-tag modal instead of the wallet.
+    const { setActiveStorageId } = await import("../src/platform/storage/activeStorage")
+    setActiveStorageId("storage-a")
+    await arrive()
+    h.enterWithPasskey.mockImplementationOnce(async () => {
+      setActiveStorageId("storage-b")
+      return { ...nameless(), userHandle: "carol" }
+    })
+    await click("sign-in-show-passkeys")
+    expect(leaveAssign).toHaveBeenCalled()
+    expect(leaveAssign.mock.calls.at(-1)?.[0]).toContain("handle=carol")
+  })
+
   it("a reservation whose claim cannot be replayed keeps the card whose way on is the signup", async () => {
     const { namehash } = await import("viem/ens")
     await arrive("/enter?handle=alice")
