@@ -330,9 +330,8 @@ export function appendToSipaPool(cacheKey: string, entry: CachedSipa): void {
  */
 export function readUnpublishedSlots(prefix: string): Array<{ key: string; entry: CachedSipa }> {
   const slots: Array<{ key: string; entry: CachedSipa }> = []
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i)
-    if (!key?.startsWith(prefix) || key.slice(prefix.length).includes(".")) continue
+  for (const key of rollupStorage.keys()) {
+    if (!key.startsWith(prefix) || key.slice(prefix.length).includes(".")) continue
     const entry = readCachedSipa(key)
     if (entry && !entry.published) slots.push({ key, entry })
   }
