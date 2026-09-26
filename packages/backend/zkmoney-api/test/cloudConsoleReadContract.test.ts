@@ -38,6 +38,12 @@ describe("cloud-console read contract v1", () => {
     const index = migration("011a_cloud_console_index.sql")
     expect(statements(index)).toHaveLength(1)
     expect(index).toContain(`CREATE INDEX CONCURRENTLY IF NOT EXISTS ${contract.index.name}`)
+    const { name, table, columns } = contract.index
+    expect(migration("011b_cloud_console_index_check.sql")).toContain(
+      `pg_get_indexdef(indexrelid) = 'CREATE INDEX ${name} ON public.${table} USING btree (${columns.join(
+        ", ",
+      )})'`,
+    )
   })
 
   it("names the provisioner that enforces its reader role pattern, and its documentation", () => {

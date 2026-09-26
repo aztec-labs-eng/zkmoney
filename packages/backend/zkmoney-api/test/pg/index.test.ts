@@ -69,3 +69,39 @@ it("keeps writers available and detects an interrupted concurrent build before r
     await Promise.all([writer.end(), builder.end(), observer.end()])
   }
 }, 15000)
+
+it.each([
+  ["another column", "column", "(title)"],
+  ["ascending keys", "ascending", "(report_environment, created_at, id)"],
+  [
+    "a predicate",
+    "partial",
+    "(report_environment, created_at DESC, id DESC) WHERE report_environment IS NOT NULL",
+  ],
+  [
+    "an included column",
+    "include",
+    "(report_environment, created_at DESC, id DESC) INCLUDE (title)",
+  ],
+])(
+  "refuses a same-named index built with %s until it is rebuilt",
+  async (_label, slug, definition) => {
+    const database = `index_${slug}`
+    psql("postgres", "postgres", `CREATE DATABASE ${database}`)
+    psql("postgres", database, migrationsSql("011_cloud_console_read_model.sql"))
+    const client = new pg.Client({ connectionString: testDatabaseUrl(database) })
+    await client.connect()
+    try {
+      await client.query(
+        `CREATE INDEX error_reports_environment_created_id_idx ON error_reports ${definition}`,
+      )
+      await client.query(indexSql)
+      await expect(client.query(checkSql)).rejects.toThrow(/differs from its definition/)
+      await client.query("DROP INDEX CONCURRENTLY public.error_reports_environment_created_id_idx")
+      await client.query(indexSql)
+      await client.query(checkSql)
+    } finally {
+      await client.end()
+    }
+  },
+)
