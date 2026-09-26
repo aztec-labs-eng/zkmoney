@@ -83,6 +83,9 @@ const REGISTRATION_SWEEP_COPY = `No relayer has picked this deposit up. Sweep no
 
 const RECOVER_SECONDARY_COPY = "Or send the funds back out to an Ethereum address instead."
 
+const UNSWEEPABLE_RECOVER_COPY =
+  "Recovery sends the funds back out to an Ethereum address. It requires ETH for gas."
+
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
 
 /** How long the deposit has been waiting: "12m" under the hour, "3h 05m" over it. */
@@ -149,6 +152,10 @@ export function DepositExitModal({
   const paidLabel = canSweep ? "Network tip to" : "Recovered to"
   // A deposit a sweep can still land on is waiting; an unsweepable one is in a permanent state.
   const waiting = canSweep || reason === "stuck"
+  // The notice says no sweep can move it; the stuck copy says one may yet land.
+  const permanent =
+    processingState?.blocker?.kind === "ceiling" ||
+    processingState?.blocker?.kind === "operation-cap"
 
   const submit = async (next: ExitAction) => {
     if (!ready) return
@@ -285,6 +292,8 @@ export function DepositExitModal({
               ? "This address uses the old registration price. Recover this deposit to your connected Ethereum wallet, then request a new address at the earned price. Recovery requires ETH for gas. Your zk.money wallet stays open."
               : reason === "unsweepable"
               ? unsweepableCopy(record)
+              : permanent
+              ? UNSWEEPABLE_RECOVER_COPY
               : STUCK_COPY}
           </p>
 

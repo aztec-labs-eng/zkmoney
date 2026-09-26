@@ -606,6 +606,17 @@ describe("DepositExitModal — opened from Recover", () => {
     vi.clearAllMocks()
   })
 
+  const render = async () => {
+    await act(async () => {
+      root.render(
+        <ScreeningProvider screener={passThroughScreener}>
+          <DepositExitModal record={stuck} reason="stuck" canSweep={false} onClose={vi.fn()} />
+        </ScreeningProvider>,
+      )
+    })
+    await act(() => new Promise((r) => setTimeout(r, 1)))
+  }
+
   it("leads with recovery and states the capacity reason, with no sweep to wait on", async () => {
     h.processing.current = {
       reason: {
@@ -618,21 +629,29 @@ describe("DepositExitModal — opened from Recover", () => {
       },
       blocker: { kind: "capacity", observedAt: STARTED_AT },
     }
-    await act(async () => {
-      root.render(
-        <ScreeningProvider screener={passThroughScreener}>
-          <DepositExitModal record={stuck} reason="stuck" canSweep={false} onClose={vi.fn()} />
-        </ScreeningProvider>,
-      )
-    })
-    await act(() => new Promise((r) => setTimeout(r, 1)))
+    await render()
     expect(container.textContent).toContain("Recover deposit")
     expect(container.textContent).toContain("Waiting for network capacity")
+    expect(container.textContent).toContain("a relayer may yet land it")
     expect(button("Sweep now")).toBeUndefined()
     expect(button("Recover to 0x0000…00aa")!.disabled).toBe(false)
     const { recoverDeposit } = await import("../src/features/deposit/sipaRecovery")
     await act(async () => button("Recover to 0x0000…00aa")!.click())
     expect(recoverDeposit).toHaveBeenCalledWith(stuck, expect.anything())
     expect(h.selfSweep).not.toHaveBeenCalled()
+  })
+
+  it("never says a sweep may yet land on a deposit no sweep can move", async () => {
+    h.processing.current = {
+      reason: { kind: "operation-cap", observedAt: STARTED_AT },
+      blocker: { kind: "operation-cap", observedAt: STARTED_AT },
+    }
+    await render()
+    expect(container.textContent).toContain("Waiting won't change this")
+    expect(container.textContent).toContain(
+      "Recovery sends the funds back out to an Ethereum address.",
+    )
+    expect(container.textContent).not.toContain("may yet land")
+    expect(button("Recover to 0x0000…00aa")!.disabled).toBe(false)
   })
 })
