@@ -460,10 +460,9 @@ export function EnterAppScreen() {
   /** A nameless account's way on, once the campaign has answered. */
   const settleNameless = async (result: Unclaimed, entry: Entry, check: CampaignAnswer) => {
     // A campaign that knows the key decides. Otherwise — a key it never saw, or the gate off, where
-    // "granted" is not its answer — account-service may hold the signup's claim. Test mode files
-    // every claim under one shared keyId, so there it names no one.
+    // "granted" is not its answer — account-service may hold the signup's claim.
     const campaignDecides = config.admissionGate && check.status !== "unknown"
-    if (!campaignDecides && !config.accountServiceTestMode) {
+    if (!campaignDecides) {
       if (await resumeReservation(result, entry, check)) return
     }
     if (check.status === "unknown") {

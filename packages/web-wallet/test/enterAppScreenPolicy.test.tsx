@@ -907,7 +907,7 @@ describe("EnterAppScreen reservation", () => {
     expect(confirmStep()).not.toBeNull()
   })
 
-  it("account-service test mode asks nothing and keeps today's outcome", async () => {
+  it("a test-mode account-service is asked like any other: its claim confirms the tag", async () => {
     h.getConfig.mockReturnValue({
       rpId: "localhost",
       campaignUrl: "",
@@ -915,10 +915,11 @@ describe("EnterAppScreen reservation", () => {
       accountServiceTestMode: true,
     })
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
-    h.reservedNameHashes.mockRejectedValue(new Error("unreachable"))
+    h.reservedNameHashes.mockResolvedValueOnce([hashOf("cris")])
     await render()
-    expect(h.reservedNameHashes).not.toHaveBeenCalled()
-    expect(refused()?.dataset.reason).toBe("GrantedRegistrationError")
+    expect(h.reservedNameHashes).toHaveBeenCalledTimes(1)
+    expect(refused()).toBeNull()
+    expect(confirmStep()).not.toBeNull()
   })
 
   it("a lookup that fails after the commit is the network refusal; retry asks again, not the passkey", async () => {

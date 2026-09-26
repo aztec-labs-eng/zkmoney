@@ -51,14 +51,13 @@ const { sha256 } = await import("@aztec/foundation/crypto/sha256")
 const GENERATIONS = {} as never
 
 describe("anchorTiers", () => {
-  const live = { accountServiceTestMode: false } as never
   const campaign = {
     candidates: { first: Fr.random(), second: Fr.random() },
     slot: "second" as const,
   }
 
   it("is the Registry, then the campaign's word when its material names a slot, then the claim ledger", async () => {
-    expect(anchorTiers(live, GENERATIONS, campaign).map((t) => t.name)).toEqual([
+    expect(anchorTiers(GENERATIONS, campaign).map((t) => t.name)).toEqual([
       "registry",
       "campaign",
       "reservation",
@@ -66,18 +65,9 @@ describe("anchorTiers", () => {
   })
 
   it("asks no campaign for keys a ceremony produced", async () => {
-    const tiers = anchorTiers(live, GENERATIONS)
+    const tiers = anchorTiers(GENERATIONS)
     expect(tiers.map((t) => t.name)).toEqual(["registry", "reservation"])
     expect(tiers[0]!.probes).toHaveLength(1)
-  })
-
-  it("leaves the claim ledger out in account-service test mode", async () => {
-    const testMode = { accountServiceTestMode: true } as never
-    expect(anchorTiers(testMode, GENERATIONS, campaign).map((t) => t.name)).toEqual([
-      "registry",
-      "campaign",
-    ])
-    expect(anchorTiers(testMode, GENERATIONS).map((t) => t.name)).toEqual(["registry"])
   })
 })
 
@@ -85,18 +75,13 @@ describe("enterTiers", () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it("is the outside records with no campaign among them", async () => {
-    expect(
-      enterTiers({ accountServiceTestMode: false } as never, GENERATIONS).map((t) => t.name),
-    ).toEqual(["registry", "reservation"])
-    expect(
-      enterTiers({ accountServiceTestMode: true } as never, GENERATIONS).map((t) => t.name),
-    ).toEqual(["registry"])
+    expect(enterTiers(GENERATIONS).map((t) => t.name)).toEqual(["registry", "reservation"])
   })
 
   it("sends nothing while the tiers are built", async () => {
     const fetchMock = vi.fn()
     vi.stubGlobal("fetch", fetchMock)
-    await enterTiers({ campaignUrl: "", accountServiceTestMode: false } as never, GENERATIONS)
+    await enterTiers(GENERATIONS)
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })

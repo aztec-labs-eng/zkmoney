@@ -12,7 +12,7 @@ import {
   type OxideIdentityDeps,
   type ResolvedMsk,
 } from "@obsidion/front-core"
-import { getConfig, type WebWalletConfig } from "../../config/env"
+import { getConfig } from "../../config/env"
 import { AmbiguousPasskeyError, NoWalletForPasskeyError } from "@obsidion/passkey-web"
 
 /**
@@ -44,18 +44,13 @@ export function campaignSlotProbe(campaign: CampaignSlot): CandidateProbe {
  * carries one, then account-service's claim ledger. A passkey that signed up and never paid has no
  * Registry record; the campaign reserved its tag through account-service under the same bootstrap
  * key, so the ledger names it wherever the material cannot. The Registry decides first, so an
- * anchor that cannot answer only ever reaches the keys it has never seen registered.
+ * anchor that cannot answer only ever reaches the keys it has never seen registered. The ledger
+ * keys claims by bootstrap address under a test-mode account-service too, so the tier stays.
  */
-export function anchorTiers(
-  config: WebWalletConfig,
-  generations: OxideIdentityDeps,
-  campaign?: CampaignSlot,
-): AnchorTier[] {
+export function anchorTiers(generations: OxideIdentityDeps, campaign?: CampaignSlot): AnchorTier[] {
   const tiers = registryTier(generations)
   if (campaign) tiers.push({ name: "campaign", probes: [campaignSlotProbe(campaign)] })
-  if (!config.accountServiceTestMode) {
-    tiers.push({ name: "reservation", probes: [reservationCandidateProbe()] })
-  }
+  tiers.push({ name: "reservation", probes: [reservationCandidateProbe()] })
   return tiers
 }
 
@@ -81,16 +76,15 @@ export function reservedNameHashes(bootstrap: PrivateKeyAccount): Promise<Hex[]>
 /**
  * Account-service's claim ledger, for a signup whose tag is claimed but not registered. Only a
  * candidate's own bootstrap key can file or read claims under it, so any claim anchors and none is
- * `absent`; a lookup that cannot answer aborts. Left out in account-service test mode, where every
- * web claim shares one keyId and both candidates would look like its holder.
+ * `absent`; a lookup that cannot answer aborts.
  */
 export function reservationCandidateProbe(lookup = reservedNameHashes): CandidateProbe {
   return async (msk) => ((await lookup(deriveBootstrapKey(msk))).length > 0 ? "anchored" : "absent")
 }
 
 /** A sign-in's anchors: the outside records alone, with no campaign material to speak for the key. */
-export function enterTiers(config: WebWalletConfig, generations: OxideIdentityDeps): AnchorTier[] {
-  return anchorTiers(config, generations)
+export function enterTiers(generations: OxideIdentityDeps): AnchorTier[] {
+  return anchorTiers(generations)
 }
 
 /** The resolver's non-answers as the errors the screens show. */
