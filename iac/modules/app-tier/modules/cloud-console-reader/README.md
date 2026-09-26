@@ -29,7 +29,7 @@ Assumptions:
 
 ## Enabling
 
-Set `cloud_console_reader` in the tier root with the console task role ARN from the console repository's applied outputs, the parameter name, and the console environment id and label. `report_environment` is `staging` for staging and `production` for prod.
+Set `cloud_console_reader` in `iac/zkmoney-app` with the console task role ARN from the console repository's applied outputs, the parameter name, and the console environment id and label. `report_environment` is `staging` for staging and `production` for prod.
 
 ## Writing and rotating the credential
 
@@ -63,7 +63,7 @@ PostgreSQL keeps one password per role. During rotation, new console connections
 
 ### Rotation lock
 
-Without the lock, two runs for one role could change the password and write SSM in opposite orders, and both report success while SSM holds a password the database rejects. Each run holds the String parameter `/cloud-console-reader-rotation-lock/<reader role>` from before its checks until its SSM write succeeds. The lock is stored in the account and region of the RDS instance, so every run for the role uses the same lock whatever `READER_PARAMETER` it names. SSM creates it only if it is absent, and a second run stops before it changes anything and prints the holder: token, operator ARN, host name, process id, temporary directory and start time.
+Without the lock, two runs for one role could change the password and write SSM in opposite orders, and both report success while SSM holds a password the database rejects. Each run holds the String parameter `/cloud-console-reader-rotation-lock/<reader role>` from after the endpoint check until its SSM write succeeds. The lock is stored in the account and region of the RDS instance, so every run for the role uses the same lock whatever `READER_PARAMETER` it names. SSM creates it only if it is absent, and a second run stops before it changes anything and prints the holder: token, operator ARN, host name, process id, temporary directory and start time.
 
 The lock has no expiry. The script removes it when a check fails or the run is interrupted before `cloud-console-reader.sh` starts, when `cloud-console-reader.sh` exits 3 (it refused before starting `psql`), and when the SSM write succeeds. In every other case the password and the stored credential may not match, and the lock stays: `cloud-console-reader.sh` exited with another status, the run was interrupted later, the SSM write failed or its result is unknown, or the process was killed. The script then prints the token. The script deletes the lock with one request and no retry, because DeleteParameter has no condition: a retry whose first attempt had applied could delete a lock that another run took in between. If that delete fails, the lock stays.
 
