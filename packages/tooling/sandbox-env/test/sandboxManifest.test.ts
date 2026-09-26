@@ -120,6 +120,8 @@ describe("sandboxDeployment", () => {
     expect(entry).not.toHaveProperty("schemaVersion")
     expect(entry).not.toHaveProperty("protocols")
     expect(entry).not.toHaveProperty("swapEscrowFactory")
+    expect(entry).not.toHaveProperty("usdc")
+    expect(entry).not.toHaveProperty("usdt")
     const { namePortal: _absent, ...bare } = outputs("1")
     expect(sandboxDeployment(bare, META).namePortal).toBe(L1("0"))
   })
@@ -142,13 +144,15 @@ describe("sandboxDeployment", () => {
 
   it("parses with the wallet reader", () => {
     const entry = sandboxDeployment(
-      { ...outputs("1"), swapEscrowFactory: L1("5") },
+      { ...outputs("1"), swapEscrowFactory: L1("5"), usdc: L1("8"), usdt: L1("9") },
       { ...META, gitSha: "A".repeat(40) },
     )
     const { tuple } = extractPinnedOxideEnvTuple(sandboxManifest([entry]), { portal: L1("1") })
     expect(tuple.version).toBe("sandbox")
     expect(tuple.registry).toBe(L1("3"))
     expect(tuple.swapEscrowFactory).toBe(L1("5"))
+    expect(tuple.usdc).toBe(L1("8"))
+    expect(tuple.usdt).toBe(L1("9"))
     expect(tuple.gitSha).toBe("a".repeat(40))
     expect(tuple.sipaRecoveryProtocol).toBe("account")
     expect(tuple.plainWithdrawalExecutor).toBe(L1("7"))

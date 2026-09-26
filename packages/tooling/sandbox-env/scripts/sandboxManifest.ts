@@ -46,6 +46,10 @@ export type OxideSandboxOutputs = {
   registrationController?: string
   namePortal?: string
   swapEscrowFactory?: string
+  /** The sandbox's mock USDC/USDT: the swap escrow's payout tokens, and what a SIPA funded in a
+   *  stable holds here. Mainnet reads its canonical addresses from `ThreePoolLib` instead. */
+  usdc?: string
+  usdt?: string
   l2Token: string
   l2Broadcaster: string
   rollupVersion: string
@@ -134,6 +138,8 @@ export function sandboxDeployment(
     fpcBeneficiary: meta.fpcBeneficiary,
     fpcBeneficiarySalt: meta.fpcBeneficiarySalt,
     ...optional("swapEscrowFactory", outputs.swapEscrowFactory),
+    ...optional("usdc", outputs.usdc),
+    ...optional("usdt", outputs.usdt),
     nameRegistry: outputs.registry,
     accountMetadataRegistry: outputs.accountMetadataRegistry,
     ...optional("registrationController", outputs.registrationController),

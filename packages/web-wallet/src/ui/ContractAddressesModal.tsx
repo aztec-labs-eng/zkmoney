@@ -33,6 +33,9 @@ type TupleNonAddress =
   | "frozenDepositRefundVkSha256"
   | "fpcBeneficiarySalt"
   | "sipaRecoveryProtocol"
+  // The sandbox's mock stables: funding tokens, not deployment contracts, and unpublished elsewhere.
+  | "usdc"
+  | "usdt"
 
 const OXIDE_CHAIN = {
   portal: "L1",

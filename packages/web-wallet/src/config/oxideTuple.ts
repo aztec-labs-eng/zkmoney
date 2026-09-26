@@ -10,6 +10,7 @@ import {
 import { l1Transport, type WebWalletConfig } from "./env"
 
 let cached: { key: string; tuple: Promise<OxideEnvTuple> } | undefined
+let settled: OxideEnvTuple | undefined
 
 const cacheKey = (config: WebWalletConfig) =>
   `${config.oxideProfile.manifestUrl}|${config.oxideProfile.portal}`
@@ -17,6 +18,12 @@ const cacheKey = (config: WebWalletConfig) =>
 /** Dev demo seam: satisfy the profile from a fixture so nothing dials the env registry. */
 export function primeOxideTuple(config: WebWalletConfig, tuple: OxideEnvTuple): void {
   cached = { key: cacheKey(config), tuple: Promise.resolve(tuple) }
+  settled = tuple
+}
+
+/** The tuple as last loaded, for sync readers; undefined until the first `getOxideTuple` settles. */
+export function peekOxideTuple(): OxideEnvTuple | undefined {
+  return settled
 }
 
 /**
@@ -27,9 +34,9 @@ export function primeOxideTuple(config: WebWalletConfig, tuple: OxideEnvTuple): 
 export function getOxideTuple(config: WebWalletConfig): Promise<OxideEnvTuple> {
   const key = cacheKey(config)
   if (cached?.key !== key) {
-    const tuple = loadOxideManifestTuple({ ...config.oxideProfile, network: config.network }).then(
-      (loaded) => withRegistryController(config, loaded),
-    )
+    const tuple = loadOxideManifestTuple({ ...config.oxideProfile, network: config.network })
+      .then((loaded) => withRegistryController(config, loaded))
+      .then((loaded) => (settled = loaded))
     cached = { key, tuple }
     tuple.catch(() => {
       if (cached?.tuple === tuple) cached = undefined

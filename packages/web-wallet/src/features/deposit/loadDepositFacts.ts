@@ -4,7 +4,12 @@ import { Network, readDepositFee } from "@obsidion/sdk"
 import { depositSipaImplementation, type SipaFundingToken } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
-import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import {
+  getOxideTuple,
+  l1PublicClient,
+  peekOxideTuple,
+  requireTupleField,
+} from "../../config/oxideTuple"
 import { fpcFundingCut } from "../fees/fpcFundingCut"
 import daiIcon from "../../assets/deposit/dai.svg"
 import usdcIcon from "../../assets/deposit/USDCToken.svg"
@@ -38,8 +43,9 @@ const MAINNET_TOKENS: DepositTokenOption[] = [
 /**
  * Picker entries per network. The first entry is always the manifest token the portal settles in:
  * DAI on mainnet, the registry's deployed test ERC-20 elsewhere. USDC/USDT are swapped to DAI via
- * the Curve 3pool (`ThreePoolLib`) on `chainid == 1` only, so no other network offers them — a
- * non-manifest token sent anywhere else strands until `recoverERC20`.
+ * the Curve 3pool (`ThreePoolLib`) on `chainid == 1` only; elsewhere they are the manifest's mocks
+ * when it publishes any, so a stable sent to a SIPA is seen and recoverable, though its sweep
+ * reverts until it is swapped by hand. The mocks are the sandbox deploy's 18-dp test ERC-20s.
  *
  * A dev demo shows the mainnet shape whatever network it booted on, so the picker, the per-token
  * fee copy and the non-DAI Received row are reviewable offline.
@@ -49,8 +55,15 @@ export function depositTokensFor(network: Network): DepositTokenOption[] {
   switch (network) {
     case Network.MAINNET:
       return MAINNET_TOKENS
-    default:
-      return [{ symbol: "TEST", decimals: 18, icon: testIcon }]
+    default: {
+      const tuple = peekOxideTuple()
+      const mocks: DepositTokenOption[] = []
+      if (tuple?.usdc)
+        mocks.push({ address: tuple.usdc as Address, symbol: "USDC", decimals: 18, icon: usdcIcon })
+      if (tuple?.usdt)
+        mocks.push({ address: tuple.usdt as Address, symbol: "USDT", decimals: 18, icon: usdtIcon })
+      return [{ symbol: "TEST", decimals: 18, icon: testIcon }, ...mocks]
+    }
   }
 }
 

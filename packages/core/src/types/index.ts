@@ -202,6 +202,10 @@ export interface OxideEnvTuple {
   /** L1 SwapEscrowFactory for swap-on-withdraw. Deployment-coupled (`current` only); a swap
    *  withdrawal fails loudly at submit where the manifest hasn't published one yet. */
   swapEscrowFactory?: string
+  /** The chain's USDC/USDT where the manifest names them: the sandbox's mocks. Mainnet's are the
+   *  `ThreePoolLib` constants and go unpublished. */
+  usdc?: string
+  usdt?: string
   /** L1 OperationExecutor oxide's relayers run broadcast L1 operations through. The swap-on-withdraw
    *  tip is priced by simulating the relayer's exact `execute` call against it. */
   operationExecutor?: string

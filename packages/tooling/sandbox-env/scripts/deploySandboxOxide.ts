@@ -489,7 +489,7 @@ async function deploySwapOnWithdrawStack(
   client: ExtendedViemWalletClient,
   publicClient: ReturnType<typeof createPublicClient>,
   dai: Address,
-): Promise<string> {
+): Promise<{ swapEscrowFactory: string; usdc: string; usdt: string }> {
   const owner = client.account.address
   const deployToken = async (name: string, symbol: string): Promise<Address> => {
     const { address } = await deployL1Contract(client, TestERC20Abi, TestERC20Bytecode, [
@@ -577,11 +577,12 @@ async function deploySwapOnWithdrawStack(
   await waitFor(await client.sendTransaction({ to: router, value: SWAP_ROUTER_ETH_LIQUIDITY }))
 
   // The vendored viem's PublicClient is structurally incompatible with the workspace one.
-  return await deploySwapEscrowFactory(
+  const swapEscrowFactory = await deploySwapEscrowFactory(
     client,
     publicClient as Parameters<typeof deploySwapEscrowFactory>[1],
     { dai, usdc, usdt, weth, router, threePool, ethUsdFeed },
   )
+  return { swapEscrowFactory, usdc, usdt }
 }
 
 /**
@@ -1050,7 +1051,7 @@ export async function deployLocalOxideSandbox(params: {
   // Stateless; the relayer submits sweeps/finalizations through it and hard-requires its
   // manifest entry at boot.
   const operationExecutor = await deployOperationExecutor(extendedClient)
-  const swapEscrowFactory = await deploySwapOnWithdrawStack(
+  const { swapEscrowFactory, usdc, usdt } = await deploySwapOnWithdrawStack(
     extendedClient,
     publicClient,
     token as Address,
@@ -1117,6 +1118,8 @@ export async function deployLocalOxideSandbox(params: {
     // Relayer manifest requires fpcFunder; sandbox portal uses a zero funder (see portal deploy above).
     fpcFunder: ZERO_L1,
     swapEscrowFactory,
+    usdc,
+    usdt,
     l2Token: l2Token.address.toString(),
     l2Broadcaster: l2Broadcaster.address.toString(),
     rollupVersion: String(nodeInfo.rollupVersion),
