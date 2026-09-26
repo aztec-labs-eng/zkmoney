@@ -96,9 +96,22 @@ describe("capacityStore", () => {
   })
 
   it("fails closed for a key on another chain, before any contract read", async () => {
+    const { PortalCapacityReferenceError } = await import("@obsidion/front-core")
     const { depositCapacityStore } = await load()
+    // The node reference follows another L1 chain than the key, so the read never starts.
     const state = await depositCapacityStore(key(PORTAL, 1)).refresh()
-    expect(state).toMatchObject({ status: "unsupported", reason: "chain-mismatch" })
+    expect(state.status).toBe("unavailable")
+    expect(state.status === "unavailable" && state.error).toBeInstanceOf(
+      PortalCapacityReferenceError,
+    )
+    expect((state as { error: { reason: string } }).error.reason).toBe("chain-mismatch")
+    expect(reads).toEqual([])
+
+    // Without a reference (sandbox), the reader itself refuses the other chain.
+    vi.resetModules()
+    config.network = "sandbox"
+    const sandbox = await (await load()).depositCapacityStore(key(PORTAL, 1)).refresh()
+    expect(sandbox).toMatchObject({ status: "unsupported", reason: "chain-mismatch" })
     expect(reads).toEqual([])
   })
 
