@@ -825,6 +825,10 @@ describe("DepositExitModal — opened from Recover", () => {
     expect(container.textContent).toContain("Waiting for network capacity")
     expect(container.textContent).toContain("a relayer may yet land it")
     expect(button("Sweep now")).toBeUndefined()
+    // No sweep is offered, so nothing about it is either.
+    for (const id of ["sweep-details", "sweep-held", "sweep-gas"]) {
+      expect(container.querySelector(`[data-testid="${id}"]`)).toBeNull()
+    }
     expect(button("Recover to 0x0000…00aa")!.disabled).toBe(false)
     const { recoverDeposit } = await import("../src/features/deposit/sipaRecovery")
     await act(async () => button("Recover to 0x0000…00aa")!.click())
@@ -837,12 +841,28 @@ describe("DepositExitModal — opened from Recover", () => {
       reason: { kind: "operation-cap", observedAt: STARTED_AT },
       blocker: { kind: "operation-cap", observedAt: STARTED_AT },
     }
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     await render()
-    expect(container.textContent).toContain("Waiting won't change this")
+    expect(container.textContent).toContain("Only a recovery can move them.")
     expect(container.textContent).toContain(
       "Recovery sends the funds back out to an Ethereum address.",
     )
     expect(container.textContent).not.toContain("may yet land")
+    expect(button("Sweep now")).toBeUndefined()
     expect(button("Recover to 0x0000…00aa")!.disabled).toBe(false)
+    // The recover-only sheet reaches the limits details, where the reason's full wording is.
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>(
+          "[data-testid='deposit-pending-reason-help'] [data-testid='about-limits-link']",
+        )!
+        .click(),
+    )
+    for (let i = 0; i < 5; i++) await act(async () => {})
+    const details = document.querySelector(
+      "dialog[aria-label='About limits'] [data-testid='about-limits-capacity']",
+    )
+    expect(details?.textContent).toContain("Waiting won't change this.")
+    warn.mockRestore()
   })
 })
