@@ -15,7 +15,12 @@ import {
   PendingRegistrationStore,
   SIPADepositStore,
   composeWireNameHash,
+  createPortalCapacityRegistry,
+  createSipaProcessingObserver,
   type PendingRegistrationRecord,
+  type PortalCapacityKey,
+  type SipaProcessingObserver,
+  type SipaProcessingState,
 } from "@obsidion/front-core"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
 import type { WebWalletConfig } from "../src/config/env"
@@ -56,7 +61,7 @@ const h = vi.hoisted(() => ({
   schedule: vi.fn(async () => ({ fee: 10n * DAI, min: 5n * DAI })),
   config: {} as WebWalletConfig,
   /** The pending-deposit observer; absent unless a test drives the capacity gate. */
-  observer: { current: undefined as { refreshForSweep: ReturnType<typeof vi.fn> } | undefined },
+  observer: { current: undefined as Pick<SipaProcessingObserver, "refreshForSweep"> | undefined },
 }))
 vi.mock("@obsidion/front-core", async (original) => ({
   ...(await original<object>()),
@@ -140,6 +145,8 @@ const OWNER = `0x${"11".repeat(20)}` as Address
 const OLD = `0x${"22".repeat(20)}` as Address
 const NEW = `0x${"33".repeat(20)}` as Address
 const TOKEN = `0x${"44".repeat(20)}` as Address
+const IMPL = `0x${"77".repeat(20)}` as Address
+const PORTAL = `0x${"88".repeat(20)}` as Address
 const L2 = `0x${"55".repeat(32)}` as Hex
 const HASH = `0x${"66".repeat(32)}` as Hex
 const DAI = 10n ** 18n
@@ -258,6 +265,15 @@ beforeEach(async () => {
     registrationData: "0x1234",
     sharedSecretSalt: HASH,
     stealthScalar: 1n,
+    origin: {
+      protocol: "legacy-eoa",
+      sipaFactory: OWNER,
+      implementation: IMPL,
+      intentHash: HASH,
+      rollupVersion: "1",
+      resweepable: false,
+      recoveryAddress: OWNER,
+    },
   })
   h.broadcast.mockRejectedValue(new Error("one-use registration broadcast already spent"))
   h.buildSweep.mockReturnValue({ to: OWNER, data: "0x1234" })
@@ -295,7 +311,7 @@ describe("refund then restart the earned registration", () => {
     expect(getPendingStore().get(OWNER)?.sweepTxHash).toBe(HASH)
   })
   describe("the capacity gate", () => {
-    const blocked = {
+    const blocked: SipaProcessingState = {
       reason: {
         kind: "capacity",
         requiredAtomic: 4n * DAI,
@@ -322,7 +338,50 @@ describe("refund then restart the earned registration", () => {
       const sweep = manualRegistrationSweep(record, { keys })
       await expect(sweep).rejects.toBeInstanceOf(SweepRefusedError)
       await expect(sweep).rejects.toThrow(/stopped before signing/)
-      expect(refreshForSweep).toHaveBeenCalledWith(NEW)
+      expect(refreshForSweep).toHaveBeenCalledWith(
+        NEW,
+        expect.objectContaining({ intent: "registration", registrationFee: String(DAI / 2n) }),
+      )
+      expect(h.send).not.toHaveBeenCalled()
+    })
+
+    it("reads its own portal without a rail record and refuses before signing", async () => {
+      const record = await replacement()
+      expect(SIPADepositStore.get(webStorage).get(NEW)).toBeNull()
+      const readTerms = vi.fn(async () => ({
+        portal: PORTAL,
+        token: TOKEN,
+        depositFee: DAI / 10n,
+        fpcFundingCut: 0n,
+      }))
+      const read = vi.fn(async (key: PortalCapacityKey) => ({
+        ...key,
+        decimals: 18,
+        blockNumber: 1n,
+        blockTimestamp: BigInt(Math.floor(Date.now() / 1000)),
+        rateAtomicPerSecond: 0n,
+        globalLimitAtomic: 2_583n * DAI,
+        availableAtomic: DAI,
+      }))
+      const registry = createPortalCapacityRegistry({
+        read,
+        visibility: { isVisible: () => true, onResume: () => () => {} },
+        policy: { maxHeadAgeMs: Infinity },
+      })
+      h.observer.current = createSipaProcessingObserver({
+        deposits: SIPADepositStore.get(webStorage),
+        capacity: (key) => registry.store(key),
+        readTerms,
+        l1ChainId: 11155111,
+      })
+      const sweep = manualRegistrationSweep(record, { keys })
+      await expect(sweep).rejects.toBeInstanceOf(SweepRefusedError)
+      await expect(sweep).rejects.toThrow(/stopped before signing/)
+      expect(readTerms).toHaveBeenCalledWith(IMPL)
+      expect(read).toHaveBeenCalledWith(
+        expect.objectContaining({ chainId: 11155111, portal: PORTAL, token: TOKEN }),
+      )
+      expect(h.buildSweep).not.toHaveBeenCalled()
       expect(h.send).not.toHaveBeenCalled()
     })
 

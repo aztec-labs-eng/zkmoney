@@ -12,7 +12,7 @@ import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
  * the plain deposit's self-sweep.
  */
 
-import { createPublicClient, type Address, type Hex, type PublicClient } from "viem"
+import { createPublicClient, formatUnits, type Address, type Hex, type PublicClient } from "viem"
 import { registrationFloor } from "@obsidion/core/constants"
 import { EMPTY_SIGNED_TERMS, type SignedTermsArg } from "@obsidion/sdk"
 import {
@@ -29,6 +29,7 @@ import {
   type AddressScreener,
   type PendingRegistrationRecord,
   type SipaFundingToken,
+  type SipaSweepSubject,
 } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getConfig, l1Transport } from "../../config/env"
@@ -190,8 +191,21 @@ export async function manualRegistrationSweep(
   if (!covers(status.scaledBalance, token)) {
     throw new Error("The deposit does not yet cover this registration's fee and opening balance.")
   }
+  // With no rail record, the re-derived address still pins this deposit's implementation. The
+  // amount is in the token the SIPA holds, which may not be the fee token.
+  const deposit: Omit<SipaSweepSubject, "sipaAddress"> = {
+    l1ChainId: record.l1ChainId,
+    origin: derivation.origin,
+    phase: "funded",
+    amount: formatUnits(status.balance, token.decimals),
+    tokenAddress: token.address,
+    tokenDecimals: token.decimals,
+    intent: "registration",
+    registrationFee: record.fee,
+  }
   const checkCapacity = () =>
-    sipaProcessingObserver()?.refreshForSweep(record.sipaAddress) ?? Promise.resolve(undefined)
+    sipaProcessingObserver()?.refreshForSweep(record.sipaAddress, deposit) ??
+    Promise.resolve(undefined)
   await assertSweepCapacity(checkCapacity)
 
   // The controller resolves the metadata registry off the NameRegistry at sweep time, and checks

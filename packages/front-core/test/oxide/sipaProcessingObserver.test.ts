@@ -295,6 +295,40 @@ describe("createSipaProcessingObserver", () => {
     stop()
   })
 
+  const described = () => {
+    const { l1ChainId, origin, amount, tokenAddress, tokenDecimals } = fallback()
+    return { l1ChainId, origin, amount, tokenAddress, tokenDecimals, phase: "funded" as const }
+  }
+
+  it("reads a deposit with no record against the origin its address commits to", async () => {
+    const { deposits, observer, read, readTerms } = setup()
+    expect(await observer.refreshForSweep(SIPA)).toBeUndefined()
+    expect(read).not.toHaveBeenCalled()
+
+    const state = await observer.refreshForSweep(SIPA, described())
+    expect(readTerms).toHaveBeenCalledWith(OLD_IMPL)
+    expect(read).toHaveBeenCalledWith(expect.objectContaining({ portal: OLD_PORTAL }))
+    expect(state?.reason).toMatchObject({
+      kind: "capacity",
+      requiredAtomic: 100n * E18,
+      availableAtomic: 50n * E18,
+    })
+    expect(sipaSweepAllowed(state)).toBe(false)
+    expect(deposits.get(SIPA)).toBeNull()
+  })
+
+  it("reads a stored record's own origin over a description", async () => {
+    const { observer, readTerms, upsert } = setup()
+    await upsert()
+    const { origin, ...rest } = described()
+    await observer.refreshForSweep(SIPA, {
+      ...rest,
+      origin: { ...origin!, implementation: ACTIVE_IMPL },
+    })
+    expect(readTerms).toHaveBeenCalledWith(OLD_IMPL)
+    expect(readTerms).not.toHaveBeenCalledWith(ACTIVE_IMPL)
+  })
+
   it("tells subscribers when the reason changes, and only then", async () => {
     const { observer, capacity, upsert } = setup()
     await upsert()
