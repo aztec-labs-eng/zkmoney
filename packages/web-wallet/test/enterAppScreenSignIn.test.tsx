@@ -947,6 +947,21 @@ describe("the pinned sign-in", () => {
     expect(byTestId("confirm-tag")).not.toBeNull()
   })
 
+  it("the passkey's own name names the reservation when the arrival tag names none", async () => {
+    // The arrival tag rode a sign-in link (?handle), which names the tag the waitlist knew, not
+    // necessarily the one the user reserved. It hashes to no held reservation; the passkey's own
+    // name, which does, still names it, the way the registered path already falls through to it.
+    const { namehash } = await import("viem/ens")
+    await arrive("/enter?handle=alice")
+    h.enterWithPasskey.mockResolvedValueOnce({ ...nameless(), userHandle: "carol" })
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 404, json: async () => ({}) })
+    h.reservedNameHashes.mockResolvedValueOnce([namehash("carol.zk.money")])
+    await click("sign-in-show-passkeys")
+    expect(byTestId("confirm-tag")).toBeNull()
+    expect(h.claimTag.mock.calls[0]?.[0]).toBe("carol")
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+  })
+
   it("a reservation whose claim cannot be replayed keeps the card whose way on is the signup", async () => {
     const { namehash } = await import("viem/ens")
     await arrive("/enter?handle=alice")

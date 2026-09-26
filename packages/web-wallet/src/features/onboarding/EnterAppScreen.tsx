@@ -497,10 +497,13 @@ export function EnterAppScreen() {
     }
     if (entry.op.signal.aborted) return true
     if (nameHashes.length === 0) return false
-    // The attempt's own tag, else the name the passkey carries: either counts only where it
-    // hashes to a claim the ledger holds.
-    const named = entry.tag || result.userHandle
-    const matched = named ? reservedTagMatch(nameHashes, result.ensDomain, named) : null
+    // The attempt's own tag, then the name the passkey carries: each names the reservation only
+    // where it hashes to one the ledger holds, so an attempt tag that hashes to none still yields
+    // to the passkey's own name rather than burying it.
+    const matched =
+      (entry.tag && reservedTagMatch(nameHashes, result.ensDomain, entry.tag)) ||
+      (result.userHandle && reservedTagMatch(nameHashes, result.ensDomain, result.userHandle)) ||
+      null
     if (matched) {
       await resumeClaim(result, matched, entry)
       return true
