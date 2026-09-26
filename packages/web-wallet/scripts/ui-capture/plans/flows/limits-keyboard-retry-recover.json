@@ -18,7 +18,7 @@
     },
     {
       "action": "click",
-      "selector": "[data-testid=\"deposit-pending-reason-help\"] >> role=button[name=\"About limits\"]"
+      "selector": "[data-testid=\"deposit-pending-reason-help\"] [data-testid=\"about-limits-link\"]"
     },
     {
       "action": "waitFor",

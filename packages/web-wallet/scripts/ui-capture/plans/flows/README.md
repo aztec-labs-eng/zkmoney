@@ -22,7 +22,7 @@ These captures show the production components, route guards, navigation, packet 
 | `limits-usdc-over.json` | USDC one cent over the $2,500 gross limit with its disabled action scrolled into view; Enter on "Use maximum" clears the limit, and connected USDC funding stays paused while its conversion credit is unknown. |
 | `limits-clock-ahead.json` | A device clock ahead of the chain head: the capacity read looks old, Check again is offered and funding stays paused. |
 | `limits-keyboard-retry-recover.json` | Enter on About limits' Check again after a failed original-portal lookup, and Enter on a recoverable deposit's Recover. |
-| `limits-registration-origin.json` | An earned registration held by its original portal's empty bucket while the active bucket has room; About limits from the held action names the original bucket. |
+| `limits-registration-origin.json` | An earned registration held by its original portal's empty bucket while the active bucket has room; the funding panel and the wait's details name the original bucket. |
 | `receive.json` | Create a request link from Receive, persist its real request row, and inspect share/details and final controls. |
 | `request-contact.json` | Contact request confirmation, simulated delivery, and real navigation to the conversation. |
 | `paylinks.json` | Amount, note, options, voucher check, confirmation and simulated link creation. The prepared hashless link opens pending details before signing finishes; the same public-store row later supplies the illustrative funding hash and settled URL. The cancel-link recovery sheet remains reachable. |
