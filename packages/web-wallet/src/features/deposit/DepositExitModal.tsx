@@ -53,6 +53,7 @@ import { selfSweep, SweepRefusedError } from "./sipaSweep"
 import { unsweepableCopy } from "./unsweepableCopy"
 import { DepositProcessingNotice } from "./DepositProcessingNotice"
 import { useSipaProcessing } from "./sipaProcessing"
+import { heldDepositLine } from "./processingCopy"
 import { PendingLimitsLink } from "../limits/AboutLimitsSheet"
 import { depositTokensFor } from "./loadDepositFacts"
 
@@ -75,7 +76,7 @@ const STAGE_LABEL: Record<ExitAction, Record<L1ExitStage, string>> = {
 const STUCK_COPY =
   "This deposit still looks sweepable, so a relayer may yet land it in your balance. Recovering races that sweep. If the sweep wins, the recovery stops before signing and nothing is lost."
 
-const SWEEP_SUMMARY = "No relayer has picked this deposit up. You can sweep it yourself."
+const SWEEP_SUMMARY = "No relayer has picked this deposit up."
 
 const SWEEP_GAS =
   "You pay its Ethereum network fee in ETH; your wallet shows the amount before you approve."
@@ -318,7 +319,9 @@ export function DepositExitModal({
           )}
           <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
             {canSweep
-              ? SWEEP_SUMMARY
+              ? sweepBlocked
+                ? SWEEP_SUMMARY
+                : `${SWEEP_SUMMARY} You can sweep it yourself.`
               : reason === "registration-quote"
               ? "This address uses the old registration price. Recover this deposit to your connected Ethereum wallet, then request a new address at the earned price. Recovery requires ETH for gas. Your zk.money wallet stays open."
               : reason === "unsweepable"
@@ -410,6 +413,11 @@ export function DepositExitModal({
                 isDisabled={!ready || sweepBlocked}
                 onClick={() => void submit("sweep")}
               />
+              {sweepBlocked && (
+                <p className="ww-exit-held" data-testid="sweep-held">
+                  {heldDepositLine(processingState)}
+                </p>
+              )}
               <p className="ww-exit-gas" data-testid="sweep-gas">
                 {SWEEP_GAS}
               </p>

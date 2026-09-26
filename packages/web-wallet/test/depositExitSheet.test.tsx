@@ -314,6 +314,11 @@ describe("DepositExitModal — network capacity", () => {
     expect(reason?.textContent).not.toContain("This deposit needs")
     expect(button("Sweep now")!.disabled).toBe(true)
     expect(button("Recover to an Ethereum address")!.disabled).toBe(false)
+    // The held action says why, and nothing beside it says it can be used.
+    expect(container.querySelector('[data-testid="sweep-held"]')?.textContent).toBe(
+      "Waiting for network capacity.",
+    )
+    expect(container.textContent).not.toContain("You can sweep it yourself")
 
     await act(async () => button("Check again")!.click())
     expect(h.retry).toHaveBeenCalledWith(stuck.sipaAddress)
@@ -337,6 +342,8 @@ describe("DepositExitModal — network capacity", () => {
 
   it("says the ETH cost beside Sweep now and keeps the sweep's explanation one tap away", async () => {
     await render({ reason: "stuck", canSweep: true })
+    expect(container.textContent).toContain("You can sweep it yourself.")
+    expect(container.querySelector('[data-testid="sweep-held"]')).toBeNull()
     const gas = container.querySelector('[data-testid="sweep-gas"]')!
     expect(gas.textContent).toContain("You pay its Ethereum network fee in ETH")
     const sweep = button("Sweep now")!

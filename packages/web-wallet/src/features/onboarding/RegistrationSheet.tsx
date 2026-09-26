@@ -293,7 +293,9 @@ function RegistrationSheetPayment({
           details={{
             capacity: address && <p className="ww-about-limits__note">{ADDRESS_RECHECK_NOTE}</p>,
           }}
-          capacity={sourceFromTarget(registration.capacity)}
+          // Before the claim: no account yet, and the address will come from the active deployment.
+          capacity={address ? sourceFromTarget(registration.capacity) : { kind: "active" }}
+          account={!!address}
           onClose={() => setAboutLimits(undefined)}
         />
       )}

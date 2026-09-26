@@ -3552,7 +3552,14 @@
 .ww-exit-more p {
   margin: 8px 0 0;
 }
-/* The ETH cost, said beside the action that incurs it. */
+/* Why Sweep now is held, and the ETH cost it incurs, said beside it. */
+.ww-exit-held {
+  margin: -8px 0 0;
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: center;
+}
 .ww-exit-gas {
   margin: -8px 0 0;
   color: var(--text-secondary);
