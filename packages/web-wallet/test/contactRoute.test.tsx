@@ -1,6 +1,6 @@
 import { act, useEffect } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom"
+import { MemoryRouter, Route, Routes, useNavigate, useOutletContext } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const loadWalletIdentity = vi.fn()
@@ -25,6 +25,11 @@ vi.mock("../src/features/contacts/SendScreen", () => ({ SendScreen: () => <div>s
 
 const { ContactRoute } = await import("../src/App")
 
+function PayModal() {
+  const { railReady } = useOutletContext<{ railReady: boolean }>()
+  return <div>{railReady ? "pay modal ready" : "pay modal waiting"}</div>
+}
+
 describe("contact page with Send open over it", () => {
   let host: HTMLDivElement
   let root: Root
@@ -48,7 +53,7 @@ describe("contact page with Send open over it", () => {
         <MemoryRouter initialEntries={[path]}>
           <Routes>
             <Route path="contacts/:idOrTag" element={<ContactRoute />}>
-              <Route path="send" element={<div>pay modal</div>} />
+              <Route path="send" element={<PayModal />} />
             </Route>
           </Routes>
         </MemoryRouter>,
@@ -60,16 +65,16 @@ describe("contact page with Send open over it", () => {
     mount("/contacts/bob")
     openSend()
     expect(host.textContent).toContain("contact page")
-    expect(host.textContent).toContain("pay modal")
+    expect(host.textContent).toContain("pay modal ready")
     expect(pageMounts).toBe(1)
   })
 
-  it("holds only the modal while the name check has not answered", () => {
+  it("opens the modal at once, not ready, while the name check has not answered", () => {
     useSponsoredRailPending.mockReturnValue(undefined)
     mount("/contacts/bob")
     openSend()
     expect(host.textContent).toContain("contact page")
-    expect(host.textContent).not.toContain("pay modal")
+    expect(host.textContent).toContain("pay modal waiting")
     expect(host.textContent).not.toContain("Loading zk.money")
   })
 
@@ -79,6 +84,13 @@ describe("contact page with Send open over it", () => {
     openSend()
     expect(host.querySelector('[data-testid="registration-pending"]')).toBeTruthy()
     expect(host.textContent).not.toContain("contact page")
+  })
+
+  it("shows a still-registering account the page until Send opens", () => {
+    useSponsoredRailPending.mockReturnValue(true)
+    mount("/contacts/bob")
+    expect(host.textContent).toContain("contact page")
+    expect(host.querySelector('[data-testid="registration-pending"]')).toBeNull()
   })
 
   it("opens over the Send screen when not opened from the page", () => {

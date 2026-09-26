@@ -340,6 +340,8 @@ export function ContactDetailScreen() {
       state: {
         request: { id: row.id, tag: entry?.tag, amount: row.amount, note: row.note },
         from: "detail",
+        contact: entry,
+        saved,
       },
     })
   }
@@ -565,7 +567,11 @@ export function ContactDetailScreen() {
             <PrimaryGradientButton
               title="Send"
               style={{ flex: 1 }}
-              onClick={() => navigate(`/contacts/${idOrTag}/send`, { state: { from: "detail" } })}
+              onClick={() =>
+                navigate(`/contacts/${idOrTag}/send`, {
+                  state: { from: "detail", contact: entry, saved },
+                })
+              }
             />
           </>
         )}

@@ -1,7 +1,7 @@
 import { floorToCents, parseAmount } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { useLocation, useNavigate, useParams } from "react-router-dom"
+import { useLocation, useNavigate, useOutletContext, useParams } from "react-router-dom"
 import {
   ContactStorage,
   useAccountContext,
@@ -53,6 +53,14 @@ interface PayScreenState {
     hash?: string
   }
   from?: "detail"
+  /** The person the page already loaded, so the flow opens without looking them up again. */
+  contact?: Contact
+  saved?: boolean
+}
+
+/** What the contact route hands its Send flow: whether the sponsored rail check has cleared. */
+export interface ContactPayOutlet {
+  railReady: boolean
 }
 
 type Phase = "amount" | "confirm" | "working" | "sent"
@@ -80,7 +88,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const { contractService } = useContractServiceContext()
   const { walletAsset, walletBalance, assetsLoaded } = useBalance()
 
-  const [entry, setEntry] = useState<Contact | null | undefined>(undefined)
+  const [entry, setEntry] = useState<Contact | null | undefined>(routerState?.contact)
   const [phase, setPhase] = useState<Phase>(request && request.amount > 0 ? "confirm" : "amount")
   const [amount, setAmount] = useState(request && request.amount > 0 ? String(request.amount) : "")
   const [note, setNote] = useState(request?.note ?? "")
@@ -91,6 +99,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const left = useRef(false)
 
   useEffect(() => {
+    if (routerState?.contact) return
     let current = true
     ContactStorage.get()
       .getEntries()
@@ -131,8 +140,9 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
   const overspent = isSend && assetsLoaded && parsed > (walletAsset?.balance ?? 0)
   const targetTag = entry?.tag ?? (isSend ? request?.tag : undefined)
+  const railReady = useOutletContext<ContactPayOutlet | undefined>()?.railReady ?? true
   const ready = isSend
-    ? !!(obsidionWallet && obsidionAccount && tokenService && contractService)
+    ? railReady && !!(obsidionWallet && obsidionAccount && tokenService && contractService)
     : !!tokenService
   const busy = useUserFlowActive()
   // Abandoning the flow: pop history so the close returns wherever the user came from.
@@ -193,7 +203,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
               amountDisplay: amount,
               note: note.trim() || undefined,
               request,
-              saveUnsavedRequester: !entry,
+              saveUnsavedRequester: routerState?.contact ? !routerState.saved : !entry,
             }
           : {
               mode: "request",

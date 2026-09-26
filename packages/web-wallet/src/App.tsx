@@ -61,7 +61,7 @@ import { ReceiveScreen } from "./features/receive/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen"
 import { SendScreen } from "./features/contacts/SendScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen"
-import { ContactPayScreen } from "./features/contacts/ContactPayScreen"
+import { ContactPayScreen, type ContactPayOutlet } from "./features/contacts/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
 import { stashInboundNameGrant } from "./features/onboarding/oxideOnboarding"
@@ -319,10 +319,9 @@ export function NameGate() {
   return <Outlet />
 }
 
-function useNameGate(enabled = true): "open" | "checking" | "pending" | "required" {
+function useNameGate(): "open" | "checking" | "pending" | "required" {
   const identity = loadWalletIdentity()
-  const registrationPending = useSponsoredRailPending(enabled)
-  if (!enabled) return "open"
+  const registrationPending = useSponsoredRailPending()
   if (identity && !identity.handle) return "required"
   // Demo mode never creates the wallet services needed to check registration.
   if (isDemoMode()) return "open"
@@ -333,19 +332,20 @@ function useNameGate(enabled = true): "open" | "checking" | "pending" | "require
 
 /**
  * A contact's page with its Send flow as a child route, so opening Send keeps the page mounted.
- * Send is name-gated like the NameGate routes, but a check still in flight holds only the modal.
+ * Send is name-gated like the NameGate routes. The check starts with the page and never holds the
+ * modal: the flow keeps Confirm disabled until it answers.
  */
 export function ContactRoute() {
   const from = (useLocation().state as { from?: string } | null)?.from
-  const pay = useOutlet()
-  const gate = useNameGate(pay !== null)
-  if (gate === "pending" || gate === "required") {
+  const gate = useNameGate()
+  const pay = useOutlet({ railReady: gate === "open" } satisfies ContactPayOutlet)
+  if (pay && (gate === "pending" || gate === "required")) {
     return <NameRequiredScreen pending={gate === "pending"} />
   }
   return (
     <>
       {pay && from !== "detail" ? <SendScreen /> : <ContactDetailScreen />}
-      {gate === "open" && pay}
+      {pay}
     </>
   )
 }
