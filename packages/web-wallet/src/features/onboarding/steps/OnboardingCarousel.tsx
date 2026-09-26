@@ -41,7 +41,7 @@ export function OnboardingCarousel({
 }) {
   const [index, setIndex] = useState(0)
   const all = slides(handle)
-  const { img, title, body } = all[index]
+  const { img } = all[index]
   const last = index === all.length - 1
 
   const goTo = (next: number) => {
@@ -54,8 +54,20 @@ export function OnboardingCarousel({
   return (
     <div className="ww-carousel" data-testid={`onboarding-slide-${index + 1}`}>
       <img className="ww-carousel__art" src={img} alt="" />
-      <h1 className="ww-carousel__title">{title}</h1>
-      <p className="ww-carousel__body">{body}</p>
+      {/* Every slide's copy is laid out in one shared cell, so the tallest sets the height and the
+          art, dots and button stay put between slides. */}
+      <div className="ww-carousel__copy">
+        {all.map((slide, i) => (
+          <div
+            key={i}
+            className={"ww-carousel__slide" + (i === index ? "" : " ww-carousel__slide--hidden")}
+            aria-hidden={i !== index || undefined}
+          >
+            <h1 className="ww-carousel__title">{slide.title}</h1>
+            <p className="ww-carousel__body">{slide.body}</p>
+          </div>
+        ))}
+      </div>
       <div className="ww-carousel__dots" data-testid="carousel-dots">
         {all.map((_, i) => (
           <button

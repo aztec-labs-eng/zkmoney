@@ -35,6 +35,7 @@ import {
   runBootDetection,
   startDetectionLoop,
   syncPendingStoreAcrossTabs,
+  watchRegistrationRail,
 } from "./features/onboarding/webRegistration"
 import { walletResumeExtras } from "./features/onboarding/registrationResume"
 import { useSponsoredRailPending } from "./features/onboarding/sponsoredRailReadiness"
@@ -171,6 +172,7 @@ function RegistrationDetectionMount() {
     void runBootDetection(getConfig()).catch(() => {})
   }, [])
   useEffect(() => syncPendingStoreAcrossTabs(), [])
+  useEffect(() => watchRegistrationRail(), [])
   useEffect(() => {
     const config = getConfig()
     return startDetectionLoop(
@@ -316,11 +318,12 @@ export function NameGate() {
 export function SponsoredRailGate() {
   const registrationPending = useSponsoredRailPending()
   // Demo mode never creates the wallet services needed to check registration.
-  if (isDemoMode()) return <Outlet />
-  // Not yet known: the services are booting or the first L1 read is in flight. A registered
-  // account spends a few seconds here on every cold load, so it reads as loading, not pending.
-  if (registrationPending === undefined) return <BootSplash />
-  if (registrationPending) return <NameRequiredScreen pending />
+  if (!isDemoMode()) {
+    // Not yet known: the services are booting or the first L1 read is in flight. A registered
+    // account spends a few seconds here on every cold load, so it reads as loading, not pending.
+    if (registrationPending === undefined) return <BootSplash inShell />
+    if (registrationPending) return <NameRequiredScreen pending />
+  }
   return <Outlet />
 }
 

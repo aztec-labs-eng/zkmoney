@@ -56,7 +56,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   if (accountExists && (!credentialId || !hasRecordFor(getConfig().rpId, credentialId))) {
     return <Navigate to="/enter" replace />
   }
-  if (!unlockError || !obsidionWallet) return <BootSplash />
+  if (!unlockError || !obsidionWallet) return <BootSplash inShell />
 
   const unlock = () => {
     setRefusal(undefined)

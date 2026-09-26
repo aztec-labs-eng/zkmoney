@@ -177,7 +177,8 @@ export class OperationStore {
     )
   }
 
-  async markSent(operationId: string, txHash: string): Promise<void> {
+  /** Sent: the chain settles it. Without a hash the flow's own reads end it; `resolveSent` skips it. */
+  async markSent(operationId: string, txHash?: string): Promise<void> {
     await this.store.updateRecord(operationId, (r) =>
       r?.state === "local" ? { ...r, state: "sent", txHash } : null,
     )
@@ -277,8 +278,9 @@ export class OperationStore {
   ): Promise<void> {
     await this.store.load()
     for (const record of this.unowned()) {
+      if (!record.txHash) continue
       try {
-        const receipt = await node.getTxReceipt(TxHash.fromString(record.txHash!))
+        const receipt = await node.getTxReceipt(TxHash.fromString(record.txHash))
         if (isFailedSubmission(receipt)) {
           await this.end(record.operationId, { state: "failed", cause: "dropped" }, now)
         } else if (receipt.blockNumber !== undefined) {

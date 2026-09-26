@@ -1,5 +1,6 @@
 import { sha256 } from "@noble/hashes/sha2"
 import { isDemoMode } from "../dev/demoFlag"
+import { deviceStorage } from "../platform/storage/rollupStorage"
 
 /** Every event the web wallet emits, grouped by funnel. */
 export type AnalyticsEvent =
@@ -170,11 +171,11 @@ const baseIdMemory: { id?: string } = {}
  */
 function baseId(): string {
   try {
-    let id = localStorage.getItem(BASE_ID_KEY)
+    let id = deviceStorage.getItem(BASE_ID_KEY)
     if (!id) {
       id = baseIdMemory.id ?? crypto.randomUUID()
-      localStorage.setItem(BASE_ID_KEY, id)
-      for (const key of LEGACY_ID_KEYS) localStorage.removeItem(key)
+      deviceStorage.setItem(BASE_ID_KEY, id)
+      for (const key of LEGACY_ID_KEYS) deviceStorage.removeItem(key)
     }
     return (baseIdMemory.id = id)
   } catch {

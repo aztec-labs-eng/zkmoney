@@ -6,7 +6,8 @@
  * name and the inbox has exactly one identity; the OPFS DB is encrypted under the shared
  * `deriveKeyFromSecret(msk, "xmtp-store")` key (never persisted). Warm start (`Client.build`) is
  * keyed by a per-account cached inboxId (`xmtp.v2.inboxId.<xmtpAddress>`); cold start
- * (`Client.create`) registers a fresh installation; a warm start that throws or whose local DB
+ * (`Client.create`) registers a fresh installation, first revoking the inbox's oldest one when the
+ * inbox is at XMTP's per-inbox installation cap; a warm start that throws or whose local DB
  * holds no registered installation falls back to the cold path. Adapter methods normalize browser-sdk shapes to
  * the port DTOs: bigint `sentAtNs` passes straight through, numeric consent enums map to the
  * driver's `"allowed" | "unknown" | "denied"` strings.
@@ -19,11 +20,14 @@ import {
   LogLevel,
   Opfs,
   SortDirection,
+  createBackend,
+  getInboxIdForIdentifier,
   type ClientOptions,
   type Conversation,
   type DecodedMessage,
   type Dm,
   type Identifier,
+  type Installation,
   type Signer,
 } from "@xmtp/browser-sdk"
 import { hexToBytes } from "viem"
@@ -51,6 +55,22 @@ export function xmtpInboxIdStorageKey(xmtpAddress: string): string {
 
 export type WebXmtpEnv = "local" | "dev" | "production"
 
+/** XMTP's per-inbox installation limit. Registration fails once an inbox holds this many. */
+const XMTP_INSTALLATION_CAP = 10
+
+/** One eviction per inbox per window, so a retry loop cannot empty the inbox device by device. */
+const XMTP_REVOKE_COOLDOWN_MS = 10 * 60_000
+
+/** At 10/10 a cap check lost to a transient error hands `Client.create` a full inbox, so retry it. */
+const XMTP_CAP_CHECK_ATTEMPTS = 3
+const XMTP_CAP_CHECK_BACKOFF_MS = 500
+
+const XMTP_ABANDONED = "xmtp cold start abandoned"
+
+function revokedAtStorageKey(inboxId: string): string {
+  return `xmtp.v2.revokedAt.${inboxId}`
+}
+
 // Driver's receive set: allowed + unknown, denied excluded.
 const RECEIVE_CONSENT_STATES = [ConsentState.Allowed, ConsentState.Unknown]
 
@@ -68,6 +88,8 @@ export interface WebXmtpClientOptions {
   dbEncryptionKey: Uint8Array
   env: WebXmtpEnv
   storage: IStorageAdapter
+  /** Fires if the tab lifecycle gives up on this attempt; `create` then starts no further SDK call. */
+  signal?: AbortSignal
 }
 
 /** The wallet's bootstrap EOA as an XMTP signer: the inbox's only identity. */
@@ -95,11 +117,12 @@ export function bootstrapXmtpSigner(bootstrap: PrivateKeyAccount): {
 async function warmStart(
   identifier: Identifier,
   clientOptions: ClientOptions,
+  signal?: AbortSignal,
 ): Promise<NativeClient | undefined> {
   let built: NativeClient | undefined
   try {
     built = (await Client.build(identifier, clientOptions)) as NativeClient
-    if (await built.isRegistered()) return built
+    if (!signal?.aborted && (await built.isRegistered())) return built
   } catch {
     // Fall through to close + cold start.
   }
@@ -109,6 +132,113 @@ async function warmStart(
     // Build threw before a handle existed, or close itself failed.
   }
   return undefined
+}
+
+function closeQuietly(client: NativeClient): void {
+  try {
+    client.close()
+  } catch {}
+}
+
+/** Resolves after `ms`, or at once when `signal` fires. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer)
+      resolve()
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort)
+      resolve()
+    }, ms)
+    signal?.addEventListener("abort", onAbort, { once: true })
+  })
+}
+
+function createdAt(installation: Installation): bigint {
+  return installation.clientTimestampNs ?? 0n
+}
+
+/**
+ * Revoke the inbox's oldest installation when the inbox is at the cap and this origin has not
+ * revoked one recently. Runs before the client is built: libxmtp refuses to build an installation
+ * for a full inbox, and a failed build leaves its worker holding the OPFS database. The revoked
+ * device is evicted for good: it keeps thinking it is registered and fails at its next network call.
+ */
+async function freeInstallationSlot(
+  signer: Signer,
+  identifier: Identifier,
+  env: WebXmtpEnv,
+  storage: IStorageAdapter,
+  signal?: AbortSignal,
+): Promise<void> {
+  const backend = await createBackend({ env })
+  if (signal?.aborted) throw new Error(XMTP_ABANDONED)
+  const inboxId = await getInboxIdForIdentifier(backend, identifier)
+  if (!inboxId) return
+  if (signal?.aborted) throw new Error(XMTP_ABANDONED)
+  const [state] = await Client.fetchInboxStates([inboxId], backend)
+  // Above the cap (an inbox from before XMTP enforced it) one revoke would not free a slot.
+  if (!state || state.installations.length !== XMTP_INSTALLATION_CAP) return
+  const sinceLastRevoke = Date.now() - Number(await storage.getItem(revokedAtStorageKey(inboxId)))
+  if (sinceLastRevoke >= 0 && sinceLastRevoke < XMTP_REVOKE_COOLDOWN_MS) return
+  if (signal?.aborted) throw new Error(XMTP_ABANDONED)
+  const oldest = state.installations.reduce((min, i) => (createdAt(i) < createdAt(min) ? i : min))
+  // Reserve the window first: a revoke that outlives this tab's lock must still count.
+  await storage.setItem(revokedAtStorageKey(inboxId), String(Date.now()))
+  if (signal?.aborted) {
+    await storage.removeItem(revokedAtStorageKey(inboxId))
+    throw new Error(XMTP_ABANDONED)
+  }
+  try {
+    await Client.revokeInstallations(signer, inboxId, [oldest.bytes], backend)
+  } catch (err) {
+    // Safe to retry at once: a revoke that landed anyway leaves nine, which the count check skips.
+    await storage.removeItem(revokedAtStorageKey(inboxId))
+    throw err
+  }
+  console.warn("[xmtp] revoked installation", oldest.id, "created", String(createdAt(oldest)))
+}
+
+async function coldStart(
+  signer: Signer,
+  identifier: Identifier,
+  clientOptions: ClientOptions,
+  env: WebXmtpEnv,
+  storage: IStorageAdapter,
+  signal?: AbortSignal,
+): Promise<NativeClient> {
+  for (let attempt = 1; ; attempt++) {
+    if (signal?.aborted) throw new Error(XMTP_ABANDONED)
+    try {
+      await freeInstallationSlot(signer, identifier, env, storage, signal)
+      break
+    } catch (err) {
+      if (signal?.aborted) throw err
+      if (attempt === XMTP_CAP_CHECK_ATTEMPTS) {
+        // A failed check does not block construction.
+        console.warn("[xmtp] installation cap check failed", err)
+        break
+      }
+      await sleep(XMTP_CAP_CHECK_BACKOFF_MS * attempt, signal)
+    }
+  }
+  if (signal?.aborted) throw new Error(XMTP_ABANDONED)
+  const client = (await Client.create(signer, {
+    ...clientOptions,
+    disableAutoRegister: true,
+  })) as NativeClient
+  if (signal?.aborted) {
+    closeQuietly(client)
+    throw new Error(XMTP_ABANDONED)
+  }
+  try {
+    await client.register()
+  } catch (err) {
+    closeQuietly(client)
+    throw err
+  }
+  return client
 }
 
 export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, HistorySyncPort {
@@ -136,12 +266,29 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Histor
     } as unknown as ClientOptions
     const cacheKey = xmtpInboxIdStorageKey(bootstrap.address)
     const cachedInboxId = await options.storage.getItem(cacheKey)
-    const warm = cachedInboxId ? await warmStart(identifier, clientOptions) : undefined
-    const client = warm ?? ((await Client.create(signer, clientOptions)) as NativeClient)
+    if (options.signal?.aborted) throw new Error(XMTP_ABANDONED)
+    const warm = cachedInboxId
+      ? await warmStart(identifier, clientOptions, options.signal)
+      : undefined
+    const client =
+      warm ??
+      (await coldStart(
+        signer,
+        identifier,
+        clientOptions,
+        options.env,
+        options.storage,
+        options.signal,
+      ))
     const isFirstInstallation = !warm
     if (client.inboxId) {
       await options.storage.setItem(cacheKey, client.inboxId)
       await options.storage.removeItem(XMTP_INBOX_ID_STORAGE_KEY)
+    }
+    // The installation is registered and cached either way; an abandoned attempt just lets it go.
+    if (options.signal?.aborted) {
+      closeQuietly(client)
+      throw new Error(XMTP_ABANDONED)
     }
     return new WebXmtpClient(client, bootstrap.address, isFirstInstallation)
   }

@@ -83,6 +83,7 @@ import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../platform/
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { rollupStorage } from "../../platform/storage/rollupStorage"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
@@ -184,7 +185,7 @@ function isCachedSipa(v: unknown): v is CachedSipa {
  */
 export function readCachedSipa(key: string): CachedSipa | null {
   try {
-    const raw = localStorage.getItem(key)
+    const raw = rollupStorage.getItem(key)
     if (!raw) return null
     const parsed = JSON.parse(raw)
     return isCachedSipa(parsed) ? parsed : null
@@ -271,7 +272,7 @@ export function makePublish(deps: {
 }
 
 export function writeCachedSipa(key: string, entry: CachedSipa): void {
-  localStorage.setItem(key, JSON.stringify(entry))
+  rollupStorage.setItem(key, JSON.stringify(entry))
 }
 
 /** Identifies one derivation, so a publish can never be shared with the address that replaced it. */
@@ -297,7 +298,7 @@ const poolStorageKey = (cacheKey: string) => `${cacheKey}.pool`
  */
 export function readSipaPool(cacheKey: string): CachedSipa[] {
   try {
-    const raw = localStorage.getItem(poolStorageKey(cacheKey))
+    const raw = rollupStorage.getItem(poolStorageKey(cacheKey))
     if (!raw) return []
     const parsed = JSON.parse(raw)
     return Array.isArray(parsed) ? parsed.filter((e) => isCachedSipa(e) && e.published) : []
@@ -307,7 +308,7 @@ export function readSipaPool(cacheKey: string): CachedSipa[] {
 }
 
 function writeSipaPool(cacheKey: string, entries: CachedSipa[]): void {
-  localStorage.setItem(poolStorageKey(cacheKey), JSON.stringify(entries))
+  rollupStorage.setItem(poolStorageKey(cacheKey), JSON.stringify(entries))
 }
 
 /** Pop the oldest entry, removing it so it can never be handed out twice. */
@@ -349,12 +350,12 @@ export function nextSelfSipaNonce(scope: string, day: number, floor = 0): number
   const key = `${scope}.slot`
   let slot = floor
   try {
-    const stored = JSON.parse(localStorage.getItem(key) ?? "null")
+    const stored = JSON.parse(rollupStorage.getItem(key) ?? "null")
     if (stored?.day === day && Number.isInteger(stored.next)) slot = Math.max(slot, stored.next)
   } catch {
     // corrupt entry: the chain-derived floor still applies
   }
-  localStorage.setItem(key, JSON.stringify({ day, next: slot + 1 }))
+  rollupStorage.setItem(key, JSON.stringify({ day, next: slot + 1 }))
   return selfSipaNonce(slot)
 }
 

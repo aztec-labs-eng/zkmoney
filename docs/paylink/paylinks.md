@@ -34,6 +34,16 @@ Flavours are keyed by `ContractName` (`DEFAULT_CONTRACTS.paylink{Direct,Email}`)
 > The email flavour relies on a zkJWT proof that can be [cached and reused](zkjwt-proof-caching.md),
 > reducing repeat-verification cost.
 
+### Web wallet availability
+
+The contracts, the SDK and front-core support the email flavor. The web wallet turns it off by default: `emailLockedLinksEnabled` in `packages/web-wallet/src/config/features.ts` is on only when the build sets `VITE_EMAIL_LOCKED_LINKS=true`. No build configuration in this repository sets it, the e2e build included. While it is off:
+
+- **Create:** the link options offer no "Protect payment" email lock, and `createSponsoredLink` refuses an `email` option with `EmailPaylinkUnsupportedError`. It never creates a direct link in its place.
+- **Inbound links:** `decodeLink` refuses an email link with the same error. Every inbound link decodes there: `/link` (opened directly, redirected from paylink-web, pasted or scanned), Home's claim stash, and `viewLink`. `/link` shows its error card ("Email-locked payment links aren't supported in this wallet"), stashes nothing, and starts no signup, Google sign-in, zkJWT proof or transaction. The flavor comes from the decoded `paylinkType`, never from stored action names such as `Pay To Email`, `Claim With Email`, `emailPaymentAction` or `payToEmailSecret`, which direct links also use.
+- **Unchanged:** direct links (create, share, claim, signup, Ethereum exits, cancel and reclaim) and payment-request links.
+
+Email links and email-funded signups left by builds before launch are not supported. The wallet has no migration, recovery or dedicated notice for them. The email flows described elsewhere in this document, including "Web withdrawals to Ethereum" below, run in the web wallet only with the switch on; their code and unit tests stay for later use.
+
 ## 2. Lifecycle
 
 ### Web withdrawals to Ethereum

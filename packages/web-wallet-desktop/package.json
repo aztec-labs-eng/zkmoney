@@ -1,7 +1,7 @@
 {
   "name": "web-wallet-desktop",
   "version": "0.1.0",
-  "description": "Runs the built web wallet on a loopback HTTPS server and launches Chrome so the production origin (and its passkeys) resolve locally. Deliberately NOT a pnpm workspace member — own npm lockfile, like packages/backend/oxide-relayer.",
+  "description": "Runs the built web wallet on a loopback HTTPS server and launches Chrome so the production origin (and its passkeys) resolve locally. Deliberately NOT a pnpm workspace member — own npm lockfile, like packages/tooling/sandbox-env/oxide-relayer.",
   "main": "src/main.js",
   "private": true,
   "license": "UNLICENSED",

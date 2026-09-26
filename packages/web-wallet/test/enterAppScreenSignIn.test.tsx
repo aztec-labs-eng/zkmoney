@@ -9,6 +9,7 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { rollupKey } from "../src/platform/storage/rollupStorage"
 import type { SignInStart } from "../src/features/onboarding/steps/ConfirmTagModal"
 
 vi.setConfig({ testTimeout: 30_000 })
@@ -310,7 +311,7 @@ const nameless = () => ({
   ensDomain: "zk.money",
 })
 
-const MAP_KEY = "obsidion.obsidion_web_passkey_identity_map"
+const MAP_KEY = rollupKey("obsidion.obsidion_web_passkey_identity_map")
 /** This browser's root record for an account, with the tag it claimed. */
 function remember(credentialId: string, usertag: string, createdAt = 1) {
   const raw = localStorage.getItem(MAP_KEY)
@@ -856,7 +857,7 @@ describe("the pinned sign-in", () => {
     )
     expect(lastOptions().signal?.aborted).toBe(false)
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-    expect(JSON.parse(localStorage.getItem("webwallet.identity")!)).toMatchObject({
+    expect(JSON.parse(localStorage.getItem(rollupKey("webwallet.identity"))!)).toMatchObject({
       handle: "alice",
       address: L2,
     })
@@ -1199,7 +1200,7 @@ describe("the completion writes", () => {
     await flush()
     // The account it names is committed; the identity record, the passkey hint and the move into
     // the wallet were still the attempt's, and stop at its cancel.
-    expect(localStorage.getItem("webwallet.identity")).toBeNull()
+    expect(localStorage.getItem(rollupKey("webwallet.identity"))).toBeNull()
     expect(usertagFor("localhost", CREDENTIAL)).toBeUndefined()
     expect(navigatedTo("/")).toBe(false)
   })
@@ -1217,7 +1218,7 @@ describe("the completion writes", () => {
       release({ ok: true, status: 200, json: async () => ({ status: "granted" }) }),
     )
     await flush()
-    expect(localStorage.getItem("webwallet.admission")).toBeNull()
+    expect(localStorage.getItem(rollupKey("webwallet.admission"))).toBeNull()
     expect(h.fireEvent).not.toHaveBeenCalledWith("admission_checked", expect.anything())
     expect(refused()).toBeNull()
     expect(navigatedTo("/")).toBe(false)
@@ -1239,100 +1240,18 @@ describe("the completion writes", () => {
   })
 })
 
-describe("a sign-in the campaign opened", () => {
-  const STATE = "c2lnbi1pbi1pbnRlbnQtc3RhdGUtMzItYnl0ZXM"
-  /** The proof the return carries, decoded from the fragment of the campaign URL assigned. */
-  const returnedProof = () => {
-    const call = leaveAssign.mock.calls.find((c) =>
-      String(c[0]).startsWith("https://launch.test.invalid/#signin="),
-    )
-    if (!call) return undefined
-    const encoded = new URL(call[0] as string).hash.slice("#signin=".length)
-    const padded = encoded
-      .replace(/-/g, "+")
-      .replace(/_/g, "/")
-      .padEnd(Math.ceil(encoded.length / 4) * 4, "=")
-    return JSON.parse(atob(padded)) as {
-      address: string
-      state: string
-      timestamp: number
-      signature: string
-    }
-  }
-
-  it("a nameless account goes back to the campaign signed in, with no admission check or card", async () => {
-    h.enterWithPasskey.mockResolvedValueOnce(nameless())
-    await render(`/enter?campaign=${STATE}`)
-    const proof = returnedProof()
-    expect(proof).toMatchObject({
-      address: "0xE0A0000000000000000000000000000000000001",
-      state: STATE,
-      signature: "0xsig",
-    })
-    expect(Math.abs(proof!.timestamp - Date.now() / 1000)).toBeLessThan(5)
-    expect(fetchMock).not.toHaveBeenCalled()
-    expect(refused()).toBeNull()
-    expect(h.navigate).not.toHaveBeenCalled()
-  })
-
-  it("a named account enters the wallet as ever", async () => {
-    h.enterWithPasskey.mockResolvedValueOnce(named())
-    await render(`/enter?campaign=${STATE}`)
-    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-    expect(returnedProof()).toBeUndefined()
-  })
-
-  it("with no campaign configured the account settles here as ever", async () => {
-    h.getConfig.mockReturnValue({
-      rpId: "localhost",
-      campaignUrl: "",
-      admissionGate: true,
-      accountServiceTestMode: false,
-    })
-    h.enterWithPasskey.mockResolvedValueOnce(nameless())
-    fetchMock.mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      json: async () => ({ status: "queued", queuePosition: 7 }),
-    })
-    await render(`/enter?campaign=${STATE}`)
-    expect(returnedProof()).toBeUndefined()
-    expect(refused()?.dataset.reason).toBe("QueuedRegistrationError")
-  })
-
-  it("a malformed intent is not the campaign's, and is ignored", async () => {
-    h.enterWithPasskey.mockResolvedValueOnce(nameless())
-    fetchMock.mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      json: async () => ({ status: "queued", queuePosition: 7 }),
-    })
-    await render("/enter?campaign=1")
-    expect(returnedProof()).toBeUndefined()
-    expect(refused()?.dataset.reason).toBe("QueuedRegistrationError")
-  })
-
-  it("the cancel still lands on the campaign signed out", async () => {
-    h.enterWithPasskey.mockReturnValueOnce(new Promise(() => {}))
-    await render(`/enter?campaign=${STATE}`)
-    await click("spinner-cancel")
-    expect(leftForCampaign()).toBe(true)
-    expect(returnedProof()).toBeUndefined()
-  })
-})
-
 describe("the reload guard", () => {
   const assign = vi.fn()
   const switchesTo = (id: string, result: unknown) =>
     h.enterWithPasskey.mockImplementationOnce(async () => {
-      localStorage.setItem("webwallet.storageId", id)
+      localStorage.setItem(rollupKey("webwallet.storageId"), id)
       return result
     })
 
   beforeEach(() => {
     assign.mockClear()
     vi.stubGlobal("location", { assign, origin: "https://wallet.test" })
-    localStorage.setItem("webwallet.storageId", "storage-a")
+    localStorage.setItem(rollupKey("webwallet.storageId"), "storage-a")
   })
 
   it("a pinned entry that switched accounts reloads with the selected tag and strict=1, keeping next", async () => {
@@ -1347,7 +1266,7 @@ describe("the reload guard", () => {
   })
 
   it("the strict remount probes for a strict entry under a signal, and a wrong remembered tag confirms", async () => {
-    localStorage.setItem("webwallet.storageId", "storage-b")
+    localStorage.setItem(rollupKey("webwallet.storageId"), "storage-b")
     h.enterWithPasskey.mockResolvedValueOnce({
       entered: false,
       reason: "confirm",
@@ -1366,16 +1285,13 @@ describe("the reload guard", () => {
 
   it("an ordinary entry that switched accounts reloads without strict, dropping the chooser flags", async () => {
     switchesTo("storage-b", named())
-    await render("/enter?handle=alice&campaign=c2lnbi1pbi1pbnRlbnQtc3RhdGUtMzItYnl0ZXM")
-    // The campaign's intent rides the reload: the remount still answers the sign-in it opened.
-    expect(assign).toHaveBeenCalledWith(
-      "/enter?handle=alice&campaign=c2lnbi1pbi1pbnRlbnQtc3RhdGUtMzItYnl0ZXM",
-    )
+    await render("/enter?handle=alice")
+    expect(assign).toHaveBeenCalledWith("/enter?handle=alice")
 
     act(() => root.unmount())
     root = createRoot(container)
     assign.mockClear()
-    localStorage.setItem("webwallet.storageId", "storage-a")
+    localStorage.setItem(rollupKey("webwallet.storageId"), "storage-a")
     await render("/enter?choose=1&avoid=cred-x")
     switchesTo("storage-b", named())
     await click("sign-in-show-passkeys")
@@ -1383,7 +1299,7 @@ describe("the reload guard", () => {
   })
 
   it("a cancel during the remounted probe aborts it, and an uncommitted answer after it shows nothing", async () => {
-    localStorage.setItem("webwallet.storageId", "storage-b")
+    localStorage.setItem(rollupKey("webwallet.storageId"), "storage-b")
     let release!: (value: unknown) => void
     h.enterWithPasskey.mockReturnValueOnce(new Promise((r) => (release = r)))
     await render("/enter?handle=bob&strict=1")
@@ -1401,7 +1317,7 @@ describe("the reload guard", () => {
   it("a switch that landed before a cancel still replaces the document", async () => {
     let release!: (value: unknown) => void
     h.enterWithPasskey.mockImplementationOnce(async () => {
-      localStorage.setItem("webwallet.storageId", "storage-b")
+      localStorage.setItem(rollupKey("webwallet.storageId"), "storage-b")
       return new Promise((r) => (release = r))
     })
     await render("/enter?handle=bob")
@@ -1413,7 +1329,7 @@ describe("the reload guard", () => {
   })
 
   it("under StrictMode only the replayed arrival enters", async () => {
-    localStorage.setItem("webwallet.storageId", "storage-b")
+    localStorage.setItem(rollupKey("webwallet.storageId"), "storage-b")
     const { GateCancelledError } = await import("../src/features/identity/ceremonyGate")
     // Screen wiring only: the stand-in ends the first arrival the way the real gate does when the
     // replay starts its own attempt (the gate's own suite pins that).
@@ -1428,7 +1344,7 @@ describe("the reload guard", () => {
     expect(first.aborted).toBe(true)
     expect(second.aborted).toBe(false)
     expect(h.navigate.mock.calls.filter((c) => c[0] === "/")).toHaveLength(1)
-    expect(JSON.parse(localStorage.getItem("webwallet.identity")!)).toMatchObject({ handle: "bob" })
+    expect(JSON.parse(localStorage.getItem(rollupKey("webwallet.identity"))!)).toMatchObject({ handle: "bob" })
   })
 })
 

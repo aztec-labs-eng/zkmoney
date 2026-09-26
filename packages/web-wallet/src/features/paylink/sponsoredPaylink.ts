@@ -77,11 +77,13 @@ import {
 import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { rollupStorage } from "../../platform/storage/rollupStorage"
 import { withTimeout } from "../../lib/withTimeout"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { amountBucket, firePaylinkEvent, paylinkPh, type PaylinkEvent } from "../../lib/analytics"
 import { holdSigningFlow } from "../../lib/passkeyTelemetry"
 import { getConfig } from "../../config/env"
+import { emailLockedLinksEnabled } from "../../config/features"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
@@ -112,11 +114,6 @@ import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 
 /** How long a fresh link stays claimable when the creator picks no expiry. */
 export const DEFAULT_CLAIM_WINDOW_DAYS = 30
-/** E2e-only: shortens EMAIL links' claim window so the post-expiry reclaim is testable
- * without waiting out the real window. Production builds leave it unset. */
-const EMAIL_CLAIM_WINDOW_OVERRIDE = import.meta.env.VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS as
-  | string
-  | undefined
 /** E2e-only: opens a `from_claimable` grace window (seconds after chain now). Unset = {@link PAYLINK_GRACE_PERIOD_SECONDS}. */
 const GRACE_PERIOD_OVERRIDE = import.meta.env.VITE_E2E_PAYLINK_GRACE_SECONDS as string | undefined
 const PENDING_DEPOSITS_KEY = "webwallet.pendingDeposits"
@@ -165,7 +162,7 @@ function service(deps: SponsoredPaylinkDeps): PaylinkService {
 /** Parked funding deposits, or [] when the key is absent or unparseable. */
 function readPendingDeposits(): PendingDeposit[] {
   try {
-    const parsed = JSON.parse(localStorage.getItem(PENDING_DEPOSITS_KEY) ?? "[]")
+    const parsed = JSON.parse(rollupStorage.getItem(PENDING_DEPOSITS_KEY) ?? "[]")
     return Array.isArray(parsed) ? parsed : []
   } catch {
     return []
@@ -206,7 +203,7 @@ async function redeemPendingDeposits(deps: SponsoredPaylinkDeps): Promise<void> 
       if (!/already|dedup/i.test(msg)) remaining.push(dep)
     }
   }
-  localStorage.setItem(PENDING_DEPOSITS_KEY, JSON.stringify(remaining))
+  rollupStorage.setItem(PENDING_DEPOSITS_KEY, JSON.stringify(remaining))
 }
 
 /**
@@ -535,10 +532,19 @@ export async function voucherAvailable(deps: SponsoredPaylinkDeps): Promise<bool
   }
 }
 
+/** An email-locked link, or an email lock at creation, while `emailLockedLinksEnabled` is off. */
+export class EmailPaylinkUnsupportedError extends Error {
+  constructor() {
+    super("Email-locked payment links aren't supported in this wallet.")
+    this.name = "EmailPaylinkUnsupportedError"
+  }
+}
+
 /**
  * Create a ClaimFPC-sponsored paylink (direct, or email-locked when `email` is
  * set); resolves once the funding tx lands. `voucher` gifts the link one sponsored transaction
- * out of the creator's allowance (`voucherAvailable` says whether it can).
+ * out of the creator's allowance (`voucherAvailable` says whether it can). An email lock is
+ * refused, never dropped, while email-locked links are off.
  */
 export function createSponsoredLink(
   deps: SponsoredPaylinkDeps,
@@ -546,6 +552,9 @@ export function createSponsoredLink(
   onStage?: (stage: CreateStage) => void,
   opts: CreateLinkOptions = {},
 ): Promise<CreatedLink> {
+  if (opts.email && !emailLockedLinksEnabled) {
+    return Promise.reject(new EmailPaylinkUnsupportedError())
+  }
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const summary = linkSummary(parseEscrowAmount(amountDisplay, decimals).human)
   return runOperation(
@@ -600,10 +609,7 @@ async function createSponsoredLinkFlow(
   const chainNow = BigInt(await latestChainSeconds(deps.wallet.node))
   // The escrow address derives from the `(day, n, flavor)` nonce, not the deposit params, so a
   // block-quantised claim window is collision-free.
-  const windowSeconds =
-    email && EMAIL_CLAIM_WINDOW_OVERRIDE
-      ? BigInt(EMAIL_CLAIM_WINDOW_OVERRIDE)
-      : BigInt(expiryDays) * SECONDS_IN_A_DAY
+  const windowSeconds = BigInt(expiryDays) * SECONDS_IN_A_DAY
   const graceSeconds = GRACE_PERIOD_OVERRIDE
     ? BigInt(GRACE_PERIOD_OVERRIDE)
     : PAYLINK_GRACE_PERIOD_SECONDS
@@ -1397,15 +1403,16 @@ function linkShape(
  * Decode a link fragment into its display shape — no wallet needed. The fragment names the flavor
  * and nothing else to show: amount, email, memo and funding tx wait for `viewLink` to read the
  * escrow. Status starts unclaimed until `viewLink` reads the nullifier.
+ *
+ * Every inbound link decodes here (`/link`, Home's stash, `viewLink`), so an email link is refused
+ * while email-locked links are off, before any signup, Google sign-in or transaction.
  */
 export function decodeLink(fragment: string): PaymentLink {
   const params = decodePaylinkInline(fragment)
-  return linkShape(
-    fragment,
-    undefined,
-    tokenDecimalsForNetwork(getConfig().network),
-    params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct",
-  )
+  const flavor: LinkFlavor =
+    params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
+  if (flavor === "email" && !emailLockedLinksEnabled) throw new EmailPaylinkUnsupportedError()
+  return linkShape(fragment, undefined, tokenDecimalsForNetwork(getConfig().network), flavor)
 }
 
 /**
