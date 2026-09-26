@@ -3,7 +3,7 @@ import { z } from "zod"
 /**
  * Runtime schema for the deployment manifest's contracts envelope — the file `deployContracts`
  * emits under MANIFEST_SLICE_PATH. The writer's shape lives as TypeScript interfaces in
- * `packages/backend/src/manifestSlice.ts`, which the config host cannot import (it pulls Aztec
+ * `packages/tooling/l2-contracts-deployer/src/manifestSlice.ts`, which the config host cannot import (it pulls Aztec
  * artifact machinery), so the consumer validates the wire form here instead of asserting a type.
  */
 

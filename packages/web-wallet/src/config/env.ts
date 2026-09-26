@@ -10,6 +10,13 @@ import {
 } from "@obsidion/config-client"
 import { setWebClassArtifactResolver } from "./classArtifacts"
 import {
+  adoptLegacyKeys,
+  DEMO_ROLLUP,
+  MIGRATION_LOCK,
+  setActiveRollup,
+} from "../platform/storage/rollupStorage"
+import { withWebLock } from "../platform/storage/webLock"
+import {
   DEFAULT_FPC_REFUEL_THRESHOLD,
   l1ChainIdForNetwork,
   MAINNET_CLAIM_FPC_FLOAT,
@@ -321,6 +328,8 @@ export interface ResolveBootConfigInput {
   runtime?: RuntimeEndpoints
   /** The profile baked into this build; the app tree passes the virtual module's export. */
   bakedProfile?: unknown
+  /** Demo mode: storage lives in its own partition and adopts nothing. */
+  demoStorage?: boolean
 }
 
 export interface WebBootConfig {
@@ -410,6 +419,13 @@ export async function resolveBootConfig(
     fetchImpl: input.fetchImpl,
     now: input.now,
   })
+
+  // The partition first, before anything reads storage; the sweep is serialized across tabs and
+  // fails the boot rather than leave a half-moved record for a fresh write to shadow.
+  setActiveRollup(input.demoStorage ? DEMO_ROLLUP : boot.profile.shared.rollupVersion)
+  if (!input.demoStorage) {
+    await withWebLock(MIGRATION_LOCK, async () => adoptLegacyKeys(network))
+  }
 
   if (boot.zkJwtVkeySkew) {
     console.error(

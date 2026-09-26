@@ -4,7 +4,7 @@
   "private": true,
   "description": "Graph-only owner for the sandbox-backed FPC capability.",
   "dependencies": {
-    "@obsidion/backend": "workspace:*",
+    "@obsidion/l2-contracts-deployer": "workspace:*",
     "@obsidion/sdk": "workspace:*"
   }
 }

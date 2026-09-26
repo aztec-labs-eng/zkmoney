@@ -22,7 +22,7 @@
 import { createRequire } from "node:module"
 import { createKmsAccount, resolveRegion, deriveKmsAddress } from "./kms-eth.mjs"
 
-const require = createRequire(new URL("../../packages/backend/package.json", import.meta.url))
+const require = createRequire(new URL("../../packages/backend/account-service/package.json", import.meta.url))
 const { createWalletClient, createPublicClient, http, parseEther, formatEther, isAddress } = require("viem")
 
 const SEPOLIA_ID = 11155111

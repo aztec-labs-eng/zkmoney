@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { rollupKey } from "../src/platform/storage/rollupStorage"
 
 const fireEvent = vi.fn()
 vi.mock("../src/lib/analytics", () => ({ fireEvent }))
@@ -39,12 +40,12 @@ describe("registration funnel reporters", () => {
   it("the latch persists in localStorage so a reload (fresh module memory) stays deduped", () => {
     const addr = `0x${"ab".repeat(20)}`
     reportRegistrationDepositShown(addr)
-    const stored = JSON.parse(localStorage.getItem("webwallet.registration.reported") ?? "{}")
+    const stored = JSON.parse(localStorage.getItem(rollupKey("webwallet.registration.reported")) ?? "{}")
     expect(stored[`shown:${addr}`]).toBe(true)
     // A pre-seeded latch (another tab / an earlier load) suppresses a first in-memory report.
     const other = `0x${"ba".repeat(20)}`
     localStorage.setItem(
-      "webwallet.registration.reported",
+      rollupKey("webwallet.registration.reported"),
       JSON.stringify({ [`shown:${other}`]: true }),
     )
     reportRegistrationDepositShown(other)

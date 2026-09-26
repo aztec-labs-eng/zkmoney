@@ -2,6 +2,7 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
+import { rollupKey } from "../src/platform/storage/rollupStorage"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { AccountStorage, PendingRegistrationStore, SIPADepositStore } from "@obsidion/front-core"
 import {
@@ -4166,7 +4167,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       const write = vi
         .spyOn(Storage.prototype, "setItem")
         .mockImplementation(function (this: Storage, key, value) {
-          if (key.startsWith("obsidion.ticket-signup.account:"))
+          if (key.startsWith(rollupKey("obsidion.ticket-signup.account:")))
             throw new DOMException("full", "QuotaExceededError")
           return original.call(this, key, value)
         })
@@ -4185,7 +4186,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       const write = vi
         .spyOn(Storage.prototype, "setItem")
         .mockImplementation(function (this: Storage, key, value) {
-          if (key.startsWith("obsidion.ticket-signup.account:") && JSON.parse(value).credentialId)
+          if (key.startsWith(rollupKey("obsidion.ticket-signup.account:")) && JSON.parse(value).credentialId)
             throw new DOMException("full", "QuotaExceededError")
           return original.call(this, key, value)
         })
@@ -4424,7 +4425,7 @@ describe("deposit terms step — before any passkey prompt", () => {
 
     it("an unreadable saved binding fails without creating or claiming", async () => {
       ticketStash()
-      localStorage.setItem("obsidion.ticket-signup.account:localhost:id:paylink-frag", "broken")
+      localStorage.setItem(rollupKey("obsidion.ticket-signup.account:localhost:id:paylink-frag"), "broken")
       await walkToPasskey()
       expect(h.createAccount).not.toHaveBeenCalled()
       expect(h.claimTag).not.toHaveBeenCalled()

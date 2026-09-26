@@ -16,7 +16,6 @@ import { profileBootEnv, resolveProfileBoot } from "./src/profileBoot.js"
 import { logger } from "./src/utils/logger.js"
 import dotenv from "dotenv"
 dotenv.config()
-dotenv.config({ path: "../.env" })
 
 async function runOnce(
   syncFn: () => Promise<{ synced: Record<string, number>; skipped: string[] }>,
