@@ -19,7 +19,9 @@ const m = vi.hoisted(() => ({
   lookUp: vi.fn(),
   save: vi.fn(),
 }))
-vi.mock("@obsidion/front-core", () => ({
+vi.mock("@obsidion/front-core", async () => ({
+  ...(await import("../../front-core/src/utils/validate")),
+  ...(await import("../../front-core/src/utils/amountInput")),
   ContactStorage: { get: () => ({ getEntries: async () => m.entries }) },
   TransactionStorage: { get: () => ({ getTransactions: async () => [] }) },
   RequestStorage: { get: () => ({ list: async () => [], subscribe: () => () => {} }) },
@@ -54,17 +56,30 @@ vi.mock("@obsidion/web-ds", () => ({
     <span data-gradient>{children}</span>
   ),
   Icon: () => null,
-  PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
-    <button onClick={onClick}>{title}</button>
+  PrimaryGradientButton: ({
+    title,
+    isDisabled,
+    onClick,
+  }: {
+    title: string
+    isDisabled?: boolean
+    onClick?: () => void
+  }) => (
+    <button disabled={isDisabled} onClick={onClick}>
+      {title}
+    </button>
   ),
   Spinner: () => null,
   TextField: () => null,
-  TwoPartyAmountCard: () => null,
+  TwoPartyAmountCard: ({ amount, className }: { amount: React.ReactNode; className?: string }) => (
+    <div data-card className={className}>
+      {amount}
+    </div>
+  ),
   avatarColors: () => [],
 }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
-vi.mock("../src/ui/format", () => ({ decimalInput: (s: string) => s, parseAmount: Number }))
 vi.mock("../src/ui/hooks", () => ({ useBack: () => () => {} }))
 vi.mock("../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => false }))
 vi.mock("../src/ui/screens/activityView", () => ({
@@ -284,5 +299,33 @@ describe("Add contact on the person page", () => {
     expect(m.save).toHaveBeenCalledTimes(2)
     expect(unsavedStrip()).toBeNull()
     expect(deleteButton()).not.toBeNull()
+  })
+})
+
+describe("Inline request card", () => {
+  const requestButton = () =>
+    [...container.querySelectorAll("button")].find((b) => b.textContent === "Request")
+  const amountInput = () =>
+    container.querySelector<HTMLInputElement>('input[aria-label="Request amount"]')!
+
+  it("names a decimals mistake under the card and tints the card", async () => {
+    await goTo("ada")
+    await act(async () => requestButton()!.click())
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
+    await act(async () => {
+      setter.call(amountInput(), "1.234")
+      amountInput().dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    expect(alertText()).toBe("Use up to 2 decimal places")
+    expect(container.querySelector("[data-card]")?.className).toBe("ww-chat__request-card--error")
+    expect(requestButton()!.disabled).toBe(true)
+
+    await act(async () => {
+      setter.call(amountInput(), "1.23")
+      amountInput().dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    expect(alertText()).toBeUndefined()
+    expect(container.querySelector("[data-card]")?.className).toBe("")
+    expect(requestButton()!.disabled).toBe(false)
   })
 })

@@ -1,4 +1,4 @@
-import { decimalInput, parseAmount } from "../../ui/format"
+import { amountError, decimalInput, parseAmount } from "../../ui/format"
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import {
@@ -414,6 +414,7 @@ export function ContactDetailScreen() {
   const payable = selected.addressKind === "aztec-l2" && Boolean(selected.address && entry.tag)
   const parsedAmount = parseAmount(requestAmount)
   const validRequestAmount = Number.isFinite(parsedAmount) && parsedAmount > 0
+  const requestAmountError = amountError(requestAmount)
   const inlineCard = confirmingDelete || renaming || requesting
   return (
     <div className="ww-panel">
@@ -560,6 +561,7 @@ export function ContactDetailScreen() {
           <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 12 }}>
             <TwoPartyAmountCard
               role="youRequest"
+              className={requestAmountError ? "ww-chat__request-card--error" : undefined}
               person={{ name: handle, handle: `@${handle}`, colors: avatarColors(handle) }}
               amount={
                 <input
@@ -583,6 +585,11 @@ export function ContactDetailScreen() {
                 />
               }
             />
+            {requestAmountError && (
+              <p role="alert" className="zkm-field__error" style={{ margin: 0 }}>
+                {requestAmountError}
+              </p>
+            )}
             <div style={{ display: "flex", gap: 12 }}>
               <button
                 type="button"

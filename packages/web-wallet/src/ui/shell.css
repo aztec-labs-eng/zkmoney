@@ -2611,6 +2611,9 @@
   font-size: 13px;
   line-height: 1.5;
 }
+.ww-chat__request-card--error {
+  box-shadow: inset 0 0 0 1px var(--accent-pink);
+}
 .ww-chat__catchup {
   display: flex;
   align-items: center;
