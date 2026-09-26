@@ -116,10 +116,10 @@ function getActivityFeed(): ActivityFeed {
  * deposit, so it stays pending and only says so in the subline; one no sweep can move is a state of
  * its own. "Sweep manually" opens the two-exit sheet, "Recover" the recover-only one.
  *
- * `canSweep` ignores capacity: the sheet gates its sweep live. The row's title does not offer a
- * sweep while a confirmed capacity blocker stands, and recovery never depends on capacity.
+ * `canSweep` is whether the sheet offers the sweep. A confirmed capacity blocker withholds it
+ * until a later read clears it; the deposit still waits, and recovery never depends on capacity.
  */
-function depositExitOffer(
+export function depositExitOffer(
   record: SIPADepositRecord,
   processing?: SipaProcessingState,
 ): {
@@ -132,13 +132,13 @@ function depositExitOffer(
   // A registration-backed deposit follows the registration's own gate on the rail's stuck clock;
   // see registrationRecordForSipa for why the plain sweep can never move one.
   const registration = registrationRecordForSipa(record.sipaAddress)
-  const canSweep = registration
+  const sweepable = registration
     ? isStuckSweep(record) && canManualRegistrationSweep(registration)
     : canSelfSweep(record)
-  const sweepNow = canSweep && sipaSweepAllowed(processing)
-  if (!reason && !sweepNow) return null
-  const waiting = reason === "stuck" || canSweep
-  return { reason, canSweep, waiting, title: sweepNow ? "Sweep manually" : "Recover" }
+  const canSweep = sweepable && sipaSweepAllowed(processing)
+  if (!reason && !canSweep) return null
+  const waiting = reason === "stuck" || sweepable
+  return { reason, canSweep, waiting, title: canSweep ? "Sweep manually" : "Recover" }
 }
 
 /**

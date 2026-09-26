@@ -47,12 +47,17 @@
     },
     {
       "action": "waitFor",
-      "selector": "dialog:modal >> role=button[name=\"Sweep now\"]"
+      "selector": "dialog:modal >> text=\"Recover deposit\""
+    },
+    {
+      "action": "waitFor",
+      "selector": "dialog:modal >> role=button[name=\"Sweep now\"]",
+      "state": "detached"
     },
     {
       "action": "screenshot",
       "file": "exit.png",
-      "state": "Exit sheet: reason block and the manual sweep described as capacity-bound"
+      "state": "Recover-only sheet: the capacity reason and Connect wallet, no sweep offered"
     },
     {
       "action": "click",
@@ -71,7 +76,7 @@
     {
       "action": "screenshot",
       "file": "exit-actions.png",
-      "state": "Exit sheet with a connected wallet: Sweep now held by the confirmed blocker, Recover to an Ethereum address enabled"
+      "state": "Recover-only sheet with a connected wallet: Recover to the connected address enabled, no sweep offered"
     }
   ],
   "finalScreenshot": false

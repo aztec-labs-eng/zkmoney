@@ -28,7 +28,7 @@ These captures show the production components, route guards, navigation, packet 
 | `feedback.json` | Bug report form, submitting, failure, retry, success, dismissal and Settings return. |
 | `conversations.json` | L2 history and incoming and outgoing request details, cancel confirmation, reachable Send/Request actions, L1 history/actions and withdrawal prefill. |
 | `panels.json` | Send, receive, withdrawal entry, conversation, Settings, feedback and registration panel geometry. |
-| `deposit-processing-blocked.json` | Pending deposits against an empty capacity bucket: the activity rows, the detail sheet's reason block, and the exit sheet with the manual sweep held while Recover stays open. |
+| `deposit-processing-blocked.json` | Pending deposits against an empty capacity bucket: the activity rows, the detail sheet's reason block, and Recover opening the recovery-only sheet with no sweep offered. |
 | `deposit-processing-fresh.json` | A fresh USDC deposit with enough capacity: its row, detail sheet and bell live row keep their phase wording, with no delay reason. |
 | `registration-earned-blocked.json` | An earned registration whose broadcast is spent, funded and held by capacity: the manual sweep action states its reason and Check again. |
 
