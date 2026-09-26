@@ -264,6 +264,7 @@ export const CAMPAIGN_EVENT_PROPS: Readonly<Record<string, readonly string[]>> =
   campaign_granted_seen: PING_ENVELOPE,
   campaign_verified_seen: PING_ENVELOPE,
   campaign_tag_claimed_seen: PING_ENVELOPE,
+  // `kind` is sent only when account=new: a ratio over hand-offs must filter account on both sides.
   campaign_wallet_handoff: [...PING_ENVELOPE, "trigger", "account", "screen", "kind"],
   campaign_launch_app_clicked: PING_ENVELOPE,
   campaign_signup: [...FACT_ENVELOPE, "source", "referred"],
@@ -1118,7 +1119,7 @@ order by week desc`),
       {
         name: "Waitlist funnel",
         description:
-          "Day counts, not people. An attempt is a Continue or a Try again; attempt_success = reserved / attempts, device-check losses included. ceremony_success = reserved / ceremonies, the series from before attempts were counted (none before then): pass ≥ 70%, review < 50%. first_attempts is the first attempt of a page load.",
+          "Day counts, not people. An attempt is a Continue or a Try again; attempt_success = reserved / attempts, device-check losses included. ceremony_success = reserved / ceremonies continues the old reserve conversion: pass ≥ 70%, review < 50%; a reserve-only retry counts in its numerator without a ceremony. first_attempts: the first attempt of a page load.",
         query: hogql(
           `
 select toStartOfDay(timestamp) as day,

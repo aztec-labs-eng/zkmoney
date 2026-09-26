@@ -9,6 +9,7 @@ import {
   factUuid,
   forwardFacts,
   parseFactsArgs,
+  runFactsForward,
 } from "../src/api/factsForward"
 import { createPosthogFactsSender, type FactEvent } from "../src/api/posthog"
 
@@ -314,6 +315,26 @@ describe("forwardFacts", () => {
     expect([...accepted, ...retry.all()].filter((e) => e.event === "campaign_signup")).toHaveLength(
       1,
     )
+  })
+
+  it("tells an operator which streams failed, why, and what the others sent", async () => {
+    const db = await freshDb()
+    await insertUser(db, "u1", "2026-08-20T09:00:00.000Z", {
+      grantedAt: "2026-08-21T09:00:00.000Z",
+    })
+    const failing = async (events: FactEvent[]) => {
+      if (events[0].event === "campaign_access_granted")
+        throw new Error("posthog batch failed: 503")
+    }
+    const error = await runFactsForward(db, [], failing).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(Error)
+    const message = (error as Error).message
+    expect(message).toContain(
+      "facts forwarding failed for access_granted (posthog batch failed: 503)",
+    )
+    expect(message).toContain("signup: 1\n")
+    expect(message).toContain("access_granted: 0 (failed)")
+    expect((error as Error).cause).toBeInstanceOf(FactsForwardError)
   })
 
   it("resends a batch whose response was lost as the same events, which PostHog deduplicates", async () => {

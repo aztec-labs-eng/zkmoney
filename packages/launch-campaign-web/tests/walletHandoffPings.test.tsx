@@ -3,7 +3,8 @@
 // Every way the campaign sends someone to the wallet reports one campaign_wallet_handoff: the
 // claim CTAs as new-account clicks with their route, the Sign in links as existing-account clicks.
 // The name sheet's Sign in links are in register.test.tsx; the automatic departure of a registered
-// tag is in queueRegistryGate.test.tsx.
+// tag is in queueRegistryGate.test.tsx. The real hand-off runs and the navigation is recorded, so
+// the test does not depend on which module carries the key material.
 import { act, type ReactElement } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -47,14 +48,6 @@ vi.mock("../src/lib/metrics", () => ({
   ping: (...args: unknown[]) => log.push(["ping", ...args]),
   pingOncePerVisit: () => {},
 }))
-vi.mock("../src/registration/walletBridge", () => ({
-  openWalletHandoff: (...args: unknown[]) => log.push(["openWalletHandoff", ...args]),
-  mountWalletBridge: () => {},
-}))
-vi.mock("../src/registration/handoff", async (orig) => ({
-  ...(await orig<object>()),
-  openWalletEnter: () => log.push(["openWalletEnter"]),
-}))
 
 const { Waitlist } = await import("../src/screens/Waitlist")
 const { Verified } = await import("../src/screens/Verified")
@@ -64,7 +57,19 @@ const { Landing } = await import("../src/screens/Landing")
 
 let container: HTMLDivElement
 let root: Root
+const realLocation = window.location
 beforeEach(() => {
+  // jsdom implements no navigation, so the departure is recorded: its path and the fee hint.
+  Object.defineProperty(window, "location", {
+    configurable: true,
+    value: {
+      ...realLocation,
+      assign: (href: string) => {
+        const url = new URL(href)
+        log.push(["navigate", url.pathname, url.searchParams.get("fee")])
+      },
+    },
+  })
   state.verifiedRoles = []
   state.friendsReserved = 0
   state.tagEarned = false
@@ -77,6 +82,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  Object.defineProperty(window, "location", { configurable: true, value: realLocation })
 })
 
 const render = (screen: ReactElement) => act(async () => root.render(screen))
@@ -98,21 +104,24 @@ describe("claim hand-offs report the screen and the route before leaving", () =>
   it("Buy your tag on Tag Reserved, standard route", async () => {
     await render(<Waitlist />)
     await click(".lcw-waitlist__instant")
-    expect(log).toEqual([claim("tag_reserved", "standard"), ["openWalletHandoff", "alice", false]])
+    expect(log).toEqual([claim("tag_reserved", "standard"), ["navigate", "/claim/alice", null]])
   })
 
   it("Buy your tag on Tag Reserved, earned route", async () => {
     state.tagEarned = true
     await render(<Waitlist />)
     await click(".lcw-waitlist__instant")
-    expect(log).toEqual([claim("tag_reserved", "earned_tag"), ["openWalletHandoff", "alice", true]])
+    expect(log).toEqual([
+      claim("tag_reserved", "earned_tag"),
+      ["navigate", "/claim/alice", "waived"],
+    ])
   })
 
   it("Open wallet on Verified", async () => {
     state.tagEarned = true
     await render(<Verified />)
     await click(".lcw-verified__open")
-    expect(log).toEqual([claim("verified", "earned_tag"), ["openWalletHandoff", "alice", true]])
+    expect(log).toEqual([claim("verified", "earned_tag"), ["navigate", "/claim/alice", "waived"]])
   })
 
   it("Open wallet on Tag Claimed", async () => {
@@ -120,13 +129,16 @@ describe("claim hand-offs report the screen and the route before leaving", () =>
     state.tagEarned = true
     await render(<TagClaimed />)
     await click(".lcw-verified__open")
-    expect(log).toEqual([claim("tag_claimed", "earned_tag"), ["openWalletHandoff", "alice", true]])
+    expect(log).toEqual([
+      claim("tag_claimed", "earned_tag"),
+      ["navigate", "/claim/alice", "waived"],
+    ])
   })
 
   it("Launch app on Granted, with no legacy launch event", async () => {
     await render(<Granted />)
     await click(".lcw-granted__launch")
-    expect(log).toEqual([claim("granted", "standard"), ["openWalletHandoff", "alice", false]])
+    expect(log).toEqual([claim("granted", "standard"), ["navigate", "/claim/alice", null]])
   })
 
   it("each click counts once", async () => {
@@ -144,16 +156,16 @@ describe("sign-ins report an existing account, never a claim", () => {
     await click(".lcw-landing__signin")
     expect(log).toEqual([
       signIn("landing"),
-      ["openWalletEnter"],
+      ["navigate", "/enter", null],
       signIn("landing"),
-      ["openWalletEnter"],
+      ["navigate", "/enter", null],
     ])
   })
 
   it("the Verified header", async () => {
     await render(<Verified />)
     await click(".lcw-header__signin")
-    expect(log).toEqual([signIn("verified"), ["openWalletEnter"]])
+    expect(log).toEqual([signIn("verified"), ["navigate", "/enter", null]])
   })
 
   it("no header on Tag Reserved or Tag Claimed offers a sign-in", async () => {

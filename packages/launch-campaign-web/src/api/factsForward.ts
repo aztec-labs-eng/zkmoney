@@ -258,12 +258,16 @@ export interface ForwardSummary {
   failed: string[]
 }
 
-/** Some streams failed. The others advanced; `summary` says which is which. */
+/**
+ * Some streams failed. The others advanced; `summary` says which is which, and the message names
+ * each failed stream with its error, so an operator reading only the message sees the cause.
+ */
 export class FactsForwardError extends Error {
   readonly summary: ForwardSummary
 
-  constructor(summary: ForwardSummary, options?: { cause?: unknown }) {
-    super(`facts forwarding failed for ${summary.failed.join(", ")}`, options)
+  constructor(summary: ForwardSummary, reasons: Record<string, string>, cause: unknown) {
+    const failed = summary.failed.map((stream) => `${stream} (${reasons[stream]})`)
+    super(`facts forwarding failed for ${failed.join(", ")}`, { cause })
     this.name = "FactsForwardError"
     this.summary = summary
   }
@@ -311,6 +315,7 @@ export async function forwardFacts(
   }
 
   let firstError: unknown
+  const reasons: Record<string, string> = {}
   for (const stream of STREAMS) {
     try {
       summary.sent[stream.name] = await locked(db, async (tx) => {
@@ -341,11 +346,12 @@ export async function forwardFacts(
       })
     } catch (error) {
       firstError ??= error
+      reasons[stream.name] = error instanceof Error ? error.message : String(error)
       summary.sent[stream.name] = 0
       summary.failed.push(stream.name)
     }
   }
-  if (summary.failed.length > 0) throw new FactsForwardError(summary, { cause: firstError })
+  if (summary.failed.length > 0) throw new FactsForwardError(summary, reasons, firstError)
   return summary
 }
 
@@ -375,7 +381,17 @@ export async function runFactsForward(
   const options = parseFactsArgs(argv)
   if (!sender)
     return "No PostHog key for this metrics environment — forwarding is off, nothing sent."
-  const summary = await forwardFacts(db, sender, options)
-  const lines = Object.entries(summary.sent).map(([stream, n]) => `${stream}: ${n}`)
-  return `${summary.dry ? "would forward" : "forwarded"}\n${lines.join("\n")}`
+  const report = (summary: ForwardSummary) => {
+    const lines = Object.entries(summary.sent).map(
+      ([stream, n]) => `${stream}: ${n}${summary.failed.includes(stream) ? " (failed)" : ""}`,
+    )
+    return `${summary.dry ? "would forward" : "forwarded"}\n${lines.join("\n")}`
+  }
+  try {
+    return report(await forwardFacts(db, sender, options))
+  } catch (error) {
+    if (!(error instanceof FactsForwardError)) throw error
+    // The CLI and the Lambda error path show only the message: keep the per-stream counts in it.
+    throw new Error(`${error.message}\n${report(error.summary)}`, { cause: error })
+  }
 }
