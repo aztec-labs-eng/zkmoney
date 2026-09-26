@@ -9,6 +9,7 @@ import {
   browserVisibility,
   createPortalCapacityRegistry,
   getActiveGenerationNode,
+  nodeCapacityReference,
   portalCapacityKey,
   type PortalCapacityKey,
   type PortalCapacityRegistry,
@@ -16,7 +17,6 @@ import {
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
-import { nodeCapacityReference } from "./capacityReference"
 
 let registry: PortalCapacityRegistry | undefined
 /** Before boot (request landing, registration terms) no node client exists yet. */

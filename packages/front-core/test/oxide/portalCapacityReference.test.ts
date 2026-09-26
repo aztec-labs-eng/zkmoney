@@ -3,7 +3,7 @@
  * the chain id once per node client, forgets only its own failed lookup, and follows the node the wallet boots.
  */
 import { describe, expect, it, vi } from "vitest"
-import { nodeCapacityReference } from "../src/features/deposit/capacityReference"
+import { nodeCapacityReference } from "../../src/oxide/portalCapacityReference"
 
 const SYNCED = 1_790_454_156n
 function fakeNode(
