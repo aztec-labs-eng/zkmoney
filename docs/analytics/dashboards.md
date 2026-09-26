@@ -356,7 +356,7 @@ Rows with a NULL `report_environment` stay hidden. Only the legacy classificatio
 
 ### PostHog report history
 
-Deployments that ran the report export worker left `error_reported` events and seeded report panels in each PostHog project. The seeder no longer defines those panels, and the seed specification test fails if a definition is added. The [cutover runbook](../cloud-console-cutover.md#retire-the-posthog-report-objects) lists the exact objects, how to retire them and the decision on historical events.
+Deployments that ran the report export worker left `error_reported` events and seeded report panels in each PostHog project. The seeder does not define those panels, and the seed specification test fails if a definition is added. The [cutover runbook](../cloud-console-cutover.md#retire-the-posthog-report-objects) lists the exact objects, how to retire them and the decision on historical events.
 
 ### Verification
 

@@ -141,7 +141,7 @@ Any other process that runs an earlier build with this environment's capture key
 
 ## Per-environment cutover record
 
-Record the actual results for each environment in the rollout record. Link evidence; do not copy report contents, credentials or tokens. Include the readiness row and its `w3Release`; the forwarding-free commit, the deployed build commit, image digest and task definition revision; the last worker-enabled revision and digest; the worker check output and `workersStoppedAt`, with any replaced value and the reason; the result of each verification step; the operator and date.
+Record the actual results for each environment in its cutover record. Link evidence; do not copy report contents, credentials or tokens. Include the readiness row and its `w3Release`; the forwarding-free commit, the deployed build commit, image digest and task definition revision; the last worker-enabled revision and digest; the worker check output and `workersStoppedAt`, with any replaced value and the reason; the result of each verification step; the operator and date.
 
 ## Rollback and failures
 
@@ -192,4 +192,4 @@ Retiring these objects does not delete historical events.
 
 ## Historical report events
 
-The PostHog project owner decides, for each project, whether to keep historical `error_reported` events under the project's retention or delete them. The decision also covers downstream copies such as exports and warehouse destinations. Stopping exports and retiring panels delete nothing. This runbook does not authorize deletion. If deletion is chosen, prepare a scoped procedure with event counts for operator review before running it. Record the owner, the decision and its date, the event count and time range, and the downstream copies in the rollout record.
+The PostHog project owner decides, for each project, whether to keep historical `error_reported` events under the project's retention or delete them. The decision also covers downstream copies such as exports and warehouse destinations. Stopping exports and retiring panels delete nothing. This runbook does not authorize deletion. If deletion is chosen, prepare a scoped procedure with event counts for operator review before running it. Record the owner, the decision and its date, the event count and time range, and the downstream copies in the cutover record.
