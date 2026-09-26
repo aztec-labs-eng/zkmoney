@@ -98,7 +98,15 @@ export function ContactDetailScreen() {
   const [adding, setAdding] = useState(false)
   const [addError, setAddError] = useState("")
   /** The one open inline card in the footer; undefined when closed, so closing drops its draft. */
-  const [card, setCard] = useState<InlineCard>()
+  const [card, updateCard] = useState<InlineCard>()
+  const cardVersion = useRef(0)
+  const setCard = (next: InlineCard | undefined) => {
+    cardVersion.current += 1
+    updateCard(next)
+  }
+  const closeSavedCard = (version: number) => {
+    if (cardVersion.current === version) setCard(undefined)
+  }
   const [savingAlias, setSavingAlias] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   /** The one open detail sheet; every bubble opens its own. */
@@ -254,10 +262,11 @@ export function ContactDetailScreen() {
 
   // Functional update: the field stays editable while a save is in flight.
   const setRenameError = (error: string) =>
-    setCard((c) => (c?.kind === "rename" ? { ...c, error } : c))
+    updateCard((c) => (c?.kind === "rename" ? { ...c, error } : c))
 
   const saveRename = async () => {
     if (!entry || card?.kind !== "rename" || savingAlias) return
+    const version = cardVersion.current
     const { alias } = card
     setSavingAlias(true)
     setRenameError("")
@@ -282,7 +291,7 @@ export function ContactDetailScreen() {
         await ContactStorage.get().modifyEntry(renamed, removeIdentityOf(entry))
         setEntry(renamed)
       }
-      setCard(undefined)
+      closeSavedCard(version)
     } catch (e) {
       if (e instanceof Error && e.message === "Duplicate entry - name") {
         setRenameError("Another contact already has this name.")
@@ -298,6 +307,7 @@ export function ContactDetailScreen() {
   // immediately), then announce over XMTP in the background — delivery is best-effort.
   const submitRequest = async () => {
     if (!entry?.tag || card?.kind !== "request" || submitting) return
+    const version = cardVersion.current
     setSubmitting(true)
     try {
       const config = getConfig()
@@ -308,7 +318,7 @@ export function ContactDetailScreen() {
         return
       }
       await RequestStorage.get().add(row)
-      setCard(undefined)
+      closeSavedCard(version)
       const broadcaster = getRequestBroadcaster()
       const requesterTag = loadWalletIdentity()?.handle
       const tokenAddress = tokenService?.tokenAddress?.toString()
@@ -592,7 +602,7 @@ export function ContactDetailScreen() {
                   placeholder="0.00"
                   value={request.amount}
                   onChange={(e) =>
-                    setCard({ kind: "request", amount: decimalInput(e.target.value) })
+                    updateCard({ kind: "request", amount: decimalInput(e.target.value) })
                   }
                   aria-label="Request amount"
                   style={{
@@ -635,7 +645,7 @@ export function ContactDetailScreen() {
               placeholder="Contact name"
               autoFocus
               value={rename.alias}
-              onChange={(alias) => setCard({ ...rename, alias })}
+              onChange={(alias) => updateCard({ ...rename, alias })}
               onSubmit={() => void saveRename()}
             />
             <div style={{ color: "var(--text-secondary)", fontSize: 13, marginTop: 8 }}>
