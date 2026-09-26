@@ -1116,6 +1116,22 @@ describe("pending step — a resumed signup's wallet entry", () => {
     expect(entries()).toEqual([["wallet_entered", { has_claim_link: true, entry: "link" }]])
   })
 
+  it("overlapping entries for one account find one first", async () => {
+    expect(await Promise.all([firstWalletEntry(L2_ADDRESS), firstWalletEntry(L2_ADDRESS)])).toEqual(
+      [true, false],
+    )
+  })
+
+  it("a funded registration its deposit admits enters from two effects at once, reporting once", async () => {
+    await seedRecord({ phase: "funded", fundedAt: 1, broadcast: true })
+    const { recordDepositAdmission } = await import("../src/features/identity/admission")
+    expect(recordDepositAdmission(getPendingStore().current()!, 10n ** 20n)).toBe(true)
+    await render("/claim/taga")
+
+    expect(h.navigate.mock.calls.filter(([to]) => to === "/").length).toBeGreaterThan(1)
+    expect(entries()).toEqual([["wallet_entered", { has_claim_link: true, entry: "link" }]])
+  })
+
   it("adds no consent prompt: the entry goes to the consent-gated sender", async () => {
     h.asked = false
     await seedRecord({ broadcast: false })
