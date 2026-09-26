@@ -80,7 +80,12 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { rollupStorage } from "../../platform/storage/rollupStorage"
 import { withTimeout } from "../../lib/withTimeout"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { amountBucket, firePaylinkEvent, paylinkPh, type PaylinkEvent } from "../../lib/analytics"
+import {
+  firePaylinkEvent,
+  paylinkAmountBucket,
+  paylinkPh,
+  type PaylinkEvent,
+} from "../../lib/analytics"
 import { holdSigningFlow } from "../../lib/passkeyTelemetry"
 import { getConfig } from "../../config/env"
 import { emailLockedLinksEnabled } from "../../config/features"
@@ -93,6 +98,7 @@ import {
   noteSubscribed,
 } from "../onboarding/claimSponsorship"
 import { latestChainSeconds } from "./chainTime"
+import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { canCancelAt } from "./claimWindow"
 import { RAIL_REGISTERED, RAIL_VOUCHER } from "../onboarding/rails"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
@@ -418,7 +424,7 @@ function emitPaylinkStage(
       firePaylinkEvent({
         stage,
         flavor,
-        amount_bucket: amount === undefined ? "unknown" : amountBucket(amount, decimals),
+        amount_bucket: paylinkAmountBucket(amount, decimals),
         paylink_ph: ph,
       }),
     )
@@ -1193,6 +1199,14 @@ async function claimLinkToL1Flow(
   const token = await deps.tokenService.fetchTokenInformation()
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
+  const paylinkId = paylinkIdentity(params)
+  await owePaylinkClaim(webStorage, paylinkId, {
+    rollupAddress: deps.rollupAddress,
+    secret: params.secret,
+    flavor,
+    amount,
+    decimals,
+  })
   const { record, result } = await runBurn({
     op,
     wallet: deps.wallet,
@@ -1201,7 +1215,7 @@ async function claimLinkToL1Flow(
       recipientProvenance: "saved-recipient",
       recipientAlias: recipientAlias?.trim() || undefined,
       source: "paylink",
-      paylinkId: paylinkIdentity(params),
+      paylinkId,
       amount: formatUnits(amount - fee, decimals),
       rawAmount: amount.toString(),
       relayerTip: WITHDRAW_RELAYER_TIP.toString(),
@@ -1234,6 +1248,8 @@ async function claimLinkToL1Flow(
       )
     },
   })
+  // A burn left to the chain reports once the tracker marks its record mined.
+  void reportPaylinkClaims(getWithdrawalStore().list(), webStorage)
   if (!result) return record
   // Mined and irreversible: none of this may fail the record.
   onStage("submitting")
@@ -1254,7 +1270,6 @@ async function claimLinkToL1Flow(
       deps.account.getAddress().toString(),
     )
     void upsertSavedL1WalletContact({ address: recipient, name: recipientAlias })
-    emitPaylinkStage("claimed", flavor, deps, params.secret, amount, decimals)
   } catch (e) {
     console.warn("paylink claim_to_l1 mined; post-mine bookkeeping failed", e)
   }

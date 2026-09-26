@@ -312,6 +312,8 @@ describe("email external-wallet claim modal", () => {
     expect(
       vi.mocked(fireEvent).mock.calls.filter(([name]) => name === "proving_cancelled"),
     ).toEqual([["proving_cancelled", { flow: "paylink-claim-l1", stage: "building" }]])
+    // The user's choice, not a failure.
+    expect(fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
   })
 
   it("preserves a failure after a Cancel click that was too late to abort", async () => {
@@ -336,8 +338,36 @@ describe("email external-wallet claim modal", () => {
       rejectClaim(error)
     })
     expect(m.error).toHaveBeenCalledWith(error, "paylink:claim-l1")
+    expect(fireEvent).toHaveBeenCalledWith("action_failed", {
+      action: "paylink:claim-l1",
+      code: undefined,
+    })
     await act(async () => root.render(null))
     expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
+  })
+
+  it("counts a failure that lands after the hand-off, without reopening the sheet", async () => {
+    let rejectClaim!: (error: Error) => void
+    m.confirm.mockImplementation(
+      asOperation((_choice: unknown, onStage: (stage: string) => void) => {
+        onStage("proving")
+        return new Promise<void>((_, reject) => {
+          rejectClaim = reject
+        })
+      }, "paylink-claim-l1"),
+    )
+    m.handOff.mockImplementation(() => root.render(null))
+    link.flavor = "direct"
+    await review()
+    await click("Confirm and claim 24.65")
+    await endSigningAndHandOff()
+    expect(m.handOff).toHaveBeenCalledTimes(1)
+    await act(async () => rejectClaim(new Error("Claim failed")))
+    expect(fireEvent).toHaveBeenCalledWith(
+      "action_failed",
+      expect.objectContaining({ action: "paylink:claim-l1" }),
+    )
+    expect(m.error).not.toHaveBeenCalled()
   })
 
   it("takes the whole fee off what a direct link releases", async () => {

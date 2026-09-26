@@ -45,7 +45,7 @@ vi.mock("../src/features/paylink/paylinkExit", () => ({
 }))
 vi.mock("../src/features/paylink/claimStash", () => ({ stashClaimLink: vi.fn() }))
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
-vi.mock("../src/lib/analytics", () => ({ fireEvent: m.fireEvent }))
+vi.mock("../src/lib/analytics", () => ({ fireEvent: m.fireEvent, failureCode: () => "unknown" }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: m.error }))
 vi.mock("../src/ui/screens/WithdrawalDetailModal", () => ({
   withdrawalStatus: () => ({ label: "Releasing on Ethereum" }),
@@ -216,6 +216,10 @@ describe("visitor cash-out outcome tracking", () => {
       rejectCashOut(error)
     })
     expect(m.error).toHaveBeenCalledWith(error, "paylink:claim-l1")
+    expect(m.fireEvent).toHaveBeenCalledWith("action_failed", {
+      action: "paylink:claim-l1",
+      code: "unknown",
+    })
     expect(button("Confirm and claim 24.65")).toBeDefined()
     await act(async () => root.render(null))
     expect(outcomes()).toEqual([])

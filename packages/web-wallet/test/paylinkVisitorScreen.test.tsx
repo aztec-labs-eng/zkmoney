@@ -217,13 +217,36 @@ describe("PaylinkVisitorScreen", () => {
 
       act(() => button("Claim to an Ethereum wallet")!.click())
       expect(testId("cash-out")).toBeTruthy()
-      expect(fireEvent).toHaveBeenCalledWith("paylink_visitor_chose", { choice: "ethereum" })
+      // No ticket on offer: the visitor turned down only a paid account.
+      expect(fireEvent).toHaveBeenCalledWith("paylink_visitor_chose", {
+        choice: "ethereum",
+        ticket: false,
+      })
 
       act(() => button("close")!.click())
       expect(testId("cash-out")).toBeNull()
       expect(button("Claim to an Ethereum wallet")).toBeTruthy()
     },
   )
+
+  it("reports the Ethereum choice without a ticket flag while the offer is unknown", () => {
+    voucher.uses = 1
+    offer.value = undefined
+    render({ link: link() })
+    act(() => button("Claim to an Ethereum wallet")!.click())
+    expect(fireEvent).toHaveBeenCalledWith("paylink_visitor_chose", { choice: "ethereum" })
+  })
+
+  it("reports a turned-down free account on the Ethereum choice", () => {
+    voucher.uses = 1
+    offer.value = { threshold: "1", schedule: { fee: "5", minDeposit: "0" } }
+    render({ link: link() })
+    act(() => button("Claim to an Ethereum wallet")!.click())
+    expect(fireEvent).toHaveBeenCalledWith("paylink_visitor_chose", {
+      choice: "ethereum",
+      ticket: true,
+    })
+  })
 
   it("hands a visitor who picks an account to signup, and keeps them there", () => {
     voucher.uses = 1

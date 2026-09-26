@@ -174,6 +174,7 @@ import {
   useRegistrationSchedule,
   useRegistrationTerms,
 } from "./registrationTerms"
+import { firstWalletEntry } from "./walletEntry"
 import {
   reportRegistrationDepositFunded,
   reportRegistrationDepositSwept,
@@ -575,19 +576,26 @@ export function OnboardingScreen({
     if (record) oxideAccountRef.current = record.account
   }, [record])
 
-  // Consent lands at the end of signup, so every onboarding event above fires behind a closed
-  // gate and never leaves the device. This marks the start of the measurable session — the
-  // wallet — not the start of onboarding. `asked` only goes false→true, so it fires once.
+  // Consent is asked at the end of signup, so a first signup's steps, this start included, fire
+  // behind a closed gate and never leave the device; the answer reports from wallet_entered on.
   const { value: asked, setValue: setAsked } = useConfigValue("analyticsAsked")
   const { setValue: setConsent } = useConfigValue("analyticsConsent")
   // The consent prompt is the last thing between a finished signup and the wallet.
   const [consentPending, setConsentPending] = useState(false)
   const startedAtRef = useRef<number>(performance.now())
   useEffect(() => {
-    if (!asked) return
     startedAtRef.current = performance.now()
     fireEvent("onboarding_started", { has_claim_link: !!routeHandle, entry: entryCohort })
-  }, [asked, routeHandle, entryCohort])
+  }, [routeHandle, entryCohort])
+  /** Every signup exit into the wallet; the entry is reported for the account's first one only. */
+  const enterWallet = () => {
+    const address = loadWalletIdentity()?.address
+    const report = () =>
+      fireEvent("wallet_entered", { has_claim_link: !!routeHandle, entry: entryCohort })
+    if (address === undefined) report()
+    else void firstWalletEntry(address).then((first) => first && report())
+    intoWallet()
+  }
 
   /**
    * Signup lives on the campaign, so the wallet keeps no invitation to land on. A visit that is
@@ -1449,7 +1457,7 @@ export function OnboardingScreen({
     // A deposit grants access, but cannot recreate missing passkey metadata. Recover the
     // existing account instead of sending it to WalletGate, which bounces it back to /claim.
     if (!loadOnboardedIdentity()) go(`/enter?handle=${encodeURIComponent(rec.tag)}`)
-    else intoWallet()
+    else enterWallet()
   }
 
   /** Back to the invitation page, dropping a `/claim/:handle` pin so the input is editable. */
@@ -1875,12 +1883,12 @@ export function OnboardingScreen({
   }, [step])
 
   /**
-   * The single exit from signup into the wallet. Consent is asked here and nowhere earlier: by
-   * this point the account exists, so the question lands on someone who has finished rather than
-   * over the page they arrived on. Everything the gate would have covered has already run, so a
-   * grant here starts reporting from the wallet onward, not from onboarding.
+   * The exit into the wallet from a signup this tab ran. Consent is asked here and nowhere
+   * earlier: by this point the account exists, so the question lands on someone who has finished
+   * rather than over the page they arrived on. Everything the gate would have covered has already
+   * run, so a grant here starts reporting from the wallet onward, not from onboarding.
    */
-  const finishOnboarding = () => (asked ? intoWallet() : setConsentPending(true))
+  const finishOnboarding = () => (asked ? enterWallet() : setConsentPending(true))
 
   // "All set!" holds briefly, then the carousel — except embedded surfaces (the /request pane),
   // which return straight to their flow instead of hijacking it with the carousel. Either way the
@@ -2316,8 +2324,7 @@ export function OnboardingScreen({
         void (async () => {
           await setConsent(granted)
           await setAsked(true)
-          fireEvent("onboarding_started", { has_claim_link: !!routeHandle, entry: entryCohort })
-          intoWallet()
+          enterWallet()
         })()
       }}
     />
