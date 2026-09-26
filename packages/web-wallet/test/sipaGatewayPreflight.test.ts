@@ -68,7 +68,7 @@ beforeEach(() => {
   bridge.submit.mockReset()
 })
 
-const send = (preflight: (fresh: { feeDisplay: string }) => Promise<void>) =>
+const send = (preflight: (fresh: { feeDisplay: string; approval: boolean }) => Promise<void>) =>
   gateway.deposit({
     target: { address: SIPA, name: "alice.oxide.eth" },
     amountDisplay: "2.5",
@@ -79,11 +79,11 @@ const send = (preflight: (fresh: { feeDisplay: string }) => Promise<void>) =>
 
 describe("sipaGateway deposit preflight", () => {
   it("checks right before the wallet transfer, with the fee read for this send", async () => {
-    const preflight = vi.fn(async (fresh: { feeDisplay: string }) => {
-      order.push(`preflight:${fresh.feeDisplay}`)
+    const preflight = vi.fn(async (fresh: { feeDisplay: string; approval: boolean }) => {
+      order.push(`preflight:${fresh.feeDisplay}:${fresh.approval}`)
     })
     await send(preflight)
-    expect(order).toEqual(["balance", "balance", "preflight:0.5", "transfer"])
+    expect(order).toEqual(["balance", "balance", "preflight:0.5:false", "transfer"])
   })
 
   it("requests no transfer when the check fails", async () => {
@@ -94,8 +94,8 @@ describe("sipaGateway deposit preflight", () => {
 
   it("checks before the desktop hand-off, and hands the helper a recheck of the same kind", async () => {
     bridge.active = true
-    const preflight = vi.fn(async () => {
-      order.push("preflight")
+    const preflight = vi.fn(async (fresh: { approval: boolean }) => {
+      order.push(fresh.approval ? "approval" : "preflight")
     })
     bridge.submit.mockImplementation(
       async (submission: {
@@ -108,8 +108,8 @@ describe("sipaGateway deposit preflight", () => {
       },
     )
     await send(preflight)
-    expect(order).toEqual(["balance", "preflight", "handoff", "preflight"])
-    expect(preflight).toHaveBeenLastCalledWith({ feeDisplay: "0.5" })
+    expect(order).toEqual(["balance", "preflight", "handoff", "approval"])
+    expect(preflight).toHaveBeenLastCalledWith({ feeDisplay: "0.5", approval: true })
     const { display } = bridge.submit.mock.calls[0]![0] as {
       display: { lines: [string, string][] }
     }

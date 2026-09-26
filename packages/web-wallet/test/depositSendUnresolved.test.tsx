@@ -1,7 +1,8 @@
 /**
- * A desktop deposit approved without a reported hash may still be sent. The deposit screen then waits: it keeps that
- * address out of use, pauses new funding across reloads, and ends the wait only when discovery finds the address or
- * the user starts a new deposit.
+ * A desktop deposit approved without a reported hash may still be sent. The screen saves a hold before every approval
+ * (and refuses the approval when it cannot), then keeps that address out of use and pauses new funding across reloads
+ * until funds reach the address, a hash is known, or the user starts a new deposit. Storage failures are reported,
+ * never read as "no hold".
  */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -60,13 +61,41 @@ vi.mock("../src/lib/analytics", () => ({
   amountBucket: () => "b",
 }))
 vi.mock("../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => true }))
+const approvals = vi.hoisted(() => ({ errors: [] as unknown[] }))
 vi.mock("../src/features/deposit/DepositFromWalletModal", () => ({
   DepositFromWalletModal: (props: {
     deposit: { address: string }
     onSendUnresolved: () => void
+    onApproving: () => void
+    onSent: (sent: { address: string; txHash: string; amount: string; tokenSymbol: string }) => void
     onFeeChanged?: () => void
   }) => (
     <div data-testid="fund-sheet" data-address={props.deposit.address}>
+      <button
+        type="button"
+        onClick={() => {
+          try {
+            props.onApproving()
+          } catch (err) {
+            approvals.errors.push(err)
+          }
+        }}
+      >
+        approve
+      </button>
+      <button
+        type="button"
+        onClick={() =>
+          props.onSent({
+            address: props.deposit.address,
+            txHash: `0x${"12".repeat(32)}`,
+            amount: "2.5",
+            tokenSymbol: "DAI",
+          })
+        }
+      >
+        sent
+      </button>
       <button type="button" onClick={props.onSendUnresolved}>
         unresolved
       </button>
@@ -75,6 +104,9 @@ vi.mock("../src/features/deposit/DepositFromWalletModal", () => ({
       </button>
     </div>
   ),
+}))
+vi.mock("../src/features/deposit/sentDepositRecord", () => ({
+  sentDepositRecord: (sent: { address: string }) => ({ sipaAddress: sent.address }),
 }))
 vi.mock("../src/ui/screens/DepositDetailModal", () => ({
   DepositDetailModal: ({ record }: { record: { sipaAddress: string } }) => (
@@ -135,15 +167,27 @@ describe("DepositScreen after an unresolved desktop send", () => {
     root = createRoot(container)
     await render()
   }
-  /** Opens the funding sheet on the pooled address and ends the desktop send without a hash. */
-  const sendUnresolved = async () => {
+  const openSheet = async () => {
     await act(async () => buttonContaining("Deposit from your browser")!.click())
     expect(byTestId("fund-sheet")!.dataset.address).toBe(FIRST)
-    await act(async () => buttonContaining("unresolved")!.click())
+  }
+  const click = (label: string) => act(async () => buttonContaining(label)!.click())
+  /** Opens the funding sheet on the pooled address, approves a send, and ends it without a hash. */
+  const sendUnresolved = async () => {
+    await openSheet()
+    await click("approve")
+    expect(approvals.errors).toEqual([])
+    await click("unresolved")
+  }
+  const markerKey = async () => {
+    const { getConfig } = await import("../src/config/env")
+    return `webwallet.deposit.unresolved-send.${getConfig().network}.${L2_ADDRESS.toLowerCase()}`
   }
 
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.restoreAllMocks()
+    approvals.errors = []
     localStorage.clear()
     // Discovery records every published address before anything is sent to it.
     feed.records = [{ sipaAddress: FIRST, phase: "broadcast", amount: "0" }]
@@ -206,6 +250,77 @@ describe("DepositScreen after an unresolved desktop send", () => {
     expect(byTestId("deposit-send-unresolved")).toBeNull()
     expect(byTestId("deposit-detail")!.textContent).toBe(FIRST.toUpperCase().replace("0X", "0x"))
     await remount()
+    expect(byTestId("deposit-send-unresolved")).toBeNull()
+  })
+
+  it("saves the hold before an approval, so a reload while the send is open already waits", async () => {
+    await render()
+    await openSheet()
+    await click("approve")
+    await remount()
+    expect(byTestId("deposit-send-unresolved")!.textContent).toContain(
+      "Waiting for your browser wallet",
+    )
+    expect(buttonContaining("Deposit from your browser")).toBeUndefined()
+  })
+
+  it.each([["QuotaExceededError"], ["SecurityError"]])(
+    "refuses the approval when the hold cannot be saved (%s)",
+    async (name) => {
+      await render()
+      await openSheet()
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw Object.assign(new Error(name), { name })
+      })
+      await click("approve")
+      const { UnresolvedSendStorageError } = await import("../src/features/deposit/unresolvedSend")
+      expect(approvals.errors).toHaveLength(1)
+      expect(approvals.errors[0]).toBeInstanceOf(UnresolvedSendStorageError)
+      vi.restoreAllMocks()
+      // Nothing was approved, so nothing is held.
+      await remount()
+      expect(byTestId("deposit-send-unresolved")).toBeNull()
+    },
+  )
+
+  it("drops the hold once the send's hash is known", async () => {
+    await render()
+    await openSheet()
+    await click("approve")
+    await click("sent")
+    expect(byTestId("deposit-detail")!.textContent).toBe(FIRST)
+    await remount()
+    expect(byTestId("deposit-send-unresolved")).toBeNull()
+  })
+
+  it("pauses new deposits when the saved state cannot be read, and Check again reads it again", async () => {
+    const { rollupStorage } = await import("../src/platform/storage/rollupStorage")
+    rollupStorage.setItem(await markerKey(), "{not json")
+    await render()
+    const notice = byTestId("deposit-send-unresolved")!
+    expect(notice.textContent).toContain("Deposit state unavailable")
+    expect(buttonContaining("Deposit from your browser")).toBeUndefined()
+    expect(gateway.pooledDepositAddress).not.toHaveBeenCalled()
+
+    rollupStorage.removeItem(await markerKey())
+    await click("Check again")
+    for (let i = 0; i < 3; i++) await act(async () => {})
+    expect(byTestId("deposit-send-unresolved")).toBeNull()
+    expect(byTestId("deposit-address")!.title).toBe(FIRST)
+  })
+
+  it("keeps the hold when starting again cannot remove the saved marker", async () => {
+    await render()
+    await sendUnresolved()
+    const remove = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+      throw Object.assign(new Error("SecurityError"), { name: "SecurityError" })
+    })
+    await act(async () => byTestId("deposit-send-unresolved-restart")!.click())
+    expect(byTestId("deposit-send-unresolved")).not.toBeNull()
+    expect(byTestId("deposit-send-unresolved-error")).not.toBeNull()
+    remove.mockRestore()
+    await act(async () => byTestId("deposit-send-unresolved-restart")!.click())
+    for (let i = 0; i < 3; i++) await act(async () => {})
     expect(byTestId("deposit-send-unresolved")).toBeNull()
   })
 

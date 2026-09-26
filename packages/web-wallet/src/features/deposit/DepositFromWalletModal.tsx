@@ -30,6 +30,7 @@ import { FundingCapacityPanel } from "./FundingCapacityPanel"
 import { CAPACITY_NOT_RESERVED_NOTE } from "./fundingCapacity"
 import { FundingPreflightError, runFundingPreflight } from "./fundingPreflight"
 import { useFundingCapacity } from "./useFundingCapacity"
+import { UnresolvedSendStorageError } from "./unresolvedSend"
 import {
   LimitNotice,
   OperationLimits,
@@ -81,6 +82,7 @@ export function DepositFromWalletModal({
   onSent,
   onSendFailed,
   onSendUnresolved,
+  onApproving,
   onFeeChanged,
 }: {
   l1: ReturnType<typeof useL1Wallet>
@@ -99,6 +101,11 @@ export function DepositFromWalletModal({
    * offered again and nothing may say the transfer did not happen.
    */
   onSendUnresolved: () => void
+  /**
+   * Runs before the desktop helper is approved to send; it must durably record that a send may follow, or throw so
+   * nothing is approved.
+   */
+  onApproving: () => void
   /** The fee read for a send differed from `fee`; the caller reloads it. */
   onFeeChanged?: () => void
 }) {
@@ -206,6 +213,7 @@ export function DepositFromWalletModal({
             throw new FundingPreflightError("capacity", "Network capacity could not be checked.")
           }
           await runFundingPreflight({ store, required, shownFee: fee, freshFee: fresh.feeDisplay })
+          if (fresh.approval) onApproving()
         },
         onSubmitted: (txHash) => {
           submitted = true
@@ -244,7 +252,8 @@ export function DepositFromWalletModal({
       if (
         e instanceof FundingPreflightError ||
         e instanceof DesktopRecheckTimeoutError ||
-        e instanceof DesktopBridgeUpdateRequiredError
+        e instanceof DesktopBridgeUpdateRequiredError ||
+        e instanceof UnresolvedSendStorageError
       ) {
         if (e instanceof FundingPreflightError && e.reason === "quote-changed") onFeeChanged?.()
         setPreflightNote(e.message)

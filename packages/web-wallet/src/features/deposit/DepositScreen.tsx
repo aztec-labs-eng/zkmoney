@@ -47,9 +47,9 @@ import {
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
 import {
   clearUnresolvedSend,
-  loadUnresolvedSend,
-  saveUnresolvedSend,
-  type UnresolvedSend,
+  holdUnresolvedSend,
+  readUnresolvedSend,
+  type UnresolvedSendState,
 } from "./unresolvedSend"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
@@ -78,6 +78,8 @@ function friendlyError(e: unknown): string {
   }
   return msg
 }
+
+const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 /** The Fee row while the quote is still being read. */
 export const QUOTE_PENDING = "Checking\u2026"
@@ -136,12 +138,14 @@ export function DepositScreen() {
   const [fundOpen, setFundOpen] = useState(false)
   // A funding click made while disconnected, waiting on the wallet the picker is asking for.
   const [fundOnConnect, setFundOnConnect] = useState(false)
-  // A desktop hand-off was approved but reported no hash: that address may still be funded, so new
-  // funding waits until it is discovered or the user starts again.
+  // A desktop send may have been approved without a known hash: that address may still be funded, so
+  // new funding waits until funds reach it or the user starts again.
   const unresolvedScope = loadWalletIdentity()?.address ?? "unknown"
-  const [unresolved, setUnresolved] = useState<UnresolvedSend | undefined>(() =>
-    loadUnresolvedSend(network, unresolvedScope),
+  const [hold, setHold] = useState<UnresolvedSendState>(() =>
+    readUnresolvedSend(network, unresolvedScope),
   )
+  const unresolved = hold.status === "held" ? hold.send : undefined
+  const [holdError, setHoldError] = useState(false)
   const [discovered, setDiscovered] = useState<SIPADepositRecord>()
   // After the wallet broadcasts a deposit the detail sheet tracks it: a client-side `funding` view
   // until event discovery creates the store record, then that record as it advances.
@@ -151,9 +155,15 @@ export function DepositScreen() {
   const stored = sent
     ? records.find((r) => r.sipaAddress.toLowerCase() === sent.address.toLowerCase())
     : undefined
-  const endUnresolved = useCallback(() => {
-    clearUnresolvedSend(network, unresolvedScope)
-    setUnresolved(undefined)
+  // The user's explicit choice; the hold stays until the saved marker is really gone.
+  const startNewDeposit = useCallback(() => {
+    try {
+      clearUnresolvedSend(network, unresolvedScope)
+      setHoldError(false)
+      setHold({ status: "none" })
+    } catch {
+      setHoldError(true)
+    }
   }, [network, unresolvedScope])
   // Funds reached the address the unresolved send was going to: show that deposit. A published
   // address already has an unfunded record from discovery, which proves nothing.
@@ -165,9 +175,15 @@ export function DepositScreen() {
         !isUnfundedSipaDeposit(r),
     )
     if (!record) return
-    endUnresolved()
+    // The funded record ends the hold; a marker left behind ends the same way on the next mount.
+    try {
+      clearUnresolvedSend(network, unresolvedScope)
+    } catch (err) {
+      console.warn("[deposit] could not remove the unresolved send", err)
+    }
+    setHold({ status: "none" })
     setDiscovered(record)
-  }, [unresolved, records, endUnresolved])
+  }, [unresolved, records, network, unresolvedScope])
   const tokens = depositTokensFor(network)
   const [token, setToken] = useState<DepositTokenOption>(tokens[0])
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -228,7 +244,7 @@ export function DepositScreen() {
   // slot was spent at fill time — so it appears on open. Popping consumes the entry, so the next
   // open shows a different address, same as clicking Generate.
   useEffect(() => {
-    if (claiming || deposit || generating || unresolved || !handle) return
+    if (claiming || deposit || generating || hold.status !== "none" || !handle) return
     if (!obsidionWallet || !contractService) return
     let stale = false
     gateway
@@ -243,7 +259,7 @@ export function DepositScreen() {
     return () => {
       stale = true
     }
-  }, [claiming, deposit, generating, unresolved, handle, obsidionWallet, contractService, gateway])
+  }, [claiming, deposit, generating, hold.status, handle, obsidionWallet, contractService, gateway])
 
   // The fallback stays behind a click: an empty-pool derivation costs an in-browser proof and one
   // sponsored-broadcast slot, and a first-ever publish batches the account-setup passkey
@@ -429,31 +445,49 @@ export function DepositScreen() {
               Check on your claim
             </button>
           </div>
-        ) : unresolved ? (
+        ) : hold.status !== "none" ? (
           <div
             className="ww-deposit__unresolved"
             role="status"
             data-testid="deposit-send-unresolved"
           >
-            <b>Waiting for your browser wallet</b>
-            <p>
-              A transfer to {shortAddr(unresolved.address)} may still be sent from your browser
-              wallet. If it is, the deposit appears in your activity.
-            </p>
+            {unresolved ? (
+              <>
+                <b>Waiting for your browser wallet</b>
+                <p>
+                  A transfer to {shortAddr(unresolved.address)} may still be sent from your browser
+                  wallet. If it is, the deposit appears in your activity.
+                </p>
+              </>
+            ) : (
+              <>
+                <b>Deposit state unavailable</b>
+                <p>This browser's saved deposit state can't be read.</p>
+              </>
+            )}
             <p>New deposits are paused here so the same funds are not sent twice.</p>
+            {holdError && (
+              <p data-testid="deposit-send-unresolved-error">
+                This browser couldn't update its saved state. Try again.
+              </p>
+            )}
             <div className="ww-deposit__unresolved-actions">
               <button
                 type="button"
                 className="zkm-btn-reset ww-deposit__link"
-                onClick={() => navigate("/activity")}
+                onClick={() =>
+                  unresolved
+                    ? navigate("/activity")
+                    : setHold(readUnresolvedSend(network, unresolvedScope))
+                }
               >
-                View activity
+                {unresolved ? "View activity" : "Check again"}
               </button>
               <button
                 type="button"
                 className="zkm-btn-reset ww-deposit__link"
                 data-testid="deposit-send-unresolved-restart"
-                onClick={endUnresolved}
+                onClick={startNewDeposit}
               >
                 Start a new deposit
               </button>
@@ -601,7 +635,7 @@ export function DepositScreen() {
         )}
       </div>
 
-      {!unresolved && (
+      {hold.status === "none" && (
         <>
           <div className="ww-deposit__or">
             <hr className="ww-divider" />
@@ -667,13 +701,32 @@ export function DepositScreen() {
             setSent(next)
             // The address was spent; the next visit derives a fresh one.
             setDeposit(undefined)
+            // A known hash replaces the hold; if the marker cannot be removed, the funded record ends it.
+            const saved = readUnresolvedSend(network, unresolvedScope)
+            if (saved.status === "held" && sameAddress(saved.send.address, next.address)) {
+              try {
+                clearUnresolvedSend(network, unresolvedScope)
+              } catch (err) {
+                console.warn("[deposit] could not remove the unresolved send", err)
+              }
+            }
           }}
           onSendFailed={() => setSent(undefined)}
           onFeeChanged={reloadFacts}
+          onApproving={() =>
+            holdUnresolvedSend(network, unresolvedScope, {
+              address: deposit.address,
+              at: Date.now(),
+            })
+          }
           onSendUnresolved={() => {
-            const next = { address: deposit.address, at: Date.now() }
-            saveUnresolvedSend(network, unresolvedScope, next)
-            setUnresolved(next)
+            // The marker was saved before the approval; this page holds even if it is gone now.
+            const saved = readUnresolvedSend(network, unresolvedScope)
+            setHold(
+              saved.status === "held"
+                ? saved
+                : { status: "held", send: { address: deposit.address, at: Date.now() } },
+            )
             setFundOpen(false)
             // That address may already hold the transfer; it is never offered again.
             setDeposit(undefined)

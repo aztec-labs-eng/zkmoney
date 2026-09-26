@@ -26,7 +26,7 @@ type DepositParams = {
   tokenSymbol: string
   token?: { address: Hex; decimals: number }
   onSubmitted?: (h: Hex) => void
-  preflight: (fresh: { feeDisplay: string }) => Promise<void>
+  preflight: (fresh: { feeDisplay: string; approval: boolean }) => Promise<void>
 }
 const deposit = vi.fn(async (_params: DepositParams) => ({
   txHash: "0x01",
@@ -149,6 +149,7 @@ const onSent = vi.fn()
 const onSendFailed = vi.fn()
 const onSendUnresolved = vi.fn()
 const onFeeChanged = vi.fn()
+const onApproving = vi.fn()
 
 async function render(
   fee?: string,
@@ -169,6 +170,7 @@ async function render(
         onSendFailed={onSendFailed}
         onSendUnresolved={onSendUnresolved}
         onFeeChanged={onFeeChanged}
+        onApproving={onApproving}
       />,
     )
   })
@@ -206,6 +208,7 @@ beforeEach(() => {
   onSendFailed.mockClear()
   onSendUnresolved.mockClear()
   onFeeChanged.mockClear()
+  onApproving.mockReset()
   capacity.availableAtomic = 50_000n * DAI
   capacity.fail = false
   capacity.keyFails = false
@@ -380,7 +383,7 @@ describe("DepositFromWalletModal", () => {
 
   it("hands off once broadcast and reports a later confirmation failure to the caller", async () => {
     deposit.mockImplementationOnce(async (params) => {
-      await params.preflight({ feeDisplay: "0.5" })
+      await params.preflight({ feeDisplay: "0.5", approval: false })
       params.onSubmitted?.("0xabc")
       throw new Error("reverted")
     })
@@ -403,9 +406,9 @@ describe("DepositFromWalletModal", () => {
 describe("DepositFromWalletModal shared capacity", () => {
   const transfer = vi.fn()
   /** A gateway that runs the caller's last check, then "transfers". */
-  const checkedDeposit = (feeDisplay = "0.5") =>
+  const checkedDeposit = (feeDisplay = "0.5", approval = false) =>
     deposit.mockImplementationOnce(async (params) => {
-      await params.preflight({ feeDisplay })
+      await params.preflight({ feeDisplay, approval })
       transfer(params.amountDisplay)
       params.onSubmitted?.("0xabc")
       return { txHash: "0xabc", address: "0xdeadbeef", name: "alice" }
@@ -471,6 +474,42 @@ describe("DepositFromWalletModal shared capacity", () => {
     expect(transfer).not.toHaveBeenCalled()
     expect(reason()).toBe("The deposit fee changed. Review the new amount before sending.")
     expect(onFeeChanged).toHaveBeenCalledOnce()
+  })
+
+  it("saves the hold only for an approval, after capacity passes", async () => {
+    await render("0.5")
+    await type("2")
+    await act(async () => button("Deposit funds").click())
+    checkedDeposit("0.5", false)
+    await act(async () => button("Confirm deposit").click())
+    expect(onApproving).not.toHaveBeenCalled()
+    expect(transfer).toHaveBeenCalled()
+  })
+
+  it("approves nothing when the hold cannot be saved, and returns to the form", async () => {
+    const { UnresolvedSendStorageError } = await import("../src/features/deposit/unresolvedSend")
+    onApproving.mockImplementation(() => {
+      throw new UnresolvedSendStorageError()
+    })
+    await render("0.5")
+    await type("2")
+    await act(async () => button("Deposit funds").click())
+    checkedDeposit("0.5", true)
+    await act(async () => button("Confirm deposit").click())
+    expect(onApproving).toHaveBeenCalledOnce()
+    expect(transfer).not.toHaveBeenCalled()
+    expect(reason()).toBe("This browser couldn't save the deposit's progress.")
+  })
+
+  it("does not save a hold when capacity refuses the approval", async () => {
+    await render("0.5")
+    await type("2")
+    await act(async () => button("Deposit funds").click())
+    capacity.availableAtomic = DAI
+    checkedDeposit("0.5", true)
+    await act(async () => button("Confirm deposit").click())
+    expect(onApproving).not.toHaveBeenCalled()
+    expect(transfer).not.toHaveBeenCalled()
   })
 
   it("explains an outdated desktop launcher next to the action instead of filing an error report", async () => {
