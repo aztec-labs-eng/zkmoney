@@ -242,4 +242,90 @@ describe("SponsoredAllowanceStore", () => {
     expect(store.getSnapshot()).toEqual({ status: "signed-out" })
     expect(pending()).toBe(0)
   })
+
+  it("drops an obsolete read after the scope goes A → B → A, whether it lands before or after the new one", async () => {
+    const store = new SponsoredAllowanceStore(fakeClock().clock)
+    const oldA = deferred<AllowanceRead>()
+    const newA = deferred<AllowanceRead>()
+    store.setScope({ key: "alice|v1", read: () => oldA.promise })
+    store.setScope({ key: "bob|v1", read: () => new Promise(() => {}) })
+    store.setScope({ key: "alice|v1", read: () => newA.promise })
+
+    oldA.resolve(read({ source: "legacy", uses: 9 }))
+    await flush()
+    expect(store.getSnapshot()).toEqual({ status: "loading", scope: "alice|v1" })
+
+    newA.resolve(read({ source: "legacy", uses: 2 }))
+    await flush()
+    expect(store.getSnapshot()).toMatchObject({ status: "ready", state: { available: 2 } })
+  })
+
+  it("drops an obsolete read that lands after the new activation's read", async () => {
+    const store = new SponsoredAllowanceStore(fakeClock().clock)
+    const oldA = deferred<AllowanceRead>()
+    store.setScope({ key: "alice|v1", read: () => oldA.promise })
+    store.setScope({ key: "bob|v1", read: () => new Promise(() => {}) })
+    store.setScope({ key: "alice|v1", read: async () => read({ source: "legacy", uses: 2 }) })
+    await flush()
+    oldA.resolve(read({ source: "summary", renewsAt: 13_600 }))
+    await flush()
+    expect(store.getSnapshot()).toMatchObject({ status: "ready", state: { kind: "available" } })
+  })
+
+  it("drops an obsolete failure after the scope goes A → B → A", async () => {
+    const store = new SponsoredAllowanceStore(fakeClock().clock)
+    const oldA = deferred<AllowanceRead>()
+    store.setScope({ key: "alice|v1", read: () => oldA.promise })
+    store.setScope({ key: "bob|v1", read: () => new Promise(() => {}) })
+    store.setScope({ key: "alice|v1", read: async () => read({ source: "legacy", uses: 2 }) })
+    await flush()
+    oldA.reject(new Error("PXE is busy"))
+    await flush()
+    expect(store.getSnapshot()).toMatchObject({ status: "ready", state: { available: 2 } })
+  })
+
+  it("drops a read from before the last subscriber left when the same account comes back", async () => {
+    const store = new SponsoredAllowanceStore(fakeClock().clock)
+    const before = deferred<AllowanceRead>()
+    const after = deferred<AllowanceRead>()
+    const leave = store.subscribe(() => {})
+    store.setScope({ key: "alice|v1", read: () => before.promise })
+    leave()
+    store.subscribe(() => {})
+    store.setScope({ key: "alice|v1", read: () => after.promise })
+
+    before.resolve(read({ source: "summary", renewsAt: 13_600 }))
+    await flush()
+    expect(store.getSnapshot()).toEqual({ status: "loading", scope: "alice|v1" })
+    after.resolve(read({ source: "legacy", uses: 4 }))
+    await flush()
+    expect(store.getSnapshot()).toMatchObject({ status: "ready", state: { available: 4 } })
+  })
+
+  it("keeps a pending read when the same scope only swaps its reader", async () => {
+    const store = new SponsoredAllowanceStore(fakeClock().clock)
+    const pending = deferred<AllowanceRead>()
+    store.setScope({ key: "alice|v1", read: () => pending.promise })
+    store.setScope({ key: "alice|v1", read: async () => read({ source: "legacy", uses: 1 }) })
+    pending.resolve(read({ source: "legacy", uses: 6 }))
+    await flush()
+    expect(store.getSnapshot()).toMatchObject({ status: "ready", state: { available: 6 } })
+  })
+
+  it("does not let an earlier activation's renewal timer read into a later one", async () => {
+    const { clock, advance } = fakeClock()
+    const store = new SponsoredAllowanceStore(clock)
+    store.setScope({
+      key: "alice|v1",
+      read: async () => read({ source: "summary", renewsAt: 13_600 }),
+    })
+    await flush()
+    const later = vi.fn(() => new Promise<AllowanceRead>(() => {}))
+    store.setScope({ key: "bob|v1", read: later })
+    store.setScope({ key: "alice|v1", read: later })
+    expect(later).toHaveBeenCalledTimes(2)
+    advance(ALLOWANCE_RENEWAL_MAX_WAIT_MS)
+    await flush()
+    expect(later).toHaveBeenCalledTimes(2)
+  })
 })

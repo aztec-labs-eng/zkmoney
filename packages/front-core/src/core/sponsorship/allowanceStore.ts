@@ -54,15 +54,17 @@ export const ALLOWANCE_RENEWAL_MAX_WAIT_MS = 3_600_000
 
 /**
  * The signed-in account's sponsored-transaction allowance. A scope change clears the previous
- * account's or deployment's read before anything renders, and a response for a scope no longer
- * current is dropped. When the last subscriber leaves, the store forgets the scope and its read. An
- * exhausted allowance is read again when its renewal wait passes: only the new read, never elapsed
- * time, can say it renewed.
+ * account's or deployment's read before anything renders. Each scope change starts a new
+ * activation, and a response or renewal timer from an earlier activation is dropped, even when the
+ * key has come back (A → B → A). When the last subscriber leaves, the store forgets the scope and
+ * its read. An exhausted allowance is read again when its renewal wait passes: only the new read,
+ * never elapsed time, can say it renewed.
  */
 export class SponsoredAllowanceStore {
   private snapshot: AllowanceSnapshot = { status: "signed-out" }
   private scope: AllowanceScope | undefined
   private inFlight: Promise<void> | undefined
+  private activation = 0
   private renewalTimer: unknown
   private readonly listeners = new Set<() => void>()
 
@@ -85,6 +87,7 @@ export class SponsoredAllowanceStore {
       return
     }
     this.scope = scope
+    this.activation++
     this.inFlight = undefined
     this.clearRenewalTimer()
     this.publish(scope ? { status: "loading", scope: scope.key } : { status: "signed-out" })
@@ -96,12 +99,13 @@ export class SponsoredAllowanceStore {
     const scope = this.scope
     if (!scope) return Promise.resolve()
     if (this.inFlight) return this.inFlight
+    const activation = this.activation
     if (this.snapshot.status === "ready") this.publish({ ...this.snapshot, refreshing: true })
     const run = scope
       .read()
       .then(
         (read) => {
-          if (this.scope?.key !== scope.key) return
+          if (activation !== this.activation) return
           const state = deriveAllowanceState(read.allowance)
           const observedAtMs = this.clock.now()
           this.publish({
@@ -115,7 +119,7 @@ export class SponsoredAllowanceStore {
           this.scheduleRenewalRead(state, observedAtMs)
         },
         (error: unknown) => {
-          if (this.scope?.key !== scope.key) return
+          if (activation !== this.activation) return
           this.clearRenewalTimer()
           this.publish({ status: "unavailable", scope: scope.key, error })
         },
@@ -131,9 +135,10 @@ export class SponsoredAllowanceStore {
     this.clearRenewalTimer()
     if (state.kind !== "exhausted") return
     const waitMs = allowanceRenewalWaitSeconds(state, observedAtMs, this.clock.now()) * 1000
+    const activation = this.activation
     this.renewalTimer = this.clock.setTimeout(() => {
       this.renewalTimer = undefined
-      void this.refresh()
+      if (activation === this.activation) void this.refresh()
     }, Math.min(Math.max(waitMs, ALLOWANCE_RENEWAL_RECHECK_MS), ALLOWANCE_RENEWAL_MAX_WAIT_MS))
   }
 
