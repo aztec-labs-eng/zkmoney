@@ -1,9 +1,19 @@
 import { DatabaseSync } from "node:sqlite"
+import pg from "pg"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { dbRun, type Db } from "../src/api/db"
+import { dbAll, dbRun, type Db } from "../src/api/db"
 import { migrate } from "../src/api/migrate"
-import { forwardFacts } from "../src/api/factsForward"
+import {
+  FactsForwardError,
+  SETTLE_MS,
+  factUuid,
+  forwardFacts,
+  parseFactsArgs,
+} from "../src/api/factsForward"
 import { createPosthogFactsSender, type FactEvent } from "../src/api/posthog"
+
+/** RFC 9562 version 8 layout. */
+const UUID_V8 = /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -68,11 +78,13 @@ describe("forwardFacts", () => {
     expect(body.batch).toMatchObject([
       {
         event: "campaign_signup",
+        uuid: expect.stringMatching(UUID_V8),
         timestamp: "2020-01-01T00:00:00.000Z",
         properties: { metrics_environment: "production" },
       },
       {
         event: "campaign_signup",
+        uuid: expect.stringMatching(UUID_V8),
         timestamp: "2026-09-07T00:00:00.000Z",
         properties: { metrics_environment: "production" },
       },
@@ -137,11 +149,23 @@ describe("forwardFacts", () => {
       ],
     )
 
+    await dbRun(
+      db,
+      `update "user" set "tag_earned_at" = ?, "tag_earned_camp" = 'zkmoney' where "id" = 'u1'`,
+      ["2026-08-22T12:00:02.000Z"],
+    )
+    await dbRun(
+      db,
+      `update "user" set "tag_earned_at" = ?, "tag_earned_camp" = 'not-a-camp' where "id" = 'u2'`,
+      ["2026-08-26T12:00:00.000Z"],
+    )
+
     const cap = captureSender()
     const summary = await forwardFacts(db, cap.sender)
     expect(summary.sent).toEqual({
       signup: 2,
       access_granted: 1,
+      tag_earned: 2,
       reward: 1,
       eligibility: 2,
       invite_visited: 1,
@@ -163,6 +187,11 @@ describe("forwardFacts", () => {
     expect(byEvent["campaign_access_granted:2026-08-25T00:00:00.000Z"].properties).toEqual({
       lane: "queue",
     })
+    expect(byEvent["campaign_tag_earned:2026-08-22T00:00:00.000Z"].properties).toEqual({
+      camp: "zkmoney",
+    })
+    // An unknown camp is dropped, never forwarded raw.
+    expect(byEvent["campaign_tag_earned:2026-08-26T00:00:00.000Z"].properties).toEqual({})
     expect(byEvent["campaign_reward_awarded:2026-08-22T00:00:00.000Z"].properties).toEqual({
       type: "past-zkmoney-user",
     })
@@ -179,7 +208,7 @@ describe("forwardFacts", () => {
     for (const e of cap.all()) {
       expect(
         Object.keys(e.properties).every((k) =>
-          ["source", "referred", "lane", "type", "category", "awarded"].includes(k),
+          ["source", "referred", "lane", "camp", "type", "category", "awarded"].includes(k),
         ),
       ).toBe(true)
     }
@@ -223,5 +252,196 @@ describe("forwardFacts", () => {
     expect((await forwardFacts(db, cap.sender, { limit: 2 })).sent.signup).toBe(2)
     expect((await forwardFacts(db, cap.sender, { limit: 2 })).sent.signup).toBe(1)
     expect((await forwardFacts(db, cap.sender, { limit: 2 })).sent.signup).toBe(0)
+  })
+
+  it("gives each fact a keyed UUID that is stable across runs and resets and differs per stream", async () => {
+    const db = await freshDb()
+    await insertUser(db, "u1", "2026-08-20T09:00:00.000Z", {
+      grantedAt: "2026-08-21T09:00:00.000Z",
+    })
+    const first = captureSender()
+    await forwardFacts(db, first.sender)
+    const [signup, grant] = first.all()
+    expect(signup.uuid).toMatch(UUID_V8)
+    expect(grant.uuid).toMatch(UUID_V8)
+    // One user row feeds two facts; nothing shared between them joins the two.
+    expect(signup.uuid).not.toBe(grant.uuid)
+    expect(JSON.stringify(first.all())).not.toContain("u1")
+
+    const replay = captureSender()
+    await forwardFacts(db, replay.sender, { reset: true })
+    expect(replay.all()).toEqual(first.all())
+
+    // The key is this database's own: another database derives other UUIDs for the same ids.
+    const other = await freshDb()
+    await insertUser(other, "u1", "2026-08-20T09:00:00.000Z")
+    const elsewhere = captureSender()
+    await forwardFacts(other, elsewhere.sender)
+    expect(elsewhere.all()[0].uuid).not.toBe(signup.uuid)
+    expect(await dbAll(db, `select "id" from "posthog_facts_key"`)).toEqual([{ id: 1 }])
+  })
+
+  it("derives UUIDs as an HMAC of stream and row id", () => {
+    expect(factUuid("k", "signup", "u1")).toBe(factUuid("k", "signup", "u1"))
+    expect(factUuid("k", "signup", "u1")).not.toBe(factUuid("k", "access_granted", "u1"))
+    expect(factUuid("k", "signup", "u1")).not.toBe(factUuid("k2", "signup", "u1"))
+    expect(factUuid("k", "signup", "u1")).toMatch(UUID_V8)
+  })
+
+  it("keeps an accepted stream's progress when a later stream fails, and resends only the failed one", async () => {
+    const db = await freshDb()
+    await insertUser(db, "u1", "2026-08-20T09:00:00.000Z", {
+      grantedAt: "2026-08-21T09:00:00.000Z",
+    })
+    const accepted: FactEvent[] = []
+    const failing = async (events: FactEvent[]) => {
+      if (events[0].event === "campaign_access_granted")
+        throw new Error("posthog batch failed: 503")
+      accepted.push(...events)
+    }
+    const error = await forwardFacts(db, failing).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(FactsForwardError)
+    expect((error as FactsForwardError).summary).toMatchObject({
+      failed: ["access_granted"],
+      sent: { signup: 1, access_granted: 0 },
+    })
+
+    const retry = captureSender()
+    const summary = await forwardFacts(db, retry.sender)
+    expect(summary.sent).toMatchObject({ signup: 0, access_granted: 1 })
+    expect(summary.failed).toEqual([])
+    // One signup copy in total: the grant's failure did not roll the signup cursor back.
+    expect([...accepted, ...retry.all()].filter((e) => e.event === "campaign_signup")).toHaveLength(
+      1,
+    )
+  })
+
+  it("resends a batch whose response was lost as the same events, which PostHog deduplicates", async () => {
+    const db = await freshDb()
+    await insertUser(db, "u1", "2026-08-20T09:00:00.000Z")
+    const delivered: FactEvent[] = []
+    // PostHog stored the batch, but the response never came back.
+    const lost = async (events: FactEvent[]) => {
+      delivered.push(...events)
+      throw new Error("posthog batch failed: timeout")
+    }
+    await expect(forwardFacts(db, lost)).rejects.toBeInstanceOf(FactsForwardError)
+    const retry = captureSender()
+    await forwardFacts(db, retry.sender)
+    const key = (e: FactEvent) => `${e.uuid} ${e.event} ${e.timestamp}`
+    expect(retry.all().map(key)).toEqual(
+      delivered.filter((e) => e.event === "campaign_signup").map(key),
+    )
+  })
+
+  it("holds rows stamped inside the settle window until a later run", async () => {
+    const db = await freshDb()
+    const stamped = Date.parse("2026-09-20T12:00:00.000Z")
+    await insertUser(db, "u1", new Date(stamped).toISOString())
+    const cap = captureSender()
+    expect((await forwardFacts(db, cap.sender, { now: () => stamped + 1000 })).sent.signup).toBe(0)
+    expect(
+      (await forwardFacts(db, cap.sender, { now: () => stamped + SETTLE_MS })).sent.signup,
+    ).toBe(1)
+  })
+
+  it("adopts a cursor written before event UUIDs as its floor, and a reset stops there", async () => {
+    const db = await freshDb()
+    await insertUser(db, "old", "2026-08-01T09:00:00.000Z")
+    await insertUser(db, "new", "2026-08-10T09:00:00.000Z")
+    // The UUID-less forwarder sent "old" and left this cursor.
+    await dbRun(
+      db,
+      `insert into "posthog_facts_cursor" ("stream", "last_ts", "last_id") values ('signup', ?, 'old')`,
+      ["2026-08-01T09:00:00.000Z"],
+    )
+    const first = captureSender()
+    expect((await forwardFacts(db, first.sender)).sent.signup).toBe(1)
+    expect(first.all().map((e) => e.timestamp)).toEqual(["2026-08-10T00:00:00.000Z"])
+
+    const dry = captureSender()
+    expect((await forwardFacts(db, dry.sender, { reset: true, dry: true })).sent.signup).toBe(1)
+    const reset = captureSender()
+    expect((await forwardFacts(db, reset.sender, { reset: true })).sent.signup).toBe(1)
+    // Only the identified fact is sent again, as the same event; "old" is never duplicated.
+    expect(reset.all()).toEqual(first.all())
+
+    const everything = captureSender()
+    const all = await forwardFacts(db, everything.sender, { reset: true, includeLegacy: true })
+    expect(all.sent.signup).toBe(2)
+    expect(
+      await dbAll(
+        db,
+        `select "floor_ts", "floor_id" from "posthog_facts_cursor" where "stream" = 'signup'`,
+      ),
+    ).toEqual([{ floor_ts: "", floor_id: "" }])
+  })
+
+  it("dry runs read the adoption and rewind without writing a cursor, floor or key", async () => {
+    const db = await freshDb()
+    await insertUser(db, "old", "2026-08-01T09:00:00.000Z")
+    await dbRun(
+      db,
+      `insert into "posthog_facts_cursor" ("stream", "last_ts", "last_id") values ('signup', ?, 'old')`,
+      ["2026-08-01T09:00:00.000Z"],
+    )
+    const cap = captureSender()
+    expect((await forwardFacts(db, cap.sender, { dry: true, reset: true })).sent.signup).toBe(0)
+    expect(
+      (await forwardFacts(db, cap.sender, { dry: true, reset: true, includeLegacy: true })).sent
+        .signup,
+    ).toBe(1)
+    expect(cap.all()).toEqual([])
+    expect(await dbAll(db, `select "floor_ts" from "posthog_facts_cursor"`)).toEqual([
+      { floor_ts: null },
+    ])
+    expect(await dbAll(db, `select * from "posthog_facts_key"`)).toEqual([])
+  })
+
+  it("parses --include-legacy only beside --reset", () => {
+    expect(parseFactsArgs(["--reset", "--include-legacy"])).toEqual({
+      reset: true,
+      includeLegacy: true,
+    })
+    expect(() => parseFactsArgs(["--include-legacy"])).toThrow("--include-legacy needs --reset")
+  })
+})
+
+// Two runs at once serialize on the advisory lock, so each fact is sent once. The test owns a
+// database of its own: migrations.test.ts drops every table of the shared one in parallel.
+const pgUrl = process.env.TEST_DATABASE_URL
+describe.skipIf(!pgUrl)("forwardFacts on postgres", () => {
+  it("sends each fact once when two runs overlap", async () => {
+    const admin = new pg.Pool({ connectionString: pgUrl, max: 1 })
+    const name = `lcw_facts_forward_${process.pid}`
+    await admin.query(`drop database if exists "${name}"`)
+    await admin.query(`create database "${name}"`)
+    const url = new URL(pgUrl!)
+    url.pathname = `/${name}`
+    const pool = new pg.Pool({ connectionString: url.toString(), max: 4 })
+    const db: Db = { kind: "postgres", pool }
+    try {
+      await migrate(db)
+      await insertUser(db, "u1", "2026-08-20T09:00:00.000Z", {
+        grantedAt: "2026-08-21T09:00:00.000Z",
+      })
+      await insertUser(db, "u2", "2026-08-20T10:00:00.000Z")
+      const sent: FactEvent[] = []
+      const slow = async (events: FactEvent[]) => {
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        sent.push(...events)
+      }
+      await Promise.all([forwardFacts(db, slow), forwardFacts(db, slow)])
+      expect(sent.map((e) => e.event).sort()).toEqual([
+        "campaign_access_granted",
+        "campaign_signup",
+        "campaign_signup",
+      ])
+      expect(new Set(sent.map((e) => e.uuid)).size).toBe(3)
+    } finally {
+      await pool.end()
+      await admin.query(`drop database "${name}"`)
+      await admin.end()
+    }
   })
 })

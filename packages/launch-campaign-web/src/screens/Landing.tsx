@@ -5,8 +5,15 @@ import { arrivedViaInvite } from "../invites"
 import { PRIVACY_POLICY_URL, TERMS_URL } from "../links"
 import { openWalletEnter } from "../registration/handoff"
 import { pingOncePerVisit } from "../lib/metrics"
+import { pingWalletHandoff } from "../lib/walletHandoffMetrics"
 import { trafficSource } from "../lib/trafficSource"
 import { Register } from "./Register"
+
+/** The landing page's Sign in pill and link: an existing account goes to the wallet's sign-in. */
+function signIn() {
+  pingWalletHandoff({ trigger: "click", account: "existing", screen: "landing" })
+  openWalletEnter()
+}
 
 export function Landing() {
   const [picking, setPicking] = useState(false)
@@ -24,7 +31,7 @@ export function Landing() {
         className="lcw-landing__coins"
         sizes="(max-width: 767px) 1004px, (max-width: 1023px) 60vw, 78.44vw"
       />
-      <LandingHeader signIn />
+      <LandingHeader onSignIn={signIn} />
       <main className="lcw-landing__content">
         <div className="lcw-landing__text">
           <h1 className="lcw-landing__headline">Your money, private by default</h1>
@@ -35,7 +42,7 @@ export function Landing() {
             <GradientButton onClick={() => setPicking(true)}>Choose your tag</GradientButton>
             <p className="lcw-landing__microcopy">
               Already have an account?{" "}
-              <button className="lcw-landing__signin" onClick={openWalletEnter}>
+              <button className="lcw-landing__signin" onClick={signIn}>
                 Sign in
               </button>
             </p>

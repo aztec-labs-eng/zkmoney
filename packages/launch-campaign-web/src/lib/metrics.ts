@@ -12,20 +12,27 @@
  * keepalive survives navigation, and the proxy returns no Access-Control-Allow-Origin — the
  * response is unreadable by design, so this module is fire-and-forget by construction.
  */
+import type { RegistrationKind } from "@obsidion/core/types"
+
 /** The campaign side of the shared-PostHog funnel. Adding a name here requires the same name in
  * zkmoney-api's FORWARDED_EVENTS (and its props in FORWARDED_PROPS) in the same change, or the
  * PostHog copy silently drops it. */
 export type CampaignEvent =
   | "campaign_landing_view" // landing screen rendered — props: source, page
   | "campaign_name_checked" // first availability verdict of the visit — props: status
-  | "campaign_reserve_started" // reserve clicked, passkey ceremony begins
-  | "campaign_reserved" // reserve succeeded — props: fee_waived
-  | "campaign_reserve_failed" // reserve did not complete — props: code (closed set)
-  | "campaign_queue_viewed" // queue hub rendered, once per visit
-  | "campaign_granted_seen" // granted state rendered, once per visit
+  // One reservation attempt (src/lib/reserveAttempts.ts) — props: attempt; the outcomes add theirs.
+  | "campaign_reserve_attempted" // Continue or a Try again that re-runs the entry or the reserve
+  | "campaign_reserve_started" // the attempt passed the device checks; the passkey ceremony begins
+  | "campaign_reserved" // the claim server reserved the tag — props: fee_waived (the quote then)
+  | "campaign_reserve_failed" // the attempt ended without a reservation — props: code
+  | "campaign_queue_viewed" // Tag Reserved rendered, once per visit
+  | "campaign_granted_seen" // operator-granted screen rendered, once per visit
   | "campaign_verified_seen" // past-user verified success page rendered, once per visit
-  | "campaign_tag_claimed_seen" // 3-of-3-friends Tag Claimed page rendered, once per visit
-  | "campaign_launch_app_clicked" // "Launch app" CTA → wallet hand-off
+  | "campaign_tag_claimed_seen" // referral-earned Tag Claimed page rendered, once per visit
+  | "campaign_wallet_handoff" // the page sends the user to the wallet — props: WalletHandoffProps
+  // The Granted screen's "Launch app" click in builds before campaign_wallet_handoff; nothing
+  // sends it now. Listed so the dashboards can name the historical series.
+  | "campaign_launch_app_clicked"
   // One passkey step's result — props: passkey-web's closed vocabulary, which zkmoney-api stores
   // and forwards through its passkey projection instead of FORWARDED_PROPS.
   | "passkey_ceremony"
@@ -33,7 +40,36 @@ export type CampaignEvent =
 export type CampaignProps = Record<string, string | number | boolean | undefined>
 
 /** Closed failure vocabulary for campaign_reserve_failed. Never free text. */
-export type ReserveFailureCode = "taken" | "blocked" | "passkey_cancelled" | "retry"
+export type ReserveFailureCode =
+  | "taken"
+  | "blocked"
+  | "passkey_cancelled"
+  | "retry"
+  // The device checks refused the attempt before any passkey prompt.
+  | "passkey_phone_unreachable"
+  // A passkey policy refused the ceremony; passkey_ceremony carries the reason.
+  | "passkey_refused"
+  // The user backed out of the phone check or the phone steps.
+  | "preflight_cancelled"
+  // The tag is reserved but the campaign could not record it. Follows campaign_reserved in the
+  // same attempt, so it is not an attempt outcome.
+  | "completion_failed"
+
+/** The screens a claim hand-off leaves from: every screen with a wallet CTA. */
+export type ClaimHandoffScreen = "tag_reserved" | "granted" | "verified" | "tag_claimed"
+/** The screens with a Sign in link. `name_sheet` is the tag picker over the landing page. */
+export type SignInScreen = "landing" | "verified" | "name_sheet"
+
+/**
+ * Props of campaign_wallet_handoff. `account` is what the campaign knows at departure: `new` hands
+ * an unregistered tag to the wallet's claim wizard, `existing` is a sign-in or a tag already
+ * registered to the user's account. `trigger: "auto"` is a departure nobody clicked. `kind` is
+ * the route the hand-off carries, standard or earned.
+ */
+export type WalletHandoffProps =
+  | { trigger: "click"; account: "new"; screen: ClaimHandoffScreen; kind: RegistrationKind }
+  | { trigger: "click"; account: "existing"; screen: SignInScreen }
+  | { trigger: "auto"; account: "existing"; screen: ClaimHandoffScreen }
 
 /** Only the prod campaign reports through the prod wallet origin; staging, previews, and local
  * dev all land in staging, so prod data never takes their noise. VITE_ZKMONEY_API_URL overrides

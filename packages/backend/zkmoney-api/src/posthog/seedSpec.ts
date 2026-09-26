@@ -93,6 +93,7 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   // Campaign waitlist pings (ULT-774).
   "campaign_landing_view",
   "campaign_name_checked",
+  "campaign_reserve_attempted",
   "campaign_reserve_started",
   "campaign_reserved",
   "campaign_reserve_failed",
@@ -100,10 +101,12 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "campaign_granted_seen",
   "campaign_verified_seen",
   "campaign_tag_claimed_seen",
+  "campaign_wallet_handoff",
   "campaign_launch_app_clicked",
   // Campaign forwarded facts (ULT-776).
   "campaign_signup",
   "campaign_access_granted",
+  "campaign_tag_earned",
   "campaign_reward_awarded",
   "campaign_eligibility_claimed",
   "campaign_invite_visited",
@@ -128,6 +131,7 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "context",
   "error_category",
   "error_type",
+  "account",
   "action",
   "amount_bucket",
   "claim_status",
@@ -163,11 +167,14 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "surface",
   "sync_ms",
   "time_to_claim",
+  "trigger",
   "type",
   "user_witgen_ms",
   "viewport",
   "awarded",
+  "camp",
   "category",
+  "screen",
   "ceremony",
   "provider",
   "credential_created",
@@ -225,6 +232,52 @@ export const KNOWN_VALUES: ReadonlySet<string> = new Set([
   "over_60s",
 ])
 
+/**
+ * Campaign prop values that seeded HogQL quotes: ping values from zkmoney-api's FORWARDED_PROPS and
+ * the facts forwarder's `camp` (launch-campaign-web src/api/campaignStatus.ts CAMP).
+ */
+export const CAMPAIGN_VALUES: ReadonlySet<string> = new Set([
+  "new",
+  "standard",
+  "earned_tag",
+  "zkmoney",
+  "invites",
+])
+
+const PING_ENVELOPE = ["platform", "app_version", "metrics_environment"]
+const FACT_ENVELOPE = ["metrics_environment"]
+
+/**
+ * The properties each campaign event carries (launch-campaign-web src/lib/metrics.ts and
+ * src/api/factsForward.ts). A dashboard property filter drops every event that lacks the property,
+ * so a ratio whose numerator lacks a property its denominator carries turns that filter into a false
+ * zero. The seed test checks every campaign ratio against these sets.
+ */
+export const CAMPAIGN_EVENT_PROPS: Readonly<Record<string, readonly string[]>> = {
+  campaign_landing_view: [...PING_ENVELOPE, "source", "page"],
+  campaign_name_checked: [...PING_ENVELOPE, "status"],
+  campaign_reserve_attempted: [...PING_ENVELOPE, "attempt"],
+  campaign_reserve_started: [...PING_ENVELOPE, "attempt"],
+  campaign_reserved: [...PING_ENVELOPE, "attempt", "fee_waived"],
+  campaign_reserve_failed: [...PING_ENVELOPE, "attempt", "code"],
+  campaign_queue_viewed: PING_ENVELOPE,
+  campaign_granted_seen: PING_ENVELOPE,
+  campaign_verified_seen: PING_ENVELOPE,
+  campaign_tag_claimed_seen: PING_ENVELOPE,
+  campaign_wallet_handoff: [...PING_ENVELOPE, "trigger", "account", "screen", "kind"],
+  campaign_launch_app_clicked: PING_ENVELOPE,
+  campaign_signup: [...FACT_ENVELOPE, "source", "referred"],
+  campaign_access_granted: [...FACT_ENVELOPE, "lane"],
+  campaign_tag_earned: [...FACT_ENVELOPE, "camp"],
+  campaign_reward_awarded: [...FACT_ENVELOPE, "type"],
+  campaign_eligibility_claimed: [...FACT_ENVELOPE, "category", "awarded"],
+  campaign_invite_visited: FACT_ENVELOPE,
+  campaign_invite_converted: FACT_ENVELOPE,
+  campaign_invite_reserved: FACT_ENVELOPE,
+  campaign_push_delivered: FACT_ENVELOPE,
+  campaign_push_clicked: FACT_ENVELOPE,
+}
+
 /** Literals that seeded HogQL places between two values in a chart label. */
 export const LABEL_SEPARATORS: ReadonlySet<string> = new Set([" · "])
 
@@ -264,6 +317,8 @@ interface TrendsOpts {
   breakdown?: string[]
   interval?: "day" | "week"
   dateFrom?: string
+  /** Combines the series by letter, e.g. "A / B". */
+  formula?: string
 }
 
 const trends = (
@@ -276,6 +331,7 @@ const trends = (
     series,
     interval: opts.interval ?? "day",
     dateRange: { date_from: opts.dateFrom ?? "-30d", date_to: null },
+    ...(opts.formula ? { trendsFilter: { formula: opts.formula } } : {}),
     ...(opts.breakdown?.length
       ? {
           breakdownFilter: {
@@ -367,6 +423,13 @@ const hogql = (query: string, dateFrom?: string, view?: HogqlView): Record<strin
   },
   ...(view ? hogqlView(view) : {}),
 })
+
+/** Claim hand-off clicks from one campaign screen. */
+const handoffClicks = (screen: string, label: string) =>
+  ev("campaign_wallet_handoff", {
+    filters: [where("account", "new"), where("screen", screen)],
+    label,
+  })
 
 const retention = (event: string): Record<string, unknown> => ({
   kind: "InsightVizNode",
@@ -1050,23 +1113,31 @@ order by week desc`),
   {
     name: "Campaign — waitlist funnel",
     description:
-      "Client pings from launch-campaign-web (identifier-free by construction — every ping forwards under one shared distinct_id, so panels read counts and rates, never per-user paths). Companion doc: docs/analytics/campaign-dashboards.md §6.",
+      "Identifier-free pings from launch-campaign-web. Every ping forwards under one shared distinct_id, so panels count events, never people or per-person paths; a reload counts again. Wallet outcomes are on the Onboarding and Registration deposit dashboards, from browsers with analytics consent only. Companion doc: docs/analytics/campaign-dashboards.md §6.",
     insights: [
       {
         name: "Waitlist funnel",
         description:
-          "Day-level step counts, not a person funnel (pings share one id on purpose). Reserve conversion: pass ≥ 70%, review < 50% — the passkey ceremony is losing users.",
-        query: hogql(`
+          "Day counts, not people. An attempt is a Continue or a Try again; attempt_success = reserved / attempts, device-check losses included. ceremony_success = reserved / ceremonies, the series from before attempts were counted (none before then): pass ≥ 70%, review < 50%. first_attempts is the first attempt of a page load.",
+        query: hogql(
+          `
 select toStartOfDay(timestamp) as day,
   countIf(event = 'campaign_landing_view') as landing,
   countIf(event = 'campaign_name_checked') as name_checked,
-  countIf(event = 'campaign_reserve_started') as reserve_started,
+  countIf(event = 'campaign_reserve_attempted') as attempts,
+  countIf(event = 'campaign_reserve_attempted' and properties.attempt = '1') as first_attempts,
+  countIf(event = 'campaign_reserve_started') as ceremonies,
   countIf(event = 'campaign_reserved') as reserved,
-  round(reserved / nullIf(reserve_started, 0), 3) as reserve_conversion
+  round(reserved / nullIf(attempts, 0), 3) as attempt_success,
+  round(reserved / nullIf(ceremonies, 0), 3) as ceremony_success
 from events
-where event in ('campaign_landing_view', 'campaign_name_checked', 'campaign_reserve_started', 'campaign_reserved')
-  and timestamp > now() - interval 60 day
-group by day order by day desc`),
+where event in ('campaign_landing_view', 'campaign_name_checked', 'campaign_reserve_attempted',
+    'campaign_reserve_started', 'campaign_reserved')
+  and {filters}
+group by day order by day desc`,
+          "-30d",
+          { display: "table" },
+        ),
       },
       {
         name: "Landing views by channel",
@@ -1075,7 +1146,8 @@ group by day order by day desc`),
       },
       {
         name: "Reserve failures",
-        description: "Which wall reserve hits (taken | blocked | passkey_cancelled | retry).",
+        description:
+          "How attempts end without a reservation: taken, blocked, passkey_cancelled, passkey_refused, passkey_phone_unreachable (device check), preflight_cancelled, retry. completion_failed follows a reservation and is no attempt outcome. Before attempts were counted, retry also held passkey refusals and completion failures.",
         query: trends([ev("campaign_reserve_failed")], { breakdown: ["code"] }),
       },
       {
@@ -1084,93 +1156,145 @@ group by day order by day desc`),
         query: trends([ev("campaign_name_checked")], { breakdown: ["status"] }),
       },
       {
-        name: "Free-window share",
-        description: "Reserved under the waiver vs paying.",
+        name: "Fee quote at reservation",
+        description:
+          "fee_waived is the fee quote when the tag was reserved, before a tag can be earned. It is not whether the person later earned the tag or paid: see Tags earned by route and Claim hand-offs by route. An earned tag still needs the activation deposit.",
         query: trends([ev("campaign_reserved")], { breakdown: ["fee_waived"] }),
       },
       {
-        name: "Queue → granted → launch",
+        name: "Tag screens seen",
         description:
-          "The post-reserve wait resolving into a wallet entry; join with the wallet's Entry cohorts panel (onboarding_started · entry=campaign) for the cross-app read. Granted→launch: pass ≥ 50% within 7 days, review < 30%.",
-        query: hogql(`
-select toStartOfDay(timestamp) as day,
-  countIf(event = 'campaign_queue_viewed') as queue_viewed,
-  countIf(event = 'campaign_granted_seen') as granted_seen,
-  countIf(event = 'campaign_launch_app_clicked') as launch_clicked,
-  round(launch_clicked / nullIf(granted_seen, 0), 3) as granted_to_launch
-from events
-where event in ('campaign_queue_viewed', 'campaign_granted_seen', 'campaign_launch_app_clicked')
-  and timestamp > now() - interval 60 day
-group by day order by day desc`),
+          "Page loads of each screen after a reservation, once per load. Tag Reserved is the hold; Verified follows a past-user proof; Tag Claimed follows credited referrals; Granted is an operator grant. A returning visitor counts again.",
+        query: trends([
+          ev("campaign_queue_viewed", { label: "Tag Reserved" }),
+          ev("campaign_verified_seen", { label: "Verified (past user)" }),
+          ev("campaign_tag_claimed_seen", { label: "Tag Claimed (referrals)" }),
+          ev("campaign_granted_seen", { label: "Granted (operator)" }),
+        ]),
+      },
+      {
+        name: "Claim hand-offs by screen",
+        description:
+          "Clicks that send a reserved tag to the wallet's claim wizard, per screen. Each click counts. The legacy series is the Granted Launch app click sent by builds before the hand-off event; it has no other screen.",
+        query: trends([
+          handoffClicks("tag_reserved", "Buy your tag (Tag Reserved)"),
+          handoffClicks("verified", "Open wallet (Verified)"),
+          handoffClicks("tag_claimed", "Open wallet (Tag Claimed)"),
+          handoffClicks("granted", "Launch app (Granted)"),
+          ev("campaign_launch_app_clicked", { label: "Launch app (Granted, legacy event)" }),
+        ]),
+      },
+      {
+        name: "Claim hand-offs by route",
+        description:
+          "Claim hand-off clicks by the route they carry: earned_tag (fee waived) or standard (tag bought with the deposit). Intent at the click, not payment; both routes owe the activation deposit. Deposits are on the Registration deposit dashboard, from browsers with analytics consent only.",
+        query: trends([ev("campaign_wallet_handoff", { filters: [where("account", "new")] })], {
+          breakdown: ["kind"],
+        }),
+      },
+      {
+        name: "Sign-ins and automatic departures",
+        description:
+          "Existing accounts sent to the wallet: Sign in clicks, by screen, and automatic departures when the user's tag is already registered, which nobody clicked. Neither is a signup.",
+        query: trends(
+          [
+            ev("campaign_wallet_handoff", {
+              filters: [where("account", "existing"), where("trigger", "click")],
+              label: "Sign in clicks",
+            }),
+            ev("campaign_wallet_handoff", {
+              filters: [where("trigger", "auto")],
+              label: "Automatic (tag registered)",
+            }),
+          ],
+          { breakdown: ["screen"] },
+        ),
       },
     ],
   },
   {
     name: "Campaign — queue mechanics",
     description:
-      "Forwarded facts from campaign Postgres (day-truncated, constant distinct_id, closed props — counts, not people; per-user questions belong in Postgres). Companion doc: docs/analytics/campaign-dashboards.md §7.",
+      "Facts forwarded from campaign Postgres: day-truncated, one constant distinct_id, closed props. Counts, not people; per-user questions belong in Postgres. Facts carry no platform, so a platform filter hides them. Earned tags, paid entries and operator grants are separate routes. Companion doc: docs/analytics/campaign-dashboards.md §7.",
     insights: [
       {
         name: "Signups/day vs targets",
         description:
-          "Target ~20,000 by campaign end; review if cumulative pace stays under the 7,804 floor for 3 consecutive days.",
+          "Campaign accounts created per day, by channel: before the tag is reserved, not a completed wallet signup. Target ~20,000 by campaign end; review if cumulative pace stays under the 7,804 floor for 3 consecutive days.",
         query: trends([ev("campaign_signup")], { breakdown: ["source"], dateFrom: "-60d" }),
       },
       {
         name: "Referred share",
-        description: "Invite-attributed vs organic signups.",
+        description: "Invite-attributed vs organic account creations.",
         query: trends([ev("campaign_signup")], { breakdown: ["referred"], dateFrom: "-60d" }),
       },
       {
         name: "Referral conversion",
-        description: "Visit → signup conversion of invite links, per day.",
-        query: hogql(`
+        description:
+          "Invite link visits (requests, not people) and the account creations they are credited with, per day. Neither fact carries a property, so a property filter empties the panel.",
+        query: hogql(
+          `
 select toStartOfDay(timestamp) as day,
   countIf(event = 'campaign_invite_visited') as visited,
   countIf(event = 'campaign_invite_converted') as converted,
   round(converted / nullIf(visited, 0), 3) as visit_to_signup
-from events
-where event in ('campaign_invite_visited', 'campaign_invite_converted')
-  and timestamp > now() - interval 60 day
-group by day order by day desc`),
+from (
+  select distinct uuid, event, timestamp
+  from events
+  where event in ('campaign_invite_visited', 'campaign_invite_converted') and {filters}
+)
+group by day order by day desc`,
+          "-60d",
+          { display: "table" },
+        ),
       },
       {
         name: "Referral credit",
         description:
-          "Invited signups that went on to reserve a tag (the inviter's credit), per day. Reserve dates lag signup dates.",
-        query: hogql(`
+          "Invited account creations and the credits they became: a credit is the invited friend's first reservation. Credits earn the inviter's tag at the free-tag threshold (Tags earned by route). Credit dates lag creation dates, so compare cumulatively.",
+        query: hogql(
+          `
 select toStartOfDay(timestamp) as day,
   countIf(event = 'campaign_invite_converted') as signed_up,
-  countIf(event = 'campaign_invite_reserved') as reserved
-from events
-where event in ('campaign_invite_converted', 'campaign_invite_reserved')
-  and timestamp > now() - interval 60 day
-group by day order by day desc`),
+  countIf(event = 'campaign_invite_reserved') as credited
+from (
+  select distinct uuid, event, timestamp
+  from events
+  where event in ('campaign_invite_converted', 'campaign_invite_reserved') and {filters}
+)
+group by day order by day desc`,
+          "-60d",
+          { display: "table" },
+        ),
       },
       {
         name: "K-factor",
         description:
-          "Invited signups generated per signup, per week (exact attribution: Postgres).",
-        query: hogql(`
-select toStartOfWeek(timestamp) as week,
-  countIf(event = 'campaign_invite_converted') as invited_signups,
-  countIf(event = 'campaign_signup') as signups,
-  round(invited_signups / nullIf(signups, 0), 3) as k_factor
-from events
-where event in ('campaign_invite_converted', 'campaign_signup')
-  and timestamp > now() - interval 90 day
-group by week order by week desc`),
+          "Invite-attributed account creations per account creation, per week: a same-week aggregate, not an inviter cohort. Both series are campaign_signup, so a source filter applies to both. The per-inviter figure is the Postgres query in the companion doc.",
+        query: trends(
+          [
+            ev("campaign_signup", { filters: [where("referred", true)], label: "invited" }),
+            ev("campaign_signup", { label: "all" }),
+          ],
+          { interval: "week", dateFrom: "-90d", formula: "A / B" },
+        ),
       },
       {
-        name: "Admits by lane",
+        name: "Tags earned by route",
         description:
-          "Operator batches vs queue-front promotions vs paid entries. Rows granted before lane stamping (or by the wallet's deposit path, which writes nothing back yet) carry no lane.",
+          "Tags earned, by the day the campaign first saw it: zkmoney = past-user proof, invites = credited referrals reached the free-tag threshold. Earned before the milestone existed: backfilled from the claim and referral rows. The activation deposit is still owed.",
+        query: trends([ev("campaign_tag_earned")], { breakdown: ["camp"], dateFrom: "-60d" }),
+      },
+      {
+        name: "Operator grants by lane",
+        description:
+          "Access an operator granted: grant = an operator batch, queue = a queue-front promotion. Earned tags and paid entries never write a grant. Grants made before lanes were stamped carry no lane.",
         query: trends([ev("campaign_access_granted")], { breakdown: ["lane"], dateFrom: "-60d" }),
       },
       {
         name: "Verification split",
         description:
-          'past-zk-user vs aztec-sale, split by awarded; "both" needs the per-user Postgres query.',
+          'past-zk-user vs aztec-sale, split by awarded; "both" needs the per-user Postgres query. The campaign offers only the past-user proof now; aztec-sale claims are historical.',
         query: trends([ev("campaign_eligibility_claimed")], {
           breakdown: ["category", "awarded"],
           dateFrom: "-60d",
@@ -1185,30 +1309,48 @@ group by week order by week desc`),
       {
         name: "Push funnel",
         description:
-          "CTR per broadcast day. Delivered counts are self-reported by service workers: a missing delivery means unknown, not failed.",
-        query: hogql(`
+          "Push receipts per day. Delivered counts are self-reported by service workers: a missing delivery means unknown, not failed. Grouped by receipt day, not by broadcast.",
+        query: hogql(
+          `
 select toStartOfDay(timestamp) as day,
   countIf(event = 'campaign_push_delivered') as delivered,
   countIf(event = 'campaign_push_clicked') as clicked,
   round(clicked / nullIf(delivered, 0), 3) as ctr
-from events
-where event in ('campaign_push_delivered', 'campaign_push_clicked')
-  and timestamp > now() - interval 60 day
-group by day order by day desc`),
+from (
+  select distinct uuid, event, timestamp
+  from events
+  where event in ('campaign_push_delivered', 'campaign_push_clicked') and {filters}
+)
+group by day order by day desc`,
+          "-60d",
+          { display: "table" },
+        ),
       },
       {
-        name: "Reserve → granted → launch",
+        name: "Entry routes per day",
         description:
-          "Counts joined by date, not by person — no shared id exists, on purpose. reserved and launch_clicked are pings; access_granted is a day-truncated fact.",
-        query: hogql(`
+          "Reservations beside the routes that follow, by date: tags earned by past-user proof and by referrals, claim hand-off clicks on the standard and earned routes, and operator grants. Two unjoined streams: counts by day, never a per-person conversion. A property filter hides the stream that lacks the property.",
+        query: hogql(
+          `
 select toStartOfDay(timestamp) as day,
   countIf(event = 'campaign_reserved') as reserved,
-  countIf(event = 'campaign_access_granted') as access_granted,
-  countIf(event = 'campaign_launch_app_clicked') as launch_clicked
-from events
-where event in ('campaign_reserved', 'campaign_access_granted', 'campaign_launch_app_clicked')
-  and timestamp > now() - interval 60 day
-group by day order by day desc`),
+  countIf(event = 'campaign_tag_earned' and camp = 'zkmoney') as earned_past_user,
+  countIf(event = 'campaign_tag_earned' and camp = 'invites') as earned_referral,
+  countIf(event = 'campaign_wallet_handoff' and account = 'new' and kind = 'standard') as standard_handoffs,
+  countIf(event = 'campaign_wallet_handoff' and account = 'new' and kind = 'earned_tag') as earned_handoffs,
+  countIf(event = 'campaign_access_granted') as operator_grants
+from (
+  select distinct uuid, event, timestamp, properties.camp as camp,
+    properties.account as account, properties.kind as kind
+  from events
+  where event in ('campaign_reserved', 'campaign_tag_earned', 'campaign_wallet_handoff',
+      'campaign_access_granted')
+    and {filters}
+)
+group by day order by day desc`,
+          "-60d",
+          { display: "table" },
+        ),
       },
     ],
   },

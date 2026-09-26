@@ -6,6 +6,7 @@
 import { act, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { FRIENDS_FOR_FREE_TAG } from "../lib/rewards/constants"
 import type { TagRegistration } from "../src/registration/registryOwner"
 
 declare global {
@@ -42,6 +43,8 @@ vi.mock("../src/registration/walletBridge", () => ({
   openWalletHandoff: bridge.open,
   mountWalletBridge: vi.fn(),
 }))
+const metrics = vi.hoisted(() => ({ ping: vi.fn(), pingOncePerVisit: vi.fn() }))
+vi.mock("../src/lib/metrics", () => metrics)
 const registry = vi.hoisted(() => ({ read: vi.fn() }))
 vi.mock("../src/registration/registryOwner", () => ({ readTagRegistration: registry.read }))
 // The screens themselves are covered elsewhere; here only which one the shell shows matters.
@@ -66,6 +69,9 @@ beforeEach(() => {
   state.booting = false
   state.user = alice()
   state.tagEarned = false
+  state.admissionStatus = "queued"
+  state.friendsReserved = 0
+  metrics.ping.mockReset()
   bridge.open.mockReset()
   registry.read.mockReset()
   container = document.createElement("div")
@@ -76,6 +82,8 @@ afterEach(() => {
   act(() => root.unmount())
   container.remove()
 })
+
+const departure = (screen: string) => ({ trigger: "auto", account: "existing", screen })
 
 async function show(registration: TagRegistration) {
   registry.read.mockResolvedValue(registration)
@@ -91,12 +99,31 @@ describe("the queue page and the Registry", () => {
 
     expect(registry.read).toHaveBeenCalledWith("alice")
     expect(bridge.open).toHaveBeenCalledWith("alice", true)
+    // Nobody clicked: an automatic departure of an existing account, from the screen showing.
+    expect(metrics.ping.mock.calls).toEqual([
+      ["campaign_wallet_handoff", departure("tag_reserved")],
+    ])
+  })
+
+  it("reports the automatic departure from the granted and Tag Claimed screens", async () => {
+    state.admissionStatus = "granted"
+    await show("registered")
+    expect(metrics.ping.mock.calls).toEqual([["campaign_wallet_handoff", departure("granted")]])
+
+    act(() => root.unmount())
+    metrics.ping.mockReset()
+    root = createRoot(container)
+    state.admissionStatus = "queued"
+    state.friendsReserved = FRIENDS_FOR_FREE_TAG
+    await show("registered")
+    expect(metrics.ping.mock.calls).toEqual([["campaign_wallet_handoff", departure("tag_claimed")]])
   })
 
   it("keeps the queue page while the tag is only reserved", async () => {
     await show("unregistered")
 
     expect(bridge.open).not.toHaveBeenCalled()
+    expect(metrics.ping).not.toHaveBeenCalled()
     expect(container.querySelector('[data-testid="waitlist"]')).not.toBeNull()
   })
 
@@ -158,6 +185,7 @@ describe("a tag that registers while the page is open", () => {
 
     expect(registry.read).toHaveBeenCalledTimes(1)
     expect(bridge.open).toHaveBeenCalledTimes(1)
+    expect(metrics.ping).toHaveBeenCalledTimes(1)
   })
 
   it("asks one read at a time", async () => {

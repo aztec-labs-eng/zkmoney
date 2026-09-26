@@ -302,6 +302,60 @@ describe("POST /events", () => {
         },
       ])
 
+      // The reservation attempt and the wallet hand-off forward their closed props; a value
+      // outside a prop's set, or a key no campaign event sends, stays in Postgres.
+      capture.mockClear()
+      const campaign = { platform: "campaign-web", app_version: "1" }
+      await post2({ event: "campaign_reserve_attempted", ...campaign, props: { attempt: "2+" } })
+      await post2({
+        event: "campaign_reserve_failed",
+        ...campaign,
+        props: { code: "preflight_cancelled", attempt: "1" },
+      })
+      await post2({
+        event: "campaign_wallet_handoff",
+        ...campaign,
+        props: { trigger: "click", account: "new", screen: "tag_claimed", kind: "earned_tag" },
+      })
+      await post2({
+        event: "campaign_wallet_handoff",
+        ...campaign,
+        props: {
+          trigger: "auto",
+          account: "existing",
+          screen: "https://wallet.zk.money/claim/alice",
+          handle: "alice",
+        },
+      })
+      expect(capture.mock.calls.map((c) => c[0])).toEqual([
+        {
+          event: "campaign_reserve_attempted",
+          distinctId: "anonymous",
+          properties: { attempt: "2+", ...campaign },
+        },
+        {
+          event: "campaign_reserve_failed",
+          distinctId: "anonymous",
+          properties: { code: "preflight_cancelled", attempt: "1", ...campaign },
+        },
+        {
+          event: "campaign_wallet_handoff",
+          distinctId: "anonymous",
+          properties: {
+            trigger: "click",
+            account: "new",
+            screen: "tag_claimed",
+            kind: "earned_tag",
+            ...campaign,
+          },
+        },
+        {
+          event: "campaign_wallet_handoff",
+          distinctId: "anonymous",
+          properties: { trigger: "auto", account: "existing", ...campaign },
+        },
+      ])
+
       // ULT-777 vocabulary forwards intact: the campaign crossing, the admission gate, and the
       // registration-deposit funnel.
       capture.mockClear()

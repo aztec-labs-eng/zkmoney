@@ -77,6 +77,7 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   // launch-campaign-web's identifier-free waitlist funnel (ULT-774).
   "campaign_landing_view",
   "campaign_name_checked",
+  "campaign_reserve_attempted",
   "campaign_reserve_started",
   "campaign_reserved",
   "campaign_reserve_failed",
@@ -84,6 +85,8 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "campaign_granted_seen",
   "campaign_verified_seen",
   "campaign_tag_claimed_seen",
+  "campaign_wallet_handoff",
+  // Sent only by campaign builds from before campaign_wallet_handoff.
   "campaign_launch_app_clicked",
   // Campaign crossing + admission gate + registration deposit (ULT-777).
   "admission_checked",
@@ -123,6 +126,9 @@ const INT: ForwardedPropSpec = { kind: "int" }
  * landing beacon.
  */
 export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
+  // campaign_wallet_handoff: `new` hands an unregistered tag to the claim wizard; `existing` is a
+  // sign-in or a tag already registered.
+  account: enumOf("new", "existing"),
   // Every useAsyncAction name and explicit action_failed action in the wallet source.
   action: enumOf(
     // ULT-777: the campaign admission verify.
@@ -162,6 +168,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "withdrawal:swap-recover",
   ),
   amount_bucket: enumOf("<5", "<10", "<50", "<100", "<500", "<1k", ">=1k", "any"),
+  // The campaign reservation attempt lifecycle: the page load's first attempt or a later one.
+  attempt: enumOf("1", "2+"),
   cached: BOOL,
   claim_status: enumOf("reserved", "claimed"),
   code: enumOf(
@@ -216,6 +224,9 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "passkey_no_wallet",
     "passkey_unsupported_provider",
     "passkey_phone_unreachable",
+    "passkey_refused",
+    "preflight_cancelled",
+    "completion_failed",
     "retry",
   ),
   choice: enumOf("account", "ethereum"),
@@ -252,7 +263,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   funding: enumOf("wallet", "external"),
   has_claim_link: BOOL,
   kernel_witgen_ms: INT,
-  // registration_deposit_shown: which registration schedule the ask was quoted on.
+  // registration_deposit_shown: which registration schedule the ask was quoted on;
+  // campaign_wallet_handoff: which route the hand-off carries.
   kind: enumOf("standard", "earned_tag"),
   l1_wait_ms: INT,
   mode: enumOf("create", "enter"),
@@ -274,6 +286,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // RecoveryReason (DepositExitModal) and SwapExitReason (SwapExitModal), plus the registration
   // self-sweep. `stuck` is shared; the two exits differ on whether the escrow can still fill.
   reason: enumOf("registration", "stuck", "unswappable", "unsweepable"),
+  // campaign_wallet_handoff: the campaign screen the user left from.
+  screen: enumOf("tag_reserved", "granted", "verified", "tag_claimed", "landing", "name_sheet"),
   simulation_ms: INT,
   // Time from a withdrawal's L2 confirm to its L1 leg becoming finalizable (withdrawFunnel).
   since_confirm_ms: INT,
@@ -314,6 +328,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   time_to_claim: enumOf("<1h", "<1d", "<1w", ">=1w", "out_of_order"),
   total_duration_ms: INT,
   total_ms: INT,
+  // campaign_wallet_handoff: a click, or a departure nobody clicked.
+  trigger: enumOf("click", "auto"),
   user_witgen_ms: INT,
   viewport: enumOf("sm", "md", "lg"),
 }

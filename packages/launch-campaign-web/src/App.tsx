@@ -8,6 +8,8 @@ import { InviteFlow } from "./flows/InviteFlow"
 import { NotificationsFlow } from "./flows/NotificationsFlow"
 import { VerifyFlow } from "./flows/VerifyFlow"
 import { FRIENDS_FOR_FREE_TAG } from "../lib/rewards/constants"
+import type { ClaimHandoffScreen } from "./lib/metrics"
+import { pingWalletHandoff } from "./lib/walletHandoffMetrics"
 import { Granted } from "./screens/Granted"
 import { Landing } from "./screens/Landing"
 import { TagClaimed } from "./screens/TagClaimed"
@@ -41,6 +43,16 @@ function Shell() {
     friendsReserved,
     tagEarned,
   } = useApp()
+  // The friend count the free tag asks for earns it: that user never sees Tag Reserved again.
+  // Friends count from the moment they reserve, the same ledger the invite sheet quotes.
+  const tagClaimed = user !== null && friendsReserved >= FRIENDS_FOR_FREE_TAG
+  const shownQueueScreen: ClaimHandoffScreen =
+    admissionStatus === "granted" ? "granted" : tagClaimed ? "tag_claimed" : "tag_reserved"
+  /** The queue screen showing now: what an automatic hand-off reports leaving from. */
+  const queueScreen = useRef(shownQueueScreen)
+  useEffect(() => {
+    queueScreen.current = shownQueueScreen
+  })
   // A signed-in user whose tag is registered to their own account is the wallet's: the campaign
   // hands them straight over, key material included when this page derived it, and the wallet asks
   // for the passkey otherwise. Until the tag registers, the queue page stays: its invite link and
@@ -59,6 +71,7 @@ function Shell() {
         asking = false
         if (!current || handedOver.current || registration !== "registered") return
         handedOver.current = true
+        pingWalletHandoff({ trigger: "auto", account: "existing", screen: queueScreen.current })
         void openWalletHandoff(handle, tagEarned)
       })
     }
@@ -73,9 +86,6 @@ function Shell() {
     }
   }, [booting, screen, flow, handle, tagEarned])
   if (booting) return <BootSplash />
-  // The friend count the free tag asks for earns it: that user never sees Tag Reserved again.
-  // Friends count from the moment they reserve, the same ledger the invite sheet quotes.
-  const tagClaimed = user !== null && friendsReserved >= FRIENDS_FOR_FREE_TAG
   return (
     <>
       {screen === "landing" && <Landing />}

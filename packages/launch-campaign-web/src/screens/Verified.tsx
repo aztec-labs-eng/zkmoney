@@ -8,6 +8,9 @@ import { pingOncePerVisit } from "../lib/metrics"
 import { mountWalletBridge, openWalletHandoff } from "../registration/walletBridge"
 import { openXCompose } from "../share"
 import { useApp } from "../state/app"
+import { pingWalletHandoff } from "../lib/walletHandoffMetrics"
+import { openWalletEnter } from "../registration/handoff"
+import { registrationKind } from "../registration/registrationFee"
 
 /**
  * Full-page success after a past-user verification: the tag is claimed, the share card doubles as
@@ -25,7 +28,13 @@ export function Verified() {
   return (
     <div className="lcw-screen lcw-verified">
       <Backdrop dim />
-      <VerifiedHeader user={user} signIn />
+      <VerifiedHeader
+        user={user}
+        onSignIn={() => {
+          pingWalletHandoff({ trigger: "click", account: "existing", screen: "verified" })
+          openWalletEnter()
+        }}
+      />
       <main className="lcw-verified__content">
         <h1 className="lcw-verified__headline">
           Welcome back
@@ -47,7 +56,15 @@ export function Verified() {
           </GlassPill>
           <GradientButton
             className="lcw-verified__open"
-            onClick={() => openWalletHandoff(user.handle, tagEarned)}
+            onClick={() => {
+              pingWalletHandoff({
+                trigger: "click",
+                account: "new",
+                screen: "verified",
+                kind: registrationKind(tagEarned),
+              })
+              void openWalletHandoff(user.handle, tagEarned)
+            }}
           >
             Open wallet
           </GradientButton>

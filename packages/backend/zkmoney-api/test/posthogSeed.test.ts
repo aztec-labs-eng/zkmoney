@@ -4,8 +4,11 @@ import {
   PASSKEY_CEREMONY_ENUM_PROPS,
   PASSKEY_TELEMETRY_PLATFORMS,
 } from "../../../passkey-web/src/policy/passkeyTelemetryVocabulary.ts"
+import { FORWARDED_EVENTS, FORWARDED_PROPS } from "../src/routes/events.js"
 import { isSubset, planReset, runSeed, type SeedTarget } from "../src/posthog/seed.js"
 import {
+  CAMPAIGN_EVENT_PROPS,
+  CAMPAIGN_VALUES,
   ERROR_REPORT_DASHBOARD,
   DASHBOARDS,
   INSIGHT_DESCRIPTION_MAX_LENGTH,
@@ -35,7 +38,10 @@ const unknownLiterals = (query: string): string[] =>
     .map(([, token]) => token)
     .filter(
       (token) =>
-        !KNOWN_EVENTS.has(token) && !KNOWN_VALUES.has(token) && !LABEL_SEPARATORS.has(token),
+        !KNOWN_EVENTS.has(token) &&
+        !KNOWN_VALUES.has(token) &&
+        !CAMPAIGN_VALUES.has(token) &&
+        !LABEL_SEPARATORS.has(token),
     )
 
 const hogqlText = (query: Json): string => (query.source as Json).query as string
@@ -636,5 +642,204 @@ describe("passkeys dashboard", () => {
     const query = queryOf("Error reports by provider and browser")
     expect(query).toContain("count(distinct properties.report_id)")
     expect(query).toContain("toInt(properties.export_version) = 2")
+  })
+})
+
+// ---------- campaign dashboards ----------
+
+const CAMPAIGN_DASHBOARDS = DASHBOARDS.filter((d) => d.name.startsWith("Campaign — "))
+
+/**
+ * The text of each `from events` scope of a HogQL query that does not apply `{filters}`: the scope
+ * runs to its own query's end, an unmatched closing parenthesis or a group/order/limit clause.
+ */
+function scopesWithoutFilters(query: string): string[] {
+  const missing: string[] = []
+  for (const match of query.matchAll(/\bfrom events\b/g)) {
+    let depth = 0
+    let end = query.length
+    for (let i = match.index! + match[0].length; i < query.length; i++) {
+      if (query[i] === "(") depth++
+      else if (query[i] === ")" && --depth < 0) {
+        end = i
+        break
+      } else if (depth === 0 && /^(group by|order by|limit)\b/.test(query.slice(i))) {
+        end = i
+        break
+      }
+    }
+    const scope = query.slice(match.index!, end)
+    if (!scope.includes("{filters}")) missing.push(scope.trim())
+  }
+  return missing
+}
+
+/** The events a HogQL query counts per column alias, and its `round(a / nullIf(b, 0))` ratios. */
+function ratiosOf(query: string): { num: string; den: string }[] {
+  const columns = new Map<string, string>()
+  for (const [, event, alias] of query.matchAll(/countIf\(event = '([a-z_]+)'[^)]*\) as (\w+)/g)) {
+    columns.set(alias, event)
+  }
+  return [...query.matchAll(/round\((\w+) \/ nullIf\((\w+), 0\)/g)].map(([, num, den]) => {
+    expect(columns.has(num) && columns.has(den), `${num} / ${den}`).toBe(true)
+    return { num: columns.get(num)!, den: columns.get(den)! }
+  })
+}
+
+const isPing = (event: string) => CAMPAIGN_EVENT_PROPS[event]?.includes("platform") ?? false
+
+/**
+ * Why a ratio would mislead under a property filter, if it would: the numerator must carry every
+ * property the denominator carries, and both must come from the same stream.
+ */
+function ratioProblem(num: string, den: string): string | null {
+  const numProps = CAMPAIGN_EVENT_PROPS[num]
+  const denProps = CAMPAIGN_EVENT_PROPS[den]
+  if (!numProps || !denProps) return `${num} / ${den}: unknown campaign event`
+  if (isPing(num) !== isPing(den)) return `${num} / ${den}: mixes pings and facts`
+  const lacking = denProps.filter((prop) => !numProps.includes(prop))
+  return lacking.length ? `${num} / ${den}: numerator lacks ${lacking.join(", ")}` : null
+}
+
+describe("campaign dashboards", () => {
+  it("apply the dashboard filters in every events scope, with an explicit default window", () => {
+    let hogqlPanels = 0
+    for (const dashboard of CAMPAIGN_DASHBOARDS) {
+      for (const insight of dashboard.insights) {
+        const source = insight.query.source as Json
+        if (source.kind === "HogQLQuery") {
+          hogqlPanels++
+          const query = source.query as string
+          expect(scopesWithoutFilters(query), insight.name).toEqual([])
+          expect((source.filters as Json | undefined)?.dateRange, insight.name).toMatchObject({
+            date_from: expect.any(String),
+            date_to: null,
+          })
+          // A hard-coded window would override the dashboard's date range.
+          expect(query, insight.name).not.toMatch(/now\(\)|interval/i)
+        } else {
+          expect(source.dateRange, insight.name).toMatchObject({ date_from: expect.any(String) })
+        }
+      }
+    }
+    expect(hogqlPanels).toBeGreaterThanOrEqual(5)
+  })
+
+  it("flags an events scope that skips the filters, a subquery included", () => {
+    const referral = CAMPAIGN_DASHBOARDS.flatMap((d) => d.insights).find(
+      (i) => i.name === "Referral conversion",
+    )!
+    const query = hogqlText(referral.query)
+    expect(scopesWithoutFilters(query)).toEqual([])
+    expect(scopesWithoutFilters(query.replace(" and {filters}", ""))).toHaveLength(1)
+    expect(
+      scopesWithoutFilters(
+        "select a from (select b from events where event in ('x', 'y') and {filters}) " +
+          "join (select c from events where event = 'z') using c",
+      ),
+    ).toHaveLength(1)
+  })
+
+  it("keep every ratio's properties on its numerator, within one stream", () => {
+    let checked = 0
+    for (const dashboard of CAMPAIGN_DASHBOARDS) {
+      for (const insight of dashboard.insights) {
+        const source = insight.query.source as Json
+        if (source.kind === "HogQLQuery") {
+          for (const { num, den } of ratiosOf(source.query as string)) {
+            checked++
+            expect(ratioProblem(num, den), insight.name).toBeNull()
+          }
+        }
+        const formula = (source.trendsFilter as Json | undefined)?.formula
+        if (formula) {
+          // A formula's series share the dashboard filter, so each must carry the same props.
+          const events = (source.series as Json[]).map((s) => String(s.event))
+          for (const event of events) {
+            checked++
+            expect(CAMPAIGN_EVENT_PROPS[event], insight.name).toEqual(
+              CAMPAIGN_EVENT_PROPS[events[0]],
+            )
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThanOrEqual(6)
+  })
+
+  it("rejects a ratio whose numerator lacks a denominator property", () => {
+    expect(ratioProblem("campaign_invite_converted", "campaign_signup")).toMatch(
+      "numerator lacks source, referred",
+    )
+    expect(ratioProblem("campaign_reserved", "campaign_access_granted")).toMatch("mixes")
+    expect(ratioProblem("campaign_reserved", "campaign_reserve_attempted")).toBeNull()
+  })
+
+  it("names the properties of every campaign event, within the export's vocabulary", () => {
+    const campaignEvents = [...KNOWN_EVENTS].filter((e) => e.startsWith("campaign_"))
+    expect(Object.keys(CAMPAIGN_EVENT_PROPS).sort()).toEqual(campaignEvents.sort())
+    const envelope = ["platform", "app_version", "metrics_environment"]
+    for (const [event, props] of Object.entries(CAMPAIGN_EVENT_PROPS)) {
+      if (!isPing(event)) continue
+      expect(FORWARDED_EVENTS.has(event), event).toBe(true)
+      for (const prop of props) {
+        expect(envelope.includes(prop) || prop in FORWARDED_PROPS, `${event}.${prop}`).toBe(true)
+      }
+    }
+  })
+
+  it("quotes only campaign values the export or the facts forwarder can send", () => {
+    // The facts forwarder's camps (launch-campaign-web src/api/campaignStatus.ts CAMP).
+    const camps = new Set(["zkmoney", "invites"])
+    const enums = Object.values(FORWARDED_PROPS).flatMap((spec) =>
+      spec.kind === "enum" ? [...spec.values] : [],
+    )
+    for (const value of CAMPAIGN_VALUES) {
+      expect(camps.has(value) || enums.includes(value), value).toBe(true)
+    }
+  })
+
+  it("puts every campaign event on a campaign panel", () => {
+    const referenced = new Set<string>()
+    for (const dashboard of CAMPAIGN_DASHBOARDS) {
+      for (const insight of dashboard.insights) {
+        walk(insight.query, (obj) => {
+          if (obj.kind === "EventsNode") referenced.add(String(obj.event))
+          if (obj.kind === "HogQLQuery") {
+            for (const [, token] of String(obj.query).matchAll(/'([^']+)'/g)) referenced.add(token)
+          }
+        })
+      }
+    }
+    const missing = Object.keys(CAMPAIGN_EVENT_PROPS).filter((e) => !referenced.has(e))
+    expect(missing).toEqual([])
+  })
+
+  it("filters campaign pings only on values the export keeps", () => {
+    for (const dashboard of CAMPAIGN_DASHBOARDS) {
+      for (const insight of dashboard.insights) {
+        walk(insight.query, (obj) => {
+          if (obj.kind !== "EventsNode" || !isPing(String(obj.event))) return
+          for (const filter of (obj.properties ?? []) as { key: string; value: unknown[] }[]) {
+            const spec = FORWARDED_PROPS[filter.key]
+            for (const value of filter.value) {
+              const kept =
+                spec?.kind === "bool"
+                  ? typeof value === "boolean"
+                  : spec?.kind === "enum" && typeof value === "string" && spec.values.has(value)
+              expect(kept, `${insight.name}: ${filter.key}=${String(value)}`).toBe(true)
+            }
+          }
+        })
+      }
+    }
+  })
+
+  it("never describes an aggregate count as a per-person conversion window", () => {
+    for (const dashboard of CAMPAIGN_DASHBOARDS) {
+      for (const text of [dashboard.description, ...dashboard.insights.map((i) => i.description)]) {
+        expect(text).not.toMatch(/within \d+ days?/i)
+      }
+    }
   })
 })
