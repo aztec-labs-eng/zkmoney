@@ -270,7 +270,7 @@ These four runs used source a3430c8d03a6a76fadc404030fc4ed6fceb20efa, on the cor
 | `limits-keyboard-retry-recover` | 390x844 | 13/13 | `c66e1bb6c6244e96247edaee99c2f6bd7a59781cfbd11343303b50da95de6388` | `runs-a3430c8d0/retry-390x844/report.json` |
 
 - **`deposit-processing-blocked`:** Recover now opens the recover-only sheet. Its exit and connected-wallet screenshots changed, and the gallery images `recovery/04` and `recovery/05` are replaced by them. Its first three screenshots are pixel-identical to the earlier gallery images.
-- **`deposit-desktop-unresolved`:** its four screenshots match the earlier gallery images, apart from 16 background pixels in the header strip that differ by at most 2 per channel.
+- **`deposit-desktop-unresolved`:** its four screenshots match the earlier gallery images, apart from 16 background pixels in the header strip that differ by at most 4 per channel (recorded by the comparison in the manifest).
 - **`limits-keyboard-retry-recover`:** pixel-identical to the earlier gallery images.
 - **`deposit-desktop-unresolved-funded`:** a regression check that the late transfer still ends the hold.
 - **Earlier receipts:** the rows above keep their recorded heads.
