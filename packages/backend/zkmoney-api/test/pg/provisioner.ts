@@ -1,9 +1,16 @@
 /**
  * Helpers for provider tests on the disposable server globalSetup starts: extra databases, the
- * reader provisioner's own SQL, and psql inside the container.
+ * reader provisioner's own SQL and script, and psql inside the container.
  */
-import { execFile, execFileSync } from "node:child_process"
-import { readFileSync, readdirSync } from "node:fs"
+import {
+  type ChildProcessWithoutNullStreams,
+  execFile,
+  execFileSync,
+  spawn,
+} from "node:child_process"
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import pg from "pg"
 
 const serverUrl = process.env.ZKMONEY_API_TEST_DATABASE_URL
@@ -26,12 +33,13 @@ export function readerUrl(role: string, password: string, database: string): str
   return url.toString()
 }
 
-const script = readFileSync(
-  new URL("../../../../../iac/scripts/cloud-console-reader.sh", import.meta.url),
-  "utf8",
+export const scriptPath = new URL(
+  "../../../../../iac/scripts/cloud-console-reader.sh",
+  import.meta.url,
 )
-const generator = script
-  .split("python3 - <<'PY' | psql --no-psqlrc --set ON_ERROR_STOP=1\n")[1]
+/** The provisioner's Python SQL generator. */
+export const generator = readFileSync(scriptPath, "utf8")
+  .split("python3 - <<'PY'\n")[1]
   .split("\nPY")[0]
 
 /** The SQL the provisioner feeds psql for one reader. The script's own psql/TLS handling is not exercised. */
@@ -51,6 +59,69 @@ export function provisionerSql(input: {
       CLOUD_CONSOLE_READER_PASSWORD: input.password,
     },
   })
+}
+
+export interface ProvisionerRun {
+  status: number | null
+  stdout: string
+  stderr: string
+}
+
+let psqlShim: string | undefined
+
+/**
+ * Runs the provisioner script with a `psql` on PATH that runs the container's psql over its trusted
+ * socket as PGUSER. The script's TLS settings are not exercised.
+ */
+export function runProvisioner(
+  env: Record<string, string | undefined>,
+  started?: (child: ChildProcessWithoutNullStreams) => void,
+): Promise<ProvisionerRun> {
+  if (!psqlShim) {
+    const dir = mkdtempSync(join(tmpdir(), "zkmoney-api-psql-"))
+    process.on("exit", () => rmSync(dir, { recursive: true, force: true }))
+    writeFileSync(
+      join(dir, "psql"),
+      `#!/bin/sh\nexec docker exec -i -e PGUSER -e PGDATABASE ${container} psql "$@"\n`,
+      { mode: 0o755 },
+    )
+    psqlShim = dir
+  }
+  return new Promise((resolve, reject) => {
+    const inherited = Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => !/^(PG|CLOUD_CONSOLE_|VERIFIED_)/.test(key)),
+    )
+    // Its own process group, so a test can signal the script and its children together.
+    const child = spawn("bash", [scriptPath.pathname], {
+      env: { ...inherited, PATH: `${psqlShim}:${process.env.PATH}`, ...env },
+      detached: true,
+    })
+    started?.(child)
+    const output = { stdout: "", stderr: "" }
+    child.stdout.on("data", (data) => (output.stdout += data))
+    child.stderr.on("data", (data) => (output.stderr += data))
+    child.on("error", reject)
+    child.on("close", (status) => resolve({ status, ...output }))
+  })
+}
+
+/** Provisioner inputs for `database` on the disposable server. */
+export function provisionerEnv(input: {
+  database: string
+  environment: string
+  role: string
+  password: string
+  admin?: string
+}): Record<string, string> {
+  return {
+    VERIFIED_REPORT_ENVIRONMENT: input.environment,
+    PGHOST: "localhost",
+    PGDATABASE: input.database,
+    PGUSER: input.admin ?? "postgres",
+    PGSSLROOTCERT: "/dev/null",
+    CLOUD_CONSOLE_READER_ROLE: input.role,
+    CLOUD_CONSOLE_READER_PASSWORD: input.password,
+  }
 }
 
 /** Runs SQL through the container's psql as `user`; the image trusts socket logins. */

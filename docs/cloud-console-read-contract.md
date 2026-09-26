@@ -52,7 +52,7 @@ The reader holds exactly these privileges:
 - `USAGE` on schema `public`.
 - `SELECT` on `cloud_console_error_reports`, without grant option.
 
-It has no other relation, column, sequence, or schema privilege, no `CREATE` or `TEMP` on the database, no `EXECUTE` on non-system routines, and no role memberships. Its attributes are `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS`.
+It has no other relation, column, sequence, or schema privilege, no `CREATE` or `TEMP` on the database, no `EXECUTE` on non-system routines, and no role memberships. Its attributes are `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS`. Its password does not expire (`VALID UNTIL 'infinity'`). The provisioner keeps an existing positive `CONNECTION LIMIT` and refuses `CONNECTION LIMIT 0`, which blocks every login.
 
 The reader login has these settings:
 
@@ -61,6 +61,8 @@ The reader login has these settings:
 | `default_transaction_read_only` | `on` | Sessions start read-only. |
 | `statement_timeout` | `3s` | Bounds each query. |
 | `log_statement`, `log_min_duration_statement`, `log_min_error_statement`, `log_parameter_max_length`, `log_parameter_max_length_on_error`, `log_min_duration_sample`, `log_statement_sample_rate` | `none`, `-1`, `panic`, `0`, `0`, `-1`, `0` | Report text and search terms are not written to the database log. |
+
+These are the reader's only settings in its database. A setting made with `ALTER ROLE ... IN DATABASE` takes precedence over a role-wide setting, so the provisioner removes every other role-wide setting of the reader and every setting of the reader in its database. It does not change the reader's settings in other databases.
 
 The provisioner sets the role comment to `cloud-console:<host>:<database>:<environment>`. It refuses to use an existing role whose comment differs from that value.
 
@@ -80,7 +82,7 @@ The provisioner's privilege check includes grants made to PUBLIC. A later migrat
 - PostgreSQL 15 or later. The provisioner uses `has_parameter_privilege` and relies on `GRANT SET ON PARAMETER`. The RDS parameter group family is `postgres16`.
 - Required migrations: `002_error_reports.sql`, `008_error_report_delivery.sql` (adds `report_environment`), `011_cloud_console_read_model.sql`, `011a_cloud_console_index.sql` and `011b_cloud_console_index_check.sql`. The runner [`src/db/migrate.ts`](../packages/backend/zkmoney-api/src/db/migrate.ts) applies every file in lexical order on each deploy.
 - The runner sends each file as one query on one session, with no surrounding transaction. PostgreSQL runs a multi-statement query as one transaction, and `CREATE INDEX CONCURRENTLY` cannot run inside a transaction. Keep `011a` a single statement. Do not concatenate migration files or wrap them in a transaction.
-- An interrupted concurrent build leaves an invalid index. `IF NOT EXISTS` in `011a` then skips it, and `011b` stops the runner with `cloud-console index is invalid`. To recover, stop the migration process, run `DROP INDEX CONCURRENTLY public.error_reports_environment_created_id_idx` outside a transaction as the index owner, and run the migrations again.
+- An interrupted concurrent build leaves an invalid index. `IF NOT EXISTS` in `011a` then skips it, as it skips an index of the same name with another definition. `011b` compares the index's `pg_get_indexdef` with the definition above and stops the runner with `cloud-console index is invalid or differs from its definition`. To recover, stop the migration process, run `DROP INDEX CONCURRENTLY public.error_reports_environment_created_id_idx` outside a transaction as the index owner, and run the migrations again.
 - `011` grants `pg_database_owner` `SELECT WITH GRANT OPTION` on the view and `SELECT, INSERT, UPDATE` on `cloud_console_policy`. This lets the database owner provision readers without superuser.
 
 ## Provisioning a reader
@@ -92,7 +94,9 @@ The script runs one transaction. It refuses to:
 - change an existing classification;
 - use an existing role reserved for another database or environment;
 - use a role with `SUPERUSER`, `REPLICATION` or `BYPASSRLS`, memberships, or owned objects;
-- continue when the administrator cannot set the logging settings.
+- use a role with `CONNECTION LIMIT 0`;
+- continue when the administrator cannot set the logging settings;
+- continue when the reader has a setting the administrator may not reset. `RESET ALL` skips such a parameter; a superuser must reset it.
 
 It commits only if the final privilege check passes. It removes a view grant option that the administrator granted. A grant option granted by the view owner must be revoked by that owner before the script is run again. Reclassifying a database is a separate manual operation.
 
@@ -100,9 +104,17 @@ The Postgres suite models the administrator as a `NOSUPERUSER CREATEROLE` databa
 
 Running the provisioner against staging or production, storing the reader credential, and opening the network path are operational steps outside this contract.
 
+### Exit status
+
+- `0`: the transaction committed.
+- `3`: nothing was committed. The script refused an input before it started `psql`, or PostgreSQL rejected a statement.
+- Any other status: the outcome is unknown. `psql` exits `2` when the connection fails or is lost, which can happen during `COMMIT`. A signal to the script gives `128 + n`.
+
+`psql` itself exits `3` when it is interrupted, even after `COMMIT`, so the script reports a signal it receives as an unknown outcome. A `SIGINT` sent only to the `psql` process, not to the script's process group, still gives `3`.
+
 ### Reader password handling
 
-The provisioner never sends the reader password to PostgreSQL. `ALTER ROLE ... PASSWORD` with a plain password would put the password into the SQL text, which the server can write to its log (see the Notes in PostgreSQL's `ALTER ROLE` documentation). The script instead derives a SCRAM-SHA-256 verifier in Python from `CLOUD_CONSOLE_READER_PASSWORD` and sends `ALTER ROLE ... PASSWORD '<verifier>'`. PostgreSQL stores a password in this format as given. The verifier uses a new random 16-byte salt and 4096 iterations, the same values PostgreSQL 16 uses when it hashes a password itself. The script derives the verifier before it prints any SQL, so a failure sends nothing to `psql`. It also turns off shell tracing, which would otherwise print the password.
+The provisioner never sends the reader password to PostgreSQL. `ALTER ROLE ... PASSWORD` with a plain password would put the password into the SQL text, which the server can write to its log (see the Notes in PostgreSQL's `ALTER ROLE` documentation). The script instead derives a SCRAM-SHA-256 verifier in Python from `CLOUD_CONSOLE_READER_PASSWORD` and sends `ALTER ROLE ... PASSWORD '<verifier>'`. PostgreSQL stores a password in this format as given. The verifier uses a new random 16-byte salt and 4096 iterations, the same values PostgreSQL 16 uses when it hashes a password itself. The script generates all SQL, including the verifier, before it starts `psql`, so a failure sends nothing to the server. It also turns off shell tracing, which would otherwise print the password.
 
 Before hashing, the script prepares the password as PostgreSQL 16's `pg_saslprep` does:
 
@@ -124,7 +136,14 @@ Review any change to the view, the policy table, the index, the provisioner, or 
 ## Tests
 
 - `pnpm --filter @obsidion/zkmoney-api test` checks that the constants, the contract file, the view SQL and the provisioner agree. It needs no Docker or network.
-- `pnpm --filter @obsidion/zkmoney-api test:pg` starts a disposable Postgres 16 container and needs Docker and `python3`. It covers fresh install, upgrade and replay through the real runner, interrupted and invalid concurrent index builds, the view shape, environment/NULL/expiry visibility, reader privileges and denials against every other relation, the provisioner's refusals, including a `NOSUPERUSER CREATEROLE` database owner, and the reader password handling: SCRAM logins from outside the container's trusted loopback with wrong and rotated passwords denied, password preparation checked through libpq, and a server log with statement, duration and error logging that holds no password. `ZKMONEY_API_TEST_DB_PORT` (default `5436`) and `ZKMONEY_API_TEST_DB_CONTAINER` (default `zkmoney-api-test-db`) select the host port and container name.
+- `pnpm --filter @obsidion/zkmoney-api test:pg` starts a disposable Postgres 16 container and needs Docker and `python3`. It covers:
+  - fresh install, upgrade and replay through the real runner, interrupted concurrent index builds, and a same-named index with another definition;
+  - the view shape, environment/NULL/expiry visibility, and reader privileges and denials against every other relation;
+  - the provisioner's refusals, including a `NOSUPERUSER CREATEROLE` database owner, and a reprovisioned reader with an expired password, a connection limit, or database-specific settings, checked on a new login;
+  - the script's exit status for refused inputs, a rejected statement, a connection terminated mid-transaction and a signal. These tests run the script with a `psql` on `PATH` that runs the container's `psql`, so the script's TLS settings are not exercised;
+  - the reader password handling: SCRAM logins from outside the container's trusted loopback with wrong and rotated passwords denied, password preparation checked through libpq, and a server log with statement, duration and error logging that holds no password.
+
+  `ZKMONEY_API_TEST_DB_PORT` (default `5436`) and `ZKMONEY_API_TEST_DB_CONTAINER` (default `zkmoney-api-test-db`) select the host port and container name.
 - CI runs `test:pg` in the Postgres workflow through `@obsidion/ci-postgres`. A change to the provisioner script selects that suite.
 
 ## Source
@@ -135,8 +154,8 @@ The read model was ported from `aztec-labs-eng/obsidion-wallet` commit `2ac30518
 | --- | --- | --- |
 | `packages/backend/zkmoney-api/src/db/migrations/011_cloud_console_read_model.sql` | `…/migrations/009_cloud_console_read_model.sql` | None (SHA-256 `b3d52b59cee28df56d3773843bcad1ceb1802f9a1878c4a4a0157e7f98b5984d`) |
 | `packages/backend/zkmoney-api/src/db/migrations/011a_cloud_console_index.sql` | `…/migrations/009a_cloud_console_index.sql` | None (SHA-256 `d52af5640d1d5581a52370054754a9abc6b300e820c882b51984a2682581ebbf`) |
-| `packages/backend/zkmoney-api/src/db/migrations/011b_cloud_console_index_check.sql` | `…/migrations/009b_cloud_console_index_check.sql` | None (SHA-256 `671b703b6b08c47882ba69af50ee6d91fc0160dae41fcabc46ded2dd12cd35de`) |
-| `iac/scripts/cloud-console-reader.sh` | same path | Migration number in one comment; sends a SCRAM-SHA-256 verifier instead of the password; turns off shell tracing |
-| `packages/backend/zkmoney-api/test/pg/provision.test.ts` | `packages/backend/cloud-console-api/test/pg/provision.test.ts` | Database names and URL helpers; the role-reuse case now asserts the reservation error |
-| `packages/backend/zkmoney-api/test/pg/index.test.ts` | `packages/backend/cloud-console-api/test/pg/index.test.ts` | Migration file names and URL helper |
-| `packages/backend/zkmoney-api/test/pg/provisioner.ts` | `packages/backend/cloud-console-api/test/pg/provisioner.ts` and `setup.ts` | Uses the zkmoney-api test container; `createReportDatabase` creates the extra databases |
+| `packages/backend/zkmoney-api/src/db/migrations/011b_cloud_console_index_check.sql` | `…/migrations/009b_cloud_console_index_check.sql` | Also compares the index definition |
+| `iac/scripts/cloud-console-reader.sh` | same path | Migration number in one comment; sends a SCRAM-SHA-256 verifier instead of the password; turns off shell tracing; removes the password expiry and refuses `CONNECTION LIMIT 0`; removes other reader settings; generates the SQL before starting `psql`; defined exit status |
+| `packages/backend/zkmoney-api/test/pg/provision.test.ts` | `packages/backend/cloud-console-api/test/pg/provision.test.ts` | Database names and URL helpers; the role-reuse case asserts the reservation error; adds the exit-status and administrator-reset cases |
+| `packages/backend/zkmoney-api/test/pg/index.test.ts` | `packages/backend/cloud-console-api/test/pg/index.test.ts` | Migration file names and URL helper; adds the same-named index cases |
+| `packages/backend/zkmoney-api/test/pg/provisioner.ts` | `packages/backend/cloud-console-api/test/pg/provisioner.ts` and `setup.ts` | Uses the zkmoney-api test container; `createReportDatabase` creates the extra databases; `runProvisioner` runs the script itself |

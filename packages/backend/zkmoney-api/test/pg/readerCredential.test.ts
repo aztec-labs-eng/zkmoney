@@ -8,7 +8,14 @@ import { randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
 import pg from "pg"
 import { beforeAll, describe, expect, it } from "vitest"
-import { createReportDatabase, provisionerSql, psql, readerUrl } from "./provisioner.js"
+import { createReportDatabase, generator, provisionerSql, psql, readerUrl } from "./provisioner.js"
+
+const contractSettings: Record<string, string> = JSON.parse(
+  readFileSync(
+    new URL("../../src/db/cloud-console-read-contract.v1.json", import.meta.url),
+    "utf8",
+  ),
+).reader.settings
 
 const container = process.env.ZKMONEY_API_TEST_DB_CONTAINER!
 const database = "credential"
@@ -119,12 +126,6 @@ describe("reader credential", () => {
   })
 
   it("refuses a password that is not valid UTF-8 before printing any SQL", () => {
-    const generator = readFileSync(
-      new URL("../../../../../iac/scripts/cloud-console-reader.sh", import.meta.url),
-      "utf8",
-    )
-      .split("python3 - <<'PY' | psql --no-psqlrc --set ON_ERROR_STOP=1\n")[1]
-      .split("\nPY")[0]
     const script = spawnSync(
       "bash",
       ["-c", 'CLOUD_CONSOLE_READER_PASSWORD="$(printf "\\377")" exec python3 -c "$GENERATOR"'],
@@ -143,6 +144,86 @@ describe("reader credential", () => {
     expect(script.stdout.toString()).toBe("")
     expect(script.stderr.toString()).toContain("The reader password must be valid UTF-8")
   })
+
+  it("leaves a reprovisioned login usable: expiry cleared, zero connection limit refused, positive limit kept", async () => {
+    const name = role("usable")
+    const passwords = Array.from({ length: 4 }, (_, i) => `usable-${i}-${randomUUID()}`)
+    const state = () =>
+      psql(
+        "postgres",
+        database,
+        `COPY (SELECT rolvaliduntil, rolconnlimit, rolpassword FROM pg_authid WHERE rolname = '${name}') TO STDOUT`,
+      ).split("\t")
+    provision(name, passwords[0])
+    expect(state().slice(0, 2)).toEqual(["infinity", "-1"])
+    psql("postgres", database, `ALTER ROLE "${name}" VALID UNTIL '2000-01-01'`)
+    expect(await nodeLogin(name, passwords[0])).toBe("28P01")
+    provision(name, passwords[1])
+    expect(state()[0]).toBe("infinity")
+    expect(await nodeLogin(name, passwords[1])).toBe(name)
+    psql("postgres", database, `ALTER ROLE "${name}" VALID UNTIL '2999-01-01'`)
+    provision(name, passwords[2])
+    expect(state()[0]).toBe("infinity")
+
+    psql("postgres", database, `ALTER ROLE "${name}" CONNECTION LIMIT 0`)
+    expect(await nodeLogin(name, passwords[2])).toBe("53300")
+    const refused = state()
+    expect(() => provision(name, passwords[3])).toThrow(/CONNECTION LIMIT 0/)
+    expect(state()).toEqual(refused)
+    psql("postgres", database, `ALTER ROLE "${name}" CONNECTION LIMIT 2`)
+    provision(name, passwords[3])
+    expect(state()[1]).toBe("2")
+    expect(await nodeLogin(name, passwords[3])).toBe(name)
+  })
+
+  it("replaces database-specific reader settings so a new login runs with the contract's settings", async () => {
+    const target = "credential_settings"
+    await createReportDatabase(target)
+    const name = role("settings")
+    const password = `settings-${randomUUID()}`
+    provision(name, password, target)
+    const effective = async () => {
+      const client = new pg.Client({ connectionString: readerUrl(name, password, target) })
+      await client.connect()
+      try {
+        const rows = await client.query(
+          "SELECT name, current_setting(name) AS value FROM unnest($1::text[]) AS name",
+          [Object.keys(contractSettings)],
+        )
+        return Object.fromEntries(rows.rows.map(({ name, value }) => [name, value]))
+      } finally {
+        await client.end()
+      }
+    }
+    expect(await effective()).toEqual(contractSettings)
+
+    for (const setting of [
+      "default_transaction_read_only = off",
+      "statement_timeout = 0",
+      "log_statement = 'all'",
+      "log_min_duration_statement = 0",
+      "log_min_error_statement = 'error'",
+      "log_parameter_max_length = -1",
+      "log_statement_sample_rate = 1",
+    ])
+      psql("postgres", "postgres", `ALTER ROLE "${name}" IN DATABASE ${target} SET ${setting}`)
+    psql("postgres", "postgres", `ALTER ROLE "${name}" SET search_path = 'pg_catalog'`)
+    psql("postgres", "postgres", `ALTER DATABASE ${target} SET log_statement = 'all'`)
+    expect(await effective()).toMatchObject({ log_statement: "all", statement_timeout: "0" })
+
+    provision(name, password, target)
+    expect(await effective()).toEqual(contractSettings)
+    const stored = psql(
+      "postgres",
+      target,
+      `COPY (SELECT setdatabase, unnest(setconfig) FROM pg_db_role_setting WHERE setrole = (SELECT oid FROM pg_roles WHERE rolname = '${name}')) TO STDOUT`,
+    )
+    expect(stored.trim().split("\n").sort()).toEqual(
+      Object.entries(contractSettings)
+        .map(([key, value]) => `0\t${key}=${value}`)
+        .sort(),
+    )
+  }, 60_000)
 
   it("keeps the password out of the server log with statement, duration and error logging on", async () => {
     const target = "credential_logging"

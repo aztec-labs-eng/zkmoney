@@ -10,19 +10,24 @@ set +x
 # closed: nothing is kept unless the final privilege assertions pass. A stray grant on another
 # relation, or a grant option on the view this administrator did not grant, aborts the run naming
 # it; revoke it as that relation's owner.
-: "${VERIFIED_REPORT_ENVIRONMENT:?Set staging or production after verifying database provenance}"
-: "${PGHOST:?PGHOST is required}"
-: "${PGDATABASE:?PGDATABASE is required}"
-: "${PGUSER:?PGUSER is required}"
-: "${PGSSLROOTCERT:?PGSSLROOTCERT must name the RDS CA bundle}"
-: "${CLOUD_CONSOLE_READER_ROLE:?Use a unique cloud-console-error-report-reader-<database-id> login per database}"
-: "${CLOUD_CONSOLE_READER_PASSWORD:?A separate reader password is required}"
+#
+# Exit status: 0 when the transaction committed. 3 when nothing was committed: an input was refused before psql
+# started, or PostgreSQL rejected a statement. Any other status leaves the outcome unknown: psql's 2 when the
+# connection fails or is lost, possibly during COMMIT, and 128 + n after signal n.
+refuse() { echo "$1" >&2; exit 3; }
+[ -n "${VERIFIED_REPORT_ENVIRONMENT:-}" ] || refuse "Set VERIFIED_REPORT_ENVIRONMENT to staging or production after verifying database provenance"
+[ -n "${PGHOST:-}" ] || refuse "PGHOST is required"
+[ -n "${PGDATABASE:-}" ] || refuse "PGDATABASE is required"
+[ -n "${PGUSER:-}" ] || refuse "PGUSER is required"
+[ -n "${PGSSLROOTCERT:-}" ] || refuse "PGSSLROOTCERT must name the RDS CA bundle"
+[ -n "${CLOUD_CONSOLE_READER_ROLE:-}" ] || refuse "Use a unique cloud-console-error-report-reader-<database-id> login per database"
+[ -n "${CLOUD_CONSOLE_READER_PASSWORD:-}" ] || refuse "A separate reader password is required"
+case "$VERIFIED_REPORT_ENVIRONMENT" in staging|production) ;; *) refuse "VERIFIED_REPORT_ENVIRONMENT must be staging or production" ;; esac
 export PGSSLMODE=verify-full
-case "$VERIFIED_REPORT_ENVIRONMENT" in staging|production) ;; *) exit 2 ;; esac
 
 # The password stays in the environment: psql receives only a SCRAM-SHA-256 verifier, so the password never
-# appears in SQL text, server logs or process arguments.
-python3 - <<'PY' | psql --no-psqlrc --set ON_ERROR_STOP=1
+# appears in SQL text, server logs or process arguments. All SQL is generated before psql starts.
+sql="$(python3 - <<'PY'
 import base64, hashlib, hmac, os, re, secrets, stringprep, unicodedata
 def literal(value): return "'" + value.replace("'", "''") + "'"
 role = os.environ['CLOUD_CONSOLE_READER_ROLE']
@@ -60,7 +65,6 @@ def scram_sha_256(password, salt, iterations):
     b64 = lambda value: base64.b64encode(value).decode('ascii')
     return 'SCRAM-SHA-256$%d:%s$%s:%s' % (iterations, b64(salt), b64(stored_key), b64(server_key))
 
-# Derive the verifier before any SQL is printed, so a failure sends nothing to psql.
 try:
     password = os.environb[b'CLOUD_CONSOLE_READER_PASSWORD'].decode('utf-8')
 except UnicodeDecodeError:
@@ -77,9 +81,12 @@ print("DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname=" + literal(r
 print("DO $$ DECLARE missing text; BEGIN SELECT string_agg(name, ', ') INTO missing FROM pg_settings WHERE name IN (" + ", ".join(literal(k) for k in settings) + ") AND context = 'superuser' AND NOT has_parameter_privilege(current_user, name, 'SET'); IF missing IS NOT NULL THEN RAISE EXCEPTION 'Administrator cannot set reader logging defaults: %', missing; END IF; END $$;")
 print("SELECT 'CREATE ROLE " + ident + " LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname=" + literal(role) + ")\\gexec")
 print("DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname=" + literal(role) + " AND (rolsuper OR rolreplication OR rolbypassrls)) THEN RAISE EXCEPTION 'Reader role has superuser-only attributes'; END IF; END $$;")
+# A positive limit is an operator's connection budget and is kept; 0 blocks every login.
+print("DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname=" + literal(role) + " AND rolconnlimit = 0) THEN RAISE EXCEPTION 'Reader role has CONNECTION LIMIT 0; set -1 or a positive limit with ALTER ROLE, then rerun'; END IF; END $$;")
 print("DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid=m.member WHERE r.rolname=" + literal(role) + ") OR EXISTS (SELECT 1 FROM pg_shdepend d JOIN pg_roles r ON r.oid=d.refobjid WHERE r.rolname=" + literal(role) + " AND d.deptype='o') THEN RAISE EXCEPTION 'Reader has unexpected memberships or ownership'; END IF; END $$;")
 print('COMMENT ON ROLE ' + ident + ' IS ' + literal(scope) + ';')
-print('ALTER ROLE ' + ident + ' LOGIN NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD ' + literal(verifier) + ';')
+# An expiry belongs to the password being replaced.
+print('ALTER ROLE ' + ident + " LOGIN NOCREATEDB NOCREATEROLE NOINHERIT VALID UNTIL 'infinity' PASSWORD " + literal(verifier) + ';')
 print('REVOKE CREATE ON SCHEMA public FROM PUBLIC;')
 print('REVOKE TEMP ON DATABASE ' + database + ' FROM PUBLIC;')
 print('REVOKE ALL ON DATABASE ' + database + ' FROM ' + ident + ';')
@@ -88,8 +95,18 @@ print('REVOKE GRANT OPTION FOR SELECT ON cloud_console_error_reports FROM ' + id
 print('GRANT CONNECT ON DATABASE ' + database + ' TO ' + ident + ';')
 print('GRANT USAGE ON SCHEMA public TO ' + ident + ';')
 print('GRANT SELECT ON cloud_console_error_reports TO ' + ident + ';')
+# A setting for this role in this database takes precedence over the role-wide ones, so none may remain.
+print('ALTER ROLE ' + ident + ' RESET ALL;')
+print('ALTER ROLE ' + ident + ' IN DATABASE ' + database + ' RESET ALL;')
 for key, value in settings.items():
     print('ALTER ROLE ' + ident + ' SET ' + key + ' = ' + literal(value) + ';')
+# RESET ALL skips parameters the administrator may not set.
+print("DO $$ DECLARE extra text; BEGIN SELECT string_agg(DISTINCT split_part(s.setting, '=', 1), ', ') INTO extra"
+      " FROM pg_db_role_setting d CROSS JOIN unnest(d.setconfig) AS s(setting)"
+      " WHERE d.setrole = (SELECT oid FROM pg_roles WHERE rolname=" + literal(role) + ")"
+      " AND (d.setdatabase = (SELECT oid FROM pg_database WHERE datname = current_database())"
+      " OR (d.setdatabase = 0 AND split_part(s.setting, '=', 1) NOT IN (" + ", ".join(literal(k) for k in settings) + ")));"
+      " IF extra IS NOT NULL THEN RAISE EXCEPTION 'Reader has settings the administrator cannot reset: %; reset them as a superuser', extra; END IF; END $$;")
 print('INSERT INTO cloud_console_policy (singleton, report_environment) VALUES (true, ' + literal(os.environ['VERIFIED_REPORT_ENVIRONMENT']) + ') ON CONFLICT (singleton) DO NOTHING;')
 print("DO $$ DECLARE reader text := " + literal(role) + "; extra text; BEGIN"
       " IF NOT has_database_privilege(reader, current_database(), 'CONNECT') OR has_database_privilege(reader, current_database(), 'TEMP') OR has_database_privilege(reader, current_database(), 'CREATE')"
@@ -107,3 +124,13 @@ print("DO $$ DECLARE reader text := " + literal(role) + "; extra text; BEGIN"
       " IF extra IS NOT NULL THEN RAISE EXCEPTION 'Reader can execute non-system routines: %; revoke unwanted EXECUTE grants as the routine owner', extra; END IF; END $$;")
 print('COMMIT;')
 PY
+)" || exit 3
+# psql also exits 3 when interrupted, possibly after COMMIT, so a signal to this script makes the outcome unknown.
+signalled=0
+trap 'signalled=129' HUP
+trap 'signalled=130' INT
+trap 'signalled=143' TERM
+status=0
+printf '%s\n' "$sql" | psql --no-psqlrc --set ON_ERROR_STOP=1 || status=$?
+[ "$signalled" -eq 0 ] || exit "$signalled"
+exit "$status"

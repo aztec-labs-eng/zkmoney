@@ -1,12 +1,19 @@
+import { spawnSync } from "node:child_process"
+import { mkdtempSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import pg from "pg"
 import { beforeAll, describe, expect, it } from "vitest"
 import {
   createReportDatabase,
   migrationsSql,
+  provisionerEnv,
   provisionerSql,
   psql,
   psqlAsync,
   readerUrl,
+  runProvisioner,
+  scriptPath,
   testDatabaseUrl,
 } from "./provisioner.js"
 
@@ -303,6 +310,27 @@ describe("reader provisioner", () => {
       await root.query(`GRANT SET ON PARAMETER ${superuserOnly.join(", ")} TO scoped_admin`)
       expect(() => psql("scoped_admin", "scoped", sql)).not.toThrow()
       expect(() => psql("scoped_admin", "scoped", sql)).not.toThrow()
+      // The administrator resets the database-specific logging override, but not a parameter it may not set.
+      for (const setting of ["log_statement = 'all'", "log_lock_waits = on"])
+        await root.query(
+          `ALTER ROLE "cloud-console-error-report-reader-scoped" IN DATABASE scoped SET ${setting}`,
+        )
+      expect(() => psql("scoped_admin", "scoped", sql)).toThrow(
+        /settings the administrator cannot reset: log_lock_waits;/,
+      )
+      await root.query(
+        `ALTER ROLE "cloud-console-error-report-reader-scoped" IN DATABASE scoped RESET log_lock_waits`,
+      )
+      expect(() => psql("scoped_admin", "scoped", sql)).not.toThrow()
+      expect(
+        (
+          await root.query(
+            `SELECT count(*)::int AS n FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole
+             JOIN pg_database d ON d.oid = s.setdatabase
+             WHERE r.rolname = 'cloud-console-error-report-reader-scoped' AND d.datname = 'scoped'`,
+          )
+        ).rows[0].n,
+      ).toBe(0)
       expect(
         (
           await root.query(
@@ -370,4 +398,145 @@ describe("reader provisioner", () => {
       await reader.end()
     }
   })
+})
+
+describe("provisioner exit status", () => {
+  const input = {
+    database: "exit_status",
+    environment: "staging",
+    role: "cloud-console-error-report-reader-exit-status",
+    password: "exit-status-reader",
+  }
+  const login = async (password: string) => {
+    const client = new pg.Client({
+      connectionString: readerUrl(input.role, password, input.database),
+    })
+    try {
+      await client.connect()
+      return (await client.query("SELECT current_user AS user")).rows[0].user
+    } catch (error) {
+      return (error as { code?: string }).code
+    } finally {
+      await client.end().catch(() => undefined)
+    }
+  }
+  // A psql that must not run: every refusal below happens before the script starts psql.
+  const noPsql = mkdtempSync(join(tmpdir(), "zkmoney-api-no-psql-"))
+  writeFileSync(join(noPsql, "psql"), "#!/bin/sh\necho psql-started >&2\nexit 99\n", {
+    mode: 0o755,
+  })
+  const withoutPsql = `${noPsql}:${process.env.PATH}`
+
+  beforeAll(() => createReportDatabase(input.database))
+
+  it.each([
+    [
+      "no verified environment",
+      { VERIFIED_REPORT_ENVIRONMENT: undefined },
+      /VERIFIED_REPORT_ENVIRONMENT/,
+    ],
+    [
+      "an unknown environment",
+      { VERIFIED_REPORT_ENVIRONMENT: "qa" },
+      /must be staging or production/,
+    ],
+    ["no CA bundle", { PGSSLROOTCERT: undefined }, /PGSSLROOTCERT/],
+    [
+      "no reader password",
+      { CLOUD_CONSOLE_READER_PASSWORD: undefined },
+      /reader password is required/,
+    ],
+    [
+      "an invalid role name",
+      { CLOUD_CONSOLE_READER_ROLE: "cloud-console-error-report-reader-Upper" },
+      /Invalid per-database reader role name/,
+    ],
+    ["an invalid database name", { PGDATABASE: "exit status" }, /Invalid database identity/],
+  ])("exits 3 before starting psql for %s", async (_label, override, message) => {
+    const run = await runProvisioner({ ...provisionerEnv(input), ...override, PATH: withoutPsql })
+    expect(run.status).toBe(3)
+    expect(run.stderr).toMatch(message)
+    expect(run.stderr).not.toContain("psql-started")
+  })
+
+  it("exits 3 before starting psql for a password that is not valid UTF-8", () => {
+    const run = spawnSync(
+      "bash",
+      ["-c", 'CLOUD_CONSOLE_READER_PASSWORD="$(printf "\\377")" exec bash "$SCRIPT"'],
+      {
+        env: {
+          ...process.env,
+          ...provisionerEnv(input),
+          PATH: withoutPsql,
+          SCRIPT: scriptPath.pathname,
+        },
+      },
+    )
+    expect(run.status).toBe(3)
+    expect(run.stderr.toString()).toContain("The reader password must be valid UTF-8")
+    expect(run.stderr.toString()).not.toContain("psql-started")
+  })
+
+  it("reports a signal as an unknown outcome although psql then exits 3", async () => {
+    // Stands in for psql, which exits 3 when interrupted, even after COMMIT.
+    const interrupted = mkdtempSync(join(tmpdir(), "zkmoney-api-interrupted-psql-"))
+    writeFileSync(
+      join(interrupted, "psql"),
+      "#!/bin/sh\ntrap 'exit 3' INT\ncat >/dev/null\necho reading >&2\nwhile :; do sleep 0.1; done\n",
+      { mode: 0o755 },
+    )
+    const run = await runProvisioner(
+      { ...provisionerEnv(input), PATH: `${interrupted}:${process.env.PATH}` },
+      (child) =>
+        child.stderr.on("data", (data) => {
+          if (String(data).includes("reading")) process.kill(-child.pid!, "SIGINT")
+        }),
+    )
+    expect(run.status).toBe(130)
+  })
+
+  it("exits 0 on commit, 3 when PostgreSQL refuses, and 2 with nothing committed when the connection is lost", async () => {
+    expect((await runProvisioner(provisionerEnv(input))).status).toBe(0)
+    expect(await login(input.password)).toBe(input.role)
+
+    const refused = await runProvisioner(
+      provisionerEnv({ ...input, environment: "production", password: "refused-reader" }),
+    )
+    expect(refused.status).toBe(3)
+    expect(refused.stderr).toContain("Database is already classified as staging")
+    expect(await login("refused-reader")).toBe("28P01")
+
+    // An uncommitted update of schema public's catalog row holds the provisioner after it changed the password.
+    const url = testDatabaseUrl(input.database)
+    const holder = new pg.Client({ connectionString: url })
+    const observer = new pg.Client({ connectionString: url })
+    await Promise.all([holder.connect(), observer.connect()])
+    try {
+      await holder.query("BEGIN")
+      await holder.query("CREATE ROLE exit_status_holder")
+      await holder.query("GRANT USAGE ON SCHEMA public TO exit_status_holder")
+      const lost = runProvisioner(provisionerEnv({ ...input, password: "lost-reader" }))
+      let pid: number | undefined
+      for (let i = 0; i < 300 && pid === undefined; i++) {
+        pid = (
+          await observer.query(
+            `SELECT pid FROM pg_stat_activity WHERE datname = $1 AND wait_event_type = 'Lock'
+             AND query LIKE 'REVOKE CREATE ON SCHEMA public%'`,
+            [input.database],
+          )
+        ).rows[0]?.pid
+        if (pid === undefined) await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      expect(pid).toBeDefined()
+      await observer.query("SELECT pg_terminate_backend($1)", [pid])
+      const run = await lost
+      expect(run.status).toBe(2)
+      expect(run.stderr).toContain("terminating connection due to administrator command")
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined)
+      await Promise.all([holder.end(), observer.end()])
+    }
+    expect(await login("lost-reader")).toBe("28P01")
+    expect(await login(input.password)).toBe(input.role)
+  }, 60_000)
 })
