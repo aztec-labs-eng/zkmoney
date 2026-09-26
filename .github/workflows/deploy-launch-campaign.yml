@@ -6,8 +6,8 @@ name: CD — Launch Campaign
 #
 # Staging only. Prod ships from deploy-new-campaign.yml when called from a protected release tag.
 #
-# PR artifacts are handled by Deploy Launch Campaign Preview. A future dev slot should be added as
-# an explicit branch/manual deployment, not folded into the staging-backed PR preview path.
+# PR artifacts are handled by Deploy Launch Campaign Preview. Dev deploys through the explicit
+# branch dispatch in deploy-new-campaign.yml, outside the staging-backed PR preview path.
 
 on:
   push:

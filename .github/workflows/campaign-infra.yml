@@ -13,7 +13,7 @@ on:
   workflow_call:
     inputs:
       target:
-        description: "staging | prod"
+        description: "dev | staging | prod"
         required: true
         type: string
       dry_run:
@@ -27,9 +27,8 @@ permissions:
   contents: read
 
 env:
-  # The campaign root's resources are us-east-1; its state bucket is eu-west-2, which main.tf pins
-  # on the backend itself.
-  AWS_REGION: us-east-1
+  # The campaign root's resources are in London for dev and the US for staging/prod.
+  AWS_REGION: ${{ inputs.target == 'dev' && 'eu-west-2' || 'us-east-1' }}
   TF_VERSION: "1.10.5" # >= 1.10 for S3-native locking (use_lockfile)
   TF_INPUT: "false"
   TF_IN_AUTOMATION: "true"
@@ -37,7 +36,7 @@ env:
 jobs:
   apply:
     name: Apply — ${{ inputs.target }}
-    environment: launch-campaign-${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    environment: launch-campaign-${{ inputs.target == 'prod' && 'production' || inputs.target }}
     runs-on: ubuntu-latest
     # Never cancel-in-progress: a killed apply leaves the S3 lock behind.
     concurrency:
@@ -45,6 +44,16 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
+
+      - name: Confirm dev campaign cutover
+        if: inputs.target == 'dev' && !inputs.dry_run
+        env:
+          CUTOVER_COMPLETE: ${{ vars.DEV_CAMPAIGN_CUTOVER_COMPLETE }}
+        run: |
+          [ "$CUTOVER_COMPLETE" = true ] || {
+            echo "::error::Set DEV_CAMPAIGN_CUTOVER_COMPLETE=true after the staged RDS and DNS cutover"
+            exit 1
+          }
 
       # Real bundles, not the plan job's placeholders: those functions ignore_changes on the zip
       # attrs, but a create or a forced replacement ships whatever is on disk.

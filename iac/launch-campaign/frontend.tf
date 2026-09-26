@@ -1,8 +1,7 @@
-# The parallel AWS host for the campaign's static front end (packages/launch-campaign-web), the
-# S3 + CloudFront counterpart of the Vercel project. /api/* and /invite/* proxy to the API on the
-# same origin, so cookies and sessions work without CORS; everything else is the Vite bundle in a
-# private bucket behind Origin Access Control. The bundle is published by hand (README), not by
-# Terraform. Vercel, its domains and its deploy workflow stay untouched until a cutover decision.
+# The AWS host for the campaign's static front end (packages/launch-campaign-web). /api/* and
+# /invite/* proxy to the API on the same origin, so cookies and sessions work without CORS;
+# everything else is the Vite bundle in a private bucket behind Origin Access Control. The bundle
+# is published separately from Terraform.
 
 locals {
   frontend_name       = "launch-campaign-frontend-${var.environment}"
