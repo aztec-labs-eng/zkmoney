@@ -44,6 +44,11 @@ jobs:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
       - run: .github/scripts/tf-check.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # Operator script tests: stub commands only, no install.
+      - run: node --test 'iac/scripts/*.test.mjs'
 
   # No `environment:` — the staging plan role's trust accepts subject
   # `repo:<repo>:pull_request`, which an environment would replace and break.

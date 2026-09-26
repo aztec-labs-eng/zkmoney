@@ -182,6 +182,26 @@ run "rejects_obsidion_namespace" {
   expect_failures = [var.parameter_name]
 }
 
+run "rejects_rotation_lock_prefix" {
+  command = plan
+
+  variables {
+    parameter_name = "/cloud-console-reader-rotation-lock"
+  }
+
+  expect_failures = [var.parameter_name]
+}
+
+run "rejects_rotation_lock_namespace" {
+  command = plan
+
+  variables {
+    parameter_name = "/cloud-console-reader-rotation-lock/cloud-console-error-report-reader-staging"
+  }
+
+  expect_failures = [var.parameter_name]
+}
+
 run "rejects_relative_parameter" {
   command = plan
 

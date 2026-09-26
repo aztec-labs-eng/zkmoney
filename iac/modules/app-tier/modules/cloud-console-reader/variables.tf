@@ -19,13 +19,15 @@ variable "parameter_name" {
 
   # The shared ECS execution role, the bastion and the staging plan role can read /obsidion/*. SSM
   # reserves names whose first segment starts with aws or ssm, in any case.
+  # cloud-console-reader-secret.sh keeps its rotation locks under /cloud-console-reader-rotation-lock.
   validation {
     condition = (
       can(regex("^(/[A-Za-z0-9_-]+)+$", var.parameter_name)) &&
       !startswith(var.parameter_name, "/obsidion/") &&
-      !can(regex("(?i)^/(aws|ssm)", var.parameter_name))
+      !can(regex("(?i)^/(aws|ssm)", var.parameter_name)) &&
+      !can(regex("^/cloud-console-reader-rotation-lock(/|$)", var.parameter_name))
     )
-    error_message = "parameter_name must be an absolute SSM path of [A-Za-z0-9_-] segments, outside /obsidion/ and not starting with aws or ssm."
+    error_message = "parameter_name must be an absolute SSM path of [A-Za-z0-9_-] segments, outside /obsidion/ and /cloud-console-reader-rotation-lock, and not starting with aws or ssm."
   }
 }
 

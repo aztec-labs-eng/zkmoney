@@ -3,10 +3,8 @@
 #
 # An operator runs this from a workstation. It needs two credentials, both from the operator's own
 # environment; the script does not read or store either one:
-#   - AWS credentials for the tier account that allow ssm:GetParameter and ssm:PutParameter on
-#     READER_PARAMETER, and kms:DescribeKey, kms:Encrypt and kms:GenerateDataKey on the reader key.
-#     The reader key policy (iac/modules/app-tier/modules/cloud-console-reader) allows the two
-#     encryption actions only through SSM for that parameter.
+#   - AWS credentials for the account that holds the tier's RDS instance. The module README lists
+#     the permissions.
 #   - A Postgres administrator for cloud-console-reader.sh (PGPASSWORD or ~/.pgpass). That script
 #     lists the privileges the administrator needs.
 # Reach RDS through the bastion port forward (iac/docs/staging-deploy-runbook.md). Set PGHOSTADDR to
@@ -18,9 +16,16 @@
 # only through child process environments and one 0600 temporary file, never through arguments.
 # Every check that does not need the database runs before the password changes.
 #
+# PostgreSQL keeps one password per role, so two runs for one role must not overlap: their database
+# and SSM writes could land in opposite orders. Each run first creates the SSM parameter
+# /cloud-console-reader-rotation-lock/<role> in the account and region of the RDS instance that
+# PGHOST names. SSM creates a parameter only if it does not exist, so one run holds it at a time. The
+# lock has no expiry: after an unknown outcome it stays until the stale-lock recovery in the module
+# README removes it.
+#
 # Required environment:
 #   TIER                 staging | prod
-#   AWS_REGION           the tier's region
+#   AWS_REGION           the region of the tier's RDS instance
 #   READER_PARAMETER     exact parameter name (module input parameter_name)
 #   READER_KMS_KEY_ID    reader key alias or ARN (module output kms_key_alias)
 #   VERIFIED_REPORT_ENVIRONMENT PGHOST PGDATABASE PGUSER PGSSLROOTCERT CLOUD_CONSOLE_READER_ROLE
@@ -63,6 +68,9 @@ esac
 READER_CA_FILE="${READER_CA_FILE:-${PGSSLROOTCERT}}"
 READER_DATABASE_PORT="${READER_DATABASE_PORT:-5432}"
 PROVISIONER="${CLOUD_CONSOLE_READER_PROVISIONER:-${HERE}/cloud-console-reader.sh}"
+LOCK_PREFIX=/cloud-console-reader-rotation-lock
+LOCK_PARAMETER="${LOCK_PREFIX}/${CLOUD_CONSOLE_READER_ROLE}"
+LOCK_RECOVERY="'Stale rotation lock' in iac/modules/app-tier/modules/cloud-console-reader/README.md"
 export AWS_REGION
 
 fail() { echo "$*" >&2; exit 1; }
@@ -78,6 +86,9 @@ esac
 # The console registry accepts only this path shape, and several wallet roles can read /obsidion/*.
 [[ "${READER_PARAMETER}" =~ ^(/[A-Za-z0-9_-]+)+$ ]] || fail "READER_PARAMETER must be an absolute SSM path of [A-Za-z0-9_-] segments"
 [[ "${READER_PARAMETER}" != /obsidion/* ]] || fail "READER_PARAMETER must be outside /obsidion/"
+case "${READER_PARAMETER}" in
+  "${LOCK_PREFIX}" | "${LOCK_PREFIX}"/*) fail "READER_PARAMETER must be outside ${LOCK_PREFIX}, which holds the rotation locks" ;;
+esac
 # SSM reserves names whose first segment starts with aws or ssm, in any case.
 first_segment="$(printf '%s' "${READER_PARAMETER#/}" | cut -d/ -f1 | tr '[:upper:]' '[:lower:]')"
 case "${first_segment}" in
@@ -90,6 +101,7 @@ esac
 [[ "${PGHOST}" =~ ^[A-Za-z0-9.-]+$ ]] || fail "PGHOST must be the RDS endpoint DNS name"
 [[ "${PGDATABASE}" =~ ^[A-Za-z0-9_.-]+$ ]] || fail "PGDATABASE is not a plain database name"
 [[ "${READER_DATABASE_PORT}" =~ ^[0-9]{1,5}$ ]] || fail "READER_DATABASE_PORT must be a port number"
+[[ "${AWS_REGION}" =~ ^[a-z]{2}(-[a-z]+)+-[0-9]+$ ]] || fail "AWS_REGION is not a region name"
 
 if [ ! -r "${READER_CA_FILE}" ] || ! grep -q -- "-----BEGIN CERTIFICATE-----" "${READER_CA_FILE}"; then
   fail "READER_CA_FILE must be a readable PEM certificate bundle"
@@ -102,7 +114,106 @@ done
 
 umask 077
 work="$(mktemp -d)"
-trap 'rm -rf "${work}"' EXIT
+token=""
+# none: this run holds no lock. release: nothing this run changed can be left mismatched, so the exit
+# releases the lock. keep: the database password or the stored credential may have changed.
+lock=none
+
+lock_token() { jq -r '.token? // empty' <<<"$1" 2>/dev/null || true; }
+
+# DeleteParameter has no condition. A retried delete whose first attempt applied could remove a lock
+# that another run acquired in between, so the delete runs once.
+release_lock() {
+  local holder
+  if ! holder="$(aws ssm get-parameter --name "${LOCK_PARAMETER}" --query Parameter.Value --output text 2>"${work}/lock.err")"; then
+    cat "${work}/lock.err" >&2
+    return 1
+  fi
+  if [ "$(lock_token "${holder}")" != "${token}" ]; then
+    echo "${LOCK_PARAMETER} holds another run's token: ${holder}" >&2
+    return 1
+  fi
+  if ! AWS_MAX_ATTEMPTS=1 aws ssm delete-parameter --name "${LOCK_PARAMETER}" 2>"${work}/lock.err"; then
+    cat "${work}/lock.err" >&2
+    return 1
+  fi
+}
+
+on_exit() {
+  local status=$?
+  case "${lock}" in
+    release)
+      if ! release_lock; then
+        echo "Could not release ${LOCK_PARAMETER} (token ${token}); it may still be held. This run changed nothing. See ${LOCK_RECOVERY}." >&2
+        status=1
+      fi
+      ;;
+    keep)
+      echo "The rotation lock ${LOCK_PARAMETER} stays held (token ${token}): the database password and ${READER_PARAMETER} may not match. See ${LOCK_RECOVERY}." >&2
+      ;;
+  esac
+  rm -rf "${work}"
+  exit "${status}"
+}
+trap on_exit EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# The lock is stored in the account and region of the database, so every run for this role uses it.
+caller="$(aws sts get-caller-identity --output json)"
+account="$(jq -r .Account <<<"${caller}")"
+operator="$(jq -r .Arn <<<"${caller}")"
+[[ "${account}" =~ ^[0-9]{12}$ ]] || fail "could not read the AWS account id"
+instances="$(aws rds describe-db-instances --output json |
+  jq -c --arg host "${PGHOST}" '[.DBInstances[] | select(.Endpoint.Address == $host) | {arn: .DBInstanceArn, port: .Endpoint.Port}]')"
+[ "$(jq length <<<"${instances}")" = 1 ] ||
+  fail "PGHOST ${PGHOST} is not the endpoint of exactly one RDS instance in account ${account}, region ${AWS_REGION}"
+db_instance_arn="$(jq -r '.[0].arn' <<<"${instances}")"
+[ "$(jq -r '.[0].port' <<<"${instances}")" = "${READER_DATABASE_PORT}" ] ||
+  fail "READER_DATABASE_PORT ${READER_DATABASE_PORT} is not the port of ${db_instance_arn}"
+[[ "${db_instance_arn}" =~ ^arn:aws:rds:"${AWS_REGION}":"${account}":db:[A-Za-z0-9-]+$ ]] ||
+  fail "RDS instance ${db_instance_arn} is not in account ${account}, region ${AWS_REGION}"
+
+token="$(openssl rand -hex 16)"
+jq -n \
+  --arg name "${LOCK_PARAMETER}" \
+  --arg token "${token}" \
+  --arg role "${CLOUD_CONSOLE_READER_ROLE}" \
+  --arg parameter "${READER_PARAMETER}" \
+  --arg instance "${db_instance_arn}" \
+  --arg database "${PGDATABASE}" \
+  --arg operator "${operator}" \
+  --arg hostname "$(uname -n)" \
+  --arg pid "$$" \
+  --arg started "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  --argjson rotate "${rotate}" \
+  '{
+    Name: $name,
+    Description: "cloud-console reader rotation lock",
+    Type: "String",
+    Tier: "Standard",
+    Overwrite: false,
+    Value: ({token: $token, readerRole: $role, parameter: $parameter, dbInstance: $instance, database: $database,
+      operator: $operator, hostname: $hostname, pid: $pid, startedAt: $started, rotate: $rotate} | tojson)
+  }' >"${work}/lock.json"
+
+if aws ssm put-parameter --cli-input-json "file://${work}/lock.json" >/dev/null 2>"${work}/lock-put.err"; then
+  lock=release
+elif holder="$(aws ssm get-parameter --name "${LOCK_PARAMETER}" --query Parameter.Value --output text 2>"${work}/lock.err")"; then
+  # A create whose response was lost has still applied; the stored token says whose lock it is.
+  if [ "$(lock_token "${holder}")" = "${token}" ]; then
+    lock=release
+  else
+    fail "The rotation lock ${LOCK_PARAMETER} is held: ${holder}. Another run for this reader is active, or one ended with an unknown result. See ${LOCK_RECOVERY}."
+  fi
+elif grep -q ParameterNotFound "${work}/lock.err"; then
+  cat "${work}/lock-put.err" >&2
+  fail "Could not create ${LOCK_PARAMETER}; nothing changed."
+else
+  cat "${work}/lock-put.err" "${work}/lock.err" >&2
+  fail "Could not create or read ${LOCK_PARAMETER}; nothing changed. If it holds token ${token}, no run is using it; see ${LOCK_RECOVERY}."
+fi
 
 # Without --with-decryption, GetParameter returns metadata and ciphertext and makes no KMS call.
 if current_version="$(aws ssm get-parameter --name "${READER_PARAMETER}" \
@@ -120,8 +231,12 @@ elif "${exists}" && ! "${rotate}"; then
   fail "${READER_PARAMETER} already exists (version ${current_version}); use --rotate to replace it"
 fi
 
-key_state="$(aws kms describe-key --key-id "${READER_KMS_KEY_ID}" --query KeyMetadata.KeyState --output text)"
+key="$(aws kms describe-key --key-id "${READER_KMS_KEY_ID}" --output json)"
+key_state="$(jq -r .KeyMetadata.KeyState <<<"${key}")"
+key_arn="$(jq -r .KeyMetadata.Arn <<<"${key}")"
 [ "${key_state}" = Enabled ] || fail "reader key ${READER_KMS_KEY_ID} is ${key_state}, not Enabled"
+[[ "${key_arn}" == "arn:aws:kms:${AWS_REGION}:${account}:key/"* ]] ||
+  fail "reader key ${key_arn} is not in account ${account}, region ${AWS_REGION}"
 
 password="$(openssl rand -hex 32)"
 
@@ -145,18 +260,38 @@ value_bytes="$(jq -r '.Value | utf8bytelength' "${work}/put-parameter.json")"
 [ "${value_bytes}" -le 8192 ] ||
   fail "The credential value is ${value_bytes} bytes; SSM allows 8192. Use the regional RDS CA bundle as READER_CA_FILE."
 
-# The database changes after every local and AWS check above. If the SSM write then fails, the
-# stored credential no longer matches the database, and a rerun in the same mode repairs it.
-if ! CLOUD_CONSOLE_READER_PASSWORD="${password}" bash "${PROVISIONER}"; then
-  fail "cloud-console-reader.sh failed; ${READER_PARAMETER} was not written."
+# cloud-console-reader.sh exits 0 when its transaction committed and 3 when it refused before
+# starting psql. Any other status, or a signal, leaves the password unknown.
+lock=keep
+if CLOUD_CONSOLE_READER_PASSWORD="${password}" bash "${PROVISIONER}"; then
+  :
+else
+  status=$?
+  if [ "${status}" = 3 ]; then
+    lock=release
+    fail "cloud-console-reader.sh refused the change before connecting; the database is unchanged and ${READER_PARAMETER} was not written."
+  fi
+  fail "cloud-console-reader.sh exited with status ${status}; the reader password may have changed and ${READER_PARAMETER} was not written."
+fi
+
+if ! holder="$(aws ssm get-parameter --name "${LOCK_PARAMETER}" --query Parameter.Value --output text)"; then
+  fail "Could not read ${LOCK_PARAMETER} before writing ${READER_PARAMETER}; the reader password changed and ${READER_PARAMETER} was not written."
+fi
+if [ "$(lock_token "${holder}")" != "${token}" ]; then
+  lock=none
+  fail "${LOCK_PARAMETER} was removed or replaced during this run, so ${READER_PARAMETER} was not written and the reader password changed. See ${LOCK_RECOVERY}."
 fi
 
 if ! version="$(aws ssm put-parameter --cli-input-json "file://${work}/put-parameter.json" \
   --query Version --output text)"; then
-  mode=""
-  if "${rotate}"; then mode=" --rotate"; fi
-  fail "The reader password changed but the SSM write failed. Rerun cloud-console-reader-secret.sh${mode} for ${TIER}."
+  fail "The reader password changed, and the SSM write failed or its result is unknown."
 fi
+
+if ! release_lock; then
+  lock=none
+  fail "Wrote ${READER_PARAMETER} version ${version}, but could not release ${LOCK_PARAMETER} (token ${token}); it may still be held. See ${LOCK_RECOVERY}."
+fi
+lock=none
 
 jq -n \
   --arg tier "${TIER}" \
