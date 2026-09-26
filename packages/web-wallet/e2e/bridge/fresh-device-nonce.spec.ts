@@ -121,19 +121,15 @@ test("a fresh device skips every deposit slot this account already broadcast tod
   await mineBlocks(2)
 
   // Device B: same passkey, nothing local. /enter settles the passkey key from the L1 account
-  // registration installed it on, then recovers the account from the L1 Registry.
+  // registration installed it on, recovers the account from the L1 Registry, and names it from
+  // the passkey's user handle.
   await wipeBrowserData(context, page)
   forwardBrowserProblems(page, "device B")
   await page.goto("/")
   await expect(page.getByTestId("unlock-access")).toBeVisible({ timeout: 180_000 })
   await page.goto("/enter")
   await continueSignIn(page, 180_000)
-  // The confirm step's field: the sign-in screen that precedes the prompt has one by the same name.
-  const accountFound = page.getByTestId("confirm-tag").getByRole("textbox", { name: "Your tag" })
-  await afterOnePrompt(page, accountFound, 180_000)
-  await accountFound.fill(handle)
-  await page.getByRole("button", { name: "Login" }).click()
-  await expect(page.getByText("Balance", { exact: true })).toBeVisible({ timeout: 180_000 })
+  await afterOnePrompt(page, page.getByText("Balance", { exact: true }), 180_000)
 
   // Generate straight away, while B's background refill is most likely mid-proof: a user flow
   // waits that proof out instead of dying on the proving single-flight.
