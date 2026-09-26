@@ -60,7 +60,7 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | `ops` | [`analytics/dashboards.md`](analytics/dashboards.md) | Usage-metrics reporting layer: the ULT-719 outcome → PostHog panel / k=5 view mapping, five funnel dashboards, cross-cutting panels, the gated Postgres precision views, and error reports read from Postgres through the cloud-console. |
 | `ops` | [`cloud-console-read-contract.md`](cloud-console-read-contract.md) | Error-report read contract v1 for consoles: the restricted view and its columns, environment and 90-day visibility, the per-database reader login and its privileges, provisioning effects, migration prerequisites and the change policy. |
 | `ops` | [`cloud-console-maintenance.md`](cloud-console-maintenance.md) | Manual error-report purge and legacy classification: read visibility versus physical deletion and backups, preview and execute commands, Fargate one-off runs, evidence gates, retries and owners. |
-| `ops` | [`cloud-console-cutover.md`](cloud-console-cutover.md) | Per-environment removal of the error-report PostHog export after console readiness: deployment and old-task shutdown, zero-export evidence, rollback, PostHog report object retirement, historical event decision and handover. |
+| `ops` | [`cloud-console-cutover.md`](cloud-console-cutover.md) | Per-environment removal of the error-report PostHog export after console readiness: release gates, deployment and worker shutdown check, zero-export checks, rollback, PostHog report object retirement and the historical event decision. |
 
 ## Conventions
 

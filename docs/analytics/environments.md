@@ -2,7 +2,7 @@
 
 Hosted wallet and campaign metrics have two destinations: staging for development, previews, and staging deployments; production for released products. Wallet, campaign, and paylink-page metrics share one PostHog project within each destination. The selected blockchain network and Vite's production build mode do not determine the metrics environment.
 
-ULT-829 identified the original pre-release database as staging. Verify provenance separately for restored or mixed historical databases; a NULL report environment is not evidence of staging or production. Production uses separate databases and a separate PostHog project. Environment separation is based on deployment configuration; event timestamps do not select or exclude an environment.
+ULT-829 identified the original pre-release database as staging. Production uses separate databases and a separate PostHog project. Environment separation is based on deployment configuration; event timestamps do not select or exclude an environment.
 
 ## Routing
 
