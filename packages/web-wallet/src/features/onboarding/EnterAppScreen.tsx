@@ -69,6 +69,9 @@ import {
 } from "./findPasskeyByTag"
 import {
   PasskeyMismatchError,
+  checkpointRegistrationTerms,
+  claimTag,
+  collectOnboardingKeys,
   confirmTag,
   enterWithPasskey,
   isCommittedFailure,
@@ -76,7 +79,9 @@ import {
   type EnteredClaim,
   type EnterResult,
 } from "./oxideOnboarding"
+import { openActivationPrompt } from "./activationPrompt"
 import { reservedNameHashes } from "./recoveryProbes"
+import { saveRegistrationTerms } from "./registrationTerms"
 import { InvitationChrome } from "./InvitationChrome"
 import { OnboardingSpinnerBody } from "./OnboardingCard"
 import { ConfirmTagModal, type ByTagNotice } from "./steps/ConfirmTagModal"
@@ -174,8 +179,15 @@ function missDiagnosisCard(diagnosis: MissDiagnosis, tag: string): Refusal | und
   }
 }
 
-/** A nameless account's claims as account-service holds them, and the tag the attempt carried. */
-type Reserved = { nameHashes: Hex[]; ensDomain: string; tag: string }
+/** A nameless account's claims as account-service holds them, the tag the attempt carried, and the
+ *  attempt itself, so the tag the user confirms picks the signup up in place. */
+type Reserved = {
+  nameHashes: Hex[]
+  ensDomain: string
+  tag: string
+  result: Unclaimed
+  action: Entry["action"]
+}
 
 /** The refusal row (by error name) each reading of a pinned `unknown` shows. */
 const DIAGNOSIS_ROWS: Record<Exclude<UnknownDiagnosis, "LOCAL_COPY_WRONG_KEY">, string> = {
@@ -424,9 +436,49 @@ export function EnterAppScreen() {
   const chooserRef = useRef(chooser)
 
   /**
+   * The signup a reservation names, picked back up where the sign-in landed: the claim server
+   * replays the claim and re-signs the same terms, so the record derives the address any deposit
+   * already went to, and the wallet opens on its activation sheet the way the signup would have. A
+   * claim that cannot be replayed leaves the card whose way on is the signup itself.
+   */
+  const resumeClaim = async (result: Unclaimed, tag: string, entry: Entry) => {
+    const live = () => !entry.op.signal.aborted
+    const address = result.account.getAddress().toString()
+    let outcome: Awaited<ReturnType<typeof claimTag>>
+    try {
+      const keys = await collectOnboardingKeys(result.account)
+      outcome = await claimTag(tag, keys, config, obsidionWallet!)
+    } catch (e) {
+      if (!live()) return
+      fireEvent("action_failed", { action: entry.action, code: failureCode(e) })
+      setRefusal(reservedCard(tag))
+      return
+    }
+    if (outcome.kind === "custody") {
+      await finish(result.account, { handle: tag, address }, live)
+      return
+    }
+    saveRegistrationTerms(
+      checkpointRegistrationTerms(outcome.oxideAccount, tag, outcome.claim, {
+        earnedExpected: false,
+        ticket: null,
+      }),
+    )
+    // The address is valid before its broadcast lands: the proof runs behind the wallet, and a
+    // detection tick re-broadcasts one that never mined.
+    void outcome.startBroadcast?.()
+    if (!live()) return
+    setObsidionAccount(result.account)
+    await saveWalletIdentity({ handle: tag, address, claimedAt: Date.now(), pending: true }, live)
+    if (!live()) return
+    openActivationPrompt()
+    navigate(peekClaimStash() ? "/" : next ?? "/", { replace: true })
+  }
+
+  /**
    * Account-service's claims for a nameless account: any claim continues that signup under the tag
-   * naming it — the attempt's own, or the one the user confirms. False when it holds none, for the
-   * caller's usual outcome.
+   * naming it — the attempt's own, the name the passkey carries, or the one the user confirms.
+   * False when it holds none, for the caller's usual outcome.
    */
   const resumeReservation = async (
     result: Unclaimed,
@@ -445,14 +497,23 @@ export function EnterAppScreen() {
     }
     if (entry.op.signal.aborted) return true
     if (nameHashes.length === 0) return false
-    const matched = entry.tag ? reservedTagMatch(nameHashes, result.ensDomain, entry.tag) : null
+    // The attempt's own tag, else the name the passkey carries: either counts only where it
+    // hashes to a claim the ledger holds.
+    const named = entry.tag || result.userHandle
+    const matched = named ? reservedTagMatch(nameHashes, result.ensDomain, named) : null
     if (matched) {
-      setRefusal(reservedCard(matched))
+      await resumeClaim(result, matched, entry)
       return true
     }
     claimRef.current = undefined
     accountRef.current = undefined
-    setReserved({ nameHashes, ensDomain: result.ensDomain, tag: entry.tag })
+    setReserved({
+      nameHashes,
+      ensDomain: result.ensDomain,
+      tag: entry.tag,
+      result,
+      action: entry.action,
+    })
     setConfirming(true)
     return true
   }
@@ -945,13 +1006,15 @@ export function EnterAppScreen() {
     setError(undefined)
     if (reserved) {
       const matched = reservedTagMatch(reserved.nameHashes, reserved.ensDomain, typedTag)
-      if (matched) {
-        setReserved(undefined)
-        setConfirming(false)
-        setRefusal(reservedCard(matched))
-      } else {
+      if (!matched) {
         setError(`Couldn't match that tag — @${typedTag} is not the tag this passkey reserved.`)
+        return
       }
+      const { result, action } = reserved
+      setReserved(undefined)
+      setConfirming(false)
+      const op = opRef.current ?? startOp()
+      void run(() => resumeClaim(result, matched, { op, tag: matched, action }), action, "enter")
       return
     }
     let entered: ReturnType<typeof confirmTag>

@@ -16,6 +16,7 @@ import {
   isWedgedTabError,
   passkeysSupported,
 } from "../src/ceremony/passkeyCeremony.js"
+import { decodeUserHandle, encodeUserHandle } from "../src/ceremony/userHandle.js"
 import { providerSlugFor } from "../src/policy/passkeyProviders.js"
 import { FakePasskeyCeremony } from "./support/fakePasskeyCeremony.js"
 
@@ -101,6 +102,20 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     await new BrowserPasskeyCeremony(timing).assert({ ...request, credentialIds: ["Y3JlZC0x"] })
     const { publicKey } = get.mock.calls[0]![0] as CredentialRequestOptions
     expect(publicKey!.allowCredentials![0]).not.toHaveProperty("transports")
+  })
+
+  it("hands back the user handle the credential carries, and nothing when it carries none", async () => {
+    const credential = fakeAssertionCredential()
+    get.mockResolvedValueOnce({
+      ...credential,
+      response: { ...credential.response, userHandle: encodeUserHandle("alice").buffer },
+    })
+    const named = await new BrowserPasskeyCeremony(timing).assert(request)
+    expect(decodeUserHandle(named.userHandle)).toBe("alice")
+
+    get.mockResolvedValueOnce(fakeAssertionCredential())
+    const nameless = await new BrowserPasskeyCeremony(timing).assert(request)
+    expect(nameless.userHandle).toBeUndefined()
   })
 
   it("queues behind a live ceremony instead of aborting it", async () => {

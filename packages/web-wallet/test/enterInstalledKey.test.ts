@@ -19,6 +19,8 @@ const h = vi.hoisted(() => ({
   readAuthKeys: vi.fn(),
   /** The hand-off's anchor tiers; the entry tests pass theirs explicitly. */
   tiers: [] as AnchorTier[],
+  /** The published generations a test wants read instead of the unnamed default. */
+  generations: undefined as unknown,
 }))
 
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => h.service }))
@@ -63,7 +65,7 @@ const unnamedGenerations = {
   ],
 }
 vi.mock("../src/features/onboarding/oxideGenerations", () => ({
-  loadOxideGenerations: async () => unnamedGenerations,
+  loadOxideGenerations: async () => h.generations ?? unnamedGenerations,
   generationFactories: () => [`0x${"11".repeat(20)}`],
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
@@ -145,6 +147,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   store.clear()
   h.tiers = []
+  h.generations = undefined
   vi.stubGlobal("localStorage", {
     getItem: (k: string) => store.get(k) ?? null,
     setItem: (k: string, v: string) => void store.set(k, v),
@@ -191,6 +194,28 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       `${ADDR}:complete`,
       expect.objectContaining({ credentialId: created.credentialId, pubkey: created.pubkey }),
     )
+  })
+
+  it("the name the passkey carries names a registered claim, with nothing typed", async () => {
+    const { composeWireNameHash } = await import("@obsidion/front-core")
+    const { created, wallet } = await freshBrowserWithPasskey()
+    // The account holds "alice" on the Registry and its record names this account.
+    h.generations = {
+      ...unnamedGenerations,
+      reader: {
+        ...unnamedGenerations.reader,
+        readNameOf: async () => composeWireNameHash("alice", "zkmoney.eth"),
+        readUserRecord: async () => ({ l2Address: ADDR, rollupVersion: 1n }),
+      },
+    }
+    const { gate } = gateFor()
+    const result = await enterWithPasskey(wallet as never, config, undefined, {
+      contractService: {} as never,
+      gate,
+      tiers: masterKeyOnly(created.secretKey),
+      chooser: true,
+    })
+    expect(result).toMatchObject({ entered: true, handle: "alice", address: ADDR })
   })
 
   it("with no installed key the second assertion recovers the same key", async () => {

@@ -25,6 +25,10 @@ const h = vi.hoisted(() => ({
   fireEvent: vi.fn(),
   getConfig: vi.fn(),
   reservedNameHashes: vi.fn(),
+  claimTag: vi.fn(),
+  collectOnboardingKeys: vi.fn(async () => ({})),
+  saveTerms: vi.fn(),
+  openActivationPrompt: vi.fn(),
 }))
 
 vi.mock("react-router-dom", async (importOriginal) => ({
@@ -51,6 +55,13 @@ vi.mock("../src/features/onboarding/oxideOnboarding", async () => {
   return {
     enterWithPasskey: h.enterWithPasskey,
     confirmTag: h.confirmTag,
+    claimTag: h.claimTag,
+    collectOnboardingKeys: h.collectOnboardingKeys,
+    checkpointRegistrationTerms: (account: string, tag: string, claim: { deadline: string }) => ({
+      account,
+      tag,
+      deadline: Number(claim.deadline),
+    }),
     isCommittedFailure: (err: unknown) =>
       typeof err === "object" && err !== null && (err as { committed?: boolean }).committed === true,
     // The real matching, without the module that drags the Aztec stack in.
@@ -67,6 +78,12 @@ vi.mock("../src/features/onboarding/oxideOnboarding", async () => {
 })
 vi.mock("../src/features/onboarding/recoveryProbes", () => ({
   reservedNameHashes: h.reservedNameHashes,
+}))
+vi.mock("../src/features/onboarding/registrationTerms", () => ({
+  saveRegistrationTerms: h.saveTerms,
+}))
+vi.mock("../src/features/onboarding/activationPrompt", () => ({
+  openActivationPrompt: h.openActivationPrompt,
 }))
 // The lookup is the only stand-in: the diagnosis and the code table are the real ones.
 vi.mock("../src/features/onboarding/findPasskeyByTag", async (importOriginal) => ({
@@ -363,6 +380,14 @@ beforeEach(() => {
   h.showReportableError.mockClear()
   h.fireEvent.mockClear()
   h.reservedNameHashes.mockReset().mockResolvedValue([])
+  h.claimTag.mockReset().mockResolvedValue({
+    kind: "pending",
+    oxideAccount: "0xacc0000000000000000000000000000000000001",
+    claim: { deadline: "4102444800" },
+    startBroadcast: vi.fn(async () => true),
+  })
+  h.saveTerms.mockClear()
+  h.openActivationPrompt.mockClear()
   h.getConfig.mockReturnValue({
     rpId: "localhost",
     campaignUrl: "https://launch.test.invalid",
@@ -873,8 +898,9 @@ describe("the pinned sign-in", () => {
     expect(h.enterWithPasskey.mock.calls.at(-1)![2]).toBe("bob")
   })
 
-  it("a reservation names the claim by the tag the pinned entry used, never the URL's", async () => {
+  it("a reservation the pinned entry's tag names is picked back up at once, never under the URL's", async () => {
     const { namehash } = await import("viem/ens")
+    const { loadWalletIdentity } = await import("../src/features/identity/walletIdentity")
     await arrive("/enter?handle=alice")
     resolvedLookup("bob")
     await type("bob")
@@ -886,10 +912,55 @@ describe("the pinned sign-in", () => {
       namehash("bob.zk.money"),
     ])
     await click("sign-in-login")
+    // The claim server replays the claim; the record, its terms and the pending identity are
+    // written here, and the wallet opens on the activation sheet.
+    expect(h.claimTag).toHaveBeenCalledTimes(1)
+    expect(h.claimTag.mock.calls[0]![0]).toBe("bob")
+    expect(h.saveTerms).toHaveBeenCalledWith(expect.objectContaining({ tag: "bob" }))
+    expect(h.openActivationPrompt).toHaveBeenCalled()
+    expect(loadWalletIdentity()).toMatchObject({ handle: "bob", address: L2, pending: true })
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+    expect(refused()).toBeNull()
+    expect(navigatedTo("/claim/alice?resume=1")).toBe(false)
+  })
+
+  it("a reservation the passkey's own name matches is picked back up with nothing typed", async () => {
+    const { namehash } = await import("viem/ens")
+    await arrive()
+    h.enterWithPasskey.mockResolvedValueOnce({ ...nameless(), userHandle: "carol" })
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 404, json: async () => ({}) })
+    h.reservedNameHashes.mockResolvedValueOnce([namehash("carol.zk.money")])
+    await click("sign-in-show-passkeys")
+    expect(byTestId("confirm-tag")).toBeNull()
+    expect(h.claimTag.mock.calls[0]![0]).toBe("carol")
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+  })
+
+  it("a passkey name no reservation hashes to still asks for the tag", async () => {
+    const { namehash } = await import("viem/ens")
+    await arrive()
+    h.enterWithPasskey.mockResolvedValueOnce({ ...nameless(), userHandle: "carol" })
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 404, json: async () => ({}) })
+    h.reservedNameHashes.mockResolvedValueOnce([namehash("dave.zk.money")])
+    await click("sign-in-show-passkeys")
+    expect(h.claimTag).not.toHaveBeenCalled()
+    expect(byTestId("confirm-tag")).not.toBeNull()
+  })
+
+  it("a reservation whose claim cannot be replayed keeps the card whose way on is the signup", async () => {
+    const { namehash } = await import("viem/ens")
+    await arrive("/enter?handle=alice")
+    resolvedLookup("bob")
+    await type("bob")
+    await blur()
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 404, json: async () => ({}) })
+    h.reservedNameHashes.mockResolvedValueOnce([namehash("bob.zk.money")])
+    h.claimTag.mockRejectedValueOnce(new Error("claim ledger unavailable"))
+    await click("sign-in-login")
     expect(byTestId("enter-refused")?.textContent).toContain("@bob")
     await click("enter-continue")
     expect(h.navigate).toHaveBeenCalledWith("/claim/bob?resume=1", { replace: true })
-    expect(navigatedTo("/claim/alice?resume=1")).toBe(false)
   })
 
   it("a pinned entry whose reservation lookup timed out is the network card, with Back", async () => {
