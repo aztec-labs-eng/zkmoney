@@ -113,25 +113,31 @@ for cmd in aws jq openssl psql python3; do
 done
 
 umask 077
-work="$(mktemp -d)"
+# The stale-lock recovery deletes this directory by the name the lock records.
+work="$(mktemp -d "${TMPDIR:-/tmp}/cloud-console-reader-secret.XXXXXX")"
 token=""
-# none: this run holds no lock. release: nothing this run changed can be left mismatched, so the exit
-# releases the lock. keep: the database password or the stored credential may have changed.
+# none: this run holds no lock. acquiring: the lock create may have applied. release: nothing this run
+# changed can be left mismatched, so the exit releases the lock. keep: the database password or the
+# stored credential may have changed. releasing: the credential was written and the release started.
 lock=none
 
 lock_token() { jq -r '.token? // empty' <<<"$1" 2>/dev/null || true; }
 
-# DeleteParameter has no condition. A retried delete whose first attempt applied could remove a lock
-# that another run acquired in between, so the delete runs once.
+# Returns 0 when this run's lock was deleted, 2 when the lock is absent or holds another token, and 1
+# when the outcome is unknown. DeleteParameter has no condition. A retried delete whose first attempt
+# applied could remove a lock that another run acquired in between, so the delete runs once.
 release_lock() {
   local holder
   if ! holder="$(aws ssm get-parameter --name "${LOCK_PARAMETER}" --query Parameter.Value --output text 2>"${work}/lock.err")"; then
+    if grep -q ParameterNotFound "${work}/lock.err"; then
+      return 2
+    fi
     cat "${work}/lock.err" >&2
     return 1
   fi
   if [ "$(lock_token "${holder}")" != "${token}" ]; then
-    echo "${LOCK_PARAMETER} holds another run's token: ${holder}" >&2
-    return 1
+    echo "${LOCK_PARAMETER} holds another run's lock: ${holder}" >&2
+    return 2
   fi
   if ! AWS_MAX_ATTEMPTS=1 aws ssm delete-parameter --name "${LOCK_PARAMETER}" 2>"${work}/lock.err"; then
     cat "${work}/lock.err" >&2
@@ -140,16 +146,22 @@ release_lock() {
 }
 
 on_exit() {
-  local status=$?
+  local status=$? released=0
+  # A signal here would stop the release between its read and its delete.
+  trap '' HUP INT TERM
   case "${lock}" in
-    release)
-      if ! release_lock; then
+    acquiring | release)
+      release_lock || released=$?
+      if [ "${released}" = 1 ] || { [ "${released}" = 2 ] && [ "${lock}" = release ]; }; then
         echo "Could not release ${LOCK_PARAMETER} (token ${token}); it may still be held. This run changed nothing. See ${LOCK_RECOVERY}." >&2
         status=1
       fi
       ;;
     keep)
       echo "The rotation lock ${LOCK_PARAMETER} stays held (token ${token}): the database password and ${READER_PARAMETER} may not match. See ${LOCK_RECOVERY}." >&2
+      ;;
+    releasing)
+      echo "${READER_PARAMETER} matches the database password, but ${LOCK_PARAMETER} (token ${token}) may still be held. See ${LOCK_RECOVERY}." >&2
       ;;
   esac
   rm -rf "${work}"
@@ -186,6 +198,7 @@ jq -n \
   --arg operator "${operator}" \
   --arg hostname "$(uname -n)" \
   --arg pid "$$" \
+  --arg work "${work}" \
   --arg started "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   --argjson rotate "${rotate}" \
   '{
@@ -195,9 +208,10 @@ jq -n \
     Tier: "Standard",
     Overwrite: false,
     Value: ({token: $token, readerRole: $role, parameter: $parameter, dbInstance: $instance, database: $database,
-      operator: $operator, hostname: $hostname, pid: $pid, startedAt: $started, rotate: $rotate} | tojson)
+      operator: $operator, hostname: $hostname, pid: $pid, workDir: $work, startedAt: $started, rotate: $rotate} | tojson)
   }' >"${work}/lock.json"
 
+lock=acquiring
 if aws ssm put-parameter --cli-input-json "file://${work}/lock.json" >/dev/null 2>"${work}/lock-put.err"; then
   lock=release
 elif holder="$(aws ssm get-parameter --name "${LOCK_PARAMETER}" --query Parameter.Value --output text 2>"${work}/lock.err")"; then
@@ -205,14 +219,16 @@ elif holder="$(aws ssm get-parameter --name "${LOCK_PARAMETER}" --query Paramete
   if [ "$(lock_token "${holder}")" = "${token}" ]; then
     lock=release
   else
+    lock=none
     fail "The rotation lock ${LOCK_PARAMETER} is held: ${holder}. Another run for this reader is active, or one ended with an unknown result. See ${LOCK_RECOVERY}."
   fi
 elif grep -q ParameterNotFound "${work}/lock.err"; then
+  lock=none
   cat "${work}/lock-put.err" >&2
   fail "Could not create ${LOCK_PARAMETER}; nothing changed."
 else
   cat "${work}/lock-put.err" "${work}/lock.err" >&2
-  fail "Could not create or read ${LOCK_PARAMETER}; nothing changed. If it holds token ${token}, no run is using it; see ${LOCK_RECOVERY}."
+  fail "Could not create or read ${LOCK_PARAMETER}; nothing changed."
 fi
 
 # Without --with-decryption, GetParameter returns metadata and ciphertext and makes no KMS call.
@@ -287,6 +303,7 @@ if ! version="$(aws ssm put-parameter --cli-input-json "file://${work}/put-param
   fail "The reader password changed, and the SSM write failed or its result is unknown."
 fi
 
+lock=releasing
 if ! release_lock; then
   lock=none
   fail "Wrote ${READER_PARAMETER} version ${version}, but could not release ${LOCK_PARAMETER} (token ${token}); it may still be held. See ${LOCK_RECOVERY}."

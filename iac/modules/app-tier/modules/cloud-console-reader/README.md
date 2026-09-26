@@ -67,7 +67,7 @@ PostgreSQL keeps one password per role. During rotation, new console connections
 
 ### Rotation lock
 
-Two runs for one role could otherwise change the password and write SSM in opposite orders, and both report success while SSM holds a password the database rejects. Each run therefore holds the String parameter `/cloud-console-reader-rotation-lock/<reader role>` from before its checks until its SSM write succeeds. The lock is stored in the account and region of the RDS instance, so every run for the role uses the same lock whatever `READER_PARAMETER` it names. SSM creates it only if it is absent, and a second run stops before it changes anything and prints the holder: token, operator ARN, host name, process id and start time.
+Two runs for one role could otherwise change the password and write SSM in opposite orders, and both report success while SSM holds a password the database rejects. Each run therefore holds the String parameter `/cloud-console-reader-rotation-lock/<reader role>` from before its checks until its SSM write succeeds. The lock is stored in the account and region of the RDS instance, so every run for the role uses the same lock whatever `READER_PARAMETER` it names. SSM creates it only if it is absent, and a second run stops before it changes anything and prints the holder: token, operator ARN, host name, process id, temporary directory and start time.
 
 The lock has no expiry. The script removes it when a check fails or the run is interrupted before `cloud-console-reader.sh` starts, when `cloud-console-reader.sh` exits 3 (it refused before starting `psql`), and when the SSM write succeeds. In every other case the password and the stored credential may not match, and the lock stays: `cloud-console-reader.sh` exited with another status, the run was interrupted later, the SSM write failed or its result is unknown, or the process was killed. The script then prints the token. The script deletes the lock with one request and no retry, because DeleteParameter has no condition: a retry whose first attempt had applied could delete a lock that another run took in between. If that delete fails, the lock stays.
 
@@ -77,11 +77,12 @@ A reader whose credential is in SSM is provisioned and rotated only through this
 
 Removing the lock is a coordinated recovery. Never remove it while a run for this reader may still write.
 
-1. Read the lock: `aws ssm get-parameter --name /cloud-console-reader-rotation-lock/<reader role> --query Parameter.Value --output text`.
-2. Agree on one operator to recover. Nobody else runs the script for this tier until step 5 is done.
+1. Read the lock with credentials for the database's account and its region: `aws ssm get-parameter --name /cloud-console-reader-rotation-lock/<reader role> --query Parameter.Value --output text`.
+2. Agree on one operator to recover. Nobody else runs the script for this tier until step 6 is done.
 3. Make sure the holder's run is over. On the host named in the lock, the script, `cloud-console-reader.sh` and its `psql` process have exited; killing the script does not stop its children. `pg_stat_activity` shows no administrator session left from the run. CloudTrail shows a result for every `PutParameter` and `DeleteParameter` call made by the operator ARN in the lock since its start time. No check shows a request that the holder sent but AWS has not yet received, and elapsed time or session expiry does not prove that none exists. If the host cannot be checked, revoke the holder's AWS sessions (IAM "Revoke active sessions", or the IAM Identity Center equivalent) so that AWS denies requests signed with them once the revocation has propagated, and continue only if the team accepts that residual.
-4. Read the lock again. If it still holds the token from step 1, delete it with one request: `AWS_MAX_ATTEMPTS=1 aws ssm delete-parameter --name /cloud-console-reader-rotation-lock/<reader role>`. If the response is lost, read the lock; never delete a lock with another token.
-5. Run the script at once: with `--rotate` if the credential parameter exists, without it otherwise. It takes the lock by the normal create, sets a new password and rewrites the credential. Check with `aws ssm get-parameter-history --name <parameter>` that its version is the latest.
+4. On the host named in the lock, delete the directory named by its `workDir`. A killed run leaves it behind, and its `put-parameter.json` holds the run's new credential. Delete only that directory, and only after step 3.
+5. Read the lock again. If it still holds the token from step 1, delete it with one request: `AWS_MAX_ATTEMPTS=1 aws ssm delete-parameter --name /cloud-console-reader-rotation-lock/<reader role>`. If the response is lost, read the lock; never delete a lock with another token.
+6. Run the script at once: with `--rotate` if the credential parameter exists, without it otherwise. It takes the lock by the normal create, sets a new password and rewrites the credential. Check that the version it prints is the newest entry in `aws ssm get-parameter-history --name <parameter>`.
 
 ## Checks before the console enables this tier
 

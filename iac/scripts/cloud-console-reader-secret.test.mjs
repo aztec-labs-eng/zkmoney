@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 
@@ -368,6 +368,9 @@ test("first provisioning writes a matching credential and releases the lock", as
   assert.equal(lock.operator, `arn:aws:sts::${ACCOUNT}:assumed-role/Admin/operator`)
 
   const [write] = ctx.calls({ op: "put-reader" })
+  const source = write.argv[write.argv.indexOf("--cli-input-json") + 1].slice("file://".length)
+  assert.equal(lock.workDir, dirname(source))
+  assert.match(basename(lock.workDir), /^cloud-console-reader-secret\.[A-Za-z0-9]{6}$/)
   assert.equal(write.overwrite, false)
   assert.equal(write.type, "SecureString")
   assert.equal(write.keyId, "alias/obsidion-staging-cloud-console-reader")
@@ -458,6 +461,10 @@ for (const [phase, op] of [
     assert.match(refused.stderr, new RegExp(`is held: .*"token":"${token}"`))
     assert.deepEqual(ctx.calls({ run: "B", op: "provisioner" }), [])
 
+    // The killed run's directory, named in the lock, still holds its credential.
+    const { workDir } = ctx.lock()
+    assert.ok(existsSync(join(workDir, "put-parameter.json")))
+    rmSync(workDir, { recursive: true })
     ctx.dropLock()
     const recovered = await ctx.run(["--rotate"], { run: "C" }).closed
     assert.equal(recovered.code, 0, recovered.stderr)
@@ -702,6 +709,95 @@ for (const [phase, op, released] of [
     ctx.assertWorkRemoved()
   })
 }
+
+test("SIGTERM during the lock create releases this run's lock", async (t) => {
+  const ctx = setup(t, {
+    seed: true,
+    rules: [{ op: "put-lock", signalBefore: "started", waitFor: "go" }],
+  })
+  const a = ctx.run(["--rotate"])
+  await ctx.waitFor("started")
+  a.child.kill("SIGTERM")
+  ctx.signal("go")
+  const result = await a.closed
+  assert.equal(result.code, 143)
+  assert.equal(ctx.lock(), null)
+  assert.equal(ctx.calls({ op: "delete-lock" }).length, 1)
+  assert.deepEqual(ctx.calls({ op: "provisioner" }), [])
+  ctx.assertWorkRemoved()
+})
+
+for (const [outcome, readRule, remains] of [
+  ["a later read finds it", { nth: 1 }, false],
+  ["no read succeeds", {}, true],
+]) {
+  test(`a lock create whose result cannot be read, then ${outcome}`, async (t) => {
+    const ctx = setup(t, {
+      seed: true,
+      rules: [
+        { op: "put-lock", failAfterApply: "timeout" },
+        { op: "get-lock", fail: "ThrottlingException", ...readRule },
+      ],
+    })
+    const result = await ctx.run(["--rotate"]).closed
+    assert.equal(result.code, 1)
+    assert.match(result.stderr, /Could not create or read \S+; nothing changed/)
+    assert.deepEqual(ctx.calls({ op: "provisioner" }), [])
+    assert.equal(ctx.lock() !== null, remains)
+    if (remains) assert.match(result.stderr, /it may still be held\. This run changed nothing/)
+    else assert.doesNotMatch(result.stderr, /may still be held/)
+    ctx.assertWorkRemoved()
+  })
+}
+
+test("a failed release after a failed check reports the lock", async (t) => {
+  const ctx = setup(t, { seed: true, rules: [{ op: "delete-lock", fail: "ThrottlingException" }] })
+  const result = await ctx.run([]).closed
+  assert.equal(result.code, 1)
+  assert.match(result.stderr, /already exists/)
+  assert.match(result.stderr, /it may still be held\. This run changed nothing/)
+  assert.equal(ctx.calls({ op: "delete-lock" }).length, 1)
+  assert.notEqual(ctx.lock(), null)
+  ctx.assertWorkRemoved()
+})
+
+test("a signal while the exit releases the lock does not interrupt the release", async (t) => {
+  const ctx = setup(t, {
+    seed: true,
+    rules: [{ op: "delete-lock", signalBefore: "started", waitFor: "go" }],
+  })
+  const a = ctx.run([])
+  await ctx.waitFor("started")
+  a.child.kill("SIGTERM")
+  ctx.signal("go")
+  const result = await a.closed
+  assert.equal(result.code, 1)
+  assert.match(result.stderr, /already exists/)
+  assert.equal(ctx.lock(), null)
+  ctx.assertWorkRemoved()
+})
+
+test("a signal during the final release reports a matching credential", async (t) => {
+  const ctx = setup(t, {
+    seed: true,
+    rules: [{ op: "delete-lock", signalBefore: "started", waitFor: "go" }],
+  })
+  const a = ctx.run(["--rotate"])
+  await ctx.waitFor("started")
+  a.child.kill("SIGTERM")
+  ctx.signal("go")
+  const result = await a.closed
+  assert.equal(result.code, 143)
+  assert.match(
+    result.stderr,
+    /matches the database password, but \S+ \(token [0-9a-f]{32}\) may still be held/,
+  )
+  assert.doesNotMatch(result.stderr, /may not match/)
+  ctx.assertConsistent()
+  assert.equal(ctx.lock(), null)
+  ctx.assertNoLeak()
+  ctx.assertWorkRemoved()
+})
 
 test("inherited tracing is turned off before the password exists", async (t) => {
   const ctx = setup(t, { seed: true })
