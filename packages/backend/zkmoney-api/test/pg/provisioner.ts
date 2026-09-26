@@ -2,12 +2,7 @@
  * Helpers for provider tests on the disposable server globalSetup starts: extra databases, the
  * reader provisioner's own SQL and script, and psql inside the container.
  */
-import {
-  type ChildProcessWithoutNullStreams,
-  execFile,
-  execFileSync,
-  spawn,
-} from "node:child_process"
+import { execFile, execFileSync, spawn } from "node:child_process"
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -67,36 +62,30 @@ export interface ProvisionerRun {
   stderr: string
 }
 
-let psqlShim: string | undefined
-
 /**
  * Runs the provisioner script with a `psql` on PATH that runs the container's psql over its trusted
  * socket as PGUSER. The script's TLS settings are not exercised.
  */
 export function runProvisioner(env: Record<string, string | undefined>): Promise<ProvisionerRun> {
-  if (!psqlShim) {
-    const dir = mkdtempSync(join(tmpdir(), "zkmoney-api-psql-"))
-    process.on("exit", () => rmSync(dir, { recursive: true, force: true }))
-    writeFileSync(
-      join(dir, "psql"),
-      `#!/bin/sh\nexec docker exec -i -e PGUSER -e PGDATABASE ${container} psql "$@"\n`,
-      { mode: 0o755 },
-    )
-    psqlShim = dir
-  }
-  return new Promise((resolve, reject) => {
-    const inherited = Object.fromEntries(
-      Object.entries(process.env).filter(([key]) => !/^(PG|CLOUD_CONSOLE_|VERIFIED_)/.test(key)),
-    )
+  const shim = mkdtempSync(join(tmpdir(), "zkmoney-api-psql-"))
+  writeFileSync(
+    join(shim, "psql"),
+    `#!/bin/sh\nexec docker exec -i -e PGUSER -e PGDATABASE ${container} psql "$@"\n`,
+    { mode: 0o755 },
+  )
+  const inherited = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !/^(PG|CLOUD_CONSOLE_|VERIFIED_)/.test(key)),
+  )
+  return new Promise<ProvisionerRun>((resolve, reject) => {
     const child = spawn("bash", [scriptPath.pathname], {
-      env: { ...inherited, PATH: `${psqlShim}:${process.env.PATH}`, ...env },
+      env: { ...inherited, PATH: `${shim}:${process.env.PATH}`, ...env },
     })
     const output = { stdout: "", stderr: "" }
     child.stdout.on("data", (data) => (output.stdout += data))
     child.stderr.on("data", (data) => (output.stderr += data))
     child.on("error", reject)
     child.on("close", (status) => resolve({ status, ...output }))
-  })
+  }).finally(() => rmSync(shim, { recursive: true, force: true }))
 }
 
 /** Provisioner inputs for `database` on the disposable server. */

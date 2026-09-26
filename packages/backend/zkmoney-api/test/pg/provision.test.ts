@@ -1,9 +1,9 @@
 import { execFileSync, spawnSync } from "node:child_process"
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import pg from "pg"
-import { beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import {
   createReportDatabase,
   migrationsSql,
@@ -421,13 +421,18 @@ describe("provisioner exit status", () => {
     }
   }
   // A psql that must not run: every refusal below happens before the script starts psql.
-  const noPsql = mkdtempSync(join(tmpdir(), "zkmoney-api-no-psql-"))
-  writeFileSync(join(noPsql, "psql"), "#!/bin/sh\necho psql-started >&2\nexit 99\n", {
-    mode: 0o755,
-  })
-  const withoutPsql = `${noPsql}:${process.env.PATH}`
+  let noPsql: string
+  let withoutPsql: string
 
-  beforeAll(() => createReportDatabase(input.database))
+  beforeAll(() => {
+    noPsql = mkdtempSync(join(tmpdir(), "zkmoney-api-no-psql-"))
+    writeFileSync(join(noPsql, "psql"), "#!/bin/sh\necho psql-started >&2\nexit 99\n", {
+      mode: 0o755,
+    })
+    withoutPsql = `${noPsql}:${process.env.PATH}`
+    return createReportDatabase(input.database)
+  })
+  afterAll(() => rmSync(noPsql, { recursive: true, force: true }))
 
   it.each([
     [
