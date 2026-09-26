@@ -11,7 +11,7 @@ This runbook covers two manual operations in `packages/backend/zkmoney-api/src/m
 - **purge** deletes expired reports in bounded batches.
 - **classify** assigns a verified environment to legacy reports whose `report_environment` is NULL.
 
-Nothing runs these operations on a schedule. An operator starts each run. Every command previews by default and changes rows only with `--execute`.
+Nothing runs these operations on a schedule. Every command previews by default and changes rows only with `--execute`.
 
 ## Three separate time limits
 
@@ -21,19 +21,18 @@ Nothing runs these operations on a schedule. An operator starts each run. Every 
 | Physical deletion | `PURGE_AFTER_DAYS` in `src/maintenance/errorReports.ts`, set to `ERROR_REPORT_RETENTION_DAYS` | A manual `purge --execute` | Rows stay in `error_reports` until an operator purges them. A unit test fails if this threshold becomes shorter than the read window, because a purge would then delete reports the view still shows. |
 | Backup retention | RDS automated backups and snapshots | Database infrastructure | Purged rows stay recoverable from backups until those expire. |
 
-Source observation, not confirmed against the live accounts: `iac/modules/app-tier` keeps automated backups for `db_backup_retention_days`, which defaults to 7 days and is not overridden in `iac/zkmoney-app`. The module also takes a final snapshot when the database is destroyed. Manual snapshots are kept until someone deletes them. The backup owner below must confirm the live values.
+In source, `iac/modules/app-tier` keeps automated backups for `db_backup_retention_days`, which defaults to 7 days and is not overridden in `iac/zkmoney-app`. The module also takes a final snapshot when the database is destroyed. Manual snapshots are kept until someone deletes them. The live values can differ from these source defaults.
 
 ## Owners and cadence
 
-These values are not recorded yet. They are open operational acceptance items for the cloud-console rollout (ULT-1107 and ULT-1108). Do not execute a purge until they are recorded.
+Before the first purge in an environment, record in its change record:
 
-| Responsibility | Owner | Record |
-| --- | --- | --- |
-| Approves physical deletion per environment | Not recorded | Name and change record |
-| Runs maintenance | Not recorded | Name |
-| Purge cadence | Not recorded | For example monthly, plus after a large backlog |
-| Backup retention and recovery | Not recorded | Confirmed automated-backup period, snapshot policy, and who restores |
-| Legacy classification evidence | Not recorded | Who verifies provenance and the stopped-worker time |
+- Who approves physical deletion.
+- Who runs maintenance, and the purge cadence.
+- The confirmed live backup retention and snapshot policy, and who restores from backup.
+- Who verifies legacy classification evidence.
+
+Do not execute a purge until these are recorded.
 
 ## Safety checks
 
@@ -74,7 +73,12 @@ aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK_ARN" \
   --query 'tasks[0].{exitCode: containers[0].exitCode, stoppedReason: stoppedReason}'
 ```
 
-If `NETWORK` is `null`, the service has no network configuration and the task cannot reach the database; do not start it. Use `FARGATE`, not the cluster's Spot capacity, so the task is not interrupted mid-run. `aws ecs wait tasks-stopped` gives up after 10 minutes. A purge run starts no new batch after 30 seconds, and each batch has a 5-second statement timeout. Only exit code `0` means the command completed. Any other value is a failed run. No exit code at all means the task stopped before the command ran; `stoppedReason` says why. With `--execute`, a failed count does not change the exit code: exit code `0` also covers a `busy` run that changed nothing and a run whose preview or remaining count failed, so always read the output. Read the output lines from the task's stream in `/ecs/obsidion-<tier>-zkmoney-api`. That log group keeps logs for 30 days by default, so copy the lines into the change record.
+- If `NETWORK` is `null`, the service has no network configuration and the task cannot reach the database; do not start it.
+- Use `FARGATE`, not the cluster's Spot capacity, so the task is not interrupted mid-run.
+- `aws ecs wait tasks-stopped` gives up after 10 minutes. The task may still be running then; wait again before you read the exit code.
+- Only exit code `0` means the command completed. Any other value is a failed run. No exit code at all means the task stopped before the command ran; `stoppedReason` says why.
+- With `--execute`, a failed count does not change the exit code: exit code `0` also covers a `busy` run that changed nothing and a run whose preview or remaining count failed, so always read the output.
+- Read the output lines from the task's stream in `/ecs/obsidion-<tier>-zkmoney-api`. That log group keeps logs for 30 days by default, so copy the lines into the change record.
 
 On a workstation with a local database, the same commands run as `pnpm --filter @obsidion/zkmoney-api reports:maintenance <args>` with `OBSIDION_TIER` and `DATABASE_URL` set.
 
@@ -90,7 +94,7 @@ The preview prints `{"action":"error_report_retention_preview","environment":…
 With `--execute`, one run:
 
 - takes a session advisory lock, so only one purge runs per database at a time. A second run reports `outcome: "busy"` and deletes nothing.
-- deletes at most 10 batches of 500 rows, oldest first. It starts no new batch after 30 seconds. Each batch is one `DELETE` statement under the ingest pool's 5-second statement timeout. It filters and orders on `created_at`, which has an index.
+- deletes at most 10 batches of 500 rows, oldest first. It starts no new batch after 30 seconds. Each batch is one `DELETE` statement with a 5-second statement timeout.
 - skips rows that other transactions have locked (`FOR UPDATE SKIP LOCKED`). A later run deletes them.
 - prints `error_report_retention` with `outcome`, `rows`, `batches`, `durationMs` and `exhausted`, then `error_report_retention_remaining` with the `expired` count after the run.
 
@@ -129,7 +133,7 @@ OVERRIDES=$(jq -cn --arg args "$ARGS" --arg evidence "$EVIDENCE" '{containerOver
   command: ["sh", "-c", "printf %s \"$CLASSIFICATION_EVIDENCE\" > /tmp/evidence.json && exec node --import tsx src/maintenance/errorReportsCli.ts \($args) --evidence /tmp/evidence.json"]}]}')
 ```
 
-A classification run uses its own advisory lock and the same batch and time limits as the purge. It rereads the policy row before each batch. It updates only `report_environment` and leaves the forwarding columns unchanged. It skips rows that another transaction holds and never overwrites a row that is no longer NULL. It prints `error_report_classification` and `error_report_classification_remaining`.
+A classification run uses its own advisory lock and the same batch and time limits as the purge. Before each batch it rereads the policy row and fails if the row no longer names the selected environment. It skips rows that another transaction holds and never overwrites a row that is no longer NULL. It prints `error_report_classification` and `error_report_classification_remaining`.
 
 ## Verify a run
 
@@ -158,6 +162,5 @@ Each batch is a separate statement and commits on its own. If a task stops, lose
 
 ## Out of scope
 
-- No scheduled or automatic deletion.
 - No removal of the dormant `posthog_*` columns. The migration runner replays every SQL file on each deploy, so dropping columns needs a separate migration-ledger change first.
-- No deletion of historical report events already sent to PostHog. That decision belongs to ULT-1108.
+- No deletion of historical report events already sent to PostHog.
