@@ -66,6 +66,7 @@ import {
 } from "./contactsView"
 import { declineRequestById, remindRequestById, resolveXmtpAddress } from "./requestActions"
 import { announceOutgoingRequest, newOutgoingRequest } from "./requestFlow"
+import { REQUEST_NOTE_MAX_CHARS } from "./PayAmountForm"
 import { RequestDetailModal } from "./RequestDetailModal"
 import { lookUpUnsavedContact, saveUnsavedContact } from "./unsavedContact"
 
@@ -93,6 +94,7 @@ export function ContactDetailScreen() {
   const [renameError, setRenameError] = useState("")
   const [requesting, setRequesting] = useState(false)
   const [requestAmount, setRequestAmount] = useState("")
+  const [requestNote, setRequestNote] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [requestDetail, setRequestDetail] = useState<{ id: string; step: "detail" | "confirm" }>()
   const [remindedIds, setRemindedIds] = useState<ReadonlySet<string>>(new Set())
@@ -288,7 +290,7 @@ export function ContactDetailScreen() {
     try {
       const config = getConfig()
       const walletAsset = resolveAssetConstants(config.network).DAI
-      const row = newOutgoingRequest(entry.tag, requestAmount, walletAsset.decimals)
+      const row = newOutgoingRequest(entry.tag, requestAmount, walletAsset.decimals, requestNote)
       if (!row) {
         showReportableError(new Error("Enter a valid amount"), "contact:request-compose")
         return
@@ -296,6 +298,7 @@ export function ContactDetailScreen() {
       await RequestStorage.get().add(row)
       setRequesting(false)
       setRequestAmount("")
+      setRequestNote("")
       const broadcaster = getRequestBroadcaster()
       const requesterTag = loadWalletIdentity()?.handle
       const tokenAddress = tokenService?.tokenAddress?.toString()
@@ -583,6 +586,13 @@ export function ContactDetailScreen() {
                 />
               }
             />
+            <TextField
+              label="Add note (optional)"
+              placeholder="e.g. dinner"
+              value={requestNote}
+              onChange={(v) => setRequestNote(v.slice(0, REQUEST_NOTE_MAX_CHARS))}
+              onSubmit={() => validRequestAmount && !submitting && void submitRequest()}
+            />
             <div style={{ display: "flex", gap: 12 }}>
               <button
                 type="button"
@@ -590,6 +600,7 @@ export function ContactDetailScreen() {
                 onClick={() => {
                   setRequesting(false)
                   setRequestAmount("")
+                  setRequestNote("")
                 }}
               >
                 Cancel

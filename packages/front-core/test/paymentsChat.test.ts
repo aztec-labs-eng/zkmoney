@@ -130,6 +130,14 @@ describe("buildChatMessages", () => {
     expect(result[1].memo).toBeUndefined()
   })
 
+  it("carries the request note onto the request bubble", () => {
+    const result = buildChatMessages(maria, {
+      requests: [request({ note: "for pizza" }), request({ id: "r-2", note: "" })],
+    })
+    expect(result[0].memo).toBe("for pizza")
+    expect(result[1].memo).toBeUndefined()
+  })
+
   it("maps a pending outgoing send to sent-pending and timeLabel='Pending'", () => {
     const tx = tokenTx({
       action: "send",

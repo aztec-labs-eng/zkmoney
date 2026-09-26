@@ -44,7 +44,7 @@ export interface ChatMessage {
   /** Pre-formatted signed amount, e.g. "+$25.23" / "-$23.57". */
   amount: string
   role: ChatMessageRole
-  /** Sender-attached note, shown as the bubble's text. */
+  /** Note attached by whoever started it (transfer memo or request note), shown as the bubble's text. */
   memo?: string
   /** Block-explorer URL for the message's tx hash. Unset when `id` isn't an
    * on-chain tx hash (requests, paylinks, SIPA deposits keyed by address). */
@@ -249,6 +249,7 @@ export function buildChatMessages(
       timeLabel: formatTimeLabel(r.createdAt),
       amount,
       role,
+      memo: r.note || undefined,
       _ts: r.createdAt,
     })
   }
