@@ -44,7 +44,7 @@ The CLI refuses to run, and changes nothing, in these cases:
 - The `cloud_console_policy` row is missing or names a different environment.
 - For `classify`: `--execute` is given without `--evidence`, or a supplied evidence file is unreadable or does not match the exact scope (see [Legacy classification](#legacy-classification)).
 
-Usage errors print a fixed message. Database failures print `error_report_maintenance_failed`, with `pgCode=<SQLSTATE>` when the error carries a valid SQLSTATE. Output never includes SQL parameters, credentials or report text.
+Usage errors print a fixed message. A database failure that stops the command prints `error_report_maintenance_failed`, with `pgCode=<SQLSTATE>` when the error carries a valid SQLSTATE. A count that fails around `--execute` prints its own `outcome: "failed"` line instead; see [Interruption and retry](#interruption-and-retry). Output never includes SQL parameters, credentials or report text.
 
 ## Run in a deployed environment
 
@@ -74,7 +74,7 @@ aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK_ARN" \
   --query 'tasks[0].{exitCode: containers[0].exitCode, stoppedReason: stoppedReason}'
 ```
 
-If `NETWORK` is `null`, the service has no network configuration and the task cannot reach the database; do not start it. Use `FARGATE`, not the cluster's Spot capacity, so the task is not interrupted mid-run. `aws ecs wait tasks-stopped` gives up after 10 minutes. A purge run starts no new batch after 30 seconds, and each batch has a 5-second statement timeout. Only exit code `0` means the command completed. Any other value is a failed run. No exit code at all means the task stopped before the command ran; `stoppedReason` says why. With `--execute`, the exit code reports the write run only: exit code `0` also covers a `busy` run that changed nothing and a run whose preview or remaining count failed, so always read the output. Read the output lines from the task's stream in `/ecs/obsidion-<tier>-zkmoney-api`. That log group keeps logs for 30 days by default, so copy the lines into the change record.
+If `NETWORK` is `null`, the service has no network configuration and the task cannot reach the database; do not start it. Use `FARGATE`, not the cluster's Spot capacity, so the task is not interrupted mid-run. `aws ecs wait tasks-stopped` gives up after 10 minutes. A purge run starts no new batch after 30 seconds, and each batch has a 5-second statement timeout. Only exit code `0` means the command completed. Any other value is a failed run. No exit code at all means the task stopped before the command ran; `stoppedReason` says why. With `--execute`, a failed count does not change the exit code: exit code `0` also covers a `busy` run that changed nothing and a run whose preview or remaining count failed, so always read the output. Read the output lines from the task's stream in `/ecs/obsidion-<tier>-zkmoney-api`. That log group keeps logs for 30 days by default, so copy the lines into the change record.
 
 On a workstation with a local database, the same commands run as `pnpm --filter @obsidion/zkmoney-api reports:maintenance <args>` with `OBSIDION_TIER` and `DATABASE_URL` set.
 
@@ -135,7 +135,7 @@ A classification run uses its own advisory lock and the same batch and time limi
 
 Record these items in the change record:
 
-1. The preview line, before any `--execute`.
+1. The preview line, before any `--execute`, or the preview failure when the count did not finish.
 2. The approval for the purge, or the evidence file for classification.
 3. The run event (`error_report_retention` or `error_report_classification`) and the `…_remaining` line.
 4. For a purge, that the console still shows reports from the last 90 days, and that an expired report ID returns not found.
