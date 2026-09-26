@@ -4316,6 +4316,10 @@
 .ww-settings__trailing {
   white-space: nowrap;
 }
+/* A row value never squeezes the chevron beside it. */
+.ww-panel--settings .zkm-settings-row > svg {
+  flex: none;
+}
 .ww-settings__domain {
   font-size: 16px;
   font-weight: 500;
