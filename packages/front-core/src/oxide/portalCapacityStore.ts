@@ -257,7 +257,8 @@ export function createPortalCapacityStore(
   const accept = (snapshot: PortalCapacitySnapshot, fetchedAt: number) => {
     const refused = mismatch(snapshot)
     if (refused) return set(refused)
-    const blockAgeMs = now() - Number(snapshot.blockTimestamp) * 1000
+    const arrivedAt = now()
+    const blockAgeMs = arrivedAt - Number(snapshot.blockTimestamp) * 1000
     // A load-balanced RPC can answer from a replica behind a block already seen; that answer is not current.
     if (accepted && snapshot.blockNumber < accepted.snapshot.blockNumber) {
       const head: HeadCheck = { cause: "regressed", blockAgeMs }
@@ -290,6 +291,11 @@ export function createPortalCapacityStore(
         reason: "head",
         head: { cause, blockAgeMs },
       })
+    }
+    // A read that arrives after its snapshot's stale age (a slow read, or staleAfterMs below readTimeoutMs) is
+    // published as stale directly, so no subscriber sees it as fresh.
+    if (arrivedAt - fetchedAt >= policy.staleAfterMs) {
+      return set({ status: "stale", key, snapshot, fetchedAt, reason: "age" })
     }
     set({ status: "fresh", key, snapshot, fetchedAt })
     expire()

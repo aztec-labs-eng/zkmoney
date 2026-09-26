@@ -444,6 +444,80 @@ describe("createPortalCapacityStore", () => {
   })
 })
 
+describe("published states", () => {
+  /** Every state a subscriber is told about, in order. */
+  function record(store: ReturnType<typeof createPortalCapacityStore>) {
+    const seen: string[] = []
+    store.subscribe(() => {
+      const state = store.getState()
+      seen.push(state.status === "stale" ? `stale:${state.reason}` : state.status)
+    })
+    return seen
+  }
+
+  it("publishes fresh, then stale at the stale age", async () => {
+    const h = harness({ policy: { staleAfterMs: 5_000 } })
+    const store = createPortalCapacityStore(KEY, h.options)
+    const seen = record(store)
+    await vi.advanceTimersByTimeAsync(4_999)
+    await h.answer(snapshot())
+    expect(seen).toEqual(["fresh"])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(seen).toEqual(["fresh", "stale:age"])
+  })
+
+  it.each([5_000, 12_000])(
+    "never publishes fresh for a read that arrives %i ms after it started (stale age 5000 ms)",
+    async (arrival) => {
+      const h = harness({ policy: { staleAfterMs: 5_000 } })
+      const store = createPortalCapacityStore(KEY, h.options)
+      const seen = record(store)
+      await vi.advanceTimersByTimeAsync(arrival)
+      await h.answer(snapshot())
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(seen).toEqual(["stale:age"])
+      expect(store.getState()).toMatchObject({ status: "stale", reason: "age", fetchedAt: T0 })
+    },
+  )
+
+  it("resolves a submit read that arrives expired as stale", async () => {
+    const h = harness({ policy: { staleAfterMs: 5_000 } })
+    const store = createPortalCapacityStore(KEY, h.options)
+    const seen = record(store)
+    const submit = store.refreshForSubmit()
+    expect(h.read).toHaveBeenCalledTimes(2) // the subscription's poll, then the submit read
+    await vi.advanceTimersByTimeAsync(5_000)
+    await h.answer(snapshot())
+    await h.answer(snapshot())
+    expect(await submit).toMatchObject({ status: "stale", reason: "age" })
+    expect(seen).toEqual(["stale:age", "stale:age"])
+  })
+
+  it("applies the stale age when the head checks are off for a chain that mines on demand", async () => {
+    const early = harness({ policy: { staleAfterMs: 5_000, maxHeadAgeMs: Infinity } })
+    const fresh = createPortalCapacityStore(KEY, early.options)
+    const freshSeen = record(fresh)
+    await vi.advanceTimersByTimeAsync(4_999)
+    await early.answer(snapshot({ blockTimestamp: 1n }))
+    expect(freshSeen).toEqual(["fresh"])
+
+    const late = harness({ policy: { staleAfterMs: 5_000, maxHeadAgeMs: Infinity } })
+    const expired = createPortalCapacityStore(KEY, late.options)
+    const expiredSeen = record(expired)
+    await vi.advanceTimersByTimeAsync(5_000)
+    await late.answer(snapshot({ blockTimestamp: 1n }))
+    expect(expiredSeen).toEqual(["stale:age"])
+  })
+
+  it("publishes one fresh state for a read under the default policy", async () => {
+    const h = harness()
+    const store = createPortalCapacityStore(KEY, h.options)
+    const seen = record(store)
+    await h.answer(snapshot())
+    expect(seen).toEqual(["fresh"])
+  })
+})
+
 describe("policy", () => {
   const read = async () => snapshot()
 
