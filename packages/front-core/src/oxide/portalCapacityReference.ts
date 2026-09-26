@@ -11,18 +11,15 @@ type ReferenceNode = Pick<AztecNode, "getNodeInfo" | "getSyncedL1Timestamp">
 export function nodeCapacityReference(
   pickNode: () => ReferenceNode,
 ): () => Promise<{ l1ChainId: number; l1Timestamp: bigint | undefined }> {
-  // One chain-id lookup per node client. A failed lookup removes only itself, so it cannot erase a
-  // lookup started later or one for another node.
-  const chainIds = new WeakMap<ReferenceNode, Promise<number>>()
-  const chainIdOf = (node: ReferenceNode) => {
+  // A node's L1 chain never changes, so only an answer is kept, one per node client. A lookup that
+  // fails or never answers is not shared, so the next read (and the store's Retry) asks again.
+  const chainIds = new WeakMap<ReferenceNode, number>()
+  const chainIdOf = async (node: ReferenceNode) => {
     const cached = chainIds.get(node)
-    if (cached) return cached
-    const lookup = node.getNodeInfo().then((info) => info.l1ChainId)
-    chainIds.set(node, lookup)
-    lookup.catch(() => {
-      if (chainIds.get(node) === lookup) chainIds.delete(node)
-    })
-    return lookup
+    if (cached !== undefined) return cached
+    const { l1ChainId } = await node.getNodeInfo()
+    chainIds.set(node, l1ChainId)
+    return l1ChainId
   }
   return async () => {
     const node = pickNode()

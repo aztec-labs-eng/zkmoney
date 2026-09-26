@@ -76,4 +76,13 @@ describe("nodeCapacityReference", () => {
     expect(booted.getNodeInfo).toHaveBeenCalledOnce()
     expect(preBoot.getSyncedL1Timestamp).toHaveBeenCalledOnce()
   })
+
+  it("does not wait on a chain-id lookup that never answers: the next read asks again", async () => {
+    const node = fakeNode(11155111)
+    node.getNodeInfo.mockImplementationOnce(() => new Promise(() => {}))
+    const reference = nodeCapacityReference(() => node)
+    void reference()
+    await expect(reference()).resolves.toMatchObject({ l1ChainId: 11155111 })
+    expect(node.getNodeInfo).toHaveBeenCalledTimes(2)
+  })
 })
