@@ -315,6 +315,65 @@ describe("submitViaDesktopBridge with a recheck", () => {
     expect((error as Error).message).toMatch(/^Timed out waiting/)
   })
 
+  it("records the approval at the moment it is given, before posting it", async () => {
+    const order: string[] = []
+    const beforeApprove = vi.fn(() => {
+      order.push(`hold:${answers().length}`)
+    })
+    statuses = [
+      { state: "checking", check: 1 },
+      { state: "submitted", check: 1, txHash: HASH },
+    ]
+    await expect(
+      settle(submitViaDesktopBridge({ ...params, recheck: async () => {}, beforeApprove })),
+    ).resolves.toBe(HASH)
+    expect(order).toEqual(["hold:0"])
+    expect(answers()).toEqual([{ check: 1, ok: true }])
+  })
+
+  it("never records an approval for a recheck that settles after its budget", async () => {
+    const beforeApprove = vi.fn()
+    let finish = () => {}
+    const recheck = () => new Promise<void>((resolve) => (finish = resolve))
+    statuses = [{ state: "checking", check: 1 }]
+    const error = await settle(submitViaDesktopBridge({ ...params, recheck, beforeApprove })).catch(
+      (e: unknown) => e,
+    )
+    finish()
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(error).toBeInstanceOf(DesktopRecheckTimeoutError)
+    expect(beforeApprove).not.toHaveBeenCalled()
+  })
+
+  it("never records an approval when the clock leaves too little time after the recheck", async () => {
+    const beforeApprove = vi.fn()
+    const recheck = vi.fn(async () => {
+      vi.setSystemTime(Date.now() + 15_000)
+    })
+    statuses = [{ state: "checking", check: 1 }]
+    const error = await settle(
+      submitViaDesktopBridge({ ...params, recheck, beforeApprove, timeoutMs: 20_000 }),
+    ).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(DesktopRecheckTimeoutError)
+    expect(beforeApprove).not.toHaveBeenCalled()
+  })
+
+  it("refuses the send when the approval cannot be recorded", async () => {
+    const cannotKeep = new Error("This browser couldn't save the deposit's progress.")
+    statuses = [{ state: "checking", check: 1 }]
+    const error = await settle(
+      submitViaDesktopBridge({
+        ...params,
+        recheck: async () => {},
+        beforeApprove: () => {
+          throw cannotKeep
+        },
+      }),
+    ).catch((e: unknown) => e)
+    expect(error).toBe(cannotKeep)
+    expect(answers()).toEqual([{ check: 1, ok: false, message: cannotKeep.message }])
+  })
+
   it("times out without wrapping when no check was ever approved", async () => {
     statuses = [{ state: "pending", check: 0 }]
     const error = await settle(

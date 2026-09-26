@@ -114,6 +114,12 @@ export interface DesktopL1SubmitParams {
    * still records a hash the earlier prompt reports. Requires the launcher's `recheck` capability.
    */
   recheck?: () => Promise<void>
+  /**
+   * Runs synchronously at the moment a check is approved, after `recheck` passed in time and just
+   * before the approval is posted, so a caller can durably record that a send may follow. Throwing
+   * refuses that send instead.
+   */
+  beforeApprove?: () => void
 }
 
 /**
@@ -175,6 +181,7 @@ export async function submitViaDesktopBridge(params: DesktopL1SubmitParams): Pro
           params.recheck,
           deadline,
           () => {
+            params.beforeApprove?.()
             approved = true
           },
         )
@@ -264,15 +271,24 @@ async function answerCheck(
     budget,
   ])
   clearTimeout(timer)
-  const late = answer.ok && deadline - Date.now() < APPROVAL_MIN_WATCH_MS
-  const refusal = late ? { ok: false as const, error: new DesktopRecheckTimeoutError() } : answer
-  if (!refusal.ok) {
-    const { error } = refusal
+  let outcome: CheckAnswer =
+    answer.ok && deadline - Date.now() < APPROVAL_MIN_WATCH_MS
+      ? { ok: false, error: new DesktopRecheckTimeoutError() }
+      : answer
+  // The only approval point, so the hook never runs for a late answer.
+  if (outcome.ok) {
+    try {
+      onApprove()
+    } catch (error) {
+      outcome = { ok: false, error }
+    }
+  }
+  if (!outcome.ok) {
+    const { error } = outcome
     const message = error instanceof Error && error.message ? error.message : "Check failed"
     await post({ ok: false, message: message.slice(0, REFUSAL_MESSAGE_MAX) })
-    return refusal
+    return outcome
   }
-  onApprove()
   await post({ ok: true })
-  return answer
+  return outcome
 }

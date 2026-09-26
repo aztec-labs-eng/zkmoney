@@ -208,12 +208,12 @@ export function DepositFromWalletModal({
         mint: isSandbox && !bridgeMode,
         onStage: setStage,
         onBrowserSubmit: setSubmitUrl,
+        beforeApprove: onApproving,
         preflight: async (fresh) => {
           if (!store) {
             throw new FundingPreflightError("capacity", "Network capacity could not be checked.")
           }
           await runFundingPreflight({ store, required, shownFee: fee, freshFee: fresh.feeDisplay })
-          if (fresh.approval) onApproving()
         },
         onSubmitted: (txHash) => {
           submitted = true
