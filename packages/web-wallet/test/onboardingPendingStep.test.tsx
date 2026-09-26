@@ -3784,6 +3784,33 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
     },
   )
 
+  it.each([
+    [
+      "`choose=1` asks for any passkey, whatever else it names",
+      "&choose=1",
+      { discover: true, chooser: true },
+    ],
+    [
+      "without `choose=1` the link's passkey is the one asked for",
+      "",
+      {
+        credentialId: "bob-cred",
+        pubkeyHex: "bb",
+        expectedL2Address: undefined,
+        policyVersion: undefined,
+      },
+    ],
+  ])("a claim link: %s, on every attempt", async (_, choose, hints) => {
+    await render(
+      `/claim/newtag?entry=passkey&src=campaign&rp=localhost&cred=bob-cred&pk=bb${choose}`,
+    )
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+    await leaveIntro()
+    await clickDeposit()
+    // Once with no tap, refused; once on the tap.
+    expect(h.resolveHandoff.mock.calls.map((call) => call[3])).toEqual([hints, hints])
+  })
+
   it("an in-flight record for another tag does not capture the wizard, and is abandoned only once the hand-off passkey resolves (no custody)", async () => {
     h.claimTag.mockImplementation(async (tag: string) => {
       await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))

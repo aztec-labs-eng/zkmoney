@@ -290,14 +290,18 @@ export function OnboardingScreen({
   const entryCohort =
     params.get("src") === "campaign" ? "campaign" : routeHandle ? "link" : "direct"
   const untilHint = Number(params.get("until")) || undefined
-  const passkeyHints = handoffRpMatches
-    ? {
+  // `choose=1` (a reminder email's claim link): the campaign cannot say whose passkey this is, so
+  // the user picks one and no key this browser holds answers, as on `/enter?choose=1`.
+  const passkeyHints: PasskeyHints = !handoffRpMatches
+    ? {}
+    : params.get("choose") === "1"
+    ? { discover: true, chooser: true }
+    : {
         credentialId: params.get("cred") ?? undefined,
         pubkeyHex: params.get("pk") ?? undefined,
         expectedL2Address: params.get("l2") ?? undefined,
         policyVersion: params.get("pv") ?? undefined,
       }
-    : {}
   const navigate = useNavigate()
   const config = getConfig()
   const { obsidionWallet } = useAztecContext()

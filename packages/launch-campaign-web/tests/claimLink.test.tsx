@@ -2,11 +2,13 @@
 //
 // A reminder email's claim link (`claimCtaUrl`) opened in a browser. With the campaign session for
 // that tag the reservation shows; without it, or with another account's session, the landing page
-// never paints and the tag goes to the wallet's claim hand-off, once the click is counted.
+// never paints and the tag goes to the wallet's claim hand-off, once the click is counted. The link
+// names a tag, not a passkey: nothing this browser holds for another account rides along.
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { FakePasskeyCeremony } from "../../passkey-web/test/support/fakePasskeyCeremony"
 import { claimCtaUrl } from "../src/api/reminders"
 import type { WaitlistUser } from "../src/mocks"
 
@@ -67,8 +69,14 @@ const {
   setLastUserHandle,
   setVerifiedRoles,
 } = await import("../src/mocks")
-const { walletHandoffUrl } = await import("../src/registration/handoff")
-const { rpId } = await import("../src/registration/campaignAccount")
+const { rememberReservation, walletHandoffUrl } = await import("../src/registration/handoff")
+const { __setCeremonyForTests, __setPostureForTests, rpId, selectCampaignIdentity } = await import(
+  "../src/registration/campaignAccount"
+)
+const { discardIncompatibleCampaignSession, rememberCampaignSession } = await import(
+  "../src/registration/campaignSession"
+)
+const { __resetWalletBridgeForTests } = await import("../src/registration/walletBridge")
 
 const USER: WaitlistUser = {
   handle: "alice",
@@ -78,7 +86,18 @@ const USER: WaitlistUser = {
   inviteCountShareOnX: 0,
   tagEarned: false,
 }
+const BOB: WaitlistUser = { ...USER, handle: "bob", tag: "bob.zk.money" }
 const WALLET = "https://wallet.staging.zk.money"
+/** Where every claim link goes: the tag, and the wallet asked to let the user pick the passkey. */
+const CLAIM_HANDOFF = `${WALLET}/claim/alice?entry=passkey&src=campaign&rp=localhost&choose=1`
+const BOB_HINT = { credentialId: "Ym9iLWNyZWRlbnRpYWw", pubkeyHex: "11".repeat(64) }
+
+/** What a browser keeps after Bob reserved in it: his session marker, passkey and reservation. */
+function bobReservedHere() {
+  rememberCampaignSession()
+  localStorage.setItem("lcw.passkey-hint", JSON.stringify({ rpId: rpId(), hint: BOB_HINT }))
+  rememberReservation({ handle: "bob", free: false, deadline: "4102444800" })
+}
 
 let container: HTMLDivElement
 let root: Root
@@ -108,6 +127,8 @@ const pings = () => order.filter((o) => o.startsWith("ping ")).map((o) => o.slic
 
 beforeEach(() => {
   resetAllPersistence()
+  localStorage.clear()
+  __resetWalletBridgeForTests()
   h.fetchSession.mockReset()
   h.claimedRoles.mockClear()
   h.prefetchLinks.mockClear()
@@ -141,6 +162,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  document.querySelectorAll("iframe").forEach((frame) => frame.remove())
   Object.defineProperty(window, "location", { configurable: true, value: realLocation })
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
@@ -158,17 +180,7 @@ describe("a reminder email's claim link", () => {
       h.fetchSession.mockResolvedValue(null)
       await arrive(claimCtaUrl("https://launch.zk.money", "alice"))
 
-      expect(assign).toHaveBeenCalledTimes(1)
-      const opened = assign.mock.calls[0][0]
-      expect(opened).toBe(walletHandoffUrl("alice"))
-      const url = new URL(opened)
-      expect(url.origin + url.pathname).toBe(`${WALLET}/claim/alice`)
-      expect(Object.fromEntries(url.searchParams)).toEqual({
-        entry: "passkey",
-        src: "campaign",
-        rp: rpId(),
-      })
-      expect(order).toEqual(["ping campaign_reminder_clicked", `open ${opened}`])
+      expect(order).toEqual(["ping campaign_reminder_clicked", `open ${CLAIM_HANDOFF}`])
       // The landing page never painted; Back from the wallet lands on the site, not the link.
       expect(container.querySelector(".lcw-landing")).toBeNull()
       expect(container.querySelector(".lcw-signing-in")).not.toBeNull()
@@ -205,10 +217,10 @@ describe("a reminder email's claim link", () => {
       }
       const local = () => [isJoined(), getLastUserHandle(), getVerifiedRoles()]
       const before = local()
-      h.fetchSession.mockResolvedValue({ ...USER, handle: "bob", tag: "bob.zk.money" })
+      h.fetchSession.mockResolvedValue(BOB)
       await arrive(claimCtaUrl("https://launch.zk.money", "alice"))
 
-      expect(order).toEqual(["ping campaign_reminder_clicked", `open ${walletHandoffUrl("alice")}`])
+      expect(order).toEqual(["ping campaign_reminder_clicked", `open ${CLAIM_HANDOFF}`])
       expect(container.querySelector(".lcw-waitlist")).toBeNull()
       expect(container.querySelector(".lcw-landing")).toBeNull()
       expect(container.querySelector(".lcw-signing-in")).not.toBeNull()
@@ -224,7 +236,7 @@ describe("a reminder email's claim link", () => {
     h.dev = false
     h.fetchSession.mockRejectedValue(new Error("offline"))
     await arrive(claimCtaUrl("https://launch.zk.money", "alice"))
-    expect(assign.mock.calls).toEqual([[walletHandoffUrl("alice")]])
+    expect(assign.mock.calls).toEqual([[CLAIM_HANDOFF]])
     expect(container.querySelector(".lcw-landing")).toBeNull()
   })
 
@@ -234,6 +246,63 @@ describe("a reminder email's claim link", () => {
     expect(assign).not.toHaveBeenCalled()
     expect(container.querySelector(".lcw-landing")).not.toBeNull()
     expect(pings()).toEqual(["campaign_landing_view"])
+  })
+
+  it.each([
+    ["no session", () => h.fetchSession.mockResolvedValue(null)],
+    ["Bob's session", () => h.fetchSession.mockResolvedValue(BOB)],
+    [
+      "an API the production shell cannot reach",
+      () => {
+        h.dev = false
+        h.fetchSession.mockRejectedValue(new Error("offline"))
+      },
+    ],
+  ])("the passkey another account saved here does not ride the link (%s)", async (_, session) => {
+    bobReservedHere()
+    // The real pre-render RP check keeps Bob's hint: it is this RP's.
+    expect(discardIncompatibleCampaignSession()).toBe(false)
+    session()
+    await arrive(claimCtaUrl("https://launch.zk.money", "alice"))
+
+    expect(order).toEqual(["ping campaign_reminder_clicked", `open ${CLAIM_HANDOFF}`])
+    // Bob's own hand-off still names his passkey and quotes his deadline.
+    const own = new URL(walletHandoffUrl("bob")).searchParams
+    expect([own.get("cred"), own.get("pk"), own.get("until")]).toEqual([
+      BOB_HINT.credentialId,
+      BOB_HINT.pubkeyHex,
+      "4102444800",
+    ])
+  })
+
+  it("a passkey this page selected does not ride the link, and nothing is posted", async () => {
+    __setCeremonyForTests(new FakePasskeyCeremony({ manager: "gpm", route: "local" }))
+    __setPostureForTests("phone")
+    try {
+      const bob = await selectCampaignIdentity("create", "bob")
+      expect(new URL(walletHandoffUrl("bob")).searchParams.get("cred")).toBe(
+        bob.passkey.credentialId,
+      )
+      h.fetchSession.mockResolvedValue(BOB)
+      await arrive(claimCtaUrl("https://launch.zk.money", "alice"))
+
+      expect(assign.mock.calls).toEqual([[CLAIM_HANDOFF]])
+      // No bridge frame: its material is the selected passkey's keys.
+      expect(document.querySelector("iframe")).toBeNull()
+    } finally {
+      __setCeremonyForTests(new FakePasskeyCeremony())
+      __setPostureForTests(undefined)
+    }
+  })
+
+  it("a reservation of the link's tag made here quotes its deadline and still names no passkey", async () => {
+    bobReservedHere()
+    rememberReservation({ handle: "alice", free: true, deadline: "4102444800" })
+    h.fetchSession.mockResolvedValue(null)
+    await arrive(claimCtaUrl("https://launch.zk.money", "alice"))
+    expect(assign.mock.calls).toEqual([
+      [`${WALLET}/claim/alice?entry=passkey&src=campaign&rp=localhost&until=4102444800&choose=1`],
+    ])
   })
 
   it("an ordinary visit with a session shows the reservation and hands nothing over", async () => {
