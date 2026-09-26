@@ -106,6 +106,32 @@ function unsubscribeLink(email: OutboundEmail): string {
   return match[1]
 }
 
+/** The unsubscribe page's button as a browser submits it: its form's action, resolved against the
+ * page. */
+function confirmUnsubscribe(html: string, page: string): Request {
+  const action = html.match(/<form method="post" action="([^"<>]*)">/)?.[1]
+  if (action === undefined) throw new Error("no confirmation form on the unsubscribe page")
+  const decoded = action
+    .replaceAll("&quot;", '"')
+    .replaceAll("&#39;", "'")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&amp;", "&")
+  return new Request(new URL(decoded, page), {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: "",
+  })
+}
+
+/** A mail client's RFC 8058 one-click. */
+const oneClick = (link: string) =>
+  new Request(link, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: "List-Unsubscribe=One-Click",
+  })
+
 /** The wallet's signed claim report, as front-core sends it. */
 async function reportClaim(
   backend: TestBackend,
@@ -230,6 +256,7 @@ describe("the 24h expiry sweep", () => {
     const { backend, sent, captured } = await backendWithMailer()
     const user = await reservedUser(backend, { endsAt, ...who })
     await enable(backend, user.jar.header())
+    const link = unsubscribeLink(sent[0])
     sent.length = 0
     captured.length = 0
     const deps: ReminderDeps = {
@@ -244,7 +271,7 @@ describe("the 24h expiry sweep", () => {
       },
       siteUrl: backend.baseURL,
     }
-    return { backend, db: backend.db as unknown as Db, sent, captured, deps, ...user }
+    return { backend, db: backend.db as unknown as Db, sent, captured, deps, link, ...user }
   }
 
   it("sends the reminder inside the window, once, with the pinned copy", async () => {
@@ -467,7 +494,9 @@ describe("the 24h expiry sweep", () => {
     await enable(backend, jar.header())
     const link = unsubscribeLink(sent[0])
 
-    const unsub = await backend.handler(new Request(link))
+    const page = await backend.handler(new Request(link))
+    expect(page.status).toBe(200)
+    const unsub = await backend.handler(confirmUnsubscribe(await page.text(), link))
     expect(unsub.status).toBe(200)
     expect(await unsub.text()).toContain("Reminder emails are off")
 
@@ -488,17 +517,67 @@ describe("the 24h expiry sweep", () => {
     expect(await sendDueReminders(db, deps, { now: new Date() })).toEqual({ sent: 1, failed: 0 })
   })
 
-  it("an unknown unsubscribe token answers exactly like a known one", async () => {
-    const { backend } = await backendWithMailer()
-    const res = await backend.handler(
-      new Request(`${backend.baseURL}/api/reminders/unsubscribe?token=nope`),
+  it("a scanner's HEAD or GET of the unsubscribe link changes nothing and the reminder still goes out", async () => {
+    const { backend, db, sent, deps, link, userId } = await sweepFixture(
+      new Date(Date.now() + 23 * HOUR),
     )
+    const state = () =>
+      dbGet<{ on: string | null; off: string | null }>(
+        db,
+        `select "reminder_opted_in_at" as "on", "reminder_unsubscribed_at" as "off"
+         from "user" where "id" = ?`,
+        [userId],
+      )
+    expect((await backend.handler(new Request(link, { method: "HEAD" }))).status).toBe(200)
+    expect((await state())?.off, "after HEAD").toBeNull()
+    const page = await backend.handler(new Request(link))
+    expect(page.status).toBe(200)
+    expect((await state())?.off, "after GET").toBeNull()
+    expect((await state())?.on).toBeTruthy()
+
+    expect(await sendDueReminders(db, deps, { now: new Date() })).toEqual({ sent: 1, failed: 0 })
+    expect(sent.map((e) => e.subject)).toEqual(["@taga expires tomorrow"])
+    expect(await page.text()).toContain("Turn off reminder emails?")
+  })
+
+  it("a mail client's one-click POST opts out", async () => {
+    const { backend, db, deps, link } = await sweepFixture(new Date(Date.now() + 23 * HOUR))
+    const res = await backend.handler(oneClick(link))
     expect(res.status).toBe(200)
     expect(await res.text()).toContain("Reminder emails are off")
-    const post = await backend.handler(
-      new Request(`${backend.baseURL}/api/reminders/unsubscribe?token=nope`, { method: "POST" }),
-    )
-    expect(await post.json()).toEqual({ ok: true })
+    expect(await sendDueReminders(db, deps, { now: new Date() })).toEqual({ sent: 0, failed: 0 })
+  })
+
+  it("an unknown or repeated unsubscribe token answers exactly like a known one", async () => {
+    const { backend, link } = await sweepFixture(new Date(Date.now() + 23 * HOUR))
+    const token = new URL(link).searchParams.get("token")!
+    const unknown = `${backend.baseURL}/api/reminders/unsubscribe?token=nope`
+    const answer = async (req: Request) => {
+      const res = await backend.handler(req)
+      const body = (await res.text()).replace(`token=${token}`, "token=nope")
+      return { status: res.status, body }
+    }
+
+    const page = await answer(new Request(link))
+    expect(await answer(new Request(unknown))).toEqual(page)
+    const recorded = await answer(oneClick(link))
+    expect(recorded.body).toContain("Reminder emails are off")
+    expect(await answer(oneClick(link))).toEqual(recorded)
+    expect(await answer(oneClick(unknown))).toEqual(recorded)
+    expect(await answer(confirmUnsubscribe(page.body, unknown))).toEqual(recorded)
+  })
+
+  it("the unsubscribe page carries the token into its form escaped", async () => {
+    const { backend, db, deps } = await sweepFixture(new Date(Date.now() + 23 * HOUR))
+    const token = `"><script>alert(1)</script><a href='x'>&amp;`
+    const page = `${backend.baseURL}/api/reminders/unsubscribe?token=${encodeURIComponent(token)}`
+    const html = await (await backend.handler(new Request(page))).text()
+    expect(html).not.toContain("<script>")
+    expect(html).not.toContain("<a href='x'>")
+    const confirm = confirmUnsubscribe(html, page)
+    expect(new URL(confirm.url).searchParams.get("token")).toBe(token)
+    expect((await backend.handler(confirm)).status).toBe(200)
+    expect(await sendDueReminders(db, deps, { now: new Date() })).toEqual({ sent: 1, failed: 0 })
   })
 })
 

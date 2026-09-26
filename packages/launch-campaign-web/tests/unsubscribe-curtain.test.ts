@@ -124,33 +124,41 @@ const optedOut = async (backend: TestBackend, id: string) =>
 describe("the unsubscribe link behind the basic-auth curtain", () => {
   afterEach(() => vi.unstubAllEnvs())
 
-  it("opts out through every edge, by footer link and by one-click POST; the sweep then skips them", async () => {
+  it("through every edge the footer link only asks, and its button or a one-click POST opts out; the sweep skips only those", async () => {
     vi.stubEnv("BASIC_AUTH_USER", "user")
     vi.stubEnv("BASIC_AUTH_PASS", "pass")
     const backend = await createTestBackend()
-    const ids: string[] = []
+    let n = 0
+    /** The request through `edge` and on to the API. */
+    const send = async (edge: Edge, request: Request, label: string) => {
+      const forwarded = await edge(request)
+      expect(forwarded, label).toBeInstanceOf(Request)
+      const res = await backend.handler(forwarded as Request)
+      expect(res.status, label).toBe(200)
+      return res.text()
+    }
+    const form = { "content-type": "application/x-www-form-urlencoded" }
+    const scanned: string[] = []
     for (const [name, edge] of Object.entries(EDGES)) {
-      for (const method of ["GET", "POST"]) {
-        const id = `u${ids.length}`
-        ids.push(id)
-        const link = await optedIn(backend, id)
-        const forwarded = await edge(
-          new Request(
-            link,
-            method === "POST"
-              ? {
-                  method,
-                  body: "List-Unsubscribe=One-Click",
-                  headers: { "content-type": "application/x-www-form-urlencoded" },
-                }
-              : { method },
-          ),
-        )
-        expect(forwarded, `${name} ${method}`).toBeInstanceOf(Request)
-        const res = await backend.handler(forwarded as Request)
-        expect(res.status, `${name} ${method}`).toBe(200)
-        expect(await optedOut(backend, id), `${name} ${method}`).toBe(true)
-      }
+      const viaButton = `u${n++}`
+      let link = await optedIn(backend, viaButton)
+      const page = await send(edge, new Request(link), `${name} GET`)
+      expect(await optedOut(backend, viaButton), `${name} GET`).toBe(false)
+      const action = page.match(/<form method="post" action="([^"<>]*)">/)?.[1]
+      expect(action, `${name} GET`).toBeDefined()
+      const button = new URL(action!.replaceAll("&amp;", "&"), link)
+      await send(edge, new Request(button, { method: "POST", headers: form, body: "" }), name)
+      expect(await optedOut(backend, viaButton), `${name} button`).toBe(true)
+
+      const viaOneClick = `u${n++}`
+      link = await optedIn(backend, viaOneClick)
+      const body = "List-Unsubscribe=One-Click"
+      await send(edge, new Request(link, { method: "POST", headers: form, body }), name)
+      expect(await optedOut(backend, viaOneClick), `${name} one-click`).toBe(true)
+
+      const viaScanner = `u${n++}`
+      scanned.push(`${viaScanner}@example.com`)
+      await send(edge, new Request(await optedIn(backend, viaScanner)), `${name} scanner`)
     }
     await optedIn(backend, "control")
 
@@ -158,10 +166,10 @@ describe("the unsubscribe link behind the basic-auth curtain", () => {
     const mailer = { send: async (email: OutboundEmail) => (sent.push(email.to), true) }
     const deps = { mailer, events: null, siteUrl: backend.baseURL }
     expect(await sendDueReminders(backend.db as unknown as Db, deps)).toEqual({
-      sent: 1,
+      sent: scanned.length + 1,
       failed: 0,
     })
-    expect(sent).toEqual(["control@example.com"])
+    expect(sent.sort()).toEqual([...scanned, "control@example.com"].sort())
   })
 
   it("the reminders routes beside it still need the curtain on every edge", async () => {

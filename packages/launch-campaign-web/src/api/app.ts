@@ -91,6 +91,18 @@ const escapeHtml = (value: string) =>
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!,
   )
 
+/** The unsubscribe route's pages. */
+const reminderPage = (heading: string, body: string) => `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>${heading}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" /></head>
+<body style="margin:0;padding:48px 24px;background:#111114;color:#fdfdfd;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;text-align:center">
+<h1 style="font-size:20px">${heading}</h1>
+${body}
+</body>
+</html>
+`
+
 // Exactly one path segment under og/, so the key can never traverse out of the store directory.
 const OG_KEY_RE = /^og\/[a-z0-9_.-]{1,64}\.png$/
 
@@ -759,27 +771,33 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
   })
 
   /**
-   * One-click opt-out from the emails' footer and List-Unsubscribe header. Sessionless —
-   * possession of the unguessable token is the authorization — and the answer never distinguishes
-   * recorded / repeat / unknown token, so the route is not a token oracle. GET renders a tiny page
-   * for the footer link; POST is the RFC 8058 one-click form mail clients send.
+   * Opt-out from the emails' footer link and List-Unsubscribe header. Sessionless — possession of
+   * the unguessable token is the authorization — and the answer never distinguishes recorded /
+   * repeat / unknown token, so the route is not a token oracle. Only POST opts out: the RFC 8058
+   * one-click form mail clients send, or the button on the page GET renders. A link scanner that
+   * follows the footer link changes nothing.
    */
-  const unsubscribe = async (c: Context) => {
+  app.get("/api/reminders/unsubscribe", (c) => {
+    const token = encodeURIComponent(c.req.query("token") ?? "")
+    const action = escapeHtml(`/api/reminders/unsubscribe?token=${token}`)
+    return c.html(
+      reminderPage(
+        "Turn off reminder emails?",
+        `<p style="color:#9a9aa2">You will stop getting reminders about your reserved tag.</p>
+<form method="post" action="${action}"><button type="submit" style="padding:12px 24px;border:0;border-radius:999px;background:#fdfdfd;color:#111114;font:inherit;font-weight:600;cursor:pointer">Turn off reminders</button></form>`,
+      ),
+    )
+  })
+  app.post("/api/reminders/unsubscribe", async (c) => {
     await unsubscribeReminders(db, c.req.query("token") ?? "")
-    if (c.req.method === "POST") return c.json({ ok: true })
-    return c.html(`<!doctype html>
-<html lang="en">
-<head><meta charset="utf-8" /><title>Reminders are off</title>
-<meta name="viewport" content="width=device-width, initial-scale=1" /></head>
-<body style="margin:0;padding:48px 24px;background:#111114;color:#fdfdfd;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;text-align:center">
-<h1 style="font-size:20px">Reminder emails are off</h1>
-<p style="color:#9a9aa2">You can turn them back on any time from the CLAIM TAG BEFORE pill on your reservation, or <a href="${escapeHtml(remindersOnUrl(ctx.siteUrl))}" style="color:#fdfdfd">turn them on now</a> in the browser you reserved your tag in.</p>
-</body>
-</html>
-`)
-  }
-  app.get("/api/reminders/unsubscribe", unsubscribe)
-  app.post("/api/reminders/unsubscribe", unsubscribe)
+    const remindersOn = escapeHtml(remindersOnUrl(ctx.siteUrl))
+    return c.html(
+      reminderPage(
+        "Reminder emails are off",
+        `<p style="color:#9a9aa2">You can turn them back on any time from the CLAIM TAG BEFORE pill on your reservation, or <a href="${remindersOn}" style="color:#fdfdfd">turn them on now</a> in the browser you reserved your tag in.</p>`,
+      ),
+    )
+  })
 
   /** The wallet reports a confirmed claim (core's `campaignTagClaimedPreimage`): signature-
    * authenticated and cookie-free like /api/admission/verify, so it is CORS-open for the wallet

@@ -6,7 +6,8 @@ export type BasicAuthVerdict = "off" | "ok" | "challenge"
 
 /** Requests that must answer without credentials even when the gate is on: card images fetched by
  * link-preview crawlers, the wallet's cross-origin, signature-authenticated calls, and the reminder
- * emails' token-authenticated unsubscribe (the footer link's GET, the mail client's one-click POST). */
+ * emails' token-authenticated unsubscribe (the footer link's confirmation page, and the POST that
+ * opts out from that page or a mail client's one-click). */
 export function isPublicBasicAuthPath(pathname: string, method: string): boolean {
   if (pathname === "/og.png" || pathname === "/api/admission/verify") return true
   if (pathname === "/api/registration/claimed") return true
