@@ -4,7 +4,7 @@ title: Wallet limits validation
 
 # Wallet limits validation
 
-This document records how the ULT-1144 wallet limits were validated: the published per-operation limit, the shared deposit capacity, pending-deposit reasons and recovery, the sponsorship allowance and the limits help. Each claim names the test or run that supports it and the kind of evidence it is. The validated source is the ULT-1152 branch at 3aff0631c7, on the accepted ULT-1151 layer bb74633de8, with the layers stacked in the order 1145, 1146, 1147, 1149, 1148, 1150, 1151, 1152 on trunk c62bed0205. The commit that adds this document changes only documentation.
+This document records how the ULT-1144 wallet limits were validated: the published per-operation limit, the shared deposit capacity, pending-deposit reasons and recovery, the sponsorship allowance and the limits help. Each claim names the test or run that supports it and the kind of evidence it is. The validated source is the ULT-1152 branch at 084742c597, on the accepted ULT-1151 layer 43438418b0, which carries the compact limits presentation: one limit line per surface with an info button, one reason per problem, quiet healthy capacity and the shared About limits sheet. The layers are stacked in the order 1145, 1146, 1147, 1149, 1148, 1150, 1151, 1152 on trunk c62bed0205. Results recorded on earlier ULT-1152 heads name their head; they predate the presentation revision unless stated otherwise. The commits that change this document change only documentation.
 
 ## Evidence kinds
 
@@ -32,10 +32,11 @@ This document records how the ULT-1144 wallet limits were validated: the publish
 | Install | `CI=1 pnpm install --frozen-lockfile --offline` | exit 0 at 2c8b9983b4 |
 | Browser dependency build | `PATH=/opt/foundry/bin:$PATH pnpm build:web-deps` | exit 0 at 2c8b9983b4 |
 | Package graph | `pnpm graph:check` | passed for 34 workspace packages at 2c8b9983b4 |
-| Web wallet types | `cd packages/web-wallet && pnpm typecheck` | exit 0 at 2c8b9983b4 and at 3aff0631c7 |
-| Capture fixture tests | `cd packages/web-wallet && pnpm exec vitest run test/captureFixtureControl.test.ts test/captureSipaTerms.test.ts test/flowCaptureFixtures.test.ts` | 15/15 passed at 3aff0631c7 |
+| Web wallet types | `cd packages/web-wallet && pnpm typecheck` | exit 0 at 2c8b9983b4, 3aff0631c7 and 084742c597 |
+| Capture fixture tests | `cd packages/web-wallet && pnpm exec vitest run test/captureFixtureControl.test.ts test/captureSipaTerms.test.ts test/flowCaptureFixtures.test.ts` | 15/15 passed at 3aff0631c7 and 084742c597 |
+| Presentation revision tests (ULT-1151) | the affected web-wallet suites, run by ULT-1151 | 44 files, 726 tests passed at 60a7e0fedd; its reviewer ran 39 files, 449 tests at 43438418b0; typecheck exit 0 |
 
-The commits after 2c8b9983b4 change no manifest, lockfile or package source, so the install, dependency build and graph results stand.
+Neither the later ULT-1152 commits nor the ULT-1151 presentation revision change a manifest, a lockfile or any package source outside `packages/web-wallet`, so the install, dependency build and graph results stand.
 
 ## Protocol runs
 
@@ -81,8 +82,9 @@ Result at ULT-1150 da841b7e0d: 4/4 passed in 61 s. The test, `claimFpcAllowance.
 | --- | --- | --- |
 | $2,500 gross passes and one supported unit above fails, for deposits and withdrawals, in 6- and 18-decimal units; a token matched only by symbol has no valuation | Unit | [`amountLimits.test.ts`](../packages/front-core/test/services/limits/amountLimits.test.ts); web-wallet `depositFromWalletModal.test.tsx`, `withdrawToWalletModal.test.tsx`, `depositValuation.test.ts`, `sipaFundingTx.test.ts` |
 | `TX_AMOUNT_CAP` at 2,583 and one base unit above, on net credit and separately from the USD limit | Unit | `amountLimits.test.ts`; sdk `test/services/sipaClaim.test.ts`; web-wallet `sipaSweep.test.ts` |
-| A 5,000 balance gives MAX 2,500; 2,500.01 is refused with "Use maximum ($2,500)" | Unit, Capture | `withdrawToWalletModal.test.tsx`; `withdraw-limits` at both sizes |
-| USDC one cent over at 390x844: the disabled action is scrolled into view; Enter on "Use maximum" clears the limit | Capture | `limits-usdc-over` at both sizes |
+| A 5,000 balance gives MAX 2,500; 2,500.01 shows one line, "Over the $2,500 limit", with "Use maximum ($2,500)" | Unit, Capture | `withdrawToWalletModal.test.tsx`; `withdraw-limits` at both sizes |
+| USDC one cent over: one line, "Over the $2,500 limit", with "Use maximum ($2,499.65)", and the disabled action in view; Enter on Use maximum clears the limit | Capture | `limits-usdc-over` at both sizes |
+| Compact limit lines: "Min $1 · Max sent: $2,500 incl. fees" on the deposit amount, "Min $1 · Max from balance: $2,500 incl. fees" on the withdrawal, "Deposit limit: $2,500 incl. fees" under the address and the QR. At 390x667 the amount, the complete QR and the withdrawal after MAX each fit without scrolling (sheet client height equals scroll height). | Unit, Capture | ULT-1151 component tests; local screenshot run `compact` |
 | Connected USDC or USDT with no conversion-credit quote stays paused | Unit, Capture | [`fundingCapacity.test.ts`](../packages/web-wallet/test/fundingCapacity.test.ts) "blocks a conversion route whose credit is unknown, even with a full bucket"; `limits-usdc-over` (the status reads "Capacity can't be checked for USDC deposits right now.") |
 | Exact UI minimum; the fee floor at and below | Unit | 1145 modal tests; `processingCopy.test.ts`, `depositExitSheet.test.tsx` |
 
@@ -106,8 +108,8 @@ Result at ULT-1150 da841b7e0d: 4/4 passed in 61 s. The test, `claimFpcAllowance.
 | Device clock far ahead: the read looks old, Check again is offered and funding stays paused | Unit, Capture | `portalCapacityStore.test.ts`; `limits-clock-ahead` at both sizes asserts the Check again control and the disabled Deposit funds action. The diagnostic copy is shown only in its screenshot. |
 | Capacity consumed before confirmation: no transfer | Unit | `fundingCapacity.test.ts`, `sipaGatewayPreflight.test.ts` |
 | Capacity consumed after the transfer: a wait, not a failed transfer | Sandbox, Unit, Capture | protocol run (positive rate); [`sipaProcessingReason.test.ts`](../packages/front-core/test/oxide/sipaProcessingReason.test.ts); `depositProcessingAgreement.test.ts`; `deposit-processing-blocked`, `deposit-processing-fresh` |
-| A deposit's original portal differs from the active one; an original identity that cannot be read stays unknown, with no fallback to the active bucket | Unit, Capture | [`sipaProcessingObserver.test.ts`](../packages/front-core/test/oxide/sipaProcessingObserver.test.ts); ULT-1151 context capture at bb74633de8 (pending deposit on its original bucket; failed lookup, then Check again resolves it); `limits-keyboard-retry-recover` (failed original-portal lookup; Enter on Check again resolves it) |
-| An earned registration is held by its original portal's bucket, not the active one | Capture | `limits-registration-origin`, with the original portal at 0 DAI and the active bucket at 48,250 DAI. The held action reads "This deposit needs 4.9 DAI; 0 DAI of network capacity is available now." The funding panel on the same card reads "This payment needs 4.9 DAI; 0 DAI is available now." Neither shows 48,250. About limits opened from the held action is asserted fresh and not showing 48,250; its original amount is shown only in the screenshot. |
+| A deposit's original portal differs from the active one; an original identity that cannot be read stays unknown, with no fallback to the active bucket | Unit, Capture | [`sipaProcessingObserver.test.ts`](../packages/front-core/test/oxide/sipaProcessingObserver.test.ts); `limits-keyboard-retry-recover` (failed original-portal lookup; Enter on Check again in About limits resolves the original bucket at 700 DAI while the active bucket is empty) |
+| An earned registration is held by its original portal's bucket, not the active one | Capture | `limits-registration-origin`, with the original portal at 0 DAI and the active bucket at 48,250 DAI. The held action shows "Waiting for network capacity", the funds line, its info button and Check again. The funding panel on the same card reads "This payment needs 4.9 DAI; 0 DAI is available now." About limits opened from the wait's info button reads "This deposit needs 4.9 DAI; 0 DAI of network capacity is available now." and is asserted fresh. Neither the panel nor the details show 48,250. |
 
 ### Routes and entry points
 
@@ -116,7 +118,7 @@ Result at ULT-1150 da841b7e0d: 4/4 passed in 61 s. The test, `claimFpcAllowance.
 | Connected browser | Unit, Capture | `fundingCapacity.test.ts`, `depositFromWalletModal.test.tsx`; `deposit` |
 | Desktop hand-off; an approved send with no hash holds new funding | Unit, Capture | [`depositSendUnresolved.test.tsx`](../packages/web-wallet/test/depositSendUnresolved.test.tsx), `unresolvedSend.test.ts`, `desktopBridge.test.ts`; `deposit-desktop-unresolved` at both sizes, `deposit-desktop-unresolved-funded` |
 | Plain address, QR and one-time warning | Unit, Capture | front-core `addressLimits.test.ts`; web-wallet `depositScreenLimits.test.tsx`, `oneTimeAddressWarning.test.tsx`; `test/browser/qrSheets.browser.mjs` (6 viewports, ULT-1148) |
-| Fixed and open requests; a fixed request is never reduced; embedded address unproven | Unit, Capture | `externalWalletPayLimits.test.tsx`, `requestLandingScreen.test.tsx`; ULT-1151 request capture at bb74633de8 (an accountless visitor opens About limits from the funding panel; capacity is unavailable for the embedded address) |
+| Fixed and open requests; a fixed request is never reduced; embedded address unproven | Unit, Capture | `externalWalletPayLimits.test.tsx`, `requestLandingScreen.test.tsx`; local screenshot run `request` (an accountless visitor opens the limit line's info; capacity is unavailable for the embedded address, with no Check again) |
 | Registration funding | Unit, Capture | `registrationDepositDetail.test.tsx`, `registrationDepositPrompt.test.tsx`, `registrationSheetCoverage.test.tsx`, `registrationRefundRestart.test.ts`; `limits-registration-origin`, `registration-earned-blocked` |
 | Conversion routes | Unit, Capture | `depositValuation.test.ts`, `fundingCapacity.test.ts`; `limits-usdc-over` |
 
@@ -136,7 +138,8 @@ Result at ULT-1150 da841b7e0d: 4/4 passed in 61 s. The test, `claimFpcAllowance.
 | --- | --- | --- |
 | No subscription, uses left, zero before and after the eligibility time, a rail that never refills, a gift, an older deployment without a summary | Unit, Sandbox | ClaimFPC Noir tests (36); sdk `test/services/claimFpcAllowance.test.ts`; front-core `test/sponsorship`; sponsorship protocol run |
 | Account change clears the allowance state | Unit | front-core sponsorship tests |
-| Help and sheet states, settled and scrolled | Unit, Capture | `aboutLimitsView.test.ts`, `aboutLimitsContent.test.tsx`, `aboutLimitsCapacity.test.tsx`, `aboutLimitsSheet.test.tsx`; ULT-1151 captures at 390x844 and 1280x832 |
+| Help and sheet states, settled and scrolled | Unit, Capture | `aboutLimitsView.test.ts`, `aboutLimitsContent.test.tsx`, `aboutLimitsCapacity.test.tsx`, `aboutLimitsSheet.test.tsx`; local screenshot runs `limits` (four sizes) and `sponsorship` |
+| Settings shows the allowance as "42 left", "0 left" (used up), "May renew" (older contract) or "Unavailable"; the row opens the shared sheet on sponsorship, where Check again recovers a failed read | Unit, Capture | `settingsLimitsRow.test.tsx`; local screenshot run `sponsorship` |
 
 ### Accessible behavior
 
@@ -146,12 +149,13 @@ Result at ULT-1150 da841b7e0d: 4/4 passed in 61 s. The test, `claimFpcAllowance.
 | Keyboard: Enter activates the focused Use maximum, Withdraw funds, Check again and Recover controls. The plans focus each control before pressing Enter, so Tab-order reachability is not captured. | Capture | `withdraw-limits`, `limits-usdc-over`, `limits-keyboard-retry-recover` |
 | No color-only warning; no per-second countdown announcement | Unit | help tests (polite status, state label only); no countdown exists while estimates are unsupported |
 | QR limits readable at phone size | Capture | qrSheets, 6 viewports |
+| Info buttons open the shared sheet on the caller's topic by click; Escape closes it and returns focus to the opener | Unit, Capture | `aboutLimitsSheet.test.tsx`; local screenshot runs `compact`, `limits` and `request` |
 
 ### Success criteria
 
 | Criterion | Evidence |
 | --- | --- |
-| A limit is visible before funding | the per-operation limit below the amount; the funding capacity panel; the address and QR panels |
+| A limit is visible before funding | the compact limit line on the amount, the address, the QR and the request, each with an info button; the capacity line whenever capacity affects the action |
 | No reservation or reset promise | help copy tests ("does not reset at midnight"); funding and processing copy tests |
 | The user knows where pending funds are | processing reasons; the protocol run shows the funds stay at the SIPA until the sweep |
 | A supported next action is offered | Use available amount and Check again; the manual-sweep gate and recovery; Use maximum |
@@ -166,34 +170,41 @@ PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright pnpm ui:capture \
   --plan scripts/ui-capture/plans/flows/<plan>.json --port 4680 --viewport <size> --output-dir <new directory>
 ```
 
-Every run below exited 0 with `ok: true`, a clean tree and no verification errors. Plans are in [`packages/web-wallet/scripts/ui-capture/plans/flows/`](../packages/web-wallet/scripts/ui-capture/plans/flows/).
+Every run below exited 0 with `ok: true`, a clean tree and no verification errors, on the compact presentation. Plans are in [`packages/web-wallet/scripts/ui-capture/plans/flows/`](../packages/web-wallet/scripts/ui-capture/plans/flows/). `packages/web-wallet/src` is the same tree at e275f671c1 and 084742c597; between them only the `limits-keyboard-retry-recover` and `limits-registration-origin` plans changed, and both ran at 084742c597.
 
-| Plan | 390x844 | 1280x832 | Source |
-| --- | --- | --- | --- |
-| `withdraw` | 20/20 | — | 06547f0872 |
-| `withdraw-retry` | 19/19 | — | 06547f0872 |
-| `withdraw-post-signing-failure` | 20/20 | — | 06547f0872 |
-| `withdraw-swap` | 20/20 | — | 06547f0872 |
-| `withdraw-quote-states` | 29/29 | — | 06547f0872 |
-| `withdraw-limits` | 23/23 | 23/23 | 06547f0872 |
-| `deposit` | 19/19 | — | 06547f0872 |
-| `deposit-desktop-unresolved` | 22/22 | 22/22 | 06547f0872 |
-| `deposit-desktop-unresolved-funded` | 15/15 | — | 06547f0872 |
-| `conversations` | 27/27 | — | 06547f0872 |
-| `limits-usdc-over` | 16/16 | 16/16 | 06547f0872 |
-| `limits-clock-ahead` | 9/9 | 9/9 | 06547f0872 |
-| `limits-keyboard-retry-recover` | 13/13 | 13/13 | 3aff0631c7 |
-| `limits-registration-origin` | 15/15 | 15/15 | 3aff0631c7 |
-| `registration-earned-blocked` | 8/8 | — | 3aff0631c7 |
-| `deposit-processing-blocked` | 14/14 | — | 3aff0631c7 |
-| `deposit-processing-fresh` | 9/9 | — | 3aff0631c7 |
+| Plan | Viewport, steps and source |
+| --- | --- |
+| `withdraw` | 390x844 20/20 (e275f671c1) |
+| `withdraw-retry` | 390x844 19/19 (e275f671c1) |
+| `withdraw-post-signing-failure` | 390x844 20/20 (e275f671c1) |
+| `withdraw-swap` | 390x844 20/20 (e275f671c1) |
+| `withdraw-quote-states` | 390x844 29/29 (e275f671c1) |
+| `withdraw-unavailable` | 390x844 8/8 (e275f671c1) |
+| `withdraw-limits` | 1280x832 23/23 (084742c597); 390x844 23/23 (084742c597) |
+| `deposit` | 390x844 19/19 (084742c597) |
+| `deposit-desktop-unresolved` | 1280x832 22/22 (084742c597); 1440x1000 22/22 (084742c597); 390x844 22/22 (e275f671c1) |
+| `deposit-desktop-unresolved-funded` | 390x844 15/15 (e275f671c1) |
+| `conversations` | 390x844 27/27 (084742c597) |
+| `limits-usdc-over` | 1280x832 16/16 (084742c597); 390x844 16/16 (084742c597) |
+| `limits-clock-ahead` | 1280x832 9/9 (084742c597); 390x667 9/9 (084742c597) |
+| `limits-keyboard-retry-recover` | 1280x832 13/13 (084742c597); 390x844 13/13 (084742c597) |
+| `limits-registration-origin` | 1280x832 17/17 (084742c597); 390x844 17/17 (084742c597) |
+| `registration-earned-blocked` | 390x844 8/8 (084742c597) |
+| `deposit-processing-blocked` | 390x844 14/14 (084742c597) |
+| `deposit-processing-fresh` | 390x844 9/9 (084742c597) |
 
-3aff0631c7 makes the processing observer and the registration funding panel read a recorded SIPA's terms from one capture source. The plans that read recorded SIPA terms were run again on it. For the other 06547f0872 plans that source returns the same values as before, because none of them sets `originFixture`.
+A local screenshot set refreshed the review galleries with the same runner and the same guard. Its plans are not in the repository; their sha256 values identify them. Each ran at 084742c597:
 
-Earlier receipts reused without a rerun, because neither their source nor their fixtures changed afterwards:
-
-- `withdraw-unavailable` (8/8 at c3bbbb973f): `WithdrawScreen`, `withdrawQuote` and its fixture are unchanged since.
-- The ULT-1151 context captures at bb74633de8: pending original bucket and failed lookup with Check again (34/34 at both sizes), and accountless request help (`/request?demo=onboarding&flowFixture=success&flowEntry=request`, 10/10 at both sizes). The ULT-1152 commits after bb74633de8 change no module on those paths; the capture terms source reaches only the registration funding panel and the processing observer.
+| Run | Local plan | sha256 | Viewport | Steps |
+| --- | --- | --- | --- | --- |
+| `limits` | `limits.json` | 2db58767c3c8 | 390x844 | 55/55 |
+| `request` | `request.json` | ff0bc6e2cdc3 | 390x844 | 13/13 |
+| `limits-short` | `limits.json` | 2db58767c3c8 | 390x667 | 55/55 |
+| `limits-large` | `limits.json` | 2db58767c3c8 | 402x879 | 55/55 |
+| `limits-desktop` | `limits.json` | 2db58767c3c8 | 1440x1000 | 55/55 |
+| `sponsorship` | `sponsorship.json` | 54b2bee31ac1 | 390x844 | 40/40 |
+| `qr-scroll` | `qr-scroll.json` | 3a0d2a582ad0 | 390x667 | 15/15 |
+| `compact` | `compact.json` | 3f8cb9479e17 | 390x667 | 55/55 |
 
 ## Full web-wallet suite
 
@@ -201,7 +212,7 @@ Earlier receipts reused without a rerun, because neither their source nor their 
 cd packages/web-wallet && pnpm exec vitest run --maxWorkers=4 --minWorkers=1
 ```
 
-Result at 2c8b9983b4: 279 files, 3,600 tests, 3,599 passed and 1 failed, in 273 s. The one failure is the known trunk baseline below. The later commits change capture fixtures, capture plans, the capture harness test and its README, and add `test/captureSipaTerms.test.ts`. They change no `src` module. The typecheck and the three capture-fixture test files were run again on 3aff0631c7 (see Build and environment).
+Result at 2c8b9983b4, before the ULT-1151 presentation revision: 279 files, 3,600 tests, 3,599 passed and 1 failed, in 273 s. The one failure is the known trunk baseline below. The full suite was not run again on this head. The presentation revision is covered by its affected suites (see Build and environment); the later ULT-1152 commits change only capture fixtures, plans, the capture harness test and its README, and add `test/captureSipaTerms.test.ts`.
 
 ## Known trunk baseline
 
@@ -235,7 +246,7 @@ UI_CAPTURE_TEST_PORT=4681 PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright \
   node --test --test-concurrency=1 scripts/ui-capture/test/registration.test.mjs
 ```
 
-Result at 3aff0631c7, with no capture job running: passed in 240 s. The report has `ok: true`, 32/32 cases, source 3aff0631c7 with a clean tree, source hashes equal to the committed blobs and no guard errors. All 16 dismissible cases recorded "Close (Escape stays open)".
+Result at 3aff0631c7, before the ULT-1151 presentation revision, with no capture job running: passed in 240 s. The report has `ok: true`, 32/32 cases, source 3aff0631c7 with a clean tree, source hashes equal to the committed blobs and no guard errors. All 16 dismissible cases recorded "Close (Escape stays open)". The revision changes `RegistrationSheet.tsx` and `shell.css`, which this test hashes, so this result covers the earlier UI only. On this head the registration sheet is covered by `limits-registration-origin` and `registration-earned-blocked` above and by the ULT-1151 registration tests.
 
 ## Evidence limits
 
@@ -243,8 +254,8 @@ Result at 3aff0631c7, with no capture job running: passed in 240 s. The report h
 - In demo mode the rollup partition is cleared on every load. The unresolved desktop hold is therefore captured across an in-app remount only; reload persistence is covered by `depositSendUnresolved.test.tsx` ("keeps waiting after a reload").
 - In the desktop captures, the fixture chooses the next address and writes the late transfer to the store directly. The production behavior is covered by `depositSendUnresolved.test.tsx` ("resumes with a fresh address only when the user starts a new deposit") and the discovery tests.
 - `originCapacity` changes only reads for the original portal's key. In captures the processing observer and the registration funding panel read a recorded SIPA's terms from one fixture source. [`captureSipaTerms.test.ts`](../packages/web-wallet/test/captureSipaTerms.test.ts) covers only that the panel's read routes to it while a flow fixture is active and falls back to the real read otherwise. It does not exercise the Vite redirect or the observer; `limits-registration-origin` steps 7–10 are the end-to-end check. In production both surfaces read the portal with `readSipaPortalTerms` for the same implementation.
-- In `withdraw-quote-states` at 390x844, the disabled "Withdraw funds" is asserted but lies below the fold.
 - The positive-rate race has not run under the parallel CI sandbox configuration. Its margin is 40 DAI, about 6 L2 blocks. If the margin were exceeded, the test fails; it cannot pass falsely.
+- Healthy capacity is quiet: the amount form shows no capacity line, and the capacity details open from the limit line's info button. Tab-order reachability of the info buttons is not captured.
 - The earned-registration captures use the seeded registration's signed fee of 10 DAI, the same value as its saved terms. The credit is 15 − 10 − 0.1 = 4.9 DAI.
 
 ## External gates
@@ -260,7 +271,8 @@ Raw logs, reports and screenshots are kept in the ULT-1144 orchestration run dir
 
 - SDK sandbox runs: `tasks/ULT-1152/evidence/sandbox-depositCapacity-af2d74139-run3.log` (7/7) and `tasks/ULT-1150/evidence/sandbox-allowanceSummary.log` (4/4).
 - SDK test typecheck: `tasks/ULT-1152/evidence/sdk-typecheck-test-r1fix.log`.
-- ULT-1152 captures: `tasks/ULT-1152/evidence/final-06547f087/RUNS.txt` and `tasks/ULT-1152/evidence/final-3aff0631c/RUNS.txt`, with each run's `report.json`.
+- Captures on this head: `/tmp/ult-1144-ui-refresh-20260926/evidence/runs-084742c59/RUNS.txt`, `runs-084742c59-r2/RUNS.txt` (the repeated local runs) and `diagnostic-e275f671c/RUNS.txt`, with each run's `report.json` and plan sha256; `identity.json` and `media-index.json` beside them.
+- Captures before the presentation revision: `tasks/ULT-1152/evidence/final-06547f087/RUNS.txt` and `final-3aff0631c/RUNS.txt`.
 - Registration harness: `tasks/ULT-1152/evidence/registration-harness-3aff0631c/{run.log,report.json}`.
-- Full suite, typecheck and fixture tests: `tasks/ULT-1152/evidence/web-full-suite-2c8b9983b.log`, `web-typecheck-3aff0631c.log`, `web-fixture-tests-3aff0631c.log`.
-- ULT-1151 context captures: `tasks/ULT-1151/evidence/final-context-bb74633de/context-activity/{390x844,1280x832}/report.json` and `.../context-request/{390x844,1280x832}/report.json`.
+- Full suite, typecheck and fixture tests: `tasks/ULT-1152/evidence/web-full-suite-2c8b9983b.log`, `web-typecheck-3aff0631c.log`, `web-fixture-tests-3aff0631c.log`; on this head `/tmp/ult-1144-ui-refresh-20260926/evidence/web-typecheck-084742c59.log` and `web-fixture-tests-084742c59.log`.
+- ULT-1151 presentation revision: `ui-simplification-20260926/1151-handoff.md` in the run directory.
