@@ -6,7 +6,7 @@ title: Error-report forwarding cutover
 
 This runbook removes the error-report PostHog export from each deployed `zkmoney-api` tier after the cloud-console can read that environment's reports. It also records the handover of report operations. It covers the wallet side only. The cloud-console repository documents console access, releases and console rollback.
 
-Related wallet documents: [error reports](analytics/dashboards.md#error-reports-ult-827), the [read contract](cloud-console-read-contract.md), [report maintenance](cloud-console-maintenance.md) and the [cloud-console inventory](cloud-console-inventory.md).
+Related wallet documents: [error reports](analytics/dashboards.md#error-reports-ult-827), the [read contract](cloud-console-read-contract.md) and [report maintenance](cloud-console-maintenance.md).
 
 ## What the cutover changes
 
@@ -32,7 +32,7 @@ Cut over staging and production separately. A ready staging environment does not
 
 - The environment's readiness row (ULT-1107) in the cloud-console repository, `docs/readiness/matrix.md`, has `decision: "ready"` and an explicit `w3Release` with `releasedAt` at or after `decidedAt` and a named `releasedBy`. A ready decision without `w3Release` does not release the cutover. Production also needs a ready staging row that was decided earlier.
 - Copy these row fields into the cutover record: `decidedAt`, `w3Release`, `revisions.console.commit`, `revisions.console.imageDigest`, `revisions.provider.contractVersion`, `revisions.database.walletCommit`, `revisions.database.lastMigration` and `syntheticReport.reportId`. That report ID belongs to the readiness check; the cutover submits its own report after `workersStoppedAt`.
-- The forwarding-free commit has passed `pnpm --filter @obsidion/zkmoney-api test`, `pnpm --filter @obsidion/zkmoney-api test:pg`, `pnpm --filter @obsidion/web-wallet test:reports` and `pnpm --filter @obsidion/launch-campaign-web test:reports`. Those suites assert zero report exports and positive usage and paylink exports.
+- The forwarding-free commit on `next` has passed `pnpm --filter @obsidion/zkmoney-api test`, `pnpm --filter @obsidion/zkmoney-api test:pg`, `pnpm --filter @obsidion/web-wallet test:reports` and `pnpm --filter @obsidion/launch-campaign-web test:reports`. Those suites assert zero report exports and positive usage and paylink exports. Record its full commit in the cutover record.
 - [Report maintenance](cloud-console-maintenance.md) names the maintenance operator and the backup owner.
 - The backend operations owner approves the cutover for this environment.
 
@@ -57,10 +57,12 @@ SERVICE="obsidion-$TIER-zkmoney-api"
    ```
 
 2. Deploy the forwarding-free build through the path in [Release order](#release-order).
-3. Wait until the service has exactly one deployment, with status `PRIMARY` and rollout state `COMPLETED`. Set `COMMIT` to the full commit that this deployment built. It must contain the forwarding-free change. The service's image must end in `:zkmoney-api-$COMMIT`. A circuit-breaker rollback also ends in `COMPLETED`, on the earlier revision. If the image differs, follow [Failed first deployment](#rollback-and-failures).
+3. Wait until the service has exactly one deployment, with status `PRIMARY` and rollout state `COMPLETED`. Set `FORWARDING_FREE` to the forwarding-free commit in the cutover record and `COMMIT` to the full commit that this deployment built. Run the commands in a wallet checkout that has both commits. The `git merge-base` command must print `contains the forwarding-free change`. If it prints anything else, stop: the deployed build can still run the worker. The service's image must end in `:zkmoney-api-$COMMIT`. A circuit-breaker rollback also ends in `COMPLETED`, on the earlier revision. If the image differs, follow [Failed first deployment](#rollback-and-failures).
 
    ```sh
+   FORWARDING_FREE=<forwarding-free commit from the cutover record>
    COMMIT=<full commit of the deployed build>
+   git merge-base --is-ancestor "$FORWARDING_FREE" "$COMMIT" && echo "contains the forwarding-free change"
    aws ecs describe-services --region eu-west-2 --cluster "$CLUSTER" --services "$SERVICE" \
      --query 'services[0].deployments[].{status:status,taskDefinition:taskDefinition,rollout:rolloutState}'
    NEW_TASK_DEF=$(aws ecs describe-services --region eu-west-2 --cluster "$CLUSTER" --services "$SERVICE" \
@@ -69,19 +71,35 @@ SERVICE="obsidion-$TIER-zkmoney-api"
      --query 'taskDefinition.containerDefinitions[0].image' --output text
    ```
 
-4. Check that no task can still run the worker. The command lists every task of the family in the cluster whose image is not the deployed build. This includes one-off tasks and tasks that ECS is stopping. A task keeps running, and exporting, until its status is `STOPPED`. While its connections drain, its desired status is already `STOPPED`, so the command reads both desired statuses.
+4. Check that no task can still run the worker. The commands list every task of the family in the cluster, in both desired statuses, including one-off tasks and tasks that ECS is stopping. They print each task whose image is not the deployed build. A task with no image is printed too, because its build is unknown. A task keeps running, and exporting, until its status is `STOPPED`. While its connections drain, its desired status is already `STOPPED`.
 
    ```sh
+   CHECK=$(mktemp)
+   FAILED=0
    for DESIRED in RUNNING STOPPED; do
-     aws ecs list-tasks --region eu-west-2 --cluster "$CLUSTER" --family "$SERVICE" \
-       --desired-status "$DESIRED" --query 'taskArns' --output text |
-       xargs -r -n 100 aws ecs describe-tasks --region eu-west-2 --cluster "$CLUSTER" --output json --tasks |
-       jq -c --arg tag ":zkmoney-api-$COMMIT" '.tasks[] | select(.containers[0].image | endswith($tag) | not)
-         | {task: .taskArn, taskDefinition: .taskDefinitionArn, status: .lastStatus, stoppedAt}'
+     ARNS=$(aws ecs list-tasks --region eu-west-2 --cluster "$CLUSTER" --family "$SERVICE" \
+       --desired-status "$DESIRED" --query 'taskArns' --output text) || FAILED=1
+     printf '%s\n' "$ARNS" | xargs -r -n 100 aws ecs describe-tasks --region eu-west-2 --cluster "$CLUSTER" \
+       --output json --tasks >> "$CHECK" || FAILED=1
    done
+   jq -s -c --arg tag ":zkmoney-api-$COMMIT" --argjson failed "$FAILED" '
+     def deployed: (.containers[0].image // "") | endswith($tag);
+     [.[].tasks[]] as $tasks | [.[].failures[]] as $failures | [$tasks[] | select(deployed | not)] as $other
+     | ($other[] | {task: .taskArn, taskDefinition: .taskDefinitionArn, image: .containers[0].image,
+                    status: .lastStatus, stoppedAt}),
+       ($failures[] | {failure: .arn, reason}),
+       {check: (if $failed == 0 and ($failures | length) == 0 and all($other[]; .lastStatus == "STOPPED")
+                   and any($tasks[]; deployed and .lastStatus == "RUNNING") then "PASS" else "FAIL" end)}' "$CHECK"
    ```
 
-   The check passes when every listed task has status `STOPPED`. Otherwise wait and run it again. Keep the output. ECS lists stopped tasks for a limited time and does not guarantee to list them, so the `stoppedAt` values do not show which worker stopped last.
+   The last line is `{"check":"PASS"}` only when these conditions all hold:
+
+   - every `list-tasks` and `describe-tasks` call succeeded;
+   - ECS described every listed task, so no `failure` line is printed;
+   - every printed task has status `STOPPED`;
+   - at least one task of the deployed build is running. This catches a wrong cluster or family name, which lists no tasks.
+
+   Any other result is a failed check, including an error message or a missing last line. Wait and run it again. Keep the output and the `$CHECK` file. ECS lists stopped tasks for a limited time and does not guarantee to list them, so the `stoppedAt` values do not show which worker stopped last.
 
 5. Right after a passing check, read `workersStoppedAt` from the environment's database clock, rounded up to the next second:
 
@@ -112,7 +130,7 @@ Any other process that runs an earlier build with this environment's capture key
    Expected: `reports` is at least 1 and `export_activity` is 0.
 
 3. Open the report in the cloud-console under the readiness row's `consoleEnvironmentId`, whose `registryEntry.reportEnvironment` must equal this environment, and record the detail result. Confirm that the other environment does not show it.
-4. In the environment's PostHog project, allow for ingestion delay, then confirm that no `error_reported` event has a timestamp after `workersStoppedAt`. Exported events carry the report's `created_at`. Events that old tasks sent before they stopped can arrive late, but their timestamps are earlier than `workersStoppedAt`. Keep the `'UTC'` argument: without it, PostHog reads the literal in the project's time zone.
+4. In the environment's PostHog project, allow for ingestion delay, then confirm that no `error_reported` event has a timestamp after `workersStoppedAt`. Exported events carry the report's `created_at`. Events that old tasks sent before they stopped can arrive late, but their timestamps are earlier than `workersStoppedAt`. Write `workersStoppedAt` into the literal with a space in place of the `T` and without the final `Z`: `2026-09-26T08:01:03Z` becomes `toDateTime('2026-09-26 08:01:03', 'UTC')`. Keep the `'UTC'` argument: without it, PostHog reads the literal in the project's time zone.
 
    ```sql
    SELECT count() FROM events
@@ -131,7 +149,7 @@ Any other process that runs an earlier build with this environment's capture key
 | `revisions.console.commit`, `revisions.console.imageDigest`, `revisions.provider.contractVersion` | Pending | Pending |
 | `revisions.database`: wallet commit and last migration | Pending | Pending |
 | Readiness report ID (`syntheticReport.reportId`) | Pending | Pending |
-| Forwarding-free wallet commit, image digest and task definition revision | Pending | Pending |
+| Forwarding-free commit, deployed build commit, image digest and task definition revision | Pending | Pending |
 | Last worker-enabled task definition revision and image digest | Pending | Pending |
 | Worker check output and `workersStoppedAt`, with any replaced value and the reason | Pending | Pending |
 | Cutover report: submission time, row ID, persistence check | Pending | Pending |
@@ -203,7 +221,7 @@ The PostHog project owner decides, for each project, whether to keep historical 
 
 ## Ownership and handover
 
-Each readiness row's `owners` name the console-deployment, infrastructure-state, network, database, reader-secrets, workspace, maintenance-backup and source-access-policy owners for that environment. The [inventory owner table](cloud-console-inventory.md#owners) tracks the same responsibilities. This runbook adds two roles:
+Each readiness row's `owners` name the console-deployment, infrastructure-state, network, database, reader-secrets, workspace, maintenance-backup and source-access-policy owners for that environment. This runbook adds two roles:
 
 | Responsibility | Owner | Record |
 | --- | --- | --- |
