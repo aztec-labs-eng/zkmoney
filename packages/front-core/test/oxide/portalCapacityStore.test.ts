@@ -7,6 +7,7 @@ import {
   portalCapacityKey,
   portalCapacityKeyId,
   PortalCapacityReadTimeoutError,
+  PortalCapacityReferenceError,
   type PortalCapacityKey,
   type PortalCapacityStoreOptions,
   type VisibilitySource,
@@ -518,11 +519,296 @@ describe("published states", () => {
   })
 })
 
+describe("reference L1 time", () => {
+  const LAG = 300_000
+  const seconds = (ms: number) => BigInt(Math.floor(ms / 1000))
+  /** The Aztec node's view: the real current L1 time. */
+  const liveReference = () =>
+    vi.fn(async () => ({ l1ChainId: KEY.chainId, l1Timestamp: seconds(Date.now()) }))
+  const flush = () => vi.advanceTimersByTimeAsync(0)
+  const states = (store: ReturnType<typeof createPortalCapacityStore>) => {
+    const seen: string[] = []
+    store.subscribe(() => {
+      const state = store.getState()
+      seen.push(
+        state.status === "stale"
+          ? state.reason === "head"
+            ? `stale:${state.head.cause}`
+            : "stale:age"
+          : state.status,
+      )
+    })
+    return seen
+  }
+
+  it("marks an advancing but delayed RPC stale while the device clock runs behind by the same amount", async () => {
+    const delayed = (blockNumber: bigint) =>
+      snapshot({ blockNumber, blockTimestamp: seconds(Date.now() - LAG) })
+
+    // Without a reference, the slow clock hides the delay and every advancing block looks fresh.
+    const blind = harness({ now: () => Date.now() - LAG })
+    const unguarded = createPortalCapacityStore(KEY, blind.options)
+    const blindSeen = states(unguarded)
+    await blind.answer(delayed(100n))
+    for (const block of [101n, 102n, 103n]) {
+      await vi.advanceTimersByTimeAsync(15_000)
+      await blind.answer(delayed(block))
+    }
+    expect(blindSeen.every((seen) => seen === "fresh")).toBe(true)
+
+    const reference = liveReference()
+    const h = harness({ now: () => Date.now() - LAG, reference, monotonic: () => Date.now() })
+    const store = createPortalCapacityStore(KEY, h.options)
+    const seen = states(store)
+    await flush()
+    await h.answer(delayed(200n))
+    expect(store.getState()).toMatchObject({
+      status: "stale",
+      reason: "head",
+      head: { cause: "behind-reference", referenceAgeMs: LAG, blockAgeMs: 0 },
+    })
+    for (const block of [201n, 202n, 203n]) {
+      await vi.advanceTimersByTimeAsync(15_000)
+      await flush()
+      await h.answer(delayed(block))
+    }
+    const submit = store.refreshForSubmit()
+    await flush()
+    await h.answer(delayed(204n))
+    expect(await submit).toMatchObject({ status: "stale", head: { cause: "behind-reference" } })
+    expect(seen).not.toContain("fresh")
+    expect(seen.every((entry) => entry === "stale:behind-reference")).toBe(true)
+  })
+
+  it("bounds from below only: a lagging reference never marks a current RPC stale", async () => {
+    const reference = vi.fn(async () => ({
+      l1ChainId: KEY.chainId,
+      l1Timestamp: seconds(Date.now() - 120_000),
+    }))
+    const h = harness({ reference, monotonic: () => Date.now() })
+    const store = createPortalCapacityStore(KEY, h.options)
+    store.subscribe(() => {})
+    await flush()
+    await h.answer(snapshot())
+    expect(store.getState().status).toBe("fresh")
+  })
+
+  it.each([
+    [60, "fresh"],
+    [61, "stale"],
+  ])("with the block %i s behind the reference the state is %s", async (behind, status) => {
+    const reference = liveReference()
+    const h = harness({ now: () => Date.now() - 120_000, reference, monotonic: () => Date.now() })
+    const store = createPortalCapacityStore(KEY, h.options)
+    store.subscribe(() => {})
+    await flush()
+    await h.answer(snapshot({ blockTimestamp: seconds(Date.now()) - BigInt(behind) }))
+    expect(store.getState().status).toBe(status)
+  })
+
+  it.each<[string, () => Promise<unknown>, string]>([
+    ["the call fails", async () => Promise.reject(new Error("node down")), "failed"],
+    [
+      "the node has not synced L1",
+      async () => ({ l1ChainId: 1, l1Timestamp: undefined }),
+      "unsynced",
+    ],
+    ["a negative time", async () => ({ l1ChainId: 1, l1Timestamp: -1n }), "invalid"],
+    ["a fractional time", async () => ({ l1ChainId: 1, l1Timestamp: 1.5 }), "invalid"],
+    ["a string time", async () => ({ l1ChainId: 1, l1Timestamp: "1700000000" }), "invalid"],
+    [
+      "a time too large for milliseconds",
+      async () => ({ l1ChainId: 1, l1Timestamp: 2n ** 60n }),
+      "invalid",
+    ],
+    ["no chain id", async () => ({ l1ChainId: 0, l1Timestamp: 1n }), "invalid"],
+    ["not an object", async () => null, "invalid"],
+    [
+      "another chain",
+      async () => ({ l1ChainId: 5, l1Timestamp: seconds(Date.now()) }),
+      "chain-mismatch",
+    ],
+  ])("fails closed when %s", async (_, fetch, reason) => {
+    const reference = vi.fn(fetch as never)
+    const h = harness({ reference, monotonic: () => Date.now() })
+    const store = createPortalCapacityStore(KEY, h.options)
+    const seen = states(store)
+    await flush()
+    const state = store.getState()
+    expect(state.status).toBe("unavailable")
+    const error = state.status === "unavailable" ? state.error : undefined
+    expect(error).toBeInstanceOf(PortalCapacityReferenceError)
+    expect(error).toMatchObject({ reason })
+    expect(h.read).not.toHaveBeenCalled()
+    expect(seen).toEqual(["unavailable"])
+  })
+
+  it("accepts a bigint chain id and a safe-integer number time", async () => {
+    const reference = vi.fn(async () => ({
+      l1ChainId: 1n,
+      l1Timestamp: Number(seconds(Date.now())),
+    }))
+    const h = harness({ reference, monotonic: () => Date.now() })
+    const store = createPortalCapacityStore(KEY, h.options)
+    store.subscribe(() => {})
+    await flush()
+    await h.answer(snapshot())
+    expect(store.getState().status).toBe("fresh")
+  })
+
+  it("never caches a failed reference", async () => {
+    const reference = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("node down"))
+      .mockImplementation(async () => ({ l1ChainId: 1, l1Timestamp: seconds(Date.now()) }))
+    const h = harness({ reference, monotonic: () => Date.now() })
+    const store = createPortalCapacityStore(KEY, h.options)
+    store.subscribe(() => {})
+    await flush()
+    expect(store.getState().status).toBe("unavailable")
+    await vi.advanceTimersByTimeAsync(1_000)
+    void store.refresh()
+    await flush()
+    expect(reference).toHaveBeenCalledTimes(2)
+    await h.answer(snapshot())
+    expect(store.getState().status).toBe("fresh")
+  })
+
+  it("times out a reference that does not answer, without reading capacity", async () => {
+    const reference = vi.fn(() => new Promise<never>(() => {}))
+    const h = harness({ reference, monotonic: () => Date.now() })
+    const store = createPortalCapacityStore(KEY, h.options)
+    store.subscribe(() => {})
+    await vi.advanceTimersByTimeAsync(20_000)
+    const state = store.getState()
+    expect(state.status).toBe("unavailable")
+    expect(state.status === "unavailable" && state.error).toBeInstanceOf(
+      PortalCapacityReadTimeoutError,
+    )
+    expect(h.read).not.toHaveBeenCalled()
+  })
+
+  it("shares one bounded reference fetch across polls and stores", async () => {
+    const reference = liveReference()
+    const h = harness({
+      reference,
+      monotonic: () => Date.now(),
+      policy: { referenceMaxAgeMs: 20_000 },
+    })
+    const registry = createPortalCapacityRegistry(h.options)
+    registry.store(KEY).subscribe(() => {})
+    registry.store(OTHER).subscribe(() => {})
+    await flush()
+    expect(reference).toHaveBeenCalledTimes(1)
+    expect(h.read).toHaveBeenCalledTimes(2)
+    await h.answer(snapshot())
+    await h.answer(snapshot({ portal: OTHER.portal }))
+
+    await vi.advanceTimersByTimeAsync(15_000) // both polls, 15 s after the fetch started
+    expect(reference).toHaveBeenCalledTimes(1)
+    await h.answer(snapshot({ blockNumber: 101n }))
+    await h.answer(snapshot({ portal: OTHER.portal, blockNumber: 101n }))
+
+    await vi.advanceTimersByTimeAsync(15_000) // 30 s: past referenceMaxAgeMs, so a new fetch
+    expect(reference).toHaveBeenCalledTimes(2)
+  })
+
+  it("fetches a new reference for a submit or retry read, even with a fresh one shared", async () => {
+    let nodeTime = () => seconds(Date.now()) - 30n // a node lagging 30 s: still bounds a current RPC
+    const reference = vi.fn(async () => ({ l1ChainId: 1, l1Timestamp: nodeTime() }))
+    const h = harness({ reference, monotonic: () => Date.now() })
+    const store = createPortalCapacityStore(KEY, h.options)
+    store.subscribe(() => {})
+    await flush()
+    await h.answer(snapshot({ blockTimestamp: seconds(Date.now()) - 70n }))
+    expect(store.getState().status).toBe("stale") // 70 s behind the device clock: old
+
+    // The submit read must not reuse the shared fetch: the node has since caught up.
+    nodeTime = () => seconds(Date.now()) + 0n
+    const h2 = harness({ now: () => Date.now() - 120_000, reference, monotonic: () => Date.now() })
+    const slowClock = createPortalCapacityStore(KEY, h2.options)
+    slowClock.subscribe(() => {})
+    await flush()
+    await h2.answer(snapshot({ blockTimestamp: seconds(Date.now()) - 50n }))
+    expect(slowClock.getState().status).toBe("fresh")
+    const calls = reference.mock.calls.length
+
+    nodeTime = () => seconds(Date.now()) + 20n // newer L1 evidence than the shared fetch
+    const submit = slowClock.refreshForSubmit()
+    await flush()
+    expect(reference).toHaveBeenCalledTimes(calls + 1)
+    await h2.answer(snapshot({ blockTimestamp: seconds(Date.now()) - 50n }))
+    expect(await submit).toMatchObject({
+      status: "stale",
+      head: { cause: "behind-reference", referenceAgeMs: 70_000 },
+    })
+
+    const retried = slowClock.retry()
+    await flush()
+    expect(reference).toHaveBeenCalledTimes(calls + 2)
+    await h2.answer(snapshot({ blockTimestamp: seconds(Date.now()) - 50n }))
+    await retried
+  })
+
+  it("does not let a reference fetch that started before a submit decide the submit", async () => {
+    const answers: ((value: { l1ChainId: number; l1Timestamp: bigint }) => void)[] = []
+    const reference = vi.fn(
+      () =>
+        new Promise<{ l1ChainId: number; l1Timestamp: bigint }>((resolve) => answers.push(resolve)),
+    )
+    const h = harness({ now: () => Date.now() - 120_000, reference, monotonic: () => Date.now() })
+    const store = createPortalCapacityStore(KEY, h.options)
+    store.subscribe(() => {}) // a poll whose reference fetch is still running
+    await flush()
+    const submit = store.refreshForSubmit()
+    expect(reference).toHaveBeenCalledTimes(2)
+
+    answers[1]!({ l1ChainId: 1, l1Timestamp: seconds(Date.now()) }) // the submit's own fetch: current
+    await flush()
+    await h.answer(snapshot({ blockTimestamp: seconds(Date.now()) - 90n }))
+    expect(await submit).toMatchObject({ status: "stale", head: { cause: "behind-reference" } })
+
+    answers[0]!({ l1ChainId: 1, l1Timestamp: seconds(Date.now()) - 3_600n }) // the obsolete fetch
+    await flush()
+    await h.answer(snapshot({ blockTimestamp: seconds(Date.now()) - 90n }))
+    expect(store.getState()).toMatchObject({ status: "stale", head: { cause: "behind-reference" } })
+  })
+
+  it("refetches when the elapsed-time clock goes backwards", async () => {
+    let mono = 1_000
+    const reference = liveReference()
+    const h = harness({ reference, monotonic: () => mono })
+    const store = createPortalCapacityStore(KEY, h.options)
+    store.subscribe(() => {})
+    await flush()
+    await h.answer(snapshot())
+    mono = 0
+    void store.refresh()
+    await flush()
+    expect(reference).toHaveBeenCalledTimes(2)
+  })
+
+  it("never calls the reference while the head checks are off for a chain that mines on demand", async () => {
+    const reference = liveReference()
+    const h = harness({ reference, policy: { maxHeadAgeMs: Infinity } })
+    const store = createPortalCapacityStore(KEY, h.options)
+    store.subscribe(() => {})
+    await h.answer(snapshot({ blockTimestamp: 1n }))
+    expect(store.getState().status).toBe("fresh")
+    expect(reference).not.toHaveBeenCalled()
+  })
+})
+
 describe("policy", () => {
   const read = async () => snapshot()
 
   it("refuses timer values a timer cannot hold, and accepts Infinity only for the head limit", () => {
-    for (const field of ["refreshMs", "staleAfterMs", "readTimeoutMs"] as const) {
+    for (const field of [
+      "refreshMs",
+      "staleAfterMs",
+      "readTimeoutMs",
+      "referenceMaxAgeMs",
+    ] as const) {
       for (const value of [Infinity, NaN, 0, -1, 1.5, 2 ** 31]) {
         expect(() => createPortalCapacityStore(KEY, { read, policy: { [field]: value } })).toThrow(
           field,
