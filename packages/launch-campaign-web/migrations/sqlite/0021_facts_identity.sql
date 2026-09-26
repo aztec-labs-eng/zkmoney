@@ -5,5 +5,6 @@ alter table "posthog_facts_cursor" add column "floor_ts" text;
 
 alter table "posthog_facts_cursor" add column "floor_id" text;
 
--- The key the forwarder derives event UUIDs from. One row, created by the first send.
+-- Where forwarders before 0022 kept the UUID key. The forwarder now takes the key from outside the
+-- database, checks it against a row left here, and deletes the row (0022_facts_key_binding.sql).
 create table "posthog_facts_key" ("id" integer not null primary key, "secret" text not null);

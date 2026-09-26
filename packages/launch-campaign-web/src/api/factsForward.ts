@@ -7,11 +7,16 @@
  * Postgres stays authoritative; PostHog holds a copy. Each stream keeps a (last_ts, last_id) cursor
  * in posthog_facts_cursor and runs in its own transaction: read the cursor, send one batch, and
  * advance the cursor only after PostHog accepts it. A failed stream keeps its cursor; the others
- * keep their progress. Every event carries a UUID derived from its stream and row id with a key
- * stored in this database, and the row's day-truncated timestamp. A batch sent again after a lost
- * response, a failure or an interrupted run is therefore the same events, and PostHog deduplicates
- * them (eventually: until its merge, a count over raw events can include both copies). The UUID is
- * an HMAC: without the key it matches no row, user or other event.
+ * keep their progress. Every event carries a UUID derived from its stream and row id with the facts
+ * key, and the row's day-truncated timestamp. A batch sent again after a lost response, a failure or
+ * an interrupted run is therefore the same events, and PostHog deduplicates them (eventually: until
+ * its merge, a count over raw events can include both copies). The UUID is an HMAC: without the key
+ * it matches no row, user or other event.
+ *
+ * The key is held outside the database (FACTS_UUID_KEY: SSM when deployed, see aws/factsKey.ts).
+ * The database keeps only a check value in posthog_facts_binding. The first run binds the database
+ * to its key; a run given any other key fails before a cursor moves or a fact is sent, because the
+ * facts already exported would come back under new UUIDs that PostHog cannot deduplicate.
  *
  * Earlier exports carried no UUID, and nothing deduplicates against them. The first run of this
  * version records each existing cursor as its stream's floor; `--reset` rewinds to the floor, never
@@ -22,7 +27,7 @@
  * query below. If fake-numbers seeding of signups ever ships, its rows MUST carry a flag this
  * module strips or labels; today no seeding exists and every row is organic.
  */
-import { createHmac, randomBytes } from "node:crypto"
+import { createHmac, timingSafeEqual } from "node:crypto"
 import { TRAFFIC_SOURCES } from "../../lib/traffic-source/constants"
 import { REWARD_ACTION_TYPE_IDS } from "../../lib/rewards/constants"
 import { CAMP } from "./campaignStatus"
@@ -177,6 +182,93 @@ export function factUuid(key: string, stream: string, id: string): string {
 }
 
 /**
+ * A facts key as generated (`openssl rand -hex 32`, or the earlier forwarder's randomBytes(32) in
+ * hex). factUuid uses its text as the HMAC key, so a key in any other form, such as uppercase or
+ * with a trailing newline, would derive other UUIDs; it is refused, never normalized. Errors name
+ * `source`, never the value.
+ */
+export function parseFactsKey(value: unknown, source: string): string {
+  if (typeof value !== "string" || value === "") throw new Error(`${source} is not set`)
+  if (!/^[0-9a-f]{64}$/.test(value)) {
+    throw new Error(`${source} is malformed: expected 64 lowercase hex characters`)
+  }
+  return value
+}
+
+/** What posthog_facts_binding stores for a key. Every UUID input has a newline and this one has
+ * none, so the check is no fact's HMAC. */
+function keyCheck(key: string): string {
+  return createHmac("sha256", key).update("posthog_facts_binding").digest("hex")
+}
+
+function sameCheck(a: string, b: string): boolean {
+  return a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
+}
+
+export type KeyBinding = "matched" | "bound" | "moved" | "would bind" | "would move"
+
+const WRONG_KEY =
+  "the facts key does not match the key this database is bound to (posthog_facts_binding); nothing was sent"
+
+async function boundCheck(tx: Db): Promise<string | undefined> {
+  const row = await dbGet<{ key_check: string }>(
+    tx,
+    `select "key_check" from "posthog_facts_binding" where "id" = 1`,
+  )
+  return row?.key_check
+}
+
+/**
+ * Checks `check` against the database, binding it on the first run. A database whose earlier
+ * forwarder kept its key in posthog_facts_key is bound only to that same key, and the stored copy is
+ * then deleted. A dry run (`write` false) reports what a real one would do and writes nothing.
+ */
+async function bindKey(tx: Db, check: string, write: boolean): Promise<KeyBinding> {
+  const bound = await boundCheck(tx)
+  if (bound !== undefined && !sameCheck(bound, check)) throw new Error(WRONG_KEY)
+  const stored = await dbGet<{ secret: string }>(
+    tx,
+    `select "secret" from "posthog_facts_key" where "id" = 1`,
+  )
+  if (stored) {
+    if (!sameCheck(keyCheck(stored.secret), check)) {
+      throw new Error(
+        "the facts key does not match the key this database already used (posthog_facts_key); nothing was sent",
+      )
+    }
+    if (!write) return "would move"
+    await insertBinding(tx, check, "posthog_facts_key")
+    await dbRun(tx, `delete from "posthog_facts_key"`)
+    return "moved"
+  }
+  if (bound !== undefined) return "matched"
+  // Only a run that held a key sets a floor, so this database's key existed and its binding is lost.
+  const identified = await dbGet(
+    tx,
+    `select "stream" from "posthog_facts_cursor" where "floor_ts" is not null limit 1`,
+  )
+  if (identified) {
+    throw new Error(
+      "this database has sent facts with UUIDs but has no key binding (posthog_facts_binding); nothing was sent",
+    )
+  }
+  if (!write) return "would bind"
+  await insertBinding(tx, check, "new")
+  return "bound"
+}
+
+async function insertBinding(tx: Db, check: string, from: string) {
+  await dbRun(
+    tx,
+    `insert into "posthog_facts_binding" ("id", "key_check", "bound_from", "bound_at")
+     values (1, ?, ?, ?) on conflict ("id") do nothing`,
+    [check, from, new Date().toISOString()],
+  )
+  // Another run may have bound first.
+  if (!sameCheck((await boundCheck(tx)) ?? "", check)) throw new Error(WRONG_KEY)
+}
+
+/**
  * Rows stamped within this long of the run wait for the next one. A row that commits after a
  * later-stamped row has been forwarded would otherwise sit behind the cursor and never be sent.
  */
@@ -224,24 +316,10 @@ async function writeCursor(db: Db, stream: string, last_ts: string, last_id: str
 const ADOPT = `update "posthog_facts_cursor" set "floor_ts" = "last_ts", "floor_id" = "last_id"
   where "floor_ts" is null`
 
-async function factsKey(db: Db): Promise<string> {
-  await dbRun(
-    db,
-    `insert into "posthog_facts_key" ("id", "secret") values (1, ?) on conflict ("id") do nothing`,
-    [randomBytes(32).toString("hex")],
-  )
-  const row = await dbGet<{ secret: string }>(
-    db,
-    `select "secret" from "posthog_facts_key" where "id" = 1`,
-  )
-  if (!row) throw new Error("posthog_facts_key has no key")
-  return row.secret
-}
-
 export interface ForwardOptions {
   /** Per-stream cap per run; the rest ships next run. */
   limit?: number
-  /** Report what would ship without sending or writing anything. */
+  /** Check the key and report what would ship, without sending or writing anything. */
   dry?: boolean
   /** Rewind every stream to its floor and send the identified facts again. */
   reset?: boolean
@@ -256,6 +334,7 @@ export interface ForwardSummary {
   dry: boolean
   /** Streams whose batch failed; their cursors did not move. */
   failed: string[]
+  keyBinding: KeyBinding
 }
 
 /**
@@ -278,31 +357,33 @@ const DEFAULT_LIMIT = 5000
 export async function forwardFacts(
   db: Db,
   sender: FactsSender,
+  key: string,
   options: ForwardOptions = {},
 ): Promise<ForwardSummary> {
   const limit = options.limit ?? DEFAULT_LIMIT
   const dry = options.dry === true
   const settled = new Date((options.now ?? Date.now)() - SETTLE_MS).toISOString()
-  const summary: ForwardSummary = { sent: {}, dry, failed: [] }
+  const check = keyCheck(parseFactsKey(key, "the facts key"))
 
-  const key = dry
-    ? ""
-    : await locked(db, async (tx) => {
-        await dbRun(tx, ADOPT)
-        if (options.reset && options.includeLegacy) {
-          await dbRun(
-            tx,
-            `update "posthog_facts_cursor"
-             set "last_ts" = '', "last_id" = '', "floor_ts" = '', "floor_id" = ''`,
-          )
-        } else if (options.reset) {
-          await dbRun(
-            tx,
-            `update "posthog_facts_cursor" set "last_ts" = "floor_ts", "last_id" = "floor_id"`,
-          )
-        }
-        return factsKey(tx)
-      })
+  const keyBinding = await locked(db, async (tx) => {
+    const binding = await bindKey(tx, check, !dry)
+    if (dry) return binding
+    await dbRun(tx, ADOPT)
+    if (options.reset && options.includeLegacy) {
+      await dbRun(
+        tx,
+        `update "posthog_facts_cursor"
+         set "last_ts" = '', "last_id" = '', "floor_ts" = '', "floor_id" = ''`,
+      )
+    } else if (options.reset) {
+      await dbRun(
+        tx,
+        `update "posthog_facts_cursor" set "last_ts" = "floor_ts", "last_id" = "floor_id"`,
+      )
+    }
+    return binding
+  })
+  const summary: ForwardSummary = { sent: {}, dry, failed: [], keyBinding }
 
   /** Where the stream resumes. A dry run reads the adoption and rewind a real one would write. */
   const resumeFrom = (cursor: Cursor | null): { last_ts: string; last_id: string } => {
@@ -333,6 +414,9 @@ export async function forwardFacts(
           )
           .slice(0, limit)
         if (pending.length === 0 || dry) return pending.length
+        if (!sameCheck((await boundCheck(tx)) ?? "", check)) {
+          throw new Error("the key binding (posthog_facts_binding) changed during this run")
+        }
 
         const events: FactEvent[] = pending.map(({ row, iso }) => ({
           ...stream.toEvent(row),
@@ -373,22 +457,26 @@ export function parseFactsArgs(argv: string[]): ForwardOptions {
   return options
 }
 
+/** `loadKey` runs only when forwarding is on, so a tier without a capture token needs no key. */
 export async function runFactsForward(
   db: Db,
   argv: string[],
   sender: FactsSender | null,
+  loadKey: () => Promise<string>,
 ): Promise<string> {
   const options = parseFactsArgs(argv)
   if (!sender)
     return "No PostHog key for this metrics environment — forwarding is off, nothing sent."
+  const key = await loadKey()
   const report = (summary: ForwardSummary) => {
     const lines = Object.entries(summary.sent).map(
       ([stream, n]) => `${stream}: ${n}${summary.failed.includes(stream) ? " (failed)" : ""}`,
     )
-    return `${summary.dry ? "would forward" : "forwarded"}\n${lines.join("\n")}`
+    const head = summary.dry ? "would forward" : "forwarded"
+    return `${head}\nkey: ${summary.keyBinding}\n${lines.join("\n")}`
   }
   try {
-    return report(await forwardFacts(db, sender, options))
+    return report(await forwardFacts(db, sender, key, options))
   } catch (error) {
     if (!(error instanceof FactsForwardError)) throw error
     // The CLI and the Lambda error path show only the message: keep the per-stream counts in it.
