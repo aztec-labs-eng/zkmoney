@@ -47,9 +47,18 @@ export async function waitForDepositAddress(page: Page) {
 
 /** Dismiss the first-visit withdrawal privacy sheet, which mounts with the withdraw screen. */
 export async function dismissWithdrawDisclaimer(page: Page) {
+  // Where the fresh-address branch is offered, a method step sits in front of the form: take the
+  // existing-address branch.
+  const methodStep = page.getByText("Select withdrawal method")
+  const form = page.getByPlaceholder("Enter or paste address")
+  await expect(methodStep.or(form).first()).toBeVisible({ timeout: 60_000 })
+  if (await methodStep.isVisible()) {
+    await page.getByRole("radio", { name: /existing address/ }).click()
+    await page.getByRole("button", { name: "Continue" }).click()
+  }
   // The field and the sheet mount in one commit, so wait for the screen before looking for the
   // sheet — asking earlier finds nothing and leaves it standing over the form.
-  await expect(page.getByPlaceholder("Enter or paste address")).toBeVisible({ timeout: 60_000 })
+  await expect(form).toBeVisible({ timeout: 60_000 })
   const disclaimer = page.getByRole("dialog", {
     name: "Withdraw to a fresh address",
     includeHidden: true,

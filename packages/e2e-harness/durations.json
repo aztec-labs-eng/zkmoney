@@ -16,5 +16,6 @@
   "onboarding-passkey": 34,
   "onboarding-invitation": 28,
   "onboarding-profile": 20,
-  "bridge-withdraw-swap": 3
+  "bridge-withdraw-swap": 3,
+  "bridge-withdraw-fresh": 1200
 }
