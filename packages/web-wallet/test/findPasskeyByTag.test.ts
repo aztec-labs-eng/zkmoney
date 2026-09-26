@@ -8,6 +8,7 @@
 import { Fr } from "@aztec/aztec.js/fields"
 import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { rollupKey } from "../src/platform/storage/rollupStorage"
 import { WebAlphaAuthService } from "../src/platform/auth/WebAlphaAuthService"
 import { WebPasskeyIdentityMap } from "../src/platform/auth/WebPasskeyIdentityMap"
 import {
@@ -186,7 +187,7 @@ async function committed(service: WebAlphaAuthService, created: Created) {
 /** The tag this browser remembers for a credential, as `usertagFor` reads it from local storage. */
 function remember(created: Created, usertag: string) {
   localStorage.setItem(
-    "obsidion.obsidion_web_passkey_identity_map",
+    rollupKey("obsidion.obsidion_web_passkey_identity_map"),
     JSON.stringify({
       version: 1,
       entries: {
