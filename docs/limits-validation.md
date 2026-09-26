@@ -4,7 +4,7 @@ title: Wallet limits validation
 
 # Wallet limits validation
 
-This document records how the ULT-1144 wallet limits were validated: the published per-operation limit, the shared deposit capacity, pending-deposit reasons and recovery, the sponsorship allowance and the limits help. Each claim names the test or run that supports it and the kind of evidence it is. The validated source is the ULT-1152 branch at 084742c597, on the accepted ULT-1151 layer 43438418b0, which carries the compact limits presentation: one limit line per surface with an info button, one reason per problem, quiet healthy capacity and the shared About limits sheet. The layers are stacked in the order 1145, 1146, 1147, 1149, 1148, 1150, 1151, 1152 on trunk c62bed0205. Results recorded on earlier ULT-1152 heads name their head; they predate the presentation revision unless stated otherwise. The commits that change this document change only documentation.
+This document records how the ULT-1144 wallet limits were validated: the published per-operation limit, the shared deposit capacity, pending-deposit reasons and recovery, the sponsorship allowance and the limits help. Each claim names the test or run that supports it and the kind of evidence it is. The validated source is the ULT-1152 branch at 084742c597, on the accepted ULT-1151 layer 43438418b0, which carries the compact limits presentation: one limit line per surface with an info button, one reason per problem, quiet healthy capacity and the shared About limits sheet. The layers are stacked in the order 1145, 1146, 1147, 1149, 1148, 1150, 1151, 1152 on trunk c62bed0205. Results recorded on earlier ULT-1152 heads name their head; they predate the presentation revision unless stated otherwise. The runs after the review corrections name their own source, a3430c8d03. The commits that change this document change only documentation.
 
 ## Evidence kinds
 
@@ -32,8 +32,8 @@ This document records how the ULT-1144 wallet limits were validated: the publish
 | Install | `CI=1 pnpm install --frozen-lockfile --offline` | exit 0 at 2c8b9983b4 |
 | Browser dependency build | `PATH=/opt/foundry/bin:$PATH pnpm build:web-deps` | exit 0 at 2c8b9983b4 |
 | Package graph | `pnpm graph:check` | passed for 34 workspace packages at 2c8b9983b4 |
-| Web wallet types | `cd packages/web-wallet && pnpm typecheck` | exit 0 at 2c8b9983b4, 3aff0631c7 and 084742c597 |
-| Capture fixture tests | `cd packages/web-wallet && pnpm exec vitest run test/captureFixtureControl.test.ts test/captureSipaTerms.test.ts test/flowCaptureFixtures.test.ts` | 15/15 passed at 3aff0631c7 and 084742c597 |
+| Web wallet types | `cd packages/web-wallet && pnpm typecheck` | exit 0 at 2c8b9983b4, 3aff0631c7, 084742c597 and a3430c8d03 |
+| Capture fixture tests | `cd packages/web-wallet && pnpm exec vitest run test/captureFixtureControl.test.ts test/captureSipaTerms.test.ts test/flowCaptureFixtures.test.ts` | 15/15 passed at 3aff0631c7 and 084742c597; 16/16 at a3430c8d03 |
 | Presentation revision tests (ULT-1151) | the affected web-wallet suites, run by ULT-1151 | 44 files, 726 tests passed at 60a7e0fedd; its reviewer ran 39 files, 449 tests at 43438418b0; typecheck exit 0 |
 
 Neither the later ULT-1152 commits nor the ULT-1151 presentation revision change a manifest, a lockfile or any package source outside `packages/web-wallet`, so the install, dependency build and graph results stand.
@@ -116,7 +116,7 @@ Result at ULT-1150 da841b7e0d: 4/4 passed in 61 s. The test, `claimFpcAllowance.
 | Case | Kind | Evidence |
 | --- | --- | --- |
 | Connected browser | Unit, Capture | `fundingCapacity.test.ts`, `depositFromWalletModal.test.tsx`; `deposit` |
-| Desktop hand-off; an approved send with no hash holds new funding | Unit, Capture | [`depositSendUnresolved.test.tsx`](../packages/web-wallet/test/depositSendUnresolved.test.tsx), `unresolvedSend.test.ts`, `desktopBridge.test.ts`; `deposit-desktop-unresolved` at both sizes, `deposit-desktop-unresolved-funded` |
+| Desktop hand-off; an approved send with no hash holds new funding | Unit, Capture | [`depositSendUnresolved.test.tsx`](../packages/web-wallet/test/depositSendUnresolved.test.tsx), `unresolvedSend.test.ts`, `desktopBridge.test.ts`; `deposit-desktop-unresolved` at both sizes, `deposit-desktop-unresolved-funded`. The capture gateway saves the hold at the helper's approval (`beforeApprove`), in the real bridge's order, which [`flowCaptureFixtures.test.ts`](../packages/web-wallet/test/flowCaptureFixtures.test.ts) checks |
 | Plain address, QR and one-time warning | Unit, Capture | front-core `addressLimits.test.ts`; web-wallet `depositScreenLimits.test.tsx`, `oneTimeAddressWarning.test.tsx`; `test/browser/qrSheets.browser.mjs` (6 viewports, ULT-1148) |
 | Fixed and open requests; a fixed request is never reduced; embedded address unproven | Unit, Capture | `externalWalletPayLimits.test.tsx`, `requestLandingScreen.test.tsx`; screenshot gallery run `request` (an accountless visitor opens the limit line's info; capacity is unavailable for the embedded address, with no Check again) |
 | Registration funding | Unit, Capture | `registrationDepositDetail.test.tsx`, `registrationDepositPrompt.test.tsx`, `registrationSheetCoverage.test.tsx`, `registrationRefundRestart.test.ts`; `limits-registration-origin`, `registration-earned-blocked` |
@@ -129,6 +129,7 @@ Result at ULT-1150 da841b7e0d: 4/4 passed in 61 s. The test, `claimFpcAllowance.
 | A cap error is classified on a direct sweep; a first-sweep Multicall3 batch gives no cap kind | Sandbox, Unit | protocol run; `portalCapError.test.ts` |
 | Unknown relayer delay; enough capacity but no sweep | Unit, Capture | `sipaProcessingReason.test.ts`; `deposit-processing-fresh` |
 | Over-cap recovery (no timer), fee-floor top-up, missing recovery details | Unit, Capture | `depositExitSheet.test.tsx`, `processingCopy.test.ts`, `sipaSweep.test.ts`; `limits-keyboard-retry-recover` opens the recovery sheet of a 4,200 DAI deposit ("Waiting won't change this.") |
+| A confirmed capacity blocker offers recovery alone: Recover opens the recover-only sheet, with no sweep | Unit, Capture | `depositExitOffer.test.ts`, `depositExitSheet.test.tsx`; `deposit-processing-blocked` at a3430c8d03 |
 | Recovery stays available when capacity reads fail; the recovery and sweep race | Unit | `sipaProcessingReason.test.ts` (the manual-sweep gate); recovery eligibility is unchanged |
 | A capacity-blocked sweep is not promised to process by itself | Source, Unit | the pinned Oxide relayer drops an operation after 10 reverted simulations; 1149 processing copy tests. Production relayer settings were not verified. |
 
@@ -257,6 +258,23 @@ PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright pnpm ui:capture \
 
 A new run is evidence for its own checkout. It does not replace the receipts above.
 
+### Runs after the review corrections
+
+These four runs used source a3430c8d03a6a76fadc404030fc4ed6fceb20efa, on the corrected parent 2aab57daf3. The same runner, fixture time and guard applied, with no video. Each has `ok: true`, zero external, proxy, socket, redirect, request, page, console and verification errors, and no horizontal overflow. The receipts are under `/tmp/ult-1144-orchestration-20260925/greptile-20260926/captures/`.
+
+| Plan | Viewport | Steps | Plan sha256 | Receipt |
+| --- | --- | --- | --- | --- |
+| `deposit-processing-blocked` | 390x844 | 15/15 | `39bcd53dd40dd779d7cacc0cc6af0a98d76a034e58f613f185c9dd0f3e6f0701` | `runs-a3430c8d0/recovery-390x844/report.json` |
+| `deposit-desktop-unresolved` | 1440x1000 | 22/22 | `134c875a80d4bdb2facfeda49bec57894242ef1ec58dedf58de6b731a656b09a` | `runs-a3430c8d0/desktop-1440x1000/report.json` |
+| `deposit-desktop-unresolved-funded` | 390x844 | 15/15 | `34dba212602f4271042882f8d93964ab65f80c6fe8dd84070279ff8bed42a424` | `runs-a3430c8d0/deposit-desktop-unresolved-funded-390x844/report.json` |
+| `limits-keyboard-retry-recover` | 390x844 | 13/13 | `c66e1bb6c6244e96247edaee99c2f6bd7a59781cfbd11343303b50da95de6388` | `runs-a3430c8d0/retry-390x844/report.json` |
+
+- **`deposit-processing-blocked`:** Recover now opens the recover-only sheet. Its exit and connected-wallet screenshots changed, and the gallery images `recovery/04` and `recovery/05` are replaced by them. Its first three screenshots are pixel-identical to the earlier gallery images.
+- **`deposit-desktop-unresolved`:** its four screenshots match the earlier gallery images, apart from 16 background pixels in the header strip that differ by at most 2 per channel.
+- **`limits-keyboard-retry-recover`:** pixel-identical to the earlier gallery images.
+- **`deposit-desktop-unresolved-funded`:** a regression check that the late transfer still ends the hold.
+- **Earlier receipts:** the rows above keep their recorded heads.
+
 ## Full web-wallet suite
 
 ```shell
@@ -324,6 +342,7 @@ Raw logs, reports and screenshots are kept in the ULT-1144 orchestration run dir
 - SDK test typecheck: `tasks/ULT-1152/evidence/sdk-typecheck-test-r1fix.log`.
 - Captures on this head: `/tmp/ult-1144-ui-refresh-20260926/evidence/runs-084742c59/RUNS.txt`, `runs-084742c59-r2/RUNS.txt` (the repeated local runs) and `diagnostic-e275f671c/RUNS.txt`, with each run's `report.json` and plan sha256; `identity.json` and `media-index.json` beside them.
 - Screenshot gallery plans: [`packages/web-wallet/scripts/ui-capture/plans/limits-gallery/`](../packages/web-wallet/scripts/ui-capture/plans/limits-gallery/), byte-identical to the plans the gallery runs used.
+- Runs after the review corrections: `greptile-20260926/captures/capture-manifest.json` in the run directory, with receipts, plan hashes and the mapping from each earlier gallery image.
 - Captures before the presentation revision: `tasks/ULT-1152/evidence/final-06547f087/RUNS.txt` and `final-3aff0631c/RUNS.txt`.
 - Registration harness: `tasks/ULT-1152/evidence/registration-harness-3aff0631c/{run.log,report.json}`.
 - Full suite, typecheck and fixture tests: `tasks/ULT-1152/evidence/web-full-suite-2c8b9983b.log`, `web-typecheck-3aff0631c.log`, `web-fixture-tests-3aff0631c.log`; on this head `/tmp/ult-1144-ui-refresh-20260926/evidence/web-typecheck-084742c59.log` and `web-fixture-tests-084742c59.log`.
