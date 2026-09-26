@@ -25,10 +25,8 @@ contract.
 
 ## What to watch for
 
-- **Each withdrawal can be up to $2,500, counting what leaves your balance, fees included.**
-  zk.money counts 1 DAI as $1 for this limit, a fixed rate rather than a market price. It stops a
-  larger amount before you confirm and offers the largest amount that fits. To withdraw more, make
-  separate withdrawals; each pays its own fee. See [Limits](/docs/limits).
+- **Nothing warns you if the amount is over the cap.** zk.money warns you before a deposit that is
+  too large, but not before a withdrawal. One over $2,500 fails when you make it.
 - **Withdrawals need a live Oxide enclave to co-sign.** zk.money runs one by default, so there is
   nothing for you to set up. If none is running, withdrawals wait until one is. See
   [Trust model](/docs/trust).

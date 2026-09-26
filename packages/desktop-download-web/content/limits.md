@@ -13,31 +13,18 @@ Deposits come from Ethereum only. A token on any other chain cannot reach a depo
 
 ## How much you can move
 
-Every deposit, every payment and every withdrawal can be up to **$2,500**. The limit is on each
-transaction, not on your balance or on your day: you can hold more than that, and move it in
-separate transactions. Each transaction pays its own fee.
+Every deposit, every payment and every withdrawal must stay below **$2,500**. The cap is
+on each transaction, not on your balance: you can hold more than that, and move it in separate
+transactions. Only deposits warn you first — zk.money stops a deposit that is over the cap before
+you send it, while a payment or a withdrawal over the cap fails when you make it.
 
-- **A deposit** counts what you send, fees included. The deposit fee comes out of that $2,500, so
-  you receive a little less.
-- **A withdrawal** counts what leaves your balance, fees included. The withdrawal fee comes out of
-  that amount.
-- **zk.money counts 1 DAI, USDC or USDT as $1** for this limit. This is a fixed rate, not a market
-  price. A USDC or USDT deposit is still swapped to DAI at the market rate.
+Deposits also share one limit of **$50,000 per day, across all users**. Every deposit
+draws from the same bucket, and it fills again as time passes: there is no daily reset, and no share
+reserved for you. If a deposit is larger than the space left, zk.money does not check before it
+tries and the Ethereum transaction fails. Your funds stay at the deposit address and are not lost.
+Try again later, or send them back to an Ethereum address you control from your activity list.
 
-zk.money checks a deposit you send from a connected wallet, and every withdrawal, against the limit
-before you send it. If the amount is over it, zk.money says so and offers the largest amount that
-fits. It does not change the amount for you. zk.money cannot check a transfer that another wallet
-sends to a deposit address, and it does not check a payment against this limit before you send it.
-
-Deposits also share one deposit capacity across all users. The portal contract of each deployment
-sets its size and how fast it refills. Every deposit draws from it, and it refills continuously as
-time passes. It does not reset at midnight, and no share of it is reserved for you. If a deposit is
-larger than the capacity left when it is processed, it cannot be moved in until enough capacity has
-refilled, and zk.money cannot promise when that happens. Your funds stay at the deposit address and
-are not lost. You can check again later, or send them back to an Ethereum address you control from
-your activity list.
-
-These limits exist for two reasons. They hold down the loss in the failure described on
+The caps exist for two reasons. They hold down the loss in the failure described on
 [Trust model](/docs/trust). They are also a launch safeguard, while the system is new.
 
 ## What it costs
@@ -57,11 +44,9 @@ funds on the portal side, and $0.10 to top up the fee-paying contract.
 pay the price of that swap. The swap sets no price floor. You take the market price at that moment,
 whatever it is. A deposit of 100 USDC does not necessarily become 100 DAI.
 
-**Network fees inside zk.money.** No network fees are paid in zk.money today: a fee-paying contract
-sponsors your transactions. Sponsorship is a separate allowance from the deposit limits. It counts
-transactions, not amounts. A payment, a withdrawal, a payment link and a cancel each use one
-sponsored transaction. How many you have, and whether they renew, depends on the sponsorship your
-account is enrolled in.
+**Network fees inside zk.money.** No network fees are paid in zk.money today. You get **100 free
+transactions per day**. A payment, a withdrawal, a payment link and a cancel each use one
+transaction.
 
 Sponsorship is not guaranteed. It stops while the fee-paying contract is empty, and while the Aztec
 Network's fee is higher than that contract will pay. You cannot pay a network fee out of your
@@ -97,10 +82,9 @@ and the relayer.
 
 ## Changing the limits
 
-The shared deposit capacity and the network's own per-transaction ceiling are fixed in the portal
-contract when it is deployed, and nothing can change them afterwards. Raising them needs a new portal
-contract, and it needs you to choose to move your funds to it.
+The caps cannot be raised without a new portal contract. They are fixed in the portal contract when
+it is deployed, and nothing can change them afterwards.
 
-The $2,500 limit is zk.money policy, set below the network's ceiling. It cannot go above that ceiling
-without a new portal contract. The limits are expected to grow as the system spreads across more
-operators. There is no set date for when they will be changed.
+A new limit therefore needs a new portal contract, and it needs you to choose to move your funds to
+it. The caps are expected to grow as the system spreads across more operators. There is no set date
+for when the caps will be changed.

@@ -38,10 +38,7 @@ Note that USDC and USDT are swapped to DAI on entry, so the Curve exchange rate 
 
 ## What to watch for
 
-- **Each deposit can be up to $2,500, counting what you send, fees included.** zk.money counts 1
-  DAI, USDC or USDT as $1 for this limit, a fixed rate rather than a market price. zk.money checks a
-  deposit you send from a connected wallet; it cannot check a transfer another wallet sends to the
-  address. All deposits also share one deposit capacity across all users. Read
+- **Each deposit must stay below $2,500.** All deposits share a daily system limit as well. Read
   [Limits](/docs/limits) for more details.
 - **Every visit to the deposit screen makes a new address.** Do not save one, and do not use one
   twice: a second payment lowers your privacy.
@@ -55,13 +52,11 @@ If a deposit does not arrive, one of these is usually the cause:
 - **No relayer picked up the transaction.** After 30 minutes, a "Sweep now" option becomes
   available, which allows you to send the transaction from your own Ethereum wallet and pay the
   gas. The pool tip goes to you.
-- **The amount is at or below the deposit fee, far above the $2,500 limit (more than the network can
-  credit in one deposit), or the address was used before.**
+- **The amount is at or below the deposit fee, or above the cap, or the address was used before.**
   zk.money marks the deposit recoverable, and you send the funds back out to an Ethereum address
   that you provide.
-- **The deposit is larger than the shared deposit capacity left.** Your transfer to the deposit
-  address has not failed: the funds stay there, and they cannot be moved in until enough capacity
-  has refilled. zk.money cannot promise when that happens. Check again later, or send the funds
+- **The deposit is larger than the space left in the shared daily limit.** The Ethereum transaction
+  fails and your funds stay at the deposit address. It is not lost: try again later, or send it
   back to an Ethereum address you control from the activity list.
 
 Every exit above needs your own Ethereum wallet and Ether for gas. These exits are in the web wallet
