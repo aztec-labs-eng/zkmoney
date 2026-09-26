@@ -21,7 +21,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "${REPO_ROOT}"
 
-TARGET="${1:?target required (staging|prod)}"
+TARGET="${1:?target required (dev|staging|prod)}"
 PREVIEW="${2:-}"
 PROD_BACKED=false
 case "${3:-}" in
@@ -39,8 +39,8 @@ if [ -n "${PREVIEW}" ]; then
     echo "preview handle '${PREVIEW}' must match wallet-pr-<n>" >&2
     exit 1
   }
-  [ "${TARGET}" != prod ] || {
-    echo "previews are staging-hosted only — refusing a prod preview publish" >&2
+  [ "${TARGET}" = staging ] || {
+    echo "previews are staging-hosted only" >&2
     exit 1
   }
 elif [ "${PROD_BACKED}" = true ]; then
