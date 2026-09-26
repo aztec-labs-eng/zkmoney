@@ -196,6 +196,13 @@ async function approval(attempt) {
 async function report(body) {
   await post("status", body)
 }
+// A declined send whose release never reached zk.money Desktop; sent once more before the next check.
+// Any answer counts as delivered: a refusal means that attempt already holds nothing.
+let unreleased
+async function release(attempt) {
+  const delivered = await post("release", { attempt }).then(() => true, () => false)
+  unreleased = delivered ? undefined : attempt
+}
 const randomAttempt = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("")
 button.addEventListener("click", async () => {
@@ -231,6 +238,7 @@ button.addEventListener("click", async () => {
     }
     if (recheck) {
       statusEl.textContent = "Checking with zk.money Desktop…"
+      if (unreleased) await release(unreleased)
       await approval(attempt)
       claimed = true
       statusEl.textContent = ""
@@ -251,7 +259,7 @@ button.addEventListener("click", async () => {
     const declined = error && error.code === 4001
     if (claimed && declined) {
       // Declined in the wallet: nothing was sent, so the claim is released for a retry.
-      await post("release", { attempt }).catch(() => {})
+      await release(attempt)
     } else if (claimed) {
       // Any other wallet error cannot prove nothing was sent; the claim stays held.
       ended = true

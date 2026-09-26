@@ -591,7 +591,6 @@ async function main() {
     const settingsGetOnly = await request(port, hostname, "/desktop-settings/save")
     assert.equal(settingsGetOnly.statusCode, 405)
 
-
     const nested = await request(port, hostname, "/contacts/someone/send")
     assert.equal(nested.statusCode, 200)
     assert.match(nested.body, /fixture wallet/)
@@ -628,7 +627,6 @@ async function main() {
     assert.equal(fake.seen[0].method, "POST")
     assert.equal(fake.seen[0].host, `127.0.0.1:${fake.port}`)
     assert.equal(JSON.parse(fake.seen[0].body).method, "ping")
-
 
     // L1 submit bridge: validation, lifecycle, wallet-origin routes, helper listener
     const validTx = {
@@ -869,7 +867,10 @@ async function main() {
 
     // the helper page's send gate, run against the real bridge on a virtual clock
     /** One helper tab: renders the page, clicks send, and resolves `done` when the click settles. */
-    const openTab = (id, { onTick = () => {}, send = async () => txHash } = {}) => {
+    const openTab = (
+      id,
+      { onTick = () => {}, send = async () => txHash, unreachable = new Set() } = {},
+    ) => {
       const payload = l1Bridge.getPayload(id)
       const html = renderL1SubmitPage(id, payload)
       let clock = 0
@@ -924,7 +925,11 @@ async function main() {
         location: { host: "127.0.0.1:1" },
         window: { ethereum },
         crypto,
-        fetch: async (url, init) => respond(() => routes[url.split("/").pop()](init)),
+        fetch: async (url, init) => {
+          const route = url.split("/").pop()
+          if (unreachable.has(route)) throw new TypeError("Failed to fetch")
+          return respond(() => routes[route](init))
+        },
         Date: { now: () => clock },
         setTimeout: (callback, ms) => {
           clock += ms
@@ -933,7 +938,12 @@ async function main() {
         },
       })
       vm.runInContext(/<script>([\s\S]*)<\/script>/.exec(html)[1], context)
-      const tab = { walletCalls, button: elements.send, document }
+      const tab = {
+        walletCalls,
+        button: elements.send,
+        document,
+        click: () => elements.send.click(),
+      }
       tab.done = elements.send.click().then(() => tab)
       Object.defineProperty(tab, "status", { get: () => elements.status.textContent })
       return tab
@@ -947,6 +957,10 @@ async function main() {
     }
     const answerAt = (id, at, body) => (clock) => {
       if (clock === at) l1Bridge.resolveCheck(id, { check: l1Bridge.get(id).check, ...body })
+    }
+    const answerChecks = (id) => () => {
+      const record = l1Bridge.get(id)
+      if (record.state === "checking") l1Bridge.resolveCheck(id, { check: record.check, ok: true })
     }
     const recheckRecord = () =>
       l1Bridge.create({ tx: validTx, display: validDisplay, recheck: true }).id
@@ -1029,6 +1043,36 @@ async function main() {
     }).done
     assert.deepEqual(takeoverTab.walletCalls, [...prompts, "send@sending"])
     assert.equal(l1Bridge.get(declinedId).state, "submitted")
+
+    // a decline whose release never reached the bridge keeps the send held until a later click delivers it
+    const unreleasedId = recheckRecord()
+    const unreachable = new Set(["release"])
+    let decline = true
+    const unreleasedTab = openTab(unreleasedId, {
+      onTick: answerChecks(unreleasedId),
+      unreachable,
+      send: async () => {
+        if (decline) throw Object.assign(new Error("User rejected the request."), { code: 4001 })
+        return txHash
+      },
+    })
+    await unreleasedTab.done
+    assert.equal(unreleasedTab.status, "Cancelled in wallet")
+    assert.equal(l1Bridge.get(unreleasedId).state, "sending")
+    await unreleasedTab.click()
+    assert.match(unreleasedTab.status, /already open in a wallet/)
+    assert.equal(l1Bridge.get(unreleasedId).state, "sending")
+    unreachable.clear()
+    decline = false
+    await unreleasedTab.click()
+    assert.deepEqual(unreleasedTab.walletCalls, [
+      ...prompts,
+      "send@sending",
+      ...prompts,
+      ...prompts,
+      "send@sending",
+    ])
+    assert.equal(l1Bridge.get(unreleasedId).state, "submitted")
 
     // any other wallet error after the claim cannot prove nothing was sent: the claim stays held
     const erroredId = recheckRecord()
