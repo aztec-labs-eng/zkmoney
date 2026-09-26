@@ -84,7 +84,7 @@ Result at ULT-1150 da841b7e0d: 4/4 passed in 61 s. The test, `claimFpcAllowance.
 | `TX_AMOUNT_CAP` at 2,583 and one base unit above, on net credit and separately from the USD limit | Unit | `amountLimits.test.ts`; sdk `test/services/sipaClaim.test.ts`; web-wallet `sipaSweep.test.ts` |
 | A 5,000 balance gives MAX 2,500; 2,500.01 shows one line, "Over the $2,500 limit", with "Use maximum ($2,500)" | Unit, Capture | `withdrawToWalletModal.test.tsx`; `withdraw-limits` at both sizes |
 | USDC one cent over: one line, "Over the $2,500 limit", with "Use maximum ($2,499.65)", and the disabled action in view; Enter on Use maximum clears the limit | Capture | `limits-usdc-over` at both sizes |
-| Compact limit lines: "Min $1 · Max sent: $2,500 incl. fees" on the deposit amount, "Min $1 · Max from balance: $2,500 incl. fees" on the withdrawal, "Deposit limit: $2,500 incl. fees" under the address and the QR. At 390x667 the amount, the complete QR and the withdrawal after MAX each fit without scrolling (sheet client height equals scroll height). | Unit, Capture | ULT-1151 component tests; local screenshot run `compact` |
+| Compact limit lines: "Min $1 · Max sent: $2,500 incl. fees" on the deposit amount, "Min $1 · Max from balance: $2,500 incl. fees" on the withdrawal, "Deposit limit: $2,500 incl. fees" under the address and the QR. At 390x667 the amount, the complete QR and the withdrawal after MAX each fit without scrolling (sheet client height equals scroll height). | Unit, Capture | ULT-1151 component tests; screenshot gallery run `compact` |
 | Connected USDC or USDT with no conversion-credit quote stays paused | Unit, Capture | [`fundingCapacity.test.ts`](../packages/web-wallet/test/fundingCapacity.test.ts) "blocks a conversion route whose credit is unknown, even with a full bucket"; `limits-usdc-over` (the status reads "Capacity can't be checked for USDC deposits right now.") |
 | Exact UI minimum; the fee floor at and below | Unit | 1145 modal tests; `processingCopy.test.ts`, `depositExitSheet.test.tsx` |
 
@@ -118,7 +118,7 @@ Result at ULT-1150 da841b7e0d: 4/4 passed in 61 s. The test, `claimFpcAllowance.
 | Connected browser | Unit, Capture | `fundingCapacity.test.ts`, `depositFromWalletModal.test.tsx`; `deposit` |
 | Desktop hand-off; an approved send with no hash holds new funding | Unit, Capture | [`depositSendUnresolved.test.tsx`](../packages/web-wallet/test/depositSendUnresolved.test.tsx), `unresolvedSend.test.ts`, `desktopBridge.test.ts`; `deposit-desktop-unresolved` at both sizes, `deposit-desktop-unresolved-funded` |
 | Plain address, QR and one-time warning | Unit, Capture | front-core `addressLimits.test.ts`; web-wallet `depositScreenLimits.test.tsx`, `oneTimeAddressWarning.test.tsx`; `test/browser/qrSheets.browser.mjs` (6 viewports, ULT-1148) |
-| Fixed and open requests; a fixed request is never reduced; embedded address unproven | Unit, Capture | `externalWalletPayLimits.test.tsx`, `requestLandingScreen.test.tsx`; local screenshot run `request` (an accountless visitor opens the limit line's info; capacity is unavailable for the embedded address, with no Check again) |
+| Fixed and open requests; a fixed request is never reduced; embedded address unproven | Unit, Capture | `externalWalletPayLimits.test.tsx`, `requestLandingScreen.test.tsx`; screenshot gallery run `request` (an accountless visitor opens the limit line's info; capacity is unavailable for the embedded address, with no Check again) |
 | Registration funding | Unit, Capture | `registrationDepositDetail.test.tsx`, `registrationDepositPrompt.test.tsx`, `registrationSheetCoverage.test.tsx`, `registrationRefundRestart.test.ts`; `limits-registration-origin`, `registration-earned-blocked` |
 | Conversion routes | Unit, Capture | `depositValuation.test.ts`, `fundingCapacity.test.ts`; `limits-usdc-over` |
 
@@ -138,8 +138,8 @@ Result at ULT-1150 da841b7e0d: 4/4 passed in 61 s. The test, `claimFpcAllowance.
 | --- | --- | --- |
 | No subscription, uses left, zero before and after the eligibility time, a rail that never refills, a gift, an older deployment without a summary | Unit, Sandbox | ClaimFPC Noir tests (36); sdk `test/services/claimFpcAllowance.test.ts`; front-core `test/sponsorship`; sponsorship protocol run |
 | Account change clears the allowance state | Unit | front-core sponsorship tests |
-| Help and sheet states, settled and scrolled | Unit, Capture | `aboutLimitsView.test.ts`, `aboutLimitsContent.test.tsx`, `aboutLimitsCapacity.test.tsx`, `aboutLimitsSheet.test.tsx`; local screenshot runs `limits` (four sizes) and `sponsorship` |
-| Settings shows the allowance as "42 left", "0 left" (used up), "May renew" (older contract) or "Unavailable"; the row opens the shared sheet on sponsorship, where Check again recovers a failed read | Unit, Capture | `settingsLimitsRow.test.tsx`; local screenshot run `sponsorship` |
+| Help and sheet states, settled and scrolled | Unit, Capture | `aboutLimitsView.test.ts`, `aboutLimitsContent.test.tsx`, `aboutLimitsCapacity.test.tsx`, `aboutLimitsSheet.test.tsx`; screenshot gallery runs `limits` (four sizes) and `sponsorship` |
+| Settings shows the allowance as "42 left", "0 left" (used up), "May renew" (older contract) or "Unavailable"; the row opens the shared sheet on sponsorship, where Check again recovers a failed read | Unit, Capture | `settingsLimitsRow.test.tsx`; screenshot gallery run `sponsorship` |
 
 ### Accessible behavior
 
@@ -149,7 +149,7 @@ Result at ULT-1150 da841b7e0d: 4/4 passed in 61 s. The test, `claimFpcAllowance.
 | Keyboard: Enter activates the focused Use maximum, Withdraw funds, Check again and Recover controls. The plans focus each control before pressing Enter, so Tab-order reachability is not captured. | Capture | `withdraw-limits`, `limits-usdc-over`, `limits-keyboard-retry-recover` |
 | No color-only warning; no per-second countdown announcement | Unit | help tests (polite status, state label only); no countdown exists while estimates are unsupported |
 | QR limits readable at phone size | Capture | qrSheets, 6 viewports |
-| Info buttons open the shared sheet on the caller's topic by click; Escape closes it and returns focus to the opener | Unit, Capture | `aboutLimitsSheet.test.tsx`; local screenshot runs `compact`, `limits` and `request` |
+| Info buttons open the shared sheet on the caller's topic by click; Escape closes it and returns focus to the opener | Unit, Capture | `aboutLimitsSheet.test.tsx`; screenshot gallery runs `compact`, `limits` and `request` |
 
 ### Success criteria
 
@@ -193,18 +193,69 @@ Every run below exited 0 with `ok: true`, a clean tree and no verification error
 | `deposit-processing-blocked` | 390x844 14/14 (084742c597) |
 | `deposit-processing-fresh` | 390x844 9/9 (084742c597) |
 
-A local screenshot set refreshed the review galleries with the same runner and the same guard. Its plans are not in the repository; their sha256 values identify them. Each ran at 084742c597:
+The review galleries were refreshed with the same runner and guard at 084742c59757e27c9c9fcfcbf40cba9051faf72f. Their five plans are in [`packages/web-wallet/scripts/ui-capture/plans/limits-gallery/`](../packages/web-wallet/scripts/ui-capture/plans/limits-gallery/). Each file is byte-identical to the plan its runs used: its full sha256 below equals the hash in each run's receipt, and each receipt's recorded steps equal the file's steps. The plans were committed after the captures, so 084742c597 does not contain them, and they were not run again from the committed copies.
 
-| Run | Local plan | sha256 | Viewport | Steps |
+| Plan | sha256 | Scenario and bootstrap | Routes and fixture queries |
+| --- | --- | --- | --- |
+| [`limits.json`](../packages/web-wallet/scripts/ui-capture/plans/limits-gallery/limits.json) | `2db58767c3c843a5fa351cb04b221e23ddb39cc1a11d09de75b950726623502f` | activity, `/?demo=activity` | `/settings?flowFixture=success&capacityFixture=fits&allowanceFixture=available`; `/settings?flowFixture=success&capacityFixture=low&allowanceFixture=exhausted`; `/settings?flowFixture=success&capacityFixture=unavailable&allowanceFixture=unavailable`; `/settings?flowFixture=success&capacityFixture=fits&allowanceFixture=retry`; `/deposit?flowFixture=success&capacityFixture=fits&allowanceFixture=available` |
+| [`request.json`](../packages/web-wallet/scripts/ui-capture/plans/limits-gallery/request.json) | `ff0bc6e2cdc395db31f9e811766b4afbe5b33cc4de31f6bbe63903b27a0d1b80` | onboarding, `/request?demo=onboarding&flowFixture=success&flowEntry=request` | none; the bootstrap is the page |
+| [`sponsorship.json`](../packages/web-wallet/scripts/ui-capture/plans/limits-gallery/sponsorship.json) | `54b2bee31ac12681bcd401dc663aba31fe9daac144a24cb984a94db9dde1281a` | activity, `/?demo=activity` | `/settings?flowFixture=success&capacityFixture=fits&allowanceFixture=available`; `/settings?flowFixture=success&capacityFixture=fits&allowanceFixture=exhausted`; `/settings?flowFixture=success&capacityFixture=fits&allowanceFixture=legacy-exhausted`; `/settings?flowFixture=success&capacityFixture=fits&allowanceFixture=retry` |
+| [`qr-scroll.json`](../packages/web-wallet/scripts/ui-capture/plans/limits-gallery/qr-scroll.json) | `3a0d2a582ad0b0e6fa3017280dc41095159e936438fd2aa56226ad699613f4d0` | activity, `/?demo=activity` | `/deposit?flowFixture=success` |
+| [`compact.json`](../packages/web-wallet/scripts/ui-capture/plans/limits-gallery/compact.json) | `3f8cb9479e17060da493678dfacab4cd85ec036daf0d35bc019ee0e66b6ed70b` | activity, `/?demo=activity` | `/deposit?flowFixture=success&capacityFixture=fits&allowanceFixture=available`; `/withdraw?flowFixture=success&balanceFixture=5000&allowanceFixture=available` |
+
+Every run used the runner defaults: dark color scheme, fixture time 2026-09-01T12:00:00.000Z, no safe-area override and external traffic blocked. Each ran on port 4680 with a new output directory. The receipts are under `/tmp/ult-1144-ui-refresh-20260926/evidence/`. Runs under `runs-084742c59-r2` repeated an earlier attempt after the plans were changed to scroll the Settings row into view and to wait for the settled allowance; the earlier attempts are kept and not cited.
+
+| Run | Plan | Viewport | Steps | Receipt |
 | --- | --- | --- | --- | --- |
-| `limits` | `limits.json` | 2db58767c3c8 | 390x844 | 55/55 |
-| `request` | `request.json` | ff0bc6e2cdc3 | 390x844 | 13/13 |
-| `limits-short` | `limits.json` | 2db58767c3c8 | 390x667 | 55/55 |
-| `limits-large` | `limits.json` | 2db58767c3c8 | 402x879 | 55/55 |
-| `limits-desktop` | `limits.json` | 2db58767c3c8 | 1440x1000 | 55/55 |
-| `sponsorship` | `sponsorship.json` | 54b2bee31ac1 | 390x844 | 40/40 |
-| `qr-scroll` | `qr-scroll.json` | 3a0d2a582ad0 | 390x667 | 15/15 |
-| `compact` | `compact.json` | 3f8cb9479e17 | 390x667 | 55/55 |
+| `limits` | `limits.json` | 390x844 | 55/55 | `runs-084742c59-r2/limits-390x844/report.json` |
+| `limits-short` | `limits.json` | 390x667 | 55/55 | `runs-084742c59-r2/limits-short-390x667/report.json` |
+| `limits-large` | `limits.json` | 402x879 | 55/55 | `runs-084742c59-r2/limits-large-402x879/report.json` |
+| `limits-desktop` | `limits.json` | 1440x1000 | 55/55 | `runs-084742c59/limits-desktop-1440x1000/report.json` |
+| `request` | `request.json` | 390x844 | 13/13 | `runs-084742c59/request-390x844/report.json` |
+| `sponsorship` | `sponsorship.json` | 390x844 | 40/40 | `runs-084742c59-r2/sponsorship-390x844/report.json` |
+| `qr-scroll` | `qr-scroll.json` | 390x667 | 15/15 | `runs-084742c59/qr-scroll-390x667/report.json` |
+| `compact` | `compact.json` | 390x667 | 55/55 | `runs-084742c59-r2/compact-390x667/report.json` |
+
+084742c597 was later rewritten by restacks of this branch, so a fresh clone may not contain it. The captures loaded the objects below. Compare them on any checkout with `git rev-parse HEAD:<path>`:
+
+| Path | Object at 084742c597 |
+| --- | --- |
+| `packages/web-wallet/src` | `4101da8d42b94c2cb3b9c4c004ee1644ed210590` |
+| `packages/web-wallet/scripts/ui-capture/fixtures` | `28b1b93260bb1f33449b0c5134033265b9a17919` |
+| `packages/web-wallet/scripts/ui-capture/capture.mjs` | `8fae2d9e5acab00b45927d45a0ffaec50a663cfc` |
+| `packages/web-wallet/scripts/ui-capture/capture-support.mjs` | `4d8f05d4ca782b16c65dda475ec9fed2fd2ff808` |
+| `packages/web-wallet/scripts/ui-capture/plan.mjs` | `38d37eb617304dd4c1459344549dd545196594ec` |
+| `packages/web-wallet/scripts/ui-capture/server.mjs` | `bd81d9e39401959b850b8518e2ce9664d1d65996` |
+| `packages/web-wallet/scripts/ui-capture/flow-fixtures.mjs` | `eab0b56f5953f005e5707faa3de52636b6f1f6e9` |
+| `packages/web-wallet/scripts/ui-capture/output.mjs` | `8f2f784047c3e9d08f705905d4d738ce27d29e39` |
+| `packages/web-wallet/scripts/ui-capture/camera.mjs` | `42b6f4e2740fcd4630e12af5073c368ed6d95399` |
+| `packages/web-wallet/scripts/ui-capture/video.mjs` | `086fdab7fb85da1865b61eba26e81fd9670c7c0b` |
+| `packages/web-wallet/scripts/ui-capture/profile-fixture.mjs` | `137290db67f0b6ff7ddfa43a07222d05a9b72371` |
+| `packages/web-wallet/package.json` | `ae18d797c6b4b6383b07ed7e1eab602d02efc2b3` |
+| `packages/front-core` | `f38db378c9f0df54075bf013f1249578fd902b6c` |
+| `packages/sdk` | `53fa9de2b2474699836b5bb49755f0b9f68e2ef1` |
+| `packages/core` | `a0e1388976ba3e8fa8cf90ff1f4dac6bf154fcb9` |
+| `packages/contracts` | `cfb02096c2a5d9a6fad9e8f6f51dcf44d0b9ef74` |
+| `pnpm-lock.yaml` | `f6b2236ed91b00c9b9a6827980c8a47499be9e4a` |
+
+On a checkout whose objects all match, the committed plans run with the same wallet source, fixtures and runner (from `packages/web-wallet`):
+
+```shell
+PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright pnpm ui:capture \
+  --plan scripts/ui-capture/plans/limits-gallery/<plan>.json --port 4680 --viewport <size> --output-dir <new directory>
+```
+
+Use each row's plan and viewport. Where 084742c597 itself is available, check it out and pass the plans by absolute path, because that commit does not contain them. Prepare that checkout like any other, including the contract artifacts (see Build and environment):
+
+```shell
+mkdir -p /tmp/limits-gallery && cp packages/web-wallet/scripts/ui-capture/plans/limits-gallery/*.json /tmp/limits-gallery/
+git worktree add ../wallet-084742c597 084742c59757e27c9c9fcfcbf40cba9051faf72f
+cd ../wallet-084742c597/packages/web-wallet
+PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright pnpm ui:capture \
+  --plan /tmp/limits-gallery/<plan>.json --port 4680 --viewport <size> --output-dir <new directory>
+```
+
+A new run is evidence for its own checkout. It does not replace the receipts above.
 
 ## Full web-wallet suite
 
@@ -272,6 +323,7 @@ Raw logs, reports and screenshots are kept in the ULT-1144 orchestration run dir
 - SDK sandbox runs: `tasks/ULT-1152/evidence/sandbox-depositCapacity-af2d74139-run3.log` (7/7) and `tasks/ULT-1150/evidence/sandbox-allowanceSummary.log` (4/4).
 - SDK test typecheck: `tasks/ULT-1152/evidence/sdk-typecheck-test-r1fix.log`.
 - Captures on this head: `/tmp/ult-1144-ui-refresh-20260926/evidence/runs-084742c59/RUNS.txt`, `runs-084742c59-r2/RUNS.txt` (the repeated local runs) and `diagnostic-e275f671c/RUNS.txt`, with each run's `report.json` and plan sha256; `identity.json` and `media-index.json` beside them.
+- Screenshot gallery plans: [`packages/web-wallet/scripts/ui-capture/plans/limits-gallery/`](../packages/web-wallet/scripts/ui-capture/plans/limits-gallery/), byte-identical to the plans the gallery runs used.
 - Captures before the presentation revision: `tasks/ULT-1152/evidence/final-06547f087/RUNS.txt` and `final-3aff0631c/RUNS.txt`.
 - Registration harness: `tasks/ULT-1152/evidence/registration-harness-3aff0631c/{run.log,report.json}`.
 - Full suite, typecheck and fixture tests: `tasks/ULT-1152/evidence/web-full-suite-2c8b9983b.log`, `web-typecheck-3aff0631c.log`, `web-fixture-tests-3aff0631c.log`; on this head `/tmp/ult-1144-ui-refresh-20260926/evidence/web-typecheck-084742c59.log` and `web-fixture-tests-084742c59.log`.

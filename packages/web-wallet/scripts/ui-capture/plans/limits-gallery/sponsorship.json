@@ -1,0 +1,207 @@
+{
+  "scenario": "activity",
+  "path": "/settings?flowFixture=success&capacityFixture=fits&allowanceFixture=available",
+  "ready": {
+    "role": "button",
+    "name": "Sponsored transactions",
+    "exact": false
+  },
+  "finalScreenshot": false,
+  "steps": [
+    {
+      "action": "waitFor",
+      "text": "42 left"
+    },
+    {
+      "action": "reachable",
+      "role": "button",
+      "name": "Sponsored transactions",
+      "exact": false
+    },
+    {
+      "action": "screenshot",
+      "file": "06-settings-available.png",
+      "state": "Settings scrolled to the Sponsored transactions row: Sponsored transactions 42 left"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Sponsored transactions",
+      "exact": false
+    },
+    {
+      "action": "waitFor",
+      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-sponsorship\"][data-state=\"available\"][data-expanded=\"true\"]"
+    },
+    {
+      "action": "screenshot",
+      "file": "01-available.png",
+      "state": "The shared sheet on sponsorship: 42 sponsored transactions left"
+    },
+    {
+      "action": "press",
+      "selector": "dialog[aria-label=\"About limits\"]",
+      "key": "Escape"
+    },
+    {
+      "action": "waitFor",
+      "selector": "dialog[aria-label=\"About limits\"]",
+      "state": "hidden"
+    },
+    {
+      "action": "goto",
+      "path": "/settings?flowFixture=success&capacityFixture=fits&allowanceFixture=exhausted"
+    },
+    {
+      "action": "waitFor",
+      "role": "button",
+      "name": "Sponsored transactions",
+      "exact": false
+    },
+    {
+      "action": "waitFor",
+      "selector": "button:has-text(\"Sponsored transactions\"):has-text(\"Renews next\"), button:has-text(\"Sponsored transactions\"):has-text(\"0 left\")"
+    },
+    {
+      "action": "reachable",
+      "role": "button",
+      "name": "Sponsored transactions",
+      "exact": false
+    },
+    {
+      "action": "screenshot",
+      "file": "07-settings-exhausted.png",
+      "state": "Settings scrolled to the Sponsored transactions row for a used-up allowance"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Sponsored transactions",
+      "exact": false
+    },
+    {
+      "action": "waitFor",
+      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-sponsorship\"][data-state=\"exhausted\"]"
+    },
+    {
+      "action": "screenshot",
+      "file": "02-exhausted.png",
+      "state": "Allowance used up, with its renewal time"
+    },
+    {
+      "action": "press",
+      "selector": "dialog[aria-label=\"About limits\"]",
+      "key": "Escape"
+    },
+    {
+      "action": "waitFor",
+      "selector": "dialog[aria-label=\"About limits\"]",
+      "state": "hidden"
+    },
+    {
+      "action": "goto",
+      "path": "/settings?flowFixture=success&capacityFixture=fits&allowanceFixture=legacy-exhausted"
+    },
+    {
+      "action": "waitFor",
+      "text": "May renew"
+    },
+    {
+      "action": "reachable",
+      "role": "button",
+      "name": "Sponsored transactions",
+      "exact": false
+    },
+    {
+      "action": "screenshot",
+      "file": "08-settings-legacy.png",
+      "state": "Settings scrolled to the Sponsored transactions row for an older contract: May renew, not 0 left"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Sponsored transactions",
+      "exact": false
+    },
+    {
+      "action": "waitFor",
+      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-sponsorship\"][data-expanded=\"true\"]"
+    },
+    {
+      "action": "screenshot",
+      "file": "03-legacy-exhausted.png",
+      "state": "Older contract: renewal time unknown"
+    },
+    {
+      "action": "press",
+      "selector": "dialog[aria-label=\"About limits\"]",
+      "key": "Escape"
+    },
+    {
+      "action": "waitFor",
+      "selector": "dialog[aria-label=\"About limits\"]",
+      "state": "hidden"
+    },
+    {
+      "action": "goto",
+      "path": "/settings?flowFixture=success&capacityFixture=fits&allowanceFixture=retry"
+    },
+    {
+      "action": "waitFor",
+      "text": "Unavailable"
+    },
+    {
+      "action": "reachable",
+      "role": "button",
+      "name": "Sponsored transactions",
+      "exact": false
+    },
+    {
+      "action": "screenshot",
+      "file": "09-settings-unavailable.png",
+      "state": "Settings scrolled to the Sponsored transactions row while the allowance read fails: Unavailable"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Sponsored transactions",
+      "exact": false
+    },
+    {
+      "action": "waitFor",
+      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-sponsorship\"][data-state=\"unavailable\"]"
+    },
+    {
+      "action": "waitFor",
+      "testId": "about-limits-sponsorship-retry"
+    },
+    {
+      "action": "screenshot",
+      "file": "04-retry.png",
+      "state": "Allowance read failed; Check again is offered"
+    },
+    {
+      "action": "click",
+      "testId": "about-limits-sponsorship-retry"
+    },
+    {
+      "action": "waitFor",
+      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-sponsorship\"][data-state=\"available\"]"
+    },
+    {
+      "action": "screenshot",
+      "file": "05-retry-success.png",
+      "state": "Check again refreshes the allowance: 42 left"
+    },
+    {
+      "action": "press",
+      "selector": "dialog[aria-label=\"About limits\"]",
+      "key": "Escape"
+    },
+    {
+      "action": "waitFor",
+      "selector": "dialog[aria-label=\"About limits\"]",
+      "state": "hidden"
+    }
+  ]
+}
