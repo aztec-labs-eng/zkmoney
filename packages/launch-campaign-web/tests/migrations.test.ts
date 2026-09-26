@@ -143,8 +143,10 @@ async function expectTagEarnedBackfill(db: Db, files: MigrationFile[]) {
   const rows = await dbAll<{ id: string; at: unknown; camp: string | null }>(
     db,
     `select "id", "tag_earned_at" as "at", "tag_earned_camp" as "camp" from "user"
-     where "tag_earned_at" is not null or "tag_earned_camp" is not null order by "id"`,
+     where "tag_earned_at" is not null or "tag_earned_camp" is not null`,
   )
+  // Sorted here: SQL ordering of text follows the database collation, which differs between hosts.
+  rows.sort((a, b) => (a.id < b.id ? -1 : 1))
   expect(rows.map((r) => ({ ...r, at: new Date(r.at as string | Date).toISOString() }))).toEqual([
     { id: "claimFirst", at: at("03"), camp: "zkmoney" },
     { id: "claimer", at: at("02"), camp: "zkmoney" },
