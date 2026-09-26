@@ -1,6 +1,6 @@
 /**
  * The method step in front of `/withdraw`: gated on the manifest's swap escrow factory, the fresh
- * branch picked by default, Continue routing to the picked branch.
+ * branch picked by default, Continue routing to the picked branch, the back arrow to the home.
  */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -85,6 +85,7 @@ describe("WithdrawMethodScreen", () => {
         <MemoryRouter initialEntries={["/withdraw"]}>
           <Probe />
           <Routes>
+            <Route path="/" element={null} />
             <Route path="/withdraw" element={<WithdrawMethodScreen />} />
             <Route path="/withdraw/*" element={null} />
           </Routes>
@@ -150,6 +151,20 @@ describe("WithdrawMethodScreen", () => {
     expect(text()).toContain("Select withdrawal method")
     expect(options()).toHaveLength(0)
     expect(text()).not.toContain("Wallet name (optional)")
+  })
+
+  it("backs out to the wallet home from the method step and from the in-place form", async () => {
+    await render()
+    await click(container.querySelector('button[aria-label="Back"]')!)
+    expect(location()).toBe("/")
+
+    env.tuple = () => Promise.resolve({})
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await render()
+    expect(text()).toContain("Wallet name (optional)")
+    await click(container.querySelector('button[aria-label="Back"]')!)
+    expect(location()).toBe("/")
   })
 
   it("continues to the fresh branch by default", async () => {

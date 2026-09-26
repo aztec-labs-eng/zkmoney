@@ -48,12 +48,15 @@ import {
   type FreshWithdrawStage,
 } from "./freshAddressGateway"
 import type { WithdrawStage } from "./withdrawGateway"
+import { AssetPicker } from "./WithdrawalAssetPicker"
+import { FRESH_FUNDS_ASSETS, type FreshFundsAsset } from "./withdrawAssets"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import "./WithdrawFreshModal.css"
 
 /** Dollars of the wallet asset that land as ETH, on top of the funds. */
 const GAS_CHIPS = [1, 5, 10, 15]
 const DEFAULT_GAS = 5
+const DEFAULT_FUNDS_ASSET: FreshFundsAsset = "USDC"
 
 const LEG_INDEX: Record<FreshLeg, 1 | 2> = { gas: 1, funds: 2 }
 const LEG_TITLE: Record<FreshLeg, string> = {
@@ -92,10 +95,10 @@ const estimateText = (quote: FreshLegQuote | undefined, symbol: string) =>
 
 /**
  * Amount entry → review → two sponsored burns to a fresh L1 address: the gas leg (ETH) first, the
- * funds leg (USDC) once the gas leg has mined. Everything is added on top of what the recipient
- * should receive: each leg burns its amount plus its route's floor, and the floor comes from
- * pricing that very burn, so a route is priced twice on a change (once to learn the floor, once
- * with it included).
+ * funds leg (the picked swap output) once the gas leg has mined. Everything is added on top of
+ * what the recipient should receive: each leg burns its amount plus its route's floor, and the
+ * floor comes from pricing that very burn, so a route is priced twice on a change (once to learn
+ * the floor, once with it included).
  *
  * The sheet holds the user through both signatures: `OperationHandOff` mounts only when the funds
  * leg starts proving, so the second passkey ceremony never surprises them from under a closed
@@ -114,7 +117,7 @@ export function WithdrawFreshModal({
   /** User label for the destination; saved with the contact on success. */
   walletName?: string
   /** The funds leg alone, under a group whose gas leg went out. */
-  resume?: { groupId: Hex; fundsDisplay?: string }
+  resume?: { groupId: Hex; fundsDisplay?: string; fundsAsset?: FreshFundsAsset }
   onClose: () => void
   onDone: () => void
 }) {
@@ -136,6 +139,11 @@ export function WithdrawFreshModal({
     stage: "building",
   })
   const [amount, setAmount] = useState(resume?.fundsDisplay ?? "")
+  // MAX sticks: the amount follows the chip, the asset and the priced fee until it is edited.
+  const [maxed, setMaxed] = useState(false)
+  const [fundsAsset, setFundsAsset] = useState<FreshFundsAsset>(
+    resume?.fundsAsset ?? DEFAULT_FUNDS_ASSET,
+  )
   const [gasChoice, setGasChoice] = useState(DEFAULT_GAS)
   const [failedOnce, setFailedOnce] = useState(false)
   // The floor each route charges, as last learned from its own quote; the burns carry it on top.
@@ -169,8 +177,8 @@ export function WithdrawFreshModal({
     : enabledChips[0] ?? gasChoice
   const gasAtomic = parseUnits(String(gas), DEFAULT_DECIMALS)
 
-  const usdcQuote = useSwapSimulation({
-    receiveAsset: "USDC",
+  const fundsQuote = useSwapSimulation({
+    receiveAsset: fundsAsset,
     amountAtomic: charged !== undefined ? freshLegBurnAmount(charged, floors.funds) : undefined,
     recipient,
     network,
@@ -183,23 +191,23 @@ export function WithdrawFreshModal({
   })
   // A floor learned this render re-prices the burn at once, before anything is committed.
   const learned = {
-    funds: usdcQuote.fee?.floorAtomic ?? 0n,
+    funds: fundsQuote.fee?.floorAtomic ?? 0n,
     gas: resuming ? 0n : ethQuote.fee?.floorAtomic ?? 0n,
   }
   if (learned.funds !== floors.funds || learned.gas !== floors.gas) setFloors(learned)
 
-  const quotes = { funds: legQuote(usdcQuote), gas: resuming ? NO_GAS_QUOTE : legQuote(ethQuote) }
+  const quotes = { funds: legQuote(fundsQuote), gas: resuming ? NO_GAS_QUOTE : legQuote(ethQuote) }
   const feeAtomic = resuming
-    ? usdcQuote.fee?.floorAtomic
-    : usdcQuote.fee && ethQuote.fee
-    ? usdcQuote.fee.floorAtomic + ethQuote.fee.floorAtomic
+    ? fundsQuote.fee?.floorAtomic
+    : fundsQuote.fee && ethQuote.fee
+    ? fundsQuote.fee.floorAtomic + ethQuote.fee.floorAtomic
     : undefined
   const totalAtomic =
     fundsAtomic !== undefined && feeAtomic !== undefined
       ? fundsAtomic + gasAtomic + feeAtomic
       : undefined
   const unavailable =
-    usdcQuote.status === "unavailable" || (!resuming && ethQuote.status === "unavailable")
+    fundsQuote.status === "unavailable" || (!resuming && ethQuote.status === "unavailable")
   const valid =
     charged !== undefined &&
     parsed >= 1 &&
@@ -212,14 +220,15 @@ export function WithdrawFreshModal({
     valid &&
     totalAtomic !== undefined &&
     totalAtomic > (walletAsset?.balanceAtomic ?? 0n)
-  // The gas and the fees ride on top, so MAX leaves room for them; nothing to fill until priced.
-  const maxAmount =
-    walletAsset && feeAtomic !== undefined
-      ? floorToCents(
-          bigIntMax(walletAsset.balanceAtomic - gasAtomic - feeAtomic, 0n),
-          DEFAULT_DECIMALS,
-        )
-      : undefined
+  // The gas and the fees ride on top, so MAX leaves room for them; a fee not yet priced takes
+  // nothing until it lands.
+  const maxAmount = walletAsset
+    ? floorToCents(
+        bigIntMax(walletAsset.balanceAtomic - gasAtomic - (feeAtomic ?? 0n), 0n),
+        DEFAULT_DECIMALS,
+      )
+    : undefined
+  if (maxed && maxAmount !== undefined && maxAmount !== amount) setAmount(maxAmount)
   const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
@@ -249,6 +258,7 @@ export function WithdrawFreshModal({
       recipientAlias: walletName,
       fundsDisplay: charged,
       gasDisplay: String(gas),
+      fundsAsset,
       quotes: { funds: quotes.funds, gas: quotes.gas },
     }
     const onStage = (s: FreshWithdrawStage) => {
@@ -358,6 +368,15 @@ export function WithdrawFreshModal({
     <Modal variant="bare" label="Withdraw" className="ww-deposit-warning ww-fund" onClose={dismiss}>
       {phase !== "working" && (
         <>
+          {phase === "confirm" && (
+            <div className="ww-fresh__back">
+              <TopNavIconButton
+                icon="chevron-left"
+                ariaLabel="Back"
+                onClick={() => setPhase("amount")}
+              />
+            </div>
+          )}
           <div className="ww-deposit-warning__close">
             <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
           </div>
@@ -391,7 +410,10 @@ export function WithdrawFreshModal({
                   data-autofocus
                   placeholder="Minimum $1"
                   value={amount}
-                  onChange={(e) => setAmount(decimalInput(e.target.value))}
+                  onChange={(e) => {
+                    setMaxed(false)
+                    setAmount(decimalInput(e.target.value))
+                  }}
                 />
                 <small>${valid ? parsed : 0}</small>
               </span>
@@ -399,11 +421,10 @@ export function WithdrawFreshModal({
                 <button
                   type="button"
                   className="zkm-btn-reset ww-withdraw__paste"
-                  onClick={() => maxAmount && setAmount(maxAmount)}
+                  onClick={() => setMaxed(true)}
                 >
                   MAX
                 </button>
-                <span className="ww-deposit__pill">USDC</span>
               </span>
             </label>
             {overspent && <span className="ww-pay__error">Balance not enough</span>}
@@ -427,11 +448,16 @@ export function WithdrawFreshModal({
                   onSelect={setGasChoice}
                 />
                 <small className="ww-fresh__lands">
-                  About {usdFigure(String(gas))} of ETH lands with the USDC.
+                  About {usdFigure(String(gas))} of ETH lands with the funds.
                 </small>
               </div>
             )}
             <div className="ww-deposit__facts">
+              <AssetPicker
+                value={fundsAsset}
+                options={FRESH_FUNDS_ASSETS}
+                onChange={setFundsAsset}
+              />
               <div className="ww-deposit__fact">
                 <span>Withdrawal fee</span>
                 <b>{feeText}</b>
@@ -474,13 +500,13 @@ export function WithdrawFreshModal({
               </div>
               <div className="ww-deposit__fact">
                 <span>Token</span>
-                <b>USDC</b>
+                <b>{fundsAsset}</b>
               </div>
               <div className="ww-deposit__fact">
                 <span>Send</span>
                 <b>
                   {fundsAtomic !== undefined ? dollars(fundsAtomic) : "$--"} ≈{" "}
-                  {estimateText(quotes.funds, "USDC")}
+                  {estimateText(quotes.funds, fundsAsset)}
                 </b>
               </div>
               {!resuming && (

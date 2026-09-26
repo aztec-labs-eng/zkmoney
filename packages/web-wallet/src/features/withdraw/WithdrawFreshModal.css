@@ -124,3 +124,10 @@
   line-height: 1.45;
   color: var(--text-secondary);
 }
+
+/* Review step: back to the amount, mirroring the close. */
+.ww-fresh__back {
+  position: absolute;
+  top: 24px;
+  left: 24px;
+}

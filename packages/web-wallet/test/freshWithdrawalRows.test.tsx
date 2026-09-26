@@ -215,12 +215,12 @@ describe("fresh withdrawal rows", () => {
     expect(modal.getAttribute("data-funds")).toBe("")
   })
 
-  it("prefills the failed funds leg's amount when sending it again", async () => {
+  it("sends a failed funds leg again without prefilling its burn amount", async () => {
     await withdrawals.create(leg("gas", "done", { endTime: 3_000 }))
     await withdrawals.create(leg("funds", "failed", { error: "Proving failed" }))
     expect(await render()).toEqual(["Ghost | Fresh address | -$105.85 | Failed"])
     await click(button("Send remaining funds"))
-    expect(freshModal()?.getAttribute("data-funds")).toBe("100.5")
+    expect(freshModal()?.getAttribute("data-funds")).toBe("")
   })
 
   it("puts a delayed leg's re-check before the funds offer and says so in the subline", async () => {

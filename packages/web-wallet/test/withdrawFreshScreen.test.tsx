@@ -1,10 +1,11 @@
 /**
  * The fresh-address paste screen: the verdict card under the field, the screener as the only
- * gate on Continue, and the modal opened with the checksummed recipient and the trimmed name.
+ * gate on Continue, the modal opened with the checksummed recipient and the trimmed name, and
+ * the back arrow to the method step.
  */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { MemoryRouter } from "react-router-dom"
+import { MemoryRouter, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { getAddress } from "viem"
 
@@ -73,6 +74,10 @@ vi.mock("@obsidion/web-ds", () => ({
 const { WithdrawFreshScreen } = await import("../src/features/withdraw/WithdrawFreshScreen")
 const { FRESH_ADDRESS_VERDICT_COPY } = await import("../src/features/withdraw/freshAddressCheck")
 
+function Probe() {
+  return <output data-location>{useLocation().pathname}</output>
+}
+
 const LOWER = `0x${"ab".repeat(20)}`
 const CHECKSUMMED = getAddress(LOWER)
 const EXPLORER = `https://sepolia.etherscan.io/address/${CHECKSUMMED}`
@@ -101,6 +106,7 @@ describe("WithdrawFreshScreen", () => {
     act(async () => {
       root.render(
         <MemoryRouter initialEntries={[{ pathname: "/withdraw/fresh", state }]}>
+          <Probe />
           <WithdrawFreshScreen />
         </MemoryRouter>,
       )
@@ -235,6 +241,12 @@ describe("WithdrawFreshScreen", () => {
     await click(clear)
     expect(addressInput().value).toBe("")
     expect(container.querySelector('[aria-label="Clear address"]')).toBeNull()
+  })
+
+  it("backs out to the method step", async () => {
+    await render()
+    await click(container.querySelector('button[aria-label="Back"]')!)
+    expect(container.querySelector("[data-location]")?.textContent).toBe("/withdraw")
   })
 
   it("prefills both fields from the route state", async () => {

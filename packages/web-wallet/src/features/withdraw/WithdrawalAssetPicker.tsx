@@ -36,17 +36,19 @@ function useReceiveAssetOptions(): readonly WithdrawalReceiveAssetOption[] {
   return options
 }
 
-export function WithdrawalAssetPicker({
+/** A labeled listbox over the given output choices; closes on an outside press or Escape. */
+export function AssetPicker<A extends WithdrawalReceiveAsset>({
   value,
+  options,
   onChange,
   label = "Receive as",
 }: {
-  value: WithdrawalReceiveAsset
-  onChange: (asset: WithdrawalReceiveAsset) => void
+  value: A
+  options: readonly (WithdrawalReceiveAssetOption & { id: A })[]
+  onChange: (asset: A) => void
   label?: string
 }) {
   const [open, setOpen] = useState(false)
-  const options = useReceiveAssetOptions()
   const labelId = useId()
   const listboxId = useId()
   const selected = withdrawalReceiveAsset(value)
@@ -114,4 +116,18 @@ export function WithdrawalAssetPicker({
       )}
     </div>
   )
+}
+
+/** The web withdrawal's picker: the outputs this deployment's manifest can deliver. */
+export function WithdrawalAssetPicker({
+  value,
+  onChange,
+  label,
+}: {
+  value: WithdrawalReceiveAsset
+  onChange: (asset: WithdrawalReceiveAsset) => void
+  label?: string
+}) {
+  const options = useReceiveAssetOptions()
+  return <AssetPicker value={value} options={options} onChange={onChange} label={label} />
 }

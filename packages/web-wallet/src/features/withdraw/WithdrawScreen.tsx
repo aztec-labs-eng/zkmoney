@@ -2,7 +2,7 @@ import { useEffect, useState } from "react"
 import { useLocation } from "react-router-dom"
 import { getAddress, isAddress, type Address } from "viem"
 import { ContactStorage, L1_PLACEHOLDER_NAME, useBalance } from "@obsidion/front-core"
-import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
 import { shortAddr, tokenAmount } from "../../ui/format"
@@ -22,6 +22,7 @@ import {
 } from "./withdrawQuote"
 import { useEthRecipientHasCode } from "./ethRecipientCheck"
 import { WithdrawalAssetPicker } from "./WithdrawalAssetPicker"
+import { WithdrawHead } from "./WithdrawHead"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
@@ -60,7 +61,7 @@ export function useSavedL1Wallets(): SavedL1Wallet[] {
  * `WithdrawToWalletModal`, which hands the burn to the bell. Finalization is oxide's relayer; the
  * withdrawal's own rows track it through the same phases the Activity tab shows.
  */
-export function WithdrawScreen() {
+export function WithdrawScreen({ backTo = "/withdraw" }: { backTo?: string }) {
   const config = getConfig()
   const location = useLocation()
   // Prefill from contact-detail navigation; the form's own isAddress gate validates it.
@@ -128,9 +129,7 @@ export function WithdrawScreen() {
   return (
     <div className="ww-panel ww-deposit ww-withdraw">
       <div className="ww-deposit__stealth">
-        <GradientText size={24} weight={700}>
-          Withdraw
-        </GradientText>
+        <WithdrawHead backTo={backTo} />
 
         <div className="ww-deposit__fields">
           <p className="ww-withdraw__warning" role="note">

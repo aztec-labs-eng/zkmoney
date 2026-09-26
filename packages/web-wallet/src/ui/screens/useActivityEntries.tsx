@@ -1071,11 +1071,9 @@ export function useActivityEntries(): ActivityEntriesState {
           <WithdrawFreshModal
             recipient={(resume.legs.gas ?? resume.records[0]).recipient}
             walletName={resume.legs.gas?.recipientAlias}
-            resume={{
-              groupId: resume.groupId,
-              fundsDisplay:
-                resume.legs.funds?.phase === "failed" ? resume.legs.funds.amount : undefined,
-            }}
+            // No amount prefill: a failed leg's `amount` is its burn, floor included, and the sheet
+            // adds the floor again.
+            resume={{ groupId: resume.groupId, fundsAsset: resume.legs.funds?.swapOutput }}
             onClose={() => setResume(null)}
             onDone={() => setResume(null)}
           />

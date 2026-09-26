@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { useLocation } from "react-router-dom"
 import { getAddress, isAddress, type Address } from "viem"
-import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { fireEvent } from "../../lib/analytics"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import {
@@ -11,6 +11,7 @@ import {
   type FreshAddressVerdict,
 } from "./freshAddressCheck"
 import { WithdrawFreshModal } from "./WithdrawFreshModal"
+import { WithdrawHead } from "./WithdrawHead"
 import "./WithdrawFreshScreen.css"
 
 type SettledVerdict = Exclude<FreshAddressVerdict, { kind: "idle" | "checking" }>
@@ -81,9 +82,7 @@ export function WithdrawFreshScreen() {
   return (
     <div className="ww-panel ww-deposit ww-withdraw ww-withdraw-fresh">
       <div className="ww-deposit__stealth">
-        <GradientText size={24} weight={700}>
-          Withdraw
-        </GradientText>
+        <WithdrawHead backTo="/withdraw" />
 
         <div className="ww-deposit__fields">
           <label className="ww-withdraw__field">

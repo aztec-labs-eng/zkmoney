@@ -3486,6 +3486,27 @@
   align-items: center;
   gap: 4px;
 }
+.ww-withdraw__head {
+  display: grid;
+  grid-template-columns: 40px 1fr 40px;
+  align-items: center;
+  width: 100%;
+}
+.ww-withdraw__head > .zkm-gradient-text {
+  justify-self: center;
+}
+.ww-withdraw .ww-withdraw__back {
+  display: flex;
+  align-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 50%;
+}
+.ww-withdraw__back-disc {
+  width: 40px;
+  height: 40px;
+}
 .ww-withdraw__warning {
   margin: 0;
   padding: 10px 12px;

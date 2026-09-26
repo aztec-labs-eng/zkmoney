@@ -2,6 +2,7 @@ import { useId, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { GradientText, Icon, NumberedStepRow, PrimaryGradientButton } from "@obsidion/web-ds"
 import { useFreshAddressAvailable } from "./freshAddressAvailability"
+import { WithdrawHead } from "./WithdrawHead"
 import { WithdrawScreen } from "./WithdrawScreen"
 
 type WithdrawMethod = "fresh" | "existing"
@@ -142,14 +143,12 @@ export function WithdrawMethodScreen() {
   const navigate = useNavigate()
   const [method, setMethod] = useState<WithdrawMethod>("fresh")
 
-  if (available === false) return <WithdrawScreen />
+  if (available === false) return <WithdrawScreen backTo="/" />
 
   return (
     <div className="ww-panel ww-deposit ww-withdraw ww-withdraw-method">
       <div className="ww-deposit__stealth">
-        <GradientText size={24} weight={700}>
-          Withdraw
-        </GradientText>
+        <WithdrawHead backTo="/" />
         <div className="ww-deposit__fields">
           <h2 className="ww-withdraw-method__title">Select withdrawal method</h2>
           {available && (

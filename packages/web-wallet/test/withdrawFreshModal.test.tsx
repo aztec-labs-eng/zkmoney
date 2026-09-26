@@ -1,8 +1,9 @@
 /**
  * The fresh-address modal's figures and its two-leg working view: the gas chips against the ETH
- * route's floor, the fee row summing both floors, MAX leaving room for the gas and the fees, the
- * review rows, what the gateway is handed, the ladder over the stage callbacks, and the hand-off
- * that waits for the funds leg. Plus the resume mode that sends the funds leg alone.
+ * route's floor, the funds asset picked from the swap outputs, the fee row summing both floors,
+ * MAX leaving room for the gas and the fees and following them, the review rows, what the gateway
+ * is handed, the ladder over the stage callbacks, and the hand-off that waits for the funds leg.
+ * Plus the resume mode that sends the funds leg alone.
  */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -23,8 +24,13 @@ const ONE = 10n ** 18n
 /** Each route's live answer: the floor it charges, the tip inside it, and whether it has priced. */
 const routes = vi.hoisted(() => ({
   USDC: { floor: 350_000_000_000_000_000n, tip: 50_000_000_000_000_000n, status: "ready" },
+  USDT: { floor: 300_000_000_000_000_000n, tip: 40_000_000_000_000_000n, status: "ready" },
   ETH: { floor: 450_000_000_000_000_000n, tip: 150_000_000_000_000_000n, status: "ready" },
-  amounts: { USDC: [] as (bigint | undefined)[], ETH: [] as (bigint | undefined)[] },
+  amounts: {
+    USDC: [] as (bigint | undefined)[],
+    USDT: [] as (bigint | undefined)[],
+    ETH: [] as (bigint | undefined)[],
+  },
 }))
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
@@ -53,7 +59,9 @@ vi.mock("@obsidion/web-ds", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   GradientSpinner: () => null,
   Icon: () => null,
-  TopNavIconButton: () => null,
+  TopNavIconButton: ({ ariaLabel, onClick }: { ariaLabel: string; onClick?: () => void }) => (
+    <button aria-label={ariaLabel} onClick={onClick} />
+  ),
   PrimaryGradientButton: ({
     title,
     isDisabled,
@@ -69,14 +77,14 @@ vi.mock("@obsidion/web-ds", async (importOriginal) => ({
   ),
 }))
 // One synchronous quote per route: the fee always, the estimate for a burn above the floor. The
-// USDC route pays out the burn less its floor, the ETH route that at $3000 an ether.
+// stable routes pay out the burn less their floor, the ETH route that at $3000 an ether.
 vi.mock("../src/features/withdraw/withdrawQuote", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/withdraw/withdrawQuote")>()),
   useSwapSimulation: ({
     receiveAsset,
     amountAtomic,
   }: {
-    receiveAsset: "USDC" | "ETH"
+    receiveAsset: "USDC" | "USDT" | "ETH"
     amountAtomic?: bigint
   }): WithdrawalQuoteState => {
     const route = routes[receiveAsset]
@@ -97,9 +105,9 @@ vi.mock("../src/features/withdraw/withdrawQuote", async (importOriginal) => ({
       status,
       fee,
       estimate:
-        receiveAsset === "USDC"
-          ? { amountOut: net / 10n ** 12n, decimals: 6 }
-          : { amountOut: net / 3000n, decimals: 18 },
+        receiveAsset === "ETH"
+          ? { amountOut: net / 3000n, decimals: 18 }
+          : { amountOut: net / 10n ** 12n, decimals: 6 },
     }
   },
 }))
@@ -125,6 +133,18 @@ describe("WithdrawFreshModal", () => {
   const input = () => container.querySelector("input") as HTMLInputElement
   const buttons = () => Array.from(container.querySelectorAll("button"))
   const button = (text: string) => buttons().find((b) => b.textContent === text)!
+  const labeled = (label: string) =>
+    container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
+  const picker = () =>
+    container.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!
+  const option = (symbol: string) =>
+    Array.from(container.querySelectorAll<HTMLButtonElement>('[role="option"]')).find(
+      (o) => o.querySelector("b")?.textContent === symbol,
+    )!
+  const pick = async (symbol: string) => {
+    if (picker().getAttribute("aria-expanded") !== "true") await act(async () => picker().click())
+    await act(async () => option(symbol).click())
+  }
   const chip = (text: string) =>
     buttons().find((b) => b.classList.contains("zkm-amount-chip") && b.textContent === text)!
   const type = (value: string) => act(async () => typeInto(input(), value))
@@ -137,7 +157,15 @@ describe("WithdrawFreshModal", () => {
     Array.from(container.querySelectorAll(".ww-fresh__step")).find(
       (s) => s.querySelector("b")?.textContent === title,
     )
-  const render = (props: { resume?: { groupId: typeof GROUP; fundsDisplay?: string } } = {}) =>
+  const render = (
+    props: {
+      resume?: {
+        groupId: typeof GROUP
+        fundsDisplay?: string
+        fundsAsset?: "USDC" | "USDT" | "ETH"
+      }
+    } = {},
+  ) =>
     act(async () => {
       root.render(
         <ScreeningProvider screener={passThroughScreener}>
@@ -168,8 +196,10 @@ describe("WithdrawFreshModal", () => {
     onClose.mockReset()
     onDone.mockReset()
     routes.USDC = { floor: 350_000_000_000_000_000n, tip: 50_000_000_000_000_000n, status: "ready" }
+    routes.USDT = { floor: 300_000_000_000_000_000n, tip: 40_000_000_000_000_000n, status: "ready" }
     routes.ETH = { floor: 450_000_000_000_000_000n, tip: 150_000_000_000_000_000n, status: "ready" }
     routes.amounts.USDC.length = 0
+    routes.amounts.USDT.length = 0
     routes.amounts.ETH.length = 0
     balance.walletAsset = { balance: 100, balanceAtomic: 100n * ONE }
     container = document.createElement("div")
@@ -195,14 +225,14 @@ describe("WithdrawFreshModal", () => {
     await type("21")
     expect(chip("$5").getAttribute("aria-disabled")).toBe("true")
     expect(chip("$10").getAttribute("aria-pressed")).toBe("true")
-    expect(container.textContent).toContain("About $10 of ETH lands with the USDC.")
+    expect(container.textContent).toContain("About $10 of ETH lands with the funds.")
 
     // A disabled chip cannot be picked; an enabled one can.
     await act(async () => chip("$1").click())
     expect(chip("$10").getAttribute("aria-pressed")).toBe("true")
     await act(async () => chip("$15").click())
     expect(chip("$15").getAttribute("aria-pressed")).toBe("true")
-    expect(container.textContent).toContain("About $15 of ETH lands with the USDC.")
+    expect(container.textContent).toContain("About $15 of ETH lands with the funds.")
   })
 
   it("prices each burn with its own floor on top", async () => {
@@ -215,11 +245,65 @@ describe("WithdrawFreshModal", () => {
     expect(row("Withdrawal fee")).toBe("$0.80")
   })
 
+  it("offers the swap outputs for the funds, USDC first, and prices the picked one", async () => {
+    expect(picker().textContent).toBe("USDC")
+    await act(async () => picker().click())
+    expect(
+      Array.from(container.querySelectorAll('[role="option"] b')).map((b) => b.textContent),
+    ).toEqual(["USDC", "USDT", "ETH"])
+    await pick("USDT")
+    expect(picker().textContent).toBe("USDT")
+    expect(container.querySelector('[role="listbox"]')).toBeNull()
+    await type("20")
+    expect(routes.amounts.USDT.at(-1)).toBe(parseUnits("20.3", 18))
+    expect(row("Withdrawal fee")).toBe("$0.75")
+
+    await click("Review")
+    expect(row("Token")).toBe("USDT")
+    expect(row("Send")).toBe("$20 ≈ 20 USDT")
+    expect(row("Sending total")).toBe("$25.75")
+    await click("Withdraw privately")
+    expect(submit.mock.calls[0][1]).toMatchObject({ fundsAsset: "USDT", fundsDisplay: "20" })
+    expect(submit.mock.calls[0][1].quotes.funds.floorAtomic).toBe(routes.USDT.floor)
+  })
+
   it("MAX is the balance less the gas and both fees", async () => {
     await click("MAX")
     expect(input().value).toBe("94.2")
     expect(container.textContent).not.toContain("Balance not enough")
     expect(button("Review").disabled).toBe(false)
+  })
+
+  it("MAX follows the chip, the asset and the fee until the amount is edited", async () => {
+    await click("MAX")
+    await act(async () => chip("$10").click())
+    expect(input().value).toBe("89.2")
+    await pick("USDT")
+    expect(input().value).toBe("89.25")
+    expect(container.textContent).not.toContain("Balance not enough")
+
+    await type("10")
+    await act(async () => chip("$15").click())
+    expect(input().value).toBe("10")
+  })
+
+  it("MAX fills before the fee is priced and settles once it is", async () => {
+    routes.USDC.status = "unavailable"
+    await render()
+    await click("MAX")
+    expect(input().value).toBe("95")
+    routes.USDC.status = "ready"
+    await render()
+    expect(input().value).toBe("94.2")
+  })
+
+  it("returns from review to the amount step with the amount kept", async () => {
+    await type("20")
+    await click("Review")
+    expect(container.querySelector("input")).toBeNull()
+    await act(async () => labeled("Back").click())
+    expect(input().value).toBe("20")
+    expect(button("Review")).toBeDefined()
   })
 
   it("blocks a total above the balance", async () => {
@@ -264,6 +348,7 @@ describe("WithdrawFreshModal", () => {
       recipientAlias: "Cold",
       fundsDisplay: "20",
       gasDisplay: "5",
+      fundsAsset: "USDC",
     })
     expect(input.quotes.funds).toEqual({
       relayerTip: routes.USDC.tip,
@@ -420,6 +505,16 @@ describe("WithdrawFreshModal", () => {
       expect(row("Withdrawal fee")).toBe("$0.35")
       await click("MAX")
       expect(input().value).toBe("99.65")
+    })
+
+    it("opens on the asset the failed leg was to land", async () => {
+      await act(async () => root.render(null))
+      await render({ resume: { groupId: GROUP, fundsDisplay: "20", fundsAsset: "USDT" } })
+      await screened()
+      expect(picker().textContent).toBe("USDT")
+      expect(row("Withdrawal fee")).toBe("$0.30")
+      await click("MAX")
+      expect(input().value).toBe("99.7")
     })
 
     it("sends the funds leg under the group and reviews one withdrawal", async () => {
