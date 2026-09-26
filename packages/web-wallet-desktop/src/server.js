@@ -223,7 +223,7 @@ function handleL1SubmitRoute(request, response, pathname, l1Submit) {
  */
 function createL1SubmitHttpServer({ bridge, renderPage, renderGonePage }) {
   return require("node:http").createServer((request, response) => {
-    const match = /^\/submit\/([a-f0-9]{32})(?:\/(status|check|state))?$/.exec(
+    const match = /^\/submit\/([a-f0-9]{32})(?:\/(status|check|state|claim|release))?$/.exec(
       request.url?.split("?")[0] ?? "",
     )
     if (match && !match[2] && ["GET", "HEAD"].includes(request.method)) {
@@ -240,24 +240,21 @@ function createL1SubmitHttpServer({ bridge, renderPage, renderGonePage }) {
       response.end(request.method === "HEAD" ? undefined : body)
       return
     }
-    if (match && match[2] === "status" && request.method === "POST") {
+    const actions = {
+      status: (id, body) => bridge.report(id, body),
+      check: (id, body) => bridge.requestCheck(id, body),
+      claim: (id, body) => bridge.claimSend(id, body),
+      release: (id, body) => bridge.releaseSend(id, body),
+    }
+    if (match && actions[match[2]] && request.method === "POST") {
       void (async () => {
         try {
           const body = await readJsonBody(request)
-          sendJson(response, 200, bridge.report(match[1], body))
+          sendJson(response, 200, actions[match[2]](match[1], body))
         } catch (error) {
           sendJson(response, 400, { error: error.message })
         }
       })()
-      return
-    }
-    if (match && match[2] === "check" && request.method === "POST") {
-      request.resume()
-      try {
-        sendJson(response, 200, bridge.requestCheck(match[1]))
-      } catch (error) {
-        sendJson(response, 400, { error: error.message })
-      }
       return
     }
     if (match && match[2] === "state" && request.method === "GET") {

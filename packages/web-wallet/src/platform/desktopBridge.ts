@@ -19,7 +19,15 @@ export interface DesktopL1Bridge {
 }
 
 interface SubmissionStatus {
-  state: "pending" | "checking" | "authorized" | "refused" | "submitted" | "superseded" | "error"
+  state:
+    | "pending"
+    | "checking"
+    | "authorized"
+    | "sending"
+    | "refused"
+    | "submitted"
+    | "superseded"
+    | "error"
   txHash?: Hex
   message?: string
   /** Recheck submissions: the number of the helper's latest approval request. */

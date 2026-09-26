@@ -148,12 +148,23 @@ if (!window.ethereum) {
   button.disabled = true
   document.getElementById("no-wallet").hidden = false
 }
-// Asks zk.money Desktop to approve this send and waits for its answer. Only an
-// approval lets the page open the wallet; no answer means no send.
-async function approval() {
+const post = (path, body) =>
+  fetch("/submit/${id}/" + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  })
+// Asks zk.money Desktop to approve this send, waits for its answer, then claims the
+// approval so no other tab can open a second wallet prompt. Only an approval this
+// attempt asked for lets the page open the wallet; no answer means no send.
+async function approval(attempt) {
   const gone = "This request has ended. Go back to zk.money Desktop and start again."
-  const response = await fetch("/submit/${id}/check", { method: "POST" })
+  const response = await post("check", { attempt })
   if (!response.ok) {
+    const { error: reason } = await response.json().catch(() => ({}))
+    if (reason === "A send is already open in a wallet") {
+      throw new Error("This transfer is already open in a wallet. Finish or cancel it there.")
+    }
     ended = true
     throw new Error(gone)
   }
@@ -163,12 +174,15 @@ async function approval() {
     await new Promise((resolve) => setTimeout(resolve, 1000))
     const stateResponse = await fetch("/submit/${id}/state")
     const state = stateResponse.ok ? await stateResponse.json() : undefined
-    if (!state || !["checking", "authorized", "refused"].includes(state.state)) {
+    if (!state || !["checking", "authorized", "sending", "refused"].includes(state.state)) {
       ended = true
       throw new Error(gone)
     }
     if (state.check !== check) throw new Error("Another check started for this request. Try again.")
-    if (state.state === "authorized") return
+    if (state.state === "authorized") {
+      if ((await post("claim", { attempt, check })).ok) return
+      throw new Error("Another check started for this request. Try again.")
+    }
     if (state.state === "refused") {
       ended = true
       throw new Error(refusalText(state.message))
@@ -180,16 +194,17 @@ async function approval() {
   )
 }
 async function report(body) {
-  await fetch("/submit/${id}/status", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  })
+  await post("status", body)
 }
+const randomAttempt = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("")
 button.addEventListener("click", async () => {
   button.disabled = true
   statusEl.textContent = ""
   statusEl.className = ""
+  // One attempt per click; set once this page holds the submission's send.
+  const attempt = randomAttempt()
+  let claimed = false
   try {
     const chainHex = "0x" + tx.chainId.toString(16)
     const [from] = await window.ethereum.request({ method: "eth_requestAccounts" })
@@ -216,14 +231,15 @@ button.addEventListener("click", async () => {
     }
     if (recheck) {
       statusEl.textContent = "Checking with zk.money Desktop…"
-      await approval()
+      await approval(attempt)
+      claimed = true
       statusEl.textContent = ""
     }
     const txHash = await window.ethereum.request({
       method: "eth_sendTransaction",
       params: [{ ...call, gas }],
     })
-    await report({ state: "submitted", txHash })
+    await report({ state: "submitted", txHash, ...(recheck ? { attempt } : {}) })
     document.body.innerHTML =
       '<h1>Sent ✓</h1><p class="hint">You can close this tab. ' +
       "zk.money Desktop shows the progress of this transaction.</p>"
@@ -232,7 +248,19 @@ button.addEventListener("click", async () => {
     // wallet, refused chain switch, no answer to the check) — display it and let
     // the user try again. A refused or ended request stays disabled. Only a
     // successful submission is ever reported back.
-    if (error && error.code === 4001) {
+    const declined = error && error.code === 4001
+    if (claimed && declined) {
+      // Declined in the wallet: nothing was sent, so the claim is released for a retry.
+      await post("release", { attempt }).catch(() => {})
+    } else if (claimed) {
+      // Any other wallet error cannot prove nothing was sent; the claim stays held.
+      ended = true
+      error = new Error(
+        "Your wallet returned an error, so this transfer may or may not have been sent. " +
+          "Go back to zk.money Desktop.",
+      )
+    }
+    if (declined) {
       statusEl.textContent = "Cancelled in wallet"
     } else {
       statusEl.textContent = String((error && error.message) || error)

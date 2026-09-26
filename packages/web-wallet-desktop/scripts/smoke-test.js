@@ -728,8 +728,15 @@ async function main() {
     })
     const appStatus = async (id) =>
       JSON.parse((await request(port, hostname, `/desktop/l1-submit/${id}`)).body)
-    const reportSent = async (id) =>
-      (await helper(id, "/status", jsonPost({ state: "submitted", txHash }))).status
+    const reportSent = async (id, attempt) =>
+      (await helper(id, "/status", jsonPost({ state: "submitted", txHash, attempt }))).status
+    const TAB_A = "a1".repeat(16)
+    const TAB_B = "b2".repeat(16)
+    const check = (id, attempt) => helper(id, "/check", jsonPost({ attempt }))
+    const claim = async (id, attempt, n) =>
+      (await helper(id, "/claim", jsonPost({ attempt, check: n }))).status
+    const release = async (id, attempt) =>
+      (await helper(id, "/release", jsonPost({ attempt }))).status
     const answer = (id, body) =>
       request(port, hostname, `/desktop/l1-submit/${id}/recheck`, {
         method: "POST",
@@ -753,32 +760,48 @@ async function main() {
     const checkedHtml = await (await helper(checked)).text()
     assert.match(checkedHtml, /checks this transfer again/)
     assert.match(checkedHtml, /const recheck = true/)
-    assert.match(checkedHtml, /\/check"/)
+    assert.match(checkedHtml, /post\("check"/)
     // the page's script parses; the plain page keeps recheck off
     new vm.Script(/<script>([\s\S]*)<\/script>/.exec(checkedHtml)[1])
     assert.match(helperHtml, /const recheck = false/)
 
-    // no send report before an approval
-    assert.equal(await reportSent(checked), 400)
-    // the helper listener has no approval route
+    // no send report before an approval and a claim; the helper listener has no approval route
+    assert.equal(await reportSent(checked, TAB_A), 400)
     assert.equal((await helper(checked, "/recheck", jsonPost({ check: 1, ok: true }))).status, 404)
+    // a check names its attempt
+    assert.equal((await helper(checked, "/check", { method: "POST" })).status, 400)
 
-    const firstCheck = await (await helper(checked, "/check", { method: "POST" })).json()
-    assert.deepEqual(firstCheck, { state: "checking", check: 1 })
-    assert.deepEqual(await appStatus(checked), {
-      state: "checking",
-      check: 1,
-    })
+    assert.deepEqual(await (await check(checked, TAB_A)).json(), { state: "checking", check: 1 })
+    assert.deepEqual(await appStatus(checked), { state: "checking", check: 1 })
     assert.equal((await answer(checked, { check: 0, ok: true })).statusCode, 400)
     assert.equal((await answer(checked, { check: 1 })).statusCode, 400)
     assert.equal((await answer(checked, { check: 1, ok: false })).statusCode, 400)
     assert.equal((await answer(checked, { check: 1, ok: true })).statusCode, 200)
     assert.equal((await (await helper(checked, "/state")).json()).state, "authorized")
     assert.equal((await answer(checked, { check: 1, ok: true })).statusCode, 400)
+
+    // only the attempt that asked for the current check can claim its approval
+    assert.equal(await claim(checked, TAB_B, 1), 400)
+    assert.equal(await claim(checked, TAB_A, 0), 400)
+    assert.equal(await claim(checked, TAB_A, 1), 200)
+    assert.equal((await appStatus(checked)).state, "sending")
     assert.match(await (await helper(checked)).text(), /Open wallet/)
 
-    // a second attempt (the wallet prompt was declined) needs a new approval; the old one is void
-    assert.equal((await (await helper(checked, "/check", { method: "POST" })).json()).check, 2)
+    // while that wallet prompt is open, another tab can neither start a check nor claim nor report
+    const blocked = await check(checked, TAB_B)
+    assert.equal(blocked.status, 400)
+    assert.match((await blocked.json()).error, /already open in a wallet/)
+    assert.equal(await claim(checked, TAB_B, 1), 400)
+    assert.equal(await reportSent(checked, TAB_B), 400)
+
+    // the prompt was declined: only its attempt releases it, and then it can no longer report
+    assert.equal(await release(checked, TAB_B), 400)
+    assert.equal(await release(checked, TAB_A), 200)
+    assert.equal((await appStatus(checked)).state, "pending")
+    assert.equal(await reportSent(checked, TAB_A), 400)
+
+    // a new attempt needs a new approval; the old one is void; a refusal ends the submission
+    assert.equal((await (await check(checked, TAB_B)).json()).check, 2)
     assert.equal((await answer(checked, { check: 1, ok: true })).statusCode, 400)
     const reason = "Network capacity changed."
     assert.equal((await answer(checked, { check: 2, ok: false, message: reason })).statusCode, 200)
@@ -798,54 +821,55 @@ async function main() {
     const stoppedHtml = await (await helper(checked)).text()
     assert.match(stoppedHtml, /This transfer was stopped/)
     assert.match(stoppedHtml, /stopped this transfer: Network capacity changed\. Go back/)
-    assert.equal((await helper(checked, "/check", { method: "POST" })).status, 400)
-    // check 1 was approved, so its wallet prompt may still send; its hash is kept
-    assert.equal(await reportSent(checked), 200)
-    assert.deepEqual(await appStatus(checked), {
-      state: "submitted",
-      txHash,
-      message: reason,
-      check: 2,
-    })
+    assert.equal((await check(checked, TAB_A)).status, 400)
+    assert.equal(await reportSent(checked, TAB_B), 400)
+
+    // the claimed send reports its hash
+    const approved = await createRecheck()
+    await check(approved, TAB_A)
+    await answer(approved, { check: 1, ok: true })
+    assert.equal(await claim(approved, TAB_A, 1), 200)
+    assert.equal(await reportSent(approved, TAB_A), 200)
+    assert.deepEqual(await appStatus(approved), { state: "submitted", txHash, check: 1 })
+
+    // an approval nobody claimed holds nothing: another tab may take over, and the old one is void
+    const unclaimed = await createRecheck()
+    await check(unclaimed, TAB_A)
+    await answer(unclaimed, { check: 1, ok: true })
+    assert.equal((await (await check(unclaimed, TAB_B)).json()).check, 2)
+    assert.equal(await claim(unclaimed, TAB_A, 1), 400)
+    await answer(unclaimed, { check: 2, ok: true })
+    assert.equal(await claim(unclaimed, TAB_B, 2), 200)
 
     // a submission never approved cannot report a send
     const neverApproved = await createRecheck()
-    await helper(neverApproved, "/check", { method: "POST" })
+    await check(neverApproved, TAB_A)
     await answer(neverApproved, { check: 1, ok: false, message: reason })
-    assert.equal(await reportSent(neverApproved), 400)
-
-    // an approved send reports its hash, even if a second tab has since asked for a new check
-    const approved = await createRecheck()
-    await helper(approved, "/check", { method: "POST" })
-    assert.equal((await answer(approved, { check: 1, ok: true })).statusCode, 200)
-    await helper(approved, "/check", { method: "POST" })
-    assert.equal(await reportSent(approved), 200)
-    assert.deepEqual(await appStatus(approved), {
-      state: "submitted",
-      txHash,
-      check: 2,
-    })
+    assert.equal(await reportSent(neverApproved, TAB_A), 400)
 
     // a new create supersedes a submission that is waiting on a check
     const waiting = await createRecheck()
-    await helper(waiting, "/check", { method: "POST" })
+    await check(waiting, TAB_A)
     await createRecheck()
     assert.equal(l1Bridge.get(waiting).state, "superseded")
     assert.equal((await answer(waiting, { check: 1, ok: true })).statusCode, 400)
-    assert.equal(await reportSent(waiting), 400)
+    assert.equal(await reportSent(waiting, TAB_A), 400)
 
-    // a superseded submission keeps the hash of a send approved before the supersede
-    const approvedThenSuperseded = await createRecheck()
-    await helper(approvedThenSuperseded, "/check", { method: "POST" })
-    await answer(approvedThenSuperseded, { check: 1, ok: true })
+    // a superseded submission keeps the hash of the send claimed before the supersede
+    const claimedThenSuperseded = await createRecheck()
+    await check(claimedThenSuperseded, TAB_A)
+    await answer(claimedThenSuperseded, { check: 1, ok: true })
+    assert.equal(await claim(claimedThenSuperseded, TAB_A, 1), 200)
     await createRecheck()
-    assert.equal(l1Bridge.get(approvedThenSuperseded).state, "superseded")
-    assert.equal(await reportSent(approvedThenSuperseded), 200)
+    assert.equal(l1Bridge.get(claimedThenSuperseded).state, "superseded")
+    assert.equal(await reportSent(claimedThenSuperseded, TAB_B), 400)
+    assert.equal(await reportSent(claimedThenSuperseded, TAB_A), 200)
     assert.equal((await helper(`${"0".repeat(32)}`, "/state")).status, 404)
     await new Promise((resolve) => recheckServer.close(resolve))
 
     // the helper page's send gate, run against the real bridge on a virtual clock
-    const clickSend = async (id, onTick = () => {}) => {
+    /** One helper tab: renders the page, clicks send, and resolves `done` when the click settles. */
+    const openTab = (id, { onTick = () => {}, send = async () => txHash } = {}) => {
       const payload = l1Bridge.getPayload(id)
       const html = renderL1SubmitPage(id, payload)
       let clock = 0
@@ -873,21 +897,25 @@ async function main() {
           return { ok: false, status: 400, json: async () => ({ error: error.message }) }
         }
       }
+      const body = (init) => JSON.parse(init.body)
       const routes = {
-        check: () => l1Bridge.requestCheck(id),
+        check: (init) => l1Bridge.requestCheck(id, body(init)),
+        claim: (init) => l1Bridge.claimSend(id, body(init)),
+        release: (init) => l1Bridge.releaseSend(id, body(init)),
         state: () => l1Bridge.getState(id),
-        status: (init) => l1Bridge.report(id, JSON.parse(init.body)),
+        status: (init) => l1Bridge.report(id, body(init)),
       }
       const ethereum = {
         request: async ({ method }) => {
-          walletCalls.push(
-            method === "eth_sendTransaction" ? `send@${l1Bridge.get(id).state}` : method,
-          )
+          if (method === "eth_sendTransaction") {
+            walletCalls.push(`send@${l1Bridge.get(id).state}`)
+            return send()
+          }
+          walletCalls.push(method)
           return {
             eth_requestAccounts: ["0x" + "ee".repeat(20)],
             eth_chainId: "0x" + payload.tx.chainId.toString(16),
             eth_estimateGas: "0x5208",
-            eth_sendTransaction: txHash,
           }[method]
         },
       }
@@ -895,6 +923,7 @@ async function main() {
         document,
         location: { host: "127.0.0.1:1" },
         window: { ethereum },
+        crypto,
         fetch: async (url, init) => respond(() => routes[url.split("/").pop()](init)),
         Date: { now: () => clock },
         setTimeout: (callback, ms) => {
@@ -904,8 +933,17 @@ async function main() {
         },
       })
       vm.runInContext(/<script>([\s\S]*)<\/script>/.exec(html)[1], context)
-      await elements.send.click()
-      return { walletCalls, button: elements.send, status: elements.status.textContent, document }
+      const tab = { walletCalls, button: elements.send, document }
+      tab.done = elements.send.click().then(() => tab)
+      Object.defineProperty(tab, "status", { get: () => elements.status.textContent })
+      return tab
+    }
+    const clickSend = (id, onTick) => openTab(id, { onTick }).done
+    /** Resolves once `tab` has asked its wallet to send. */
+    const untilSending = async (tab) => {
+      while (!tab.walletCalls.some((call) => call.startsWith("send@"))) {
+        await new Promise((resolve) => setImmediate(resolve))
+      }
     }
     const answerAt = (id, at, body) => (clock) => {
       if (clock === at) l1Bridge.resolveCheck(id, { check: l1Bridge.get(id).check, ...body })
@@ -914,10 +952,10 @@ async function main() {
       l1Bridge.create({ tx: validTx, display: validDisplay, recheck: true }).id
     const prompts = ["eth_requestAccounts", "eth_chainId", "eth_estimateGas"]
 
-    // approval: the wallet is asked to send only once this check is authorized
+    // approval: the wallet is asked to send only after this page claimed its approved check
     const approvedId = recheckRecord()
     const approvedClick = await clickSend(approvedId, answerAt(approvedId, 3000, { ok: true }))
-    assert.deepEqual(approvedClick.walletCalls, [...prompts, "send@authorized"])
+    assert.deepEqual(approvedClick.walletCalls, [...prompts, "send@sending"])
     assert.match(approvedClick.document.body.innerHTML, /Sent/)
     assert.doesNotMatch(approvedClick.document.body.innerHTML, /arrive/)
     assert.equal(l1Bridge.get(approvedId).state, "submitted")
@@ -946,15 +984,68 @@ async function main() {
     assert.deepEqual(retryClick.walletCalls, prompts)
     assert.equal(l1Bridge.get(silentId).check, 2)
 
-    // another tab starts a newer check: this page's check is void, so it does not send
+    // another tab starts a newer check before this one claims: this page does not send
     const raceId = recheckRecord()
     const raceClick = await clickSend(raceId, (clock) => {
-      if (clock === 2000) l1Bridge.requestCheck(raceId)
+      if (clock === 2000) l1Bridge.requestCheck(raceId, { attempt: TAB_B })
       if (clock === 3000) l1Bridge.resolveCheck(raceId, { check: 2, ok: true })
     })
     assert.deepEqual(raceClick.walletCalls, prompts)
     assert.match(raceClick.status, /Another check started/)
     assert.equal(raceClick.button.disabled, false)
+
+    // two tabs: while the first tab's wallet prompt is open, the second cannot open another
+    const overlapId = recheckRecord()
+    let approveFirst
+    const firstTab = openTab(overlapId, {
+      onTick: answerAt(overlapId, 1000, { ok: true }),
+      send: () => new Promise((resolve) => (approveFirst = () => resolve(txHash))),
+    })
+    await untilSending(firstTab)
+    const secondTab = await openTab(overlapId, { onTick: answerAt(overlapId, 1000, { ok: true }) })
+      .done
+    assert.deepEqual(secondTab.walletCalls, prompts)
+    assert.match(secondTab.status, /already open in a wallet/)
+    assert.equal(secondTab.button.disabled, false)
+    approveFirst()
+    await firstTab.done
+    assert.deepEqual(firstTab.walletCalls, [...prompts, "send@sending"])
+    assert.equal(l1Bridge.get(overlapId).state, "submitted")
+    assert.equal(l1Bridge.get(overlapId).txHash, txHash)
+
+    // the first tab's prompt is declined: its claim is released and a second tab may send
+    const declinedId = recheckRecord()
+    const declinedTab = await openTab(declinedId, {
+      onTick: answerAt(declinedId, 1000, { ok: true }),
+      send: async () => {
+        throw Object.assign(new Error("User rejected the request."), { code: 4001 })
+      },
+    }).done
+    assert.equal(declinedTab.status, "Cancelled in wallet")
+    assert.equal(declinedTab.button.disabled, false)
+    assert.equal(l1Bridge.get(declinedId).state, "pending")
+    const takeoverTab = await openTab(declinedId, {
+      onTick: answerAt(declinedId, 1000, { ok: true }),
+    }).done
+    assert.deepEqual(takeoverTab.walletCalls, [...prompts, "send@sending"])
+    assert.equal(l1Bridge.get(declinedId).state, "submitted")
+
+    // any other wallet error after the claim cannot prove nothing was sent: the claim stays held
+    const erroredId = recheckRecord()
+    const erroredTab = await openTab(erroredId, {
+      onTick: answerAt(erroredId, 1000, { ok: true }),
+      send: async () => {
+        throw Object.assign(new Error("Internal JSON-RPC error."), { code: -32603 })
+      },
+    }).done
+    assert.match(erroredTab.status, /may or may not have been sent/)
+    assert.equal(erroredTab.button.disabled, true)
+    assert.equal(l1Bridge.get(erroredId).state, "sending")
+    const afterErrorTab = await openTab(erroredId, {
+      onTick: answerAt(erroredId, 1000, { ok: true }),
+    }).done
+    assert.deepEqual(afterErrorTab.walletCalls, prompts)
+    assert.match(afterErrorTab.status, /already open in a wallet/)
 
     // a plain submission sends without asking
     const plainId = l1Bridge.create({ tx: validTx, display: validDisplay }).id

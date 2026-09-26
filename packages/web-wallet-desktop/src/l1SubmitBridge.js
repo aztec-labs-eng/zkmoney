@@ -13,11 +13,12 @@ const MAX_DISPLAY_LINES = 10
 const MAX_STRING_LENGTH = 200
 const MAX_DATA_LENGTH = 200_000
 const MAX_MESSAGE_LENGTH = 500
+const ATTEMPT = /^[0-9a-f]{32}$/
 
 // A recheck submission waits for the wallet page to approve each send attempt:
-// pending → checking → authorized, or refused (terminal). A plain submission goes
-// straight from pending to submitted.
-const LIVE_STATES = new Set(["pending", "checking", "authorized"])
+// pending → checking → authorized → sending → submitted, or refused (terminal).
+// A plain submission goes straight from pending to submitted.
+const LIVE_STATES = new Set(["pending", "checking", "authorized", "sending"])
 
 function requireString(value, label, max = MAX_STRING_LENGTH) {
   if (typeof value !== "string" || value.length === 0 || value.length > max) {
@@ -35,7 +36,10 @@ function requireString(value, label, max = MAX_STRING_LENGTH) {
  * A submission created with `recheck: true` can outlive the facts the wallet
  * checked before creating it, so the helper asks the wallet page to approve each
  * send right before it. `check` numbers the requests so an answer to an earlier
- * one is refused.
+ * one is refused. Each helper click is an `attempt`: only the attempt that asked
+ * for the approved check can claim it, and a claimed send holds the submission
+ * until its hash arrives or its wallet prompt is declined, so a second tab cannot
+ * open a second prompt.
  */
 function createL1SubmitBridge({ now = () => Date.now() } = {}) {
   const submissions = new Map()
@@ -93,7 +97,8 @@ function createL1SubmitBridge({ now = () => Date.now() } = {}) {
         display: { title: display.title, lines },
         recheck: body?.recheck === true,
         check: 0,
-        approved: false,
+        checkOwner: undefined,
+        sendingAttempt: undefined,
         txHash: undefined,
         message: undefined,
       })
@@ -122,15 +127,50 @@ function createL1SubmitBridge({ now = () => Date.now() } = {}) {
     },
 
     /** Helper asks the wallet page to approve a send attempt. Each call starts a new check. */
-    requestCheck(id) {
+    requestCheck(id, body) {
       prune()
       const record = submissions.get(id)
       if (!record) throw new Error("Unknown or expired submission")
       if (!record.recheck) throw new Error("This submission does not take a check")
+      if (!ATTEMPT.test(body?.attempt ?? "")) throw new Error("attempt must be 32 hex characters")
+      if (record.state === "sending") throw new Error("A send is already open in a wallet")
       if (!LIVE_STATES.has(record.state)) throw new Error(`Submission is already ${record.state}`)
       record.state = "checking"
       record.check += 1
+      record.checkOwner = body.attempt
       return { state: record.state, check: record.check }
+    },
+
+    /**
+     * Helper consumes its approval right before opening the wallet. Only the attempt that asked for
+     * the current, approved check can claim it; from then on no other check can start.
+     */
+    claimSend(id, body) {
+      prune()
+      const record = submissions.get(id)
+      if (!record) throw new Error("Unknown or expired submission")
+      if (!record.recheck) throw new Error("This submission does not take a check")
+      if (record.state !== "authorized")
+        throw new Error(`Submission is ${record.state}, not authorized`)
+      if (body?.check !== record.check || body?.attempt !== record.checkOwner) {
+        throw new Error("This approval belongs to another check")
+      }
+      record.state = "sending"
+      record.sendingAttempt = body.attempt
+      return { state: record.state }
+    },
+
+    /** The claimed send's wallet prompt was declined: nothing was sent, a new check may start. */
+    releaseSend(id, body) {
+      prune()
+      const record = submissions.get(id)
+      if (!record) throw new Error("Unknown or expired submission")
+      if (record.state !== "sending" || body?.attempt !== record.sendingAttempt) {
+        throw new Error("This attempt holds no send")
+      }
+      record.state = "pending"
+      record.sendingAttempt = undefined
+      return { state: record.state }
     },
 
     /** Wallet page answers the current check. */
@@ -144,7 +184,6 @@ function createL1SubmitBridge({ now = () => Date.now() } = {}) {
       if (body?.check !== record.check) throw new Error("This answer is for an earlier check")
       if (body?.ok === true) {
         record.state = "authorized"
-        record.approved = true
       } else if (body?.ok === false) {
         record.message = requireString(body.message, "message", MAX_MESSAGE_LENGTH)
         record.state = "refused"
@@ -165,13 +204,14 @@ function createL1SubmitBridge({ now = () => Date.now() } = {}) {
       prune()
       const record = submissions.get(id)
       if (!record) throw new Error("Unknown or expired submission")
-      if (record.recheck && !record.approved) throw new Error("Submission is not approved")
-      // A wallet prompt opened under an approval can still send after a later check, refusal or
-      // supersede; its hash is kept.
+      if (record.recheck && (!record.sendingAttempt || body?.attempt !== record.sendingAttempt)) {
+        throw new Error("Only the claimed send can report")
+      }
+      // A claimed send's wallet prompt can still send after a supersede; its hash is kept.
       const open = !record.recheck
         ? record.state === "pending"
-        : LIVE_STATES.has(record.state) ||
-          (body?.state === "submitted" && ["refused", "superseded"].includes(record.state))
+        : record.state === "sending" ||
+          (body?.state === "submitted" && record.state === "superseded")
       if (!open) throw new Error(`Submission is already ${record.state}`)
       if (body?.state === "submitted") {
         if (!HEX_TX_HASH.test(body.txHash ?? "")) throw new Error("submitted requires a tx hash")
