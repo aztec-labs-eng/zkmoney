@@ -23,10 +23,9 @@ import { withdrawalHeroAmount, withdrawalStatus } from "./WithdrawalDetailModal"
 
 const LEGS: readonly WithdrawalGroupLeg[] = ["gas", "funds"]
 
-const LEG_TITLE: Record<WithdrawalGroupLeg, string> = {
-  gas: "Gas (ETH)",
-  funds: "Funds (USDC)",
-}
+/** The gas leg always lands ETH; the funds leg lands whatever the record says it swaps to. */
+const legTitle = (leg: WithdrawalGroupLeg, record: WithdrawalRecord): string =>
+  leg === "gas" ? "Gas (ETH)" : `Funds (${record.swapOutput ?? "USDC"})`
 
 type PresentLeg = { leg: WithdrawalGroupLeg; record: WithdrawalRecord }
 
@@ -106,7 +105,7 @@ export function FreshWithdrawalDetailModal({
       {presentLegs(group).map(({ leg, record }) => (
         <LegCard
           key={record.localId}
-          title={LEG_TITLE[leg]}
+          title={legTitle(leg, record)}
           record={record}
           exit={legExit(record)}
           onView={() => onViewLeg(record)}

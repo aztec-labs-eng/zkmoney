@@ -303,9 +303,13 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       const sipa = SIPADepositStore.get(new InMemoryStorageAdapter())
       const withdrawals = WithdrawalStorage.get(new InMemoryStorageAdapter())
       await Promise.all([sipa.load(), withdrawals.load()])
-      const real = new BridgeNotificationProducer(ActivityFeed.get(sipa, withdrawals), notifications, {
-        liveRows: true,
-      })
+      const real = new BridgeNotificationProducer(
+        ActivityFeed.get(sipa, withdrawals),
+        notifications,
+        {
+          liveRows: true,
+        },
+      )
       const pending = () =>
         notifications
           .list()
@@ -373,7 +377,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
         expect.objectContaining({
           id: LIVE_ID,
           title: "Withdrawal in progress",
-          description: "7.5 DAI · Proving privately",
+          description: "7.5 DAI · Releasing to Ethereum",
           pending: true,
           target: {
             type: "bridge.txDetail",
@@ -431,7 +435,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       await producer.flush()
       expect(notifications.list()).toEqual([
         expect.objectContaining({
-          id: `bridge:withdrawal-group:${GROUP_ID}:failed`,
+          id: `bridge:withdrawal-group:${GROUP_ID}:failed:wdraw_funds`,
           title: "Withdrawal failed",
           description: "Burn rejected",
           severity: "error",
@@ -453,7 +457,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       await producer.flush()
       expect(notifications.list()).toEqual([
         expect.objectContaining({
-          id: `bridge:withdrawal-group:${GROUP_ID}:failed`,
+          id: `bridge:withdrawal-group:${GROUP_ID}:failed:wdraw_gas`,
           title: "Withdrawal failed",
           description: "Cancelled",
           target: expect.objectContaining({ sourceId: "wdraw_gas" }),
@@ -472,7 +476,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
         expect.objectContaining({
           id: `bridge:withdrawal-group:${GROUP_ID}:recovered`,
           title: "Withdrawal recovered",
-          description: "7.5 DAI returned to your wallet",
+          description: "2.5 DAI returned to your wallet",
         }),
       ])
     })

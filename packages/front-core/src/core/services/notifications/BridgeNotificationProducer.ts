@@ -118,8 +118,11 @@ const LIVE_PHASE_ORDER: readonly WithdrawalPhase[] = [
  * funds leg sent again on its own.
  */
 function groupInflightLabel(group: WithdrawalGroup): string | undefined {
-  const inflight = groupLegs(group).filter((r) => !WITHDRAWAL_TERMINAL_PHASES.has(r.phase))
-  if (!inflight.length || inflight.every((r) => r.phase === "submitting")) return undefined
+  // A leg still submitting is the front's own operation row; the group row reports the rest.
+  const inflight = groupLegs(group).filter(
+    (r) => !WITHDRAWAL_TERMINAL_PHASES.has(r.phase) && r.phase !== "submitting",
+  )
+  if (!inflight.length) return undefined
   const phases = new Set(inflight.map((r) => r.phase))
   const phase = LIVE_PHASE_ORDER.find((p) => phases.has(p))
   return phase && WITHDRAWAL_PHASE_COPY[phase].live
@@ -127,6 +130,13 @@ function groupInflightLabel(group: WithdrawalGroup): string | undefined {
 
 function groupLegs(group: WithdrawalGroup): WithdrawalRecord[] {
   return [group.legs.gas, group.legs.funds].filter((r): r is WithdrawalRecord => r !== undefined)
+}
+
+function legsOf(records: WithdrawalRecord[]): WithdrawalGroup["legs"] {
+  return {
+    gas: records.find((r) => r.groupLeg === "gas"),
+    funds: records.find((r) => r.groupLeg === "funds"),
+  }
 }
 
 /** The record a group's row opens: the funds leg is the withdrawal proper, the gas leg its escort. */
@@ -366,16 +376,24 @@ function groupInput(
   worst: WithdrawalPhase,
   phase: TerminalBridgePhase,
 ): CreateAppNotificationInput {
-  const id = `bridge:withdrawal-group:${group.groupId.toLowerCase()}:${worst}`
   const recovered = worst === "recovered"
   const failed = groupLegs(group).find((r) => r.phase === "failed")
+  // A funds leg sent again after a failure is a new record, so its failure reports anew.
+  const id = `bridge:withdrawal-group:${group.groupId.toLowerCase()}:${worst}${
+    failed ? `:${failed.localId.toLowerCase()}` : ""
+  }`
+  // Only what was recovered came back; a leg that paid out is not returned.
+  const recoveredLegs = groupLegs(group).filter((r) => r.phase === "recovered")
+  const amount = recovered
+    ? groupAmountLabel({ ...group, legs: legsOf(recoveredLegs), records: recoveredLegs })
+    : groupAmountLabel(group)
   return {
     id,
     producer: "bridge",
     domain: "bridge",
     sourceId: id,
     title: withdrawalTitle("Withdrawal", recovered, phase),
-    description: settledDescription(phase, groupAmountLabel(group), recovered, true, failed?.error),
+    description: settledDescription(phase, amount, recovered, true, failed?.error),
     timestampMs: withdrawalGroupTime(group),
     systemIcon: iconForPhase(phase),
     severity: severityForPhase(phase),

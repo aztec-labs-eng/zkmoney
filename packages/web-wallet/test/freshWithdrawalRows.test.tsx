@@ -258,7 +258,10 @@ describe("fresh withdrawal rows", () => {
     expect(legs[1].textContent).toContain("Funds (USDC)")
     expect(legs[1].textContent).toContain("-$100.5")
     expect(legs[1].textContent).toContain("Proving failed")
-    expect(button("Send remaining funds")).toBeDefined()
+    const sheet = legs[0].closest("dialog")!
+    expect(
+      [...sheet.querySelectorAll("button")].some((b) => b.textContent === "Send remaining funds"),
+    ).toBe(true)
   })
 
   it("still renders an ungrouped withdrawal as the plain row", async () => {

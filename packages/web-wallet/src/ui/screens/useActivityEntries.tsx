@@ -242,9 +242,18 @@ function freshLegs(group: WithdrawalGroup): WithdrawalRecord[] {
  * Whether the funds leg may be sent again under this group: the gas leg is on chain, and the
  * funds leg never started or failed before its burn was mined.
  */
+/** Gas legs whose ETH is on its way or landed; a stuck or recovered one gives the address no gas. */
+const GAS_UNDERWAY: ReadonlySet<WithdrawalRecord["phase"]> = new Set<WithdrawalRecord["phase"]>([
+  "l2_mined",
+  "awaiting_proven",
+  "finalizing_l1",
+  "swapping",
+  "done",
+])
+
 export function canSendRemainingFunds(group: WithdrawalGroup): boolean {
   const { gas, funds } = group.legs
-  if (!gas || gas.phase === "submitting" || gas.phase === "failed") return false
+  if (!gas || !GAS_UNDERWAY.has(gas.phase)) return false
   return !funds || funds.phase === "failed"
 }
 
@@ -437,7 +446,9 @@ export function RequestRow({
         ]
       : [
           ...(onRemove ? [{ title: "Remove", onClick: () => onRemove(row.id) }] : []),
-          ...(onOpen ? [{ title: "Share", actionStyle: "gradient" as const, onClick: onOpen }] : []),
+          ...(onOpen
+            ? [{ title: "Share", actionStyle: "gradient" as const, onClick: onOpen }]
+            : []),
         ]
   const content = (
     <ActivityListRow
@@ -692,12 +703,14 @@ export function useActivityEntries(): ActivityEntriesState {
   )
   const requestRows = useMemo(
     () =>
-      buildRequestRows(withoutAnsweredRequests(requests, transactions), Date.now(), sipaRecords).map(
-        (row) => {
-          const contact = row.contactTag ? directory.lookup(row.contactTag) : undefined
-          return contact ? { ...row, counterparty: contactDisplayName(contact) } : row
-        },
-      ),
+      buildRequestRows(
+        withoutAnsweredRequests(requests, transactions),
+        Date.now(),
+        sipaRecords,
+      ).map((row) => {
+        const contact = row.contactTag ? directory.lookup(row.contactTag) : undefined
+        return contact ? { ...row, counterparty: contactDisplayName(contact) } : row
+      }),
     // directory is a fresh object each render; contacts is the state that actually feeds lookup.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [requests, transactions, sipaRecords, directory.contacts],
@@ -889,7 +902,10 @@ export function useActivityEntries(): ActivityEntriesState {
                         title: "Share",
                         actionStyle: "gradient" as const,
                         onClick: () =>
-                          shareLink(row.paylink!, `I sent you ${row.amount.replace(/^[+-]/, "")} on zk.money`),
+                          shareLink(
+                            row.paylink!,
+                            `I sent you ${row.amount.replace(/^[+-]/, "")} on zk.money`,
+                          ),
                       }
                     : {
                         title: copiedLinkId === row.id ? "Copied!" : "Copy link",

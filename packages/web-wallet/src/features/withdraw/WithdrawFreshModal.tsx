@@ -196,7 +196,8 @@ export function WithdrawFreshModal({
     network,
   })
   const ethQuote = useSwapSimulation({
-    receiveAsset: "ETH",
+    // A resume sends no gas leg: price the direct route instead, which reads one portal value.
+    receiveAsset: resuming ? "DAI" : "ETH",
     amountAtomic: resuming ? undefined : freshLegBurnAmount(String(gas), floors.gas),
     recipient,
     network,

@@ -55,7 +55,7 @@ function VerdictCard({ verdict, address }: { verdict: SettledVerdict; address: A
  */
 export function WithdrawFreshScreen() {
   const location = useLocation()
-  // Prefill from "Send remaining funds"; the form's own isAddress gate validates it.
+  // Prefill from route state, as the existing form does; the isAddress gate validates it.
   const prefill = (location.state ?? {}) as { recipient?: string; alias?: string }
   const [recipient, setRecipient] = useState(prefill.recipient ?? "")
   const [walletName, setWalletName] = useState(prefill.alias ?? "")

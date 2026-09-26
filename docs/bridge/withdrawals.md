@@ -118,7 +118,7 @@ A fresh-address withdrawal is two `WithdrawalRecord`s sharing a `groupId` (16 ra
 
 The activity feed shows one row per group with the worst leg's status, the total burned, and the first available per-leg exit as its action; its detail sheet lists both legs and opens each leg's detail and exits. The bell shows one in-flight row per group and one terminal notification once both legs are terminal, worst phase wins (front-core `BridgeNotificationProducer`).
 
-Before the amount step the wallet reads the pasted address on the L1 public client and against local records and names one verdict: fresh (zero nonce, zero balance, no code), onchain history (a nonce or a balance), contract (code; the ETH recipient warning from `ethRecipientCheck.ts`), withdrew here before (a withdrawal record or a saved recipient names it), or linked to your deposits (a deposit-attested contact). Every verdict warns and none blocks; the recipient screener that runs on every withdrawal still does.
+Before the amount step the wallet reads the pasted address on the L1 public client and against local records and names one verdict: fresh (zero nonce, zero balance, no code), onchain history (a nonce or a balance), contract (code, since the ETH leg pays it with a plain call), withdrew here before (a withdrawal record or a saved recipient names it), or linked to your deposits (a deposit-attested contact). Every verdict warns and none blocks; the recipient screener that runs on every withdrawal still does.
 
 ## Enclave co-signature and Portal verification
 

@@ -26,10 +26,13 @@ const routes = vi.hoisted(() => ({
   USDC: { floor: 350_000_000_000_000_000n, tip: 50_000_000_000_000_000n, status: "ready" },
   USDT: { floor: 300_000_000_000_000_000n, tip: 40_000_000_000_000_000n, status: "ready" },
   ETH: { floor: 450_000_000_000_000_000n, tip: 150_000_000_000_000_000n, status: "ready" },
+  // The direct route a resume prices in place of the gas leg; its answer is ignored.
+  DAI: { floor: 100_000_000_000_000_000n, tip: 0n, status: "ready" },
   amounts: {
     USDC: [] as (bigint | undefined)[],
     USDT: [] as (bigint | undefined)[],
     ETH: [] as (bigint | undefined)[],
+    DAI: [] as (bigint | undefined)[],
   },
 }))
 
