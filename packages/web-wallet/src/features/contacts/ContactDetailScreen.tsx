@@ -69,6 +69,17 @@ import { announceOutgoingRequest, newOutgoingRequest } from "./requestFlow"
 import { RequestDetailModal } from "./RequestDetailModal"
 import { lookUpUnsavedContact, saveUnsavedContact } from "./unsavedContact"
 
+type InlineCard =
+  | { kind: "delete" }
+  | { kind: "rename"; alias: string; error: string }
+  | { kind: "request"; amount: string }
+
+type DetailSheet =
+  | { kind: "request"; id: string; step: "detail" | "confirm" }
+  | { kind: "tx"; row: ActivityRowView; note?: string }
+  | { kind: "deposit"; record: SIPADepositRecord; amount: string }
+  | { kind: "withdrawal"; record: WithdrawalRecord; amount: string }
+
 /** Contact detail: identity header, delete, the payments chat — the chronological R15 record
  *  kinds (transfers, requests, paylinks, SIPA deposits, withdrawals) between the user and this
  *  contact — plus L2 payment-request actions and Send, or L1 Deposit + Withdraw. A registered tag
@@ -86,27 +97,15 @@ export function ContactDetailScreen() {
   const [lookupFailed, setLookupFailed] = useState(false)
   const [adding, setAdding] = useState(false)
   const [addError, setAddError] = useState("")
-  const [confirmingDelete, setConfirmingDelete] = useState(false)
-  const [renaming, setRenaming] = useState(false)
-  const [alias, setAlias] = useState("")
+  /** The one open inline card in the footer; undefined when closed, so closing drops its draft. */
+  const [card, setCard] = useState<InlineCard>()
   const [savingAlias, setSavingAlias] = useState(false)
-  const [renameError, setRenameError] = useState("")
-  const [requesting, setRequesting] = useState(false)
-  const [requestAmount, setRequestAmount] = useState("")
   const [submitting, setSubmitting] = useState(false)
-  const [requestDetail, setRequestDetail] = useState<{ id: string; step: "detail" | "confirm" }>()
+  /** The one open detail sheet; every bubble opens its own. */
+  const [sheet, setSheet] = useState<DetailSheet>()
   const [remindedIds, setRemindedIds] = useState<ReadonlySet<string>>(new Set())
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [sources, setSources] = useState<ContactChatSources>({})
-  const [txDetail, setTxDetail] = useState<{ row: ActivityRowView; note?: string }>()
-  const [depositDetail, setDepositDetail] = useState<{
-    record: SIPADepositRecord
-    amount: string
-  }>()
-  const [withdrawalDetail, setWithdrawalDetail] = useState<{
-    record: WithdrawalRecord
-    amount: string
-  }>()
   const inboxState = useSyncExternalStore(subscribeXmtpInboxState, getXmtpInboxState)
   const chatBody = useRef<HTMLDivElement>(null)
   const chatFooter = useRef<HTMLDivElement>(null)
@@ -132,9 +131,7 @@ export function ContactDetailScreen() {
     setLookupFailed(false)
     setAdding(false)
     setAddError("")
-    setRenaming(false)
-    setConfirmingDelete(false)
-    setRequesting(false)
+    setCard(undefined)
     ;(async () => {
       const found = findContactEntry(await ContactStorage.get().getEntries(), idOrTag ?? "")
       if (found) {
@@ -251,14 +248,17 @@ export function ContactDetailScreen() {
     if (!entry || !saved) return
     const isL1 = entry.addressKind === "ethereum-l1"
     if (!isL1 && !entry.tag) return
-    setConfirmingDelete(false)
-    setRenameError("")
-    setAlias(isL1 ? l1AliasDraft(entry) : (l2ContactLabel(entry) ?? ""))
-    setRenaming(true)
+    const alias = isL1 ? l1AliasDraft(entry) : (l2ContactLabel(entry) ?? "")
+    setCard({ kind: "rename", alias, error: "" })
   }
 
+  // Functional update: the field stays editable while a save is in flight.
+  const setRenameError = (error: string) =>
+    setCard((c) => (c?.kind === "rename" ? { ...c, error } : c))
+
   const saveRename = async () => {
-    if (!entry || savingAlias) return
+    if (!entry || card?.kind !== "rename" || savingAlias) return
+    const { alias } = card
     setSavingAlias(true)
     setRenameError("")
     try {
@@ -282,7 +282,7 @@ export function ContactDetailScreen() {
         await ContactStorage.get().modifyEntry(renamed, removeIdentityOf(entry))
         setEntry(renamed)
       }
-      setRenaming(false)
+      setCard(undefined)
     } catch (e) {
       if (e instanceof Error && e.message === "Duplicate entry - name") {
         setRenameError("Another contact already has this name.")
@@ -297,19 +297,18 @@ export function ContactDetailScreen() {
   // Compose: persist the outgoing row (the chat subscription renders the "Owes you" bubble
   // immediately), then announce over XMTP in the background — delivery is best-effort.
   const submitRequest = async () => {
-    if (!entry?.tag || submitting) return
+    if (!entry?.tag || card?.kind !== "request" || submitting) return
     setSubmitting(true)
     try {
       const config = getConfig()
       const walletAsset = resolveAssetConstants(config.network).DAI
-      const row = newOutgoingRequest(entry.tag, requestAmount, walletAsset.decimals)
+      const row = newOutgoingRequest(entry.tag, card.amount, walletAsset.decimals)
       if (!row) {
         showReportableError(new Error("Enter a valid amount"), "contact:request-compose")
         return
       }
       await RequestStorage.get().add(row)
-      setRequesting(false)
-      setRequestAmount("")
+      setCard(undefined)
       const broadcaster = getRequestBroadcaster()
       const requesterTag = loadWalletIdentity()?.handle
       const tokenAddress = tokenService?.tokenAddress?.toString()
@@ -355,19 +354,22 @@ export function ContactDetailScreen() {
   const openMessage = (m: ChatMessage) => {
     const source = chatMessageSource(m, sources)
     if (!source) return
-    if (source.kind === "request") return setRequestDetail({ id: source.id, step: "detail" })
+    if (source.kind === "request")
+      return setSheet({ kind: "request", id: source.id, step: "detail" })
     if (source.kind === "deposit")
-      return setDepositDetail({ record: source.record, amount: m.amount })
+      return setSheet({ kind: "deposit", record: source.record, amount: m.amount })
     if (source.kind === "withdrawal")
-      return setWithdrawalDetail({ record: source.record, amount: m.amount })
+      return setSheet({ kind: "withdrawal", record: source.record, amount: m.amount })
     if (!entry || !isPaymentContactEntry(entry)) return
     const row = buildActivityRows([source.transaction], directory)[0]
     if (!row) return
-    setTxDetail({
+    setSheet({
+      kind: "tx",
       row: { ...row, contact: row.contact ?? contactRowFromEntry(entry) },
       note: txNoteFor(row, sources.requests ?? []),
     })
   }
+  const closeSheet = () => setSheet(undefined)
 
   // Open-request buttons: incoming → Decline / Send, outgoing → Cancel / Remind. Cancel runs
   // through the detail modal's confirm step.
@@ -380,7 +382,10 @@ export function ContactDetailScreen() {
     if (m.role === "request-out") {
       const reminded = remindedIds.has(m.id)
       return [
-        { label: "Cancel", onClick: () => setRequestDetail({ id: m.id, step: "confirm" }) },
+        {
+          label: "Cancel",
+          onClick: () => setSheet({ kind: "request", id: m.id, step: "confirm" }),
+        },
         {
           label: reminded ? "Reminder sent" : "Remind",
           disabled: reminded,
@@ -421,16 +426,18 @@ export function ContactDetailScreen() {
   const handle = entry.tag ?? entry.name
   const header = isL1 ? l1ContactHeader(entry) : l2ContactHeader(entry)
   const avatarKey = isL1 ? header.title : handle
-  const avatarName = isL1 ? header.title : (l2ContactLabel(entry) ?? handle)
+  const avatarName = isL1 ? header.title : l2ContactLabel(entry) ?? handle
   const renamable = saved && (isL1 || Boolean(entry.tag))
   const ownHandle = loadWalletIdentity()?.handle ?? "me"
   // Payment rails need a completed handshake (payable L2 address) and a registered tag to
   // resolve against. L1 contacts are the bridge counterparty — Deposit + Withdraw only.
   const selected = selectedContactOf(entry)
   const payable = selected.addressKind === "aztec-l2" && Boolean(selected.address && entry.tag)
-  const parsedAmount = parseAmount(requestAmount)
+  const rename = card?.kind === "rename" ? card : undefined
+  const request = card?.kind === "request" ? card : undefined
+  const parsedAmount = parseAmount(request?.amount ?? "")
   const validRequestAmount = Number.isFinite(parsedAmount) && parsedAmount > 0
-  const inlineCard = confirmingDelete || renaming || requesting
+  const inlineCard = card !== undefined
   return (
     <div className="ww-panel">
       <div className="ww-chat__head">
@@ -457,19 +464,16 @@ export function ContactDetailScreen() {
           <span>{isL1 ? addressKindLabel(entry) : header.subtitle}</span>
         </span>
         <span className="ww-chat__head-actions">
-          {renamable && !renaming && (
+          {renamable && !rename && (
             <GlassCircleButton ariaLabel="Rename contact" size={32} onClick={startRename}>
               <Icon name="pencil" size={14} color="#fff" />
             </GlassCircleButton>
           )}
-          {saved && !confirmingDelete && (
+          {saved && card?.kind !== "delete" && (
             <GlassCircleButton
               ariaLabel="Delete contact"
               size={32}
-              onClick={() => {
-                setRenaming(false)
-                setConfirmingDelete(true)
-              }}
+              onClick={() => setCard({ kind: "delete" })}
             >
               <Icon name="trash" size={14} color="#fff" />
             </GlassCircleButton>
@@ -560,7 +564,7 @@ export function ContactDetailScreen() {
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-chat__glassbtn"
-              onClick={() => setRequesting(true)}
+              onClick={() => setCard({ kind: "request", amount: "" })}
             >
               Request
             </button>
@@ -576,7 +580,7 @@ export function ContactDetailScreen() {
           </>
         )}
 
-        {requesting && (
+        {request && (
           <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 12 }}>
             <TwoPartyAmountCard
               role="youRequest"
@@ -586,8 +590,10 @@ export function ContactDetailScreen() {
                   autoFocus
                   inputMode="decimal"
                   placeholder="0.00"
-                  value={requestAmount}
-                  onChange={(e) => setRequestAmount(decimalInput(e.target.value))}
+                  value={request.amount}
+                  onChange={(e) =>
+                    setCard({ kind: "request", amount: decimalInput(e.target.value) })
+                  }
                   aria-label="Request amount"
                   style={{
                     width: 96,
@@ -607,10 +613,7 @@ export function ContactDetailScreen() {
               <button
                 type="button"
                 className="zkm-btn-reset zkm-pressable ww-chat__glassbtn"
-                onClick={() => {
-                  setRequesting(false)
-                  setRequestAmount("")
-                }}
+                onClick={() => setCard(undefined)}
               >
                 Cancel
               </button>
@@ -624,23 +627,25 @@ export function ContactDetailScreen() {
           </div>
         )}
 
-        {renaming && (
+        {rename && (
           <div style={{ flex: 1 }}>
             <div style={{ fontWeight: 700, marginBottom: 12 }}>Rename contact</div>
             <TextField
               label="Name"
               placeholder="Contact name"
               autoFocus
-              value={alias}
-              onChange={setAlias}
+              value={rename.alias}
+              onChange={(alias) => setCard({ ...rename, alias })}
               onSubmit={() => void saveRename()}
             />
             <div style={{ color: "var(--text-secondary)", fontSize: 13, marginTop: 8 }}>
-              {isL1 ? "Leave blank to show the address instead." : `Leave blank to show @${handle} instead.`}
+              {isL1
+                ? "Leave blank to show the address instead."
+                : `Leave blank to show @${handle} instead.`}
             </div>
-            {renameError && (
+            {rename.error && (
               <p role="alert" className="ww-chat__unsaved-error">
-                {renameError}
+                {rename.error}
               </p>
             )}
             <div style={{ display: "flex", gap: 12, marginTop: 16 }}>
@@ -648,7 +653,7 @@ export function ContactDetailScreen() {
                 type="button"
                 className="zkm-btn-reset zkm-pressable ww-chat__glassbtn"
                 disabled={savingAlias}
-                onClick={() => setRenaming(false)}
+                onClick={() => setCard(undefined)}
               >
                 Cancel
               </button>
@@ -662,11 +667,9 @@ export function ContactDetailScreen() {
           </div>
         )}
 
-        {confirmingDelete && !renaming && (
+        {card?.kind === "delete" && (
           <div style={{ flex: 1 }}>
-            <div style={{ fontWeight: 700, marginBottom: 6 }}>
-              Delete {header.title}?
-            </div>
+            <div style={{ fontWeight: 700, marginBottom: 6 }}>Delete {header.title}?</div>
             <div style={{ color: "var(--text-secondary)", fontSize: 13, marginBottom: 16 }}>
               This only removes them from your device.
             </div>
@@ -674,7 +677,7 @@ export function ContactDetailScreen() {
               <button
                 type="button"
                 className="zkm-btn-reset zkm-pressable ww-chat__glassbtn"
-                onClick={() => setConfirmingDelete(false)}
+                onClick={() => setCard(undefined)}
               >
                 Keep
               </button>
@@ -689,33 +692,22 @@ export function ContactDetailScreen() {
         )}
       </div>
 
-      {requestDetail && (
+      {sheet?.kind === "request" && (
         <RequestDetailModal
-          requestId={requestDetail.id}
-          initialStep={requestDetail.step}
+          requestId={sheet.id}
+          initialStep={sheet.step}
           tag={handle}
-          onClose={() => setRequestDetail(undefined)}
+          onClose={closeSheet}
         />
       )}
-      {txDetail && (
-        <TxDetailModal
-          row={txDetail.row}
-          note={txDetail.note}
-          onClose={() => setTxDetail(undefined)}
-        />
+      {sheet?.kind === "tx" && (
+        <TxDetailModal row={sheet.row} note={sheet.note} onClose={closeSheet} />
       )}
-      {depositDetail && (
-        <DepositDetailModal
-          record={depositDetail.record}
-          onClose={() => setDepositDetail(undefined)}
-        />
+      {sheet?.kind === "deposit" && (
+        <DepositDetailModal record={sheet.record} onClose={closeSheet} />
       )}
-      {withdrawalDetail && (
-        <WithdrawalDetailModal
-          record={withdrawalDetail.record}
-          amount={withdrawalDetail.amount}
-          onClose={() => setWithdrawalDetail(undefined)}
-        />
+      {sheet?.kind === "withdrawal" && (
+        <WithdrawalDetailModal record={sheet.record} amount={sheet.amount} onClose={closeSheet} />
       )}
     </div>
   )
