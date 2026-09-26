@@ -44,6 +44,8 @@ export interface ChatMessage {
   /** Pre-formatted signed amount, e.g. "+$25.23" / "-$23.57". */
   amount: string
   role: ChatMessageRole
+  /** Sender-attached note, shown as the bubble's text. */
+  memo?: string
   /** Block-explorer URL for the message's tx hash. Unset when `id` isn't an
    * on-chain tx hash (requests, paylinks, SIPA deposits keyed by address). */
   explorerUrl?: string
@@ -188,6 +190,7 @@ export function buildChatMessages(
         timeLabel: transferTimeLabel(status, tx.timestamp),
         amount: `${sign}$${fiat.toFixed(2)}`,
         role,
+        memo: ("memo" in tx && tx.memo) || undefined,
         explorerUrl: tx.txHash && txUrl ? txUrl(tx.txHash) : undefined,
         _ts: tx.timestamp,
       })

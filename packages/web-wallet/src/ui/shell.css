@@ -2709,6 +2709,13 @@
   line-height: 1.5;
   color: var(--text-primary);
 }
+.ww-bubble__memo {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .ww-bubble__time {
   display: inline-flex;
   align-items: center;
