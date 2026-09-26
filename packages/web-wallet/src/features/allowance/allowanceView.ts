@@ -111,13 +111,18 @@ export function allowanceView(snapshot: AllowanceSnapshot, nowMs: number): Allow
 
 /**
  * Why a sponsored action cannot be sent, when the allowance proves it; undefined otherwise. A read
- * that failed or cannot confirm the renewal blocks nothing: the chain decides.
+ * that failed, cannot confirm the renewal, or is being replaced by a new read blocks nothing: the
+ * chain decides.
  */
 export function sponsoredActionBlock(
   snapshot: AllowanceSnapshot,
   nowMs: number,
 ): string | undefined {
-  if (snapshot.status !== "ready" || !allowanceBlocksSponsoredAction(snapshot.state))
+  if (
+    snapshot.status !== "ready" ||
+    snapshot.refreshing ||
+    !allowanceBlocksSponsoredAction(snapshot.state)
+  )
     return undefined
   const { status } = allowanceView(snapshot, nowMs)
   return snapshot.state.kind === "does-not-renew"

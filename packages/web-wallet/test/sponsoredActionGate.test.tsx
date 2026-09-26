@@ -103,6 +103,18 @@ describe("sponsored action gate on the send confirmation", () => {
     expect(allowance.refresh).toHaveBeenCalled()
   })
 
+  it("does not hold a send on a cached refusal while the new read is pending, and holds it again when the new read still refuses", async () => {
+    allowance.snapshot = { ...(ready({}) as object), refreshing: true }
+    await render(true)
+    expect(confirm().disabled).toBe(false)
+    expect(reason()).toBeNull()
+
+    allowance.snapshot = ready({})
+    await render(true)
+    expect(confirm().disabled).toBe(true)
+    expect(reason()?.textContent).toMatch(/^⚠ No sponsored transactions left\./)
+  })
+
   it("lets a stored zero the send renews through", async () => {
     allowance.snapshot = ready({ spendable: true, available: 100 })
     await render(true)

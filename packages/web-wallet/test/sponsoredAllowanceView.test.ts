@@ -121,6 +121,14 @@ describe("sponsoredActionBlock", () => {
     ).toBe("No sponsored transactions left. This allowance does not renew.")
   })
 
+  it("does not block on a cached refusal while a new read is running", () => {
+    const cached = ready(summary({})) as Extract<AllowanceSnapshot, { status: "ready" }>
+    expect(sponsoredActionBlock({ ...cached, refreshing: true }, 0)).toBeUndefined()
+    expect(sponsoredActionBlock({ ...cached, refreshing: false }, 0)).toMatch(
+      /^No sponsored transactions left\./,
+    )
+  })
+
   it("lets through a renewable zero, an unknown renewal, a failed read and a new account", () => {
     expect(
       sponsoredActionBlock(ready(summary({ spendable: true, available: 100 })), 0),
