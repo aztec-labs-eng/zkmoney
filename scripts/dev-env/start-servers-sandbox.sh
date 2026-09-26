@@ -3,7 +3,8 @@
 # oxide-relayer. Deploys the oxide stack AND the Obsidion contract set first when the chain is
 # fresh (or --force-deploy). Pass --with-enclave to also start the mock TEE/enclave and register
 # it on-chain, enabling withdrawals/TEE-signed sends; without it, deposits (which need no enclave)
-# still work.
+# still work. Pass --no-relayer to leave the oxide relayer off: SIPA sweeps and withdrawal releases
+# then never reach L1 unless you run them by hand.
 # Requires: docker (for postgres) and a running aztec node on :8080 (sandbox-up.sh brings one up).
 
 set -e
@@ -18,10 +19,12 @@ SANDBOX_DEPLOY_STATE="$REPO_ROOT/packages/tooling/l2-contracts-deployer/.deploy-
 NETWORK="sandbox"
 
 WITH_ENCLAVE=0
+WITH_RELAYER=1
 FORCE_DEPLOY=0
 for arg in "$@"; do
   case "$arg" in
     --with-enclave) WITH_ENCLAVE=1 ;;
+    --no-relayer) WITH_RELAYER=0 ;;
     --force-deploy) FORCE_DEPLOY=1 ;;
   esac
 done
@@ -373,10 +376,12 @@ fi
 # 6. Oxide relayer — broadcast L1 operations (withdrawal completion, swap-on-withdraw escrow
 # deploys). Withdrawal completion needs the registered enclave. The resolver service sweeps deposits.
 RELAYER_MODES="l1-operations"
+PID_RELAYER=""
 stop_services() {
   kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE $PID_RELAYER 2>/dev/null || true
 }
 
+if [ "$WITH_RELAYER" = "1" ]; then
 # Pin the deposit poll rather than inheriting the upstream default: the e2e sizes its sweep waits
 # against this number, and a wait tuned to a value nobody set silently changes on a vendor bump.
 (
@@ -405,6 +410,9 @@ for _ in $(seq 1 6); do
   }
   sleep 5
 done
+else
+echo "Oxide relayer disabled (--no-relayer)"
+fi
 
 # run.sh builds the resolver runtime before the process exists, so a refused connection means
 # "still building" or "died" and only the pid separates them. sandbox-up.sh derives this deadline
@@ -439,7 +447,9 @@ echo "  Resolver Service  PID: $PID_RESOLVER"
 if [ -n "$PID_ENCLAVE" ]; then
   echo "  Mock TEE Enclave  PID: $PID_ENCLAVE"
 fi
-echo "  Oxide Relayer     PID: $PID_RELAYER"
+if [ -n "$PID_RELAYER" ]; then
+  echo "  Oxide Relayer     PID: $PID_RELAYER"
+fi
 echo ""
 echo "Press Ctrl+C to stop all services"
 

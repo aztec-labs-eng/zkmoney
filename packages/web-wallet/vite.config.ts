@@ -215,7 +215,7 @@ export default defineConfig(({ mode }) => {
       ogImageUrl(env),
     ],
     // Per the @xmtp/browser-sdk README: the SDK + wasm-bindings use import.meta.url (worker/WASM
-    // loading) and must not be pre-bundled; @xmtp/proto is CJS and must be.
+    // loading) and must not be pre-bundled.
     // content-type-primitives is deliberately unbundled: two versions coexist (sdk pins 2.x,
     // browser-sdk 3.x — 3.x dropped the ContentTypeId class for plain objects + helpers), and a
     // single pre-bundled entry would collapse browser-sdk's 3.x import onto the 2.x copy
@@ -223,7 +223,7 @@ export default defineConfig(({ mode }) => {
     optimizeDeps: {
       exclude: ["@xmtp/wasm-bindings", "@xmtp/browser-sdk", "@xmtp/content-type-primitives"],
       // The lazy module worker needs jsQR's CommonJS entry before its first camera frame.
-      include: ["@xmtp/proto", "jsqr"],
+      include: ["jsqr"],
     },
     server: {
       headers: crossOriginIsolation,
