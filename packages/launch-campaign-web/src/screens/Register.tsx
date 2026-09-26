@@ -452,7 +452,7 @@ export function Register({ onClose }: { onClose: () => void }) {
               Tag found.{" "}
               {/* The tag's holder signs in at the wallet, where the account lives; the campaign
                   mints no session of its own. */}
-              <button className="lcw-field__link" onClick={openWalletEnter}>
+              <button className="lcw-field__link" onClick={() => openWalletEnter()}>
                 Sign in
               </button>
             </p>
@@ -469,7 +469,7 @@ export function Register({ onClose }: { onClose: () => void }) {
           </GradientButton>
           <p className="lcw-sheet-form__alt">
             Already have an account?{" "}
-            <button className="lcw-textlink" onClick={openWalletEnter}>
+            <button className="lcw-textlink" onClick={() => openWalletEnter()}>
               Sign in
             </button>
           </p>

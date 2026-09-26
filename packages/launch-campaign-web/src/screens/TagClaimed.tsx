@@ -9,6 +9,7 @@ import {
   VerifiedHeader,
 } from "../components/Chrome"
 import { ShareCard } from "../components/ShareCard"
+import { SwitchTagLink } from "../components/SwitchTagLink"
 import { displayInviteUrl, tagInviteUrl, useInviteUrl } from "../invites"
 import { pingOncePerVisit } from "../lib/metrics"
 import { FRIENDS_FOR_FREE_TAG } from "../../lib/rewards/constants"
@@ -114,6 +115,7 @@ export function TagClaimed() {
             Open wallet
           </GradientButton>
         </div>
+        <SwitchTagLink />
       </main>
     </div>
   )
