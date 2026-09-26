@@ -9,10 +9,7 @@
  * Google only: Apple's web flow requires `response_mode=form_post` for the email scope — a server
  * endpoint this stack doesn't have — so Apple-provider claims stay app-only.
  *
- * Unreachable while `emailLockedLinksEnabled` is off. Before it goes on, this relay must leave
- * storage: the callback route boots the wallet, and the wallet database admits one document per
- * rollup, so the popup stops at the already-open screen. Render the callback before boot and pass
- * the result over a `BroadcastChannel`.
+ * Unreachable while `emailLockedLinksEnabled` is off.
  */
 import { useEffect, useState } from "react"
 import { rollupKey, rollupStorage } from "../../platform/storage/rollupStorage"

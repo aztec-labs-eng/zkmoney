@@ -2,32 +2,20 @@ import { useAztecContext, type InitializePXEOptions } from "@obsidion/front-core
 import { Spinner } from "@obsidion/web-ds"
 import type { ReactNode } from "react"
 import type { AztecNode } from "@aztec/aztec.js/node"
-import { NoRetryError, makeBackoff, retry } from "@aztec/foundation/retry"
+import type { AztecSQLiteOPFSStore } from "@aztec/kv-store/sqlite-opfs"
 import { createContext, useCallback, useContext, useEffect, useState } from "react"
 import { getConfig } from "../config/env"
-import { isDemoMode } from "../dev/demoFlag"
-import { showErrorModal, showReportableError } from "../errors/errorModal"
-import { failureCode, fireEvent, lapTimer } from "../lib/analytics"
-import { createPxeStore } from "../platform/storage/createPxeStore"
-import { activeRollup } from "../platform/storage/rollupStorage"
+import { showReportableError } from "../errors/errorModal"
+import { failureCode, fireEvent } from "../lib/analytics"
+import { isActiveTab } from "../platform/storage/activeTab"
+import { reloadPage } from "../platform/storage/walletStorage"
 
 type BootStatus = "booting" | "ready" | "error"
-
-/** The node serves another rollup than the one the profile, and so the wallet database, names. */
-export class RollupMismatchError extends Error {
-  constructor(nodeRollup: string, profileRollup: string) {
-    super(
-      `The node is on rollup ${nodeRollup}, but this wallet is configured for rollup ${profileRollup}. ` +
-        "Check the node address in your settings.",
-    )
-    this.name = "RollupMismatchError"
-  }
-}
 
 interface PxeBootState {
   bootStatus: BootStatus
   bootError?: string
-  /** Re-attempt a failed boot (e.g. the node was unreachable). */
+  /** Retry a failed boot, by reloading the page. */
   retryBoot: () => void
 }
 
@@ -41,86 +29,76 @@ export function usePxeBoot() {
 }
 
 /**
- * The OPFS SAH pool takes an exclusive lock on its directory, so the store +
- * PXE must be created exactly once per page load even under StrictMode's
- * double-mounted effects — the in-flight promise is shared, and only a
- * FAILED boot clears it so a retry can re-attempt.
+ * The store takes one PXE, so the PXE is created exactly once per page load even under
+ * StrictMode's double-mounted effects: the in-flight promise is shared.
  */
 let bootPromise: Promise<void> | undefined
-
-/**
- * WebKit releases the previous page's OPFS sync access handles lazily, so right after a reload
- * Safari can fail to open the store even though the Web Lock is free — a second attempt moments
- * later succeeds. Seconds between attempts; a busy pool lock (another tab) is never retried.
- */
-const BOOT_BACKOFF_S = [1, 1, 2]
 
 function bootOnce(
   initializePXE: (opts: InitializePXEOptions) => Promise<unknown>,
   node: AztecNode,
+  { store, bootStartedAt, attempts }: Extract<PxeBootTarget, { kind: "pxe" }>,
 ) {
   bootPromise ??= (async () => {
-    const elapsed = lapTimer()
-    let attempts = 0
-    let store: Awaited<ReturnType<typeof createPxeStore>> | undefined
-    try {
-      const config = getConfig()
-      // An unreachable node rejects here (after the client's built-in retries) and surfaces as a
-      // boot error with a retry, before the OPFS pool lock is taken.
-      const info = await node.getNodeInfo()
-      // The wallet database is named after the profile's rollup; the PXE's store after the node's.
-      // Both must be the same rollup, or one rollup's notes pair with another's wallet state.
-      const nodeRollup = String(info.rollupVersion)
-      if (nodeRollup !== activeRollup()) throw new RollupMismatchError(nodeRollup, activeRollup())
-      const rollupAddress = info.l1ContractAddresses.rollupAddress.toString()
-      store = await retry(
-        () => {
-          attempts++
-          return createPxeStore(rollupAddress).catch((e: unknown) => {
-            throw isPoolBusy(e) ? new NoRetryError(e.message, { cause: e }) : e
-          })
-        },
-        "pxe store open",
-        makeBackoff(BOOT_BACKOFF_S),
-      )
-      // The same client the pre-boot read used, so the wallet does not build a second one.
-      await initializePXE({ node, proverEnabled: config.proverEnabled, store })
-      fireEvent("pxe_boot_completed", { duration_ms: elapsed(), attempts })
-    } catch (e) {
-      // Release the OPFS pool lock, or every retry after a post-open failure
-      // collides with our own leaked store.
-      await store?.close().catch(() => {})
-      bootPromise = undefined
-      fireEvent("pxe_boot_failed", { duration_ms: elapsed(), code: failureCode(e), attempts })
-      throw e
-    }
+    await initializePXE({ node, proverEnabled: getConfig().proverEnabled, store })
+    fireEvent("pxe_boot_completed", {
+      duration_ms: Math.round(performance.now() - bootStartedAt),
+      attempts,
+    })
   })()
   return bootPromise
 }
 
 /**
- * The OPFS pool lock is origin-wide, so this fires when zk.money is already
- * open in another tab. Name check instead of instanceof — the bundle may
- * carry more than one @aztec/kv-store instance.
+ * Reports a failed boot to analytics and to the user. `bootStartedAt` is unset when the boot failed
+ * before it began; `attempts` counts the opens of the PXE store it took.
  */
-function isPoolBusy(e: unknown): e is Error {
-  return e instanceof Error && (e.name === "SqlitePoolBusyError" || isPoolBusy(e.cause))
+export function reportBootFailure(
+  e: unknown,
+  { bootStartedAt, attempts }: { bootStartedAt: number | undefined; attempts: number },
+): void {
+  fireEvent("pxe_boot_failed", {
+    duration_ms:
+      bootStartedAt === undefined ? undefined : Math.round(performance.now() - bootStartedAt),
+    code: failureCode(e),
+    attempts,
+  })
+  showReportableError(e, "pxe:boot", { title: "zk.money failed to start" })
 }
 
+/** The store the active tab opened for the PXE, or none in demo mode, which boots no PXE. */
+export type PxeBootTarget =
+  | { kind: "demo" }
+  | {
+      kind: "pxe"
+      store: AztecSQLiteOPFSStore
+      /** `performance.now()` when the boot began, for the boot's duration. */
+      bootStartedAt: number
+      /** Opens of the store it took. */
+      attempts: number
+    }
+
 /**
- * Kicks off PXE init. MUST sit inside ObsidionCoreProvider but OUTSIDE
- * ObsidionAppProvider: the app provider renders null until the contract
- * service exists, which needs the wallet `initializePXE` creates — mounting
- * the initializer underneath it deadlocks into a black screen.
+ * Kicks off PXE init on the store the active tab opened. MUST sit inside ObsidionCoreProvider but
+ * OUTSIDE ObsidionAppProvider: the app provider renders null until the contract service exists,
+ * which needs the wallet `initializePXE` creates — mounting the initializer underneath it
+ * deadlocks into a black screen.
  */
-export function PxeBootProvider({ node, children }: { node: AztecNode; children: ReactNode }) {
+export function PxeBootProvider({
+  node,
+  pxeBoot,
+  children,
+}: {
+  node: AztecNode
+  pxeBoot: PxeBootTarget
+  children: ReactNode
+}) {
   const { currentNetwork, initializePXE } = useAztecContext()
   const [state, setState] = useState<Omit<PxeBootState, "retryBoot">>({ bootStatus: "booting" })
-  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
-    // Demo mode has no node to boot against — its fixtures are already in storage.
-    if (isDemoMode()) {
+    // Demo mode opens no store and boots no PXE — its fixtures are already in storage.
+    if (pxeBoot.kind === "demo") {
       setState({ bootStatus: "ready" })
       return
     }
@@ -128,30 +106,23 @@ export function PxeBootProvider({ node, children }: { node: AztecNode; children:
     // from storage — wait for it or the boot "succeeds" with no wallet.
     if (!currentNetwork) return
     let cancelled = false
-    setState({ bootStatus: "booting" })
-    bootOnce(initializePXE, node)
-      .then(() => !cancelled && setState({ bootStatus: "ready" }))
+    bootOnce(initializePXE, node, pxeBoot)
+      // A tab another tab took over while this one booted publishes nothing: it is reloading, and
+      // closed the store under the PXE, so a failure is expected.
+      .then(() => !cancelled && isActiveTab() && setState({ bootStatus: "ready" }))
       .catch((e: unknown) => {
-        if (cancelled) return
-        if (isPoolBusy(e)) {
-          showErrorModal({
-            title: "zk.money is already open",
-            message:
-              "You can only have zk.money running in one tab at a time — sorry for the inconvenience! Close the other tab, then retry.",
-            context: "pxe:boot",
-          })
-        } else {
-          showReportableError(e, "pxe:boot", { title: "PXE failed to start" })
-        }
+        if (cancelled || !isActiveTab()) return
+        reportBootFailure(e, pxeBoot)
         setState({ bootStatus: "error", bootError: e instanceof Error ? e.message : String(e) })
       })
     return () => {
       cancelled = true
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- boot when the network is known; `attempt` re-runs a failed boot
-  }, [currentNetwork, attempt])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- boot once the network is known
+  }, [currentNetwork])
 
-  const retryBoot = useCallback(() => setAttempt((n) => n + 1), [])
+  // A failed boot may have half-built the wallet's services, which live for the page.
+  const retryBoot = useCallback(() => void reloadPage(), [])
 
   return (
     <PxeBootContext.Provider value={{ ...state, retryBoot }}>{children}</PxeBootContext.Provider>

@@ -17,6 +17,7 @@ const {
   readCachedMsk,
   setActiveCredentialId,
   setActiveStorageId,
+  withSessionLock,
   writeCachedMsk,
 } = await import("../src/platform/storage/activeStorage")
 const { closeWalletStore, openWalletStore, walletStorage } = await import(
@@ -83,10 +84,7 @@ describe("signOut", () => {
   it("clears under the session lock, so a commit landing while it waits goes too", async () => {
     seedOtherSessions()
     let release!: () => void
-    const held = navigator.locks.request(
-      "webwallet.session",
-      () => new Promise<void>((resolve) => (release = resolve)),
-    )
+    const held = withSessionLock(() => new Promise<void>((resolve) => (release = resolve)))
     const pending = signOut()
     await new Promise((resolve) => setTimeout(resolve, 10))
     expect(h.lockOut).toHaveBeenCalledTimes(1)

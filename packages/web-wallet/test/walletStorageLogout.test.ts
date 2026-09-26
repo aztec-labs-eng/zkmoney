@@ -1,12 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { signOut } from "../src/features/identity/signOut"
-import { MIGRATION_LOCK, setActiveRollup } from "../src/platform/storage/rollupStorage"
+import { setActiveRollup } from "../src/platform/storage/rollupStorage"
 import {
   closeWalletStore,
   openWalletStore,
   walletStorage,
 } from "../src/platform/storage/walletStorage"
-import { withWebLock } from "../src/platform/storage/webLock"
 import { sandboxProfile } from "./fixtures/sandboxProfile"
 import { testWalletDbs } from "./support/fakeWalletDb"
 
@@ -51,11 +50,11 @@ describe("signOut across rollups", () => {
     expect(dbs.db("7").held).toBe(false)
   })
 
-  it("removes nothing anywhere when another tab holds a rollup's database", async () => {
+  it("removes nothing anywhere when a rollup's database cannot open", async () => {
     const tab7 = await dbs.open("7", true)
     localStorage.setItem("rollup.8.webwallet.msk", "k8")
     try {
-      await expect(signOut()).rejects.toThrow(/Close your other zk.money tabs/)
+      await expect(signOut()).rejects.toMatchObject({ name: "SqlitePoolBusyError" })
       for (const version of ["7", "8", "9"]) expect(hasTuple(dbs.db(version).state)).toBe(true)
       expect(localStorage.getItem("rollup.8.webwallet.msk")).toBe("k8")
       expect(walletStorage.getItem("webwallet.msk")).toBe("k")
@@ -108,41 +107,5 @@ describe("signOut across rollups", () => {
     await signOut()
     expect(hasTuple(dbs.db("7").state)).toBe(true)
     expect(localStorage.getItem("rollup.7.webwallet.msk")).toBe("k7")
-  })
-
-  describe("racing another tab's first boot", () => {
-    const otherTabBoot = () =>
-      withWebLock(MIGRATION_LOCK, async () => {
-        const db = await dbs.open("6", true)
-        const session = TUPLE.map((key) => localStorage.getItem(`rollup.6.${key}`))
-        await db.apply(
-          TUPLE.flatMap((key, i) => (session[i] === null ? [] : [[key, session[i]] as const])),
-          true,
-        )
-        return db
-      })
-
-    beforeEach(() => {
-      localStorage.setItem("rollup.6.webwallet.storageId", "s")
-      localStorage.setItem("rollup.6.webwallet.msk", "k6")
-    })
-
-    it("rejects when the other tab's import got there first", async () => {
-      const tab6 = await otherTabBoot()
-      try {
-        await expect(signOut()).rejects.toThrow(/Close your other zk.money tabs/)
-      } finally {
-        await tab6.close()
-      }
-    })
-
-    it("leaves no session for the other tab to import when logout got there first", async () => {
-      const logout = signOut()
-      const boot = otherTabBoot()
-      await logout
-      const tab6 = await boot
-      await tab6.close()
-      expect(hasTuple(dbs.db("6").state)).toBe(false)
-    })
   })
 })

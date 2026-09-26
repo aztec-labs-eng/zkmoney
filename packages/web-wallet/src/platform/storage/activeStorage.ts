@@ -8,17 +8,15 @@
  * later tab opens without a passkey ceremony. The keys sit outside the account namespace, in the
  * rollup's wallet database.
  *
- * Readers take the pointers per call. The wallet database admits one tab per rollup, so writes
- * here do not race another tab on it.
+ * Readers take the pointers per call. Only the active tab opens the wallet database, so writes here
+ * do not race another tab.
  */
 import { rollupStorage } from "./rollupStorage"
 import { removeFromOtherDatabases, walletStorage, walletStoreIsPersistent } from "./walletStorage"
-import { withWebLock } from "./webLock"
 
 const ID_KEY = "webwallet.storageId"
 const CREDENTIAL_KEY = "webwallet.credentialId"
 const MSK_KEY = "webwallet.msk"
-const SESSION_LOCK = "webwallet.session"
 const DOMAIN = new TextEncoder().encode("zk.money/storage-id")
 
 /** The whole tuple, for a caller that has to treat the session as one thing. */
@@ -65,9 +63,16 @@ export function clearActiveCredentialId(): void {
   walletStorage.removeItem(CREDENTIAL_KEY)
 }
 
-/** The tuple's writers and its compare-and-remove cleanups take turns across tabs. */
+let sessionTurn: Promise<unknown> = Promise.resolve()
+
+/**
+ * Session commits and sign-outs on this page take turns: each reads the session it replaces, or may
+ * put back, before it writes, so none may run between another's read and write.
+ */
 export function withSessionLock<T>(fn: () => Promise<T>): Promise<T> {
-  return withWebLock(SESSION_LOCK, fn)
+  const run = sessionTurn.then(fn)
+  sessionTurn = run.catch(() => {})
+  return run
 }
 
 /** The stored tuple, raw, so a switch that does not go through can put it back as it was. */
