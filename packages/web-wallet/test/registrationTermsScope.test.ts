@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { rollupKey } from "../src/platform/storage/rollupStorage"
 import { keccak256, toBytes } from "viem"
 import {
   askedTotal,
@@ -103,7 +104,7 @@ describe("registration terms are scoped to one account", () => {
 })
 
 describe("terms written under the single legacy key", () => {
-  const LEGACY_KEY = "webwallet.registration.terms"
+  const LEGACY_KEY = rollupKey("webwallet.registration.terms")
   const legacy = (over: Partial<RegistrationTerms> = {}) =>
     localStorage.setItem(
       LEGACY_KEY,
@@ -385,7 +386,7 @@ describe("registrationDepositCredit", () => {
 })
 
 describe("a paylink-funded registration names its link without its secret", () => {
-  const TERMS_KEY = `webwallet.registration.terms:${ACCOUNT_A}:taga`
+  const TERMS_KEY = rollupKey(`webwallet.registration.terms:${ACCOUNT_A}:taga`)
   const funded = () =>
     saveRegistrationTerms({
       account: ACCOUNT_A,

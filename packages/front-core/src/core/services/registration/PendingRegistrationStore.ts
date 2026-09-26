@@ -70,6 +70,9 @@ export interface PendingRegistrationRecord {
   /** ms epoch of the last broadcast. Paces the re-broadcast nudge: without it a funded record that
    *  never gets swept re-broadcasts on every poll, each one a client proof. */
   lastBroadcastAt?: number
+  /** ms epoch a session began proving a broadcast that has not landed. A tick inside the in-flight
+   *  window leaves the record to that session instead of proving again. */
+  broadcastStartedAt?: number
   /** ms epoch a funding transfer at/above the floor was first seen at the SIPA. */
   fundedAt?: number
   /** The L1 transfer that funded the SIPA (self-initiated deposits only; a third-party's is invisible). */

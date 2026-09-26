@@ -159,7 +159,7 @@ aws ecs update-service --region eu-west-2 \
 Re-run the same slot. Idempotency is on-chain — addresses are deterministic in
 (artifact, config, slot), so contracts that already deployed no-op and the run
 picks up where it crashed. Bridge-claim resume state
-(`packages/backend/.deploy-state/<network>/state.json` and
+(`packages/tooling/l2-contracts-deployer/.deploy-state/<network>/state.json` and
 `passwordFpcBootstrap.json`, gitignored) is round-tripped through the tier's
 private `obsidion-deploy-state-<env>` bucket (facts key `deploy/state-bucket`),
 so an interrupted fee-juice bridge resumes instead of double-spending. A tier

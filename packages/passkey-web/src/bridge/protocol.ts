@@ -3,6 +3,8 @@
  * frame and what the wallet frame answers. Both web fronts consume this one contract.
  */
 
+import type { PrfSlot } from "@obsidion/core/types"
+
 export const BRIDGE_VERSION = 1
 export const MATERIAL_TYPE = "handoff-material"
 export const ACK_TYPE = "handoff-ack"
@@ -24,6 +26,8 @@ export type BridgeMessage = {
   /** Raw 64-byte `x||y` public key, 128 hex, no `0x`. */
   pubkeyHex: string
   candidates: BridgeCandidates
+  /** The slot the campaign's own account is derived from, one of the candidates above. */
+  slot?: PrfSlot
   /**
    * The transports the creation response reported, when the campaign has them: the wallet's
    * record of how the authenticator is reached, never filtered here.
@@ -55,6 +59,7 @@ export type BridgeRejection =
   | "candidates"
   | "candidate-hex"
   | "candidate-order"
+  | "slot"
   | "transports"
 
 export type BridgeVerdict =
@@ -117,6 +122,10 @@ export function validateBridgeMessage(input: unknown, expected: { rpId: string }
     candidates[slot] = value
   }
   if (!candidates.first && !candidates.second) return { ok: false, reason: "candidates" }
+  const slot = input.slot
+  if (slot !== undefined && ((slot !== "first" && slot !== "second") || !candidates[slot])) {
+    return { ok: false, reason: "slot" }
+  }
   if (input.transports !== undefined && !isTransportList(input.transports)) {
     return { ok: false, reason: "transports" }
   }
@@ -131,6 +140,7 @@ export function validateBridgeMessage(input: unknown, expected: { rpId: string }
       credentialId: input.credentialId,
       pubkeyHex: input.pubkeyHex,
       candidates,
+      ...(slot ? { slot } : {}),
       ...(input.transports ? { transports: [...input.transports] } : {}),
     },
   }

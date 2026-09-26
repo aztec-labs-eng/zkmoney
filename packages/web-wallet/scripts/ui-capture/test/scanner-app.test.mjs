@@ -122,7 +122,7 @@ test("actual app scanner transitions, payload routes, guards and dev module work
           // Seed the guard before the first App render, as a cold wallet session would see it.
           const write = Storage.prototype.setItem
           Storage.prototype.setItem = function (key, value) {
-            if (this === localStorage && key === "webwallet.identity") {
+            if (this === localStorage && key.endsWith("webwallet.identity")) {
               const identity = JSON.parse(value)
               if (walletState === "nameless") delete identity.handle
               else identity.pending = true

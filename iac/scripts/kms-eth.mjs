@@ -18,7 +18,7 @@ import { join } from "node:path"
 import { randomUUID } from "node:crypto"
 import { createRequire } from "node:module"
 
-const require = createRequire(new URL("../../packages/backend/package.json", import.meta.url))
+const require = createRequire(new URL("../../packages/backend/account-service/package.json", import.meta.url))
 const {
   keccak256,
   toHex,

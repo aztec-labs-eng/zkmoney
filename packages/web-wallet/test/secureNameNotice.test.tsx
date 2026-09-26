@@ -20,7 +20,7 @@ const h = vi.hoisted(() => ({
   detailPay: undefined as { total: bigint } | undefined,
   /** What the fake token answers for balanceOf(sipa). */
   balance: 0n,
-  /** Portal deductions the banner nets its opening balance against; undefined while unread. */
+  /** Portal deductions the banner's refund verdict reads; undefined while unread. */
   deductions: undefined as { fpcCut: bigint } | undefined,
   /** The relayer's sweep fee; undefined while unread. */
   sweepFee: undefined as bigint | undefined,
@@ -101,18 +101,13 @@ const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
 const { loadRegistrationTerms } = await import("../src/features/onboarding/registrationTerms")
 const { askedTotal } = await import("../src/features/onboarding/registrationAsk")
 const { DETECTING_AMOUNT } = await import("../src/features/onboarding/useRegistrationDepositEntry")
-const { formatDepositAmount, formatDepositDue } = await import(
-  "../src/features/onboarding/steps/DepositTermsRows"
-)
 const { REGISTRATIONS_PAUSED_NOTICE } = await import(
   "../src/features/onboarding/onboardingErrorCopy"
 )
 const { stashClaimLink, stashTicketSignup } = await import("../src/features/paylink/claimStash")
 
-/** Figures are built from the formatters the banner prices with, never from its sentences. */
-const usd = (amount: bigint) => formatDepositAmount(amount, 18)
-/** A required deposit, as the banner asks for it. */
-const due = (amount: bigint) => formatDepositDue(amount, 18)
+/** The ask, figure-free: the sheet the banner opens names the amount. */
+const ASK = "Send a deposit to keep @taga."
 const notice = (id: string) =>
   container.querySelector(`[data-testid="${id}"]`)?.textContent ?? undefined
 
@@ -182,7 +177,7 @@ describe("SecureNameNoticeCard", () => {
     expect(container.textContent).toBe("")
   })
 
-  it("tells a free-name user the relayer's cut is all that is left to pay, and leads to the address", async () => {
+  it("names the tag free without a figure, and leads to the address", async () => {
     h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     saveRegistrationTerms({
@@ -201,21 +196,19 @@ describe("SecureNameNoticeCard", () => {
 
     const body = notice("secure-name-notice")!
     expect(body).toContain("Activate account")
-    // A live claim deadline is how long the amount stands, so the hero leads with it.
+    // A live claim deadline is how long the reservation holds, so the hero leads with it.
     expect(body).toContain("Reserved until")
-    const earned = askedTotal("earned_tag")
-    expect(body).toContain(due(earned))
-    // The priced clause is everything the sweep takes: the schedule fee and the funding cut.
-    expect(body).toContain(usd(5n * 10n ** 17n + h.deductions!.fpcCut))
-    expect(body).toContain(usd(earned - 5n * 10n ** 17n - h.deductions!.fpcCut))
+    expect(body).toContain(ASK)
     expect(body).toContain("The tag is free.")
+    // Every figure is the sheet's: the hero prices nothing.
+    expect(body).not.toContain("$")
     await act(async () => container.querySelector("button")!.click())
     expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
   })
 
-  it("names a part-paid deposit while the total is still being priced", async () => {
+  it("names no received figure while the total is still being priced", async () => {
     // The portal cut is unread, so an earned tag has no total yet. What is already at the address
-    // is named meanwhile rather than left out.
+    // is the sheet's to name, not the hero's.
     h.deductions = undefined
     h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
@@ -235,8 +228,9 @@ describe("SecureNameNoticeCard", () => {
     await settleReads()
 
     const body = notice("secure-name-notice")!
-    expect(body).toContain(`${usd(4n * 10n ** 18n)} received`)
-    expect(body).not.toContain(due(askedTotal("earned_tag")))
+    expect(body).toContain(ASK)
+    expect(body).not.toContain("received")
+    expect(body).not.toContain("$")
   })
 
   it("spins once the deposit is detected, instead of asking for it again", async () => {
@@ -260,60 +254,12 @@ describe("SecureNameNoticeCard", () => {
     expect(container.querySelector('[data-testid="deposit-detected"]')).not.toBeNull()
     expect(container.textContent).toContain("Deposit received")
     expect(container.textContent).toContain("Confirming it and registering @taga")
-    // The money is in: the hero must not quote a price at someone who has already paid.
+    // The money is in: the hero must not ask again of someone who has already paid.
     expect(container.textContent).not.toContain("Activate account")
-    expect(container.textContent).not.toContain(`Deposit ${due(askedTotal("standard"))}`)
+    expect(container.textContent).not.toContain("Send a deposit")
   })
 
-  it("a signed waived quote still totals its relay fee", async () => {
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
-    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    saveRegistrationTerms({
-      account: ACCOUNT,
-      tag: "taga",
-      deadline: Math.floor((Date.now() + 3 * DAY) / 1000),
-      fee: "500000000000000000",
-      minDeposit: "4500000000000000000",
-      feeWaived: true,
-    })
-    await act(async () => {
-      await getPendingStore().upsert(ACCOUNT, {}, record())
-    })
-    await render()
-    await settleReads()
-    const earned = askedTotal("earned_tag")
-    const body = notice("secure-name-notice")!
-    expect(body).toContain(due(earned))
-    // The waived tag still owes the sweep fee, and the banner names it with the funding cut.
-    expect(body).toContain(usd(5n * 10n ** 17n + h.deductions!.fpcCut))
-    expect(body).toContain(usd(earned - 5n * 10n ** 17n - h.deductions!.fpcCut))
-    expect(body).toContain("The tag is free.")
-  })
-
-  it("quotes the asked deposit while the schedule floor sits below it", async () => {
-    // Staging's v9 schedule: a 14.5 floor the banner never prompts for.
-    h.amounts = { min: 95n * 10n ** 17n, fee: 5n * 10n ** 18n }
-    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    saveRegistrationTerms({
-      account: ACCOUNT,
-      tag: "taga",
-      deadline: Math.floor((Date.now() + 5 * 3_600_000) / 1000),
-      feeWaived: false,
-    })
-    await act(async () => {
-      await getPendingStore().upsert(ACCOUNT, {}, record())
-    })
-    await render()
-    await settleReads()
-    const standard = askedTotal("standard")
-    const body = notice("secure-name-notice")!
-    expect(body).toContain(due(standard))
-    expect(body).toContain(usd(standard - 5n * 10n ** 18n - h.deductions!.fpcCut))
-    // The floor is what the chain takes, never what the banner prompts for.
-    expect(body).not.toContain("14.5")
-  })
-
-  it("quotes the tag fee when nothing is waived, and goes away once the deposit is seen", async () => {
+  it("asks without a figure when nothing is waived, and holds once the deposit is seen", async () => {
     h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     saveRegistrationTerms({
@@ -327,10 +273,10 @@ describe("SecureNameNoticeCard", () => {
     })
     await render()
     await settleReads()
-    const standard = askedTotal("standard")
     const body = notice("secure-name-notice")!
-    expect(body).toContain(due(standard))
-    expect(body).toContain(usd(standard - 10n * 10n ** 18n - h.deductions!.fpcCut))
+    expect(body).toContain(ASK)
+    expect(body).not.toContain("The tag is free.")
+    expect(body).not.toContain("$")
 
     await act(async () => {
       await getPendingStore().upsert(ACCOUNT, { phase: "funded", fundedAt: Date.now() })
@@ -339,7 +285,7 @@ describe("SecureNameNoticeCard", () => {
     expect(container.textContent).toContain("Claiming @taga")
   })
 
-  it("names the ask alone for a registration no claim was signed for, reading no schedule", async () => {
+  it("reads no schedule for a registration no claim was signed for", async () => {
     h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     await act(async () => {
@@ -347,109 +293,8 @@ describe("SecureNameNoticeCard", () => {
     })
     await render()
     await settleReads()
-    const body = notice("secure-name-notice")!
-    expect(body).toContain(due(askedTotal("standard")))
+    expect(notice("secure-name-notice")).toContain(ASK)
     expect(h.scheduleReads).toBe(0)
-    // Neither half of the split the controller would price: no fee, no opening balance.
-    expect(body).not.toContain(usd(10n * 10n ** 18n))
-    expect(body).not.toContain(usd(askedTotal("standard") - 10n * 10n ** 18n - 25n * 10n ** 16n))
-  })
-
-  it("withholds the opening balance until the funding cut is read", async () => {
-    h.deductions = undefined
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
-    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    saveRegistrationTerms({
-      account: ACCOUNT,
-      tag: "taga",
-      deadline: Math.floor((Date.now() + 5 * 3_600_000) / 1000),
-      feeWaived: false,
-    })
-    await act(async () => {
-      await getPendingStore().upsert(ACCOUNT, {}, record())
-    })
-    await render()
-    await settleReads()
-    const body = notice("secure-name-notice")!
-    expect(body).toContain(due(askedTotal("standard")))
-    // Both halves of the split are netted off the cut, so both wait for it rather than quoting a
-    // figure that moves once it lands.
-    expect(body).not.toContain(usd(10n * 10n ** 18n))
-    expect(body).not.toContain("opening balance")
-  })
-
-  it("states the minimum less the funding cut as the opening balance", async () => {
-    h.deductions = { fpcCut: 2n * 10n ** 18n }
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
-    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    saveRegistrationTerms({
-      account: ACCOUNT,
-      tag: "taga",
-      deadline: Math.floor((Date.now() + 5 * 3_600_000) / 1000),
-      feeWaived: false,
-    })
-    await act(async () => {
-      await getPendingStore().upsert(ACCOUNT, {}, record())
-    })
-    await render()
-    await settleReads()
-    expect(notice("secure-name-notice")).toContain(
-      usd(askedTotal("standard") - 10n * 10n ** 18n - h.deductions!.fpcCut),
-    )
-  })
-
-  it("splits the standard ask into everything the sweep takes and the balance left", async () => {
-    const fee = 49n * 10n ** 17n
-    h.deductions = { fpcCut: 10n ** 17n }
-    h.amounts = { min: 5n * 10n ** 18n, fee }
-    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    saveRegistrationTerms({
-      account: ACCOUNT,
-      tag: "taga",
-      deadline: Math.floor((Date.now() + 5 * 3_600_000) / 1000),
-      feeWaived: false,
-    })
-    await act(async () => {
-      await getPendingStore().upsert(ACCOUNT, {}, record())
-    })
-    await render()
-    await settleReads()
-    const total = askedTotal("standard")
-    const cut = h.deductions!.fpcCut
-    expect(notice("secure-name-notice")).toContain(
-      `Deposit ${due(total)}: ${usd(fee + cut)} fee plus ${usd(
-        total - fee - cut,
-      )} opening balance.`,
-    )
-  })
-
-  it("names the earned split as a fee, the tag free", async () => {
-    const fee = 5n * 10n ** 17n
-    h.deductions = { fpcCut: 10n ** 17n }
-    h.amounts = { min: 45n * 10n ** 17n, fee }
-    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    saveRegistrationTerms({
-      account: ACCOUNT,
-      tag: "taga",
-      deadline: Math.floor((Date.now() + 5 * 3_600_000) / 1000),
-      fee: String(fee),
-      minDeposit: String(45n * 10n ** 17n),
-      feeWaived: true,
-    })
-    await act(async () => {
-      await getPendingStore().upsert(ACCOUNT, {}, record())
-    })
-    await render()
-    await settleReads()
-    const total = askedTotal("earned_tag")
-    const cut = h.deductions!.fpcCut
-    const body = notice("secure-name-notice")!
-    expect(body).toContain(
-      `Deposit ${due(total)}: ${usd(fee + cut)} fee plus ${usd(
-        total - fee - cut,
-      )} opening balance.`,
-    )
-    expect(body).toContain("The tag is free.")
   })
 })
 
@@ -472,7 +317,7 @@ describe("SecureNameNoticeCard — deposit admission", () => {
       if (state === "mounted") {
         await render()
         await settleReads()
-        expect(notice("secure-name-notice")).toContain(due(askedTotal("standard")))
+        expect(notice("secure-name-notice")).toContain(ASK)
       }
       await act(async () => {
         recordDepositAdmission(original, 5n * 10n ** 18n)
@@ -523,10 +368,8 @@ describe("SecureNameNoticeCard — deposit admission", () => {
     saveRegistrationTerms({ ...terms, minDeposit: "4500000000000000000" })
     await render()
     await settleReads()
-    const earned = askedTotal("earned_tag")
     const body = notice("secure-name-notice")!
-    expect(body).toContain(due(earned))
-    expect(body).toContain(usd(earned - 5n * 10n ** 17n - h.deductions!.fpcCut))
+    expect(body).toContain(ASK)
     expect(body).toContain("The tag is free.")
     expect(body).not.toContain("Do not send another deposit")
   })
@@ -541,7 +384,7 @@ describe("SecureNameNoticeCard — deposit admission", () => {
     )
     await render()
     await settleReads()
-    expect(notice("secure-name-notice")).toContain(due(askedTotal("standard")))
+    expect(notice("secure-name-notice")).toContain(ASK)
     expect(notice("registration-pending-notice")).toBeUndefined()
   })
 })
@@ -750,7 +593,7 @@ describe("SecureNameNoticeCard — a quote past its deadline", () => {
     await render()
     await settleReads()
     expect(notice("secure-name-notice")).toContain(REGISTRATIONS_PAUSED_NOTICE)
-    expect(notice("secure-name-notice")).not.toContain(due(askedTotal("standard")))
+    expect(notice("secure-name-notice")).not.toContain("Send a deposit")
   })
 })
 
@@ -775,7 +618,7 @@ describe("SecureNameNoticeCard — the lead line", () => {
     feeWaived: true,
   }
 
-  it("leads with how long the amount is held while the quote is live", async () => {
+  it("leads with how long the reservation holds while the quote is live", async () => {
     const deadline = Math.floor((Date.now() + 3 * DAY) / 1000)
     h.amounts = { min: 45n * 10n ** 17n, fee: 5n * 10n ** 17n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
@@ -786,13 +629,14 @@ describe("SecureNameNoticeCard — the lead line", () => {
     await render()
     await settleReads()
     const body = notice("secure-name-notice")!
-    expect(body).toContain(
-      `Reserved until ${formatDateLabel(deadline * 1000)}, ${formatTimeLabel(deadline * 1000)}.`,
-    )
-    expect(body).not.toContain("to keep @taga")
+    const held = `Reserved until ${formatDateLabel(deadline * 1000)}, ${formatTimeLabel(
+      deadline * 1000,
+    )}.`
+    expect(body).toContain(held)
+    expect(body.indexOf(held)).toBeLessThan(body.indexOf(ASK))
   })
 
-  it("prompts for the total where no deadline holds it", async () => {
+  it("asks without a lead where no deadline holds the quote", async () => {
     h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     saveRegistrationTerms({ account: ACCOUNT, tag: "taga", deadline: 0, feeWaived: false })
@@ -802,12 +646,13 @@ describe("SecureNameNoticeCard — the lead line", () => {
     await render()
     await settleReads()
     const body = notice("secure-name-notice")!
-    expect(body).toContain(`Deposit at least ${due(askedTotal("standard"))} to keep @taga.`)
+    expect(body).toContain(ASK)
     expect(body).not.toContain("Reserved until")
+    expect(body).not.toContain("$")
   })
 
-  it("says nothing above the split while the total is still unpriced", async () => {
-    // A waived tag prices against the funding cut, so an unread cut leaves no total to prompt for.
+  it("asks the same way while the total is still unpriced", async () => {
+    // A waived tag prices against the funding cut; an unread cut changes nothing the hero says.
     h.deductions = undefined
     h.amounts = { min: 45n * 10n ** 17n, fee: 5n * 10n ** 17n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
@@ -818,9 +663,10 @@ describe("SecureNameNoticeCard — the lead line", () => {
     await render()
     await settleReads()
     const body = notice("secure-name-notice")!
-    expect(body).toContain("Confirming your deposit amount.")
-    expect(body).not.toContain("Deposit")
+    expect(body).toContain(ASK)
+    expect(body).toContain("The tag is free.")
     expect(body).not.toContain("Reserved until")
+    expect(body).not.toContain("$")
   })
 })
 
@@ -860,7 +706,7 @@ describe("SecureNameNoticeCard — unpublished registration", () => {
       expect(text).toContain("Activate account")
       expect(text).toContain("Reserved until")
       expect(text).toContain("Your deposit address was not published. Check on it to try again.")
-      expect(text).not.toContain(`Deposit ${due(askedTotal("standard"))}`)
+      expect(text).not.toContain("Send a deposit")
       await act(async () => container.querySelector("button")!.click())
       expect(onActivate).not.toHaveBeenCalled()
       expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
@@ -878,11 +724,7 @@ describe("SecureNameNoticeCard — unpublished registration", () => {
     const onActivate = vi.fn()
     await renderHome(onActivate)
     await settleReads()
-    const total = askedTotal("standard")
-    const spent = 10n * 10n ** 18n + h.deductions!.fpcCut
-    expect(container.textContent).toContain(
-      `Deposit ${due(total)}: ${usd(spent)} fee plus ${usd(total - spent)} opening balance.`,
-    )
+    expect(container.textContent).toContain(ASK)
     expect(container.textContent).not.toContain("was not published")
     await act(async () => container.querySelector("button")!.click())
     expect(onActivate).toHaveBeenCalledTimes(1)
@@ -935,7 +777,7 @@ describe("SecureNameNoticeCard — swept deposit", () => {
     expect(container.textContent).toContain("Deposit received")
     expect(container.textContent).toContain("Confirming it and registering @taga")
     expect(container.textContent).not.toContain("Activate account")
-    expect(container.textContent).not.toContain(`Deposit ${due(askedTotal("standard"))}`)
+    expect(container.textContent).not.toContain("Send a deposit")
   }
 
   it.each(["reopened", "already mounted"])(
@@ -946,7 +788,7 @@ describe("SecureNameNoticeCard — swept deposit", () => {
       if (when === "already mounted") {
         await render()
         await settleReads()
-        expect(container.textContent).toContain(`Deposit ${due(askedTotal("standard"))}`)
+        expect(container.textContent).toContain(ASK)
       }
       await act(async () => {
         await getPendingStore().upsert(ACCOUNT, { sweptAt: Date.now(), sweepTxHash: SWEEP })
@@ -973,29 +815,6 @@ describe("SecureNameNoticeCard — swept deposit", () => {
     await act(async () => container.querySelector("button")!.click())
     expect(onActivate).toHaveBeenCalledTimes(1)
     expect(h.navigate).not.toHaveBeenCalled()
-  })
-})
-
-describe("SecureNameNoticeCard — required amount", () => {
-  it("an ask that is not a whole cent is asked for rounded up", async () => {
-    vi.stubEnv("VITE_REGISTRATION_ASK_DEPOSIT_TOTAL", String(15n * 10n ** 18n + 4n * 10n ** 15n))
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
-    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    saveRegistrationTerms({
-      account: ACCOUNT,
-      tag: "taga",
-      deadline: Math.floor((Date.now() + DAY) / 1000),
-      fee: String(10n * 10n ** 18n),
-      minDeposit: String(5n * 10n ** 18n),
-      feeWaived: false,
-    })
-    await getPendingStore().upsert(ACCOUNT, {}, record())
-    await render()
-    await settleReads()
-    const total = askedTotal("standard")
-    // The ask really does land between cents, so the two formatters disagree on it.
-    expect(due(total)).not.toBe(usd(total))
-    expect(notice("secure-name-notice")).toContain(`Deposit ${due(total)}:`)
   })
 })
 
@@ -1040,15 +859,14 @@ describe("SecureNameNoticeCard — a ticket-funded name", () => {
     await settleReads()
     expect(state()).toBe("missing_link")
     expect(container.textContent).toContain("Open your payment link")
-    expect(container.textContent).not.toContain(due(askedTotal("earned_tag")))
-    expect(container.textContent).not.toContain("Deposit")
+    expect(container.textContent).not.toContain("Send a deposit")
 
     stash()
     await render()
     await settleReads()
     expect(state()).toBe("ready")
     expect(container.textContent).toContain("Claim your payment")
-    expect(container.textContent).not.toContain("Deposit")
+    expect(container.textContent).not.toContain("Send a deposit")
 
     // The link reopened on a tab that lost its marker is the same link.
     sessionStorage.clear()
