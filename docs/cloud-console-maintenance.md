@@ -118,11 +118,11 @@ Execution also needs `--execute --evidence <path>`. Passing `--evidence` without
 
 - `verifiedBy`: the person who verified the provenance.
 - `evidenceReferences`: non-empty list of change records or other references.
-- `workersStoppedAt`: when the last task running a build with the report export worker stopped, as recorded in the environment's [cutover record](cloud-console-cutover.md#deploy-and-wait-for-the-old-tasks-to-stop). It must not be in the future.
+- `workersStoppedAt`: a time by which every task running a build with the report export worker had stopped, as recorded in the environment's [cutover record](cloud-console-cutover.md#deploy-and-confirm-that-the-workers-have-stopped). It must not be in the future.
 
 The CLI checks that the evidence matches the scope and that the database policy row names the same environment. It cannot check the deployment facts behind the evidence. The person in `verifiedBy` is responsible for them.
 
-Classification must wait until every task running a build with the report export worker has stopped. Current builds do not contain the worker. An earlier build's worker sends reports whose `report_environment` matches its tier and that are less than 90 days old and not yet delivered, so a running one would export the rows that classification labels. Take `workersStoppedAt` from the environment's [cutover record](cloud-console-cutover.md#per-environment-cutover-record).
+Classification must wait until every task running a build with the report export worker has stopped. Current builds do not contain the worker. An earlier build's worker sends reports whose `report_environment` matches its tier and that are less than 90 days old and not yet delivered, so a running one would export the rows that classification labels. Take the latest `workersStoppedAt` from the environment's [cutover record](cloud-console-cutover.md#per-environment-cutover-record).
 
 In a Fargate task, pass the evidence as an environment override and write it to a file inside the container. Set `ARGS` to the full `classify … --execute` arguments, build the overrides as below, then run the same `run-task` commands as above. Keep secrets and report text out of the evidence, because task overrides are visible to anyone who can describe the task. ECS limits all overrides of one task to 8192 characters, so keep `evidenceReferences` to short identifiers such as change-record IDs:
 

@@ -36,9 +36,9 @@ Cut over staging and production separately. A ready staging environment does not
 - [Report maintenance](cloud-console-maintenance.md) names the maintenance operator and the backup owner.
 - The backend operations owner approves the cutover for this environment.
 
-## Deploy and wait for the old tasks to stop
+## Deploy and confirm that the workers have stopped
 
-Set the tier once for the commands below:
+Set the tier once for the commands below. The task definition family has the same name as the service.
 
 ```sh
 TIER=staging   # or prod
@@ -46,33 +46,59 @@ CLUSTER="obsidion-$TIER-cluster"
 SERVICE="obsidion-$TIER-zkmoney-api"
 ```
 
-1. Record the starting state: the deployments and the running tasks with their task definitions and image digests.
+1. Record the starting state: the deployments and the running tasks with their task definitions and image digests. This record names the last worker-enabled revision. It is not a complete list of worker tasks: ECS can start more tasks on a worker-enabled revision later, for example to replace a Spot or unhealthy task or to scale out.
 
    ```sh
    aws ecs describe-services --region eu-west-2 --cluster "$CLUSTER" --services "$SERVICE" \
      --query 'services[0].deployments[].{status:status,taskDefinition:taskDefinition,running:runningCount,rollout:rolloutState}'
-   OLD_TASKS=$(aws ecs list-tasks --region eu-west-2 --cluster "$CLUSTER" --service-name "$SERVICE" \
-     --desired-status RUNNING --query 'taskArns' --output text)
-   aws ecs describe-tasks --region eu-west-2 --cluster "$CLUSTER" --tasks $OLD_TASKS \
-     --query 'tasks[].{task:taskArn,taskDefinition:taskDefinitionArn,digest:containers[0].imageDigest}'
+   aws ecs list-tasks --region eu-west-2 --cluster "$CLUSTER" --family "$SERVICE" --query 'taskArns' --output text |
+     xargs -r -n 100 aws ecs describe-tasks --region eu-west-2 --cluster "$CLUSTER" \
+       --query 'tasks[].{task:taskArn,taskDefinition:taskDefinitionArn,digest:containers[0].imageDigest}' --tasks
    ```
 
 2. Deploy the forwarding-free build through the path in [Release order](#release-order).
-3. Old tasks keep running, and keep exporting, until ECS replaces them. Wait until the service shows one `PRIMARY` deployment with rollout state `COMPLETED` and no task from the old task definition is running.
-4. Record when each old task stopped. ECS lists stopped tasks for a limited time (at least one hour), so record them promptly.
+3. Wait until the service has exactly one deployment, with status `PRIMARY` and rollout state `COMPLETED`. Set `COMMIT` to the full commit that this deployment built. It must contain the forwarding-free change. The service's image must end in `:zkmoney-api-$COMMIT`. A circuit-breaker rollback also ends in `COMPLETED`, on the earlier revision. If the image differs, follow [Failed first deployment](#rollback-and-failures).
 
    ```sh
-   aws ecs describe-tasks --region eu-west-2 --cluster "$CLUSTER" --tasks $OLD_TASKS \
-     --query 'tasks[].{task:taskArn,status:lastStatus,stoppedAt:stoppedAt}'
+   COMMIT=<full commit of the deployed build>
+   aws ecs describe-services --region eu-west-2 --cluster "$CLUSTER" --services "$SERVICE" \
+     --query 'services[0].deployments[].{status:status,taskDefinition:taskDefinition,rollout:rolloutState}'
+   NEW_TASK_DEF=$(aws ecs describe-services --region eu-west-2 --cluster "$CLUSTER" --services "$SERVICE" \
+     --query 'services[0].taskDefinition' --output text)
+   aws ecs describe-task-definition --region eu-west-2 --task-definition "$NEW_TASK_DEF" \
+     --query 'taskDefinition.containerDefinitions[0].image' --output text
    ```
 
-   The latest `stoppedAt` value is `workersStoppedAt` for this environment. Legacy classification in [report maintenance](cloud-console-maintenance.md) uses this value as evidence that the workers have stopped.
+4. Check that no task can still run the worker. The command lists every task of the family in the cluster whose image is not the deployed build. This includes one-off tasks and tasks that ECS is stopping. A task keeps running, and exporting, until its status is `STOPPED`. While its connections drain, its desired status is already `STOPPED`, so the command reads both desired statuses.
 
-Any other process that runs an earlier build with this environment's capture key also runs the worker. This includes a local run configured with the staging key. Stop such processes before recording `workersStoppedAt`.
+   ```sh
+   for DESIRED in RUNNING STOPPED; do
+     aws ecs list-tasks --region eu-west-2 --cluster "$CLUSTER" --family "$SERVICE" \
+       --desired-status "$DESIRED" --query 'taskArns' --output text |
+       xargs -r -n 100 aws ecs describe-tasks --region eu-west-2 --cluster "$CLUSTER" --output json --tasks |
+       jq -c --arg tag ":zkmoney-api-$COMMIT" '.tasks[] | select(.containers[0].image | endswith($tag) | not)
+         | {task: .taskArn, taskDefinition: .taskDefinitionArn, status: .lastStatus, stoppedAt}'
+   done
+   ```
 
-## Verify after the final old task stops
+   The check passes when every listed task has status `STOPPED`. Otherwise wait and run it again. Keep the output. ECS lists stopped tasks for a limited time and does not guarantee to list them, so the `stoppedAt` values do not show which worker stopped last.
 
-1. Submit one synthetic report through the real wallet or campaign Report action in this environment. Use synthetic diagnostics only. Record the submission time.
+5. Right after a passing check, read `workersStoppedAt` from the environment's database clock, rounded up to the next second:
+
+   ```sql
+   SELECT to_char(date_trunc('second', clock_timestamp() AT TIME ZONE 'UTC') + interval '1 second',
+                  'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS workers_stopped_at;
+   ```
+
+   When the check passes, every task that could run the worker has stopped. This includes tasks that step 1 did not record and stopped tasks that ECS no longer lists. The value is read after the check, so no worker ran after it. Rounding up keeps that true when the value is written without fractions of a second. The service then has only the forwarding-free deployment, so ECS starts no worker-enabled task by itself. The value can be later than the last stop. The checks below and legacy classification only need a time after which no worker ran, so a later value is safe. The database clock also sets report `created_at` and the timestamp of exported events, which those checks compare with this value. Legacy classification in [report maintenance](cloud-console-maintenance.md) uses this value as evidence that the workers have stopped.
+
+Any other process that runs an earlier build with this environment's capture key also runs the worker. This includes a local run configured with the staging key. Stop such processes before the check.
+
+`workersStoppedAt` holds only while no worker-enabled task runs. A rollback to a worker-enabled revision, a one-off task on one, or a Terraform plan made before the deployment and applied after it can start the worker again. If that happens, return the service to a forwarding-free revision and stop any other worker-enabled task. Then repeat steps 3 to 5, record the new value and the reason, and repeat the verification below. Record the affected report range for the [history decision](#historical-report-events).
+
+## Verify after `workersStoppedAt`
+
+1. After `workersStoppedAt`, submit one synthetic report through the real wallet or campaign Report action in this environment. Use synthetic diagnostics only. Record the submission time.
 2. Confirm that the row exists with the expected metadata and `report_environment`, and that no report created after `workersStoppedAt` has export activity. Use an operator database session that can read `error_reports`; the console reader cannot see the delivery columns. Set `workers_stopped_at` to the recorded value in psql.
 
    ```sql
@@ -86,12 +112,12 @@ Any other process that runs an earlier build with this environment's capture key
    Expected: `reports` is at least 1 and `export_activity` is 0.
 
 3. Open the report in the cloud-console under the readiness row's `consoleEnvironmentId`, whose `registryEntry.reportEnvironment` must equal this environment, and record the detail result. Confirm that the other environment does not show it.
-4. In the environment's PostHog project, allow for ingestion delay, then confirm that no `error_reported` event has a timestamp after `workersStoppedAt`. Exported events carry the original submission time. Events that old tasks sent before they stopped can arrive late, but their timestamps are earlier than `workersStoppedAt`.
+4. In the environment's PostHog project, allow for ingestion delay, then confirm that no `error_reported` event has a timestamp after `workersStoppedAt`. Exported events carry the report's `created_at`. Events that old tasks sent before they stopped can arrive late, but their timestamps are earlier than `workersStoppedAt`. Keep the `'UTC'` argument: without it, PostHog reads the literal in the project's time zone.
 
    ```sql
    SELECT count() FROM events
    WHERE event = 'error_reported'
-     AND timestamp > toDateTime('YYYY-MM-DD HH:MM:SS')
+     AND timestamp > toDateTime('YYYY-MM-DD HH:MM:SS', 'UTC')
    ```
 
 5. Confirm that the remaining analytics still arrive. New wallet usage events appear in the project after the cutover time. The hourly paylink export advances `posthog_paylink_cursor.last_forwarded_id` after its next run when eligible rows exist.
@@ -107,7 +133,7 @@ Any other process that runs an earlier build with this environment's capture key
 | Readiness report ID (`syntheticReport.reportId`) | Pending | Pending |
 | Forwarding-free wallet commit, image digest and task definition revision | Pending | Pending |
 | Last worker-enabled task definition revision and image digest | Pending | Pending |
-| Old task ARNs and `workersStoppedAt` | Pending | Pending |
+| Worker check output and `workersStoppedAt`, with any replaced value and the reason | Pending | Pending |
 | Cutover report: submission time, row ID, persistence check | Pending | Pending |
 | Console detail result in the selected environment | Pending | Pending |
 | Report export activity after `workersStoppedAt` (database and PostHog) | Pending | Pending |
@@ -128,7 +154,7 @@ aws ecs update-service --region eu-west-2 --cluster "$CLUSTER" --service "$SERVI
 
 Do not roll back to a worker-enabled revision. A worker-enabled task claims every undelivered report for its environment from the last 90 days, including reports submitted after the cutover, and exports them.
 
-**Failed first deployment.** The first forwarding-free deployment in a tier has only worker-enabled predecessors. The ECS deployment circuit breaker rolls a failed deployment back to the previous revision, which starts the worker again. If that happens, record the time. To stop all PostHog exports until a forwarding-free revision runs, unset the tier's capture key and restart the service. This also stops usage, passkey result and paylink exports. Do not run a purge or a classification while a worker-enabled task runs: it can send a report that a purge deletes near the 90-day edge, and it exports rows that classification labels. Deploy a forwarding-free revision, record the new `workersStoppedAt`, then restore the key. Record the affected report range for the [history decision](#historical-report-events).
+**Failed first deployment.** The first forwarding-free deployment in a tier has only worker-enabled predecessors. The ECS deployment circuit breaker rolls a failed deployment back to the previous revision, so worker-enabled tasks keep running or start again. If that happens, record the time. To stop all PostHog exports until a forwarding-free revision runs, unset the tier's capture key and restart the service. This also stops usage, passkey result and paylink exports. Do not run a purge or a classification while a worker-enabled task runs: it can send a report that a purge deletes near the 90-day edge, and it exports rows that classification labels. Deploy a forwarding-free revision, record `workersStoppedAt` with steps 3 to 5 of [Deploy and confirm that the workers have stopped](#deploy-and-confirm-that-the-workers-have-stopped), then restore the key. Record the affected report range for the [history decision](#historical-report-events).
 
 **Console regression.** Roll back the console from its own repository. Console rollback does not change ingest.
 
