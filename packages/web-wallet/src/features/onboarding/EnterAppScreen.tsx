@@ -484,12 +484,16 @@ export function EnterAppScreen() {
     result: Unclaimed,
     entry: Entry,
     check: CampaignAnswer,
+    mayConfirm: boolean,
   ): Promise<boolean> => {
     let nameHashes: Hex[]
     try {
       nameHashes = await reservedNameHashes(result.bootstrap)
     } catch (e) {
       if (entry.op.signal.aborted) return true
+      // Ungated, the lookup is the way in, so its failure is the committed error with a retry.
+      // Gated, the campaign's verdict stands, so a lookup that cannot answer yields to it.
+      if (!mayConfirm) return false
       const { tag, action, l2Address } = entry
       lastAction.current = { kind: "nameless", result, entry: { tag, action, l2Address }, check }
       setRefusal({ name: "error", message: NETWORK_MESSAGE, committed: true })
@@ -508,6 +512,9 @@ export function EnterAppScreen() {
       await resumeClaim(result, matched, entry)
       return true
     }
+    // A held reservation nothing named: only the ungated path asks the user to type it, where the
+    // lookup names exactly one account. Elsewhere the caller's verdict stands.
+    if (!mayConfirm) return false
     claimRef.current = undefined
     accountRef.current = undefined
     setReserved({
@@ -523,13 +530,13 @@ export function EnterAppScreen() {
 
   /** A nameless account's way on, once the campaign has answered. */
   const settleNameless = async (result: Unclaimed, entry: Entry, check: CampaignAnswer) => {
-    // A campaign that knows the key decides. Otherwise — a key it never saw, or the gate off, where
-    // "granted" is not its answer — account-service may hold the signup's claim. Test mode files
-    // every claim under one shared keyId, so there it names no one.
+    // A reservation the passkey's own name (or the attempt's tag) hashes to is this user's own
+    // signup: reopen the wallet on it, whatever the campaign or test mode would say. Only the
+    // typed-tag fallback stays gated to the ungated path, where the lookup names one account; a key
+    // the campaign or test mode admits has its own way on for a reservation nothing named.
     const campaignDecides = config.admissionGate && check.status !== "unknown"
-    if (!campaignDecides && !config.accountServiceTestMode) {
-      if (await resumeReservation(result, entry, check)) return
-    }
+    const mayConfirm = !campaignDecides && !config.accountServiceTestMode
+    if (await resumeReservation(result, entry, check, mayConfirm)) return
     if (check.status === "unknown") {
       // A key the waitlist has never seen: an ordinary signup, not a resumption.
       toClaim()

@@ -962,6 +962,55 @@ describe("the pinned sign-in", () => {
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
+  it("a granted key resumes the reservation its passkey names rather than the granted card", async () => {
+    // A grant (the gate off answers granted too) is not a reason to send a passkey that already
+    // holds a reservation back to the signup: the name it carries reopens the wallet in place.
+    const { namehash } = await import("viem/ens")
+    await arrive()
+    h.enterWithPasskey.mockResolvedValueOnce({ ...nameless(), userHandle: "carol" })
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ status: "granted" }),
+    })
+    h.reservedNameHashes.mockResolvedValueOnce([namehash("carol.zk.money")])
+    await click("sign-in-show-passkeys")
+    expect(byTestId("enter-refused")).toBeNull()
+    expect(byTestId("confirm-tag")).toBeNull()
+    expect(h.claimTag.mock.calls[0]?.[0]).toBe("carol")
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+  })
+
+  it("a granted key with no reservation its passkey names still shows the granted card", async () => {
+    await arrive()
+    h.enterWithPasskey.mockResolvedValueOnce({ ...nameless(), userHandle: "carol" })
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ status: "granted" }),
+    })
+    h.reservedNameHashes.mockResolvedValueOnce([])
+    await click("sign-in-show-passkeys")
+    expect(h.claimTag).not.toHaveBeenCalled()
+    expect(byTestId("enter-refused")).not.toBeNull()
+  })
+
+  it("a granted key whose reservation lookup fails yields to the granted card, not a network error", async () => {
+    await arrive()
+    h.enterWithPasskey.mockResolvedValueOnce({ ...nameless(), userHandle: "carol" })
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ status: "granted" }),
+    })
+    h.reservedNameHashes.mockRejectedValueOnce(new Error("account-service down"))
+    await click("sign-in-show-passkeys")
+    expect(h.claimTag).not.toHaveBeenCalled()
+    expect(byTestId("enter-refused")).not.toBeNull()
+    // The granted card, not the committed network error (whose way on is the enter-continue pill).
+    expect(byTestId("enter-continue")).toBeNull()
+  })
+
   it("a reservation whose claim cannot be replayed keeps the card whose way on is the signup", async () => {
     const { namehash } = await import("viem/ens")
     await arrive("/enter?handle=alice")
