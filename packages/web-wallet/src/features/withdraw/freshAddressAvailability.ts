@@ -5,7 +5,7 @@ import { getConfig } from "../../config/env"
 import { getOxideTuple } from "../../config/oxideTuple"
 
 /** Testnet has no swap stack; sandbox and mainnet both deploy one. */
-const hasSwapStack = (network: Network) =>
+export const networkHasSwapStack = (network: Network) =>
   network === Network.MAINNET || network === Network.SANDBOX
 
 /**
@@ -22,7 +22,7 @@ export function freshAddressAvailable(
   tuple: Pick<OxideEnvTuple, "swapEscrowFactory">,
   network: Network,
 ): boolean {
-  return tuple.swapEscrowFactory != null && hasSwapStack(network)
+  return tuple.swapEscrowFactory != null && networkHasSwapStack(network)
 }
 
 /**
@@ -31,11 +31,11 @@ export function freshAddressAvailable(
  */
 export function useFreshAddressAvailable(): boolean | undefined {
   const [available, setAvailable] = useState<boolean | undefined>(() =>
-    SHOWCASE ? true : hasSwapStack(getConfig().network) ? undefined : false,
+    SHOWCASE ? true : networkHasSwapStack(getConfig().network) ? undefined : false,
   )
   useEffect(() => {
     const config = getConfig()
-    if (SHOWCASE || !hasSwapStack(config.network)) return
+    if (SHOWCASE || !networkHasSwapStack(config.network)) return
     let active = true
     void (async () => {
       try {

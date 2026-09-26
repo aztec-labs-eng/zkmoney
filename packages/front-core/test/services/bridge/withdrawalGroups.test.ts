@@ -84,8 +84,13 @@ describe("isWithdrawalGroupTerminal", () => {
     expect(
       isWithdrawalGroupTerminal(groupOf(gas({ phase: "done" }), funds({ phase: "failed" }))),
     ).toBe(true)
-    expect(isWithdrawalGroupTerminal(groupOf(gas({ phase: "recovered" })))).toBe(true)
     expect(isWithdrawalGroupTerminal(groupOf(gas({ phase: "recoverable" })))).toBe(false)
+  })
+
+  it("keeps a group open while its funds leg is unsent, unless the gas leg failed", () => {
+    expect(isWithdrawalGroupTerminal(groupOf(gas({ phase: "done" })))).toBe(false)
+    expect(isWithdrawalGroupTerminal(groupOf(gas({ phase: "recovered" })))).toBe(false)
+    expect(isWithdrawalGroupTerminal(groupOf(gas({ phase: "failed" })))).toBe(true)
   })
 })
 

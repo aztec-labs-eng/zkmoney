@@ -39,6 +39,7 @@ import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
 import { getConfig } from "../../config/env"
 import { FEE_UNAVAILABLE_COPY, useSwapSimulation, type WithdrawalQuoteState } from "./withdrawQuote"
+import { networkHasSwapStack } from "./freshAddressAvailability"
 import {
   freshLegBurnAmount,
   resumeFreshAddressFunds,
@@ -72,8 +73,17 @@ const STAGE_BEAT: Record<WithdrawStage, string> = {
 /** A resume runs no gas leg; the gateway's input still names one. */
 const NO_GAS_QUOTE: FreshLegQuote = { relayerTip: 0n, amountOut: 0n, decimals: 18, floorAtomic: 0n }
 
+/** A network without a swap stack cannot price either leg, so the sheet stops at the amount step. */
+export const NO_SWAP_STACK_COPY =
+  "Swap routes are not available on this network, so this withdrawal cannot be priced here."
+/** Every chip sits under the ETH route's floor: no gas share would leave anything to swap. */
+export const NO_GAS_CHIP_COPY =
+  "No gas share clears the current L1 gas floor. Try again when gas is cheaper."
+
 export const GAS_LEG_PENDING_COPY =
   "The gas withdrawal is still confirming. Send the remaining funds from Activity once it lands."
+export const FUNDS_LEG_FAILED_COPY =
+  "The gas withdrawal went out, but the funds did not. Send the remaining funds from Activity."
 
 const bigIntMax = (a: bigint, b: bigint) => (a > b ? a : b)
 const dollars = (atomic: bigint) => usdFigure(formatUnits(atomic, DEFAULT_DECIMALS))
@@ -133,6 +143,8 @@ export function WithdrawFreshModal({
   const legs: FreshLeg[] = resuming ? ["funds"] : ["gas", "funds"]
 
   const [phase, setPhase] = useState<"amount" | "confirm" | "working" | "notice">("amount")
+
+  const [notice, setNotice] = useState(GAS_LEG_PENDING_COPY)
   const [stage, setStage] = useState<FreshWithdrawStage>({
     leg: firstLeg,
     index: LEG_INDEX[firstLeg],
@@ -305,6 +317,7 @@ export function WithdrawFreshModal({
       if (left.current) return
       if (!cancel) showReportableError(e, "withdraw:submit")
       if (gasMined) {
+        setNotice(FUNDS_LEG_FAILED_COPY)
         setPhase("notice")
         return
       }
@@ -360,7 +373,11 @@ export function WithdrawFreshModal({
           Cancel
         </button>
       )}
-      <span className="ww-pay__warn">Don't close this screen until both withdrawals are sent.</span>
+      <span className="ww-pay__warn">
+        {resuming
+          ? "Don't close this screen until the withdrawal is sent."
+          : "Don't close this screen until both withdrawals are sent."}
+      </span>
     </div>
   )
 
@@ -447,9 +464,15 @@ export function WithdrawFreshModal({
                   disabledValues={disabledChips}
                   onSelect={setGasChoice}
                 />
-                <small className="ww-fresh__lands">
-                  About {usdFigure(String(gas))} of ETH lands with the funds.
-                </small>
+                {enabledChips.length > 0 ? (
+                  <small className="ww-fresh__lands">
+                    About {usdFigure(String(gas))} of ETH lands with the funds.
+                  </small>
+                ) : (
+                  <p className="ww-withdraw__warning" role="status">
+                    {NO_GAS_CHIP_COPY}
+                  </p>
+                )}
               </div>
             )}
             <div className="ww-deposit__facts">
@@ -464,7 +487,7 @@ export function WithdrawFreshModal({
               </div>
               {unavailable && (
                 <p className="ww-withdraw__warning" role="status">
-                  {FEE_UNAVAILABLE_COPY}
+                  {networkHasSwapStack(network) ? FEE_UNAVAILABLE_COPY : NO_SWAP_STACK_COPY}
                 </p>
               )}
             </div>
@@ -560,7 +583,7 @@ export function WithdrawFreshModal({
       {phase === "notice" && (
         <>
           <p className="ww-fresh__notice" role="status">
-            {GAS_LEG_PENDING_COPY}
+            {notice}
           </p>
           <PrimaryGradientButton
             title="Done"

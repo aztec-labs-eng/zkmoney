@@ -71,6 +71,9 @@ export function withdrawalGroupsOf(records: readonly WithdrawalRecord[]): Withdr
 
 /** Every present leg is in a terminal phase. */
 export function isWithdrawalGroupTerminal(group: WithdrawalGroup): boolean {
+  const { gas, funds } = group.legs
+  // A funds leg that was never sent keeps the group open, unless its gas leg failed outright.
+  if (gas && !funds) return gas.phase === "failed"
   return legRecords(group).every((r) => WITHDRAWAL_TERMINAL_PHASES.has(r.phase))
 }
 

@@ -47,7 +47,8 @@ vi.mock("../src/features/withdraw/freshAddressGateway", () => ({
   resumeFreshAddressFunds: resumeSubmit,
   freshLegBurnAmount: (display: string, floor: bigint) => parseUnits(display, 18) + floor,
 }))
-vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
+const cfg = vi.hoisted(() => ({ network: "sandbox" }))
+vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: cfg.network }) }))
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: vi.fn(),
   failureCode: () => "x",
@@ -112,9 +113,13 @@ vi.mock("../src/features/withdraw/withdrawQuote", async (importOriginal) => ({
   },
 }))
 
-const { WithdrawFreshModal, GAS_LEG_PENDING_COPY } = await import(
-  "../src/features/withdraw/WithdrawFreshModal"
-)
+const {
+  WithdrawFreshModal,
+  GAS_LEG_PENDING_COPY,
+  FUNDS_LEG_FAILED_COPY,
+  NO_GAS_CHIP_COPY,
+  NO_SWAP_STACK_COPY,
+} = await import("../src/features/withdraw/WithdrawFreshModal")
 
 const RECIPIENT = "0x1111111111111111111111111111111111111111" as const
 const GROUP = "0x0102030405060708090a0b0c0d0e0f10" as const
@@ -233,6 +238,26 @@ describe("WithdrawFreshModal", () => {
     await act(async () => chip("$15").click())
     expect(chip("$15").getAttribute("aria-pressed")).toBe("true")
     expect(container.textContent).toContain("About $15 of ETH lands with the funds.")
+  })
+
+  it("says so when no chip clears the ETH floor, and keeps Review closed", async () => {
+    routes.ETH.floor = parseUnits("20", 18)
+    await type("21")
+    expect(chip("$15").getAttribute("aria-disabled")).toBe("true")
+    expect(container.textContent).toContain(NO_GAS_CHIP_COPY)
+    expect(button("Review").disabled).toBe(true)
+  })
+
+  it("names the missing swap stack, not the connection, on a network without one", async () => {
+    cfg.network = "testnet"
+    routes.USDC.status = "unavailable"
+    try {
+      await type("20")
+      expect(container.textContent).toContain(NO_SWAP_STACK_COPY)
+      expect(container.textContent).not.toContain("The fee can't be read right now.")
+    } finally {
+      cfg.network = "sandbox"
+    }
   })
 
   it("prices each burn with its own floor on top", async () => {
@@ -479,7 +504,7 @@ describe("WithdrawFreshModal", () => {
       await act(async () => advance(s))
     }
     await act(async () => fail(new Error("Withdrawal failed")))
-    expect(container.textContent).toContain(GAS_LEG_PENDING_COPY)
+    expect(container.textContent).toContain(FUNDS_LEG_FAILED_COPY)
     expect(button("Withdraw privately")).toBeUndefined()
     expect(fireEvent).toHaveBeenCalledWith("action_failed", {
       action: "withdraw:submit",
@@ -496,6 +521,14 @@ describe("WithdrawFreshModal", () => {
       await act(async () => root.render(null))
       await render({ resume: { groupId: GROUP, fundsDisplay: "20" } })
       await screened()
+    })
+
+    it("tells the user to wait for one withdrawal while it sends", async () => {
+      resumeSubmit.mockImplementation(() => new Promise(() => {}))
+      await click("Review")
+      await click("Send remaining funds")
+      expect(container.textContent).toContain("until the withdrawal is sent")
+      expect(container.textContent).not.toContain("both withdrawals")
     })
 
     it("prefills the amount and prices the funds leg alone", async () => {

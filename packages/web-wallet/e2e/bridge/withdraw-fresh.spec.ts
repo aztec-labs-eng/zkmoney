@@ -20,7 +20,7 @@ import { onboard } from "../support/onboarding"
 // The sandbox relayer runs each escrow once its release lands. A leg still parked at `swapping`
 // after the release is completed through the operator script, the permissionless path the wallet's
 // own "Run swap manually" takes; either way the assertion is the swap, not the release.
-const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)
+const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 1_200_000)
 const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../backend")
 // Enough for the funds leg, the gas leg and both routes' fees at sandbox gas prices.
 const DEPOSIT_TOKENS = 200n
@@ -133,7 +133,7 @@ test("fresh address: two sponsored burns land USDC and ETH at a history-free add
   const bothReleased = (rows: StoredLeg[]) =>
     rows.length === 2 && rows.every((r) => released(r.phase))
   let rows = await legs()
-  for (let i = 0; i < 90 && !bothReleased(rows); i++) {
+  for (let i = 0; i < 48 && !bothReleased(rows); i++) {
     await mineBlocks(1)
     await page.waitForTimeout(10_000)
     rows = await legs()
@@ -168,7 +168,7 @@ test("fresh address: two sponsored burns land USDC and ETH at a history-free add
 
   // Whoever ran them, the tracker settles each record off its emptied escrow.
   const bothDone = (list: StoredLeg[]) => list.length === 2 && list.every((r) => r.phase === "done")
-  for (let i = 0; i < 18 && !bothDone(rows); i++) {
+  for (let i = 0; i < 12 && !bothDone(rows); i++) {
     await mineBlocks(1)
     await page.waitForTimeout(10_000)
     rows = await legs()
