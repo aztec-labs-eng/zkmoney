@@ -335,7 +335,7 @@ function useNameGate(): "open" | "checking" | "pending" | "required" {
  * Send is name-gated like the NameGate routes. The check starts with the page and never holds the
  * modal: the flow keeps Confirm disabled until it answers.
  */
-export function ContactRoute() {
+function ContactRoute() {
   const from = (useLocation().state as { from?: string } | null)?.from
   const gate = useNameGate()
   const pay = useOutlet({ railReady: gate === "open" } satisfies ContactPayOutlet)
