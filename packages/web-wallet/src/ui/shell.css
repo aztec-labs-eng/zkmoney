@@ -4306,6 +4306,9 @@
   color: var(--text-secondary);
   font-size: 12px;
 }
+.ww-settings__trailing {
+  white-space: nowrap;
+}
 .ww-settings__domain {
   font-size: 16px;
   font-weight: 500;
