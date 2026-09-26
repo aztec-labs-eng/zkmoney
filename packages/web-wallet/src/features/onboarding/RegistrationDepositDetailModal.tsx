@@ -8,6 +8,7 @@ import type { RegistrationKind } from "@obsidion/core/types"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
   sipaSweepAllowed,
+  truncateMiddle,
   useAztecContext,
   useScreener,
   type PendingRegistrationRecord,
@@ -157,6 +158,14 @@ export function RegistrationDepositDetailModal({
     sweepAttempt.current?.userCancelled()
     onClose()
   }
+  // While the address still takes funds, its only copy is the pay block's, which the limits and
+  // capacity gate; the record row shows the address without offering it.
+  const fundingOpen =
+    record.phase === "awaiting_deposit" &&
+    record.fundedAt === undefined &&
+    !depositAdmitted &&
+    !refunded &&
+    !needsRefund
   return (
     <Modal variant="bare" label="Registration deposit details" onClose={close}>
       <div
@@ -221,7 +230,15 @@ export function RegistrationDepositDetailModal({
       )}
       <ConfirmationSheetDetailRow
         label="Deposit address"
-        value={<CopyableValue text={record.sipaAddress} />}
+        value={
+          fundingOpen ? (
+            <span title={record.sipaAddress} data-testid="registration-detail-address">
+              {truncateMiddle(record.sipaAddress, 12)}
+            </span>
+          ) : (
+            <CopyableValue text={record.sipaAddress} />
+          )
+        }
       />
       {/* Where the funds came from identifies the deposit, so both rows hold their place
           until the Transfer log read lands. */}

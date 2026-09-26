@@ -320,13 +320,14 @@ describe("RegistrationDepositDetailModal", () => {
       }),
     )
     expect(buttons().some((b) => b.textContent?.includes("Payment sent"))).toBe(true)
-    // Both the inline row and the detail row copy the full address.
+    // While the address takes funds, only the gated pay row copies it; the record row shows it.
     const copies = buttons().filter((b) =>
       b.getAttribute("aria-label")?.startsWith("Copy deposit address"),
     )
-    expect(copies.length).toBe(2)
+    expect(copies.length).toBe(1)
+    expect(container.querySelector("[data-testid='registration-detail-address']")).not.toBeNull()
     act(() => copies.forEach((b) => b.click()))
-    expect(h.copied).toEqual([SIPA, SIPA])
+    expect(h.copied).toEqual([SIPA])
     h.l1.account = null
     h.l1.walletName = null
   })
@@ -395,7 +396,7 @@ describe("RegistrationDepositDetailModal", () => {
     // Each test pays its own address: the payment lock and the terms read are session-wide.
     let next = 0xd0
     const openFor = async (
-      over: { implementation?: `0x${string}`; withoutOrigin?: boolean } = {},
+      over: { implementation?: `0x${string}`; withoutOrigin?: boolean; total?: bigint } = {},
     ) => {
       const sipaAddress = `0x${(next++).toString(16).padStart(40, "0")}`
       const implementation =
@@ -409,7 +410,11 @@ describe("RegistrationDepositDetailModal", () => {
         withoutOrigin: over.withoutOrigin,
       })
       render(
-        <RegistrationDepositDetailModal record={record({ sipaAddress })} {...base} pay={pay} />,
+        <RegistrationDepositDetailModal
+          record={record({ sipaAddress })}
+          {...base}
+          pay={{ ...pay, total: over.total ?? pay.total }}
+        />,
       )
       await settle()
       return implementation
@@ -422,6 +427,55 @@ describe("RegistrationDepositDetailModal", () => {
     afterEach(() => {
       h.l1.account = null
       h.l1.walletName = null
+    })
+
+    describe("every copy control while the address takes funds", () => {
+      // Each control the sheet offers to copy the address, and whether it can act now.
+      const copyControls = () =>
+        buttons().filter((b) => b.getAttribute("aria-label")?.startsWith("Copy deposit address"))
+      const enabledCopies = () => copyControls().filter((b) => !b.disabled)
+      const clickAll = async () => {
+        for (const b of copyControls()) await act(async () => b.click())
+      }
+      const warning = () => document.querySelector("[data-testid='address-capacity-warning']")
+      const recordRow = () => container.querySelector("[data-testid='registration-detail-address']")
+
+      it("offers one copy, the gated one, when the ask fits", async () => {
+        await openFor()
+        expect(recordRow()?.textContent).not.toBe("")
+        expect(copyControls()).toHaveLength(1)
+        expect(enabledCopies()).toHaveLength(1)
+        await clickAll()
+        expect(h.copied).toHaveLength(1)
+        expect(warning()).toBeNull()
+      })
+
+      it("offers no copy for an ask over the $2,500 limit", async () => {
+        await openFor({ total: 2500n * 10n ** 18n + 1n })
+        expect(recordRow()).not.toBeNull()
+        expect(enabledCopies()).toHaveLength(0)
+        await clickAll()
+        expect(h.copied).toEqual([])
+      })
+
+      it("offers no copy for an ask known not to fit current capacity", async () => {
+        capacity.availableAtomic = 5n * 10n ** 18n
+        await openFor()
+        expect(recordRow()).not.toBeNull()
+        expect(enabledCopies()).toHaveLength(0)
+        await clickAll()
+        expect(h.copied).toEqual([])
+      })
+
+      it("warns before every copy while capacity is unconfirmed", async () => {
+        capacity.readFails = true
+        await openFor()
+        expect(recordRow()).not.toBeNull()
+        expect(copyControls()).toHaveLength(1)
+        await clickAll()
+        expect(warning()).not.toBeNull()
+        expect(h.copied).toEqual([])
+      })
     })
 
     it("reads the bucket of the portal its recorded implementation names, never the active one", async () => {
