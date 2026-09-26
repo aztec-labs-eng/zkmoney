@@ -91,7 +91,6 @@ const KEYS = {
   VERIFIED_ROLES: "lcw.verified-roles",
   TAG_SHARED: "lcw.tag-shared",
   LAST_USER: "lcw.last-user",
-  RETURNING: "lcw.returning",
 }
 
 const params = new URLSearchParams(window.location.search)
@@ -198,14 +197,6 @@ export function setJoined(joined: boolean): void {
 
 /** Set once an account has signed in on this browser. A later visit with no session lands on the
  * sign-in page instead of the landing page. Only a full persistence reset clears it. */
-export function isReturning(): boolean {
-  return readJson<boolean>(KEYS.RETURNING, false)
-}
-
-export function setReturning(): void {
-  localStorage.setItem(KEYS.RETURNING, "true")
-}
-
 export function getVerifiedRoles(): RoleId[] {
   return readJson<RoleId[]>(KEYS.VERIFIED_ROLES, [])
 }

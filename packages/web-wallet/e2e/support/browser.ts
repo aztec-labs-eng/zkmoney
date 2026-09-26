@@ -6,6 +6,7 @@ import {
   type Page,
   type Route,
 } from "@playwright/test"
+import { e2eBuildEnv } from "@obsidion/e2e-harness/build-env"
 
 /**
  * Per-test budget. Nothing is expected to use this — it is the ceiling that turns a hang into a
@@ -254,16 +255,49 @@ export async function raceErrorModal(page: Page, successText: string, timeout = 
 }
 
 /**
+ * The wallet keys its storage by the booted profile's rollup, so every raw key a spec reads or
+ * writes carries `rollup.<version>.`. The version comes from the profile the stack serves, read
+ * once per worker.
+ */
+let partition: Promise<string> | undefined
+export function walletKey(key: string): Promise<string> {
+  partition ??= fetch(e2eBuildEnv.VITE_CONFIG_PROFILE_URL)
+    .then((response) => response.json() as Promise<{ shared: { rollupVersion: string } }>)
+    .then((profile) => `rollup.${profile.shared.rollupVersion}.`)
+    .catch((e: unknown) => {
+      partition = undefined
+      throw e
+    })
+  return partition.then((prefix) => prefix + key)
+}
+
+/** The active partition's keys, prefix stripped. */
+export async function walletStorageKeys(page: Page): Promise<string[]> {
+  const prefix = await walletKey("")
+  return page.evaluate(
+    (p) =>
+      Object.keys(localStorage)
+        .filter((k) => k.startsWith(p))
+        .map((k) => k.slice(p.length)),
+    prefix,
+  )
+}
+
+/**
  * A value read out of `localStorage` under the account-scoped namespace `WebStorageAdapter` uses
  * (`obsidion.<storageId>.<key>`). Returns null before an account exists — the unscoped key is never
  * the right answer for an entered account.
  */
-export function readAccountStorage<T>(page: Page, key: string): Promise<T | null> {
+export async function readAccountStorage<T>(page: Page, key: string): Promise<T | null> {
+  const prefix = await walletKey("")
   return page
-    .evaluate((k) => {
-      const id = localStorage.getItem("webwallet.storageId")
-      const raw = id && localStorage.getItem(`obsidion.${id}.${k}`)
-      return raw ? (JSON.parse(raw) as unknown) : null
-    }, key)
+    .evaluate(
+      ({ p, k }) => {
+        const id = localStorage.getItem(`${p}webwallet.storageId`)
+        const raw = id && localStorage.getItem(`${p}obsidion.${id}.${k}`)
+        return raw ? (JSON.parse(raw) as unknown) : null
+      },
+      { p: prefix, k: key },
+    )
     .catch(() => null) as Promise<T | null> // a navigation mid-read is not a failure
 }

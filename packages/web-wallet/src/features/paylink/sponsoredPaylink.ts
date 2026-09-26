@@ -77,6 +77,7 @@ import {
 import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { rollupStorage } from "../../platform/storage/rollupStorage"
 import { withTimeout } from "../../lib/withTimeout"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import {
@@ -167,7 +168,7 @@ function service(deps: SponsoredPaylinkDeps): PaylinkService {
 /** Parked funding deposits, or [] when the key is absent or unparseable. */
 function readPendingDeposits(): PendingDeposit[] {
   try {
-    const parsed = JSON.parse(localStorage.getItem(PENDING_DEPOSITS_KEY) ?? "[]")
+    const parsed = JSON.parse(rollupStorage.getItem(PENDING_DEPOSITS_KEY) ?? "[]")
     return Array.isArray(parsed) ? parsed : []
   } catch {
     return []
@@ -208,7 +209,7 @@ async function redeemPendingDeposits(deps: SponsoredPaylinkDeps): Promise<void> 
       if (!/already|dedup/i.test(msg)) remaining.push(dep)
     }
   }
-  localStorage.setItem(PENDING_DEPOSITS_KEY, JSON.stringify(remaining))
+  rollupStorage.setItem(PENDING_DEPOSITS_KEY, JSON.stringify(remaining))
 }
 
 /**

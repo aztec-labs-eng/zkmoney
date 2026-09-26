@@ -44,12 +44,12 @@ different bytecode and class-ids.
 ```sh
 aztec-up -v 5.2.0     # aztec-nargo + bb at v5.2.0 — MUST match the pinned @aztec/* SDK
 pnpm build-contracts  # compiles the Noir contracts, generates the TS artifacts
-pnpm build:backend    # builds the @obsidion/sdk chain (tsc; imports the generated artifacts)
+pnpm build:tooling    # builds the @obsidion/sdk chain (tsc; imports the generated artifacts) and typechecks the deployer
 ```
 
-**Order matters:** the generated artifacts are gitignored, and `pnpm build:backend` imports them —
+**Order matters:** the generated artifacts are gitignored, and `pnpm build:tooling` imports them —
 on a fresh clone it fails until `pnpm build-contracts` has run. See
-`packages/backend/scripts/README.md` for the deployer's full env/flag reference.
+`packages/tooling/l2-contracts-deployer/README.md` for the deployer's full env/flag reference.
 
 ## What you provide vs. what we provide
 
@@ -63,11 +63,11 @@ on a fresh clone it fails until `pnpm build-contracts` has run. See
 
 ## Part 1 — L2 Obsidion contracts (`run:deploy:mainnet`)
 
-Run from `packages/backend`. The deployer is idempotent against the chain: every address is
+Run from `packages/tooling/l2-contracts-deployer`. The deployer is idempotent against the chain: every address is
 deterministic in (artifact, config, slot salt), so a re-run of a live slot no-ops, a crash is safe
 to re-run, and an artifact or config change redeploys exactly the contracts it touches.
 Bridge-claim resume state lands in
-`packages/backend/.deploy-state/<network>/state.json` (gitignored), so an
+`packages/tooling/l2-contracts-deployer/.deploy-state/<network>/state.json` (gitignored), so an
 interrupted fee-juice bridge resumes on the next run.
 
 ### 1.1 Configure
@@ -174,7 +174,7 @@ Two failure modes stop a deploy by design:
   `contracts-deploy.sh --preflight` for deployctl), and wallet/CLI consumers reject
   absent/zero/malformed values. A refused mainnet deploy is the gate working — wait for oxide.
 - **Divergence.** The deploy validates the manifest factory on-chain before ClaimFPC's one-shot
-  `configure` bakes it in (`packages/backend/src/accountFactory.ts`: chain id, code at the factory
+  `configure` bakes it in (`packages/tooling/l2-contracts-deployer/src/accountFactory.ts`: chain id, code at the factory
   and its implementation, derivation check). If a configured ClaimFPC's bound factory differs from
   the manifest — oxide moved the factory — the deploy FAILS naming both addresses; the remediation
   is a coordinated roll: a fresh ClaimFPC salt from oxide, an FPCFunderDAI redeploy, and a new

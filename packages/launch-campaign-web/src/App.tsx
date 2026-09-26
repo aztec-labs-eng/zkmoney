@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react"
 import { Backdrop } from "./components/Chrome"
 import { Spinner } from "./components/Modal"
 import { DevPanel } from "./dev/DevPanel"
@@ -8,11 +9,12 @@ import { NotificationsFlow } from "./flows/NotificationsFlow"
 import { VerifyFlow } from "./flows/VerifyFlow"
 import { FRIENDS_FOR_FREE_TAG } from "../lib/rewards/constants"
 import { Granted } from "./screens/Granted"
-import { Landing, SigningIn } from "./screens/Landing"
-import { SignIn } from "./screens/SignIn"
+import { Landing } from "./screens/Landing"
 import { TagClaimed } from "./screens/TagClaimed"
 import { Verified } from "./screens/Verified"
 import { Waitlist } from "./screens/Waitlist"
+import { readTagRegistration } from "./registration/registryOwner"
+import { openWalletHandoff } from "./registration/walletBridge"
 import { AppProvider, useApp } from "./state/app"
 
 /** Boot fallback for a restored session (this SPA's stand-in for a Suspense fallback): shown
@@ -29,16 +31,54 @@ function BootSplash() {
 }
 
 function Shell() {
-  const { screen, flow, admissionStatus, devWindowOpen, completingSignIn, booting, user, friendsReserved } =
-    useApp()
+  const {
+    screen,
+    flow,
+    admissionStatus,
+    devWindowOpen,
+    booting,
+    user,
+    friendsReserved,
+    tagEarned,
+  } = useApp()
+  // A signed-in user whose tag is registered to their own account is the wallet's: the campaign
+  // hands them straight over, key material included when this page derived it, and the wallet asks
+  // for the passkey otherwise. Until the tag registers, the queue page stays: its invite link and
+  // deposit route are still the way forward. The tag can register elsewhere while this tab waits,
+  // so returning to it asks again; a page hands over once.
+  const handle = user?.handle ?? null
+  const handedOver = useRef(false)
+  useEffect(() => {
+    if (booting || screen !== "queue" || flow !== null || !handle) return
+    let current = true
+    let asking = false
+    const ask = () => {
+      if (asking || handedOver.current) return
+      asking = true
+      void readTagRegistration(handle).then((registration) => {
+        asking = false
+        if (!current || handedOver.current || registration !== "registered") return
+        handedOver.current = true
+        void openWalletHandoff(handle, tagEarned)
+      })
+    }
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") ask()
+    }
+    ask()
+    document.addEventListener("visibilitychange", onVisibilityChange)
+    return () => {
+      current = false
+      document.removeEventListener("visibilitychange", onVisibilityChange)
+    }
+  }, [booting, screen, flow, handle, tagEarned])
   if (booting) return <BootSplash />
-  // The third friend earns the tag: that user never sees Tag Reserved again. Friends count from
-  // the moment they reserve, the same ledger the invite sheet quotes.
+  // The friend count the free tag asks for earns it: that user never sees Tag Reserved again.
+  // Friends count from the moment they reserve, the same ledger the invite sheet quotes.
   const tagClaimed = user !== null && friendsReserved >= FRIENDS_FOR_FREE_TAG
   return (
     <>
-      {screen === "landing" && (completingSignIn ? <SigningIn /> : <Landing />)}
-      {screen === "signin" && <SignIn />}
+      {screen === "landing" && <Landing />}
       {screen === "queue" &&
         (admissionStatus === "granted" ? <Granted /> : tagClaimed ? <TagClaimed /> : <Waitlist />)}
       {screen === "verified" && <Verified />}

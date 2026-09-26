@@ -46,6 +46,7 @@ const payment = {
   chainId: 11155111,
   total: dai(15) as bigint | undefined,
   fee: dai(5) as bigint | undefined,
+  sweepFee: dai(0.5) as bigint | undefined,
   fpcCut: dai(0.25) as bigint | undefined,
   floor: dai(14.5) as bigint | undefined,
   kind: "standard" as RegistrationKind,
@@ -137,47 +138,65 @@ describe("the sheet asks the quoted deposit and settles on the floor", () => {
   })
 
   describe("what a free schedule waives, from the figures", () => {
+    // A free schedule's fee is the relayer's sweep fee alone.
     const earned = {
       kind: "earned_tag" as RegistrationKind,
       fee: dai(0.5),
+      sweepFee: dai(0.5),
       fpcCut: dai(0.1),
       total: dai(5),
     }
 
-    it("waives the tag and names the schedule fee as the network fee", async () => {
+    it("waives the tag and folds the sweep fee into network funding", async () => {
       await render({ ...earned })
       expect(termsValue("tag-price")).toBe("Waived")
-      expect(termsValue("network-fee")).toBe(usd(dai(0.5)))
-      expect(termsValue("network-funding")).toBe(usd(dai(0.1)))
+      expect(termsValue("network-fee")).toBeUndefined()
+      expect(termsValue("network-funding")).toBe(usd(dai(0.6)))
       expect(termsValue("opening-balance")).toBe(usd(dai(4.4)))
     })
 
-    it("keeps the tag waived however the schedule prices the fee", async () => {
-      await render({ ...earned, fee: dai(1) })
+    it("keeps the tag waived however the deployment prices the sweep", async () => {
+      await render({ ...earned, fee: dai(1), sweepFee: dai(1) })
       expect(termsValue("tag-price")).toBe("Waived")
-      expect(termsValue("network-fee")).toBe(usd(dai(1)))
-      expect(termsValue("network-funding")).toBe(usd(dai(0.1)))
+      expect(termsValue("network-funding")).toBe(usd(dai(1.1)))
       expect(termsValue("opening-balance")).toBe(usd(dai(3.9)))
     })
 
-    it("holds the network fee open until the schedule is read, the waiver already certain", async () => {
+    it("holds each figure open until its own read lands, the waiver already certain", async () => {
       await render({ ...earned, fee: undefined })
       expect(termsValue("tag-price")).toBe("Waived")
-      expect(termsValue("network-fee")).toBe(DEPOSIT_TERMS_PENDING)
+      expect(termsValue("network-funding")).toBe(usd(dai(0.6)))
+      expect(termsValue("opening-balance")).toBe(DEPOSIT_TERMS_PENDING)
+      await render({ ...earned, sweepFee: undefined })
+      expect(termsValue("network-funding")).toBe(DEPOSIT_TERMS_PENDING)
     })
   })
 
-  it("prices the tag at the schedule fee on a standard schedule, with no network fee row", async () => {
-    await render({ fee: dai(4.9), fpcCut: dai(0.1), total: dai(15) })
-    expect(termsValue("tag-price")).toBe(usd(dai(4.9)))
+  it("prices the tag above the sweep fee on a standard schedule, the network's share in one row", async () => {
+    await render({ fee: dai(4.9), sweepFee: dai(0.5), fpcCut: dai(0.1), total: dai(15) })
+    expect(termsValue("tag-price")).toBe(usd(dai(4.4)))
     expect(termsValue("network-fee")).toBeUndefined()
-    expect(termsValue("network-funding")).toBe(usd(dai(0.1)))
+    expect(termsValue("network-funding")).toBe(usd(dai(0.6)))
     expect(termsValue("opening-balance")).toBe(usd(dai(10)))
+  })
+
+  it("quotes the same network funding on a free and a paid schedule", async () => {
+    await render({ fee: dai(4.9), sweepFee: dai(0.5), fpcCut: dai(0.1), total: dai(15) })
+    const paid = termsValue("network-funding")
+    await render({
+      kind: "earned_tag",
+      fee: dai(0.5),
+      sweepFee: dai(0.5),
+      fpcCut: dai(0.1),
+      total: dai(5),
+    })
+    expect(termsValue("network-funding")).toBe(paid)
   })
 
   it("withholds the balance while only the funding cut is missing", async () => {
     await render({ fpcCut: undefined })
-    expect(termsValue("tag-price")).toBe(usd(dai(5)))
+    expect(termsValue("tag-price")).toBe(usd(dai(4.5)))
+    expect(termsValue("network-funding")).toBe(DEPOSIT_TERMS_PENDING)
     expect(termsValue("opening-balance")).toBe(DEPOSIT_TERMS_PENDING)
   })
 

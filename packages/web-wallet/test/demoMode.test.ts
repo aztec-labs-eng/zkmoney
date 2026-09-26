@@ -11,6 +11,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PaylinkTransaction } from "@obsidion/front-core"
 import type { Hex } from "viem"
+import { DEMO_ROLLUP, rollupKey, setActiveRollup } from "../src/platform/storage/rollupStorage"
+import { sandboxProfile } from "./fixtures/sandboxProfile"
 
 // Every test re-imports the aztec + front-core graph; the first one pays the cold transform.
 vi.setConfig({ testTimeout: 30_000 })
@@ -50,6 +52,8 @@ beforeEach(async () => {
   vi.resetModules()
   localStorage.clear()
   sessionStorage.clear()
+  // The partition outlives the module graph; each test starts on the real one, as a fresh page does.
+  setActiveRollup(sandboxProfile().shared.rollupVersion)
   window.history.replaceState({}, "", "/")
   vi.spyOn(console, "info").mockImplementation(() => {})
 })
@@ -224,12 +228,13 @@ describe("seeded session", () => {
 })
 
 describe("existing wallet guard", () => {
-  it("refuses to seed over a foreign identity and boots the real app", async () => {
+  it("refuses to seed over an identity already in the demo partition and boots the real app", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {})
     window.history.replaceState({}, "", "/?demo=recovery")
     const { isDemoMode, demoScenario } = await import("../src/dev/demoFlag")
     expect(demoScenario()).toBe("recovery")
 
+    setActiveRollup(DEMO_ROLLUP)
     const { saveWalletIdentity, loadWalletIdentity } = await import(
       "../src/features/identity/walletIdentity"
     )
@@ -243,6 +248,20 @@ describe("existing wallet guard", () => {
     expect(localStorage.getItem("obsidion.marker")).toBe("untouched")
     expect(isDemoMode()).toBe(false)
     expect(sessionStorage.getItem("webwallet.demo")).toBe(null)
+  })
+
+  it("seeds beside a real rollup's identity without reading or touching it", async () => {
+    window.history.replaceState({}, "", "/?demo=recovery")
+    const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
+    saveWalletIdentity({ handle: "alice", address: `0x${"a1".repeat(32)}`, claimedAt: 1 })
+    const realKey = rollupKey("webwallet.identity")
+    const real = localStorage.getItem(realKey)
+
+    expect(await seed("recovery")).toBe(true)
+
+    expect(localStorage.getItem(realKey)).toBe(real)
+    const { loadWalletIdentity } = await import("../src/features/identity/walletIdentity")
+    expect(loadWalletIdentity()?.handle).not.toBe("alice")
   })
 
   it("refuses on a passkey from an onboarding that never claimed a handle", async () => {
@@ -1070,6 +1089,6 @@ describe("demo profile", () => {
       VITE_CONFIG_PROFILE_URL: "http://127.0.0.1:5499/__ui-capture/profile.json",
       VITE_CONFIG_EXPECTED_PROFILE_ID: "ui-capture",
     }
-    expect(demoBootInput(env)).toEqual({ env })
+    expect(demoBootInput(env)).toEqual({ env, demoStorage: true })
   })
 })

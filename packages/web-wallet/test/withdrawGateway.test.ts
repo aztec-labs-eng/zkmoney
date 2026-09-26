@@ -4,6 +4,7 @@
  * what the recipient is left with, since nothing reads it back off chain.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { rollupKey } from "../src/platform/storage/rollupStorage"
 import { getAddress, parseUnits, type Address, type Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { ScannedWithdrawEvent } from "@obsidion/sdk"
@@ -315,7 +316,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
 
   it("rebuilds the records a rescan finds and skips the burns already stored", async () => {
     localStorage.setItem(
-      "webwallet.identity",
+      rollupKey("webwallet.identity"),
       JSON.stringify({ address: `0x${"1a".repeat(32)}`, claimedAt: 0 }),
     )
     const d = deps()

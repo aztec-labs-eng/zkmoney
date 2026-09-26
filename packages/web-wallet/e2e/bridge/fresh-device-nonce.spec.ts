@@ -8,6 +8,7 @@ import {
   FLOW_TIMEOUT,
   forwardBrowserProblems,
   wipeBrowserData,
+  walletKey,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
 import {
@@ -44,30 +45,30 @@ interface Derivation {
 }
 
 /** Every derivation this origin holds: the handed-out slot entry plus the pre-broadcast pool. */
-function derivations(page: import("@playwright/test").Page): Promise<Derivation[]> {
-  return page.evaluate(() =>
-    Object.keys(localStorage)
-      .filter((k) => k.startsWith("webwallet.sipa.address."))
-      .flatMap((k) => {
-        const parsed = JSON.parse(localStorage.getItem(k) ?? "null")
-        return (Array.isArray(parsed) ? parsed : parsed ? [parsed] : []) as {
-          address: string
-          day: number
-          nonce: number
-          published: boolean
-        }[]
-      }),
+async function derivations(page: import("@playwright/test").Page): Promise<Derivation[]> {
+  return page.evaluate(
+    (prefix) =>
+      Object.keys(localStorage)
+        .filter((k) => k.startsWith(prefix))
+        .flatMap((k) => {
+          const parsed = JSON.parse(localStorage.getItem(k) ?? "null")
+          return (Array.isArray(parsed) ? parsed : parsed ? [parsed] : []) as {
+            address: string
+            day: number
+            nonce: number
+            published: boolean
+          }[]
+        }),
+    await walletKey("webwallet.sipa.address."),
   )
 }
 
 /** The per-account slot counter, `{ day, next }`, or null on a device that never derived. */
-function slotCounter(page: import("@playwright/test").Page) {
-  return page.evaluate(() => {
-    const key = Object.keys(localStorage).find(
-      (k) => k.startsWith("webwallet.sipa.") && k.endsWith(".slot"),
-    )
+async function slotCounter(page: import("@playwright/test").Page) {
+  return page.evaluate((prefix) => {
+    const key = Object.keys(localStorage).find((k) => k.startsWith(prefix) && k.endsWith(".slot"))
     return key ? (JSON.parse(localStorage.getItem(key)!) as { day: number; next: number }) : null
-  })
+  }, await walletKey("webwallet.sipa."))
 }
 
 test("a fresh device skips every deposit slot this account already broadcast today", async ({

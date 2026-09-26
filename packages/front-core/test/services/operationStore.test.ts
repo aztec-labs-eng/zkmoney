@@ -125,6 +125,17 @@ it("leaves a sent record to the flow that still owns it", async () => {
   expect(store.get("op")?.state).toBe("sent")
 })
 
+it("leaves a sent record with no hash to the flow whose reads end it", async () => {
+  await begin("op")
+  await store.markSent("op")
+  store.release("op")
+  const getTxReceipt = vi.fn(async () => ({ status: TxStatus.DROPPED }))
+  await store.resolveSent({ getTxReceipt } as never)
+  expect(getTxReceipt).not.toHaveBeenCalled()
+  await store.failInterrupted(2_000)
+  expect(store.get("op")?.state).toBe("sent")
+})
+
 it("keeps a record when the node is unreachable", async () => {
   await begin("op")
   await store.markSent("op", hash)

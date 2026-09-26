@@ -6,6 +6,7 @@
  */
 import type { RegistrationKind } from "@obsidion/core/types"
 import { fireEvent } from "../../lib/analytics"
+import { rollupStorage } from "../../platform/storage/rollupStorage"
 
 const REPORTED_KEY = "webwallet.registration.reported"
 const memory = new Set<string>()
@@ -15,10 +16,10 @@ function latch(key: string): boolean {
   if (memory.has(key)) return false
   memory.add(key)
   try {
-    const map = JSON.parse(localStorage.getItem(REPORTED_KEY) ?? "{}") as Record<string, true>
+    const map = JSON.parse(rollupStorage.getItem(REPORTED_KEY) ?? "{}") as Record<string, true>
     if (map[key]) return false
     map[key] = true
-    localStorage.setItem(REPORTED_KEY, JSON.stringify(map))
+    rollupStorage.setItem(REPORTED_KEY, JSON.stringify(map))
   } catch {
     // In-memory latch already set.
   }

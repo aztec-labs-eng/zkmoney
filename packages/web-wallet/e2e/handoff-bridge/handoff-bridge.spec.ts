@@ -91,7 +91,8 @@ test("material posted into the frame is read by the wallet tab the same click op
     pubkeyHex: `0x${"ab".repeat(64)}`,
     candidates: message.candidates,
   })
-  expect(await wallet.evaluate(() => localStorage.getItem("webwallet.storageId"))).toBeNull()
+  // The bridge writes the hand-off material and nothing else: no session pointer, in no partition.
+  expect(await wallet.evaluate(() => Object.keys(localStorage))).toEqual(["webwallet.handoff"])
 })
 
 test("a post from another origin, or a malformed one, writes nothing and gets no ack", async ({

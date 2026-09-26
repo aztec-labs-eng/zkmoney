@@ -7,6 +7,7 @@ import {
   FLOW_TIMEOUT,
   forwardBrowserProblems,
   signInPrompt,
+  walletKey,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
 
@@ -39,8 +40,16 @@ test("a committed session reopens without a prompt, logs back in after a logout,
   await expect(home(page)).toBeVisible({ timeout: 180_000 })
   await expect(signInPrompt(page)).toHaveCount(0)
   expect(
-    await page.evaluate(() => JSON.parse(localStorage.getItem("webwallet.msk")!).credentialId),
-  ).toEqual(await page.evaluate(() => localStorage.getItem("webwallet.credentialId")))
+    await page.evaluate(
+      (key) => JSON.parse(localStorage.getItem(key)!).credentialId,
+      await walletKey("webwallet.msk"),
+    ),
+  ).toEqual(
+    await page.evaluate(
+      (key) => localStorage.getItem(key),
+      await walletKey("webwallet.credentialId"),
+    ),
+  )
 
   // /enter itself, plain and with the handle a post-switch reload carries: the arrival probe enters
   // from the cache — no sign-in screen, no prompt, no assertion signed. Leave the wallet origin
@@ -58,7 +67,8 @@ test("a committed session reopens without a prompt, logs back in after a logout,
   // Log out, then Log in on the /claim page the logout loaded. Its record stores loaded while
   // signed out, so the sign-in must replace the page (the marker goes) before reaching Home.
   // This tab holds the virtual authenticator.
-  const storageId = await page.evaluate(() => localStorage.getItem("webwallet.storageId"))
+  const storageIdKey = await walletKey("webwallet.storageId")
+  const storageId = await page.evaluate((key) => localStorage.getItem(key), storageIdKey)
   await page.getByRole("button", { name: "Logout" }).click()
   await page.getByRole("button", { name: "Logout" }).last().click()
   await expect(page).toHaveURL(/\/claim$/, { timeout: 60_000 })
@@ -67,7 +77,7 @@ test("a committed session reopens without a prompt, logs back in after a logout,
   await continueSignIn(page, 120_000)
   await expect(home(page)).toBeVisible({ timeout: 180_000 })
   expect(await page.evaluate(() => "signedOutPage" in window)).toBe(false)
-  expect(await page.evaluate(() => localStorage.getItem("webwallet.storageId"))).toBe(storageId)
+  expect(await page.evaluate((key) => localStorage.getItem(key), storageIdKey)).toBe(storageId)
 
   // Close the first tab so its PXE storage lock is released before the next tab boots. Navigating
   // away does not guarantee the old document's worker and its OPFS handles are gone in time.
@@ -85,6 +95,49 @@ test("a committed session reopens without a prompt, logs back in after a logout,
   await other.getByRole("button", { name: "Logout" }).last().click()
   await expect(other).toHaveURL(/\/claim$/, { timeout: 60_000 })
   expect(
-    await other.evaluate((keys) => keys.map((k) => localStorage.getItem(k)), SESSION_KEYS),
+    await other.evaluate(
+      (keys) => keys.map((k) => localStorage.getItem(k)),
+      await Promise.all(SESSION_KEYS.map(walletKey)),
+    ),
   ).toEqual([null, null, null, null])
+})
+
+// A browser that last ran a build without rollup partitions holds its session at the top level.
+// The first partitioned boot adopts everything but the cached key, so the account is remembered
+// and one passkey prompt reopens it.
+test("a pre-partition session is adopted and reopens after one unlock", async ({
+  context,
+  page,
+}) => {
+  test.setTimeout(FLOW_TIMEOUT)
+  const handle = suiteHandle("su")
+  const authenticator = await addVirtualAuthenticator(context, page)
+  forwardBrowserProblems(page)
+  await onboard(page, handle, FLOW_TIMEOUT)
+
+  const prefix = await walletKey("")
+  await page.evaluate((p) => {
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith(p)) continue
+      const value = localStorage.getItem(key)!
+      localStorage.removeItem(key)
+      if (key !== `${p}webwallet.msk`) localStorage.setItem(key.slice(p.length), value)
+    }
+  }, prefix)
+
+  const before = await assertionCount(authenticator)
+  await page.reload()
+  await expect(page.getByRole("button", { name: "Unlock with passkey" })).toBeVisible({
+    timeout: 180_000,
+  })
+  await continueSignIn(page, 120_000)
+  await expect(home(page)).toBeVisible({ timeout: 180_000 })
+  expect(await assertionCount(authenticator)).toBe(before + 1)
+  // The adopted keys left the top level; device keys such as the passkey environment stay there.
+  expect(
+    await page.evaluate(
+      (keys) => keys.map((k) => localStorage.getItem(k)),
+      [...SESSION_KEYS, "webwallet.identity"],
+    ),
+  ).toEqual([null, null, null, null, null])
 })

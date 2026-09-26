@@ -400,7 +400,7 @@ export function SidebarLayout({
           </div>
         </main>
         {logoutPrompt === "blocked" && (
-          <LogoutBlockedModal onClose={() => setLogoutPrompt(null)} />
+          <LogoutBlockedModal onClose={() => setLogoutPrompt(null)} onConfirm={finishLogout} />
         )}
         {logoutPrompt === "confirm" && (
           <LogoutModal onClose={() => setLogoutPrompt(null)} onConfirm={finishLogout} />
