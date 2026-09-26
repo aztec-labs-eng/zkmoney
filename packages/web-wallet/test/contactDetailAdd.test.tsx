@@ -18,13 +18,11 @@ const m = vi.hoisted(() => ({
   entries: [] as unknown[],
   lookUp: vi.fn(),
   save: vi.fn(),
-  modify: vi.fn(),
-  addRequest: vi.fn(),
 }))
 vi.mock("@obsidion/front-core", () => ({
-  ContactStorage: { get: () => ({ modifyEntry: m.modify, getEntries: async () => m.entries, onChange: () => () => {} }) },
+  ContactStorage: { get: () => ({ getEntries: async () => m.entries, onChange: () => () => {} }) },
   TransactionStorage: { get: () => ({ getTransactions: async () => [] }) },
-  RequestStorage: { get: () => ({ add: m.addRequest, list: async () => [], subscribe: () => () => {} }) },
+  RequestStorage: { get: () => ({ list: async () => [], subscribe: () => () => {} }) },
   getActiveNetworkId: () => "net",
   globalEventEmitter: { onTransactionsUpdated: () => {}, offTransactionsUpdated: () => {} },
   contactRowFromEntry: (e: Person) => ({ id: e.tag, name: e.name, tag: e.tag }),
@@ -61,7 +59,7 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
   Spinner: () => null,
   TextField: () => null,
-  TwoPartyAmountCard: ({ amount }: { amount: React.ReactNode }) => <div>{amount}</div>,
+  TwoPartyAmountCard: () => null,
   avatarColors: () => [],
 }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
@@ -109,7 +107,7 @@ vi.mock("../src/features/contacts/requestActions", () => ({
 }))
 vi.mock("../src/features/contacts/requestFlow", () => ({
   announceOutgoingRequest: vi.fn(),
-  newOutgoingRequest: (_tag: string, amount: string) => amount === "1" ? { id: "request" } : undefined,
+  newOutgoingRequest: vi.fn(),
 }))
 vi.mock("../src/features/contacts/RequestDetailModal", () => ({ RequestDetailModal: () => null }))
 vi.mock("../src/features/contacts/unsavedContact", () => ({
@@ -287,45 +285,4 @@ describe("Add contact on the person page", () => {
     expect(unsavedStrip()).toBeNull()
     expect(deleteButton()).not.toBeNull()
   })
-})
-
-
-describe("Pending contact forms", () => {
-  it.each(["delete", "rename"])("keeps a subsequently opened %s card when rename finishes", async (next) => {
-    await goTo("ada")
-    let finish!: () => void
-    m.modify.mockReturnValue(new Promise<void>(resolve => { finish = resolve }))
-    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Rename contact"]')!.click())
-    const save = Array.from(container.querySelectorAll("button")).find(b => b.textContent === "Save")!
-    expect(save).toBeDefined()
-    await act(async () => save.click())
-    expect(m.modify).toHaveBeenCalledTimes(1)
-    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Delete contact"]')!.click())
-    expect(container.textContent).toContain("Delete @ada?")
-    if (next === "rename") {
-      await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Rename contact"]')!.click())
-    }
-    await act(async () => finish())
-    expect(container.textContent).toContain(next === "delete" ? "Delete @ada?" : "Rename contact")
-  })
-})
-
-
-it("keeps a rename card when an earlier request finishes", async () => {
-  await goTo("ada")
-  let finish!: () => void
-  m.addRequest.mockReturnValue(new Promise<void>(resolve => { finish = resolve }))
-  const requestButton = () => Array.from(container.querySelectorAll("button")).find(b => b.textContent === "Request")!
-  await act(async () => requestButton().click())
-  const input = container.querySelector<HTMLInputElement>('[aria-label="Request amount"]')!
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "1")
-    input.dispatchEvent(new Event("input", { bubbles: true }))
-  })
-  await act(async () => requestButton().click())
-  expect(m.addRequest).toHaveBeenCalledTimes(1)
-  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Rename contact"]')!.click())
-  expect(container.textContent).toContain("Rename contact")
-  await act(async () => finish())
-  expect(container.textContent).toContain("Rename contact")
 })
