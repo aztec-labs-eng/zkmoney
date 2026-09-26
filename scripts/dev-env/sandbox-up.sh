@@ -16,7 +16,8 @@
 #   5. The backend service launcher (start-servers-sandbox.sh) — deploys the
 #      oxide sandbox stack on first run, then config-service (profile +
 #      manifest on 8083)/account/resolver/relayer. Pass --with-enclave for
-#      withdrawals.
+#      withdrawals, --no-relayer to leave the oxide relayer off (no L1 sweeps
+#      or withdrawal releases; the rest of the stack is unaffected).
 #   5b. (default) The L2 block ticker, so out-of-band L1→L2 messages ripen.
 #       Skip it with --no-ticker: tests that don't sweep/finalize (onboarding,
 #       paylink — funding self-drives its own blocks) don't need it, and its
@@ -67,11 +68,14 @@ say "seeding the bb.js CRS cache"
 # Seed --with-enclave (web paylinks need the TEE co-signer) so the array is never
 # empty — "${arr[@]}" on an empty array trips `set -u` on macOS bash 3.2.
 TICKER=1
+RELAYER=1
 FORCE_DEPLOY=0
 SERVER_ARGS=(--with-enclave)
 for arg in "$@"; do
   case "$arg" in
     --no-ticker) TICKER=0 ;;
+    # Forwarded to the launcher; noted here so the relayer probe and health check skip it too.
+    --no-relayer) RELAYER=0; SERVER_ARGS+=("$arg") ;;
     # sandbox-up owns the deployment phase; consume this flag here so the
     # backend launcher does not deploy the same deterministic accounts again.
     --force-deploy) FORCE_DEPLOY=1 ;;
@@ -423,17 +427,19 @@ else
   # sweeper is still a hard requirement: e2e/support/global-setup.ts blocks on it before any spec
   # runs. This short probe only catches a runner that died on the spot.
   RELAYER_BIN="$SANDBOX_ENV_DIR/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js"
-  if [ "${SANDBOX_UP_SERIAL:-0}" = "1" ]; then
-    say "waiting for the oxide relayer"
-    tries=$(( ${RELAYER_BOOT_SECS:-1200} / 5 ))
-  else
-    say "oxide relayer starting in the background (global-setup waits for the sweeper)"
-    tries=6
+  if [ "$RELAYER" = "1" ]; then
+    if [ "${SANDBOX_UP_SERIAL:-0}" = "1" ]; then
+      say "waiting for the oxide relayer"
+      tries=$(( ${RELAYER_BOOT_SECS:-1200} / 5 ))
+    else
+      say "oxide relayer starting in the background (global-setup waits for the sweeper)"
+      tries=6
+    fi
+    for _ in $(seq 1 "$tries"); do
+      pgrep -f "$RELAYER_BIN" > /dev/null 2>&1 && break
+      sleep 5
+    done
   fi
-  for _ in $(seq 1 "$tries"); do
-    pgrep -f "$RELAYER_BIN" > /dev/null 2>&1 && break
-    sleep 5
-  done
 fi
 
 # ── 5a. Collect the side jobs ───────────────────────────────────────────────
@@ -520,7 +526,9 @@ done
 # cache — or neither, which is the only one worth failing on. Nothing needs a sweeper before a
 # deposit is funded, and the e2e blocks on it in its own global setup, so "still building" is a
 # note here rather than an unhealthy stack.
-if pgrep -f "oxide-relayer/dest/bin/oxide-relayer.js" >/dev/null 2>&1; then
+if [ "$RELAYER" = "0" ]; then
+  printf "  %-30s %s\n" "oxide-relayer (process)" "off (--no-relayer)"
+elif pgrep -f "oxide-relayer/dest/bin/oxide-relayer.js" >/dev/null 2>&1; then
   printf "  %-30s %s\n" "oxide-relayer (process)" "up"
 elif pgrep -f "oxide-relayer/run.sh" >/dev/null 2>&1; then
   printf "  %-30s %s\n" "oxide-relayer (process)" "starting (runtime build)"
