@@ -72,21 +72,27 @@ variable "preview_domain_zone" {
 variable "cloud_console" {
   description = <<-EOT
     Deployment authority for aztec-labs-eng/cloud-console (cloud-console.tf). Null, the default, creates
-    nothing. Every value comes from the account's verified inventory and the applied reader roles; none has
-    a default.
+    nothing. Every value comes from the account's verified inventory, the applied reader roles or the
+    account owner's console bootstrap (README.md); only the last two may be omitted.
 
-      vpc_id           — VPC the console security groups are created in.
-      route53_zone_id  — hosted zone that holds the console host record.
-      host             — console host name, lowercase, no trailing dot. The deploy role may change only the
-                         A/AAAA records of this exact name.
-      reader_role_arns — exact database reader roles (obsidion-<tier>-cloud-console-reader) the console task
-                         may assume, staging and prod. Empty until those roles exist.
+      vpc_id              — VPC the console security groups are created in.
+      route53_zone_id     — hosted zone that holds the console host record.
+      host                — console host name, lowercase, no trailing dot. The deploy role may change only the
+                            A/AAAA records of this exact name.
+      reader_role_arns    — exact database reader roles (obsidion-<tier>-cloud-console-reader) the console
+                            task may assume, staging and prod. Empty until those roles exist.
+      distribution_id     — the console's CloudFront distribution. While null, the console roles can reach no
+                            distribution.
+      scalable_target_arn — the console service's scalable target. While null, the console roles can reach no
+                            scalable target.
   EOT
   type = object({
-    vpc_id           = string
-    route53_zone_id  = string
-    host             = string
-    reader_role_arns = list(string)
+    vpc_id              = string
+    route53_zone_id     = string
+    host                = string
+    reader_role_arns    = list(string)
+    distribution_id     = optional(string)
+    scalable_target_arn = optional(string)
   })
   default = null
 
@@ -111,5 +117,16 @@ variable "cloud_console" {
       can(regex("^arn:aws:iam::[0-9]{12}:role/obsidion-(staging|prod)-cloud-console-reader$", arn))
     ]), false)
     error_message = "cloud_console.reader_role_arns entries must be exact arn:aws:iam::<account>:role/obsidion-<staging|prod>-cloud-console-reader ARNs."
+  }
+
+  # Both become IAM resource ARNs, where * and ? are wildcards.
+  validation {
+    condition     = var.cloud_console == null || try(var.cloud_console.distribution_id == null, true) || can(regex("^[0-9A-Z]+$", var.cloud_console.distribution_id))
+    error_message = "cloud_console.distribution_id must be a CloudFront distribution id (uppercase letters and digits)."
+  }
+
+  validation {
+    condition     = var.cloud_console == null || try(var.cloud_console.scalable_target_arn == null, true) || can(regex("^arn:aws:application-autoscaling:[a-z0-9-]+:[0-9]{12}:scalable-target/[0-9A-Za-z-]+$", var.cloud_console.scalable_target_arn))
+    error_message = "cloud_console.scalable_target_arn must be an exact arn:aws:application-autoscaling:<region>:<account>:scalable-target/<id> ARN."
   }
 }

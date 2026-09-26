@@ -200,13 +200,22 @@ locals {
   cloud_console_elb = "arn:aws:elasticloadbalancing:${local.cloud_console_region}:${local.cloud_console_account}"
   cloud_console_ecs = "arn:aws:ecs:${local.cloud_console_region}:${local.cloud_console_account}"
 
+  # Creating a distribution or scalable target with tags also takes the service's TagResource, and no
+  # condition key tells that apart from tagging an existing untagged resource of another project. So the
+  # console roles never create these two, and reach only the ones the account owner created and recorded.
+  cloud_console_distribution_arns = [
+    for id in compact([local.cloud_console_enabled ? var.cloud_console.distribution_id : null]) :
+    "arn:aws:cloudfront::${local.cloud_console_account}:distribution/${id}"
+  ]
+  cloud_console_scalable_target_arns = compact([local.cloud_console_enabled ? var.cloud_console.scalable_target_arn : null])
+
   # Managed policies hold at most 6,144 characters, so the deploy role's grants are split in three.
   cloud_console_policies = local.cloud_console_enabled ? {
     # Refresh reads for every resource type infra/console manages. The actions on "*" have no resource type
     # or enumerate the account; README.md lists what they expose.
     read = jsonencode({
       Version = "2012-10-17"
-      Statement = [
+      Statement = concat([
         {
           Sid    = "DescribeAccountWide"
           Effect = "Allow"
@@ -225,21 +234,6 @@ locals {
             "route53:GetChange",
           ]
           Resource = "*"
-        },
-        {
-          # Distribution configs carry origin custom header values, such as other projects' origin gates.
-          Sid       = "ReadConsoleDistribution"
-          Effect    = "Allow"
-          Action    = ["cloudfront:GetDistribution", "cloudfront:GetDistributionConfig", "cloudfront:ListTagsForResource"]
-          Resource  = "arn:aws:cloudfront::${local.cloud_console_account}:distribution/*"
-          Condition = { StringEquals = { "aws:ResourceTag/project" = "cloud-console" } }
-        },
-        {
-          Sid       = "ReadConsoleScalingTags"
-          Effect    = "Allow"
-          Action    = "application-autoscaling:ListTagsForResource"
-          Resource  = "arn:aws:application-autoscaling:${local.cloud_console_region}:${local.cloud_console_account}:scalable-target/*"
-          Condition = { StringEquals = { "aws:ResourceTag/project" = "cloud-console" } }
         },
         {
           Sid    = "ReadConsoleEcr"
@@ -280,7 +274,22 @@ locals {
           Action   = ["route53:GetHostedZone", "route53:ListResourceRecordSets", "route53:ListTagsForResource"]
           Resource = "arn:aws:route53:::hostedzone/${var.cloud_console.route53_zone_id}"
         },
-      ]
+        ], [
+        for arn in local.cloud_console_distribution_arns : {
+          # Distribution configs carry origin custom header values, such as other projects' origin gates.
+          Sid      = "ReadConsoleDistribution"
+          Effect   = "Allow"
+          Action   = ["cloudfront:GetDistribution", "cloudfront:GetDistributionConfig", "cloudfront:ListTagsForResource"]
+          Resource = arn
+        }
+        ], [
+        for arn in local.cloud_console_scalable_target_arns : {
+          Sid      = "ReadConsoleScalingTags"
+          Effect   = "Allow"
+          Action   = "application-autoscaling:ListTagsForResource"
+          Resource = arn
+        }
+      ])
     })
 
     state_read = jsonencode({
@@ -330,7 +339,7 @@ locals {
     # ECR, ECS, the console's IAM roles, scaling, logs, the replay table and the config version check.
     deploy_runtime = jsonencode({
       Version = "2012-10-17"
-      Statement = [
+      Statement = concat([
         {
           Sid    = "ManageConsoleRepository"
           Effect = "Allow"
@@ -387,40 +396,6 @@ locals {
           Resource = local.cloud_console_arn.roles
         },
         {
-          # RegisterScalableTarget and TagResource also update existing targets, so the request tag alone would
-          # let the deploy role relabel another project's target. The Null guard limits both to targets that
-          # have no project tag, which on creation is the new console target.
-          Sid      = "RegisterTaggedScalableTarget"
-          Effect   = "Allow"
-          Action   = "application-autoscaling:RegisterScalableTarget"
-          Resource = "*"
-          Condition = {
-            StringEquals = { "aws:RequestTag/project" = "cloud-console", "application-autoscaling:service-namespace" = "ecs" }
-            Null         = { "aws:ResourceTag/project" = "true" }
-          }
-        },
-        {
-          Sid      = "TagNewScalableTarget"
-          Effect   = "Allow"
-          Action   = "application-autoscaling:TagResource"
-          Resource = "*"
-          Condition = {
-            StringEquals = { "aws:RequestTag/project" = "cloud-console" }
-            Null         = { "aws:ResourceTag/project" = "true" }
-          }
-        },
-        {
-          Sid    = "ManageConsoleScaling"
-          Effect = "Allow"
-          Action = [
-            "application-autoscaling:RegisterScalableTarget", "application-autoscaling:DeregisterScalableTarget",
-            "application-autoscaling:PutScalingPolicy", "application-autoscaling:DeleteScalingPolicy",
-            "application-autoscaling:TagResource", "application-autoscaling:UntagResource",
-          ]
-          Resource  = "*"
-          Condition = { StringEquals = { "aws:ResourceTag/project" = "cloud-console" } }
-        },
-        {
           # Target tracking creates and deletes these alarms with the caller's permissions.
           Sid      = "ConsoleScalingAlarms"
           Effect   = "Allow"
@@ -453,13 +428,25 @@ locals {
           Action   = ["ssm:GetParameter", "ssm:GetParameters"]
           Resource = local.cloud_console_central_parameter_resources
         },
-      ]
+        ], [
+        for arn in local.cloud_console_scalable_target_arns : {
+          # RegisterScalableTarget here only updates this target; the account owner creates it.
+          Sid    = "ManageConsoleScaling"
+          Effect = "Allow"
+          Action = [
+            "application-autoscaling:RegisterScalableTarget", "application-autoscaling:DeregisterScalableTarget",
+            "application-autoscaling:PutScalingPolicy", "application-autoscaling:DeleteScalingPolicy",
+            "application-autoscaling:TagResource", "application-autoscaling:UntagResource",
+          ]
+          Resource = arn
+        }
+      ])
     })
 
     # Security groups in the console VPC, the load balancer, the CloudFront distribution and the host record.
     deploy_network = jsonencode({
       Version = "2012-10-17"
-      Statement = [
+      Statement = concat([
         {
           Sid      = "CreateSecurityGroupInConsoleVpc"
           Effect   = "Allow"
@@ -544,36 +531,6 @@ locals {
           ]
         },
         {
-          # CreateDistribution has no resource type.
-          Sid       = "CreateTaggedDistribution"
-          Effect    = "Allow"
-          Action    = "cloudfront:CreateDistribution"
-          Resource  = "*"
-          Condition = { StringEquals = { "aws:RequestTag/project" = "cloud-console" } }
-        },
-        {
-          # Tagging during creation, when the new distribution has no project tag yet. A distribution that
-          # already carries another project's tag cannot be relabeled.
-          Sid      = "TagNewDistribution"
-          Effect   = "Allow"
-          Action   = "cloudfront:TagResource"
-          Resource = "arn:aws:cloudfront::${local.cloud_console_account}:distribution/*"
-          Condition = {
-            StringEquals = { "aws:RequestTag/project" = "cloud-console" }
-            Null         = { "aws:ResourceTag/project" = "true" }
-          }
-        },
-        {
-          Sid    = "ManageConsoleDistribution"
-          Effect = "Allow"
-          Action = [
-            "cloudfront:UpdateDistribution", "cloudfront:DeleteDistribution",
-            "cloudfront:TagResource", "cloudfront:UntagResource",
-          ]
-          Resource  = "arn:aws:cloudfront::${local.cloud_console_account}:distribution/*"
-          Condition = { StringEquals = { "aws:ResourceTag/project" = "cloud-console" } }
-        },
-        {
           Sid      = "ConsoleHostRecord"
           Effect   = "Allow"
           Action   = "route53:ChangeResourceRecordSets"
@@ -583,9 +540,24 @@ locals {
               "route53:ChangeResourceRecordSetsNormalizedRecordNames" = [var.cloud_console.host]
               "route53:ChangeResourceRecordSetsRecordTypes"           = ["A", "AAAA"]
             }
+            # ForAllValues also matches when a key is absent.
+            Null = {
+              "route53:ChangeResourceRecordSetsNormalizedRecordNames" = "false"
+              "route53:ChangeResourceRecordSetsRecordTypes"           = "false"
+            }
           }
         },
-      ]
+        ], [
+        for arn in local.cloud_console_distribution_arns : {
+          Sid    = "ManageConsoleDistribution"
+          Effect = "Allow"
+          Action = [
+            "cloudfront:UpdateDistribution", "cloudfront:DeleteDistribution",
+            "cloudfront:TagResource", "cloudfront:UntagResource",
+          ]
+          Resource = arn
+        }
+      ])
     })
 
     deploy_guardrails = jsonencode({

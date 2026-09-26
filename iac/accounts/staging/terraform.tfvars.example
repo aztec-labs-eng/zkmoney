@@ -22,4 +22,7 @@ service_domain_zone = "staging.zk.money"
 #   route53_zone_id  = "Z..."
 #   host             = "..."
 #   reader_role_arns = [] # exact staging and prod obsidion-<tier>-cloud-console-reader ARNs once those roles exist
+#   # After the account owner's console bootstrap (README.md), from infra/console:
+#   # distribution_id     = "E..."
+#   # scalable_target_arn = "arn:aws:application-autoscaling:eu-west-2:<account-id>:scalable-target/..."
 # }

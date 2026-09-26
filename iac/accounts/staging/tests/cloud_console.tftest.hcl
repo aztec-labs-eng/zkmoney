@@ -42,6 +42,7 @@ run "disabled_by_default" {
   }
 }
 
+# After the account owner's bootstrap has recorded the distribution and scalable target.
 run "enabled" {
   command = plan
 
@@ -54,6 +55,8 @@ run "enabled" {
         "arn:aws:iam::482881544723:role/obsidion-staging-cloud-console-reader",
         "arn:aws:iam::478111025638:role/obsidion-prod-cloud-console-reader",
       ]
+      distribution_id     = "E0FIXTURE0DIST"
+      scalable_target_arn = "arn:aws:application-autoscaling:eu-west-2:482881544723:scalable-target/0fixture0target"
     }
   }
 
@@ -203,27 +206,42 @@ run "enabled" {
     error_message = "EC2 reads are an explicit list: the console root's own lookups plus those Elastic Load Balancing makes as the caller."
   }
 
+  # A tag the deploy role can set proves nothing, so distribution and scalable target access is by the
+  # recorded id and ARN alone.
   assert {
     condition = {
-      for s in jsondecode(aws_iam_policy.cloud_console["read"].policy).Statement : s.Sid => [s.Action, s.Resource, s.Condition]
+      for s in jsondecode(aws_iam_policy.cloud_console["read"].policy).Statement : s.Sid => [s.Action, s.Resource, try(s.Condition, null)]
       if contains(["ReadConsoleDistribution", "ReadConsoleScalingTags"], s.Sid)
       } == {
       ReadConsoleDistribution = [
         ["cloudfront:GetDistribution", "cloudfront:GetDistributionConfig", "cloudfront:ListTagsForResource"],
-        "arn:aws:cloudfront::482881544723:distribution/*",
-        { StringEquals = { "aws:ResourceTag/project" = "cloud-console" } },
+        "arn:aws:cloudfront::482881544723:distribution/E0FIXTURE0DIST",
+        null,
       ]
       ReadConsoleScalingTags = [
         "application-autoscaling:ListTagsForResource",
-        "arn:aws:application-autoscaling:eu-west-2:482881544723:scalable-target/*",
-        { StringEquals = { "aws:ResourceTag/project" = "cloud-console" } },
+        "arn:aws:application-autoscaling:eu-west-2:482881544723:scalable-target/0fixture0target",
+        null,
       ]
     }
-    error_message = "Distribution reads and scalable target tag reads must be limited to console-tagged resources."
+    error_message = "Distribution and scalable target reads must name only the recorded distribution and target."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for s in flatten([for p in aws_iam_policy.cloud_console : jsondecode(p.policy).Statement]) : [
+        for a in flatten([s.Action]) : contains([
+          "arn:aws:cloudfront::482881544723:distribution/E0FIXTURE0DIST",
+          "arn:aws:application-autoscaling:eu-west-2:482881544723:scalable-target/0fixture0target",
+        ], s.Resource) if s.Effect == "Allow" && (startswith(a, "cloudfront:") || startswith(a, "application-autoscaling:")) && a != "application-autoscaling:Describe*"
+      ]
+    ]))
+    error_message = "Every CloudFront and Application Auto Scaling grant except Describe* must be on the recorded distribution or scalable target; the console roles create neither."
   }
 
   # Deploy: the only statements without a cloud-console resource name are the VPC, the zone, tag- or
-  # create-action-conditioned EC2, scaling and CloudFront grants, and security group rule resources.
+  # create-action-conditioned EC2 grants, security group rule resources, and the recorded distribution
+  # and scalable target.
   assert {
     condition = toset([
       for s in flatten([for k in ["deploy_runtime", "deploy_network", "deploy_guardrails"] : jsondecode(aws_iam_policy.cloud_console[k].policy).Statement]) : s.Sid
@@ -232,8 +250,7 @@ run "enabled" {
       "CreateSecurityGroupInConsoleVpc", "CreateTaggedSecurityGroup", "TagSecurityGroupOnCreate",
       "ManageConsoleSecurityGroups", "ConsoleSecurityGroupRules", "TagSecurityGroupRuleOnCreate",
       "ManageConsoleSecurityGroupRuleTags",
-      "RegisterTaggedScalableTarget", "TagNewScalableTarget", "ManageConsoleScaling",
-      "CreateTaggedDistribution", "TagNewDistribution", "ManageConsoleDistribution", "ConsoleHostRecord",
+      "ManageConsoleScaling", "ManageConsoleDistribution", "ConsoleHostRecord",
     ])
     error_message = "A new deploy statement outside cloud-console resource names needs review here."
   }
@@ -242,7 +259,7 @@ run "enabled" {
     condition = alltrue([
       for s in flatten([for k in ["deploy_runtime", "deploy_network", "deploy_guardrails"] : jsondecode(aws_iam_policy.cloud_console[k].policy).Statement]) :
       try(s.Condition.StringEquals["aws:RequestTag/project"], s.Condition.StringEquals["aws:ResourceTag/project"], s.Condition.StringEquals["ec2:CreateAction"], "") != ""
-      if !contains(["CreateSecurityGroupInConsoleVpc", "ConsoleSecurityGroupRules", "ConsoleHostRecord"], s.Sid) && s.Effect == "Allow" && !alltrue([for r in flatten([s.Resource]) : strcontains(r, "cloud-console")])
+      if !contains(["CreateSecurityGroupInConsoleVpc", "ConsoleSecurityGroupRules", "ConsoleHostRecord", "ManageConsoleScaling", "ManageConsoleDistribution"], s.Sid) && s.Effect == "Allow" && !alltrue([for r in flatten([s.Resource]) : strcontains(r, "cloud-console")])
     ])
     error_message = "Statements on opaque ARNs must be conditioned on the project tag or the creating action."
   }
@@ -253,29 +270,9 @@ run "enabled" {
     condition = alltrue([
       for s in flatten([for k in ["deploy_runtime", "deploy_network", "deploy_guardrails"] : jsondecode(aws_iam_policy.cloud_console[k].policy).Statement]) :
       try(s.Condition.Null["aws:ResourceTag/project"], "") == "true"
-      if s.Effect == "Allow" && try(s.Condition.StringEquals["aws:RequestTag/project"], "") != "" && length(setsubtract(flatten([s.Action]), ["ec2:CreateSecurityGroup", "cloudfront:CreateDistribution"])) > 0
+      if s.Effect == "Allow" && try(s.Condition.StringEquals["aws:RequestTag/project"], "") != "" && length(setsubtract(flatten([s.Action]), ["ec2:CreateSecurityGroup"])) > 0
     ])
     error_message = "A request-tag-scoped statement with update-capable actions must also require that the resource has no project tag."
-  }
-
-  assert {
-    condition = [
-      for s in flatten([for k in ["deploy_runtime", "deploy_network", "deploy_guardrails"] : jsondecode(aws_iam_policy.cloud_console[k].policy).Statement]) : s.Condition if s.Sid == "RegisterTaggedScalableTarget"
-      ] == [{
-        StringEquals = { "aws:RequestTag/project" = "cloud-console", "application-autoscaling:service-namespace" = "ecs" }
-        Null         = { "aws:ResourceTag/project" = "true" }
-    }]
-    error_message = "Scalable target registration on * must be limited to new ECS targets tagged for the console."
-  }
-
-  assert {
-    condition = [
-      for s in flatten([for k in ["deploy_runtime", "deploy_network", "deploy_guardrails"] : jsondecode(aws_iam_policy.cloud_console[k].policy).Statement]) : s.Condition if s.Sid == "TagNewDistribution"
-      ] == [{
-        StringEquals = { "aws:RequestTag/project" = "cloud-console" }
-        Null         = { "aws:ResourceTag/project" = "true" }
-    }]
-    error_message = "Tagging a distribution is allowed only when it has no project tag yet."
   }
 
   assert {
@@ -300,8 +297,12 @@ run "enabled" {
           "route53:ChangeResourceRecordSetsNormalizedRecordNames" = ["console.fixture.invalid"]
           "route53:ChangeResourceRecordSetsRecordTypes"           = ["A", "AAAA"]
         }
+        Null = {
+          "route53:ChangeResourceRecordSetsNormalizedRecordNames" = "false"
+          "route53:ChangeResourceRecordSetsRecordTypes"           = "false"
+        }
     }]
-    error_message = "Route 53 changes must be limited to A/AAAA records of the console host."
+    error_message = "Route 53 changes must be limited to A/AAAA records of the console host, with both keys present."
   }
 
   assert {
@@ -431,6 +432,29 @@ run "enabled" {
   }
 }
 
+# Before the account owner's bootstrap: no CloudFront or Application Auto Scaling access at all, so no
+# create-then-claim path exists.
+run "enabled_before_bootstrap" {
+  command = plan
+
+  variables {
+    cloud_console = {
+      vpc_id           = "vpc-0123456789abcdef0"
+      route53_zone_id  = "Z0FIXTURE"
+      host             = "console.fixture.invalid"
+      reader_role_arns = []
+    }
+  }
+
+  assert {
+    condition = [
+      for a in flatten([for p in aws_iam_policy.cloud_console : [for s in jsondecode(p.policy).Statement : s.Action if s.Effect == "Allow"]]) : a
+      if startswith(a, "cloudfront:") || startswith(a, "application-autoscaling:")
+    ] == ["application-autoscaling:Describe*"]
+    error_message = "Without a recorded distribution and scalable target the console roles may only describe scaling."
+  }
+}
+
 run "enabled_without_readers" {
   command = plan
 
@@ -536,6 +560,38 @@ run "reject_other_reader_name" {
       route53_zone_id  = "Z0FIXTURE"
       host             = "console.fixture.invalid"
       reader_role_arns = ["arn:aws:iam::482881544723:role/cloud-console-staging-reader"]
+    }
+  }
+
+  expect_failures = [var.cloud_console]
+}
+
+run "reject_wildcard_distribution_id" {
+  command = plan
+
+  variables {
+    cloud_console = {
+      vpc_id           = "vpc-0123456789abcdef0"
+      route53_zone_id  = "Z0FIXTURE"
+      host             = "console.fixture.invalid"
+      reader_role_arns = []
+      distribution_id  = "*"
+    }
+  }
+
+  expect_failures = [var.cloud_console]
+}
+
+run "reject_wildcard_scalable_target_arn" {
+  command = plan
+
+  variables {
+    cloud_console = {
+      vpc_id              = "vpc-0123456789abcdef0"
+      route53_zone_id     = "Z0FIXTURE"
+      host                = "console.fixture.invalid"
+      reader_role_arns    = []
+      scalable_target_arn = "arn:aws:application-autoscaling:eu-west-2:482881544723:scalable-target/*"
     }
   }
 
