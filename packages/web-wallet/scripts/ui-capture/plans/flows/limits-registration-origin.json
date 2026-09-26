@@ -5,7 +5,7 @@
   "steps": [
     {
       "action": "goto",
-      "path": "/claim?demo=onboarding&flowFixture=success&processingFixture=earned-sweep&capacityFixture=fits&originFixture=other&originCapacity=empty"
+      "path": "/claim?demo=onboarding&flowFixture=success&processingFixture=earned-sweep&capacityFixture=fits&originFixture=other&originCapacity=empty&allowanceFixture=available"
     },
     {
       "action": "waitFor",
@@ -26,7 +26,7 @@
     {
       "action": "screenshot",
       "file": "registration-original-held.png",
-      "state": "earned registration held by its original bucket: one reason, the funds line, info and Sweep now held"
+      "state": "registration card scrolled to the held action: one reason on the original bucket, the funds line, info and Sweep manually held"
     },
     {
       "action": "scroll",
@@ -63,6 +63,10 @@
       "action": "waitFor",
       "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-capacity\"]:has-text(\"48,250\")",
       "state": "detached"
+    },
+    {
+      "action": "waitFor",
+      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-sponsorship\"][data-state=\"available\"]"
     },
     {
       "action": "hover",
