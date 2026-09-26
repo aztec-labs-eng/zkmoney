@@ -15,8 +15,7 @@ const STATES = [
 ] as const
 type AllowanceState = (typeof STATES)[number]
 const DAY = 86_400
-const RETRY_CONTROLS =
-  '[data-testid="about-limits-sponsorship-retry"], [data-testid="sponsored-allowance-retry"]'
+const RETRY_CONTROLS = '[data-testid="about-limits-sponsorship-retry"]'
 // `retry` fails until the user activates a retry control: dev StrictMode remounts start extra reads,
 // so a read count cannot tell a retry from a remount.
 let retried = false

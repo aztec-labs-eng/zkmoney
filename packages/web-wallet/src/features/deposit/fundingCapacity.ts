@@ -1,5 +1,5 @@
 /**
- * What a funding surface says about shared deposit capacity, from one store state and its eligibility. Pure, so the
+ * What a funding surface says about shared deposit capacity, from a store state's eligibility. Pure, so the
  * connected deposit form, address surfaces and the limits sheet word the same state the same way.
  */
 import { formatUnits } from "viem"
@@ -12,8 +12,6 @@ import {
 /** `editable`: the user types the amount. `fixed`: a request fixes it. `address`: no amount; never gates sharing. */
 export type FundingMode = "editable" | "fixed" | "address"
 
-export const CAPACITY_SHARED_NOTE =
-  "Shared by everyone; capacity can change before your deposit is processed."
 export const CAPACITY_NOT_RESERVED_NOTE =
   "Sending doesn't reserve capacity. If it runs out first, processing waits and your funds stay at the deposit address."
 export const CAPACITY_CHECKING = "Checking capacity…"
@@ -23,7 +21,6 @@ export const CAPACITY_LOW = "Network capacity is low."
 export const CAPACITY_NONE = "No network capacity is available right now."
 
 export interface FundingCapacityInput {
-  state: PortalCapacityState | undefined
   eligibility: CapacityEligibility
   mode: FundingMode
   /** Symbol of the settlement token capacity is metered in. */
@@ -38,10 +35,6 @@ export interface FundingCapacityInput {
 
 export interface FundingCapacityView {
   tone: "ok" | "warn" | "blocked" | "checking"
-  /** The capacity figure, or what is known about it. */
-  capacityText: string
-  /** When the shown figure was read. */
-  checkedAt?: number
   /** One sentence about this amount and the current capacity. */
   statusText?: string
   /** What happens next: refill, or what to check. */
@@ -79,12 +72,6 @@ export function capacityStateLabel(state: PortalCapacityState | undefined, symbo
   return state.status === "stale" ? `${figure} (not current)` : figure
 }
 
-function checkedAt(state: PortalCapacityState | undefined): number | undefined {
-  if (!state) return undefined
-  if (state.status === "unavailable") return state.lastFetchedAt
-  return "fetchedAt" in state ? state.fetchedAt : undefined
-}
-
 function refillText(estimate: { status: string; seconds?: bigint }): string {
   if (estimate.status === "none") return "No automatic refill is configured."
   if (estimate.status === "supported" && estimate.seconds !== undefined) {
@@ -97,14 +84,12 @@ function refillText(estimate: { status: string; seconds?: bigint }): string {
 }
 
 export function fundingCapacityView(input: FundingCapacityInput): FundingCapacityView {
-  const { state, eligibility, mode, symbol } = input
-  const base = { capacityText: capacityStateLabel(state, symbol), checkedAt: checkedAt(state) }
+  const { eligibility, mode, symbol } = input
   const blocked = (
     statusText: string,
     detailText?: string,
     offerRetry = true,
   ): FundingCapacityView => ({
-    ...base,
     tone: "blocked",
     statusText,
     detailText,
@@ -114,7 +99,7 @@ export function fundingCapacityView(input: FundingCapacityInput): FundingCapacit
 
   switch (eligibility.kind) {
     case "checking":
-      return { ...base, tone: "checking", canFund: false, offerRetry: false }
+      return { tone: "checking", canFund: false, offerRetry: false }
     case "stale":
       if (eligibility.reason === "age") return blocked("This capacity reading is out of date.")
       if (eligibility.head.cause === "old") {
@@ -135,7 +120,7 @@ export function fundingCapacityView(input: FundingCapacityInput): FundingCapacit
       return blocked("Capacity can't be checked for this deposit.", undefined, false)
     case "exceeds-operation-cap":
       // The amount form names this limit; refill cannot help, so nothing is added here.
-      return { ...base, tone: "blocked", canFund: false, offerRetry: false }
+      return { tone: "blocked", canFund: false, offerRetry: false }
     case "amount-unknown": {
       if (mode !== "address" && !input.exactCredit) {
         return blocked(
@@ -146,7 +131,6 @@ export function fundingCapacityView(input: FundingCapacityInput): FundingCapacit
       }
       if (eligibility.zero) {
         return {
-          ...base,
           tone: "warn",
           statusText: CAPACITY_NONE,
           canFund: false,
@@ -154,8 +138,8 @@ export function fundingCapacityView(input: FundingCapacityInput): FundingCapacit
         }
       }
       return eligibility.low
-        ? { ...base, tone: "warn", statusText: CAPACITY_LOW, canFund: false, offerRetry: false }
-        : { ...base, tone: "ok", canFund: false, offerRetry: false }
+        ? { tone: "warn", statusText: CAPACITY_LOW, canFund: false, offerRetry: false }
+        : { tone: "ok", canFund: false, offerRetry: false }
     }
     case "exceeds-ceiling":
       return {
@@ -186,14 +170,13 @@ export function fundingCapacityView(input: FundingCapacityInput): FundingCapacit
     case "fits":
       return eligibility.low
         ? {
-            ...base,
             tone: "warn",
             statusText: CAPACITY_FITS,
             detailText: CAPACITY_LOW,
             canFund: true,
             offerRetry: false,
           }
-        : { ...base, tone: "ok", statusText: CAPACITY_FITS, canFund: true, offerRetry: false }
+        : { tone: "ok", statusText: CAPACITY_FITS, canFund: true, offerRetry: false }
   }
 }
 

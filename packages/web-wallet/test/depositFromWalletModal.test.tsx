@@ -199,8 +199,10 @@ async function type(value: string) {
 const button = (title: string) =>
   Array.from(container.querySelectorAll("button")).find((b) => b.textContent === title)!
 const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
-/** The capacity reason shown next to the funding action. */
+/** Why the last send stopped before any transfer, shown next to the funding action. */
 const reason = () => byTestId("funding-action-reason")?.textContent
+/** The capacity line's reason; empty while capacity is healthy. */
+const capacityReason = () => byTestId("funding-capacity-status")?.textContent
 
 beforeEach(() => {
   container = document.createElement("div")
@@ -235,28 +237,56 @@ afterEach(async () => {
 })
 
 describe("DepositFromWalletModal", () => {
-  it("opens About limits on the same active capacity bucket the panel shows", async () => {
+  it("keeps healthy capacity out of the form, and its details on the same active bucket", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {})
     await render("0.5")
-    const panelFigure = container.querySelector(".ww-capacity .ww-deposit__fact b")!.textContent
-    expect(panelFigure).toBe("50,000 DAI")
-    const about = button("About limits")
-    about.focus()
-    await act(async () => about.click())
+    await type("2")
+    expect(byTestId("funding-capacity-panel")!.className).toContain("ww-capacity--quiet")
+    expect(capacityReason()).toBe("")
+    expect(container.textContent).not.toContain("50,000 DAI")
+    const info = byTestId("operation-limits")!.querySelector<HTMLButtonElement>(
+      '[data-testid="about-limits-link"]',
+    )!
+    expect(info.getAttribute("aria-label")).toBe("About the deposit limit")
+    info.focus()
+    await act(async () => info.click())
     await settleReads()
     const sheet = container.querySelector<HTMLDialogElement>('dialog[aria-label="About limits"]')!
     expect(sheet.open).toBe(true)
+    expect(byTestId("about-limits-operation-toggle")!.getAttribute("aria-expanded")).toBe("true")
+    expect(byTestId("about-limits-operation")!.textContent).toContain("$2,500 sent, incl. fees")
     const section = byTestId("about-limits-capacity")!
     expect(section.dataset.state).toBe("fresh")
+    await act(async () => byTestId("about-limits-capacity-toggle")!.click())
     const available = [...section.querySelectorAll("dl > div")].find(
       (row) => row.querySelector("dt")?.textContent === "Available",
     )
-    expect(available?.querySelector("dd")?.textContent).toBe(panelFigure)
+    expect(available?.querySelector("dd")?.textContent).toBe("50,000 DAI")
     await act(async () => {
       sheet.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
     })
     expect(container.querySelector('dialog[aria-label="About limits"]')).toBeNull()
-    expect(document.activeElement).toBe(about)
+    expect(document.activeElement).toBe(info)
+    vi.restoreAllMocks()
+  })
+
+  it("opens a capacity reason's details on capacity", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    capacity.availableAtomic = 500n * DAI
+    balance.current = holds("5000")
+    await render("0.5")
+    await type("2000")
+    const panel = byTestId("funding-capacity-panel")!
+    const info = panel.querySelector<HTMLButtonElement>('[data-testid="about-limits-link"]')!
+    expect(info.getAttribute("aria-label")).toBe("About network capacity")
+    await act(async () => info.click())
+    await settleReads()
+    const order = [...container.querySelectorAll('dialog[aria-label="About limits"] section')].map(
+      (section) => (section as HTMLElement).dataset.testid,
+    )
+    expect(order[0]).toBe("about-limits-capacity")
+    expect(byTestId("about-limits-capacity-toggle")!.getAttribute("aria-expanded")).toBe("true")
+    expect(byTestId("about-limits-capacity")!.textContent).toContain("500 DAI")
     vi.restoreAllMocks()
   })
 
@@ -286,11 +316,8 @@ describe("DepositFromWalletModal", () => {
   it("shows the minimum and the maximum per deposit, and its basis, before anything is typed", async () => {
     await render("0.5")
     const limits = container.querySelector('[data-testid="operation-limits"]')!.textContent
-    expect(limits).toContain("Minimum$1")
-    expect(limits).toContain("Maximum per deposit$2,500")
-    expect(limits).toContain("sent, including fees")
-    expect(limits).toContain("counts 1 DAI as $1")
-    expect(limits).toContain("not a market price")
+    // The typed amount is what lands; the limit names the send it is checked on.
+    expect(limits).toBe("Min $1 · Max sent: $2,500 incl. fees")
     expect(container.textContent).toContain("Amount to receive")
     for (const label of ["You send", "Fee", "You receive"]) {
       expect(container.textContent).toContain(label)
@@ -308,9 +335,12 @@ describe("DepositFromWalletModal", () => {
     await type("2499.51")
     expect(button("Deposit funds").disabled).toBe(true)
     const notice = container.querySelector('[data-testid="limit-notice"]')!
-    expect(notice.textContent).toContain("Each deposit can send up to $2,500, including fees.")
-    expect(notice.textContent).toContain("make separate deposits")
-    expect(notice.textContent).toContain("pays its own fee")
+    expect(notice.getAttribute("role")).toBe("alert")
+    expect(notice.textContent).toContain("Over the $2,500 limit")
+    // Said once: the field keeps its figure instead of repeating the reason.
+    expect(container.querySelector(".ww-fund__amount small")!.textContent).not.toMatch(
+      /limit|maximum/i,
+    )
     // Nothing lands, so nothing is quoted as sent or received either.
     expect(container.textContent).toContain("You send$--")
     expect(container.textContent).toContain("You receive$--")
@@ -341,7 +371,7 @@ describe("DepositFromWalletModal", () => {
     await type(`${formatUnits(TX_AMOUNT_CAP, 18)}.01`)
     expect(button("Deposit funds").disabled).toBe(true)
     const notice = container.querySelector('[data-testid="limit-notice"]')!
-    expect(notice.textContent).toContain("over the network's maximum per deposit")
+    expect(notice.textContent).toContain("Over the network's maximum per deposit")
     expect(notice.textContent).not.toMatch(/2,?583/)
     await act(async () => button("Use maximum").click())
     expect(container.querySelector("input")!.value).toBe(formatUnits(TX_AMOUNT_CAP, 18))
@@ -364,7 +394,6 @@ describe("DepositFromWalletModal", () => {
     await type("2499.5")
     expect(container.querySelector('[data-testid="limit-notice"]')).toBeNull()
     expect(container.textContent).toContain("USDC is swapped to DAI at the market rate")
-    expect(container.textContent).toContain("counts 1 USDC as $1")
     await type("2499.51")
     expect(container.querySelector('[data-testid="limit-notice"]')).not.toBeNull()
   })
@@ -410,7 +439,7 @@ describe("DepositFromWalletModal", () => {
     expect(useL1TokenBalance).toHaveBeenCalledWith(expect.objectContaining({ token: USDC }))
     await type("2")
     expect(button("Deposit funds").disabled).toBe(true)
-    expect(reason()).toBe("Capacity can't be checked for USDC deposits right now.")
+    expect(capacityReason()).toBe("Capacity can't be checked for USDC deposits right now.")
     expect(container.querySelector('[data-testid="funding-capacity-use-available"]')).toBeNull()
   })
 
@@ -459,7 +488,9 @@ describe("DepositFromWalletModal shared capacity", () => {
     await render("0.5")
     await type("2000")
     expect(button("Deposit funds").disabled).toBe(true)
-    expect(reason()).toBe("This deposit needs 2,000 DAI; 500 DAI is available now.")
+    expect(capacityReason()).toBe("This deposit needs 2,000 DAI; 500 DAI is available now.")
+    // Said once, by the capacity line.
+    expect(reason()).toBeUndefined()
     await act(async () => button("Deposit funds").click())
     expect(deposit).not.toHaveBeenCalled()
     expect(transfer).not.toHaveBeenCalled()
@@ -469,14 +500,16 @@ describe("DepositFromWalletModal shared capacity", () => {
     await act(async () => byTestId("funding-capacity-use-available")!.click())
     expect(container.querySelector("input")!.value).toBe("500")
     expect(button("Deposit funds").disabled).toBe(false)
-    expect(byTestId("funding-capacity-status")!.textContent).toBe("Fits the current capacity.")
+    // A fit is not a promise: the whole of a low bucket says only that it is low.
+    expect(capacityReason()).toBe("Network capacity is low.")
   })
 
   it("returns to the form, with no transfer, when capacity drops between entry and confirmation", async () => {
     await render("0.5")
     await type("2")
     await act(async () => button("Deposit funds").click())
-    expect(container.textContent).toContain("doesn't reserve capacity")
+    // The review keeps to the transfer itself; capacity rules are in the details.
+    expect(container.textContent).not.toContain("doesn't reserve capacity")
     capacity.availableAtomic = DAI
     checkedDeposit()
     await act(async () => button("Confirm deposit").click())
@@ -484,7 +517,8 @@ describe("DepositFromWalletModal shared capacity", () => {
     expect(transfer).not.toHaveBeenCalled()
     expect(onSent).not.toHaveBeenCalled()
     expect(button("Deposit funds").disabled).toBe(true)
-    expect(reason()).toBe("This deposit needs 2 DAI; 1 DAI is available now.")
+    expect(capacityReason()).toBe("This deposit needs 2 DAI; 1 DAI is available now.")
+    expect(reason()).toBeUndefined()
   })
 
   it("does not call a later capacity drop a failed transfer", async () => {
@@ -596,7 +630,7 @@ describe("DepositFromWalletModal shared capacity", () => {
     await render("0.5")
     await type("2")
     expect(button("Deposit funds").disabled).toBe(true)
-    expect(reason()).toBe("Capacity could not be checked.")
+    expect(capacityReason()).toBe("Capacity could not be checked.")
     capacity.fail = false
     const before = capacity.reads
     await act(async () => byTestId("funding-capacity-retry")!.click())
@@ -610,7 +644,7 @@ describe("DepositFromWalletModal shared capacity", () => {
     await render("0.5")
     await type("2")
     expect(button("Deposit funds").disabled).toBe(true)
-    expect(reason()).toBe("Capacity could not be checked.")
+    expect(capacityReason()).toBe("Capacity could not be checked.")
     capacity.keyFails = false
     await act(async () => byTestId("funding-capacity-retry")!.click())
     await settleReads()
@@ -621,7 +655,7 @@ describe("DepositFromWalletModal shared capacity", () => {
     screening.cleared = false
     await render("0.5")
     await type("2")
-    expect(byTestId("funding-capacity-status")!.textContent).toBe("Fits the current capacity.")
+    expect(capacityReason()).toBe("")
     expect(button("Deposit funds").disabled).toBe(true)
     expect(reason()).toBeUndefined()
   })

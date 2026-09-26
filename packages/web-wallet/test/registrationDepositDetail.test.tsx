@@ -345,9 +345,16 @@ describe("RegistrationDepositDetailModal", () => {
     }
     render(<RegistrationDepositDetailModal record={record()} {...base} pay={pay} />)
     const maximum = container.querySelector("[data-testid='deposit-terms-maximum']")
-    expect(maximum?.textContent).toBe("$2,500 sent, including fees")
-    expect(container.textContent).toContain("The limit counts 1 TEST as $1.")
+    expect(maximum?.textContent).toBe("Deposit limit: $2,500 incl. fees")
     expect(container.querySelector("[data-testid='registration-over-limit']")).toBeNull()
+    // Its details open on the limit, with the basis the limit is counted on.
+    act(() =>
+      maximum!.querySelector<HTMLButtonElement>("[data-testid='about-limits-link']")!.click(),
+    )
+    const sheet = document.querySelector("dialog[aria-label='About limits']")!
+    const operation = sheet.querySelector<HTMLElement>("[data-testid='about-limits-operation']")!
+    expect(sheet.querySelector("section")).toBe(operation)
+    expect(operation.textContent).toContain("$2,500 sent, incl. fees")
   })
 
   it("holds copy and a new payment for an ask over the maximum, and keeps the address", async () => {
@@ -374,7 +381,7 @@ describe("RegistrationDepositDetailModal", () => {
       expect(inline.getAttribute("title")).toBe(sipa)
       expect(
         container.querySelector("[data-testid='registration-over-limit']")?.textContent,
-      ).toContain("over the $2,500 maximum per deposit")
+      ).toContain("over the $2,500 limit")
       const payButton = buttons().find((b) => b.textContent?.includes("Pay from Rainbow"))!
       expect(payButton.disabled).toBe(true)
       await act(async () => payButton.click())
@@ -509,7 +516,7 @@ describe("RegistrationDepositDetailModal", () => {
       expect(h.termsReads).toEqual([implementation])
       expect(capacity.keys.some((id) => id.includes(ORIGINAL_PORTAL.toLowerCase()))).toBe(true)
       expect(capacity.keys.some((id) => id.includes(FAKE_ACTIVE_KEY.portal))).toBe(false)
-      expect(panel()?.textContent).toContain("Fits the current capacity.")
+      expect(panel()?.className).toContain("ww-capacity--quiet")
       expect(payButton().disabled).toBe(false)
     })
 
@@ -590,8 +597,10 @@ describe("RegistrationDepositDetailModal", () => {
     describe("About limits", () => {
       const openSheet = async () => {
         await act(async () =>
-          buttons()
-            .find((b) => b.textContent === "About limits")!
+          container
+            .querySelector<HTMLButtonElement>(
+              "[data-testid='deposit-terms-maximum'] [data-testid='about-limits-link']",
+            )!
             .click(),
         )
         await settle()
@@ -655,7 +664,7 @@ describe("RegistrationDepositDetailModal", () => {
       )
       await settle()
       expect(h.termsReads).toEqual([implementation, implementation])
-      expect(panel()?.textContent).toContain("Fits the current capacity.")
+      expect(panel()?.className).toContain("ww-capacity--quiet")
     })
   })
 
@@ -780,9 +789,17 @@ describe("RegistrationDepositDetailModal", () => {
     await render(<RegistrationDepositDetailModal record={record()} {...base} />)
     const reason = byTestId("deposit-pending-reason")
     expect(reason?.textContent).toContain("Waiting for network capacity")
-    expect(reason?.textContent).toContain("No network capacity is available now.")
-    expect(reason?.textContent).toContain("No automatic refill is configured.")
+    expect(reason?.textContent).toContain("Your funds remain at your Ethereum deposit address.")
     expect((byTestId("manual-sweep") as HTMLButtonElement).disabled).toBe(true)
+    // The amounts and refill are the reason's details, on the capacity topic.
+    await act(async () =>
+      reason!.querySelector<HTMLButtonElement>("[data-testid='about-limits-link']")!.click(),
+    )
+    const details = document.querySelector(
+      "dialog[aria-label='About limits'] [data-testid='about-limits-capacity']",
+    )
+    expect(details?.textContent).toContain("No network capacity is available now.")
+    expect(details?.textContent).toContain("No automatic refill is configured.")
   })
 
   it("labels no fresh deposit delayed, and leaves the manual sweep to its own rules, when capacity cannot be read", async () => {

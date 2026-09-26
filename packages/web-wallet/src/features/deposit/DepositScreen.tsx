@@ -38,11 +38,13 @@ import {
   type DepositTokenOption,
 } from "./loadDepositFacts"
 import { sentDepositRecord } from "./sentDepositRecord"
-import { AddressLimits, tokenAmountLabel } from "./AddressLimits"
-import { AddressCapacityPanel, capacityShareWarning } from "./AddressCapacity"
+import { AddressLimits, AddressLimitsDetail, tokenAmountLabel } from "./AddressLimits"
+import { ADDRESS_RECHECK_NOTE, AddressCapacityPanel, capacityShareWarning } from "./AddressCapacity"
 import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
 import { sourceFromTarget } from "../limits/capacitySources"
-import { targetCapacityView, targetEligibility, useTargetCapacity } from "./addressCapacity"
+import type { LimitsTopic } from "../limits/aboutLimitsView"
+import { targetEligibility, useTargetCapacity } from "./addressCapacity"
+import { fundingCapacityView } from "./fundingCapacity"
 import { useL1Wallet } from "./l1Wallet"
 import { readL1TokenBalance } from "./l1DepositTokenBalance"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
@@ -130,7 +132,7 @@ export function DepositScreen() {
   const [warning, setWarning] = useState<"copy" | "qr" | "qr-copy">()
   const [showQr, setShowQr] = useState(false)
   const [fundOpen, setFundOpen] = useState(false)
-  const [aboutLimits, setAboutLimits] = useState(false)
+  const [aboutLimits, setAboutLimits] = useState<LimitsTopic>()
   // A funding click made while disconnected, waiting on the wallet the picker is asking for.
   const [fundOnConnect, setFundOnConnect] = useState(false)
   // A desktop send may have been approved without a known hash: that address may still be funded, so
@@ -365,7 +367,7 @@ export function DepositScreen() {
   // The address on this screen is derived from the active deployment, so its bucket is the active one.
   const capacity = useTargetCapacity({ kind: "active" })
   const capacityEligibility = targetEligibility(capacity, { status: "unknown" })
-  const capacityView = targetCapacityView(capacity, {
+  const capacityView = fundingCapacityView({
     eligibility: capacityEligibility,
     mode: "address",
     symbol: settlement.symbol,
@@ -381,12 +383,20 @@ export function DepositScreen() {
     fitsNow !== undefined && maxSend !== undefined && fitsNow < maxSend
       ? tokenAmountLabel(fitsNow, token.decimals, token.symbol)
       : undefined
-  const capacityDetail = swap
-    ? `Maximum send amount for current capacity unavailable: the ${settlement.symbol} credited from ${token.symbol} is set by the swap.`
-    : fitsLabel && `To fit current capacity, send at most ${fitsLabel}.`
-  const limits = (compact: boolean) => (
+  const limits = (
     <>
-      <AddressLimits
+      <AddressLimits onInfo={() => setAboutLimits("limit")} />
+      <AddressCapacityPanel
+        view={capacityView}
+        onRetry={capacity.retry}
+        detail={!swap && fitsLabel && `To fit current capacity, send at most ${fitsLabel}.`}
+        onAboutLimits={() => setAboutLimits("capacity")}
+      />
+    </>
+  )
+  const limitsDetails = {
+    limit: (
+      <AddressLimitsDetail
         symbol={token.symbol}
         decimals={token.decimals}
         checking={quoteLoading}
@@ -394,15 +404,19 @@ export function DepositScreen() {
         maxCreditAtomic={maximumCreditAtomic(route, valuation)}
         swapInto={swap ? settlement.symbol : undefined}
       />
-      <AddressCapacityPanel
-        view={capacityView}
-        onRetry={capacity.retry}
-        detail={capacityDetail}
-        compact={compact}
-        onAboutLimits={() => setAboutLimits(true)}
-      />
-    </>
-  )
+    ),
+    capacity: (
+      <>
+        {swap && (
+          <p className="ww-about-limits__note" data-testid="address-capacity-swap">
+            Maximum send amount for current capacity unavailable: the {settlement.symbol} credited
+            from {token.symbol} is set by the swap.
+          </p>
+        )}
+        <p className="ww-about-limits__note">{ADDRESS_RECHECK_NOTE}</p>
+      </>
+    ),
+  }
 
   // A third-party send leaves no local trace, and the sync loop's own funding read drops to a
   // five-minute lane once the address is ten minutes old — too slow for a screen someone is
@@ -644,7 +658,7 @@ export function DepositScreen() {
                   </button>
                 )}
               </div>
-              {limits(false)}
+              {limits}
             </div>
 
             <div className="ww-deposit__actions">
@@ -825,7 +839,7 @@ export function DepositScreen() {
             to: deposit.address,
           })}
           copied={copied}
-          limits={limits(true)}
+          limits={limits}
           // The capacity reading can change while the sheet is open, so each copy asks again.
           onCopy={() => (capacityWarning ? setWarning("qr-copy") : void copy(deposit.address))}
           onClose={() => setShowQr(false)}
@@ -834,9 +848,11 @@ export function DepositScreen() {
 
       {aboutLimits && (
         <WalletAboutLimitsSheet
+          topic={aboutLimits}
+          details={limitsDetails}
           capacity={sourceFromTarget(capacity)}
           settlementSymbol={settlement.symbol}
-          onClose={() => setAboutLimits(false)}
+          onClose={() => setAboutLimits(undefined)}
         />
       )}
     </div>

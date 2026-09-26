@@ -12,9 +12,11 @@ import {
   registrationOverLimit,
   useRegistrationFunding,
 } from "./steps/DepositAddress"
-import { AddressCapacityPanel } from "../deposit/AddressCapacity"
+import { ADDRESS_RECHECK_NOTE, AddressCapacityPanel } from "../deposit/AddressCapacity"
 import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
 import { sourceFromTarget } from "../limits/capacitySources"
+import { InfoButton } from "../limits/InfoButton"
+import type { LimitsTopic } from "../limits/aboutLimitsView"
 import {
   DepositTermsRows,
   formatDepositAmount,
@@ -178,7 +180,7 @@ function RegistrationSheetPayment({
     decimals: tokenDecimals,
     tokenSymbol,
   })
-  const [aboutLimits, setAboutLimits] = useState(false)
+  const [aboutLimits, setAboutLimits] = useState<LimitsTopic>()
   if (funded || covered) {
     return (
       <div className="ww-deposit-panel ww-deposit-panel--funded">
@@ -257,19 +259,18 @@ function RegistrationSheetPayment({
             <AddressCapacityPanel
               view={registration.view}
               onRetry={registration.capacity.retry}
-              compact
-              onAboutLimits={() => setAboutLimits(true)}
+              onAboutLimits={() => setAboutLimits("capacity")}
             />
-            {aboutLimits && (
-              <WalletAboutLimitsSheet
-                capacity={sourceFromTarget(registration.capacity)}
-                onClose={() => setAboutLimits(false)}
-              />
-            )}
           </>
         )}
         <div className="ww-reg-sheet__amounts">
-          <DepositTermsRows {...terms} fundingAssets={fundingAssets} networkLabel={chainLabel} />
+          <DepositTermsRows
+            {...terms}
+            networkLabel={chainLabel}
+            limitInfo={
+              <InfoButton label="About the deposit limit" onClick={() => setAboutLimits("limit")} />
+            }
+          />
         </div>
         {/* The pay block encodes a figure to send: it waits for one rather than naming a guess. */}
         {address && token && chainId !== undefined && total !== undefined ? (
@@ -286,6 +287,16 @@ function RegistrationSheetPayment({
           warning
         )}
       </div>
+      {aboutLimits && (
+        <WalletAboutLimitsSheet
+          topic={aboutLimits}
+          details={{
+            capacity: address && <p className="ww-about-limits__note">{ADDRESS_RECHECK_NOTE}</p>,
+          }}
+          capacity={sourceFromTarget(registration.capacity)}
+          onClose={() => setAboutLimits(undefined)}
+        />
+      )}
     </>
   )
 }

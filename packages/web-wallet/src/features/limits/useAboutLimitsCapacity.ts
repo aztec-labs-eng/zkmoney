@@ -82,7 +82,6 @@ export function useAboutLimitsCapacity(
   const panel =
     eligibility?.kind === "amount-unknown"
       ? fundingCapacityView({
-          state,
           eligibility,
           mode: "address",
           symbol,

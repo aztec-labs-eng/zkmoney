@@ -216,7 +216,7 @@ it("keeps an over-limit address on screen but does not offer it to copy", () => 
   expect(copy.disabled).toBe(true)
   expect(copy.textContent).toContain(target.address.slice(0, 8))
   const notice = el.querySelector("[data-testid='registration-over-limit']")?.textContent
-  expect(notice).toContain("over the $2,500 maximum per deposit")
+  expect(notice).toContain("over the $2,500 limit")
 })
 it("reads the address's bucket again right before the wallet prompt", async () => {
   await pay()

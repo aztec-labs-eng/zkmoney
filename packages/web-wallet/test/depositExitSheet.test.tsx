@@ -309,16 +309,42 @@ describe("DepositExitModal — network capacity", () => {
     await render({ reason: "stuck", canSweep: true })
     const reason = container.querySelector('[data-testid="deposit-pending-reason"]')
     expect(reason?.textContent).toContain("Waiting for network capacity")
-    // The settlement token comes from the deployment; this test's config names none.
-    expect(reason?.textContent).toMatch(
-      /This deposit needs 17 (\w+); 5 \1 of network capacity is available now\./,
-    )
+    expect(reason?.textContent).toContain("Your funds remain at your Ethereum deposit address.")
+    // The amounts are in the reason's details, not repeated on the sheet.
+    expect(reason?.textContent).not.toContain("This deposit needs")
     expect(button("Sweep now")!.disabled).toBe(true)
     expect(button("Recover to an Ethereum address")!.disabled).toBe(false)
 
     await act(async () => button("Check again")!.click())
     expect(h.retry).toHaveBeenCalledWith(stuck.sipaAddress)
     expect(h.selfSweep).not.toHaveBeenCalled()
+
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>(
+          "[data-testid='deposit-pending-reason-help'] [data-testid='about-limits-link']",
+        )!
+        .click(),
+    )
+    const details = document.querySelector(
+      "dialog[aria-label='About limits'] [data-testid='about-limits-capacity']",
+    )
+    // The settlement token comes from the deployment; this test's config names none.
+    expect(details?.textContent).toMatch(
+      /This deposit needs 17 (\w+); 5 \1 of network capacity is available now\./,
+    )
+  })
+
+  it("says the ETH cost beside Sweep now and keeps the sweep's explanation one tap away", async () => {
+    await render({ reason: "stuck", canSweep: true })
+    const gas = container.querySelector('[data-testid="sweep-gas"]')!
+    expect(gas.textContent).toContain("You pay its Ethereum network fee in ETH")
+    const sweep = button("Sweep now")!
+    expect(sweep.compareDocumentPosition(gas) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const more = container.querySelector<HTMLDetailsElement>('[data-testid="sweep-details"]')!
+    expect(more.open).toBe(false)
+    expect(more.querySelector("summary")?.textContent).toBe("How Sweep now works")
+    expect(more.textContent).toContain("If a relayer sweeps first, your transaction fails")
   })
 
   describe("About limits beside the reason", () => {

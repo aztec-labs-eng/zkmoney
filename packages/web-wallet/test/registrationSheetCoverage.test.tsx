@@ -283,15 +283,19 @@ describe("the sheet's per-deposit limit", () => {
   const overLimit = (id: string) =>
     container.querySelector(`[data-testid="${id}"]`)?.getAttribute("data-over-limit")
 
-  it("states the maximum and the valuation it is checked with", async () => {
+  it("states the limit on one line, with its details a tap away", async () => {
     await render({})
-    expect(termsValue("maximum")).toBe("$2,500 sent, including fees")
-    expect(container.textContent).toContain("The limit counts 1 DAI, USDC or USDT as $1.")
+    const line = container.querySelector('[data-testid="deposit-terms-maximum"]')!
+    expect(line.textContent).toBe("Deposit limit: $2,500 incl. fees")
+    const info = line.querySelector('[data-testid="about-limits-link"]')!
+    expect(info.getAttribute("aria-label")).toBe("About the deposit limit")
   })
 
-  it("states the maximum before the address exists", async () => {
+  it("states the limit before the address exists", async () => {
     await render({ address: undefined, token: undefined, chainId: undefined })
-    expect(termsValue("maximum")).toBe("$2,500 sent, including fees")
+    expect(container.querySelector('[data-testid="deposit-terms-maximum"]')?.textContent).toBe(
+      "Deposit limit: $2,500 incl. fees",
+    )
   })
 
   it("offers an ask of exactly $2,500", async () => {

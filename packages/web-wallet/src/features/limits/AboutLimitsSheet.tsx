@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import type { Address } from "viem"
 import { Modal } from "../../ui/Modal"
 import { getConfig } from "../../config/env"
@@ -8,21 +8,33 @@ import { depositValuation } from "../deposit/depositValuation"
 import { depositTokensFor } from "../deposit/loadDepositFacts"
 import type { SipaCapacityKey } from "@obsidion/front-core"
 import { sipaProcessingObserver } from "../deposit/sipaProcessing"
-import { AboutLimitsContent } from "./AboutLimitsContent"
+import { AboutLimitsContent, type LimitsDetails } from "./AboutLimitsContent"
 import { sourceFromSipaKey } from "./capacitySources"
 import { useAboutLimitsCapacity, type CapacitySource } from "./useAboutLimitsCapacity"
 import { productLimitFacts, sponsorshipFacts } from "./aboutLimitsFacts"
-import type { AboutLimitsFacts, AboutLimitsFormat, SponsorshipFacts } from "./aboutLimitsView"
+import type {
+  AboutLimitsFacts,
+  AboutLimitsFormat,
+  LimitsTopic,
+  SponsorshipFacts,
+} from "./aboutLimitsView"
+import { InfoButton } from "./InfoButton"
 
 /** The About limits sheet, drawn from the facts it is given. */
 export function AboutLimitsSheet({
   facts,
+  topic,
+  details,
   onClose,
   onRetryCapacity,
   onRetrySponsorship,
   format,
 }: {
   facts: AboutLimitsFacts
+  /** The section to open first; without one, every section is expanded. */
+  topic?: LimitsTopic
+  /** The calling surface's own lines, by section. */
+  details?: LimitsDetails
   onClose: () => void
   onRetryCapacity?: () => void
   onRetrySponsorship?: () => void
@@ -33,6 +45,8 @@ export function AboutLimitsSheet({
       <div data-testid="about-limits-sheet">
         <AboutLimitsContent
           facts={facts}
+          topic={topic}
+          details={details}
           onRetryCapacity={onRetryCapacity}
           onRetrySponsorship={onRetrySponsorship}
           format={format}
@@ -44,6 +58,8 @@ export function AboutLimitsSheet({
 
 interface WalletSheetProps {
   onClose: () => void
+  topic?: LimitsTopic
+  details?: LimitsDetails
   capacity?: CapacitySource
   /** The token the bucket is metered in; defaults to the deployment's settlement token. */
   settlementSymbol?: string
@@ -52,6 +68,8 @@ interface WalletSheetProps {
 /** The product policy, the token valuation matched by address and the bucket `capacity` names. */
 function PolicyAndCapacitySheet({
   onClose,
+  topic,
+  details,
   capacity = { kind: "active" },
   settlementSymbol,
   sponsorship,
@@ -92,6 +110,8 @@ function PolicyAndCapacitySheet({
   return (
     <AboutLimitsSheet
       facts={facts}
+      topic={topic}
+      details={details}
       onClose={onClose}
       onRetryCapacity={shared.retry}
       onRetrySponsorship={onRetrySponsorship}
@@ -131,29 +151,46 @@ export function WalletAboutLimitsSheet({
   )
 }
 
-/** The link beside a recorded deposit's processing reason, on that deposit's own bucket. */
+/** The info button beside a recorded deposit's processing reason, on that deposit's own bucket. */
 export function PendingLimitsLink({
   sipaAddress,
   capacityKey,
   settlementSymbol,
+  detail,
 }: {
   sipaAddress: string
   capacityKey: SipaCapacityKey | undefined
   settlementSymbol?: string
+  detail?: ReactNode
 }) {
   const capacity = sourceFromSipaKey(
     capacityKey,
     () => void sipaProcessingObserver()?.retry(sipaAddress),
   )
-  return <AboutLimitsLink capacity={capacity} settlementSymbol={settlementSymbol} />
+  return (
+    <LimitsInfoButton
+      topic="capacity"
+      label="About this wait"
+      capacity={capacity}
+      settlementSymbol={settlementSymbol}
+      details={{ capacity: detail }}
+    />
+  )
 }
 
-/** "About limits" beside a limit or reason; opens the sheet for this context's capacity bucket. */
-export function AboutLimitsLink({
+/** An info button beside a limit or reason; opens the sheet on `topic` for this context's bucket. */
+export function LimitsInfoButton({
+  topic,
+  label,
+  details,
   capacity,
   settlementSymbol,
   account,
 }: {
+  topic: LimitsTopic
+  /** The button's accessible name. */
+  label: string
+  details?: LimitsDetails
   capacity: CapacitySource
   settlementSymbol?: string
   account?: boolean
@@ -161,16 +198,11 @@ export function AboutLimitsLink({
   const [open, setOpen] = useState(false)
   return (
     <>
-      <button
-        type="button"
-        className="zkm-btn-reset ww-about-limits__link"
-        data-testid="about-limits-link"
-        onClick={() => setOpen(true)}
-      >
-        About limits
-      </button>
+      <InfoButton label={label} onClick={() => setOpen(true)} />
       {open && (
         <WalletAboutLimitsSheet
+          topic={topic}
+          details={details}
           capacity={capacity}
           settlementSymbol={settlementSymbol}
           account={account}

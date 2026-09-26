@@ -4,11 +4,7 @@ import type { Network, RegistrationKind } from "@obsidion/core/types"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
 import { depositTokensFor } from "../../deposit/loadDepositFacts"
 import { usdBalance } from "../../../ui/format"
-import {
-  DEPOSIT_LIMIT_BASIS,
-  formatPublicLimit,
-  nominalValuationNote,
-} from "../../limits/publicLimit"
+import { LimitLine } from "../../limits/publicLimit"
 
 /** Amount in the token's display units, trimmed. */
 export function formatTokenAmount(amount: bigint, decimals: number, symbol: string): string {
@@ -84,8 +80,6 @@ export interface DepositTerms {
   /** No schedule is being read for this registration: the rows it prices are left out rather than
    *  held open for a figure that is not coming. The total and the waiver stand on their own. */
   scheduleUnavailable?: boolean
-  /** What the deposit may be sent in, e.g. "DAI, USDC or USDT"; names the valuation the limit uses. */
-  fundingAssets?: string
   /** Tokens swapped into the settlement token before crediting, e.g. "USDC or USDT". */
   swapAssets?: string
 }
@@ -100,18 +94,9 @@ function TermsRow({ id, label, value }: { id: string; label: string; value: Reac
   )
 }
 
-/** The per-deposit maximum and the valuation it is checked with. `assets` names what may be sent. */
-export function DepositLimitRows({ assets }: { assets: string }) {
-  return (
-    <>
-      <TermsRow
-        id="maximum"
-        label="Maximum per deposit"
-        value={`${formatPublicLimit()} ${DEPOSIT_LIMIT_BASIS}`}
-      />
-      <p className="ww-limits__note">{nominalValuationNote(assets)}</p>
-    </>
-  )
+/** The per-deposit limit. `info` opens its details, which name the valuation it is checked with. */
+export function DepositLimitRows({ info }: { info?: ReactNode }) {
+  return <LimitLine kind="address" testId="deposit-terms-maximum" info={info} />
 }
 
 /**
@@ -121,13 +106,16 @@ export function DepositLimitRows({ assets }: { assets: string }) {
  */
 export function DepositTermsRows({
   networkLabel,
+  limitInfo,
   ...terms
 }: DepositTerms & {
   /** The chain the deposit is sent on, e.g. "Ethereum (ERC20)". */
   networkLabel?: string
+  /** Opens the limit's details. */
+  limitInfo?: ReactNode
 }) {
   const { total, fee, sweepFee, tokenDecimals, kind, fpcCut, scheduleUnavailable } = terms
-  const { tokenSymbol, fundingAssets, swapAssets } = terms
+  const { tokenSymbol, swapAssets } = terms
   const amount = (v: bigint) => formatDepositAmount(v, tokenDecimals)
   const spent = fee === undefined || fpcCut === undefined ? undefined : fee + fpcCut
   const opening =
@@ -188,7 +176,7 @@ export function DepositTermsRows({
         </p>
       )}
       {networkLabel && <TermsRow id="network" label="Network" value={networkLabel} />}
-      <DepositLimitRows assets={fundingAssets ?? tokenSymbol} />
+      <DepositLimitRows info={limitInfo} />
     </div>
   )
 }

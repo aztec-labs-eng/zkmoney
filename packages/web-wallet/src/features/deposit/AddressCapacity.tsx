@@ -21,19 +21,17 @@ export function capacityShareWarning(decision: AddressShareDecision): string | u
     : undefined
 }
 
-/** 1147's capacity panel for an address, with the address's own line and the recheck note. */
+/** 1147's capacity panel for an address. Callers put the recheck note in the About limits details. */
 export function AddressCapacityPanel({
   view,
   onRetry,
   detail,
-  compact,
   onAboutLimits,
 }: {
   view: FundingCapacityView
   onRetry: () => void
   /** Route-specific line, such as the most that fits current capacity. */
   detail?: ReactNode
-  compact?: boolean
   /** Opens the About limits sheet for this address's bucket. */
   onAboutLimits?: () => void
 }) {
@@ -41,17 +39,13 @@ export function AddressCapacityPanel({
     <FundingCapacityPanel
       view={view}
       onRetry={onRetry}
-      compact={compact}
       onAboutLimits={onAboutLimits}
       detail={
-        <>
-          {detail && (
-            <p className="ww-limits__note" data-testid="address-capacity-detail">
-              {detail}
-            </p>
-          )}
-          <p className="ww-limits__note">{ADDRESS_RECHECK_NOTE}</p>
-        </>
+        detail && (
+          <p className="ww-limits__note" data-testid="address-capacity-detail">
+            {detail}
+          </p>
+        )
       }
     />
   )

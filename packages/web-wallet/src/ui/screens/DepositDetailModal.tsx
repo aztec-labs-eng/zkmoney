@@ -113,13 +113,14 @@ export function DepositDetailModal({
           sipaAddress={record.sipaAddress}
           state={processing}
           symbol={settlementSymbol}
-          help={
+          help={(detail) => (
             <PendingLimitsLink
               sipaAddress={record.sipaAddress}
               capacityKey={capacityKey}
               settlementSymbol={settlementSymbol}
+              detail={detail}
             />
-          }
+          )}
         />
       )}
 

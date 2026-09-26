@@ -24,11 +24,13 @@ vi.mock("../src/ui/FeedbackModals", () => ({
   BugReportModal: () => null,
   FeedbackModal: () => null,
 }))
-vi.mock("../src/features/allowance/AllowanceSheet", () => ({
-  AllowanceSheet: () => <div data-testid="allowance-sheet" />,
+vi.mock("../src/features/allowance/useSponsoredAllowance", () => ({
+  useSponsoredAllowance: () => ({ snapshot: { status: "loading", scope: "s" }, refresh: vi.fn() }),
 }))
 vi.mock("../src/features/limits/AboutLimitsSheet", () => ({
-  WalletAboutLimitsSheet: () => <div data-testid="about-limits-sheet" />,
+  WalletAboutLimitsSheet: ({ topic }: { topic?: string }) => (
+    <div data-testid="about-limits-sheet" data-topic={topic ?? "all"} />
+  ),
 }))
 vi.mock("../src/ui/ContractAddressesModal", () => ({
   ContractAddressesModal: ({ onClose }: { onClose: () => void }) => (
@@ -70,10 +72,12 @@ describe("SettingsScreen Advanced section", () => {
     expect(container.querySelector('[data-testid="contract-addresses"]')).toBeNull()
   })
 
-  it("opens the sponsored transactions sheet from General", async () => {
-    expect(container.querySelector('[data-testid="allowance-sheet"]')).toBeNull()
+  it("opens the limits sheet on sponsored transactions from General", async () => {
+    expect(container.querySelector('[data-testid="about-limits-sheet"]')).toBeNull()
     await act(async () => button("Sponsored transactions")!.click())
-    expect(container.querySelector('[data-testid="allowance-sheet"]')).not.toBeNull()
+    expect(
+      container.querySelector<HTMLElement>('[data-testid="about-limits-sheet"]')?.dataset.topic,
+    ).toBe("sponsorship")
   })
 
   it("sends Clear local data to the reset page", async () => {

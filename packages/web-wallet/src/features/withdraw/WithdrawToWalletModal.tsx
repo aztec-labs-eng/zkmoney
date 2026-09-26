@@ -49,7 +49,7 @@ import {
   usdFigureGrouped,
   type LimitProblem,
 } from "../limits/publicLimit"
-import { AboutLimitsLink } from "../limits/AboutLimitsSheet"
+import { LimitsInfoButton } from "../limits/AboutLimitsSheet"
 
 const bigIntMax = (a: bigint, b: bigint) => (a > b ? a : b)
 
@@ -352,11 +352,7 @@ export function WithdrawToWalletModal({
                   value={amount}
                   onChange={(e) => setAmount(decimalInput(e.target.value))}
                 />
-                <small>
-                  {problem === "public" || problem === "protocol"
-                    ? "Over the maximum per withdrawal"
-                    : usdFigureGrouped(String(valid ? parsed : 0))}
-                </small>
+                <small>{usdFigureGrouped(String(Number.isFinite(parsed) ? parsed : 0))}</small>
               </span>
               <span className="ww-withdraw__amount-side">
                 <button
@@ -370,6 +366,17 @@ export function WithdrawToWalletModal({
                 <span className="ww-deposit__pill">{WALLET_DISPLAY_CURRENCY}</span>
               </span>
             </label>
+            <OperationLimits
+              operation="withdrawal"
+              minimum={usdFigureGrouped(String(minimum))}
+              info={
+                <LimitsInfoButton
+                  topic="limit"
+                  label="About the withdrawal limit"
+                  capacity={{ kind: "active" }}
+                />
+              }
+            />
             {problem && !overspent && (
               <LimitNotice
                 operation="withdrawal"
@@ -384,12 +391,6 @@ export function WithdrawToWalletModal({
             )}
             {overspent && <span className="ww-pay__error">Balance not enough</span>}
             {amountError(amount) && <span className="ww-pay__error">{amountError(amount)}</span>}
-            <OperationLimits
-              operation="withdrawal"
-              minimum={usdFigureGrouped(String(minimum))}
-              symbol={WALLET_TOKEN_SYMBOL}
-            />
-            <AboutLimitsLink capacity={{ kind: "active" }} />
             {breakdown}
             {!cleared && (
               <ScreeningNotice

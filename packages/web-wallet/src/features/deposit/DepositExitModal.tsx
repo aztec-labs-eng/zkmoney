@@ -75,12 +75,17 @@ const STAGE_LABEL: Record<ExitAction, Record<L1ExitStage, string>> = {
 const STUCK_COPY =
   "This deposit still looks sweepable, so a relayer may yet land it in your balance. Recovering races that sweep. If the sweep wins, the recovery stops before signing and nothing is lost."
 
+const SWEEP_SUMMARY = "No relayer has picked this deposit up. You can sweep it yourself."
+
+const SWEEP_GAS =
+  "You pay its Ethereum network fee in ETH; your wallet shows the amount before you approve."
+
 const SWEEP_SHARED =
-  "You pay its Ethereum network fee in ETH; your wallet shows the amount before you approve. It draws on the same shared network capacity as any other deposit, so it can't go through while capacity is insufficient. If a relayer sweeps first, your transaction fails and the deposit is unaffected."
+  "It draws on the same shared network capacity as any other deposit, so it can't go through while capacity is insufficient. If a relayer sweeps first, your transaction fails and the deposit is unaffected."
 
-const SWEEP_COPY = `No relayer has picked this deposit up. Sweep now sends it on from your Ethereum wallet, the same transaction a relayer would send: the funds continue into your private balance and the deposit fee comes back to your wallet as the network tip. ${SWEEP_SHARED}`
+const SWEEP_DETAIL = `Sweep now sends it on from your Ethereum wallet, the same transaction a relayer would send: the funds continue into your private balance and the deposit fee comes back to your wallet as the network tip. ${SWEEP_SHARED}`
 
-const REGISTRATION_SWEEP_COPY = `No relayer has picked this deposit up. Sweep now sends it on from your Ethereum wallet: it registers your name, what is left after the fee continues into your private balance, and the network tip comes back to your wallet. ${SWEEP_SHARED}`
+const REGISTRATION_SWEEP_DETAIL = `Sweep now sends it on from your Ethereum wallet: it registers your name, what is left after the fee continues into your private balance, and the network tip comes back to your wallet. ${SWEEP_SHARED}`
 
 const RECOVER_SECONDARY_COPY = "Or send the funds back out to an Ethereum address instead."
 
@@ -299,22 +304,21 @@ export function DepositExitModal({
               sipaAddress={record.sipaAddress}
               state={processing}
               symbol={depositTokensFor(config.network)[0]?.symbol ?? record.tokenSymbol}
-              help={
+              help={(detail) => (
                 <PendingLimitsLink
                   sipaAddress={record.sipaAddress}
                   capacityKey={capacityKey}
                   settlementSymbol={
                     depositTokensFor(config.network)[0]?.symbol ?? record.tokenSymbol
                   }
+                  detail={detail}
                 />
-              }
+              )}
             />
           )}
           <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
             {canSweep
-              ? registration
-                ? REGISTRATION_SWEEP_COPY
-                : SWEEP_COPY
+              ? SWEEP_SUMMARY
               : reason === "registration-quote"
               ? "This address uses the old registration price. Recover this deposit to your connected Ethereum wallet, then request a new address at the earned price. Recovery requires ETH for gas. Your zk.money wallet stays open."
               : reason === "unsweepable"
@@ -323,6 +327,12 @@ export function DepositExitModal({
               ? UNSWEEPABLE_RECOVER_COPY
               : STUCK_COPY}
           </p>
+          {canSweep && (
+            <details className="ww-exit-more" data-testid="sweep-details">
+              <summary>How Sweep now works</summary>
+              <p>{registration ? REGISTRATION_SWEEP_DETAIL : SWEEP_DETAIL}</p>
+            </details>
+          )}
 
           {bridgeMode ? (
             <>
@@ -394,11 +404,16 @@ export function DepositExitModal({
             </p>
           )}
           {canSweep && !refusal && (
-            <PrimaryGradientButton
-              title="Sweep now"
-              isDisabled={!ready || sweepBlocked}
-              onClick={() => void submit("sweep")}
-            />
+            <>
+              <PrimaryGradientButton
+                title="Sweep now"
+                isDisabled={!ready || sweepBlocked}
+                onClick={() => void submit("sweep")}
+              />
+              <p className="ww-exit-gas" data-testid="sweep-gas">
+                {SWEEP_GAS}
+              </p>
+            </>
           )}
           {reason && (
             <>

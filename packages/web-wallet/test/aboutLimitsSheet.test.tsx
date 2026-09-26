@@ -69,7 +69,7 @@ vi.mock("../src/features/allowance/useSponsoredAllowance", () => ({
   useSponsoredAllowance: () => ({ snapshot: allowance.snapshot, refresh: allowance.refresh }),
 }))
 
-const { AboutLimitsLink, AboutLimitsSheet, PendingLimitsLink, WalletAboutLimitsSheet } =
+const { LimitsInfoButton, AboutLimitsSheet, PendingLimitsLink, WalletAboutLimitsSheet } =
   await import("../src/features/limits/AboutLimitsSheet")
 
 let root: Root
@@ -197,24 +197,35 @@ describe("WalletAboutLimitsSheet", () => {
   })
 })
 
-describe("AboutLimitsLink", () => {
-  it("opens the sheet for its context and returns focus to the link on Escape", async () => {
-    await act(async () => root.render(<AboutLimitsLink capacity={{ kind: "unresolved" }} />))
-    const link = byTestId("about-limits-link")!
-    expect(link.tagName).toBe("BUTTON")
-    expect(link.textContent).toBe("About limits")
-    link.focus()
-    await act(async () => link.click())
+describe("LimitsInfoButton", () => {
+  it("opens the sheet on its topic for its context and returns focus to the button on Escape", async () => {
+    await act(async () =>
+      root.render(
+        <LimitsInfoButton
+          topic="capacity"
+          label="About network capacity"
+          capacity={{ kind: "unresolved" }}
+        />,
+      ),
+    )
+    const button = byTestId("about-limits-link")!
+    expect(button.tagName).toBe("BUTTON")
+    expect(button.getAttribute("aria-label")).toBe("About network capacity")
+    button.focus()
+    await act(async () => button.click())
     expect(dialog()?.open).toBe(true)
+    const section = byTestId("about-limits-capacity")!
+    expect(byTestId("about-limits-capacity-toggle")!.getAttribute("aria-expanded")).toBe("true")
+    expect(byTestId("about-limits-operation-toggle")!.getAttribute("aria-expanded")).toBe("false")
     // An unknown original bucket shows unavailable and reads no store.
-    expect(byTestId("about-limits-capacity")?.dataset.state).toBe("unavailable")
+    expect(section.dataset.state).toBe("unavailable")
     expect(capacity.store).not.toHaveBeenCalled()
     expect(capacity.activeKey).not.toHaveBeenCalled()
     await act(async () => {
       dialog()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
     })
     expect(dialog()).toBeNull()
-    expect(document.activeElement).toBe(link)
+    expect(document.activeElement).toBe(button)
   })
 })
 
@@ -230,16 +241,21 @@ describe("PendingLimitsLink", () => {
     return byTestId("about-limits-capacity")!
   }
 
-  it("shows the deposit's original bucket, not the active one", async () => {
+  it("shows the deposit's original bucket, not the active one, with the reason's detail", async () => {
     await act(async () =>
       root.render(
-        <PendingLimitsLink sipaAddress={SIPA} capacityKey={{ status: "known", key: ORIGINAL }} />,
+        <PendingLimitsLink
+          sipaAddress={SIPA}
+          capacityKey={{ status: "known", key: ORIGINAL }}
+          detail={<p data-testid="reason-detail">This deposit needs 17.65 DAI.</p>}
+        />,
       ),
     )
     const section = await open()
     expect(capacity.store).toHaveBeenCalledWith(ORIGINAL)
     expect(capacity.activeKey).not.toHaveBeenCalled()
     expect(section.dataset.state).toBe("fresh")
+    expect(section.contains(byTestId("reason-detail"))).toBe(true)
   })
 
   it("retries a failed portal lookup through the processing observer", async () => {

@@ -1,4 +1,7 @@
+import type { ReactNode } from "react"
 import { PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
+import { Icon } from "@obsidion/web-ds"
+import "./aboutLimits.css"
 
 /** `$2,499.65` / `$2,500` / `<$0.01`: dollars with thousands separators, so an amount and the limit
  *  it is checked against read alike in the deposit and withdrawal sheets. */
@@ -16,7 +19,6 @@ export function formatPublicLimit(): string {
 }
 
 export const DEPOSIT_LIMIT_BASIS = "sent, including fees"
-export const WITHDRAWAL_LIMIT_BASIS = "taken from your balance, including fees"
 
 /** Names the valuation the limit is checked with, so no `$` figure reads as a market price. */
 export function nominalValuationNote(symbol: string): string {
@@ -25,32 +27,48 @@ export function nominalValuationNote(symbol: string): string {
 
 type Operation = "deposit" | "withdrawal"
 
-/** Minimum and maximum, shown before anything is typed. */
+/** The limit in the words of the amount it counts: a deposit's send, a withdrawal's debit. */
+export const LIMIT_LINE: Record<Operation | "address", string> = {
+  deposit: `Max sent: ${formatPublicLimit()} incl. fees`,
+  withdrawal: `Max from balance: ${formatPublicLimit()} incl. fees`,
+  address: `Deposit limit: ${formatPublicLimit()} incl. fees`,
+}
+
+/** One compact limit row. `info` is the button that opens the explanation. */
+export function LimitLine({
+  kind,
+  minimum,
+  info,
+  testId = "limit-line",
+}: {
+  kind: keyof typeof LIMIT_LINE
+  /** Display figure of the smallest amount accepted. */
+  minimum?: string
+  info?: ReactNode
+  testId?: string
+}) {
+  return (
+    <div className="ww-limit-line" data-testid={testId}>
+      <span>
+        {minimum && `Min ${minimum} · `}
+        {LIMIT_LINE[kind]}
+      </span>
+      {info}
+    </div>
+  )
+}
+
+/** Minimum and maximum beside an amount field. */
 export function OperationLimits({
   operation,
   minimum,
-  symbol,
+  info,
 }: {
   operation: Operation
   minimum: string
-  symbol: string
+  info?: ReactNode
 }) {
-  const basis = operation === "deposit" ? DEPOSIT_LIMIT_BASIS : WITHDRAWAL_LIMIT_BASIS
-  return (
-    <div className="ww-deposit__facts" data-testid="operation-limits">
-      <div className="ww-deposit__fact">
-        <span>Minimum</span>
-        <b>{minimum}</b>
-      </div>
-      <div className="ww-deposit__fact">
-        <span>Maximum per {operation}</span>
-        <b>{formatPublicLimit()}</b>
-      </div>
-      <p className="ww-limits__note">
-        Maximum is the amount {basis}. {nominalValuationNote(symbol)}
-      </p>
-    </div>
-  )
+  return <LimitLine kind={operation} minimum={minimum} info={info} testId="operation-limits" />
 }
 
 export type LimitProblem = "public" | "protocol" | "valuation"
@@ -68,27 +86,24 @@ export function LimitNotice({
   maximum?: string
   onUseMaximum?: () => void
 }) {
-  const plural = operation === "deposit" ? "deposits" : "withdrawals"
-  const each =
-    operation === "deposit"
-      ? "Each one uses a new address and pays its own fee."
-      : "Each one pays its own fee."
   const reason =
     problem === "valuation"
       ? `This token can't be checked against the ${formatPublicLimit()} limit, so it can't be sent from here.`
       : problem === "public"
-      ? operation === "deposit"
-        ? `Each deposit can send up to ${formatPublicLimit()}, including fees.`
-        : `Each withdrawal can take up to ${formatPublicLimit()} from your balance, including fees.`
-      : `This amount is over the network's maximum per ${operation}.`
+      ? `Over the ${formatPublicLimit()} limit`
+      : `Over the network's maximum per ${operation}`
   return (
-    <div className="ww-limits__notice" role="alert" data-testid="limit-notice">
-      <p>
+    <div className="ww-limit-reason" role="alert" data-testid="limit-notice">
+      <span className="ww-limit-reason__text">
+        <Icon name="alert-triangle" size={14} />
         {reason}
-        {problem !== "valuation" && ` To move more, make separate ${plural}. ${each}`}
-      </p>
+      </span>
       {onUseMaximum && (
-        <button type="button" className="zkm-btn-reset ww-deposit__link" onClick={onUseMaximum}>
+        <button
+          type="button"
+          className="zkm-btn-reset ww-limit-reason__action"
+          onClick={onUseMaximum}
+        >
           {maximum ? `Use maximum (${maximum})` : "Use maximum"}
         </button>
       )}

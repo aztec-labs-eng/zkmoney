@@ -51,10 +51,12 @@ import {
   registrationOverLimit,
   useRegistrationFunding,
 } from "./steps/DepositAddress"
-import { AddressCapacityPanel } from "../deposit/AddressCapacity"
+import { ADDRESS_RECHECK_NOTE, AddressCapacityPanel } from "../deposit/AddressCapacity"
 import { PendingLimitsLink, WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
 import { sourceFromTarget } from "../limits/capacitySources"
-import { DepositLimitRows, fundingAssetsLabel } from "./steps/DepositTermsRows"
+import { DepositLimitRows } from "./steps/DepositTermsRows"
+import { InfoButton } from "../limits/InfoButton"
+import type { LimitsTopic } from "../limits/aboutLimitsView"
 import type { RegistrationFunding } from "./registrationFunding"
 
 /** Where the registration stands once a deposit is at the address, in the feed's words. */
@@ -194,15 +196,16 @@ export function RegistrationDepositDetailModal({
           sipaAddress={record.sipaAddress}
           state={processing}
           symbol={depositTokensFor(getConfig().network)[0]?.symbol ?? WALLET_TOKEN_SYMBOL}
-          help={
+          help={(detail) => (
             <PendingLimitsLink
               sipaAddress={record.sipaAddress}
               capacityKey={capacityKey}
               settlementSymbol={
                 depositTokensFor(getConfig().network)[0]?.symbol ?? WALLET_TOKEN_SYMBOL
               }
+              detail={detail}
             />
-          }
+          )}
         />
       )}
       <ConfirmationSheetDetailRow label="Name" value={`${record.tag}.zk.money`} />
@@ -317,7 +320,7 @@ function PayAtAddress({
     decimals,
     askAtomic: pay.total,
   })
-  const [aboutLimits, setAboutLimits] = useState(false)
+  const [aboutLimits, setAboutLimits] = useState<LimitsTopic>()
   const { capacity, view, hold, capacityWarning, funding } = useRegistrationFunding({
     address,
     askAtomic: pay.total,
@@ -336,16 +339,21 @@ function PayAtAddress({
       <AddressCapacityPanel
         view={view}
         onRetry={capacity.retry}
-        compact
-        onAboutLimits={() => setAboutLimits(true)}
+        onAboutLimits={() => setAboutLimits("capacity")}
       />
       {aboutLimits && (
         <WalletAboutLimitsSheet
+          topic={aboutLimits}
+          details={{ capacity: <p className="ww-about-limits__note">{ADDRESS_RECHECK_NOTE}</p> }}
           capacity={sourceFromTarget(capacity)}
-          onClose={() => setAboutLimits(false)}
+          onClose={() => setAboutLimits(undefined)}
         />
       )}
-      <DepositLimitRows assets={fundingAssetsLabel(network)} />
+      <DepositLimitRows
+        info={
+          <InfoButton label="About the deposit limit" onClick={() => setAboutLimits("limit")} />
+        }
+      />
       <DepositPayBlock
         address={address}
         token={pay.token}
@@ -468,15 +476,16 @@ export function ManualSweepAction({
           sipaAddress={record.sipaAddress}
           state={processing}
           symbol={depositTokensFor(getConfig().network)[0]?.symbol ?? WALLET_TOKEN_SYMBOL}
-          help={
+          help={(detail) => (
             <PendingLimitsLink
               sipaAddress={record.sipaAddress}
               capacityKey={capacityKey}
               settlementSymbol={
                 depositTokensFor(getConfig().network)[0]?.symbol ?? WALLET_TOKEN_SYMBOL
               }
+              detail={detail}
             />
-          }
+          )}
         />
       )}
       {stage === "destination" && (

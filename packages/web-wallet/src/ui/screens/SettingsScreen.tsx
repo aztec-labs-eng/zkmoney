@@ -1,5 +1,5 @@
 import { leavePage } from "../../platform/storage/walletStorage"
-import { useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import {
   GradientInitialAvatar,
   GradientText,
@@ -16,7 +16,8 @@ import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { appVersion } from "../../lib/analytics"
 import { BugReportModal, FeedbackModal } from "../FeedbackModals"
 import { ContractAddressesModal } from "../ContractAddressesModal"
-import { AllowanceSheet } from "../../features/allowance/AllowanceSheet"
+import { allowanceRowValue } from "../../features/allowance/allowanceView"
+import { useSponsoredAllowance } from "../../features/allowance/useSponsoredAllowance"
 import { WalletAboutLimitsSheet } from "../../features/limits/AboutLimitsSheet"
 import { RESET_PATH } from "../ResetScreen"
 import { useHideBalances } from "../prefs"
@@ -56,6 +57,12 @@ export function SettingsScreen() {
   const [hideBal, setHideBal] = useHideBalances()
   const { value: consent, setValue: setConsent } = useConfigValue("analyticsConsent")
   const [modal, setModal] = useState<"feedback" | "bug" | "contracts" | "allowance" | "limits">()
+  const allowance = useSponsoredAllowance()
+  useEffect(() => {
+    // Uses change with every sponsored batch, so each visit reads again.
+    allowance.refresh()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per visit
+  }, [])
 
   return (
     <div className="ww-panel ww-panel--settings">
@@ -129,7 +136,12 @@ export function SettingsScreen() {
             icon="gift"
             label="Sponsored transactions"
             onClick={() => setModal("allowance")}
-            trailing={<RowChevron />}
+            trailing={
+              <>
+                <Trailing>{allowanceRowValue(allowance.snapshot)}</Trailing>
+                <RowChevron />
+              </>
+            }
           />
           <SettingsRow
             icon="shield-check"
@@ -168,7 +180,9 @@ export function SettingsScreen() {
       {modal === "feedback" && <FeedbackModal onClose={() => setModal(undefined)} />}
       {modal === "bug" && <BugReportModal onClose={() => setModal(undefined)} />}
       {modal === "contracts" && <ContractAddressesModal onClose={() => setModal(undefined)} />}
-      {modal === "allowance" && <AllowanceSheet onClose={() => setModal(undefined)} />}
+      {modal === "allowance" && (
+        <WalletAboutLimitsSheet topic="sponsorship" onClose={() => setModal(undefined)} />
+      )}
       {modal === "limits" && <WalletAboutLimitsSheet onClose={() => setModal(undefined)} />}
     </div>
   )

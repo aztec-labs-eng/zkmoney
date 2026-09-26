@@ -155,8 +155,8 @@ describe("AboutLimitsContent", () => {
       (row) => [row.querySelector("dt")?.textContent, row.querySelector("dd")?.textContent],
     )
     expect(rows).toEqual([
-      ["Per deposit", "$2,500"],
-      ["Per withdrawal", "$2,500"],
+      ["Per deposit", "$2,500 sent, incl. fees"],
+      ["Per withdrawal", "$2,500 from balance, incl. fees"],
     ])
   })
 
@@ -185,5 +185,77 @@ describe("AboutLimitsContent", () => {
     })
     expect(byTestId("about-limits-sponsorship-retry")).toBeNull()
     expect(document.activeElement).toBe(byTestId("about-limits-sponsorship-state"))
+  })
+})
+
+describe("AboutLimitsContent topics", () => {
+  const toggle = (id: string) => byTestId(`${id}-toggle`)!
+  const body = (id: string) =>
+    document.getElementById(toggle(id).getAttribute("aria-controls")!) as HTMLElement
+
+  it("expands every section when no topic is given", async () => {
+    await render({ facts: facts() })
+    for (const id of [
+      "about-limits-operation",
+      "about-limits-capacity",
+      "about-limits-sponsorship",
+    ]) {
+      expect(toggle(id).getAttribute("aria-expanded")).toBe("true")
+      expect(body(id).hidden).toBe(false)
+    }
+  })
+
+  it("puts the requested topic first and expanded, and the others collapsed", async () => {
+    await render({ facts: facts(), topic: "sponsorship" })
+    const order = [...container.querySelectorAll("section")].map(
+      (section) => section.dataset.testid,
+    )
+    expect(order).toEqual([
+      "about-limits-sponsorship",
+      "about-limits-operation",
+      "about-limits-capacity",
+    ])
+    expect(toggle("about-limits-sponsorship").getAttribute("aria-expanded")).toBe("true")
+    expect(body("about-limits-sponsorship").hidden).toBe(false)
+    for (const id of ["about-limits-operation", "about-limits-capacity"]) {
+      expect(toggle(id).getAttribute("aria-expanded")).toBe("false")
+      expect(body(id).hidden).toBe(true)
+    }
+  })
+
+  it("keeps a collapsed section's state and retry visible, and opens it on activation", async () => {
+    const retry = vi.fn()
+    await render({
+      facts: facts({ capacity: { state: "unavailable" } }),
+      topic: "limit",
+      onRetryCapacity: retry,
+    })
+    expect(body("about-limits-capacity").hidden).toBe(true)
+    expect(byTestId("about-limits-capacity-state")?.textContent).toContain(
+      "Capacity could not be checked.",
+    )
+    await act(async () => byTestId("about-limits-capacity-retry")!.click())
+    expect(retry).toHaveBeenCalledTimes(1)
+
+    await act(async () => toggle("about-limits-capacity").click())
+    expect(toggle("about-limits-capacity").getAttribute("aria-expanded")).toBe("true")
+    expect(body("about-limits-capacity").hidden).toBe(false)
+    await act(async () => toggle("about-limits-capacity").click())
+    expect(body("about-limits-capacity").hidden).toBe(true)
+  })
+
+  it("shows the calling surface's lines in their own section only", async () => {
+    await render({
+      facts: facts(),
+      topic: "capacity",
+      details: {
+        capacity: <p data-testid="own-capacity-line">Recheck before each transfer.</p>,
+        limit: <p data-testid="own-limit-line">At most 2,500 DAI here.</p>,
+      },
+    })
+    expect(body("about-limits-capacity").contains(byTestId("own-capacity-line"))).toBe(true)
+    expect(body("about-limits-operation").contains(byTestId("own-limit-line"))).toBe(true)
+    // A section's own lines come before its general rows and notes.
+    expect(body("about-limits-capacity").firstElementChild).toBe(byTestId("own-capacity-line"))
   })
 })

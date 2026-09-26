@@ -28,7 +28,6 @@ import { getSipaDepositGateway, type DepositAddress, type DepositStage } from ".
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { useL1TokenBalance } from "./useL1TokenBalance"
 import { FundingCapacityPanel } from "./FundingCapacityPanel"
-import { CAPACITY_NOT_RESERVED_NOTE } from "./fundingCapacity"
 import { FundingPreflightError, runFundingPreflight } from "./fundingPreflight"
 import { useFundingCapacity } from "./useFundingCapacity"
 import { UnresolvedSendHeldError, UnresolvedSendStorageError } from "./unresolvedSend"
@@ -38,7 +37,7 @@ import {
   usdFigureGrouped,
   type LimitProblem,
 } from "../limits/publicLimit"
-import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
+import { LimitsInfoButton, WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
 
 const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
   "connecting": "Connecting your wallet",
@@ -183,11 +182,8 @@ export function DepositFromWalletModal({
     minimumAtomic: parseUnits(String(minimum), token.decimals),
   })
   const canSubmit = gatesPass && capacity.view.canFund
-  // Shown next to the action when capacity is what holds it.
-  const actionReason =
-    gatesPass && !capacity.view.canFund
-      ? capacity.view.statusText ?? "Checking network capacity…"
-      : preflightNote
+  // A capacity hold is said once, by the capacity line.
+  const actionReason = gatesPass && !capacity.view.canFund ? undefined : preflightNote
   const enterAmount = (next: string) => {
     setPreflightNote(undefined)
     setAmount(next)
@@ -375,9 +371,8 @@ export function DepositFromWalletModal({
                   <small>
                     {overspent
                       ? `Not enough funds — your wallet holds ${ceiling!.display}`
-                      : problem === "public" || problem === "protocol"
-                      ? "Over the maximum per deposit"
-                      : amountError(amount) ?? usdFigureGrouped(String(valid ? parsed : 0))}
+                      : amountError(amount) ??
+                        usdFigureGrouped(String(Number.isFinite(parsed) ? parsed : 0))}
                   </small>
                 </span>
                 <span className="ww-deposit__pill">
@@ -385,6 +380,18 @@ export function DepositFromWalletModal({
                   {token.symbol}
                 </span>
               </label>
+              <OperationLimits
+                operation="deposit"
+                minimum={usdFigureGrouped(String(minimum))}
+                info={
+                  <LimitsInfoButton
+                    topic="limit"
+                    label="About the deposit limit"
+                    capacity={{ kind: "active" }}
+                    settlementSymbol={capacitySymbol}
+                  />
+                }
+              />
               {problem && (problem === "valuation" || amount) && (
                 <LimitNotice
                   operation="deposit"
@@ -393,11 +400,6 @@ export function DepositFromWalletModal({
                   onUseMaximum={maximum ? () => enterAmount(maximum) : undefined}
                 />
               )}
-              <OperationLimits
-                operation="deposit"
-                minimum={usdFigureGrouped(String(minimum))}
-                symbol={token.symbol}
-              />
               <FundingCapacityPanel
                 view={capacity.view}
                 onRetry={capacity.retry}
@@ -446,10 +448,11 @@ export function DepositFromWalletModal({
                 </div>
                 {breakdown}
               </div>
-              <FundingCapacityPanel view={capacity.view} onRetry={capacity.retry} compact />
-              {capacity.view.canFund && (
-                <p className="ww-limits__note">{CAPACITY_NOT_RESERVED_NOTE}</p>
-              )}
+              <FundingCapacityPanel
+                view={capacity.view}
+                onRetry={capacity.retry}
+                onAboutLimits={() => setAboutLimits(true)}
+              />
               {stage === "awaiting-browser" && submitUrl && (
                 <p className="ww-deposit__note">
                   A page opened in your regular browser at <code>{submitUrl}</code> —{" "}
@@ -475,6 +478,7 @@ export function DepositFromWalletModal({
       </Modal>
       {aboutLimits && (
         <WalletAboutLimitsSheet
+          topic="capacity"
           capacity={{ kind: "active" }}
           settlementSymbol={capacitySymbol}
           onClose={() => setAboutLimits(false)}

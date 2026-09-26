@@ -23,11 +23,6 @@ import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { activeCapacityKey, depositCapacityStore } from "./capacityStore"
-import {
-  fundingCapacityView,
-  type FundingCapacityInput,
-  type FundingCapacityView,
-} from "./fundingCapacity"
 
 export type CapacityTarget =
   /** An address derived from the active deployment in this session. */
@@ -204,17 +199,6 @@ export function registrationRequiredCredit(
     { ...record, tokenDecimals, amount: formatUnits(askAtomic, tokenDecimals) },
     read,
   )
-}
-
-/** 1147's view for the target; with no bucket to read, the figure says so rather than "Checking". */
-export function targetCapacityView(
-  capacity: TargetCapacity,
-  input: Omit<FundingCapacityInput, "state">,
-): FundingCapacityView {
-  const view = fundingCapacityView({ ...input, state: capacity.state })
-  return capacity.resolution === "missing" || capacity.resolution === "failed"
-    ? { ...view, capacityText: "Unavailable" }
-    : view
 }
 
 /** Why a fixed amount is held by known capacity: `capacity` may clear as it refills; the others never do. */

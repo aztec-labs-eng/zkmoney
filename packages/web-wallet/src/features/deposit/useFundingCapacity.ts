@@ -92,6 +92,6 @@ export function useFundingCapacity(input: {
     else setKeyAttempt((n) => n + 1)
   }, [store])
 
-  const view = fundingCapacityView({ ...input, state, eligibility })
+  const view = fundingCapacityView({ ...input, eligibility })
   return { view, eligibility, store, required, retry }
 }

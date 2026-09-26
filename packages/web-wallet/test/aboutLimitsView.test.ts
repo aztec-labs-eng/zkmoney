@@ -87,17 +87,13 @@ describe("aboutLimitsView per-transaction maximum", () => {
   it("states each supplied maximum with its amount basis and the nominal valuation", () => {
     const { operation } = view({})
     expect(operation.state).toBe("known")
-    expect(row(operation, "Per deposit")).toBe("$2,500")
-    expect(row(operation, "Per withdrawal")).toBe("$2,500")
-    expect(operation.notes).toContain("Maximum per deposit is the amount sent, including fees.")
-    expect(operation.notes).toContain(
-      "Maximum per withdrawal is the amount taken from your balance, including fees.",
-    )
+    expect(row(operation, "Per deposit")).toBe("$2,500 sent, incl. fees")
+    expect(row(operation, "Per withdrawal")).toBe("$2,500 from balance, incl. fees")
     expect(operation.notes).toContain(
       "The limit counts 1 DAI, USDC or USDT as $1. This is a fixed rate, not a market price.",
     )
     expect(operation.notes).toContain(
-      "It does not set how much a converted deposit credits or how much deposit capacity it uses.",
+      "It does not set what a converted deposit credits or how much capacity it uses.",
     )
   })
 
@@ -123,9 +119,7 @@ describe("aboutLimitsView per-transaction maximum", () => {
   it("scopes the maximum to each transaction, not a day or a balance", () => {
     const text = sectionText(view({}).operation)
     expect(text).toContain("applies to each transaction and does not change over time")
-    expect(text).toContain(
-      "no daily limit per person on the amount you move, and no limit on your balance",
-    )
+    expect(text).toContain("There is no daily limit and no limit on your balance.")
     // A deposit address is single-use: more funds mean more deposits, each to a new address.
     expect(text).toContain(
       "To deposit more, make separate deposits. Each one uses a new address and pays its own fee.",

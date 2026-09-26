@@ -290,11 +290,11 @@ describe("WithdrawToWalletModal", () => {
     expect(container.textContent).toContain("$1.65")
   })
 
-  it("offers About limits beside the per-withdrawal maximum", async () => {
+  it("offers an info button on the per-withdrawal maximum", async () => {
     const limits = container.querySelector('[data-testid="operation-limits"]')!
-    const link = container.querySelector<HTMLButtonElement>('[data-testid="about-limits-link"]')!
-    expect(link.textContent).toBe("About limits")
-    expect(limits.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const info = limits.querySelector<HTMLButtonElement>('[data-testid="about-limits-link"]')!
+    expect(info.tagName).toBe("BUTTON")
+    expect(info.getAttribute("aria-label")).toBe("About the withdrawal limit")
   })
 
   it("MAX is the whole balance, and the whole balance is not overspent", async () => {
@@ -315,9 +315,7 @@ describe("WithdrawToWalletModal", () => {
   it("shows the field, its maximum and the stated $1 basis before anything is typed", async () => {
     expect(container.textContent).toContain("Amount from your balance")
     const limits = container.querySelector('[data-testid="operation-limits"]')!.textContent
-    expect(limits).toContain("Maximum per withdrawal$2,500")
-    expect(limits).toContain("taken from your balance, including fees")
-    expect(limits).toContain("counts 1 DAI as $1. This is a fixed rate, not a market price.")
+    expect(limits).toBe("Min $1 · Max from balance: $2,500 incl. fees")
     expect(limits).not.toMatch(/daily|per day|balance limit/i)
   })
 
@@ -330,11 +328,12 @@ describe("WithdrawToWalletModal", () => {
     await type("2500.01")
     expect(button("Withdraw funds").disabled).toBe(true)
     const notice = container.querySelector('[data-testid="limit-notice"]')!.textContent
-    expect(notice).toContain(
-      "Each withdrawal can take up to $2,500 from your balance, including fees.",
-    )
-    expect(notice).toContain("make separate withdrawals. Each one pays its own fee.")
+    expect(notice).toContain("Over the $2,500 limit")
     expect(notice).not.toMatch(/2,?583/)
+    // Said once: the field keeps its figure instead of repeating the reason.
+    expect(container.querySelector(".ww-fund__amount small")!.textContent).not.toMatch(
+      /limit|maximum/i,
+    )
     expect(input().value).toBe("2500.01")
 
     await click("Use maximum ($2,500)")

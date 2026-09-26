@@ -2,7 +2,7 @@
 .ww-about-limits {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 8px;
   margin-top: 8px;
   text-align: left;
 }
@@ -12,11 +12,33 @@
   gap: 8px;
   min-width: 0;
 }
+.ww-about-limits__section + .ww-about-limits__section {
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
 .ww-about-limits__title {
   margin: 0;
+}
+/* Beats `.zkm-btn-reset { font/padding }`; the height keeps a touch target. */
+.zkm-btn-reset.ww-about-limits__toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
   color: var(--text-primary);
   font-size: 16px;
   font-weight: 600;
+  text-align: left;
+}
+.ww-about-limits__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ww-about-limits__body[hidden] {
+  display: none;
 }
 .ww-about-limits__status {
   display: flex;
@@ -27,9 +49,10 @@
   font-size: 14px;
   line-height: 1.4;
 }
+.ww-about-limits__toggle:focus-visible,
 .ww-about-limits__status:focus-visible,
 .ww-about-limits__retry:focus-visible,
-.ww-about-limits__link:focus-visible {
+.ww-info-button:focus-visible {
   outline: 2px solid var(--accent-green, #6c9);
   outline-offset: 2px;
   border-radius: 4px;
@@ -74,7 +97,6 @@
   font-size: 13px;
   line-height: 1.5;
 }
-/* Beats `.zkm-btn-reset { font/padding }`; the height keeps a touch target. */
 .zkm-btn-reset.ww-about-limits__retry {
   align-self: flex-start;
   min-height: 44px;
@@ -83,12 +105,56 @@
   font-size: 14px;
   font-weight: 600;
 }
-/* The entry beside a limit or reason. */
-.zkm-btn-reset.ww-about-limits__link {
-  align-self: flex-start;
-  min-height: 44px;
-  padding: 0 4px;
+
+/* Info icon beside a limit or reason. Negative margins keep the line compact around a 36px target. */
+.zkm-btn-reset.ww-info-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  margin: -9px -9px -9px 0;
+  border-radius: 50%;
+  color: var(--text-secondary);
+}
+.zkm-btn-reset.ww-info-button:hover {
+  color: var(--text-primary);
+}
+
+/* One compact limit row, such as "Max sent: $2,500 incl. fees". */
+.ww-limit-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: left;
+}
+
+/* The one reason an amount or action is blocked, with its correction. */
+.ww-limit-reason {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 12px;
+  margin: 0;
+  color: var(--accent-pink);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: left;
+}
+.ww-limit-reason__text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.zkm-btn-reset.ww-limit-reason__action {
+  min-height: 32px;
   color: var(--accent-green, #6c9);
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 600;
 }

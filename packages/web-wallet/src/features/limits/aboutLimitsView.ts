@@ -12,7 +12,7 @@ import {
   CAPACITY_NOT_RESERVED_NOTE,
   CAPACITY_UNAVAILABLE,
 } from "../deposit/fundingCapacity"
-import { DEPOSIT_LIMIT_BASIS, nominalValuationNote, WITHDRAWAL_LIMIT_BASIS } from "./publicLimit"
+import { nominalValuationNote } from "./publicLimit"
 
 /** Product maximum for one kind of transaction, as the product-limit policy defines it. */
 export interface OperationLimitFact {
@@ -156,23 +156,21 @@ function orList(items: string[]): string {
 function operationView(product: ProductLimitFacts): AboutLimitsView["operation"] {
   const deposit = product.deposit && usdLabel(product.deposit.maximumUsd)
   const withdrawal = product.withdrawal && usdLabel(product.withdrawal.maximumUsd)
+  const value = (label: string | undefined, fact: OperationLimitFact | undefined) =>
+    label
+      ? `${label} ${fact!.basis === "sent-including-fees" ? "sent" : "from balance"}, incl. fees`
+      : UNAVAILABLE
   const notes: string[] = []
-  const basis = (kind: string, fact: OperationLimitFact) =>
-    `Maximum per ${kind} is the amount ${
-      fact.basis === "sent-including-fees" ? DEPOSIT_LIMIT_BASIS : WITHDRAWAL_LIMIT_BASIS
-    }.`
-  if (deposit) notes.push(basis("deposit", product.deposit!))
-  if (withdrawal) notes.push(basis("withdrawal", product.withdrawal!))
   const tokens = product.valuation?.tokens ?? []
   if ((deposit || withdrawal) && tokens.length > 0) {
     notes.push(
       nominalValuationNote(orList(tokens)),
-      "It does not set how much a converted deposit credits or how much deposit capacity it uses.",
+      "It does not set what a converted deposit credits or how much capacity it uses.",
     )
   }
   if (deposit || withdrawal) {
     notes.push(
-      "The limit applies to each transaction and does not change over time. There is no daily limit per person on the amount you move, and no limit on your balance.",
+      "It applies to each transaction and does not change over time. There is no daily limit and no limit on your balance.",
     )
   }
   // A deposit address is single-use, so a larger deposit is several deposits, not several transfers.
@@ -186,8 +184,8 @@ function operationView(product: ProductLimitFacts): AboutLimitsView["operation"]
   return {
     state: deposit && withdrawal ? "known" : deposit || withdrawal ? "partial" : "unknown",
     rows: [
-      { label: "Per deposit", value: deposit || UNAVAILABLE },
-      { label: "Per withdrawal", value: withdrawal || UNAVAILABLE },
+      { label: "Per deposit", value: value(deposit, product.deposit) },
+      { label: "Per withdrawal", value: value(withdrawal, product.withdrawal) },
     ],
     notes,
   }
@@ -393,3 +391,6 @@ export function aboutLimitsView(
     sponsorship: sponsorshipView(facts.sponsorship, format),
   }
 }
+
+/** The section a caller opens the sheet on: the per-transaction limit, capacity or sponsorship. */
+export type LimitsTopic = "limit" | "capacity" | "sponsorship"

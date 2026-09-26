@@ -20,7 +20,7 @@ export function DepositQrSheet({
   copied: boolean
   /** Names the address for the flow showing it — a request payer is not depositing. */
   title?: string
-  /** The payment's limits, shown above the code so they are read before a scan. */
+  /** The payment's limit, shown right under the code. */
   limits?: ReactNode
   onCopy: () => void
   onClose: () => void
@@ -36,7 +36,6 @@ export function DepositQrSheet({
       <GradientText size={24} weight={700}>
         {title}
       </GradientText>
-      {limits}
       <GradientQrCard
         payload={paymentUri}
         label={shortAddr(address)}
@@ -44,6 +43,7 @@ export function DepositQrSheet({
         copied={copied}
         onCopy={onCopy}
       />
+      {limits}
     </Modal>
   )
 }
