@@ -2747,6 +2747,12 @@
 .ww-shell .ww-bubble__btn[data-primary] {
   background: var(--gradient-brand);
 }
+/* Stacked request cards hold bare inputs, so the card carries the focus ring. */
+.ww-request-card:focus-within {
+  box-shadow:
+    inset 0 0 0 1px var(--purple-400),
+    0 0 22.4px rgba(0, 0, 0, 0.05);
+}
 .ww-chat__foot {
   display: flex;
   gap: 12px;

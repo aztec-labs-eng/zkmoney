@@ -567,6 +567,7 @@ export function ContactDetailScreen() {
               <TwoPartyAmountCard
                 role="youRequest"
                 cornerStyle="top"
+                className="ww-request-card"
                 person={{ name: handle, handle: `@${handle}`, colors: avatarColors(handle) }}
                 amount={
                   <input
@@ -592,7 +593,10 @@ export function ContactDetailScreen() {
                   />
                 }
               />
-              <div className="zkm-two-party-card" style={{ borderRadius: "4px 4px 12px 12px" }}>
+              <div
+                className="zkm-two-party-card ww-request-card"
+                style={{ borderRadius: "4px 4px 12px 12px" }}
+              >
                 <input
                   placeholder="Add note (optional)"
                   value={requestDraft.note}
