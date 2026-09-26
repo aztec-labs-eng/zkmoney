@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:reports": "vitest run --config vitest.reports.config.ts",
+    "typecheck:reports": "tsc -p tsconfig.reports.json",
     "test:screen-overflow": "node --test --test-concurrency=1 tests/browser/screenOverflow.browser.mjs",
     "db:migrate": "tsx src/api/migrate-cli.ts",
     "db:migrate:aws": "NODE_OPTIONS=--no-network-family-autoselection tsx scripts/invoke-migrate.ts",

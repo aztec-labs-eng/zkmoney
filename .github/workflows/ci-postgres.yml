@@ -120,6 +120,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build declared workspace dependencies
         run: pnpm --filter '@obsidion/zkmoney-api...' --filter '!@obsidion/zkmoney-api' -r --if-present run build
+      # The canonical campaign typecheck excludes this suite, which also compiles the ingest harness.
+      - name: Typecheck campaign report tests
+        run: pnpm --filter @obsidion/launch-campaign-web typecheck:reports
       - name: Run web wallet report tests
         run: pnpm --filter @obsidion/web-wallet test:reports
       - name: Run campaign report tests
