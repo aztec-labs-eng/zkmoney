@@ -4,11 +4,11 @@ Reader access to one tier's report database for the cloud-console. The console r
 
 ## What it creates
 
-- IAM role `<name_prefix>-cloud-console-reader`. Its trust policy names one principal: the exact console task role ARN. Its policy allows `ssm:GetParameter` on one parameter ARN and `kms:Decrypt` on the reader key through SSM for that parameter only.
+- IAM role `<name_prefix>-cloud-console-reader`, which only the exact console task role ARN can assume. Its access is listed below.
 - A customer-managed KMS key with rotation enabled, and alias `alias/<name_prefix>-cloud-console-reader`.
 - Outputs: `role_arn`, `parameter_arn`, `kms_key_arn`, `kms_key_alias`, and `registry_entry`. `registry_entry` holds the provider-owned fields of the console `ENVIRONMENTS` entry: `id`, `label`, `reportEnvironment`, `region`, `parameter` and `roleArn`. The console owner adds `enabled`.
 
-It does not create the SSM parameter, the database login or any network path to RDS. An operator writes the parameter value with `iac/scripts/cloud-console-reader-secret.sh`, so the value never enters Terraform state. `iac/scripts/cloud-console-reader.sh` creates the database login.
+It does not create the SSM parameter, the database login or any network path to RDS. An operator creates the login and writes the parameter value with `iac/scripts/cloud-console-reader-secret.sh`, so the value never enters Terraform state.
 
 ## Access model
 
@@ -18,20 +18,18 @@ It does not create the SSM parameter, the database login or any network path to 
 | Reader role | `ssm:GetParameter` on the parameter; `kms:Decrypt` through SSM with the parameter's encryption context. |
 | Account principals (IAM-delegated) | Key administration, and `kms:Encrypt`/`kms:GenerateDataKey` through SSM for this parameter only. No `Decrypt`, `ReEncrypt` or `CreateGrant`. |
 
-Every ECS task role in the tier has `kms:Decrypt` on `*` through SSM. The key policy therefore does not delegate `Decrypt` to IAM, and only the reader role can decrypt the credential. `parameter_name` must be outside `/obsidion/`, because the shared ECS execution role, the bastion and the staging plan role can read every parameter under `/obsidion/*`. The staging plan role can still describe the key during pull-request plans.
-
-The console reads through the reader role even when it runs in the same account as the database. The key policy then names a single reader principal, and every registry entry has the same shape.
+Every ECS task role in the tier has `kms:Decrypt` on `*` through SSM, so the key policy does not delegate `Decrypt` to IAM, and only the reader role can decrypt the credential. `parameter_name` must be outside `/obsidion/`, which the shared ECS execution role, the bastion and the staging plan role can read, and outside `/cloud-console-reader-rotation-lock`, which holds the rotation locks. The staging plan role can still describe the key during pull-request plans. The console uses the reader role even in the database's own account, so the key policy names one reader principal.
 
 Assumptions:
 
-- IAM rejects a trust policy that names a role that does not exist, so apply this module only after the console task role exists.
-- IAM stores the trusted principal as the role's unique id. If the console deletes and recreates its task role, the trust no longer matches and the console cannot assume the reader role. Reapply this module after any such change.
-- Tier administrators can change the key policy and IAM, so they can grant themselves access. This module limits the access of routine principals, not of administrators.
+- IAM rejects a trust policy that names a missing role, so apply this module after the console task role exists.
+- IAM stores the trusted principal as the role's unique id. If the console recreates its task role, it cannot assume the reader role until this module is applied again.
+- Tier administrators can change the key policy and IAM. This module limits routine principals, not administrators.
 - The console assumes the role with `RoleSessionName=cloud-console` for 900 seconds. The module does not check the session name.
 
 ## Enabling
 
-`iac/zkmoney-app` does not set `cloud_console_reader` yet. To enable it, pass the console task role ARN from the console repository's applied outputs, and the chosen parameter name, console environment id and label. `report_environment` follows the tier: `staging` for staging and `production` for prod. Network access from the console to RDS is a separate change.
+Set `cloud_console_reader` in the tier root with the console task role ARN from the console repository's applied outputs, the parameter name, and the console environment id and label. `report_environment` is `staging` for staging and `production` for prod.
 
 ## Writing and rotating the credential
 
@@ -55,19 +53,17 @@ iac/scripts/cloud-console-reader-secret.sh            # first provisioning
 iac/scripts/cloud-console-reader-secret.sh --rotate   # new password for an existing parameter
 ```
 
-The script first finds the RDS instance whose endpoint is `PGHOST` in the caller's account and region, and checks that its port is `READER_DATABASE_PORT`. It then takes the rotation lock and checks the parameter, the key (in the same account and region) and the size of the value before it changes the database. It generates a password, runs `cloud-console-reader.sh` with it, writes `{"connectionString", "ca"}` as a SecureString with the reader key, and releases the lock. It prints the new parameter version and no secret. Without `--rotate` it refuses to replace an existing parameter.
+`PGHOST` must be the endpoint address of exactly one RDS instance in the caller's account and region, and `READER_DATABASE_PORT` (default 5432) must be its port. The stored connection string uses both, and the console verifies the RDS certificate against `PGHOST`. [Reader login](../../../../../docs/cloud-console-read-contract.md#reader-login) defines the reader role name, and `cloud-console-reader.sh` refuses any other name.
 
-[Reader login](../../../../../docs/cloud-console-read-contract.md#reader-login) defines the reader role name. `cloud-console-reader.sh` refuses any other name before it produces SQL, and the script then writes nothing to SSM. The script itself checks only that the name uses `[a-z0-9-]`, because it writes the name into the connection URL without encoding.
+The script checks the endpoint, then takes the rotation lock and checks the parameter, the reader key (in the same account and region) and the size of the value before it changes the database. It generates the password, runs `cloud-console-reader.sh` with it, writes `{"connectionString", "ca"}` as a SecureString with the reader key, and releases the lock. It prints the new parameter version and no secret. Without `--rotate` it refuses to replace an existing parameter.
 
-`PGHOST` must be the RDS endpoint name. The stored connection string uses it, and the console verifies the RDS certificate against it. `READER_DATABASE_PORT` (default 5432) sets the port in the stored connection string.
-
-The CA bundle (`READER_CA_FILE`, default `PGSSLROOTCERT`) is stored with the credential. Use the regional bundle, `https://truststore.pki.rds.amazonaws.com/<region>/<region>-bundle.pem`. For eu-west-2 it holds three roots in 4,572 bytes, and the stored value is about 4.9 KB. The parameter uses Intelligent-Tiering, so it moves to the advanced tier, which allows 8,192 bytes. The global bundle is about 150 KB and does not fit. The script refuses a value over 8,192 bytes.
+The CA bundle (`READER_CA_FILE`, default `PGSSLROOTCERT`) is stored with the credential. Use the regional bundle, `https://truststore.pki.rds.amazonaws.com/<region>/<region>-bundle.pem`. The parameter uses Intelligent-Tiering, so a value over 4 KB moves to the advanced tier, which allows 8,192 bytes. The global bundle is about 150 KB and does not fit. The script refuses a value over 8,192 bytes before it changes the database.
 
 PostgreSQL keeps one password per role. During rotation, new console connections for this tier fail from the password change until the console reads the new parameter version. The console checks the version at most once a minute. Existing connections continue to work. Rotate one tier at a time, and check that the other tier stays available.
 
 ### Rotation lock
 
-Two runs for one role could otherwise change the password and write SSM in opposite orders, and both report success while SSM holds a password the database rejects. Each run therefore holds the String parameter `/cloud-console-reader-rotation-lock/<reader role>` from before its checks until its SSM write succeeds. The lock is stored in the account and region of the RDS instance, so every run for the role uses the same lock whatever `READER_PARAMETER` it names. SSM creates it only if it is absent, and a second run stops before it changes anything and prints the holder: token, operator ARN, host name, process id, temporary directory and start time.
+Without the lock, two runs for one role could change the password and write SSM in opposite orders, and both report success while SSM holds a password the database rejects. Each run holds the String parameter `/cloud-console-reader-rotation-lock/<reader role>` from before its checks until its SSM write succeeds. The lock is stored in the account and region of the RDS instance, so every run for the role uses the same lock whatever `READER_PARAMETER` it names. SSM creates it only if it is absent, and a second run stops before it changes anything and prints the holder: token, operator ARN, host name, process id, temporary directory and start time.
 
 The lock has no expiry. The script removes it when a check fails or the run is interrupted before `cloud-console-reader.sh` starts, when `cloud-console-reader.sh` exits 3 (it refused before starting `psql`), and when the SSM write succeeds. In every other case the password and the stored credential may not match, and the lock stays: `cloud-console-reader.sh` exited with another status, the run was interrupted later, the SSM write failed or its result is unknown, or the process was killed. The script then prints the token. The script deletes the lock with one request and no retry, because DeleteParameter has no condition: a retry whose first attempt had applied could delete a lock that another run took in between. If that delete fails, the lock stays.
 
