@@ -26,11 +26,7 @@ import { peekAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { checkAdmission, type AdmissionCheck } from "../identity/admission"
-import {
-  campaignSignInState,
-  campaignSignedInUrl,
-  campaignSignedOutUrl,
-} from "../identity/campaignReturn"
+import { campaignSignedOutUrl } from "../identity/campaignReturn"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
 import {
@@ -257,9 +253,6 @@ export function EnterAppScreen() {
   const handle = normalizeTag(params.get("handle") ?? "") ?? ""
   // `strict=1`: a by-tag entry reloaded after switching accounts; only the URL's tag names the claim.
   const strict = params.get("strict") === "1"
-  // `?campaign=<state>`: the campaign opened this sign-in. A nameless account goes back there
-  // signed in, where its reservation lives; a named one enters the wallet as ever.
-  const campaignState = campaignSignInState(params)
   // `?choose=1`: the user asked for a different passkey, so no cached key answers and Show passkeys
   // leads the screen; `avoid` names a credential whose row the screen hides (it just failed).
   const chooser = params.get("choose") === "1"
@@ -683,17 +676,6 @@ export function EnterAppScreen() {
       setReserved(undefined)
       setConfirming(true)
     } else {
-      // The campaign asked for this sign-in: its reservation screens are the way on for a nameless
-      // account, and only its origin can open the session they need, so the proof goes back with
-      // the user. A build with no campaign settles the account here as ever.
-      if (campaignState) {
-        const back = await campaignSignedInUrl(result.bootstrap, campaignState)
-        if (!live()) return
-        if (back) {
-          window.location.assign(back)
-          return
-        }
-      }
       // A recovered account with no name has nothing to open — every route that moves money sits
       // behind a registered name — so the way on is always the signup. The waitlist is asked to
       // decide which of these is true, not whether to admit anyone, which is also why nothing

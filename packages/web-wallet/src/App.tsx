@@ -43,6 +43,7 @@ import {
   runBootDetection,
   startDetectionLoop,
   syncPendingStoreAcrossTabs,
+  watchRegistrationRail,
 } from "./features/onboarding/webRegistration"
 import { walletResumeExtras } from "./features/onboarding/registrationResume"
 import { useSponsoredRailPending } from "./features/onboarding/sponsoredRailReadiness"
@@ -179,6 +180,7 @@ function RegistrationDetectionMount() {
     void runBootDetection(getConfig()).catch(() => {})
   }, [])
   useEffect(() => syncPendingStoreAcrossTabs(), [])
+  useEffect(() => watchRegistrationRail(), [])
   useEffect(() => {
     const config = getConfig()
     return startDetectionLoop(
@@ -312,7 +314,7 @@ function WalletGate() {
 export function NameGate() {
   const gate = useNameGate()
   // A registered account spends a few seconds checking on every cold load, so it reads as loading.
-  if (gate === "checking") return <BootSplash />
+  if (gate === "checking") return <BootSplash inShell />
   if (gate !== "open") return <NameRequiredScreen pending={gate === "pending"} />
   return <Outlet />
 }

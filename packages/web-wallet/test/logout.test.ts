@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { rollupKey } from "../src/platform/storage/rollupStorage"
 
 const h = vi.hoisted(() => ({ showReportableError: vi.fn(), campaignUrl: "" }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
@@ -40,13 +41,13 @@ describe("logout", () => {
     setActiveStorageId("aaa")
     setActiveCredentialId("cred-a")
     writeCachedMsk({ v: 1, storageId: "aaa", credentialId: "cred-a", msk: `0x${"11".repeat(32)}` })
-    localStorage.setItem("obsidion.aaa.obsidion_contacts", "keep")
+    localStorage.setItem(rollupKey("obsidion.aaa.obsidion_contacts"), "keep")
     await logout(stopPxe)
     expect(loadWalletIdentity()).toBeNull()
     expect(getActiveStorageId()).toBeNull()
     expect(getActiveCredentialId()).toBeNull()
     expect(readCachedMsk()).toBeNull()
-    expect(localStorage.getItem("obsidion.aaa.obsidion_contacts")).toBe("keep")
+    expect(localStorage.getItem(rollupKey("obsidion.aaa.obsidion_contacts"))).toBe("keep")
     expect(stopPxe).toHaveBeenCalledOnce()
     // No campaign in this build: the wallet's own route is all there is.
     expect(assign).toHaveBeenCalledWith("/claim")

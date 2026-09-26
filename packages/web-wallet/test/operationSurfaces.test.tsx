@@ -7,6 +7,7 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { rollupKey } from "../src/platform/storage/rollupStorage"
 import { TxStatus } from "@aztec/stdlib/tx"
 import { OPERATIONS_STORAGE_KEY, type OperationRecord } from "@obsidion/front-core"
 import { clearActiveStorage, setActiveStorageId } from "../src/platform/storage/activeStorage"
@@ -79,7 +80,7 @@ describe("the panel", () => {
       txHash: hash,
     }
     localStorage.setItem(
-      `obsidion.${OPERATIONS_STORAGE_KEY}`,
+      rollupKey(`obsidion.${OPERATIONS_STORAGE_KEY}`),
       JSON.stringify({ [ended.operationId]: ended }),
     )
     await renderPanel()

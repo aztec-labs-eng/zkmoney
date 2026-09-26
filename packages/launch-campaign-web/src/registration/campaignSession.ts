@@ -18,16 +18,19 @@ export function hasCurrentCampaignSession(): boolean {
   }
 }
 
-/** Everything this origin keeps about the signed-in account: the session marker, the passkey
- * hint and the reservation. Without the marker no session is read, whatever cookie survives. */
+/** The session is over here, whatever the cookie does: nothing reads it again until a new sign-in. */
 export function forgetCampaignSession(): void {
-  for (const key of [SESSION_RP_KEY, "lcw.passkey-hint", "lcw.reservation"]) {
-    localStorage.removeItem(key)
+  try {
+    localStorage.removeItem(SESSION_RP_KEY)
+  } catch {
+    // Nothing persisted, nothing to forget.
   }
 }
 
 export function discardIncompatibleCampaignSession(): boolean {
   if (hasCurrentCampaignSession()) return false
-  forgetCampaignSession()
+  for (const key of [SESSION_RP_KEY, "lcw.passkey-hint", "lcw.reservation"]) {
+    localStorage.removeItem(key)
+  }
   return true
 }

@@ -19,7 +19,7 @@ export type {
 } from "./AppNotificationStore"
 export { NotificationProducerRegistry, SnapshotNotificationProducer } from "./NotificationProducer"
 export type { NotificationFeed, NotificationProducer } from "./NotificationProducer"
-export { BridgeNotificationProducer } from "./BridgeNotificationProducer"
+export { BridgeNotificationProducer, sipaDepositInflightLabel } from "./BridgeNotificationProducer"
 export type {
   BridgeNotificationFeed,
   BridgeNotificationOptions,

@@ -32,6 +32,7 @@ describe("bridge protocol fixtures", () => {
       "candidates",
       "candidate-hex",
       "candidate-order",
+      "slot",
       "transports",
     ] satisfies BridgeRejection[]) {
       expect(reasons.has(reason), reason).toBe(true)
@@ -44,8 +45,13 @@ describe("bridge protocol fixtures", () => {
     if (fixture.expect === "valid") {
       expect(verdict).toMatchObject({ ok: true })
       if (verdict.ok) {
-        const message = fixture.message as { candidates: unknown; transports?: unknown }
+        const message = fixture.message as {
+          candidates: unknown
+          slot?: unknown
+          transports?: unknown
+        }
         expect(verdict.message.candidates).toEqual(message.candidates)
+        expect(verdict.message.slot).toEqual(message.slot)
         expect(verdict.message.transports).toEqual(message.transports)
       }
     } else {

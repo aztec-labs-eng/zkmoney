@@ -18,6 +18,7 @@ import { l1PublicClient } from "../../config/oxideTuple"
 import { currentFpcFundingCut } from "../fees/fpcFundingCut"
 import { admissionFloor, forgetDepositAdmission, refundedEntry } from "../identity/admission"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { rollupStorage } from "../../platform/storage/rollupStorage"
 import { healRegistrationDeposits } from "./registrationDepositSeed"
 import type { RegistrationTerms } from "./registrationTerms"
 import { getPendingStore, registrationRecordForSipa } from "./webRegistration"
@@ -169,7 +170,7 @@ const refundListeners = new Set<() => void>()
  */
 function loadRefunds(): Record<string, RefundEvidence> {
   try {
-    return JSON.parse(localStorage.getItem(REFUNDS_KEY) ?? "{}") as Record<string, RefundEvidence>
+    return JSON.parse(rollupStorage.getItem(REFUNDS_KEY) ?? "{}") as Record<string, RefundEvidence>
   } catch {
     return {}
   }
@@ -216,7 +217,7 @@ function rememberRefund(
     txHashes: isNew ? [...txHashes, txHash] : txHashes,
     ...(nextUnsized.length > 0 ? { unsized: nextUnsized } : {}),
   }
-  localStorage.setItem(REFUNDS_KEY, JSON.stringify(refunds))
+  rollupStorage.setItem(REFUNDS_KEY, JSON.stringify(refunds))
   if (notify) refundListeners.forEach((fn) => fn())
 }
 

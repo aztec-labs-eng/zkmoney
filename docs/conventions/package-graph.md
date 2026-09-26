@@ -13,6 +13,7 @@ pnpm build:sdk
 pnpm build:front-core
 pnpm build:web-deps
 pnpm build:backend
+pnpm build:tooling
 pnpm build:packages
 ```
 
@@ -20,7 +21,7 @@ Those commands use pnpm's dependency selectors and recursive runner. pnpm topolo
 
 Canonical package tests are sandbox-free and convention-owned. In the SDK every `*.test.ts` is a unit test; tests that need the sandbox opt in with `.sandbox.test.ts`, which `vitest.sandbox.config.ts` collects behind `pnpm test:sandbox`, and CI cuts that inventory across runners with Vitest's `--shard`, so there is no shard list to maintain and a forgotten suffix fails in the sandbox-free job instead of vanishing. The canonical config contains broad patterns plus a quarantine of individually named files that fail for reasons unrelated to any environment, each with its reason; it also replaces `fetch` so a test that reaches past loopback fails rather than passing on a runner with internet. Sandbox, live-testnet, native and environment-backed tests have separate tasks or workflows, also by suffix: front-core's anvil-backed L1 tests are `*.anvil.test.ts` under `pnpm test:anvil`, and account-service's Docker Postgres suites are `*.pg.test.ts` under `pnpm test:pg`. A canonical `test` must pass on a machine with no Foundry, Docker, sandbox or network.
 
-Committed-artifact freshness checks that need no environment are canonical package tests, not CI capabilities. The backend's paylink freshness test reads the committed zkJWT verification key and the two core pins directly, so ordinary graph selection covers changes to the checker, constants or contract artifact without a dedicated workflow.
+Committed-artifact freshness checks that need no environment are canonical package tests, not CI capabilities. The contracts package's paylink freshness test reads the committed zkJWT verification key and the two core pins directly, so ordinary graph selection covers changes to the checker, constants or contract artifact without a dedicated workflow.
 
 Shared behavior must also have one dependency-free owner rather than being duplicated to avoid a dependency. `@obsidion/core/oxide` owns platform-neutral Oxide manifest validation, acquisition and pinned-entry policy for front-core and backend consumers; it adds no workspace or runtime dependency and keeps backend-only work free of the Aztec-heavy front-end graph. `@obsidion/metrics-policy` similarly owns the web products' shared analytics build target, artifact check and deployment-configuration audit without becoming the metrics API.
 
