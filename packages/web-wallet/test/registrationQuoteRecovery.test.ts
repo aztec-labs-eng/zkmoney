@@ -819,8 +819,21 @@ describe("a mainnet address funded in a swapped stable", () => {
       amount: 6n * dai,
       txHash: second,
     })
-    // The pool stands only on receipts read now: one reorganized into a failure drops it to the
-    // largest single refund, and one that cannot be read holds the restart.
+    // The pool stands only on receipts read now: one reorganized into a smaller transfer shrinks
+    // it, one reorganized into a failure drops it to the largest single refund, and one that
+    // cannot be read holds the restart.
+    h.receipt.mockImplementation(async ({ hash: wanted }: { hash: Hex }) => ({
+      status: "success",
+      logs: [
+        wanted === second
+          ? usdcPart
+          : { ...transfer, data: encodeAbiParameters([{ type: "uint256" }], [dai]) },
+      ],
+    }))
+    await expect(assertRegistrationRefunded(record, mainnet)).resolves.toEqual({
+      amount: 4n * dai,
+      txHash: second,
+    })
     h.receipt.mockImplementation(async ({ hash: wanted }: { hash: Hex }) =>
       wanted === second
         ? { status: "success", logs: [usdcPart] }

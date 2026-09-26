@@ -569,16 +569,17 @@ export async function assertRegistrationRefunded(
       largest = { amount, txHash: hashes[i] }
   })
   // Refunds pooled on the record while it was funded outrank any one receipt, on the evidence read
-  // here alone: every refund the pool counted must still read as a successful transfer.
+  // here alone: every refund the pool counted must still read as a successful transfer, and the
+  // pool credits no more than those receipts return now.
   const pooled = getPendingStore().get(record.account)?.refundedEntry
-  const vouched = (hash: string) => (sizes[hashes.indexOf(hash as Hash)] ?? 0n) > 0n
-  if (
-    pooled &&
-    vouched(pooled.recoveryTxHash) &&
-    Object.keys(sizedRefunds(record)).every(vouched) &&
-    BigInt(pooled.amount) > (largest?.amount ?? 0n)
-  )
-    largest = { amount: BigInt(pooled.amount), txHash: pooled.recoveryTxHash as Hash }
+  const sizeOf = (hash: string) => sizes[hashes.indexOf(hash as Hash)] ?? 0n
+  const counted = Object.keys(sizedRefunds(record))
+  if (pooled && sizeOf(pooled.recoveryTxHash) > 0n && counted.every((hash) => sizeOf(hash) > 0n)) {
+    const returned = counted.reduce((sum, hash) => sum + sizeOf(hash), 0n)
+    const amount = returned < BigInt(pooled.amount) ? returned : BigInt(pooled.amount)
+    if (amount > (largest?.amount ?? 0n))
+      largest = { amount, txHash: pooled.recoveryTxHash as Hash }
+  }
   if (balance !== 0n || (largest === undefined && !unread))
     throw new Error(
       "The original refund is not complete. Check it before requesting a new address.",
