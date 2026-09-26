@@ -87,6 +87,7 @@ pnpm build:sdk             # Build the SDK dependency closure in topological ord
 pnpm build:front-core      # Build the front-core dependency closure in topological order
 pnpm build:web-deps        # Build the shared browser dependencies without building the web-wallet bundle
 pnpm build:backend         # Build every backend workspace package and its dependency closure
+pnpm build:tooling         # Build the L2 deployer and sandbox tooling with their dependencies
 pnpm build:packages        # Build every workspace package
 pnpm bump                  # Update Aztec SDK versions + rebuild contracts
 pnpm build-contracts       # Compile Noir contracts and generate TS artifacts
@@ -106,7 +107,7 @@ cd packages/front-core && pnpm test            # Front-core tests (Vitest)
 cd packages/front-core && pnpm test:anvil      # L1 recovery tests against a local anvil (needs Foundry)
 cd packages/backend/account-service && pnpm test:pg   # Store + route tests on a throwaway Docker Postgres
 pnpm build:backend                              # Aggregate build/typecheck across all backend services
-cd packages/backend && pnpm test:fpc           # FPC deploy-helper integration tests (needs a running sandbox)
+cd packages/tooling/l2-contracts-deployer && pnpm test:fpc   # FPC deploy-helper integration tests (needs a running sandbox)
 ```
 
 > **NOTE**: Always use the root `pnpm build:<target>` commands from a clean checkout (not raw `tsc` or `npx tsc`). Package-local `build`, `test`, and `typecheck` scripts are deliberately atomic so pnpm and CI can schedule/cache them; they assume declared dependency outputs already exist.
@@ -119,7 +120,7 @@ Always use `pnpm` (not `npm`) for all package operations in this project.
 
 ```shell
 cd packages/backend/config-service && pnpm start    # Config profiles + sandbox oxide manifest (localhost:8083)
-cd packages/backend/oxide-relayer && pnpm start     # SANDBOX-ONLY runner for oxide's upstream relayer at the vendor pin (production SIPA sweeping + withdrawal finalization is oxide-hosted). Executes broadcast L1 operations (`l1-operations` mode) — SIPA deposit sweeps AND L2->L1 withdrawal releases through the portal and the plain withdrawal executor — under --allow-unprofitable (relayer EOA absorbs the gas; the relayer reads the pinned entry's deposit/withdrawal subsidy contracts itself — all unfunded). Reads OXIDE_ENV_REGISTRY_URL and OXIDE_PORTAL from .env.sandbox (no defaults; fails loudly without them); `pnpm start:dry` never signs. NOT a pnpm workspace member — see its run.sh.
+cd packages/tooling/sandbox-env/oxide-relayer && pnpm start     # SANDBOX-ONLY runner for oxide's upstream relayer at the vendor pin (production SIPA sweeping + withdrawal finalization is oxide-hosted). Executes broadcast L1 operations (`l1-operations` mode) — SIPA deposit sweeps AND L2->L1 withdrawal releases through the portal and the plain withdrawal executor — under --allow-unprofitable (relayer EOA absorbs the gas; the relayer reads the pinned entry's deposit/withdrawal subsidy contracts itself — all unfunded). Reads OXIDE_ENV_REGISTRY_URL and OXIDE_PORTAL from .env.sandbox (no defaults; fails loudly without them); `pnpm start:dry` never signs. NOT a pnpm workspace member — see its run.sh.
 ```
 
 ### Sandbox
@@ -153,14 +154,17 @@ packages/
   sdk/               — Wallet SDK on top of contracts (published as @obsidion/sdk). Re-exports from contracts (and therefore core) for backward compatibility.
   front-core/        — Shared front-end library (published as @obsidion/front-core)
   design-system/     - Web design system (@obsidion/web-ds): React components + CSS tokens + Storybook (source of truth for /design-sync; stories colocated in src/components/)
-  backend/           — Backend services and sandbox runners
+  backend/           — Production backend services; the root package (@obsidion/backend) holds only the shared image recipe (Dockerfile.service, images.json)
     account-service/  — L1 ERC-4337 onboarding operator (gasless tag claim)
     config-service/   — Host for the @obsidion/config-client leaf: the profile documents plus serve/validate/publish CLIs. Imports the leaf like any other consumer.
-    mock-oxide-tee/   — Sandbox-only mock Oxide TEE and proxy
     oidc-jwk-cron/    — Scheduled OIDC JWK/AUD updater; no HTTP service
-    oxide-relayer/    — Sandbox-only executor of broadcast L1 operations: SIPA deposit sweeps + L2->L1 withdrawal releases (production is oxide-hosted; out-of-tree; run.sh; not a pnpm workspace member)
-    resolver-service/ — Sandbox-only Oxide CCIP deposit-address resolver and SIPA watcher
     zkmoney-api/      — Receives analytics events and user-submitted error reports
+  tooling/           — Operator and developer tooling (see "Where the tooling packages sit" below)
+    l2-contracts-deployer/ — @obsidion/l2-contracts-deployer: deploys, seeds and funds the Obsidion L2 contract graph on every network, plus the FPC deploy helpers
+    sandbox-env/      — @obsidion/sandbox-env: local sandbox bring-up, funding, generated manifest and .env.sandbox files
+      mock-oxide-tee/   — Mock Oxide TEE and proxy
+      oxide-relayer/    — Sandbox-only executor of broadcast L1 operations (out-of-tree; run.sh; not a pnpm workspace member)
+      resolver-service/ — Sandbox-only Oxide CCIP deposit-address resolver and SIPA watcher
   proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + web wallet UI)
   e2e-harness/       — Shared-sandbox E2E harness (@obsidion/e2e-harness): suite manifest, fixture coordinator, suite client, provider-neutral runner. Dev dependency of sdk and web-wallet tests; the sandbox capability owners depend on it.
   web-bench/         — Web benchmarking tool
@@ -244,6 +248,10 @@ cannot take sdk (sdk compiles the contract artifacts into whatever builds it) an
 screens; only the rules and the ceremony live in the leaf. A change that relaxes a rule there
 reaches every front that composes it, the funded wallet among them.
 
+### Where the tooling packages sit
+
+`packages/tooling/*` sit above sdk, beside the backend services, and nothing in the chain imports them. `@obsidion/l2-contracts-deployer` is operator code: it deploys and calls the L2 contracts, but with L1 keys, secrets and resume state that do not belong in the client-bundled sdk, so the FPC deploy helpers live there too. It reads every network's inputs from env and never reaches into sandbox files. `@obsidion/sandbox-env` owns the local sandbox and depends on the deployer, never the other way round; its `deploy:contracts` supplies the sandbox's inputs to the deployer.
+
 ### Decision tree
 
 ```
@@ -259,6 +267,8 @@ calls contract.methods.X() or models on-chain types         → sdk
 persists state, talks to an HTTP backend, or transforms
   data without contract calls                               → front-core
 browser-only runtime adapters or wallet UI                  → web-wallet
+deploys or funds L2 contracts as an operator                → tooling/l2-contracts-deployer
+stands up, funds, or stands in for the local sandbox        → tooling/sandbox-env
 ```
 
 If two rules match, prefer the deepest one — the shallower layers can import from the deeper ones,
@@ -334,21 +344,6 @@ never the reverse.
 
 5. **Tests live in the package that owns the code under test**, not in the consumer. When code moves
    layers, its tests move with it.
-
-### Pending follow-ups
-
-The rules above describe the _target_ layering. A handful of pieces pre-date the rules and haven't
-migrated yet — they're called out here so new code doesn't follow them as precedent:
-
-- **The FPC deploy helpers in `packages/backend/src/fpc/`** (`FPCDeployer`,
-  `FeeJuiceBridgeHandler`) — they deploy and call contracts, so by the decision tree they belong in
-  sdk. They stay in backend because every caller is backend operator tooling (the standalone
-  scripts; the main deploy path is the declarative spec in `packages/backend/src/deploy.ts` on
-  `@aztec/aztec/deploy`) and they carry operator concerns (viem L1 clients, env handling) that
-  don't belong in the client-bundled sdk. Promoting them is a deliberate follow-up, not something
-  to copy.
-
-When adding new code, follow the rules — don't follow these exceptions.
 
 ## Code Style
 

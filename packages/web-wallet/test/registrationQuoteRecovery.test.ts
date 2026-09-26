@@ -7,6 +7,7 @@ import {
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../src/config/env"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
+import { rollupKey } from "../src/platform/storage/rollupStorage"
 import { getPendingStore } from "../src/features/onboarding/webRegistration"
 import { hasDepositAdmission, recordDepositAdmission } from "../src/features/identity/admission"
 import { saveRegistrationTerms } from "../src/features/onboarding/registrationTerms"
@@ -859,7 +860,7 @@ describe("a mainnet address funded in a swapped stable", () => {
     }
     await getPendingStore().upsert(account, { phase: "funded", fundedAt: 5 })
     localStorage.setItem(
-      "webwallet.registration.refunds",
+      rollupKey("webwallet.registration.refunds"),
       JSON.stringify({ [sipa]: { token, l1ChainId: 11155111, txHashes: [hash] } }),
     )
     await rail().upsert(sipa, { phase: "recoverable", recoveryTxHash: hash })

@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react"
 import { parseAbi, zeroAddress, type Address, type PublicClient } from "viem"
 import { Network } from "@obsidion/core/constants"
+import { rollupStorage } from "../../platform/storage/rollupStorage"
 import type { WebWalletConfig } from "../../config/env"
 import { readDepositFee } from "@obsidion/sdk"
 import { registrationSipaImplementation, type NameClaimResponse } from "@obsidion/front-core"
@@ -82,7 +83,7 @@ function termsKey(account: string, tag: string): string {
 }
 
 function readTerms(key: string): RegistrationTerms | null {
-  const raw = localStorage.getItem(key)
+  const raw = rollupStorage.getItem(key)
   if (!raw) return null
   try {
     return JSON.parse(raw) as RegistrationTerms
@@ -125,7 +126,7 @@ export function saveRegistrationTerms(terms: RegistrationTerms): void {
   void paylinkFunded
   void paylinkId
   void paylinkBlocked
-  localStorage.setItem(
+  rollupStorage.setItem(
     termsKey(terms.account, terms.tag),
     JSON.stringify({
       ...rest,
@@ -133,7 +134,7 @@ export function saveRegistrationTerms(terms: RegistrationTerms): void {
       ...ticketBinding(previous, terms),
     }),
   )
-  if (legacyTerms(terms.account, terms.tag)) localStorage.removeItem(LEGACY_TERMS_KEY)
+  if (legacyTerms(terms.account, terms.tag)) rollupStorage.removeItem(LEGACY_TERMS_KEY)
   listeners.forEach((fn) => fn())
 }
 
@@ -155,9 +156,8 @@ export function loadRegistrationTerms(
     return readTerms(termsKey(account, tag)) ?? legacyTerms(account, tag)
   }
   const prefix = `${TERMS_KEY_PREFIX}:${account.toLowerCase()}:`
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i)
-    if (key?.startsWith(prefix)) return readTerms(key)
+  for (const key of rollupStorage.keys()) {
+    if (key.startsWith(prefix)) return readTerms(key)
   }
   return legacyTerms(account)
 }
@@ -214,8 +214,8 @@ export function recordRegistrationDeposit(account: string, tag: string, amount: 
 
 /** Drops one registration's stored quote, the legacy entry it may still live under included. */
 export function clearRegistrationTerms(account: string, tag: string): void {
-  localStorage.removeItem(termsKey(account, tag))
-  if (legacyTerms(account, tag)) localStorage.removeItem(LEGACY_TERMS_KEY)
+  rollupStorage.removeItem(termsKey(account, tag))
+  if (legacyTerms(account, tag)) rollupStorage.removeItem(LEGACY_TERMS_KEY)
   listeners.forEach((fn) => fn())
 }
 

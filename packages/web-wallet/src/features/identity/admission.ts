@@ -13,6 +13,7 @@ import type { Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import { useSyncExternalStore } from "react"
 import { getConfig } from "../../config/env"
+import { rollupStorage } from "../../platform/storage/rollupStorage"
 import { fireEvent } from "../../lib/analytics"
 import { showReportableError } from "../../errors/errorModal"
 import { askedTotal, signedSchedule } from "../onboarding/registrationAsk"
@@ -64,7 +65,7 @@ export function recordDepositAdmission(
   fpcFundingCut?: bigint,
 ): boolean {
   if (observed < admissionFloor(record, fpcFundingCut)) return false
-  localStorage.setItem(DEPOSIT_ENTRY_KEY, depositEntry(record))
+  rollupStorage.setItem(DEPOSIT_ENTRY_KEY, depositEntry(record))
   window.dispatchEvent(new Event(DEPOSIT_ENTRY_CHANGED))
   return true
 }
@@ -88,7 +89,7 @@ export function useDepositAdmission(record: PendingRegistrationRecord | null): b
 export function hasDepositAdmission(record: PendingRegistrationRecord): boolean {
   try {
     const receipt = JSON.parse(
-      localStorage.getItem(DEPOSIT_ENTRY_KEY) ?? "null",
+      rollupStorage.getItem(DEPOSIT_ENTRY_KEY) ?? "null",
     ) as DepositEntryRecord | null
     return (
       receipt !== null &&
@@ -136,7 +137,7 @@ export type AdmissionCheck =
 
 function loadCache(): AdmissionCache | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = rollupStorage.getItem(STORAGE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as AdmissionCache
     return typeof parsed.address === "string" && typeof parsed.l2Address === "string"
@@ -160,7 +161,7 @@ function cacheAdmits(l2Address: string): boolean {
 }
 
 export function cacheAdmission(address: string, l2Address: string): void {
-  localStorage.setItem(
+  rollupStorage.setItem(
     STORAGE_KEY,
     JSON.stringify({
       address: address.toLowerCase(),
@@ -173,13 +174,13 @@ export function cacheAdmission(address: string, l2Address: string): void {
 /** The receipt vouches for funds at one address; a refund that emptied it takes the receipt with it. */
 export function forgetDepositAdmission(record: PendingRegistrationRecord): void {
   if (!hasDepositAdmission(record)) return
-  localStorage.removeItem(DEPOSIT_ENTRY_KEY)
+  rollupStorage.removeItem(DEPOSIT_ENTRY_KEY)
   window.dispatchEvent(new Event(DEPOSIT_ENTRY_CHANGED))
 }
 
 export function clearAdmission(): void {
-  localStorage.removeItem(STORAGE_KEY)
-  localStorage.removeItem(DEPOSIT_ENTRY_KEY)
+  rollupStorage.removeItem(STORAGE_KEY)
+  rollupStorage.removeItem(DEPOSIT_ENTRY_KEY)
   window.dispatchEvent(new Event(DEPOSIT_ENTRY_CHANGED))
 }
 
