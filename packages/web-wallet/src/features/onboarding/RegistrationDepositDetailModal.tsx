@@ -159,12 +159,12 @@ export function RegistrationDepositDetailModal({
     onClose()
   }
   // While the address still takes funds, its only copy is the pay block's, which the limits and
-  // capacity gate; the record row shows the address without offering it.
+  // capacity gate; the record row shows the address without offering it. Every state that shows
+  // the pay block is one of these.
   const fundingOpen =
     record.phase === "awaiting_deposit" &&
     record.fundedAt === undefined &&
     !depositAdmitted &&
-    !refunded &&
     !needsRefund
   return (
     <Modal variant="bare" label="Registration deposit details" onClose={close}>

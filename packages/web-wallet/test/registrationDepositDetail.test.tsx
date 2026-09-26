@@ -396,7 +396,14 @@ describe("RegistrationDepositDetailModal", () => {
     // Each test pays its own address: the payment lock and the terms read are session-wide.
     let next = 0xd0
     const openFor = async (
-      over: { implementation?: `0x${string}`; withoutOrigin?: boolean; total?: bigint } = {},
+      over: {
+        implementation?: `0x${string}`
+        withoutOrigin?: boolean
+        total?: bigint
+        recovered?: boolean
+        /** The record's committed fee; a refunded record without one counts as needing a refund. */
+        recordFee?: string
+      } = {},
     ) => {
       const sipaAddress = `0x${(next++).toString(16).padStart(40, "0")}`
       const implementation =
@@ -408,10 +415,11 @@ describe("RegistrationDepositDetailModal", () => {
         l1ChainId: 11155111,
         implementation,
         withoutOrigin: over.withoutOrigin,
+        recovered: over.recovered,
       })
       render(
         <RegistrationDepositDetailModal
-          record={record({ sipaAddress })}
+          record={record({ sipaAddress, ...(over.recordFee ? { fee: over.recordFee } : {}) })}
           {...base}
           pay={{ ...pay, total: over.total ?? pay.total }}
         />,
@@ -461,6 +469,20 @@ describe("RegistrationDepositDetailModal", () => {
       it("offers no copy for an ask known not to fit current capacity", async () => {
         capacity.availableAtomic = 5n * 10n ** 18n
         await openFor()
+        expect(recordRow()).not.toBeNull()
+        expect(enabledCopies()).toHaveLength(0)
+        await clickAll()
+        expect(h.copied).toEqual([])
+      })
+
+      it("offers only the gated copy for a recovered deposit the sheet asks for again", async () => {
+        // A refunded standard registration, back to awaiting its deposit, shows the pay block.
+        await openFor({
+          total: 2500n * 10n ** 18n + 1n,
+          recovered: true,
+          recordFee: String(10n ** 18n),
+        })
+        expect(container.querySelector(".ww-send-to__copy")).not.toBeNull()
         expect(recordRow()).not.toBeNull()
         expect(enabledCopies()).toHaveLength(0)
         await clickAll()

@@ -29,12 +29,18 @@ export async function seedRecordedRegistration(input: {
   withoutOrigin?: boolean
   /** The terms of an implementation are read once per page, so a test that counts reads uses its own. */
   implementation?: Address
+  /** The deposit was recovered off the address (a refunded registration). */
+  recovered?: boolean
 }): Promise<void> {
   const store = SIPADepositStore.get(webStorage)
   await store.load()
   await store.upsert(
     input.sipaAddress as Address,
-    { phase: "broadcast", registrationFee: input.registrationFee.toString() },
+    {
+      phase: input.recovered ? "recovered" : "broadcast",
+      registrationFee: input.registrationFee.toString(),
+      ...(input.recovered ? { recoveryTxHash: `0x${"ab".repeat(32)}` as Hex } : {}),
+    },
     {
       recipientL2Address: `0x${"22".repeat(32)}`,
       messageSecret: `0x${"33".repeat(32)}`,
