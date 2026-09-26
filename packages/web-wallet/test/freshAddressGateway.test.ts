@@ -42,6 +42,7 @@ const INPUT = {
   recipientAlias: "Fresh",
   fundsDisplay: "120",
   gasDisplay: "5",
+  fundsAsset: "USDC" as const,
   quotes: { funds: FUNDS_QUOTE, gas: GAS_QUOTE },
 }
 const GAS_BURN = parseUnits("5", 18) + GAS_QUOTE.floorAtomic
@@ -145,6 +146,17 @@ beforeEach(async () => {
 })
 
 describe("submitFreshAddressWithdrawal", () => {
+  it("lands the funds leg as the picked asset", async () => {
+    const result = await submitFreshAddressWithdrawal(
+      deps(),
+      { ...INPUT, fundsAsset: "USDT" },
+      vi.fn(),
+    )
+    expect(result.gas?.swapOutput).toBe("ETH")
+    expect(result.funds?.swapOutput).toBe("USDT")
+    expect(result.funds?.swapEscrow?.toLowerCase()).not.toBe(result.gas?.swapEscrow?.toLowerCase())
+  })
+
   it("burns the gas leg first, then the funds leg, both under one group", async () => {
     const d = deps()
     const result = await submitFreshAddressWithdrawal(d, INPUT, vi.fn())
@@ -254,13 +266,27 @@ describe("submitFreshAddressWithdrawal", () => {
     expect(ops.get(funds!.operationId!)?.summary).toBe("$120 to Fresh (2 of 2)")
   })
 
-  it("screens the recipient once and reads the shared context once for both legs", async () => {
+  it("screens the recipient once and reads the sponsor once per leg", async () => {
     const d = deps()
     await submitFreshAddressWithdrawal(d, INPUT, vi.fn())
     expect(d.screener.screen).toHaveBeenCalledTimes(1)
     expect(d.screener.screen).toHaveBeenCalledWith(RECIPIENT)
     expect(d.tokenService.fetchTokenInformation).toHaveBeenCalledTimes(1)
-    expect(claimSponsorContext).toHaveBeenCalledTimes(1)
+    expect(claimSponsorContext).toHaveBeenCalledTimes(2)
+  })
+
+  it("does not carry the gas leg's subscribe leg into the funds burn", async () => {
+    // The gas leg mints the rail's subscription; a funds batch that subscribed again would replay
+    // the nullifier, so the funds leg rides the sponsor as read after the gas leg mined.
+    const subscribed = { fpcAddress: {}, policy: {}, subscribe: { gate: "registration" } }
+    claimSponsorContext
+      .mockResolvedValueOnce(subscribed as never)
+      .mockResolvedValueOnce({ fpcAddress: {}, policy: {} } as never)
+    const d = deps()
+    await submitFreshAddressWithdrawal(d, INPUT, vi.fn())
+    const [gasCall, fundsCall] = exitCalls(d)
+    expect(gasCall![2]).toBe(subscribed)
+    expect((fundsCall![2] as { subscribe?: unknown }).subscribe).toBeUndefined()
   })
 
   it("stops with the gas leg alone when its burn is left to chain", async () => {

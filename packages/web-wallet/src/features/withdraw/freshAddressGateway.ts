@@ -1,7 +1,8 @@
 /**
  * The fresh-address withdrawal: two sponsored burns to one pasted L1 address, sharing a group id.
  * The gas leg (ETH) goes first, so the address can spend without anyone funding it; the funds leg
- * (USDC) starts only once the gas burn is mined, or PXE could select the same notes twice. Each leg
+ * (the picked swap output) starts only once the gas burn is mined, or PXE could select the same
+ * notes twice. Each leg
  * is its own operation, proof and signature, run through the existing `runBurn`; the group id sits
  * on both records and in both burns' meta, so a rescan pairs the legs again.
  */
@@ -23,7 +24,7 @@ import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { currentFpcFundingCut } from "../fees/fpcFundingCut"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
-import type { WithdrawalReceiveAsset } from "./withdrawAssets"
+import type { FreshFundsAsset, WithdrawalReceiveAsset } from "./withdrawAssets"
 import {
   currentDeployment,
   getWithdrawalStore,
@@ -49,9 +50,11 @@ export interface FreshLegQuote extends SwapCommit {
 export interface FreshWithdrawalInput {
   recipient: Address
   recipientAlias?: string
-  /** What the recipient should receive, display units of the wallet asset: the USDC amount and the gas share. */
+  /** What the recipient should receive, display units of the wallet asset: the funds and the gas share. */
   fundsDisplay: string
   gasDisplay: string
+  /** What the funds leg lands; the gas leg always lands ETH. */
+  fundsAsset: FreshFundsAsset
   quotes: { funds: FreshLegQuote; gas: FreshLegQuote }
 }
 
@@ -68,7 +71,6 @@ export interface FreshWithdrawalResult {
   funds?: WithdrawalRecord
 }
 
-const LEG_ASSET: Record<FreshLeg, WithdrawalReceiveAsset> = { gas: "ETH", funds: "USDC" }
 const LEG_INDEX: Record<FreshLeg, 1 | 2> = { gas: 1, funds: 2 }
 
 /** 16 random bytes as 0x-hex: what both legs' records and burn meta carry. */
@@ -110,7 +112,10 @@ export async function submitFreshAddressWithdrawal(
 
   const funds = await runOperation(legOperation(input, "funds"), async (op) => {
     onStage({ leg: "funds", index: 2, stage: "building" })
-    return runFreshLeg(op, deps, gas.ctx, input, groupId, "funds", gas.swaps.funds, onStage)
+    // The gas leg may have minted this rail's subscription; a batch carrying the subscribe leg
+    // again replays its nullifier and the node rejects it, so the sponsor is read afresh.
+    const ctx = { ...gas.ctx, sponsor: await claimSponsorContext(deps, RAIL_REGISTERED) }
+    return runFreshLeg(op, deps, ctx, input, groupId, "funds", gas.swaps.funds, onStage)
   })
   return { groupId, gas: gas.record, funds: funds.record }
 }
@@ -143,6 +148,10 @@ export async function resumeFreshAddressFunds(
 
 function legDisplay(input: FreshWithdrawalInput, leg: FreshLeg): string {
   return leg === "gas" ? input.gasDisplay : input.fundsDisplay
+}
+
+function legAsset(input: FreshWithdrawalInput, leg: FreshLeg): WithdrawalReceiveAsset {
+  return leg === "gas" ? "ETH" : input.fundsAsset
 }
 
 function legOperation(input: FreshWithdrawalInput, leg: FreshLeg) {
@@ -190,7 +199,7 @@ async function planFreshLeg(
   const quote = input.quotes[leg]
   const swap = await planSwapLeg(
     deps.wallet,
-    LEG_ASSET[leg],
+    legAsset(input, leg),
     input.recipient,
     freshLegBurnAmount(legDisplay(input, leg), quote.floorAtomic),
     quote,
