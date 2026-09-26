@@ -18,6 +18,7 @@ import {
   type SIPADepositRecord,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
+import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
   GlassCircleButton,
   GradientInitialAvatar,
@@ -66,7 +67,6 @@ import {
 } from "./contactsView"
 import { declineRequestById, remindRequestById, resolveXmtpAddress } from "./requestActions"
 import { announceOutgoingRequest, newOutgoingRequest } from "./requestFlow"
-import { REQUEST_NOTE_MAX_CHARS } from "./PayAmountForm"
 import { RequestDetailModal } from "./RequestDetailModal"
 import { lookUpUnsavedContact, saveUnsavedContact } from "./unsavedContact"
 
@@ -561,38 +561,54 @@ export function ContactDetailScreen() {
 
         {requesting && (
           <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 12 }}>
-            <TwoPartyAmountCard
-              role="youRequest"
-              person={{ name: handle, handle: `@${handle}`, colors: avatarColors(handle) }}
-              amount={
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <TwoPartyAmountCard
+                role="youRequest"
+                cornerStyle="top"
+                person={{ name: handle, handle: `@${handle}`, colors: avatarColors(handle) }}
+                amount={
+                  <input
+                    autoFocus
+                    inputMode="decimal"
+                    placeholder="0.00"
+                    value={requestAmount}
+                    onChange={(e) => setRequestAmount(decimalInput(e.target.value))}
+                    aria-label="Request amount"
+                    style={{
+                      width: 96,
+                      background: "transparent",
+                      border: "none",
+                      outline: "none",
+                      color: "inherit",
+                      font: "inherit",
+                      fontSize: 20,
+                      fontWeight: 700,
+                      textAlign: "right",
+                    }}
+                  />
+                }
+              />
+              <div className="zkm-two-party-card" style={{ borderRadius: "4px 4px 12px 12px" }}>
                 <input
-                  autoFocus
-                  inputMode="decimal"
-                  placeholder="0.00"
-                  value={requestAmount}
-                  onChange={(e) => setRequestAmount(decimalInput(e.target.value))}
-                  aria-label="Request amount"
+                  placeholder="Add note (optional)"
+                  value={requestNote}
+                  onChange={(e) => setRequestNote(truncateUtf8(e.target.value, TRANSFER_MEMO_MAX_BYTES))}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && validRequestAmount && !submitting) void submitRequest()
+                  }}
+                  aria-label="Request note"
                   style={{
-                    width: 96,
+                    width: "100%",
                     background: "transparent",
                     border: "none",
                     outline: "none",
                     color: "inherit",
                     font: "inherit",
-                    fontSize: 20,
-                    fontWeight: 700,
-                    textAlign: "right",
+                    fontSize: 15,
                   }}
                 />
-              }
-            />
-            <TextField
-              label="Add note (optional)"
-              placeholder="e.g. dinner"
-              value={requestNote}
-              onChange={(v) => setRequestNote(v.slice(0, REQUEST_NOTE_MAX_CHARS))}
-              onSubmit={() => validRequestAmount && !submitting && void submitRequest()}
-            />
+              </div>
+            </div>
             <div style={{ display: "flex", gap: 12 }}>
               <button
                 type="button"

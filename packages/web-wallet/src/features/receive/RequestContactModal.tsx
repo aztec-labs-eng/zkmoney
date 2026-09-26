@@ -1,4 +1,5 @@
 import { useAssetContext } from "@obsidion/front-core"
+import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
   ConfirmationSheetDetailRow,
   GradientInitialAvatar,
@@ -93,7 +94,7 @@ export function RequestContactModal({
               label="Add note (optional)"
               placeholder="e.g. dinner"
               value={note}
-              onChange={setNote}
+              onChange={(v) => setNote(truncateUtf8(v, TRANSFER_MEMO_MAX_BYTES))}
             />
             <PrimaryGradientButton
               title="Request funds"
