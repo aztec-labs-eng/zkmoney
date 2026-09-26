@@ -520,7 +520,9 @@ async function ceremonyPath(
   own?: PasskeyRequestScope,
 ) {
   if (cancel?.aborted) throw new GateCancelledError()
-  const { signal } = await gate()
+  // A hand-off's prompt is asked from the intro, off no button of its own, so the gate holds a
+  // sheet even on a phone: the tap it waits for is the activation the assertion needs.
+  const { signal } = await gate(request.handoff ? { anchor: true } : undefined)
   if (cancel?.aborted) throw new GateCancelledError()
   const attempt = attemptFrom(signal)
   try {
@@ -880,7 +882,7 @@ export async function resolveHandoff(
   if (result.kind === "unknown" && source === "handoff") {
     if (silentOnly) throw new CeremonyRequiredError()
     ;({ recovered: begun, attempt } = await ceremonyPath(
-      { credentialId: hints?.credentialId, pubkeyHex: hints?.pubkeyHex, discover: hints?.discover },
+      { credentialId: hints?.credentialId, pubkeyHex: hints?.pubkeyHex, discover: hints?.discover, handoff: true },
       gate,
       signal,
       own,
