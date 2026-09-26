@@ -73,10 +73,7 @@ let psqlShim: string | undefined
  * Runs the provisioner script with a `psql` on PATH that runs the container's psql over its trusted
  * socket as PGUSER. The script's TLS settings are not exercised.
  */
-export function runProvisioner(
-  env: Record<string, string | undefined>,
-  started?: (child: ChildProcessWithoutNullStreams) => void,
-): Promise<ProvisionerRun> {
+export function runProvisioner(env: Record<string, string | undefined>): Promise<ProvisionerRun> {
   if (!psqlShim) {
     const dir = mkdtempSync(join(tmpdir(), "zkmoney-api-psql-"))
     process.on("exit", () => rmSync(dir, { recursive: true, force: true }))
@@ -91,12 +88,9 @@ export function runProvisioner(
     const inherited = Object.fromEntries(
       Object.entries(process.env).filter(([key]) => !/^(PG|CLOUD_CONSOLE_|VERIFIED_)/.test(key)),
     )
-    // Its own process group, so a test can signal the script and its children together.
     const child = spawn("bash", [scriptPath.pathname], {
       env: { ...inherited, PATH: `${psqlShim}:${process.env.PATH}`, ...env },
-      detached: true,
     })
-    started?.(child)
     const output = { stdout: "", stderr: "" }
     child.stdout.on("data", (data) => (output.stdout += data))
     child.stderr.on("data", (data) => (output.stderr += data))

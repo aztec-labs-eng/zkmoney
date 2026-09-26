@@ -107,10 +107,9 @@ Running the provisioner against staging or production, storing the reader creden
 ### Exit status
 
 - `0`: the transaction committed.
-- `3`: nothing was committed. The script refused an input before it started `psql`, or PostgreSQL rejected a statement.
-- Any other status: the outcome is unknown. `psql` exits `2` when the connection fails or is lost, which can happen during `COMMIT`. A signal to the script gives `128 + n`.
-
-`psql` itself exits `3` when it is interrupted, even after `COMMIT`, so the script reports a signal it receives as an unknown outcome. A `SIGINT` sent only to the `psql` process, not to the script's process group, still gives `3`.
+- `3`: the script refused an input before it started `psql`, so nothing reached the server.
+- `4`: `psql` failed, and the outcome is unknown. A statement that PostgreSQL rejected also gives `4`; `psql` prints the error. `psql`'s own exit status cannot show whether `COMMIT` ran: the connection can drop during `COMMIT`, and an interrupted `psql` exits non-zero even after `COMMIT`.
+- Any other status, such as a signal's, also leaves the outcome unknown.
 
 ### Reader password handling
 
@@ -140,7 +139,7 @@ Review any change to the view, the policy table, the index, the provisioner, or 
   - fresh install, upgrade and replay through the real runner, interrupted concurrent index builds, and a same-named index with another definition;
   - the view shape, environment/NULL/expiry visibility, and reader privileges and denials against every other relation;
   - the provisioner's refusals, including a `NOSUPERUSER CREATEROLE` database owner, and a reprovisioned reader with an expired password, a connection limit, or database-specific settings, checked on a new login;
-  - the script's exit status for refused inputs, a rejected statement, a connection terminated mid-transaction and a signal. These tests run the script with a `psql` on `PATH` that runs the container's `psql`, so the script's TLS settings are not exercised;
+  - the script's exit status for refused inputs, a rejected statement, a backend terminated mid-transaction and a `SIGINT` sent to `psql`. These tests run the script with a `psql` on `PATH` that runs the container's `psql`, so the script's TLS settings are not exercised;
   - the reader password handling: SCRAM logins from outside the container's trusted loopback with wrong and rotated passwords denied, password preparation checked through libpq, and a server log with statement, duration and error logging that holds no password.
 
   `ZKMONEY_API_TEST_DB_PORT` (default `5436`) and `ZKMONEY_API_TEST_DB_CONTAINER` (default `zkmoney-api-test-db`) select the host port and container name.

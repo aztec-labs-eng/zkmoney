@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -477,66 +477,75 @@ describe("provisioner exit status", () => {
     expect(run.stderr.toString()).not.toContain("psql-started")
   })
 
-  it("reports a signal as an unknown outcome although psql then exits 3", async () => {
-    // Stands in for psql, which exits 3 when interrupted, even after COMMIT.
-    const interrupted = mkdtempSync(join(tmpdir(), "zkmoney-api-interrupted-psql-"))
-    writeFileSync(
-      join(interrupted, "psql"),
-      "#!/bin/sh\ntrap 'exit 3' INT\ncat >/dev/null\necho reading >&2\nwhile :; do sleep 0.1; done\n",
-      { mode: 0o755 },
-    )
-    const run = await runProvisioner(
-      { ...provisionerEnv(input), PATH: `${interrupted}:${process.env.PATH}` },
-      (child) =>
-        child.stderr.on("data", (data) => {
-          if (String(data).includes("reading")) process.kill(-child.pid!, "SIGINT")
-        }),
-    )
-    expect(run.status).toBe(130)
-  })
-
-  it("exits 0 on commit, 3 when PostgreSQL refuses, and 2 with nothing committed when the connection is lost", async () => {
+  it("exits 0 on commit and 4 whenever psql fails, including a rejected statement", async () => {
     expect((await runProvisioner(provisionerEnv(input))).status).toBe(0)
     expect(await login(input.password)).toBe(input.role)
 
     const refused = await runProvisioner(
       provisionerEnv({ ...input, environment: "production", password: "refused-reader" }),
     )
-    expect(refused.status).toBe(3)
+    expect(refused.status).toBe(4)
     expect(refused.stderr).toContain("Database is already classified as staging")
     expect(await login("refused-reader")).toBe("28P01")
+  })
 
-    // An uncommitted update of schema public's catalog row holds the provisioner after it changed the password.
-    const url = testDatabaseUrl(input.database)
-    const holder = new pg.Client({ connectionString: url })
-    const observer = new pg.Client({ connectionString: url })
-    await Promise.all([holder.connect(), observer.connect()])
-    try {
-      await holder.query("BEGIN")
-      await holder.query("CREATE ROLE exit_status_holder")
-      await holder.query("GRANT USAGE ON SCHEMA public TO exit_status_holder")
-      const lost = runProvisioner(provisionerEnv({ ...input, password: "lost-reader" }))
-      let pid: number | undefined
-      for (let i = 0; i < 300 && pid === undefined; i++) {
-        pid = (
-          await observer.query(
-            `SELECT pid FROM pg_stat_activity WHERE datname = $1 AND wait_event_type = 'Lock'
-             AND query LIKE 'REVOKE CREATE ON SCHEMA public%'`,
-            [input.database],
-          )
-        ).rows[0]?.pid
-        if (pid === undefined) await new Promise((resolve) => setTimeout(resolve, 50))
+  // psql exits 3 on SIGINT even after COMMIT, so neither interruption may look like a refusal.
+  it.each([
+    [
+      "the backend is terminated",
+      (pid: number, observer: pg.Client) =>
+        observer.query("SELECT pg_terminate_backend($1)", [pid]).then(() => undefined),
+      "terminating connection due to administrator command",
+    ],
+    [
+      "psql alone receives SIGINT",
+      () => {
+        execFileSync("docker", [
+          "exec",
+          process.env.ZKMONEY_API_TEST_DB_CONTAINER!,
+          "sh",
+          "-c",
+          'kill -INT $(pgrep -f "psql --no-psqlrc --set [O]N_ERROR_STOP=1")',
+        ])
+      },
+      "canceling statement due to user request",
+    ],
+  ])(
+    "exits 4 with nothing committed when %s mid-transaction",
+    async (_label, interrupt, message) => {
+      // An uncommitted update of schema public's catalog row holds the provisioner after it changed the password.
+      const url = testDatabaseUrl(input.database)
+      const holder = new pg.Client({ connectionString: url })
+      const observer = new pg.Client({ connectionString: url })
+      await Promise.all([holder.connect(), observer.connect()])
+      try {
+        await holder.query("BEGIN")
+        await holder.query("CREATE ROLE exit_status_holder")
+        await holder.query("GRANT USAGE ON SCHEMA public TO exit_status_holder")
+        const lost = runProvisioner(provisionerEnv({ ...input, password: "lost-reader" }))
+        let pid: number | undefined
+        for (let i = 0; i < 300 && pid === undefined; i++) {
+          pid = (
+            await observer.query(
+              `SELECT pid FROM pg_stat_activity WHERE datname = $1 AND wait_event_type = 'Lock'
+               AND query LIKE 'REVOKE CREATE ON SCHEMA public%'`,
+              [input.database],
+            )
+          ).rows[0]?.pid
+          if (pid === undefined) await new Promise((resolve) => setTimeout(resolve, 50))
+        }
+        expect(pid).toBeDefined()
+        await interrupt(pid!, observer)
+        const run = await lost
+        expect(run.status).toBe(4)
+        expect(run.stderr).toContain(message)
+      } finally {
+        await holder.query("ROLLBACK").catch(() => undefined)
+        await Promise.all([holder.end(), observer.end()])
       }
-      expect(pid).toBeDefined()
-      await observer.query("SELECT pg_terminate_backend($1)", [pid])
-      const run = await lost
-      expect(run.status).toBe(2)
-      expect(run.stderr).toContain("terminating connection due to administrator command")
-    } finally {
-      await holder.query("ROLLBACK").catch(() => undefined)
-      await Promise.all([holder.end(), observer.end()])
-    }
-    expect(await login("lost-reader")).toBe("28P01")
-    expect(await login(input.password)).toBe(input.role)
-  }, 60_000)
+      expect(await login("lost-reader")).toBe("28P01")
+      expect(await login(input.password)).toBe(input.role)
+    },
+    60_000,
+  )
 })

@@ -11,9 +11,8 @@ set +x
 # relation, or a grant option on the view this administrator did not grant, aborts the run naming
 # it; revoke it as that relation's owner.
 #
-# Exit status: 0 when the transaction committed. 3 when nothing was committed: an input was refused before psql
-# started, or PostgreSQL rejected a statement. Any other status leaves the outcome unknown: psql's 2 when the
-# connection fails or is lost, possibly during COMMIT, and 128 + n after signal n.
+# Exit status: 0 when the transaction committed. 3 when an input was refused before psql started, so nothing reached
+# the server. 4 when psql failed, and any other status, such as a signal's: the outcome is unknown.
 refuse() { echo "$1" >&2; exit 3; }
 [ -n "${VERIFIED_REPORT_ENVIRONMENT:-}" ] || refuse "Set VERIFIED_REPORT_ENVIRONMENT to staging or production after verifying database provenance"
 [ -n "${PGHOST:-}" ] || refuse "PGHOST is required"
@@ -125,12 +124,6 @@ print("DO $$ DECLARE reader text := " + literal(role) + "; extra text; BEGIN"
 print('COMMIT;')
 PY
 )" || exit 3
-# psql also exits 3 when interrupted, possibly after COMMIT, so a signal to this script makes the outcome unknown.
-signalled=0
-trap 'signalled=129' HUP
-trap 'signalled=130' INT
-trap 'signalled=143' TERM
-status=0
-printf '%s\n' "$sql" | psql --no-psqlrc --set ON_ERROR_STOP=1 || status=$?
-[ "$signalled" -eq 0 ] || exit "$signalled"
-exit "$status"
+# A psql failure does not show whether COMMIT ran: the connection can drop during COMMIT, and an interrupted psql
+# exits non-zero even after COMMIT.
+printf '%s\n' "$sql" | psql --no-psqlrc --set ON_ERROR_STOP=1 || exit 4
