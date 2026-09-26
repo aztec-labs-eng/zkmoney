@@ -185,6 +185,35 @@ describe("Postgres maintenance CLI", () => {
     ])
   })
 
+  it.each([1, 2])("keeps the committed purge when count %i times out", async (failing) => {
+    await insert("expired", "staging", "91 days", 3)
+    await insert("retained", "staging", "1 hour")
+    const output = cli("staging")
+    const query = pg.Pool.prototype.query as (...args: unknown[]) => unknown
+    let counts = 0
+    vi.spyOn(pg.Pool.prototype, "query").mockImplementation(function (
+      this: pg.Pool,
+      ...args: unknown[]
+    ) {
+      if (String(args[0]).includes("count(*)") && ++counts === failing)
+        return Promise.reject(Object.assign(new Error("statement timeout"), { code: "57014" }))
+      return query.apply(this, args)
+    } as never)
+
+    await runMaintenance(["purge", "--environment", "staging", "--execute"])
+    expect(await titles("error_reports")).toEqual(["retained"])
+    const timedOut = { environment: "staging", outcome: "failed", pgCode: "57014" }
+    expect(output()).toEqual([
+      failing === 1
+        ? { action: "error_report_retention_preview", ...timedOut }
+        : { action: "error_report_retention_preview", environment: "staging", expired: "3" },
+      expect.objectContaining({ action: "error_report_retention", outcome: "complete", rows: 3 }),
+      failing === 2
+        ? { action: "error_report_retention_remaining", ...timedOut }
+        : { action: "error_report_retention_remaining", environment: "staging", expired: "0" },
+    ])
+  })
+
   it.each([null, "production"] as const)(
     "refuses a %s policy row without changing reports",
     async (policy) => {

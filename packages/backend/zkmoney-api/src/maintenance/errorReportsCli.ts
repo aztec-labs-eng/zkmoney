@@ -106,41 +106,43 @@ export async function runMaintenance(args: string[]) {
     if (policy.rows[0]?.report_environment !== environment)
       throw new MaintenanceUsageError("Database provenance does not match selected environment")
     if (command === "purge") {
-      console.log(
-        JSON.stringify({
-          action: "error_report_retention_preview",
-          environment,
-          ...(await previewErrorReportPurge(pool)),
-        }),
-      )
+      const count = () => previewErrorReportPurge(pool)
+      await printCount("error_report_retention_preview", environment, count, execute)
       if (execute) {
         await purgeErrorReports(pool)
-        console.log(
-          JSON.stringify({
-            action: "error_report_retention_remaining",
-            environment,
-            ...(await previewErrorReportPurge(pool)),
-          }),
-        )
+        await printCount("error_report_retention_remaining", environment, count, true)
       }
     } else if (scope) {
-      const before = await previewReportClassification(pool, scope)
-      console.log(
-        JSON.stringify({ action: "error_report_classification_preview", environment, ...before }),
-      )
+      const count = () => previewReportClassification(pool, scope)
+      await printCount("error_report_classification_preview", environment, count, execute)
       if (execute && evidence) {
         await classifyErrorReports(pool, scope, evidence)
-        console.log(
-          JSON.stringify({
-            action: "error_report_classification_remaining",
-            environment,
-            ...(await previewReportClassification(pool, scope)),
-          }),
-        )
+        await printCount("error_report_classification_remaining", environment, count, true)
       }
     }
   } finally {
     await pool.end()
+  }
+}
+
+/**
+ * Counts are unbounded reads that only describe a run. Around `--execute` a failed count prints
+ * `outcome: "failed"` instead, so it cannot block the bounded write or change its exit status.
+ */
+async function printCount(
+  action: string,
+  environment: ClassificationScope["environment"],
+  count: () => Promise<object>,
+  aroundWrite: boolean,
+) {
+  try {
+    console.log(JSON.stringify({ action, environment, ...(await count()) }))
+  } catch (error) {
+    if (!aroundWrite || error instanceof MaintenanceUsageError) throw error
+    const pgCode = sqlState(error)
+    console.log(
+      JSON.stringify({ action, environment, outcome: "failed", ...(pgCode ? { pgCode } : {}) }),
+    )
   }
 }
 

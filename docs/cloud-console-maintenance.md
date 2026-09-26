@@ -74,7 +74,7 @@ aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK_ARN" \
   --query 'tasks[0].{exitCode: containers[0].exitCode, stoppedReason: stoppedReason}'
 ```
 
-If `NETWORK` is `null`, the service has no network configuration and the task cannot reach the database; do not start it. Use `FARGATE`, not the cluster's Spot capacity, so the task is not interrupted mid-run. `aws ecs wait tasks-stopped` gives up after 10 minutes. A purge run starts no new batch after 30 seconds, and each batch has a 5-second statement timeout. Only exit code `0` means the command completed. Any other value is a failed run. No exit code at all means the task stopped before the command ran; `stoppedReason` says why. Exit code `0` also covers a `busy` run that changed nothing, so always read the output. Read the output lines from the task's stream in `/ecs/obsidion-<tier>-zkmoney-api`. That log group keeps logs for 30 days by default, so copy the lines into the change record.
+If `NETWORK` is `null`, the service has no network configuration and the task cannot reach the database; do not start it. Use `FARGATE`, not the cluster's Spot capacity, so the task is not interrupted mid-run. `aws ecs wait tasks-stopped` gives up after 10 minutes. A purge run starts no new batch after 30 seconds, and each batch has a 5-second statement timeout. Only exit code `0` means the command completed. Any other value is a failed run. No exit code at all means the task stopped before the command ran; `stoppedReason` says why. With `--execute`, the exit code reports the write run only: exit code `0` also covers a `busy` run that changed nothing and a run whose preview or remaining count failed, so always read the output. Read the output lines from the task's stream in `/ecs/obsidion-<tier>-zkmoney-api`. That log group keeps logs for 30 days by default, so copy the lines into the change record.
 
 On a workstation with a local database, the same commands run as `pnpm --filter @obsidion/zkmoney-api reports:maintenance <args>` with `OBSIDION_TIER` and `DATABASE_URL` set.
 
@@ -145,12 +145,13 @@ Record these items in the change record:
 Each batch is a separate statement and commits on its own. If a task stops, loses its connection or hits the statement timeout, the committed batches remain and the current batch is rolled back. Closing the connection releases the advisory lock. Running the same command again continues the work; the purge and classification predicates select only rows that still need the change.
 
 - `outcome: "busy"`: another run holds the lock. Wait for it to finish, then run again.
-- `outcome: "failed"` with `pgCode`: fix the database condition, then run again. `57014` is a statement timeout.
+- `outcome: "failed"` with `pgCode` on the run event: `rows` counts the batches committed before the failure. Fix the database condition, then run again. `57014` is a statement timeout.
+- `outcome: "failed"` on a `…_preview` or `…_remaining` line: the count did not finish, for example `57014` when counting a large backlog takes longer than the statement timeout. The count is exact and has no batch limit. Without `--execute` the command fails. With `--execute` the bounded run still starts and its run event gives the committed rows. Repeat bounded runs; a later preview counts what remains.
 
 ## Effects on other database users
 
 - **Ingest.** Report inserts continue during a run. New reports are never expired, so the purge does not touch them. Batches lock only the rows they change and skip rows locked elsewhere.
-- **Report export worker (until ULT-1108 removes it).** It exports only reports newer than 90 days, so the purge never removes a report it can still send. Classification changes which rows it can export; see [Legacy classification](#legacy-classification).
+- **Report export worker (until ULT-1108 removes it).** It claims only reports newer than 90 days, but it commits the claim before it sends. A purge can delete a report that the worker claimed near the 90-day edge, and the worker can still send that report. `FOR UPDATE SKIP LOCKED` does not prevent this. Classification changes which rows it can export; see [Legacy classification](#legacy-classification).
 - **Cloud console readers.** Expired reports are already hidden, so a purge does not change what readers see. Classification makes the classified rows visible if they are newer than 90 days.
 - **Other tables.** Maintenance reads `cloud_console_policy` and changes only `error_reports`. It does not touch usage events, paylink events, or their views and exports.
 - **Connections.** A run uses at most two connections from the zkmoney-api database user, next to the running service's pool. Include it in the database connection budget.

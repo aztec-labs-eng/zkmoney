@@ -539,4 +539,147 @@ describe("maintenance CLI", () => {
       expect(pool.end).toHaveBeenCalled()
     },
   )
+
+  describe("counts around a write", () => {
+    const failure = (code: unknown) =>
+      Object.assign(new Error("secret report text"), { code, detail: "private row data" })
+    const timedOut = (action: string) => ({
+      action,
+      environment: "staging",
+      outcome: "failed",
+      pgCode: "57014",
+    })
+
+    // Counts use pool.query; the run uses its own client and commits one batch per statement.
+    function writePool(counts: (object | Error)[], batches: (number | Error)[]) {
+      const client = {
+        query: vi.fn(async (sql: string) => {
+          if (sql.includes("pg_try_advisory_lock")) return { rows: [{ locked: true }] }
+          if (sql.includes("cloud_console_policy"))
+            return { rows: [{ report_environment: "staging" }] }
+          if (sql.includes("pg_advisory_unlock")) return { rows: [] }
+          const next = batches.shift() ?? 0
+          if (next instanceof Error) throw next
+          return { rows: [], rowCount: next }
+        }),
+        release: vi.fn(),
+      }
+      const query = vi.fn(async (sql: string) => {
+        if (sql.includes("cloud_console_policy"))
+          return { rows: [{ report_environment: "staging" }] }
+        const next = counts.shift()
+        if (next instanceof Error) throw next
+        return { rows: [next] }
+      })
+      const pool = { connect: vi.fn(async () => client), query, end: vi.fn() }
+      vi.mocked(createPool).mockReturnValue(pool as unknown as Pool)
+      return { pool, client, query }
+    }
+
+    function evidenceArgs() {
+      const file = join(mkdtempSync(join(tmpdir(), "report-maintenance-")), "evidence.json")
+      writeFileSync(file, JSON.stringify(evidence))
+      return [...classifyArgs, "--execute", "--evidence", file]
+    }
+
+    const commands = [
+      {
+        command: "purge",
+        action: "error_report_retention",
+        args: () => ["purge", "--environment", "staging", "--execute"],
+        before: { expired: "2" },
+        after: { expired: "0" },
+      },
+      {
+        command: "classify",
+        action: "error_report_classification",
+        args: evidenceArgs,
+        before: { eligible: "2", firstId: "4", lastId: "5" },
+        after: { eligible: "0", firstId: null, lastId: null },
+      },
+    ]
+
+    beforeEach(() => vi.stubEnv("OBSIDION_TIER", "staging"))
+
+    it.each(commands)(
+      "runs a requested $command when the preview count times out",
+      async ({ action, args, after }) => {
+        const { client } = writePool([failure("57014"), after], [2, 0])
+        const log = vi.spyOn(console, "log").mockImplementation(() => {})
+        await runMaintenance(args())
+        expect(printed(log)).toEqual([
+          timedOut(`${action}_preview`),
+          expect.objectContaining({ action, outcome: "complete", rows: 2, batches: 2 }),
+          { action: `${action}_remaining`, environment: "staging", ...after },
+        ])
+        expect(client.release).toHaveBeenCalledWith(false)
+      },
+    )
+
+    it.each(commands)(
+      "keeps a completed $command successful when the remaining count times out",
+      async ({ action, args, before }) => {
+        writePool([before, failure("57014")], [2, 2, 0])
+        const log = vi.spyOn(console, "log").mockImplementation(() => {})
+        await runMaintenance(args())
+        expect(printed(log)).toEqual([
+          { action: `${action}_preview`, environment: "staging", ...before },
+          expect.objectContaining({ action, outcome: "complete", rows: 4, batches: 3 }),
+          timedOut(`${action}_remaining`),
+        ])
+      },
+    )
+
+    it.each(commands)(
+      "still fails a $command whose write fails after a count timeout",
+      async ({ action, args }) => {
+        const { query, client } = writePool([failure("57014")], [2, failure("42501")])
+        const log = vi.spyOn(console, "log").mockImplementation(() => {})
+        const error = await runMaintenance(args()).catch((error: unknown) => error)
+        expect(maintenanceFailureMessage(error)).toBe(
+          "error_report_maintenance_failed pgCode=42501",
+        )
+        expect(printed(log)).toEqual([
+          timedOut(`${action}_preview`),
+          expect.objectContaining({
+            action,
+            outcome: "failed",
+            pgCode: "42501",
+            rows: 2,
+            batches: 1,
+          }),
+        ])
+        // Policy and preview only: no remaining count after a failed write.
+        expect(query).toHaveBeenCalledTimes(2)
+        expect(client.release).toHaveBeenCalledWith(true)
+      },
+    )
+
+    it.each(["not-a-code", "57014\n", undefined])(
+      "prints only a validated SQLSTATE for a failed count (code %s)",
+      async (code) => {
+        writePool([{ expired: "1" }, failure(code)], [1, 0])
+        const log = vi.spyOn(console, "log").mockImplementation(() => {})
+        await runMaintenance(["purge", "--environment", "staging", "--execute"])
+        expect(printed(log).at(-1)).toEqual({
+          action: "error_report_retention_remaining",
+          environment: "staging",
+          outcome: "failed",
+        })
+        expect(JSON.stringify(log.mock.calls)).not.toMatch(/secret|private/)
+      },
+    )
+
+    it("fails a preview whose count fails, before any write", async () => {
+      const { pool } = writePool([failure("57014")], [])
+      const log = vi.spyOn(console, "log").mockImplementation(() => {})
+      const error = await runMaintenance(["purge", "--environment", "staging"]).catch(
+        (error: unknown) => error,
+      )
+      expect(maintenanceFailureMessage(error)).toBe("error_report_maintenance_failed pgCode=57014")
+      expect(log).not.toHaveBeenCalled()
+      expect(pool.connect).not.toHaveBeenCalled()
+      expect(pool.end).toHaveBeenCalled()
+    })
+  })
 })
