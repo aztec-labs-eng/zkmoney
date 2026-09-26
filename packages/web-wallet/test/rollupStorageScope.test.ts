@@ -1,7 +1,8 @@
 // @vitest-environment node
 /**
  * Every `localStorage` access in `src/` goes through the storage module, so the rollup partition
- * stays complete. Parsed, not grepped: comments and ordinary strings never count.
+ * stays complete. Parsed, not grepped: comments, ordinary strings, types and member names never
+ * count.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
@@ -17,6 +18,8 @@ const ALLOWED = new Set([
   "platform/storage/handoffMaterial.ts",
   // Unreferenced by app code; its removal is a separate cleanup.
   "platform/auth/passkeyEnvironment.ts",
+  // Full-site reset clears every partition, and `/reset` boots without a profile.
+  "platform/storage/clearSiteData.ts",
 ])
 
 function* sourceFiles(dir: string): Generator<string> {
@@ -42,8 +45,18 @@ function localStorageAccesses(source: string, fileName = "sample.ts"): number[] 
   const isComputedName = (node: ts.StringLiteral) =>
     (ts.isElementAccessExpression(node.parent) && node.parent.argumentExpression === node) ||
     ts.isComputedPropertyName(node.parent)
+  // A shorthand `{ localStorage }` reads the global, so it is not a member name.
+  const isMemberName = (node: ts.Identifier) =>
+    (ts.isClassElement(node.parent) || ts.isObjectLiteralElementLike(node.parent)) &&
+    !ts.isShorthandPropertyAssignment(node.parent) &&
+    node.parent.name === node
+  const isTypeOnly = (node: ts.Node) =>
+    ts.isInterfaceDeclaration(node) ||
+    ts.isTypeAliasDeclaration(node) ||
+    (ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node))
   const visit = (node: ts.Node) => {
-    if (ts.isIdentifier(node) && node.text === "localStorage") record(node)
+    if (isTypeOnly(node)) return
+    if (ts.isIdentifier(node) && node.text === "localStorage" && !isMemberName(node)) record(node)
     else if (ts.isStringLiteral(node) && node.text === "localStorage" && isComputedName(node)) {
       record(node)
     }
@@ -71,6 +84,14 @@ describe("localStorage stays inside the storage module", () => {
     expect(localStorageAccesses(`localStorage.setItem("k", "v")`)).toEqual([1])
     expect(localStorageAccesses(`globalThis["localStorage"]`)).toEqual([1])
     expect(localStorageAccesses(`const { ["localStorage"]: s } = globalThis`)).toEqual([1])
+    expect(localStorageAccesses(`const { localStorage } = window`)).toEqual([1])
+    expect(localStorageAccesses(`const { localStorage: s } = self`)).toEqual([1])
+    expect(localStorageAccesses(`use({ localStorage })`)).toEqual([1])
+    expect(localStorageAccesses(`const deps = { localStorage: () => localStorage }`)).toEqual([1])
+    expect(localStorageAccesses(`typeof localStorage === "undefined"`)).toEqual([1])
+    expect(localStorageAccesses(`class A extends (localStorage as never) {}`)).toEqual([1])
+    // Any receiver counts: a static scan can't tell `deps` from `window`.
+    expect(localStorageAccesses(`deps.localStorage().clear()`)).toEqual([1])
   })
 
   it("ignores comments and ordinary strings", () => {
@@ -81,5 +102,19 @@ describe("localStorage stays inside the storage module", () => {
       `log("uses localStorage")`,
     ].join("\n")
     expect(localStorageAccesses(sample)).toEqual([])
+  })
+
+  it("ignores types and member names", () => {
+    const sample = [
+      "interface Deps { localStorage(): Storage }",
+      `type Kind = "files" | "localStorage"`,
+      "type S = typeof localStorage",
+      "let deps: { localStorage: () => Storage } | undefined",
+      "const s = window.sessionStorage as typeof localStorage",
+      `const LABEL = { localStorage: "Sign-in and settings" }`,
+      "class Fake { localStorage = null; get sessionStorage() { return null } }",
+      "const o = { localStorage() { return null } }",
+    ].join("\n")
+    expect(localStorageAccesses(sample, "sample.tsx")).toEqual([])
   })
 })
