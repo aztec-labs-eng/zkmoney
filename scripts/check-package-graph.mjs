@@ -20,8 +20,8 @@ const ignoredDirectories = new Set([
   "target",
 ])
 const ignoredGeneratedRoots = new Set([
-  resolve(packageRoot, "backend/oxide-relayer/runtime"),
-  resolve(packageRoot, "backend/resolver-service/runtime"),
+  resolve(packageRoot, "tooling/sandbox-env/oxide-relayer/runtime"),
+  resolve(packageRoot, "tooling/sandbox-env/resolver-service/runtime"),
 ])
 const allowedUnownedRelativeImports = new Map([
   [

@@ -12,13 +12,17 @@ import { fileURLToPath } from "node:url"
 import type { Page } from "@playwright/test"
 import { REGISTRATION_ASK_DEPOSIT_TOTAL, registrationFloor } from "@obsidion/core/constants"
 import { fixtureRequest, sharedStack } from "@obsidion/e2e-harness/suite-client"
+import { walletKey } from "./browser"
 
 const MANIFEST_URL = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
 export const L1_RPC = process.env.E2E_L1_RPC ?? "http://localhost:8545"
 const MINT_KEY =
   process.env.E2E_MINT_KEY ?? "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 
-const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../backend")
+const SANDBOX_ENV_DIR = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../../tooling/sandbox-env",
+)
 
 /** anvil #9 — never a deployer or relayer key, so a withdrawal to it is unambiguous. */
 export const L1_RECIPIENT =
@@ -196,20 +200,20 @@ export async function fundWalletBalance(page: Page, l2Address: string, amount: b
   if (sharedStack()) {
     const params = await fixtureRequest("deposit", { to: l2Address, amount: amount.toString() })
     await page.evaluate(
-      (p) => localStorage.setItem("webwallet.pendingDeposits", JSON.stringify([p])),
-      params,
+      ({ key, p }) => localStorage.setItem(key, JSON.stringify([p])),
+      { key: await walletKey("webwallet.pendingDeposits"), p: params },
     )
     return
   }
   const out = execSync(`pnpm exec tsx scripts/fundSandboxOxideDeposit.ts ${l2Address} ${amount}`, {
-    cwd: BACKEND_DIR,
+    cwd: SANDBOX_ENV_DIR,
     stdio: "pipe",
     timeout: 400_000,
   }).toString()
   const params = out.match(/DEPOSIT_PARAMS: (\{.*\})/)
   if (!params) throw new Error(`funding script produced no DEPOSIT_PARAMS:\n${out.slice(-800)}`)
   await page.evaluate(
-    (p) => localStorage.setItem("webwallet.pendingDeposits", JSON.stringify([p])),
-    JSON.parse(params[1]!),
+    ({ key, p }) => localStorage.setItem(key, JSON.stringify([p])),
+    { key: await walletKey("webwallet.pendingDeposits"), p: JSON.parse(params[1]!) },
   )
 }

@@ -1,3 +1,5 @@
+import { rollupStorage } from "../../platform/storage/rollupStorage"
+
 /** Public account binding for a ticket signup interrupted before its registration was saved. */
 export interface TicketSignupAccount {
   credentialId: string
@@ -24,7 +26,7 @@ export function loadTicketSignupAttempt(
   rpId: string,
   paylinkId: string,
 ): TicketSignupAttempt | null {
-  const raw = localStorage.getItem(keyFor(rpId, paylinkId))
+  const raw = rollupStorage.getItem(keyFor(rpId, paylinkId))
   if (raw === null) return null
   try {
     const record = JSON.parse(raw)
@@ -78,7 +80,7 @@ export function beginTicketSignupAccount(
   if (loadTicketSignupAttempt(rpId, paylinkId))
     throw new Error("This payment already has a signup. Continue that signup first.")
   const attempt: TicketSignupCreating = { phase: "creating", attemptId: crypto.randomUUID(), tag }
-  localStorage.setItem(keyFor(rpId, paylinkId), JSON.stringify(attempt))
+  rollupStorage.setItem(keyFor(rpId, paylinkId), JSON.stringify(attempt))
   return attempt
 }
 
@@ -109,7 +111,7 @@ export function restartTicketSignupAccount(
     throw new Error("This signup already has an account. Continue with its passkey.")
   if (attempt === null || attempt.attemptId !== attemptId)
     throw new Error("This signup attempt was restarted in another tab. Continue there.")
-  localStorage.removeItem(keyFor(rpId, paylinkId))
+  rollupStorage.removeItem(keyFor(rpId, paylinkId))
 }
 
 /** Retained when the wizard closes: a redemption may already have bound the ticket to this account. */
@@ -118,5 +120,5 @@ export function saveTicketSignupAccount(
   paylinkId: string,
   account: TicketSignupAccount,
 ): void {
-  localStorage.setItem(keyFor(rpId, paylinkId), JSON.stringify(account))
+  rollupStorage.setItem(keyFor(rpId, paylinkId), JSON.stringify(account))
 }
