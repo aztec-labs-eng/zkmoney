@@ -3,16 +3,22 @@
  * delivers each funding transfer to its sender too, and the escrow announces the link in that
  * transfer's meta, so a fresh device gets its active links back from chain plus the master secret,
  * which re-derives the creator-only refund material. Existing PAY rows are preserved; plain sends
- * from the transfer scanner are upgraded by funding tx hash. A spent
- * escrow (claimed or refunded) is skipped, and a link whose note cannot be read yet is retried on
- * the next pass. Each pass resumes from a persisted block cursor, a reorg margin behind (the
+ * from the transfer scanner are upgraded by funding tx hash. A spent escrow's row reads refunded or
+ * claimed off its payout to this account (see `spentOutcome`), and that payout's plain receive
+ * becomes the matching refund or claim row. A link whose note cannot be read yet is retried on the
+ * next pass. Each pass resumes from a persisted block cursor, a reorg margin behind (the
  * store's tx-hash dedup absorbs the overlap), and the cursor never passes a deferred link or PXE's
  * synced block. Pure over injected collaborators.
  */
 
 import type { Fr } from "@aztec/aztec.js/fields"
-import { TokenActionEnum } from "@obsidion/core/constants"
-import type { PaylinkService, RecoveredPaylinkParams, TransferEventSource } from "@obsidion/sdk"
+import { PaylinkActionEnum, TokenActionEnum } from "@obsidion/core/constants"
+import type {
+  PaylinkService,
+  RecoveredPaylinkParams,
+  ScannedTransferEvent,
+  TransferEventSource,
+} from "@obsidion/sdk"
 import type { PaylinkTransaction } from "src/types"
 import type { IStorageAdapter } from "../../storages/adapter"
 import type { TransactionStorage } from "../../storages/TransactionStorage"
@@ -22,7 +28,7 @@ import {
 } from "../transactions/TransferEventScanner"
 import { logger } from "src/utils/logger"
 
-const CURSOR_STORAGE_KEY = "@obsidion/paylink-rescan/cursor/v1"
+const CURSOR_STORAGE_KEY = "@obsidion/paylink-rescan/cursor/v2"
 
 export interface PaylinkRescanDeps {
   source: Pick<TransferEventSource, "headBlock" | "listIncoming" | "blockTimestampMs" | "anchorBlock">
@@ -38,7 +44,10 @@ export interface PaylinkRescanDeps {
   paylinkService: Pick<PaylinkService, "recoverPaylinkFromTransfer" | "isPaylinkClaimed" | "sync_note">
   /** The share URL the platform writes on a created row, so a rebuilt row opens the same way. */
   linkFor: (params: RecoveredPaylinkParams) => string | Promise<string>
-  store: Pick<TransactionStorage, "hasTxHash" | "findByTxHash" | "addRecoveredPaylinkTransaction">
+  store: Pick<
+    TransactionStorage,
+    "hasTxHash" | "findByTxHash" | "addRecoveredPaylinkTransaction" | "addRecoveredPaylinkPayout"
+  >
   token: { address: string; symbol: string; decimals: number }
   /** First block to scan when no cursor is stored. Default 1, the lowest PXE accepts. */
   fromBlock?: number
@@ -61,10 +70,17 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkT
   // A cursor past the anchor means PXE was rebuilt or head regressed: resume from the anchor.
   const from = Math.max(start, Math.min(cursor ?? start, anchor) - TRANSFER_SCAN_REORG_MARGIN)
   if (deps.signal?.aborted) return created
-  const events = await deps.source.listIncoming(from, head + 1)
+  const events = [...(await deps.source.listIncoming(from, head + 1))].sort(
+    (a, b) => a.blockNumber - b.blockNumber,
+  )
+  const payouts = new Map(
+    events
+      .filter((e) => e.to.toLowerCase() === me && e.from.toLowerCase() !== me)
+      .map((e) => [e.from.toLowerCase(), e]),
+  )
   // The oldest link whose note could not be read yet; the cursor stops short of it.
   let heldAt: number | undefined
-  for (const event of [...events].sort((a, b) => a.blockNumber - b.blockNumber)) {
+  for (const event of events) {
     if (deps.signal?.aborted) break
     if (!event.paylinkCreated || event.from.toLowerCase() !== me) continue
     if (
@@ -78,18 +94,21 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkT
     if (!params) continue
     const spent = await deps.paylinkService.isPaylinkClaimed(params)
     if (deps.signal?.aborted) break
-    if (spent) continue
+    // A spent note is nullified: its windows no longer matter and can no longer be read.
     let note
-    try {
-      note = await deps.paylinkService.sync_note(params)
-    } catch (err) {
-      logger.warn(`[paylinkRescan] note read deferred for ${event.txHash}:`, err)
-      heldAt ??= event.blockNumber
-      continue
+    if (!spent) {
+      try {
+        note = await deps.paylinkService.sync_note(params)
+      } catch (err) {
+        logger.warn(`[paylinkRescan] note read deferred for ${event.txHash}:`, err)
+        heldAt ??= event.blockNumber
+        continue
+      }
+      if (deps.signal?.aborted) break
     }
-    if (deps.signal?.aborted) break
-    const timestamp =
-      (await deps.source.blockTimestampMs?.(event.blockNumber)) ?? (deps.now ?? Date.now)()
+    const payout = spent ? payouts.get(event.to.toLowerCase()) : undefined
+    const outcome = spent ? spentOutcome(payout) : undefined
+    const timestamp = await blockTime(deps, event.blockNumber)
     if (deps.signal?.aborted) break
     const paylink = await deps.linkFor(params)
     if (deps.signal?.aborted) break
@@ -97,8 +116,7 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkT
       networkId: deps.networkId,
       txHash: event.txHash,
       flavor: event.paylinkCreated.flavor,
-      // Single USD-pegged asset; the activity feed multiplies amount × price, as the create rows do.
-      token: { ...buildTokenInTxService({ ...deps.token, rawAmount: event.amount }), price: 1 },
+      token: usdToken(deps, event.amount),
       timestamp,
       blockNumber: event.blockNumber,
       to: params.email,
@@ -107,18 +125,53 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkT
       tokenAddress: deps.token.address,
       paylink,
       fallbackSecret: params.fallbackSecret.toString(),
-      fromClaimable: note.claimableFrom,
-      untilClaimable: note.claimableUntil,
-      refundableUntil: note.refundableUntil,
+      fromClaimable: note?.claimableFrom,
+      untilClaimable: note?.claimableUntil,
+      refundableUntil: note?.refundableUntil,
       memo: event.memo,
+      ...(outcome === "claimed" ? { isClaimed: true } : {}),
+      ...(outcome === "refunded" ? { isRefunded: true, refundTxHash: payout!.txHash } : {}),
     })
     if (inserted) created.push(tx)
+    if (!payout || deps.signal?.aborted) continue
+    const payoutTimestamp = await blockTime(deps, payout.blockNumber)
+    if (deps.signal?.aborted) break
+    await deps.store.addRecoveredPaylinkPayout({
+      action: outcome === "refunded" ? PaylinkActionEnum.CLAIM_BACK : PaylinkActionEnum.CLAIM,
+      networkId: deps.networkId,
+      txHash: payout.txHash,
+      flavor: event.paylinkCreated.flavor,
+      token: usdToken(deps, payout.amount),
+      timestamp: payoutTimestamp,
+      blockNumber: payout.blockNumber,
+      memo: payout.memo,
+    })
   }
   if (deps.storage && !deps.signal?.aborted) {
     const next = heldAt === undefined ? anchor : Math.min(anchor, heldAt - 1)
     if (next >= 1) await deps.storage.setItem(cursorKey, String(next))
   }
   return created
+}
+
+/**
+ * How a spent escrow of this account's link was spent. No payout to this account: someone else
+ * claimed it. A payout: this account refunded or claimed it itself. Both spend the same nullifier,
+ * but a refund's payout meta carries the memo alone, while a claim forwards the creator's tag.
+ */
+function spentOutcome(payout: ScannedTransferEvent | undefined): "claimed" | "refunded" {
+  // ponytail: a self-claim of a link created without a tag reads as a refund; a kind byte in the
+  // payout meta would settle it.
+  return payout && !payout.senderTag ? "refunded" : "claimed"
+}
+
+async function blockTime(deps: PaylinkRescanDeps, blockNumber: number): Promise<number> {
+  return (await deps.source.blockTimestampMs?.(blockNumber)) ?? (deps.now ?? Date.now)()
+}
+
+/** Single USD-pegged asset; the activity feed multiplies amount × price, as the create rows do. */
+function usdToken(deps: PaylinkRescanDeps, rawAmount: string) {
+  return { ...buildTokenInTxService({ ...deps.token, rawAmount }), price: 1 }
 }
 
 async function loadCursor(
