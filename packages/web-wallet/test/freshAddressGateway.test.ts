@@ -1,11 +1,12 @@
 /**
  * The two-leg fresh-address withdrawal: the gas leg first, the funds leg only once the gas burn is
- * mined, one group id on both records and in both burns' options, and each leg's burn carrying its
- * route floor on top of what the recipient should receive.
+ * mined, one signature and one group id over both, each leg's burn carrying its route floor on top
+ * of what the recipient should receive, and the bell's entry when the funds leg does not go out.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
-import { newWithdrawalLocalId, type WithdrawalRecord } from "@obsidion/front-core"
+import { AppNotificationStore, newWithdrawalLocalId } from "@obsidion/front-core"
+import type { WithdrawalRecord } from "@obsidion/front-core"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 
 const GAS_TX = `0x${"0a".repeat(32)}` as Hex
@@ -71,18 +72,20 @@ vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ getSecretKey: mockSecretKey }),
 }))
 
-const { resumeFreshAddressFunds, submitFreshAddressWithdrawal } = await import(
-  "../src/features/withdraw/freshAddressGateway"
-)
+const gateway = await import("../src/features/withdraw/freshAddressGateway")
+const { resumeFreshAddressFunds, submitFreshAddressWithdrawal } = gateway
 const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
+const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
 
-type ExitOpts = { useRawAmount?: boolean; withdrawal: { group?: unknown } }
+type Withdrawal = { group: { id: Hex; leg: string } }
+type ExitOpts = { useRawAmount?: boolean; withdrawal: Withdrawal; authorization?: unknown }
 type ExitCall = [{ toString(): string }, string, unknown, ExitOpts]
 
-/** A burn that mines what it was asked to burn, with its own hash per leg. */
-const exitMock = () =>
-  vi.fn(async (_to: unknown, amount: string, _sponsor: unknown, opts: { withdrawal: unknown }) => {
-    const leg = (opts.withdrawal as { group: { leg: string } }).group.leg
+/** A burn that mines what it was asked to burn, with its own hash per leg; `failing`'s is not sent. */
+const exitMock = (failing?: string) =>
+  vi.fn(async (_to: unknown, amount: string, _sponsor: unknown, opts: ExitOpts) => {
+    const { leg } = opts.withdrawal.group
+    if (leg === failing) throw new Error("proving failed")
     return {
       txHash: leg === "gas" ? GAS_TX : FUNDS_TX,
       blockNumber: leg === "gas" ? 42 : 43,
@@ -92,7 +95,10 @@ const exitMock = () =>
     }
   })
 
-const deps = (screen: () => Promise<unknown> = async () => ({ compliant: true })) =>
+const SHARES = [{ share: "gas" }, { share: "funds" }]
+
+type Given = { screen?: () => Promise<unknown>; failing?: string }
+const deps = ({ screen = async () => ({ compliant: true }), failing }: Given = {}) =>
   ({
     wallet: { node: { getContract: async () => ({}) }, pxe: {} },
     account: { getAddress: () => ({ toString: () => "0xuser" }) },
@@ -100,12 +106,17 @@ const deps = (screen: () => Promise<unknown> = async () => ({ compliant: true })
     screener: { screen: vi.fn(screen) },
     tokenService: {
       fetchTokenInformation: vi.fn(async () => ({ symbol: "DAI" })),
-      exitToL1PrivateSponsored: exitMock(),
+      exitToL1PrivateSponsored: exitMock(failing),
+      authorizeSponsoredExits: vi.fn(async () => SHARES),
     },
   } as unknown as Parameters<typeof submitFreshAddressWithdrawal>[0])
 
 const exitCalls = (d: ReturnType<typeof deps>) =>
   (d.tokenService.exitToL1PrivateSponsored as ReturnType<typeof vi.fn>).mock.calls as ExitCall[]
+
+const bell = AppNotificationStore.get(webStorage)
+const bellEntry = (groupId?: Hex) =>
+  bell.list().find((e) => e.id === `bridge:withdrawal-group:${groupId}:remaining` && !e.dismissedAt)
 
 const stagesOf = (onStage: ReturnType<typeof vi.fn>) =>
   onStage.mock.calls.map(([s]) => `${s.index}:${s.leg}:${s.stage}`)
@@ -177,18 +188,30 @@ describe("submitFreshAddressWithdrawal", () => {
     expect(getWithdrawalStore().list()).toHaveLength(2)
   })
 
-  it("does not carry the gas leg's subscribe leg into the funds burn", async () => {
-    // The gas leg mints the rail's subscription; a funds batch that subscribed again would replay
-    // the nullifier, so the funds leg rides the sponsor as read after the gas leg mined.
-    const subscribed = { fpcAddress: {}, policy: {}, subscribe: { gate: "registration" } }
-    claimSponsorContext
-      .mockResolvedValueOnce(subscribed as never)
-      .mockResolvedValueOnce({ fpcAddress: {}, policy: {} } as never)
+  it("takes one signature over both exits, each burn then running its share of it", async () => {
+    const sponsor = { fpcAddress: { fpc: 1 }, policy: {} }
+    const subscribing = { ...sponsor, subscribe: { gate: "registration" } }
+    claimSponsorContext.mockResolvedValueOnce(subscribing as never)
     const d = deps()
     await submitFreshAddressWithdrawal(d, INPUT, vi.fn())
-    const [gasCall, fundsCall] = exitCalls(d)
-    expect(gasCall![2]).toBe(subscribed)
-    expect((fundsCall![2] as { subscribe?: unknown }).subscribe).toBeUndefined()
+
+    const burns = exitCalls(d)
+    const exits = burns.map(([l1Recipient, amount, , { withdrawal }]) => {
+      return { l1Recipient, amount, withdrawal }
+    })
+    expect(exits.map((exit) => exit.withdrawal.group.leg)).toEqual(["gas", "funds"])
+    const { authorizeSponsoredExits, exitToL1PrivateSponsored } = vi.mocked(d.tokenService)
+    expect(authorizeSponsoredExits.mock.calls).toEqual([
+      [exits, subscribing, { userAccount: d.account, useRawAmount: true }],
+    ])
+    expect(burns.map((burn) => burn[3].authorization)).toEqual(SHARES)
+    // The gas burn mints the rail's subscription, which a second subscribe leg would replay.
+    expect(burns.map((burn) => burn[2])).toStrictEqual([subscribing, sponsor])
+    // A read that failed between the signature and the gas burn would tell no one.
+    const [signed] = authorizeSponsoredExits.mock.invocationCallOrder
+    const [sent] = exitToL1PrivateSponsored.mock.invocationCallOrder
+    const reads = readContract.mock.invocationCallOrder
+    expect(reads.filter((at) => at > signed! && at < sent!)).toEqual([])
   })
 
   it("stops with the gas leg alone when its burn is left to chain", async () => {
@@ -209,37 +232,51 @@ describe("submitFreshAddressWithdrawal", () => {
     expect(result.funds).toBeUndefined()
     expect(exitCalls(d)).toHaveLength(1)
     expect(getWithdrawalStore().list()).toHaveLength(1)
+    expect(bellEntry(result.groupId)).toMatchObject({
+      description: gateway.GAS_LEG_PENDING_COPY,
+      target: { type: "bridge.txDetail", bridgeKind: "withdrawal", sourceId: result.gas!.localId },
+    })
   })
 
   it.each([
     ["gas", { gas: "failed" }],
     ["funds", { gas: "l2_mined", funds: "failed" }],
   ])("stops at a %s leg that fails before mining, marking it failed", async (failing, phases) => {
-    const d = deps()
-    const mined = exitMock()
-    d.tokenService.exitToL1PrivateSponsored = vi.fn(async (...args: unknown[]) => {
-      const leg = (args[3] as { withdrawal: { group: { leg: string } } }).withdrawal.group.leg
-      if (leg === failing) throw new Error("Passkey assertion returned no credential")
-      return mined(...(args as Parameters<typeof mined>))
-    }) as never
+    const d = deps({ failing })
 
-    await expect(submitFreshAddressWithdrawal(d, INPUT, vi.fn())).rejects.toThrow(/Passkey/)
+    await expect(submitFreshAddressWithdrawal(d, INPUT, vi.fn())).rejects.toThrow(/proving failed/)
 
     expect(exitCalls(d)).toHaveLength(failing === "gas" ? 1 : 2)
     const stored = getWithdrawalStore().list()
     expect(Object.fromEntries(stored.map((r) => [r.groupLeg, r.phase]))).toEqual(phases)
     expect(new Set(stored.map((r) => r.groupId)).size).toBe(1)
+    // A failed gas leg sent nothing, so the bell has no funds to report.
+    const notice = failing === "funds" ? gateway.FUNDS_LEG_FAILED_COPY : undefined
+    expect(bellEntry(stored[0]!.groupId)?.description).toBe(notice)
+  })
+
+  it("keeps the funds leg's own error when the bell cannot be written", async () => {
+    vi.spyOn(console, "warn").mockImplementationOnce(() => {})
+    vi.spyOn(bell, "createIfAbsent").mockRejectedValueOnce(new Error("storage full"))
+    const run = submitFreshAddressWithdrawal(deps({ failing: "funds" }), INPUT, vi.fn())
+    await expect(run).rejects.toThrow(/proving failed/)
   })
 
   const blocked = async () => ({ compliant: false, reason: { message: "Sanctioned address" } })
-  it.each([
-    ["the screener blocks the address", blocked, /Sanctioned/],
-    ["the screener throws", () => Promise.reject(new Error("screener 503")), /503/],
-    ["the wallet is locked", undefined, /Unlock/],
-  ])("aborts before any record exists when %s", async (_, screen, error) => {
-    if (!screen) mockSecretKey.mockResolvedValueOnce(undefined as never)
-    const d = deps(screen)
-    await expect(submitFreshAddressWithdrawal(d, INPUT, vi.fn())).rejects.toThrow(error)
+  const cancel = ({ stage }: { stage: string }) => {
+    if (stage === "proving") throw new Error("Cancelled")
+  }
+  it.each<[string, Given & { locked?: boolean; onStage?: typeof cancel }, RegExp]>([
+    ["the screener blocks the address", { screen: blocked }, /Sanctioned/],
+    ["the screener throws", { screen: () => Promise.reject(new Error("screener 503")) }, /503/],
+    ["the wallet is locked", { locked: true }, /Unlock/],
+    ["a cancel lands as the gas leg starts proving", { onStage: cancel }, /Cancelled/],
+  ])("aborts before the passkey opens or any record exists when %s", async (_, given, error) => {
+    if (given.locked) mockSecretKey.mockResolvedValueOnce(undefined as never)
+    const d = deps(given)
+    const run = submitFreshAddressWithdrawal(d, INPUT, given.onStage ?? vi.fn())
+    await expect(run).rejects.toThrow(error)
+    expect(d.tokenService.authorizeSponsoredExits).not.toHaveBeenCalled()
     expect(exitCalls(d)).toHaveLength(0)
     expect(getWithdrawalStore().list()).toHaveLength(0)
   })
@@ -259,6 +296,9 @@ describe("resumeFreshAddressFunds", () => {
     expect(result.gas).toBeUndefined()
     expect(exitCalls(d)).toHaveLength(1)
     expectLeg(result.funds!, exitCalls(d)[0]!, GROUP, "funds")
+    // The burn takes its own signature.
+    expect(d.tokenService.authorizeSponsoredExits).not.toHaveBeenCalled()
+    expect(exitCalls(d)[0]![3].authorization).toBeUndefined()
     expect(result.funds!.swapOutput).toBe("USDC")
     expect(stagesOf(onStage)).toEqual(["2:funds:building", "2:funds:proving", "2:funds:submitting"])
     expect(getWithdrawalStore().list()).toHaveLength(2)
@@ -269,27 +309,27 @@ describe("resumeFreshAddressFunds", () => {
     await seed({ groupId: GROUP, groupLeg: "funds", phase: "submitting" })
     const d = deps()
 
-    await expect(resumeFreshAddressFunds(d, INPUT_RESUME, vi.fn())).rejects.toThrow(
-      /already on its way/,
-    )
+    const run = resumeFreshAddressFunds(d, INPUT_RESUME, vi.fn())
+    await expect(run).rejects.toThrow(/already on its way/)
     expect(exitCalls(d)).toHaveLength(0)
     expect(getWithdrawalStore().list()).toHaveLength(2)
   })
 
-  it("runs again over a failed funds leg, leaving the failed record in place", async () => {
-    await seed({ groupId: GROUP, groupLeg: "gas", l2TxHash: GAS_TX })
-    await seed({ groupId: GROUP, groupLeg: "funds", phase: "failed", error: "Passkey" })
+  it("runs again over a failed funds leg, keeping its record and retiring the bell's entry", async () => {
+    await submitFreshAddressWithdrawal(deps({ failing: "funds" }), INPUT, vi.fn()).catch(() => {})
+    const groupId = getWithdrawalStore().list()[0]!.groupId!
+    expect(bellEntry(groupId)).toBeDefined()
     // Another group's live funds leg is not this group's.
     await seed({ groupId: `0x${"88".repeat(16)}` as Hex, groupLeg: "funds", phase: "submitting" })
     const d = deps()
 
-    const result = await resumeFreshAddressFunds(d, INPUT_RESUME, vi.fn())
+    const result = await resumeFreshAddressFunds(d, { ...INPUT, groupId }, vi.fn())
 
-    expect(result.funds).toMatchObject({ groupId: GROUP, phase: "l2_mined" })
+    expect(result.funds).toMatchObject({ groupId, phase: "l2_mined" })
     expect(exitCalls(d)).toHaveLength(1)
-    const fundsLegs = getWithdrawalStore()
-      .list()
-      .filter((r) => r.groupId === GROUP && r.groupLeg === "funds")
+    const stored = getWithdrawalStore().list()
+    const fundsLegs = stored.filter((r) => r.groupId === groupId && r.groupLeg === "funds")
     expect(fundsLegs.map((r) => r.phase).sort()).toEqual(["failed", "l2_mined"])
+    expect(bellEntry(groupId)).toBeUndefined()
   })
 })

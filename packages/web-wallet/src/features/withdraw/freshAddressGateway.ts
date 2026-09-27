@@ -2,18 +2,18 @@
  * The fresh-address withdrawal: two sponsored burns to one pasted L1 address, sharing a group id.
  * The gas leg (ETH) goes first, so the address can spend without anyone funding it; the funds leg
  * (the picked swap output) starts only once the gas burn is mined, or PXE could select the same
- * notes twice. Each leg is its own operation, proof and signature through `runSponsoredBurn`; the
- * group id sits on both records and in both burns' meta, so a rescan pairs the legs again.
+ * notes twice. Each leg is its own operation and proof through `runSponsoredBurn`, and one
+ * signature covers both; the group id sits on both records and in both burns' meta, so a rescan
+ * pairs the legs again.
  */
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { WithdrawalGroupLeg } from "@obsidion/core/types"
 import { nextOperationId } from "@obsidion/sdk"
-import type { WithdrawalRecord } from "@obsidion/front-core"
+import { AppNotificationStore, type WithdrawalRecord } from "@obsidion/front-core"
 import type { Address, Hex } from "viem"
 import { parseUnits } from "viem"
+import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { runOperation, type OperationHandle } from "../operations/operations"
-import { claimSponsorContext } from "../onboarding/claimSponsorship"
-import { RAIL_REGISTERED } from "../onboarding/rails"
 import type { FreshFundsAsset } from "./withdrawAssets"
 import {
   burnContext,
@@ -21,6 +21,7 @@ import {
   ownSwapRecoverer,
   planSwapLeg,
   runSponsoredBurn,
+  sponsoredExit,
   type BurnContext,
   type SponsoredBurnInput,
   type SwapCommit,
@@ -60,6 +61,11 @@ export interface FreshWithdrawalResult {
   funds?: WithdrawalRecord
 }
 
+export const GAS_LEG_PENDING_COPY =
+  "The gas withdrawal is still confirming. Send the remaining funds from Activity once it lands."
+export const FUNDS_LEG_FAILED_COPY =
+  "The gas withdrawal went out, but the funds did not. Send the remaining funds from Activity."
+
 const LEG_INDEX: Record<FreshLeg, 1 | 2> = { gas: 1, funds: 2 }
 
 /** 16 random bytes as 0x-hex: what both legs' records and burn meta carry. */
@@ -74,9 +80,10 @@ export function freshLegBurnAmount(display: string, floorAtomic: bigint): bigint
 }
 
 /**
- * Both legs, the gas leg first and the funds leg once the gas burn is mined. A gas leg left to
- * chain ends the flow with `funds` absent; a gas leg that throws never starts the funds leg; a
- * funds leg that throws propagates with the gas leg already recorded.
+ * Both legs, the gas leg first and the funds leg once the gas burn is mined. A gas leg that throws
+ * never starts the funds leg. A gas leg left to chain ends the flow with `funds` absent, and a
+ * funds leg that throws propagates with the gas leg already recorded: both leave the bell's entry
+ * for the remaining funds.
  */
 export async function submitFreshAddressWithdrawal(
   deps: WithdrawDeps,
@@ -91,17 +98,38 @@ export async function submitFreshAddressWithdrawal(
     // aborts with no record and never strands a mined gas leg without its funds leg.
     const gasBurn = await planLeg(deps, ctx, input, groupId, "gas", recoverer)
     const fundsBurn = await planLeg(deps, ctx, input, groupId, "funds", recoverer)
-    return { ...(await runSponsoredBurn(op, deps, ctx, gasBurn, stage)), ctx, fundsBurn }
+    const exits = await Promise.all(
+      [gasBurn, fundsBurn].map((burn) => sponsoredExit(ctx.tuple, burn)),
+    )
+    // Proving is reported once, ahead of the signature: a cancel lands before the passkey opens.
+    stage("proving")
+    const [gasShare, fundsShare] = await deps.tokenService.authorizeSponsoredExits(
+      exits,
+      ctx.sponsor,
+      { userAccount: deps.account, useRawAmount: true },
+    )
+    // The signed exit is handed on: a read failing after the signature would tell no one.
+    const burn = { ...gasBurn, exit: exits[0], authorization: gasShare }
+    const burned = await runSponsoredBurn(op, deps, ctx, burn, (s) => s === "proving" || stage(s))
+    return { ...burned, ctx, fundsBurn: { ...fundsBurn, authorization: fundsShare } }
   })
-  if (!gas.mined) return { groupId, gas: gas.record }
+  if (!gas.mined) {
+    await notifyFundsRemaining(groupId, gas.record, GAS_LEG_PENDING_COPY)
+    return { groupId, gas: gas.record }
+  }
 
-  const funds = await runLeg(input, "funds", onStage, async (op, stage) => {
-    // The gas leg may have minted this rail's subscription; a batch carrying the subscribe leg
-    // again replays its nullifier and the node rejects it, so the sponsor is read afresh.
-    const ctx = { ...gas.ctx, sponsor: await claimSponsorContext(deps, RAIL_REGISTERED) }
-    return runSponsoredBurn(op, deps, ctx, gas.fundsBurn, stage)
-  })
-  return { groupId, gas: gas.record, funds: funds.record }
+  try {
+    const funds = await runLeg(input, "funds", onStage, (op, stage) => {
+      // The funds burn rides the FPC its intent names. The gas burn minted the rail's
+      // subscription, and a batch that subscribed again would replay its nullifier.
+      const { subscribe: _, ...sponsor } = gas.ctx.sponsor
+      return runSponsoredBurn(op, deps, { ...gas.ctx, sponsor }, gas.fundsBurn, stage)
+    })
+    return { groupId, gas: gas.record, funds: funds.record }
+  } catch (err) {
+    await notifyFundsRemaining(groupId, gas.record, FUNDS_LEG_FAILED_COPY)
+    throw err
+  }
 }
 
 /**
@@ -127,7 +155,33 @@ export async function resumeFreshAddressFunds(
     const burn = await planLeg(deps, ctx, input, groupId, "funds", recoverer)
     return runSponsoredBurn(op, deps, ctx, burn, stage)
   })
+  await AppNotificationStore.get(webStorage).dismiss(fundsRemainingId(groupId)).catch(console.warn)
   return { groupId, funds: funds.record }
+}
+
+const fundsRemainingId = (groupId: Hex) =>
+  `bridge:withdrawal-group:${groupId.toLowerCase()}:remaining`
+
+/**
+ * The bell's entry for a group whose funds leg did not go out. It opens the group's detail, which
+ * sends the funds leg alone. A failed write is only logged, so the burn's own outcome stands.
+ */
+async function notifyFundsRemaining(groupId: Hex, gas: WithdrawalRecord, description: string) {
+  const id = fundsRemainingId(groupId)
+  await AppNotificationStore.get(webStorage)
+    .createIfAbsent({
+      id,
+      sourceId: id,
+      producer: "bridge",
+      domain: "bridge",
+      title: "Funds not sent",
+      description,
+      timestampMs: Date.now(),
+      systemIcon: "exclamationmark.triangle.fill",
+      severity: "error",
+      target: { type: "bridge.txDetail", bridgeKind: "withdrawal", sourceId: gas.localId },
+    })
+    .catch(console.warn)
 }
 
 /** One leg as its own operation, its stages reported under the leg. */

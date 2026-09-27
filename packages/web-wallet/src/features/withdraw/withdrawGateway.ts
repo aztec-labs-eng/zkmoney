@@ -30,6 +30,7 @@ import {
   readPortalWithdrawalState,
   type ObsidionAccount,
   type ObsidionWallet,
+  type SponsoredExitAuthorization,
   type SwapOnWithdrawOutput,
   type SwapOnWithdrawPlan,
   type SwapSimulation,
@@ -246,7 +247,7 @@ export interface BurnResult {
 export interface BurnInput<R extends BurnResult> {
   op: OperationHandle
   wallet: ObsidionWallet
-  /** The record seeded before the burn signs, so a reload mid-prove finds it. */
+  /** The record seeded before the burn is sent, so a reload mid-prove finds it. */
   record: Omit<WithdrawalRecord, "localId" | "operationId">
   /** Signs, proves and sends the burn off the persisted record; resolves on the L2 receipt. */
   burn: (record: WithdrawalRecord) => Promise<R>
@@ -342,7 +343,8 @@ export interface SwapRecoverer {
  * Plan the swap leg of a burn. A non-DAI output burns to oxide's counterfactual SwapEscrow instead
  * of the recipient; the sdk pairs the escrow's swap with the release in the Broadcaster call riding
  * the burn tx, so a mined burn implies a mined broadcast. Call it before the record exists, so a
- * bad manifest aborts with nothing persisted and the escrow args land on the record pre-sign.
+ * bad manifest aborts with nothing persisted and the escrow args land on the record before the
+ * burn is sent.
  * Undefined for DAI.
  */
 export async function planSwapLeg(
@@ -399,7 +401,7 @@ export async function withdrawalOptions(
   return { tuple, portal, ...(swap ? { swap: swap.plan } : {}) }
 }
 
-/** What a swap leg writes on the record pre-sign, plus the confirm-time quote for the detail sheet. */
+/** What a swap leg writes on the record before its burn is sent, plus the confirm-time quote for the detail sheet. */
 export function swapRecordFields(
   swap: SwapLeg | undefined,
   quote?: SwapCommit,
@@ -481,6 +483,24 @@ export interface SponsoredBurnInput {
   /** Laid over the record and the sdk options every sponsored burn shares. */
   record?: Partial<WithdrawalRecord>
   options?: Partial<WithdrawalOptions>
+  /** This burn's share of a signature taken over several; absent, the burn signs for itself. */
+  authorization?: SponsoredExitAuthorization
+  /** The exit that signature covered; absent, the burn reads its own. */
+  exit?: Awaited<ReturnType<typeof sponsoredExit>>
+}
+
+/**
+ * What a sponsored burn hands the sdk, off the fields its record is seeded with. Read before the
+ * record exists, so a signature taken over an exit covers the very one the burn runs.
+ */
+export async function sponsoredExit(tuple: OxideEnvTuple, input: SponsoredBurnInput) {
+  const { recipient, amount, swap } = input
+  const seed = { recipient, ...swapRecordFields(swap), ...input.record }
+  return {
+    l1Recipient: EthAddress.fromString(withdrawalRecipients(seed).release),
+    amount: seed.rawAmount ?? amount.toString(),
+    withdrawal: { ...(await withdrawalOptions(tuple, swap)), ...input.options },
+  }
 }
 
 /**
@@ -496,7 +516,7 @@ export async function runSponsoredBurn(
 ): Promise<{ record: WithdrawalRecord; mined: boolean }> {
   const { recipient, recipientAlias, amount, swap, swapCommit } = input
   const fpcFundingCut = await currentFpcFundingCut()
-  const withdrawal = { ...(await withdrawalOptions(tuple, swap)), ...input.options }
+  const exit = input.exit ?? (await sponsoredExit(tuple, input))
 
   const { record, result } = await runBurn({
     op,
@@ -516,15 +536,15 @@ export async function runSponsoredBurn(
       ...swapRecordFields(swap, swapCommit),
       ...input.record,
     },
-    burn: (seeded) => {
+    burn: () => {
       onStage("proving")
-      // Off the persisted record, so what the burn pays can never drift from what was written.
-      return deps.tokenService.exitToL1PrivateSponsored(
-        EthAddress.fromString(withdrawalRecipients(seeded).release),
-        seeded.rawAmount ?? amount.toString(),
-        sponsor,
-        { operationId: op.operationId, userAccount: deps.account, useRawAmount: true, withdrawal },
-      )
+      return deps.tokenService.exitToL1PrivateSponsored(exit.l1Recipient, exit.amount, sponsor, {
+        operationId: op.operationId,
+        userAccount: deps.account,
+        useRawAmount: true,
+        withdrawal: exit.withdrawal,
+        authorization: input.authorization,
+      })
     },
     minedFigures: async (burned) => ({
       amount: burned.amount.toString(),
