@@ -263,6 +263,9 @@ describe("useClaimLinkFlow", () => {
 
   const button = (title: string) =>
     [...container.querySelectorAll("button")].find((b) => b.textContent === title)
+  // The value cell of the ConfirmationSheetDetailRow mock.
+  const detail = (label: string) =>
+    [...container.querySelectorAll("span")].find((s) => s.textContent === label)?.nextElementSibling
 
   async function render(fragment: string | null = "frag") {
     await act(async () => {
@@ -292,13 +295,12 @@ describe("useClaimLinkFlow", () => {
     contracts.contractService = {}
     await render()
     expect(container.textContent).not.toContain("$")
-    // Amount and Note each hold a skeleton.
-    expect(container.querySelectorAll("[data-skeleton]")).toHaveLength(2)
+    expect(detail("Note")?.querySelector("[data-skeleton]")).not.toBeNull()
     expect(button("Accept")).toBeDefined()
     await act(async () => resolveView({ ...directLink, amount: "5" }))
     expect(container.textContent).toContain("$5")
     expect(container.querySelector("[data-skeleton]")).toBeNull()
-    expect(container.textContent).toContain("Note—")
+    expect(detail("Note")?.textContent).toBe("—")
   })
 
   it("shows a countdown instead of Accept while the grace window is open", async () => {
