@@ -297,6 +297,7 @@ describe("useClaimLinkFlow", () => {
     await act(async () => resolveView({ ...directLink, amount: "5" }))
     expect(container.textContent).toContain("$5")
     expect(container.querySelector("[data-skeleton]")).toBeNull()
+    expect(container.textContent).toContain("Note—")
   })
 
   it("shows a countdown instead of Accept while the grace window is open", async () => {

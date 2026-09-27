@@ -88,11 +88,11 @@ export function ClaimLinkModal({
         </div>
 
         <div className="ww-review-card">
-          {loading ? (
-            <ConfirmationSheetDetailRow label="Note" value={<TextSkeleton />} />
-          ) : (
-            link.memo && <ConfirmationSheetDetailRow label="Note" value={link.memo} />
-          )}
+          {/* Always shown: the note arrives after the modal opens, and a row that comes or goes shifts the buttons. */}
+          <ConfirmationSheetDetailRow
+            label="Note"
+            value={loading ? <TextSkeleton /> : link.memo || "—"}
+          />
           <ConfirmationSheetDetailRow label="Date" value={rowTimestamp(Date.now())} />
           {link.txHash && (
             <ConfirmationSheetDetailRow
