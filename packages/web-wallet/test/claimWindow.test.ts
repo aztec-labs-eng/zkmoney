@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   canCancelAt,
   claimWaitSeconds,
+  secondsToOpeningBlock,
   formatClaimCountdown,
 } from "../src/features/paylink/claimWindow"
 
@@ -17,6 +18,24 @@ describe("claimWaitSeconds", () => {
     expect(claimWaitSeconds(100, 129)).toBe(1)
     expect(claimWaitSeconds(100, 130)).toBe(0)
     expect(claimWaitSeconds(100, 131)).toBe(0)
+  })
+})
+
+describe("secondsToOpeningBlock", () => {
+  // Testnet as sampled: 72s slots, a block landing 28s before its own timestamp.
+  const grid = { genesis: 1_783_773_972, slotDuration: 72 }
+  const slot = (k: number) => grid.genesis + k * 72
+
+  it("counts to the landing of the first block at or after the target", () => {
+    // Target mid-slot: slot k+2 opens it, landing 28s before its timestamp.
+    expect(secondsToOpeningBlock(slot(10) + 100, slot(10), grid, 28)).toBe(144 - 28)
+    // Target exactly on a boundary: that slot's block opens it.
+    expect(secondsToOpeningBlock(slot(12), slot(10), grid, 28)).toBe(144 - 28)
+  })
+
+  it("is at most zero once the opening block is due", () => {
+    expect(secondsToOpeningBlock(slot(11), slot(11) - 28, grid, 28)).toBe(0)
+    expect(secondsToOpeningBlock(slot(11), slot(11), grid, 28)).toBeLessThan(0)
   })
 })
 

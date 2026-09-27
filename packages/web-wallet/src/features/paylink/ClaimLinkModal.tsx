@@ -12,7 +12,6 @@ import { rowTimestamp, shortAddr } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { BalanceSkeleton, TextSkeleton } from "../../ui/Skeletons"
 import { useUserFlowActive } from "../provingGate"
-import { useClaimCountdown } from "./claimWindow"
 import type { CreateStage, PaymentLink } from "./types"
 import type { EmailClaimStage } from "./emailClaim"
 import { useBusyLabel } from "../operations/operations"
@@ -39,6 +38,7 @@ const SIGNING_LABEL = "Confirm with passkey…"
 export function ClaimLinkModal({
   link,
   claimWait,
+  countdown,
   loading = false,
   onRetryRead,
   onClose,
@@ -49,6 +49,8 @@ export function ClaimLinkModal({
   /** Seconds until a claim is offered: a countdown while positive, none offered while the window
    *  or chain time is unknown. */
   claimWait: number | undefined
+  /** The countdown label while `claimWait` is positive. */
+  countdown: string | undefined
   /** The escrow note (amount, memo) is still being read. */
   loading?: boolean
   /** Set when the note could not be read, so the claim window is unknown: offers a re-read. */
@@ -63,7 +65,6 @@ export function ClaimLinkModal({
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
   const timingPending = claimWait === undefined
-  const countdown = useClaimCountdown(claimWait)
   return (
     <Modal variant="create" label="Claim your payment" onClose={onClose}>
       <div className="ww-create-modal__body">

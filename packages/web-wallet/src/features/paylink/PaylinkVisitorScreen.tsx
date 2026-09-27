@@ -56,7 +56,7 @@ export function PaylinkVisitorScreen({
   // A claim is offered only once the window is known to be open; the chain refuses one before.
   const chainNow = usePolledChainSeconds(obsidionWallet?.node)
   const claimWait = claimWaitSeconds(link.claimableFrom, chainNow)
-  const countdown = useClaimCountdown(claimWait)
+  const countdown = useClaimCountdown(claimWait, chainNow, obsidionWallet?.node)
   // The status reads stopped without the note, so the window stays unknown until a re-read.
   const unreadable = statusSettled && link.status === "unclaimed" && link.claimableFrom == null
   const { uses, deps, error, retry } = useLinkVoucher(link, { enabled: statusSettled })

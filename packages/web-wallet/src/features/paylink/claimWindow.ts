@@ -4,7 +4,8 @@
  * clock: the sandbox ticker and `Date.now()` routinely diverge.
  */
 
-import { useEffect, useReducer, useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import type { AztecNode } from "@aztec/aztec.js/node"
 import { PAYLINK_CANCEL_MARGIN_SECONDS } from "@obsidion/core/constants"
 
 export const PAYLINK_NOT_CLAIMABLE_YET_MESSAGE = "This link isn't claimable yet. Try again in a moment."
@@ -49,23 +50,72 @@ export function formatClaimCountdown(remainingSec: number): string {
   return `${m}:${String(s).padStart(2, "0")}`
 }
 
+/** Slot boundaries are `genesis + k * slotDuration`, in Unix seconds on a live network. */
+interface SlotGrid {
+  genesis: number
+  slotDuration: number
+}
+
 /**
- * The countdown for a positive `claimWait`. Chain time moves only per block, so between blocks the
- * label runs on elapsed wall time, then holds until a block actually opens the window: the claim
- * itself stays gated on chain time.
+ * Device-clock seconds until the block that opens a claim at chain time `target` lands. A block
+ * carries its slot's start time and lands `lead` seconds before it, so the window opens with the
+ * first slot at or after `target`.
  */
-export function useClaimCountdown(claimWait: number | undefined): string | undefined {
-  // Restart the wall clock whenever a block moves `claimWait`.
-  const [since, setSince] = useState({ wait: claimWait, at: Date.now() })
-  if (since.wait !== claimWait) setSince({ wait: claimWait, at: Date.now() })
-  const [, tick] = useReducer((n: number) => n + 1, 0)
+export function secondsToOpeningBlock(target: number, now: number, grid: SlotGrid, lead: number) {
+  const slot = Math.ceil((target - grid.genesis) / grid.slotDuration)
+  return Math.ceil(grid.genesis + slot * grid.slotDuration - lead - now)
+}
+
+/**
+ * The countdown for a positive `claimWait`. Chain time moves a whole slot at a time, so the label
+ * runs on the device clock toward the block that opens the window. Where chain time is not device
+ * time (the sandbox warps it) the label steps with each block instead. The claim itself stays gated
+ * on chain time.
+ */
+export function useClaimCountdown(
+  claimWait: number | undefined,
+  chainNow: number | undefined,
+  node: AztecNode | undefined,
+): string | undefined {
+  const [grid, setGrid] = useState<SlotGrid>()
+  useEffect(() => {
+    if (!node) return
+    let live = true
+    Promise.resolve()
+      .then(() => node.getL1Constants())
+      .then(
+        (c) => live && setGrid({ genesis: Number(c.l1GenesisTime), slotDuration: c.slotDuration }),
+        () => {}, // No grid: the label steps with each block.
+      )
+    return () => {
+      live = false
+    }
+  }, [node])
+
+  // How far ahead of the device clock a block's timestamp is when it lands. Measured on a block seen
+  // arriving, never on the first read, which may be of a block that landed a slot ago.
+  const [lead, setLead] = useState(0)
+  const firstRead = useRef<number>(undefined)
+  useEffect(() => {
+    if (chainNow === undefined) return
+    if (firstRead.current === undefined) firstRead.current = chainNow
+    else if (chainNow !== firstRead.current) setLead(chainNow - Date.now() / 1000)
+  }, [chainNow])
+
+  const [now, setNow] = useState<number>()
   useEffect(() => {
     if (!claimWait) return
-    const timer = setInterval(tick, 1000)
+    const read = () => setNow(Date.now() / 1000)
+    read()
+    const timer = setInterval(read, 1000)
     return () => clearInterval(timer)
   }, [claimWait])
-  if (!claimWait) return undefined
-  const left = claimWait - Math.floor((Date.now() - since.at) / 1000)
+
+  if (!claimWait || chainNow === undefined) return undefined
+  const left =
+    now !== undefined && grid && Math.abs(chainNow - now) < 2 * grid.slotDuration
+      ? secondsToOpeningBlock(chainNow + claimWait, now, grid, lead)
+      : claimWait
   return left > 0
     ? `Ready to claim in ${formatClaimCountdown(left)}`
     : "Ready to claim any moment now"

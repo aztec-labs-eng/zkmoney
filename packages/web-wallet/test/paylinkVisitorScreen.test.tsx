@@ -66,7 +66,8 @@ vi.mock("../src/features/paylink/ticketContinuation", () => ({
 /** L2 tip seconds; undefined = the clock has not been read. Links default to an open window. */
 const chain: { now: number | undefined } = { now: 1_000 }
 vi.mock("../src/features/paylink/chainTime", () => ({ usePolledChainSeconds: () => chain.now }))
-vi.mock("@obsidion/front-core", () => ({ useAztecContext: () => ({}) }))
+const aztec: { obsidionWallet?: { node: unknown } } = {}
+vi.mock("@obsidion/front-core", () => ({ useAztecContext: () => aztec }))
 vi.mock("../src/features/fees/fpcFundingCut", () => ({ currentFpcFundingCut: () => cut.read() }))
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
 vi.mock("../src/features/paylink/ClaimProgressModal", () => ({
@@ -180,6 +181,7 @@ beforeEach(() => {
   bell.openEntry = undefined
   bell.scope = undefined
   chain.now = 1_000
+  delete aztec.obsidionWallet
   cut.read = async () => 250_000_000_000_000_000n
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -283,25 +285,32 @@ describe("PaylinkVisitorScreen", () => {
     expect(button("Claim to an Ethereum wallet")?.disabled).toBe(false)
   })
 
-  it("counts down between blocks, but opens the claim only on chain time", () => {
+  it("counts down on the device clock to the block that opens the claim", async () => {
     vi.useFakeTimers()
     try {
+      // 72s slots from genesis 0; the device clock reads 1000.
+      vi.setSystemTime(1_000_000)
+      aztec.obsidionWallet = {
+        node: { getL1Constants: async () => ({ l1GenesisTime: 0n, slotDuration: 72 }) },
+      }
       voucher.uses = 1
-      render({ link: link({ claimableFrom: 1_000 }) })
+      chain.now = 1_008
+      const at = () => render({ link: link({ claimableFrom: 1_100 }) })
       const eth = () => button("Claim to an Ethereum wallet")!
-      expect(eth().textContent).toContain("Ready to claim in 0:30")
-      act(() => vi.advanceTimersByTime(10_000))
-      expect(eth().textContent).toContain("Ready to claim in 0:20")
-      // No block has landed: the label holds rather than promising a claim the chain would refuse.
-      act(() => vi.advanceTimersByTime(30_000))
+      await act(async () => at())
+      // Opens at 1130: the slot-16 block (1152). Its landing lead is not known yet.
+      expect(eth().textContent).toContain("Ready to claim in 2:32")
+      act(() => vi.advanceTimersByTime(52_000))
+      expect(eth().textContent).toContain("Ready to claim in 1:40")
+      // The slot-15 block lands 28s before its timestamp: the opening block will too.
+      chain.now = 1_080
+      at()
+      expect(eth().textContent).toContain("Ready to claim in 1:12")
+      act(() => vi.advanceTimersByTime(72_000))
       expect(eth().textContent).toContain("Ready to claim any moment now")
       expect(eth().disabled).toBe(true)
-      // A block lands 12s on: the countdown restarts from the chain's figure.
-      chain.now = 1_012
-      render({ link: link({ claimableFrom: 1_000 }) })
-      expect(eth().textContent).toContain("Ready to claim in 0:18")
-      chain.now = 1_030
-      render({ link: link({ claimableFrom: 1_000 }) })
+      chain.now = 1_152
+      at()
       expect(eth().disabled).toBe(false)
     } finally {
       vi.useRealTimers()

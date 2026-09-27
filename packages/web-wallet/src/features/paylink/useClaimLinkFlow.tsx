@@ -28,7 +28,11 @@ import {
   type ClaimStage,
 } from "./ClaimLinkModal"
 import { ClaimToL1Modal, type ClaimToL1Choice } from "./ClaimToL1Modal"
-import { claimWaitSeconds, PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "./claimWindow"
+import {
+  claimWaitSeconds,
+  PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
+  useClaimCountdown,
+} from "./claimWindow"
 import { clearClaimStash } from "./claimStash"
 import { endClaim, isClaimRunning, resetRunningClaims, startClaim } from "./runningClaims"
 import { obtainEmailClaimProof } from "./emailClaim"
@@ -235,6 +239,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   // Grace window: the claim's timestamp check runs at inclusion, so offer a claim only once the
   // window is known to be open.
   const claimWait = claimWaitSeconds(link?.claimableFrom, chainNow)
+  const countdown = useClaimCountdown(claimWait, chainNow, obsidionWallet?.node)
   // The reads stopped without the note, so the window stays unknown until the link is read again.
   const unreadable = readSettled && link?.status === "unclaimed" && link.claimableFrom == null
 
@@ -425,6 +430,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       <ClaimLinkModal
         link={link}
         claimWait={claimWait}
+        countdown={countdown}
         loading={loading}
         onRetryRead={unreadable ? () => setReadAttempt((n) => n + 1) : undefined}
         onClose={dismiss}
