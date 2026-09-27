@@ -12,7 +12,7 @@ import { rowTimestamp, shortAddr } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { BalanceSkeleton, TextSkeleton } from "../../ui/Skeletons"
 import { useUserFlowActive } from "../provingGate"
-import { formatClaimCountdown } from "./claimWindow"
+import { useClaimCountdown } from "./claimWindow"
 import type { CreateStage, PaymentLink } from "./types"
 import type { EmailClaimStage } from "./emailClaim"
 import { useBusyLabel } from "../operations/operations"
@@ -38,8 +38,7 @@ const SIGNING_LABEL = "Confirm with passkey…"
  */
 export function ClaimLinkModal({
   link,
-  claimableInSec,
-  timingPending = false,
+  claimWait,
   loading = false,
   onRetryRead,
   onClose,
@@ -47,10 +46,9 @@ export function ClaimLinkModal({
   onClaimToL1,
 }: {
   link: PaymentLink
-  /** Seconds of grace left; while set the claim buttons give way to a countdown. */
-  claimableInSec?: number
-  /** The claim window, or chain time, is not known yet: no claim is offered until it is. */
-  timingPending?: boolean
+  /** Seconds until a claim is offered: a countdown while positive, none offered while the window
+   *  or chain time is unknown. */
+  claimWait: number | undefined
   /** The escrow note (amount, memo) is still being read. */
   loading?: boolean
   /** Set when the note could not be read, so the claim window is unknown: offers a re-read. */
@@ -64,6 +62,8 @@ export function ClaimLinkModal({
   const claimed = link.status === "claimed"
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
+  const timingPending = claimWait === undefined
+  const countdown = useClaimCountdown(claimWait)
   return (
     <Modal variant="create" label="Claim your payment" onClose={onClose}>
       <div className="ww-create-modal__body">
@@ -123,12 +123,10 @@ export function ClaimLinkModal({
             </span>
             <PrimaryGradientButton title="Try again" buttonStyle="dark" onClick={onRetryRead} />
           </div>
-        ) : claimableInSec != null ? (
+        ) : claimWait ? (
           <div className="ww-claim-modal__actions">
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <span className="ww-claim-modal__sub">
-                {`Ready to claim in ${formatClaimCountdown(claimableInSec)}`}
-              </span>
+              <span className="ww-claim-modal__sub">{countdown}</span>
               <span className="ww-claim-modal__sub">
                 New links wait a moment so the sender can cancel a mistake.
               </span>

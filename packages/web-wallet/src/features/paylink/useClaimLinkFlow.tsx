@@ -235,14 +235,11 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   // Grace window: the claim's timestamp check runs at inclusion, so offer a claim only once the
   // window is known to be open.
   const claimWait = claimWaitSeconds(link?.claimableFrom, chainNow)
-  const claimableInSec = claimWait ? claimWait : undefined
-  const timingPending = claimWait === undefined
   // The reads stopped without the note, so the window stays unknown until the link is read again.
   const unreadable = readSettled && link?.status === "unclaimed" && link.claimableFrom == null
 
   const claim = () => {
-    if (!fragment || !link || isClaimRunning(fragment) || claimableInSec != null || timingPending)
-      return
+    if (!fragment || !link || isClaimRunning(fragment) || claimWait !== 0) return
     if (continuation) {
       const live = readContinuation()
       if (live?.activation.state !== "ready") {
@@ -320,7 +317,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     onStage: (stage: WithdrawStage) => void,
   ): Promise<void> => {
     if (!fragment || !link || isClaimRunning(fragment)) return Promise.resolve()
-    if (link.status !== "unclaimed" || claimableInSec != null || timingPending) {
+    if (link.status !== "unclaimed" || claimWait !== 0) {
       return Promise.reject(new Error("This link is not currently claimable"))
     }
     if (!claimDeps) {
@@ -408,7 +405,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         tokenDecimals={tokenDecimalsForNetwork(config.network)}
         memo={continuation.stash.memo ?? link.memo}
         busy={false}
-        error={hold ?? (claimableInSec != null ? PAYLINK_NOT_CLAIMABLE_YET_MESSAGE : undefined)}
+        error={hold ?? (claimWait ? PAYLINK_NOT_CLAIMABLE_YET_MESSAGE : undefined)}
         notices={
           hold && continuation.activation.state !== "submitted" ? (
             <button
@@ -427,8 +424,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     ) : (
       <ClaimLinkModal
         link={link}
-        claimableInSec={claimableInSec}
-        timingPending={timingPending}
+        claimWait={claimWait}
         loading={loading}
         onRetryRead={unreadable ? () => setReadAttempt((n) => n + 1) : undefined}
         onClose={dismiss}

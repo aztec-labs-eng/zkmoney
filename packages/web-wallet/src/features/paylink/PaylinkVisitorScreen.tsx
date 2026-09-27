@@ -22,7 +22,7 @@ import { ticketSignupCommitted } from "./ticketContinuation"
 import { ClaimProgressModal, hasClaimReceipt } from "./ClaimProgressModal"
 import { ClaimToL1Modal } from "./ClaimToL1Modal"
 import { usePolledChainSeconds } from "./chainTime"
-import { claimWaitSeconds, formatClaimCountdown } from "./claimWindow"
+import { claimWaitSeconds, useClaimCountdown } from "./claimWindow"
 import { cashOutLink, planCashOutSwap } from "./paylinkExit"
 import { useLinkVoucher, useLinkWithdrawal } from "./usePaylinkDeps"
 import type { PaymentLink } from "./types"
@@ -49,13 +49,14 @@ export function PaylinkVisitorScreen({
    *  cannot take two registrations of one contract at once; held until the first is done. */
   statusSettled?: boolean
   /** Reads the link's status again. */
-  onRetryStatus?: () => void
+  onRetryStatus: () => void
 }) {
   const navigate = useNavigate()
   const { obsidionWallet } = useAztecContext()
   // A claim is offered only once the window is known to be open; the chain refuses one before.
   const chainNow = usePolledChainSeconds(obsidionWallet?.node)
   const claimWait = claimWaitSeconds(link.claimableFrom, chainNow)
+  const countdown = useClaimCountdown(claimWait)
   // The status reads stopped without the note, so the window stays unknown until a re-read.
   const unreadable = statusSettled && link.status === "unclaimed" && link.claimableFrom == null
   const { uses, deps, error, retry } = useLinkVoucher(link, { enabled: statusSettled })
@@ -208,16 +209,15 @@ export function PaylinkVisitorScreen({
       </InvitationChrome>
     )
   } else if (choosing) {
+    const checking = !known || (claimWait === undefined && !unreadable)
     const externalCaption = error
       ? "Couldn't check availability."
-      : !known
+      : checking
       ? "Checking availability…"
-      : unreadable && onRetryStatus
+      : unreadable
       ? "Couldn't check when this link can be claimed. Tap to try again."
-      : claimWait === undefined
-      ? "Checking availability…"
-      : claimWait > 0
-      ? `Ready to claim in ${formatClaimCountdown(claimWait)}`
+      : countdown
+      ? countdown
       : !deps
       ? "Connecting…"
       : feeDisplay
@@ -268,13 +268,10 @@ export function PaylinkVisitorScreen({
               type="button"
               className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod"
               disabled={
-                !known ||
-                !canCashOut ||
-                signup ||
-                (unreadable && onRetryStatus ? false : !deps || claimWait !== 0)
+                !known || !canCashOut || signup || (!unreadable && (!deps || claimWait !== 0))
               }
               onClick={() => {
-                if (unreadable && onRetryStatus) return onRetryStatus()
+                if (unreadable) return onRetryStatus()
                 fireEvent("paylink_visitor_chose", {
                   choice: "ethereum",
                   // Whether a free account was on offer; unset while that read is pending or failed.
@@ -290,7 +287,7 @@ export function PaylinkVisitorScreen({
                 <b>Claim to an Ethereum wallet</b>
                 <span>{externalCaption}</span>
               </span>
-              {(!known || (claimWait === undefined && !unreadable)) && !error ? (
+              {checking && !error ? (
                 <Spinner size={16} />
               ) : (
                 <Icon name="chevron-right" size={16} color="var(--text-secondary)" />

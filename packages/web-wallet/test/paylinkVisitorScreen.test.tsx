@@ -191,8 +191,9 @@ afterEach(() => {
   container.remove()
 })
 
-const render = (props: Parameters<typeof PaylinkVisitorScreen>[0]) =>
-  act(() => root.render(<PaylinkVisitorScreen {...props} />))
+type Props = Parameters<typeof PaylinkVisitorScreen>[0]
+const render = (props: Omit<Props, "onRetryStatus"> & Partial<Props>) =>
+  act(() => root.render(<PaylinkVisitorScreen onRetryStatus={vi.fn()} {...props} />))
 
 const button = (label: string) =>
   [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(label))
@@ -280,6 +281,31 @@ describe("PaylinkVisitorScreen", () => {
 
     render({ link: link({ claimableFrom: 970 }) })
     expect(button("Claim to an Ethereum wallet")?.disabled).toBe(false)
+  })
+
+  it("counts down between blocks, but opens the claim only on chain time", () => {
+    vi.useFakeTimers()
+    try {
+      voucher.uses = 1
+      render({ link: link({ claimableFrom: 1_000 }) })
+      const eth = () => button("Claim to an Ethereum wallet")!
+      expect(eth().textContent).toContain("Ready to claim in 0:30")
+      act(() => vi.advanceTimersByTime(10_000))
+      expect(eth().textContent).toContain("Ready to claim in 0:20")
+      // No block has landed: the label holds rather than promising a claim the chain would refuse.
+      act(() => vi.advanceTimersByTime(30_000))
+      expect(eth().textContent).toContain("Ready to claim any moment now")
+      expect(eth().disabled).toBe(true)
+      // A block lands 12s on: the countdown restarts from the chain's figure.
+      chain.now = 1_012
+      render({ link: link({ claimableFrom: 1_000 }) })
+      expect(eth().textContent).toContain("Ready to claim in 0:18")
+      chain.now = 1_030
+      render({ link: link({ claimableFrom: 1_000 }) })
+      expect(eth().disabled).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("offers a re-read when the status read ended without the claim window", () => {
@@ -581,7 +607,9 @@ describe("PaylinkVisitorScreen — the external claim's price", () => {
     let landed!: (value: bigint) => void
     cut.read = () => new Promise<bigint>((resolve) => (landed = resolve))
     voucher.uses = 3
-    await act(async () => root.render(<PaylinkVisitorScreen link={link()} />))
+    await act(async () =>
+      root.render(<PaylinkVisitorScreen link={link()} onRetryStatus={vi.fn()} />),
+    )
 
     expect(container.textContent).toContain("Slower and pays a network fee.")
 

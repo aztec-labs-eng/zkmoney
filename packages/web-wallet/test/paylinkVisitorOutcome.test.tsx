@@ -151,7 +151,7 @@ const outcomes = () =>
     ([name]) => name === "proving_cancelled" || name === "proving_abandoned",
   )
 async function startCashOut() {
-  await act(async () => root.render(<PaylinkVisitorScreen link={link} />))
+  await act(async () => root.render(<PaylinkVisitorScreen link={link} onRetryStatus={vi.fn()} />))
   await click("Claim to an Ethereum wallet")
   const input = container.querySelector('input[placeholder="Paste an address"]')!
   await act(async () => {
@@ -206,7 +206,7 @@ describe("visitor cash-out outcome tracking", () => {
     // The voucher and link status can also refresh before the cash-out promise settles.
     m.uses = 0
     link = { ...link, status: "claimed" }
-    await act(async () => root.render(<PaylinkVisitorScreen link={link} />))
+    await act(async () => root.render(<PaylinkVisitorScreen link={link} onRetryStatus={vi.fn()} />))
     expect(container.textContent).toContain("Preparing transaction")
     await act(async () => resolveCashOut(record))
     expect(container.textContent).not.toContain("Preparing transaction")
