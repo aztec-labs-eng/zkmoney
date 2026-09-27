@@ -48,6 +48,7 @@ function buildReceiveTx(overrides: Partial<TokenTransaction> = {}): TokenTransac
 function buildProducer(opts?: {
   txs?: TokenTransaction[]
   txsThrows?: boolean
+  joinedAtBlock?: () => Promise<number | undefined>
   now?: () => number
 }) {
   const storage = new InMemoryStorage()
@@ -58,6 +59,7 @@ function buildProducer(opts?: {
       if (opts?.txsThrows) throw new Error("read boom")
       return opts?.txs ?? null
     },
+    joinedAtBlock: opts?.joinedAtBlock,
     now: opts?.now,
   })
   return { storage, notificationStore, producer }
@@ -97,30 +99,46 @@ describe("TransferReceiveNotificationProducer", () => {
       expect(e.domain).toBe("transfer")
     })
 
-    it("a receive emitted during a sync catch-up is recorded dismissed, and stays so after replay", async () => {
-      const tx = buildReceiveTx()
+    it("a receive at or below the joined block is recorded dismissed, and stays so after replay", async () => {
+      const old = buildReceiveTx({ blockNumber: 50 })
+      const fresh = buildReceiveTx({ txHash: "0xtx-receive-2", blockNumber: 51 })
       const txs: TokenTransaction[] = []
-      const { producer, notificationStore } = buildProducer({ txs, now: () => tx.timestamp + 1000 })
+      const { producer, notificationStore } = buildProducer({
+        txs,
+        joinedAtBlock: async () => 50,
+        now: () => old.timestamp + 1000,
+      })
       producer.start()
       await producer.flush()
 
-      const endCatchUp = globalEventEmitter.beginSyncCatchUp()
-      globalEventEmitter.emitIncomingTransfer(tx)
-      endCatchUp()
+      globalEventEmitter.emitIncomingTransfer(old)
+      globalEventEmitter.emitIncomingTransfer(fresh)
       await producer.flush()
 
-      const entries = notificationStore.list()
-      expect(entries).toHaveLength(1)
-      expect(entries[0]!.dismissedAt).toBeDefined()
-      expect(entries[0]!.read).toBe(true)
+      const byId = new Map(notificationStore.list().map((e) => [e.id, e]))
+      expect(byId.get("transfer:receive:0xtx-receive-1")?.dismissedAt).toBeDefined()
+      expect(byId.get("transfer:receive:0xtx-receive-2")?.dismissedAt).toBeUndefined()
 
-      // Restart replays the last 24h: the hidden row dedups it instead of resurfacing it.
-      txs.push(tx)
+      // Restart replays the last 24h: the hidden row dedups instead of resurfacing.
+      txs.push(old, fresh)
       producer.stop()
       producer.start()
       await producer.flush()
-      expect(notificationStore.list()).toHaveLength(1)
-      expect(notificationStore.list()[0]!.dismissedAt).toBeDefined()
+      expect(notificationStore.list()).toHaveLength(2)
+      expect(notificationStore.get("transfer:receive:0xtx-receive-1")?.dismissedAt).toBeDefined()
+    })
+
+    it("hides nothing without a joined block or a row block number", async () => {
+      const { producer, notificationStore } = buildProducer({
+        joinedAtBlock: async () => undefined,
+      })
+      producer.start()
+      await producer.flush()
+      globalEventEmitter.emitIncomingTransfer(buildReceiveTx({ blockNumber: 1 }))
+      globalEventEmitter.emitIncomingTransfer(buildReceiveTx({ txHash: "0xtx-receive-2" }))
+      await producer.flush()
+      expect(notificationStore.list().every((e) => e.dismissedAt === undefined)).toBe(true)
+      expect(notificationStore.list()).toHaveLength(2)
     })
 
     it("ignores non-receive transactions if emitted (defensive)", async () => {

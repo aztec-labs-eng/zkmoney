@@ -21,9 +21,10 @@
  * snapshot replay on subscribe; the event-driven shape needs this
  * explicit catch-up.
  *
- * A receive scanned while a chain catch-up rebuilds history onto this
- * device is old news: it is recorded already dismissed, so the panel never
- * shows it and the id-keyed dedup stops the startup replay surfacing it.
+ * A receive mined at or before the block this device first scanned the
+ * account at (`joinedAtBlock`) is history the device replayed, not news: it
+ * is recorded already dismissed, so the panel never shows it and the
+ * id-keyed dedup stops the startup replay surfacing it.
  */
 
 import { globalEventEmitter } from "../GlobalEventEmitter"
@@ -50,6 +51,8 @@ export interface TransferReceiveNotificationProducerOptions {
    * skips reconciliation and just subscribes to the event stream.
    */
   accountTransactions: () => Promise<Transaction[] | null>
+  /** Head at this device's first scan of the account; undefined hides nothing. */
+  joinedAtBlock?: () => Promise<number | undefined>
   /** Test seam; defaults to `Date.now`. */
   now?: () => number
 }
@@ -137,8 +140,7 @@ export class TransferReceiveNotificationProducer implements NotificationProducer
     this.now = opts.now ?? Date.now
     // Stable reference so eventemitter3.off can remove by identity.
     this.handleIncomingTransfer = (tx: TokenTransaction) => {
-      const replayed = globalEventEmitter.isSyncCatchingUp()
-      this.enqueue(() => this.mintFromTransaction(tx, replayed))
+      this.enqueue(() => this.mintFromTransaction(tx))
     }
   }
 
@@ -171,10 +173,21 @@ export class TransferReceiveNotificationProducer implements NotificationProducer
     this.processChain = this.processChain.catch(() => undefined).then(task)
   }
 
-  private async mintFromTransaction(tx: TokenTransaction, hidden = false): Promise<void> {
+  private async replayed(tx: TokenTransaction): Promise<boolean> {
+    if (tx.blockNumber === undefined || !this.opts.joinedAtBlock) return false
+    try {
+      const joined = await this.opts.joinedAtBlock()
+      return joined !== undefined && tx.blockNumber <= joined
+    } catch (err) {
+      logger.warn("[TransferReceiveNotificationProducer] joined block read failed:", err)
+      return false
+    }
+  }
+
+  private async mintFromTransaction(tx: TokenTransaction): Promise<void> {
     if (tx.action !== "receive") return
     const input = notificationInputForReceive(tx)
-    if (hidden) {
+    if (await this.replayed(tx)) {
       const at = this.now()
       Object.assign(input, { read: true, readAt: at, dismissedAt: at })
     }

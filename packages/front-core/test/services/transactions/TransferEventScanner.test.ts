@@ -103,10 +103,22 @@ function harness(opts: {
     now: () => 777,
   })
   const ctx = { accountAddress: ME, accountTag: "me", networkId: "net" }
-  return { scanner, ctx, adds, rows, registered, listIncoming, scheduler, cursor }
+  return { scanner, ctx, adds, rows, registered, listIncoming, scheduler, cursor, storage }
 }
 
 describe("TransferEventScanner", () => {
+  it("records head as the joined block on the cursorless first pass only", async () => {
+    let head = 100
+    const h = harness({ events: [event()], head: () => head })
+    const joined = () => h.storage.getItem(`@obsidion/transfer-scan/joined/v1/net/${ME}`)
+    await h.scanner.start(h.ctx)
+    expect(await joined()).toBe("100")
+    head = 200
+    await h.scanner.tickNow()
+    expect(await joined()).toBe("100")
+    h.scanner.stop()
+  })
+
   it("flags catch-up for the cursorless first pass, and clears it when that pass ends", async () => {
     const seen: boolean[] = []
     const listener = (v: boolean) => void seen.push(v)

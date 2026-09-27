@@ -61,13 +61,38 @@ export const TRANSFER_SCAN_CATCH_UP_BLOCKS = 1_000
 export const TRANSFER_SCAN_SOURCE_TIMEOUT_MS = 30_000
 const MAX_BACKOFF_MS = 60_000
 const CURSOR_STORAGE_KEY = "@obsidion/transfer-scan/cursor/v1"
+const JOINED_STORAGE_KEY = "@obsidion/transfer-scan/joined/v1"
 /** Failed ingests for one txHash before attribution degrades to the raw sender address. */
 const MAX_INGEST_ATTEMPTS = 3
 /** Full rescan cadence while head is static, so a reorg that rebuilt without advancing head lands. */
 const IDLE_TICKS_PER_FULL_PASS = 12
 
-function cursorKey(ctx: Pick<TransferScanContext, "accountAddress" | "networkId">): string {
+type ScanScope = Pick<TransferScanContext, "accountAddress" | "networkId">
+
+function cursorKey(ctx: ScanScope): string {
   return `${CURSOR_STORAGE_KEY}/${ctx.networkId}/${ctx.accountAddress.toLowerCase()}`
+}
+
+function joinedKey(ctx: ScanScope): string {
+  return `${JOINED_STORAGE_KEY}/${ctx.networkId}/${ctx.accountAddress.toLowerCase()}`
+}
+
+async function loadBlock(storage: IStorageAdapter, key: string): Promise<number | undefined> {
+  const raw = await storage.getItem(key)
+  const n = raw === null ? NaN : Number(raw)
+  return Number.isFinite(n) && n > 0 ? n : undefined
+}
+
+/**
+ * Head at this device's first scan of the account: everything at or below it is history the
+ * device replayed, not something that happened while it was watching. Absent on a device that
+ * scanned before the block was recorded, which hides nothing.
+ */
+export function loadTransferScanJoinedBlock(
+  storage: IStorageAdapter,
+  ctx: ScanScope,
+): Promise<number | undefined> {
+  return loadBlock(storage, joinedKey(ctx))
 }
 
 export interface TransferScanContext {
@@ -196,6 +221,12 @@ export class TransferEventScanner {
   private async scan(ctx: TransferScanContext): Promise<boolean> {
     const head = await this.bounded(this.opts.source.headBlock(), "headBlock")
     let cursor = await this.loadCursor(ctx)
+    if (
+      cursor === undefined &&
+      (await loadTransferScanJoinedBlock(this.opts.storage, ctx)) === undefined
+    ) {
+      await this.opts.storage.setItem(joinedKey(ctx), String(head))
+    }
 
     // A head behind the cursor means the chain was rebuilt shorter than the margin reaches. Pull
     // the cursor back to the surviving head, else the blocks between them are never rescanned and
@@ -436,10 +467,8 @@ export class TransferEventScanner {
     return true
   }
 
-  private async loadCursor(ctx: TransferScanContext): Promise<number | undefined> {
-    const raw = await this.opts.storage.getItem(cursorKey(ctx))
-    const n = raw === null ? NaN : Number(raw)
-    return Number.isFinite(n) && n > 0 ? n : undefined
+  private loadCursor(ctx: TransferScanContext): Promise<number | undefined> {
+    return loadBlock(this.opts.storage, cursorKey(ctx))
   }
 
   private async saveCursor(ctx: TransferScanContext, head: number): Promise<void> {
