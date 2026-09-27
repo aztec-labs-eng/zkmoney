@@ -1,6 +1,7 @@
 import { useEffect } from "react"
 import { Backdrop, GradientButton, UserHeader } from "../components/Chrome"
 import { ConfettiBurst } from "../components/ConfettiBurst"
+import { SwitchTagLink } from "../components/SwitchTagLink"
 import { ping, pingOncePerVisit } from "../lib/metrics"
 import { DEV_TOOLS_ENABLED, devKnobs } from "../mocks"
 import { depositAmount, registrationKind } from "../registration/registrationFee"
@@ -50,6 +51,7 @@ export function Granted() {
         >
           Launch app
         </GradientButton>
+        <SwitchTagLink />
       </main>
     </div>
   )

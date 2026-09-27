@@ -118,7 +118,12 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
 
   it("names every exported event on some panel, or says why it has none", () => {
     // An event exported for ad-hoc queries only goes here, with the reason no panel reads it.
-    const unpanelled = new Map<string, string>()
+    const unpanelled = new Map<string, string>([
+      [
+        "address_publish_deferred",
+        "diagnostic on the deferred-broadcast path; read ad hoc, no panel of its own",
+      ],
+    ])
     const referenced = new Set<string>()
     for (const dashboard of DASHBOARDS) {
       for (const insight of dashboard.insights) {

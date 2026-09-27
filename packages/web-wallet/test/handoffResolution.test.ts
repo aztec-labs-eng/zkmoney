@@ -175,6 +175,19 @@ describe("resolveHandoff", () => {
     expect(h.recordRecoveryMetadata).not.toHaveBeenCalled()
   })
 
+  it("the ceremony a material-less hand-off opens is anchored, so a phone holds a sheet for its tap", async () => {
+    const anchors: Array<boolean | undefined> = []
+    const recordingGate = async (options?: { again?: AbortSignal; anchor?: boolean }) => {
+      anchors.push(options?.anchor)
+      return { signal: new AbortController().signal, reach: "unknown" as const }
+    }
+    h.tiers = [tier("campaign", anchoring(SECOND_ADDR))]
+    await resolveHandoff(wallet, {} as never, config, hints, recordingGate)
+    // Material and cache were absent (the WebKit case), so a ceremony ran — and it asked the gate
+    // to anchor it, without which a phone would fire the assertion off no tap.
+    expect(anchors).toContain(true)
+  })
+
   it("a key the addresses were not derived under anchors nowhere: refused, nothing written", async () => {
     h.adoptKnownPasskey.mockResolvedValue(recovered({ pubkey: "cd" }))
     const registry = vi.fn(anchoring(FIRST_ADDR, SECOND_ADDR))

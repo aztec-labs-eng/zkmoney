@@ -69,6 +69,9 @@ import {
 } from "./findPasskeyByTag"
 import {
   PasskeyMismatchError,
+  checkpointRegistrationTerms,
+  claimTag,
+  collectOnboardingKeys,
   confirmTag,
   enterWithPasskey,
   isCommittedFailure,
@@ -76,7 +79,9 @@ import {
   type EnteredClaim,
   type EnterResult,
 } from "./oxideOnboarding"
+import { openActivationPrompt } from "./activationPrompt"
 import { reservedNameHashes } from "./recoveryProbes"
+import { saveRegistrationTerms } from "./registrationTerms"
 import { InvitationChrome } from "./InvitationChrome"
 import { OnboardingSpinnerBody } from "./OnboardingCard"
 import { ConfirmTagModal, type ByTagNotice } from "./steps/ConfirmTagModal"
@@ -174,8 +179,15 @@ function missDiagnosisCard(diagnosis: MissDiagnosis, tag: string): Refusal | und
   }
 }
 
-/** A nameless account's claims as account-service holds them, and the tag the attempt carried. */
-type Reserved = { nameHashes: Hex[]; ensDomain: string; tag: string }
+/** A nameless account's claims as account-service holds them, the tag the attempt carried, and the
+ *  attempt itself, so the tag the user confirms picks the signup up in place. */
+type Reserved = {
+  nameHashes: Hex[]
+  ensDomain: string
+  tag: string
+  result: Unclaimed
+  action: Entry["action"]
+}
 
 /** The refusal row (by error name) each reading of a pinned `unknown` shows. */
 const DIAGNOSIS_ROWS: Record<Exclude<UnknownDiagnosis, "LOCAL_COPY_WRONG_KEY">, string> = {
@@ -424,20 +436,64 @@ export function EnterAppScreen() {
   const chooserRef = useRef(chooser)
 
   /**
+   * The signup a reservation names, picked back up where the sign-in landed: the claim server
+   * replays the claim and re-signs the same terms, so the record derives the address any deposit
+   * already went to, and the wallet opens on its activation sheet the way the signup would have. A
+   * claim that cannot be replayed leaves the card whose way on is the signup itself.
+   */
+  const resumeClaim = async (result: Unclaimed, tag: string, entry: Entry) => {
+    const live = () => !entry.op.signal.aborted
+    const address = result.account.getAddress().toString()
+    let outcome: Awaited<ReturnType<typeof claimTag>>
+    try {
+      const keys = await collectOnboardingKeys(result.account)
+      outcome = await claimTag(tag, keys, config, obsidionWallet!)
+    } catch (e) {
+      if (!live()) return
+      fireEvent("action_failed", { action: entry.action, code: failureCode(e) })
+      setRefusal(reservedCard(tag))
+      return
+    }
+    if (outcome.kind === "custody") {
+      await finish(result.account, { handle: tag, address }, live)
+      return
+    }
+    saveRegistrationTerms(
+      checkpointRegistrationTerms(outcome.oxideAccount, tag, outcome.claim, {
+        earnedExpected: false,
+        ticket: null,
+      }),
+    )
+    // The address is valid before its broadcast lands: the proof runs behind the wallet, and a
+    // detection tick re-broadcasts one that never mined.
+    void outcome.startBroadcast?.()
+    if (!live()) return
+    setObsidionAccount(result.account)
+    await saveWalletIdentity({ handle: tag, address, claimedAt: Date.now(), pending: true }, live)
+    if (!live()) return
+    openActivationPrompt()
+    navigate(peekClaimStash() ? "/" : next ?? "/", { replace: true })
+  }
+
+  /**
    * Account-service's claims for a nameless account: any claim continues that signup under the tag
-   * naming it — the attempt's own, or the one the user confirms. False when it holds none, for the
-   * caller's usual outcome.
+   * naming it — the attempt's own, the name the passkey carries, or the one the user confirms.
+   * False when it holds none, for the caller's usual outcome.
    */
   const resumeReservation = async (
     result: Unclaimed,
     entry: Entry,
     check: CampaignAnswer,
+    mayConfirm: boolean,
   ): Promise<boolean> => {
     let nameHashes: Hex[]
     try {
       nameHashes = await reservedNameHashes(result.bootstrap)
     } catch (e) {
       if (entry.op.signal.aborted) return true
+      // Ungated, the lookup is the way in, so its failure is the committed error with a retry.
+      // Gated, the campaign's verdict stands, so a lookup that cannot answer yields to it.
+      if (!mayConfirm) return false
       const { tag, action, l2Address } = entry
       lastAction.current = { kind: "nameless", result, entry: { tag, action, l2Address }, check }
       setRefusal({ name: "error", message: NETWORK_MESSAGE, committed: true })
@@ -445,27 +501,42 @@ export function EnterAppScreen() {
     }
     if (entry.op.signal.aborted) return true
     if (nameHashes.length === 0) return false
-    const matched = entry.tag ? reservedTagMatch(nameHashes, result.ensDomain, entry.tag) : null
+    // The attempt's own tag, then the name the passkey carries: each names the reservation only
+    // where it hashes to one the ledger holds, so an attempt tag that hashes to none still yields
+    // to the passkey's own name rather than burying it.
+    const matched =
+      (entry.tag && reservedTagMatch(nameHashes, result.ensDomain, entry.tag)) ||
+      (result.userHandle && reservedTagMatch(nameHashes, result.ensDomain, result.userHandle)) ||
+      null
     if (matched) {
-      setRefusal(reservedCard(matched))
+      await resumeClaim(result, matched, entry)
       return true
     }
+    // A held reservation nothing named: only the ungated path asks the user to type it, where the
+    // lookup names exactly one account. Elsewhere the caller's verdict stands.
+    if (!mayConfirm) return false
     claimRef.current = undefined
     accountRef.current = undefined
-    setReserved({ nameHashes, ensDomain: result.ensDomain, tag: entry.tag })
+    setReserved({
+      nameHashes,
+      ensDomain: result.ensDomain,
+      tag: entry.tag,
+      result,
+      action: entry.action,
+    })
     setConfirming(true)
     return true
   }
 
   /** A nameless account's way on, once the campaign has answered. */
   const settleNameless = async (result: Unclaimed, entry: Entry, check: CampaignAnswer) => {
-    // A campaign that knows the key decides. Otherwise — a key it never saw, or the gate off, where
-    // "granted" is not its answer — account-service may hold the signup's claim. Test mode files
-    // every claim under one shared keyId, so there it names no one.
+    // A reservation the passkey's own name (or the attempt's tag) hashes to is this user's own
+    // signup: reopen the wallet on it, whatever the campaign or test mode would say. Only the
+    // typed-tag fallback stays gated to the ungated path, where the lookup names one account; a key
+    // the campaign or test mode admits has its own way on for a reservation nothing named.
     const campaignDecides = config.admissionGate && check.status !== "unknown"
-    if (!campaignDecides && !config.accountServiceTestMode) {
-      if (await resumeReservation(result, entry, check)) return
-    }
+    const mayConfirm = !campaignDecides && !config.accountServiceTestMode
+    if (await resumeReservation(result, entry, check, mayConfirm)) return
     if (check.status === "unknown") {
       // A key the waitlist has never seen: an ordinary signup, not a resumption.
       toClaim()
@@ -623,7 +694,14 @@ export function EnterAppScreen() {
 
   /** The branches every sign-in result takes, whichever prompt produced it. */
   const settle = async (result: EnterResult, entry: Entry) => {
-    if (reloadIfSwitched(entry)) return
+    // A reserved recovery commits and reloads to shed record stores this document already read
+    // stale; the passkey's own name rides that reload as the tag, so the re-entry (recovered from
+    // the cache, which carries no name) still names the held reservation.
+    const reloadEntry =
+      !result.entered && result.reason === "unclaimed" && !entry.tag && result.userHandle
+        ? { ...entry, tag: result.userHandle }
+        : entry
+    if (reloadIfSwitched(reloadEntry)) return
     const live = () => !entry.op.signal.aborted
     // An entry is committed by the time it is reported; the identity save and the move into the
     // wallet are still the attempt's, and stop at its cancel.
@@ -945,13 +1023,15 @@ export function EnterAppScreen() {
     setError(undefined)
     if (reserved) {
       const matched = reservedTagMatch(reserved.nameHashes, reserved.ensDomain, typedTag)
-      if (matched) {
-        setReserved(undefined)
-        setConfirming(false)
-        setRefusal(reservedCard(matched))
-      } else {
+      if (!matched) {
         setError(`Couldn't match that tag — @${typedTag} is not the tag this passkey reserved.`)
+        return
       }
+      const { result, action } = reserved
+      setReserved(undefined)
+      setConfirming(false)
+      const op = opRef.current ?? startOp()
+      void run(() => resumeClaim(result, matched, { op, tag: matched, action }), action, "enter")
       return
     }
     let entered: ReturnType<typeof confirmTag>

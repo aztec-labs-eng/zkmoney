@@ -152,6 +152,8 @@ export type EnterResult =
       bootstrap: PrivateKeyAccount
       /** The wire domain a claimed tag hashes under, to name a reservation the caller finds. */
       ensDomain: string
+      /** The name the passkey carries, to name that reservation without asking. */
+      userHandle?: string
     }
   /** Claim found; the plaintext tag is needed to name it (hash-only on-chain). */
   | { entered: false; reason: "confirm"; claim: EnteredClaim; account: ObsidionAccount }
@@ -467,7 +469,9 @@ async function ceremonyPath(
   own?: PasskeyRequestScope,
 ) {
   if (cancel?.aborted) throw new GateCancelledError()
-  const { signal } = await gate()
+  // A hand-off's prompt is asked from the intro, off no button of its own, so the gate holds a
+  // sheet even on a phone: the tap it waits for is the activation the assertion needs.
+  const { signal } = await gate(request.handoff ? { anchor: true } : undefined)
   if (cancel?.aborted) throw new GateCancelledError()
   const attempt = attemptFrom(signal)
   try {
@@ -827,7 +831,7 @@ export async function resolveHandoff(
   if (result.kind === "unknown" && source === "handoff") {
     if (silentOnly) throw new CeremonyRequiredError()
     ;({ recovered: begun, attempt } = await ceremonyPath(
-      { credentialId: hints?.credentialId, pubkeyHex: hints?.pubkeyHex, discover: hints?.discover },
+      { credentialId: hints?.credentialId, pubkeyHex: hints?.pubkeyHex, discover: hints?.discover, handoff: true },
       gate,
       signal,
       own,
@@ -1468,6 +1472,7 @@ export async function enterWithPasskey(
       account: await adopt(),
       bootstrap: deriveBootstrapKey(msk),
       ensDomain,
+      ...(recovered.userHandle ? { userHandle: recovered.userHandle } : {}),
     }
   }
 
@@ -1477,10 +1482,15 @@ export async function enterWithPasskey(
     address: account.getAddress().toString(),
     ensDomain,
   }
-  // Naming the claim: the caller-supplied handle (from the claim link) or the tag this
-  // credential claimed on this browser, each verified against the on-chain nameHash — a wrong
-  // or missing one confirms manually.
-  const matched = (handle && tagMatches(claim, handle)) || (remembered && tagMatches(claim, remembered)) || null
+  // Naming the claim: the caller-supplied handle (from the claim link), the tag this credential
+  // claimed on this browser, or the name the passkey itself carries, each verified against the
+  // on-chain nameHash — none that matches confirms manually.
+  const carried = strict ? undefined : recovered.userHandle
+  const matched =
+    (handle && tagMatches(claim, handle)) ||
+    (remembered && tagMatches(claim, remembered)) ||
+    (carried && tagMatches(claim, carried)) ||
+    null
   if (matched) {
     return { entered: true, handle: matched, address: claim.address, account }
   }

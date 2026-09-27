@@ -63,6 +63,9 @@ jobs:
       # Every preview reports to staging analytics; the publish checks the preview slot.
       VITE_METRICS_ENVIRONMENT: staging
       VITE_ENABLE_DEV_TOOLS: ${{ contains(github.event.pull_request.labels.*.name, 'preview-prod') && 'false' || 'true' }}
+      # A headless drive of a staging preview creates passkeys with Chromium's virtual authenticator;
+      # the campaign refuses the flag on prod, so preview-prod leaves it unset.
+      VITE_E2E_VIRTUAL_AUTHENTICATORS: ${{ contains(github.event.pull_request.labels.*.name, 'preview-prod') && '' || 'true' }}
     steps:
       - name: Refuse conflicting preview labels
         if: >-

@@ -174,16 +174,7 @@ message that logs the browser into this app's own session (Better Auth's `siwe` 
 Sign in with X) — two different signature shapes over the same key, never confused because the siwe
 message and the account-service preimage look nothing alike.
 
-**Signing in with an existing passkey.** "Use your passkey" asserts a discoverable passkey and
-derives a master-key candidate for every PRF slot the provider answered. The campaign account is not
-on the L1 Registry yet (the deposit that registers the name happens in the wallet, after the
-hand-off), so the campaign anchors the choice on its own record of the signup: it asks its admission
-endpoint (`POST /api/admission/verify`, signed with each candidate's bootstrap key) which candidate
-it has seen, and signs in as that one. No candidate known is a refusal, never a fresh identity — a
-wallet-created passkey that never signed up here cannot enter until the campaign gains a Registry
-anchor. The name-confirming write (`update-user`) carries the selected key's address and the server
-refuses it if the shared session cookie has since moved to another key, or if the handle is not
-the one the reserve proxy bound.
+**Signing in with an existing passkey.** Every "Sign in" hands over to the wallet's own sign-in (`openWalletEnter`, `<wallet>/enter`): an account lives in the wallet, and the campaign signs nobody back in. A signed-in campaign user's link names their tag (`?handle=`), so the wallet pins that tag's passkey and asks for nothing. The passkey itself carries the tag too: both fronts create it with the tag in the user handle (`@obsidion/passkey-web` `userHandle.ts`), which every assertion hands back, so a browser whose data was wiped names its claim or picks its reservation back up without typing; the wallet trusts that name only where it hashes to what the chain or the claim server holds, since neither stores the tag itself.
 
 **Reserving a name** (`src/registration/accountServiceClient.ts`) calls the claim server's
 `/domain/sign` (`packages/backend/account-service`) through this app's own

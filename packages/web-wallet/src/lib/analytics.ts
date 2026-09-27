@@ -84,6 +84,9 @@ export type AnalyticsEvent =
   | "address_resolve_failed"
   | "address_published"
   | "address_publish_failed"
+  // The address was shown before any rail could pay for its broadcast (`reason` is the
+  // registration's pending state); the sync loop sends it later.
+  | "address_publish_deferred"
   | "deposit_funded"
   | "deposit_swept"
   | "deposit_self_swept"
@@ -311,7 +314,11 @@ function fireSignupPasskeyEvent(props: AnalyticsProps): void {
 export function fireEvent(event: AnalyticsEvent, props?: AnalyticsProps) {
   try {
     // A passkey result the signup flow opened takes the identifier-free channel instead.
-    if (event === "passkey_ceremony" && typeof props?.flow === "string" && SIGNUP_FLOWS.has(props.flow)) {
+    if (
+      event === "passkey_ceremony" &&
+      typeof props?.flow === "string" &&
+      SIGNUP_FLOWS.has(props.flow)
+    ) {
       return fireSignupPasskeyEvent(props)
     }
     if (!analyticsEnabled()) return

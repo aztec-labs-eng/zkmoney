@@ -70,6 +70,7 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "address_resolve_failed",
   "address_published",
   "address_publish_failed",
+  "address_publish_deferred",
   "deposit_funded",
   "deposit_swept",
   "deposit_self_swept",
