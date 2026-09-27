@@ -406,11 +406,13 @@ export class TransferEventScanner {
     if (action === "send") {
       await this.bounded(this.adoptRecipient(event, ctx, degraded), "adoptRecipient")
     }
-    const timestamp =
-      (await this.bounded(
-        Promise.resolve(this.opts.source.blockTimestampMs?.(event.blockNumber)),
-        "blockTimestampMs",
-      )) ?? this.now()
+    // PXE decrypted this block, so the node has it; a missing header is transient. The row's date
+    // is permanent (the store dedups by hash), so defer and retry rather than stamp the clock.
+    const timestamp = await this.bounded(
+      Promise.resolve(this.opts.source.blockTimestampMs?.(event.blockNumber)),
+      "blockTimestampMs",
+    )
+    if (timestamp === undefined) throw new Error(`block ${event.blockNumber} time unavailable`)
     // The awaits above can outlive a stop/restart or network switch; never write under a stale ctx.
     if (!this.running || this.context !== ctx) return
     const { inserted } = await this.opts.transactionStore.addIncomingTokenTransaction({

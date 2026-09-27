@@ -43,7 +43,7 @@ export interface TransferEventSource {
   headBlock(): Promise<number>
   /** Events in `[fromBlock, toBlockExclusive)` scoped to the account. */
   listIncoming(fromBlock: number, toBlockExclusive: number): Promise<ScannedTransferEvent[]>
-  /** Block timestamp (ms); `undefined` falls back to the scan time. */
+  /** Block timestamp (ms); `undefined` when the node cannot serve the block, and the scanner retries. */
   blockTimestampMs?(blockNumber: number): Promise<number | undefined>
   /**
    * PXE's synced block — the highest block whose events `listIncoming` can actually see. The

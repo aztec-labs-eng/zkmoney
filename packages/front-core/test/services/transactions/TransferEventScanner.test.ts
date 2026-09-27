@@ -58,6 +58,8 @@ function harness(opts: {
   /** Throw from the store write, to exercise a poison event. */
   addThrows?: () => boolean
   onSynced?: (anchor: number) => Promise<void>
+  /** Block time read; defaults to `block * 1000`. Undefined means the node could not serve it. */
+  blockTime?: (block: number) => number | undefined
 }) {
   const rows = new Map<string, TokenTransaction>()
   const adds: NewIncomingTokenTx[] = []
@@ -68,7 +70,7 @@ function harness(opts: {
   const source: TransferEventSource = {
     headBlock: async () => (typeof opts.head === "function" ? opts.head() : opts.head ?? 100),
     listIncoming,
-    blockTimestampMs: async (b) => b * 1000,
+    blockTimestampMs: async (b) => (opts.blockTime ? opts.blockTime(b) : b * 1000),
     ...(opts.anchor ? { anchorBlock: async () => opts.anchor!() } : {}),
   }
   const scheduler = makeScheduler()
@@ -338,6 +340,19 @@ describe("TransferEventScanner", () => {
     // The chunk completed, so the cursor moved on.
     await h.scanner.tickNow()
     expect(h.listIncoming).toHaveBeenLastCalledWith(100 - TRANSFER_SCAN_REORG_MARGIN, 101)
+    h.scanner.stop()
+  })
+
+  it("defers an event whose block time cannot be read, and dates it by chain once it can", async () => {
+    let blockTime: number | undefined
+    const h = harness({ events: [event()], blockTime: () => blockTime })
+    await h.scanner.start(h.ctx)
+    await h.scanner.tickNow()
+    expect(h.adds).toHaveLength(0)
+    expect(h.listIncoming).toHaveBeenLastCalledWith(1, 101) // cursor held, never stamped 777
+    blockTime = 10_000
+    await h.scanner.tickNow()
+    expect(h.adds.map((a) => a.timestamp)).toEqual([10_000])
     h.scanner.stop()
   })
 

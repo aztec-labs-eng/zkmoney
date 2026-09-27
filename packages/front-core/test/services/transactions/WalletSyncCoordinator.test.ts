@@ -33,6 +33,7 @@ function harness(opts: { head?: () => number; balance?: () => bigint } = {}) {
   const readBalance = vi.fn(async () => opts.balance?.() ?? 0n)
   const source = {
     headBlock: vi.fn(async () => opts.head?.() ?? 100),
+    blockTimestampMs: async (b: number) => b * 1000,
     anchorBlock: vi.fn(async () => 100),
     listIncoming,
     readSnapshot: vi.fn(async () => ({
