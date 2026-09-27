@@ -1,10 +1,13 @@
 /**
  * Fresh-address withdrawal detail: the two burns of one group as one sheet. The total over the
- * recipient, then a card per leg with its status, figure and exit, and a way into the leg's own
- * detail. The exits and the funds rerun are the row's own, handed back so one owner drives them.
+ * recipient, then a row per leg with its figure and status. A row opens the leg's own detail, where
+ * its exit and its error live. The funds rerun is the feed row's own, handed back so one owner
+ * drives it.
  */
+import { Fragment } from "react"
 import {
   swapWithdrawalAmounts,
+  WITHDRAWAL_PHASE_COPY,
   withdrawalGroupAmount,
   withdrawalGroupTime,
   worstWithdrawalPhase,
@@ -20,14 +23,9 @@ import { DepositFact } from "./DepositFact"
 import { DepositStatusValue } from "./DepositStatusValue"
 import { withdrawalHeroAmount, withdrawalStatus } from "./WithdrawalDetailModal"
 
-/** The gas leg always lands ETH; the funds leg lands whatever the record says it swaps to. */
-const legTitle = (record: WithdrawalRecord): string =>
-  record.groupLeg === "gas" ? "Gas (ETH)" : `Funds (${record.swapOutput ?? "USDC"})`
-
 export function FreshWithdrawalDetailModal({
   group,
   notice,
-  legExit,
   onViewLeg,
   onSendRemaining,
   onClose,
@@ -35,8 +33,6 @@ export function FreshWithdrawalDetailModal({
   group: WithdrawalGroup
   /** Full text of the notification that opened this detail. */
   notice?: string
-  /** The exit a leg offers, if any: finalize manually, run the swap yourself, or recover. */
-  legExit: (record: WithdrawalRecord) => { title: string; onStart: () => void } | undefined
   /** Opens the leg's own detail sheet in place of this one. */
   onViewLeg: (record: WithdrawalRecord) => void
   /** Set when the funds leg may be sent again under this group. */
@@ -45,6 +41,7 @@ export function FreshWithdrawalDetailModal({
 }) {
   const head = group.legs.gas ?? group.records[0]
   const recipientUrl = l1AddressUrl(head.recipient)
+  const legs = [group.legs.gas, group.legs.funds].flatMap((record) => record ?? [])
 
   return (
     <Modal
@@ -89,38 +86,46 @@ export function FreshWithdrawalDetailModal({
         </DepositFact>
       </div>
 
-      {[group.legs.gas, group.legs.funds].map((record) => {
-        if (!record) return null
-        const exit = legExit(record)
-        const onView = () => onViewLeg(record)
-        // A failed exit and a recovered one swapped nothing, so neither has an estimate.
-        const unpaid = record.phase === "failed" || record.phase === "recovered"
-        const estimate = unpaid ? undefined : swapWithdrawalAmounts(record)?.estimate
-        return (
-          <div key={record.localId} className="ww-sheet__facts" data-leg={record.groupLeg}>
-            <DepositFact label={legTitle(record)}>
-              <b>{withdrawalHeroAmount(record)}</b>
-            </DepositFact>
-            <DepositFact label="Status">
-              <DepositStatusValue {...withdrawalStatus(record)} />
-            </DepositFact>
-            {estimate && record.swapOutput && (
-              <DepositFact label="Arrives as">
-                <b>
-                  ~{tokenAmount(estimate.outDisplay)} {record.swapOutput}
-                </b>
-              </DepositFact>
-            )}
-            {record.phase === "failed" && record.error && (
-              <p className="ww-sheet__note">{record.error}</p>
-            )}
-            <div className="ww-deposit__actions">
-              <PrimaryGradientButton title="View" buttonStyle="dark" onClick={onView} />
-              {exit && <PrimaryGradientButton title={exit.title} onClick={exit.onStart} />}
-            </div>
-          </div>
-        )
-      })}
+      {legs.length > 0 && (
+        <div className="ww-sheet__facts">
+          {legs.map((record, i) => {
+            // A failed exit and a recovered one swapped nothing, so neither has an estimate.
+            const unpaid = record.phase === "failed" || record.phase === "recovered"
+            const estimate = unpaid ? undefined : swapWithdrawalAmounts(record)?.estimate
+            const status = withdrawalStatus(record)
+            return (
+              <Fragment key={record.localId}>
+                {i > 0 && <hr className="ww-divider" />}
+                <button
+                  type="button"
+                  className="zkm-btn-reset zkm-pressable ww-sheet__fact"
+                  data-leg={record.groupLeg}
+                  onClick={() => onViewLeg(record)}
+                >
+                  <span className="ww-deposit__connect-text">
+                    <b>{record.groupLeg === "gas" ? "Gas" : "Funds"}</b>
+                    {/* The no-break space keeps the unit with its figure in a narrow column. */}
+                    {estimate && record.swapOutput && (
+                      <span>
+                        ~{tokenAmount(estimate.outDisplay)}&nbsp;{record.swapOutput}
+                      </span>
+                    )}
+                  </span>
+                  <b className="ww-fresh__to">
+                    {withdrawalHeroAmount(record)}
+                    {/* The feed's short wording fits one line of a phone's column. */}
+                    <DepositStatusValue
+                      badge={status.badge}
+                      label={WITHDRAWAL_PHASE_COPY[record.phase].pill ?? status.label}
+                    />
+                  </b>
+                  <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+                </button>
+              </Fragment>
+            )
+          })}
+        </div>
+      )}
 
       {onSendRemaining && (
         <PrimaryGradientButton title="Send remaining funds" onClick={onSendRemaining} />

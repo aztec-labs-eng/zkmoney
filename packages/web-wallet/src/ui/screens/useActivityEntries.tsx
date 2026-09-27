@@ -1004,8 +1004,10 @@ export function useActivityEntries(): ActivityEntriesState {
           <FreshWithdrawalDetailModal
             group={groupDetail}
             notice={notice}
-            legExit={withdrawalExit}
-            onViewLeg={(record) => setWithdrawalDetailId(record.localId)}
+            onViewLeg={(record) => {
+              setNotice(undefined)
+              setWithdrawalDetailId(record.localId)
+            }}
             onSendRemaining={
               canSendRemainingFunds(groupDetail) ? () => openResume(groupDetail) : undefined
             }

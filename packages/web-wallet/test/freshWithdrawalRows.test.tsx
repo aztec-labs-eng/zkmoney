@@ -29,7 +29,7 @@ vi.mock("@obsidion/web-ds", async (importOriginal) => ({
         {[p.counterparty, p.counterpartyBadge, p.amount, p.statusLabel].filter(Boolean).join(" | ")}
       </p>
       {p.actions?.map((a) => (
-        <button key={a.title} data-testid="row-action" onClick={a.onClick}>
+        <button key={a.title} title={a.title} data-testid="row-action" onClick={a.onClick}>
           {a.title}
         </button>
       ))}
@@ -92,6 +92,8 @@ const escrowed: Partial<WithdrawalRecord> = {
   swapRecoveryCommitment: `0x${"02".repeat(32)}`,
   swapRelayerTip: (10n ** 16n).toString(),
 }
+/** A recorded quote: a leg that swapped says what arrives, a failed one does not. */
+const quoted = { relayerTip: "0", fpcFundingCut: "0", swapEstimatedOut: "5", swapOutputDecimals: 1 }
 
 function Feed() {
   const { entries, detailModals } = useActivityEntries()
@@ -119,12 +121,12 @@ afterEach(async () => {
 const texts = (sel: string) => [...container.querySelectorAll(sel)].map((e) => e.textContent ?? "")
 const attrs = (sel: string, name: string) =>
   [...container.querySelectorAll(sel)].map((e) => e.getAttribute(name))
-const click = (title: string) =>
-  act(() => [...container.querySelectorAll("button")].find((b) => b.textContent === title)!.click())
+const click = (sel: string) => act(() => container.querySelector<HTMLElement>(sel)!.click())
 /** The store upserts by localId, so this moves a leg on or adds the second one. */
 const upsert = (record: WithdrawalRecord) => act(() => withdrawals.create(record))
 
-async function render(): Promise<string[]> {
+async function render(...legs: WithdrawalRecord[]): Promise<string[]> {
+  for (const record of legs) await withdrawals.create(record)
   container = document.body.appendChild(document.createElement("div"))
   root = createRoot(container)
   await act(async () => {
@@ -153,44 +155,44 @@ describe("fresh withdrawal rows", () => {
     ["a paid pair", [paidGas, leg("funds", "done", { endTime: 4_000 })], "-$105.85", false, []],
     ["a lone submitting leg", [leg("gas", "submitting")], "-$5.35 | Pending", true, []],
   ])("shows a group as one row: %s", async (_rule, legs, figure, pending, actions) => {
-    for (const record of legs) await withdrawals.create(record)
-    expect(await render()).toEqual([`Ghost | Fresh address | ${figure}`])
+    expect(await render(...legs)).toEqual([`Ghost | Fresh address | ${figure}`])
     expect(attrs("[data-testid=entry]", "data-pending")).toEqual([String(pending)])
     expect(texts("[data-testid=row-action]")).toEqual(actions)
   })
 
   it("offers the funds leg once the gas leg is mined, and again after the funds leg fails", async () => {
-    await withdrawals.create(leg("gas", "l2_mined", { phaseEnteredAt: 0 }))
-    await render()
+    await render(leg("gas", "l2_mined", { phaseEnteredAt: 0 }))
     // A delayed leg's re-check comes first, and the subline says so.
     expect(texts("[data-testid=row-action]")).toEqual(["Check again", "Send remaining funds"])
     expect(attrs("[data-testid=row-text]", "data-time")).toEqual(["Taking longer than usual"])
     await upsert(leg("funds", "failed", { error: "Proving failed" }))
     expect(texts("[data-testid=row-text]")).toEqual(["Ghost | Fresh address | -$105.85 | Failed"])
-    await click("Send remaining funds")
+    await click("[title='Send remaining funds']")
     const sheet = freshModal.mock.lastCall![0]
     expect(sheet).toMatchObject({ recipient: RECIPIENT, walletName: "Ghost" })
     expect(sheet.resume).toEqual({ groupId: GROUP, fundsAsset: "USDC" })
   })
 
-  it("lists both legs in the group detail", async () => {
-    await withdrawals.create(leg("gas", "done", { endTime: 3_000 }))
-    await withdrawals.create(leg("funds", "failed", { error: "Proving failed" }))
-    await render()
-    await act(() => container.querySelector<HTMLElement>("[data-testid=row-text]")!.click())
-    const legs = [...container.querySelectorAll("[data-leg]")]
-    expect(legs.map((l) => l.getAttribute("data-leg"))).toEqual(["gas", "funds"])
-    expect(legs[0].textContent).toContain("Gas (ETH)")
-    expect(legs[0].textContent).toContain("Paid")
-    expect(legs[1].textContent).toContain("Funds (USDC)")
-    expect(legs[1].textContent).toContain("Proving failed")
-    expect(texts("dialog button")).toContain("Send remaining funds")
+  it("lists a row per leg in the group detail, and the rerun after a failed funds leg", async () => {
+    await render(leg("gas", "done", quoted), leg("funds", "failed", quoted))
+    await click("[data-testid=row-text]")
+    expect(texts("[data-leg]")).toEqual(["Gas~0.5\u00a0ETH-$5.35 Paid", "Funds-$100.50 Failed"])
+    expect(attrs("[data-leg] [data-tone]", "data-tone")).toEqual(["done", "failed"])
+    expect(texts("dialog .ww-sheet__fact")[0]).toBe("Status Failed")
+    expect(texts("dialog button:not([data-leg])")).toEqual(["Send remaining funds"])
+  })
+
+  it("opens a leg's own detail from its row, where its exit lives", async () => {
+    await render(paidGas, leg("funds", "swapping", { ...escrowed, phaseEnteredAt: 0 }))
+    await click("[data-testid=row-text]")
+    expect(texts("dialog button")).toEqual(["Gas-$5.35 Paid", "Funds-$100.50 Swapping"])
+    await click("[data-leg=funds]")
+    expect(texts("dialog button")).toContain("Run swap manually")
   })
 
   it("still renders an ungrouped withdrawal as the plain row", async () => {
-    await withdrawals.create(
-      leg("gas", "l2_mined", { groupId: undefined, groupLeg: undefined, swapOutput: undefined }),
-    )
-    expect(await render()).toEqual(["Ghost | Withdrawal | -5.35 DAI | Releasing"])
+    const plain = { groupId: undefined, groupLeg: undefined, swapOutput: undefined }
+    const rows = await render(leg("gas", "l2_mined", plain))
+    expect(rows).toEqual(["Ghost | Withdrawal | -5.35 DAI | Releasing"])
   })
 })
