@@ -198,7 +198,7 @@ tag (the suffix becomes the installer version), or `workflow_dispatch` for artif
 either from the releases page directly or through the download page's stable permalinks
 (`releases/latest/download/<asset>`), which work because the artifact names carry no version:
 `zkmoney-desktop-mac-arm64.dmg`/`.zip` and `zkmoney-desktop-mac-x64.dmg`/`.zip`,
-`zkmoney-desktop-windows-setup.exe`, `zkmoney-desktop-linux-x64.AppImage` (package.json
+`zkmoney-desktop-windows-setup.exe`, `zkmoney-desktop-linux-x86_64.AppImage` (package.json
 `build.*.artifactName`). Those names and the repo slug are the permanent public contract — the
 download page embeds them, and once auto-update ships every installed app polls them — so treat
 renaming either like changing the passkey RP ID. The `${arch}` half of a name is pinned by the
