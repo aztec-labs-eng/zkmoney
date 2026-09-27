@@ -138,28 +138,53 @@ describe("rebuildPaylinks", () => {
     expect(store.addRecoveredPaylinkTransaction).not.toHaveBeenCalled()
   })
 
+  const CLAIMED = { isClaimed: true }
+  const REFUNDED = { isRefunded: true, refundTxHash: "0xpayout" }
   it.each([
-    ["no payout: someone else claimed it", undefined, { isClaimed: true }, undefined],
-    ["a tagged payout: a self-claim", "me", { isClaimed: true }, PaylinkActionEnum.CLAIM],
+    ["no payout: someone else claimed it", {}, undefined, CLAIMED, undefined],
     [
-      "an untagged payout: a refund",
-      undefined,
-      { isRefunded: true, refundTxHash: "0xpayout" },
+      "a payout forwarding the tag: a self-claim",
+      { senderTag: "me", memo: undefined },
+      { senderTag: "me" },
+      CLAIMED,
+      PaylinkActionEnum.CLAIM,
+    ],
+    [
+      "a payout forwarding the memo: a self-claim",
+      { memo: "lunch" },
+      { memo: "lunch" },
+      CLAIMED,
+      PaylinkActionEnum.CLAIM,
+    ],
+    [
+      "an empty payout of a tagged link: a refund",
+      { senderTag: "me", memo: "lunch" },
+      {},
+      REFUNDED,
       PaylinkActionEnum.CLAIM_BACK,
     ],
-  ])("classifies a spent escrow with %s", async (_, senderTag, row, payoutAction) => {
+    [
+      "an empty payout of a bare link: a refund by default",
+      { memo: undefined },
+      {},
+      REFUNDED,
+      PaylinkActionEnum.CLAIM_BACK,
+    ],
+  ])("classifies a spent escrow with %s", async (_, fundingMeta, payoutMeta, row, payoutAction) => {
+    const funding = event({ senderTag: undefined, ...fundingMeta })
     const payout = event({
       txHash: "0xpayout",
       from: "0xescrow",
       to: ME,
       blockNumber: 12,
       paylinkCreated: undefined,
-      senderTag,
+      memo: undefined,
+      senderTag: undefined,
+      ...payoutMeta,
     })
-    const { deps, store, paylinkService } = makeDeps(
-      payoutAction ? [event({}), payout] : [event({})],
-      { isPaylinkClaimed: vi.fn(async () => true) },
-    )
+    const { deps, store, paylinkService } = makeDeps(payoutMeta ? [funding, payout] : [funding], {
+      isPaylinkClaimed: vi.fn(async () => true),
+    })
 
     await rebuildPaylinks(deps)
 
@@ -262,7 +287,13 @@ describe("paylink rescan ownership", () => {
   })
 
   it("turns a refunded link's send and payout receive into one refunded PAY row", async () => {
-    const payout = event({ txHash: "0x2", from: "0xescrow", to: ME, paylinkCreated: undefined })
+    const payout = event({
+      txHash: "0x2",
+      from: "0xescrow",
+      to: ME,
+      paylinkCreated: undefined,
+      memo: undefined,
+    })
     const { deps } = makeDeps([event({}), payout], { isPaylinkClaimed: vi.fn(async () => true) })
     const adapter = new InMemoryStorageAdapter()
     await adapter.setItem(TRANSACTIONS_STORAGE_KEY, "[]")

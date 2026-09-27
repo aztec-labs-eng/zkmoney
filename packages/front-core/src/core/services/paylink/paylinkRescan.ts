@@ -107,7 +107,7 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkT
       if (deps.signal?.aborted) break
     }
     const payout = spent ? payouts.get(event.to.toLowerCase()) : undefined
-    const outcome = spent ? spentOutcome(payout) : undefined
+    const outcome = spent ? spentOutcome(event, payout) : undefined
     const timestamp = await blockTime(deps, event.blockNumber)
     if (deps.signal?.aborted) break
     const paylink = await deps.linkFor(params)
@@ -156,13 +156,21 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkT
 
 /**
  * How a spent escrow of this account's link was spent. No payout to this account: someone else
- * claimed it. A payout: this account refunded or claimed it itself. Both spend the same nullifier,
- * but a refund's payout meta carries the memo alone, while a claim forwards the creator's tag.
+ * claimed it. A payout: this account refunded or claimed it itself. Both spend the same nullifier
+ * and pay the same amount; what differs is the payout meta. A refund's is empty, while a claim
+ * forwards the funding transfer's memo and sender tag, so a payout carrying either is a claim.
  */
-function spentOutcome(payout: ScannedTransferEvent | undefined): "claimed" | "refunded" {
-  // ponytail: a self-claim of a link created without a tag reads as a refund; a kind byte in the
-  // payout meta would settle it.
-  return payout && !payout.senderTag ? "refunded" : "claimed"
+function spentOutcome(
+  funding: ScannedTransferEvent,
+  payout: ScannedTransferEvent | undefined,
+): "claimed" | "refunded" {
+  if (!payout) return "claimed"
+  const forwarded =
+    (funding.senderTag !== undefined && payout.senderTag === funding.senderTag) ||
+    (funding.memo !== undefined && payout.memo === funding.memo)
+  // ponytail: a link funded with neither tag nor memo leaves nothing to forward, so its self-claim
+  // reads as a refund, the creator's usual way to spend their own link.
+  return forwarded ? "claimed" : "refunded"
 }
 
 async function blockTime(deps: PaylinkRescanDeps, blockNumber: number): Promise<number> {
