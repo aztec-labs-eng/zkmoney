@@ -5,7 +5,7 @@
  */
 
 import { PAYLINK_CANCEL_MARGIN_SECONDS } from "@obsidion/core/constants"
-import type { LinkStatus } from "./types"
+import type { LinkStatus, PaymentLink } from "./types"
 
 /** A link that can no longer be claimed has nothing else to offer: its message is the whole page. */
 export const CLOSED_LINK_COPY: Record<
@@ -30,9 +30,11 @@ export const PAYLINK_CLAIM_MARGIN_SECONDS = 30
 export const PAYLINK_WINDOW_MESSAGE =
   "The window for this action has closed. Refresh the link to see what it offers now."
 
-/** The contract's `is_past`. An unknown tip counts as open; the contract still refuses a late claim. */
-export function isPastClaimWindow(claimableUntil: number, chainNow: number | undefined): boolean {
-  return chainNow !== undefined && chainNow > claimableUntil
+/** The link at `chainNow`, by the contract's `is_past`. An unknown tip or window reads as open;
+ *  the contract still refuses a late claim. */
+export function withExpiry(link: PaymentLink, chainNow: number | undefined): PaymentLink {
+  const past = link.claimableUntil != null && chainNow != null && chainNow > link.claimableUntil
+  return link.status === "unclaimed" && past ? { ...link, status: "expired" } : link
 }
 
 /** True only when both timestamps are known and the claim window, plus the proving margin, has not

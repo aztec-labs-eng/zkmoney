@@ -2,15 +2,31 @@ import { describe, expect, it } from "vitest"
 import {
   canCancelAt,
   formatClaimCountdown,
-  isPastClaimWindow,
   isPaylinkNotYetClaimable,
+  withExpiry,
 } from "../src/features/paylink/claimWindow"
+import type { PaymentLink } from "../src/features/paylink/types"
 
-describe("isPastClaimWindow", () => {
-  it("is open through until_claimable and when the tip is unknown", () => {
-    expect(isPastClaimWindow(100, 100)).toBe(false)
-    expect(isPastClaimWindow(100, 101)).toBe(true)
-    expect(isPastClaimWindow(100, undefined)).toBe(false)
+describe("withExpiry", () => {
+  const link = (over: Partial<PaymentLink> = {}): PaymentLink => ({
+    url: "",
+    fragment: "",
+    flavor: "direct",
+    status: "unclaimed",
+    claimableUntil: 100,
+    ...over,
+  })
+  const status = (l: PaymentLink, now?: number) => withExpiry(l, now).status
+
+  it("is open through until_claimable and while the tip or window is unknown", () => {
+    expect(status(link(), 100)).toBe("unclaimed")
+    expect(status(link(), 101)).toBe("expired")
+    expect(status(link())).toBe("unclaimed")
+    expect(status(link({ claimableUntil: undefined }), 101)).toBe("unclaimed")
+  })
+
+  it("leaves a spent link spent", () => {
+    expect(status(link({ status: "claimed" }), 101)).toBe("claimed")
   })
 })
 

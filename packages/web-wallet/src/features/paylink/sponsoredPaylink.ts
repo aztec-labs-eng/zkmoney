@@ -99,7 +99,7 @@ import {
 } from "../onboarding/claimSponsorship"
 import { latestChainSeconds } from "./chainTime"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
-import { canCancelAt, isPastClaimWindow } from "./claimWindow"
+import { canCancelAt } from "./claimWindow"
 import { RAIL_REGISTERED, RAIL_VOUCHER } from "../onboarding/rails"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
@@ -1480,10 +1480,6 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
   const svc = statusService(deps)
   const claimed = await svc.isPaylinkClaimed(params)
   if (claimed) return { ...link, status: "claimed" }
-  // Chain time, not the note's wall-clock `isExpired`; read beside the note.
-  const tip = withTimeout(latestChainSeconds(deps.wallet.node), NOTE_READ_TIMEOUT_MS).catch(
-    () => undefined,
-  )
   try {
     // The note read is a PXE simulation that can wait on block sync (the PXE trails the tip; a
     // just-created escrow's note is unreadable until the chain moves on). Bound it so a stalled
@@ -1493,10 +1489,11 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
     const decimals = tokenDecimalsForNetwork(getConfig().network)
     return {
       ...link,
-      status: isPastClaimWindow(resolved.note.claimableUntil, await tip) ? "expired" : "unclaimed",
+      status: "unclaimed",
       amount: formatUnits(resolved.note.amount, decimals),
       tokenAddress: resolved.note.tokenAddress.toString(),
       claimableFrom: resolved.note.claimableFrom,
+      claimableUntil: resolved.note.claimableUntil,
       memo: resolved.memo,
       email: resolved.email,
       commitment: resolved.commitment.toString(),

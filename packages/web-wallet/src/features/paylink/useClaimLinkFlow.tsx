@@ -31,6 +31,7 @@ import { ClaimToL1Modal, type ClaimToL1Choice } from "./ClaimToL1Modal"
 import {
   isPaylinkNotYetClaimable,
   PAYLINK_CLAIM_MARGIN_SECONDS,
+  withExpiry,
   PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
 } from "./claimWindow"
 import { clearClaimStash } from "./claimStash"
@@ -146,7 +147,8 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     emitLinkOpened(rollupAddress, fragment)
   }, [fragment, rollupAddress])
 
-  const [link, setLink] = useState<PaymentLink | null>(null)
+  const [read, setLink] = useState<PaymentLink | null>(null)
+  const link = read && withExpiry(read, chainNow)
   const [claiming, setClaiming] = useState(false)
   // The signup this link paid for, when this account still owes it the claim's burn. Read again at
   // the click: the terms can lapse, and the burn can go out elsewhere, after the render.
