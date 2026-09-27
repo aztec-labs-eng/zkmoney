@@ -116,7 +116,11 @@ async function runClaim(
     if (e instanceof TxInFlightError) {
       // The node has the claim: a reload must not re-offer Accept for a note this wallet spent.
       clearClaimStash(fragment)
-    } else if (!(e instanceof EmailMismatchError)) {
+    } else if (
+      !(e instanceof EmailMismatchError) &&
+      !isPasskeyCancelled(e) &&
+      !(e instanceof GoogleSignInCancelled)
+    ) {
       console.error("paylink claim failed", e)
       fireEvent("action_failed", { action: "paylink:claim", code: failureCode(e) })
     }

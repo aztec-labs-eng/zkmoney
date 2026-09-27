@@ -4,8 +4,11 @@ Static landing page served at `paylink.zk.money` (Ethereum + Aztec mainnet) and 
 (Sepolia + Aztec testnet). Paylinks are shared as `https://paylink.zk.money/claim#…` (payment links)
 and `https://paylink.zk.money/request#…` (payment requests).
 
-The page is intentionally blank: it forwards `/claim#…` and `/request#…` to the web wallet
-(`wallet.zk.money`), preserving the fragment, and sends an identifier-free landing beacon.
+The page is intentionally blank: it forwards `/claim#…` and `/request#…` to the web wallet,
+preserving the fragment, and sends an identifier-free landing beacon. `paylink.zk.money` forwards to
+`wallet.zk.money` and reports to production metrics; every other host (the test host, previews,
+localhost) forwards to `wallet.staging.zk.money` and reports to staging. The wallet shares its own
+paylinks as `<wallet>/link#…`, so only payment requests and older `/claim` links pass through here.
 
 `vercel.json` rewrites `/claim` and `/request` to `index.html` so these paths render instead of
 404ing — the paylink payload rides in the URL fragment, so the server only ever sees the bare path.

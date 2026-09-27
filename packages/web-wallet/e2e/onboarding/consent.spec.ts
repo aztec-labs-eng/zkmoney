@@ -32,13 +32,15 @@ test("consent granted: the funnel entry posts to the ingest API", async ({ conte
 
   await onboard(page, suiteHandle("ag"), FLOW_TIMEOUT, { consent: "grant" })
 
-  // The funnel starts at the decision: onboarding_started fires once the prompt is answered.
-  await expect.poll(() => events.map((e) => e.event)).toContain("onboarding_started")
-  expect(events.find((e) => e.event === "onboarding_started")).toMatchObject({
+  // A first signup is first seen as it enters the wallet with consent. Its start fired before the
+  // answer, behind the closed gate, and is never sent after it.
+  await expect.poll(() => events.map((e) => e.event)).toContain("wallet_entered")
+  expect(events.find((e) => e.event === "wallet_entered")).toMatchObject({
     platform: "web",
     session_id: expect.any(String),
-    props: { has_claim_link: true },
+    props: { has_claim_link: true, entry: "link" },
   })
+  expect(events.map((e) => e.event)).not.toContain("onboarding_started")
 })
 
 /**

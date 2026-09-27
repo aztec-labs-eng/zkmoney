@@ -316,7 +316,7 @@ build is the gate working.
 ### 3.5 Cutover (prod)
 
 - `publish_dns = true` apply → `wallet.zk.money` goes live.
-- Point `packages/paylink-web/index.html`'s wallet-origin hop at it; redeploy paylink-web.
+- `packages/paylink-web/index.html` already hops `paylink.zk.money` to it (every other host goes to staging); confirm the deployed page is current.
 - Desktop launcher: set `hostname`/RP ID to the final origin and cut a release
   (`release-web-wallet-desktop.yml` bakes the same `WEB_WALLET_*` settings, absolute analytics
   URL included).

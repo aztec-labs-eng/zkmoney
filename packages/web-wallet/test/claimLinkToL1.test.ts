@@ -73,10 +73,12 @@ vi.mock("../src/platform/auth/useAuthenticator", () => ({
     getSecretKey: async () => ({ toString: () => `0x${"07".repeat(32)}` }),
   }),
 }))
+const firePaylinkEvent = vi.hoisted(() => vi.fn())
 vi.mock("../src/lib/analytics", () => ({
-  firePaylinkEvent: vi.fn(),
+  analyticsEnabled: () => true,
+  firePaylinkEvent,
   paylinkPh: async () => "ph",
-  amountBucket: () => "under_50",
+  paylinkAmountBucket: (amount: bigint | undefined) => (amount === undefined ? "unknown" : "<500"),
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
@@ -110,6 +112,8 @@ vi.mock("../src/features/withdraw/withdrawGateway", async (importOriginal) => ({
 const { claimLinkToL1 } = await import("../src/features/paylink/sponsoredPaylink")
 const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
 const { getOperationStore } = await import("../src/features/operations/operations")
+const { reportPaylinkClaims } = await import("../src/features/paylink/paylinkClaimReport")
+const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
 
 const deps = () =>
   ({
@@ -138,7 +142,38 @@ describe("claimLinkToL1", () => {
     mockTuple.mockReturnValue({ ...PORTAL_ONLY })
     escrowAmount = parseUnits("120", 18)
     claimToL1.mockClear()
+    firePaylinkEvent.mockClear()
     publishedBurn.mockResolvedValue(undefined)
+  })
+
+  it("reports the claimed link once its burn mines, whether directly or after a receipt timeout", async () => {
+    await claimLinkToL1(deps(), "frag-direct", RECIPIENT, screener, vi.fn())
+    await vi.waitFor(() => expect(firePaylinkEvent).toHaveBeenCalledTimes(1))
+    expect(firePaylinkEvent).toHaveBeenCalledWith({
+      stage: "claimed",
+      flavor: "direct",
+      amount_bucket: "<500",
+      paylink_ph: "ph",
+    })
+
+    firePaylinkEvent.mockClear()
+    localStorage.clear()
+    await getWithdrawalStore().clearAll()
+    claimToL1.mockImplementationOnce(async (...args: unknown[]) => {
+      const { operationId } = args[4] as { operationId: string }
+      provingProgress.emitStageStart(ProvingStage.Mining, operationId, L2_TX)
+      throw new Error("Receipt timed out")
+    })
+    const d = deps()
+    ;(d.wallet as unknown as { node: object }).node = {
+      getTxReceipt: vi.fn(async () => ({ status: TxStatus.PENDING })),
+    }
+    const record = await claimLinkToL1(d, "frag-direct", RECIPIENT, screener, vi.fn())
+    await reportPaylinkClaims(getWithdrawalStore().list(), webStorage)
+    expect(firePaylinkEvent).not.toHaveBeenCalled()
+    await getWithdrawalStore().markMined(record.localId, L2_TX, 42, escrowAmount.toString())
+    await reportPaylinkClaims(getWithdrawalStore().list(), webStorage)
+    expect(firePaylinkEvent).toHaveBeenCalledTimes(1)
   })
 
   it("burns straight to the recipient with no swap fields on the direct route", async () => {

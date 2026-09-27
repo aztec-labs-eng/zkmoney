@@ -194,7 +194,11 @@ vi.mock("../src/errors/errorModal", () => ({
   showErrorModal: (...a: unknown[]) => showErrorModal(...a),
   showReportableError: (...a: unknown[]) => showReportableError(...a),
 }))
-vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
+const fireEvent = vi.fn()
+vi.mock("../src/lib/analytics", () => ({
+  fireEvent: (...a: unknown[]) => fireEvent(...a),
+  failureCode: () => "x",
+}))
 
 const { useClaimLinkFlow, resetRunningClaimsForTests } = await import(
   "../src/features/paylink/useClaimLinkFlow"
@@ -246,6 +250,7 @@ describe("useClaimLinkFlow", () => {
     chainNowRef.now = undefined
     isWindowRevert.mockReturnValue(false)
     continuation.value = null
+    fireEvent.mockClear()
     resetRunningClaimsForTests()
   })
 
@@ -485,6 +490,7 @@ describe("useClaimLinkFlow", () => {
     expect(button("Accept")).toBeDefined()
     expect(clearClaimStash).not.toHaveBeenCalled()
     expect(onDone).not.toHaveBeenCalled()
+    expect(fireEvent).toHaveBeenCalledWith("action_failed", { action: "paylink:claim", code: "x" })
   })
 
   it("a cached email proof that fails at the claim stage explains itself, and the prompt retries", async () => {
@@ -572,6 +578,8 @@ describe("useClaimLinkFlow", () => {
     expect(showErrorModal).not.toHaveBeenCalled()
     expect(button("Accept")).toBeDefined()
     expect(onDone).not.toHaveBeenCalled()
+    // The user's choice, not a failure.
+    expect(fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
   })
 
   it("an email mismatch keeps its own sheet", async () => {
