@@ -48,6 +48,7 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "onboarding_tag_custody",
   "onboarding_oxide_stage",
   "onboarding_completed",
+  "wallet_entered",
   "action_failed",
   "screening_blocked",
   "send_contact_selected",
@@ -56,6 +57,8 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "paylink_create_opened",
   "paylink_create_amount_confirmed",
   "paylink_create_submitted",
+  "paylink_visitor_chose",
+  "paylink_ticket_paused",
   "request_created",
   "request_opened",
   "request_paid",
@@ -70,6 +73,8 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "withdraw_finalization_ready",
   "withdraw_finalized",
   "withdrawal_self_finalized",
+  "withdrawal_swap_executed",
+  "withdrawal_swap_recovered",
   "deposit_sheet_opened",
   "deposit_address_shown",
   "address_resolve_started",
@@ -90,6 +95,7 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "registration_deposit_funded",
   "registration_deposit_swept",
   "registration_lapsed",
+  "passkey_by_tag_lookup_resolved",
   // Campaign waitlist pings (ULT-774).
   "campaign_landing_view",
   "campaign_name_checked",
@@ -130,6 +136,7 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "error_type",
   "action",
   "amount_bucket",
+  "choice",
   "claim_status",
   "code",
   "custody_to_confirmed_ms",
@@ -145,6 +152,7 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "kind",
   "l1_wait_ms",
   "lane",
+  "more_keys",
   "named",
   "outcome",
   "page",
@@ -162,6 +170,7 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "status",
   "surface",
   "sync_ms",
+  "ticket",
   "time_to_claim",
   "type",
   "user_witgen_ms",
@@ -243,7 +252,8 @@ const where = (key: string, ...value: (string | boolean)[]): PropFilter => ({
 })
 
 interface SeriesOpts {
-  math?: "total" | "avg" | "median" | "p90"
+  /** `dau` counts unique distinct ids — unique links on the paylink copy. */
+  math?: "total" | "dau" | "avg" | "median" | "p90"
   mathProperty?: string
   filters?: PropFilter[]
   label?: string
@@ -265,6 +275,14 @@ interface TrendsOpts {
   interval?: "day" | "week"
   dateFrom?: string
 }
+
+/** One lifecycle stage of the degraded paylink copy, counted as unique links. */
+const paylinkStage = (stage: string, label?: string) =>
+  ev("paylink_funnel", {
+    math: "dau",
+    filters: [where("stage", stage)],
+    ...(label ? { label } : {}),
+  })
 
 const trends = (
   series: Record<string, unknown>[],
@@ -444,6 +462,15 @@ const ONBOARDING_FAILURE_ACTIONS = [
   "identity:unlock",
 ]
 
+const PAYLINK_FAILURE_ACTIONS = [
+  "paylink:create",
+  "paylink:claim",
+  "paylink:claim-l1",
+  "paylink:reclaim",
+  "paylink:cancel",
+  "paylink_settle",
+]
+
 export const ERROR_REPORT_DASHBOARD: DashboardSpec = {
   name: "Error reports",
   description:
@@ -507,12 +534,12 @@ export const DASHBOARDS: DashboardSpec[] = [
   {
     name: "Onboarding",
     description:
-      "Wallet onboarding funnel and its branches (docs/analytics/dashboards.md §1). Real per-device funnels: distinct_id is the wallet's persistent anonymous device id.",
+      "Wallet onboarding funnel and its branches (docs/analytics/dashboards.md §1). Real per-device funnels: distinct_id is the wallet's persistent anonymous device id. Consent is asked at the end of signup and earlier events are never sent, so the step panels cover only browsers that had opted in before that signup; a first signup is seen from wallet_entered on.",
     insights: [
       {
         name: "Onboarding funnel",
         description:
-          "The spine is only what EVERY completion emits — handle check and tag events are branch steps (nameless entries skip both, passkey hand-offs skip the handle check). Breakdown `named` separates tag-claiming completions from nameless wallets.",
+          "Browsers that had opted in before this signup only: a first signup is asked at its end, so none of its steps are sent and it is not drop-off here. The spine is what every completion emits (nameless entries skip the handle check and tag events). `named` splits tag-claiming completions from nameless wallets.",
         query: funnel(
           [ev("onboarding_started"), ev("onboarding_account_created"), ev("onboarding_completed")],
           { breakdown: "named" },
@@ -521,19 +548,15 @@ export const DASHBOARDS: DashboardSpec[] = [
       {
         name: "Entry cohorts (campaign crossing)",
         description:
-          "campaign hand-offs vs shared claim links vs direct arrivals. entry=campaign comes from the hand-off's constant src=campaign label — a cohort split, never per-user.",
-        query: trends([ev("onboarding_started")], { breakdown: ["entry"] }),
+          "Finished signups entering the wallet with analytics on (wallet_entered), by campaign hand-off, shared claim link or direct arrival. entry=campaign comes from the hand-off's constant src=campaign label — a cohort split, never per-user. Signups that declined consent are not counted.",
+        query: trends([ev("wallet_entered")], { breakdown: ["entry"] }),
       },
       {
         name: "Campaign-to-first-payment funnel",
         description:
-          "Campaign entrants (entry=campaign) through completion to their first send. Per-device via the persistent device id; 30-day window since the first payment can lag onboarding.",
+          "Campaign signups entering the wallet with analytics on (wallet_entered, entry=campaign) to their first send. Per-device via the persistent device id; 30-day window since the first payment can lag the signup.",
         query: funnel(
-          [
-            ev("onboarding_started", { filters: [where("entry", "campaign")] }),
-            ev("onboarding_completed"),
-            ev("send_submitted"),
-          ],
+          [ev("wallet_entered", { filters: [where("entry", "campaign")] }), ev("send_submitted")],
           { windowDays: 30 },
         ),
       },
@@ -545,7 +568,8 @@ export const DASHBOARDS: DashboardSpec[] = [
       },
       {
         name: "Paid vs free completions",
-        description: "The free-window cohort vs paying users, on completions.",
+        description:
+          "The free-window cohort vs paying users, on completions. Browsers that had opted in before this signup only; a first signup's completion precedes its consent answer and is never sent.",
         query: trends([ev("onboarding_completed")], { breakdown: ["fee_waived"] }),
       },
       {
@@ -557,10 +581,20 @@ export const DASHBOARDS: DashboardSpec[] = [
       {
         name: "Tag branch",
         description:
-          "Named completions only. onboarding_tag_custody is the alternate middle step; a funnel step takes one event, so custody-path claims show as step-2 drop-off here.",
+          "Named completions whose claim was confirmed during signup. A claim the bundler still held completes through onboarding_tag_custody instead, so it shows as step-2 drop-off here and as a completion in the custody path panel. Browsers that had opted in before this signup only.",
         query: funnel([
           ev("onboarding_account_created"),
           ev("onboarding_tag_claimed"),
+          ev("onboarding_completed", { filters: [where("named", true)] }),
+        ]),
+      },
+      {
+        name: "Tag branch (custody path)",
+        description:
+          "Named completions whose claim was still with the bundler: the optimistic path the Tag branch funnel cannot hold in its middle step. The confirmation lands later as onboarding_tag_claimed. Browsers that had opted in before this signup only.",
+        query: funnel([
+          ev("onboarding_account_created"),
+          ev("onboarding_tag_custody"),
           ev("onboarding_completed", { filters: [where("named", true)] }),
         ]),
       },
@@ -590,12 +624,24 @@ export const DASHBOARDS: DashboardSpec[] = [
           ev("onboarding_tag_claimed", { math: "avg", mathProperty: "custody_to_confirmed_ms" }),
         ]),
       },
+      {
+        name: "Find my passkey by tag",
+        description:
+          "Lookups that found the tag's passkey (resolved) beside the ones that did not, by failure code. Sign-in happens on the enter screen, so only browsers that already opted in report.",
+        query: trends(
+          [
+            ev("passkey_by_tag_lookup_resolved", { label: "resolved" }),
+            ev("action_failed", { filters: [where("action", "enter:by-tag")], label: "failed" }),
+          ],
+          { breakdown: ["code"] },
+        ),
+      },
     ],
   },
   {
     name: "Registration deposit (deposit-to-skip)",
     description:
-      "The campaign's paid admission path, between onboarding_account_created and onboarding_tag_claimed (docs/analytics/dashboards.md §1b). No event carries an address or amount; the shown/funded/swept laps latch per registration.",
+      "The campaign's paid admission path, between onboarding_account_created and onboarding_tag_claimed (docs/analytics/dashboards.md §1b). No event carries an address or amount; the shown/funded/swept laps latch per registration. Consent is asked at the end of signup, so a first signup's terms and deposit are not sent (a sweep landing after the answer can be): read the funnel as browsers that had opted in before it.",
     insights: [
       {
         name: "Deposit-to-skip funnel",
@@ -767,6 +813,26 @@ group by week order by week desc`),
           breakdown: ["code"],
         }),
       },
+      {
+        name: "Swap exit outcome",
+        description:
+          "A swap-on-withdraw whose route stalled, by how it ended: the user ran the swap (executed) or took the funds back as DAI (recovered). reason: unswappable = the route can never fill, stuck = it still could.",
+        query: trends([ev("withdrawal_swap_executed"), ev("withdrawal_swap_recovered")], {
+          breakdown: ["reason"],
+        }),
+      },
+      {
+        name: "Swap exit failures",
+        description: "action_failed for the two swap exits.",
+        query: trends(
+          [
+            ev("action_failed", {
+              filters: [where("action", "withdrawal:swap-execute", "withdrawal:swap-recover")],
+            }),
+          ],
+          { breakdown: ["code"] },
+        ),
+      },
     ],
   },
   {
@@ -841,12 +907,12 @@ group by week order by week desc`),
   {
     name: "Paylink",
     description:
-      "Paylink lifecycle: the ~24h-delayed degraded copy (paylink_funnel, distinct_id = HMAC'd link id — a separate id space, never joinable to a device) plus the realtime create-side events (docs/analytics/dashboards.md §5). Precision numbers live in the Postgres k=5 views.",
+      "Two streams never joined (docs/analytics/dashboards.md §5): paylink_funnel, the ~24h-delayed copy under an HMAC'd link id, dated to its UTC day and carrying no platform (a Today or platform=web filter hides it), and the realtime device events. Both need the browser's analytics consent. Precision numbers live in the Postgres k=5 views.",
     insights: [
       {
         name: "Lifecycle funnel (degraded)",
         description:
-          "Per-link funnel over the degraded copy; day-truncated timestamps, so the window is wide.",
+          "Per link: opened → claimed (the escrow spent on L2 by a wallet claim or a claim to Ethereum). Each step is sent only by a browser that had opted in, so a first-time visitor's open, and a claim made without consent, are missing, not drop-off. Day-truncated timestamps, so the window is wide.",
         query: funnel(
           [
             ev("paylink_funnel", { filters: [where("stage", "link_opened")] }),
@@ -857,19 +923,28 @@ group by week order by week desc`),
       },
       {
         name: "Paylinks created (degraded)",
-        description: "created stage as a separate trend (creation precedes the open→claim funnel).",
-        query: trends([ev("paylink_funnel", { filters: [where("stage", "created")] })]),
+        description:
+          "Links created per day, counted once per link, from creators who opted in. Creation precedes the open → claim funnel.",
+        query: trends([paylinkStage("created")]),
+      },
+      {
+        name: "Refunded links (degraded)",
+        description:
+          "Links the creator took back, cancelled in the refund window or reclaimed after expiry, counted once per link per week.",
+        query: trends([paylinkStage("refunded")], { interval: "week", dateFrom: "-90d" }),
       },
       {
         name: "Time-to-claim buckets",
-        description: "Server-computed buckets only; out_of_order marks negative deltas.",
+        description:
+          "Created → claimed, not opened → claimed, from server-computed hour-resolution deltas. A claim whose creation was never observed carries no bucket; out_of_order marks negative deltas.",
         query: trends([ev("paylink_funnel", { filters: [where("stage", "claimed")] })], {
           breakdown: ["time_to_claim"],
         }),
       },
       {
         name: "Create per-step funnel",
-        description: "Realtime /events side.",
+        description:
+          "Realtime device events. Ends at the create click, not a created link: the link exists only in the separate paylink_funnel stream, which is never joined to a device.",
         query: funnel([
           ev("paylink_create_opened"),
           ev("paylink_create_amount_confirmed"),
@@ -877,20 +952,46 @@ group by week order by week desc`),
         ]),
       },
       {
-        name: "Landing page views",
-        description: "paylink-web's identifier-free landing beacon.",
+        name: "Create clicks vs created links",
+        description:
+          "Weekly counts from the two unjoined streams: create clicks (retries count again) beside created links. A rate, not a per-link join; the latest days of created links arrive ~24–48h late.",
+        query: trends(
+          [
+            ev("paylink_create_submitted", { label: "create clicks" }),
+            paylinkStage("created", "created links"),
+          ],
+          { interval: "week", dateFrom: "-90d" },
+        ),
+      },
+      {
+        name: "Visitor route split",
+        description:
+          "A visitor without an account on a link with a cash-out voucher: receive to zk.money (account) or claim to Ethereum. ticket: whether the network offered to pay their registration (unset while that was still unknown). The visitor has not been asked for consent, so only browsers that opted in earlier report.",
+        query: trends([ev("paylink_visitor_chose")], { breakdown: ["choice", "ticket"] }),
+      },
+      {
+        name: "Ticket signups paused",
+        description:
+          "Signups that started on a link's ticket and went on without it because the network paused tickets; the link stays for an ordinary claim. Only browsers that opted in before signup report.",
+        query: trends([ev("paylink_ticket_paused")], { interval: "week", dateFrom: "-90d" }),
+      },
+      {
+        name: "Landing page views (request and legacy claim links)",
+        description:
+          "paylink-web's identifier-free beacon. /request is payment requests; /claim is only older paylinks shared through the landing page. Current paylinks open at the wallet's /link and never pass here, so this is no denominator for paylink opens.",
         query: trends([ev("paylink_landing_view")], { breakdown: ["path"] }),
       },
       {
-        name: "Claim failures",
-        description: "action_failed for paylink:create / paylink:claim / paylink:reclaim.",
+        name: "Paylink failures",
+        description:
+          "Operational failures per paylink action: create, claim, claim to Ethereum, reclaim, cancel and ticket settlement. A user cancellation is not a failure (see Proving health); error_reported counts reports people submit, not failures.",
         query: trends(
           [
             ev("action_failed", {
-              filters: [where("action", "paylink:create", "paylink:claim", "paylink:reclaim")],
+              filters: [where("action", ...PAYLINK_FAILURE_ACTIONS)],
             }),
           ],
-          { breakdown: ["code"] },
+          { breakdown: ["action", "code"] },
         ),
       },
     ],
@@ -898,13 +999,21 @@ group by week order by week desc`),
   {
     name: "Activation",
     description:
-      "Cross-flow activation spine (docs/analytics/dashboards.md §6): does a booted device reach funding and a first send, and how fast. Real per-device reads over the persistent anonymous device id; week-active devices anchor on pxe_boot_completed, which keeps the identifier-free campaign/paylink streams out of the denominator.",
+      "Cross-flow activation spine (docs/analytics/dashboards.md §6): does a device reach funding and a first send, and how fast. Real per-device reads over the persistent anonymous device id, from browsers that opted in. A new wallet is first seen at wallet_entered, when its signup ends with consent; its signup and first boot were never sent.",
     insights: [
       {
         name: "Session funnel",
         description:
-          "Started → deposit → payment per device. 30-day window — funding and the first send can lag the boot by days.",
+          "Boot → deposit → payment per device. 30-day window — funding and the first send can lag the boot by days. A new wallet's first boot precedes its consent, so its first session starts at a later boot; the New wallet activation funnel follows new wallets from their entry.",
         query: funnel([ev("pxe_boot_completed"), ev("deposit_swept"), ev("send_submitted")], {
+          windowDays: 30,
+        }),
+      },
+      {
+        name: "New wallet activation funnel",
+        description:
+          "Signups entering the wallet with analytics on (wallet_entered) → a swept deposit → a first send, per device, 30-day window. Nothing from before the entry was sent.",
+        query: funnel([ev("wallet_entered"), ev("deposit_swept"), ev("send_submitted")], {
           windowDays: 30,
         }),
       },
@@ -934,7 +1043,7 @@ order by week desc`),
       {
         name: "Time-to-first-funding",
         description:
-          "Per device, first onboarding_completed to first deposit_funded (web has no install, so onboarding is the start), with the swept lap alongside. Hours; devices funded before completing onboarding are excluded.",
+          "Per device, first wallet_entered (a signup ending with consent; web has no install) to first deposit_funded, with the swept lap alongside. Hours; a device funded before it entered is excluded, since its signup-time funding was never sent.",
         query: hogql(`
 select toStartOfWeek(f.at) as week,
   count() as newly_funded_devices,
@@ -948,7 +1057,7 @@ from (
 ) f
 join (
   select distinct_id, min(timestamp) as at
-  from events where event = 'onboarding_completed' group by distinct_id
+  from events where event = 'wallet_entered' group by distinct_id
 ) o on o.distinct_id = f.distinct_id
 left join (
   select distinct_id, min(timestamp) as at
@@ -1091,7 +1200,7 @@ group by day order by day desc`),
       {
         name: "Queue → granted → launch",
         description:
-          "The post-reserve wait resolving into a wallet entry; join with the wallet's Entry cohorts panel (onboarding_started · entry=campaign) for the cross-app read. Granted→launch: pass ≥ 50% within 7 days, review < 30%.",
+          "The post-reserve wait resolving into a wallet entry; compare with the wallet's Entry cohorts panel (wallet_entered · entry=campaign, consenting signups only) for the cross-app read. Granted→launch: pass ≥ 50% within 7 days, review < 30%.",
         query: hogql(`
 select toStartOfDay(timestamp) as day,
   countIf(event = 'campaign_queue_viewed') as queue_viewed,
@@ -1102,6 +1211,12 @@ from events
 where event in ('campaign_queue_viewed', 'campaign_granted_seen', 'campaign_launch_app_clicked')
   and timestamp > now() - interval 60 day
 group by day order by day desc`),
+      },
+      {
+        name: "Earned entries seen",
+        description:
+          "How often a visit reaches the past-user verified screen or the three-friends Tag Claimed screen; each fires once per page load.",
+        query: trends([ev("campaign_verified_seen"), ev("campaign_tag_claimed_seen")]),
       },
     ],
   },
