@@ -7,13 +7,16 @@ import { createPublicClient, erc20Abi, http, parseAbi, type Address } from "viem
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { mineBlocks } from "../support/chain"
 import { depositIntoWallet, navigateTo } from "../support/wallet"
-import { addVirtualAuthenticator, forwardBrowserProblems } from "../support/browser"
+import { addVirtualAuthenticator, assertionCount, forwardBrowserProblems } from "../support/browser"
 import { L1_RPC, pinnedDeployment } from "../support/l1"
 import { onboard } from "../support/onboarding"
 
 // A history-free L1 address receives USDC and a share of ETH for gas through two sponsored burns to
 // two swap escrows, the ETH leg first. L1 is held to what the wallet committed: both escrows
 // execute, and the recipient's ETH and USDC gains are the two simulated outputs to the wei.
+//
+// One passkey signature covers both burns, and the sheet closes as that ceremony ends: the burns
+// run on under the bell.
 //
 // The sandbox relayer runs each escrow once its release lands. A leg still parked at `swapping`
 // after the release is completed through the operator script, the permissionless path the wallet's
@@ -45,7 +48,7 @@ interface StoredLeg {
 test("fresh address: two sponsored burns land USDC and ETH", async ({ context, page }) => {
   test.setTimeout(FLOW_TIMEOUT)
   forwardBrowserProblems(page)
-  await addVirtualAuthenticator(context, page)
+  const authenticator = await addVirtualAuthenticator(context, page)
 
   // A key nobody has used: zero nonce, zero balance, no code, so the verdict is "fresh" and every
   // wei that lands is the withdrawal's.
@@ -89,7 +92,7 @@ test("fresh address: two sponsored burns land USDC and ETH", async ({ context, p
   await proceed.click()
 
   // Amount sheet: the typed USDC amount plus the default $5 gas chip; both routes price live.
-  const sheet = page.getByRole("dialog", { name: "Withdraw" })
+  const sheet = page.getByRole("dialog", { name: "Withdraw", exact: true })
   const amountInput = sheet.getByRole("textbox", { name: "Amount" })
   await expect(amountInput).toBeVisible({ timeout: 30_000 })
   await amountInput.fill("50")
@@ -101,6 +104,7 @@ test("fresh address: two sponsored burns land USDC and ETH", async ({ context, p
   await expect(sheet.getByText("2 withdrawals")).toBeVisible()
   const confirm = sheet.getByRole("button", { name: "Withdraw privately" })
   await expect(confirm).toBeEnabled({ timeout: 180_000 })
+  const signedBefore = await assertionCount(authenticator)
   await confirm.click()
 
   // The persisted records are the signal: both legs share a group id, and the tracker moves each
@@ -113,6 +117,11 @@ test("fresh address: two sponsored burns land USDC and ETH", async ({ context, p
       return all.filter((r) => r.groupId)
     })
   const released = (phase: string) => phase === "swapping" || phase === "done"
+
+  // The sheet leaves before a burn has mined; no record yet passes too.
+  await expect(sheet).toBeHidden({ timeout: 180_000 })
+  expect((await legs()).filter((r) => r.phase !== "submitting")).toEqual([])
+
   let rows = await legs()
   for (let i = 0; i < 48 && !(rows.length === 2 && rows.every((r) => released(r.phase))); i++) {
     await mineBlocks(1)
@@ -120,6 +129,10 @@ test("fresh address: two sponsored burns land USDC and ETH", async ({ context, p
     rows = await legs()
   }
   expect(rows.length, "both legs must be recorded").toBe(2)
+  expect(
+    (await assertionCount(authenticator)) - signedBefore,
+    "passkey signatures for both burns",
+  ).toBe(1)
   const gas = rows.find((r) => r.groupLeg === "gas")!
   const funds = rows.find((r) => r.groupLeg === "funds")!
   expect(gas.groupId).toBe(funds.groupId)
