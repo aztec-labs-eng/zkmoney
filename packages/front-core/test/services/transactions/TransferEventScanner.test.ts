@@ -138,7 +138,17 @@ describe("TransferEventScanner", () => {
     ])
     expect(h.adds.map((a) => a.txHash)).toEqual(["0x" + "02".repeat(32)])
     await h.scanner.tickNow()
-    expect(h.payouts).toHaveLength(1) // hasTxHash dedups the claim row like any other
+    expect(h.payouts).toHaveLength(2) // re-offered each pass; the store upgrades only a plain receive
+    h.scanner.stop()
+  })
+
+  it("upgrades a payout filed as a plain receive before its lane was read", async () => {
+    const lane = { flavor: "direct" as const, secret: {} as never, fallbackKeyHash: {} as never }
+    const h = harness({ events: [event({ paylinkPayout: lane })] })
+    h.rows.set(event().txHash, fakeIncomingTokenTx(event() as never))
+    await h.scanner.start(h.ctx)
+    expect(h.adds).toEqual([])
+    expect(h.payouts.map((p) => p.txHash)).toEqual([event().txHash])
     h.scanner.stop()
   })
 

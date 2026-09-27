@@ -350,30 +350,21 @@ export class TransferEventScanner {
     action: "send" | "receive",
     degraded: boolean,
   ): Promise<void> {
-    // Any row already carrying this hash, not just a send/receive: the paylink escrow pays the
-    // claimant with the same token `transfer`, so a claim or refund arrives here as a `Transfer`
-    // to us. Matching only send/receive would file it a second time as a stranger receive. It is
-    // also what keeps a send this client made itself from being filed twice.
-    if (await this.opts.transactionStore.hasTxHash(event.txHash)) return
-
-    const timestamp =
-      (await this.bounded(
-        Promise.resolve(this.opts.source.blockTimestampMs?.(event.blockNumber)),
-        "blockTimestampMs",
-      )) ?? this.now()
-    const token = buildTokenInTxService({ ...this.opts.token, rawAmount: event.amount })
-    // A verified payout lane: the escrow paid this account's claim. No sender to attribute.
+    // A verified payout lane: the escrow paid this account's claim. No sender to attribute, and no
+    // hash check: the write upgrades a plain receive filed before the lane was read and is a no-op
+    // on any other row, so a claim row is never duplicated.
     if (
       action === "receive" &&
       event.paylinkPayout &&
       this.opts.transactionStore.addRecoveredPaylinkPayout
     ) {
+      const timestamp = await this.timestampOf(event)
       if (!this.running || this.context !== ctx) return
       const written = await this.opts.transactionStore.addRecoveredPaylinkPayout({
         action: PaylinkActionEnum.CLAIM,
         txHash: event.txHash,
         flavor: event.paylinkPayout.flavor,
-        token,
+        token: buildTokenInTxService({ ...this.opts.token, rawAmount: event.amount }),
         timestamp,
         blockNumber: event.blockNumber,
         memo: event.memo,
@@ -383,6 +374,12 @@ export class TransferEventScanner {
       return
     }
 
+    // Any row already carrying this hash, not just a send/receive: the paylink escrow pays the
+    // claimant with the same token `transfer`, so a claim or refund arrives here as a `Transfer`
+    // to us. Matching only send/receive would file it a second time as a stranger receive. It is
+    // also what keeps a send this client made itself from being filed twice.
+    if (await this.opts.transactionStore.hasTxHash(event.txHash)) return
+
     const counterparty =
       action === "receive"
         ? await this.bounded(this.attributeSender(event, ctx, degraded), "attributeCounterparty")
@@ -390,6 +387,7 @@ export class TransferEventScanner {
     if (action === "send") {
       await this.bounded(this.adoptRecipient(event, ctx, degraded), "adoptRecipient")
     }
+    const timestamp = await this.timestampOf(event)
     // The awaits above can outlive a stop/restart or network switch; never write under a stale ctx.
     if (!this.running || this.context !== ctx) return
     const { inserted } = await this.opts.transactionStore.addIncomingTokenTransaction({
@@ -398,7 +396,7 @@ export class TransferEventScanner {
       from: action === "receive" ? counterparty : ctx.accountTag,
       senderL2Address: event.from,
       to: action === "receive" ? ctx.accountTag : counterparty,
-      token,
+      token: buildTokenInTxService({ ...this.opts.token, rawAmount: event.amount }),
       timestamp,
       memo: event.memo,
       blockNumber: event.blockNumber,
@@ -407,6 +405,15 @@ export class TransferEventScanner {
       networkId: ctx.networkId,
     })
     if (inserted) logger.log(`${LOG_PREFIX} ${action} ${event.txHash} ${counterparty}`)
+  }
+
+  private async timestampOf(event: ScannedTransferEvent): Promise<number> {
+    return (
+      (await this.bounded(
+        Promise.resolve(this.opts.source.blockTimestampMs?.(event.blockNumber)),
+        "blockTimestampMs",
+      )) ?? this.now()
+    )
   }
 
   /**
