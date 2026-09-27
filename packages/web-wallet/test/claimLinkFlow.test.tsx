@@ -292,7 +292,8 @@ describe("useClaimLinkFlow", () => {
     contracts.contractService = {}
     await render()
     expect(container.textContent).not.toContain("$")
-    expect(container.querySelector("[data-skeleton]")).not.toBeNull()
+    // Amount and Note each hold a skeleton.
+    expect(container.querySelectorAll("[data-skeleton]")).toHaveLength(2)
     expect(button("Accept")).toBeDefined()
     await act(async () => resolveView({ ...directLink, amount: "5" }))
     expect(container.textContent).toContain("$5")
