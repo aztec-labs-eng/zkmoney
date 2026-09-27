@@ -97,6 +97,32 @@ describe("TransferReceiveNotificationProducer", () => {
       expect(e.domain).toBe("transfer")
     })
 
+    it("a receive emitted during a sync catch-up is recorded dismissed, and stays so after replay", async () => {
+      const tx = buildReceiveTx()
+      const txs: TokenTransaction[] = []
+      const { producer, notificationStore } = buildProducer({ txs, now: () => tx.timestamp + 1000 })
+      producer.start()
+      await producer.flush()
+
+      const endCatchUp = globalEventEmitter.beginSyncCatchUp()
+      globalEventEmitter.emitIncomingTransfer(tx)
+      endCatchUp()
+      await producer.flush()
+
+      const entries = notificationStore.list()
+      expect(entries).toHaveLength(1)
+      expect(entries[0]!.dismissedAt).toBeDefined()
+      expect(entries[0]!.read).toBe(true)
+
+      // Restart replays the last 24h: the hidden row dedups it instead of resurfacing it.
+      txs.push(tx)
+      producer.stop()
+      producer.start()
+      await producer.flush()
+      expect(notificationStore.list()).toHaveLength(1)
+      expect(notificationStore.list()[0]!.dismissedAt).toBeDefined()
+    })
+
     it("ignores non-receive transactions if emitted (defensive)", async () => {
       const { producer, notificationStore } = buildProducer()
       producer.start()
