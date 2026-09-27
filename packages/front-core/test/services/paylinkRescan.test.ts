@@ -50,6 +50,7 @@ function makeDeps(events: ScannedTransferEvent[], over: Record<string, unknown> 
       inserted: true,
     })),
     addRecoveredPaylinkPayout: vi.fn(async () => true),
+    updateTransaction: vi.fn(async () => false),
   }
   const paylinkService = {
     recoverPaylinkFromTransfer: vi.fn(async (e: ScannedTransferEvent) =>
@@ -331,6 +332,43 @@ describe("paylink rescan ownership", () => {
     expect(rows[0]).not.toHaveProperty("paylink")
     // The transfer scanner now sees the payout as filed.
     expect(await storage.hasTxHash("0x2")).toBe(true)
+  })
+
+  it("settles a PAY row that read claimed once its refund payout lands", async () => {
+    const funding = event({})
+    const payout = event({
+      txHash: "0x2",
+      from: "0xescrow",
+      to: ME,
+      blockNumber: 12,
+      paylinkCreated: undefined,
+      memo: undefined,
+    })
+    const { deps } = makeDeps([funding], { isPaylinkClaimed: vi.fn(async () => true) })
+    const adapter = new InMemoryStorageAdapter()
+    await adapter.setItem(TRANSACTIONS_STORAGE_KEY, "[]")
+    const storage = TransactionStorage.get(adapter)
+
+    // The funding event is decrypted before the payout: the link reads claimed by someone else.
+    await rebuildPaylinks({ ...deps, store: storage })
+    expect(await storage.getTransactions()).toEqual([
+      expect.objectContaining({ txHash: "0x1", isClaimed: true, paylink: "https://link/0x1" }),
+    ])
+
+    deps.source.listIncoming.mockResolvedValue([funding, payout])
+    await rebuildPaylinks({ ...deps, store: storage })
+    await rebuildPaylinks({ ...deps, store: storage }) // idempotent
+    const rows = await storage.getTransactions()
+    expect(rows).toEqual([
+      expect.objectContaining({
+        txHash: "0x1",
+        isRefunded: true,
+        isClaimed: false,
+        refundTxHash: "0x2",
+      }),
+      expect.objectContaining({ txHash: "0x2", action: PaylinkActionEnum.CLAIM_BACK }),
+    ])
+    expect(rows[0]).not.toHaveProperty("paylink")
   })
 
   it("persists the source network even if the active network changes during discovery", async () => {
