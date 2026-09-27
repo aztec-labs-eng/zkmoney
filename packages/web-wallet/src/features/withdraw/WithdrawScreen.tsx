@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { useLocation } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { getAddress, isAddress, type Address } from "viem"
 import { ContactStorage, L1_PLACEHOLDER_NAME, useBalance } from "@obsidion/front-core"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
@@ -64,6 +64,7 @@ export function useSavedL1Wallets(): SavedL1Wallet[] {
 export function WithdrawScreen({ backTo = "/withdraw" }: { backTo?: string }) {
   const config = getConfig()
   const location = useLocation()
+  const navigate = useNavigate()
   // Prefill from contact-detail navigation; the form's own isAddress gate validates it.
   const prefill = (location.state ?? {}) as { recipient?: string; alias?: string }
   const [walletName, setWalletName] = useState(prefill.alias ?? "")
@@ -289,11 +290,7 @@ export function WithdrawScreen({ backTo = "/withdraw" }: { backTo?: string }) {
           walletName={walletName.trim() || undefined}
           receiveAsset={receiveAsset}
           onClose={() => setAmountOpen(false)}
-          onDone={() => {
-            setAmountOpen(false)
-            setRecipient("")
-            setWalletName("")
-          }}
+          onDone={() => navigate("/")}
         />
       )}
 

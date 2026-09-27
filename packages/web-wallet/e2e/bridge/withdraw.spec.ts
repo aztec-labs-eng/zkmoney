@@ -65,6 +65,11 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
   const confirm = page.getByRole("button", { name: "Confirm withdrawal" })
   await expect(confirm).toBeEnabled({ timeout: 120_000 })
   await confirm.click()
+  // Signed, the sheet leaves and the wallet is home; the bell carries the burn.
+  await expect(page.getByRole("dialog", { name: "Withdraw", exact: true })).toBeHidden({
+    timeout: 180_000,
+  })
+  expect(new URL(page.url()).pathname).toBe("/")
 
   // The record is seeded at Confirm as `submitting` and advances once the burn mines. Both the
   // absence of a record and a record stuck pre-mine have to read as not-yet, or the poll passes on

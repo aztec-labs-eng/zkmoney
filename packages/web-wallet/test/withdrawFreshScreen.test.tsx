@@ -134,7 +134,7 @@ describe("WithdrawFreshScreen", () => {
     expect(continueButton().disabled).toBe(true)
   })
 
-  it("opens the modal with the checksummed recipient and the trimmed name", async () => {
+  it("opens the modal with the checksummed recipient and the trimmed name, and goes home once it is away", async () => {
     h.verdict = { kind: "fresh" }
     await render()
     await type(addressInput(), LOWER)
@@ -149,9 +149,7 @@ describe("WithdrawFreshScreen", () => {
     await click(continueButton())
     expect(modalProps().walletName).toBe("Ghost in mempool")
     await act(async () => modalProps().onDone())
-    expect(modal()).toBeNull()
-    expect(addressInput().value).toBe("")
-    expect(nameInput().value).toBe("")
+    expect(container.querySelector("[data-location]")?.textContent).toBe("/")
   })
 
   it("backs out to the method step", async () => {

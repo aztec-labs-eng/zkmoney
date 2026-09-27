@@ -120,6 +120,7 @@ test("fresh address: two sponsored burns land USDC and ETH", async ({ context, p
 
   // The sheet leaves before a burn has mined; no record yet passes too.
   await expect(sheet).toBeHidden({ timeout: 180_000 })
+  expect(new URL(page.url()).pathname).toBe("/")
   expect((await legs()).filter((r) => r.phase !== "submitting")).toEqual([])
 
   let rows = await legs()

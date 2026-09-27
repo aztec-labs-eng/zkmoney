@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { useNavigate } from "react-router-dom"
 import { getAddress, isAddress, type Address } from "viem"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { fireEvent } from "../../lib/analytics"
@@ -48,6 +49,7 @@ export function WithdrawFreshScreen() {
   const [recipient, setRecipient] = useState("")
   const [walletName, setWalletName] = useState("")
   const [amountOpen, setAmountOpen] = useState(false)
+  const navigate = useNavigate()
 
   const parsed = isAddress(recipient) ? getAddress(recipient) : null
   const verdict = useFreshAddressVerdict(parsed)
@@ -135,11 +137,7 @@ export function WithdrawFreshScreen() {
           recipient={parsed}
           walletName={walletName.trim() || undefined}
           onClose={() => setAmountOpen(false)}
-          onDone={() => {
-            setAmountOpen(false)
-            setRecipient("")
-            setWalletName("")
-          }}
+          onDone={() => navigate("/")}
         />
       )}
     </div>
