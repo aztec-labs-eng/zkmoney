@@ -2,10 +2,9 @@ import { useEffect, useState } from "react"
 import { HomeQuickActionsRow, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { useBalance } from "@obsidion/front-core"
 import { useNavigate } from "react-router-dom"
-import { PhoneDepositArt } from "../PhoneDepositArt"
+import { DepositArt } from "../DepositArt"
 import { PhoneIcon, type PhoneIconName } from "../PhoneIcon"
 import { usePhoneLayout } from "../usePhoneLayout"
-import daiCoins from "../../assets/home/dai-coins.webp"
 import gift from "../../assets/home/gift.webp"
 import iosApp from "../../assets/home/ios-app.webp"
 import paylinkCoins from "../../assets/home/paylink-coins.webp"
@@ -198,7 +197,7 @@ export function HomeScreen() {
             ))}
           {hydrated && feedEntries.length === 0 ? (
             <div className="ww-home__cta">
-              {phone ? <PhoneDepositArt /> : <img src={daiCoins} alt="" />}
+              <DepositArt />
               <PrimaryGradientButton title="Deposit funds" onClick={openDeposit} />
             </div>
           ) : (

@@ -299,11 +299,11 @@ export function SidebarLayout({
       type="button"
       className="zkm-btn-reset ww-account"
       aria-label={
-        identity.handle
-          ? `Account settings, @${identity.handle}.zk.money`
-          : `Account settings, ${identity.address.slice(0, 8)}… no name yet`
+        (phone ? "Home, " : "Account settings, ") +
+        (identity.handle ? `@${identity.handle}.zk.money` : `${identity.address.slice(0, 8)}… no name yet`)
       }
-      onClick={() => navigate("/settings")}
+      // Phone: the pill is the one-tap way home; Settings stays in the menu.
+      onClick={() => navigate(phone ? "/" : "/settings")}
     >
       <GradientInitialAvatar
         name={identity.handle ?? identity.address}

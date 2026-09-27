@@ -228,7 +228,7 @@ describe("phone shell", () => {
     click("Contacts")
     expect(menu()).toBeNull()
     expect(button("Open search")).toBeDefined()
-    expect(button("Account settings, @alice.zk.money")).toBeDefined()
+    expect(button("Home, @alice.zk.money")).toBeDefined()
     click("Open menu")
     click("Home")
     expect(menu()).toBeNull()
@@ -236,7 +236,7 @@ describe("phone shell", () => {
   it("lets an exact page path own the phone header", () => {
     render("/contacts", ["/contacts"])
     expect(button("Open search")).toBeUndefined()
-    expect(button("Account settings, @alice.zk.money")).toBeUndefined()
+    expect(button("Home, @alice.zk.money")).toBeUndefined()
     click("Page menu")
     expect(menu()?.open).toBe(true)
   })
@@ -272,7 +272,7 @@ describe("phone shell", () => {
   it("does not expose identity, notifications or search above the phone unlock gate", () => {
     state.unlocked = false
     render()
-    expect(button("Account settings, @alice.zk.money")).toBeUndefined()
+    expect(button("Home, @alice.zk.money")).toBeUndefined()
     expect(button("Notifications")).toBeUndefined()
     expect(button("Open search")).toBeUndefined()
     expect(button("Open menu")).toBeDefined()
@@ -360,7 +360,7 @@ describe("phone shell", () => {
   it("keeps phone focus order aligned with the visible header", () => {
     render()
     expect([...host.querySelectorAll(".ww-topbar button")].map((b) => b.getAttribute("aria-label"))).toEqual([
-      "Account settings, @alice.zk.money", "Notifications", "Open search", "Open menu",
+      "Home, @alice.zk.money", "Notifications", "Open search", "Open menu",
     ])
     expect(button("Open search").hasAttribute("aria-controls")).toBe(false)
     expect(button("Open menu").hasAttribute("aria-controls")).toBe(false)
