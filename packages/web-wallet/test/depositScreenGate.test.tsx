@@ -56,7 +56,8 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 const pooledDepositAddress = vi.fn<() => Promise<{ address: string; name: string } | null>>(
   async () => null,
 )
-const gateway = { depositAddress, pooledDepositAddress }
+const addressPublished = vi.fn<(tag: string, address: string) => Promise<boolean>>(async () => false)
+const gateway = { depositAddress, pooledDepositAddress, addressPublished }
 vi.mock("../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
 vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/deposit/loadDepositFacts")>()),
@@ -173,6 +174,7 @@ describe("DepositScreen — claiming gate", () => {
     vi.clearAllMocks()
     // clearAllMocks keeps implementations; pin the default so a per-test pool hit cannot leak.
     pooledDepositAddress.mockImplementation(async () => null)
+    addressPublished.mockImplementation(async () => false)
     l1.account = null
     l1.pickerOpen = false
     container = document.createElement("div")
@@ -288,6 +290,45 @@ describe("DepositScreen — claiming gate", () => {
     expect(fund!.disabled).toBe(true)
     await act(async () => fund!.click())
     expect(container.textContent).not.toContain("Deposit funds")
+  })
+
+  it("re-enables wallet funding in place once the deferred broadcast lands", async () => {
+    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+    localStorage.clear()
+    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    depositAddress.mockResolvedValueOnce({
+      address: "0xdeadbeef",
+      name: "alice.oxide.eth",
+      publish: async () => {
+        throw new RegistrationPendingError({ pending: "import", messageHash: {} as never })
+      },
+    })
+    l1.account = ACCOUNT
+    vi.useFakeTimers()
+    try {
+      await render()
+      const generate = [...container.querySelectorAll("button")].find(
+        (b) => b.textContent === "Generate",
+      )
+      await act(async () => generate!.click())
+      const held = [...container.querySelectorAll("button")].find((b) =>
+        b.textContent?.includes("Wallet connected"),
+      )
+      expect(held!.disabled).toBe(true)
+
+      // The sync loop finishes the slot in the background; the screen polls and picks it up.
+      addressPublished.mockResolvedValue(true)
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
+
+      expect(addressPublished).toHaveBeenCalledWith("alice", "0xdeadbeef")
+      expect(container.querySelector('[data-testid="deposit-publish-deferred"]')).toBeNull()
+      const freed = [...container.querySelectorAll("button")].find((b) =>
+        b.textContent?.includes("Wallet connected"),
+      )
+      expect(freed!.disabled).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("reports a broadcast that fails for any other reason and shows no address", async () => {

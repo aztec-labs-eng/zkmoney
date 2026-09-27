@@ -323,6 +323,28 @@ export function DepositScreen() {
     }
   }, [deposit, qrToken, fundOpen, sent, navigate, token.decimals])
 
+  // The background sync loop broadcasts a deferred address once a rail admits the account; nothing
+  // else clears the flag, so a screen left open would keep wallet funding disabled after it lands.
+  // Poll the publish state and re-enable funding in place.
+  useEffect(() => {
+    if (!deposit?.deferred || !handle) return
+    const { address } = deposit
+    let cancelled = false
+    const timer = setInterval(() => {
+      void gateway
+        .addressPublished(handle, address)
+        .then((published) => {
+          if (cancelled || !published) return
+          setDeposit((d) => (d?.address === address ? { ...d, deferred: false } : d))
+        })
+        .catch(() => {})
+    }, FUNDING_POLL_MS)
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
+  }, [deposit, handle, gateway])
+
   // The warning gates first use: the clipboard is written on "Got it", not before.
   const copyAddress = () => {
     if (isOneTimeAddressWarningHidden()) void copy(deposit!.address)

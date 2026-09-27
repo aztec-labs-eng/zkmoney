@@ -422,6 +422,13 @@ export interface SipaDepositGateway {
     tag: string,
   ): Promise<DepositAddress | null>
   /**
+   * Whether the address handed out for `tag` has had its broadcast land — the deferred slot the
+   * sync loop finishes in the background. A screen holding a deferred address polls this to
+   * re-enable wallet funding in place, without re-deriving. Address-matched, so a replacement
+   * derivation never reads as this one published.
+   */
+  addressPublished(tag: string, address: Address): Promise<boolean>
+  /**
    * Full self-initiated deposit: transfer `amountDisplay` of the token from the connected L1 wallet
    * to `target` (optionally minting first on the sandbox faucet token), waiting for that address's
    * broadcast to land first so the relayer will sweep it. `from` pins the sending account to the
@@ -788,6 +795,11 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     await this.rearmDepositRecord(entry.address)
     void this.refillPool(wallet, contractService, tuple, cacheKey)
     return { address: entry.address, name: tuple.ensDomain ? `${tag}.${tuple.ensDomain}` : tag }
+  }
+
+  async addressPublished(tag: string, address: Address): Promise<boolean> {
+    const cached = readCachedSipa(this.addressCacheKey(await getOxideTuple(this.config), tag))
+    return !!cached?.published && cached.address.toLowerCase() === address.toLowerCase()
   }
 
   /**
