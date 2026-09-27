@@ -1,4 +1,5 @@
-export type LinkStatus = "unclaimed" | "claimed"
+/** `claimed`: the nullifier is spent, by a claim or the sender's refund. `expired`: unspent past the claim window. */
+export type LinkStatus = "unclaimed" | "claimed" | "expired"
 
 export type CreateStage = "building" | "proving" | "submitting"
 

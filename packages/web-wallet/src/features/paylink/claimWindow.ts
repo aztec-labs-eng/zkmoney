@@ -5,6 +5,19 @@
  */
 
 import { PAYLINK_CANCEL_MARGIN_SECONDS } from "@obsidion/core/constants"
+import type { LinkStatus } from "./types"
+
+/** A link that can no longer be claimed has nothing else to offer: its message is the whole page. */
+export const CLOSED_LINK_COPY: Record<
+  Exclude<LinkStatus, "unclaimed">,
+  { title: string; caption: string }
+> = {
+  claimed: {
+    title: "This link is no longer available",
+    caption: "It has already been claimed or cancelled by the sender.",
+  },
+  expired: { title: "This link has expired", caption: "Ask the sender to send a new link." },
+}
 
 export const PAYLINK_NOT_CLAIMABLE_YET_MESSAGE = "This link isn't claimable yet. Try again in a moment."
 

@@ -758,10 +758,13 @@ describe("useClaimLinkFlow", () => {
     expect(onDone).toHaveBeenCalled()
   })
 
-  it("an already-claimed link offers no claim actions", async () => {
-    decodeLink.mockReturnValue({ ...directLink, status: "claimed" })
+  it.each([
+    ["claimed", "This link is no longer available"],
+    ["expired", "This link has expired"],
+  ] as const)("a %s link offers no claim actions", async (status, title) => {
+    decodeLink.mockReturnValue({ ...directLink, status })
     await render()
-    expect(container.textContent).toContain("This link has been used")
+    expect(container.textContent).toContain(title)
     expect(button("Accept")).toBeUndefined()
     expect(button("Go to wallet")).toBeDefined()
   })

@@ -1487,9 +1487,12 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
     // the contract still gates the claim.
     const resolved = await withTimeout(svc.resolveLink(params, deps.account), NOTE_READ_TIMEOUT_MS)
     const decimals = tokenDecimalsForNetwork(getConfig().network)
+    // Chain time, not the note's wall-clock `isExpired`; an unread tip falls back to open.
+    const chainNow = await latestChainSeconds(deps.wallet.node).catch(() => undefined)
+    const expired = chainNow !== undefined && chainNow > resolved.note.claimableUntil
     return {
       ...link,
-      status: "unclaimed",
+      status: expired ? "expired" : "unclaimed",
       amount: formatUnits(resolved.note.amount, decimals),
       tokenAddress: resolved.note.tokenAddress.toString(),
       claimableFrom: resolved.note.claimableFrom,
