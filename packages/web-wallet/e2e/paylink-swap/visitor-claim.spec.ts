@@ -33,6 +33,7 @@ test("visitor with no account withdraws a direct paylink as USDC through the rel
   await fundWalletBalance(page, creatorAddress, 50n * 10n ** 18n)
   await page.getByRole("button", { name: "Create payment link" }).click()
   await page.getByLabel("Amount", { exact: true }).fill("20")
+  await page.getByLabel("Add note (optional)").fill("for the tickets")
   await page.getByRole("button", { name: "Next" }).click()
   await page.getByRole("button", { name: "Confirm", exact: true }).click()
   await expect(page.getByTestId("paylink-create")).toBeEnabled({ timeout: 180_000 })
@@ -49,6 +50,8 @@ test("visitor with no account withdraws a direct paylink as USDC through the rel
     const visitor = await visitorContext.newPage()
     forwardBrowserProblems(visitor, "visitor")
     await visitor.goto(link)
+    // The memo rides the funding transfer; a browser with no account still reads it.
+    await expect(visitor.getByText("for the tickets")).toBeVisible({ timeout: 120_000 })
     await visitor
       .getByRole("button", { name: "Claim to an Ethereum wallet" })
       .click({ timeout: 120_000 })

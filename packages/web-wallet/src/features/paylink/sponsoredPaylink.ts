@@ -144,7 +144,6 @@ export interface ViewLinkDeps {
   contractService: ContractService
   /** When present, `sync_note` simulates from this account instead of the placeholder. */
   account?: ObsidionAccount
-  tokenService?: TokenService
 }
 
 interface PendingDeposit {
@@ -1457,15 +1456,14 @@ export function emitLinkOpened(rollupAddress: string, fragment: string): void {
 }
 
 /**
- * `PaylinkService` requires an Account/TokenService in its constructor, but
- * `isPaylinkClaimed` only uses wallet.node + contractService. Placeholder keeps
- * the status path runnable before passkey unlock.
+ * `PaylinkService` requires an Account/TokenService in its constructor, but the status and note
+ * reads use neither: the memo comes off the token the escrow note names. Placeholders keep the
+ * status path runnable before passkey unlock.
  */
 function statusService(deps: ViewLinkDeps): PaylinkService {
   const sender =
     deps.account ?? ({ getAddress: () => AztecAddress.ZERO } as unknown as ObsidionAccount)
-  const tokenService = deps.tokenService ?? ({} as TokenService)
-  return new PaylinkService(deps.wallet, sender, tokenService, deps.contractService)
+  return new PaylinkService(deps.wallet, sender, {} as TokenService, deps.contractService)
 }
 
 /**
