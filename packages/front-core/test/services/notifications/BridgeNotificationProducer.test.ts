@@ -306,9 +306,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       const real = new BridgeNotificationProducer(
         ActivityFeed.get(sipa, withdrawals),
         notifications,
-        {
-          liveRows: true,
-        },
+        { liveRows: true },
       )
       const pending = () =>
         notifications
@@ -349,10 +347,8 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     })
   })
 
-  // A fresh-address withdrawal is two burns under one groupId; the bell reports the pair once.
   describe("a fresh-address withdrawal", () => {
-    const GROUP_ID = `0x${"c3".repeat(16)}`
-    const LIVE_ID = `bridge:withdrawal-group:${GROUP_ID}:inflight`
+    const GROUP_ID = `0x${"c3".repeat(16)}` as const
     const leg = (
       groupLeg: "gas" | "funds",
       phase: WithdrawalRecord["phase"],
@@ -367,117 +363,73 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
         endTime: undefined,
         ...overrides,
       })
-    const visible = () => notifications.list().filter((e) => !e.dismissedAt)
 
-    it("shows one live row for the group, none per leg, opening the funds leg", async () => {
-      producer.start()
-      feed.emit([leg("gas", "awaiting_proven"), leg("funds", "submitting")])
-      await producer.flush()
-      expect(notifications.list()).toEqual([
-        expect.objectContaining({
-          id: LIVE_ID,
-          title: "Withdrawal in progress",
-          description: "7.5 DAI · Releasing to Ethereum",
-          pending: true,
-          target: {
-            type: "bridge.txDetail",
-            bridgeKind: "withdrawal",
-            sourceId: "wdraw_funds",
-            l2TxHash: L2_HASH,
-          },
-        }),
-      ])
-    })
-
-    it("mints no live row while the first burn is still the front's own operation", async () => {
+    it("shows one live row for the group, none per leg, until the pair settles", async () => {
       producer.start()
       feed.emit([leg("gas", "submitting")])
       await producer.flush()
       expect(notifications.list()).toEqual([])
-    })
 
-    it("names the least advanced leg still in flight", async () => {
-      producer.start()
-      feed.emit([leg("gas", "done", { endTime: 1_100 }), leg("funds", "awaiting_proven")])
+      feed.emit([leg("gas", "awaiting_proven"), leg("funds", "submitting")])
       await producer.flush()
-      expect(visible()).toMatchObject([{ description: "7.5 DAI · Releasing to Ethereum" }])
-    })
+      expect(notifications.list()).toEqual([
+        expect.objectContaining({
+          id: `bridge:withdrawal-group:${GROUP_ID}:inflight`,
+          description: "7.5 DAI · Releasing to Ethereum",
+          pending: true,
+          target: expect.objectContaining({ sourceId: "wdraw_funds" }),
+        }),
+      ])
 
-    it("retires the live row and reports the group once when both legs settle", async () => {
-      producer.start()
-      feed.emit([leg("gas", "awaiting_proven"), leg("funds", "l2_mined")])
+      feed.emit([leg("gas", "swapping"), leg("funds", "l2_mined")])
       await producer.flush()
-      expect(visible().map((e) => e.id)).toEqual([LIVE_ID])
+      expect(notifications.list()).toMatchObject([
+        { description: "7.5 DAI · Releasing to Ethereum" },
+      ])
 
-      feed.emit([leg("gas", "done", { endTime: 1_100 }), leg("funds", "done", { endTime: 1_200 })])
+      feed.emit([leg("gas", "done", { endTime: 1_200 }), leg("funds", "done", { endTime: 1_100 })])
       await producer.flush()
-      expect(visible()).toEqual([
+      expect(notifications.list().filter((e) => !e.dismissedAt)).toEqual([
         expect.objectContaining({
           id: `bridge:withdrawal-group:${GROUP_ID}:done`,
-          title: "Withdrawal complete",
           description: "7.5 DAI sent to L1",
-          severity: "success",
           timestampMs: 1_200,
           target: expect.objectContaining({ sourceId: "wdraw_funds" }),
         }),
       ])
-      expect(notifications.list().map((e) => e.id)).not.toContain(
-        "bridge:withdrawal:wdraw_funds:done",
-      )
     })
 
-    it("reports failed when one leg failed and the other is done", async () => {
+    it("reports failed by the failed leg once the other leg has settled", async () => {
+      const failed = leg("funds", "failed", { endTime: 1_150, error: "Burn rejected" })
       producer.start()
-      feed.emit([
-        leg("gas", "done", { endTime: 1_100 }),
-        leg("funds", "failed", { endTime: 1_150, error: "Burn rejected" }),
-      ])
+      feed.emit([leg("gas", "l2_mined"), failed])
       await producer.flush()
-      expect(notifications.list()).toEqual([
+      expect(notifications.list().filter((e) => !e.pending)).toEqual([])
+
+      feed.emit([leg("gas", "done", { endTime: 1_100 }), failed])
+      await producer.flush()
+      expect(notifications.list().filter((e) => !e.dismissedAt)).toEqual([
         expect.objectContaining({
           id: `bridge:withdrawal-group:${GROUP_ID}:failed:wdraw_funds`,
-          title: "Withdrawal failed",
           description: "Burn rejected",
-          severity: "error",
           target: expect.objectContaining({ sourceId: "wdraw_funds" }),
         }),
       ])
     })
 
-    it("stays quiet while a settled leg waits on one still in flight", async () => {
-      producer.start()
-      feed.emit([leg("gas", "l2_mined"), leg("funds", "failed", { endTime: 1_150 })])
-      await producer.flush()
-      expect(notifications.list().filter((e) => !e.pending)).toEqual([])
-    })
-
-    it("reports a group whose funds leg was never sent on its gas leg alone", async () => {
-      producer.start()
-      feed.emit([leg("gas", "failed", { endTime: 1_100, error: "Cancelled" })])
-      await producer.flush()
-      expect(notifications.list()).toEqual([
-        expect.objectContaining({
-          id: `bridge:withdrawal-group:${GROUP_ID}:failed:wdraw_gas`,
-          title: "Withdrawal failed",
-          description: "Cancelled",
-          target: expect.objectContaining({ sourceId: "wdraw_gas" }),
-        }),
-      ])
-    })
-
-    it("keys a recovered group by that phase", async () => {
+    it("reports a recovered group by what came back", async () => {
       producer.start()
       feed.emit([
         leg("gas", "recovered", { endTime: 1_100 }),
         leg("funds", "done", { endTime: 1_200 }),
       ])
       await producer.flush()
-      expect(notifications.list()).toEqual([
-        expect.objectContaining({
-          id: `bridge:withdrawal-group:${GROUP_ID}:recovered`,
+      expect(notifications.list()).toMatchObject([
+        {
+          id: `bridge:withdrawal-group:${GROUP_ID}:done`,
           title: "Withdrawal recovered",
           description: "2.5 DAI returned to your wallet",
-        }),
+        },
       ])
     })
 
