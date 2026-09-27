@@ -11,7 +11,6 @@ import {
   setActiveStorageId,
   writeCachedMsk,
 } from "../src/platform/storage/activeStorage"
-import { readHandoffMaterial, writeHandoffMaterial } from "../src/platform/storage/handoffMaterial"
 
 const entry = {
   credentialId: "credential",
@@ -31,19 +30,10 @@ describe("discarding state before account restoration", () => {
     setActiveCredentialId(entry.credentialId)
     if (hasCache) writeCachedMsk(cache)
     localStorage.setItem(rollupKey("webwallet.identity"), JSON.stringify({ address: entry.l2Address }))
-    await writeHandoffMaterial({
-      v: 1,
-      rpId: "wallet.zk.money",
-      credentialId: entry.credentialId,
-      pubkeyHex: `0x${entry.pubkey}`,
-      candidates: { first: cache.msk },
-      derivedAt: Date.now(),
-    })
     await discardIncompatiblePasskeyState("auth.zk.money")
     expect(getActiveStorageId()).toBeNull()
     expect(getActiveCredentialId()).toBeNull()
     expect(readCachedMsk()).toBeNull()
-    expect(readHandoffMaterial()).toBeNull()
     expect(localStorage.getItem(rollupKey("webwallet.identity"))).toBeNull()
     expect(await map("wallet.zk.money").get(entry.credentialId)).toBeUndefined()
     expect(hasMskRootBreadcrumb("auth.zk.money")).toBe(false)
@@ -58,18 +48,9 @@ describe("discarding state before account restoration", () => {
       setActiveStorageId(cache.storageId)
       setActiveCredentialId(entry.credentialId)
       writeCachedMsk(cache)
-      await writeHandoffMaterial({
-        v: 1,
-        rpId,
-        credentialId: entry.credentialId,
-        pubkeyHex: `0x${entry.pubkey}`,
-        candidates: { first: cache.msk },
-        derivedAt: Date.now(),
-      })
       await discardIncompatiblePasskeyState(rpId)
       expect(getActiveStorageId()).toBe(cache.storageId)
       expect(readCachedMsk()).toEqual(cache)
-      expect(readHandoffMaterial()?.rpId).toBe(rpId)
     },
   )
 

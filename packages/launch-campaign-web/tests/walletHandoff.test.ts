@@ -60,23 +60,27 @@ describe("withSealedMaterial", () => {
     await prepareWalletHandoff()
     const [base, fragment] = withSealedMaterial(BASE).split("#")
     expect(base).toBe(BASE)
-    const key =
-      /^__Secure-zkm_handoff=([^;]+); Path=\/; Max-Age=600; SameSite=Strict; Domain=zk.money; Secure$/.exec(
-        doc.cookie,
-      )?.[1]
-    expect(key).toBeDefined()
-    const verdict = validateBridgeMessage(
-      await openHandoff(key!, new URLSearchParams(fragment).get("h")!),
-      {
-        rpId: "localhost",
-      },
-    )
+    const [id, sealed] = new URLSearchParams(fragment).get("h")!.split(".")
+    const cookie = new RegExp(
+      `^__Secure-zkm_handoff_${id}=([^;]+); Path=/; Max-Age=600; SameSite=Strict; Domain=zk.money; Secure$`,
+    ).exec(doc.cookie)
+    expect(cookie).not.toBeNull()
+    const verdict = validateBridgeMessage(await openHandoff(cookie![1], sealed), {
+      rpId: "localhost",
+    })
     expect(verdict.ok && verdict.message).toMatchObject({
       credentialId: identity.passkey.credentialId,
       pubkeyHex: identity.passkey.pubkeyHex,
       candidates: identity.candidates,
       derivedAt: identity.derivedAt,
     })
+  })
+
+  it("gives every click its own id, so overlapping tabs never share a cookie", async () => {
+    await createPhoneIdentity()
+    await prepareWalletHandoff()
+    const idOf = (url: string) => new URLSearchParams(url.split("#")[1]).get("h")!.split(".")[0]
+    expect(idOf(withSealedMaterial(BASE))).not.toBe(idOf(withSealedMaterial(BASE)))
   })
 
   it("leaves the link plain, setting no cookie, with no identity or before the seal lands", async () => {

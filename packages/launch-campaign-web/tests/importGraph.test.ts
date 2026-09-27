@@ -79,7 +79,6 @@ describe("the campaign's import graph keeps its boundaries", () => {
       "campaignAccount.ts",
       "campaignKeys.ts",
       "admissionLookup.ts",
-      "walletBridge.ts",
       "walletHandoff.ts",
       "handoff.ts",
       "accountServiceClient.ts",

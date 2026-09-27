@@ -53,13 +53,6 @@ fi
   echo "unhashed sqlite runtime assets missing from ${DIST}/assets — broken build" >&2
   exit 1
 }
-# The campaign's frame loads this path on the canonical host; a stale dist without it would
-# publish a 404 the CDN then caches.
-[ -f "${DIST}/bridge.html" ] || {
-  echo "no ${DIST}/bridge.html — the build did not emit the hand-off bridge page" >&2
-  exit 1
-}
-node packages/web-wallet/scripts/assert-bridge-standalone.mjs standalone
 
 # Every preview is a staging-metrics bundle, whichever backend it was built against.
 METRICS_SLOT="${TARGET}"
@@ -146,7 +139,7 @@ if [ -n "${PREVIEW}" ]; then
   echo "preview publish needs no invalidation"
 else
   aws cloudfront create-invalidation --distribution-id "${DIST_ID}" \
-    --paths "/" "/index.html" "/bridge.html" "/assets/sqlite3.wasm" "/assets/sqlite3-opfs-async-proxy.js" \
+    --paths "/" "/index.html" "/assets/sqlite3.wasm" "/assets/sqlite3-opfs-async-proxy.js" \
     --no-cli-pager >/dev/null
 fi
 

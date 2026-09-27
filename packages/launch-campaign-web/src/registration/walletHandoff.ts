@@ -57,8 +57,11 @@ export function withSealedMaterial(url: string): string {
   if (!identity || ready?.identity !== identity) return url
   const domain = sharedCookieDomain(location.hostname, new URL(walletOrigin()).hostname)
   if (domain === null) return url
-  document.cookie = handoffCookie(ready.key, domain, location.protocol === "https:")
-  return `${url}#${HANDOFF_FRAGMENT_PARAM}=${ready.sealed}`
+  // A new ID on every click, even when reusing this identity's sealed material: overlapping
+  // wallet tabs must not overwrite or consume one another's key.
+  const id = crypto.randomUUID()
+  document.cookie = handoffCookie(ready.key, domain, location.protocol === "https:", id)
+  return `${url}#${HANDOFF_FRAGMENT_PARAM}=${id}.${ready.sealed}`
 }
 
 export function openWalletHandoff(

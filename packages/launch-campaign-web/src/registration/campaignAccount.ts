@@ -14,7 +14,7 @@
  * cannot enter until the campaign gains a Registry anchor.
  *
  * The MSK stays in memory. Storage holds RP-scoped public hints and a session marker.
- * The hand-off bridge (`walletBridge.ts`) posts candidates into the wallet origin's frame.
+ * The hand-off (`walletHandoff.ts`) seals the candidates for the wallet tab.
  */
 
 import { rememberCampaignSession } from "./campaignSession"
@@ -191,7 +191,7 @@ async function createIdentity(
       )
     },
   })
-  // Every slot the ceremony returned rides to the bridge; the route's slot is the account.
+  // Every slot the ceremony returned rides to the wallet; the route's slot is the account.
   const candidates = deriveCandidates(candidatesFrom(creation.chained ?? creation.created))
   candidates[creation.slot] = deriveMskHexFromPrf(creation.prfOutput)
   const transports = creation.created.transports

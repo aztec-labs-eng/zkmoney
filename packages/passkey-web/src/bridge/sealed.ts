@@ -7,7 +7,7 @@
 import { base64UrlToBytes, bytesToBase64Url } from "../ceremony/bytes.js"
 
 export const HANDOFF_COOKIE = "zkm_handoff"
-/** Fragment parameter carrying the ciphertext. */
+/** Fragment parameter carrying `<handoff id>.<ciphertext>`. */
 export const HANDOFF_FRAGMENT_PARAM = "h"
 /** Matches the wallet's ten-minute age bound on the material. */
 export const HANDOFF_COOKIE_MAX_AGE_S = 600
@@ -58,19 +58,26 @@ export function sharedCookieDomain(hostA: string, hostB: string): string | null 
   return n >= 2 ? a.slice(0, n).reverse().join(".") : null
 }
 
-/** `__Secure-` keeps a plain-http host from writing it. A local pair on http drops the prefix. */
-export const handoffCookieName = (secure: boolean) =>
-  secure ? `__Secure-${HANDOFF_COOKIE}` : HANDOFF_COOKIE
+/** IDs come from randomUUID on each click; reject cookie-name metacharacters from URLs. */
+export const isHandoffId = (id: string): boolean =>
+  /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)
+
+/** `__Secure-` keeps a plain-http host from writing it. Each click owns a separate cookie. */
+export function handoffCookieName(secure: boolean, id: string): string {
+  if (!isHandoffId(id)) throw new Error("Invalid handoff id")
+  return `${secure ? "__Secure-" : ""}${HANDOFF_COOKIE}_${id}`
+}
 
 /** A `document.cookie` assignment for the key; `maxAge` 0 deletes it. */
 export function handoffCookie(
   value: string,
   domain: string,
   secure: boolean,
+  id: string,
   maxAge = HANDOFF_COOKIE_MAX_AGE_S,
 ): string {
   return [
-    `${handoffCookieName(secure)}=${value}`,
+    `${handoffCookieName(secure, id)}=${value}`,
     "Path=/",
     `Max-Age=${maxAge}`,
     "SameSite=Strict",
@@ -79,8 +86,8 @@ export function handoffCookie(
   ].join("; ")
 }
 
-export function readHandoffCookie(cookies: string, secure: boolean): string | null {
-  const name = handoffCookieName(secure)
+export function readHandoffCookie(cookies: string, secure: boolean, id: string): string | null {
+  const name = handoffCookieName(secure, id)
   for (const part of cookies.split(";")) {
     const [n, value] = part.trim().split("=")
     if (n === name && value) return value

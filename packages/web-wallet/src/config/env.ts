@@ -62,7 +62,7 @@ export type WebWalletConfig = {
   accountServiceUrl: string
   /**
    * Launch-campaign API base: the admission verify call, the hand-off anchor tier, and (as an
-   * origin) the one sender the bridge page accepts material from. Empty means no campaign, for
+   * origin) the one referrer the sealed hand-off accepts material from. Empty means no campaign, for
    * sandbox and self-hosted setups.
    */
   campaignUrl: string
@@ -254,7 +254,7 @@ export function resolveNetwork(env: Record<string, string | undefined>): Network
 /** Env-resolved half; the oxide pointer only ever comes from the profile version, so `mergeProfileConfig` completes it. */
 export type BaseWebWalletConfig = Omit<WebWalletConfig, "oxideProfile">
 
-/** The campaign URL as baked, once its origin has passed the bridge's rule (see campaignOrigin.ts). */
+/** The campaign URL as baked, once its origin has passed the hand-off's rule (see campaignOrigin.ts). */
 function resolveCampaignUrl(env: { VITE_CAMPAIGN_URL?: string }): string {
   const url = env.VITE_CAMPAIGN_URL ?? ""
   campaignOriginFrom(url)

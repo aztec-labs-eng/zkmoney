@@ -1,19 +1,20 @@
 /**
  * The wallet half of the sealed hand-off (see `sealed.ts` in `@obsidion/passkey-web`). The fragment
  * comes off the URL before anything else boots, so no router, analytics or error report sees it.
- * The result lands where the bridge frame's write does, so the onboarding take is unchanged.
+ * The material is held in memory for the onboarding take.
  */
 import {
   HANDOFF_FRAGMENT_PARAM,
   handoffCookie,
+  isHandoffId,
   openHandoff,
   readHandoffCookie,
   sharedCookieDomain,
   validateBridgeMessage,
+  type BridgeMessage,
 } from "@obsidion/passkey-web"
 import { campaignOriginFrom } from "../config/campaignOrigin"
-import { writeHandoffMaterial, type HandoffMaterial } from "../platform/storage/handoffMaterial"
-import { materialFrom } from "./listener"
+import { holdHandoffMaterial, type HandoffMaterial } from "../platform/storage/handoffMaterial"
 
 export function takeHandoffFragment(
   loc: Location = window.location,
@@ -33,27 +34,43 @@ const originOf = (url: string) => {
   }
 }
 
+function materialFrom(m: BridgeMessage): HandoffMaterial {
+  return {
+    v: 1,
+    derivedAt: m.derivedAt,
+    rpId: m.rpId,
+    credentialId: m.credentialId,
+    pubkeyHex: `0x${m.pubkeyHex}`,
+    candidates: m.candidates,
+    ...(m.slot ? { slot: m.slot } : {}),
+    ...(m.transports ? { transports: m.transports } : {}),
+  }
+}
+
 export type FragmentEnv = { campaignUrl: string | undefined; rpId: string }
 
 /**
  * Any host on the shared domain can write the cookie, so a tab counts only when the campaign opened
- * it: the referrer stands in for the sender check. The cookie is cleared either way.
+ * it: the referrer stands in for the sender check. Only a validated hand-off consumes its own
+ * cookie; rejected fragments leave pending hand-offs untouched until their cookies expire.
  */
 export async function receiveHandoffFragment(
-  sealed: string,
+  fragment: string,
   env: FragmentEnv,
   doc: Document = document,
-  write: (material: HandoffMaterial) => Promise<void> = writeHandoffMaterial,
+  hold: (material: HandoffMaterial) => void = holdHandoffMaterial,
 ): Promise<boolean> {
   const campaignOrigin = campaignOriginFrom(env.campaignUrl)
-  if (!campaignOrigin) return false
+  if (!campaignOrigin || originOf(doc.referrer) !== campaignOrigin) return false
+  const [id, sealed, extra] = fragment.split(".")
+  if (!id || !isHandoffId(id) || !sealed || extra !== undefined) return false
   const secure = doc.location.protocol === "https:"
-  const key = readHandoffCookie(doc.cookie, secure)
+  const key = readHandoffCookie(doc.cookie, secure, id)
   const domain = sharedCookieDomain(doc.location.hostname, new URL(campaignOrigin).hostname)
-  if (key && domain !== null) doc.cookie = handoffCookie("", domain, secure, 0)
-  if (!key || originOf(doc.referrer) !== campaignOrigin) return false
+  if (!key || domain === null) return false
   const verdict = validateBridgeMessage(await openHandoff(key, sealed), { rpId: env.rpId })
   if (!verdict.ok) return false
-  await write(materialFrom(verdict.message))
+  doc.cookie = handoffCookie("", domain, secure, id, 0)
+  hold(materialFrom(verdict.message))
   return true
 }

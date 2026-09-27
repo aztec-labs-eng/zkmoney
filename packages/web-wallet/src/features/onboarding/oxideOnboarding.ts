@@ -105,11 +105,7 @@ import {
   isUnsettled,
 } from "../../platform/auth/WebAlphaAuthService"
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
-import {
-  awaitHandoffMaterial,
-  takeHandoffMaterial,
-  type HandoffMaterial,
-} from "../../platform/storage/handoffMaterial"
+import { takeHandoffMaterial } from "../../platform/storage/handoffMaterial"
 import { anchorTiers, bootstrapKeyProvider, enterTiers, requireResolved } from "./recoveryProbes"
 import { generationFactories, loadOxideGenerations } from "./oxideGenerations"
 import { resolveTagForCommit } from "../contacts/registryResolution"
@@ -368,7 +364,7 @@ export const HANDOFF_POLICY_VERSION = "phone-v1"
 
 /**
  * Which passkey a ceremony asks for: a hinted hand-off, a known credential, or the open chooser.
- * `handoff` marks the hand-off navigation itself, the one place bridge material may be taken.
+ * `handoff` marks the hand-off navigation itself, the one place hand-off material may be taken.
  * `discover` runs a discoverable ceremony (no credential pinned); `chooser` bypasses the
  * ceremony-free sources (cache and hand-off) so no saved key answers.
  */
@@ -381,8 +377,8 @@ export type CeremonyRequest = {
 }
 
 /**
- * Where the key comes from, decided without a ceremony: material the campaign bridge left for
- * this hand-off, the key this session already holds, or a ceremony described by `request`.
+ * Where the key comes from, decided without a ceremony: material the campaign handed off on this
+ * page load, the key this session already holds, or a ceremony described by `request`.
  */
 /** The hand-off needs a passkey prompt, which only a user's tap may open. */
 export class CeremonyRequiredError extends Error {
@@ -397,53 +393,6 @@ export type KeySource =
   | { kind: "cache"; result: RecoverPasskeyResult }
   | { kind: "ceremony-required"; request: CeremonyRequest }
 
-/** How long a hand-off waits for the bridge's write when the material is not there yet. */
-const HANDOFF_MATERIAL_WAIT_MS = 2_000
-
-let primedMaterial: { key: string; value: Promise<HandoffMaterial | null> } | undefined
-
-/**
- * Start waiting for the campaign bridge's write now.
- *
- * A passkey prompt may only open while the user's tap still counts as activation, and this wait
- * would otherwise sit between the two and spend it — leaving the browser to offer another device
- * instead of the passkey sitting on this one. Called as the hand-off screen opens, the wait is
- * over by the time anything is tapped.
- */
-export function primeHandoffMaterial(credentialId: string | undefined): void {
-  if (!credentialId) return
-  const rpId = getAuthService()?.rpId
-  if (!rpId) return
-  const key = `${rpId}:${credentialId}`
-  if (primedMaterial?.key === key) return
-  const value = awaitHandoffMaterial(credentialId, rpId, HANDOFF_MATERIAL_WAIT_MS)
-  value.catch(() => {})
-  primedMaterial = { key, value }
-}
-
-/**
- * The primed wait when it is for this passkey, else a fresh one. A primed wait that ended empty
- * may simply have been early — the frame's write can land after it — so the tap reads once more,
- * without waiting: the read costs nothing the tap needs.
- */
-function handoffMaterialFor(credentialId: string, rpId: string): Promise<HandoffMaterial | null> {
-  const key = `${rpId}:${credentialId}`
-  if (primedMaterial?.key === key) {
-    // The wait is spent once. Every later attempt for this passkey reads storage at once instead:
-    // the material is single-take, and a tap must never sit through a second wait — on a phone
-    // that wait alone would cost the activation the prompt needs.
-    const { value } = primedMaterial
-    primedMaterial = { key, value: Promise.resolve(null) }
-    return value.then((material) => material ?? takeHandoffMaterial(credentialId, rpId))
-  }
-  return awaitHandoffMaterial(credentialId, rpId, HANDOFF_MATERIAL_WAIT_MS)
-}
-
-/** Test seam: forget a primed wait. */
-export function __resetPrimedHandoffMaterialForTests(): void {
-  primedMaterial = undefined
-}
-
 /**
  * `restore: false` consults only a key already in memory: a call answering a tap must not start
  * the cache proof on the way to the prompt.
@@ -457,7 +406,7 @@ export async function resolveKeySource(
   if (request.chooser) return { kind: "ceremony-required", request }
   const service = getAuthService()
   if (request.handoff && request.credentialId) {
-    const material = await handoffMaterialFor(request.credentialId, service.rpId)
+    const material = takeHandoffMaterial(request.credentialId, service.rpId)
     if (material) {
       try {
         return {
@@ -816,7 +765,7 @@ export async function resolveHandoff(
   hints: PasskeyHints | undefined,
   gate: CeremonyGate,
   signal?: AbortSignal,
-  /** Take the bridge's material or refuse: no prompt, so this can run with no tap behind it. */
+  /** Take the hand-off material or refuse: no prompt, so this can run with no tap behind it. */
   silentOnly = false,
   own?: PasskeyRequestScope,
 ): Promise<ResolvedHandoff> {
@@ -870,11 +819,11 @@ export async function resolveHandoff(
   if (source === "handoff" && everySlot && !(await derivesRecorded(recovered))) {
     recovered = { ...recovered, expectedAddress: undefined }
   }
-  // Bridge material that does not derive this browser's own record for its passkey (the campaign
+  // Hand-off material that does not derive this browser's own record for its passkey (the campaign
   // evaluates one slot) is no candidate for that record: it is spent, and the ceremony decides.
   const usable = source !== "handoff" || (await derivesRecorded(recovered))
   let result: ResolvedMsk = usable ? await decide(recovered) : { kind: "unknown" }
-  // Bridge material no anchor names was taken once and is gone; the ceremony decides as before.
+  // Hand-off material no anchor names was taken once and is gone; the ceremony decides as before.
   if (result.kind === "unknown" && source === "handoff") {
     if (silentOnly) throw new CeremonyRequiredError()
     ;({ recovered: begun, attempt } = await ceremonyPath(
