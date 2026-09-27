@@ -200,6 +200,13 @@ export function NewLinkScreen() {
               title="Send via paylink"
               subtitle=""
               onClose={back}
+              onBack={
+                phase === "options"
+                  ? () => setPhase("amount")
+                  : phase === "confirm"
+                    ? () => setPhase("options")
+                    : undefined
+              }
               avatar={
                 <span className="ww-send-option__icon">
                   <Icon name="link" size={24} color="#fff" />
@@ -261,14 +268,6 @@ export function NewLinkScreen() {
 
             {phase === "options" && (
               <div className="ww-pay__form">
-                <button
-                  type="button"
-                  className="zkm-btn-reset ww-pay__back"
-                  aria-label="Back"
-                  onClick={() => setPhase("amount")}
-                >
-                  <Icon name="chevron-left" size={14} color="var(--text-primary)" />
-                </button>
                 <label className="zkm-field">
                   <span className="zkm-field__label">Link expiry</span>
                   <span className="zkm-field__box ww-select">
