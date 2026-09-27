@@ -62,7 +62,6 @@ function harness(opts: {
   const rows = new Map<string, TokenTransaction>()
   const adds: NewIncomingTokenTx[] = []
   const registered: { tag: string; l2Address: string }[] = []
-  const backfilled: [string, string][] = []
   const listIncoming = vi.fn(async (a: number, b: number) =>
     opts.list ? opts.list(a, b) : opts.events ?? [],
   )
@@ -83,7 +82,6 @@ function harness(opts: {
     transactionStore: {
       hasTxHash: async (h) =>
         (opts.otherRowHashes ?? []).includes(h.toLowerCase()) || rows.has(h.toLowerCase()),
-      backfillMemo: async (h, memo) => void backfilled.push([h, memo]),
       addIncomingTokenTransaction: async (input) => {
         if (opts.addThrows?.()) throw new Error("store write failed")
         adds.push(input)
@@ -105,7 +103,7 @@ function harness(opts: {
     now: () => 777,
   })
   const ctx = { accountAddress: ME, accountTag: "me", networkId: "net" }
-  return { scanner, ctx, adds, rows, registered, backfilled, listIncoming, scheduler, cursor }
+  return { scanner, ctx, adds, rows, registered, listIncoming, scheduler, cursor }
 }
 
 describe("TransferEventScanner", () => {
@@ -302,14 +300,9 @@ describe("TransferEventScanner", () => {
     // The paylink escrow pays its claimant with the same token `transfer`, so a claim lands here
     // as an ordinary incoming Transfer. Matching only send/receive rows would file it twice.
     const claimHash = "0x" + "01".repeat(32)
-    const h = harness({
-      events: [event({ txHash: claimHash, memo: "for the tickets" })],
-      otherRowHashes: [claimHash],
-    })
+    const h = harness({ events: [event({ txHash: claimHash })], otherRowHashes: [claimHash] })
     await h.scanner.start(h.ctx)
     expect(h.adds).toHaveLength(0)
-    // The claim row was written before the payout mined; the payout's memo lands on it.
-    expect(h.backfilled).toEqual([[claimHash, "for the tickets"]])
     h.scanner.stop()
   })
 
