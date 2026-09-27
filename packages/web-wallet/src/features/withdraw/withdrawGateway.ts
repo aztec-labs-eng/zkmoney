@@ -16,7 +16,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex } from "viem"
-import { createPublicClient, parseUnits } from "viem"
+import { createPublicClient, formatUnits, parseUnits } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   ContractService,
@@ -434,7 +434,23 @@ async function submitSponsoredWithdrawalFlow(
   swapCommit?: SwapCommit,
 ): Promise<WithdrawalRecord> {
   onStage("building")
+  const ctx = await burnContext(deps, recipient)
+  const amount = parseUnits(amountDisplay, DEFAULT_DECIMALS)
+  const swap = await planSwapLeg(
+    deps.wallet,
+    receiveAsset,
+    recipient,
+    amount,
+    swapCommit,
+    undefined,
+    ctx.tuple,
+  )
+  const burn = { recipient, recipientAlias, amount, swap, swapCommit }
+  return (await runSponsoredBurn(op, deps, ctx, burn, onStage)).record
+}
 
+/** What a sponsored burn to `recipient` settles against, read before any record exists. */
+export async function burnContext(deps: WithdrawDeps, recipient: Address) {
   // Re-screen at the commit point, before any record or burn exists: oxide's relayer enforces
   // the same policy at batching time, where a blocked recipient means a burned-but-never-
   // finalized withdrawal. A screener throw (verdict unknown) also aborts — fail closed. For a
@@ -449,17 +465,38 @@ async function submitSponsoredWithdrawalFlow(
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
 
   const tuple = await getOxideTuple(getConfig())
-  const swap = await planSwapLeg(
-    deps.wallet,
-    receiveAsset,
-    recipient,
-    parseUnits(amountDisplay, DEFAULT_DECIMALS),
-    swapCommit,
-    undefined,
-    tuple,
-  )
+  return { tokenSymbol: token.symbol, sponsor, tuple, deployment: await currentDeployment(tuple) }
+}
+
+export type BurnContext = Awaited<ReturnType<typeof burnContext>>
+
+export interface SponsoredBurnInput {
+  recipient: Address
+  recipientAlias?: string
+  /** Atomic units of the wallet asset the burn removes. */
+  amount: bigint
+  /** The planned swap leg and the quote it was confirmed on; both absent for DAI. */
+  swap?: SwapLeg
+  swapCommit?: SwapCommit
+  /** Laid over the record and the sdk options every sponsored burn shares. */
+  record?: Partial<WithdrawalRecord>
+  options?: Partial<WithdrawalOptions>
+}
+
+/**
+ * One sponsored burn through {@link runBurn}, then the sponsor bookkeeping once mined. `mined` is
+ * false for a burn left to the chain.
+ */
+export async function runSponsoredBurn(
+  op: OperationHandle,
+  deps: WithdrawDeps,
+  { tokenSymbol, sponsor, tuple, deployment }: BurnContext,
+  input: SponsoredBurnInput,
+  onStage: (stage: WithdrawStage) => void,
+): Promise<{ record: WithdrawalRecord; mined: boolean }> {
+  const { recipient, recipientAlias, amount, swap, swapCommit } = input
   const fpcFundingCut = await currentFpcFundingCut()
-  const withdrawal = await withdrawalOptions(tuple, swap)
+  const withdrawal = { ...(await withdrawalOptions(tuple, swap)), ...input.options }
 
   const { record, result } = await runBurn({
     op,
@@ -468,24 +505,25 @@ async function submitSponsoredWithdrawalFlow(
       recipient,
       recipientProvenance: "saved-recipient",
       recipientAlias: recipientAlias?.trim() || undefined,
-      amount: amountDisplay,
-      rawAmount: parseUnits(amountDisplay, DEFAULT_DECIMALS).toString(),
+      amount: formatUnits(amount, DEFAULT_DECIMALS),
+      rawAmount: amount.toString(),
       relayerTip: WITHDRAW_RELAYER_TIP.toString(),
       fpcFundingCut: fpcFundingCut.toString(),
-      tokenSymbol: token.symbol,
+      tokenSymbol,
       phase: "submitting",
       startTime: Date.now(),
-      deployment: await currentDeployment(tuple),
+      deployment,
       ...swapRecordFields(swap, swapCommit),
+      ...input.record,
     },
     burn: (seeded) => {
       onStage("proving")
       // Off the persisted record, so what the burn pays can never drift from what was written.
       return deps.tokenService.exitToL1PrivateSponsored(
         EthAddress.fromString(withdrawalRecipients(seeded).release),
-        amountDisplay,
+        seeded.rawAmount ?? amount.toString(),
         sponsor,
-        { operationId: op.operationId, userAccount: deps.account, withdrawal },
+        { operationId: op.operationId, userAccount: deps.account, useRawAmount: true, withdrawal },
       )
     },
     minedFigures: async (burned) => ({
@@ -493,7 +531,7 @@ async function submitSponsoredWithdrawalFlow(
       relayerTip: WITHDRAW_RELAYER_TIP.toString(),
     }),
   })
-  if (!result) return record
+  if (!result) return { record, mined: false }
   onStage("submitting")
   try {
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
@@ -501,7 +539,7 @@ async function submitSponsoredWithdrawalFlow(
   } catch (err) {
     console.warn("[withdrawGateway] withdrawal mined; sponsor bookkeeping failed:", err)
   }
-  return record
+  return { record, mined: true }
 }
 
 /** This wallet's Oxide account and its secret; needs the unlocked passkey secret. */

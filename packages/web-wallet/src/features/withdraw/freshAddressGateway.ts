@@ -2,39 +2,28 @@
  * The fresh-address withdrawal: two sponsored burns to one pasted L1 address, sharing a group id.
  * The gas leg (ETH) goes first, so the address can spend without anyone funding it; the funds leg
  * (the picked swap output) starts only once the gas burn is mined, or PXE could select the same
- * notes twice. Each leg
- * is its own operation, proof and signature, run through the existing `runBurn`; the group id sits
- * on both records and in both burns' meta, so a rescan pairs the legs again.
+ * notes twice. Each leg is its own operation, proof and signature through `runSponsoredBurn`; the
+ * group id sits on both records and in both burns' meta, so a rescan pairs the legs again.
  */
-import { EthAddress } from "@aztec/aztec.js/addresses"
-import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import type { OxideEnvTuple, WithdrawalGroupLeg } from "@obsidion/core/types"
-import { nextOperationId, type WithdrawalOptions } from "@obsidion/sdk"
-import {
-  withdrawalRecipients,
-  type WithdrawalDeployment,
-  type WithdrawalRecord,
-} from "@obsidion/front-core"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import type { WithdrawalGroupLeg } from "@obsidion/core/types"
+import { nextOperationId } from "@obsidion/sdk"
+import type { WithdrawalRecord } from "@obsidion/front-core"
 import type { Address, Hex } from "viem"
-import { formatUnits, parseUnits } from "viem"
-import { getConfig } from "../../config/env"
-import { getOxideTuple } from "../../config/oxideTuple"
+import { parseUnits } from "viem"
 import { runOperation, type OperationHandle } from "../operations/operations"
-import { maybeRefuelFpc } from "../fees/fpcRefuel"
-import { currentFpcFundingCut } from "../fees/fpcFundingCut"
-import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
+import { claimSponsorContext } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
-import type { FreshFundsAsset, WithdrawalReceiveAsset } from "./withdrawAssets"
+import type { FreshFundsAsset } from "./withdrawAssets"
 import {
-  currentDeployment,
+  burnContext,
   getWithdrawalStore,
   ownSwapRecoverer,
   planSwapLeg,
-  runBurn,
-  swapRecordFields,
-  withdrawalOptions,
+  runSponsoredBurn,
+  type BurnContext,
+  type SponsoredBurnInput,
   type SwapCommit,
-  type SwapLeg,
   type SwapRecoverer,
   type WithdrawDeps,
   type WithdrawStage,
@@ -95,27 +84,22 @@ export async function submitFreshAddressWithdrawal(
   onStage: (stage: FreshWithdrawStage) => void,
 ): Promise<FreshWithdrawalResult> {
   const groupId = newWithdrawalGroupId()
-  const gas = await runOperation(legOperation(input, "gas"), async (op) => {
-    onStage({ leg: "gas", index: 1, stage: "building" })
-    const ctx = await freshContext(deps, input.recipient)
+  const gas = await runLeg(input, "gas", onStage, async (op, stage) => {
+    const ctx = await burnContext(deps, input.recipient)
     const recoverer = await ownSwapRecoverer(ctx.tuple)
     // Both escrows are planned before anything persists, so a bad manifest or a locked wallet
     // aborts with no record and never strands a mined gas leg without its funds leg.
-    const swaps = {
-      gas: await planFreshLeg(deps, ctx, input, "gas", recoverer),
-      funds: await planFreshLeg(deps, ctx, input, "funds", recoverer),
-    }
-    const leg = await runFreshLeg(op, deps, ctx, input, groupId, "gas", swaps.gas, onStage)
-    return { ...leg, ctx, swaps }
+    const gasBurn = await planLeg(deps, ctx, input, groupId, "gas", recoverer)
+    const fundsBurn = await planLeg(deps, ctx, input, groupId, "funds", recoverer)
+    return { ...(await runSponsoredBurn(op, deps, ctx, gasBurn, stage)), ctx, fundsBurn }
   })
   if (!gas.mined) return { groupId, gas: gas.record }
 
-  const funds = await runOperation(legOperation(input, "funds"), async (op) => {
-    onStage({ leg: "funds", index: 2, stage: "building" })
+  const funds = await runLeg(input, "funds", onStage, async (op, stage) => {
     // The gas leg may have minted this rail's subscription; a batch carrying the subscribe leg
     // again replays its nullifier and the node rejects it, so the sponsor is read afresh.
     const ctx = { ...gas.ctx, sponsor: await claimSponsorContext(deps, RAIL_REGISTERED) }
-    return runFreshLeg(op, deps, ctx, input, groupId, "funds", gas.swaps.funds, onStage)
+    return runSponsoredBurn(op, deps, ctx, gas.fundsBurn, stage)
   })
   return { groupId, gas: gas.record, funds: funds.record }
 }
@@ -137,141 +121,49 @@ export async function resumeFreshAddressFunds(
     .find((r) => r.groupId === groupId && r.groupLeg === "funds" && r.phase !== "failed")
   if (live) throw new Error("The funds withdrawal for this address is already on its way.")
 
-  const funds = await runOperation(legOperation(input, "funds"), async (op) => {
-    onStage({ leg: "funds", index: 2, stage: "building" })
-    const ctx = await freshContext(deps, input.recipient)
-    const swap = await planFreshLeg(deps, ctx, input, "funds", await ownSwapRecoverer(ctx.tuple))
-    return runFreshLeg(op, deps, ctx, input, groupId, "funds", swap, onStage)
+  const funds = await runLeg(input, "funds", onStage, async (op, stage) => {
+    const ctx = await burnContext(deps, input.recipient)
+    const recoverer = await ownSwapRecoverer(ctx.tuple)
+    const burn = await planLeg(deps, ctx, input, groupId, "funds", recoverer)
+    return runSponsoredBurn(op, deps, ctx, burn, stage)
   })
   return { groupId, funds: funds.record }
 }
 
-function legDisplay(input: FreshWithdrawalInput, leg: FreshLeg): string {
-  return leg === "gas" ? input.gasDisplay : input.fundsDisplay
-}
-
-function legAsset(input: FreshWithdrawalInput, leg: FreshLeg): WithdrawalReceiveAsset {
-  return leg === "gas" ? "ETH" : input.fundsAsset
-}
-
-function legOperation(input: FreshWithdrawalInput, leg: FreshLeg) {
-  const to = input.recipientAlias?.trim() || "Ethereum"
-  return {
-    operationId: nextOperationId("withdraw"),
-    flow: "withdraw" as const,
-    summary: `$${legDisplay(input, leg)} to ${to} (${LEG_INDEX[leg]} of 2)`,
-  }
-}
-
-/** What both legs share, read once before either record exists. */
-interface FreshContext {
-  tokenSymbol: string
-  sponsor: Awaited<ReturnType<typeof claimSponsorContext>>
-  tuple: OxideEnvTuple
-  fpcFundingCut: bigint
-  deployment: WithdrawalDeployment | undefined
-}
-
-async function freshContext(deps: WithdrawDeps, recipient: Address): Promise<FreshContext> {
-  // Re-screen at the commit point, before any record or burn exists: oxide's relayer enforces the
-  // same policy at batching time, where a blocked recipient means a burned-but-never-finalized
-  // withdrawal. A screener throw (verdict unknown) also aborts. Both burns pay counterfactual
-  // escrows, so this screen on the pasted address is the only meaningful one.
-  const verdict = await deps.screener.screen(recipient)
-  if (!verdict.compliant) {
-    throw new Error(verdict.reason?.message ?? "This address can't receive withdrawals")
-  }
-  const token = await deps.tokenService.fetchTokenInformation()
-  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
-  const tuple = await getOxideTuple(getConfig())
-  const fpcFundingCut = await currentFpcFundingCut()
-  const deployment = await currentDeployment(tuple)
-  return { tokenSymbol: token.symbol, sponsor, tuple, fpcFundingCut, deployment }
-}
-
-async function planFreshLeg(
-  deps: WithdrawDeps,
-  ctx: FreshContext,
+/** One leg as its own operation, its stages reported under the leg. */
+function runLeg<T>(
   input: FreshWithdrawalInput,
   leg: FreshLeg,
-  recoverer: SwapRecoverer,
-): Promise<SwapLeg> {
-  const quote = input.quotes[leg]
-  const swap = await planSwapLeg(
-    deps.wallet,
-    legAsset(input, leg),
-    input.recipient,
-    freshLegBurnAmount(legDisplay(input, leg), quote.floorAtomic),
-    quote,
-    recoverer,
-    ctx.tuple,
-  )
-  if (!swap) throw new Error(`The ${leg} leg has no swap route`)
-  return swap
+  onStage: (stage: FreshWithdrawStage) => void,
+  run: (op: OperationHandle, stage: (stage: WithdrawStage) => void) => Promise<T>,
+): Promise<T> {
+  const index = LEG_INDEX[leg]
+  const display = leg === "gas" ? input.gasDisplay : input.fundsDisplay
+  const summary = `$${display} to ${input.recipientAlias?.trim() || "Ethereum"} (${index} of 2)`
+  const stage = (s: WithdrawStage) => onStage({ leg, index, stage: s })
+  const operation = { operationId: nextOperationId("withdraw"), flow: "withdraw" as const, summary }
+  return runOperation(operation, (op) => {
+    stage("building")
+    return run(op, stage)
+  })
 }
 
-/** One leg's burn: the portal read, the record, the burn, then the sponsor bookkeeping once mined. */
-async function runFreshLeg(
-  op: OperationHandle,
+/** One leg's burn: its escrow planned, the group on its record and in its meta. */
+async function planLeg(
   deps: WithdrawDeps,
-  ctx: FreshContext,
+  ctx: BurnContext,
   input: FreshWithdrawalInput,
   groupId: Hex,
   leg: FreshLeg,
-  swap: SwapLeg,
-  onStage: (stage: FreshWithdrawStage) => void,
-): Promise<{ record: WithdrawalRecord; mined: boolean }> {
-  const index = LEG_INDEX[leg]
-  const stage = (s: WithdrawStage) => onStage({ leg, index, stage: s })
+  recoverer: SwapRecoverer,
+): Promise<SponsoredBurnInput> {
+  const { recipient, recipientAlias } = input
   const quote = input.quotes[leg]
-  const burnAmount = freshLegBurnAmount(legDisplay(input, leg), quote.floorAtomic)
-  const withdrawal: WithdrawalOptions = {
-    ...(await withdrawalOptions(ctx.tuple, swap)),
-    group: { id: groupId, leg },
-  }
-
-  const { record, result } = await runBurn({
-    op,
-    wallet: deps.wallet,
-    record: {
-      recipient: input.recipient,
-      recipientProvenance: "saved-recipient",
-      recipientAlias: input.recipientAlias?.trim() || undefined,
-      amount: formatUnits(burnAmount, DEFAULT_DECIMALS),
-      rawAmount: burnAmount.toString(),
-      relayerTip: WITHDRAW_RELAYER_TIP.toString(),
-      fpcFundingCut: ctx.fpcFundingCut.toString(),
-      tokenSymbol: ctx.tokenSymbol,
-      phase: "submitting",
-      startTime: Date.now(),
-      deployment: ctx.deployment,
-      groupId,
-      groupLeg: leg,
-      ...swapRecordFields(swap, quote),
-    },
-    burn: (seeded) => {
-      stage("proving")
-      // Off the persisted record, so what the burn pays can never drift from what was written.
-      return deps.tokenService.exitToL1PrivateSponsored(
-        EthAddress.fromString(withdrawalRecipients(seeded).release),
-        seeded.rawAmount ?? burnAmount.toString(),
-        ctx.sponsor,
-        { operationId: op.operationId, userAccount: deps.account, useRawAmount: true, withdrawal },
-      )
-    },
-    minedFigures: async (burned) => ({
-      amount: burned.amount.toString(),
-      relayerTip: WITHDRAW_RELAYER_TIP.toString(),
-    }),
-  })
-  if (!result) return { record, mined: false }
-  stage("submitting")
-  try {
-    const { sponsor } = ctx
-    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
-    maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
-  } catch (err) {
-    console.warn(`[freshAddressGateway] ${leg} leg mined; sponsor bookkeeping failed:`, err)
-  }
-  return { record, mined: true }
+  const display = leg === "gas" ? input.gasDisplay : input.fundsDisplay
+  const amount = freshLegBurnAmount(display, quote.floorAtomic)
+  const asset = leg === "gas" ? "ETH" : input.fundsAsset
+  const swap = await planSwapLeg(deps.wallet, asset, recipient, amount, quote, recoverer, ctx.tuple)
+  if (!swap) throw new Error(`The ${leg} leg has no swap route`)
+  const group = { record: { groupId, groupLeg: leg }, options: { group: { id: groupId, leg } } }
+  return { recipient, recipientAlias, amount, swap, swapCommit: quote, ...group }
 }

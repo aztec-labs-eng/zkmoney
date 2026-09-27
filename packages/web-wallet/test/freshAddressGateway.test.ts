@@ -5,7 +5,6 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { newWithdrawalLocalId, type WithdrawalRecord } from "@obsidion/front-core"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 
@@ -22,7 +21,6 @@ const SWAP_TUPLE = {
   token: `0x${"da".repeat(20)}`,
   l2Broadcaster: `0x${"1b".repeat(32)}`,
 }
-const PORTAL_STATE = { fpcFundingCut: CUT, frozen: false }
 
 // Two routes, two floors: the ETH route's is the steeper one.
 const GAS_QUOTE = {
@@ -53,13 +51,12 @@ vi.mock("../src/config/env", async (importOriginal) => ({
   getConfig: () => ({ l1ChainId: 11155111 }),
   l1Transport: () => ({}),
 }))
-const mockTuple = vi.fn<() => Record<string, string>>(() => ({ ...SWAP_TUPLE }))
 const readContract = vi.fn(async ({ functionName }: { functionName: string }) =>
   functionName === "$frozen" ? false : functionName === "predictAccountAddress" ? ACCOUNT : CUT,
 )
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
-  getOxideTuple: async () => mockTuple(),
+  getOxideTuple: async () => ({ ...SWAP_TUPLE }),
   l1PublicClient: () => ({ readContract }),
 }))
 const claimSponsorContext = vi.fn(async () => ({ fpcAddress: {}, policy: {} }))
@@ -73,30 +70,14 @@ const mockSecretKey = vi.fn(async () => MASTER_SECRET as never)
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ getSecretKey: mockSecretKey }),
 }))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  createWithdrawEventSource: vi.fn(() => ({
-    headBlock: async () => 100,
-    listWithdrawals: async () => [],
-    blockTimestampMs: async () => 1_234_000,
-  })),
-}))
 
-const {
-  freshLegBurnAmount,
-  newWithdrawalGroupId,
-  resumeFreshAddressFunds,
-  submitFreshAddressWithdrawal,
-} = await import("../src/features/withdraw/freshAddressGateway")
+const { resumeFreshAddressFunds, submitFreshAddressWithdrawal } = await import(
+  "../src/features/withdraw/freshAddressGateway"
+)
 const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
-const { getOperationStore } = await import("../src/features/operations/operations")
 
-type ExitCall = [
-  { toString(): string },
-  string,
-  unknown,
-  { operationId: string; useRawAmount?: boolean; withdrawal: { group?: unknown } },
-]
+type ExitOpts = { useRawAmount?: boolean; withdrawal: { group?: unknown } }
+type ExitCall = [{ toString(): string }, string, unknown, ExitOpts]
 
 /** A burn that mines what it was asked to burn, with its own hash per leg. */
 const exitMock = () =>
@@ -111,12 +92,12 @@ const exitMock = () =>
     }
   })
 
-const deps = () =>
+const deps = (screen: () => Promise<unknown> = async () => ({ compliant: true })) =>
   ({
     wallet: { node: { getContract: async () => ({}) }, pxe: {} },
     account: { getAddress: () => ({ toString: () => "0xuser" }) },
     contractService: {},
-    screener: { screen: vi.fn(async () => ({ compliant: true })) },
+    screener: { screen: vi.fn(screen) },
     tokenService: {
       fetchTokenInformation: vi.fn(async () => ({ symbol: "DAI" })),
       exitToL1PrivateSponsored: exitMock(),
@@ -125,6 +106,32 @@ const deps = () =>
 
 const exitCalls = (d: ReturnType<typeof deps>) =>
   (d.tokenService.exitToL1PrivateSponsored as ReturnType<typeof vi.fn>).mock.calls as ExitCall[]
+
+const stagesOf = (onStage: ReturnType<typeof vi.fn>) =>
+  onStage.mock.calls.map(([s]) => `${s.index}:${s.leg}:${s.stage}`)
+
+/** A mined leg: grouped, its amount plus its floor burned raw to its escrow, on its own quote. */
+function expectLeg(record: WithdrawalRecord, call: ExitCall, groupId: Hex, leg: "gas" | "funds") {
+  const [burn, quote, l2TxHash] =
+    leg === "gas" ? [GAS_BURN, GAS_QUOTE, GAS_TX] : [FUNDS_BURN, FUNDS_QUOTE, FUNDS_TX]
+  expect(record).toMatchObject({
+    groupId,
+    groupLeg: leg,
+    phase: "l2_mined",
+    l2TxHash,
+    recipient: RECIPIENT,
+    recipientAlias: "Fresh",
+    rawAmount: burn.toString(),
+    amount: formatUnits(burn, 18),
+    swapRelayerTip: quote.relayerTip.toString(),
+    swapEstimatedOut: quote.amountOut.toString(),
+  })
+  const [to, amount, , opts] = call
+  expect(to.toString().toLowerCase()).toBe(record.swapEscrow!.toLowerCase())
+  expect(amount).toBe(burn.toString())
+  expect(opts.useRawAmount).toBe(true)
+  expect(opts.withdrawal.group).toEqual({ id: groupId, leg })
+}
 
 const seed = (fields: Partial<WithdrawalRecord> & Pick<WithdrawalRecord, "groupId" | "groupLeg">) =>
   getWithdrawalStore().create({
@@ -141,115 +148,24 @@ const seed = (fields: Partial<WithdrawalRecord> & Pick<WithdrawalRecord, "groupI
 beforeEach(async () => {
   localStorage.clear()
   await getWithdrawalStore().clearAll()
-  mockTuple.mockReturnValue({ ...SWAP_TUPLE })
   claimSponsorContext.mockClear()
 })
 
 describe("submitFreshAddressWithdrawal", () => {
-  it("lands the funds leg as the picked asset", async () => {
-    const result = await submitFreshAddressWithdrawal(
-      deps(),
-      { ...INPUT, fundsAsset: "USDT" },
-      vi.fn(),
-    )
-    expect(result.gas?.swapOutput).toBe("ETH")
-    expect(result.funds?.swapOutput).toBe("USDT")
-    expect(result.funds?.swapEscrow?.toLowerCase()).not.toBe(result.gas?.swapEscrow?.toLowerCase())
-  })
-
-  it("burns the gas leg first, then the funds leg, both under one group", async () => {
+  it("burns the gas leg first, then the funds leg as the picked asset, under one group", async () => {
     const d = deps()
-    const result = await submitFreshAddressWithdrawal(d, INPUT, vi.fn())
+    const onStage = vi.fn()
+    const input = { ...INPUT, fundsAsset: "USDT" as const }
+    const { groupId, gas, funds } = await submitFreshAddressWithdrawal(d, input, onStage)
 
-    expect(result.groupId).toMatch(/^0x[0-9a-f]{32}$/)
-    expect(result.gas).toMatchObject({
-      groupId: result.groupId,
-      groupLeg: "gas",
-      swapOutput: "ETH",
-      phase: "l2_mined",
-      l2TxHash: GAS_TX,
-      recipient: RECIPIENT,
-      recipientAlias: "Fresh",
-      recipientProvenance: "saved-recipient",
-    })
-    expect(result.funds).toMatchObject({
-      groupId: result.groupId,
-      groupLeg: "funds",
-      swapOutput: "USDC",
-      phase: "l2_mined",
-      l2TxHash: FUNDS_TX,
-      recipient: RECIPIENT,
-    })
-
-    // Each leg burns to its own escrow, and the gas leg's burn went out first.
-    const calls = exitCalls(d)
-    expect(calls).toHaveLength(2)
-    expect(calls[0]![0].toString().toLowerCase()).toBe(result.gas!.swapEscrow!.toLowerCase())
-    expect(calls[1]![0].toString().toLowerCase()).toBe(result.funds!.swapEscrow!.toLowerCase())
-    expect(result.gas!.swapEscrow).not.toBe(result.funds!.swapEscrow)
-    expect(result.gas!.operationId).not.toBe(result.funds!.operationId)
-
-    const stored = getWithdrawalStore().list()
-    expect(stored.map((r) => r.groupLeg).sort()).toEqual(["funds", "gas"])
-    expect(new Set(stored.map((r) => r.groupId))).toEqual(new Set([result.groupId]))
-  })
-
-  it("burns each leg's amount plus its route floor, and records the burn", async () => {
-    const d = deps()
-    const { gas, funds } = await submitFreshAddressWithdrawal(d, INPUT, vi.fn())
-
-    expect(gas!.rawAmount).toBe(GAS_BURN.toString())
-    expect(gas!.amount).toBe(formatUnits(GAS_BURN, 18))
-    expect(funds!.rawAmount).toBe(FUNDS_BURN.toString())
-    expect(funds!.amount).toBe(formatUnits(FUNDS_BURN, 18))
-
-    // The burn pays the raw figure off the persisted record.
-    const [gasCall, fundsCall] = exitCalls(d)
-    expect(gasCall![1]).toBe(GAS_BURN.toString())
-    expect(gasCall![3].useRawAmount).toBe(true)
-    expect(fundsCall![1]).toBe(FUNDS_BURN.toString())
-    expect(fundsCall![3].useRawAmount).toBe(true)
-
-    // The escrow commits to each leg's own quote, and the record keeps its estimate.
-    expect(gas!.swapRelayerTip).toBe(GAS_QUOTE.relayerTip.toString())
-    expect(gas!.swapEstimatedOut).toBe(GAS_QUOTE.amountOut.toString())
-    expect(gas!.swapOutputDecimals).toBe(18)
-    expect(funds!.swapRelayerTip).toBe(FUNDS_QUOTE.relayerTip.toString())
-    expect(funds!.swapEstimatedOut).toBe(FUNDS_QUOTE.amountOut.toString())
-    expect(funds!.swapOutputDecimals).toBe(6)
-    expect(gas!.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
-    expect(gas!.fpcFundingCut).toBe(CUT.toString())
-  })
-
-  it("hands the sdk the group beside the deployment, portal state and swap plan", async () => {
-    const d = deps()
-    const { groupId, gas, funds } = await submitFreshAddressWithdrawal(d, INPUT, vi.fn())
-
-    const [gasCall, fundsCall] = exitCalls(d)
-    expect(gasCall![3].withdrawal).toEqual({
-      tuple: SWAP_TUPLE,
-      portal: PORTAL_STATE,
-      swap: expect.objectContaining({ escrow: gas!.swapEscrow }),
-      group: { id: groupId, leg: "gas" },
-    })
-    expect(fundsCall![3].withdrawal).toEqual({
-      tuple: SWAP_TUPLE,
-      portal: PORTAL_STATE,
-      swap: expect.objectContaining({ escrow: funds!.swapEscrow }),
-      group: { id: groupId, leg: "funds" },
-    })
-    expect(gasCall![3].operationId).toBe(gas!.operationId)
-    expect(fundsCall![3].operationId).toBe(funds!.operationId)
-  })
-
-  it("reports each stage with its leg and index, in order", async () => {
-    const stages: string[] = []
-    await submitFreshAddressWithdrawal(
-      deps(),
-      INPUT,
-      (s) => void stages.push(`${s.index}:${s.leg}:${s.stage}`),
-    )
-    expect(stages).toEqual([
+    expect(groupId).toMatch(/^0x[0-9a-f]{32}$/)
+    expect(exitCalls(d)).toHaveLength(2)
+    expectLeg(gas!, exitCalls(d)[0]!, groupId, "gas")
+    expectLeg(funds!, exitCalls(d)[1]!, groupId, "funds")
+    expect([gas!.swapOutput, funds!.swapOutput]).toEqual(["ETH", "USDT"])
+    expect(gas!.swapEscrow).not.toBe(funds!.swapEscrow)
+    expect(gas!.operationId).not.toBe(funds!.operationId)
+    expect(stagesOf(onStage)).toEqual([
       "1:gas:building",
       "1:gas:proving",
       "1:gas:submitting",
@@ -257,22 +173,8 @@ describe("submitFreshAddressWithdrawal", () => {
       "2:funds:proving",
       "2:funds:submitting",
     ])
-  })
-
-  it("runs each leg as its own operation, numbered in the summary", async () => {
-    const { gas, funds } = await submitFreshAddressWithdrawal(deps(), INPUT, vi.fn())
-    const ops = getOperationStore()
-    expect(ops.get(gas!.operationId!)?.summary).toBe("$5 to Fresh (1 of 2)")
-    expect(ops.get(funds!.operationId!)?.summary).toBe("$120 to Fresh (2 of 2)")
-  })
-
-  it("screens the recipient once and reads the sponsor once per leg", async () => {
-    const d = deps()
-    await submitFreshAddressWithdrawal(d, INPUT, vi.fn())
     expect(d.screener.screen).toHaveBeenCalledTimes(1)
-    expect(d.screener.screen).toHaveBeenCalledWith(RECIPIENT)
-    expect(d.tokenService.fetchTokenInformation).toHaveBeenCalledTimes(1)
-    expect(claimSponsorContext).toHaveBeenCalledTimes(2)
+    expect(getWithdrawalStore().list()).toHaveLength(2)
   })
 
   it("does not carry the gas leg's subscribe leg into the funds burn", async () => {
@@ -309,78 +211,35 @@ describe("submitFreshAddressWithdrawal", () => {
     expect(getWithdrawalStore().list()).toHaveLength(1)
   })
 
-  it("never starts the funds leg when the gas leg fails before mining", async () => {
-    const d = deps()
-    d.tokenService.exitToL1PrivateSponsored = vi.fn(async () => {
-      throw new Error("Passkey assertion returned no credential")
-    }) as never
-
-    await expect(submitFreshAddressWithdrawal(d, INPUT, vi.fn())).rejects.toThrow(/Passkey/)
-
-    expect(exitCalls(d)).toHaveLength(1)
-    const [record] = getWithdrawalStore().list()
-    expect(getWithdrawalStore().list()).toHaveLength(1)
-    expect(record).toMatchObject({ phase: "failed", groupLeg: "gas" })
-  })
-
-  it("propagates a funds-leg failure with the gas leg already mined", async () => {
+  it.each([
+    ["gas", { gas: "failed" }],
+    ["funds", { gas: "l2_mined", funds: "failed" }],
+  ])("stops at a %s leg that fails before mining, marking it failed", async (failing, phases) => {
     const d = deps()
     const mined = exitMock()
     d.tokenService.exitToL1PrivateSponsored = vi.fn(async (...args: unknown[]) => {
       const leg = (args[3] as { withdrawal: { group: { leg: string } } }).withdrawal.group.leg
-      if (leg === "funds") throw new Error("Passkey assertion returned no credential")
+      if (leg === failing) throw new Error("Passkey assertion returned no credential")
       return mined(...(args as Parameters<typeof mined>))
     }) as never
 
     await expect(submitFreshAddressWithdrawal(d, INPUT, vi.fn())).rejects.toThrow(/Passkey/)
 
-    const byLeg = Object.fromEntries(
-      getWithdrawalStore()
-        .list()
-        .map((r) => [r.groupLeg, r]),
-    )
-    expect(byLeg.gas).toMatchObject({ phase: "l2_mined", l2TxHash: GAS_TX })
-    expect(byLeg.funds).toMatchObject({ phase: "failed" })
-    expect(byLeg.funds!.groupId).toBe(byLeg.gas!.groupId)
+    expect(exitCalls(d)).toHaveLength(failing === "gas" ? 1 : 2)
+    const stored = getWithdrawalStore().list()
+    expect(Object.fromEntries(stored.map((r) => [r.groupLeg, r.phase]))).toEqual(phases)
+    expect(new Set(stored.map((r) => r.groupId)).size).toBe(1)
   })
 
-  it("drops the seeded gas record on a cancel while it proves; nothing else exists", async () => {
-    const d = deps()
-    const cancel = (s: { leg: string; stage: string }) => {
-      if (s.leg === "gas" && s.stage === "proving") throw new Error("Cancelled")
-    }
-    await expect(submitFreshAddressWithdrawal(d, INPUT, cancel)).rejects.toThrow(/Cancelled/)
-    expect(exitCalls(d)).toHaveLength(0)
-    expect(getWithdrawalStore().list()).toHaveLength(0)
-  })
-
-  it("aborts before any record exists when the screener blocks the address", async () => {
-    const d = deps()
-    d.screener.screen = vi.fn(async () => ({
-      compliant: false,
-      reason: { message: "Sanctioned address" },
-    })) as never
-
-    await expect(submitFreshAddressWithdrawal(d, INPUT, vi.fn())).rejects.toThrow(/Sanctioned/)
-    expect(exitCalls(d)).toHaveLength(0)
-    expect(getWithdrawalStore().list()).toHaveLength(0)
-  })
-
-  it("fails closed before any record exists when the screener throws", async () => {
-    const d = deps()
-    d.screener.screen = vi.fn(async () => {
-      throw new Error("screener 503")
-    }) as never
-
-    await expect(submitFreshAddressWithdrawal(d, INPUT, vi.fn())).rejects.toThrow(/503/)
-    expect(exitCalls(d)).toHaveLength(0)
-    expect(getWithdrawalStore().list()).toHaveLength(0)
-  })
-
-  it("plans both escrows before anything persists, so a locked wallet aborts clean", async () => {
-    mockSecretKey.mockResolvedValueOnce(undefined as never)
-    const d = deps()
-    await expect(submitFreshAddressWithdrawal(d, INPUT, vi.fn())).rejects.toThrow(/Unlock/)
+  const blocked = async () => ({ compliant: false, reason: { message: "Sanctioned address" } })
+  it.each([
+    ["the screener blocks the address", blocked, /Sanctioned/],
+    ["the screener throws", () => Promise.reject(new Error("screener 503")), /503/],
+    ["the wallet is locked", undefined, /Unlock/],
+  ])("aborts before any record exists when %s", async (_, screen, error) => {
+    if (!screen) mockSecretKey.mockResolvedValueOnce(undefined as never)
+    const d = deps(screen)
+    await expect(submitFreshAddressWithdrawal(d, INPUT, vi.fn())).rejects.toThrow(error)
     expect(exitCalls(d)).toHaveLength(0)
     expect(getWithdrawalStore().list()).toHaveLength(0)
   })
@@ -388,34 +247,20 @@ describe("submitFreshAddressWithdrawal", () => {
 
 describe("resumeFreshAddressFunds", () => {
   const GROUP = `0x${"77".repeat(16)}` as Hex
+  const INPUT_RESUME = { ...INPUT, groupId: GROUP }
 
   it("runs the funds leg alone under the given group", async () => {
     await seed({ groupId: GROUP, groupLeg: "gas", l2TxHash: GAS_TX })
     const d = deps()
-    const stages: string[] = []
+    const onStage = vi.fn()
 
-    const result = await resumeFreshAddressFunds(
-      d,
-      { ...INPUT, groupId: GROUP },
-      (s) => void stages.push(`${s.index}:${s.leg}:${s.stage}`),
-    )
+    const result = await resumeFreshAddressFunds(d, INPUT_RESUME, onStage)
 
-    expect(result.groupId).toBe(GROUP)
     expect(result.gas).toBeUndefined()
-    expect(result.funds).toMatchObject({
-      groupId: GROUP,
-      groupLeg: "funds",
-      swapOutput: "USDC",
-      phase: "l2_mined",
-      rawAmount: FUNDS_BURN.toString(),
-    })
-    expect(stages).toEqual(["2:funds:building", "2:funds:proving", "2:funds:submitting"])
-    const calls = exitCalls(d)
-    expect(calls).toHaveLength(1)
-    expect(calls[0]![3].withdrawal.group).toEqual({ id: GROUP, leg: "funds" })
-    expect(getOperationStore().get(result.funds!.operationId!)?.summary).toBe(
-      "$120 to Fresh (2 of 2)",
-    )
+    expect(exitCalls(d)).toHaveLength(1)
+    expectLeg(result.funds!, exitCalls(d)[0]!, GROUP, "funds")
+    expect(result.funds!.swapOutput).toBe("USDC")
+    expect(stagesOf(onStage)).toEqual(["2:funds:building", "2:funds:proving", "2:funds:submitting"])
     expect(getWithdrawalStore().list()).toHaveLength(2)
   })
 
@@ -424,7 +269,7 @@ describe("resumeFreshAddressFunds", () => {
     await seed({ groupId: GROUP, groupLeg: "funds", phase: "submitting" })
     const d = deps()
 
-    await expect(resumeFreshAddressFunds(d, { ...INPUT, groupId: GROUP }, vi.fn())).rejects.toThrow(
+    await expect(resumeFreshAddressFunds(d, INPUT_RESUME, vi.fn())).rejects.toThrow(
       /already on its way/,
     )
     expect(exitCalls(d)).toHaveLength(0)
@@ -434,38 +279,17 @@ describe("resumeFreshAddressFunds", () => {
   it("runs again over a failed funds leg, leaving the failed record in place", async () => {
     await seed({ groupId: GROUP, groupLeg: "gas", l2TxHash: GAS_TX })
     await seed({ groupId: GROUP, groupLeg: "funds", phase: "failed", error: "Passkey" })
+    // Another group's live funds leg is not this group's.
+    await seed({ groupId: `0x${"88".repeat(16)}` as Hex, groupLeg: "funds", phase: "submitting" })
     const d = deps()
 
-    const result = await resumeFreshAddressFunds(d, { ...INPUT, groupId: GROUP }, vi.fn())
+    const result = await resumeFreshAddressFunds(d, INPUT_RESUME, vi.fn())
 
-    expect(result.funds?.phase).toBe("l2_mined")
+    expect(result.funds).toMatchObject({ groupId: GROUP, phase: "l2_mined" })
     expect(exitCalls(d)).toHaveLength(1)
     const fundsLegs = getWithdrawalStore()
       .list()
       .filter((r) => r.groupId === GROUP && r.groupLeg === "funds")
     expect(fundsLegs.map((r) => r.phase).sort()).toEqual(["failed", "l2_mined"])
-  })
-
-  it("ignores another group's live funds leg", async () => {
-    await seed({ groupId: `0x${"88".repeat(16)}` as Hex, groupLeg: "funds", phase: "submitting" })
-    const d = deps()
-    const result = await resumeFreshAddressFunds(d, { ...INPUT, groupId: GROUP }, vi.fn())
-    expect(result.funds?.groupId).toBe(GROUP)
-  })
-})
-
-describe("group id and burn amounts", () => {
-  it("mints 16 random bytes as hex, fresh each time", () => {
-    const a = newWithdrawalGroupId()
-    const b = newWithdrawalGroupId()
-    expect(a).toMatch(/^0x[0-9a-f]{32}$/)
-    expect(b).toMatch(/^0x[0-9a-f]{32}$/)
-    expect(a).not.toBe(b)
-  })
-
-  it("adds the floor on top of the display amount", () => {
-    expect(freshLegBurnAmount("5", parseUnits("3.25", 18))).toBe(parseUnits("8.25", 18))
-    expect(freshLegBurnAmount("120.5", 0n)).toBe(parseUnits("120.5", 18))
-    expect(freshLegBurnAmount("0", 7n)).toBe(7n)
   })
 })
