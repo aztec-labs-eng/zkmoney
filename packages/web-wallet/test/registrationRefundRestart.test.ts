@@ -863,6 +863,30 @@ describe("refund then restart the earned registration", () => {
     await expect(manualRegistrationSweep(replacement, { keys })).rejects.toThrow("Try again")
     expect(h.send).not.toHaveBeenCalled()
   })
+  // The SIPA swaps a stable into DAI at up to 1% loss before the controller floors it, so a stable
+  // that only meets the floor at parity is held; one that clears it after the loss sweeps.
+  it("sweeps the stable a mainnet deposit holds once it clears the floor after the swap", async () => {
+    const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
+    if (result.kind !== "pending") throw new Error("expected new deposit")
+    await result.broadcastDone
+    const replacement = getPendingStore().get(OWNER)!
+    h.config = { ...h.config, network: "mainnet" } as WebWalletConfig
+    const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+    let usdc = 5_000_000n
+    h.balance.mockImplementation(async ({ address }: { address: Address }) =>
+      address === USDC ? usdc : 0n,
+    )
+    await expect(manualRegistrationSweep(replacement, { keys })).rejects.toThrow(
+      "does not yet cover",
+    )
+    expect(h.send).not.toHaveBeenCalled()
+    usdc = 5_060_000n
+    await expect(manualRegistrationSweep(replacement, { keys })).resolves.toBe(HASH)
+    expect(h.buildSweep).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ manifest: expect.objectContaining({ token: USDC }) }),
+    )
+  })
   it("refuses the restart while the portal's cut is unread, rather than losing the refund's entry", async () => {
     h.cut.mockRejectedValue(new Error("rpc down"))
 
