@@ -123,6 +123,13 @@ export function ContactDetailScreen() {
     else if (el) el.scrollTop = el.scrollHeight
   }, [messages, phone])
 
+  // Phones scroll the page, so the request form and its error can open below the fold.
+  const requestAmountError = amountError(requestAmount)
+  const requestAmountInvalid = Boolean(requestAmountError)
+  useEffect(() => {
+    if (phone && requesting) chatFooter.current?.scrollIntoView({ block: "end" })
+  }, [phone, requesting, requestAmountInvalid])
+
   useEffect(() => {
     let cancelled = false
     routeVisit.current += 1
@@ -414,7 +421,6 @@ export function ContactDetailScreen() {
   const payable = selected.addressKind === "aztec-l2" && Boolean(selected.address && entry.tag)
   const parsedAmount = parseAmount(requestAmount)
   const validRequestAmount = Number.isFinite(parsedAmount) && parsedAmount > 0
-  const requestAmountError = amountError(requestAmount)
   const inlineCard = confirmingDelete || renaming || requesting
   return (
     <div className="ww-panel">
