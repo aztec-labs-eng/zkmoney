@@ -9,6 +9,7 @@ For how the app makes your passkey work without the real website, see
 
 ## What you need
 
+- The [zk.money desktop wallet installed](https://download.zk.money).
 - Google Chrome. The app uses the Chrome you already have installed, and other browsers do not work.
 - Your passkey, reachable from this computer. It does not have to be stored on it.
 

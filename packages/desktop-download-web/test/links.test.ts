@@ -50,8 +50,9 @@ describe("the release and source links", () => {
     expect(hrefs(home)).toContain(`${PUBLIC_REPO}/releases`)
   })
 
-  it("link the checksums from the desktop guide", () => {
+  it("link the download page and the checksums from the desktop guide", () => {
     const desktop = prerenderRoutes().find((route) => route.path === "/docs/desktop")
+    expect(desktop && hrefs(desktop.html)).toContain("https://download.zk.money")
     expect(desktop && downloads(desktop.html)).toContain("SHA256SUMS")
   })
 })
