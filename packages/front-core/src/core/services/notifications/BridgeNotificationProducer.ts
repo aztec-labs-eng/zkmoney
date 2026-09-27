@@ -70,11 +70,27 @@ export function sipaDepositInflightLabel(record: SIPADepositRecord): string | un
   return isUnfundedSipaDeposit(record) ? undefined : SIPA_INFLIGHT[record.phase]
 }
 
+/** Phases a rebuilt withdrawal sits in until the tracker has seen its L1 release. */
+const UNRELEASED: ReadonlySet<WithdrawalRecord["phase"]> = new Set([
+  "l2_mined",
+  "awaiting_proven",
+  "finalizing_l1",
+])
+
 /**
  * A withdrawal's burn before it mines is the front's own operation, which the front shows with
- * whether the tab may close; the live row starts once the chain has it.
+ * whether the tab may close; the live row starts once the chain has it. A record rebuilt from
+ * chain starts at the burn: its release was never observed here, so until the tracker sees it
+ * spent on L1 a live row would report an old, settled withdrawal as in progress.
  */
 function inflightLabel(item: BridgeActivityItem, migration: boolean): string | undefined {
+  if (
+    item.kind === "bridge.withdrawal" &&
+    item.record.rebuilt &&
+    UNRELEASED.has(item.record.phase)
+  ) {
+    return undefined
+  }
   if (migration) {
     if (item.kind === "bridge.withdrawal") {
       const phase = item.record.phase
