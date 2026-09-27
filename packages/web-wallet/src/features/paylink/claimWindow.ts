@@ -19,6 +19,19 @@ export const CLOSED_LINK_COPY: Record<
   expired: { title: "This link has expired", caption: "Ask the sender to send a new link." },
 }
 
+/** One-line form of `CLOSED_LINK_COPY` for sheets over an open claim. */
+export function closedLinkMessage(status: LinkStatus): string | undefined {
+  if (status === "unclaimed") return undefined
+  const { title, caption } = CLOSED_LINK_COPY[status]
+  return `${title}. ${caption}`
+}
+
+export const LINK_STATUS_LABEL: Record<LinkStatus, string> = {
+  unclaimed: "Unclaimed",
+  claimed: "Claimed",
+  expired: "Expired",
+}
+
 export const PAYLINK_NOT_CLAIMABLE_YET_MESSAGE = "This link isn't claimable yet. Try again in a moment."
 
 /**

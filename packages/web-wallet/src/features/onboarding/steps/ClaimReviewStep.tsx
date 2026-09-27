@@ -19,6 +19,7 @@ export function ClaimReviewStep({
   memo,
   busy,
   busyLabel,
+  status = "Unclaimed",
   error,
   notices,
   claimable = true,
@@ -32,6 +33,7 @@ export function ClaimReviewStep({
   memo?: string
   busy: boolean
   busyLabel?: string
+  status?: string
   error?: string
   notices?: ReactNode
   /** False while the claim is refused for a reason `error` gives; Close is the only way out. */
@@ -71,7 +73,7 @@ export function ClaimReviewStep({
       </div>
       <span className="ww-claim-review__status">
         <Icon name="clock" size={14} color="var(--accent-yellow, #f5c542)" />
-        Unclaimed
+        {status}
       </span>
       {error && (
         <p className="ww-invite-modal-error" role="alert">

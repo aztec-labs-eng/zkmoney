@@ -29,7 +29,9 @@ import {
 } from "./ClaimLinkModal"
 import { ClaimToL1Modal, type ClaimToL1Choice } from "./ClaimToL1Modal"
 import {
+  closedLinkMessage,
   isPaylinkNotYetClaimable,
+  LINK_STATUS_LABEL,
   PAYLINK_CLAIM_MARGIN_SECONDS,
   withExpiry,
   PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
@@ -242,7 +244,8 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   }, [statusDeps, fragment])
 
   const claim = () => {
-    if (!fragment || !link || running.has(fragment) || claimableInSec != null || timingPending) return
+    if (!fragment || !link || link.status !== "unclaimed" || running.has(fragment)) return
+    if (claimableInSec != null || timingPending) return
     if (continuation) {
       const live = readContinuation()
       if (live?.activation.state !== "ready") {
@@ -408,7 +411,12 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         tokenDecimals={tokenDecimalsForNetwork(config.network)}
         memo={continuation.stash.memo ?? link.memo}
         busy={false}
-        error={hold ?? (claimableInSec != null ? PAYLINK_NOT_CLAIMABLE_YET_MESSAGE : undefined)}
+        status={LINK_STATUS_LABEL[link.status]}
+        error={
+          closedLinkMessage(link.status) ??
+          hold ??
+          (claimableInSec != null ? PAYLINK_NOT_CLAIMABLE_YET_MESSAGE : undefined)
+        }
         notices={
           hold && continuation.activation.state !== "submitted" ? (
             <button
@@ -420,7 +428,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
             </button>
           ) : undefined
         }
-        claimable={continuation.activation.state === "ready"}
+        claimable={continuation.activation.state === "ready" && link.status === "unclaimed"}
         onClaim={claim}
         onClose={onDone}
       />

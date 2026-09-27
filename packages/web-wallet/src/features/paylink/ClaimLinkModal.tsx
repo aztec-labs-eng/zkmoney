@@ -11,7 +11,7 @@ import { l2TxUrl } from "../../lib/explorer"
 import { rowTimestamp, shortAddr } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { useUserFlowActive } from "../provingGate"
-import { CLOSED_LINK_COPY, formatClaimCountdown } from "./claimWindow"
+import { closedLinkMessage, formatClaimCountdown, LINK_STATUS_LABEL } from "./claimWindow"
 import type { CreateStage, LinkStatus, PaymentLink } from "./types"
 import type { EmailClaimStage } from "./emailClaim"
 import { useBusyLabel } from "../operations/operations"
@@ -30,11 +30,11 @@ const BEAT_LABEL: Record<ClaimBeat, string> = {
 }
 const SIGNING_LABEL = "Confirm with passkey..."
 
-const BADGE = {
-  unclaimed: { label: "Unclaimed", style: "awaitingClaim" },
-  claimed: { label: "Claimed", style: "pending" },
-  expired: { label: "Expired", style: "cancelled" },
-} as const satisfies Record<LinkStatus, { label: string; style: string }>
+const BADGE_STYLE = {
+  unclaimed: "awaitingClaim",
+  claimed: "pending",
+  expired: "cancelled",
+} as const satisfies Record<LinkStatus, string>
 
 /**
  * Claim prompt for an inbound paylink, shown over Home (ULT-671 page 6). Direct flavor offers
@@ -61,20 +61,23 @@ export function ClaimLinkModal({
   onClaimToL1?: () => void
 }) {
   const config = getConfig()
-  const closed = link.status === "unclaimed" ? undefined : CLOSED_LINK_COPY[link.status]
+  const closed = closedLinkMessage(link.status)
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
   return (
     <Modal variant="create" label="Claim your payment" onClose={onClose}>
       <div className="ww-create-modal__body">
         <div className="ww-claim-modal__head">
-          <StatusBadge label={BADGE[link.status].label} badgeStyle={BADGE[link.status].style} />
+          <StatusBadge
+            label={LINK_STATUS_LABEL[link.status]}
+            badgeStyle={BADGE_STYLE[link.status]}
+          />
           {link.amount && <span className="ww-claim-modal__amount">${link.amount}</span>}
           <div className="ww-claim-modal__copy">
             <span className="ww-claim-modal__title">Claim your payment</span>
             <span className="ww-claim-modal__sub">
               {closed
-                ? `${closed.title}. ${closed.caption}`
+                ? closed
                 : link.flavor === "email"
                 ? `Confirm ${link.email ?? "your email"} to securely receive funds in your account`
                 : "Accept to receive funds in your account"}

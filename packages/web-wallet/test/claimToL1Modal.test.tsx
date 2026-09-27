@@ -385,6 +385,15 @@ describe("email external-wallet claim modal", () => {
     expect(container.textContent).toContain("too little")
     expect(button("Confirm and claim 0.3").disabled).toBe(true)
   })
+
+  it("says why confirmation is off once the link expires under the open sheet", async () => {
+    link.flavor = "direct"
+    await review()
+    link = { ...link, status: "expired" }
+    render()
+    expect(container.textContent).toContain("This link has expired")
+    expect(button("Confirm and claim 24.65").disabled).toBe(true)
+  })
 })
 
 describe("external-wallet claim — the direct route's fee", () => {
