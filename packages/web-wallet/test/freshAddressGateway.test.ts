@@ -78,12 +78,21 @@ const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGa
 const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
 
 type Withdrawal = { group: { id: Hex; leg: string } }
-type ExitOpts = { useRawAmount?: boolean; withdrawal: Withdrawal; authorization?: unknown }
+type ExitOpts = {
+  operationId: string
+  useRawAmount?: boolean
+  withdrawal: Withdrawal
+  authorization?: unknown
+}
 type ExitCall = [{ toString(): string }, string, unknown, ExitOpts]
+
+/** The group the gateway names for each burn's operation while the burn runs. */
+const groupsWhileRunning: (Hex | undefined)[] = []
 
 /** A burn that mines what it was asked to burn, with its own hash per leg; `failing`'s is not sent. */
 const exitMock = (failing?: string) =>
   vi.fn(async (_to: unknown, amount: string, _sponsor: unknown, opts: ExitOpts) => {
+    groupsWhileRunning.push(gateway.groupOfOperation(opts.operationId))
     const { leg } = opts.withdrawal.group
     if (leg === failing) throw new Error("proving failed")
     return {
@@ -160,6 +169,7 @@ beforeEach(async () => {
   localStorage.clear()
   await getWithdrawalStore().clearAll()
   claimSponsorContext.mockClear()
+  groupsWhileRunning.length = 0
 })
 
 describe("submitFreshAddressWithdrawal", () => {
@@ -331,5 +341,17 @@ describe("resumeFreshAddressFunds", () => {
     const fundsLegs = stored.filter((r) => r.groupId === groupId && r.groupLeg === "funds")
     expect(fundsLegs.map((r) => r.phase).sort()).toEqual(["failed", "l2_mined"])
     expect(bellEntry(groupId)).toBeUndefined()
+  })
+
+  it("names a leg's group while its operation runs, and not once it settles or throws", async () => {
+    const sent = deps({ failing: "funds" })
+    await submitFreshAddressWithdrawal(sent, INPUT, vi.fn()).catch(() => {})
+    const groupId = getWithdrawalStore().list()[0]!.groupId!
+    const resumed = deps()
+    await resumeFreshAddressFunds(resumed, { ...INPUT, groupId }, vi.fn())
+
+    expect(groupsWhileRunning).toEqual([groupId, groupId, groupId])
+    const operations = [sent, resumed].flatMap(exitCalls).map(([, , , opts]) => opts.operationId)
+    expect(operations.map(gateway.groupOfOperation)).toEqual([undefined, undefined, undefined])
   })
 })

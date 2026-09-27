@@ -68,6 +68,15 @@ export const FUNDS_LEG_FAILED_COPY =
 
 const LEG_INDEX: Record<FreshLeg, 1 | 2> = { gas: 1, funds: 2 }
 
+const runningLegs = new Map<string, Hex>()
+
+/** The group a running operation is a leg of. */
+export const groupOfOperation = (operationId: string) => runningLegs.get(operationId)
+
+/** A group's bell entry: the live row the bridge producer mints, or the funds that did not go out. */
+export const groupEntryId = (groupId: string, entry: "inflight" | "remaining") =>
+  `bridge:withdrawal-group:${groupId.toLowerCase()}:${entry}`
+
 /** 16 random bytes as 0x-hex: what both legs' records and burn meta carry. */
 export function newWithdrawalGroupId(): Hex {
   const bytes = crypto.getRandomValues(new Uint8Array(16))
@@ -91,7 +100,7 @@ export async function submitFreshAddressWithdrawal(
   onStage: (stage: FreshWithdrawStage) => void,
 ): Promise<FreshWithdrawalResult> {
   const groupId = newWithdrawalGroupId()
-  const gas = await runLeg(input, "gas", onStage, async (op, stage) => {
+  const gas = await runLeg(input, groupId, "gas", onStage, async (op, stage) => {
     const ctx = await burnContext(deps, input.recipient)
     const recoverer = await ownSwapRecoverer(ctx.tuple)
     // Both escrows are planned before anything persists, so a bad manifest or a locked wallet
@@ -119,7 +128,7 @@ export async function submitFreshAddressWithdrawal(
   }
 
   try {
-    const funds = await runLeg(input, "funds", onStage, (op, stage) => {
+    const funds = await runLeg(input, groupId, "funds", onStage, (op, stage) => {
       // The funds burn rides the FPC its intent names. The gas burn minted the rail's
       // subscription, and a batch that subscribed again would replay its nullifier.
       const { subscribe: _, ...sponsor } = gas.ctx.sponsor
@@ -149,25 +158,23 @@ export async function resumeFreshAddressFunds(
     .find((r) => r.groupId === groupId && r.groupLeg === "funds" && r.phase !== "failed")
   if (live) throw new Error("The funds withdrawal for this address is already on its way.")
 
-  const funds = await runLeg(input, "funds", onStage, async (op, stage) => {
+  const funds = await runLeg(input, groupId, "funds", onStage, async (op, stage) => {
     const ctx = await burnContext(deps, input.recipient)
     const recoverer = await ownSwapRecoverer(ctx.tuple)
     const burn = await planLeg(deps, ctx, input, groupId, "funds", recoverer)
     return runSponsoredBurn(op, deps, ctx, burn, stage)
   })
-  await AppNotificationStore.get(webStorage).dismiss(fundsRemainingId(groupId)).catch(console.warn)
+  const remaining = groupEntryId(groupId, "remaining")
+  await AppNotificationStore.get(webStorage).dismiss(remaining).catch(console.warn)
   return { groupId, funds: funds.record }
 }
-
-const fundsRemainingId = (groupId: Hex) =>
-  `bridge:withdrawal-group:${groupId.toLowerCase()}:remaining`
 
 /**
  * The bell's entry for a group whose funds leg did not go out. It opens the group's detail, which
  * sends the funds leg alone. A failed write is only logged, so the burn's own outcome stands.
  */
 async function notifyFundsRemaining(groupId: Hex, gas: WithdrawalRecord, description: string) {
-  const id = fundsRemainingId(groupId)
+  const id = groupEntryId(groupId, "remaining")
   await AppNotificationStore.get(webStorage)
     .createIfAbsent({
       id,
@@ -187,6 +194,7 @@ async function notifyFundsRemaining(groupId: Hex, gas: WithdrawalRecord, descrip
 /** One leg as its own operation, its stages reported under the leg. */
 function runLeg<T>(
   input: FreshWithdrawalInput,
+  groupId: Hex,
   leg: FreshLeg,
   onStage: (stage: FreshWithdrawStage) => void,
   run: (op: OperationHandle, stage: (stage: WithdrawStage) => void) => Promise<T>,
@@ -196,10 +204,11 @@ function runLeg<T>(
   const summary = `$${display} to ${input.recipientAlias?.trim() || "Ethereum"} (${index} of 2)`
   const stage = (s: WithdrawStage) => onStage({ leg, index, stage: s })
   const operation = { operationId: nextOperationId("withdraw"), flow: "withdraw" as const, summary }
+  runningLegs.set(operation.operationId, groupId)
   return runOperation(operation, (op) => {
     stage("building")
     return run(op, stage)
-  })
+  }).finally(() => runningLegs.delete(operation.operationId))
 }
 
 /** One leg's burn: its escrow planned, the group on its record and in its meta. */

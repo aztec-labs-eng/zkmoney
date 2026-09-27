@@ -3,6 +3,7 @@ import { useCallback, useMemo, useSyncExternalStore } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   useAppNotifications,
+  useCachedRecords,
   type AppNotificationEntry,
   type OperationRecord,
 } from "@obsidion/front-core"
@@ -19,6 +20,8 @@ import {
   useEndedOperations,
   useOperationsInProgress,
 } from "../features/operations/operations"
+import { groupEntryId, groupOfOperation } from "../features/withdraw/freshAddressGateway"
+import { getWithdrawalStore } from "../features/withdraw/withdrawGateway"
 
 const panelOpen = createExternalState(false)
 
@@ -90,19 +93,31 @@ export function freshToasts(
 }
 
 /**
- * What the bell lists: the notification store's entries and this scope's ended operations, read off
- * their records, newest first. Actions route an operation's entry to its record.
+ * What the bell lists: this scope's running operations, and the notification store's entries and
+ * ended operations, read off their records, newest first. Actions route an operation's entry to its
+ * record.
  */
 export function useNotificationList() {
   const app = useAppNotifications(webStorage)
   const { ended, loaded } = useEndedOperations()
-  const entries = useMemo(
-    () =>
-      [...app.entries, ...ended.map(operationEntry).filter((e) => e !== null)].sort(
-        (a, b) => b.timestampMs - a.timestampMs,
-      ),
-    [app.entries, ended],
+  const { records: withdrawals } = useCachedRecords(getWithdrawalStore())
+  // A sent withdrawal is already its own record's live row.
+  const running = useOperationsInProgress().filter(
+    (op) => op.state !== "sent" || flowCopy(op.flow).outcome !== "record",
   )
+  const entries = useMemo(() => {
+    // A running leg stands for its group, in place of the live row the bridge producer mints. On a
+    // page that did not start the leg, its record names the group.
+    const stoodFor = running.flatMap(({ operationId }) => {
+      const record = withdrawals.find((w) => w.operationId === operationId)
+      const group = groupOfOperation(operationId) ?? record?.groupId
+      return group ? groupEntryId(group, "inflight") : []
+    })
+    return [
+      ...app.entries.filter((e) => !stoodFor.includes(e.id)),
+      ...ended.map(operationEntry).filter((e) => e !== null),
+    ].sort((a, b) => b.timestampMs - a.timestampMs)
+  }, [app.entries, ended, running, withdrawals])
   const { dismiss: dismissEntry, dismissAll, markAllRead: markEntriesRead } = app
   const dismiss = useCallback(
     (id: string) => {
@@ -133,6 +148,7 @@ export function useNotificationList() {
   }, [dismissAll])
   return {
     entries,
+    running,
     hydrated: app.hydrated && loaded,
     unreadCount: entries.filter((e) => !e.read).length,
     dismiss,
@@ -145,11 +161,7 @@ export function useNotificationList() {
 export function NotificationsPanel({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate()
   const phone = usePhoneLayout()
-  const { entries, unreadCount, dismiss, opened, clearAll } = useNotificationList()
-  // A sent withdrawal is already its own record's live row.
-  const running = useOperationsInProgress().filter(
-    (op) => op.state !== "sent" || flowCopy(op.flow).outcome !== "record",
-  )
+  const { entries, running, unreadCount, dismiss, opened, clearAll } = useNotificationList()
   const rows = [
     ...running.map((op) => ({ key: op.operationId, time: op.startedAt, op, entry: undefined })),
     ...entries.map((entry) => ({ key: entry.id, time: entry.timestampMs, op: undefined, entry })),

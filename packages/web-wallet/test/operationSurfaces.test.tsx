@@ -6,14 +6,26 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { TxStatus } from "@aztec/stdlib/tx"
-import { OPERATIONS_STORAGE_KEY, type OperationRecord } from "@obsidion/front-core"
+import {
+  AppNotificationStore,
+  OPERATIONS_STORAGE_KEY,
+  WithdrawalStorage,
+  type OperationRecord,
+} from "@obsidion/front-core"
 import { clearActiveStorage, setActiveStorageId } from "../src/platform/storage/activeStorage"
+import { webStorage } from "../src/platform/storage/WebStorageAdapter"
 import { PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "../src/features/paylink/claimWindow"
 import { getOperationStore } from "../src/features/operations/operations"
 import { operationEntry } from "../src/features/operations/operationEntries"
 import { NotificationsPanel, useNotificationList } from "../src/ui/NotificationsPanel"
+
+const legGroups = vi.hoisted(() => new Map<string, string>())
+vi.mock("../src/features/withdraw/freshAddressGateway", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  groupOfOperation: (operationId: string) => legGroups.get(operationId),
+}))
 
 const hash = `0x${"ab".repeat(32)}`
 
@@ -161,6 +173,70 @@ describe("the panel", () => {
     expect(items()).toHaveLength(0)
     await act(async () => getOperationStore().fail("op-burn", "boom"))
     expect(items()).toHaveLength(0)
+  })
+
+  it("shows a grouped withdrawal's running leg in place of its group's live row", async () => {
+    const bell = AppNotificationStore.get(webStorage)
+    const withdrawals = WithdrawalStorage.get(webStorage)
+    const row = (group: string, entry: "inflight" | "remaining") => {
+      const id = `bridge:withdrawal-group:${group}:${entry}`
+      return bell.upsert({
+        id,
+        sourceId: id,
+        producer: "bridge",
+        domain: "bridge",
+        title: "Withdrawal",
+        description: `${group} ${entry}`,
+        timestampMs: 1,
+        systemIcon: "arrow.up.right",
+        severity: "info",
+        pending: entry === "inflight",
+        target: { type: "bridge.txDetail", bridgeKind: "withdrawal", sourceId: group },
+      })
+    }
+    await row("0xa1", "inflight")
+    await row("0xa1", "remaining")
+    await row("0xb2", "inflight")
+    legGroups.set("op-leg", "0xA1")
+    await begin("op-leg", "withdraw")
+    await renderPanel()
+    const listed = () =>
+      ["0xa1 inflight", "0xa1 remaining", "0xb2 inflight", "$25 to @alice"].map(
+        (text) => !!itemText(text),
+      )
+    expect(listed()).toEqual([false, true, true, true])
+    expect(unread).toBe(2)
+
+    // A sent leg leaves the list, so its group's live row is the one row.
+    await act(async () => getOperationStore().markSent("op-leg", hash))
+    expect(listed()).toEqual([true, true, true, false])
+    expect(unread).toBe(3)
+
+    // A leg an earlier page started: only its record names the group.
+    legGroups.clear()
+    await act(async () => {
+      await withdrawals.create({
+        localId: "w-leg",
+        operationId: "op-earlier-leg",
+        groupId: "0xA1",
+        groupLeg: "funds",
+        recipient: `0x${"11".repeat(20)}`,
+        recipientProvenance: "saved-recipient",
+        amount: "25",
+        tokenSymbol: "DAI",
+        phase: "submitting",
+        startTime: 1,
+      })
+    })
+    await begin("op-earlier-leg", "withdraw")
+    expect(listed()).toEqual([false, true, true, true])
+
+    await act(async () => {
+      await getOperationStore().remove("op-leg")
+      await getOperationStore().remove("op-earlier-leg")
+      await withdrawals.clearAll()
+      await bell.dismissAll()
+    })
   })
 })
 
