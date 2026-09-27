@@ -239,6 +239,24 @@ describe("DepositScreen — claiming gate", () => {
     expect(fireEvent).toHaveBeenCalledWith("deposit_address_shown", { pooled: true })
   })
 
+  it("holds the connect-wallet rail while the tag is unconfirmed", async () => {
+    await seedPendingClaim()
+    await render()
+
+    // The claim hold covers the connected-wallet rail too: the button opens no picker and resolves
+    // no address while the name is still landing.
+    expect(container.textContent).toContain("still being claimed")
+    const connect = [...container.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Connect your wallet"),
+    ) as HTMLButtonElement | undefined
+    expect(connect).toBeDefined()
+    expect(connect!.disabled).toBe(true)
+
+    await act(async () => connect!.click())
+    expect(l1.connect).not.toHaveBeenCalled()
+    expect(depositAddress).not.toHaveBeenCalled()
+  })
+
   it("stays shut after a boot that found no record to settle the pending identity", async () => {
     // Fail closed: a missing record is not evidence the name was won, and this screen is where
     // that difference costs a derivation and a broadcast.

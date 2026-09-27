@@ -845,8 +845,13 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       if (state === "included") return markPublished(key, entry)
       if (state === "pending") return
     }
+    // Resolve the sponsor first — awaiting it yields, and a user send/withdraw that grabbed the
+    // single-flight prover meanwhile makes this publish THROW, not wait. Recheck here, atomic with
+    // the publish below, and leave the slot for a later tick when busy.
+    const sponsor = await sponsorFor()
+    if (this.publishing.size > 0 || userFlowActive()) return
     await this.publish(wallet, contractService, tuple, entry, key, {
-      sponsor: await sponsorFor(),
+      sponsor,
       operationId: `deposit_slot_${crypto.randomUUID()}`,
       saveHash: true,
     })

@@ -197,7 +197,7 @@ export function DepositScreen() {
   // assertion, which browsers only honour inside a live user-activation window. Resolves true
   // once the shown address is broadcast and may be funded from the wallet.
   const resolveAddress = useCallback((): Promise<boolean> => {
-    if (!handle || !obsidionWallet || !contractService) return Promise.resolve(false)
+    if (!handle || !obsidionWallet || !contractService || claiming) return Promise.resolve(false)
     setGenerating(true)
     const elapsed = lapTimer()
     const stageLap = lapTimer()
@@ -260,15 +260,15 @@ export function DepositScreen() {
         setGenerating(false)
         setStage(undefined)
       })
-  }, [gateway, handle, obsidionWallet, contractService])
+  }, [gateway, handle, obsidionWallet, contractService, claiming])
 
   /** Open the funding sheet. Funding needs the address the user is shown, so derive one first. */
   const beginFunding = useCallback(() => {
-    if (fee == null) return
+    if (fee == null || claiming) return
     // The sheet moves the wallet's money, so it opens only for an address whose broadcast landed.
     if (deposit) return void (deposit.deferred || setFundOpen(true))
     if (!generating) void resolveAddress().then((ok) => ok && setFundOpen(true))
-  }, [fee, deposit, generating, resolveAddress])
+  }, [fee, deposit, generating, resolveAddress, claiming])
 
   // `l1.connect` only opens the wallet picker; the account lands renders later, so the click that
   // asked to fund would otherwise stop at "Wallet connected" and need a second one. A picker that
@@ -527,7 +527,7 @@ export function DepositScreen() {
       <button
         type="button"
         className="zkm-btn-reset zkm-pressable ww-deposit__connect"
-        disabled={fee == null || !!deposit?.deferred}
+        disabled={fee == null || !!deposit?.deferred || claiming}
         onClick={() => {
           if (!canFund) {
             setFundOnConnect(true)
