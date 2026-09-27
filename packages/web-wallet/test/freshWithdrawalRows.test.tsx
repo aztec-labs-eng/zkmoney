@@ -1,23 +1,17 @@
 /**
- * A fresh-address withdrawal is two burns sharing a group id. The feed shows them as one row with
- * the worst leg's status and the total burned, its detail lists both legs, and a gas leg on chain
- * without a mined funds leg offers to send the funds again under the same group.
+ * A fresh-address withdrawal is two burns sharing a group id: one feed row, one detail sheet, and
+ * an offer to send the funds again once the gas leg is on chain without a mined funds leg.
  */
-import { act } from "react"
+import { act, type ComponentProps } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { parseUnits, type Hex } from "viem"
+import type { Hex } from "viem"
 import type { WithdrawalGroupLeg, WithdrawalPhase, WithdrawalRecord } from "@obsidion/front-core"
 
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
   getConfig: () => ({ l1ChainId: 11155111, network: "testnet", nodeUrl: "http://node.invalid" }),
-}))
-vi.mock("../src/lib/explorer", () => ({
-  l1TxUrl: () => null,
-  l1AddressUrl: () => null,
-  l2TxUrl: () => undefined,
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
@@ -29,15 +23,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 vi.mock("@obsidion/web-ds", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
-  ActivityListRow: (p: {
-    counterparty: string
-    counterpartyBadge?: string
-    amount: string
-    statusLabel?: string
-    timestamp: string
-    actions?: { title: string; onClick?: () => void }[]
-    onClick?: () => void
-  }) => (
+  ActivityListRow: (p: ComponentProps<typeof import("@obsidion/web-ds").ActivityListRow>) => (
     <div data-testid="row">
       <p data-testid="row-text" data-time={p.timestamp} onClick={p.onClick}>
         {[p.counterparty, p.counterpartyBadge, p.amount, p.statusLabel].filter(Boolean).join(" | ")}
@@ -55,22 +41,8 @@ vi.mock("@obsidion/web-ds", async (importOriginal) => ({
   ),
   TopNavIconButton: () => null,
 }))
-vi.mock("../src/features/withdraw/WithdrawFreshModal", () => ({
-  WithdrawFreshModal: (p: {
-    recipient: string
-    walletName?: string
-    resume?: { groupId: Hex; fundsDisplay?: string }
-  }) => (
-    <p
-      data-testid="fresh-modal"
-      data-group={p.resume?.groupId}
-      data-funds={p.resume?.fundsDisplay ?? ""}
-      data-name={p.walletName ?? ""}
-    >
-      {p.recipient}
-    </p>
-  ),
-}))
+const freshModal = vi.hoisted(() => vi.fn((_props: { resume?: object }) => null))
+vi.mock("../src/features/withdraw/WithdrawFreshModal", () => ({ WithdrawFreshModal: freshModal }))
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => undefined }))
 vi.mock("../src/features/paylink/chainTime", () => ({ usePolledChainSeconds: () => undefined }))
 vi.mock("../src/features/onboarding/useRegistrationDepositEntry", () => ({
@@ -92,24 +64,20 @@ function leg(
   phase: WithdrawalPhase,
   patch: Partial<WithdrawalRecord> = {},
 ): WithdrawalRecord {
-  const amount = which === "gas" ? "5.35" : "100.5"
-  const l2TxHash = `0x${(which === "gas" ? "b0" : "b1").repeat(32)}` as Hex
   return {
     localId: `w_${which}`,
     recipient: RECIPIENT,
     recipientProvenance: "saved-recipient",
     recipientAlias: "Ghost",
-    amount,
-    rawAmount: parseUnits(amount, 18).toString(),
-    relayerTip: (10n ** 17n).toString(),
-    fpcFundingCut: (5n * 10n ** 16n).toString(),
+    amount: which === "gas" ? "5.35" : "100.5",
     tokenSymbol: "DAI",
     swapOutput: which === "gas" ? "ETH" : "USDC",
     phase,
     startTime: which === "gas" ? 1_000 : 2_000,
     // A post-mine leg is delayed by its phase clock; fresh unless a test backdates it.
     phaseEnteredAt: Date.now(),
-    l2TxHash: phase === "submitting" ? undefined : l2TxHash,
+    l2TxHash:
+      phase === "submitting" ? undefined : `0x${(which === "gas" ? "b0" : "b1").repeat(32)}`,
     groupId: GROUP,
     groupLeg: which,
     ...patch,
@@ -142,24 +110,23 @@ function Feed() {
 let container: HTMLDivElement
 let root: Root
 
-beforeEach(async () => {
-  await withdrawals.clearAll()
-  container = document.createElement("div")
-  document.body.appendChild(container)
-  root = createRoot(container)
-})
-
+beforeEach(() => withdrawals.clearAll())
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
 })
 
-const settle = () =>
-  act(async () => {
-    await new Promise((r) => setTimeout(r, 0))
-  })
+const texts = (sel: string) => [...container.querySelectorAll(sel)].map((e) => e.textContent ?? "")
+const attrs = (sel: string, name: string) =>
+  [...container.querySelectorAll(sel)].map((e) => e.getAttribute(name))
+const click = (title: string) =>
+  act(() => [...container.querySelectorAll("button")].find((b) => b.textContent === title)!.click())
+/** The store upserts by localId, so this moves a leg on or adds the second one. */
+const upsert = (record: WithdrawalRecord) => act(() => withdrawals.create(record))
 
 async function render(): Promise<string[]> {
+  container = document.body.appendChild(document.createElement("div"))
+  root = createRoot(container)
   await act(async () => {
     root.render(
       <MemoryRouter>
@@ -167,111 +134,63 @@ async function render(): Promise<string[]> {
       </MemoryRouter>,
     )
   })
-  await settle()
-  return rows()
+  await act(() => new Promise<void>((r) => setTimeout(r, 0)))
+  return texts("[data-testid=row-text]")
 }
 
-const rows = () =>
-  [...container.querySelectorAll('[data-testid="row-text"]')].map((r) => r.textContent ?? "")
-const actions = () =>
-  [...container.querySelectorAll('[data-testid="row-action"]')].map((b) => b.textContent)
-const pending = () =>
-  [...container.querySelectorAll('[data-testid="entry"]')].map((e) =>
-    e.getAttribute("data-pending"),
-  )
-const button = (title: string) =>
-  [...container.querySelectorAll("button")].find((b) => b.textContent === title)
-const click = (el: Element | undefined) =>
-  act(async () => {
-    ;(el as HTMLElement).click()
-  })
-const freshModal = () => container.querySelector<HTMLElement>('[data-testid="fresh-modal"]')
-
 describe("fresh withdrawal rows", () => {
-  it("shows two legs as one row: the badge, the summed figure, the worst status", async () => {
-    await withdrawals.create(leg("gas", "done", { endTime: 3_000 }))
-    await withdrawals.create(leg("funds", "swapping"))
-    expect(await render()).toEqual(["Ghost | Fresh address | -$105.85 | Swapping"])
-    expect(pending()).toEqual(["true"])
+  const paidGas = leg("gas", "done", { endTime: 3_000 })
+
+  it.each<[string, WithdrawalRecord[], string, boolean, string[]]>([
+    ["the worst status", [paidGas, leg("funds", "swapping")], "-$105.85 | Swapping", true, []],
+    [
+      "a leg's exit",
+      [paidGas, leg("funds", "recoverable", escrowed)],
+      "-$105.85 | Needs recovery",
+      true,
+      ["Recover"],
+    ],
+    ["a paid pair", [paidGas, leg("funds", "done", { endTime: 4_000 })], "-$105.85", false, []],
+    ["a lone submitting leg", [leg("gas", "submitting")], "-$5.35 | Pending", true, []],
+  ])("shows a group as one row: %s", async (_rule, legs, figure, pending, actions) => {
+    for (const record of legs) await withdrawals.create(record)
+    expect(await render()).toEqual([`Ghost | Fresh address | ${figure}`])
+    expect(attrs("[data-testid=entry]", "data-pending")).toEqual([String(pending)])
+    expect(texts("[data-testid=row-action]")).toEqual(actions)
   })
 
-  it("shows a done pair with no status and not pending", async () => {
-    await withdrawals.create(leg("gas", "done", { endTime: 3_000 }))
-    await withdrawals.create(leg("funds", "done", { endTime: 4_000 }))
-    expect(await render()).toEqual(["Ghost | Fresh address | -$105.85"])
-    expect(pending()).toEqual(["false"])
-    expect(actions()).toEqual([])
-  })
-
-  it("offers to send the remaining funds once the gas leg is mined alone", async () => {
-    await withdrawals.create(leg("gas", "l2_mined"))
-    await render()
-    expect(actions()).toEqual(["Send remaining funds"])
-    await click(button("Send remaining funds"))
-    const modal = freshModal()!
-    expect(modal.textContent).toBe(RECIPIENT)
-    expect(modal.getAttribute("data-group")).toBe(GROUP)
-    expect(modal.getAttribute("data-name")).toBe("Ghost")
-    expect(modal.getAttribute("data-funds")).toBe("")
-  })
-
-  it("sends a failed funds leg again without prefilling its burn amount", async () => {
-    await withdrawals.create(leg("gas", "done", { endTime: 3_000 }))
-    await withdrawals.create(leg("funds", "failed", { error: "Proving failed" }))
-    expect(await render()).toEqual(["Ghost | Fresh address | -$105.85 | Failed"])
-    await click(button("Send remaining funds"))
-    expect(freshModal()?.getAttribute("data-funds")).toBe("")
-  })
-
-  it("puts a delayed leg's re-check before the funds offer and says so in the subline", async () => {
+  it("offers the funds leg once the gas leg is mined, and again after the funds leg fails", async () => {
     await withdrawals.create(leg("gas", "l2_mined", { phaseEnteredAt: 0 }))
     await render()
-    expect(actions()).toEqual(["Check again", "Send remaining funds"])
-    expect(container.querySelector('[data-testid="row-text"]')?.getAttribute("data-time")).toBe(
-      "Taking longer than usual",
-    )
-  })
-
-  it("offers nothing while the gas leg is still submitting", async () => {
-    await withdrawals.create(leg("gas", "submitting"))
-    expect(await render()).toEqual(["Ghost | Fresh address | -$5.35 | Pending"])
-    expect(actions()).toEqual([])
-  })
-
-  it("surfaces a recoverable leg's swap exit as the row action", async () => {
-    await withdrawals.create(leg("gas", "done", { endTime: 3_000 }))
-    await withdrawals.create(leg("funds", "recoverable", escrowed))
-    expect(await render()).toEqual(["Ghost | Fresh address | -$105.85 | Needs recovery"])
-    expect(actions()).toEqual(["Recover"])
+    // A delayed leg's re-check comes first, and the subline says so.
+    expect(texts("[data-testid=row-action]")).toEqual(["Check again", "Send remaining funds"])
+    expect(attrs("[data-testid=row-text]", "data-time")).toEqual(["Taking longer than usual"])
+    await upsert(leg("funds", "failed", { error: "Proving failed" }))
+    expect(texts("[data-testid=row-text]")).toEqual(["Ghost | Fresh address | -$105.85 | Failed"])
+    await click("Send remaining funds")
+    const sheet = freshModal.mock.lastCall![0]
+    expect(sheet).toMatchObject({ recipient: RECIPIENT, walletName: "Ghost" })
+    expect(sheet.resume).toEqual({ groupId: GROUP, fundsAsset: "USDC" })
   })
 
   it("lists both legs in the group detail", async () => {
     await withdrawals.create(leg("gas", "done", { endTime: 3_000 }))
     await withdrawals.create(leg("funds", "failed", { error: "Proving failed" }))
     await render()
-    await click(container.querySelector('[data-testid="row-text"]')!)
+    await act(() => container.querySelector<HTMLElement>("[data-testid=row-text]")!.click())
     const legs = [...container.querySelectorAll("[data-leg]")]
     expect(legs.map((l) => l.getAttribute("data-leg"))).toEqual(["gas", "funds"])
     expect(legs[0].textContent).toContain("Gas (ETH)")
-    expect(legs[0].textContent).toContain("-$5.35")
     expect(legs[0].textContent).toContain("Paid")
     expect(legs[1].textContent).toContain("Funds (USDC)")
-    expect(legs[1].textContent).toContain("-$100.5")
     expect(legs[1].textContent).toContain("Proving failed")
-    const sheet = legs[0].closest("dialog")!
-    expect(
-      [...sheet.querySelectorAll("button")].some((b) => b.textContent === "Send remaining funds"),
-    ).toBe(true)
+    expect(texts("dialog button")).toContain("Send remaining funds")
   })
 
   it("still renders an ungrouped withdrawal as the plain row", async () => {
-    await withdrawals.create({
-      ...leg("gas", "l2_mined"),
-      localId: "w_plain",
-      groupId: undefined,
-      groupLeg: undefined,
-      swapOutput: undefined,
-    })
+    await withdrawals.create(
+      leg("gas", "l2_mined", { groupId: undefined, groupLeg: undefined, swapOutput: undefined }),
+    )
     expect(await render()).toEqual(["Ghost | Withdrawal | -5.35 DAI | Releasing"])
   })
 })

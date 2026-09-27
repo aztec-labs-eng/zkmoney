@@ -31,12 +31,8 @@ const PHASE_PRECEDENCE: readonly WithdrawalPhase[] = [
   "done",
 ]
 
-type GroupedRecord = WithdrawalRecord & { groupId: Hex }
-
-function legRank(record: WithdrawalRecord): number {
-  const index = record.groupLeg ? LEGS.indexOf(record.groupLeg) : -1
-  return index === -1 ? LEGS.length : index
-}
+const legRank = (record: WithdrawalRecord): number =>
+  record.groupLeg ? LEGS.indexOf(record.groupLeg) : LEGS.length
 
 /** The legs, gas first; the records themselves when none names its leg. */
 function legRecords(group: WithdrawalGroup): WithdrawalRecord[] {
@@ -51,7 +47,7 @@ function legRecords(group: WithdrawalGroup): WithdrawalRecord[] {
 export function withdrawalGroupsOf(records: readonly WithdrawalRecord[]): WithdrawalGroup[] {
   const byId = new Map<string, WithdrawalGroup>()
   const grouped = records
-    .filter((r): r is GroupedRecord => r.groupId !== undefined)
+    .filter((r): r is WithdrawalRecord & { groupId: Hex } => r.groupId !== undefined)
     .sort((a, b) => a.startTime - b.startTime)
   for (const record of grouped) {
     const key = record.groupId.toLowerCase()

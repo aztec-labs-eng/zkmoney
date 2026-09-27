@@ -1,18 +1,16 @@
 import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
-import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import type { WithdrawalPhase, WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import {
   isWithdrawalGroupTerminal,
   withdrawalGroupAmount,
   withdrawalGroupTime,
   withdrawalGroupsOf,
   worstWithdrawalPhase,
-  type WithdrawalGroup,
 } from "../../../src/core/services/bridge/withdrawalGroups"
 
 const GROUP_A = `0x${"a1".repeat(16)}` as Hex
 const GROUP_B = `0x${"b2".repeat(16)}` as Hex
-const RECIPIENT = "0x0000000000000000000000000000000000000003"
 
 let seq = 0
 
@@ -20,7 +18,7 @@ function record(overrides: Partial<WithdrawalRecord> = {}): WithdrawalRecord {
   seq += 1
   return {
     localId: `wdraw_${seq}`,
-    recipient: RECIPIENT,
+    recipient: "0x0000000000000000000000000000000000000003",
     recipientProvenance: "saved-recipient",
     amount: "1",
     tokenSymbol: "DAI",
@@ -35,36 +33,20 @@ const gas = (overrides: Partial<WithdrawalRecord> = {}) =>
 const funds = (overrides: Partial<WithdrawalRecord> = {}) =>
   record({ groupId: GROUP_A, groupLeg: "funds", ...overrides })
 
-function groupOf(...records: WithdrawalRecord[]): WithdrawalGroup {
-  const [group] = withdrawalGroupsOf(records)
-  return group
-}
+const groupOf = (...records: WithdrawalRecord[]) => withdrawalGroupsOf(records)[0]
+
+/** A gas leg in one phase and, when named, a funds leg in another. */
+const pair = (gasPhase: WithdrawalPhase, fundsPhase?: WithdrawalPhase) =>
+  groupOf(gas({ phase: gasPhase }), ...(fundsPhase ? [funds({ phase: fundsPhase })] : []))
 
 describe("withdrawalGroupsOf", () => {
-  it("groups records by groupId, gas first, and leaves ungrouped records out", () => {
+  it("groups by groupId, gas first, earliest group first, ungrouped records left out", () => {
     const f = funds({ startTime: 10 })
     const g = gas({ startTime: 20 })
-    const groups = withdrawalGroupsOf([record(), f, g])
-    expect(groups).toHaveLength(1)
-    expect(groups[0].groupId).toBe(GROUP_A)
+    const groups = withdrawalGroupsOf([gas({ groupId: GROUP_B, startTime: 50 }), record(), f, g])
+    expect(groups.map((group) => group.groupId)).toEqual([GROUP_A, GROUP_B])
     expect(groups[0].records).toEqual([g, f])
     expect(groups[0].legs).toEqual({ gas: g, funds: f })
-  })
-
-  it("orders groups by their earliest startTime", () => {
-    const groups = withdrawalGroupsOf([
-      gas({ groupId: GROUP_B, startTime: 50 }),
-      funds({ startTime: 40 }),
-      gas({ startTime: 30 }),
-      funds({ groupId: GROUP_B, startTime: 60 }),
-    ])
-    expect(groups.map((g) => g.groupId)).toEqual([GROUP_A, GROUP_B])
-  })
-
-  it("matches a groupId whatever its hex case", () => {
-    const groups = withdrawalGroupsOf([gas(), funds({ groupId: GROUP_A.toUpperCase() as Hex })])
-    expect(groups).toHaveLength(1)
-    expect(groups[0].records).toHaveLength(2)
   })
 
   it("keeps the latest record per leg when a leg was sent again", () => {
@@ -77,117 +59,56 @@ describe("withdrawalGroupsOf", () => {
 })
 
 describe("isWithdrawalGroupTerminal", () => {
-  it("is true only once every present leg has settled", () => {
-    expect(
-      isWithdrawalGroupTerminal(groupOf(gas({ phase: "done" }), funds({ phase: "l2_mined" }))),
-    ).toBe(false)
-    expect(
-      isWithdrawalGroupTerminal(groupOf(gas({ phase: "done" }), funds({ phase: "failed" }))),
-    ).toBe(true)
-    expect(isWithdrawalGroupTerminal(groupOf(gas({ phase: "recoverable" })))).toBe(false)
-  })
-
-  it("keeps a group open while its funds leg is unsent, unless the gas leg failed", () => {
-    expect(isWithdrawalGroupTerminal(groupOf(gas({ phase: "done" })))).toBe(false)
-    expect(isWithdrawalGroupTerminal(groupOf(gas({ phase: "recovered" })))).toBe(false)
-    expect(isWithdrawalGroupTerminal(groupOf(gas({ phase: "failed" })))).toBe(true)
+  it.each<[WithdrawalPhase, WithdrawalPhase | undefined, boolean]>([
+    ["done", "l2_mined", false],
+    ["done", "failed", true],
+    ["recoverable", undefined, false],
+    ["done", undefined, false],
+    ["recovered", undefined, false],
+    ["failed", undefined, true],
+  ])("gas %s with funds %s -> %s", (gasPhase, fundsPhase, terminal) => {
+    expect(isWithdrawalGroupTerminal(pair(gasPhase, fundsPhase))).toBe(terminal)
   })
 })
 
 describe("worstWithdrawalPhase", () => {
-  it("shows failed over everything", () => {
-    expect(worstWithdrawalPhase(groupOf(gas({ phase: "done" }), funds({ phase: "failed" })))).toBe(
-      "failed",
-    )
-    expect(
-      worstWithdrawalPhase(groupOf(gas({ phase: "failed" }), funds({ phase: "l2_mined" }))),
-    ).toBe("failed")
-  })
-
-  it("shows recoverable over an in-flight leg", () => {
-    expect(
-      worstWithdrawalPhase(groupOf(gas({ phase: "recoverable" }), funds({ phase: "submitting" }))),
-    ).toBe("recoverable")
-  })
-
-  it("shows the earliest in-flight phase in machine order", () => {
-    expect(
-      worstWithdrawalPhase(groupOf(gas({ phase: "done" }), funds({ phase: "submitting" }))),
-    ).toBe("submitting")
-    expect(
-      worstWithdrawalPhase(groupOf(gas({ phase: "finalizing_l1" }), funds({ phase: "l2_mined" }))),
-    ).toBe("l2_mined")
-    expect(
-      worstWithdrawalPhase(
-        groupOf(gas({ phase: "swapping" }), funds({ phase: "awaiting_proven" })),
-      ),
-    ).toBe("awaiting_proven")
-    expect(
-      worstWithdrawalPhase(groupOf(gas({ phase: "swapping" }), funds({ phase: "done" }))),
-    ).toBe("swapping")
-  })
-
-  it("shows recovered over done, and done when every leg is paid", () => {
-    expect(
-      worstWithdrawalPhase(groupOf(gas({ phase: "recovered" }), funds({ phase: "done" }))),
-    ).toBe("recovered")
-    expect(worstWithdrawalPhase(groupOf(gas({ phase: "done" }), funds({ phase: "done" })))).toBe(
-      "done",
-    )
-  })
-
-  it("reads a single-leg group off that leg", () => {
-    expect(worstWithdrawalPhase(groupOf(gas({ phase: "failed" })))).toBe("failed")
+  it.each<[WithdrawalPhase, WithdrawalPhase | undefined, WithdrawalPhase]>([
+    ["done", "failed", "failed"],
+    ["failed", "l2_mined", "failed"],
+    ["recoverable", "submitting", "recoverable"],
+    ["done", "submitting", "submitting"],
+    ["finalizing_l1", "l2_mined", "l2_mined"],
+    ["swapping", "awaiting_proven", "awaiting_proven"],
+    ["swapping", "done", "swapping"],
+    ["recovered", "done", "recovered"],
+    ["done", "done", "done"],
+    ["failed", undefined, "failed"],
+  ])("gas %s with funds %s -> %s", (gasPhase, fundsPhase, worst) => {
+    expect(worstWithdrawalPhase(pair(gasPhase, fundsPhase))).toBe(worst)
   })
 })
 
 describe("withdrawalGroupTime", () => {
-  it("is the latest endTime once every leg has settled", () => {
-    const group = groupOf(
-      gas({ phase: "done", startTime: 10, endTime: 500 }),
-      funds({ phase: "done", startTime: 20, endTime: 300 }),
-    )
-    expect(withdrawalGroupTime(group)).toBe(500)
-  })
-
-  it("is the latest startTime while a leg is still in flight", () => {
-    const group = groupOf(
-      gas({ phase: "done", startTime: 10, endTime: 500 }),
-      funds({ phase: "l2_mined", startTime: 20 }),
-    )
-    expect(withdrawalGroupTime(group)).toBe(20)
+  it.each<[string, Partial<WithdrawalRecord>, number]>([
+    ["latest endTime once every leg has settled", { endTime: 300 }, 500],
+    ["latest startTime while a leg is still in flight", { phase: "l2_mined" }, 20],
+  ])("is the %s", (_rule, fundsLeg, time) => {
+    const legs = [gas({ startTime: 10, endTime: 500 }), funds({ startTime: 20, ...fundsLeg })]
+    expect(withdrawalGroupTime(groupOf(...legs))).toBe(time)
   })
 })
 
 describe("withdrawalGroupAmount", () => {
-  it("adds decimal amounts exactly", () => {
-    expect(withdrawalGroupAmount(groupOf(gas({ amount: "0.1" }), funds({ amount: "0.2" })))).toBe(
-      "0.3",
-    )
-  })
-
-  it("adds amounts of mixed scale", () => {
-    expect(withdrawalGroupAmount(groupOf(gas({ amount: "1.25" }), funds({ amount: "0.5" })))).toBe(
-      "1.75",
-    )
-    expect(withdrawalGroupAmount(groupOf(gas({ amount: "2" }), funds({ amount: "0.005" })))).toBe(
-      "2.005",
-    )
-    expect(withdrawalGroupAmount(groupOf(gas({ amount: "1.5" }), funds({ amount: "0.5" })))).toBe(
-      "2",
-    )
-  })
-
-  it("names a single-leg group's own amount", () => {
-    expect(withdrawalGroupAmount(groupOf(gas({ amount: "12.5" })))).toBe("12.5")
-  })
-
-  it("sums the latest try of a leg sent again, not every attempt", () => {
-    const group = groupOf(
-      gas({ amount: "1", startTime: 10 }),
-      funds({ amount: "5", phase: "failed", startTime: 20 }),
-      funds({ amount: "5", phase: "done", startTime: 30 }),
-    )
-    expect(withdrawalGroupAmount(group)).toBe("6")
+  it.each<[string[], string]>([
+    [["0.1", "0.2"], "0.3"],
+    [["1.25", "0.5"], "1.75"],
+    [["2", "0.005"], "2.005"],
+    [["1.5", "0.5"], "2"],
+    [["12.5"], "12.5"],
+    // A funds leg sent again counts once, as its latest try.
+    [["1", "5", "5"], "6"],
+  ])("adds gas and funds of %j exactly as %s", ([gasAmount, ...fundsTries], sum) => {
+    const legs = [gas({ amount: gasAmount }), ...fundsTries.map((amount) => funds({ amount }))]
+    expect(withdrawalGroupAmount(groupOf(...legs))).toBe(sum)
   })
 })

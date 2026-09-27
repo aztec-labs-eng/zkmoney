@@ -38,7 +38,6 @@ import {
   type SIPADepositRecord,
   type Transaction,
   type WithdrawalGroup,
-  type WithdrawalGroupLeg,
   type WithdrawalRecord,
   useSyncCatchingUp,
   WITHDRAWAL_PHASE_COPY,
@@ -165,14 +164,12 @@ function WithdrawalRow({
   record,
   onCheckAgain,
   onOpen,
-  onFinalize,
-  onSwapExit,
+  exit,
 }: {
   record: WithdrawalRecord
   onCheckAgain: (l2TxHash: string) => void
   onOpen: () => void
-  onFinalize: () => void
-  onSwapExit: () => void
+  exit?: { title: string; onStart: () => void }
 }) {
   const offer = withdrawalExitOffer(record)
   const delayed = isWithdrawalDelayed(record) || offer?.reason === "stuck"
@@ -210,97 +207,6 @@ function WithdrawalRow({
       ariaLabel="Open withdrawal details"
       actions={[
         ...(checkAgain ? [{ title: "Check again", onClick: checkAgain }] : []),
-        ...(canSelfFinalizeWithdrawal(record)
-          ? [
-              {
-                title: "Finalize manually",
-                actionStyle: "gradient" as const,
-                onClick: onFinalize,
-              },
-            ]
-          : []),
-        ...(offer
-          ? [{ title: offer.title, actionStyle: "gradient" as const, onClick: onSwapExit }]
-          : []),
-      ]}
-    />
-  )
-}
-
-/** The exit a leg of a fresh withdrawal offers, in the words its own row uses. */
-type LegExit = (record: WithdrawalRecord) => { title: string; onStart: () => void } | undefined
-
-const FRESH_LEGS: readonly WithdrawalGroupLeg[] = ["gas", "funds"]
-
-/** The present legs, gas first; every record when none names its leg. */
-function freshLegs(group: WithdrawalGroup): WithdrawalRecord[] {
-  const legs = FRESH_LEGS.flatMap((leg) => group.legs[leg] ?? [])
-  return legs.length ? legs : group.records
-}
-
-/**
- * Whether the funds leg may be sent again under this group: the gas leg is on chain, and the
- * funds leg never started or failed before its burn was mined.
- */
-/** Gas legs whose ETH is on its way or landed; a stuck or recovered one gives the address no gas. */
-const GAS_UNDERWAY: ReadonlySet<WithdrawalRecord["phase"]> = new Set<WithdrawalRecord["phase"]>([
-  "l2_mined",
-  "awaiting_proven",
-  "finalizing_l1",
-  "swapping",
-  "done",
-])
-
-export function canSendRemainingFunds(group: WithdrawalGroup): boolean {
-  const { gas, funds } = group.legs
-  if (!gas || !GAS_UNDERWAY.has(gas.phase)) return false
-  return !funds || funds.phase === "failed"
-}
-
-/** One row for the two burns of a fresh-address withdrawal: worst leg's status, total burned. */
-function FreshWithdrawalRow({
-  group,
-  legExit,
-  onCheckAgain,
-  onOpen,
-  onSendRemaining,
-}: {
-  group: WithdrawalGroup
-  legExit: LegExit
-  onCheckAgain: (l2TxHash: string) => void
-  onOpen: () => void
-  /** Set when the funds leg may be sent again under this group. */
-  onSendRemaining?: () => void
-}) {
-  const head = group.legs.gas ?? group.records[0]
-  const legs = freshLegs(group)
-  const delayed = legs.find(
-    (r) => isWithdrawalDelayed(r) || withdrawalExitOffer(r)?.reason === "stuck",
-  )
-  const exit = legs.flatMap((r) => legExit(r) ?? [])[0]
-  return (
-    <ActivityListRow
-      counterparty={head.recipientAlias ?? shortAddr(head.recipient)}
-      counterpartyBadge="Fresh address"
-      timestamp={delayed ? STUCK_SUBLINE : rowTimestamp(withdrawalGroupTime(group))}
-      amount={`-${usdFigure(withdrawalGroupAmount(group))}`}
-      statusLabel={WITHDRAWAL_PHASE_LABEL[worstWithdrawalPhase(group)]}
-      avatarIcon="wallet"
-      onClick={onOpen}
-      ariaLabel="Open withdrawal details"
-      actions={[
-        ...(delayed?.l2TxHash
-          ? [{ title: "Check again", onClick: () => onCheckAgain(delayed.l2TxHash!) }]
-          : []),
-        ...(onSendRemaining
-          ? [
-              {
-                title: "Send remaining funds",
-                actionStyle: "gradient" as const,
-                onClick: onSendRemaining,
-              },
-            ]
-          : []),
         ...(exit
           ? [{ title: exit.title, actionStyle: "gradient" as const, onClick: exit.onStart }]
           : []),
@@ -308,6 +214,22 @@ function FreshWithdrawalRow({
     />
   )
 }
+
+/** Gas legs whose ETH is on its way or landed; a stuck or recovered one gives the address no gas. */
+const GAS_UNDERWAY = new Set<WithdrawalRecord["phase"]>([
+  "l2_mined",
+  "awaiting_proven",
+  "finalizing_l1",
+  "swapping",
+  "done",
+])
+
+/**
+ * Whether the funds leg may be sent again under this group: the gas leg is on chain, and the
+ * funds leg never started or failed before its burn was mined.
+ */
+const canSendRemainingFunds = ({ legs: { gas, funds } }: WithdrawalGroup): boolean =>
+  !!gas && GAS_UNDERWAY.has(gas.phase) && (!funds || funds.phase === "failed")
 
 function DepositRow({
   row,
@@ -552,10 +474,9 @@ export function useActivityEntries(): ActivityEntriesState {
   const [requestsHydrated, setRequestsHydrated] = useState(false)
   const [remindedIds, setRemindedIds] = useState<ReadonlySet<string>>(new Set())
   const [detail, setDetail] = useState<ActivityRowView | null>(null)
-  // Held by id, not by value: the tracker advances the record while the sheet is
-  // open and the ladder has to follow it.
+  // A record's localId or a group's id (disjoint: `wdraw_...` against 0x hex). Held by id, not by
+  // value: the tracker advances the record while the sheet is open and the ladder has to follow it.
   const [withdrawalDetailId, setWithdrawalDetailId] = useState<string | null>(null)
-  const [groupDetailId, setGroupDetailId] = useState<string | null>(null)
   const [depositDetailId, setDepositDetailId] = useState<string | null>(null)
   const [requestLinkDetail, setRequestLinkDetail] = useState<PaymentRequest | null>(null)
   const [cancelRequestId, setCancelRequestId] = useState<string | null>(null)
@@ -691,8 +612,8 @@ export function useActivityEntries(): ActivityEntriesState {
     const hit = findBridgeItem(items, { openWithdrawalId, openDepositAddress, openTxHash })
     if (!hit) return
     // A leg of a fresh withdrawal opens as its group.
-    if (hit.kind === "bridge.withdrawal" && hit.record.groupId) setGroupDetailId(hit.record.groupId)
-    else if (hit.kind === "bridge.withdrawal") setWithdrawalDetailId(hit.record.localId)
+    if (hit.kind === "bridge.withdrawal")
+      setWithdrawalDetailId(hit.record.groupId ?? hit.record.localId)
     else if (hit.kind === "bridge.sipaDeposit") setDepositDetailId(hit.record.sipaAddress)
     setNotice(routerNotice)
     navigate(".", { replace: true, state: null })
@@ -758,7 +679,6 @@ export function useActivityEntries(): ActivityEntriesState {
 
   const openWithdrawalExit = (record: WithdrawalRecord) => {
     setWithdrawalDetailId(null)
-    setGroupDetailId(null)
     setExit({ kind: "withdrawal", record })
   }
 
@@ -766,11 +686,10 @@ export function useActivityEntries(): ActivityEntriesState {
     const offer = withdrawalExitOffer(record)
     if (!offer) return
     setWithdrawalDetailId(null)
-    setGroupDetailId(null)
     setExit({ kind: "swap", record, reason: offer.reason })
   }
 
-  const withdrawalLegExit: LegExit = (record) => {
+  const withdrawalExit = (record: WithdrawalRecord) => {
     if (canSelfFinalizeWithdrawal(record)) {
       return { title: "Finalize manually", onStart: () => openWithdrawalExit(record) }
     }
@@ -779,13 +698,13 @@ export function useActivityEntries(): ActivityEntriesState {
   }
 
   const openResume = (group: WithdrawalGroup) => {
-    setGroupDetailId(null)
+    setWithdrawalDetailId(null)
     setResume(group)
   }
 
   // Records with a groupId show as their group, never as plain withdrawal rows.
   const withdrawalGroups = useMemo(() => withdrawalGroupsOf(withdrawalRecords), [withdrawalRecords])
-  const groupDetail = withdrawalGroups.find((g) => g.groupId === groupDetailId) ?? null
+  const groupDetail = withdrawalGroups.find((g) => g.groupId === withdrawalDetailId) ?? null
 
   // Request-link SIPAs render as the request row, not a generic deposit.
   const linkedSipas = requestLinkedSipaAddresses(requests)
@@ -918,27 +837,53 @@ export function useActivityEntries(): ActivityEntriesState {
         />
       ),
     })),
-    ...withdrawalGroups.map(
-      (group): ActivityEntry => ({
+    // One row for the two burns of a fresh-address withdrawal: worst leg's status, total burned.
+    ...withdrawalGroups.map((group): ActivityEntry => {
+      const head = group.legs.gas ?? group.records[0]
+      const named = [group.legs.gas, group.legs.funds].flatMap((r) => r ?? [])
+      const legs = named.length ? named : group.records
+      const delayed = legs.find(
+        (r) => isWithdrawalDelayed(r) || withdrawalExitOffer(r)?.reason === "stuck",
+      )
+      const offers = [
+        ...(canSendRemainingFunds(group)
+          ? [{ title: "Send remaining funds", onStart: () => openResume(group) }]
+          : []),
+        ...legs.flatMap((r) => withdrawalExit(r) ?? []).slice(0, 1),
+      ]
+      return {
         id: group.groupId,
         ts: withdrawalGroupTime(group),
         direction: "out",
         pending: !isWithdrawalGroupTerminal(group),
         node: (
-          <FreshWithdrawalRow
+          <ActivityListRow
             key={group.groupId}
-            group={group}
-            legExit={withdrawalLegExit}
-            onCheckAgain={(hash) => void checkAgain(hash)}
-            onOpen={() => {
+            counterparty={head.recipientAlias ?? shortAddr(head.recipient)}
+            counterpartyBadge="Fresh address"
+            timestamp={delayed ? STUCK_SUBLINE : rowTimestamp(withdrawalGroupTime(group))}
+            amount={`-${usdFigure(withdrawalGroupAmount(group))}`}
+            statusLabel={WITHDRAWAL_PHASE_LABEL[worstWithdrawalPhase(group)]}
+            avatarIcon="wallet"
+            onClick={() => {
               setNotice(undefined)
-              setGroupDetailId(group.groupId)
+              setWithdrawalDetailId(group.groupId)
             }}
-            onSendRemaining={canSendRemainingFunds(group) ? () => openResume(group) : undefined}
+            ariaLabel="Open withdrawal details"
+            actions={[
+              ...(delayed?.l2TxHash
+                ? [{ title: "Check again", onClick: () => void checkAgain(delayed.l2TxHash!) }]
+                : []),
+              ...offers.map(({ title, onStart }) => ({
+                title,
+                actionStyle: "gradient" as const,
+                onClick: onStart,
+              })),
+            ]}
           />
         ),
-      }),
-    ),
+      }
+    }),
     ...items.flatMap((item): ActivityEntry[] => {
       if (item.kind === "bridge.withdrawal") {
         if (item.record.groupId) return []
@@ -957,8 +902,7 @@ export function useActivityEntries(): ActivityEntriesState {
                   setNotice(undefined)
                   setWithdrawalDetailId(item.record.localId)
                 }}
-                onFinalize={() => openWithdrawalExit(item.record)}
-                onSwapExit={() => openSwapExit(item.record)}
+                exit={withdrawalExit(item.record)}
               />
             ),
           },
@@ -1053,42 +997,26 @@ export function useActivityEntries(): ActivityEntriesState {
                   }
                 : undefined
             }
-            onFinalize={
-              canSelfFinalizeWithdrawal(withdrawalDetail)
-                ? () => openWithdrawalExit(withdrawalDetail)
-                : undefined
-            }
-            swapExit={
-              withdrawalExitOffer(withdrawalDetail)
-                ? {
-                    title: withdrawalExitOffer(withdrawalDetail)!.title,
-                    onStart: () => openSwapExit(withdrawalDetail),
-                  }
-                : undefined
-            }
+            exit={withdrawalExit(withdrawalDetail)}
           />
         )}
         {groupDetail && (
           <FreshWithdrawalDetailModal
             group={groupDetail}
             notice={notice}
-            legExit={withdrawalLegExit}
-            onViewLeg={(record) => {
-              setGroupDetailId(null)
-              setWithdrawalDetailId(record.localId)
-            }}
+            legExit={withdrawalExit}
+            onViewLeg={(record) => setWithdrawalDetailId(record.localId)}
             onSendRemaining={
               canSendRemainingFunds(groupDetail) ? () => openResume(groupDetail) : undefined
             }
-            onClose={() => setGroupDetailId(null)}
+            onClose={() => setWithdrawalDetailId(null)}
           />
         )}
         {resume && (
           <WithdrawFreshModal
             recipient={(resume.legs.gas ?? resume.records[0]).recipient}
             walletName={resume.legs.gas?.recipientAlias}
-            // No amount prefill: a failed leg's `amount` is its burn, floor included, and the sheet
-            // adds the floor again.
+            // No amount prefill: a failed leg's `amount` holds the floor, which the sheet adds again.
             resume={{ groupId: resume.groupId, fundsAsset: resume.legs.funds?.swapOutput }}
             onClose={() => setResume(null)}
             onDone={() => setResume(null)}

@@ -9,7 +9,6 @@ import {
   withdrawalGroupTime,
   worstWithdrawalPhase,
   type WithdrawalGroup,
-  type WithdrawalGroupLeg,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
@@ -21,21 +20,9 @@ import { DepositFact } from "./DepositFact"
 import { DepositStatusValue } from "./DepositStatusValue"
 import { withdrawalHeroAmount, withdrawalStatus } from "./WithdrawalDetailModal"
 
-const LEGS: readonly WithdrawalGroupLeg[] = ["gas", "funds"]
-
 /** The gas leg always lands ETH; the funds leg lands whatever the record says it swaps to. */
-const legTitle = (leg: WithdrawalGroupLeg, record: WithdrawalRecord): string =>
-  leg === "gas" ? "Gas (ETH)" : `Funds (${record.swapOutput ?? "USDC"})`
-
-type PresentLeg = { leg: WithdrawalGroupLeg; record: WithdrawalRecord }
-
-/** The present legs, gas first. */
-function presentLegs(group: WithdrawalGroup): PresentLeg[] {
-  return LEGS.flatMap((leg): PresentLeg[] => {
-    const record = group.legs[leg]
-    return record ? [{ leg, record }] : []
-  })
-}
+const legTitle = (record: WithdrawalRecord): string =>
+  record.groupLeg === "gas" ? "Gas (ETH)" : `Funds (${record.swapOutput ?? "USDC"})`
 
 export function FreshWithdrawalDetailModal({
   group,
@@ -102,59 +89,42 @@ export function FreshWithdrawalDetailModal({
         </DepositFact>
       </div>
 
-      {presentLegs(group).map(({ leg, record }) => (
-        <LegCard
-          key={record.localId}
-          title={legTitle(leg, record)}
-          record={record}
-          exit={legExit(record)}
-          onView={() => onViewLeg(record)}
-        />
-      ))}
+      {[group.legs.gas, group.legs.funds].map((record) => {
+        if (!record) return null
+        const exit = legExit(record)
+        const onView = () => onViewLeg(record)
+        // A failed exit and a recovered one swapped nothing, so neither has an estimate.
+        const unpaid = record.phase === "failed" || record.phase === "recovered"
+        const estimate = unpaid ? undefined : swapWithdrawalAmounts(record)?.estimate
+        return (
+          <div key={record.localId} className="ww-sheet__facts" data-leg={record.groupLeg}>
+            <DepositFact label={legTitle(record)}>
+              <b>{withdrawalHeroAmount(record)}</b>
+            </DepositFact>
+            <DepositFact label="Status">
+              <DepositStatusValue {...withdrawalStatus(record)} />
+            </DepositFact>
+            {estimate && record.swapOutput && (
+              <DepositFact label="Arrives as">
+                <b>
+                  ~{tokenAmount(estimate.outDisplay)} {record.swapOutput}
+                </b>
+              </DepositFact>
+            )}
+            {record.phase === "failed" && record.error && (
+              <p className="ww-sheet__note">{record.error}</p>
+            )}
+            <div className="ww-deposit__actions">
+              <PrimaryGradientButton title="View" buttonStyle="dark" onClick={onView} />
+              {exit && <PrimaryGradientButton title={exit.title} onClick={exit.onStart} />}
+            </div>
+          </div>
+        )
+      })}
 
       {onSendRemaining && (
         <PrimaryGradientButton title="Send remaining funds" onClick={onSendRemaining} />
       )}
     </Modal>
-  )
-}
-
-function LegCard({
-  title,
-  record,
-  exit,
-  onView,
-}: {
-  title: string
-  record: WithdrawalRecord
-  exit?: { title: string; onStart: () => void }
-  onView: () => void
-}) {
-  // A failed exit released nothing and a recovered one swapped nothing, so neither has an estimate.
-  const unpaid = record.phase === "failed" || record.phase === "recovered"
-  const estimate = unpaid ? undefined : swapWithdrawalAmounts(record)?.estimate
-  return (
-    <div className="ww-sheet__facts" data-leg={record.groupLeg}>
-      <DepositFact label={title}>
-        <b>{withdrawalHeroAmount(record)}</b>
-      </DepositFact>
-      <DepositFact label="Status">
-        <DepositStatusValue {...withdrawalStatus(record)} />
-      </DepositFact>
-      {estimate && record.swapOutput && (
-        <DepositFact label="Arrives as">
-          <b>
-            ~{tokenAmount(estimate.outDisplay)} {record.swapOutput}
-          </b>
-        </DepositFact>
-      )}
-      {record.phase === "failed" && record.error && (
-        <p className="ww-sheet__note">{record.error}</p>
-      )}
-      <div className="ww-deposit__actions">
-        <PrimaryGradientButton title="View" buttonStyle="dark" onClick={onView} />
-        {exit && <PrimaryGradientButton title={exit.title} onClick={exit.onStart} />}
-      </div>
-    </div>
   )
 }
