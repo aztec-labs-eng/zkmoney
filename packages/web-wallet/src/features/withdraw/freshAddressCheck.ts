@@ -7,11 +7,10 @@
  * withdrawal store and the L1 contacts answer what this wallet has already done with the address.
  */
 import { useEffect, useState } from "react"
-import { getAddress, isAddress, type Address, type PublicClient } from "viem"
+import type { Address, PublicClient } from "viem"
 import { ContactStorage, type Contact, type WithdrawalRecord } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { l1AddressUrl } from "../../ui/detailRows"
 import { getWithdrawalStore } from "./withdrawGateway"
 
 export type FreshAddressVerdict =
@@ -29,15 +28,6 @@ export interface FreshAddressCheckDeps {
   withdrawals: () => Promise<WithdrawalRecord[]>
   contacts: () => Promise<Contact[]>
 }
-
-const IDLE: FreshAddressVerdict = { kind: "idle" }
-const CHECKING: FreshAddressVerdict = { kind: "checking" }
-const FRESH: FreshAddressVerdict = { kind: "fresh" }
-const HISTORY: FreshAddressVerdict = { kind: "history" }
-const CONTRACT: FreshAddressVerdict = { kind: "contract" }
-const WITHDREW_BEFORE: FreshAddressVerdict = { kind: "withdrew-before" }
-const LINKED_DEPOSIT: FreshAddressVerdict = { kind: "linked-deposit" }
-const UNKNOWN: FreshAddressVerdict = { kind: "unknown" }
 
 const DEBOUNCE_MS = 300
 
@@ -81,11 +71,6 @@ export const FRESH_ADDRESS_VERDICT_COPY: Record<
   },
 }
 
-/** Etherscan page for the address; undefined on an L1 with no public explorer. */
-export function addressExplorerUrl(address: Address): string | undefined {
-  return l1AddressUrl(address)
-}
-
 const settled = <T>(result: PromiseSettledResult<T>, fallback: T): T =>
   result.status === "fulfilled" ? result.value : fallback
 
@@ -105,14 +90,16 @@ function localVerdict(
   withdrawals: WithdrawalRecord[],
   contacts: Contact[],
 ): FreshAddressVerdict | null {
-  const matching = contacts.filter((c) => c.address.toLowerCase() === target && isLiveL1Contact(c))
-  if (matching.some((c) => c.l1Wallet!.provenance === "deposit-attested")) return LINKED_DEPOSIT
-  if (matching.some((c) => c.l1Wallet!.provenance === "saved-recipient")) return WITHDREW_BEFORE
+  const provenance = contacts
+    .filter((c) => c.address.toLowerCase() === target && isLiveL1Contact(c))
+    .map((c) => c.l1Wallet!.provenance)
+  if (provenance.includes("deposit-attested")) return { kind: "linked-deposit" }
+  if (provenance.includes("saved-recipient")) return { kind: "withdrew-before" }
   // Registration and migration burns pay the wallet's own SIPA, not a destination the user chose.
   const withdrewTo = withdrawals.some(
     (r) => !r.intent && r.phase !== "failed" && r.recipient.toLowerCase() === target,
   )
-  return withdrewTo ? WITHDREW_BEFORE : null
+  return withdrewTo ? { kind: "withdrew-before" } : null
 }
 
 /**
@@ -132,15 +119,16 @@ export async function checkFreshAddress(
     deps.withdrawals(),
     deps.contacts(),
   ])
-  if (code.status === "fulfilled" && !!code.value && code.value !== "0x") return CONTRACT
+  if (code.status === "fulfilled" && !!code.value && code.value !== "0x")
+    return { kind: "contract" }
   const local = localVerdict(target, settled(withdrawals, []), settled(contacts, []))
   if (local) return local
   const activity =
     (nonce.status === "fulfilled" && nonce.value > 0) ||
     (balance.status === "fulfilled" && balance.value > 0n)
-  if (activity) return HISTORY
+  if (activity) return { kind: "history" }
   const answered = [nonce, balance, code].every((r) => r.status === "fulfilled")
-  return answered ? FRESH : UNKNOWN
+  return { kind: answered ? "fresh" : "unknown" }
 }
 
 function liveDeps(): FreshAddressCheckDeps {
@@ -156,24 +144,23 @@ function liveDeps(): FreshAddressCheckDeps {
 }
 
 /**
- * The verdict for the address in the paste field. `idle` until it parses, `checking` from the
- * first keystroke of a new address through the debounce and the reads, and a result only for the
+ * The verdict for the checksummed address in the paste field: `idle` while there is none,
+ * `checking` from a new address through the debounce and the reads, and a result only for the
  * address still in the field.
  */
-export function useFreshAddressVerdict(address: string, enabled = true): FreshAddressVerdict {
-  const parsed = enabled && isAddress(address) ? getAddress(address) : null
-  const [verdict, setVerdict] = useState<FreshAddressVerdict>(IDLE)
+export function useFreshAddressVerdict(address: Address | null): FreshAddressVerdict {
+  const [verdict, setVerdict] = useState<FreshAddressVerdict>({ kind: "idle" })
 
   useEffect(() => {
-    if (!parsed) {
-      setVerdict(IDLE)
+    if (!address) {
+      setVerdict({ kind: "idle" })
       return
     }
     let active = true
-    setVerdict(CHECKING)
+    setVerdict({ kind: "checking" })
     const timer = setTimeout(() => {
-      checkFreshAddress(parsed, liveDeps())
-        .catch(() => UNKNOWN)
+      checkFreshAddress(address, liveDeps())
+        .catch((): FreshAddressVerdict => ({ kind: "unknown" }))
         .then((result) => {
           if (active) setVerdict(result)
         })
@@ -182,7 +169,7 @@ export function useFreshAddressVerdict(address: string, enabled = true): FreshAd
       active = false
       clearTimeout(timer)
     }
-  }, [parsed])
+  }, [address])
 
   return verdict
 }

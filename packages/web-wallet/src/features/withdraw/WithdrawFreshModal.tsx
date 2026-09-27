@@ -31,6 +31,7 @@ import {
   usdFigure,
 } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
+import { DepositFact } from "../../ui/screens/DepositFact"
 import { useUserFlowActive } from "../provingGate"
 import { useBusyLabel } from "../operations/operations"
 import { OperationHandOff } from "../operations/OperationHandOff"
@@ -48,23 +49,20 @@ import {
   type FreshLegQuote,
   type FreshWithdrawStage,
 } from "./freshAddressGateway"
-import type { WithdrawStage } from "./withdrawGateway"
 import { AssetPicker } from "./WithdrawalAssetPicker"
 import { FRESH_FUNDS_ASSETS, type FreshFundsAsset } from "./withdrawAssets"
 import ethIcon from "../../assets/deposit/ethereum.webp"
-import "./WithdrawFreshModal.css"
 
 /** Dollars of the wallet asset that land as ETH, on top of the funds. */
 const GAS_CHIPS = [1, 5, 10, 15]
 const DEFAULT_GAS = 5
-const DEFAULT_FUNDS_ASSET: FreshFundsAsset = "USDC"
 
 const LEG_INDEX: Record<FreshLeg, 1 | 2> = { gas: 1, funds: 2 }
 const LEG_TITLE: Record<FreshLeg, string> = {
   gas: "Withdrawal 1 of 2: gas",
   funds: "Withdrawal 2 of 2: funds",
 }
-const STAGE_BEAT: Record<WithdrawStage, string> = {
+const STAGE_BEAT: Record<FreshWithdrawStage["stage"], string> = {
   building: "Preparing",
   proving: "Proving privately",
   submitting: "Confirming on Aztec",
@@ -85,36 +83,29 @@ export const GAS_LEG_PENDING_COPY =
 export const FUNDS_LEG_FAILED_COPY =
   "The gas withdrawal went out, but the funds did not. Send the remaining funds from Activity."
 
-const bigIntMax = (a: bigint, b: bigint) => (a > b ? a : b)
-const dollars = (atomic: bigint) => usdFigure(formatUnits(atomic, DEFAULT_DECIMALS))
+const dollars = (atomic?: bigint) =>
+  atomic === undefined ? "$--" : usdFigure(formatUnits(atomic, DEFAULT_DECIMALS))
 
 /** What a leg commits to at confirm; undefined until its route has priced the exact burn. */
-function legQuote(state: WithdrawalQuoteState): FreshLegQuote | undefined {
-  return state.status === "ready" && state.fee && state.estimate
-    ? {
-        relayerTip: state.fee.swapRelayerTip,
-        amountOut: state.estimate.amountOut,
-        decimals: state.estimate.decimals,
-        floorAtomic: state.fee.floorAtomic,
-      }
+const legQuote = ({ status, fee, estimate }: WithdrawalQuoteState): FreshLegQuote | undefined =>
+  status === "ready" && fee && estimate
+    ? { ...estimate, relayerTip: fee.swapRelayerTip, floorAtomic: fee.floorAtomic }
     : undefined
-}
 
 const estimateText = (quote: FreshLegQuote | undefined, symbol: string) =>
   quote ? `${tokenAmount(formatUnits(quote.amountOut, quote.decimals))} ${symbol}` : "…"
 
 /**
  * Amount entry → review → two sponsored burns to a fresh L1 address: the gas leg (ETH) first, the
- * funds leg (the picked swap output) once the gas leg has mined. Everything is added on top of
- * what the recipient should receive: each leg burns its amount plus its route's floor, and the
- * floor comes from pricing that very burn, so a route is priced twice on a change (once to learn
- * the floor, once with it included).
+ * funds leg (the picked swap output) once the gas leg has mined. Each leg burns its amount plus
+ * its route's floor, and the floor comes from pricing that very burn, so a change prices a route
+ * twice: once to learn the floor, once with it included.
  *
  * The sheet holds the user through both signatures: `OperationHandOff` mounts only when the funds
- * leg starts proving, so the second passkey ceremony never surprises them from under a closed
- * sheet. Cancel is honored only while the first leg of the run is still building. A failure
- * after the gas leg has mined ends in a notice, never back at confirm: a retry from there would
- * send a second gas leg, and the group's Activity row offers the funds leg alone (`resume`).
+ * leg starts proving, so the second passkey ceremony never opens under a closed sheet. Cancel is
+ * honored only while the first leg is still building. A failure after the gas leg has mined ends
+ * in a notice, never back at confirm: a retry from there would send a second gas leg, and the
+ * group's Activity row offers the funds leg alone (`resume`).
  */
 export function WithdrawFreshModal({
   recipient,
@@ -141,21 +132,14 @@ export function WithdrawFreshModal({
   const resuming = resume !== undefined
   const firstLeg: FreshLeg = resuming ? "funds" : "gas"
   const legs: FreshLeg[] = resuming ? ["funds"] : ["gas", "funds"]
-
+  const firstStage = { leg: firstLeg, index: LEG_INDEX[firstLeg], stage: "building" } as const
   const [phase, setPhase] = useState<"amount" | "confirm" | "working" | "notice">("amount")
-
   const [notice, setNotice] = useState(GAS_LEG_PENDING_COPY)
-  const [stage, setStage] = useState<FreshWithdrawStage>({
-    leg: firstLeg,
-    index: LEG_INDEX[firstLeg],
-    stage: "building",
-  })
+  const [stage, setStage] = useState<FreshWithdrawStage>(firstStage)
   const [amount, setAmount] = useState(resume?.fundsDisplay ?? "")
   // MAX sticks: the amount follows the chip, the asset and the priced fee until it is edited.
   const [maxed, setMaxed] = useState(false)
-  const [fundsAsset, setFundsAsset] = useState<FreshFundsAsset>(
-    resume?.fundsAsset ?? DEFAULT_FUNDS_ASSET,
-  )
+  const [fundsAsset, setFundsAsset] = useState<FreshFundsAsset>(resume?.fundsAsset ?? "USDC")
   const [gasChoice, setGasChoice] = useState(DEFAULT_GAS)
   const [failedOnce, setFailedOnce] = useState(false)
   // The floor each route charges, as last learned from its own quote; the burns carry it on top.
@@ -178,15 +162,10 @@ export function WithdrawFreshModal({
   const charged = chargedAmount(amount, "0", DEFAULT_DECIMALS)
   const fundsAtomic = charged !== undefined ? parseUnits(charged, DEFAULT_DECIMALS) : undefined
 
-  const disabledChips = GAS_CHIPS.filter(
-    (v) => parseUnits(String(v), DEFAULT_DECIMALS) < floors.gas,
-  )
-  const enabledChips = GAS_CHIPS.filter((v) => !disabledChips.includes(v))
-  const gas = resuming
-    ? 0
-    : enabledChips.includes(gasChoice)
-    ? gasChoice
-    : enabledChips[0] ?? gasChoice
+  const clears = (chip: number) => parseUnits(String(chip), DEFAULT_DECIMALS) >= floors.gas
+  const enabledChips = GAS_CHIPS.filter(clears)
+  const disabledChips = GAS_CHIPS.filter((chip) => !clears(chip))
+  const gas = resuming ? 0 : clears(gasChoice) ? gasChoice : enabledChips[0] ?? gasChoice
   const gasAtomic = parseUnits(String(gas), DEFAULT_DECIMALS)
 
   const fundsQuote = useSwapSimulation({
@@ -210,11 +189,8 @@ export function WithdrawFreshModal({
   if (learned.funds !== floors.funds || learned.gas !== floors.gas) setFloors(learned)
 
   const quotes = { funds: legQuote(fundsQuote), gas: resuming ? NO_GAS_QUOTE : legQuote(ethQuote) }
-  const feeAtomic = resuming
-    ? fundsQuote.fee?.floorAtomic
-    : fundsQuote.fee && ethQuote.fee
-    ? fundsQuote.fee.floorAtomic + ethQuote.fee.floorAtomic
-    : undefined
+  const priced = fundsQuote.fee && (resuming || ethQuote.fee)
+  const feeAtomic = priced ? learned.funds + learned.gas : undefined
   const totalAtomic =
     fundsAtomic !== undefined && feeAtomic !== undefined
       ? fundsAtomic + gasAtomic + feeAtomic
@@ -227,33 +203,26 @@ export function WithdrawFreshModal({
     quotes.funds !== undefined &&
     quotes.gas !== undefined &&
     !disabledChips.includes(gas)
+  const balance = walletAsset?.balanceAtomic ?? 0n
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
-  const overspent =
-    assetsLoaded &&
-    valid &&
-    totalAtomic !== undefined &&
-    totalAtomic > (walletAsset?.balanceAtomic ?? 0n)
+  const overspent = assetsLoaded && valid && totalAtomic !== undefined && totalAtomic > balance
   // The gas and the fees ride on top, so MAX leaves room for them; a fee not yet priced takes
   // nothing until it lands.
-  const maxAmount = walletAsset
-    ? floorToCents(
-        bigIntMax(walletAsset.balanceAtomic - gasAtomic - (feeAtomic ?? 0n), 0n),
-        DEFAULT_DECIMALS,
-      )
-    : undefined
+  const room = balance - gasAtomic - (feeAtomic ?? 0n)
+  const maxAmount = walletAsset ? floorToCents(room > 0n ? room : 0n, DEFAULT_DECIMALS) : undefined
   if (maxed && maxAmount !== undefined && maxAmount !== amount) setAmount(maxAmount)
   const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
   const destination = walletName ? `${walletName} · ${shortAddr(recipient)}` : shortAddr(recipient)
-  const feeText = feeAtomic !== undefined ? dollars(feeAtomic) : "$--"
+  const confirmTitle = resuming ? "Send remaining funds" : "Withdraw privately"
 
   const run = async () => {
     if (!valid || !quotes.funds || !quotes.gas) return
     if (failedOnce) fireEvent("retry_clicked", { flow: "withdraw" })
     outcome.start("building")
     setPhase("working")
-    setStage({ leg: firstLeg, index: LEG_INDEX[firstLeg], stage: "building" })
+    setStage(firstStage)
     const cancellation = new Error("Cancelled")
     cancelled.current = false
     legReached.current = firstLeg
@@ -317,23 +286,18 @@ export function WithdrawFreshModal({
       }
       if (left.current) return
       if (!cancel) showReportableError(e, "withdraw:submit")
-      if (gasMined) {
-        setNotice(FUNDS_LEG_FAILED_COPY)
-        setPhase("notice")
-        return
-      }
-      if (!cancel) setFailedOnce(true)
-      setPhase("confirm")
+      if (gasMined) setNotice(FUNDS_LEG_FAILED_COPY)
+      else if (!cancel) setFailedOnce(true)
+      setPhase(gasMined ? "notice" : "confirm")
     }
   }
 
   // No dismissing mid-burn: the record is already seeded and the proof cannot be abandoned safely.
   const dismiss = phase === "notice" ? onDone : phase === "working" ? undefined : onClose
-
   const handedOff = stage.leg === "funds" && stage.stage !== "building"
 
   const ladder = (beat?: PayWorkingBeat) => (
-    <div className="ww-pay__working ww-fresh__working">
+    <div className="ww-pay__working">
       <ol className="ww-fresh__ladder" aria-label="Withdrawal progress">
         {legs.map((leg) => {
           const index = LEG_INDEX[leg]
@@ -341,17 +305,13 @@ export function WithdrawFreshModal({
           return (
             <li
               key={leg}
-              className={`ww-fresh__step ww-fresh__step--${state}`}
+              className={`zkm-step-row ww-fresh__step ww-fresh__step--${state}`}
               aria-current={state === "active" ? "step" : undefined}
             >
-              <span className="ww-fresh__dot">
-                {state === "done" ? (
-                  <Icon name="check" size={16} color="var(--accent-green)" />
-                ) : (
-                  index
-                )}
+              <span className="zkm-step-row__bullet">
+                {state === "done" ? <Icon name="check" size={16} /> : index}
               </span>
-              <span className="ww-fresh__text">
+              <span className="zkm-step-row__text">
                 <b>{LEG_TITLE[leg]}</b>
                 {state === "active" && (
                   <small>
@@ -367,9 +327,7 @@ export function WithdrawFreshModal({
         <button
           type="button"
           className="zkm-btn-reset ww-pay__cancel"
-          onClick={() => {
-            cancelled.current = true
-          }}
+          onClick={() => (cancelled.current = true)}
         >
           Cancel
         </button>
@@ -448,17 +406,16 @@ export function WithdrawFreshModal({
             {overspent && <span className="ww-pay__error">Balance not enough</span>}
             {amountError(amount) && <span className="ww-pay__error">{amountError(amount)}</span>}
             {!resuming && (
-              <div className="ww-fresh__card">
-                <div className="ww-fresh__card-head">
+              <div className="ww-sheet__facts">
+                <div className="ww-sheet__fact">
                   <b>Gas for the address</b>
-                  <span className="ww-fresh__tag">Fresh mode</span>
+                  <span className="ww-withdraw__tag ww-withdraw__tag--private">Fresh mode</span>
                 </div>
-                <p className="ww-fresh__card-body">
+                <p className="ww-sheet__note">
                   A share arrives as ETH in a second withdrawal, so the address can spend without
                   anyone funding it with gas.
                 </p>
                 <AmountChipRow
-                  className="ww-fresh__chips"
                   values={GAS_CHIPS}
                   glass={false}
                   selectedValue={gas}
@@ -466,9 +423,7 @@ export function WithdrawFreshModal({
                   onSelect={setGasChoice}
                 />
                 {enabledChips.length > 0 ? (
-                  <small className="ww-fresh__lands">
-                    About {usdFigure(String(gas))} of ETH lands with the funds.
-                  </small>
+                  <small>About {usdFigure(String(gas))} of ETH lands with the funds.</small>
                 ) : (
                   <p className="ww-withdraw__warning" role="status">
                     {NO_GAS_CHIP_COPY}
@@ -482,10 +437,9 @@ export function WithdrawFreshModal({
                 options={FRESH_FUNDS_ASSETS}
                 onChange={setFundsAsset}
               />
-              <div className="ww-deposit__fact">
-                <span>Withdrawal fee</span>
-                <b>{feeText}</b>
-              </div>
+              <DepositFact label="Withdrawal fee">
+                <b>{dollars(feeAtomic)}</b>
+              </DepositFact>
               {unavailable && (
                 <p className="ww-withdraw__warning" role="status">
                   {networkHasSwapStack(network) ? FEE_UNAVAILABLE_COPY : NO_SWAP_STACK_COPY}
@@ -515,62 +469,47 @@ export function WithdrawFreshModal({
         <>
           <div className="ww-fund__fields">
             <div className="ww-deposit__facts">
-              <div className="ww-deposit__fact ww-fresh__fact--tall">
+              <div className="ww-sheet__fact ww-fresh__fact--tall">
                 <span>To</span>
                 <b className="ww-fresh__to">
                   {walletName && <span>{walletName}</span>}
                   <small>{recipient}</small>
                 </b>
               </div>
-              <div className="ww-deposit__fact">
-                <span>Token</span>
+              <DepositFact label="Token">
                 <b>{fundsAsset}</b>
-              </div>
-              <div className="ww-deposit__fact">
-                <span>Send</span>
+              </DepositFact>
+              <DepositFact label="Send">
                 <b>
-                  {fundsAtomic !== undefined ? dollars(fundsAtomic) : "$--"} ≈{" "}
-                  {estimateText(quotes.funds, fundsAsset)}
+                  {dollars(fundsAtomic)} ≈ {estimateText(quotes.funds, fundsAsset)}
                 </b>
-              </div>
+              </DepositFact>
               {!resuming && (
-                <div className="ww-deposit__fact">
-                  <span>Arrives as gas</span>
+                <DepositFact label="Arrives as gas">
                   <b>
                     {usdFigure(String(gas))} ≈ {estimateText(quotes.gas, "ETH")}
                   </b>
-                </div>
+                </DepositFact>
               )}
-              <div className="ww-deposit__fact">
-                <span>Withdrawal fee</span>
-                <b>{feeText}</b>
-              </div>
+              <DepositFact label="Withdrawal fee">
+                <b>{dollars(feeAtomic)}</b>
+              </DepositFact>
               <hr className="ww-divider" />
-              <div className="ww-deposit__fact">
-                <span>Sending total</span>
-                <b>{totalAtomic !== undefined ? dollars(totalAtomic) : "$--"}</b>
-              </div>
-              <div className="ww-deposit__fact">
-                <span>Network</span>
+              <DepositFact label="Sending total">
+                <b>{dollars(totalAtomic)}</b>
+              </DepositFact>
+              <DepositFact label="Network">
                 <b>
                   <img src={ethIcon} alt="" width={16} height={16} />
                   Ethereum · {resuming ? "1 withdrawal" : "2 withdrawals"}
                 </b>
-              </div>
+              </DepositFact>
             </div>
             {/* Reachable when the balance lands after review — the CTA is dead without this. */}
             {overspent && <span className="ww-pay__error">Balance not enough</span>}
           </div>
           <PrimaryGradientButton
-            title={
-              busy
-                ? busyLabel
-                : ready
-                ? resuming
-                  ? "Send remaining funds"
-                  : "Withdraw privately"
-                : "Connecting…"
-            }
+            title={busy ? busyLabel : ready ? confirmTitle : "Connecting…"}
             isDisabled={!ready || !valid || overspent || busy}
             onClick={run}
             style={{ width: "100%", height: 48 }}
@@ -583,7 +522,7 @@ export function WithdrawFreshModal({
 
       {phase === "notice" && (
         <>
-          <p className="ww-fresh__notice" role="status">
+          <p className="ww-sheet__note" role="status">
             {notice}
           </p>
           <PrimaryGradientButton

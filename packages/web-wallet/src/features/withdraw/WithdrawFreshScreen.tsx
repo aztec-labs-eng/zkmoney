@@ -1,20 +1,14 @@
 import { useEffect, useState } from "react"
-import { useLocation } from "react-router-dom"
 import { getAddress, isAddress, type Address } from "viem"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { fireEvent } from "../../lib/analytics"
+import { l1AddressUrl } from "../../ui/detailRows"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
-import {
-  FRESH_ADDRESS_VERDICT_COPY,
-  addressExplorerUrl,
-  useFreshAddressVerdict,
-  type FreshAddressVerdict,
-} from "./freshAddressCheck"
+import { FRESH_ADDRESS_VERDICT_COPY, useFreshAddressVerdict } from "./freshAddressCheck"
 import { WithdrawFreshModal } from "./WithdrawFreshModal"
 import { WithdrawHead } from "./WithdrawHead"
-import "./WithdrawFreshScreen.css"
 
-type SettledVerdict = Exclude<FreshAddressVerdict, { kind: "idle" | "checking" }>
+type VerdictKind = keyof typeof FRESH_ADDRESS_VERDICT_COPY
 
 const TONE_ICON = {
   success: "shield-check",
@@ -23,23 +17,20 @@ const TONE_ICON = {
 } as const
 
 /** The verdict card under the paste field: advice on the address, never a block. */
-function VerdictCard({ verdict, address }: { verdict: SettledVerdict; address: Address }) {
-  const copy = FRESH_ADDRESS_VERDICT_COPY[verdict.kind]
-  const explorer = addressExplorerUrl(address)
+function VerdictCard({ kind, address }: { kind: VerdictKind; address: Address }) {
+  const copy = FRESH_ADDRESS_VERDICT_COPY[kind]
+  const explorer = l1AddressUrl(address)
   return (
-    <div
-      className={`ww-withdraw-fresh__verdict ww-withdraw-fresh__verdict--${copy.tone}`}
-      role="status"
-    >
-      <span className="ww-withdraw-fresh__verdict-head">
+    <div className="ww-withdraw__warning" data-tone={copy.tone} role="status">
+      <b className="ww-withdraw__warning-head">
         <Icon name={TONE_ICON[copy.tone]} size={18} />
-        <b>{copy.title}</b>
-      </span>
+        {copy.title}
+      </b>
       <p>{copy.body}</p>
       {explorer && (
         <p>
           Want to check the address's onchain history?{" "}
-          <a href={explorer} target="_blank" rel="noreferrer">
+          <a className="ww-send-to__link" href={explorer} target="_blank" rel="noreferrer">
             Open Etherscan <Icon name="share-box" size={12} />
           </a>
         </p>
@@ -54,15 +45,12 @@ function VerdictCard({ verdict, address }: { verdict: SettledVerdict; address: A
  * pick here: a connected wallet has history.
  */
 export function WithdrawFreshScreen() {
-  const location = useLocation()
-  // Prefill from route state, as the existing form does; the isAddress gate validates it.
-  const prefill = (location.state ?? {}) as { recipient?: string; alias?: string }
-  const [recipient, setRecipient] = useState(prefill.recipient ?? "")
-  const [walletName, setWalletName] = useState(prefill.alias ?? "")
+  const [recipient, setRecipient] = useState("")
+  const [walletName, setWalletName] = useState("")
   const [amountOpen, setAmountOpen] = useState(false)
 
   const parsed = isAddress(recipient) ? getAddress(recipient) : null
-  const verdict = useFreshAddressVerdict(recipient)
+  const verdict = useFreshAddressVerdict(parsed)
   const {
     verdict: screening,
     cleared: recipientCleared,
@@ -80,7 +68,7 @@ export function WithdrawFreshScreen() {
       .catch(() => {})
 
   return (
-    <div className="ww-panel ww-deposit ww-withdraw ww-withdraw-fresh">
+    <div className="ww-panel ww-deposit ww-withdraw">
       <div className="ww-deposit__stealth">
         <WithdrawHead backTo="/withdraw" />
 
@@ -109,12 +97,10 @@ export function WithdrawFreshScreen() {
                 </button>
               )}
             </span>
-            {verdict.kind === "checking" && (
-              <span className="ww-withdraw-fresh__help">Checking address history…</span>
-            )}
+            {verdict.kind === "checking" && <span>Checking address history…</span>}
           </label>
           {parsed && verdict.kind !== "idle" && verdict.kind !== "checking" && (
-            <VerdictCard verdict={verdict} address={parsed} />
+            <VerdictCard kind={verdict.kind} address={parsed} />
           )}
           {parsed && !recipientCleared && (
             <ScreeningNotice

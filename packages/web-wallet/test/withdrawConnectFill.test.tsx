@@ -41,6 +41,7 @@ vi.mock("../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () =>
 vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
+  TopNavIconButton: () => null,
   PrimaryGradientButton: () => null,
 }))
 

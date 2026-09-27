@@ -5,13 +5,6 @@ import { useFreshAddressAvailable } from "./freshAddressAvailability"
 import { WithdrawHead } from "./WithdrawHead"
 import { WithdrawScreen } from "./WithdrawScreen"
 
-type WithdrawMethod = "fresh" | "existing"
-
-const METHOD_ROUTE: Record<WithdrawMethod, string> = {
-  fresh: "/withdraw/fresh",
-  existing: "/withdraw/existing",
-}
-
 /** How to add a history-free account in the wallets users most often already hold. */
 const WALLET_GUIDES = [
   {
@@ -40,8 +33,6 @@ const WALLET_GUIDES = [
   },
 ] as const
 
-type GuideWallet = (typeof WALLET_GUIDES)[number]["name"]
-
 function MethodOption({
   icon,
   title,
@@ -62,68 +53,68 @@ function MethodOption({
       type="button"
       role="radio"
       aria-checked={selected}
-      className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-withdraw-method__option"
+      className={
+        "zkm-btn-reset zkm-pressable ww-deposit__connect" + (selected ? " ww-paymethod--best" : "")
+      }
+      style={{ position: "relative" }}
       onClick={onSelect}
     >
-      <span className="ww-deposit__connect-icon">
+      <span className="ww-deposit__connect-icon" style={{ alignSelf: "flex-start" }}>
         <Icon name={icon} size={24} color="#fff" />
       </span>
-      <span className="ww-deposit__connect-text ww-withdraw-method__text">
+      <span className="ww-deposit__connect-text">
         <b>{title}</b>
-        <span>{body}</span>
+        <span style={{ lineHeight: 1.4 }}>{body}</span>
         {children}
       </span>
-      <Icon
-        name="chevron-right"
-        size={16}
-        color="var(--text-secondary)"
-        className="ww-withdraw-method__chevron"
-      />
+      <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
     </button>
   )
 }
 
 function FreshAddressHowTo() {
   const [open, setOpen] = useState(false)
-  const [wallet, setWallet] = useState<GuideWallet>("MetaMask")
+  const [guide, setGuide] = useState<(typeof WALLET_GUIDES)[number]>(WALLET_GUIDES[0])
   const bodyId = useId()
-  const guide = WALLET_GUIDES.find((g) => g.name === wallet) ?? WALLET_GUIDES[0]
   return (
-    <div className="ww-withdraw-method__howto">
+    <div className="ww-deposit__facts ww-withdraw__howto">
       <button
         type="button"
-        className="zkm-btn-reset ww-withdraw-method__howto-toggle"
+        className="zkm-btn-reset ww-sheet__fact"
         aria-expanded={open}
         aria-controls={bodyId}
         onClick={() => setOpen((current) => !current)}
       >
-        <span>Need a fresh address? See how to create one.</span>
+        Need a fresh address? See how to create one.
         <Icon name={open ? "chevron-up" : "chevron-down"} size={16} />
       </button>
       {open && (
-        <div id={bodyId} className="ww-withdraw-method__howto-body">
-          <div className="ww-withdraw-method__pills" role="tablist" aria-label="Wallet">
+        <div id={bodyId} className="ww-deposit__fields">
+          <div className="zkm-amount-chips" role="tablist" aria-label="Wallet">
             {WALLET_GUIDES.map((g) => (
               <button
                 key={g.name}
                 type="button"
                 role="tab"
-                aria-selected={g.name === wallet}
-                className="zkm-btn-reset ww-withdraw-method__pill"
-                onClick={() => setWallet(g.name)}
+                aria-selected={g === guide}
+                className={
+                  "zkm-btn-reset zkm-pressable zkm-amount-chip zkm-amount-chip--flat" +
+                  (g === guide ? " zkm-amount-chip--selected" : "")
+                }
+                onClick={() => setGuide(g)}
               >
                 {g.name}
               </button>
             ))}
           </div>
-          <div className="ww-withdraw-method__steps" role="tabpanel">
+          <div className="ww-deposit__fields" role="tabpanel">
             {guide.steps.map((step, i) => (
               <NumberedStepRow key={step} index={i + 1}>
                 {step}
               </NumberedStepRow>
             ))}
           </div>
-          <p className="ww-withdraw-method__note">
+          <p className="ww-sheet__note">
             A new account in a wallet you already own is fine: onchain it has no history. Your main
             account does.
           </p>
@@ -141,19 +132,21 @@ function FreshAddressHowTo() {
 export function WithdrawMethodScreen() {
   const available = useFreshAddressAvailable()
   const navigate = useNavigate()
-  const [method, setMethod] = useState<WithdrawMethod>("fresh")
+  const [method, setMethod] = useState<"fresh" | "existing">("fresh")
 
   if (available === false) return <WithdrawScreen backTo="/" />
 
   return (
-    <div className="ww-panel ww-deposit ww-withdraw ww-withdraw-method">
+    <div className="ww-panel ww-deposit ww-withdraw">
       <div className="ww-deposit__stealth">
         <WithdrawHead backTo="/" />
         <div className="ww-deposit__fields">
-          <h2 className="ww-withdraw-method__title">Select withdrawal method</h2>
+          <h2 className="ww-invite-modal-title">
+            <GradientText weight={700}>Select withdrawal method</GradientText>
+          </h2>
           {available && (
             <>
-              <div className="ww-withdraw-method__options" role="radiogroup">
+              <div className="ww-paymethods" role="radiogroup">
                 <MethodOption
                   icon="shield-check"
                   title="Withdraw to a fresh address"
@@ -161,11 +154,11 @@ export function WithdrawMethodScreen() {
                   selected={method === "fresh"}
                   onSelect={() => setMethod("fresh")}
                 >
-                  <span className="ww-withdraw-method__tags">
-                    <span className="ww-withdraw-method__tag ww-withdraw-method__tag--private">
+                  <span className="ww-withdraw__tags">
+                    <span className="ww-withdraw__tag ww-withdraw__tag--private">
                       Fully private
                     </span>
-                    <span className="ww-withdraw-method__tag ww-withdraw-method__tag--recommended">
+                    <span className="ww-withdraw__tag ww-withdraw__tag--recommended">
                       <GradientText gradient="brand" size={11} weight={600}>
                         Recommended
                       </GradientText>
@@ -183,7 +176,7 @@ export function WithdrawMethodScreen() {
               </div>
               <PrimaryGradientButton
                 title="Continue"
-                onClick={() => navigate(METHOD_ROUTE[method])}
+                onClick={() => navigate(`/withdraw/${method}`)}
                 style={{ width: "100%", height: 48 }}
               />
             </>
