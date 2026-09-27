@@ -94,7 +94,7 @@ import { RAIL_REGISTERED } from "../onboarding/rails"
 import { trackBackgroundProve, userFlowActive } from "../provingGate"
 import { getL1Clients } from "./l1Wallet"
 import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
-import { depositTokensFor } from "./loadDepositFacts"
+import { sipaFundingTokens } from "./loadDepositFacts"
 
 /** TestERC20 mint is minter-gated (sandbox faucet convenience; a real sender already holds funds). */
 const TEST_ERC20_MINT_ABI = parseAbi(["function mint(address to, uint256 amount)"])
@@ -248,8 +248,11 @@ export function makePublish(deps: {
   wait?: BroadcastWait
 }): (opts?: SipaPublishOptions) => Promise<void> {
   let run: Promise<void> | undefined
-  const { intervalMs, timeoutMs, sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)) } =
-    deps.wait ?? BROADCAST_WAIT
+  const {
+    intervalMs,
+    timeoutMs,
+    sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)),
+  } = deps.wait ?? BROADCAST_WAIT
   const awaitPending = async (
     pending: NonNullable<typeof deps.pending>,
     opts?: SipaPublishOptions,
@@ -1064,12 +1067,10 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
       depositSubsidy: requireTupleField(tuple, "depositSubsidy") as Address,
       chainId: BigInt(this.config.l1ChainId),
-      tokens: [
+      tokens: sipaFundingTokens(
+        this.config.network,
         requireTupleField(tuple, "token") as Address,
-        ...depositTokensFor(this.config.network).flatMap((token) =>
-          token.address ? [token.address] : [],
-        ),
-      ],
+      ).map((token) => token.address),
     })
     const broadcastCalls = (await Promise.all(interactions.map((call) => call.request()))).flatMap(
       (payload) => payload.calls,
@@ -1296,13 +1297,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         deriveBootstrapKey(keys.msk).address,
       ),
       token,
-      // The picker's non-manifest entries (mainnet USDC/USDT) fund the same SIPA in another ERC-20.
-      fundingTokens: [
-        token,
-        ...depositTokensFor(this.config.network)
-          .filter((t): t is typeof t & { address: Address } => !!t.address)
-          .map(({ address, symbol, decimals }) => ({ address, symbol, decimals })),
-      ],
+      fundingTokens: sipaFundingTokens(this.config.network, token),
       l1ChainId: this.config.l1ChainId,
       registrationScheduleFor: registrationScheduleForSipa,
       onFundingWalletDetected: upsertDepositL1WalletContact,
