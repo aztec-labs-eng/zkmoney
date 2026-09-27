@@ -64,6 +64,9 @@ export async function readSipaFunding(
   },
 ): Promise<SipaFunding> {
   const decided = params.decided ?? true
+  // Balances scale up into the fee token's units; a token with more decimals would rank by raw size.
+  const wider = params.fundingTokens.find((t) => t.decimals > params.feeToken.decimals)
+  if (wider) throw new Error(`${wider.symbol} has more decimals than the fee token`)
   const read = async (token: SipaFundingToken): Promise<SipaFunding> => {
     const status = await readSipaFundingStatus(publicClient as never, {
       sipa: params.sipa as never,
@@ -88,13 +91,13 @@ export async function readSipaFunding(
   )
 }
 
-/** `sipa`'s largest balance across `tokens`, in `tokens[0]` (fee-token) units. */
-export async function readSipaBalance(
+/** Which of `tokens` holds `sipa`'s funds, by balance alone; `tokens[0]` is the fee token. */
+export function readSipaHolding(
   publicClient: PublicClient,
   sipa: Address,
   tokens: readonly [SipaFundingToken, ...SipaFundingToken[]],
-): Promise<bigint> {
-  const funding = await readSipaFunding(publicClient, {
+): Promise<SipaFunding> {
+  return readSipaFunding(publicClient, {
     sipa,
     feeToken: tokens[0],
     fundingTokens: tokens,
@@ -102,7 +105,15 @@ export async function readSipaBalance(
     fpcFundingCut: 0n,
     decided: false,
   })
-  return funding.status.scaledBalance
+}
+
+/** `sipa`'s largest balance across `tokens`, in `tokens[0]` (fee-token) units. */
+export async function readSipaBalance(
+  publicClient: PublicClient,
+  sipa: Address,
+  tokens: readonly [SipaFundingToken, ...SipaFundingToken[]],
+): Promise<bigint> {
+  return (await readSipaHolding(publicClient, sipa, tokens)).status.scaledBalance
 }
 
 /** The earliest transfer into `sipa` across `fundingTokens`: a SIPA is single-use, so it is the deposit. */
