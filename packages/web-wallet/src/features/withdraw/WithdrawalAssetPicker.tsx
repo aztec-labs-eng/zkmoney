@@ -1,40 +1,12 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { Icon } from "@obsidion/web-ds"
-import { getConfig } from "../../config/env"
-import { getOxideTuple } from "../../config/oxideTuple"
+import { useOxideTuple } from "./useOxideTuple"
 import {
-  WITHDRAWAL_RECEIVE_ASSETS,
   withdrawalReceiveAsset,
   withdrawalReceiveAssets,
   type WithdrawalReceiveAssetOption,
 } from "./withdrawAssets"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
-
-/**
- * Which outputs this deployment can actually deliver, per its oxide manifest. DAI-only until the
- * tuple answers, so a slow or failed manifest fetch never offers a swap route the relayer cannot
- * execute.
- */
-function useReceiveAssetOptions(): readonly WithdrawalReceiveAssetOption[] {
-  const [options, setOptions] = useState<readonly WithdrawalReceiveAssetOption[]>(() =>
-    WITHDRAWAL_RECEIVE_ASSETS.filter((o) => o.direct),
-  )
-  useEffect(() => {
-    let active = true
-    void (async () => {
-      try {
-        const tuple = await getOxideTuple(getConfig())
-        if (active) setOptions(withdrawalReceiveAssets(tuple))
-      } catch {
-        // Stay DAI-only: a manifest we cannot read cannot promise a relayer either.
-      }
-    })()
-    return () => {
-      active = false
-    }
-  }, [])
-  return options
-}
 
 /** A labeled listbox over the given output choices; closes on an outside press or Escape. */
 export function AssetPicker<A extends WithdrawalReceiveAsset>({
@@ -118,16 +90,11 @@ export function AssetPicker<A extends WithdrawalReceiveAsset>({
   )
 }
 
-/** The web withdrawal's picker: the outputs this deployment's manifest can deliver. */
-export function WithdrawalAssetPicker({
-  value,
-  onChange,
-  label,
-}: {
+/** The web withdrawal's picker: what the manifest can deliver, DAI-only until it answers. */
+export function WithdrawalAssetPicker(props: {
   value: WithdrawalReceiveAsset
   onChange: (asset: WithdrawalReceiveAsset) => void
   label?: string
 }) {
-  const options = useReceiveAssetOptions()
-  return <AssetPicker value={value} options={options} onChange={onChange} label={label} />
+  return <AssetPicker {...props} options={withdrawalReceiveAssets(useOxideTuple() ?? {})} />
 }
