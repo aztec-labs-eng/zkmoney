@@ -41,6 +41,7 @@ export function ClaimLinkModal({
   claimableInSec,
   timingPending = false,
   loading = false,
+  onRetryRead,
   onClose,
   onClaim,
   onClaimToL1,
@@ -48,11 +49,12 @@ export function ClaimLinkModal({
   link: PaymentLink
   /** Seconds of grace left; while set the claim buttons give way to a countdown. */
   claimableInSec?: number
-  /** The link has a grace window and chain time is not known yet: hold the claim rather than offer
-   *  one the chain may still refuse. */
+  /** The claim window, or chain time, is not known yet: no claim is offered until it is. */
   timingPending?: boolean
   /** The escrow note (amount, memo) is still being read. */
   loading?: boolean
+  /** Set when the note could not be read, so the claim window is unknown: offers a re-read. */
+  onRetryRead?: () => void
   onClose: () => void
   onClaim: () => void
   /** Open the external-wallet claim sheet instead of claiming into the wallet. */
@@ -114,6 +116,13 @@ export function ClaimLinkModal({
 
         {claimed ? (
           <PrimaryGradientButton title="Go to wallet" buttonStyle="dark" onClick={onClose} />
+        ) : onRetryRead ? (
+          <div className="ww-claim-modal__actions">
+            <span className="ww-claim-modal__sub">
+              Couldn't check when this link can be claimed.
+            </span>
+            <PrimaryGradientButton title="Try again" buttonStyle="dark" onClick={onRetryRead} />
+          </div>
         ) : claimableInSec != null ? (
           <div className="ww-claim-modal__actions">
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -132,6 +141,7 @@ export function ClaimLinkModal({
               <button
                 type="button"
                 className="zkm-btn-reset ww-claim-modal__alt"
+                disabled={timingPending}
                 onClick={onClaimToL1}
               >
                 Claim to an Ethereum wallet instead
@@ -161,6 +171,7 @@ export function ClaimLinkModal({
               <button
                 type="button"
                 className="zkm-btn-reset ww-claim-modal__alt"
+                disabled={timingPending}
                 onClick={onClaimToL1}
               >
                 Claim to an Ethereum wallet instead

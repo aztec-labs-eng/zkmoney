@@ -63,6 +63,10 @@ const committed = { value: false }
 vi.mock("../src/features/paylink/ticketContinuation", () => ({
   ticketSignupCommitted: () => committed.value,
 }))
+/** L2 tip seconds; undefined = the clock has not been read. Links default to an open window. */
+const chain: { now: number | undefined } = { now: 1_000 }
+vi.mock("../src/features/paylink/chainTime", () => ({ usePolledChainSeconds: () => chain.now }))
+vi.mock("@obsidion/front-core", () => ({ useAztecContext: () => ({}) }))
 vi.mock("../src/features/fees/fpcFundingCut", () => ({ currentFpcFundingCut: () => cut.read() }))
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
 vi.mock("../src/features/paylink/ClaimProgressModal", () => ({
@@ -152,6 +156,7 @@ const link = (over: Record<string, unknown> = {}) =>
     amount: "25",
     status: "unclaimed",
     flavor: "direct",
+    claimableFrom: 0,
     ...over,
   } as never)
 
@@ -174,6 +179,7 @@ beforeEach(() => {
   withdrawal.record = undefined
   bell.openEntry = undefined
   bell.scope = undefined
+  chain.now = 1_000
   cut.read = async () => 250_000_000_000_000_000n
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -260,6 +266,30 @@ describe("PaylinkVisitorScreen", () => {
       expect(button("Claim to an Ethereum wallet")).toBeTruthy()
     },
   )
+
+  it("withholds the Ethereum claim until its window is known to be open", () => {
+    voucher.uses = 1
+    chain.now = undefined
+    render({ link: link() })
+    expect(button("Claim to an Ethereum wallet")?.disabled).toBe(true)
+
+    chain.now = 1_000
+    render({ link: link({ claimableFrom: 1_000 }) })
+    expect(button("Claim to an Ethereum wallet")?.disabled).toBe(true)
+    expect(button("Claim to an Ethereum wallet")?.textContent).toContain("Ready to claim in 0:30")
+
+    render({ link: link({ claimableFrom: 970 }) })
+    expect(button("Claim to an Ethereum wallet")?.disabled).toBe(false)
+  })
+
+  it("offers a re-read when the status read ended without the claim window", () => {
+    voucher.uses = 1
+    const onRetryStatus = vi.fn()
+    render({ link: link({ claimableFrom: undefined }), onRetryStatus })
+    act(() => button("Claim to an Ethereum wallet")!.click())
+    expect(onRetryStatus).toHaveBeenCalledOnce()
+    expect(testId("cash-out")).toBeNull()
+  })
 
   it("reports the Ethereum choice without a ticket flag while the offer is unknown", () => {
     voucher.uses = 1

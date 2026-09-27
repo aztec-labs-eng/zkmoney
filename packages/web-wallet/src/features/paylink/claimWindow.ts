@@ -17,14 +17,17 @@ export const PAYLINK_CLAIM_MARGIN_SECONDS = 30
 export const PAYLINK_WINDOW_MESSAGE =
   "The window for this action has closed. Refresh the link to see what it offers now."
 
-/** True only when both timestamps are known and the claim window, plus the proving margin, has not
- *  opened yet. */
-export function isPaylinkNotYetClaimable(
+/**
+ * Seconds until a claim can be offered: 0 once the window plus the proving margin is open, and
+ * `undefined` while either timestamp is unknown. Unknown is not open — a claim taken then is refused
+ * by the chain.
+ */
+export function claimWaitSeconds(
   claimableFrom: number | undefined,
   chainNow: number | undefined,
-): boolean {
-  if (claimableFrom == null || chainNow == null) return false
-  return chainNow < claimableFrom + PAYLINK_CLAIM_MARGIN_SECONDS
+): number | undefined {
+  if (claimableFrom == null || chainNow == null) return undefined
+  return Math.max(0, claimableFrom + PAYLINK_CLAIM_MARGIN_SECONDS - chainNow)
 }
 
 /**

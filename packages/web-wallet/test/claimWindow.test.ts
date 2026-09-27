@@ -1,23 +1,22 @@
 import { describe, expect, it } from "vitest"
 import {
   canCancelAt,
+  claimWaitSeconds,
   formatClaimCountdown,
-  isPaylinkNotYetClaimable,
 } from "../src/features/paylink/claimWindow"
 
-describe("isPaylinkNotYetClaimable", () => {
-  it("is false until both timestamps are known", () => {
-    expect(isPaylinkNotYetClaimable(undefined, 100)).toBe(false)
-    expect(isPaylinkNotYetClaimable(100, undefined)).toBe(false)
-    expect(isPaylinkNotYetClaimable(undefined, undefined)).toBe(false)
+describe("claimWaitSeconds", () => {
+  it("is unknown until both timestamps are known", () => {
+    expect(claimWaitSeconds(undefined, 100)).toBeUndefined()
+    expect(claimWaitSeconds(100, undefined)).toBeUndefined()
+    expect(claimWaitSeconds(undefined, undefined)).toBeUndefined()
   })
 
-  it("is true until from_claimable plus the proving margin, false from there", () => {
-    expect(isPaylinkNotYetClaimable(100, 99)).toBe(true)
-    expect(isPaylinkNotYetClaimable(100, 100)).toBe(true)
-    expect(isPaylinkNotYetClaimable(100, 129)).toBe(true)
-    expect(isPaylinkNotYetClaimable(100, 130)).toBe(false)
-    expect(isPaylinkNotYetClaimable(100, 131)).toBe(false)
+  it("counts down to from_claimable plus the proving margin, then is 0", () => {
+    expect(claimWaitSeconds(100, 99)).toBe(31)
+    expect(claimWaitSeconds(100, 129)).toBe(1)
+    expect(claimWaitSeconds(100, 130)).toBe(0)
+    expect(claimWaitSeconds(100, 131)).toBe(0)
   })
 })
 

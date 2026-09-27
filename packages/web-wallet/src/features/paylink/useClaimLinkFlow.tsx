@@ -28,11 +28,7 @@ import {
   type ClaimStage,
 } from "./ClaimLinkModal"
 import { ClaimToL1Modal, type ClaimToL1Choice } from "./ClaimToL1Modal"
-import {
-  isPaylinkNotYetClaimable,
-  PAYLINK_CLAIM_MARGIN_SECONDS,
-  PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
-} from "./claimWindow"
+import { claimWaitSeconds, PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "./claimWindow"
 import { clearClaimStash } from "./claimStash"
 import { endClaim, isClaimRunning, resetRunningClaims, startClaim } from "./runningClaims"
 import { obtainEmailClaimProof } from "./emailClaim"
@@ -216,17 +212,8 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     [obsidionWallet, contractService, account],
   )
 
-  // Grace window: the claim's timestamp check runs at inclusion, so offer nothing the chain would
-  // reject. Unknown timing fails open — the contract still gates, and the revert has its own copy.
-  const claimableInSec =
-    link && isPaylinkNotYetClaimable(link.claimableFrom, chainNow)
-      ? link.claimableFrom! + PAYLINK_CLAIM_MARGIN_SECONDS - chainNow!
-      : undefined
-  // Fail closed while the clock is unknown: an Accept taken then reverted at inclusion, and the row
-  // read "Failed" with no reason.
-  const timingPending = link?.claimableFrom != null && chainNow === undefined
-
   const [readSettled, setReadSettled] = useState(false)
+  const [readAttempt, setReadAttempt] = useState(0)
   useEffect(() => {
     setReadSettled(false)
     if (!statusDeps || !fragment) return
@@ -236,11 +223,22 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       setLink,
       (e) =>
         showReportableError(e, "paylink:status", {
-          message: `Could not check the link's status: ${e instanceof Error ? e.message : String(e)}`,
+          message: `Could not check the link's status: ${
+            e instanceof Error ? e.message : String(e)
+          }`,
         }),
       () => setReadSettled(true),
     )
-  }, [statusDeps, fragment])
+  }, [statusDeps, fragment, readAttempt])
+
+  const loading = !readSettled && link?.status === "unclaimed" && link.amount === undefined
+  // Grace window: the claim's timestamp check runs at inclusion, so offer a claim only once the
+  // window is known to be open.
+  const claimWait = claimWaitSeconds(link?.claimableFrom, chainNow)
+  const claimableInSec = claimWait ? claimWait : undefined
+  const timingPending = claimWait === undefined
+  // The reads stopped without the note, so the window stays unknown until the link is read again.
+  const unreadable = readSettled && link?.status === "unclaimed" && link.claimableFrom == null
 
   const claim = () => {
     if (!fragment || !link || isClaimRunning(fragment) || claimableInSec != null || timingPending)
@@ -422,7 +420,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
             </button>
           ) : undefined
         }
-        claimable={continuation.activation.state === "ready"}
+        claimable={continuation.activation.state === "ready" && claimWait === 0}
         onClaim={claim}
         onClose={onDone}
       />
@@ -431,7 +429,8 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         link={link}
         claimableInSec={claimableInSec}
         timingPending={timingPending}
-        loading={!readSettled && link.status === "unclaimed" && link.amount === undefined}
+        loading={loading}
+        onRetryRead={unreadable ? () => setReadAttempt((n) => n + 1) : undefined}
         onClose={dismiss}
         onClaim={claim}
         onClaimToL1={() => setL1Open(true)}

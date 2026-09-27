@@ -44,6 +44,11 @@ vi.mock("../src/features/paylink/paylinkExit", () => ({
   linkWithdrawalIdentity: () => ({ id: "paylink-id" }),
 }))
 vi.mock("../src/features/paylink/claimStash", () => ({ stashClaimLink: vi.fn() }))
+// An open claim window: the Ethereum claim is withheld until the chain clock says so.
+vi.mock("../src/features/paylink/chainTime", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/paylink/chainTime")>()),
+  usePolledChainSeconds: () => 1_000,
+}))
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
 vi.mock("../src/lib/analytics", () => ({ fireEvent: m.fireEvent, failureCode: () => "unknown" }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: m.error }))
@@ -174,7 +179,14 @@ beforeEach(() => {
         rejectCashOut = reject
       }),
   )
-  link = { fragment: "fragment", url: "", amount: "25", status: "unclaimed", flavor: "direct" }
+  link = {
+    fragment: "fragment",
+    url: "",
+    amount: "25",
+    status: "unclaimed",
+    flavor: "direct",
+    claimableFrom: 0,
+  }
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
