@@ -6,7 +6,12 @@
  * is not acknowledged, so the campaign never believes material landed that did not.
  */
 import { writeHandoffMaterial, type HandoffMaterial } from "../platform/storage/handoffMaterial"
-import { ACK_TYPE, BRIDGE_VERSION, validateBridgeMessage } from "@obsidion/passkey-web"
+import {
+  ACK_TYPE,
+  BRIDGE_VERSION,
+  validateBridgeMessage,
+  type BridgeMessage,
+} from "@obsidion/passkey-web"
 
 export type BridgeEnv = {
   /** The one origin whose messages count; "" accepts nothing. */
@@ -20,6 +25,19 @@ export type BridgeSeams = {
   parentOf?: (win: Window) => MessageEventSource | null
 }
 
+export function materialFrom(m: BridgeMessage): HandoffMaterial {
+  return {
+    v: 1,
+    derivedAt: m.derivedAt,
+    rpId: m.rpId,
+    credentialId: m.credentialId,
+    pubkeyHex: `0x${m.pubkeyHex}`,
+    candidates: m.candidates,
+    ...(m.slot ? { slot: m.slot } : {}),
+    ...(m.transports ? { transports: m.transports } : {}),
+  }
+}
+
 export function installBridge(win: Window, env: BridgeEnv, seams: BridgeSeams = {}): () => void {
   const write = seams.write ?? writeHandoffMaterial
   const parentOf = seams.parentOf ?? ((w: Window) => (w.parent === w ? null : w.parent))
@@ -31,16 +49,7 @@ export function installBridge(win: Window, env: BridgeEnv, seams: BridgeSeams = 
     if (!verdict.ok) return
     const m = verdict.message
     try {
-      await write({
-        v: 1,
-        derivedAt: m.derivedAt,
-        rpId: m.rpId,
-        credentialId: m.credentialId,
-        pubkeyHex: `0x${m.pubkeyHex}`,
-        candidates: m.candidates,
-        ...(m.slot ? { slot: m.slot } : {}),
-        ...(m.transports ? { transports: m.transports } : {}),
-      })
+      await write(materialFrom(m))
     } catch {
       return
     }

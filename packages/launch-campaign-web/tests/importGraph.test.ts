@@ -80,6 +80,7 @@ describe("the campaign's import graph keeps its boundaries", () => {
       "campaignKeys.ts",
       "admissionLookup.ts",
       "walletBridge.ts",
+      "walletHandoff.ts",
       "handoff.ts",
       "accountServiceClient.ts",
       "siweMessage.ts",
