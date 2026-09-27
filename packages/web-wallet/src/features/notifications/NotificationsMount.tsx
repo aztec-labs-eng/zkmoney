@@ -16,7 +16,7 @@ import {
   TransferReceiveNotificationProducer,
   createReorgMonitor,
   getActiveNetworkId,
-  loadTransferScanJoinedBlock,
+  loadTransferScanJoined,
   useAztecContext,
 } from "@obsidion/front-core"
 import { loadWalletIdentity } from "../identity/walletIdentity"
@@ -41,20 +41,17 @@ export function NotificationsMount(): null {
         { liveRows: true },
       ),
     )
-    const joinedAtBlock = async () => {
+    const joined = async () => {
       const identity = loadWalletIdentity()
       const networkId = getActiveNetworkId()
       if (!identity || !networkId) return undefined
-      return loadTransferScanJoinedBlock(webStorage, {
-        accountAddress: identity.address,
-        networkId,
-      })
+      return loadTransferScanJoined(webStorage, { accountAddress: identity.address, networkId })
     }
     producers.register(
       TransferReceiveNotificationProducer.getOrCreate({
         notificationStore,
         accountTransactions,
-        joinedAtBlock,
+        joined,
       }),
     )
     producers.register(

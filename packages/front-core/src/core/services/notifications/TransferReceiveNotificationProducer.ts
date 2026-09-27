@@ -21,16 +21,17 @@
  * snapshot replay on subscribe; the event-driven shape needs this
  * explicit catch-up.
  *
- * A receive mined at or before the block this device first scanned the
- * account at (`joinedAtBlock`) is history the device replayed, not news: it
- * is recorded already dismissed, so the panel never shows it and the
- * id-keyed dedup stops the startup replay surfacing it.
+ * A receive from before this device first scanned the account (`joined`:
+ * at or below that head, and stamped before that time) is history the
+ * device replayed, not news: it is recorded already dismissed, so the panel
+ * never shows it and the id-keyed dedup stops the startup replay surfacing it.
  */
 
 import { globalEventEmitter } from "../GlobalEventEmitter"
 import { isZeroAddress } from "src/utils/validate"
 import { truncateMiddle } from "src/utils/shortenAddr"
 import type { TokenTransaction, Transaction } from "src/types/transactions"
+import type { TransferScanJoined } from "../transactions/TransferEventScanner"
 
 import {
   AppNotificationStore,
@@ -51,8 +52,8 @@ export interface TransferReceiveNotificationProducerOptions {
    * skips reconciliation and just subscribes to the event stream.
    */
   accountTransactions: () => Promise<Transaction[] | null>
-  /** Head at this device's first scan of the account; undefined hides nothing. */
-  joinedAtBlock?: () => Promise<number | undefined>
+  /** Where this device first scanned the account; undefined hides nothing. */
+  joined?: () => Promise<TransferScanJoined | undefined>
   /** Test seam; defaults to `Date.now`. */
   now?: () => number
 }
@@ -174,12 +175,12 @@ export class TransferReceiveNotificationProducer implements NotificationProducer
   }
 
   private async replayed(tx: TokenTransaction): Promise<boolean> {
-    if (tx.blockNumber === undefined || !this.opts.joinedAtBlock) return false
+    if (tx.blockNumber === undefined || !this.opts.joined) return false
     try {
-      const joined = await this.opts.joinedAtBlock()
-      return joined !== undefined && tx.blockNumber <= joined
+      const joined = await this.opts.joined()
+      return joined !== undefined && tx.blockNumber <= joined.block && tx.timestamp <= joined.ms
     } catch (err) {
-      logger.warn("[TransferReceiveNotificationProducer] joined block read failed:", err)
+      logger.warn("[TransferReceiveNotificationProducer] joined read failed:", err)
       return false
     }
   }

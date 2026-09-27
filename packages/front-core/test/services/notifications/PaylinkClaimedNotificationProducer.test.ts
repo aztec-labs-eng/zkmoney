@@ -117,28 +117,6 @@ describe("PaylinkClaimedNotificationProducer", () => {
     expect(store.list()).toHaveLength(0)
   })
 
-  it("a claim detected during a sync catch-up is recorded dismissed, and stays so after replay", async () => {
-    const row = paylinkRow({ isClaimed: false })
-    const { store, producer } = build({ txs: [row] })
-    producer.start()
-    await producer.flush()
-    expect(store.list()).toHaveLength(0)
-
-    row.isClaimed = true
-    const endCatchUp = globalEventEmitter.beginSyncCatchUp()
-    globalEventEmitter.emitPaylinkClaimed({ txHash: "0xpay-1" })
-    endCatchUp()
-    await producer.flush()
-    expect(store.list()).toHaveLength(1)
-    expect(store.list()[0].dismissedAt).toBeDefined()
-
-    producer.stop()
-    producer.start()
-    await producer.flush()
-    expect(store.list()).toHaveLength(1)
-    expect(store.list()[0].dismissedAt).toBeDefined()
-  })
-
   it("startup reconciliation surfaces a recently-claimed row", async () => {
     const { store, producer } = build({ txs: [paylinkRow({ isClaimed: true })] })
     producer.start()

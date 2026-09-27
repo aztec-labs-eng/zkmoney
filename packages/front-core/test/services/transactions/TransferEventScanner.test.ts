@@ -107,15 +107,16 @@ function harness(opts: {
 }
 
 describe("TransferEventScanner", () => {
-  it("records head as the joined block on the cursorless first pass only", async () => {
+  it("records head and the clock as the join point on the cursorless first pass only", async () => {
     let head = 100
     const h = harness({ events: [event()], head: () => head })
-    const joined = () => h.storage.getItem(`@obsidion/transfer-scan/joined/v1/net/${ME}`)
+    const joined = async () =>
+      JSON.parse((await h.storage.getItem(`@obsidion/transfer-scan/joined/v1/net/${ME}`))!)
     await h.scanner.start(h.ctx)
-    expect(await joined()).toBe("100")
+    expect(await joined()).toEqual({ block: 100, ms: 777 })
     head = 200
     await h.scanner.tickNow()
-    expect(await joined()).toBe("100")
+    expect(await joined()).toEqual({ block: 100, ms: 777 })
     h.scanner.stop()
   })
 

@@ -10,10 +10,6 @@
  *
  * Startup reconciliation replays recently-created claimed rows so a transition
  * detected while the producer wasn't subscribed still surfaces.
- *
- * A claim detected while a chain catch-up rebuilds history onto this device is
- * old news: it is recorded already dismissed, so the panel never shows it and
- * the id-keyed dedup stops the startup replay surfacing it.
  */
 
 import { globalEventEmitter } from "../GlobalEventEmitter"
@@ -109,8 +105,7 @@ export class PaylinkClaimedNotificationProducer implements NotificationProducer 
     this.now = opts.now ?? Date.now
     // Stable references so eventemitter3.off can remove by identity.
     this.handlePaylinkClaimed = ({ txHash }) => {
-      const replayed = globalEventEmitter.isSyncCatchingUp()
-      this.enqueue(() => this.mintFromTxHash(txHash, replayed))
+      this.enqueue(() => this.mintFromTxHash(txHash))
     }
     this.handlePaylinkClaimDemoted = ({ txHash }) => {
       this.enqueue(() => this.mintClaimReversed(txHash))
@@ -154,10 +149,10 @@ export class PaylinkClaimedNotificationProducer implements NotificationProducer 
     return transactions.filter(isPaylinkTransaction).find((t) => t.txHash === txHash) ?? null
   }
 
-  private async mintFromTxHash(txHash: string, hidden = false): Promise<void> {
+  private async mintFromTxHash(txHash: string): Promise<void> {
     const row = await this.findPaylinkRow(txHash)
     if (!row) return
-    await this.mintFromRow(row, hidden)
+    await this.mintFromRow(row)
   }
 
   /**
@@ -186,13 +181,12 @@ export class PaylinkClaimedNotificationProducer implements NotificationProducer 
     }
   }
 
-  private async mintFromRow(tx: PaylinkTransaction, hidden = false): Promise<void> {
+  private async mintFromRow(tx: PaylinkTransaction): Promise<void> {
     if (!tx.txHash) return
-    const at = this.now()
-    const input = notificationInputForPaylinkClaim(tx, at)
-    if (hidden) Object.assign(input, { read: true, readAt: at, dismissedAt: at })
     try {
-      await this.opts.notificationStore.createIfAbsent(input)
+      await this.opts.notificationStore.createIfAbsent(
+        notificationInputForPaylinkClaim(tx, this.now()),
+      )
     } catch (err) {
       logger.warn("[PaylinkClaimedNotificationProducer] createIfAbsent failed:", err)
     }
