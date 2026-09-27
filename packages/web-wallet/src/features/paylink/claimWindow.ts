@@ -93,8 +93,9 @@ export function useClaimCountdown(
   }, [node])
 
   // How far ahead of the device clock a block's timestamp is when it lands. Measured on a block seen
-  // arriving, never on the first read, which may be of a block that landed a slot ago.
-  const [lead, setLead] = useState(0)
+  // arriving, never on the first read, which may be of a block that landed a slot ago; the label
+  // says "about" until then.
+  const [lead, setLead] = useState<number>()
   const firstRead = useRef<number>(undefined)
   useEffect(() => {
     if (chainNow === undefined) return
@@ -112,11 +113,11 @@ export function useClaimCountdown(
   }, [claimWait])
 
   if (!claimWait || chainNow === undefined) return undefined
-  const left =
-    now !== undefined && grid && Math.abs(chainNow - now) < 2 * grid.slotDuration
-      ? secondsToOpeningBlock(chainNow + claimWait, now, grid, lead)
-      : claimWait
-  return left > 0
-    ? `Ready to claim in ${formatClaimCountdown(left)}`
-    : "Ready to claim any moment now"
+  const onGrid = now !== undefined && grid && Math.abs(chainNow - now) < 2 * grid.slotDuration
+  const left = onGrid
+    ? secondsToOpeningBlock(chainNow + claimWait, now, grid, lead ?? 0)
+    : claimWait
+  if (left <= 0) return "Ready to claim any moment now"
+  const about = onGrid && lead === undefined ? "about " : ""
+  return `Ready to claim in ${about}${formatClaimCountdown(left)}`
 }

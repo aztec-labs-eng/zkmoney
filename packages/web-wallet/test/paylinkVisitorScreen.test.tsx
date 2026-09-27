@@ -298,14 +298,15 @@ describe("PaylinkVisitorScreen", () => {
       const at = () => render({ link: link({ claimableFrom: 1_100 }) })
       const eth = () => button("Claim to an Ethereum wallet")!
       await act(async () => at())
-      // Opens at 1130: the slot-16 block (1152). Its landing lead is not known yet.
-      expect(eth().textContent).toContain("Ready to claim in 2:32")
+      // Opens at 1130: the slot-16 block (1152). How early it lands is not known yet.
+      expect(eth().textContent).toContain("Ready to claim in about 2:32")
       act(() => vi.advanceTimersByTime(52_000))
-      expect(eth().textContent).toContain("Ready to claim in 1:40")
+      expect(eth().textContent).toContain("Ready to claim in about 1:40")
       // The slot-15 block lands 28s before its timestamp: the opening block will too.
       chain.now = 1_080
       at()
       expect(eth().textContent).toContain("Ready to claim in 1:12")
+      expect(eth().textContent).not.toContain("about")
       act(() => vi.advanceTimersByTime(72_000))
       expect(eth().textContent).toContain("Ready to claim any moment now")
       expect(eth().disabled).toBe(true)
