@@ -17,6 +17,7 @@ vi.mock("@obsidion/web-ds", () => ({
     </div>
   ),
   GradientSpinner: () => <i data-icon="spinner" />,
+  Shimmer: ({ children }: { children: React.ReactNode }) => <div data-skeleton>{children}</div>,
   Icon: ({ name }: { name: string }) => <i data-icon={name} />,
   PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
     <button onClick={onClick}>{title}</button>
@@ -291,9 +292,11 @@ describe("useClaimLinkFlow", () => {
     contracts.contractService = {}
     await render()
     expect(container.textContent).not.toContain("$")
+    expect(container.querySelector("[data-skeleton]")).not.toBeNull()
     expect(button("Accept")).toBeDefined()
     await act(async () => resolveView({ ...directLink, amount: "5" }))
     expect(container.textContent).toContain("$5")
+    expect(container.querySelector("[data-skeleton]")).toBeNull()
   })
 
   it("shows a countdown instead of Accept while the grace window is open", async () => {
