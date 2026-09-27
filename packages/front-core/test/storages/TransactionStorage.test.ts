@@ -333,6 +333,18 @@ describe("TransactionStorage", () => {
     })
   })
 
+  describe("backfillMemo", () => {
+    it("sets a missing memo by hash and never overwrites one", async () => {
+      const { transactions } = setup()
+      await transactions.addTokenTransaction("receive", sampleToken(), "success", "0xclaim")
+
+      expect(await transactions.backfillMemo("0xclaim", "for the tickets")).toBe(true)
+      expect(await transactions.backfillMemo("0xclaim", "other")).toBe(false)
+      const [tx] = await transactions.getTransactions()
+      expect((tx as { memo?: string }).memo).toBe("for the tickets")
+    })
+  })
+
   describe("clearTransactions", () => {
     it("wipes the persisted list", async () => {
       const { transactions } = setup()
