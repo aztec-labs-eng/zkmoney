@@ -47,7 +47,10 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 vi.mock("../src/features/contacts/SendScreen", () => ({ SendScreen: () => null }))
-vi.mock("../src/ui/PayModalChrome", () => ({ PayModalChrome: () => null }))
+vi.mock("../src/ui/PayModalChrome", () => ({
+  PayModalChrome: ({ onBack }: { onBack?: () => void }) =>
+    onBack ? <button onClick={onBack}>Back</button> : null,
+}))
 const deps = {}
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => deps }))
 vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
@@ -301,7 +304,24 @@ describe("NewLinkScreen", () => {
     expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
   })
 
-  it("offers no email lock, so the link it creates carries no email", async () => {
+  it("Back steps confirm → expiry → amount, and an edited expiry reaches the create", async () => {
+    await reachCreate()
+    await act(async () => button("Back")?.click())
+    const select = container.querySelector("select")!
+    await act(async () => {
+      select.value = "7"
+      select.dispatchEvent(new Event("change", { bubbles: true }))
+    })
+    await act(async () => button("Back")?.click())
+    expect(button("Next")).toBeDefined()
+    expect(button("Back")).toBeUndefined()
+    await act(async () => button("Next")?.click())
+    await act(async () => button("Confirm")?.click())
+    await act(async () => button("Create paylink")?.click())
+    expect(createSponsoredLink.mock.calls[0]![3]).toMatchObject({ expiryDays: 7 })
+  })
+
+    it("offers no email lock, so the link it creates carries no email", async () => {
     await act(async () => setInput("25"))
     await act(async () => button("Next")?.click())
     expect(container.textContent).toContain("Link expiry")

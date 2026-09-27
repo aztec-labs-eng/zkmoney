@@ -33,6 +33,7 @@ import { OperationHandOff } from "../operations/OperationHandOff"
 
 type Phase = "amount" | "options" | "confirm" | "working"
 
+const PREVIOUS_PHASE: Partial<Record<Phase, Phase>> = { options: "amount", confirm: "options" }
 const EXPIRY_DAYS = [1, 7, 30]
 const MIN_AMOUNT = 1
 
@@ -49,6 +50,7 @@ export function NewLinkScreen() {
   const { walletAsset, walletBalance, assetsLoaded } = useBalance()
 
   const [phase, setPhase] = useState<Phase>("amount")
+  const previousPhase = PREVIOUS_PHASE[phase]
   const [amount, setAmount] = useState("")
   const [note, setNote] = useState("")
   const [expiryDays, setExpiryDays] = useState(DEFAULT_CLAIM_WINDOW_DAYS)
@@ -200,13 +202,7 @@ export function NewLinkScreen() {
               title="Send via paylink"
               subtitle=""
               onClose={back}
-              onBack={
-                phase === "options"
-                  ? () => setPhase("amount")
-                  : phase === "confirm"
-                    ? () => setPhase("options")
-                    : undefined
-              }
+              onBack={previousPhase && (() => setPhase(previousPhase))}
               avatar={
                 <span className="ww-send-option__icon">
                   <Icon name="link" size={24} color="#fff" />
