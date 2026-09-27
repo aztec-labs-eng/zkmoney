@@ -35,7 +35,6 @@ import { DepositFact } from "../../ui/screens/DepositFact"
 import { useUserFlowActive } from "../provingGate"
 import { useBusyLabel } from "../operations/operations"
 import { OperationHandOff } from "../operations/OperationHandOff"
-import type { PayWorkingBeat } from "../contacts/PayWorking"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
 import { getConfig } from "../../config/env"
@@ -57,17 +56,6 @@ import ethIcon from "../../assets/deposit/ethereum.webp"
 const GAS_CHIPS = [1, 5, 10, 15]
 const DEFAULT_GAS = 5
 
-const LEG_INDEX: Record<FreshLeg, 1 | 2> = { gas: 1, funds: 2 }
-const LEG_TITLE: Record<FreshLeg, string> = {
-  gas: "Withdrawal 1 of 2: gas",
-  funds: "Withdrawal 2 of 2: funds",
-}
-const STAGE_BEAT: Record<FreshWithdrawStage["stage"], string> = {
-  building: "Preparing",
-  proving: "Proving privately",
-  submitting: "Confirming on Aztec",
-}
-
 /** A resume runs no gas leg; the gateway's input still names one. */
 const NO_GAS_QUOTE: FreshLegQuote = { relayerTip: 0n, amountOut: 0n, decimals: 18, floorAtomic: 0n }
 
@@ -77,11 +65,6 @@ export const NO_SWAP_STACK_COPY =
 /** Every chip sits under the ETH route's floor: no gas share would leave anything to swap. */
 export const NO_GAS_CHIP_COPY =
   "No gas share clears the current L1 gas floor. Try again when gas is cheaper."
-
-export const GAS_LEG_PENDING_COPY =
-  "The gas withdrawal is still confirming. Send the remaining funds from Activity once it lands."
-export const FUNDS_LEG_FAILED_COPY =
-  "The gas withdrawal went out, but the funds did not. Send the remaining funds from Activity."
 
 const dollars = (atomic?: bigint) =>
   atomic === undefined ? "$--" : usdFigure(formatUnits(atomic, DEFAULT_DECIMALS))
@@ -101,11 +84,12 @@ const estimateText = (quote: FreshLegQuote | undefined, symbol: string) =>
  * its route's floor, and the floor comes from pricing that very burn, so a change prices a route
  * twice: once to learn the floor, once with it included.
  *
- * The sheet holds the user through both signatures: `OperationHandOff` mounts only when the funds
- * leg starts proving, so the second passkey ceremony never opens under a closed sheet. Cancel is
- * honored only while the first leg is still building. A failure after the gas leg has mined ends
- * in a notice, never back at confirm: a retry from there would send a second gas leg, and the
- * group's Activity row offers the funds leg alone (`resume`).
+ * The passkey ceremony is the last beat needing the user: `OperationHandOff` closes the sheet when
+ * it ends, and the burns carry on under the bell, which reports their outcome. Cancel is honored
+ * only while the first leg is still building. A failure or a closed passkey prompt while the sheet
+ * is up returns to confirm, unless the gas leg has mined: the sheet then closes and the bell
+ * reports the funds leg. `onDone` fires once: at the hand-off, or when the flow ends first.
+ * `resume` sends the funds leg alone.
  */
 export function WithdrawFreshModal({
   recipient,
@@ -131,11 +115,8 @@ export function WithdrawFreshModal({
 
   const resuming = resume !== undefined
   const firstLeg: FreshLeg = resuming ? "funds" : "gas"
-  const legs: FreshLeg[] = resuming ? ["funds"] : ["gas", "funds"]
-  const firstStage = { leg: firstLeg, index: LEG_INDEX[firstLeg], stage: "building" } as const
-  const [phase, setPhase] = useState<"amount" | "confirm" | "working" | "notice">("amount")
-  const [notice, setNotice] = useState(GAS_LEG_PENDING_COPY)
-  const [stage, setStage] = useState<FreshWithdrawStage>(firstStage)
+  const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
+  const [cancellable, setCancellable] = useState(true)
   const [amount, setAmount] = useState(resume?.fundsDisplay ?? "")
   // MAX sticks: the amount follows the chip, the asset and the priced fee until it is edited.
   const [maxed, setMaxed] = useState(false)
@@ -222,7 +203,7 @@ export function WithdrawFreshModal({
     if (failedOnce) fireEvent("retry_clicked", { flow: "withdraw" })
     outcome.start("building")
     setPhase("working")
-    setStage(firstStage)
+    setCancellable(true)
     const cancellation = new Error("Cancelled")
     cancelled.current = false
     legReached.current = firstLeg
@@ -249,7 +230,7 @@ export function WithdrawFreshModal({
       if (s.leg === firstLeg && s.stage === "proving" && cancelled.current) throw cancellation
       legReached.current = s.leg
       outcome.updateStage(s.stage)
-      setStage(s)
+      if (!left.current) setCancellable(s.leg === firstLeg && s.stage === "building")
     }
     try {
       // The confirm CTA gates on `ready`, so the four context values are present here.
@@ -267,9 +248,7 @@ export function WithdrawFreshModal({
       if (result.gas && result.gas.phase !== "submitting") submitted(gas)
       if (result.funds && result.funds.phase !== "submitting") submitted(parsed)
       void upsertSavedL1WalletContact({ address: recipient, name: walletName })
-      if (left.current) return
-      if (result.funds) onDone()
-      else setPhase("notice")
+      if (!left.current) onDone()
     } catch (e) {
       const cancel = e === cancellation || isPasskeyCancelled(e)
       if (cancel) outcome.cancel()
@@ -285,60 +264,18 @@ export function WithdrawFreshModal({
         void upsertSavedL1WalletContact({ address: recipient, name: walletName })
       }
       if (left.current) return
-      if (!cancel) showReportableError(e, "withdraw:submit")
-      if (gasMined) setNotice(FUNDS_LEG_FAILED_COPY)
-      else if (!cancel) setFailedOnce(true)
-      setPhase(gasMined ? "notice" : "confirm")
+      // A retry from confirm would burn the gas a second time.
+      if (gasMined) return onDone()
+      if (!cancel) {
+        showReportableError(e, "withdraw:submit")
+        setFailedOnce(true)
+      }
+      setPhase("confirm")
     }
   }
 
-  // No dismissing mid-burn: the record is already seeded and the proof cannot be abandoned safely.
-  const dismiss = phase === "notice" ? onDone : phase === "working" ? undefined : onClose
-  const handedOff = stage.leg === "funds" && stage.stage !== "building"
-
-  const ladder = (beat?: PayWorkingBeat) => (
-    <div className="ww-pay__working">
-      <ol className="ww-fresh__ladder" aria-label="Withdrawal progress">
-        {legs.map((leg) => {
-          const index = LEG_INDEX[leg]
-          const state = stage.index > index ? "done" : stage.index === index ? "active" : "todo"
-          return (
-            <li
-              key={leg}
-              className={`zkm-step-row ww-fresh__step ww-fresh__step--${state}`}
-              aria-current={state === "active" ? "step" : undefined}
-            >
-              <span className="zkm-step-row__bullet">
-                {state === "done" ? <Icon name="check" size={16} /> : index}
-              </span>
-              <span className="zkm-step-row__text">
-                <b>{LEG_TITLE[leg]}</b>
-                {state === "active" && (
-                  <small>
-                    {beat === "signing" ? "Confirm with passkey…" : STAGE_BEAT[stage.stage]}
-                  </small>
-                )}
-              </span>
-            </li>
-          )
-        })}
-      </ol>
-      {stage.leg === firstLeg && stage.stage === "building" && (
-        <button
-          type="button"
-          className="zkm-btn-reset ww-pay__cancel"
-          onClick={() => (cancelled.current = true)}
-        >
-          Cancel
-        </button>
-      )}
-      <span className="ww-pay__warn">
-        {resuming
-          ? "Don't close this screen until the withdrawal is sent."
-          : "Don't close this screen until both withdrawals are sent."}
-      </span>
-    </div>
-  )
+  // No dismissing while working: Cancel is the way out until the passkey opens.
+  const dismiss = phase === "working" ? undefined : onClose
 
   return (
     <Modal variant="bare" label="Withdraw" className="ww-deposit-warning ww-fund" onClose={dismiss}>
@@ -517,20 +454,11 @@ export function WithdrawFreshModal({
         </>
       )}
 
-      {phase === "working" &&
-        (handedOff ? <OperationHandOff onLeave={leave} renderWorking={ladder} /> : ladder())}
-
-      {phase === "notice" && (
-        <>
-          <p className="ww-sheet__note" role="status">
-            {notice}
-          </p>
-          <PrimaryGradientButton
-            title="Done"
-            onClick={onDone}
-            style={{ width: "100%", height: 48 }}
-          />
-        </>
+      {phase === "working" && (
+        <OperationHandOff
+          onLeave={leave}
+          onCancel={cancellable ? () => (cancelled.current = true) : undefined}
+        />
       )}
     </Modal>
   )

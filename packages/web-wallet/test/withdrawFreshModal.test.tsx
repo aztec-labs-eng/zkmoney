@@ -1,10 +1,11 @@
-/** The fresh-address sheet: chips, per-leg pricing, MAX, review, the two-leg ladder, resume. */
+/** The fresh-address sheet: chips, per-leg pricing, MAX, review, the hand-off, resume. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseUnits } from "viem"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
+import { showReportableError } from "../src/errors/errorModal"
 import { fireEvent } from "../src/lib/analytics"
 import { asOperation, endSigningAndHandOff } from "./support/handOff"
 import type { WithdrawalQuoteState } from "../src/features/withdraw/withdrawQuote"
@@ -76,6 +77,7 @@ const sheet = await import("../src/features/withdraw/WithdrawFreshModal")
 
 const RECIPIENT = "0x1111111111111111111111111111111111111111" as const
 const GROUP = "0x0102030405060708090a0b0c0d0e0f10" as const
+const MINED = { phase: "pending-l1" }
 const stageOf = (leg: "gas" | "funds", stage: Stage) =>
   ({ leg, index: leg === "gas" ? 1 : 2, stage } as FreshWithdrawStage)
 const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
@@ -105,16 +107,12 @@ describe("WithdrawFreshModal", () => {
     Array.from(container.querySelectorAll(".ww-sheet__fact"))
       .find((f) => f.querySelector("span")?.textContent === label)
       ?.querySelector("b")?.textContent
-  const step = (title: string) =>
-    Array.from(container.querySelectorAll(".ww-fresh__step")).find(
-      (s) => s.querySelector("b")?.textContent === title,
-    )
   const quote = (route: Route, amountOut: bigint, decimals: number) => {
     const { tip: relayerTip, floor: floorAtomic } = routes[route]
     return { relayerTip, amountOut, decimals, floorAtomic }
   }
-  const submittedCount = () =>
-    vi.mocked(fireEvent).mock.calls.filter(([name]) => name === "withdraw_submitted").length
+  const fired = (event: string) =>
+    vi.mocked(fireEvent).mock.calls.filter(([name]) => name === event).length
   // The recipient is screened before the CTA can enable.
   const mount = async (resume?: Parameters<typeof sheet.WithdrawFreshModal>[0]["resume"]) => {
     const props = { recipient: RECIPIENT, walletName: "Cold", resume, onClose: vi.fn(), onDone }
@@ -136,6 +134,7 @@ describe("WithdrawFreshModal", () => {
 
   beforeEach(async () => {
     vi.mocked(fireEvent).mockClear()
+    vi.mocked(showReportableError).mockClear()
     submit.mockReset().mockImplementation(() => new Promise(() => {}))
     resumeSubmit.mockReset().mockImplementation(() => new Promise(() => {}))
     onDone.mockReset()
@@ -242,89 +241,110 @@ describe("WithdrawFreshModal", () => {
     expect(fireEvent).toHaveBeenCalledWith("withdraw_confirmed")
   })
 
-  it("walks the ladder and hands off only once the funds leg proves", async () => {
-    onDone.mockImplementation(() => root.render(null))
+  it.each([
+    ["fails, unmounted", true, undefined, 1],
+    ["fails, still mounted", false, undefined, 1],
+    ["finishes", false, { groupId: GROUP, gas: MINED, funds: MINED }, 2],
+  ])("leaves once when signing ends, whatever follows: %s", async (_, unmounts, result, mined) => {
+    if (unmounts) onDone.mockImplementation(() => root.render(null))
     let onStage!: (s: FreshWithdrawStage) => void
-    let settle!: (result: unknown) => void
+    let end!: () => void
     submit.mockImplementation(
       asOperation(
         (_deps, _input, advance: typeof onStage) =>
-          new Promise((resolve) => {
+          new Promise((resolve, reject) => {
             onStage = advance
-            settle = resolve
+            end = () => (result ? resolve(result) : reject(new Error("Withdrawal failed")))
           }),
         "withdraw",
       ),
     )
     await confirm()
-    const reach = (...stage: Parameters<typeof stageOf>) =>
-      act(async () => onStage(stageOf(...stage)))
-
-    await reach("gas", "building")
-    expect(button("Cancel")).toBeDefined()
-    await reach("gas", "proving")
-    expect(step("Withdrawal 1 of 2: gas")?.textContent).toContain("Proving privately")
-    expect(button("Cancel")).toBeUndefined()
-    // The first signature ending is not the hand-off: the sheet holds for the second leg.
     await act(async () => provingProgress.emitSigningStart())
-    await endSigningAndHandOff()
     expect(onDone).not.toHaveBeenCalled()
-
-    await reach("funds", "building")
-    expect(step("Withdrawal 1 of 2: gas")?.classList.contains("ww-fresh__step--done")).toBe(true)
-    expect(button("Cancel")).toBeUndefined()
-    await endSigningAndHandOff()
-    expect(onDone).not.toHaveBeenCalled()
-
-    await reach("funds", "proving")
-    await act(async () => provingProgress.emitSigningStart())
     await endSigningAndHandOff()
     expect(onDone).toHaveBeenCalledOnce()
 
-    const mined = { phase: "pending-l1" }
-    await act(async () => settle({ groupId: GROUP, gas: mined, funds: mined }))
-    expect(onDone).toHaveBeenCalledOnce()
-    expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
-  })
-
-  it("shows the notice when the gas leg was left to chain and the funds leg not sent", async () => {
-    submit.mockResolvedValue({ groupId: GROUP, gas: { phase: "submitting" } })
-    await confirm()
-    expect(container.textContent).toContain(sheet.GAS_LEG_PENDING_COPY)
-    expect(onDone).not.toHaveBeenCalled()
-    expect(submittedCount()).toBe(0)
-    await click("Done")
-    expect(onDone).toHaveBeenCalledOnce()
-  })
-
-  it("returns to confirm on a cancel accepted before the gas burn", async () => {
-    let proceed!: () => void
-    submit.mockImplementation(async (_deps, _input, onStage) => {
-      onStage(stageOf("gas", "building"))
-      await new Promise<void>((resolve) => (proceed = resolve))
-      onStage(stageOf("gas", "proving"))
-      return { groupId: GROUP }
+    await act(async () => {
+      onStage(stageOf("funds", "building"))
+      end()
     })
-    await confirm()
-    await click("Cancel")
-    await act(async () => proceed())
-    expect(button("Withdraw privately")).toBeDefined()
-    expect(onDone).not.toHaveBeenCalled()
+    expect(onDone).toHaveBeenCalledOnce()
+    expect(button("Withdraw privately")).toBeUndefined()
+    expect(showReportableError).not.toHaveBeenCalled()
+    expect(fired("proving_cancelled")).toBe(0)
+    // The funds leg starts only once the gas leg has mined.
+    expect(fired("withdraw_submitted")).toBe(mined)
   })
 
-  it("ends in the notice, not at confirm, when the funds leg fails after the gas leg mined", async () => {
+  it.each([
+    ["the gas leg left to chain", { gas: { phase: "submitting" } }, 0],
+    ["both legs mined", { gas: MINED, funds: MINED }, 2],
+    ["the funds leg failed", undefined, 1],
+  ])("closes through onDone when the flow ends first: %s", async (_, legs, mined) => {
     submit.mockImplementation(async (_deps, _input, onStage) => {
-      for (const leg of ["gas", "funds"] as const) onStage(stageOf(leg, "building"))
+      if (legs) return { groupId: GROUP, ...legs }
+      onStage(stageOf("funds", "building"))
       throw new Error("Withdrawal failed")
     })
     await confirm()
-    expect(container.textContent).toContain(sheet.FUNDS_LEG_FAILED_COPY)
+    expect(onDone).toHaveBeenCalledOnce()
     expect(button("Withdraw privately")).toBeUndefined()
-    expect(fireEvent).toHaveBeenCalledWith("action_failed", {
-      action: "withdraw:submit",
-      code: "x",
+    expect(fired("withdraw_submitted")).toBe(mined)
+  })
+
+  it("offers Cancel only while the first leg is building, and honors none clicked later", async () => {
+    let onStage!: (s: FreshWithdrawStage) => void
+    submit.mockImplementation((_deps, _input, advance) => {
+      onStage = advance
+      return new Promise(() => {})
     })
-    expect(submittedCount()).toBe(1)
+    await confirm()
+    await act(async () => {
+      onStage(stageOf("gas", "proving"))
+      // React has not yet removed the Cancel handler for the new stage.
+      button("Cancel").click()
+    })
+    expect(button("Cancel")).toBeUndefined()
+    await act(async () => {
+      onStage(stageOf("gas", "submitting"))
+      onStage(stageOf("funds", "building"))
+    })
+    expect(button("Cancel")).toBeUndefined()
+    await act(async () => onStage(stageOf("funds", "proving")))
+  })
+
+  it.each([
+    ["the full flow", undefined, "gas", "Withdraw privately"],
+    ["a resume", { groupId: GROUP, fundsDisplay: "20" }, "funds", "Send remaining funds"],
+  ] as const)("honors a cancel at the proving checkpoint: %s", async (_, resume, leg, cta) => {
+    let proceed!: () => void
+    const gateway = resume ? resumeSubmit : submit
+    gateway.mockImplementation(async (_deps, _input, onStage) => {
+      onStage(stageOf(leg, "building"))
+      await new Promise<void>((resolve) => (proceed = resolve))
+      onStage(stageOf(leg, "proving"))
+      return { groupId: GROUP }
+    })
+    if (resume) await mount(resume)
+    await confirm(cta)
+    await click("Cancel")
+    await act(async () => proceed())
+    expect(button(cta)).toBeDefined()
+    expect(onDone).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["a failure", new Error("Withdrawal failed"), 1],
+    ["a closed passkey prompt", Object.assign(new Error("Closed"), { name: "NotAllowedError" }), 0],
+  ])("returns to confirm on %s before the sheet has left", async (_, error, failures) => {
+    submit.mockRejectedValue(error)
+    await confirm()
+    expect(onDone).not.toHaveBeenCalled()
+    expect(showReportableError).toHaveBeenCalledTimes(failures)
+    expect(fired("action_failed")).toBe(failures)
+    await click("Withdraw privately")
+    expect(fired("retry_clicked")).toBe(failures)
   })
 
   it("resumes with the funds leg alone, in the asset the failed leg was to land", async () => {
@@ -343,7 +363,5 @@ describe("WithdrawFreshModal", () => {
     const [, sent] = resumeSubmit.mock.calls[0]
     expect(sent).toMatchObject({ groupId: GROUP, fundsDisplay: "20", gasDisplay: "0" })
     expect(sent.quotes.funds.floorAtomic).toBe(routes.USDT.floor)
-    expect(step("Withdrawal 2 of 2: funds")).toBeDefined()
-    expect(step("Withdrawal 1 of 2: gas")).toBeUndefined()
   })
 })
