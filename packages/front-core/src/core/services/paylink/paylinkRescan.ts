@@ -153,19 +153,21 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkT
 /**
  * How a spent escrow of this account's link was spent. No payout to this account: someone else
  * claimed it. A payout: this account refunded or claimed it itself. Both spend the same nullifier
- * and pay the same amount; what differs is the payout meta. A refund's is empty, while a claim
- * forwards the funding transfer's memo and sender tag, so a payout carrying either is a claim.
+ * and pay the same amount; what differs is the payout meta. A claim carries the verified payout
+ * lane. Before that lane existed a claim only forwarded the funding transfer's memo and sender
+ * tag, while a refund's meta is empty, so a payout carrying either of those is a claim too.
  */
 function spentOutcome(
   funding: ScannedTransferEvent,
   payout: ScannedTransferEvent | undefined,
 ): "claimed" | "refunded" {
   if (!payout) return "claimed"
+  if (payout.paylinkPayout) return "claimed"
   const forwarded =
     (funding.senderTag !== undefined && payout.senderTag === funding.senderTag) ||
     (funding.memo !== undefined && payout.memo === funding.memo)
-  // ponytail: a link funded with neither tag nor memo leaves nothing to forward, so its self-claim
-  // reads as a refund, the creator's usual way to spend their own link.
+  // ponytail: a pre-lane link funded with neither tag nor memo leaves nothing to forward, so its
+  // self-claim reads as a refund, the creator's usual way to spend their own link.
   return forwarded ? "claimed" : "refunded"
 }
 

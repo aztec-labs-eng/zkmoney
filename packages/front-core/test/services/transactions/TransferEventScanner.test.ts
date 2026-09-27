@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import { buildChatMessages } from "../../../src/core/paymentsChat"
 import type { IStorageAdapter } from "../../../src/core/storages/adapter"
 import type { TokenTransaction } from "../../../src/types/transactions"
-import type { NewIncomingTokenTx } from "../../../src/xmtp/receiverTypes"
+import type { NewIncomingTokenTx, NewPaylinkPayoutTx } from "../../../src/xmtp/receiverTypes"
 import {
   TransferEventScanner,
   TRANSFER_SCAN_CATCH_UP_BLOCKS,
@@ -61,6 +61,7 @@ function harness(opts: {
 }) {
   const rows = new Map<string, TokenTransaction>()
   const adds: NewIncomingTokenTx[] = []
+  const payouts: NewPaylinkPayoutTx[] = []
   const registered: { tag: string; l2Address: string }[] = []
   const listIncoming = vi.fn(async (a: number, b: number) =>
     opts.list ? opts.list(a, b) : opts.events ?? [],
@@ -89,6 +90,14 @@ function harness(opts: {
         rows.set(input.txHash.toLowerCase(), tx)
         return { tx, inserted: true }
       },
+      addRecoveredPaylinkPayout: async (input) => {
+        payouts.push(input)
+        rows.set(
+          input.txHash.toLowerCase(),
+          fakeIncomingTokenTx({ ...input, from: "", senderL2Address: "", to: ME }),
+        )
+        return true
+      },
     },
     tags: {
       resolveL2: opts.resolve ?? (async (tag) => (tag === "alice" ? { l2Address: ALICE } : null)),
@@ -103,10 +112,36 @@ function harness(opts: {
     now: () => 777,
   })
   const ctx = { accountAddress: ME, accountTag: "me", networkId: "net" }
-  return { scanner, ctx, adds, rows, registered, listIncoming, scheduler, cursor }
+  return { scanner, ctx, adds, payouts, rows, registered, listIncoming, scheduler, cursor }
 }
 
 describe("TransferEventScanner", () => {
+  it("files a receive with a verified payout lane as a paylink claim, not a receive", async () => {
+    const lane = { flavor: "direct" as const, secret: {} as never, fallbackKeyHash: {} as never }
+    const h = harness({
+      events: [
+        event({ paylinkPayout: lane, senderTag: "notme", memo: "lunch" }),
+        event({ txHash: "0x" + "02".repeat(32) }),
+      ],
+    })
+    await h.scanner.start(h.ctx)
+    expect(h.payouts).toEqual([
+      expect.objectContaining({
+        action: "Claim With Email",
+        txHash: "0x" + "01".repeat(32),
+        flavor: "direct",
+        memo: "lunch",
+        blockNumber: 10,
+        timestamp: 10_000,
+        networkId: "net",
+      }),
+    ])
+    expect(h.adds.map((a) => a.txHash)).toEqual(["0x" + "02".repeat(32)])
+    await h.scanner.tickNow()
+    expect(h.payouts).toHaveLength(1) // hasTxHash dedups the claim row like any other
+    h.scanner.stop()
+  })
+
   it("flags catch-up for the cursorless first pass, and clears it when that pass ends", async () => {
     const seen: boolean[] = []
     const listener = (v: boolean) => void seen.push(v)

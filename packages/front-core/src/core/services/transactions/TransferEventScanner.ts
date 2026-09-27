@@ -3,7 +3,8 @@
  *
  * Polls the wallet's own private `Transfer` events from a persisted block cursor and writes a
  * verified row per event: a `receive` when the account is `to`, a `send` when it is `from` (the
- * token delivers every transfer to both parties, so a fresh client rebuilds what it sent too).
+ * token delivers every transfer to both parties, so a fresh client rebuilds what it sent too), and
+ * a paylink claim row when the source verified the event's payout lane.
  * Nothing arrives off-chain: the sender's tag (and memo / request id) ride the event's `meta`, and
  * the tag is display attribution only — it is kept when the name registry resolves it to the
  * on-chain `from`, else the row shows the raw address and no contact is auto-added. Sends keep the
@@ -49,6 +50,7 @@ import type {
 } from "../../../xmtp/receiverTypes"
 import { globalEventEmitter } from "../GlobalEventEmitter"
 import { logger } from "src/utils/logger"
+import { PaylinkActionEnum } from "@obsidion/core/constants"
 
 export type { ScannedTransferEvent, TransferEventSource }
 
@@ -354,6 +356,33 @@ export class TransferEventScanner {
     // also what keeps a send this client made itself from being filed twice.
     if (await this.opts.transactionStore.hasTxHash(event.txHash)) return
 
+    const timestamp =
+      (await this.bounded(
+        Promise.resolve(this.opts.source.blockTimestampMs?.(event.blockNumber)),
+        "blockTimestampMs",
+      )) ?? this.now()
+    const token = buildTokenInTxService({ ...this.opts.token, rawAmount: event.amount })
+    // A verified payout lane: the escrow paid this account's claim. No sender to attribute.
+    if (
+      action === "receive" &&
+      event.paylinkPayout &&
+      this.opts.transactionStore.addRecoveredPaylinkPayout
+    ) {
+      if (!this.running || this.context !== ctx) return
+      const written = await this.opts.transactionStore.addRecoveredPaylinkPayout({
+        action: PaylinkActionEnum.CLAIM,
+        txHash: event.txHash,
+        flavor: event.paylinkPayout.flavor,
+        token,
+        timestamp,
+        blockNumber: event.blockNumber,
+        memo: event.memo,
+        networkId: ctx.networkId,
+      })
+      if (written) logger.log(`${LOG_PREFIX} paylink claim ${event.txHash}`)
+      return
+    }
+
     const counterparty =
       action === "receive"
         ? await this.bounded(this.attributeSender(event, ctx, degraded), "attributeCounterparty")
@@ -361,11 +390,6 @@ export class TransferEventScanner {
     if (action === "send") {
       await this.bounded(this.adoptRecipient(event, ctx, degraded), "adoptRecipient")
     }
-    const timestamp =
-      (await this.bounded(
-        Promise.resolve(this.opts.source.blockTimestampMs?.(event.blockNumber)),
-        "blockTimestampMs",
-      )) ?? this.now()
     // The awaits above can outlive a stop/restart or network switch; never write under a stale ctx.
     if (!this.running || this.context !== ctx) return
     const { inserted } = await this.opts.transactionStore.addIncomingTokenTransaction({
@@ -374,7 +398,7 @@ export class TransferEventScanner {
       from: action === "receive" ? counterparty : ctx.accountTag,
       senderL2Address: event.from,
       to: action === "receive" ? ctx.accountTag : counterparty,
-      token: buildTokenInTxService({ ...this.opts.token, rawAmount: event.amount }),
+      token,
       timestamp,
       memo: event.memo,
       blockNumber: event.blockNumber,

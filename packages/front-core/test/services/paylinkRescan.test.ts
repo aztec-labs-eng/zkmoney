@@ -144,6 +144,13 @@ describe("rebuildPaylinks", () => {
   it.each([
     ["no payout: someone else claimed it", {}, undefined, CLAIMED, undefined],
     [
+      "an empty payout carrying the verified lane: a self-claim",
+      { memo: undefined },
+      { paylinkPayout: lane },
+      CLAIMED,
+      PaylinkActionEnum.CLAIM,
+    ],
+    [
       "a payout forwarding the tag: a self-claim",
       { senderTag: "me", memo: undefined },
       { senderTag: "me" },

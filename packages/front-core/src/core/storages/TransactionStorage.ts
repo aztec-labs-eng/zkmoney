@@ -35,6 +35,7 @@ import { getActiveNetworkId } from "../activeNetworkId"
 import { AccountStorage } from "./AccountStorage"
 import { NetworkStorage } from "./NetworkStorage"
 import type { IStorageAdapter } from "./adapter"
+import type { NewPaylinkPayoutTx } from "../../xmtp/receiverTypes"
 import { TRANSACTIONS_STORAGE_KEY } from "./constants"
 import { logger } from "src/utils/logger"
 
@@ -857,16 +858,7 @@ export class TransactionStorage {
    * claimed it, a `CLAIM_BACK` when they refunded it. Upgrades a scanner's plain receive row;
    * any other row with the hash is left as it is.
    */
-  public async addRecoveredPaylinkPayout(input: {
-    action: PaylinkActionEnum.CLAIM | PaylinkActionEnum.CLAIM_BACK
-    txHash: string
-    flavor: "direct" | "email"
-    token: TokenInTxService
-    timestamp: number
-    blockNumber: number
-    memo?: string
-    networkId: string
-  }): Promise<boolean> {
+  public async addRecoveredPaylinkPayout(input: NewPaylinkPayoutTx): Promise<boolean> {
     const txHash = normalizeTxHash(input.txHash)
     return this.withSerializedTransactions<boolean>(
       (transactions) => {

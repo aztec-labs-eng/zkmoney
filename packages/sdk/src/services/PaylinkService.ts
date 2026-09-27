@@ -88,6 +88,7 @@ import {
   type PaylinkKeyMaterial,
 } from "./paylink/paylinkKeys.js"
 import { buildPaylinkNoteView, type PaylinkNoteView } from "./paylink/paylinkNoteData.js"
+import { paylinkEscrowInstance, paylinkTypeOf } from "./paylink/paylinkEscrow.js"
 import {
   findDepositTxHash,
   findEscrowDepositTx,
@@ -402,17 +403,13 @@ export class PaylinkService extends ServiceBase {
   ): Promise<RecoveredPaylinkParams | null> {
     const lane = event.paylinkCreated
     if (!lane) return null
-    const paylinkType =
-      lane.flavor === "email" ? DEFAULT_CONTRACTS.paylinkEmail : DEFAULT_CONTRACTS.paylinkDirect
-    const artifact = await this.contractService.getArtifactForContract(paylinkType)
-    const announced = await derivePaylinkKeys({
-      secretKey: lane.secret,
-      fallbackKeyHash: lane.fallbackKeyHash,
-    })
-    const instance = await getContractInstanceFromInstantiationParams(artifact, {
-      salt: new Fr(0n),
-      publicKeys: announced.publicKeys,
-    })
+    const paylinkType = paylinkTypeOf(lane.flavor)
+    const instance = await paylinkEscrowInstance(
+      this.contractService,
+      lane.flavor,
+      lane.secret,
+      lane.fallbackKeyHash,
+    )
     if (!instance.address.equals(AztecAddress.fromStringUnsafe(event.to))) return null
     const keys = await findPaylinkKeysForDay(masterSecret, lane.day, lane.secret, paylinkType)
     if (!keys?.fallbackKeyHash.equals(lane.fallbackKeyHash)) return null
@@ -1149,8 +1146,8 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * The claim/refund payout meta: the deposit event's memo and tag, when readable, else none. The
-   * created lane stays on the funding transfer; the payout is a plain send.
+   * The claim payout meta: the deposit event's memo and tag, when readable, plus the payout lane
+   * that lets the claimer rebuild this claim on a fresh device. A refund carries no lane.
    */
   private async payoutMeta(params: PaylinkParams): Promise<Fr[]> {
     let read: TransferMeta | undefined
@@ -1159,7 +1156,15 @@ export class PaylinkService extends ServiceBase {
     } catch {
       read = undefined
     }
-    return buildTransferMetaForSend({ memo: read?.memo, senderTag: read?.senderTag })
+    return buildTransferMetaForSend({
+      memo: read?.memo,
+      senderTag: read?.senderTag,
+      paylinkPayout: {
+        flavor: params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct",
+        secret: params.secret,
+        fallbackKeyHash: params.fallbackKeyHash,
+      },
+    })
   }
 
   /**
