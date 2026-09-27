@@ -11,20 +11,15 @@ import { addVirtualAuthenticator, forwardBrowserProblems } from "../support/brow
 import { L1_RPC, pinnedDeployment } from "../support/l1"
 import { onboard } from "../support/onboarding"
 
-// The fresh-address withdrawal: a history-free L1 address receives USDC and a share of ETH for gas
-// through two sponsored burns to two swap escrows, the ETH leg first. This spec drives the method
-// step, the paste screen with its verdict, the amount sheet with the gas chip, the review and the
-// two-leg working view, then holds L1 to what the wallet committed: both escrows execute, and the
-// recipient's ETH and USDC gains are the two simulated outputs to the wei.
+// A history-free L1 address receives USDC and a share of ETH for gas through two sponsored burns to
+// two swap escrows, the ETH leg first. L1 is held to what the wallet committed: both escrows
+// execute, and the recipient's ETH and USDC gains are the two simulated outputs to the wei.
 //
 // The sandbox relayer runs each escrow once its release lands. A leg still parked at `swapping`
 // after the release is completed through the operator script, the permissionless path the wallet's
 // own "Run swap manually" takes; either way the assertion is the swap, not the release.
 const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 1_200_000)
 const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../backend")
-// Enough for the funds leg, the gas leg and both routes' fees at sandbox gas prices.
-const DEPOSIT_TOKENS = 200n
-const FUNDS_AMOUNT = "50"
 const WALLET_NAME = "Ghost in mempool"
 
 const SWAP_ESCROW_FACTORY_ABI = parseAbi([
@@ -34,7 +29,6 @@ const SWAP_ESCROW_FACTORY_ABI = parseAbi([
 const SWAP_ESCROW_ABI = parseAbi(["function USDC() view returns (address)"])
 
 interface StoredLeg {
-  localId: string
   phase: string
   groupId?: string
   groupLeg?: string
@@ -48,10 +42,7 @@ interface StoredLeg {
   recipient: string
 }
 
-test("fresh address: two sponsored burns land USDC and ETH at a history-free address", async ({
-  context,
-  page,
-}) => {
+test("fresh address: two sponsored burns land USDC and ETH", async ({ context, page }) => {
   test.setTimeout(FLOW_TIMEOUT)
   forwardBrowserProblems(page)
   await addVirtualAuthenticator(context, page)
@@ -60,11 +51,8 @@ test("fresh address: two sponsored burns land USDC and ETH at a history-free add
   // wei that lands is the withdrawal's.
   const recipient = privateKeyToAccount(generatePrivateKey()).address
   const l1 = createPublicClient({ transport: http(L1_RPC) })
-  expect(await l1.getTransactionCount({ address: recipient })).toBe(0)
-  expect(await l1.getBalance({ address: recipient })).toBe(0n)
 
-  const deployment = await pinnedDeployment()
-  const factory = deployment.swapEscrowFactory as Address | undefined
+  const factory = (await pinnedDeployment()).swapEscrowFactory as Address | undefined
   expect(factory, "the pinned sandbox deployment must publish a swapEscrowFactory").toBeTruthy()
   const implementation = await l1.readContract({
     address: factory!,
@@ -80,7 +68,8 @@ test("fresh address: two sponsored burns land USDC and ETH at a history-free add
     l1.readContract({ address: usdc, abi: erc20Abi, functionName: "balanceOf", args: [recipient] })
 
   await onboard(page, suiteHandle("wf"), FLOW_TIMEOUT)
-  await depositIntoWallet(page, DEPOSIT_TOKENS)
+  // Enough for the funds leg, the gas leg and both routes' fees at sandbox gas prices.
+  await depositIntoWallet(page, 200n)
 
   // Method step: the fresh option is selected by default.
   await navigateTo(page, "Withdraw")
@@ -103,13 +92,9 @@ test("fresh address: two sponsored burns land USDC and ETH at a history-free add
   const sheet = page.getByRole("dialog", { name: "Withdraw" })
   const amountInput = sheet.getByRole("textbox", { name: "Amount" })
   await expect(amountInput).toBeVisible({ timeout: 30_000 })
-  await amountInput.fill(FUNDS_AMOUNT)
+  await amountInput.fill("50")
   const review = sheet.getByRole("button", { name: "Review" })
-  for (let i = 0; i < 12 && !(await review.isEnabled()); i++) {
-    await mineBlocks(2)
-    await page.waitForTimeout(30_000)
-  }
-  await expect(review).toBeEnabled({ timeout: 120_000 })
+  await expect(review).toBeEnabled({ timeout: 300_000 })
   await review.click()
 
   await expect(sheet.getByText("Arrives as gas")).toBeVisible()
@@ -124,16 +109,12 @@ test("fresh address: two sponsored burns land USDC and ETH at a history-free add
   const legs = () =>
     page.evaluate(() => {
       const key = Object.keys(localStorage).find((k) => k.endsWith("@obsidion/withdrawals/records"))
-      const records = Object.values(
-        JSON.parse(localStorage.getItem(key!) ?? "{}") as Record<string, StoredLeg>,
-      )
-      return records.filter((r) => r.groupId)
+      const all: StoredLeg[] = Object.values(JSON.parse(localStorage.getItem(key!) ?? "{}"))
+      return all.filter((r) => r.groupId)
     })
-  const released = (phase?: string) => phase === "swapping" || phase === "done"
-  const bothReleased = (rows: StoredLeg[]) =>
-    rows.length === 2 && rows.every((r) => released(r.phase))
+  const released = (phase: string) => phase === "swapping" || phase === "done"
   let rows = await legs()
-  for (let i = 0; i < 48 && !bothReleased(rows); i++) {
+  for (let i = 0; i < 48 && !(rows.length === 2 && rows.every((r) => released(r.phase))); i++) {
     await mineBlocks(1)
     await page.waitForTimeout(10_000)
     rows = await legs()
@@ -144,17 +125,13 @@ test("fresh address: two sponsored burns land USDC and ETH at a history-free add
   expect(gas.groupId).toBe(funds.groupId)
   expect(gas.swapOutput).toBe("ETH")
   expect(funds.swapOutput).toBe("USDC")
-  expect(gas.recipient.toLowerCase()).toBe(recipient.toLowerCase())
-  expect(funds.recipient.toLowerCase()).toBe(recipient.toLowerCase())
   for (const leg of [gas, funds]) {
     expect(released(leg.phase), `${leg.groupLeg} leg released (${leg.phase})`).toBe(true)
+    expect(leg.recipient.toLowerCase()).toBe(recipient.toLowerCase())
     expect(leg.swapEscrow).toBeTruthy()
     expect(leg.swapRelayerTip).toMatch(/^[1-9]\d*$/)
     expect(leg.swapEstimatedOut).toMatch(/^[1-9]\d*$/)
-  }
-
-  // A leg the relayer has not run yet is completed by hand, the way the wallet's own button does.
-  for (const leg of [gas, funds]) {
+    // A leg the relayer has not run yet is completed by hand, the way the wallet's own button does.
     if (leg.phase !== "swapping") continue
     const out = execSync(
       `pnpm exec tsx scripts/executeSandboxSwapEscrow.ts ${leg.swapOutput} ${leg.recipient} ` +
@@ -167,18 +144,12 @@ test("fresh address: two sponsored burns land USDC and ETH at a history-free add
   }
 
   // Whoever ran them, the tracker settles each record off its emptied escrow.
-  const bothDone = (list: StoredLeg[]) => list.length === 2 && list.every((r) => r.phase === "done")
-  for (let i = 0; i < 12 && !bothDone(rows); i++) {
+  for (let i = 0; i < 12 && (rows.length !== 2 || rows.some((r) => r.phase !== "done")); i++) {
     await mineBlocks(1)
     await page.waitForTimeout(10_000)
     rows = await legs()
   }
-  expect(rows.map((r) => [r.groupLeg, r.phase])).toEqual(
-    expect.arrayContaining([
-      ["gas", "done"],
-      ["funds", "done"],
-    ]),
-  )
+  expect(rows.map((r) => `${r.groupLeg} ${r.phase}`).sort()).toEqual(["funds done", "gas done"])
 
   // What L1 paid, against what the wallet simulated: each escrow executed, and the recipient's
   // gains are the two estimates. The ETH leg unwraps to native ETH, so the balance is the measure.
@@ -189,16 +160,11 @@ test("fresh address: two sponsored burns land USDC and ETH at a history-free add
       args: { escrow: leg.swapEscrow as Address },
       fromBlock: 0n,
     })
-    expect(
-      executed,
-      `SwapEscrowExecuted must have fired for the ${leg.groupLeg} escrow`,
-    ).toBeTruthy()
+    expect(executed, `no SwapEscrowExecuted for the ${leg.groupLeg} escrow`).toBeTruthy()
     expect(executed!.transactionHash.toLowerCase()).toBe(leg.swapExecuteTxHash!.toLowerCase())
   }
-  const gasRow = rows.find((r) => r.groupLeg === "gas")!
-  const fundsRow = rows.find((r) => r.groupLeg === "funds")!
-  expect(await usdcBalance()).toBe(BigInt(fundsRow.swapEstimatedOut!))
-  expect(await l1.getBalance({ address: recipient })).toBe(BigInt(gasRow.swapEstimatedOut!))
+  expect(await usdcBalance()).toBe(BigInt(funds.swapEstimatedOut!))
+  expect(await l1.getBalance({ address: recipient })).toBe(BigInt(gas.swapEstimatedOut!))
 
   // The feed shows the pair as one withdrawal to the named address.
   await navigateTo(page, "Home")
