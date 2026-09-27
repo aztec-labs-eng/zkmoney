@@ -2,8 +2,17 @@ import { describe, expect, it } from "vitest"
 import {
   canCancelAt,
   formatClaimCountdown,
+  isPastClaimWindow,
   isPaylinkNotYetClaimable,
 } from "../src/features/paylink/claimWindow"
+
+describe("isPastClaimWindow", () => {
+  it("is open through until_claimable and when the tip is unknown", () => {
+    expect(isPastClaimWindow(100, 100)).toBe(false)
+    expect(isPastClaimWindow(100, 101)).toBe(true)
+    expect(isPastClaimWindow(100, undefined)).toBe(false)
+  })
+})
 
 describe("isPaylinkNotYetClaimable", () => {
   it("is false until both timestamps are known", () => {

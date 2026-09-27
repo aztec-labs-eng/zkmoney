@@ -30,6 +30,11 @@ export const PAYLINK_CLAIM_MARGIN_SECONDS = 30
 export const PAYLINK_WINDOW_MESSAGE =
   "The window for this action has closed. Refresh the link to see what it offers now."
 
+/** The contract's `is_past`. An unknown tip counts as open; the contract still refuses a late claim. */
+export function isPastClaimWindow(claimableUntil: number, chainNow: number | undefined): boolean {
+  return chainNow !== undefined && chainNow > claimableUntil
+}
+
 /** True only when both timestamps are known and the claim window, plus the proving margin, has not
  *  opened yet. */
 export function isPaylinkNotYetClaimable(
