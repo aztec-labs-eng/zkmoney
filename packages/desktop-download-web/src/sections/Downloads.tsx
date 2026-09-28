@@ -54,7 +54,7 @@ export function Downloads({ detected }: { detected: PlatformKey | null }) {
         ))}
       </div>
 
-      <ul className="dlw-facts zkm-type-body-sm">
+      <ul className="dlw-facts zkm-type-body">
         <li>
           {detected
             ? `${release}, for ${buildLabel({ platform: detected, asset: ASSETS[detected] })}`

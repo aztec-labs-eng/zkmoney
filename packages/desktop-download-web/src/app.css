@@ -83,10 +83,11 @@ body {
   color: var(--text-primary, #fdfdfd);
 }
 
+/* The second paragraph is the first one's twin: only the line between them separates the two. */
 .dlw-hero__detail {
-  margin: var(--space-12, 12px) auto 0;
-  max-width: 42em;
-  color: var(--text-secondary, #bfc2d7);
+  margin: var(--space-16, 16px) auto 0;
+  max-width: 34em;
+  color: var(--text-primary, #fdfdfd);
 }
 
 /* ---- Downloads --------------------------------------------------------- */
