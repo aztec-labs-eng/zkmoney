@@ -46,10 +46,10 @@ body {
 .dlw-bg__glow {
   position: absolute;
   left: 50%;
-  top: -420px;
+  top: 50%;
   width: 1200px;
   height: 900px;
-  transform: translateX(-50%);
+  transform: translate(-50%, -50%);
   background: radial-gradient(
     50% 50% at 50% 50%,
     rgba(160, 0, 255, 0.32) 0%,
@@ -64,6 +64,7 @@ body {
 .dlw-main:not(.dlw-main--doc) {
   flex: 1;
   justify-content: safe center;
+  max-width: 820px;
 }
 
 .dlw-main {
@@ -96,12 +97,13 @@ body {
   color: var(--text-primary, #fdfdfd);
 }
 
+/* What the first sentence claims; these two qualify it, and sit back a shade to say so. */
 .dlw-hero__detail {
   margin: var(--space-16, 16px) auto 0;
   text-wrap: balance;
   max-width: 34em;
   font-weight: 400;
-  color: var(--text-primary, #fdfdfd);
+  color: var(--text-secondary, #bfc2d7);
 }
 
 /* ---- Downloads --------------------------------------------------------- */
@@ -249,7 +251,11 @@ body {
 }
 
 .dlw-smallprint p {
-  margin: 0;
+  margin: 0 0 var(--space-8, 8px);
+}
+
+.dlw-smallprint p:last-child {
+  margin-bottom: 0;
 }
 
 /* The guide link reads as one thing: it drops whole to the next line rather than breaking. */
