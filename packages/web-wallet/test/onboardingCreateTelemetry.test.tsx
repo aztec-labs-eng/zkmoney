@@ -653,3 +653,37 @@ describe("signup hand-off — passkey telemetry", () => {
     expect(events()).toEqual([])
   })
 })
+
+/** Saving endpoints reloads the page, so the pill waits out "Unlock access" wherever it renders. */
+describe("the endpoints hold", () => {
+  const renderEmbedded = async () => {
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={["/claim/taga"]}>
+          <Routes>
+            <Route path="/claim/:handle?" element={<OnboardingScreen embedded />} />
+          </Routes>
+        </MemoryRouter>,
+      )
+    })
+    await flush()
+  }
+
+  it.each([false, true])(
+    "holds while Unlock access reads the claim status (embedded: %s)",
+    async (embedded) => {
+      if (embedded) await renderEmbedded()
+      const { endpointsHeld } = await import("../src/ui/endpointsHold")
+      let settle!: (status: string) => void
+      h.getClaimStatus.mockImplementationOnce(() => new Promise((resolve) => (settle = resolve)))
+      expect(endpointsHeld()).toBe(false)
+      await pressLabel("landing-signin")
+      expect(endpointsHeld()).toBe(true)
+      await act(async () => settle("claimed"))
+      await flush()
+      expect(endpointsHeld()).toBe(false)
+    },
+  )
+})
