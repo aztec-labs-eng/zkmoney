@@ -103,19 +103,19 @@ export function buildDocPages(faq: FaqEntry[], faqOptions: FaqRenderOptions): Re
       nav: { group: "About the system", label: "Glossary" },
     },
     "/docs/desktop": {
-      title: "Using the desktop app — zk.money",
+      title: "How to run the desktop app — zk.money",
       markdown: docsDesktopMd,
-      nav: { group: "Run zk.money locally", label: "Using the desktop app" },
+      nav: { group: "Run zk.money locally", label: "How to run the desktop app" },
     },
     "/docs/how-it-works": {
-      title: "How the local app works — zk.money",
+      title: "How the desktop app works — zk.money",
       markdown: docsHowItWorksMd,
-      nav: { group: "Run zk.money locally", label: "How the local app works" },
+      nav: { group: "Run zk.money locally", label: "How the desktop app works" },
     },
     "/docs/run-an-enclave": {
-      title: "Run an enclave — zk.money",
+      title: "How to run an enclave — zk.money",
       markdown: docsRunAnEnclaveMd,
-      nav: { group: "Run zk.money locally", label: "Run an enclave" },
+      nav: { group: "Run zk.money locally", label: "How to run an enclave" },
     },
     // Top level, not under /docs: the Privacy Policy's own text sends readers to
     // docs.zk.money/terms, and a later move to zk.money/terms needs no path change.

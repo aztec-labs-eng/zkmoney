@@ -2,7 +2,7 @@ import { marked } from "marked"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { DocNav } from "./DocNav"
-import { EnclaveImages } from "./EnclaveImages"
+import { EnclaveImages } from "./EnclaveImagesTable"
 import type { DocPage } from "./docs"
 
 /** A page asks for the live enclave-images table with this empty element in its markdown. */
