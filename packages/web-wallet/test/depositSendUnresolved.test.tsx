@@ -276,7 +276,8 @@ describe("DepositScreen after an unresolved desktop send", () => {
     async (name) => {
       await render()
       await openSheet()
-      vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      const { walletStorage } = await import("../src/platform/storage/walletStorage")
+      vi.spyOn(walletStorage, "setItem").mockImplementation(() => {
         throw Object.assign(new Error(name), { name })
       })
       await click("approve")
@@ -294,14 +295,14 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await render()
     await openSheet()
     // Another tab approved a send to its own address after this screen mounted.
-    const { rollupStorage } = await import("../src/platform/storage/rollupStorage")
+    const { walletStorage } = await import("../src/platform/storage/walletStorage")
     const other = { address: SECOND, at: 1, submission: "other-tab" }
-    rollupStorage.setItem(await markerKey(), JSON.stringify(other))
+    walletStorage.setItem(await markerKey(), JSON.stringify(other))
     await click("approve")
     const { UnresolvedSendHeldError } = await import("../src/features/deposit/unresolvedSend")
     expect(approvals.errors).toHaveLength(1)
     expect(approvals.errors[0]).toBeInstanceOf(UnresolvedSendHeldError)
-    expect(JSON.parse(rollupStorage.getItem(await markerKey())!)).toEqual(other)
+    expect(JSON.parse(walletStorage.getItem(await markerKey())!)).toEqual(other)
     expect(byTestId("deposit-send-unresolved")!.textContent).toContain(shortAddr(SECOND))
   })
 
@@ -326,15 +327,15 @@ describe("DepositScreen after an unresolved desktop send", () => {
   })
 
   it("pauses new deposits when the saved state cannot be read, and Check again reads it again", async () => {
-    const { rollupStorage } = await import("../src/platform/storage/rollupStorage")
-    rollupStorage.setItem(await markerKey(), "{not json")
+    const { walletStorage } = await import("../src/platform/storage/walletStorage")
+    walletStorage.setItem(await markerKey(), "{not json")
     await render()
     const notice = byTestId("deposit-send-unresolved")!
     expect(notice.textContent).toContain("Deposit state unavailable")
     expect(buttonContaining("Deposit from your browser")).toBeUndefined()
     expect(gateway.pooledDepositAddress).not.toHaveBeenCalled()
 
-    rollupStorage.removeItem(await markerKey())
+    walletStorage.removeItem(await markerKey())
     await click("Check again")
     for (let i = 0; i < 3; i++) await act(async () => {})
     expect(byTestId("deposit-send-unresolved")).toBeNull()
@@ -344,7 +345,8 @@ describe("DepositScreen after an unresolved desktop send", () => {
   it("keeps the hold when starting again cannot remove the saved marker", async () => {
     await render()
     await sendUnresolved()
-    const remove = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+    const { walletStorage } = await import("../src/platform/storage/walletStorage")
+    const remove = vi.spyOn(walletStorage, "removeItem").mockImplementation(() => {
       throw Object.assign(new Error("SecurityError"), { name: "SecurityError" })
     })
     await act(async () => byTestId("deposit-send-unresolved-restart")!.click())
