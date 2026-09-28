@@ -41,4 +41,6 @@ that measures to the approved version. You must send the registration to Ethereu
 transactions, because the proof check is too large for one transaction, and you pay the gas for all
 of them. Then you point zk.money Desktop at your own enclave.
 
-No command is published here, because none has yet been run against the build you would register.
+No registration command is published here, because none has yet been run against the build you
+would register. For how to start the enclave software on your own server, see
+[Run an enclave](/docs/run-an-enclave).
