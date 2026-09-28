@@ -61,12 +61,12 @@ vi.mock("../src/lib/analytics", () => ({
   amountBucket: () => "b",
 }))
 vi.mock("../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => true }))
-const approvals = vi.hoisted(() => ({ errors: [] as unknown[] }))
+const approvals = vi.hoisted(() => ({ errors: [] as unknown[], submission: "submission-1" }))
 vi.mock("../src/features/deposit/DepositFromWalletModal", () => ({
   DepositFromWalletModal: (props: {
     deposit: { address: string }
     onSendUnresolved: () => void
-    onApproving: () => void
+    onApproving: (submission: string) => void
     onSent: (sent: { address: string; txHash: string; amount: string; tokenSymbol: string }) => void
     onFeeChanged?: () => void
   }) => (
@@ -75,7 +75,7 @@ vi.mock("../src/features/deposit/DepositFromWalletModal", () => ({
         type="button"
         onClick={() => {
           try {
-            props.onApproving()
+            props.onApproving(approvals.submission)
           } catch (err) {
             approvals.errors.push(err)
           }
@@ -141,6 +141,7 @@ vi.mock("@obsidion/web-ds", () => ({
 const { DepositScreen } = await import("../src/features/deposit/DepositScreen")
 const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
 import { seedBootConfig } from "./seedBootConfig"
+import { shortAddr } from "../src/ui/format"
 
 describe("DepositScreen after an unresolved desktop send", () => {
   beforeAll(seedBootConfig)
@@ -188,6 +189,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     vi.clearAllMocks()
     vi.restoreAllMocks()
     approvals.errors = []
+    approvals.submission = "submission-1"
     localStorage.clear()
     // Discovery records every published address before anything is sent to it.
     feed.records = [{ sipaAddress: FIRST, phase: "broadcast", amount: "0" }]
@@ -282,6 +284,31 @@ describe("DepositScreen after an unresolved desktop send", () => {
       expect(byTestId("deposit-send-unresolved")).toBeNull()
     },
   )
+
+  it("keeps another tab's hold: its approval is refused, and this screen waits on that send", async () => {
+    await render()
+    await openSheet()
+    // Another tab approved a send to its own address after this screen mounted.
+    const { rollupStorage } = await import("../src/platform/storage/rollupStorage")
+    const other = { address: SECOND, at: 1, submission: "other-tab" }
+    rollupStorage.setItem(await markerKey(), JSON.stringify(other))
+    await click("approve")
+    const { UnresolvedSendHeldError } = await import("../src/features/deposit/unresolvedSend")
+    expect(approvals.errors).toHaveLength(1)
+    expect(approvals.errors[0]).toBeInstanceOf(UnresolvedSendHeldError)
+    expect(JSON.parse(rollupStorage.getItem(await markerKey())!)).toEqual(other)
+    expect(byTestId("deposit-send-unresolved")!.textContent).toContain(shortAddr(SECOND))
+  })
+
+  it("lets each approval of the same send refresh its hold", async () => {
+    await render()
+    await openSheet()
+    await click("approve")
+    await click("approve")
+    expect(approvals.errors).toEqual([])
+    await remount()
+    expect(byTestId("deposit-send-unresolved")).not.toBeNull()
+  })
 
   it("drops the hold once the send's hash is known", async () => {
     await render()

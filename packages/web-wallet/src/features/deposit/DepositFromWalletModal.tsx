@@ -12,6 +12,7 @@ import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import {
   DesktopBridgeUpdateRequiredError,
   DesktopRecheckTimeoutError,
+  DesktopSendOpenError,
   DesktopSendUnresolvedError,
   isDesktopL1SubmitActive,
 } from "../../platform/desktopBridge"
@@ -30,7 +31,7 @@ import { FundingCapacityPanel } from "./FundingCapacityPanel"
 import { CAPACITY_NOT_RESERVED_NOTE } from "./fundingCapacity"
 import { FundingPreflightError, runFundingPreflight } from "./fundingPreflight"
 import { useFundingCapacity } from "./useFundingCapacity"
-import { UnresolvedSendStorageError } from "./unresolvedSend"
+import { UnresolvedSendHeldError, UnresolvedSendStorageError } from "./unresolvedSend"
 import {
   LimitNotice,
   OperationLimits,
@@ -102,10 +103,10 @@ export function DepositFromWalletModal({
    */
   onSendUnresolved: () => void
   /**
-   * Runs before the desktop helper is approved to send; it must durably record that a send may follow, or throw so
-   * nothing is approved.
+   * Runs before the desktop helper is approved to send, with the desktop submission id; it must durably record that a
+   * send may follow, or throw so nothing is approved.
    */
-  onApproving: () => void
+  onApproving: (submission: string) => void
   /** The fee read for a send differed from `fee`; the caller reloads it. */
   onFeeChanged?: () => void
 }) {
@@ -253,7 +254,9 @@ export function DepositFromWalletModal({
         e instanceof FundingPreflightError ||
         e instanceof DesktopRecheckTimeoutError ||
         e instanceof DesktopBridgeUpdateRequiredError ||
-        e instanceof UnresolvedSendStorageError
+        e instanceof DesktopSendOpenError ||
+        e instanceof UnresolvedSendStorageError ||
+        e instanceof UnresolvedSendHeldError
       ) {
         if (e instanceof FundingPreflightError && e.reason === "quote-changed") onFeeChanged?.()
         setPreflightNote(e.message)

@@ -49,6 +49,7 @@ import {
   clearUnresolvedSend,
   holdUnresolvedSend,
   readUnresolvedSend,
+  UnresolvedSendHeldError,
   type UnresolvedSendState,
 } from "./unresolvedSend"
 import ethIcon from "../../assets/deposit/ethereum.webp"
@@ -713,12 +714,21 @@ export function DepositScreen() {
           }}
           onSendFailed={() => setSent(undefined)}
           onFeeChanged={reloadFacts}
-          onApproving={() =>
-            holdUnresolvedSend(network, unresolvedScope, {
-              address: deposit.address,
-              at: Date.now(),
-            })
-          }
+          onApproving={(submission) => {
+            try {
+              holdUnresolvedSend(network, unresolvedScope, {
+                address: deposit.address,
+                at: Date.now(),
+                submission,
+              })
+            } catch (err) {
+              // Another tab's send is held: this screen waits on it too.
+              if (err instanceof UnresolvedSendHeldError) {
+                setHold(readUnresolvedSend(network, unresolvedScope))
+              }
+              throw err
+            }
+          }}
           onSendUnresolved={() => {
             // The marker was saved before the approval; this page holds even if it is gone now.
             const saved = readUnresolvedSend(network, unresolvedScope)

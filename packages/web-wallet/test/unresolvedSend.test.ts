@@ -11,6 +11,7 @@ import {
   setActiveRollup,
 } from "../src/platform/storage/rollupStorage"
 import {
+  UnresolvedSendHeldError,
   UnresolvedSendStorageError,
   clearUnresolvedSend,
   holdUnresolvedSend,
@@ -106,6 +107,30 @@ describe("unresolved send marker", () => {
       throw domError("SecurityError")
     })
     expect(readUnresolvedSend("testnet", ALICE)).toEqual({ status: "unreadable" })
+  })
+
+  it("never replaces another send's hold", () => {
+    const first = { ...send, submission: "s1" }
+    holdUnresolvedSend("testnet", ALICE, first)
+    const again = { ...first, at: send.at + 1 }
+    holdUnresolvedSend("testnet", ALICE, again)
+    expect(readUnresolvedSend("testnet", ALICE)).toEqual({ status: "held", send: again })
+    for (const other of [{ ...send, submission: "s2" }, send]) {
+      expect(() => holdUnresolvedSend("testnet", ALICE, other)).toThrow(UnresolvedSendHeldError)
+    }
+    expect(readUnresolvedSend("testnet", ALICE)).toEqual({ status: "held", send: again })
+    // A marker saved without a submission is another send's too.
+    clearUnresolvedSend("testnet", ALICE)
+    holdUnresolvedSend("testnet", ALICE, send)
+    expect(() => holdUnresolvedSend("testnet", ALICE, first)).toThrow(UnresolvedSendHeldError)
+  })
+
+  it("never replaces a marker it cannot read", () => {
+    localStorage.setItem(PHYSICAL, "{not json")
+    expect(() => holdUnresolvedSend("testnet", ALICE, { ...send, submission: "s1" })).toThrow(
+      UnresolvedSendHeldError,
+    )
+    expect(localStorage.getItem(PHYSICAL)).toBe("{not json")
   })
 
   it("reports a removal that did not happen", () => {

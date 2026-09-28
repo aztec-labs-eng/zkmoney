@@ -42,6 +42,16 @@ export class DesktopBridgeUpdateRequiredError extends Error {
   }
 }
 
+/** zk.money Desktop holds a claimed send whose wallet prompt may still send, so no new checked transfer starts. */
+export class DesktopSendOpenError extends Error {
+  constructor() {
+    super(
+      "Your browser wallet still has a transfer open from zk.money Desktop. Finish or cancel it there first.",
+    )
+    this.name = "DesktopSendOpenError"
+  }
+}
+
 /** The injected recheck did not settle within its budget; the send was refused. */
 export class DesktopRecheckTimeoutError extends Error {
   constructor() {
@@ -116,10 +126,10 @@ export interface DesktopL1SubmitParams {
   recheck?: () => Promise<void>
   /**
    * Runs synchronously at the moment a check is approved, after `recheck` passed in time and just
-   * before the approval is posted, so a caller can durably record that a send may follow. Throwing
-   * refuses that send instead.
+   * before the approval is posted, so a caller can durably record that a send may follow. It gets
+   * the submission id, the same for every approval of this transfer. Throwing refuses that send.
    */
-  beforeApprove?: () => void
+  beforeApprove?: (submission: string) => void
 }
 
 /**
@@ -145,6 +155,7 @@ export async function submitViaDesktopBridge(params: DesktopL1SubmitParams): Pro
       ...(params.recheck ? { recheck: true } : {}),
     }),
   })
+  if (createResponse.status === 409) throw new DesktopSendOpenError()
   if (!createResponse.ok) {
     throw new Error(`Desktop bridge refused the transaction: ${await createResponse.text()}`)
   }
@@ -181,7 +192,7 @@ export async function submitViaDesktopBridge(params: DesktopL1SubmitParams): Pro
           params.recheck,
           deadline,
           () => {
-            params.beforeApprove?.()
+            params.beforeApprove?.(id)
             approved = true
           },
         )

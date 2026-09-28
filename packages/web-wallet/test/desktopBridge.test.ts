@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   DesktopBridgeUpdateRequiredError,
   DesktopRecheckTimeoutError,
+  DesktopSendOpenError,
   DesktopSendUnresolvedError,
   getDesktopL1Bridge,
   submitViaDesktopBridge,
@@ -97,6 +98,21 @@ describe("submitViaDesktopBridge without a recheck", () => {
     )
     expect(fetchMock).not.toHaveBeenCalled()
     expect(recheck).not.toHaveBeenCalled()
+  })
+
+  it("refuses a checked send while zk.money Desktop holds another send open, before any check", async () => {
+    launcher(["recheck"])
+    fetchMock.mockImplementationOnce(async () =>
+      Response.json({ error: "A send is already open in a wallet" }, { status: 409 }),
+    )
+    const recheck = vi.fn(async () => {})
+    const beforeApprove = vi.fn()
+    await expect(
+      submitViaDesktopBridge({ ...params, recheck, beforeApprove }),
+    ).rejects.toBeInstanceOf(DesktopSendOpenError)
+    expect(fetchMock).toHaveBeenCalledOnce()
+    expect(recheck).not.toHaveBeenCalled()
+    expect(beforeApprove).not.toHaveBeenCalled()
   })
 
   it.each([[undefined], [["recheck"]]])(
@@ -328,6 +344,7 @@ describe("submitViaDesktopBridge with a recheck", () => {
       settle(submitViaDesktopBridge({ ...params, recheck: async () => {}, beforeApprove })),
     ).resolves.toBe(HASH)
     expect(order).toEqual(["hold:0"])
+    expect(beforeApprove).toHaveBeenCalledWith(ID)
     expect(answers()).toEqual([{ check: 1, ok: true }])
   })
 

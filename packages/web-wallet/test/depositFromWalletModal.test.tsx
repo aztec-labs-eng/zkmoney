@@ -27,7 +27,7 @@ type DepositParams = {
   token?: { address: Hex; decimals: number }
   onSubmitted?: (h: Hex) => void
   preflight: (fresh: { feeDisplay: string }) => Promise<void>
-  beforeApprove?: () => void
+  beforeApprove?: (submission: string) => void
 }
 const deposit = vi.fn(async (_params: DepositParams) => ({
   txHash: "0x01",
@@ -411,7 +411,7 @@ describe("DepositFromWalletModal shared capacity", () => {
     deposit.mockImplementationOnce(async (params) => {
       await params.preflight({ feeDisplay })
       // The desktop bridge records the approval only once the recheck passed in time.
-      if (approval) params.beforeApprove?.()
+      if (approval) params.beforeApprove?.("submission-1")
       transfer(params.amountDisplay)
       params.onSubmitted?.("0xabc")
       return { txHash: "0xabc", address: "0xdeadbeef", name: "alice" }
@@ -489,20 +489,35 @@ describe("DepositFromWalletModal shared capacity", () => {
     expect(transfer).toHaveBeenCalled()
   })
 
-  it("approves nothing when the hold cannot be saved, and returns to the form", async () => {
-    const { UnresolvedSendStorageError } = await import("../src/features/deposit/unresolvedSend")
-    onApproving.mockImplementation(() => {
-      throw new UnresolvedSendStorageError()
-    })
-    await render("0.5")
-    await type("2")
-    await act(async () => button("Deposit funds").click())
-    checkedDeposit("0.5", true)
-    await act(async () => button("Confirm deposit").click())
-    expect(onApproving).toHaveBeenCalledOnce()
-    expect(transfer).not.toHaveBeenCalled()
-    expect(reason()).toBe("This browser couldn't save the deposit's progress.")
-  })
+  it.each([
+    [
+      "cannot be saved",
+      "UnresolvedSendStorageError",
+      "This browser couldn't save the deposit's progress.",
+    ],
+    [
+      "would replace another send's",
+      "UnresolvedSendHeldError",
+      "Another deposit from your browser wallet may still be sent.",
+    ],
+  ] as const)(
+    "approves nothing when the hold %s, and returns to the form",
+    async (_case, name, note) => {
+      const errors = await import("../src/features/deposit/unresolvedSend")
+      onApproving.mockImplementation(() => {
+        throw new errors[name]()
+      })
+      await render("0.5")
+      await type("2")
+      await act(async () => button("Deposit funds").click())
+      checkedDeposit("0.5", true)
+      await act(async () => button("Confirm deposit").click())
+      expect(onApproving).toHaveBeenCalledOnce()
+      expect(onApproving).toHaveBeenCalledWith("submission-1")
+      expect(transfer).not.toHaveBeenCalled()
+      expect(reason()).toBe(note)
+    },
+  )
 
   it("does not save a hold when capacity refuses the approval", async () => {
     await render("0.5")
@@ -515,20 +530,34 @@ describe("DepositFromWalletModal shared capacity", () => {
     expect(transfer).not.toHaveBeenCalled()
   })
 
-  it("explains an outdated desktop launcher next to the action instead of filing an error report", async () => {
-    const { DesktopBridgeUpdateRequiredError } = await import("../src/platform/desktopBridge")
-    const { showReportableError } = await import("../src/errors/errorModal")
-    vi.mocked(showReportableError).mockClear()
-    await render("0.5")
-    await type("2")
-    await act(async () => button("Deposit funds").click())
-    deposit.mockImplementationOnce(async () => {
-      throw new DesktopBridgeUpdateRequiredError()
-    })
-    await act(async () => button("Confirm deposit").click())
-    expect(reason()).toBe("Update zk.money Desktop to send this transfer from your browser wallet.")
-    expect(showReportableError).not.toHaveBeenCalled()
-  })
+  it.each([
+    [
+      "an outdated desktop launcher",
+      "DesktopBridgeUpdateRequiredError",
+      "Update zk.money Desktop to send this transfer from your browser wallet.",
+    ],
+    [
+      "a transfer still open in the browser wallet",
+      "DesktopSendOpenError",
+      "Your browser wallet still has a transfer open from zk.money Desktop. Finish or cancel it there first.",
+    ],
+  ] as const)(
+    "explains %s next to the action instead of filing an error report",
+    async (_case, name, note) => {
+      const desktop = await import("../src/platform/desktopBridge")
+      const { showReportableError } = await import("../src/errors/errorModal")
+      vi.mocked(showReportableError).mockClear()
+      await render("0.5")
+      await type("2")
+      await act(async () => button("Deposit funds").click())
+      deposit.mockImplementationOnce(async () => {
+        throw new desktop[name]()
+      })
+      await act(async () => button("Confirm deposit").click())
+      expect(reason()).toBe(note)
+      expect(showReportableError).not.toHaveBeenCalled()
+    },
+  )
 
   it("pauses funding while capacity cannot be read, and Check again reads it again", async () => {
     capacity.fail = true
