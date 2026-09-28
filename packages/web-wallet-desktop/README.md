@@ -182,7 +182,11 @@ degrade in two ways:
   the wallet will: a 4xx, an expired document or a non-profile body is *rejected*; no answer, a 5xx
   or a cut-off body is *unreachable*. The app opens the settings page instead of the wallet when the
   wallet would refuse to boot — a rejected document, or an unreachable one on a build whose baked
-  copy is missing or has itself expired — unless the shipped-configuration switch is already on. The verdict is shown on the page in
+  copy is missing or has itself expired — unless the shipped-configuration switch is already on.
+  The probes run again on a relaunch from the settings page, so a saved value that is still bad
+  lands back on the page with the verdict instead of on the wallet's boot error. A cut-short
+  response body counts as unreachable, as the wallet counts it, never as a verdict on the document.
+  The verdict is shown on the page in
   every case, including "the service answered normally" while the switch is on, so the user knows
   to turn it off. The wallet's own boot-error page links to the settings page too, via the
   `settingsPath` the launcher adds to `__ZKMONEY_DESKTOP_BRIDGE__`.

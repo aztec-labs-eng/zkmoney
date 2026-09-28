@@ -153,7 +153,13 @@ ${sources[field.key] === "env" ? envWarning(field.envName) : ""}`
   const profileSource = profileProbe?.overridden
     ? "The configuration URL you set"
     : "zk.money's configuration service"
-  if (profileProbe?.state === "rejected" && profileProbe.overridden) {
+  if (profileProbe?.state === "rejected" && flagOn) {
+    banners.push(`<div class="banner info">
+  ${profileSource} did not provide a usable configuration when the app started
+  (${escapeHtml(profileProbe.detail)}). It is being ignored while
+  <strong>Shipped configuration</strong> is on, and the wallet is running on the shipped copy.
+</div>`)
+  } else if (profileProbe?.state === "rejected" && profileProbe.overridden) {
     banners.push(`<div class="banner">
   ${profileSource} did not provide a usable configuration when the app started
   (${escapeHtml(profileProbe.detail)}), so the wallet cannot start. Correct or clear the URL below

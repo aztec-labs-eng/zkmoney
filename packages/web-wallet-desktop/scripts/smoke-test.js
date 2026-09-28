@@ -352,6 +352,18 @@ async function main() {
     assert.match(pageRejected, /turn on <strong>Shipped configuration<\/strong> below/)
     assert.doesNotMatch(pageRejected, /Correct or clear the URL below/)
     assert.doesNotMatch(pageRejected, /answered normally/)
+    // with the switch on, the same verdict is informational: the document is ignored, the wallet runs
+    const pageRejectedOn = renderSettingsPage({
+      token: "tok",
+      endpoints: { bootFromBakedProfile: true },
+      sources: {},
+      profile: { url: "https://config.example/p.json", overridden: false, baked: bakedStamp },
+      profileProbe: { state: "rejected", detail: "the server answered 403", url: "u" },
+    })
+    assert.match(pageRejectedOn, /<div class="banner info">/)
+    assert.match(pageRejectedOn, /It is being ignored while\s+<strong>Shipped configuration<\/strong> is on/)
+    assert.doesNotMatch(pageRejectedOn, /cannot start/)
+    assert.doesNotMatch(pageRejectedOn, /First check for a newer release/)
     const pageNoBaked = renderSettingsPage({
       token: "tok",
       endpoints: {},
@@ -400,6 +412,18 @@ async function main() {
     assert.equal((await probe(answer(200, "not a profile"))).state, "rejected")
     assert.equal((await probe(answer(200))).state, "rejected")
     assert.equal((await probe(answer(503))).state, "unreachable")
+    // a body cut short by the network is silence, not a verdict: the wallet falls back on it
+    const cutShort = async () => ({
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw new TypeError("terminated")
+      },
+    })
+    assert.deepEqual(await probe(cutShort), {
+      state: "unreachable",
+      detail: "the response was cut short: terminated",
+    })
     assert.equal(
       (
         await probe(async () => {

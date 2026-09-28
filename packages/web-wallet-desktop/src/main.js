@@ -218,8 +218,6 @@ async function start() {
     relaunch: () => {
       if (chromeProcess && !chromeProcess.killed) {
         pendingRelaunch = true
-        probeFailure = null
-        profileProbe = null
         chromeProcess.kill("SIGTERM")
       }
     },
@@ -274,47 +272,48 @@ async function start() {
 
   localPort = await listenOnLoopback(localServer, config.localPort)
 
-  // Startup probes, in parallel. A failed one boots straight into the settings
-  // page — the outage flow needs no user knowledge of the page's existence.
-  // The launcher can only probe an L1 endpoint it knows: a user override, or the
-  // baked URL recorded in the build meta at bundle time. Neither known → skip.
-  const probeUrl = endpointState.endpoints.l1RpcUrl ?? buildMeta?.bakedL1RpcUrl
-  const [l1Reachable, profileVerdict] = await Promise.all([
-    probeUrl ? probeL1Rpc(probeUrl) : true,
-    profile.url ? probeConfigProfile(profile.url) : null,
-  ])
+  // Probes the effective endpoints and picks where the wallet opens: the settings
+  // page when the wallet would refuse to boot, else the normal start path. Runs at
+  // every launch, a relaunch from the settings page included, so a saved value that
+  // is still bad lands back on the page with the verdict, not on the wallet's boot
+  // error. The outage flow needs no user knowledge of the page's existence.
+  const chooseStartPath = async () => {
+    // The launcher can only probe an L1 endpoint it knows: a user override, or the
+    // baked URL recorded in the build meta at bundle time. Neither known → skip.
+    const probeUrl = endpointState.endpoints.l1RpcUrl ?? buildMeta?.bakedL1RpcUrl
+    const [l1Reachable, profileVerdict] = await Promise.all([
+      probeUrl ? probeL1Rpc(probeUrl) : true,
+      profile.url ? probeConfigProfile(profile.url) : null,
+    ])
 
-  if (!l1Reachable) {
-    probeFailure = {
-      url: probeUrl,
-      source: endpointState.endpoints.l1RpcUrl
-        ? endpointState.sources.l1RpcUrl === "env"
-          ? "the OBSIDION_L1_RPC_URL environment variable"
-          : "your saved override"
-        : "the bundle default",
-    }
+    probeFailure = l1Reachable
+      ? null
+      : {
+          url: probeUrl,
+          source: endpointState.endpoints.l1RpcUrl
+            ? endpointState.sources.l1RpcUrl === "env"
+              ? "the OBSIDION_L1_RPC_URL environment variable"
+              : "your saved override"
+            : "the bundle default",
+        }
+    // The automatic fallback runs the shipped copy through the same expiry check as
+    // a served document, so an expired copy is as good as none.
+    const bakedExpired =
+      typeof profile.baked?.expiresAt === "string" &&
+      Date.parse(profile.baked.expiresAt) <= Date.now()
+    profileProbe = profileVerdict
+      ? { ...profileVerdict, url: profile.url, overridden: profile.overridden, bakedExpired }
+      : null
+    // The wallet refuses a rejected document, and an unreachable one with no usable
+    // baked copy to fall back on. With the shipped-configuration setting on it boots
+    // regardless, so only the settings page (not the start path) shows the verdict.
+    const profileBlocksBoot =
+      profileProbe !== null &&
+      !endpointState.endpoints.bootFromBakedProfile &&
+      (profileProbe.state === "rejected" ||
+        (profileProbe.state === "unreachable" && (profile.baked === null || bakedExpired)))
+    return probeFailure !== null || profileBlocksBoot ? SETTINGS_PATH : config.startPath
   }
-  // The automatic fallback runs the shipped copy through the same expiry check as
-  // a served document, so an expired copy is as good as none.
-  const bakedExpired =
-    typeof profile.baked?.expiresAt === "string" &&
-    Date.parse(profile.baked.expiresAt) <= Date.now()
-  if (profileVerdict) {
-    profileProbe = {
-      ...profileVerdict,
-      url: profile.url,
-      overridden: profile.overridden,
-      bakedExpired,
-    }
-  }
-  // The wallet refuses a rejected document, and an unreachable one with no usable
-  // baked copy to fall back on. With the shipped-configuration setting on it boots
-  // regardless, so only the settings page (not the startup route) shows the verdict.
-  const profileBlocksBoot =
-    profileProbe !== null &&
-    !endpointState.endpoints.bootFromBakedProfile &&
-    (profileProbe.state === "rejected" ||
-      (profileProbe.state === "unreachable" && (profile.baked === null || bakedExpired)))
 
   const launchWallet = (startPath) => {
     const chromeArguments = buildChromeArguments({
@@ -338,7 +337,7 @@ async function start() {
     chromeProcess.once("exit", async () => {
       if (pendingRelaunch) {
         pendingRelaunch = false
-        launchWallet(config.startPath)
+        launchWallet(await chooseStartPath())
         return
       }
       await stopEverything()
@@ -386,14 +385,12 @@ async function start() {
     console.warn("settings entry point unavailable:", error.message)
   }
 
-  // An invalid setting opens the page too: it names the value that was ignored, and a bad saved
-  // file is repaired by saving the page.
-  const startAtSettings =
-    probeFailure !== null ||
-    profileBlocksBoot ||
-    endpointState.problems.length > 0 ||
-    process.argv.includes("--settings")
-  launchWallet(startAtSettings ? SETTINGS_PATH : config.startPath)
+  // An invalid setting opens the page too, on a cold start only: it names the value that was
+  // ignored, and a bad saved file is repaired by saving the page. A relaunch goes by the probes
+  // alone, so an environment value the page cannot fix does not trap the user there.
+  const startPath = await chooseStartPath()
+  const startAtSettings = endpointState.problems.length > 0 || process.argv.includes("--settings")
+  launchWallet(startAtSettings ? SETTINGS_PATH : startPath)
 }
 
 // One instance only: the wallet's OPFS store takes an exclusive per-origin lock (one

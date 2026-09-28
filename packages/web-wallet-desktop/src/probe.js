@@ -43,13 +43,12 @@ async function probeL1Rpc(url, fetchImpl = fetch) {
 // fails them is a build problem, not an outage.
 async function probeConfigProfile(url, { fetchImpl = fetch, now = () => new Date() } = {}) {
   let response
+  let signal
   try {
-    response = await withRetry(() =>
-      fetchImpl(url, {
-        headers: { accept: "application/json" },
-        signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
-      }),
-    )
+    response = await withRetry(() => {
+      signal = AbortSignal.timeout(PROBE_TIMEOUT_MS)
+      return fetchImpl(url, { headers: { accept: "application/json" }, signal })
+    })
   } catch (error) {
     return { state: "unreachable", detail: error.message }
   }
@@ -63,6 +62,11 @@ async function probeConfigProfile(url, { fetchImpl = fetch, now = () => new Date
   try {
     document = await response.json()
   } catch (error) {
+    // Mirrors the wallet: only a complete body that is not JSON is a verdict on the document. A
+    // read cut short by the deadline or the network is silence, and the wallet falls back on it.
+    if (signal?.aborted || !(error instanceof SyntaxError)) {
+      return { state: "unreachable", detail: `the response was cut short: ${error.message}` }
+    }
     return { state: "rejected", detail: `the document is not JSON: ${error.message}` }
   }
   if (!document || typeof document !== "object" || typeof document.profileId !== "string") {
