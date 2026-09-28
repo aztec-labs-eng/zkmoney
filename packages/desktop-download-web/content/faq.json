@@ -33,7 +33,7 @@
     "id": "reserved-names",
     "status": "published",
     "question": "Why does zk.money say a name is reserved?",
-    "answer": "A small number of names are reserved by the zk.money team, and the sign-up flow will not issue them.\n\nA reserved name can be claimed only by messaging the zk.money account on X, @zk_money, from the X account whose handle exactly matches the reserved tag. If the handle matches, you are sent a claim link for that tag. A message from any other account does not release the name.\n\nEvery other tag is first come, first served, and once claimed nobody, including zk.money, can take it away or reassign it."
+    "answer": "A small number of names are reserved by the zk.money team, and the sign-up flow will not issue them.\n\nA reserved name can be claimed only by messaging the zk.money account on X, [@zk_money](https://x.com/zk_money), from the X account whose handle exactly matches the reserved tag. If the handle matches, you are sent a claim link for that tag. A message from any other account does not release the name.\n\nEvery other tag is first come, first served, and once claimed nobody, including zk.money, can take it away or reassign it."
   },
   {
     "id": "can-zk-money-freeze-my-account",
