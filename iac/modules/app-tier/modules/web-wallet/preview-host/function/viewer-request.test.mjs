@@ -92,10 +92,11 @@ test("wallet hosts: preview credential required; campaign paths do not exist", a
   }
 })
 
-test("wallet hosts: GET and HEAD of /og.png, /favicon.png, /link and /request pass without the credential", async () => {
+test("wallet hosts: GET and HEAD of /og.png, /favicon.png, /.well-known/walletconnect.txt, /link and /request pass without the credential", async () => {
   const served = [
     ["/og.png", "/previews/wallet-pr-812/og.png"],
     ["/favicon.png", "/previews/wallet-pr-812/favicon.png"],
+    ["/.well-known/walletconnect.txt", "/previews/wallet-pr-812/.well-known/walletconnect.txt"],
     ["/link", "/previews/wallet-pr-812/index.html"],
     ["/request", "/previews/wallet-pr-812/index.html"],
   ]

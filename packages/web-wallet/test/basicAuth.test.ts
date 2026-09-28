@@ -66,16 +66,17 @@ describe("checkBasicAuth", () => {
 })
 
 // Mirrors the CDN's viewer-request exemptions (iac/modules/app-tier/modules/web-wallet).
+const PUBLIC = ["/og.png", "/favicon.png", "/.well-known/walletconnect.txt", "/link", "/request"]
 describe("isPublicPath — what the local gate serves without a credential", () => {
-  it("GET and HEAD of a shared link's page, card image and the wallet icon", () => {
-    for (const path of ["/og.png", "/favicon.png", "/link", "/request"]) {
+  it("GET and HEAD of a shared link's page, card image, the wallet icon and the verification file", () => {
+    for (const path of PUBLIC) {
       expect(isPublicPath("GET", path)).toBe(true)
       expect(isPublicPath("HEAD", path)).toBe(true)
     }
   })
 
   it("not the same paths by another method", () => {
-    for (const path of ["/og.png", "/favicon.png", "/link", "/request"]) {
+    for (const path of PUBLIC) {
       for (const method of ["POST", "OPTIONS", "PUT", "PATCH", "DELETE", undefined]) {
         expect(isPublicPath(method, path)).toBe(false)
       }
@@ -100,6 +101,9 @@ describe("isPublicPath — what the local gate serves without a credential", () 
       "/assets/og.png",
       "/favicon.png/",
       "/assets/favicon.png",
+      "/.well-known/",
+      "/.well-known/walletconnect.txt/",
+      "/.well-known/other.txt",
       "/assets/app.js",
       "/svc/usage/events",
       "/settings",

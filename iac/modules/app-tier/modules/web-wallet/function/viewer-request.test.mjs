@@ -194,11 +194,12 @@ test("the bucket root is served on the exact wallet alias only", async () => {
   }
 })
 
-test("link previews: GET and HEAD of /og.png, /favicon.png, /link and /request pass without the credential on hosts serving a wallet", async () => {
+test("link previews: GET and HEAD of /og.png, /favicon.png, /.well-known/walletconnect.txt, /link and /request pass without the credential on hosts serving a wallet", async () => {
   const PREVIEW = "wallet-pr-12.staging.zk.money"
   const served = [
     ["/og.png", "/og.png"],
     ["/favicon.png", "/favicon.png"],
+    ["/.well-known/walletconnect.txt", "/.well-known/walletconnect.txt"],
     ["/link", "/index.html"],
     ["/request", "/index.html"],
   ]
@@ -263,6 +264,9 @@ test("link previews: GET and HEAD of /og.png, /favicon.png, /link and /request p
     "/assets/og.png",
     "/favicon.png/",
     "/assets/favicon.png",
+    "/.well-known/",
+    "/.well-known/walletconnect.txt/",
+    "/.well-known/other.txt",
     "/assets/app.js",
     "/bridge.html",
     "/svc/usage",

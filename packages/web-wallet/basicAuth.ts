@@ -46,12 +46,19 @@ export function checkBasicAuth(
 export const BASIC_AUTH_CHALLENGE = 'Basic realm="zk.money wallet"'
 
 // A shared link lands in a chat as /link#… or /request#…; the crawler behind the card fetches the
-// path alone and cannot answer a challenge, as does a wallet app fetching the WalletConnect icon.
-// The two pages and both images are public to GET and HEAD, as on the CDN. Exact paths: nothing
-// under them, and /claim stays gated.
-const LINK_PREVIEW_PATHS = new Set(["/og.png", "/favicon.png", "/link", "/request"])
+// path alone and cannot answer a challenge, as do a wallet app fetching the WalletConnect icon and
+// Reown's domain check. The two pages, both images and the verification file are public to GET and
+// HEAD, as on the CDN. Exact paths: nothing under them, and /claim stays gated.
+const LINK_PREVIEW_PATHS = new Set([
+  "/og.png",
+  "/favicon.png",
+  "/.well-known/walletconnect.txt",
+  "/link",
+  "/request",
+])
 
-/** Whether the request is served without a credential: a link preview or the wallet icon. */
+/** Whether the request is served without a credential: a link preview, the wallet icon or the
+ * WalletConnect domain-verification file. */
 export function isPublicPath(method: string | undefined, path: string): boolean {
   return (method === "GET" || method === "HEAD") && LINK_PREVIEW_PATHS.has(path)
 }

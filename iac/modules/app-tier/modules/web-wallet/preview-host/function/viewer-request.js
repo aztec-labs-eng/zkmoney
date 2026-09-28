@@ -1,9 +1,10 @@
 // Prod-backed preview distribution: wallet-pr-<n> → previews/<label>/, launch-pr-<n> →
 // campaign/previews/<label>/, other hosts 404. Gate = KVS "preview-basic-auth", no public mode. Campaign
 // hosts mirror iac/launch-campaign's edge (admission/card paths ungated, API requests stamped with
-// "origin-secret"); wallet hosts exempt GET/HEAD of exactly /og.png, /favicon.png, /link and /request
-// for the crawler behind a shared link's chat card and the wallet app fetching the WalletConnect icon
-// (same list as the canonical wallet function). Cross-app paths 404.
+// "origin-secret"); wallet hosts exempt GET/HEAD of exactly /og.png, /favicon.png,
+// /.well-known/walletconnect.txt, /link and /request for the crawler behind a shared link's chat card,
+// the wallet app fetching the WalletConnect icon and Reown's domain check (same list as the canonical
+// wallet function). Cross-app paths 404.
 // The cookie viewer-response.js issues after a header login passes the gate in place of the header.
 import crypto from 'crypto';
 import cf from 'cloudfront';
@@ -73,7 +74,8 @@ function isCampaignPublicPath(uri) {
 function isWalletLinkPreview(request) {
   const uri = request.uri;
   return (request.method === 'GET' || request.method === 'HEAD') &&
-    (uri === '/og.png' || uri === '/favicon.png' || uri === '/link' || uri === '/request');
+    (uri === '/og.png' || uri === '/favicon.png' || uri === '/.well-known/walletconnect.txt' ||
+      uri === '/link' || uri === '/request');
 }
 
 function spaRewrite(prefix, uri) {
