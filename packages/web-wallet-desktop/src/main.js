@@ -243,10 +243,16 @@ async function start() {
     spaFallback: config.spaFallback,
     proxies: effectiveProxies,
     injectEndpoints,
-    injectBridge: () => ({ l1SubmitPath: "/desktop/l1-submit", settingsPath: SETTINGS_PATH }),
+    // `recheck`: this launcher asks the wallet page to approve each send (see l1SubmitBridge.js).
+    injectBridge: () => ({
+      l1SubmitPath: "/desktop/l1-submit",
+      settingsPath: SETTINGS_PATH,
+      capabilities: ["recheck"],
+    }),
     l1Submit: {
       create: (body) => l1Bridge.create(body),
       get: (id) => l1Bridge.get(id),
+      resolveCheck: (id, body) => l1Bridge.resolveCheck(id, body),
       submitUrl: (id) => `http://127.0.0.1:${l1SubmitPort}/submit/${id}`,
       openSubmitPage: (id) => shell.openExternal(`http://127.0.0.1:${l1SubmitPort}/submit/${id}`),
     },

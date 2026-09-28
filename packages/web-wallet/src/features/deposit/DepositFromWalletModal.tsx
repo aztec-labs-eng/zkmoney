@@ -9,7 +9,13 @@ import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { amountError, decimalInput, parseAmount, shortAddr } from "../../ui/format"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
-import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
+import {
+  DesktopBridgeUpdateRequiredError,
+  DesktopRecheckTimeoutError,
+  DesktopSendOpenError,
+  DesktopSendUnresolvedError,
+  isDesktopL1SubmitActive,
+} from "../../platform/desktopBridge"
 import { useCopy } from "../../ui/hooks"
 import {
   amountExceedsBalance,
@@ -17,10 +23,15 @@ import {
   type L1TokenBalance,
 } from "./l1DepositTokenBalance"
 import { isWalletRejection, type useL1Wallet } from "./l1Wallet"
-import type { DepositTokenOption } from "./loadDepositFacts"
+import { depositTokensFor, type DepositTokenOption } from "./loadDepositFacts"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { useL1TokenBalance } from "./useL1TokenBalance"
+import { FundingCapacityPanel } from "./FundingCapacityPanel"
+import { CAPACITY_NOT_RESERVED_NOTE } from "./fundingCapacity"
+import { FundingPreflightError, runFundingPreflight } from "./fundingPreflight"
+import { useFundingCapacity } from "./useFundingCapacity"
+import { UnresolvedSendHeldError, UnresolvedSendStorageError } from "./unresolvedSend"
 import {
   LimitNotice,
   OperationLimits,
@@ -71,6 +82,9 @@ export function DepositFromWalletModal({
   onClose,
   onSent,
   onSendFailed,
+  onSendUnresolved,
+  onApproving,
+  onFeeChanged,
 }: {
   l1: ReturnType<typeof useL1Wallet>
   deposit: DepositAddress
@@ -83,6 +97,18 @@ export function DepositFromWalletModal({
   onClose: () => void
   onSent: (sent: SentDeposit) => void
   onSendFailed: () => void
+  /**
+   * The desktop helper was approved to send but no hash arrived: the address may be funded, so it must not be
+   * offered again and nothing may say the transfer did not happen.
+   */
+  onSendUnresolved: () => void
+  /**
+   * Runs before the desktop helper is approved to send, with the desktop submission id; it must durably record that a
+   * send may follow, or throw so nothing is approved.
+   */
+  onApproving: (submission: string) => void
+  /** The fee read for a send differed from `fee`; the caller reloads it. */
+  onFeeChanged?: () => void
 }) {
   const config = getConfig()
   const isSandbox = config.network === Network.SANDBOX
@@ -92,6 +118,8 @@ export function DepositFromWalletModal({
   // Wallet balance reported by a rejected transfer; fresher than the mount-time read.
   const [shortfall, setShortfall] = useState<L1TokenBalance>()
   const [submitUrl, setSubmitUrl] = useState<string>()
+  // Why the last send stopped before any transfer, until the amount changes.
+  const [preflightNote, setPreflightNote] = useState<string>()
   const { copied, copy } = useCopy()
   // Desktop launcher: no wallet extension in its profile, the transfer is approved in the default
   // browser, so there is no connected account to screen or to check a balance against.
@@ -134,7 +162,33 @@ export function DepositFromWalletModal({
   const ceiling = shortfall ?? balance
   const overspent =
     !isSandbox && !bridgeMode && !!charged && !!ceiling && amountExceedsBalance(charged, ceiling)
-  const canSubmit = !!charged && !overspent && (bridgeMode || (cleared && !l1.wrongChain))
+  const gatesPass = !!charged && !overspent && (bridgeMode || (cleared && !l1.wrongChain))
+
+  // Shared capacity meters the portal credit, which equals the entered amount only on the settlement-token route.
+  const exactCredit = !token.address
+  const capacity = useFundingCapacity({
+    amountAtomic:
+      Number.isFinite(parsed) && !amountError(amount)
+        ? parseUnits(amount, token.decimals)
+        : undefined,
+    decimals: token.decimals,
+    exactCredit,
+    mode: "editable",
+    // Capacity is metered in the settlement token: the picked one on the exact route.
+    symbol: exactCredit ? token.symbol : depositTokensFor(config.network)[0].symbol,
+    sentSymbol: token.symbol,
+    minimumAtomic: parseUnits(String(minimum), token.decimals),
+  })
+  const canSubmit = gatesPass && capacity.view.canFund
+  // Shown next to the action when capacity is what holds it.
+  const actionReason =
+    gatesPass && !capacity.view.canFund
+      ? capacity.view.statusText ?? "Checking network capacity…"
+      : preflightNote
+  const enterAmount = (next: string) => {
+    setPreflightNote(undefined)
+    setAmount(next)
+  }
 
   const run = async () => {
     if (!canSubmit) return
@@ -143,6 +197,7 @@ export function DepositFromWalletModal({
     const elapsed = lapTimer()
     // Once the transfer is broadcast the caller owns the UI; this modal is gone.
     let submitted = false
+    const { store, required } = capacity
     try {
       await getSipaDepositGateway().deposit({
         target: deposit,
@@ -154,6 +209,13 @@ export function DepositFromWalletModal({
         mint: isSandbox && !bridgeMode,
         onStage: setStage,
         onBrowserSubmit: setSubmitUrl,
+        beforeApprove: onApproving,
+        preflight: async (fresh) => {
+          if (!store) {
+            throw new FundingPreflightError("capacity", "Network capacity could not be checked.")
+          }
+          await runFundingPreflight({ store, required, shownFee: fee, freshFee: fresh.feeDisplay })
+        },
         onSubmitted: (txHash) => {
           submitted = true
           onSent({
@@ -185,6 +247,24 @@ export function DepositFromWalletModal({
       if (e instanceof InsufficientL1BalanceError) {
         setShortfall(e.balance)
         setPhase("form")
+        return
+      }
+      // Stopped before any transfer: the form shows the new capacity and fee.
+      if (
+        e instanceof FundingPreflightError ||
+        e instanceof DesktopRecheckTimeoutError ||
+        e instanceof DesktopBridgeUpdateRequiredError ||
+        e instanceof DesktopSendOpenError ||
+        e instanceof UnresolvedSendStorageError ||
+        e instanceof UnresolvedSendHeldError
+      ) {
+        if (e instanceof FundingPreflightError && e.reason === "quote-changed") onFeeChanged?.()
+        setPreflightNote(e.message)
+        setPhase("form")
+        return
+      }
+      if (e instanceof DesktopSendUnresolvedError) {
+        onSendUnresolved()
         return
       }
       setPhase("confirm")
@@ -249,6 +329,7 @@ export function DepositFromWalletModal({
             : "Confirm deposit"
         }
         isLoading={phase === "depositing"}
+        isDisabled={phase === "confirm" && !canSubmit}
         onClick={run}
         style={{ width: "100%", height: 48 }}
       />
@@ -285,7 +366,7 @@ export function DepositFromWalletModal({
                   inputMode="decimal"
                   placeholder={`Minimum ${usdFigureGrouped(String(minimum))}`}
                   value={amount}
-                  onChange={(e) => setAmount(decimalInput(e.target.value))}
+                  onChange={(e) => enterAmount(decimalInput(e.target.value))}
                 />
                 <small>
                   {overspent
@@ -305,13 +386,18 @@ export function DepositFromWalletModal({
                 operation="deposit"
                 problem={problem}
                 maximum={problem === "public" && maximum ? usdFigureGrouped(maximum) : undefined}
-                onUseMaximum={maximum ? () => setAmount(maximum) : undefined}
+                onUseMaximum={maximum ? () => enterAmount(maximum) : undefined}
               />
             )}
             <OperationLimits
               operation="deposit"
               minimum={usdFigureGrouped(String(minimum))}
               symbol={token.symbol}
+            />
+            <FundingCapacityPanel
+              view={capacity.view}
+              onRetry={capacity.retry}
+              onUseAvailable={enterAmount}
             />
             <div className="ww-deposit__facts">{breakdown}</div>
             {l1.account && !cleared && (
@@ -355,6 +441,10 @@ export function DepositFromWalletModal({
               </div>
               {breakdown}
             </div>
+            <FundingCapacityPanel view={capacity.view} onRetry={capacity.retry} compact />
+            {capacity.view.canFund && (
+              <p className="ww-limits__note">{CAPACITY_NOT_RESERVED_NOTE}</p>
+            )}
             {stage === "awaiting-browser" && submitUrl && (
               <p className="ww-deposit__note">
                 A page opened in your regular browser at <code>{submitUrl}</code> —{" "}
@@ -370,6 +460,11 @@ export function DepositFromWalletModal({
             )}
           </div>
         </>
+      )}
+      {actionReason && phase !== "depositing" && (
+        <p className="ww-capacity__reason" data-testid="funding-action-reason">
+          {actionReason}
+        </p>
       )}
       {button}
     </Modal>
