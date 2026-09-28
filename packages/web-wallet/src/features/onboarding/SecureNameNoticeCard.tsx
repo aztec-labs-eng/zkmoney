@@ -61,9 +61,9 @@ function railStage(): string | null {
     : sipaDepositInflightLabel(deposit) ?? null
 }
 
-/** The stage is a blocker no short wait ends, so the hero promises none. */
-function railBlocked(): boolean {
-  return railReason().shown?.blocker !== undefined
+/** A stated processing reason has no known end, so the hero promises no short wait. */
+function railReasonStated(): boolean {
+  return railReason().shown !== undefined
 }
 
 function railReason() {
@@ -120,7 +120,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
     awaitingDepositKey,
   )
   const stage = useSyncExternalStore(subscribeRailStage, railStage)
-  const moment = useSyncExternalStore(subscribeRailStage, railBlocked)
+  const moment = useSyncExternalStore(subscribeRailStage, railReasonStated)
     ? ""
     : " This only takes a moment."
   const account = key === null ? null : awaitingDepositRecord()?.account ?? null

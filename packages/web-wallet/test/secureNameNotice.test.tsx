@@ -344,6 +344,21 @@ describe("SecureNameNoticeCard", () => {
     expect(container.textContent).toContain("Receiving. This only takes a moment.")
   })
 
+  it("promises no short wait for an aged reason the rail states", async () => {
+    h.observer = {
+      stateFor: () => ({ reason: { kind: "unavailable", cause: "capacity-unread" } }),
+      subscribe: () => () => {},
+    }
+    try {
+      await railSweeping()
+      expect(container.textContent).toContain("Claiming @taga")
+      expect(container.textContent).toContain("Reason unavailable.")
+      expect(container.textContent).not.toContain("only takes a moment")
+    } finally {
+      h.observer = undefined
+    }
+  })
+
   it("promises no short wait while a stated blocker holds the sweep", async () => {
     const blocked = {
       reason: {
