@@ -234,7 +234,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
       >
         <span className="ww-banner__text">
           <span className="ww-banner__title">
-            {needsRefund ? "Registration needs recovery" : "Deposit received"}
+            {needsRefund ? "Registration needs recovery" : `Claiming @${record.tag}`}
           </span>
           <span className="ww-banner__body">
             {needsRefund
@@ -269,8 +269,8 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
   const stalled = !quoteStale && !paused && !swept && publishStalled
   /**
    * The deposit landed at the address, or was already swept from it, and no detection tick has
-   * promoted the record yet. The money is in: the hero says so and spins, rather than asking again
-   * for what was just sent.
+   * promoted the record yet. The money is in: the hero reads as claiming and spins, rather than
+   * asking again for what was just sent.
    */
   const detected = !quoteStale && !paused && !stalled && (record.fundedAt !== undefined || swept)
   // A live quote's deadline is the headline. The amount it holds is the sheet's to name.
@@ -301,7 +301,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
             : paused
             ? "Activation is paused"
             : detected
-            ? "Deposit received"
+            ? `Claiming @${record.tag}`
             : "Activate account"}
         </span>
         <span className="ww-banner__body">
@@ -314,9 +314,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
               heldLine ? `${heldLine} ` : ""
             }Your deposit address was not published. Check on it to try again.`
           ) : detected ? (
-            `${stage ? `${stage}. Registering` : "Confirming it and registering"} @${
-              record.tag
-            }. This only takes a moment.`
+            `${stage ?? "Deposit received"}. This only takes a moment.`
           ) : (
             <>
               {heldLine !== undefined && (

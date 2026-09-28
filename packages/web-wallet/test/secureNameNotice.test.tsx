@@ -252,8 +252,8 @@ describe("SecureNameNoticeCard", () => {
     await settleReads()
 
     expect(container.querySelector('[data-testid="deposit-detected"]')).not.toBeNull()
-    expect(container.textContent).toContain("Deposit received")
-    expect(container.textContent).toContain("Confirming it and registering @taga")
+    expect(container.textContent).toContain("Claiming @taga")
+    expect(container.textContent).toContain("Deposit received. This only takes a moment.")
     // The money is in: the hero must not ask again of someone who has already paid.
     expect(container.textContent).not.toContain("Activate account")
     expect(container.textContent).not.toContain("Send a deposit")
@@ -774,8 +774,8 @@ describe("SecureNameNoticeCard — swept deposit", () => {
     })
   const expectReported = () => {
     expect(container.querySelector('[data-testid="deposit-detected"]')).not.toBeNull()
-    expect(container.textContent).toContain("Deposit received")
-    expect(container.textContent).toContain("Confirming it and registering @taga")
+    expect(container.textContent).toContain("Claiming @taga")
+    expect(container.textContent).toContain("Deposit received. This only takes a moment.")
     expect(container.textContent).not.toContain("Activate account")
     expect(container.textContent).not.toContain("Send a deposit")
   }
