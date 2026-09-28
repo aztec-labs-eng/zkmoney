@@ -1474,7 +1474,9 @@
   gap: 12px;
 }
 
-.ww-invite__pill {
+/* The endpoints pill is a button: beat `.zkm-btn-reset` the way `.ww-invite-pill` does. */
+.ww-invite__pill,
+.zkm-btn-reset.ww-invite__pill {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -1490,6 +1492,10 @@
 }
 .ww-invite__pill-open {
   color: var(--accent-green);
+}
+.zkm-btn-reset.ww-invite__pill:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .ww-invite__center {

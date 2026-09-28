@@ -146,6 +146,10 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
     gap: 12px;
     flex-wrap: wrap;
   }
+  /* Two pills and the paylink bell outgrow a 320px screen. */
+  .ww-invite .ww-invite__topbar-end {
+    flex-wrap: wrap;
+  }
   .ww-invite .ww-invite__center {
     padding: 24px calc(16px + var(--ww-safe-area-right)) calc(24px + var(--ww-safe-area-bottom)) calc(16px + var(--ww-safe-area-left));
   }
