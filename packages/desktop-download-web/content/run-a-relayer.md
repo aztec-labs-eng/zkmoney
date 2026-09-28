@@ -96,10 +96,6 @@ builders order transactions by tip.
 Production is Ethereum mainnet plus Aztec v5. The current deployment is `v6`, selected by its
 portal address. The manifest is `https://d1ylrbyes5g693.cloudfront.net/prod.v4.json`.
 
-**Funds at risk.** Mainnet Oxide is still under development and not production-ready. Software,
-contracts and configuration can change without notice. Running this relayer can lose real ETH on
-gas, and any other funds you expose. Use only capital you can afford to lose.
-
 This example uses a keystore signer; the Signer section below says why.
 
 ```bash
