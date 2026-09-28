@@ -73,7 +73,7 @@
     },
     {
       "action": "waitFor",
-      "selector": "dialog:modal >> text=\"Too large for one deposit\""
+      "selector": "dialog:modal:has-text(\"larger than the network can process in one deposit\"):has-text(\"Waiting won't change this.\")"
     },
     {
       "action": "waitFor",
@@ -83,7 +83,7 @@
     {
       "action": "screenshot",
       "file": "permanent-recovery-only.png",
-      "state": "A deposit over the network's per-deposit maximum stays recovery-only with capacity available"
+      "state": "A deposit larger than the network can process in one deposit stays recovery-only with capacity available"
     }
   ]
 }
