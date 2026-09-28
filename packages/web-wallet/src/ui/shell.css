@@ -13,6 +13,7 @@
 }
 
 .ww-shell {
+  --ww-notifications-width: 344px;
   position: relative;
   display: flex;
   min-height: 100vh;
@@ -4166,7 +4167,7 @@
   top: calc(100% + 12px);
   left: 0;
   z-index: 20;
-  width: 344px;
+  width: var(--ww-notifications-width);
   max-height: 420px;
   display: flex;
   flex-direction: column;
@@ -4264,7 +4265,10 @@
   top: calc(100% + 12px);
   left: 0;
   z-index: 20;
-  max-width: min(420px, calc(100vw - 32px));
+  /* Capped at the panel width: both open from the bell. */
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(var(--ww-notifications-width), calc(100vw - 32px));
   animation: ww-fade-in 160ms ease-out;
 }
 /* The toast carries failure reasons too: wrap them at every width instead of clipping to one line. */
