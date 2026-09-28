@@ -127,15 +127,13 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     ])
   })
 
-  it("rounds a full-precision sweep amount to cents in the description", async () => {
+  it("names a full-precision sweep amount in dollars, at cents", async () => {
     producer.start()
 
     feed.emit([sipaDeposit({ amount: "99.732114451234567891", tokenSymbol: "USDC" })])
     await producer.flush()
 
-    expect(notifications.list()).toEqual([
-      expect.objectContaining({ description: "99.73 USDC arrived" }),
-    ])
+    expect(notifications.list()).toEqual([expect.objectContaining({ description: "$99.73 arrived" })])
   })
 
   it("creates a recovered notification with its own title", async () => {
@@ -155,7 +153,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       expect.objectContaining({
         id: `bridge:sipaDeposit:${SIPA_ADDRESS.toLowerCase()}:7:done`,
         title: "Deposit recovered",
-        description: "10 DAI returned to your wallet",
+        description: "$10 returned to your wallet",
         severity: "success",
       }),
     ])
@@ -191,7 +189,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     await producer.flush()
 
     expect(notifications.list().map((n) => n.description)).toEqual(
-      expect.arrayContaining(["4 DAI sent to Ethereum", "9.65 DAI arrived"]),
+      expect.arrayContaining(["4 DAI sent to Ethereum", "$9.65 arrived"]),
     )
   })
 
@@ -351,13 +349,13 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     feed.emit([sipaDeposit({ phase: "broadcast", endTime: undefined })])
     await producer.flush()
     expect(notifications.list()).toMatchObject([
-      { title: "Deposit in progress", description: "10 DAI · Receiving", pending: true },
+      { title: "Deposit in progress", description: "$10 · Receiving", pending: true },
     ])
 
     feed.emit([sipaDeposit({ phase: "pendingClaim", endTime: undefined })])
     await producer.flush()
     expect(notifications.list()).toMatchObject([
-      { description: "10 DAI · Crediting", pending: true },
+      { description: "$10 · Crediting", pending: true },
     ])
 
     feed.emit([sipaDeposit({ phase: "claimed", endTime: Date.now() })])
@@ -381,13 +379,13 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     ])
     await producer.flush()
     expect(notifications.list()).toMatchObject([
-      { description: "9.65 DAI · Receiving", pending: true },
+      { description: "$9.65 · Receiving", pending: true },
     ])
 
     feed.emit([sipaDeposit({ phase: "sweeping", endTime: undefined, fee: undefined })])
     await producer.flush()
     expect(notifications.list()).toMatchObject([
-      { description: "10 DAI · Receiving", pending: true },
+      { description: "$10 · Receiving", pending: true },
     ])
   })
 
@@ -444,6 +442,37 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     reloaded.stop()
 
     expect(notifications.list().filter((e) => e.pending && !e.dismissedAt)).toEqual([])
+  })
+
+  it("retires a stored deposit row once the feed carries only a registration deposit", async () => {
+    // A live row minted for the registration deposit before RegistrationNotificationProducer took
+    // it over. This producer now excludes that deposit, so nothing else would retire the row.
+    const staleId = `bridge:sipaDeposit:${SIPA_ADDRESS.toLowerCase()}:inflight`
+    await notifications.upsert({
+      id: staleId,
+      producer: "bridge",
+      domain: "bridge",
+      sourceId: staleId,
+      title: "Deposit in progress",
+      description: "$10.00 · Sweeping",
+      timestampMs: 900,
+      systemIcon: "arrow.down.left",
+      severity: "info",
+      pending: true,
+      target: {
+        type: "bridge.txDetail",
+        bridgeKind: "deposit",
+        sourceId: SIPA_ADDRESS.toLowerCase(),
+      },
+    })
+
+    producer.start()
+    feed.emit([sipaDeposit({ intent: "registration", phase: "claimed" })])
+    await producer.flush()
+
+    expect(notifications.list().find((e) => e.id === staleId)?.dismissedAt).toBeDefined()
+    // The registration deposit's own story is the other producer's; this one adds nothing for it.
+    expect(notifications.list().filter((e) => !e.dismissedAt)).toEqual([])
   })
 
   it("mints no live row unless the client opts in", async () => {

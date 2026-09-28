@@ -32,6 +32,7 @@ describe("bakeConfigProfile", () => {
       network: "sandbox",
       current: "0.0.1",
       publishedAt: "2026-08-12T00:00:00.000Z",
+      expiresAt: "2099-01-01T00:00:00.000Z",
       currentVersionGitSha: "c".repeat(40),
       sha256: createHash("sha256").update(baked!.payload).digest("hex"),
     })

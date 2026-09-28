@@ -48,7 +48,6 @@ vi.mock("../src/config/oxideTuple", async (original) => ({
 vi.mock("@obsidion/front-core", async (original) => ({
   ...(await original<typeof import("@obsidion/front-core")>()),
   readPaylinkNote: async () => ({ amount: 3n * 10n ** 18n }),
-  patchClaimRowMemo: () => {},
   TxLifecycleService: {
     getInstance: () => ({
       startTrackingTx: async () => "claim-row",

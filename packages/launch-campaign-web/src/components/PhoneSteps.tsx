@@ -1,5 +1,6 @@
 import { stepsCopyFor, type PasskeyHint, type PhoneReach } from "@obsidion/passkey-web"
 import iconKey from "../assets/icon-key.svg"
+import { TERMS_URL } from "../links"
 import { GradientButton } from "./Chrome"
 
 /** The copies glyph beside the second point. */
@@ -72,6 +73,13 @@ export function PhoneSteps({
       </GradientButton>
       <p className="lcw-phone-steps__hint">
         {phone ? "Use your phone or security key" : "Use your security key"}
+      </p>
+      <p className="lcw-phone-steps__legal">
+        This is experimental software. Use at your own risk. By signing up you agree to the{" "}
+        <a href={TERMS_URL} target="_blank" rel="noreferrer">
+          Terms &amp; Conditions
+        </a>
+        .
       </p>
     </div>
   )

@@ -29,6 +29,7 @@ import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1TxUrl } from "../../ui/detailRows"
 import { useCopy } from "../../ui/hooks"
+import { isWalletRejection } from "../deposit/l1Wallet"
 import type { L1ExitStage } from "../deposit/sipaRecovery"
 import { selfFinalize } from "./selfFinalize"
 
@@ -93,6 +94,7 @@ export function WithdrawalExitModal({
       fireEvent("withdrawal_self_finalized", { duration_ms: elapsed() })
     } catch (e) {
       setPhase("form")
+      if (isWalletRejection(e)) return
       fireEvent("action_failed", { action: "withdrawal:self-finalize", code: failureCode(e) })
       showReportableError(e, "withdrawal:finalize", { title: "Finalization failed" })
     }

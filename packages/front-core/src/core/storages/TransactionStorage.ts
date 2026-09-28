@@ -35,6 +35,7 @@ import { getActiveNetworkId } from "../activeNetworkId"
 import { AccountStorage } from "./AccountStorage"
 import { NetworkStorage } from "./NetworkStorage"
 import type { IStorageAdapter } from "./adapter"
+import type { NewPaylinkPayoutTx } from "../../xmtp/receiverTypes"
 import { TRANSACTIONS_STORAGE_KEY } from "./constants"
 import { logger } from "src/utils/logger"
 
@@ -712,6 +713,17 @@ export class TransactionStorage {
     )
   }
 
+  /** Sets the memo on the row with this hash when it has none: a claim row predates its payout event. */
+  public async backfillMemo(txHash: string, memo: string): Promise<boolean> {
+    const target = normalizeTxHash(txHash)
+    return this.updateTransaction(
+      (tx) => normalizeTxHash(tx.txHash ?? "") === target && !(tx as { memo?: string }).memo,
+      (tx) => {
+        ;(tx as { memo?: string }).memo = memo
+      },
+    )
+  }
+
   /**
    * Look up a `receive` row by the payment-request id its `Transfer.meta` carried. Used by the
    * request-fulfillment reconciler's reverse join when the request row lands after the receive.
@@ -838,8 +850,8 @@ export class TransactionStorage {
 
   /**
    * A creator PAY row rebuilt from the funding transfer's own Transfer copy (see `rebuildPaylinks`):
-   * mined, unclaimed, and carrying the refund material. Upgrades a scanner's plain send row;
-   * a link this device created (or already rebuilt) is left as it is.
+   * mined, carrying the refund material, and claimed or refunded when the escrow is spent. Upgrades
+   * a scanner's plain send row; a link this device created (or already rebuilt) is left as it is.
    */
   public async addRecoveredPaylinkTransaction(input: {
     txHash: string
@@ -853,11 +865,14 @@ export class TransactionStorage {
     tokenAddress: string
     paylink: string
     fallbackSecret: string
-    fromClaimable: number
-    untilClaimable: number
-    refundableUntil: number
+    fromClaimable?: number
+    untilClaimable?: number
+    refundableUntil?: number
     memo?: string
     networkId: string
+    isClaimed?: boolean
+    isRefunded?: boolean
+    refundTxHash?: string
   }): Promise<{ tx: PaylinkTransaction; inserted: boolean }> {
     const txHash = normalizeTxHash(input.txHash)
     return this.withSerializedTransactions<{ tx: PaylinkTransaction; inserted: boolean }>(
@@ -875,13 +890,41 @@ export class TransactionStorage {
           emailPaymentAction: PaylinkActionEnum.PAY,
           status: TRANSACTION_STATUS.SUCCESS as TransactionStatus,
           networkId,
-          isClaimed: false,
+          isClaimed: row.isClaimed ?? false,
+          // A settled refund scrubs the link, as the refund flow does.
+          ...(row.isRefunded ? { paylink: undefined } : {}),
         }
         if (existing) transactions[index] = transaction
         else transactions.push(transaction)
         return { tx: transaction, inserted: true }
       },
       (r) => r.inserted,
+    )
+  }
+
+  /**
+   * The escrow's payout of a rebuilt link (see `rebuildPaylinks`): a `CLAIM` when the creator
+   * claimed it, a `CLAIM_BACK` when they refunded it. Upgrades a scanner's plain receive row;
+   * any other row with the hash is left as it is.
+   */
+  public async addRecoveredPaylinkPayout(input: NewPaylinkPayoutTx): Promise<boolean> {
+    const txHash = normalizeTxHash(input.txHash)
+    return this.withSerializedTransactions<boolean>(
+      (transactions) => {
+        const index = transactions.findIndex((tx) => normalizeTxHash(tx.txHash ?? "") === txHash)
+        const existing = transactions[index]
+        if (existing && existing.action !== TokenActionEnum.RECEIVE) return false
+        const transaction: PaylinkTransaction = {
+          ...input,
+          txHash,
+          emailPaymentAction: input.action,
+          status: TRANSACTION_STATUS.SUCCESS as TransactionStatus,
+        }
+        if (existing) transactions[index] = transaction
+        else transactions.push(transaction)
+        return true
+      },
+      (written) => written,
     )
   }
 

@@ -273,7 +273,7 @@ export function DepositFromWalletModal({
                 verdict={verdict}
                 checkingCopy="Checking your wallet…"
                 blockedFallback="This wallet can't be used to deposit. Connect a different one."
-                errorCopy="Couldn't verify your wallet."
+                errorCopy="Couldn't verify your wallet. Check your internet connection or try another wallet."
                 onRetry={rescreen}
               />
             )}

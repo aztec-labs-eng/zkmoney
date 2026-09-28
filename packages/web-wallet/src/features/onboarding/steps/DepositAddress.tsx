@@ -8,7 +8,7 @@ import { showReportableError } from "../../../errors/errorModal"
 import { shortAddr } from "../../../ui/format"
 import { useCopy } from "../../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
-import { getL1Clients, useL1Wallet } from "../../deposit/l1Wallet"
+import { getL1Clients, isWalletRejection, useL1Wallet } from "../../deposit/l1Wallet"
 import { reportRegistrationDepositShown } from "../registrationFunnel"
 import connectIcon from "../../../assets/deposit/eth-fill.svg"
 
@@ -150,7 +150,7 @@ function ConnectedWalletPay({ address, token, chainId, total }: PayTarget) {
     } catch (e) {
       // An RPC error or timeout does not prove failure: recheck the same hash, never resend it.
       setPayment(key, hash && !failed ? { state: "check", hash } : undefined)
-      showReportableError(e, "registration:fund")
+      if (!isWalletRejection(e)) showReportableError(e, "registration:fund")
     }
   }
 
@@ -188,7 +188,7 @@ function ConnectedWalletPay({ address, token, chainId, total }: PayTarget) {
           verdict={verdict}
           checkingCopy="Checking your wallet…"
           blockedFallback="This wallet can't be used to pay. Connect a different one."
-          errorCopy="Couldn't verify your wallet."
+          errorCopy="Couldn't verify your wallet. Check your internet connection or try another wallet."
           onRetry={rescreen}
         />
       )}

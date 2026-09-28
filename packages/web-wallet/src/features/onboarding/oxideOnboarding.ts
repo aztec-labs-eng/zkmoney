@@ -110,33 +110,8 @@ import { anchorTiers, bootstrapKeyProvider, enterTiers, requireResolved } from "
 import { generationFactories, loadOxideGenerations } from "./oxideGenerations"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 
-const NAME_GRANT_KEY = "obsidion.name-grant"
-let nameGrant: string | undefined
-
-export function stashInboundNameGrant(): void {
-  const url = new URL(window.location.href)
-  if (!url.searchParams.has("grant")) return
-
-  nameGrant = url.searchParams.get("grant") || undefined
-  try {
-    if (nameGrant) window.sessionStorage.setItem(NAME_GRANT_KEY, nameGrant)
-    else window.sessionStorage.removeItem(NAME_GRANT_KEY)
-  } catch {
-    // The in-memory copy still keeps this page's claim usable when storage is unavailable.
-  }
-
-  url.searchParams.delete("grant")
-  window.history.replaceState(window.history.state, "", url)
-}
-
-export function nameGrantToken(): string | undefined {
-  if (nameGrant) return nameGrant
-  try {
-    return window.sessionStorage.getItem(NAME_GRANT_KEY) ?? undefined
-  } catch {
-    return undefined
-  }
-}
+import { nameGrantToken } from "./nameGrant"
+export { nameGrantToken, stashInboundNameGrant } from "./nameGrant"
 
 export type ClaimStatus = "reserved" | "claimed"
 
@@ -752,6 +727,8 @@ export interface ResolvedHandoff {
   attempt?: AbortSignal
   /** The caller's cancel; the adoption asks it beside the attempt before every write. */
   cancel?: AbortSignal
+  /** Where the key in `recovered` came from, after any fallback from hand-off material. */
+  keySource: "handoff" | "cache" | "ceremony"
 }
 
 /**
@@ -837,6 +814,7 @@ export async function resolveHandoff(
       own,
     ))
     recovered = await settleRecovery(begun, gate, attempt)
+    source = "ceremony-required"
     // The ceremony holds every slot this passkey has. A record none of them derives is stale by
     // the same reasoning as above, and must not fail the sign-in closed.
     if (!(await derivesRecorded(recovered))) {
@@ -857,7 +835,14 @@ export async function resolveHandoff(
   )
   throwIfCancelled(attemptFrom(attempt))
   if (signal?.aborted) throw new GateCancelledError()
-  return { recovered, msk: resolved.msk, slot: resolved.slot, attempt, cancel: signal }
+  return {
+    recovered,
+    msk: resolved.msk,
+    slot: resolved.slot,
+    attempt,
+    cancel: signal,
+    keySource: source === "ceremony-required" ? "ceremony" : source,
+  }
 }
 
 /**
@@ -935,6 +920,7 @@ function bootstrapProviderFor(masterSecret: OnboardingKeys["secretKey"]): Bootst
 export function accountServiceFor(
   config: WebWalletConfig,
   keys: Pick<OnboardingKeys, "secretKey">,
+  handle?: string,
 ): AccountServiceClient {
   // The bootstrap key names the subject in test mode too, so the sandbox binds claims (and earned
   // entitlements) to the same subject production does.
@@ -943,7 +929,7 @@ export function accountServiceFor(
     // Sandbox testMode skips the HTTP gate; the bootstrap subject still names the ticket owner
     // and the NameClaim's keyId, so the ticket's entitlement prices the claim.
     bootstrapProvider: bootstrapProviderFor(keys.secretKey),
-    grantToken: nameGrantToken(),
+    grantToken: handle ? nameGrantToken(handle) : undefined,
   })
 }
 
@@ -1003,7 +989,7 @@ async function registrationSessionDeps(
     env,
     masterSecret: keys.secretKey,
     l2Address: keys.account.getAddress().toString() as Hex,
-    accountService: accountServiceFor(config, keys),
+    accountService: accountServiceFor(config, keys, handle),
     beneficiary: await resolveBeneficiary(config, Number(SANDBOX_REGISTRATION_BENEFICIARY_ID)),
     // Read live at derivation: the committed fee must be exactly what the controller checks at
     // sweep, and signed terms (when the claim carries them) take precedence over this schedule.
@@ -1283,7 +1269,7 @@ export async function buildRetrySignDeps(
   const { tuple, env, publicClient } = await oxideEnvFor(config)
   return {
     masterSecret: keys.secretKey,
-    accountService: accountServiceFor(config, keys),
+    accountService: accountServiceFor(config, keys, handle),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
     credentialId: await requireCredentialId(),
@@ -1381,6 +1367,7 @@ export async function enterWithPasskey(
   options: {
     contractService: ContractService
     tiers?: AnchorTier[]
+    grantToken?: string
     gate: CeremonyGate
     chooser?: boolean
     hints?: PasskeyCredentialCandidate
@@ -1428,7 +1415,15 @@ export async function enterWithPasskey(
   let storedAddressMismatch = false
   let verdict: MismatchVerdict | undefined
   try {
-    resolved = await resolveRecoveredMsk(recovered, deriver.derive, options.tiers ?? enterTiers(config, generations))
+    const grantToken = handle ? options.grantToken : undefined
+    const grant = grantToken && handle
+      ? { nameHash: composeWireNameHash(handle, ensDomain), token: grantToken }
+      : undefined
+    resolved = await resolveRecoveredMsk(
+      recovered,
+      deriver.derive,
+      options.tiers ?? enterTiers(config, generations, grant),
+    )
   } catch (err) {
     // This browser's own record for the credential no longer reproduces from the passkey.
     if (!(err instanceof StoredAddressMismatchError)) throw err

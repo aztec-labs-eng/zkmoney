@@ -3,6 +3,7 @@
  *   GET  /domain/info       - open; reports registry + chainId + domainOwner
  *   GET  /domain/available  - open; global availability probe (available / reserved / blocked)
  *                             plus blocklist flag; issues nothing before the passkey ceremony
+ *   POST /domain/available  - open; same probe plus read-only validation of a name grant
  *   GET  /domain/account    - open; the OxideAccount predicted for a bootstrap EOA — the subject a
  *                             reservation must bind so the wallet's later sign replays it
  *   POST /domain/sign       - gated; the EIP-712 NameClaim {signature, nonce, deadline}, quoted
@@ -68,6 +69,10 @@ const ReservationSchema = z.object({
 
 const AvailableSchema = z.object({
   nameHash: z.string().regex(NAME_HASH_HEX, "nameHash must be a 0x 32-byte hex string"),
+})
+const AvailableGrantSchema = AvailableSchema.extend({
+  grantToken: z.string().min(1).max(128),
+  bootstrap: z.string().regex(ADDRESS).optional(),
 })
 
 const AccountSchema = z.object({
@@ -232,6 +237,25 @@ export function createDomainRouter(
       respondHttpError(res, err, "domain/available")
     }
   })
+
+  router.post(
+    "/available",
+    limiters.onboardingRequests,
+    validateRequest(AvailableGrantSchema),
+    async (req, res) => {
+      try {
+        res.json(
+          await service.checkAvailability(
+            req.body.nameHash as Hex,
+            req.body.grantToken,
+            req.body.bootstrap,
+          ),
+        )
+      } catch (err) {
+        respondHttpError(res, err, "domain/available")
+      }
+    },
+  )
 
   router.get("/account", validateRequest(AccountSchema, "query"), (req, res) => {
     try {
