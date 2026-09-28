@@ -119,9 +119,9 @@ export function buildDocPages(faq: FaqEntry[], faqOptions: FaqRenderOptions): Re
       nav: { group: "Run zk.money locally", label: "How to run an enclave" },
     },
     "/docs/run-a-relayer": {
-      title: "Run a relayer — zk.money",
+      title: "How to run a relayer — zk.money",
       markdown: docsRunARelayerMd,
-      nav: { group: "Operate the network", label: "Run a relayer" },
+      nav: { group: "Run zk.money locally", label: "How to run a relayer" },
     },
     // Top level, not under /docs: the Privacy Policy's own text sends readers to
     // docs.zk.money/terms, and a later move to zk.money/terms needs no path change.

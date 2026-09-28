@@ -1,4 +1,4 @@
-# Run a relayer
+# How to run a relayer
 
 A relayer is the Ethereum-side worker that moves a deposit from its arrival address into the
 network, and sends the last transaction of a withdrawal. It watches public Oxide state, pays the

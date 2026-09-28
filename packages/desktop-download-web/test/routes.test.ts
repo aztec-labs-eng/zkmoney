@@ -58,9 +58,9 @@ const EXPECTED_NAV = [
       "How to run the desktop app",
       "How the desktop app works",
       "How to run an enclave",
+      "How to run a relayer",
     ],
   },
-  { group: "Operate the network", labels: ["Run a relayer"] },
   { group: "Legal", labels: ["Privacy Policy", "Terms of Use"] },
 ]
 
