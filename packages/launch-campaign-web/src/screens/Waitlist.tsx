@@ -11,7 +11,6 @@ import { FREE_TAG_WINDOW_MS, freeTagWindowEndsAt } from "../registration/handoff
 import { buyTagHelper, registrationKind } from "../registration/registrationFee"
 import { openWalletHandoff, prepareWalletHandoff } from "../registration/walletHandoff"
 import { useApp } from "../state/app"
-import { pingWalletHandoff } from "../lib/walletHandoffMetrics"
 
 /** "Sep 9, 10:47" — the deadline format the CLAIM UNTIL pill and the invite progress line share. */
 export const deadlineFormat = new Intl.DateTimeFormat("en-US", {
@@ -121,20 +120,19 @@ export function Waitlist() {
           <GradientButton
             className="lcw-waitlist__instant"
             onClick={() => {
-              pingWalletHandoff({
+              openWalletHandoff(user.handle, tagEarned, {
                 trigger: "click",
                 account: "new",
                 screen: "tag_reserved",
                 kind: registrationKind(tagEarned),
               })
-              void openWalletHandoff(user.handle, tagEarned)
             }}
           >
             Buy your tag
           </GradientButton>
           {helper && <p className="lcw-waitlist__buy-helper">{helper}</p>}
         </div>
-        <SwitchTagLink />
+        <SwitchTagLink screen="tag_reserved" />
       </main>
     </div>
   )

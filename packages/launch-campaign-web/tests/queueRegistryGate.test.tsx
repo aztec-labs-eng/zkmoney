@@ -41,7 +41,7 @@ vi.mock("../src/state/app", () => ({
 const bridge = vi.hoisted(() => ({ open: vi.fn() }))
 vi.mock("../src/registration/walletHandoff", () => ({
   openWalletHandoff: bridge.open,
-  mountWalletBridge: vi.fn(),
+  prepareWalletHandoff: vi.fn(),
 }))
 const metrics = vi.hoisted(() => ({ ping: vi.fn(), pingOncePerVisit: vi.fn() }))
 vi.mock("../src/lib/metrics", () => metrics)
@@ -98,25 +98,22 @@ describe("the queue page and the Registry", () => {
     await show("registered")
 
     expect(registry.read).toHaveBeenCalledWith("alice")
-    expect(bridge.open).toHaveBeenCalledWith("alice", true)
     // Nobody clicked: an automatic departure of an existing account, from the screen showing.
-    expect(metrics.ping.mock.calls).toEqual([
-      ["campaign_wallet_handoff", departure("tag_reserved")],
-    ])
+    expect(bridge.open.mock.calls).toEqual([["alice", true, departure("tag_reserved")]])
   })
 
   it("reports the automatic departure from the granted and Tag Claimed screens", async () => {
     state.admissionStatus = "granted"
     await show("registered")
-    expect(metrics.ping.mock.calls).toEqual([["campaign_wallet_handoff", departure("granted")]])
+    expect(bridge.open.mock.calls).toEqual([["alice", false, departure("granted")]])
 
     act(() => root.unmount())
-    metrics.ping.mockReset()
+    bridge.open.mockReset()
     root = createRoot(container)
     state.admissionStatus = "queued"
     state.friendsReserved = FRIENDS_FOR_FREE_TAG
     await show("registered")
-    expect(metrics.ping.mock.calls).toEqual([["campaign_wallet_handoff", departure("tag_claimed")]])
+    expect(bridge.open.mock.calls).toEqual([["alice", false, departure("tag_claimed")]])
   })
 
   it("keeps the queue page while the tag is only reserved", async () => {
@@ -175,7 +172,7 @@ describe("a tag that registers while the page is open", () => {
 
     expect(registry.read).toHaveBeenCalledTimes(2)
     expect(bridge.open).toHaveBeenCalledTimes(1)
-    expect(bridge.open).toHaveBeenCalledWith("alice", false)
+    expect(bridge.open).toHaveBeenCalledWith("alice", false, departure("tag_reserved"))
   })
 
   it("is handed over once, however often the user returns", async () => {
@@ -185,7 +182,6 @@ describe("a tag that registers while the page is open", () => {
 
     expect(registry.read).toHaveBeenCalledTimes(1)
     expect(bridge.open).toHaveBeenCalledTimes(1)
-    expect(metrics.ping).toHaveBeenCalledTimes(1)
   })
 
   it("asks one read at a time", async () => {

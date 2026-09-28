@@ -5,11 +5,13 @@ import { Backdrop, GlassPill, GradientButton, VerifiedHeader } from "../componen
 import { ShareCard } from "../components/ShareCard"
 import { tagInviteUrl, useInviteUrl } from "../invites"
 import { pingOncePerVisit } from "../lib/metrics"
-import { openWalletHandoff, prepareWalletHandoff } from "../registration/walletHandoff"
+import {
+  openWalletHandoff,
+  openWalletSignIn,
+  prepareWalletHandoff,
+} from "../registration/walletHandoff"
 import { openXCompose } from "../share"
 import { useApp } from "../state/app"
-import { pingWalletHandoff } from "../lib/walletHandoffMetrics"
-import { openWalletEnter } from "../registration/handoff"
 import { registrationKind } from "../registration/registrationFee"
 
 /**
@@ -28,13 +30,7 @@ export function Verified() {
   return (
     <div className="lcw-screen lcw-verified">
       <Backdrop dim />
-      <VerifiedHeader
-        user={user}
-        onSignIn={() => {
-          pingWalletHandoff({ trigger: "click", account: "existing", screen: "verified" })
-          openWalletEnter(user.handle)
-        }}
-      />
+      <VerifiedHeader user={user} onSignIn={() => openWalletSignIn("verified", user.handle)} />
       <main className="lcw-verified__content">
         <h1 className="lcw-verified__headline">
           Welcome back
@@ -42,10 +38,7 @@ export function Verified() {
           zk.money friend!
         </h1>
         <p className="lcw-verified__subhead">@{user.handle}.zk.money is now your payment tag.</p>
-        <ShareCard
-          handle={user.handle}
-          label="I claimed my zk.money tag"
-        />
+        <ShareCard handle={user.handle} label="I claimed my zk.money tag" />
         <div className="lcw-verified__ctas">
           <GlassPill
             className="lcw-verified__share"
@@ -57,13 +50,12 @@ export function Verified() {
           <GradientButton
             className="lcw-verified__open"
             onClick={() => {
-              pingWalletHandoff({
+              openWalletHandoff(user.handle, tagEarned, {
                 trigger: "click",
                 account: "new",
                 screen: "verified",
                 kind: registrationKind(tagEarned),
               })
-              void openWalletHandoff(user.handle, tagEarned)
             }}
           >
             Open wallet

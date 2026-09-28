@@ -315,7 +315,13 @@ describe("POST /events", () => {
       await post2({
         event: "campaign_wallet_handoff",
         ...campaign,
-        props: { trigger: "click", account: "new", screen: "tag_claimed", kind: "earned_tag" },
+        props: {
+          trigger: "click",
+          account: "new",
+          screen: "tag_claimed",
+          kind: "earned_tag",
+          transport: "sealed",
+        },
       })
       await post2({
         event: "campaign_wallet_handoff",
@@ -325,7 +331,19 @@ describe("POST /events", () => {
           account: "existing",
           screen: "https://wallet.zk.money/claim/alice",
           handle: "alice",
+          transport: "plain",
+          plain_reason: "seal_pending",
         },
+      })
+      await post2({
+        event: "campaign_wallet_handoff",
+        ...campaign,
+        props: { transport: "fragment", plain_reason: "cookie blocked for 0f8e1c2a" },
+      })
+      await post2({
+        event: "campaign_tag_switch_clicked",
+        ...campaign,
+        props: { screen: "granted" },
       })
       expect(capture.mock.calls.map((c) => c[0])).toEqual([
         {
@@ -346,13 +364,26 @@ describe("POST /events", () => {
             account: "new",
             screen: "tag_claimed",
             kind: "earned_tag",
+            transport: "sealed",
             ...campaign,
           },
         },
         {
           event: "campaign_wallet_handoff",
           distinctId: "anonymous",
-          properties: { trigger: "auto", account: "existing", ...campaign },
+          properties: {
+            trigger: "auto",
+            account: "existing",
+            transport: "plain",
+            plain_reason: "seal_pending",
+            ...campaign,
+          },
+        },
+        { event: "campaign_wallet_handoff", distinctId: "anonymous", properties: campaign },
+        {
+          event: "campaign_tag_switch_clicked",
+          distinctId: "anonymous",
+          properties: { screen: "granted", ...campaign },
         },
       ])
 
@@ -946,6 +977,96 @@ describe("POST /events", () => {
         event: "campaign_reserve_started",
         distinctId: sid,
         properties: { duration_ms: 12, platform: "campaign-web", app_version: "1" },
+      })
+    })
+
+    describe("hand-off diagnostics", () => {
+      const postHandoff = (body: Record<string, unknown>) =>
+        fetch(passkeyUrl, {
+          method: "POST",
+          headers: { "content-type": "application/json", "user-agent": "Mozilla/5.0 (iPhone)" },
+          body: JSON.stringify(body),
+        })
+      const received = { receipt: "rejected", rejection: "no_key" }
+      const adopted = { key_source: "handoff", material: "accepted" }
+
+      // Whatever the envelope claims, the name alone picks the anonymous projection.
+      it.each([
+        ["no platform", {}],
+        ["an empty platform object", { platform: {} }],
+        ["the wallet platform", { platform: "web" }],
+        ["the campaign platform", { platform: "campaign-web" }],
+        ["an unknown platform", { platform: "x" }],
+        ["a wallet session id", { platform: "web", session_id: sid }],
+        ["a malformed session id", { platform: "web-signup", session_id: "0xabc" }],
+        ["a non-string session id", { session_id: 7, app_version: 3 }],
+      ])("stores %s at the hour with no ids and no inline capture", async (_, envelope) => {
+        for (const [event, props] of [
+          ["handoff_received", received],
+          ["handoff_adopted", adopted],
+        ] as const) {
+          query.mockClear()
+          const res = await postHandoff({ event, app_version: sha, ...envelope, props })
+          expect(res.status).toBe(204)
+          const [sql, params] = query.mock.calls[0] as unknown as [string, unknown[]]
+          expect(sql).toContain(
+            "date_trunc('hour', COALESCE($7::timestamptz, now()) AT TIME ZONE 'UTC')",
+          )
+          const platform = (envelope as { platform?: unknown }).platform
+          const kept = platform === "web-signup"
+          expect(params).toEqual([
+            event,
+            null,
+            kept ? "web-signup" : null,
+            kept ? sha : null,
+            null,
+            JSON.stringify(props),
+            clock,
+          ])
+        }
+        expect(capture).not.toHaveBeenCalled()
+        expect(await sentBatch()).toEqual([])
+      })
+
+      it("keeps the signup platform and its build version, and only vocabulary props", async () => {
+        const res = await postHandoff({
+          event: "handoff_received",
+          platform: "web-signup",
+          app_version: sha,
+          session_id: sid,
+          props: {
+            ...received,
+            rejection_detail: "cookie missing for 0f8e1c2a",
+            fragment: "h=0f8e1c2a.abc",
+            handle: "alice",
+          },
+        })
+        expect(res.status).toBe(204)
+        expect(insertParams()[0]).toEqual([
+          "handoff_received",
+          null,
+          "web-signup",
+          sha,
+          null,
+          JSON.stringify(received),
+          clock,
+        ])
+        expect(capture).not.toHaveBeenCalled()
+      })
+
+      it("drops values outside the vocabulary", async () => {
+        await postHandoff({
+          event: "handoff_adopted",
+          platform: "web-signup",
+          props: { key_source: "keychain", material: true },
+        })
+        expect(JSON.parse(insertParams()[0][5] as string)).toEqual({})
+      })
+
+      it("rejects a body whose props are not an object", async () => {
+        const res = await postHandoff({ event: "handoff_received", props: "accepted" })
+        expect(res.status).toBe(400)
+        expect(query).not.toHaveBeenCalled()
       })
     })
   })

@@ -108,6 +108,7 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "campaign_verified_seen",
   "campaign_tag_claimed_seen",
   "campaign_wallet_handoff",
+  "campaign_tag_switch_clicked",
   "campaign_launch_app_clicked",
   // Campaign forwarded facts (ULT-776).
   "campaign_signup",
@@ -124,6 +125,9 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "paylink_funnel",
   // Passkey results from the campaign and the wallet.
   "passkey_ceremony",
+  // The wallet's identifier-free hand-off diagnostics, sent by the hourly job.
+  "handoff_received",
+  "handoff_adopted",
 ])
 
 /** Event properties referenced by seeded analytics and error-report panels. */
@@ -184,6 +188,12 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "camp",
   "category",
   "screen",
+  "transport",
+  "plain_reason",
+  "receipt",
+  "rejection",
+  "key_source",
+  "material",
   "ceremony",
   "provider",
   "credential_created",
@@ -242,13 +252,23 @@ export const KNOWN_VALUES: ReadonlySet<string> = new Set([
 ])
 
 /**
- * Campaign prop values that seeded HogQL quotes: ping values from zkmoney-api's FORWARDED_PROPS and
- * the facts forwarder's `camp` (launch-campaign-web src/api/campaignStatus.ts CAMP).
+ * Campaign prop values that seeded HogQL quotes: ping values from zkmoney-api's FORWARDED_PROPS,
+ * the wallet hand-off diagnostics' HANDOFF_EVENT_PROPS, and the facts forwarder's `camp`
+ * (launch-campaign-web src/api/campaignStatus.ts CAMP).
  */
 export const CAMPAIGN_VALUES: ReadonlySet<string> = new Set([
   "new",
+  "auto",
   "standard",
   "earned_tag",
+  "sealed",
+  "plain",
+  "sign_in",
+  "accepted",
+  "rejected",
+  "handoff",
+  "cache",
+  "ceremony",
   "zkmoney",
   "invites",
 ])
@@ -274,7 +294,17 @@ export const CAMPAIGN_EVENT_PROPS: Readonly<Record<string, readonly string[]>> =
   campaign_verified_seen: PING_ENVELOPE,
   campaign_tag_claimed_seen: PING_ENVELOPE,
   // `kind` is sent only when account=new: a ratio over hand-offs must filter account on both sides.
-  campaign_wallet_handoff: [...PING_ENVELOPE, "trigger", "account", "screen", "kind"],
+  // `plain_reason` is sent only when transport=plain.
+  campaign_wallet_handoff: [
+    ...PING_ENVELOPE,
+    "trigger",
+    "account",
+    "screen",
+    "kind",
+    "transport",
+    "plain_reason",
+  ],
+  campaign_tag_switch_clicked: [...PING_ENVELOPE, "screen"],
   campaign_launch_app_clicked: PING_ENVELOPE,
   campaign_signup: [...FACT_ENVELOPE, "source", "referred"],
   campaign_access_granted: [...FACT_ENVELOPE, "lane"],
@@ -1319,6 +1349,54 @@ group by day order by day desc`,
           ],
           { breakdown: ["screen"] },
         ),
+      },
+      {
+        name: "Hand-off health",
+        description:
+          "Day counts of three separate stages, never joined: claim departures by transport (not_reported: builds before it); wallet page loads by receipt; adopted campaign accounts by key source. Wallet rows are anonymous, pre-consent and dated to their hour. None is a signup; a silent hand-off sends no passkey_ceremony success. Signups: wallet_entered, entry=campaign.",
+        query: hogql(
+          `
+select toStartOfDay(timestamp) as day,
+  countIf(event = 'campaign_wallet_handoff' and (properties.account = 'new' or properties.trigger = 'auto')) as claim_departures,
+  countIf(event = 'campaign_wallet_handoff' and properties.transport = 'sealed') as sealed,
+  countIf(event = 'campaign_wallet_handoff' and properties.transport = 'plain' and properties.plain_reason != 'sign_in') as plain,
+  countIf(event = 'campaign_wallet_handoff' and (properties.account = 'new' or properties.trigger = 'auto') and properties.transport is null) as not_reported,
+  countIf(event = 'handoff_received' and properties.receipt = 'accepted') as received_sealed,
+  countIf(event = 'handoff_received' and properties.receipt = 'rejected') as rejected,
+  countIf(event = 'handoff_received' and properties.receipt = 'plain') as arrived_plain,
+  countIf(event = 'handoff_adopted' and properties.key_source = 'handoff') as key_from_handoff,
+  countIf(event = 'handoff_adopted' and properties.key_source = 'cache') as key_from_cache,
+  countIf(event = 'handoff_adopted' and properties.key_source = 'ceremony') as key_from_ceremony,
+  countIf(event = 'handoff_adopted' and properties.material = 'accepted' and properties.key_source != 'handoff') as accepted_unused
+from events
+where event in ('campaign_wallet_handoff', 'handoff_received', 'handoff_adopted')
+  and {filters}
+group by day order by day desc`,
+          "-30d",
+          { display: "table" },
+        ),
+      },
+      {
+        name: "Plain hand-off reasons",
+        description:
+          "Departures whose link carries no sealed material, by reason. sign_in and no_material are by design (a sign-in link, or a page load that made no passkey); the others are fallbacks the wallet covers with a passkey prompt.",
+        query: trends([ev("campaign_wallet_handoff", { filters: [where("transport", "plain")] })], {
+          breakdown: ["plain_reason"],
+        }),
+      },
+      {
+        name: "Hand-off receipt rejections",
+        description:
+          "Wallet page loads that refused a sealed hand-off, by reason; each falls back to a passkey prompt. Anonymous and pre-consent, dated to the hour it arrived in.",
+        query: trends([ev("handoff_received", { filters: [where("receipt", "rejected")] })], {
+          breakdown: ["rejection"],
+        }),
+      },
+      {
+        name: "Tag switches by screen",
+        description:
+          "Pick a different tag clicks, by screen: the user signs out to start over. An intentional restart, neither a departure to the wallet nor a failure. Screen and attempt counters still count per page load, so a switch never makes a second first attempt.",
+        query: trends([ev("campaign_tag_switch_clicked")], { breakdown: ["screen"] }),
       },
     ],
   },

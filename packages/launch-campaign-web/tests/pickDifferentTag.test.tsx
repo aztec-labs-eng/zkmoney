@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 //
 // A signed-in user who wants another tag leaves the account here: the landing page paints at once
-// and the campaign session ends behind it.
+// and the campaign session ends behind it. The click reports itself as an intentional restart, not
+// a departure to the wallet. The pings run for real; the stubbed fetch records them offline.
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -43,16 +44,19 @@ vi.mock("../src/state/useAdmission", () => ({
   }),
   useInvalidateAdmission: () => vi.fn(),
 }))
-vi.mock("../src/lib/metrics", () => ({ ping: vi.fn(), pingOncePerVisit: vi.fn() }))
-vi.mock("../src/registration/walletBridge", () => ({
+vi.mock("../src/registration/walletHandoff", () => ({
   openWalletHandoff: vi.fn(),
-  mountWalletBridge: vi.fn(),
+  prepareWalletHandoff: vi.fn(),
 }))
 vi.mock("../src/components/ConfettiBurst", () => ({ ConfettiBurst: () => null }))
 
 const { AppProvider, useApp } = await import("../src/state/app")
 const { Waitlist } = await import("../src/screens/Waitlist")
 const { isJoined, setJoined } = await import("../src/mocks")
+const { resetPingDedupe } = await import("../src/lib/metrics")
+const { beginReserveAttempt, resetReserveAttemptsForTests } = await import(
+  "../src/lib/reserveAttempts"
+)
 
 const user: WaitlistUser = {
   handle: "alice",
@@ -73,10 +77,15 @@ let container: HTMLDivElement
 let root: Root
 let queryClient: QueryClient
 const signOutRequests: { method?: string; path: string }[] = []
+/** The page's requests in order: each ping by event and props, and the sign-out. */
+const requests: unknown[][] = []
 beforeEach(() => {
   localStorage.clear()
   setJoined(true)
+  resetPingDedupe()
+  resetReserveAttemptsForTests()
   signOutRequests.length = 0
+  requests.length = 0
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   session.fetch.mockReset().mockResolvedValue(user)
   vi.stubGlobal(
@@ -85,7 +94,13 @@ beforeEach(() => {
       const url = new URL(String(input), "http://localhost:3000")
       if (url.pathname === "/api/auth/sign-out") {
         signOutRequests.push({ method: init?.method, path: url.pathname })
+        requests.push(["sign-out"])
         return new Response("{}", { status: 200 })
+      }
+      if (url.pathname.endsWith("/svc/usage/events")) {
+        const { event, props } = JSON.parse(String(init?.body))
+        requests.push(["ping", event, props])
+        return new Response(null, { status: 204 })
       }
       return new Response("{}", { status: 404 })
     }),
@@ -133,5 +148,44 @@ describe("Pick a different tag", () => {
     expect(isJoined()).toBe(false)
     expect(signOutRequests).toHaveLength(1)
     expect(signOutRequests[0]).toEqual({ method: "POST", path: "/api/auth/sign-out" })
+    // One click, one report, sent before the sign-out; never a wallet hand-off.
+    expect(requests).toEqual([
+      ["ping", "campaign_queue_viewed", {}],
+      ["ping", "campaign_tag_switch_clicked", { screen: "tag_reserved" }],
+      ["sign-out"],
+    ])
+  })
+
+  it("keeps the page load's counters: screens report once and attempts keep counting", async () => {
+    const page = () => (
+      <QueryClientProvider client={queryClient}>
+        <AppProvider>
+          <Waitlist />
+        </AppProvider>
+      </QueryClientProvider>
+    )
+    // The reservation that led here was this page load's first attempt.
+    beginReserveAttempt()
+    await act(async () => root.render(page()))
+    await flush()
+    await act(async () => container.querySelector<HTMLButtonElement>(".lcw-switch-tag")!.click())
+    await flush()
+
+    // A second reservation in the same page load, landing on Tag Reserved again.
+    beginReserveAttempt()
+    setJoined(true)
+    act(() => root.unmount())
+    root = createRoot(container)
+    await act(async () => root.render(page()))
+    await flush()
+    expect(container.querySelector(".lcw-waitlist")).not.toBeNull()
+
+    const pings = requests.filter(([kind]) => kind === "ping")
+    expect(pings).toEqual([
+      ["ping", "campaign_reserve_attempted", { attempt: "1" }],
+      ["ping", "campaign_queue_viewed", {}],
+      ["ping", "campaign_tag_switch_clicked", { screen: "tag_reserved" }],
+      ["ping", "campaign_reserve_attempted", { attempt: "2+" }],
+    ])
   })
 })

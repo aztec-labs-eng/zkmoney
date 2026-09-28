@@ -4,7 +4,7 @@ import {
   PASSKEY_CEREMONY_ENUM_PROPS,
   PASSKEY_TELEMETRY_PLATFORMS,
 } from "../../../passkey-web/src/policy/passkeyTelemetryVocabulary.ts"
-import { FORWARDED_EVENTS, FORWARDED_PROPS } from "../src/routes/events.js"
+import { FORWARDED_EVENTS, FORWARDED_PROPS, HANDOFF_EVENT_PROPS } from "../src/routes/events.js"
 import { PAYLINK_AMOUNT_BUCKETS, PaylinkEventSchema } from "../src/routes/paylinkEvents.js"
 import { isSubset, planReset, runSeed, type SeedTarget } from "../src/posthog/seed.js"
 import {
@@ -169,7 +169,10 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
   })
 
   it("filters and breaks down exported events only on values the export keeps", () => {
-    const kept = (key: string, value: unknown) => {
+    const kept = (event: string, key: string, value: unknown) => {
+      // The hand-off diagnostics leave through their own projection, not FORWARDED_PROPS.
+      const handoff = HANDOFF_EVENT_PROPS.get(event)
+      if (handoff) return typeof value === "string" && (handoff.get(key)?.has(value) ?? false)
       const spec = FORWARDED_PROPS[key]
       if (!spec) return false
       if (spec.kind === "bool") return typeof value === "boolean"
@@ -185,7 +188,10 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
           if (!FORWARDED_EVENTS.has(String(obj.event))) return
           for (const filter of (obj.properties ?? []) as { key: string; value: unknown[] }[]) {
             for (const value of filter.value) {
-              expect(kept(filter.key, value), `${insight.name}: ${filter.key}=${value}`).toBe(true)
+              expect(
+                kept(String(obj.event), filter.key, value),
+                `${insight.name}: ${filter.key}=${value}`,
+              ).toBe(true)
             }
           }
           if (typeof obj.math_property === "string") {
@@ -200,7 +206,10 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
             for (const b of obj.breakdowns as { property: string }[]) props.push(b.property)
           }
           for (const prop of props) {
-            expect(FORWARDED_PROPS[prop], `${insight.name}: ${prop}`).toBeDefined()
+            const exported =
+              prop in FORWARDED_PROPS ||
+              events.every((event) => HANDOFF_EVENT_PROPS.get(event)?.has(prop))
+            expect(exported, `${insight.name}: ${prop}`).toBe(true)
           }
         })
       }
@@ -921,9 +930,14 @@ describe("campaign dashboards", () => {
   it("quotes only campaign values the export or the facts forwarder can send", () => {
     // The facts forwarder's camps (launch-campaign-web src/api/campaignStatus.ts CAMP).
     const camps = new Set(["zkmoney", "invites"])
-    const enums = Object.values(FORWARDED_PROPS).flatMap((spec) =>
-      spec.kind === "enum" ? [...spec.values] : [],
-    )
+    const enums = [
+      ...Object.values(FORWARDED_PROPS).flatMap((spec) =>
+        spec.kind === "enum" ? [...spec.values] : [],
+      ),
+      ...[...HANDOFF_EVENT_PROPS.values()].flatMap((props) =>
+        [...props.values()].flatMap((values) => [...values]),
+      ),
+    ]
     for (const value of CAMPAIGN_VALUES) {
       expect(camps.has(value) || enums.includes(value), value).toBe(true)
     }
@@ -963,6 +977,30 @@ describe("campaign dashboards", () => {
         })
       }
     }
+  })
+
+  it("keeps the hand-off stages apart and names the signup outcome", () => {
+    const insights = CAMPAIGN_DASHBOARDS.flatMap((d) => d.insights)
+    const health = insights.find((i) => i.name === "Hand-off health")!
+    const query = hogqlText(health.query)
+    for (const event of ["campaign_wallet_handoff", "handoff_received", "handoff_adopted"]) {
+      expect(query).toContain(`'${event}'`)
+    }
+    // Counts side by side, never a ratio across the two apps.
+    expect(query).not.toMatch(/round\(/)
+    expect(health.description).toMatch(/None is a signup/)
+    expect(health.description).toMatch(/no passkey_ceremony success/)
+    expect(health.description).toMatch(/wallet_entered, entry=campaign/)
+    const names = insights.map((i) => i.name)
+    expect(names).toEqual(
+      expect.arrayContaining([
+        "Plain hand-off reasons",
+        "Hand-off receipt rejections",
+        "Tag switches by screen",
+      ]),
+    )
+    expect(names).not.toContain("Earned entries seen")
+    expect(names).not.toContain("Queue → granted → launch")
   })
 
   it("never describes an aggregate count as a per-person conversion window", () => {

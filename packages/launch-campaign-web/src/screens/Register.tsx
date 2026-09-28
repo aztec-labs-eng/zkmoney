@@ -16,7 +16,6 @@ import { PasskeyRefusal, type RefusalState } from "../components/PasskeyRefusal"
 import { PhoneSteps } from "../components/PhoneSteps"
 import { ReportErrorLink } from "../components/ReportError"
 import { pingOncePerVisit } from "../lib/metrics"
-import { pingWalletHandoff } from "../lib/walletHandoffMetrics"
 import { passkeyTelemetry } from "../lib/passkeyTelemetry"
 import { beginReserveAttempt, type ReserveAttempt } from "../lib/reserveAttempts"
 import { checkNameAvailability, type NameAvailability } from "../registration/accountServiceClient"
@@ -28,11 +27,11 @@ import {
   type ReserveOutcome,
 } from "../registration/campaignAccount"
 import { toWaitlistUser } from "../auth"
-import { ensDomain, openWalletEnter, rememberReservation } from "../registration/handoff"
+import { ensDomain, rememberReservation } from "../registration/handoff"
+import { openWalletSignIn } from "../registration/walletHandoff"
 import { tagForHandle, type WaitlistUser } from "../mocks"
 import { useApp } from "../state/app"
 import { bareTagError, isBareTag } from "../tagShape"
-
 
 type PhoneReach = Awaited<ReturnType<typeof currentPhoneReach>>
 
@@ -132,10 +131,7 @@ export function Register({ onClose }: { onClose: () => void }) {
     void runReserve()
   }
 
-  const signIn = () => {
-    pingWalletHandoff({ trigger: "click", account: "existing", screen: "name_sheet" })
-    openWalletEnter()
-  }
+  const signIn = () => openWalletSignIn("name_sheet")
 
   const fallbackUser = (finalHandle: string): WaitlistUser => ({
     handle: finalHandle,

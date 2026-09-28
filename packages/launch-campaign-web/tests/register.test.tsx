@@ -143,7 +143,13 @@ function clickTestId(id: string) {
   container.querySelector<HTMLElement>(`[data-testid="${id}"]`)!.click()
 }
 
-const SIGN_IN = { trigger: "click", account: "existing", screen: "name_sheet" }
+const SIGN_IN = {
+  trigger: "click",
+  account: "existing",
+  screen: "name_sheet",
+  transport: "plain",
+  plain_reason: "sign_in",
+}
 
 /** The funnel pings sent so far, passkey_ceremony aside (its own tests cover it). */
 const campaignPings = () =>
@@ -303,7 +309,8 @@ describe("phone posture", () => {
     })
     expect(container.textContent).toContain("Tag found.")
     await act(async () => clickText("Sign in"))
-    expect(handoff.openWalletEnter).toHaveBeenCalled()
+    // No tag is known on the name sheet: the wallet's plain sign-in.
+    expect(handoff.openWalletEnter.mock.calls).toEqual([[undefined]])
     expect(metrics.ping).toHaveBeenCalledWith("campaign_wallet_handoff", SIGN_IN)
     expect(account.select).not.toHaveBeenCalled()
   })
@@ -311,7 +318,8 @@ describe("phone posture", () => {
   it("the sign-in link hands over to the wallet", async () => {
     await render()
     await act(async () => clickText("Sign in"))
-    expect(handoff.openWalletEnter).toHaveBeenCalled()
+    // No tag is known on the name sheet: the wallet's plain sign-in.
+    expect(handoff.openWalletEnter.mock.calls).toEqual([[undefined]])
     // A sign-in is its own departure, never a reservation attempt.
     expect(campaignPings()).toEqual([["campaign_wallet_handoff", SIGN_IN]])
     expect(account.select).not.toHaveBeenCalled()

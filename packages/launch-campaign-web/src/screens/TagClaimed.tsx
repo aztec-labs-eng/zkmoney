@@ -12,7 +12,6 @@ import { ShareCard } from "../components/ShareCard"
 import { SwitchTagLink } from "../components/SwitchTagLink"
 import { displayInviteUrl, tagInviteUrl, useInviteUrl } from "../invites"
 import { pingOncePerVisit } from "../lib/metrics"
-import { pingWalletHandoff } from "../lib/walletHandoffMetrics"
 import { FRIENDS_FOR_FREE_TAG } from "../../lib/rewards/constants"
 import { openWalletHandoff, prepareWalletHandoff } from "../registration/walletHandoff"
 import { depositDollars, registrationKind } from "../registration/registrationFee"
@@ -112,19 +111,18 @@ export function TagClaimed() {
           <GradientButton
             className="lcw-verified__open"
             onClick={() => {
-              pingWalletHandoff({
+              openWalletHandoff(user.handle, tagEarned, {
                 trigger: "click",
                 account: "new",
                 screen: "tag_claimed",
                 kind: registrationKind(tagEarned),
               })
-              void openWalletHandoff(user.handle, tagEarned)
             }}
           >
             Open wallet
           </GradientButton>
         </div>
-        <SwitchTagLink />
+        <SwitchTagLink screen="tag_claimed" />
       </main>
     </div>
   )

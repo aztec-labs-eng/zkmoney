@@ -3,16 +3,14 @@ import { Backdrop, GradientButton, LandingHeader } from "../components/Chrome"
 import { CoinRing } from "../components/CoinRing"
 import { arrivedViaInvite } from "../invites"
 import { PRIVACY_POLICY_URL, TERMS_URL } from "../links"
-import { openWalletEnter } from "../registration/handoff"
 import { pingOncePerVisit } from "../lib/metrics"
-import { pingWalletHandoff } from "../lib/walletHandoffMetrics"
+import { openWalletSignIn } from "../registration/walletHandoff"
 import { trafficSource } from "../lib/trafficSource"
 import { Register } from "./Register"
 
 /** The landing page's Sign in pill and link: an existing account goes to the wallet's sign-in. */
 function signIn() {
-  pingWalletHandoff({ trigger: "click", account: "existing", screen: "landing" })
-  openWalletEnter()
+  openWalletSignIn("landing")
 }
 
 export function Landing() {

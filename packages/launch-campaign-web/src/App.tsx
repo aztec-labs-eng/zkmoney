@@ -9,7 +9,6 @@ import { NotificationsFlow } from "./flows/NotificationsFlow"
 import { VerifyFlow } from "./flows/VerifyFlow"
 import { FRIENDS_FOR_FREE_TAG } from "../lib/rewards/constants"
 import type { ClaimHandoffScreen } from "./lib/metrics"
-import { pingWalletHandoff } from "./lib/walletHandoffMetrics"
 import { Granted } from "./screens/Granted"
 import { Landing } from "./screens/Landing"
 import { TagClaimed } from "./screens/TagClaimed"
@@ -71,8 +70,11 @@ function Shell() {
         asking = false
         if (!current || handedOver.current || registration !== "registered") return
         handedOver.current = true
-        pingWalletHandoff({ trigger: "auto", account: "existing", screen: queueScreen.current })
-        void openWalletHandoff(handle, tagEarned)
+        openWalletHandoff(handle, tagEarned, {
+          trigger: "auto",
+          account: "existing",
+          screen: queueScreen.current,
+        })
       })
     }
     const onVisibilityChange = () => {

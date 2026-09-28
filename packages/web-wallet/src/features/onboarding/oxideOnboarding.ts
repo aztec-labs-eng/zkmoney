@@ -752,6 +752,8 @@ export interface ResolvedHandoff {
   attempt?: AbortSignal
   /** The caller's cancel; the adoption asks it beside the attempt before every write. */
   cancel?: AbortSignal
+  /** Where the key in `recovered` came from, after any fallback from hand-off material. */
+  keySource: "handoff" | "cache" | "ceremony"
 }
 
 /**
@@ -837,6 +839,7 @@ export async function resolveHandoff(
       own,
     ))
     recovered = await settleRecovery(begun, gate, attempt)
+    source = "ceremony-required"
     // The ceremony holds every slot this passkey has. A record none of them derives is stale by
     // the same reasoning as above, and must not fail the sign-in closed.
     if (!(await derivesRecorded(recovered))) {
@@ -857,7 +860,14 @@ export async function resolveHandoff(
   )
   throwIfCancelled(attemptFrom(attempt))
   if (signal?.aborted) throw new GateCancelledError()
-  return { recovered, msk: resolved.msk, slot: resolved.slot, attempt, cancel: signal }
+  return {
+    recovered,
+    msk: resolved.msk,
+    slot: resolved.slot,
+    attempt,
+    cancel: signal,
+    keySource: source === "ceremony-required" ? "ceremony" : source,
+  }
 }
 
 /**

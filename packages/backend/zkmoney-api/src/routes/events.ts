@@ -89,6 +89,8 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "campaign_verified_seen",
   "campaign_tag_claimed_seen",
   "campaign_wallet_handoff",
+  // "Pick a different tag": an intentional restart, not a departure.
+  "campaign_tag_switch_clicked",
   // Sent only by campaign builds from before campaign_wallet_handoff.
   "campaign_launch_app_clicked",
   // Campaign crossing + admission gate + registration deposit (ULT-777).
@@ -104,6 +106,10 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   // the passkey projection, never FORWARDED_PROPS. Rows not from the wallet reach PostHog through
   // posthog/passkeyForward.ts.
   "passkey_ceremony",
+  // The wallet's identifier-free hand-off diagnostics: stored and forwarded only through their own
+  // projection and the hourly job, never FORWARDED_PROPS.
+  "handoff_received",
+  "handoff_adopted",
 ])
 
 type ForwardedPropSpec =
@@ -286,6 +292,15 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // campaign_landing_view: the plain landing vs the invite-redirect arrival.
   page: enumOf("landing", "invite"),
   path: enumOf("/claim", "/request"),
+  // campaign_wallet_handoff with transport=plain: why the link carries no sealed material.
+  plain_reason: enumOf(
+    "sign_in",
+    "no_material",
+    "seal_pending",
+    "seal_failed",
+    "no_shared_domain",
+    "error",
+  ),
   // registration_lapsed: how far the lapsed reservation got ("none" = no pending record).
   phase: enumOf("awaiting_deposit", "funded", "none"),
   pooled: BOOL,
@@ -338,6 +353,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   time_to_claim: enumOf("<1h", "<1d", "<1w", ">=1w", "out_of_order"),
   total_duration_ms: INT,
   total_ms: INT,
+  // campaign_wallet_handoff: whether the link carries the sealed material.
+  transport: enumOf("sealed", "plain"),
   // campaign_wallet_handoff: a click, or a departure nobody clicked.
   trigger: enumOf("click", "auto"),
   user_witgen_ms: INT,
@@ -599,6 +616,81 @@ export function projectPasskeyCeremony(body: z.infer<typeof PasskeyCeremonySchem
   }
 }
 
+/**
+ * The wallet's hand-off diagnostics and their allowed values, mirroring web-wallet
+ * `SIGNUP_HANDOFF_VOCABULARY` (src/lib/analytics.ts); its export contract test fails when the two
+ * drift. Sent on the signup platform before any consent answer, so they are kept like a signup
+ * passkey result: no identifier, no user agent, the UTC hour.
+ */
+export const HANDOFF_EVENT_PROPS: ReadonlyMap<
+  string,
+  ReadonlyMap<string, ReadonlySet<string>>
+> = new Map(
+  Object.entries({
+    // One per wallet page load a hand-off reached: sealed material taken, refused, or absent.
+    handoff_received: {
+      receipt: ["accepted", "rejected", "plain"],
+      rejection: [
+        "not_from_campaign",
+        "malformed",
+        "no_key",
+        "no_shared_domain",
+        "unreadable",
+        "invalid",
+        "error",
+      ],
+    },
+    // One per campaign hand-off whose account the wallet adopted: where the key came from.
+    handoff_adopted: {
+      key_source: ["handoff", "cache", "ceremony"],
+      material: ["accepted", "none"],
+    },
+  }).map(([event, props]) => [
+    event,
+    new Map(Object.entries(props).map(([key, values]) => [key, new Set(values)] as const)),
+  ]),
+)
+
+const HandoffEventSchema = EventSchema.extend({
+  session_id: z.unknown().optional(),
+  platform: z.unknown().optional(),
+  app_version: z.unknown().optional(),
+})
+
+export function projectHandoffProps(
+  event: string,
+  props: Record<string, unknown> | undefined,
+): Record<string, string> {
+  const vocabulary = HANDOFF_EVENT_PROPS.get(event)
+  const payload: Record<string, string> = {}
+  for (const [key, value] of Object.entries(props ?? {})) {
+    if (typeof value === "string" && vocabulary?.get(key)?.has(value)) payload[key] = value
+  }
+  return payload
+}
+
+/**
+ * The only form in which a hand-off diagnostic is stored: vocabulary props, no session id and no
+ * user agent whatever the envelope claims, the signup platform or none, and its build version.
+ */
+export function projectHandoffEvent(body: z.infer<typeof HandoffEventSchema>): StoredEvent {
+  const platform = body.platform === PASSKEY_SIGNUP_PLATFORM ? PASSKEY_SIGNUP_PLATFORM : null
+  const version =
+    platform !== null &&
+    typeof body.app_version === "string" &&
+    APP_VERSION_PATTERN.test(body.app_version)
+      ? body.app_version
+      : null
+  return {
+    event: body.event,
+    session_id: null,
+    platform,
+    app_version: version,
+    user_agent: null,
+    payload: projectHandoffProps(body.event, body.props),
+  }
+}
+
 export function utcHour(date: Date): string {
   const hour = new Date(date)
   hour.setUTCMinutes(0, 0, 0)
@@ -699,6 +791,12 @@ export function createEventsRouter(
         // Kept at the UTC hour; posthog/passkeyForward.ts sends it once that hour has closed.
         row.hour_of = now?.().toISOString() ?? null
       }
+    } else if (HANDOFF_EVENT_PROPS.has(req.body?.event)) {
+      // Chosen by name alone: no envelope routes a hand-off diagnostic to the generic path.
+      const parsed = HandoffEventSchema.safeParse(req.body)
+      if (!parsed.success) return rejectInvalid(res, parsed.error)
+      row = projectHandoffEvent(parsed.data)
+      row.hour_of = now?.().toISOString() ?? null
     } else {
       const parsed = EventSchema.safeParse(req.body)
       if (!parsed.success) return rejectInvalid(res, parsed.error)

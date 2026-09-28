@@ -31,6 +31,7 @@ const state = vi.hoisted(() => ({
   justJoined: false,
   openFlow: () => {},
   toggleDevWindow: () => {},
+  signOut: async () => void log.push(["sign-out"]),
 }))
 vi.mock("../src/state/app", () => ({ useApp: () => state }))
 vi.mock("../src/invites", async (orig) => ({
@@ -95,22 +96,33 @@ const render = (screen: ReactElement) => act(async () => root.render(screen))
 const click = (selector: string) =>
   act(async () => container.querySelector<HTMLElement>(selector)!.click())
 
+// No passkey was derived on this page load, so every claim departure is plain for want of material.
 const claim = (screen: string, kind: string) => [
   "ping",
   "campaign_wallet_handoff",
-  { trigger: "click", account: "new", screen, kind },
+  {
+    trigger: "click",
+    account: "new",
+    screen,
+    kind,
+    transport: "plain",
+    plain_reason: "no_material",
+  },
 ]
 const signIn = (screen: string) => [
   "ping",
   "campaign_wallet_handoff",
-  { trigger: "click", account: "existing", screen },
+  { trigger: "click", account: "existing", screen, transport: "plain", plain_reason: "sign_in" },
 ]
 
 describe("claim hand-offs report the screen and the route before leaving", () => {
   it("Buy your tag on Tag Reserved, standard route", async () => {
     await render(<Waitlist />)
     await click(".lcw-waitlist__instant")
-    expect(log).toEqual([claim("tag_reserved", "standard"), ["navigate", "/claim/alice", null, null]])
+    expect(log).toEqual([
+      claim("tag_reserved", "standard"),
+      ["navigate", "/claim/alice", null, null],
+    ])
   })
 
   it("Buy your tag on Tag Reserved, earned route", async () => {
@@ -127,7 +139,10 @@ describe("claim hand-offs report the screen and the route before leaving", () =>
     state.tagEarned = true
     await render(<Verified />)
     await click(".lcw-verified__open")
-    expect(log).toEqual([claim("verified", "earned_tag"), ["navigate", "/claim/alice", "waived", null]])
+    expect(log).toEqual([
+      claim("verified", "earned_tag"),
+      ["navigate", "/claim/alice", "waived", null],
+    ])
   })
 
   it("Open wallet on Tag Claimed", async () => {
@@ -180,5 +195,23 @@ describe("sign-ins report an existing account, never a claim", () => {
     expect(container.querySelector(".lcw-header__signin")).toBeNull()
     await render(<TagClaimed />)
     expect(container.querySelector(".lcw-header__signin")).toBeNull()
+  })
+})
+
+describe("Pick a different tag reports a restart, never a departure", () => {
+  it.each([
+    ["Tag Reserved", () => <Waitlist />, "tag_reserved"],
+    ["Granted", () => <Granted />, "granted"],
+    ["Tag Claimed", () => <TagClaimed />, "tag_claimed"],
+  ])("%s", async (_, screen, name) => {
+    state.friendsReserved = name === "tag_claimed" ? FRIENDS_FOR_FREE_TAG : 0
+    await render(screen())
+    await click(".lcw-switch-tag")
+    expect(log).toEqual([["ping", "campaign_tag_switch_clicked", { screen: name }], ["sign-out"]])
+  })
+
+  it("Verified offers no switch", async () => {
+    await render(<Verified />)
+    expect(container.querySelector(".lcw-switch-tag")).toBeNull()
   })
 })

@@ -30,6 +30,8 @@ export type CampaignEvent =
   | "campaign_verified_seen" // past-user verified success page rendered, once per visit
   | "campaign_tag_claimed_seen" // referral-earned Tag Claimed page rendered, once per visit
   | "campaign_wallet_handoff" // the page sends the user to the wallet — props: WalletHandoffProps
+  // "Pick a different tag": the user signs out here to start over — props: screen (TagSwitchScreen)
+  | "campaign_tag_switch_clicked"
   // The Granted screen's "Launch app" click in builds before campaign_wallet_handoff; nothing
   // sends it now. Listed so the dashboards can name the historical series.
   | "campaign_launch_app_clicked"
@@ -60,16 +62,49 @@ export type ClaimHandoffScreen = "tag_reserved" | "granted" | "verified" | "tag_
 /** The screens with a Sign in link. `name_sheet` is the tag picker over the landing page. */
 export type SignInScreen = "landing" | "verified" | "name_sheet"
 
+/** The screens with "Pick a different tag". */
+export type TagSwitchScreen = "tag_reserved" | "granted" | "tag_claimed"
+
 /**
- * Props of campaign_wallet_handoff. `account` is what the campaign knows at departure: `new` hands
- * an unregistered tag to the wallet's claim wizard, `existing` is a sign-in or a tag already
- * registered to the user's account. `trigger: "auto"` is a departure nobody clicked. `kind` is
- * the route the hand-off carries, standard or earned.
+ * A departure to the claim wizard. `account` is what the campaign knows at departure: `new` hands
+ * an unregistered tag to the wizard, `existing` a tag already registered to the user's account.
+ * `trigger: "auto"` is a departure nobody clicked. `kind` is the route the hand-off carries.
  */
-export type WalletHandoffProps =
+export type ClaimDeparture =
   | { trigger: "click"; account: "new"; screen: ClaimHandoffScreen; kind: RegistrationKind }
-  | { trigger: "click"; account: "existing"; screen: SignInScreen }
   | { trigger: "auto"; account: "existing"; screen: ClaimHandoffScreen }
+
+/**
+ * Why a departure carries no sealed material. `sign_in` and `no_material` are by design: a sign-in
+ * link carries none, and a page load that derived no passkey has none to seal.
+ */
+export type PlainHandoffReason =
+  | "sign_in"
+  | "no_material"
+  // The page holds material, but no seal of it was ready at the click.
+  | "seal_pending"
+  // Sealing failed (no WebCrypto).
+  | "seal_failed"
+  // The campaign and wallet hosts share no cookie domain.
+  | "no_shared_domain"
+  // Sealing threw at the click.
+  | "error"
+
+/** How the departure's link carries the passkey material. The selection, not its receipt. */
+export type HandoffTransport =
+  | { transport: "sealed" }
+  | { transport: "plain"; plain_reason: PlainHandoffReason }
+
+/** Props of campaign_wallet_handoff: a claim departure, or a Sign in click. */
+export type WalletHandoffProps =
+  | (ClaimDeparture & HandoffTransport)
+  | {
+      trigger: "click"
+      account: "existing"
+      screen: SignInScreen
+      transport: "plain"
+      plain_reason: "sign_in"
+    }
 
 /** Only the prod campaign reports through the prod wallet origin; staging, previews, and local
  * dev all land in staging, so prod data never takes their noise. VITE_ZKMONEY_API_URL overrides

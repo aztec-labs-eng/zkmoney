@@ -3,7 +3,6 @@ import { Backdrop, GradientButton, UserHeader } from "../components/Chrome"
 import { ConfettiBurst } from "../components/ConfettiBurst"
 import { SwitchTagLink } from "../components/SwitchTagLink"
 import { pingOncePerVisit } from "../lib/metrics"
-import { pingWalletHandoff } from "../lib/walletHandoffMetrics"
 import { DEV_TOOLS_ENABLED, devKnobs } from "../mocks"
 import { depositAmount, registrationKind } from "../registration/registrationFee"
 import { openWalletHandoff, prepareWalletHandoff } from "../registration/walletHandoff"
@@ -46,18 +45,17 @@ export function Granted() {
         <GradientButton
           className="lcw-granted__launch"
           onClick={() => {
-            pingWalletHandoff({
+            openWalletHandoff(user.handle, tagFree, {
               trigger: "click",
               account: "new",
               screen: "granted",
               kind: registrationKind(tagFree),
             })
-            void openWalletHandoff(user.handle, tagFree)
           }}
         >
           Launch app
         </GradientButton>
-        <SwitchTagLink />
+        <SwitchTagLink screen="granted" />
       </main>
     </div>
   )
