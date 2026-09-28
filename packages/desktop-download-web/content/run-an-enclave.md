@@ -85,7 +85,7 @@ public repository at
 [`vendor/oxide/yarn-project/tee-proxy`](https://github.com/aztec-labs-eng/zkmoney-public/tree/main/vendor/oxide/yarn-project/tee-proxy).
 
 ```text
-git clone https://github.com/aztec-labs-eng/zkmoney-public.git
+git clone --recurse-submodules https://github.com/aztec-labs-eng/zkmoney-public.git
 cd zkmoney-public/vendor/oxide/yarn-project/tee-proxy
 npm install
 npx tsc -p tsconfig.json
