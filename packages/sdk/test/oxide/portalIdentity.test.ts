@@ -23,6 +23,12 @@ import {
   PortalIdentityMismatchError,
   readPortalChainIdentity,
 } from "../../src/oxide/portalIdentity.js"
+import {
+  isWholeAnswer,
+  scriptedRpcFetch,
+  type RpcAnswer,
+  type RpcRequest,
+} from "../utils/scriptedRpc.js"
 
 const PORTAL = ("0x" + "1a".repeat(20)) as Hex
 // Checksummed (mixed-case), so the reader's lower-casing is observable.
@@ -86,19 +92,7 @@ describe("readPortalChainIdentity over a fake client", () => {
 
 // ── Real viem client over a scripted fetch ───────────────────────────
 
-type RpcRequest = { id: number; method: string; params?: unknown[] }
-
-/** What the transport gets back for one JSON-RPC request: a per-item body, or a whole-response failure. */
-type ItemAnswer = { result: Hex } | { rpcError: { code: number; message: string; data?: Hex } }
-type WholeAnswer =
-  | { httpStatus: number }
-  | { malformedJson: true }
-  | { throws: Error }
-  | { hang: true }
-type Answer = ItemAnswer | WholeAnswer
-
-const isWhole = (answer: Answer): answer is WholeAnswer =>
-  !("result" in answer) && !("rpcError" in answer)
+type Answer = RpcAnswer<Hex>
 
 interface Script {
   /** Answer for `eth_chainId`. */
@@ -107,14 +101,8 @@ interface Script {
   getter?: { name: Getter; answer: Answer }
 }
 
-const abortRejection = (signal: AbortSignal | null | undefined) =>
-  new Promise<never>((_, reject) => {
-    signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))
-  })
-
-/** Answers each request from the script; a whole-response failure (status, JSON, throw, hang) applies to the request carrying it. */
 function scriptedFetch(script: Script) {
-  const answerFor = (request: RpcRequest): Answer => {
+  return scriptedRpcFetch((request: RpcRequest): Answer => {
     if (request.method === "eth_chainId") return script.chainId
     if (request.method !== "eth_call") throw new Error(`unexpected ${request.method}`)
     const [{ to, data }] = request.params as [{ to: Hex; data: Hex }]
@@ -123,39 +111,6 @@ function scriptedFetch(script: Script) {
     if (!name) throw new Error(`unexpected selector ${data}`)
     if (script.getter?.name === name) return script.getter.answer
     return { result: ENCODED[name] }
-  }
-
-  return vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
-    const parsed = JSON.parse(String(init?.body)) as RpcRequest | RpcRequest[]
-    const requests = Array.isArray(parsed) ? parsed : [parsed]
-    const answers = requests.map((request) => [request, answerFor(request)] as const)
-
-    const whole = answers.map(([, answer]) => answer).find(isWhole)
-    if (whole) {
-      if ("throws" in whole) throw whole.throws
-      if ("hang" in whole) return abortRejection(init?.signal)
-      if ("malformedJson" in whole) {
-        return new Response("{not json", {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        })
-      }
-      return new Response("upstream failure", { status: whole.httpStatus })
-    }
-
-    const body = answers.map(([request, answer]) => ({
-      jsonrpc: "2.0",
-      id: request.id,
-      ...(isWhole(answer)
-        ? {}
-        : "result" in answer
-        ? { result: answer.result }
-        : { error: answer.rpcError }),
-    }))
-    return new Response(JSON.stringify(Array.isArray(parsed) ? body : body[0]), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    })
   })
 }
 
@@ -231,7 +186,7 @@ describe.each([
       const err = await readPortalChainIdentity(client, PORTAL, CHAIN_ID).catch((e) => e)
       expect(err).toBeInstanceOf(L1IdentityUnavailableError)
       // A whole-response failure takes the batch the three getters share down together.
-      expect(batch && isWhole(answer) ? GETTERS : ["ROLLUP"]).toContain(err.call)
+      expect(batch && isWholeAnswer(answer) ? GETTERS : ["ROLLUP"]).toContain(err.call)
       expect(err.cause).toBeInstanceOf(BaseError)
     })
   })

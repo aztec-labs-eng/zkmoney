@@ -25,6 +25,7 @@ export * from "./services/index.js"
 export * from "./utils/index.js"
 export * from "./xmtp/index.js"
 export * from "./node/createNode.js"
+export * from "./node/rollupObservation.js"
 
 // RegistrationIntent + K1PointArg surface from both @obsidion/contracts (core's
 // registration-by-deposit mirror) and services/sipaIntents (oxide's intent type). Both carry the
