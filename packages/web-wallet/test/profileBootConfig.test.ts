@@ -67,13 +67,14 @@ function serve(document: unknown, status = 200) {
   })) as unknown as typeof fetch
 }
 
-function boot(
-  env: Record<string, string | undefined>,
-  fetchImpl: typeof fetch,
-  runtime?: { nodeUrl?: string; l1RpcUrl?: string; enclaveUrl?: string },
-) {
-  return resolveBootConfig({ env, fetchImpl, ...(runtime ? { runtime } : {}) })
+function boot(env: Record<string, string | undefined>, fetchImpl: typeof fetch) {
+  return resolveBootConfig({ env, fetchImpl })
 }
+
+/** A desktop build served by the launcher: the only place the host's settings count. */
+const DESKTOP_ENV = { ...PROFILE_ENV, VITE_DESKTOP_BUILD: "true" }
+const underLauncher = () =>
+  vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/desktop/l1-submit" })
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -292,12 +293,24 @@ describe("a deployed bundle's empty-string env", () => {
  */
 describe("a host-supplied profile URL", () => {
   const ELSEWHERE = "https://elsewhere.example/profile.json"
+  const SHAPED = "https://cdn.example/profiles/v5/current.json"
+  const TESTNET_ENV = {
+    ...DESKTOP_ENV,
+    VITE_NETWORK: "testnet",
+    VITE_CONFIG_PROFILE_URL: "https://cdn.zk.money/profiles/v5/current.json",
+    VITE_CONFIG_EXPECTED_PROFILE_ID: "staging-v5",
+  }
+  const refuse = () =>
+    vi.fn(async () => {
+      throw new Error("fetch must not be called")
+    }) as unknown as typeof fetch
 
   it("fetches from it instead of the baked URL, and says what it ran on", async () => {
+    underLauncher()
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     const fetchImpl = serve(sandboxProfile())
     const result = await resolveBootConfig({
-      env: PROFILE_ENV,
+      env: DESKTOP_ENV,
       fetchImpl,
       runtime: { configProfileUrl: ELSEWHERE },
     })
@@ -309,11 +322,12 @@ describe("a host-supplied profile URL", () => {
   })
 
   it("still refuses a document that is not this build's profile", async () => {
+    underLauncher()
     const wrong = sandboxProfile()
     wrong.profileId = "somebody-elses"
     await expect(
       resolveBootConfig({
-        env: PROFILE_ENV,
+        env: DESKTOP_ENV,
         fetchImpl: serve(wrong),
         runtime: { configProfileUrl: ELSEWHERE },
       }),
@@ -321,34 +335,164 @@ describe("a host-supplied profile URL", () => {
   })
 
   it("reports the baked copy, not the URL, when the URL is unreachable", async () => {
+    underLauncher()
     vi.spyOn(console, "warn").mockImplementation(() => {})
     const unreachable = vi.fn(async () => {
       throw new TypeError("fetch failed")
     }) as unknown as typeof fetch
     const result = await resolveBootConfig({
-      env: PROFILE_ENV,
+      env: DESKTOP_ENV,
       fetchImpl: unreachable,
       bakedProfile: sandboxProfile(),
       runtime: { configProfileUrl: ELSEWHERE },
     })
     expect(result.bootedFromBakedProfile).toBe(true)
+    expect(result.bakedProfile?.liveFailure?.code).toBe("UNREACHABLE")
     expect(result.customProfileUrl).toBeUndefined()
   })
 
   it("is not consulted while the shipped-configuration setting is on", async () => {
+    underLauncher()
     vi.spyOn(console, "warn").mockImplementation(() => {})
-    const refuse = vi.fn(async () => {
-      throw new Error("fetch must not be called")
-    }) as unknown as typeof fetch
+    const fetchImpl = refuse()
     const result = await resolveBootConfig({
-      env: PROFILE_ENV,
-      fetchImpl: refuse,
+      env: DESKTOP_ENV,
+      fetchImpl,
       bakedProfile: sandboxProfile(),
       runtime: { configProfileUrl: ELSEWHERE, bootFromBakedProfile: true },
     })
-    expect(refuse).not.toHaveBeenCalled()
+    expect(fetchImpl).not.toHaveBeenCalled()
     expect(result.bakedProfile?.forced).toBe(true)
     expect(result.customProfileUrl).toBeUndefined()
+  })
+
+  describe.each([
+    ["no desktop bridge", "true", false],
+    ["no desktop flag", undefined, true],
+  ])("with %s", (_, flag, bridge) => {
+    const env = { ...PROFILE_ENV, VITE_DESKTOP_BUILD: flag }
+    it.each([
+      ["a profile URL", { configProfileUrl: ELSEWHERE }],
+      ["the shipped-configuration setting", { bootFromBakedProfile: true }],
+    ])("ignores %s", async (_, runtime) => {
+      if (bridge) underLauncher()
+      const fetchImpl = serve(sandboxProfile())
+      const result = await resolveBootConfig({
+        env,
+        fetchImpl,
+        bakedProfile: sandboxProfile(),
+        runtime,
+      })
+      expect(fetchImpl).toHaveBeenCalledWith(PROFILE_URL, expect.anything())
+      expect(result.bootedFromBakedProfile).toBe(false)
+      expect(result.customProfileUrl).toBeUndefined()
+    })
+
+    it("ignores a wrong-shape URL on a testnet build without refusing it", async () => {
+      if (bridge) underLauncher()
+      const fetchImpl = serve(testnetProfile())
+      await resolveBootConfig({
+        env: { ...TESTNET_ENV, VITE_DESKTOP_BUILD: flag },
+        fetchImpl,
+        runtime: { configProfileUrl: ELSEWHERE },
+      })
+      expect(fetchImpl).toHaveBeenCalledWith(TESTNET_ENV.VITE_CONFIG_PROFILE_URL, expect.anything())
+    })
+  })
+
+  describe("outside sandbox", () => {
+    it("fetches a URL of the profiles shape", async () => {
+      underLauncher()
+      vi.spyOn(console, "warn").mockImplementation(() => {})
+      const fetchImpl = serve(testnetProfile())
+      const result = await resolveBootConfig({
+        env: TESTNET_ENV,
+        fetchImpl,
+        runtime: { configProfileUrl: SHAPED },
+      })
+      expect(fetchImpl).toHaveBeenCalledWith(SHAPED, expect.anything())
+      expect(result.customProfileUrl).toBe(SHAPED)
+    })
+
+    it.each([
+      ELSEWHERE,
+      "https://cdn.example/profiles/staging.json",
+      "http://cdn.example/profiles/v5/current.json",
+    ])("refuses %s before any fetch, naming the rule", async (url) => {
+      underLauncher()
+      const fetchImpl = refuse()
+      await expect(
+        resolveBootConfig({ env: TESTNET_ENV, fetchImpl, runtime: { configProfileUrl: url } }),
+      ).rejects.toThrow(/zk\.money Desktop is refused: .*(profiles\/<generation>|plain HTTPS)/)
+      expect(fetchImpl).not.toHaveBeenCalled()
+    })
+
+    it("refuses on mainnet too", async () => {
+      underLauncher()
+      const fetchImpl = refuse()
+      await expect(
+        resolveBootConfig({
+          env: { ...MAINNET_ENV, ...DESKTOP_ENV, VITE_NETWORK: "mainnet" },
+          fetchImpl,
+          runtime: { configProfileUrl: ELSEWHERE },
+        }),
+      ).rejects.toThrow(/zk\.money Desktop is refused/)
+      expect(fetchImpl).not.toHaveBeenCalled()
+    })
+
+    it("does not check a URL the shipped-configuration setting leaves unused", async () => {
+      underLauncher()
+      vi.spyOn(console, "warn").mockImplementation(() => {})
+      const fetchImpl = refuse()
+      const result = await resolveBootConfig({
+        env: TESTNET_ENV,
+        fetchImpl,
+        bakedProfile: testnetProfile(),
+        runtime: { configProfileUrl: ELSEWHERE, bootFromBakedProfile: true },
+      })
+      expect(fetchImpl).not.toHaveBeenCalled()
+      expect(result.bakedProfile?.forced).toBe(true)
+    })
+
+    it("does not hold the build's own flat URL to the rule", async () => {
+      underLauncher()
+      const flat = { ...TESTNET_ENV, VITE_CONFIG_PROFILE_URL: "https://cdn.example/staging.json" }
+      const fetchImpl = serve(testnetProfile())
+      await resolveBootConfig({ env: flat, fetchImpl })
+      expect(fetchImpl).toHaveBeenCalledWith(flat.VITE_CONFIG_PROFILE_URL, expect.anything())
+      await expect(
+        resolveBootConfig({ env: flat, fetchImpl, runtime: { configProfileUrl: ELSEWHERE } }),
+      ).rejects.toThrow(/zk\.money Desktop is refused/)
+    })
+  })
+
+  it("takes no endpoint from the host's global in any build", async () => {
+    underLauncher()
+    vi.stubGlobal("__ZKMONEY_ENDPOINTS__", {
+      nodeUrl: "http://desktop-node.test",
+      nodeApiKey: "launcher-key",
+      l1RpcUrl: "http://desktop-l1.test",
+      enclaveUrl: "https://desktop-enclave.test",
+    })
+    const { config } = await resolveBootConfig({
+      env: { ...DESKTOP_ENV, VITE_NODE_API_KEY: "gateway-key" },
+      fetchImpl: serve(sandboxProfile()),
+      readEndpointOverrides: () => ({}),
+    })
+    expect(config.nodeUrl).toBe("http://profile-node.test")
+    expect(config.l1RpcUrl).toBe("http://profile-l1.test")
+    expect(config.enclaveUrl).toBe("/svc/enclave")
+    expect(config.nodeApiKey).toBe("gateway-key")
+  })
+
+  it("reads the profile URL from the host's global", async () => {
+    underLauncher()
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    vi.stubGlobal("__ZKMONEY_ENDPOINTS__", { configProfileUrl: ELSEWHERE })
+    const fetchImpl = serve(sandboxProfile())
+    const result = await resolveBootConfig({ env: DESKTOP_ENV, fetchImpl })
+    expect(fetchImpl).toHaveBeenCalledWith(ELSEWHERE, expect.anything())
+    expect(result.customProfileUrl).toBe(ELSEWHERE)
   })
 })
 
@@ -401,15 +545,15 @@ describe("the baked profile", () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("2026-08-01T00:00:00.000Z"))
   })
 
-  it("a host-injected endpoint still outranks the snapshot's", async () => {
+  it("a stored endpoint still outranks the snapshot's", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {})
     const result = await resolveBootConfig({
       env: PROFILE_ENV,
       fetchImpl: unreachable,
       bakedProfile: bakedDoc(),
-      runtime: { nodeUrl: "http://desktop-node.test" },
+      readEndpointOverrides: () => ({ node: "https://n.example" }),
     })
-    expect(result.config.nodeUrl).toBe("http://desktop-node.test")
+    expect(result.config.nodeUrl).toBe("https://n.example")
   })
 
   describe("the host's shipped-configuration setting", () => {
@@ -418,11 +562,12 @@ describe("the baked profile", () => {
     }) as unknown as typeof fetch
 
     it("boots the snapshot without fetching, past a 404 and past its expiry", async () => {
+      underLauncher()
       vi.spyOn(console, "warn").mockImplementation(() => {})
       const stale = bakedDoc()
       stale.expiresAt = "2026-08-15T00:00:00.000Z"
       const result = await resolveBootConfig({
-        env: PROFILE_ENV,
+        env: DESKTOP_ENV,
         fetchImpl: refuse,
         now: () => new Date("2026-09-01T00:00:00Z"),
         bakedProfile: stale,
@@ -439,9 +584,10 @@ describe("the baked profile", () => {
     })
 
     it("is fatal when the build baked nothing", async () => {
+      underLauncher()
       await expect(
         resolveBootConfig({
-          env: PROFILE_ENV,
+          env: DESKTOP_ENV,
           fetchImpl: refuse,
           runtime: { bootFromBakedProfile: true },
         }),
@@ -490,27 +636,6 @@ describe("degradations", () => {
     }
 
     await expect(boot(PROFILE_ENV, serve(profile))).rejects.toThrow(/is for network "testnet"/)
-  })
-
-  // The desktop launcher injects the user's saved endpoints into the page. Profile boot is
-  // mandatory, so a merge that let the profile win would make that settings screen inert.
-  it("a host-injected endpoint outranks the profile's", async () => {
-    const result = await boot(PROFILE_ENV, serve(sandboxProfile()), {
-      nodeUrl: "http://desktop-node.test",
-      l1RpcUrl: "http://desktop-l1.test",
-    })
-
-    expect(result.config.nodeUrl).toBe("http://desktop-node.test")
-    expect(result.config.l1RpcUrl).toBe("http://desktop-l1.test")
-  })
-
-  it("the profile supplies the endpoints no host override names", async () => {
-    const result = await boot(PROFILE_ENV, serve(sandboxProfile()), {
-      nodeUrl: "http://desktop-node.test",
-    })
-
-    expect(result.config.nodeUrl).toBe("http://desktop-node.test")
-    expect(result.config.l1RpcUrl).toBe("http://profile-l1.test")
   })
 
   it("vkey skew is reported and boot proceeds", async () => {
@@ -619,32 +744,19 @@ describe("endpoint overrides", () => {
     expect(config.nodeEndpointDigest).toBe(endpointDigest("https://n.example/"))
   })
 
-  it("a desktop-injected node outranks a stored one", async () => {
+  it("a desktop build under the launcher uses its stored overrides like any other", async () => {
+    underLauncher()
     const { config } = await bootWith(
-      { node: "https://stored.example" },
-      { runtime: { nodeUrl: "http://desktop-node.test" } },
+      { node: "https://n.example", l1Rpc: "https://l1.example", enclave: "https://e.example" },
+      { env: { ...KEYED_ENV, VITE_DESKTOP_BUILD: "true" } },
     )
 
-    expect(config.nodeUrl).toBe("http://desktop-node.test")
-    expect(config.endpoints.node).toEqual({ source: "desktop", isDefault: false })
+    expect(config.nodeUrl).toBe("https://n.example")
+    expect(config.l1RpcUrl).toBe("https://l1.example")
+    expect(config.enclaveUrl).toBe("https://e.example")
+    expect(config.endpoints).toEqual({ node: CUSTOM, l1Rpc: CUSTOM, enclave: CUSTOM })
     expect(config.nodeApiKey).toBeUndefined()
-    expect(config.nodeEndpointDigest).toBe(digestOf("http://desktop-node.test"))
-  })
-
-  it("under the desktop bridge every stored override is ignored", async () => {
-    vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/l1-submit" })
-    const { config } = await bootWith({
-      node: "https://n.example",
-      l1Rpc: "https://l1.example",
-      enclave: "https://e.example",
-    })
-
-    expect(config.nodeUrl).toBe("http://profile-node.test")
-    expect(config.l1RpcUrl).toBe("http://profile-l1.test")
-    expect(config.enclaveUrl).toBe("/svc/enclave")
-    expect(config.endpoints).toEqual({ node: DEFAULT, l1Rpc: DEFAULT, enclave: DEFAULT })
-    expect(config.nodeApiKey).toBe("gateway-key")
-    expect(config.nodeEndpointDigest).toBeUndefined()
+    expect(config.nodeEndpointDigest).toBe(digestOf("https://n.example"))
   })
 
   it("a stored L1 RPC: custom on its own, the node stays default with its key", async () => {
@@ -675,16 +787,6 @@ describe("endpoint overrides", () => {
 
       expect(config.enclaveUrl).toBe("https://enclave.example")
       expect(config.endpoints.enclave).toEqual(CUSTOM)
-    })
-
-    it("a desktop-injected enclave outranks it", async () => {
-      const { config } = await bootWith(
-        { enclave: "https://stored.example" },
-        { runtime: { enclaveUrl: "https://desktop-enclave.test/rpc" } },
-      )
-
-      expect(config.enclaveUrl).toBe("https://desktop-enclave.test/rpc")
-      expect(config.endpoints.enclave).toEqual({ source: "desktop", isDefault: false })
     })
   })
 
@@ -717,32 +819,35 @@ describe("endpoint overrides", () => {
       expect(config.nodeEndpointDigest).toBeUndefined()
     })
 
-    it("a desktop-injected node takes the key injected with it", async () => {
+    it("under the launcher: a stored custom node without a key sends none", async () => {
+      underLauncher()
       const { config } = await bootWith(
-        { node: "https://stored.example", nodeApiKey: "user-key" },
-        { runtime: { nodeUrl: "http://desktop-node.test", nodeApiKey: "launcher-key" } },
+        { node: "https://n.example" },
+        { env: { ...KEYED_ENV, VITE_DESKTOP_BUILD: "true" } },
       )
 
-      expect(config.nodeUrl).toBe("http://desktop-node.test")
-      expect(config.nodeApiKey).toBe("launcher-key")
-    })
-
-    it("a desktop-injected node takes neither the stored key nor the build's", async () => {
-      const { config } = await bootWith(
-        { node: "https://stored.example", nodeApiKey: "user-key" },
-        { runtime: { nodeUrl: "http://desktop-node.test" } },
-      )
-
-      expect(config.nodeUrl).toBe("http://desktop-node.test")
       expect(config.nodeApiKey).toBeUndefined()
     })
 
-    it("under the desktop bridge a stored key is ignored with its node", async () => {
-      vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/l1-submit" })
-      const { config } = await bootWith({ node: "https://n.example", nodeApiKey: "user-key" })
+    it("under the launcher: the default retyped without a key keeps the build's", async () => {
+      underLauncher()
+      const { config } = await bootWith(
+        { node: "http://PROFILE-NODE.test/" },
+        { env: { ...KEYED_ENV, VITE_DESKTOP_BUILD: "true" } },
+      )
 
-      expect(config.endpoints.node).toEqual(DEFAULT)
+      expect(config.endpoints.node).toEqual({ source: "settings", isDefault: true })
       expect(config.nodeApiKey).toBe("gateway-key")
+    })
+
+    it("under the launcher: a stored key goes with its node", async () => {
+      underLauncher()
+      const { config } = await bootWith(
+        { node: "https://n.example", nodeApiKey: "user-key" },
+        { env: { ...KEYED_ENV, VITE_DESKTOP_BUILD: "true" } },
+      )
+
+      expect(config.nodeApiKey).toBe("user-key")
     })
   })
 

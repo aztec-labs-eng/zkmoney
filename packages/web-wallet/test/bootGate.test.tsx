@@ -380,6 +380,32 @@ describe("BootGate", () => {
     expect(h.createPxeStore).toHaveBeenCalledWith("0xrollup", h.nodeDigest)
   })
 
+  it("names a refused configuration URL and links the desktop settings page, without the wallet", async () => {
+    vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", {
+      l1SubmitPath: "/desktop/l1-submit",
+      settingsPath: "/desktop-settings",
+    })
+    const { resolveBootConfig } = await import("../src/config/env")
+    const fetchImpl = vi.fn()
+    const resolve = vi.fn(() =>
+      resolveBootConfig({
+        env: {
+          VITE_NETWORK: "testnet",
+          VITE_DESKTOP_BUILD: "true",
+          VITE_CONFIG_PROFILE_URL: "https://cdn.zk.money/profiles/v5/current.json",
+        },
+        fetchImpl,
+        runtime: { configProfileUrl: "https://elsewhere.example/profile.json" },
+      }),
+    )
+    await render(resolve)
+    expect(container.textContent).toContain("zk.money Desktop is refused")
+    expect(container.textContent).toContain("/profiles/<generation>/<current|x.y.z>.json")
+    expect(container.querySelector('a[href="/desktop-settings"]')).not.toBeNull()
+    expect(fetchImpl).not.toHaveBeenCalled()
+    expect(h.app).not.toHaveBeenCalled()
+  })
+
   it("retries a configuration failure", async () => {
     stubLocks(new FakeLocks())
     const resolveBoot = vi
