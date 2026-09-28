@@ -197,4 +197,33 @@ describe("rebuildWithdrawals", () => {
     expect(again).toEqual([])
     expect(store.list()).toHaveLength(3)
   })
+
+  it("creates nothing once abandoned, checked after every read", async () => {
+    const store = await newStore()
+    let abandoned = false
+    const source = makeSource()
+    source.blockTimestampMs.mockImplementation(async (block: number) => {
+      // Abandoned while the second burn's block time was being read.
+      if (block === 20) abandoned = true
+      return 1_000
+    })
+    const rebuilt = await rebuildWithdrawals({
+      source,
+      store,
+      tokenSymbol: "DAI",
+      abandoned: () => abandoned,
+    })
+    expect(rebuilt).toHaveLength(1)
+    expect(store.list()).toHaveLength(1)
+
+    abandoned = true
+    expect(
+      await rebuildWithdrawals({
+        source: makeSource(),
+        store: await newStore(),
+        tokenSymbol: "DAI",
+        abandoned: () => abandoned,
+      }),
+    ).toEqual([])
+  })
 })

@@ -271,6 +271,9 @@ export class WithdrawalTrackingService {
   private intervalHandle: unknown = null
   /** Non-overlap guard so a slow tick can't stack against the next interval. */
   private syncing = false
+  private syncPromise: Promise<void> | undefined
+  /** Terminal: no arming path may start the loop again. */
+  private disposed = false
 
   private constructor(options: WithdrawalTrackingServiceOptions) {
     this.store = options.store
@@ -351,11 +354,14 @@ export class WithdrawalTrackingService {
    * which is negligible against the ~40-min proven cadence.
    */
   async watch(record: WithdrawalRecord): Promise<void> {
+    if (this.disposed) return
     await this.store.load()
+    if (this.disposed) return
     if (!this.store.get(record.localId)) {
       // Defensive: the normal flow calls markMined before watch, but persist
       // here too so arming never silently drops a record.
       await this.store.create(record)
+      if (this.disposed) return
     }
     const current = this.store.get(record.localId)
     if (current) await this.backfillPhaseEnteredAt(current)
@@ -369,8 +375,10 @@ export class WithdrawalTrackingService {
    * pre-mine records are left alone.
    */
   async resumeAll(): Promise<void> {
+    if (this.disposed) return
     await this.store.load()
     for (const record of this.store.list()) {
+      if (this.disposed) return
       await this.backfillPhaseEnteredAt(record)
     }
     this.ensureLoop()
@@ -384,6 +392,7 @@ export class WithdrawalTrackingService {
    * unknown record; never throws.
    */
   async retry(l2TxHash: string): Promise<void> {
+    if (this.disposed) return
     const record = this.store.getByL2TxHash(l2TxHash)
     if (!record || isTerminalPhase(record.phase)) return
     this.ensureLoop()
@@ -398,12 +407,26 @@ export class WithdrawalTrackingService {
     }
   }
 
+  /**
+   * Terminal stop: the loop is cleared, every arming path returns from here on (checked again after
+   * each of its awaits), and the active pass is awaited. Records are left in place.
+   */
+  async dispose(): Promise<void> {
+    this.disposed = true
+    this.stop()
+    await this.syncPromise
+  }
+
+  isDisposed(): boolean {
+    return this.disposed
+  }
+
   // ============================================================================
   // Internal
   // ============================================================================
 
   private ensureLoop(): void {
-    if (this.intervalHandle !== null) return
+    if (this.disposed || this.intervalHandle !== null) return
     this.intervalHandle = this.scheduler.setInterval(
       () => void this.syncOnce(),
       this.pollIntervalMs,
@@ -411,7 +434,7 @@ export class WithdrawalTrackingService {
   }
 
   private async backfillPhaseEnteredAt(record: WithdrawalRecord): Promise<void> {
-    if (!isPostMineNonTerminal(record.phase)) return
+    if (this.disposed || !isPostMineNonTerminal(record.phase)) return
     if (record.phaseEnteredAt !== undefined) return
     if (!record.l2TxHash) return
     await this.store.patch(record.l2TxHash, {
@@ -427,23 +450,27 @@ export class WithdrawalTrackingService {
    * non-terminal and retries next pass.
    */
   async syncOnce(): Promise<void> {
-    if (this.syncing) return
+    if (this.syncing || this.disposed) return
     this.syncing = true
-    try {
-      await this.store.load()
-      for (const record of this.store.list()) {
-        if (isTerminalPhase(record.phase)) continue
-        if (!record.l2TxHash) continue // pre-mine — the hook owns it
-        try {
-          await this.step(record)
-        } catch (err) {
-          // Fail loud, stay non-terminal, retry next pass. A mined burn is
-          // never failed by a transient read error.
-          logger.warn(`[WithdrawalTracking] tick failed for ${record.l2TxHash}:`, err)
-        }
-      }
-    } finally {
+    this.syncPromise = this.runSync().finally(() => {
       this.syncing = false
+    })
+    await this.syncPromise
+  }
+
+  private async runSync(): Promise<void> {
+    await this.store.load()
+    for (const record of this.store.list()) {
+      if (this.disposed) return
+      if (isTerminalPhase(record.phase)) continue
+      if (!record.l2TxHash) continue // pre-mine — the hook owns it
+      try {
+        await this.step(record)
+      } catch (err) {
+        // Fail loud, stay non-terminal, retry next pass. A mined burn is
+        // never failed by a transient read error.
+        logger.warn(`[WithdrawalTracking] tick failed for ${record.l2TxHash}:`, err)
+      }
     }
   }
 
@@ -492,6 +519,7 @@ export class WithdrawalTrackingService {
       // Mining publishes the hash before sendTx; don't race the live submission.
       if (liveSubmissions.has(record.localId)) return
       const receipt = await this.node.getTxReceipt(txHash)
+      if (this.disposed) return
       if (isFailedSubmission(receipt)) {
         await this.store.patch(record.localId, {
           phase: "failed",
@@ -509,13 +537,14 @@ export class WithdrawalTrackingService {
       let derivedId: Hex | undefined
       try {
         const { withdrawals } = await fetchWithdrawalsWithIds(this.node, txHash, portalContext)
+        if (this.disposed) return
         const withdrawal = withdrawals[0]
         derivedId = withdrawal?.withdrawalId.toString() as Hex | undefined
         // The sender may have lost its receipt after broadcast. Only an indexed burn and
         // its receipt can advance that durable submitting record to mined.
         if (withdrawal && record.phase === "submitting") {
           const receipt = await this.node.getTxReceipt(txHash)
-          if (receipt.blockNumber === undefined) return
+          if (receipt.blockNumber === undefined || this.disposed) return
           record = await this.store.markMined(
             record.localId,
             l2TxHash,
@@ -530,7 +559,7 @@ export class WithdrawalTrackingService {
         logger.warn(`[WithdrawalTracking] withdrawalId derivation deferred for ${l2TxHash}:`, err)
         return
       }
-      if (!derivedId) return // no withdrawal log yet — defer
+      if (!derivedId || this.disposed) return // no withdrawal log yet — defer
       record = await this.store.patch(l2TxHash, {
         phase: record.phase,
         withdrawalId: derivedId,
@@ -540,6 +569,7 @@ export class WithdrawalTrackingService {
 
     if (record.phase === "l2_mined" || record.phase === "awaiting_proven") {
       const receipt = await this.node.getTxReceipt(txHash)
+      if (this.disposed) return
       if (isAtLeastProven(receipt.status)) {
         await this.advancePhase(record, "finalizing_l1")
       } else if (record.phase === "l2_mined") {
@@ -560,6 +590,7 @@ export class WithdrawalTrackingService {
         phase === "done"
           ? (l1TxHash && (await reader.l1TxTimestampMs?.(l1TxHash))) || rebuiltSettledAt(record)
           : undefined
+      if (this.disposed) return
       const released = await this.store.patch(l2TxHash, {
         phase,
         phaseEnteredAt: this.now(),
@@ -591,6 +622,7 @@ export class WithdrawalTrackingService {
       reader.daiBalance(record.swapEscrow),
       reader.isDeployed(record.swapEscrow),
     ])
+    if (this.disposed) return
 
     if (balance === 0n) {
       if (!deployed) return // release not indexed yet, or balance read raced it — defer
@@ -600,6 +632,7 @@ export class WithdrawalTrackingService {
         factory ? reader.executedTxHash(factory, record.swapEscrow) : undefined,
         reader.recoveredTxHash(record.swapEscrow),
       ])
+      if (this.disposed) return
       if (recovered && !executed) {
         await this.store.patch(l2TxHash, {
           phase: "recovered",
@@ -621,6 +654,7 @@ export class WithdrawalTrackingService {
     // Funded. Without rebuildable args nothing can be simulated: the record waits on a relayer.
     if (!target) return
     const fillable = await reader.deploySimulates(target.factory, target.args)
+    if (this.disposed) return
     if (!fillable && record.phase === "swapping") {
       await this.advancePhase(record, "recoverable")
     } else if (fillable && record.phase === "recoverable") {

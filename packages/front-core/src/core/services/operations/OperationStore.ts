@@ -270,17 +270,21 @@ export class OperationStore {
 
   /**
    * Settle unowned `sent` records from their receipts: included → settled, dropped or reverted →
-   * failed, anything else is left for the next pass. An unreachable node changes nothing.
+   * failed, anything else is left for the next pass. An unreachable node changes nothing. Once
+   * `abandoned` answers true (the session was refused), a receipt that lands writes nothing.
    */
   async resolveSent(
     node: Pick<AztecNode, "getTxReceipt">,
     now: number = Date.now(),
+    opts: { abandoned?: () => boolean } = {},
   ): Promise<void> {
     await this.store.load()
     for (const record of this.unowned()) {
       if (!record.txHash) continue
+      if (opts.abandoned?.()) return
       try {
         const receipt = await node.getTxReceipt(TxHash.fromString(record.txHash))
+        if (opts.abandoned?.()) return
         if (isFailedSubmission(receipt)) {
           await this.end(record.operationId, { state: "failed", cause: "dropped" }, now)
         } else if (receipt.blockNumber !== undefined) {

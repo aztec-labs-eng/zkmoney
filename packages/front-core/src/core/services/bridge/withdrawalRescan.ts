@@ -25,13 +25,17 @@ export interface WithdrawalRescanDeps {
   fromBlock?: number
   /** Stands in for a burn whose block time cannot be read. Defaults to Date.now. */
   now?: () => number
+  /** Once true, no further record is created: checked after every read. */
+  abandoned?: () => boolean
 }
 
 /** The records created, oldest burn first. */
 export async function rebuildWithdrawals(deps: WithdrawalRescanDeps): Promise<WithdrawalRecord[]> {
+  const abandoned = () => deps.abandoned?.() === true
   await deps.store.load()
   const head = await deps.source.headBlock()
   const events = await deps.source.listWithdrawals(deps.fromBlock ?? 1, head + 1)
+  if (abandoned()) return []
   const missing = events
     .filter(
       (event): event is ScannedWithdrawEvent & { l1Recipient: Hash } =>
@@ -48,6 +52,7 @@ export async function rebuildWithdrawals(deps: WithdrawalRescanDeps): Promise<Wi
     for (const event of missing) {
       const startTime =
         (await deps.source.blockTimestampMs(event.blockNumber)) ?? (deps.now ?? Date.now)()
+      if (abandoned()) break
       created.push(await deps.store.create(rebuiltRecord(event, startTime, deps)))
     }
   } finally {

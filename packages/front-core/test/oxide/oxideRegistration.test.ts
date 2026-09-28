@@ -6,6 +6,12 @@
  */
 
 import { describe, expect, it, vi } from "vitest"
+import {
+  SessionRefusedError,
+  hasAdmitted,
+  refuse,
+  resetSessionAdmission,
+} from "../../src/core/services/operations/sessionAdmission"
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -447,6 +453,50 @@ describe("startOxideRegistrationSession", () => {
     expect(store.get(OWNER)!.broadcastStartedAt).toBeUndefined()
   })
 
+  it("asks for no claim, persists nothing and signs nothing once the session is refused; a deferred broadcast started after the refusal sends nothing", async () => {
+    const derive = vi.fn(async () => DERIVATION)
+    const seed = vi.fn(async () => {})
+    const early = sessionDeps({ deriveRegistrationSipa: derive, seedSipaDeposit: seed })
+    refuse()
+    try {
+      await expect(startOxideRegistrationSession(early.deps)).rejects.toBeInstanceOf(
+        SessionRefusedError,
+      )
+    } finally {
+      resetSessionAdmission()
+    }
+    expect(early.signDomain).not.toHaveBeenCalled()
+    expect(derive).not.toHaveBeenCalled()
+    expect(seed).not.toHaveBeenCalled()
+    expect(early.store.get(OWNER)).toBeNull()
+    expect(early.broadcast).not.toHaveBeenCalled()
+
+    const { deps, store, broadcast } = sessionDeps({ deferBroadcast: true })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    refuse()
+    try {
+      expect(await out.startBroadcast!()).toBe(false)
+    } finally {
+      resetSessionAdmission()
+    }
+    expect(broadcast).not.toHaveBeenCalled()
+    expect(store.get(OWNER)!.broadcast).toBe(false)
+    expect(store.get(OWNER)!.broadcastStartedAt).toBeUndefined()
+  })
+
+  it("holds an admission through the broadcast", async () => {
+    let live: boolean | undefined
+    const { deps } = sessionDeps({
+      broadcast: vi.fn(async () => {
+        live = hasAdmitted()
+      }),
+    })
+    await startOxideRegistrationSession(deps)
+    expect(live).toBe(true)
+    expect(hasAdmitted()).toBe(false)
+  })
+
   it("drops the record and reports taken when the claim server refuses a reserved name", async () => {
     const { deps, store, signDomain } = sessionDeps()
     signDomain.mockRejectedValue(
@@ -670,6 +720,67 @@ describe("resumeOxideRegistration", () => {
     await resumeOxideRegistration(deps)
     expect(broadcast).toHaveBeenCalledOnce()
     expect(store.get(OWNER)!.broadcast).toBe(true)
+  })
+
+  it("spends no retry, asks for no claim, signs and sends nothing once the session is refused", async () => {
+    const broadcast = vi.fn(async () => {})
+    const signDeps = await signDepsWith(broadcast)()
+    const { deps, store } = resumeDeps({ broadcast: false }, { getSignDeps: async () => signDeps })
+    refuse()
+    try {
+      expect(await resumeOxideRegistration(deps)).toBe("pending")
+    } finally {
+      resetSessionAdmission()
+    }
+    expect(signDeps.accountService.signDomain).not.toHaveBeenCalled()
+    expect(broadcast).not.toHaveBeenCalled()
+    expect(store.get(OWNER)).toMatchObject({ retries: 0, broadcast: false })
+    expect(store.get(OWNER)!.broadcastStartedAt).toBeUndefined()
+  })
+
+  it("asks for no claim when the session is refused while the deposit is being seeded", async () => {
+    const broadcast = vi.fn(async () => {})
+    const signDeps = await signDepsWith(broadcast)()
+    const seeded = { ...signDeps, seedSipaDeposit: vi.fn(async () => refuse()) }
+    const { deps, store } = resumeDeps({ broadcast: false }, { getSignDeps: async () => seeded })
+    try {
+      expect(await resumeOxideRegistration(deps)).toBe("pending")
+    } finally {
+      resetSessionAdmission()
+    }
+    expect(seeded.seedSipaDeposit).toHaveBeenCalledOnce()
+    expect(signDeps.accountService.signDomain).not.toHaveBeenCalled()
+    expect(broadcast).not.toHaveBeenCalled()
+    expect(store.get(OWNER)).toMatchObject({ retries: 1, broadcast: false })
+  })
+
+  it("holds an admission from signing through the persisted broadcast", async () => {
+    let live: boolean | undefined
+    const broadcast = vi.fn(async () => {
+      live = hasAdmitted()
+    })
+    const { deps } = resumeDeps({ broadcast: false }, { getSignDeps: signDepsWith(broadcast) })
+    await resumeOxideRegistration(deps)
+    expect(live).toBe(true)
+    expect(hasAdmitted()).toBe(false)
+  })
+
+  it("holds the admission from the claim request on, so the shutdown waits for a claim under way", async () => {
+    let live: boolean | undefined
+    const signDeps = await signDepsWith(vi.fn(async () => {}))()
+    const claiming = {
+      ...signDeps,
+      accountService: {
+        signDomain: vi.fn(async () => {
+          live = hasAdmitted()
+          return CLAIM
+        }),
+      },
+    }
+    const { deps } = resumeDeps({ broadcast: false }, { getSignDeps: async () => claiming })
+    await resumeOxideRegistration(deps)
+    expect(live).toBe(true)
+    expect(hasAdmitted()).toBe(false)
   })
 
   it("leaves an un-broadcast record to the session still proving its broadcast", async () => {

@@ -61,6 +61,7 @@ import { consentDigest } from "./oxideRegistrationData"
 import { signAccountDigest, type AccountPasskey } from "./accountSignature"
 import type { SipaOrigin } from "../core/services/deposits/SIPADepositStore"
 import { logger } from "src/utils/logger"
+import { isRefused, withAdmission } from "../core/services/operations/sessionAdmission"
 
 /**
  * The shared L1 reader (`createOxideL1Reader`) — used by registration, the passkey-first enter flow,
@@ -597,109 +598,117 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   // carries terms, so the address cannot be derived until the quote is in hand. The claim is
   // re-requestable and persists nowhere, so nothing is lost if the session dies before the record
   // is written.
-  deps.onStage?.("claim")
-  const tClaim = Date.now()
-  let claim: NameClaimResponse
-  try {
-    claim = await accountService.signDomain({ nameHash, userAddress: oxideAccount })
-  } catch (err) {
-    // A name reserved or blocked by policy is a real loss; the wait-and-retry 409s (our own device)
-    // propagate typed so the caller retries.
-    if (isNameReserved(err) || isNameBlocked(err)) {
-      return { status: "taken", reason: isNameBlocked(err) ? "blocked" : "reserved" }
+  // The claim, the derivation, every write they lead to and the signing hold one session admission:
+  // a refused session asks for no claim and persists nothing.
+  const signed = await withAdmission(async () => {
+    deps.onStage?.("claim")
+    const tClaim = Date.now()
+    let claim: NameClaimResponse
+    try {
+      claim = await accountService.signDomain({ nameHash, userAddress: oxideAccount })
+    } catch (err) {
+      // A name reserved or blocked by policy is a real loss; the wait-and-retry 409s (our own device)
+      // propagate typed so the caller retries.
+      if (isNameReserved(err) || isNameBlocked(err)) {
+        const reason: NameTakenReason = isNameBlocked(err) ? "blocked" : "reserved"
+        return { status: "taken" as const, reason }
+      }
+      throw err
     }
-    throw err
-  }
-  logger.info("[oxideRegistration] NameClaim signed", `${Date.now() - tClaim}ms`)
-  const fee = claim.terms ? BigInt(claim.terms.fee) : await deps.scheduleFee()
+    logger.info("[oxideRegistration] NameClaim signed", `${Date.now() - tClaim}ms`)
+    const fee = claim.terms ? BigInt(claim.terms.fee) : await deps.scheduleFee()
 
-  deps.onStage?.("derive")
-  const derivation = await deps.deriveRegistrationSipa({
-    owner: oxideAccount,
-    nameHash,
-    l2Address: deps.l2Address,
-    fee,
-    beneficiary: deps.beneficiary,
-    masterSecret: deps.masterSecret,
-  })
-
-  // The rail's claim inputs are recorded the moment the derivation exists — the discovery event
-  // cannot identify a registration deposit, so this local seed is what credits the funds.
-  await deps.seedSipaDeposit?.({
-    sipaAddress: derivation.sipaAddress,
-    messageSecret: derivation.sharedSecretSalt,
-    recipientHash: derivation.recipientCommitment,
-    origin: derivation.origin,
-    recipientL2Address: deps.l2Address,
-    registrationFee: fee,
-  })
-
-  // Durable checkpoint BEFORE the claim: a crash in claim / broadcast leaves an `awaiting_deposit`
-  // record the resume tick re-drives. A live record for the SAME name keeps its deposit bookmarks —
-  // but only while its address still derives: a system iteration moves the derivation, owes prior
-  // records nothing, and the fresh base simply replaces one whose address no longer reproduces.
-  const prior = pendingStore.get(oxideAccount)
-  const reentry =
-    prior !== null &&
-    !isTerminalRegistrationPhase(prior.phase) &&
-    prior.nameHash.toLowerCase() === nameHash.toLowerCase() &&
-    eqAddr(prior.sipaAddress, derivation.sipaAddress)
-  let checkpoint = prior
-  if (!reentry) {
-    const base: Omit<PendingRegistrationRecord, "account"> = {
-      tag: deps.tag,
+    deps.onStage?.("derive")
+    const derivation = await deps.deriveRegistrationSipa({
+      owner: oxideAccount,
       nameHash,
       l2Address: deps.l2Address,
-      r1Key: { qx: deps.r1Key.qx, qy: deps.r1Key.qy },
-      credentialId: deps.credentialId,
-      l1ChainId: env.l1ChainId,
-      sipaAddress: derivation.sipaAddress,
-      fee: fee.toString(),
+      fee,
       beneficiary: deps.beneficiary,
-      depositToken: env.feeToken,
-      broadcast: false,
-      phase: "awaiting_deposit",
-      retries: 0,
-      startTime: now(),
-      fundedAt: undefined,
-      fundingTxHash: undefined,
-      sweptAt: undefined,
-      sweepTxHash: undefined,
-      lastBroadcastAt: undefined,
-      nextAttemptAt: undefined,
-      endTime: undefined,
-      ...(deps.refundedEntry ? { refundedEntry: deps.refundedEntry } : {}),
-      ...(deps.replaced ? { replaced: deps.replaced } : {}),
-    }
-    checkpoint = await pendingStore.upsert(oxideAccount, base, base)
-  }
-  try {
-    if (checkpoint) await deps.onCheckpoint?.(checkpoint)
-  } catch (err) {
-    logger.warn("[oxideRegistration] onCheckpoint failed:", err)
-  }
-  try {
-    await deps.persistStealthScalar?.(derivation.stealthScalar)
-  } catch (err) {
-    logger.warn("[oxideRegistration] persistStealthScalar failed (re-derivable):", err)
-  }
+      masterSecret: deps.masterSecret,
+    })
 
-  const consentSig = await consentFor(
-    deps.masterSecret,
-    oxideAccount,
-    derivation,
-    env,
-    l1,
-    deps.passkey,
-  )
-  const r1Install = await buildRegistrationR1Install(
-    deps.masterSecret,
-    oxideAccount,
-    env,
-    l1,
-    deps.r1Key,
-    deps.credentialId,
-  )
+    // The rail's claim inputs are recorded the moment the derivation exists — the discovery event
+    // cannot identify a registration deposit, so this local seed is what credits the funds.
+    await deps.seedSipaDeposit?.({
+      sipaAddress: derivation.sipaAddress,
+      messageSecret: derivation.sharedSecretSalt,
+      recipientHash: derivation.recipientCommitment,
+      origin: derivation.origin,
+      recipientL2Address: deps.l2Address,
+      registrationFee: fee,
+    })
+
+    // Durable checkpoint BEFORE the claim: a crash in claim / broadcast leaves an `awaiting_deposit`
+    // record the resume tick re-drives. A live record for the SAME name keeps its deposit bookmarks —
+    // but only while its address still derives: a system iteration moves the derivation, owes prior
+    // records nothing, and the fresh base simply replaces one whose address no longer reproduces.
+    const prior = pendingStore.get(oxideAccount)
+    const reentry =
+      prior !== null &&
+      !isTerminalRegistrationPhase(prior.phase) &&
+      prior.nameHash.toLowerCase() === nameHash.toLowerCase() &&
+      eqAddr(prior.sipaAddress, derivation.sipaAddress)
+    let checkpoint = prior
+    if (!reentry) {
+      const base: Omit<PendingRegistrationRecord, "account"> = {
+        tag: deps.tag,
+        nameHash,
+        l2Address: deps.l2Address,
+        r1Key: { qx: deps.r1Key.qx, qy: deps.r1Key.qy },
+        credentialId: deps.credentialId,
+        l1ChainId: env.l1ChainId,
+        sipaAddress: derivation.sipaAddress,
+        fee: fee.toString(),
+        beneficiary: deps.beneficiary,
+        depositToken: env.feeToken,
+        broadcast: false,
+        phase: "awaiting_deposit",
+        retries: 0,
+        startTime: now(),
+        fundedAt: undefined,
+        fundingTxHash: undefined,
+        sweptAt: undefined,
+        sweepTxHash: undefined,
+        lastBroadcastAt: undefined,
+        nextAttemptAt: undefined,
+        endTime: undefined,
+        ...(deps.refundedEntry ? { refundedEntry: deps.refundedEntry } : {}),
+        ...(deps.replaced ? { replaced: deps.replaced } : {}),
+      }
+      checkpoint = await pendingStore.upsert(oxideAccount, base, base)
+    }
+    try {
+      if (checkpoint) await deps.onCheckpoint?.(checkpoint)
+    } catch (err) {
+      logger.warn("[oxideRegistration] onCheckpoint failed:", err)
+    }
+    try {
+      await deps.persistStealthScalar?.(derivation.stealthScalar)
+    } catch (err) {
+      logger.warn("[oxideRegistration] persistStealthScalar failed (re-derivable):", err)
+    }
+
+    const consentSig = await consentFor(
+      deps.masterSecret,
+      oxideAccount,
+      derivation,
+      env,
+      l1,
+      deps.passkey,
+    )
+    const r1Install = await buildRegistrationR1Install(
+      deps.masterSecret,
+      oxideAccount,
+      env,
+      l1,
+      deps.r1Key,
+      deps.credentialId,
+    )
+    return { claim, derivation, consentSig, r1Install }
+  })
+  if (signed.status === "taken") return signed
+  const { claim, derivation, consentSig, r1Install } = signed
   const payload = assemblePayload(derivation, claim, consentSig, r1Install, bootstrap.address)
 
   deps.onStage?.("broadcast")
@@ -707,32 +716,41 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   // counterfactual address), and a later tick re-broadcasts. Never fails the session.
   // A deferred broadcast can land after the account moved to another address: the rail's one use
   // then went to this address, which the current one records instead of claiming the broadcast.
-  const runBroadcast = async () => {
-    await pendingStore.upsert(oxideAccount, { broadcastStartedAt: Date.now() }).catch(() => {})
-    return deps.broadcast(payload).then(
+  const runBroadcast = () =>
+    withAdmission(
       async () => {
-        const current = pendingStore.get(oxideAccount)
-        const patch: Partial<PendingRegistrationRecord> =
-          !current || eqAddr(current.sipaAddress, derivation.sipaAddress)
-            ? { broadcast: true, lastBroadcastAt: Date.now(), broadcastStartedAt: undefined }
-            : {
-                broadcastStartedAt: undefined,
-                replaced: {
-                  sipaAddress: current.replaced?.sipaAddress ?? derivation.sipaAddress,
-                  refunded: current.replaced?.refunded ?? false,
-                  broadcastSpent: true,
-                },
-              }
-        await pendingStore.upsert(oxideAccount, patch).catch(() => {})
-        return true
+        await pendingStore.upsert(oxideAccount, { broadcastStartedAt: Date.now() }).catch(() => {})
+        return deps.broadcast(payload).then(
+          async () => {
+            const current = pendingStore.get(oxideAccount)
+            const patch: Partial<PendingRegistrationRecord> =
+              !current || eqAddr(current.sipaAddress, derivation.sipaAddress)
+                ? { broadcast: true, lastBroadcastAt: Date.now(), broadcastStartedAt: undefined }
+                : {
+                    broadcastStartedAt: undefined,
+                    replaced: {
+                      sipaAddress: current.replaced?.sipaAddress ?? derivation.sipaAddress,
+                      refunded: current.replaced?.refunded ?? false,
+                      broadcastSpent: true,
+                    },
+                  }
+            await pendingStore.upsert(oxideAccount, patch).catch(() => {})
+            return true
+          },
+          async (err) => {
+            logger.warn("[oxideRegistration] broadcast failed; deposit address still valid:", err)
+            await pendingStore
+              .upsert(oxideAccount, { broadcastStartedAt: undefined })
+              .catch(() => {})
+            return false
+          },
+        )
       },
-      async (err) => {
-        logger.warn("[oxideRegistration] broadcast failed; deposit address still valid:", err)
-        await pendingStore.upsert(oxideAccount, { broadcastStartedAt: undefined }).catch(() => {})
+      () => {
+        logger.warn("[oxideRegistration] broadcast skipped: the session was refused")
         return false
       },
     )
-  }
   // A predecessor that spent the account's one-shot rail leaves nothing to broadcast.
   const spent = deps.replaced?.broadcastSpent === true
   // Deferred: the proof waits for `startBroadcast`, so the caller picks the moment it costs the
@@ -952,6 +970,8 @@ async function resumeTickBody(
   const predicted = await l1.predictAccountAddress(env.factory, bootstrap.address as Address)
   if (!eqAddr(predicted, account)) return backoff(RESUME_TRANSIENT_RETRY_MS)
 
+  // A refused session spends no retry and asks for no claim: the record resumes on the next load.
+  if (isRefused()) return "pending"
   // Arm the cycle before anything is spent; a strict-write failure aborts.
   try {
     await pendingStore.upsert(account, { retries: record.retries + 1 })
@@ -1014,65 +1034,77 @@ async function resumeTickBody(
     })
     .catch(() => {})
 
-  let claim: NameClaimResponse
-  try {
-    claim = await signDeps.accountService.signDomain({ nameHash, userAddress: account })
-  } catch (err) {
-    if (isClaimAttemptsExhausted(err)) {
-      await pendingStore.close(account, "failed_terminal")
-      return "failed"
-    }
-    if (isNameReserved(err) || isNameBlocked(err)) {
-      await pendingStore.close(account, "failed_taken")
-      return "taken"
-    }
-    return backoff(retryDelayMs(err, RESUME_TRANSIENT_RETRY_MS))
-  }
+  // The claim, the signing, the send and the persist hold one session admission: a refused session
+  // asks for no claim, and the shutdown waits for a claim or a broadcast already under way.
+  return withAdmission(
+    async () => {
+      let claim: NameClaimResponse
+      try {
+        claim = await signDeps.accountService.signDomain({ nameHash, userAddress: account })
+      } catch (err) {
+        if (isClaimAttemptsExhausted(err)) {
+          await pendingStore.close(account, "failed_terminal")
+          return "failed"
+        }
+        if (isNameReserved(err) || isNameBlocked(err)) {
+          await pendingStore.close(account, "failed_taken")
+          return "taken"
+        }
+        return backoff(retryDelayMs(err, RESUME_TRANSIENT_RETRY_MS))
+      }
 
-  // The re-issued quote must price the fee the address committed to: the sweep pays exactly that
-  // fee and the controller refuses any other, so a payload carrying different terms cannot land.
-  const quotedFee = claim.terms ? BigInt(claim.terms.fee) : await deposits.scheduleFee()
-  if (quotedFee !== committed.fee) {
-    logger.warn(
-      "[oxideRegistration] re-issued quote does not match the committed fee; not re-broadcasting",
-      {
-        committed: committed.fee.toString(),
-        quoted: quotedFee.toString(),
-      },
-    )
-    return backoff(RESUME_TRANSIENT_RETRY_MS)
-  }
-  // The renewed claim is all a spent rail gets: nothing to publish.
-  if (spent) return backoff(RESUME_DETECT_POLL_MS)
+      // The re-issued quote must price the fee the address committed to: the sweep pays exactly
+      // that fee and the controller refuses any other, so a payload carrying different terms
+      // cannot land.
+      const quotedFee = claim.terms ? BigInt(claim.terms.fee) : await deposits.scheduleFee()
+      if (quotedFee !== committed.fee) {
+        logger.warn(
+          "[oxideRegistration] re-issued quote does not match the committed fee; not re-broadcasting",
+          {
+            committed: committed.fee.toString(),
+            quoted: quotedFee.toString(),
+          },
+        )
+        return backoff(RESUME_TRANSIENT_RETRY_MS)
+      }
+      // The renewed claim is all a spent rail gets: nothing to publish.
+      if (spent) return backoff(RESUME_DETECT_POLL_MS)
 
-  try {
-    const consentSig = await consentFor(
-      signDeps.masterSecret,
-      account,
-      derivation,
-      env,
-      l1,
-      signDeps.passkey,
-    )
-    const r1Install = await buildRegistrationR1Install(
-      signDeps.masterSecret,
-      account,
-      env,
-      signDeps.l1,
-      signDeps.r1Key,
-      signDeps.credentialId,
-    )
-    await pendingStore.upsert(account, { broadcastStartedAt: now() }).catch(() => {})
-    await signDeps.broadcast(
-      assemblePayload(derivation, claim, consentSig, r1Install, bootstrap.address),
-    )
-    await signDeps.persistStealthScalar?.(derivation.stealthScalar)
-    await pendingStore
-      .upsert(account, { broadcast: true, lastBroadcastAt: now(), broadcastStartedAt: undefined })
-      .catch(() => {})
-  } catch (err) {
-    await pendingStore.upsert(account, { broadcastStartedAt: undefined }).catch(() => {})
-    return backoff(retryDelayMs(err, RESUME_TRANSIENT_RETRY_MS))
-  }
-  return backoff(RESUME_DETECT_POLL_MS)
+      try {
+        const consentSig = await consentFor(
+          signDeps.masterSecret,
+          account,
+          derivation,
+          env,
+          l1,
+          signDeps.passkey,
+        )
+        const r1Install = await buildRegistrationR1Install(
+          signDeps.masterSecret,
+          account,
+          env,
+          signDeps.l1,
+          signDeps.r1Key,
+          signDeps.credentialId,
+        )
+        await pendingStore.upsert(account, { broadcastStartedAt: now() }).catch(() => {})
+        await signDeps.broadcast(
+          assemblePayload(derivation, claim, consentSig, r1Install, bootstrap.address),
+        )
+        await signDeps.persistStealthScalar?.(derivation.stealthScalar)
+        await pendingStore
+          .upsert(account, {
+            broadcast: true,
+            lastBroadcastAt: now(),
+            broadcastStartedAt: undefined,
+          })
+          .catch(() => {})
+      } catch (err) {
+        await pendingStore.upsert(account, { broadcastStartedAt: undefined }).catch(() => {})
+        return backoff(retryDelayMs(err, RESUME_TRANSIENT_RETRY_MS))
+      }
+      return backoff(RESUME_DETECT_POLL_MS)
+    },
+    () => "pending" as const,
+  )
 }
