@@ -66,6 +66,7 @@ vi.mock("@obsidion/front-core", async () => {
       }
     },
     isPaylinkWindowRevert: (e: unknown) => isWindowRevert(e),
+    isPaylinkWindowNotOpenRevert: (e: unknown) => isWindowRevert(e),
     INTERRUPTED_ERRORS: {},
     useAztecContext: () => aztec,
     useContractServiceContext: () => contracts,
@@ -222,6 +223,8 @@ const directLink = {
   status: "unclaimed",
   flavor: "direct",
   txHash: "0x0093c3aabbccddee",
+  // Read with the escrow note; an open window unless a test says otherwise.
+  claimableFrom: 0,
 }
 const emailLink = { ...directLink, flavor: "email", email: "satoshi@gmail.com", commitment: "0x2a" }
 const emailLock = {
@@ -249,7 +252,7 @@ describe("useClaimLinkFlow", () => {
     delete contracts.contractService
     claimSponsoredLink.mockImplementation(async () => "0xclaimtx")
     paylinkDeps = undefined
-    chainNowRef.now = undefined
+    chainNowRef.now = 1_000
     isWindowRevert.mockReturnValue(false)
     continuation.value = null
     fireEvent.mockClear()
@@ -288,8 +291,8 @@ describe("useClaimLinkFlow", () => {
   })
 
   // The fragment's amount is unsigned text; only the escrow note's figure is ever shown.
-  it("shows no amount until the escrow note is read", async () => {
-    decodeLink.mockReturnValue({ ...directLink, amount: undefined })
+  it("holds the amount, note and Accept until the escrow note is read", async () => {
+    decodeLink.mockReturnValue({ ...directLink, amount: undefined, claimableFrom: undefined })
     let resolveView: (v: unknown) => void = () => {}
     viewLink.mockReturnValue(new Promise((r) => (resolveView = r)))
     aztec.obsidionWallet = {}
@@ -297,11 +300,28 @@ describe("useClaimLinkFlow", () => {
     await render()
     expect(container.textContent).not.toContain("$")
     expect(detail("Note")?.querySelector("[data-skeleton]")).not.toBeNull()
-    expect(button("Accept")).toBeDefined()
+    // The note carries the claim window, so nothing is claimable until it is read.
+    expect(button("Accept")).toBeUndefined()
+    await act(async () => button("Checking…")?.click())
+    expect(claimSponsoredLink).not.toHaveBeenCalled()
     await act(async () => resolveView({ ...directLink, amount: "5" }))
+    expect(button("Accept")).toBeDefined()
     expect(container.textContent).toContain("$5")
     expect(container.querySelector("[data-skeleton]")).toBeNull()
     expect(detail("Note")?.textContent).toBe("—")
+  })
+
+  it("offers a re-read, never Accept, when the read ends without the claim window", async () => {
+    decodeLink.mockReturnValue({ ...directLink, amount: undefined, claimableFrom: undefined })
+    viewLink.mockRejectedValueOnce(new Error("node down"))
+    aztec.obsidionWallet = {}
+    contracts.contractService = {}
+    await render()
+    expect(button("Accept")).toBeUndefined()
+    viewLink.mockResolvedValueOnce({ ...directLink, amount: "5" })
+    await act(async () => button("Try again")?.click())
+    expect(viewLink).toHaveBeenCalledTimes(2)
+    expect(button("Accept")).toBeDefined()
   })
 
   it("shows a countdown instead of Accept while the grace window is open", async () => {
@@ -665,6 +685,22 @@ describe("useClaimLinkFlow", () => {
       )
       await act(async () => new Promise((r) => setTimeout(r)))
       expect(clearClaimStash).toHaveBeenCalledWith("frag")
+    })
+
+    it("holds Claim while the claim window is unread, and offers a re-read once the reads stop", async () => {
+      left()
+      decodeLink.mockReturnValue({ ...directLink, claimableFrom: undefined })
+      viewLink.mockRejectedValueOnce(new Error("node down"))
+      aztec.obsidionWallet = {}
+      contracts.contractService = {}
+      await render()
+      expect(button("Claim")!.disabled).toBe(true)
+      expect(container.textContent).toContain("Couldn't check when this link can be claimed.")
+      viewLink.mockResolvedValueOnce(directLink)
+      await act(async () => button("Try again")!.click())
+      expect(viewLink).toHaveBeenCalledTimes(2)
+      expect(button("Claim")!.disabled).toBe(false)
+      expect(button("Try again")).toBeUndefined()
     })
 
     it("Close keeps the link stashed: the signup's funding waits for its claim", async () => {
