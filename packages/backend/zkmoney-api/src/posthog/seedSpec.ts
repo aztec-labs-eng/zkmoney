@@ -107,6 +107,8 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "campaign_verified_seen",
   "campaign_tag_claimed_seen",
   "campaign_launch_app_clicked",
+  // Reminder email clicks (ULT-1048).
+  "campaign_reminder_clicked",
   // Campaign forwarded facts (ULT-776).
   "campaign_signup",
   "campaign_access_granted",
@@ -1217,6 +1219,12 @@ group by day order by day desc`),
         description:
           "How often a visit reaches the past-user verified screen or the three-friends Tag Claimed screen; each fires once per page load.",
         query: trends([ev("campaign_verified_seen"), ev("campaign_tag_claimed_seen")]),
+      },
+      {
+        name: "Reminder email clicks",
+        description:
+          "Opens of the reminder emails' claim link per day. Reopening the email counts again; a reload does not. Clicks, not people (pings share one id). No delivery count exists, so no click-through rate.",
+        query: trends([ev("campaign_reminder_clicked")]),
       },
     ],
   },

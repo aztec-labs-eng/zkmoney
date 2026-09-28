@@ -43,6 +43,7 @@ says otherwise.
 | Free-window share        | Trends, breakdown `fee_waived` — reserved under the waiver vs paying                                                                                              | `campaign_reserved`                                                                                  |
 | Queue → granted → launch | Funnel — the post-reserve wait resolving into a wallet entry; compare with the wallet's `wallet_entered (entry=campaign)` Entry cohorts panel (ULT-777; consenting signups only) for the cross-app read | `campaign_queue_viewed` → `campaign_granted_seen` → `campaign_launch_app_clicked`                    |
 | Earned entries seen      | Trends over both — how often a visit reaches the past-user verified screen or the three-friends Tag Claimed screen; each fires once per page load                 | `campaign_verified_seen`, `campaign_tag_claimed_seen`                                                |
+| Reminder email clicks    | Trends — reminder emails' claim-link opens per day; reopening the email counts again, a reload does not. Counts clicks, not people; no delivery count exists, so no click-through rate | `campaign_reminder_clicked`                                                                          |
 
 ### 7. Campaign — queue mechanics (forwarded facts)
 
