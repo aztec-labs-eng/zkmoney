@@ -232,6 +232,16 @@ describe("SIPADepositStore concurrent writers", () => {
     expect(listener).not.toHaveBeenCalled()
   })
 
+  it("clearBroadcastTx leaves a newer broadcast's hash in place", async () => {
+    const stale = "0x" + "01".repeat(32)
+    const newer = { txHash: "0x" + "02".repeat(32), day: 1, nonce: 1 }
+    await store.upsert(SIPA_ADDR, { phase: "broadcast", broadcastTx: newer })
+    await store.clearBroadcastTx(SIPA_ADDR, stale)
+    expect(store.get(SIPA_ADDR)?.broadcastTx).toEqual(newer)
+    await store.clearBroadcastTx(SIPA_ADDR, newer.txHash.toUpperCase())
+    expect(store.get(SIPA_ADDR)?.broadcastTx).toBeUndefined()
+  })
+
   it("update keeps the reorg-epoch guard", async () => {
     await store.upsert(SIPA_ADDR, { phase: "claimed" })
     await store.demote(SIPA_ADDR, "pendingClaim")

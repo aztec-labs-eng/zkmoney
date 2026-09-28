@@ -87,7 +87,11 @@ import { rollupStorage } from "../../platform/storage/rollupStorage"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
-import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
+import {
+  claimSponsorContext,
+  forgetSubscriptions,
+  noteSubscribed,
+} from "../onboarding/claimSponsorship"
 import { RegistrationPendingError } from "../onboarding/registrationRail"
 import { registrationScheduleForSipa } from "../onboarding/webRegistration"
 import { RAIL_REGISTERED } from "../onboarding/rails"
@@ -859,6 +863,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     if (this.publishing.size > 0 || userFlowActive()) return
     const { day, nonce } = record.broadcastTx
     const entry: CachedSipa = { address: record.sipaAddress, day, nonce, published: false }
+    // The dropped tx may have carried the account's first subscribe; re-read it from chain.
+    forgetSubscriptions()
     await this.publish(wallet, contractService, tuple, entry, this.addressCacheKey(tuple, tag))
   }
 

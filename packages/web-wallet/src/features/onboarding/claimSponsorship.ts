@@ -218,6 +218,11 @@ export function noteSubscribed(
   subscriptionChecks.set(subscriptionKey(account, fpcAddress, railId), Promise.resolve(false))
 }
 
+/** Drop every held answer: a reorg can take back the subscribe it was recorded from. */
+export function forgetSubscriptions(): void {
+  subscriptionChecks.clear()
+}
+
 /**
  * Rebuild the claim artifacts from L1: the MSK's bootstrap key CREATE2-predicts the OxideAccount,
  * and the Registry logged the domain-owner authorization against it. Null when this device's
