@@ -88,6 +88,7 @@ function withdrawal(overrides: Partial<WithdrawalRecord> = {}): BridgeActivityIt
 
 describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
   let feed: FakeBridgeFeed
+  let storage: InMemoryStorageAdapter
   let notifications: AppNotificationStore
   let producer: BridgeNotificationProducer
 
@@ -95,7 +96,8 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     vi.useFakeTimers()
     vi.setSystemTime(1_000)
     feed = new FakeBridgeFeed()
-    notifications = new AppNotificationStore(new InMemoryStorageAdapter())
+    storage = new InMemoryStorageAdapter()
+    notifications = new AppNotificationStore(storage)
     producer = new BridgeNotificationProducer(feed, notifications, { liveRows: true })
   })
 
@@ -436,6 +438,218 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       feed.emit([leg("gas", "done", { endTime: 900 }), leg("funds", "done", { endTime: 950 })])
       await producer.flush()
       expect(notifications.list()).toEqual([])
+    })
+
+    it("loses its failed entry and shows its live row once the failed leg is live again", async () => {
+      const failedId = `bridge:withdrawal-group:${GROUP_ID}:failed:wdraw_gas`
+      const funds = leg("funds", "done", { endTime: 1_200 })
+      producer.start()
+      feed.emit([leg("gas", "l2_mined"), leg("funds", "l2_mined")])
+      await producer.flush()
+      feed.emit([leg("gas", "failed", { endTime: 1_100 }), funds])
+      await producer.flush()
+      expect(notifications.list().filter((e) => !e.dismissedAt)).toMatchObject([
+        { id: failedId, title: "Withdrawal failed" },
+      ])
+
+      feed.emit([leg("gas", "l2_mined"), funds])
+      await producer.flush()
+      expect(notifications.get(failedId)).toBeNull()
+      expect(notifications.list().filter((e) => !e.dismissedAt)).toMatchObject([
+        {
+          id: `bridge:withdrawal-group:${GROUP_ID}:inflight`,
+          title: "Withdrawal in progress",
+          pending: true,
+        },
+      ])
+
+      feed.emit([leg("gas", "done", { endTime: 1_300 }), funds])
+      await producer.flush()
+      expect(notifications.list().filter((e) => !e.dismissedAt)).toMatchObject([
+        { id: `bridge:withdrawal-group:${GROUP_ID}:done`, title: "Withdrawal complete" },
+      ])
+    })
+
+    it("touches no entry but the recovered leg's", async () => {
+      const remaining = `bridge:withdrawal-group:${GROUP_ID}:remaining`
+      const kept = [
+        remaining,
+        "bridge:withdrawal:other-done:done",
+        "bridge:withdrawal:other:failed",
+      ]
+      const others = [
+        withdrawal({ localId: "other", phase: "failed" }),
+        withdrawal({ localId: "other-done", phase: "done" }),
+      ]
+      producer.start()
+      feed.emit([leg("gas", "failed", { endTime: 1_100 }), ...others])
+      await producer.flush()
+      // The wallet's own entry for a funds leg that did not go out.
+      await notifications.createIfAbsent({
+        id: remaining,
+        sourceId: remaining,
+        producer: "bridge",
+        domain: "bridge",
+        title: "Funds not sent",
+        description: "Send the funds to finish",
+        timestampMs: 1_100,
+        systemIcon: "exclamationmark.triangle.fill",
+        severity: "error",
+        target: { type: "bridge.txDetail", bridgeKind: "withdrawal", sourceId: "wdraw_gas" },
+      })
+      const before = kept.map((id) => notifications.get(id))
+      expect(before).not.toContain(null)
+
+      feed.emit([leg("gas", "l2_mined"), ...others])
+      await producer.flush()
+      expect(kept.map((id) => notifications.get(id))).toEqual(before)
+      expect(
+        notifications
+          .list()
+          .map((e) => e.id)
+          .sort(),
+      ).toEqual([...kept, `bridge:withdrawal-group:${GROUP_ID}:inflight`].sort())
+    })
+
+    it("keeps the failed entry of a group whose records name no leg, and writes nothing", async () => {
+      const failedId = `bridge:withdrawal-group:${GROUP_ID}:failed:wdraw_first`
+      const records = [
+        withdrawal({ localId: "wdraw_first", groupId: GROUP_ID, phase: "done" }),
+        withdrawal({ localId: "wdraw_second", groupId: GROUP_ID, phase: "failed", startTime: 950 }),
+      ]
+      producer.start()
+      feed.emit(records)
+      await producer.flush()
+      await notifications.dismiss(failedId, 1_050)
+      const writes = vi.spyOn(storage, "setItem")
+
+      feed.emit([...records])
+      await producer.flush()
+      expect(notifications.get(failedId)).toMatchObject({ dismissedAt: 1_050 })
+      expect(writes).not.toHaveBeenCalled()
+    })
+  })
+
+  describe("a withdrawal that failed and is no longer failed", () => {
+    const FAILED_ID = "bridge:withdrawal:withdraw-local-id:failed"
+    const LIVE_ID = "bridge:withdrawal:withdraw-local-id:inflight"
+    const live = (phase: WithdrawalRecord["phase"] = "l2_mined") =>
+      withdrawal({ phase, endTime: undefined })
+    const shown = () => notifications.list().filter((e) => !e.dismissedAt)
+
+    it("loses its failed entry and shows its live row", async () => {
+      producer.start()
+      feed.emit([live()])
+      await producer.flush()
+      feed.emit([withdrawal({ phase: "failed" })])
+      await producer.flush()
+      expect(shown()).toMatchObject([{ id: FAILED_ID, title: "Withdrawal failed" }])
+
+      feed.emit([live()])
+      await producer.flush()
+      expect(notifications.get(FAILED_ID)).toBeNull()
+      expect(shown()).toMatchObject([
+        { id: LIVE_ID, title: "Withdrawal in progress", pending: true },
+      ])
+    })
+
+    it("loses its failed entry when it settled before the producer saw it live", async () => {
+      producer.start()
+      feed.emit([withdrawal({ phase: "failed" })])
+      await producer.flush()
+      feed.emit([withdrawal({ phase: "done", endTime: 1_300 })])
+      await producer.flush()
+      expect(notifications.get(FAILED_ID)).toBeNull()
+      expect(shown()).toMatchObject([{ title: "Withdrawal complete" }])
+    })
+
+    it("retires a failed entry left by an earlier page load on the first pass", async () => {
+      producer.start()
+      feed.emit([live()])
+      await producer.flush()
+      feed.emit([withdrawal({ phase: "failed" })])
+      await producer.flush()
+      producer.stop()
+
+      const reloadedStore = new AppNotificationStore(storage)
+      const reloaded = new BridgeNotificationProducer(feed, reloadedStore, { liveRows: true })
+      feed.emit([live()])
+      reloaded.start()
+      await reloaded.flush()
+      reloaded.stop()
+      expect(reloadedStore.get(FAILED_ID)).toBeNull()
+      expect(reloadedStore.list().filter((e) => !e.dismissedAt)).toMatchObject([
+        { id: LIVE_ID, pending: true },
+      ])
+    })
+
+    it("loses its failed entry on a client that shows no live rows", async () => {
+      const quiet = new BridgeNotificationProducer(feed, notifications)
+      quiet.start()
+      feed.emit([withdrawal({ phase: "failed" })])
+      await quiet.flush()
+      feed.emit([live()])
+      await quiet.flush()
+      quiet.stop()
+      expect(notifications.list()).toEqual([])
+    })
+
+    it("leaves a live row that is on display as it is", async () => {
+      producer.start()
+      feed.emit([live()])
+      await producer.flush()
+      feed.emit([withdrawal({ phase: "failed" })])
+      await producer.flush()
+      await notifications.upsert({
+        ...notifications.get(LIVE_ID)!,
+        dismissedAt: undefined,
+        description: "4 DAI · Swapping",
+      })
+      const removed = vi.spyOn(notifications, "remove")
+
+      feed.emit([live("swapping")])
+      await producer.flush()
+      expect(removed.mock.calls).toEqual([[FAILED_ID]])
+      expect(notifications.get(LIVE_ID)).toMatchObject({ read: true })
+    })
+
+    it("keeps its failed entry while it is still failed", async () => {
+      producer.start()
+      feed.emit([withdrawal({ phase: "failed" })])
+      await producer.flush()
+      await notifications.markRead(FAILED_ID, 1_050)
+
+      feed.emit([withdrawal({ phase: "failed" })])
+      await producer.flush()
+      expect(shown()).toMatchObject([{ id: FAILED_ID, read: true, readAt: 1_050 }])
+    })
+
+    it("leaves a dismissed live row dismissed, and writes nothing, when it never failed", async () => {
+      producer.start()
+      feed.emit([live()])
+      await producer.flush()
+      await notifications.dismiss(LIVE_ID, 1_050)
+      const writes = vi.spyOn(storage, "setItem")
+
+      feed.emit([live("awaiting_proven")])
+      await producer.flush()
+      expect(notifications.get(LIVE_ID)).toMatchObject({ dismissedAt: 1_050 })
+      expect(writes).not.toHaveBeenCalled()
+    })
+
+    it("reports a later failure anew", async () => {
+      producer.start()
+      feed.emit([withdrawal({ phase: "failed" })])
+      await producer.flush()
+      await notifications.dismiss(FAILED_ID)
+      feed.emit([live()])
+      await producer.flush()
+
+      feed.emit([withdrawal({ phase: "failed", endTime: 1_300, error: "Burn reverted" })])
+      await producer.flush()
+      expect(shown()).toMatchObject([
+        { id: FAILED_ID, description: "Burn reverted", timestampMs: 1_300, read: false },
+      ])
     })
   })
 

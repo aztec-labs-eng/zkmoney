@@ -393,6 +393,24 @@ export class BridgeNotificationProducer implements NotificationProducer {
     }
   }
 
+  /**
+   * A withdrawal that failed and is no longer failed loses its failed entry, so a later failure
+   * reports anew, and its dismissed live row, so the next sync shows it.
+   */
+  private async retireRecovered(withdrawals: WithdrawalRecord[]): Promise<void> {
+    await this.notifications.load()
+    for (const record of withdrawals) {
+      // A group that names no leg keys its failed entry by its first record, failed or not.
+      if (record.phase === "failed" || (record.groupId && !record.groupLeg)) continue
+      const item: BridgeActivityItem = { kind: "bridge.withdrawal", record }
+      const failed = bridgeNotificationSourceId(item, "failed")
+      if (!this.notifications.get(failed)) continue
+      await this.notifications.remove(failed)
+      const live = this.notifications.get(inflightSourceId(item))
+      if (live?.dismissedAt) await this.notifications.remove(live.id)
+    }
+  }
+
   private async process(items: ActivityItem[], baseline: number): Promise<void> {
     const all = items.filter(isBridgeActivityItem)
     const withdrawals = all.flatMap((i) => (i.kind === "bridge.withdrawal" ? [i.record] : []))
@@ -401,6 +419,7 @@ export class BridgeNotificationProducer implements NotificationProducer {
       .filter((i) => !(i.kind === "bridge.withdrawal" && i.record.groupId))
       .concat(withdrawalGroupsOf(withdrawals).map(groupAsItem))
     const isMigration = migrationMatcher(bridgeItems)
+    await this.retireRecovered(withdrawals)
     if (this.liveRows) await this.syncLiveRows(bridgeItems, isMigration)
 
     for (const item of bridgeItems) {
