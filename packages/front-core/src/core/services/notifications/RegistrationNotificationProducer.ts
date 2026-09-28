@@ -214,6 +214,8 @@ export class RegistrationNotificationProducer implements NotificationProducer {
   }
 
   private async process(): Promise<void> {
+    clearTimeout(this.wake)
+    this.wake = undefined
     const address = this.opts.currentAccount()
     if (!address) return
     const record = this.opts.pendingStore
@@ -241,14 +243,14 @@ export class RegistrationNotificationProducer implements NotificationProducer {
   private reasonFor(
     deposit: SIPADepositRecord | null | undefined,
   ): SipaProcessingState | undefined {
-    clearTimeout(this.wake)
-    this.wake = undefined
     if (!deposit) return undefined
     const state = this.opts.processing?.stateFor(deposit.sipaAddress)
     const now = this.now()
     if (sipaReasonShown(state, deposit, now)) return state
     const due = deposit.startTime + STUCK_SWEEP_MS
-    if (state && (deposit.phase === "sweeping" || deposit.phase === "broadcast") && due > now) {
+    const sweepPending = deposit.phase === "sweeping" || deposit.phase === "broadcast"
+    // A pass queued before `stop()` still runs; a stopped producer arms nothing.
+    if (state && sweepPending && due > now && this.unsubscribes.length > 0) {
       this.wake = setTimeout(() => this.enqueue(), due - now)
     }
     return undefined

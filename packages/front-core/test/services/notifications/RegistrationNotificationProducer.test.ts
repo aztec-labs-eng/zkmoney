@@ -277,6 +277,29 @@ describe("RegistrationNotificationProducer", () => {
       ])
     })
 
+    it("arms no wake from a pass queued before stop(), so nothing writes after it", async () => {
+      const h = harness(source)
+      state = { reason: { kind: "unavailable", cause: "capacity-unread" } }
+      await h.set(record({ fundedAt: 1 }), { phase: "sweeping", startTime: Date.now() })
+      h.producer.start()
+      h.producer.stop()
+      await h.producer.flush()
+      expect(vi.getTimerCount()).toBe(0)
+      const row = h.notificationStore.list()[0]
+      await vi.advanceTimersByTimeAsync(STUCK_SWEEP_MS)
+      expect(h.notificationStore.list()).toEqual([row])
+    })
+
+    it("leaves no wake once the registration moves past the sweep", async () => {
+      const h = harness(source)
+      h.producer.start()
+      state = { reason: { kind: "unavailable", cause: "capacity-unread" } }
+      await h.set(record({ fundedAt: 1 }), { phase: "sweeping", startTime: Date.now() })
+      expect(vi.getTimerCount()).toBe(1)
+      await h.set(record({ fundedAt: 1, sweptAt: 2 }), { phase: "sweeping", startTime: Date.now() })
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
     it("names no reason once the sweep that registers the name is known", async () => {
       const h = harness(source)
       h.producer.start()
