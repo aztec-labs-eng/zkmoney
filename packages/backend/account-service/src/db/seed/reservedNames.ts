@@ -159,6 +159,7 @@ export const RESERVED_NAME_GROUPS: ReservedGroup[] = [
       "aztecnetwork",
       "oxide",
       "ethereum",
+      "ethereumjoseph",
       "eth",
       "bitcoin",
       "btc",

@@ -32,6 +32,8 @@ const h = vi.hoisted(() => ({
   saveWalletIdentity: vi.fn(),
   getConfig: vi.fn(),
   reservedNameHashes: vi.fn(),
+  nameGrantToken: vi.fn(),
+  boundNameGrantOwner: vi.fn(),
   confirmTag: vi.fn(),
   /** What the confirm modal stand-in submits; its seed when unset. */
   typedTag: undefined as string | undefined,
@@ -62,6 +64,7 @@ vi.mock("../src/features/onboarding/oxideOnboarding", async () => {
   const { matchWireNameHash } = await import("@obsidion/front-core")
   return {
     enterWithPasskey: h.enterWithPasskey,
+    nameGrantToken: h.nameGrantToken,
     confirmTag: h.confirmTag,
     isCommittedFailure: (err: unknown) =>
       typeof err === "object" && err !== null && (err as { committed?: boolean }).committed === true,
@@ -86,6 +89,7 @@ vi.mock("../src/features/contacts/registryResolution", () => ({
 }))
 vi.mock("../src/features/onboarding/recoveryProbes", () => ({
   reservedNameHashes: h.reservedNameHashes,
+  boundNameGrantOwner: h.boundNameGrantOwner,
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({
@@ -299,6 +303,8 @@ beforeEach(() => {
   h.fireEvent.mockClear()
   h.saveWalletIdentity.mockClear()
   h.reservedNameHashes.mockReset().mockResolvedValue([])
+  h.nameGrantToken.mockReset().mockReturnValue(undefined)
+  h.boundNameGrantOwner.mockReset().mockResolvedValue(false)
   h.confirmTag.mockReset()
   h.typedTag = undefined
   h.recordsStale = false
@@ -888,12 +894,14 @@ describe("EnterAppScreen reservation", () => {
   })
 
   it.each([{ status: "granted" }, { status: "queued", queuePosition: 3 }])(
-    "a campaign that knows the key keeps its card and asks account-service nothing (%o)",
+    "a campaign that knows the key still checks the reservation, and keeps its card when the passkey names none (%o)",
     async (body) => {
       h.enterWithPasskey.mockResolvedValueOnce(nameless())
       answers(body)
       await render()
-      expect(h.reservedNameHashes).not.toHaveBeenCalled()
+      // The lookup runs so a passkey that already holds a reservation resumes in place; with none
+      // named the campaign's verdict stands and never asks the user to type.
+      expect(h.reservedNameHashes).toHaveBeenCalledTimes(1)
       expect(refused()?.dataset.reason).toMatch(/GrantedRegistrationError|QueuedRegistrationError/)
     },
   )
@@ -907,7 +915,7 @@ describe("EnterAppScreen reservation", () => {
     expect(confirmStep()).not.toBeNull()
   })
 
-  it("account-service test mode asks nothing and keeps today's outcome", async () => {
+  it("account-service test mode checks the reservation but never confirms, keeping today's outcome", async () => {
     h.getConfig.mockReturnValue({
       rpId: "localhost",
       campaignUrl: "",
@@ -917,7 +925,9 @@ describe("EnterAppScreen reservation", () => {
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
     h.reservedNameHashes.mockRejectedValue(new Error("unreachable"))
     await render()
-    expect(h.reservedNameHashes).not.toHaveBeenCalled()
+    // Test mode files every claim under one shared keyId, so it names no one and never confirms a
+    // typed tag; a lookup it cannot answer yields to today's outcome rather than a network card.
+    expect(h.reservedNameHashes).toHaveBeenCalledTimes(1)
     expect(refused()?.dataset.reason).toBe("GrantedRegistrationError")
   })
 

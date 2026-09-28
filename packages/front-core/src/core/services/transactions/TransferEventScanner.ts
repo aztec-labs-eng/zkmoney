@@ -351,8 +351,12 @@ export class TransferEventScanner {
     // Any row already carrying this hash, not just a send/receive: the paylink escrow pays the
     // claimant with the same token `transfer`, so a claim or refund arrives here as a `Transfer`
     // to us. Matching only send/receive would file it a second time as a stranger receive. It is
-    // also what keeps a send this client made itself from being filed twice.
-    if (await this.opts.transactionStore.hasTxHash(event.txHash)) return
+    // also what keeps a send this client made itself from being filed twice. The payout carries the
+    // creator's memo, which a claim or refund row written before the tx mined does not have yet.
+    if (await this.opts.transactionStore.hasTxHash(event.txHash)) {
+      if (event.memo) await this.opts.transactionStore.backfillMemo?.(event.txHash, event.memo)
+      return
+    }
 
     const counterparty =
       action === "receive"

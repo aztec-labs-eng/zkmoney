@@ -308,9 +308,9 @@ export interface SipaFundingStatus {
  * window. `balance = 0` after a sweep is normal.
  *
  * `implementation` is the SIPA's intent implementation — the one the address commits to, whose
- * `depositFee()` the sweep charges. `params.fee` supplies the floor when the caller already holds
- * it, so one read serves every SIPA of that implementation; the cut is a per-deployment immutable
- * the caller reads once with `readFpcFundingCut`.
+ * `depositFee()` the sweep charges. It is read only without `params.fee`, which supplies the floor
+ * when the caller already holds it, so one read serves every SIPA of that implementation; the cut is
+ * a per-deployment immutable the caller reads once with `readFpcFundingCut`.
  *
  * `params.balanceScale` normalizes the balance into the fee's denomination when the sent token's
  * decimals differ (mainnet: the sweep swaps USDC/USDT ~1:1 into 18-dec DAI, which the fee and the
@@ -321,11 +321,9 @@ export async function readSipaFundingStatus(
   params: {
     sipa: Address
     token: Address
-    implementation: Address
-    fee?: bigint
     fpcFundingCut: bigint
     balanceScale?: bigint
-  },
+  } & ({ fee: bigint; implementation?: Address } | { fee?: undefined; implementation: Address }),
 ): Promise<SipaFundingStatus> {
   const [balance, fee] = await Promise.all([
     publicClient.readContract({
@@ -334,7 +332,7 @@ export async function readSipaFundingStatus(
       functionName: "balanceOf",
       args: [params.sipa],
     } as never) as Promise<bigint>,
-    params.fee ?? readDepositFee(publicClient, params.implementation),
+    params.fee !== undefined ? params.fee : readDepositFee(publicClient, params.implementation),
   ])
   const scaledBalance = balance * (params.balanceScale ?? 1n)
   const floor = fee + params.fpcFundingCut

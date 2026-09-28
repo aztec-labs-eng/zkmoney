@@ -55,12 +55,12 @@ const STAGE_LABEL: Record<ExitAction, Record<L1ExitStage, string>> = {
   sweep: {
     "signing": "Approve the sweep in your wallet",
     "awaiting-browser": "Approve the sweep in your browser",
-    "confirming": "Waiting for L1 confirmation",
+    "confirming": "Waiting for Ethereum confirmation",
   },
   recover: {
     "signing": "Approve the recovery in your wallet",
     "awaiting-browser": "Approve the recovery in your browser",
-    "confirming": "Waiting for L1 confirmation",
+    "confirming": "Waiting for Ethereum confirmation",
   },
 }
 
@@ -303,7 +303,11 @@ export function DepositExitModal({
               verdict={verdict}
               checkingCopy="Checking address…"
               blockedFallback="This address can't be used here. Use a different one."
-              errorCopy="Couldn't verify this address."
+              errorCopy={
+                bridgeMode
+                  ? "Couldn't verify this address. Check your internet connection or try another address."
+                  : "Couldn't verify this address. Check your internet connection or try another wallet."
+              }
               onRetry={rescreen}
             />
           )}

@@ -34,6 +34,7 @@ import {
   PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
 } from "./claimWindow"
 import { clearClaimStash } from "./claimStash"
+import { endClaim, isClaimRunning, resetRunningClaims, startClaim } from "./runningClaims"
 import { obtainEmailClaimProof } from "./emailClaim"
 import { GoogleSignInCancelled } from "./googleAuth"
 import { watchLink } from "./linkStatus"
@@ -76,12 +77,9 @@ export interface ClaimLinkFlow {
  * abandoned.
  */
 
-/** Fragments with a claim in flight. Module-level so a claim outlives the mount that started it. */
-const running = new Set<string>()
-
 /** Test seam. */
 export function resetRunningClaimsForTests(): void {
-  running.clear()
+  resetRunningClaims()
 }
 
 /** Resolves to the claim tx hash. */
@@ -116,13 +114,17 @@ async function runClaim(
     if (e instanceof TxInFlightError) {
       // The node has the claim: a reload must not re-offer Accept for a note this wallet spent.
       clearClaimStash(fragment)
-    } else if (!(e instanceof EmailMismatchError)) {
+    } else if (
+      !(e instanceof EmailMismatchError) &&
+      !isPasskeyCancelled(e) &&
+      !(e instanceof GoogleSignInCancelled)
+    ) {
       console.error("paylink claim failed", e)
       fireEvent("action_failed", { action: "paylink:claim", code: failureCode(e) })
     }
     throw e
   } finally {
-    running.delete(fragment)
+    endClaim(fragment)
   }
 }
 
@@ -192,7 +194,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       return
     }
     // Already claiming: nothing to prompt for — the notification row owns it.
-    if (running.has(fragment)) {
+    if (isClaimRunning(fragment)) {
       setLink(null)
       onDone()
       return
@@ -204,16 +206,14 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   }, [fragment])
 
   // The account, when unlocked, lets `sync_note` run under a real scope so `claimableFrom` is
-  // read reliably; before that the placeholder sender serves. The token service names the
-  // contract whose Transfer event carries the creator's memo — without it the memo read fails.
+  // read reliably; before that the placeholder sender serves.
   const account = claimDeps?.account
-  const tokenService = claimDeps?.tokenService
   const statusDeps: ViewLinkDeps | undefined = useMemo(
     () =>
       obsidionWallet && contractService
-        ? { wallet: obsidionWallet, contractService, account, tokenService }
+        ? { wallet: obsidionWallet, contractService, account }
         : undefined,
-    [obsidionWallet, contractService, account, tokenService],
+    [obsidionWallet, contractService, account],
   )
 
   // Grace window: the claim's timestamp check runs at inclusion, so offer nothing the chain would
@@ -226,17 +226,25 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   // read "Failed" with no reason.
   const timingPending = link?.claimableFrom != null && chainNow === undefined
 
+  const [readSettled, setReadSettled] = useState(false)
   useEffect(() => {
+    setReadSettled(false)
     if (!statusDeps || !fragment) return
-    return watchLink(statusDeps, fragment, setLink, (e) =>
-      showReportableError(e, "paylink:status", {
-        message: `Could not check the link's status: ${e instanceof Error ? e.message : String(e)}`,
-      }),
+    return watchLink(
+      statusDeps,
+      fragment,
+      setLink,
+      (e) =>
+        showReportableError(e, "paylink:status", {
+          message: `Could not check the link's status: ${e instanceof Error ? e.message : String(e)}`,
+        }),
+      () => setReadSettled(true),
     )
   }, [statusDeps, fragment])
 
   const claim = () => {
-    if (!fragment || !link || running.has(fragment) || claimableInSec != null || timingPending) return
+    if (!fragment || !link || isClaimRunning(fragment) || claimableInSec != null || timingPending)
+      return
     if (continuation) {
       const live = readContinuation()
       if (live?.activation.state !== "ready") {
@@ -256,7 +264,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     // The hand-off means the rest of the claim outlives this mount: its operation's row reports the
     // end, not component state.
     handedOff.current = false
-    running.add(owned)
+    startClaim(owned)
     setClaiming(true)
     setBeat(undefined)
     // Only the Google popup is abortable; once the proof or the claim is running, nothing is.
@@ -306,14 +314,14 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     )
   }
 
-  // Registered in `running` like an ordinary claim, so a remount mid-burn shows nothing instead of
+  // Registered as running like an ordinary claim, so a remount mid-burn shows nothing instead of
   // offering Accept again. The withdrawal record's own live row reports the burn; the stash clears
   // only once it mined.
   const claimToL1 = (
     { recipient, screener, walletName, receiveAsset, quote, zkProof, swap }: ClaimToL1Choice,
     onStage: (stage: WithdrawStage) => void,
   ): Promise<void> => {
-    if (!fragment || !link || running.has(fragment)) return Promise.resolve()
+    if (!fragment || !link || isClaimRunning(fragment)) return Promise.resolve()
     if (link.status !== "unclaimed" || claimableInSec != null || timingPending) {
       return Promise.reject(new Error("This link is not currently claimable"))
     }
@@ -321,7 +329,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       return Promise.reject(new Error("The wallet is still loading — try again in a moment"))
     }
     const owned = fragment
-    running.add(owned)
+    startClaim(owned)
     return claimLinkToL1(
       claimDeps,
       owned,
@@ -335,7 +343,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       swap,
     )
       .then(() => clearClaimStash(owned))
-      .finally(() => running.delete(owned))
+      .finally(() => endClaim(owned))
   }
 
   const dismiss = () => {
@@ -423,6 +431,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         link={link}
         claimableInSec={claimableInSec}
         timingPending={timingPending}
+        loading={!readSettled && link.status === "unclaimed" && link.amount === undefined}
         onClose={dismiss}
         onClaim={claim}
         onClaimToL1={() => setL1Open(true)}

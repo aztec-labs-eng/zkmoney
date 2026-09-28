@@ -36,6 +36,7 @@ const DROP = [
   /^CAMPAIGN_ENV$/,
   /^PUSH_SQS_/,
   /^BASIC_AUTH_/,
+  /^FACTS_UUID_KEY$/, // SSM only (src/api/aws/factsKey.ts)
 ]
 
 // What the push worker reads (push-lambda.ts); everything else stays API-only.

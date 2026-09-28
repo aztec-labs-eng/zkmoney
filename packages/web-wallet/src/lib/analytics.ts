@@ -21,6 +21,9 @@ export type AnalyticsEvent =
   | "onboarding_oxide_stage"
   // `named` separates tag-claiming completions from nameless wallets, which skip the tag events.
   | "onboarding_completed"
+  // A finished signup leaving for the wallet with analytics on. Consent is asked at that exit, so for
+  // a first signup this is the first event the device sends; nothing before it is sent after.
+  | "wallet_entered"
   // Screen-action failures, reported by useAsyncAction for any named action.
   | "action_failed"
   // A Predicate verdict blocked a flow (`flow` prop only — never the address).
@@ -81,14 +84,18 @@ export type AnalyticsEvent =
   | "address_resolve_failed"
   | "address_published"
   | "address_publish_failed"
+  // The address was shown before any rail could pay for its broadcast (`reason` is the
+  // registration's pending state); the sync loop sends it later.
+  | "address_publish_deferred"
   | "deposit_funded"
   | "deposit_swept"
   | "deposit_self_swept"
   | "deposit_recovered"
   // ── Campaign crossing + admission gate (ULT-777) ── One emit per admission verify resolution
   // (`outcome`), tagged with the surface that asked (`gate` is the WalletGate bounce, which runs
-  // no verify and reports `unknown`). onboarding_started's `entry` prop is the cohort crossing:
-  // campaign hand-offs carry a constant src=campaign — a label, never a per-user id.
+  // no verify and reports `unknown`). The `entry` prop on onboarding_started and wallet_entered is
+  // the cohort crossing (Entry cohorts reads wallet_entered): campaign hand-offs carry a constant
+  // src=campaign — a label, never a per-user id.
   | "admission_checked"
   // ── Registration deposit (deposit-to-skip, ULT-777) ── The paid admission path between
   // onboarding_account_created and onboarding_tag_claimed. terms → shown → funded → swept, plus
@@ -121,9 +128,10 @@ export const appVersion = (import.meta.env.VITE_APP_VERSION as string | undefine
 
 /**
  * Opt-in consent gate. Fails closed: until App.tsx binds the config-backed getter AND the user has
- * granted consent (local config `analyticsConsent`), no event leaves the device. Two things do not
- * pass through it: a passkey result the signup flow opened, which carries no identifier (see
- * `fireSignupPasskeyEvent`), and a report the user submits by hand, which is its own consent.
+ * granted consent (local config `analyticsConsent`), no event leaves the device. Three things do not
+ * pass through it: a passkey result the signup flow opened and the campaign hand-off diagnostics,
+ * which carry no identifier (see `fireSignupEvent`), and a report the user submits by hand, which
+ * is its own consent.
  */
 let consentGranted: () => boolean = () => false
 
@@ -282,15 +290,61 @@ const SIGNUP_PLATFORM = "web-signup"
 const SIGNUP_FLOWS: ReadonlySet<string> = new Set(["onboarding", "handoff"])
 
 /**
- * A passkey result the signup flow opened, on the footing the campaign's pings have always used:
- * no session id, no viewport, no cookie, and no consent answer consulted. The build version rides
- * along and the API keeps it off the export.
+ * The campaign hand-off diagnostics' closed vocabulary. zkmoney-api's HANDOFF_EVENT_PROPS mirrors
+ * it; the export contract test fails when the two drift.
  */
-function fireSignupPasskeyEvent(props: AnalyticsProps): void {
+export const SIGNUP_HANDOFF_VOCABULARY = {
+  handoff_received: {
+    receipt: ["accepted", "rejected", "plain"],
+    rejection: [
+      "not_from_campaign",
+      "malformed",
+      "no_key",
+      "no_shared_domain",
+      "unreadable",
+      "invalid",
+      "error",
+    ],
+  },
+  handoff_adopted: {
+    key_source: ["handoff", "cache", "ceremony"],
+    material: ["accepted", "none"],
+  },
+} as const
+
+type Vocabulary = typeof SIGNUP_HANDOFF_VOCABULARY
+
+/** Why the wallet refused a sealed hand-off. */
+export type HandoffRejection = Vocabulary["handoff_received"]["rejection"][number]
+
+/** What a page load did with a hand-off: took its sealed material, refused it, or had none. */
+export type HandoffReceipt =
+  | { receipt: "accepted" }
+  | { receipt: "rejected"; rejection: HandoffRejection }
+  | { receipt: "plain" }
+
+/** Where the key of an adopted campaign account came from, and whether sealed material arrived. */
+export type HandoffAdoption = {
+  key_source: Vocabulary["handoff_adopted"]["key_source"][number]
+  material: Vocabulary["handoff_adopted"]["material"][number]
+}
+
+/** Events sent on the signup platform, whatever the consent answer. */
+export type SignupEvent =
+  | { event: "passkey_ceremony"; props: AnalyticsProps }
+  | { event: "handoff_received"; props: HandoffReceipt }
+  | { event: "handoff_adopted"; props: HandoffAdoption }
+
+/**
+ * An event the signup flow sends before it can ask for consent, on the footing the campaign's
+ * pings have always used: no session id, no viewport, no cookie, and no consent answer consulted.
+ * The build version rides along and the API keeps it off the export.
+ */
+export function fireSignupEvent({ event, props }: SignupEvent): void {
   try {
     if (!analyticsUrl || isDemoMode()) return
     postWithoutCookies("/events", {
-      event: "passkey_ceremony",
+      event,
       platform: SIGNUP_PLATFORM,
       app_version: appVersion,
       props,
@@ -307,8 +361,12 @@ function fireSignupPasskeyEvent(props: AnalyticsProps): void {
 export function fireEvent(event: AnalyticsEvent, props?: AnalyticsProps) {
   try {
     // A passkey result the signup flow opened takes the identifier-free channel instead.
-    if (event === "passkey_ceremony" && typeof props?.flow === "string" && SIGNUP_FLOWS.has(props.flow)) {
-      return fireSignupPasskeyEvent(props)
+    if (
+      event === "passkey_ceremony" &&
+      typeof props?.flow === "string" &&
+      SIGNUP_FLOWS.has(props.flow)
+    ) {
+      return fireSignupEvent({ event, props })
     }
     if (!analyticsEnabled()) return
     postJson("/events", {
@@ -324,7 +382,7 @@ export function fireEvent(event: AnalyticsEvent, props?: AnalyticsProps) {
 }
 
 /** Ascending ladder; anything at or above the last threshold clamps to ">=1k". */
-const AMOUNT_BUCKETS: [bigint, string][] = [
+const AMOUNT_BUCKETS: [bigint, AmountRange][] = [
   [5n, "<5"],
   [10n, "<10"],
   [50n, "<50"],
@@ -333,8 +391,10 @@ const AMOUNT_BUCKETS: [bigint, string][] = [
   [1000n, "<1k"],
 ]
 
+export type AmountRange = "<5" | "<10" | "<50" | "<100" | "<500" | "<1k" | ">=1k"
+
 /** Compares in atomic units — an exact amount never becomes a float and never leaves the device. */
-export function amountBucket(amount: bigint, decimals: number): string {
+export function amountBucket(amount: bigint, decimals: number): AmountRange {
   const scale = 10n ** BigInt(decimals)
   for (const [threshold, label] of AMOUNT_BUCKETS) if (amount < threshold * scale) return label
   return ">=1k"
@@ -383,11 +443,22 @@ export async function paylinkPh(input: {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("")
 }
 
+/** A range, or `unknown` when this device could not read the amount — never a guessed range. */
+export type PaylinkAmountBucket = AmountRange | "unknown"
+
+export function paylinkAmountBucket(
+  amount: bigint | undefined,
+  decimals: number,
+): PaylinkAmountBucket {
+  return amount === undefined ? "unknown" : amountBucket(amount, decimals)
+}
+
 export interface PaylinkEvent {
-  // `link_opened` is the funnel top: any /link mount by a link holder, claimed or not.
+  // `link_opened` is the funnel top: any /link mount by a link holder, claimed or not. `claimed`
+  // is the escrow spent on L2, into an account or to Ethereum; the L1 payout is not part of it.
   stage: "created" | "link_opened" | "claimed" | "refunded"
   flavor: PaylinkFlavor
-  amount_bucket: string
+  amount_bucket: PaylinkAmountBucket
   paylink_ph: string
 }
 

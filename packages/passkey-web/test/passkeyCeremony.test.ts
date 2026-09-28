@@ -13,9 +13,12 @@ import {
   isEvictedRequestError,
   isNoCredentialError,
   isUnsupportedAlgorithmError,
+  extensionAnswersPasskeys,
   isWedgedTabError,
+  onPasskeyRequest,
   passkeysSupported,
 } from "../src/ceremony/passkeyCeremony.js"
+import { decodeUserHandle, encodeUserHandle } from "../src/ceremony/userHandle.js"
 import { providerSlugFor } from "../src/policy/passkeyProviders.js"
 import { FakePasskeyCeremony } from "./support/fakePasskeyCeremony.js"
 
@@ -71,6 +74,26 @@ describe("passkeysSupported", () => {
   })
 })
 
+describe("extensionAnswersPasskeys", () => {
+  const install = (get: unknown) =>
+    Object.defineProperty(navigator, "credentials", { value: { get }, configurable: true })
+
+  it("reads a native get as the browser's own prompt", () => {
+    install(Promise.resolve.bind(Promise))
+    expect(extensionAnswersPasskeys()).toBe(false)
+  })
+
+  it("reads a script get as an extension's", () => {
+    install(async () => null)
+    expect(extensionAnswersPasskeys()).toBe(true)
+  })
+
+  it("reads no WebAuthn as no extension", () => {
+    install(undefined)
+    expect(extensionAnswersPasskeys()).toBe(false)
+  })
+})
+
 describe("BrowserPasskeyCeremony tab slot", () => {
   const get = vi.fn()
 
@@ -103,6 +126,20 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     expect(publicKey!.allowCredentials![0]).not.toHaveProperty("transports")
   })
 
+  it("hands back the user handle the credential carries, and nothing when it carries none", async () => {
+    const credential = fakeAssertionCredential()
+    get.mockResolvedValueOnce({
+      ...credential,
+      response: { ...credential.response, userHandle: encodeUserHandle("alice").buffer },
+    })
+    const named = await new BrowserPasskeyCeremony(timing).assert(request)
+    expect(decodeUserHandle(named.userHandle)).toBe("alice")
+
+    get.mockResolvedValueOnce(fakeAssertionCredential())
+    const nameless = await new BrowserPasskeyCeremony(timing).assert(request)
+    expect(nameless.userHandle).toBeUndefined()
+  })
+
   it("queues behind a live ceremony instead of aborting it", async () => {
     let settleFirst!: (credential: unknown) => void
     get.mockImplementationOnce(() => new Promise((resolve) => (settleFirst = resolve)))
@@ -119,6 +156,43 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     settleFirst(fakeAssertionCredential("cred-1"))
     expect((await first).credentialId).toBe("cred-1")
     expect((await second).credentialId).toBe("cred-2")
+  })
+
+  it("announces the request as it goes out and as it settles, failed or not", async () => {
+    const heard: boolean[] = []
+    const off = onPasskeyRequest((active) => heard.push(active))
+    get.mockImplementationOnce(async () => {
+      heard.push(get.mock.calls.length > 0)
+      return fakeAssertionCredential()
+    })
+    get.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
+    const ceremony = new BrowserPasskeyCeremony(timing)
+    await ceremony.assert(request)
+    await expect(ceremony.assert(request)).rejects.toThrow("closed")
+    off()
+    // Announced before the browser saw the request.
+    expect(heard).toEqual([true, true, false, true, false])
+  })
+
+  it("a holder that outlives its eviction leaves its successor's request announced", async () => {
+    const heard: boolean[] = []
+    const off = onPasskeyRequest((active) => heard.push(active))
+    let settleStuck!: (credential: unknown) => void
+    let settleNext!: (credential: unknown) => void
+    // Ignores its abort, so it is still out when the successor takes the tab.
+    get.mockImplementationOnce(() => new Promise((resolve) => (settleStuck = resolve)))
+    get.mockImplementationOnce(() => new Promise((resolve) => (settleNext = resolve)))
+    const ceremony = new BrowserPasskeyCeremony(timing)
+    const stuck = ceremony.assert(request)
+    const next = ceremony.assert(request)
+    await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+    settleStuck(fakeAssertionCredential())
+    await stuck
+    expect(heard).toEqual([true, true])
+    settleNext(fakeAssertionCredential())
+    await next
+    off()
+    expect(heard).toEqual([true, true, false])
   })
 
   it("evicts a wedged holder so the next ceremony can run", async () => {

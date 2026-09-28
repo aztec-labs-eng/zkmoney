@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
   ActivityListRow,
@@ -18,7 +26,9 @@ import {
   isSettledSipaPhase,
   isUnfundedSipaDeposit,
   isWithdrawalDelayed,
+  onRefundInFlightChanged,
   payerForPaidLink,
+  refundInFlightVersion,
   requestLinkedSipaAddresses,
   useAssetContext,
   useCachedRecords,
@@ -192,9 +202,7 @@ function WithdrawalRow({
           : "Withdrawal"
       }
       timestamp={delayed ? STUCK_SUBLINE : rowTimestamp(record.endTime ?? record.startTime)}
-      amount={
-        migration ? `-${usdFigure(record.amount)}` : `-${record.amount} ${record.tokenSymbol}`
-      }
+      amount={`-${usdFigure(record.amount)}`}
       statusLabel={WITHDRAWAL_PHASE_LABEL[record.phase]}
       avatarIcon="wallet"
       onClick={onOpen}
@@ -282,8 +290,8 @@ function bridgeItemTime(item: BridgeActivityItem): number {
 
 /** What each recovery calls itself, in the words the detail sheet's button uses. */
 const LINK_RECOVERY_TITLE: Record<CreatorLinkAction, string> = {
-  reclaim: "Reclaim",
-  cancel: "Cancel",
+  reclaim: "Reclaim funds",
+  cancel: "Cancel link",
 }
 
 /** Share sheet where the browser has one; clipboard otherwise. */
@@ -363,7 +371,7 @@ export function RequestRow({
       counterpartyBadge={isLink ? undefined : "Requested"}
       timestamp={rowTimestamp(row.timestampMs)}
       amount={row.amount}
-      statusLabel={isLink && row.statusLabel === "Pending" ? "Unpaid" : row.statusLabel}
+      statusLabel={row.statusLabel}
       avatarIcon={row.kind === "outgoingLink" ? "link" : undefined}
       avatar={
         row.contactTag ? (
@@ -416,6 +424,16 @@ export interface ActivityEntriesState {
  * outgoing link is omitted — the paid-link row is the canonical incoming entry; the detail modal's
  * Paid by row comes from `payerForPaidLink`.
  */
+/** The notification text a detail opened with; `staleOn` is the row status that outdates it. */
+export type DetailNotice = { text: string; staleOn?: "success" }
+
+export function detailNoticeFor(
+  notice: DetailNotice | undefined,
+  row: Pick<ActivityRowView, "status">,
+): string | undefined {
+  return notice?.staleOn && row.status === notice.staleOn ? undefined : notice?.text
+}
+
 /**
  * Bridge row a notification tap asks to open. Producers lowercase the SIPA address; records keep it
  * checksummed. A reorg notice carries only the tx hash, which the reorg monitor takes from the
@@ -471,7 +489,7 @@ export function useActivityEntries(): ActivityEntriesState {
   // the filtered list, and a sheet mid-submit must not go with it.
   const [exit, setExit] = useState<BridgeExit | null>(null)
   const [linkRecovery, setLinkRecovery] = useState<LinkRecovery | null>(null)
-  // Rows offer Cancel during grace and Reclaim after expiry; a mounted list must flip as chain
+  // Rows offer Cancel link during grace and Reclaim funds after expiry; a mounted list must flip as chain
   // time crosses those boundaries, and offers neither until the tip has been read.
   const chainNow = usePolledChainSeconds(paylinkDeps?.wallet.node)
 
@@ -487,10 +505,13 @@ export function useActivityEntries(): ActivityEntriesState {
     openDepositAddress?: string
     /** Full text of the notification that opened the detail. */
     notice?: string
+    /** The row status that makes the notice stale. */
+    noticeStaleOn?: "success"
   } | null
   const routerNotice = routerState?.notice
+  const routerNoticeStaleOn = routerState?.noticeStaleOn
   // Set only when a notification opens a detail; every row tap clears it.
-  const [notice, setNotice] = useState<string>()
+  const [notice, setNotice] = useState<DetailNotice>()
   // Desktop has no useful native share sheet, so a sent link's row copies instead; the id keeps the
   // "Copied!" flash on the one row that was clicked.
   const phone = usePhoneLayout()
@@ -566,11 +587,12 @@ export function useActivityEntries(): ActivityEntriesState {
     [tokenService],
   )
 
+  const refunds = useSyncExternalStore(onRefundInFlightChanged, refundInFlightVersion)
   const rows = useMemo(() => {
     const visible = withoutPaidLinkReceives(transactions, requests)
     return buildActivityRows(visible, directory, chainNow)
     // directory is a fresh object each render; contacts is the state that actually feeds the rows.
-  }, [transactions, requests, directory.contacts, chainNow])
+  }, [transactions, requests, directory.contacts, chainNow, refunds])
   useEffect(() => {
     if (!openTxHash && !openPaylink) return
     const row = rows.find((r) =>
@@ -578,9 +600,9 @@ export function useActivityEntries(): ActivityEntriesState {
     )
     if (!row) return
     setDetail(row)
-    setNotice(routerNotice)
+    setNotice(routerNotice ? { text: routerNotice, staleOn: routerNoticeStaleOn } : undefined)
     navigate(".", { replace: true, state: null })
-  }, [openTxHash, openPaylink, routerNotice, rows, navigate])
+  }, [openTxHash, openPaylink, routerNotice, routerNoticeStaleOn, rows, navigate])
   // The open sheet follows its row, so a pending create settles or fails under it. A row's id
   // moves from queue id to tx hash when it lands, and a creator paylink row's URL gains the tx;
   // the link's secret is what stays put.
@@ -596,7 +618,7 @@ export function useActivityEntries(): ActivityEntriesState {
     if (!hit) return
     if (hit.kind === "bridge.withdrawal") setWithdrawalDetailId(hit.record.localId)
     else if (hit.kind === "bridge.sipaDeposit") setDepositDetailId(hit.record.sipaAddress)
-    setNotice(routerNotice)
+    setNotice(routerNotice ? { text: routerNotice } : undefined)
     navigate(".", { replace: true, state: null })
   }, [openWithdrawalId, openDepositAddress, openTxHash, routerNotice, items, navigate])
   const sipaRecords = useMemo(
@@ -776,7 +798,7 @@ export function useActivityEntries(): ActivityEntriesState {
                   },
                 ]
               : []),
-            ...(row.paylink && row.paylinkStatus === "awaitingClaim"
+            ...(row.paylink && row.canShare
               ? [
                   phone
                     ? {
@@ -891,7 +913,7 @@ export function useActivityEntries(): ActivityEntriesState {
           <TxDetailModal
             row={liveDetail}
             note={txNoteFor(liveDetail, requests)}
-            notice={notice}
+            notice={detailNoticeFor(notice, liveDetail)}
             onClose={() => setDetail(null)}
           />
         )}
@@ -899,7 +921,7 @@ export function useActivityEntries(): ActivityEntriesState {
           <WithdrawalDetailModal
             record={withdrawalDetail}
             amount={withdrawalHeroAmount(withdrawalDetail)}
-            notice={notice}
+            notice={notice?.text}
             onClose={() => setWithdrawalDetailId(null)}
             onCheckAgain={
               isWithdrawalDelayed(withdrawalDetail) && withdrawalDetail.l2TxHash
@@ -936,7 +958,7 @@ export function useActivityEntries(): ActivityEntriesState {
                   }
                 : undefined
             }
-            notice={notice}
+            notice={notice?.text}
             onClose={() => setDepositDetailId(null)}
           />
         )}

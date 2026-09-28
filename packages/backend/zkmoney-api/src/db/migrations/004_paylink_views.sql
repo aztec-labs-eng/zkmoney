@@ -62,8 +62,10 @@ FROM pairs
 GROUP BY 1, 2
 HAVING count(DISTINCT paylink_pid) >= 5; -- k-anonymity, k=5
 
--- 30 days mirrors CLAIM_WINDOW_SECONDS (30n * 86400n) in
--- packages/web-wallet/src/features/paylink/sponsoredPaylink.ts.
+-- Links created more than 30 days ago with no observed claim or refund. 30 days is the longest
+-- claim window the wallet offers (1, 7 or 30); the stored events carry no expiry, so a 1- or 7-day
+-- link counts only once 30 days have passed. A claim or refund made without analytics consent is
+-- never observed, so its link counts here too: read this as "unsettled as far as we saw".
 CREATE OR REPLACE VIEW paylink_expired_weekly AS
 SELECT
   date_trunc('week', c.ts_hour) AS week,
@@ -85,7 +87,7 @@ HAVING count(DISTINCT c.paylink_pid) >= 5; -- k-anonymity, k=5
 -- buckets). The route is unauthenticated and paylink_ph is derivable by any link holder, so a fabricated
 -- pre-insert can win the earliest-row dedup — this view makes that measurable instead of silent.
 -- Deliberately no k-anonymity floor: it counts contradictions, not user behavior, and suppressing
--- small counts would hide exactly the signal it exists for.
+-- small counts would hide exactly the signal it exists for. `unknown` contradicts no range.
 CREATE OR REPLACE VIEW paylink_conflicts_weekly AS
 SELECT
   date_trunc('week', min_ts) AS week,
@@ -94,7 +96,7 @@ FROM (
   SELECT paylink_pid, stage, min(ts_hour) AS min_ts
   FROM paylink_events
   GROUP BY paylink_pid, stage
-  HAVING count(DISTINCT amount_bucket) > 1
+  HAVING count(DISTINCT amount_bucket) FILTER (WHERE amount_bucket <> 'unknown') > 1
 ) conflicts
 GROUP BY 1;
 

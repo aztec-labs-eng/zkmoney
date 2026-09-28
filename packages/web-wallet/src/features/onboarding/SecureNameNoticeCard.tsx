@@ -227,14 +227,14 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
     return (
       <button
         type="button"
-        className="zkm-btn-reset ww-banner ww-banner--activate ww-banner--registration-pending"
+        className="zkm-btn-reset ww-banner ww-banner--activate"
         data-testid="registration-pending-notice"
         aria-label={`Check registration for @${record.tag}`}
         onClick={() => navigate(`/claim/${record.tag}?recovery=1`)}
       >
         <span className="ww-banner__text">
           <span className="ww-banner__title">
-            {needsRefund ? "Registration needs recovery" : "Deposit received"}
+            {needsRefund ? "Registration needs recovery" : `Claiming @${record.tag}`}
           </span>
           <span className="ww-banner__body">
             {needsRefund
@@ -269,10 +269,18 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
   const stalled = !quoteStale && !paused && !swept && publishStalled
   /**
    * The deposit landed at the address, or was already swept from it, and no detection tick has
-   * promoted the record yet. The money is in: the hero says so and spins, rather than asking again
-   * for what was just sent.
+   * promoted the record yet. The money is in: the hero reads as claiming and spins, rather than
+   * asking again for what was just sent.
    */
-  const detected = !quoteStale && !paused && !stalled && (record.fundedAt !== undefined || swept)
+  // `stage` is the SIPA rail's own read of the deposit, which the bell shows too; it can see the
+  // funds land or the sweep begin before the record's detection tick stamps them. Reading it here
+  // keeps the hero in step with the bell: it spins and reads as claiming the moment either source
+  // shows money in, rather than asking for a deposit the bell already reports moving.
+  const detected =
+    !quoteStale &&
+    !paused &&
+    !stalled &&
+    (record.fundedAt !== undefined || swept || stage !== null)
   // A live quote's deadline is the headline. The amount it holds is the sheet's to name.
   const held =
     !quoteStale && terms !== null && terms.deadline > 0 ? terms.deadline * 1000 : undefined
@@ -301,7 +309,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
             : paused
             ? "Activation is paused"
             : detected
-            ? "Deposit received"
+            ? `Claiming @${record.tag}`
             : "Activate account"}
         </span>
         <span className="ww-banner__body">
@@ -314,9 +322,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
               heldLine ? `${heldLine} ` : ""
             }Your deposit address was not published. Check on it to try again.`
           ) : detected ? (
-            `${stage ? `${stage}. Registering` : "Confirming it and registering"} @${
-              record.tag
-            }. This only takes a moment.`
+            `${stage ?? "Deposit received"}. This only takes a moment.`
           ) : (
             <>
               {heldLine !== undefined && (

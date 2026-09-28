@@ -15,8 +15,9 @@ import { Modal, Spinner } from "../components/Modal"
 import { PasskeyRefusal, type RefusalState } from "../components/PasskeyRefusal"
 import { PhoneSteps } from "../components/PhoneSteps"
 import { ReportErrorLink } from "../components/ReportError"
-import { ping, pingOncePerVisit, type ReserveFailureCode } from "../lib/metrics"
+import { pingOncePerVisit } from "../lib/metrics"
 import { passkeyTelemetry } from "../lib/passkeyTelemetry"
+import { beginReserveAttempt, type ReserveAttempt } from "../lib/reserveAttempts"
 import { checkNameAvailability, type NameAvailability } from "../registration/accountServiceClient"
 import {
   completeReservation,
@@ -26,11 +27,11 @@ import {
   type ReserveOutcome,
 } from "../registration/campaignAccount"
 import { toWaitlistUser } from "../auth"
-import { ensDomain, openWalletEnter, rememberReservation } from "../registration/handoff"
+import { ensDomain, rememberReservation } from "../registration/handoff"
+import { openWalletSignIn } from "../registration/walletHandoff"
 import { tagForHandle, type WaitlistUser } from "../mocks"
 import { useApp } from "../state/app"
 import { bareTagError, isBareTag } from "../tagShape"
-
 
 type PhoneReach = Awaited<ReturnType<typeof currentPhoneReach>>
 
@@ -105,6 +106,8 @@ export function Register({ onClose }: { onClose: () => void }) {
 
   /** The entry in flight: what a retry re-runs, and the passkey attempt it reports as. */
   const attempt = useRef<Entry | null>(null)
+  /** The reservation attempt the funnel pings report as. */
+  const report = useRef<ReserveAttempt | null>(null)
   /** Bumped to drop a probe whose result arrives after a cancel. */
   const probeToken = useRef(0)
   const mounted = useRef(true)
@@ -122,7 +125,13 @@ export function Register({ onClose }: { onClose: () => void }) {
   const live = useLiveAvailability(handle, validFormat)
   const liveTaken = live.status === "reserved" || live.status === "blocked"
 
-  const failed = (code: ReserveFailureCode) => ping("campaign_reserve_failed", { code })
+  /** Try again after a reserve failure: a new attempt that reserves without another ceremony. */
+  const retryReserve = () => {
+    report.current = beginReserveAttempt()
+    void runReserve()
+  }
+
+  const signIn = () => openWalletSignIn("name_sheet")
 
   const fallbackUser = (finalHandle: string): WaitlistUser => ({
     handle: finalHandle,
@@ -135,30 +144,32 @@ export function Register({ onClose }: { onClose: () => void }) {
   })
 
   /** A dismissed sheet surfaces as NotAllowedError: return to the name entry, quietly. */
-  const onCeremonyError = (err: unknown) => {
+  const onCeremonyError = (err: unknown, r: ReserveAttempt | null) => {
     if ((err as { name?: string } | null)?.name === "NotAllowedError") {
-      failed("passkey_cancelled")
+      r?.failed("passkey_cancelled")
       setStep({ id: "pick" })
       return
     }
-    failed("retry")
     resume.current = () => void beginEntry(attempt.current!.entry)
     if (isPasskeyPolicyError(err)) {
+      r?.failed("passkey_refused")
       setStep({ id: "refused", reason: { name: err.name, message: err.message } })
       return
     }
+    r?.failed("retry")
     setStep({ id: "error", message: err instanceof Error ? err.message : undefined, cause: err })
   }
 
   const runComplete = async () => {
     const a = attempt.current
+    const r = report.current
     if (!a) return
     setStep({ id: "busy", label: `Reserving @${a.handle}…` })
     try {
       const user = toWaitlistUser(await completeReservation(a.handle)) ?? fallbackUser(a.handle)
       join(user)
     } catch (err) {
-      failed("retry")
+      r?.completionFailed()
       resume.current = () => void runComplete()
       setStep({ id: "error", message: err instanceof Error ? err.message : undefined, cause: err })
     }
@@ -166,30 +177,31 @@ export function Register({ onClose }: { onClose: () => void }) {
 
   const runReserve = async () => {
     const a = attempt.current
+    const r = report.current
     if (!a) return
     setStep({ id: "busy", label: `Reserving @${a.handle}…` })
     let outcome: ReserveOutcome
     try {
       outcome = await reserveName(a.handle, ensDomain())
     } catch (err) {
-      failed("retry")
-      resume.current = () => void runReserve()
+      r?.failed("retry")
+      resume.current = retryReserve
       setStep({ id: "error", message: err instanceof Error ? err.message : undefined, cause: err })
       return
     }
     if (outcome.kind === "taken") {
-      failed("taken")
+      r?.failed("taken")
       setStep({ id: "taken", handle: a.handle })
       return
     }
     if (outcome.kind === "blocked") {
-      failed("blocked")
+      r?.failed("blocked")
       setStep({ id: "blocked", handle: a.handle })
       return
     }
     if (outcome.kind === "retry") {
-      failed("retry")
-      resume.current = () => void runReserve()
+      r?.failed("retry")
+      resume.current = retryReserve
       setStep({ id: "retry", handle: a.handle })
       return
     }
@@ -203,7 +215,7 @@ export function Register({ onClose }: { onClose: () => void }) {
       reservedAt: Date.now(),
       holdEndsAt: Number.isFinite(holdEndsAt) && holdEndsAt > 0 ? holdEndsAt : undefined,
     })
-    ping("campaign_reserved", { fee_waived: free })
+    r?.reserved(free)
     await runComplete()
   }
 
@@ -214,31 +226,35 @@ export function Register({ onClose }: { onClose: () => void }) {
    */
   const runSelectAndReserve = async (laptopHints?: readonly WebAuthnHint[]) => {
     const a = attempt.current
+    const r = report.current
     if (!a) return
     setStep({
       id: "busy",
       label: a.entry === "create" ? "Creating account..." : "Signing in with your passkey…",
     })
-    ping("campaign_reserve_started")
+    r?.started()
     try {
       await a.passkey.run((own) => selectCampaignIdentity(a.entry, a.handle, laptopHints, own))
     } catch (err) {
-      onCeremonyError(err)
+      onCeremonyError(err, r)
       return
     }
     await runReserve()
   }
 
   /**
-   * Every entry click starts here. A laptop sign-up probes the browser for a phone route and shows
-   * the steps; the ceremony runs only on a route click. A phone, or a sign-in, runs it at once. A
-   * probe that resolves after a cancel, or on an unmounted screen, is dropped.
+   * Every entry click starts here, and starts a reservation attempt. A laptop sign-up probes the
+   * browser for a phone route and shows the steps; the ceremony runs only on a route click. A
+   * phone, or a sign-in, runs it at once. A probe that resolves after a cancel, or on an unmounted
+   * screen, is dropped.
    */
   const beginEntry = async (entry: IdentityEntry) => {
     if (!validFormat) return
     attempt.current?.passkey.superseded()
     const passkey = passkeyTelemetry.begin({ ceremony: entry === "create" ? "create" : "sign_in" })
     attempt.current = { entry, handle: normalizeHandle(handle), passkey }
+    const r = beginReserveAttempt()
+    report.current = r
     if (entry !== "create" || currentDevicePosture() !== "laptop") {
       await runSelectAndReserve()
       return
@@ -254,6 +270,7 @@ export function Register({ onClose }: { onClose: () => void }) {
     if (!mounted.current || probeToken.current !== token) return
     if (!mayStartLaptopCeremony(reach)) {
       passkey.end({ outcome: "refused", reason: "phone_unreachable" })
+      r.failed("passkey_phone_unreachable")
       const err = new PhoneUnreachableError()
       resume.current = () => void beginEntry(entry)
       setStep({ id: "refused", reason: { name: err.name, message: err.message } })
@@ -263,8 +280,10 @@ export function Register({ onClose }: { onClose: () => void }) {
   }
 
   /** The user backed out before any passkey request. */
-  const cancelEntry = () =>
+  const cancelEntry = () => {
     attempt.current?.passkey.end({ outcome: "cancelled", reason: "in_app_cancel" })
+    report.current?.failed("preflight_cancelled")
+  }
 
   const cancelProbe = () => {
     probeToken.current++
@@ -452,7 +471,7 @@ export function Register({ onClose }: { onClose: () => void }) {
               Tag found.{" "}
               {/* The tag's holder signs in at the wallet, where the account lives; the campaign
                   mints no session of its own. */}
-              <button className="lcw-field__link" onClick={openWalletEnter}>
+              <button className="lcw-field__link" onClick={signIn}>
                 Sign in
               </button>
             </p>
@@ -469,7 +488,7 @@ export function Register({ onClose }: { onClose: () => void }) {
           </GradientButton>
           <p className="lcw-sheet-form__alt">
             Already have an account?{" "}
-            <button className="lcw-textlink" onClick={openWalletEnter}>
+            <button className="lcw-textlink" onClick={signIn}>
               Sign in
             </button>
           </p>

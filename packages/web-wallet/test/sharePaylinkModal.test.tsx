@@ -243,7 +243,7 @@ describe("SharePaylinkModal", () => {
             id: request.id,
             kind: "outgoingLink",
             counterparty: "Requested via link",
-            statusLabel: "Pending",
+            statusLabel: "Unpaid",
             amount: "+$25.00",
             amountValue: 25,
             timestampMs: NOW,

@@ -45,7 +45,7 @@ vi.mock("../src/features/paylink/paylinkExit", () => ({
 }))
 vi.mock("../src/features/paylink/claimStash", () => ({ stashClaimLink: vi.fn() }))
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
-vi.mock("../src/lib/analytics", () => ({ fireEvent: m.fireEvent }))
+vi.mock("../src/lib/analytics", () => ({ fireEvent: m.fireEvent, failureCode: () => "unknown" }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: m.error }))
 vi.mock("../src/ui/screens/WithdrawalDetailModal", () => ({
   withdrawalStatus: () => ({ label: "Releasing on Ethereum" }),
@@ -54,6 +54,10 @@ vi.mock("../src/features/onboarding/InvitationChrome", () => ({
   InvitationChrome: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }))
 vi.mock("../src/features/onboarding/OnboardingScreen", () => ({ OnboardingScreen: () => null }))
+vi.mock("../src/features/notifications/NotificationsMount", () => ({
+  NotificationsMount: () => null,
+}))
+vi.mock("../src/ui/NotificationsBell", () => ({ NotificationsBell: () => null }))
 vi.mock("@obsidion/web-ds", () => ({
   Icon: () => null,
   Spinner: () => null,
@@ -125,10 +129,14 @@ const publish = (records: WithdrawalRecord[]) => {
   m.records = records
   for (const listener of m.listeners) listener(records)
 }
-const button = (label: string) =>
-  [...container.querySelectorAll("button")].find(
-    (b) => b.textContent?.startsWith(label) || b.getAttribute("aria-label") === label,
+// Exact first: "Claim" is also a prefix of the "Claim to an Ethereum wallet" option.
+const button = (label: string) => {
+  const buttons = [...container.querySelectorAll("button")]
+  return (
+    buttons.find((b) => b.textContent === label || b.getAttribute("aria-label") === label) ??
+    buttons.find((b) => b.textContent?.startsWith(label))
   )
+}
 const click = async (label: string) => {
   expect(button(label)).toBeDefined()
   await act(async () => button(label)!.click())
@@ -148,8 +156,8 @@ async function startCashOut() {
     )
     input.dispatchEvent(new Event("input", { bubbles: true }))
   })
-  await click("Claim 24.65")
-  await click("Confirm and claim 24.65")
+  await click("Claim")
+  await click("Confirm and claim")
   expect(m.cashOut).toHaveBeenCalledOnce()
 }
 
@@ -216,7 +224,11 @@ describe("visitor cash-out outcome tracking", () => {
       rejectCashOut(error)
     })
     expect(m.error).toHaveBeenCalledWith(error, "paylink:claim-l1")
-    expect(button("Confirm and claim 24.65")).toBeDefined()
+    expect(m.fireEvent).toHaveBeenCalledWith("action_failed", {
+      action: "paylink:claim-l1",
+      code: "unknown",
+    })
+    expect(button("Confirm and claim")).toBeDefined()
     await act(async () => root.render(null))
     expect(outcomes()).toEqual([])
   })
