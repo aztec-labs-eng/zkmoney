@@ -478,6 +478,15 @@ describe("PaylinkVisitorScreen", () => {
     render({ link: link() })
 
     expect(button("Claim to an Ethereum wallet")!.hasAttribute("disabled")).toBe(true)
+    expect(container.textContent).toContain("Connecting…")
+  })
+
+  it("captions the Ethereum claim without quoting a fee", () => {
+    voucher.uses = 1
+    render({ link: link() })
+
+    expect(container.textContent).toContain("Slower. Public onchain payment.")
+    expect(container.textContent).not.toMatch(/fee/i)
   })
 
   it.each([
