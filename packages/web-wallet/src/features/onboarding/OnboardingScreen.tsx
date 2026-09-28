@@ -111,6 +111,8 @@ import {
   type OnboardingKeys,
   type PasskeyHints,
 } from "./oxideOnboarding"
+import { clearNameGrant, scopeNameGrant } from "./nameGrant"
+import { routeGrantIsCurrent } from "./nameAvailability"
 import {
   abandonPendingRegistration,
   buildWebDetectionDeps,
@@ -260,11 +262,14 @@ export function OnboardingScreen({
   // falls back to asking for one.
   const { handle: routeParam } = useParams()
   const routeHandle = (routeParam === undefined ? null : normalizeTag(routeParam)) ?? undefined
-  const { pathname } = useLocation()
+  const [, refreshGrant] = useState(0)
+  const { pathname, state } = useLocation()
   const [params] = useSearchParams()
-  // A route-bound grant may pass a blocklisted name, but the open availability probe still checks
-  // for a live reservation before the authenticated /domain/sign request validates the grant.
-  const hasRouteGrant = Boolean(routeHandle && nameGrantToken())
+  // A route grant keeps the link here; the availability probe validates it before passing the blocklist.
+  const routeGrantToken = routeHandle ? nameGrantToken(routeHandle) : undefined
+  const hasRouteGrant = Boolean(routeGrantToken)
+  const routeGrant =
+    routeHandle && routeGrantToken ? { handle: routeHandle, token: routeGrantToken } : undefined
   // The campaign hand-off (`/claim/:handle?entry=passkey`, launch-campaign-web handoff.ts): the
   // user already holds the shared passkey, so the wizard opens on the create step with entering
   // as the lead instead of asking them to "unlock access" and create.
@@ -284,6 +289,8 @@ export function OnboardingScreen({
   // about to type may be their own reservation. It proves nothing on its own — the claim server
   // still decides — it only stops the anonymous availability probe from refusing them first.
   const resuming = params.get("resume") === "1"
+  const boundGrantOwner =
+    resuming && (state as { boundGrantOwner?: string } | null)?.boundGrantOwner === routeHandle
   const recoveryVisit = params.get("recovery") === "1"
   // The rest of the hand-off contract, all optional: `fee=waived` (the campaign's reservation
   // carried a fee waiver; a hint for the terms step, the claim after the passkey decides),
@@ -608,17 +615,9 @@ export function OnboardingScreen({
     intoWallet()
   }
 
-  /**
-   * Signup lives on the campaign, so the wallet keeps no invitation to land on. A visit that is
-   * not the campaign's hand-off and has no reservation in flight leaves for the campaign's landing
-   * rather than offering a signup of its own, which is where closing a sheet used to strand people.
-   * An account already entered here stays: a nameless one registers its name on this step
-   * (RegisterNameCard), asserting the passkey it owns, and the campaign cannot sign that passkey
-   * in. A build with no campaign (a local pair, a self-hosted wallet, the e2e) has nowhere to send
-   * them, so it keeps the step.
-   */
+  /** Fresh signup starts on the campaign; grants, active registrations and entered accounts stay here. */
   const leaveForCampaign = (): boolean => {
-    if (mock || embedded || !config.campaignUrl) return false
+    if (mock || embedded || hasRouteGrant || !config.campaignUrl) return false
     try {
       window.location.assign(config.campaignUrl)
     } catch {
@@ -627,14 +626,40 @@ export function OnboardingScreen({
     return true
   }
   useEffect(() => {
-    // A name in the path is not an invitation to sign up: only the campaign's hand-off is, so a
-    // link typed, shared or kept from an older build goes back there. A signup already in flight
-    // stays — its record, its recovery and its resume are the wallet's own to finish.
     if (passkeyEntry || openRecord || recoveryVisit || resuming) return
     if (loadWalletIdentity()) return
     leaveForCampaign()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- a bare visit is decided at mount
-  }, [])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- retry only when the route grant is cleared
+  }, [hasRouteGrant])
+  const checkRouteGrant = Boolean(
+    routeHandle &&
+      routeGrantToken &&
+      !mock &&
+      !embedded &&
+      !passkeyEntry &&
+      !openRecord &&
+      !recoveryVisit &&
+      !resuming &&
+      !loadWalletIdentity() &&
+      config.campaignUrl,
+  )
+  useEffect(() => {
+    if (!checkRouteGrant || !routeHandle || !routeGrantToken) return
+    let active = true
+    void routeGrantIsCurrent(routeHandle, routeGrantToken)
+      .then((current) => {
+        if (!active) return
+        if (current) scopeNameGrant(routeHandle, routeGrantToken)
+        else {
+          clearNameGrant(routeHandle, routeGrantToken)
+          refreshGrant((revision) => revision + 1)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [checkRouteGrant, routeHandle, routeGrantToken])
 
   const logIn = () => {
     const taken = inviteNotice?.kind === "taken" ? inviteNotice.handle : undefined
@@ -1050,6 +1075,7 @@ export function OnboardingScreen({
       claimedAt: Date.now(),
       ...(stillPending ? { pending: true } : {}),
     })
+    if (rec?.phase === "confirmed") clearNameGrant(effectiveHandle)
     // The intro is waiting, or gave up on this very claim: its wait enters once the broadcast has
     // settled too, however late this completion lands.
     if (enterWhenReady.current) {
@@ -1436,6 +1462,7 @@ export function OnboardingScreen({
       claimedAt: Date.now(),
       ...(rec.phase !== "confirmed" ? { pending: true } : {}),
     })
+    if (rec.phase === "confirmed") clearNameGrant(rec.tag)
     // All navigations in this screen replace: onboarding panes must never be back targets once in
     // the wallet (useBack pops history), and a pushed /enter hop would keep /claim behind it.
     // A deposit grants access, but cannot recreate missing passkey metadata. Recover the
@@ -1444,7 +1471,7 @@ export function OnboardingScreen({
     else enterWallet()
   }
 
-  /** Back to the invitation page, dropping a `/claim/:handle` pin so the input is editable. */
+  /** Back to the invitation page, retaining the name on a grant link. */
   const steerToInvite = (notice?: InviteNotice) => {
     // Every way back to the invitation ends what the sheet was running: no gate waiting behind it,
     // no adoption still short of its keys, and no refusal from the last attempt hiding the next
@@ -1454,12 +1481,17 @@ export function OnboardingScreen({
     setModalBusy(false)
     setCreateBusyPhase("passkey")
     setModalRefusal(undefined)
-    // Nothing to say and nothing to show: the campaign owns signup. A notice has to land
-    // somewhere, so the step stays to carry it.
+    // A notice and a grant link stay here; other fresh signups return to the campaign.
     if (!notice && leaveForCampaign()) return
     setInviteNotice(notice)
     setStep(fromPaylink ? "tag" : "invite")
-    if (pathname.startsWith("/claim")) go(resuming ? "/claim?resume=1" : "/claim")
+    if (pathname.startsWith("/claim")) {
+      let invitePath = resuming ? "/claim?resume=1" : "/claim"
+      if (hasRouteGrant && routeHandle) {
+        invitePath = `/claim/${encodeURIComponent(routeHandle)}${resuming ? "?resume=1" : ""}`
+      }
+      go(invitePath)
+    }
   }
   /** The user's own close of a sheet: back to the invitation, the running attempt cancelled. */
   const closeToInvite = () => {
@@ -2508,7 +2540,9 @@ export function OnboardingScreen({
           busy={inviteBusy}
           notice={inviteNotice}
           resuming={resuming || leftoverTag !== undefined}
-          allowBlocked={hasRouteGrant}
+          grant={routeGrant}
+          boundGrantOwner={boundGrantOwner}
+          onBoundGrant={(tag) => go(`/enter?handle=${encodeURIComponent(tag)}&bound=1`)}
           onClaim={(h) => void unlockAccess(h)}
           onLogIn={logIn}
           onCancel={cancelUnlock}
@@ -2758,8 +2792,10 @@ export function OnboardingScreen({
         header={inviteHeader}
         notice={step === "invite" ? inviteNotice : undefined}
         checkAvailability={step === "invite" && !passkeyEntry}
-        allowBlocked={hasRouteGrant}
+        grant={routeGrant}
         resuming={resuming}
+        boundGrantOwner={boundGrantOwner}
+        onBoundGrant={(tag) => go(`/enter?handle=${encodeURIComponent(tag)}&bound=1`)}
         onUnlock={(h) => void unlockAccess(h)}
         onLogIn={logIn}
         onCancelSignIn={cancelUnlock}

@@ -25,6 +25,8 @@ const h = vi.hoisted(() => ({
   fireEvent: vi.fn(),
   getConfig: vi.fn(),
   reservedNameHashes: vi.fn(),
+  nameGrantToken: vi.fn(),
+  boundNameGrantOwner: vi.fn(),
   claimTag: vi.fn(),
   collectOnboardingKeys: vi.fn(async () => ({})),
   saveTerms: vi.fn(),
@@ -54,6 +56,7 @@ vi.mock("../src/features/onboarding/oxideOnboarding", async () => {
   const { matchWireNameHash } = await import("@obsidion/front-core")
   return {
     enterWithPasskey: h.enterWithPasskey,
+    nameGrantToken: h.nameGrantToken,
     confirmTag: h.confirmTag,
     claimTag: h.claimTag,
     collectOnboardingKeys: h.collectOnboardingKeys,
@@ -78,6 +81,7 @@ vi.mock("../src/features/onboarding/oxideOnboarding", async () => {
 })
 vi.mock("../src/features/onboarding/recoveryProbes", () => ({
   reservedNameHashes: h.reservedNameHashes,
+  boundNameGrantOwner: h.boundNameGrantOwner,
 }))
 vi.mock("../src/features/onboarding/registrationTerms", () => ({
   saveRegistrationTerms: h.saveTerms,
@@ -380,6 +384,8 @@ beforeEach(() => {
   h.showReportableError.mockClear()
   h.fireEvent.mockClear()
   h.reservedNameHashes.mockReset().mockResolvedValue([])
+  h.nameGrantToken.mockReset().mockReturnValue(undefined)
+  h.boundNameGrantOwner.mockReset().mockResolvedValue(false)
   h.claimTag.mockReset().mockResolvedValue({
     kind: "pending",
     oxideAccount: "0xacc0000000000000000000000000000000000001",
@@ -1041,6 +1047,65 @@ describe("the pinned sign-in", () => {
     expect(byTestId("enter-refused")?.textContent).toContain("@bob")
     await click("enter-continue")
     expect(h.navigate).toHaveBeenCalledWith("/claim/bob?resume=1", { replace: true })
+  })
+
+  it("returns the bound grant's passkey to its unfinished claim", async () => {
+    h.nameGrantToken.mockReturnValue("bound-token")
+    await reachFound("/enter?handle=alice&bound=1")
+    h.boundNameGrantOwner.mockResolvedValue(true)
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+
+    await click("sign-in-login")
+
+    expect(lastOptions()).toMatchObject({ grantToken: "bound-token" })
+    expect(h.boundNameGrantOwner).toHaveBeenCalledWith(
+      expect.any(String),
+      "bound-token",
+      expect.objectContaining({ address: nameless().bootstrap.address }),
+      expect.any(Object),
+    )
+    expect(h.navigate).toHaveBeenCalledWith("/claim/alice?resume=1", {
+      replace: true,
+      state: { boundGrantOwner: "alice" },
+    })
+    expect(h.reservedNameHashes).not.toHaveBeenCalled()
+  })
+
+  it("keeps a different passkey out of the bound grant's signup", async () => {
+    h.nameGrantToken.mockReturnValue("bound-token")
+    await reachFound("/enter?handle=alice&bound=1")
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+
+    await click("sign-in-login")
+
+    expect(refused()?.dataset.reason).toBe("DifferentPasskeyError")
+    expect(container.textContent).toContain("cannot continue @alice's grant")
+    expect(navigatedTo("/claim/alice?resume=1")).toBe(false)
+    expect(h.reservedNameHashes).not.toHaveBeenCalled()
+  })
+
+  it("retries a bound grant owner-check outage without another passkey prompt", async () => {
+    h.nameGrantToken.mockReturnValue("bound-token")
+    await reachFound("/enter?handle=alice&bound=1")
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    h.boundNameGrantOwner.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(true)
+
+    await click("sign-in-login")
+
+    expect(refused()?.dataset.reason).toBe("error")
+    expect(byTestId("enter-retry")).not.toBeNull()
+    expect(byTestId("enter-passkey")).toBeNull()
+    expect(h.showReportableError).not.toHaveBeenCalled()
+    expect(navigatedTo("/claim/alice?resume=1")).toBe(false)
+
+    const attempts = h.enterWithPasskey.mock.calls.length
+    await click("enter-retry")
+    expect(h.enterWithPasskey).toHaveBeenCalledTimes(attempts)
+    expect(h.boundNameGrantOwner).toHaveBeenCalledTimes(2)
+    expect(h.navigate).toHaveBeenCalledWith("/claim/alice?resume=1", {
+      replace: true,
+      state: { boundGrantOwner: "alice" },
+    })
   })
 
   it("a pinned entry whose reservation lookup timed out is the network card, with Back", async () => {

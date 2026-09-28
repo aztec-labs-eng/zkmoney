@@ -30,7 +30,12 @@ import { prepareDepositSubmit } from "./paylink/paylinkDepositSubmit.js"
 import { TokenService } from "./TokenService.js"
 import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { ContractService, DEFAULT_CONTRACTS, ContractName } from "@obsidion/contracts"
+import {
+  ContractService,
+  DEFAULT_CONTRACTS,
+  ContractName,
+  ensureContractRegisteredInPXE,
+} from "@obsidion/contracts"
 import { emptyTransferMeta } from "@obsidion/core/constants"
 import { OxideTokenContract, type Transfer as TransferEvent } from "@obsidion/contracts"
 import {
@@ -1099,8 +1104,9 @@ export class PaylinkService extends ServiceBase {
 
   /**
    * Everything chain says about a link: the escrow note (amount, windows, commitment) and the
-   * funding transfer's lane (email, memo). The transfer read is fail-open: a note without its
-   * transfer still resolves, email-less.
+   * funding transfer's lane (email, memo). The transfer is read off the token the note names, so a
+   * browser with no account and no token service still sees the memo. The transfer read is
+   * fail-open: a note without its transfer still resolves, email-less.
    */
   public async resolveLink(
     params: PaylinkParams,
@@ -1108,7 +1114,9 @@ export class PaylinkService extends ServiceBase {
   ): Promise<ResolvedPaylink> {
     const { contract, instance, depositTxHash } = await this.reconstructPaylinkContract(params)
     const note = await this.readEscrowNote(contract, account)
-    const deposit = await this.readDepositMetaOf(instance, depositTxHash).catch(() => undefined)
+    const deposit = await this.registerToken(note.tokenAddress)
+      .then(() => this.readDepositMetaOf(instance, depositTxHash, note.tokenAddress))
+      .catch(() => undefined)
     return {
       note,
       txHash: depositTxHash?.toString(),
@@ -1130,15 +1138,27 @@ export class PaylinkService extends ServiceBase {
     return this.readDepositMetaOf(instance, depositTxHash)
   }
 
+  /** The PXE decrypts a token's Transfer events only once it holds that token contract. */
+  private async registerToken(token: AztecAddress): Promise<void> {
+    const artifact = await this.contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.oxideToken,
+      token,
+    )
+    await ensureContractRegisteredInPXE(this.wallet.pxe, this.wallet.node, token, () =>
+      Promise.resolve(artifact),
+    )
+  }
+
   private async readDepositMetaOf(
     instance: ContractInstanceWithAddress,
     txHash: TxHash | undefined,
+    token: AztecAddress = this.tokenService.tokenAddress,
   ): Promise<DepositMeta | undefined> {
     const events = await this.wallet.getPrivateEvents<TransferEvent>(
       OxideTokenContract.events.Transfer,
       {
         ...(txHash ? { txHash } : {}),
-        contractAddress: this.tokenService.tokenAddress,
+        contractAddress: token,
         scopes: [instance.address],
       },
     )

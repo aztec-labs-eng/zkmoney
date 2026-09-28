@@ -330,9 +330,8 @@ export class BridgeNotificationProducer implements NotificationProducer {
     items: BridgeActivityItem[],
     isMigration: (item: BridgeActivityItem) => boolean,
   ): Promise<void> {
-    // Preserve restored rows during initial loading. Once records have appeared, an empty
-    // snapshot means the last record was removed (for example, a cancelled withdrawal).
-    if (items.length) this.hasSeenBridgeItems = true
+    // Preserve restored rows until the feed has loaded; from then on an empty snapshot means the
+    // last record was removed (a cancelled withdrawal) or is another producer's to carry.
     if (!this.hasSeenBridgeItems) return
     await this.notifications.load()
     const stillFlying = new Set<string>()
@@ -355,13 +354,15 @@ export class BridgeNotificationProducer implements NotificationProducer {
   }
 
   private async process(items: ActivityItem[], baseline: number): Promise<void> {
-    const bridgeItems = items
-      .filter(isBridgeActivityItem)
-      // A registration's deposit and the burn that funds it (a ticket signup's claim) are carried
-      // by RegistrationNotificationProducer as one claim story. Excluding both here is what stops a
-      // duplicate row for the deposit, and what stops the funding burn reading as a cash-out
-      // withdrawal to Ethereum.
-      .filter((item) => item.record.intent !== "registration")
+    const allBridgeItems = items.filter(isBridgeActivityItem)
+    // Readiness is read off every bridge record, before the exclusion below: a wallet whose only
+    // bridge activity is its registration deposit still retires the stored live row for it.
+    if (allBridgeItems.length) this.hasSeenBridgeItems = true
+    // A registration's deposit and the burn that funds it (a ticket signup's claim) are carried
+    // by RegistrationNotificationProducer as one claim story. Excluding both here is what stops a
+    // duplicate row for the deposit, and what stops the funding burn reading as a cash-out
+    // withdrawal to Ethereum.
+    const bridgeItems = allBridgeItems.filter((item) => item.record.intent !== "registration")
     const isMigration = migrationMatcher(bridgeItems)
     if (this.liveRows) await this.syncLiveRows(bridgeItems, isMigration)
 

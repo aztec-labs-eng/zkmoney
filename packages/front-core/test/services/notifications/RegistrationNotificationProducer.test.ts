@@ -176,6 +176,7 @@ describe("RegistrationNotificationProducer", () => {
     expect(live).toHaveLength(1)
     expect(live[0].title).toBe("Deposit received")
     expect(live[0].pending).toBe(true)
+    expect(live[0].target).toEqual({ type: "registration.pending", tag: "alice" })
 
     await h.set(record({ fundedAt: 1, sweptAt: 2 }), { phase: "pendingClaim" })
     live = h.notificationStore.list()
@@ -190,6 +191,12 @@ describe("RegistrationNotificationProducer", () => {
     expect(registered!.title).toBe("@alice is registered")
     expect(registered!.severity).toBe("success")
     expect(registered!.pending).toBeFalsy()
+    // Nothing is left to claim: the settled row opens the deposit's detail, not the claim wizard.
+    expect(registered!.target).toEqual({
+      type: "bridge.txDetail",
+      bridgeKind: "deposit",
+      sourceId: SIPA,
+    })
     // The live row is retired, so the bell shows only the settled outcome.
     expect(
       entries.some((e) => e.id === `registration:${ACCOUNT}:${NAME_HASH}:live` && !e.dismissedAt),
@@ -218,9 +225,10 @@ describe("RegistrationNotificationProducer", () => {
     expect(success?.title).toBe("@bob is registered")
     expect(success?.severity).toBe("success")
     // The earlier failure kept its own row rather than being adopted by the success.
-    expect(entries.find((e) => e.id === `registration:${ACCOUNT}:${NAME_HASH}`)?.severity).toBe(
-      "error",
-    )
+    const failed = entries.find((e) => e.id === `registration:${ACCOUNT}:${NAME_HASH}`)
+    expect(failed?.severity).toBe("error")
+    // A failure still leads back to the claim.
+    expect(failed?.target).toEqual({ type: "registration.pending", tag: "alice" })
   })
 
   it("only carries the active wallet's registration", async () => {

@@ -26,7 +26,11 @@ import { SIPADepositStore } from "../deposits/SIPADepositStore"
 import type { SIPADepositRecord } from "../deposits/SIPADepositStore"
 import type { WithdrawalStorage } from "../bridge/WithdrawalStorage"
 import { sipaDepositInflightLabel } from "./BridgeNotificationProducer"
-import type { AppNotificationStore, CreateAppNotificationInput } from "./AppNotificationStore"
+import type {
+  AppNotificationStore,
+  BridgeNotificationTarget,
+  CreateAppNotificationInput,
+} from "./AppNotificationStore"
 import type { NotificationProducer } from "./NotificationProducer"
 import { logger } from "src/utils/logger"
 
@@ -110,7 +114,14 @@ const liveId = (record: PendingRegistrationRecord) =>
 const terminalId = (record: PendingRegistrationRecord) =>
   `registration:${record.account.toLowerCase()}:${record.nameHash.toLowerCase()}`
 
+// In flight or failed, the row leads back to the claim. Registered, there is nothing left to claim:
+// the row opens the deposit's own activity detail, as the bridge producer's row for it would.
 const registrationTarget = (tag: string) => ({ type: "registration.pending", tag })
+const registeredTarget = (record: PendingRegistrationRecord): BridgeNotificationTarget => ({
+  type: "bridge.txDetail",
+  bridgeKind: "deposit",
+  sourceId: record.sipaAddress.toLowerCase(),
+})
 
 function liveInput(
   record: PendingRegistrationRecord,
@@ -148,7 +159,7 @@ function terminalInput(
     timestampMs: record.endTime ?? nowMs,
     systemIcon: registered ? "checkmark.circle" : "exclamationmark.triangle",
     severity: registered ? "success" : "error",
-    target: registrationTarget(record.tag),
+    target: registered ? registeredTarget(record) : registrationTarget(record.tag),
   }
 }
 
