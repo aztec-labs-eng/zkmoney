@@ -125,7 +125,7 @@ receipt walk as any reorg, exercised here at prune-like depth.
   producer consumes these; entries dedupe via `createIfAbsent`, so re-running a scenario must not
   duplicate alerts.
 - **Notification center**: alert only on `failed` / `grace-expired`; corrective notice after a
-  re-confirm that had alerted; freeze routes to the exit flow instead of a retry alert.
+  re-confirm that had alerted; freeze routes to the exit flow instead of a retry alert. A domain record's own producer owns its outcome: a dropped withdrawal burn is reported once, as "Withdrawal failed" by the bridge producer, and the reorg producer stays silent for `source: "withdrawal"`.
 - **Logs**: the happy path is silent by design — the services log via `console.warn` on error paths
   only. Grep-able tags: `[ReorgMonitor]` (pass/record/listener/L1-re-check/PXE-kick failures),
   and `[runFreezeSweep]`. Visible in the browser console.

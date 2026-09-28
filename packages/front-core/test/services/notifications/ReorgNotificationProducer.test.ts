@@ -70,6 +70,15 @@ describe("reorgNotificationInput", () => {
     expect(failed?.target).toEqual({ type: "reorg.txDetail", txHash: TX })
   })
 
+  it("stays silent on a withdrawal's failed burn (the bridge producer reports it)", () => {
+    expect(
+      reorgNotificationInput(
+        { type: "failed", txHash: TX, reorgEpoch: 1, source: "withdrawal" },
+        NOW,
+      ),
+    ).toBeNull()
+  })
+
   it("keys failure and corrective ids by reorgEpoch", () => {
     expect(reorgNotificationInput({ type: "failed", txHash: TX, reorgEpoch: 2 }, NOW)?.id).toBe(
       "reorg:failed:0xabc1:2",
