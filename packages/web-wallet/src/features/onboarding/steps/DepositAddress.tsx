@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
-import { erc20Abi, type Address, type Hex } from "viem"
+import { erc20Abi, formatUnits, type Address, type Hex } from "viem"
 import type { RegistrationKind } from "@obsidion/core/types"
 import {
   addressShareDecision,
@@ -17,6 +17,7 @@ import { shortAddr } from "../../../ui/format"
 import { useCopy } from "../../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import { getL1Clients, isWalletRejection, useL1Wallet } from "../../deposit/l1Wallet"
+import { depositTokensFor, type DepositTokenOption } from "../../deposit/loadDepositFacts"
 import {
   capacityHold,
   registrationRequiredCredit,
@@ -235,6 +236,19 @@ export function DepositPayBlock({
   )
 }
 
+/**
+ * `total` (fee-token base units) in `pick`'s base units, rounded up so a coarser token never
+ * underpays. The ask sits above the floor by more than the sweep swap's slippage, so parity holds.
+ */
+export function pickedAmount(
+  total: bigint,
+  feeDecimals: number,
+  pick: { decimals: number },
+): bigint {
+  const scale = 10n ** BigInt(Math.max(feeDecimals - pick.decimals, 0))
+  return (total + scale - 1n) / scale
+}
+
 // Session-scoped: closing a sheet or disconnecting must not forget an in-flight payment.
 // The target, not the payer or quoted amount, owns the lock across both registration surfaces.
 type Payment = { state: "checking" | "sending" | "confirming" | "check" | "sent"; hash?: Hex }
@@ -254,7 +268,8 @@ function setPayment(key: string, payment?: Payment) {
 
 /**
  * The deposit screen's connect row: RainbowKit to connect, then one click transfers `total` from
- * the screened account. The sheet's own check spots the deposit landing.
+ * the screened account, in whichever accepted token the user picks (the sweep swaps it into the
+ * fee token). The sheet's own check spots the deposit landing.
  */
 function ConnectedWalletPay({ address, token, chainId, total, overLimit, funding }: PayTarget) {
   const l1 = useL1Wallet({ expectedChainId: chainId })
@@ -264,6 +279,11 @@ function ConnectedWalletPay({ address, token, chainId, total, overLimit, funding
   const state = payment?.state ?? "idle"
   // The last check refused this payment; nothing was sent.
   const [refusal, setRefusal] = useState<string>()
+  // First entry is the fee token; a non-mainnet network lists only it.
+  const tokens = depositTokensFor(getConfig().network)
+  const [pick, setPick] = useState<DepositTokenOption>(tokens[0])
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const amount = pickedAmount(total, tokens[0].decimals, pick)
 
   const pay = async () => {
     const current = payments.get(key)
@@ -286,10 +306,10 @@ function ConnectedWalletPay({ address, token, chainId, total, overLimit, funding
         setPayment(key, { state: "sending" })
         const { walletClient, account, chain } = await getL1Clients(chainId, l1.account!)
         hash = await walletClient.writeContract({
-          address: token,
+          address: pick.address ?? token,
           abi: erc20Abi,
           functionName: "transfer",
-          args: [address, total],
+          args: [address, amount],
           account,
           chain,
         })
@@ -329,7 +349,7 @@ function ConnectedWalletPay({ address, token, chainId, total, overLimit, funding
       ? "Connect your wallet"
       : total === 0n
       ? "Wallet connected"
-      : `Pay from ${l1.walletName ?? "wallet"}`
+      : `Pay ${formatUnits(amount, pick.decimals)} ${pick.symbol} from ${l1.walletName ?? "wallet"}`
   const subtitle = !l1.account
     ? "Use WalletConnect, Rainbow, or MetaMask"
     : total === 0n
@@ -360,6 +380,43 @@ function ConnectedWalletPay({ address, token, chainId, total, overLimit, funding
           errorCopy="Couldn't verify your wallet. Check your internet connection or try another wallet."
           onRetry={rescreen}
         />
+      )}
+      {l1.account && cleared && tokens.length > 1 && state === "idle" && (
+        <div className="ww-deposit__fact">
+          <span>Pay with</span>
+          <button
+            type="button"
+            className="zkm-btn-reset ww-deposit__pill"
+            aria-expanded={pickerOpen}
+            onClick={() => setPickerOpen((o) => !o)}
+          >
+            <img src={pick.icon} alt="" width={16} height={16} />
+            {pick.symbol}
+            <Icon name={pickerOpen ? "chevron-up" : "chevron-down"} size={16} />
+          </button>
+          {pickerOpen && (
+            <div className="ww-deposit__picker">
+              {tokens.map((t) => (
+                <button
+                  key={t.symbol}
+                  type="button"
+                  className="zkm-btn-reset ww-deposit__picker-row"
+                  aria-selected={t === pick}
+                  onClick={() => {
+                    setPick(t)
+                    setPickerOpen(false)
+                  }}
+                >
+                  <img src={t.icon} alt="" width={30} height={30} />
+                  <span>
+                    <b>{t.symbol}</b>
+                    <small>1 {t.symbol} ≈ $1</small>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       )}
       <button
         type="button"
