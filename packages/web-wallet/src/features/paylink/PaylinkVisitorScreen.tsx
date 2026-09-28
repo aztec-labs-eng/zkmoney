@@ -115,14 +115,17 @@ export function PaylinkVisitorScreen({
   const canCashOut = !!uses && uses > 0
   // The burn seeds its record before it proves; the sheet that started it stays up until it hands off.
   const tracking = withdrawal && !cashOut
+  // A link with no voucher has one way through, the signup; with a ticket on offer that is the
+  // ticket signup, opened below once the offer is read.
+  const voucherless = known && !canCashOut && !cashOut
   // A link this browser cashed out reads as claimed on chain. Saying so plainly is the difference
   // between "your money is on its way" and "someone else took it".
-  // The ticket signup keeps this page as the backdrop of its modal steps.
-  const choosing = !tracking && (!signup || ticketSignup) && (!known || canCashOut || cashOut)
+  // The ticket signup keeps this page as the backdrop of its modal steps whatever the voucher read
+  // answers, since the ticket needs no voucher: the wizard is never swapped under the visitor.
+  const choosing = !tracking && (ticketSignup || (!signup && (!voucherless || offer !== null)))
 
-  const startSignup = () => {
+  const openSignup = () => {
     if (offer === undefined) return
-    fireEvent("paylink_visitor_chose", { choice: "account", ticket: Boolean(offer) })
     if (offer) {
       stashTicketSignup({
         fragment: link.fragment,
@@ -135,6 +138,17 @@ export function PaylinkVisitorScreen({
     setCashOut(false)
     setSignup(true)
   }
+  const startSignup = () => {
+    if (offer === undefined) return
+    fireEvent("paylink_visitor_chose", { choice: "account", ticket: Boolean(offer) })
+    openSignup()
+  }
+  // Not a choice, so none is reported.
+  useEffect(() => {
+    if (tracking || signup || !voucherless || !offer) return
+    openSignup()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- openSignup reads this same state
+  }, [tracking, signup, voucherless, offer])
 
   const summary = (
     <>

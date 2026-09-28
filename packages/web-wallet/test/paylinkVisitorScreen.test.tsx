@@ -329,6 +329,39 @@ describe("PaylinkVisitorScreen", () => {
     expect(stashClaimLink).toHaveBeenCalledWith("frag")
   })
 
+  it("a ticket signup keeps its page when the voucher read answers none", () => {
+    voucher.uses = undefined
+    offer.value = { threshold: "1", schedule: { fee: "5", minDeposit: "0" } }
+    render({ link: link() })
+    act(() => button("Receive to zk.money")!.click())
+    expect(testId("ticket-signup")).toBeTruthy()
+
+    // The escrow holds no voucher: the ticket needs none, so the same wizard goes on.
+    voucher.uses = 0
+    render({ link: link() })
+    expect(testId("ticket-signup")).toBeTruthy()
+    expect(testId("signup")).toBeNull()
+    expect(stashTicketSignup).toHaveBeenCalledOnce()
+    expect(clearTicketSignup).not.toHaveBeenCalled()
+  })
+
+  it("a voucherless link with a ticket on offer opens the ticket signup, and reports no choice", () => {
+    voucher.uses = 0
+    offer.value = undefined
+    render({ link: link() })
+    // The offer decides which signup opens, so the page waits for it.
+    expect(testId("signup")).toBeNull()
+    expect(testId("ticket-signup")).toBeNull()
+    expect(container.textContent).toContain("Checking what this link pays for")
+
+    offer.value = { threshold: "1", schedule: { fee: "5", minDeposit: "0" } }
+    render({ link: link() })
+    expect(testId("ticket-signup")).toBeTruthy()
+    expect(testId("signup")).toBeNull()
+    expect(stashTicketSignup).toHaveBeenCalledWith(expect.objectContaining({ fragment: "frag" }))
+    expect(fireEvent).not.toHaveBeenCalledWith("paylink_visitor_chose", expect.anything())
+  })
+
   it("leaving the page before the tag is claimed drops the ticket intent; a bought registration keeps it", () => {
     voucher.uses = 1
     offer.value = { threshold: "1", schedule: { fee: "5", minDeposit: "0" } }
