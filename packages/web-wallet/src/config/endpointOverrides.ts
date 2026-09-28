@@ -98,7 +98,7 @@ export type EndpointWriteResult =
   | { ok: false; reason: "changed" }
   | { ok: false; reason: "storage" }
 
-const sameOverrides = (a: EndpointOverrides, b: EndpointOverrides) =>
+export const sameOverrides = (a: EndpointOverrides, b: EndpointOverrides) =>
   KINDS.every((kind) => a[kind] === b[kind]) && a.nodeApiKey === b.nodeApiKey
 
 /**
