@@ -10,16 +10,20 @@ const PORTAL = "0xAbCdEf0123456789aBcDeF0123456789AbCdEf01"
 const OTHER_PORTAL = "0x1111111111111111111111111111111111111111"
 const TOKEN = "0x2222222222222222222222222222222222222222"
 
-const config = vi.hoisted(() => ({ network: "testnet" as string, nodeUrl: "http://node.invalid" }))
+const config = vi.hoisted(() => ({
+  network: "testnet" as string,
+  nodeUrl: "http://node.invalid",
+  nodeApiKey: "node-key",
+}))
 const nowSeconds = () => BigInt(Math.floor(Date.now() / 1000))
 /** An Aztec node as the reference sees it; `synced` is read on every call. */
 const makeNode = (chainId = 11155111) => {
   const node = {
     synced: undefined as bigint | undefined | "now",
     down: false,
-    getNodeInfo: vi.fn(async () => {
+    getChainId: vi.fn(async () => {
       if (node.down) throw new Error("node down")
-      return { l1ChainId: chainId }
+      return chainId
     }),
     getSyncedL1Timestamp: vi.fn(async () => (node.synced === "now" ? nowSeconds() : node.synced)),
   }
@@ -27,9 +31,9 @@ const makeNode = (chainId = 11155111) => {
   return node
 }
 const nodes = vi.hoisted(() => ({ preBoot: undefined as unknown }))
-vi.mock("@aztec/aztec.js/node", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@aztec/aztec.js/node")>()),
-  createAztecNodeClient: vi.fn(() => nodes.preBoot),
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+  createNode: vi.fn(() => nodes.preBoot),
 }))
 const reads = vi.hoisted(() => [] as { address: string; functionName: string }[])
 const client = vi.hoisted(() => ({
@@ -151,12 +155,12 @@ describe("capacityStore", () => {
 
   it("bounds reads with the pre-boot node, then with the node the wallet booted", async () => {
     const { setActiveGenerationNode } = await import("@obsidion/front-core")
-    const { createAztecNodeClient } = await import("@aztec/aztec.js/node")
+    const { createNode } = await import("@obsidion/sdk")
     setActiveGenerationNode(undefined)
     const { depositCapacityStore } = await load()
     const store = depositCapacityStore(key(PORTAL))
     expect((await store.retry()).status).toBe("fresh")
-    expect(createAztecNodeClient).toHaveBeenCalledWith(config.nodeUrl)
+    expect(createNode).toHaveBeenCalledWith(config.nodeUrl, config.nodeApiKey)
     const preBoot = nodes.preBoot as ReturnType<typeof makeNode>
     expect(preBoot.getSyncedL1Timestamp).toHaveBeenCalled()
 
@@ -196,10 +200,10 @@ describe("capacityStore", () => {
 
   it("never asks the node on the sandbox", async () => {
     config.network = "sandbox"
-    const { createAztecNodeClient } = await import("@aztec/aztec.js/node")
-    vi.mocked(createAztecNodeClient).mockClear()
+    const { createNode } = await import("@obsidion/sdk")
+    vi.mocked(createNode).mockClear()
     const { depositCapacityStore } = await load()
     expect((await depositCapacityStore(key(PORTAL)).retry()).status).toBe("fresh")
-    expect(createAztecNodeClient).not.toHaveBeenCalled()
+    expect(createNode).not.toHaveBeenCalled()
   })
 })

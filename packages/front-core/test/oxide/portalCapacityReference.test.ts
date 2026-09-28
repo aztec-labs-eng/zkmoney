@@ -11,7 +11,7 @@ function fakeNode(
   synced: { at: bigint | undefined } = { at: SYNCED },
 ) {
   return {
-    getNodeInfo: vi.fn(async () => ({ l1ChainId: await chainId } as never)),
+    getChainId: vi.fn(async () => chainId),
     getSyncedL1Timestamp: vi.fn(async () => synced.at),
   }
 }
@@ -31,7 +31,7 @@ describe("nodeCapacityReference", () => {
     const reference = nodeCapacityReference(() => node)
     await expect(reference()).resolves.toEqual({ l1ChainId: 11155111, l1Timestamp: SYNCED })
     await reference()
-    expect(node.getNodeInfo).toHaveBeenCalledOnce()
+    expect(node.getChainId).toHaveBeenCalledOnce()
     expect(node.getSyncedL1Timestamp).toHaveBeenCalledTimes(2)
   })
 
@@ -49,11 +49,11 @@ describe("nodeCapacityReference", () => {
 
   it("rejects when the node cannot be read, and asks again next time", async () => {
     const node = fakeNode(11155111)
-    node.getNodeInfo.mockRejectedValueOnce(new Error("node down"))
+    node.getChainId.mockRejectedValueOnce(new Error("node down"))
     const reference = nodeCapacityReference(() => node)
     await expect(reference()).rejects.toThrow("node down")
     await expect(reference()).resolves.toMatchObject({ l1ChainId: 11155111 })
-    expect(node.getNodeInfo).toHaveBeenCalledTimes(2)
+    expect(node.getChainId).toHaveBeenCalledTimes(2)
 
     node.getSyncedL1Timestamp.mockRejectedValueOnce(new Error("timeout"))
     await expect(reference()).rejects.toThrow("timeout")
@@ -73,16 +73,16 @@ describe("nodeCapacityReference", () => {
     await expect(first).rejects.toThrow("pre-boot node gone")
 
     await reference()
-    expect(booted.getNodeInfo).toHaveBeenCalledOnce()
+    expect(booted.getChainId).toHaveBeenCalledOnce()
     expect(preBoot.getSyncedL1Timestamp).toHaveBeenCalledOnce()
   })
 
   it("does not wait on a chain-id lookup that never answers: the next read asks again", async () => {
     const node = fakeNode(11155111)
-    node.getNodeInfo.mockImplementationOnce(() => new Promise(() => {}))
+    node.getChainId.mockImplementationOnce(() => new Promise(() => {}))
     const reference = nodeCapacityReference(() => node)
     void reference()
     await expect(reference()).resolves.toMatchObject({ l1ChainId: 11155111 })
-    expect(node.getNodeInfo).toHaveBeenCalledTimes(2)
+    expect(node.getChainId).toHaveBeenCalledTimes(2)
   })
 })
