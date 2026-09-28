@@ -39,6 +39,33 @@ This document records how the ULT-1144 wallet limits were validated: the publish
 
 Neither the later ULT-1152 commits nor the ULT-1151 presentation revision change a manifest, a lockfile or any package source outside `packages/web-wallet`, so the install, dependency build and graph results stand.
 
+## Final integrated validation
+
+This layer was rebased onto the accepted ULT-1151 head 985fb04dd89c7ab98a00c3595b4208d68d0cfd61, which contains next 344a976cf2446cf9b3eff1b3a26ad83f98802cfb. Every result in this section ran on source 0b71c1187cfd398361fb91bdd6078c4358c8057a with a clean tree. Earlier sections keep their own source identities. The sandbox receipts under [Protocol runs](#protocol-runs) were not rerun, and no live-network or packaged native-wallet run was made.
+
+| Check | Command | Result |
+| --- | --- | --- |
+| ClaimFPC artifacts | Reused the verified baseline files | `claim_fpc-ClaimFPC.json` dadb07bc81a4, `.bak` d0a1dcd767aa, `codegenCache.json` 57d10ede60ae. Next changes no contract source or the Oxide pin. |
+| Browser dependency build | `PATH=/opt/foundry/bin:$PATH pnpm build:web-deps` | exit 0 |
+| Package graph | `pnpm graph:check` | passed for 33 workspace packages |
+| Web wallet types | `cd packages/web-wallet && pnpm typecheck` | exit 0 |
+| SDK test typecheck | `cd packages/sdk && pnpm typecheck:test` | **failed**, exit 2 with 285 diagnostics in 67 files. See [SDK test typecheck](#sdk-test-typecheck). |
+| Focused front-core tests | `cd packages/front-core && pnpm exec vitest run <18 files> --maxWorkers=2` | 18 files, 430 tests passed |
+| Focused SDK unit tests | `cd packages/sdk && CI=true pnpm exec vitest run <5 files> --maxWorkers=2` | 5 files, 66 tests passed |
+| Focused web wallet tests | `cd packages/web-wallet && pnpm exec vitest run <69 files> --maxWorkers=2` | 69 files, 1,237 tests passed |
+| Registration capture harness | See [Registration capture harness](#registration-capture-harness) | 32/32 on the second run |
+
+- **What the focused files are:** the stack's changed sandbox-free tests, plus next's tests of code the stack also uses:
+  - SIPA claims and funding;
+  - registration and its notifications;
+  - paylink rescans and transfer metadata (#2027);
+  - the claim flow (#2021);
+  - withdrawal labels (#2046);
+  - the activity hook (#2071).
+- **The lists:** `rebase-next-20260928/1152-evidence/suite-*.txt`.
+- **Why `pnpm exec`:** `pnpm test <files>` rejects vitest's worker flags, so the runs call each package's own `vitest run`.
+- **Captures:** the seven browser runs are under [Runs on next 344a976cf](#runs-on-next-344a976cf).
+
 ## Protocol runs
 
 ### Deposit capacity against real portals
@@ -325,6 +352,29 @@ The sponsorship revision reads the allowance only from existing ClaimFPC utiliti
 - **Consolidation:** the former used-up and older-contract examples become one renewal-unknown pair. The older-contract slots in #2006 show the never-renewing spent pair ("0 left", "No sponsored transactions left").
 - **Not recaptured:** frames with no sponsorship status, row value or renewal wording.
 
+### Runs on next 344a976cf
+
+These runs used source 0b71c1187cfd398361fb91bdd6078c4358c8057a, with the same runner, fixture time and guard, and no video. Each plan file is byte-identical to the one in its earlier receipt. Each run has `ok: true`, zero external, proxy, socket, redirect, request, page, console and verification errors, and no horizontal overflow.
+
+| Plan | Viewport | Steps | Plan sha256 |
+| --- | --- | --- | --- |
+| `deposit-desktop-unresolved` | 1440x1000 | 22/22 | `134c875a80d4bdb2facfeda49bec57894242ef1ec58dedf58de6b731a656b09a` |
+| `deposit-desktop-unresolved-funded` | 390x844 | 15/15 | `34dba212602f4271042882f8d93964ab65f80c6fe8dd84070279ff8bed42a424` |
+| `deposit-recovery-reveal` | 390x844 | 17/17 | `35775443c9b0c97922dfc5badf41737dc4091c13889e98e5070cda5183331ba2` |
+| `deposit-processing-blocked` | 390x844 | 15/15 | `39bcd53dd40dd779d7cacc0cc6af0a98d76a034e58f613f185c9dd0f3e6f0701` |
+| `limits-registration-origin` | 390x844 | 17/17 | `6ec5bc8bc7fe848d1fb3d0ad10a4d35fffc0c9d9581f3d6c75c0c2ccebb689b3` |
+| `compact` | 390x667 | 55/55 | `3f8cb9479e17060da493678dfacab4cd85ec036daf0d35bc019ee0e66b6ed70b` |
+| `request` | 390x844 | 13/13 | `ff0bc6e2cdc395db31f9e811766b4afbe5b33cc4de31f6bbe63903b27a0d1b80` |
+
+- **Unchanged frames:** 6 of the 33 are pixel-identical to their earlier receipts: `limits-registration-origin` and `request`.
+- **Changed frames:** the other 27 differ only by next's changes and the ULT-1151 sizing:
+  - the viewport-sized background glow (#2042) and the phone page inset (#2029);
+  - one state word per status (#2000), for example "Receiving" for a deposit waiting for capacity;
+  - dollar amounts and the "USD" withdrawal pill (#2046, `compact` frames 10–12);
+  - the line-height info button from ULT-1151.
+- **Resolved fixture:** the desktop pair confirms the capture fixture resolution. After "Start a new deposit" the next pooled address is `0x2222…2222`, beside next's `addressPublished`.
+- **Receipt:** `rebase-next-20260928/1152-captures/receipt.json` records each frame's path, sha256, old frame and pixel change, and inspection verdict.
+
 ## Full web-wallet suite
 
 ```shell
@@ -340,6 +390,8 @@ Result at 2c8b9983b4, before the ULT-1151 presentation revision: 279 files, 3,60
 ## SDK test typecheck
 
 `cd packages/sdk && pnpm typecheck:test` reported 284 errors at af2d741390, which is ULT-1152 on 00cde688f, a tree with ULT-1145, ULT-1146 and ULT-1149 applied. None is located in the three SDK test files this layer adds or changes. It was not measured on trunk or on this head, and ULT-1150 has since added SDK test files, so it is not a trunk baseline.
+
+At 0b71c1187c, on next 344a976cf2, the command fails: exit 2 with 285 diagnostics in 67 files, and none in the three SDK test files this layer adds or changes. rev-1152 ran the same command on pristine next 344a976cf2, in a private scratch checkout with the same build closure. It failed with the same 285 diagnostics, identical apart from line positions. No diagnostic comes from the stack. The comparison is `rebase-next-20260928/1152-evidence/sdk-baseline-comparison.md`.
 
 ## Unresolved capture-tooling failures
 
@@ -367,6 +419,8 @@ UI_CAPTURE_TEST_PORT=4681 PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright \
 
 Result at 3aff0631c7, before the ULT-1151 presentation revision, with no capture job running: passed in 240 s. The report has `ok: true`, 32/32 cases, source 3aff0631c7 with a clean tree, source hashes equal to the committed blobs and no guard errors. All 16 dismissible cases recorded "Close (Escape stays open)". The revision changes `RegistrationSheet.tsx` and `shell.css`, which this test hashes, so this result covers the earlier UI only. On this head the registration sheet is covered by `limits-registration-origin` and `registration-earned-blocked` above and by the ULT-1151 registration tests.
 
+At 0b71c1187c the first run failed one case of 32. `390x844-dark-free`, the first case, timed out after 20 s waiting for the registration sheet. The first page load came 46 s after start, while Vite rebuilt its dependency cache after `build:web-deps`. The second run, with no change, passed 32/32 with `ok: true`, source 0b71c1187c and no guard errors. Both reports are kept in `rebase-next-20260928/1152-evidence/`.
+
 ## Evidence limits
 
 - A capture proves no protocol behavior.
@@ -393,6 +447,7 @@ Raw logs, reports and screenshots are kept in the ULT-1144 orchestration run dir
 - SDK test typecheck: `tasks/ULT-1152/evidence/sdk-typecheck-test-r1fix.log`.
 - Captures on this head: `/tmp/ult-1144-ui-refresh-20260926/evidence/runs-084742c59/RUNS.txt`, `runs-084742c59-r2/RUNS.txt` (the repeated local runs) and `diagnostic-e275f671c/RUNS.txt`, with each run's `report.json` and plan sha256; `identity.json` and `media-index.json` beside them.
 - Screenshot gallery plans: the current files are in [`packages/web-wallet/scripts/ui-capture/plans/limits-gallery/`](../packages/web-wallet/scripts/ui-capture/plans/limits-gallery/); the plans the gallery runs used are the files at f8a9ea3f4b2a20bb5bab169720f551b49c28165c.
+- Final integrated validation: `rebase-next-20260928/1152-evidence/` (logs stamped with HEAD and tree state) and `rebase-next-20260928/1152-captures/receipt.json` in the run directory.
 - Runs on the no-Noir base: `no-noir-sponsorship-20260928/captures/RUNS.txt` (sponsorship, retry, registration and the superseded first `limits` runs) and `captures-r2/RUNS.txt` (the current `limits` runs), `mapping.json`, `verification.json`, `inspection.json` and `review-inspection.json` in the run directory; checks in `no-noir-sponsorship-20260928/1152-evidence/`.
 - Runs on the round-two base: `greptile-20260928-round2/1152-final-evidence/capture-manifest.json` in the run directory.
 - Runs after the review corrections: `greptile-20260926/captures/capture-manifest.json` in the run directory, with receipts, plan hashes and the mapping from each earlier gallery image.
