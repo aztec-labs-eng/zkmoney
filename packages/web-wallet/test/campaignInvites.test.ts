@@ -18,11 +18,13 @@ const admissionVerifyPreimage = (address: string, timestamp: number) =>
   `${CAMPAIGN_ADMISSION_PREIMAGE_PREFIX}${address.toLowerCase()}:${timestamp}`
 vi.mock("../src/features/identity/admission", () => ({ admissionVerifyPreimage }))
 
-const { fetchInviteLinks, resetInviteLinks, campaignInviteMessage } = await import(
+const { fetchInviteLinks, resetInviteLinks, campaignSharePostText } = await import(
   "../src/features/identity/campaignInvites"
 )
 
-const LINKS = [{ sourceType: "general-invite", url: "https://invite.zk.money/k7mv2xq" }]
+const LINKS = [
+  { sourceType: "general-invite", url: "https://invite.zk.money/k7mv2xq", tagUrl: null },
+]
 
 describe("fetchInviteLinks", () => {
   beforeEach(() => {
@@ -82,9 +84,9 @@ describe("fetchInviteLinks", () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it("shares the campaign's message", () => {
-    expect(campaignInviteMessage("https://invite.zk.money/k7mv2xq")).toMatch(
-      /^No one should see .*\n\nJoin the waitlist for private payments: https:\/\/invite\.zk\.money\/k7mv2xq$/s,
+  it("prefills the campaign's X post with the bare link", () => {
+    expect(campaignSharePostText("https://invite.zk.money/@goose")).toMatch(
+      /^No one should see .*\n\nReserve your tag here: invite\.zk\.money\/@goose$/s,
     )
   })
 })

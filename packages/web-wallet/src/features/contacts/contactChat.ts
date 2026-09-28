@@ -88,7 +88,7 @@ export function chatMessageSource(
   return undefined
 }
 
-/** Bubble presentation for a chat role, mirroring mobile's `ContactChatBubble` treatments. */
+/** Bubble presentation for a chat role. */
 export interface BubbleView {
   side: "left" | "right"
   label: string
@@ -143,7 +143,11 @@ export function bubbleViewOf(role: ChatMessageRole): BubbleView {
     return {
       ...base,
       side,
-      label: role.endsWith("-failed") ? "Failed" : "Cancelled",
+      label: role.endsWith("-cancelled")
+        ? "Cancelled"
+        : side === "left"
+        ? "Not received"
+        : "Failed",
       icon: "reply-slash",
       error: true,
       struck: true,

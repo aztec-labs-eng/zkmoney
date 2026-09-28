@@ -4,6 +4,7 @@ import {
   type CDPSession,
   type Locator,
   type Page,
+  type Route,
 } from "@playwright/test"
 
 /**
@@ -26,9 +27,25 @@ export async function continuePastPhoneSteps(page: Page, timeout = 60_000): Prom
 }
 
 /**
- * Where a sign-in lands after its one passkey prompt. The "approve again" sheet instead means the
- * account did not name its key and the passkey is being asked again — reported as that, not sat
- * out.
+ * A sign-in lands on the tag screen, whose "Show passkeys" opens the browser's own prompt, and an
+ * unlock on "Unlock with passkey"; either way the prompt then offers whatever holds the passkey,
+ * which the suite's virtual authenticator answers. This presses on from whichever the page shows.
+ * The screen's other ways in — a remembered account's row, a typed tag's Login — are pressed by the
+ * specs that cover them.
+ */
+export const signInPrompt = (page: Page): Locator =>
+  page
+    .getByTestId("sign-in-show-passkeys")
+    .or(page.getByRole("button", { name: "Unlock with passkey" }))
+
+export async function continueSignIn(page: Page, timeout = 60_000): Promise<void> {
+  await signInPrompt(page).first().click({ timeout })
+}
+
+/**
+ * Where a sign-in on a browser with no record of the passkey lands when its L1 account names the
+ * passkey's key. The "approve again" sheet instead means the key was not read from L1 and the
+ * passkey is being asked again — reported as that, not sat out.
  */
 export async function afterOnePrompt(page: Page, landed: Locator, timeout: number): Promise<void> {
   const again = page.getByTestId("approve-again")
@@ -37,21 +54,87 @@ export async function afterOnePrompt(page: Page, landed: Locator, timeout: numbe
 }
 
 /**
+ * Where a sign-in lands when nothing names the passkey's key: it holds at the "approve again" sheet
+ * and a second assertion recovers the key; landing without that sheet means the key came from
+ * somewhere else.
+ */
+export async function afterApprovingAgain(
+  page: Page,
+  landed: Locator,
+  timeout: number,
+): Promise<void> {
+  const again = page.getByTestId("approve-again")
+  await expect(landed.or(again).first()).toBeVisible({ timeout })
+  expect(await again.isVisible(), "the sign-in settled the passkey key with no second prompt").toBe(
+    true,
+  )
+  await page.getByTestId("approve-again-continue").click()
+  await expect(landed).toBeVisible({ timeout })
+}
+
+type JsonRpcRequest = { id: number | string; method: string; params?: unknown[] }
+type JsonRpcResponse = { id: number | string } & Record<string, unknown>
+
+/**
+ * Makes every L1 account the page asks `eth_getCode` about look undeployed, so a sign-in finds no
+ * installed passkey key and falls back to the second assertion. The wallet batches JSON-RPC, so a
+ * batch is forwarded whole and only its `eth_getCode` answers are replaced, matched by id.
+ * `deployed` collects each rewritten address that really had code, once its answer is sent.
+ */
+export async function hideL1AccountCode(page: Page, rpcUrl: string) {
+  const origin = new URL(rpcUrl).origin
+  const deployed: string[] = []
+  const matches = (url: URL) => url.origin === origin
+  const handler = async (route: Route) => {
+    const body = route.request().postDataJSON() as JsonRpcRequest | JsonRpcRequest[] | null
+    const requests = body === null ? [] : Array.isArray(body) ? body : [body]
+    if (!requests.some((request) => request.method === "eth_getCode")) return route.continue()
+    const response = await route.fetch()
+    const answered = (await response.json()) as JsonRpcResponse | JsonRpcResponse[]
+    const byId = new Map((Array.isArray(answered) ? answered : [answered]).map((a) => [a.id, a]))
+    const hadCode: string[] = []
+    const replies = requests.map((request) => {
+      const real = byId.get(request.id)
+      if (request.method !== "eth_getCode") {
+        return (
+          real ?? { jsonrpc: "2.0", id: request.id, error: { code: -32603, message: "no reply" } }
+        )
+      }
+      if (typeof real?.result === "string" && real.result !== "0x") {
+        hadCode.push(String(request.params?.[0]).toLowerCase())
+      }
+      return { jsonrpc: "2.0", id: request.id, result: "0x" }
+    })
+    // The body changes length, so the upstream length and encoding headers no longer describe it.
+    const {
+      "content-length": _length,
+      "content-encoding": _encoding,
+      ...headers
+    } = response.headers()
+    await route.fulfill({
+      status: response.status(),
+      headers,
+      json: Array.isArray(body) ? replies : replies[0],
+    })
+    deployed.push(...hadCode)
+  }
+  await page.route(matches, handler)
+  return { deployed, restore: () => page.unroute(matches, handler) }
+}
+
+/**
  * After a reload the cached master key normally reopens the wallet with no prompt; a session
  * without a cache (a wiped one, a mismatch) lands on the unlock screen instead. Wait for either the
- * unlock button or `settled`, and unlock through the phone steps only when asked.
+ * unlock prompt or `settled`, and press on only when the prompt is what appeared.
  */
 export async function unlockIfLocked(
   page: Page,
   settled: Locator,
   timeout = 120_000,
 ): Promise<void> {
-  const unlock = page.getByRole("button", { name: "Unlock with passkey" })
-  await expect(unlock.or(settled).first()).toBeVisible({ timeout })
-  if (await unlock.isVisible()) {
-    await unlock.click()
-    await continuePastPhoneSteps(page)
-  }
+  const prompt = signInPrompt(page)
+  await expect(prompt.or(settled).first()).toBeVisible({ timeout })
+  if (await prompt.first().isVisible()) await continueSignIn(page)
 }
 
 /** Which side of the passkey policy a virtual authenticator plays. */
@@ -171,16 +254,114 @@ export async function raceErrorModal(page: Page, successText: string, timeout = 
 }
 
 /**
- * A value read out of `localStorage` under the account-scoped namespace `WebStorageAdapter` uses
+ * The e2e build's handle on the active rollup's wallet database (`walletStorage.ts`). Keys carry no
+ * rollup prefix; `ready` resolves once the store has opened.
+ */
+type WalletStorageHook = {
+  ready: Promise<void>
+  keys(): string[]
+  read(key: string): string | null
+  write(key: string, value: string): Promise<void>
+  remove(key: string): Promise<void>
+  flush(): Promise<void>
+  drop(): Promise<void>
+  seedOther(version: string, entries: Record<string, string>): Promise<void>
+  readOther(version: string): Promise<Record<string, string>>
+  holdOther(version: string): Promise<void>
+  releaseOther(version: string): Promise<void>
+}
+
+declare global {
+  interface Window {
+    __zkmWalletStorage?: WalletStorageHook
+  }
+}
+
+const NO_HOOK = "no __zkmWalletStorage: the wallet was not built with VITE_E2E_WALLET_HOOK=true"
+
+/**
+ * The hook of the document now loaded. A page exit replaces the document, and the new one installs
+ * its hook only once the wallet module runs, so a read right after a navigation waits for it.
+ */
+export async function waitForWalletHook(page: Page): Promise<void> {
+  await page
+    .waitForFunction(() => window.__zkmWalletStorage !== undefined, undefined, { timeout: 30_000 })
+    .catch(() => {
+      throw new Error(NO_HOOK)
+    })
+}
+
+/** The wallet database's entries whose key starts with `prefix`. */
+export async function walletEntries(page: Page, prefix = ""): Promise<Record<string, string>> {
+  await waitForWalletHook(page)
+  return page.evaluate(
+    async ({ prefix, noHook }) => {
+      const store = window.__zkmWalletStorage
+      if (!store) throw new Error(noHook)
+      await store.ready
+      const entries: Record<string, string> = {}
+      for (const key of store.keys()) {
+        const value = key.startsWith(prefix) ? store.read(key) : null
+        if (value !== null) entries[key] = value
+      }
+      return entries
+    },
+    { prefix, noHook: NO_HOOK },
+  )
+}
+
+export async function walletStorageKeys(page: Page): Promise<string[]> {
+  return Object.keys(await walletEntries(page))
+}
+
+export async function readWalletKey(page: Page, key: string): Promise<string | null> {
+  await waitForWalletHook(page)
+  return page.evaluate(
+    async ({ key, noHook }) => {
+      const store = window.__zkmWalletStorage
+      if (!store) throw new Error(noHook)
+      await store.ready
+      return store.read(key)
+    },
+    { key, noHook: NO_HOOK },
+  )
+}
+
+/** Saves `value` under `key`, or removes the key when `value` is null; resolves once saved. */
+export async function writeWalletKey(page: Page, key: string, value: string | null): Promise<void> {
+  await waitForWalletHook(page)
+  await page.evaluate(
+    async ({ key, value, noHook }) => {
+      const store = window.__zkmWalletStorage
+      if (!store) throw new Error(noHook)
+      await store.ready
+      await (value === null ? store.remove(key) : store.write(key, value))
+    },
+    { key, value, noHook: NO_HOOK },
+  )
+}
+
+/**
+ * A value read under the account-scoped namespace `WebStorageAdapter` uses
  * (`obsidion.<storageId>.<key>`). Returns null before an account exists — the unscoped key is never
  * the right answer for an entered account.
  */
-export function readAccountStorage<T>(page: Page, key: string): Promise<T | null> {
+export async function readAccountStorage<T>(page: Page, key: string): Promise<T | null> {
+  await waitForWalletHook(page)
   return page
-    .evaluate((k) => {
-      const id = localStorage.getItem("webwallet.storageId")
-      const raw = id && localStorage.getItem(`obsidion.${id}.${k}`)
-      return raw ? (JSON.parse(raw) as unknown) : null
-    }, key)
-    .catch(() => null) as Promise<T | null> // a navigation mid-read is not a failure
+    .evaluate(
+      async ({ key, noHook }) => {
+        const store = window.__zkmWalletStorage
+        if (!store) throw new Error(noHook)
+        await store.ready
+        const id = store.read("webwallet.storageId")
+        const raw = id && store.read(`obsidion.${id}.${key}`)
+        return raw ? (JSON.parse(raw) as unknown) : null
+      },
+      { key, noHook: NO_HOOK },
+    )
+    .catch((e: unknown) => {
+      if (String(e).includes(NO_HOOK)) throw e
+      return null // a navigation mid-read is not a failure
+    }) as Promise<T | null>
 }

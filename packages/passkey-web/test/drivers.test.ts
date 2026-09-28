@@ -1,6 +1,12 @@
 /** The creation and assertion sequences at the driver level, over the fake ceremony. */
-import { GPM_AAGUID, YUBIKEY_5_USB_A_AAGUID } from "@obsidion/core/constants"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import {
+  APPLE_ICLOUD_AAGUID,
+  GPM_AAGUID,
+  ONEPASSWORD_AAGUID,
+  YUBIKEY_5_USB_A_AAGUID,
+  ZERO_AAGUID,
+} from "@obsidion/core/constants"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { bytesToHex } from "../src/ceremony/bytes.js"
 import type { DevicePosture } from "../src/policy/devicePosture.js"
 import {
@@ -28,7 +34,10 @@ const CHALLENGE = new Uint8Array(32).fill(9)
 function create(
   posture: DevicePosture,
   fake: FakeCeremonyOptions,
-  extra: { observe?: (event: ObservedCeremony) => void | Promise<void> } = {},
+  extra: {
+    observe?: (event: ObservedCeremony) => void | Promise<void>
+    misreportsCrossDevice?: boolean
+  } = {},
 ) {
   const ceremony = new FakePasskeyCeremony(fake)
   const run = runPasskeyCreation(ceremony, {
@@ -161,6 +170,26 @@ describe("runPasskeyCreation", () => {
     )
   })
 
+  it("a security key's chained assertion goes back to the key, never to the phone sheet", async () => {
+    const { ceremony, run } = create("laptop", {
+      route: "cross-device",
+      manager: "security-key",
+      transports: ["usb"],
+      backupEligible: false,
+      aaguid: YUBIKEY_5_USB_A_AAGUID,
+      prfAtCreate: false,
+    })
+    const result = await run
+    expect(result.securityKey).toBe(true)
+    expect(result.chained).toBeDefined()
+    expect(ceremony.assertRequests).toHaveLength(1)
+    expect(ceremony.assertRequests[0]).toMatchObject({
+      credentialIds: [result.created.credentialId],
+      hints: ["security-key"],
+      transports: ["usb"],
+    })
+  })
+
   it("a chained answer from the wrong route is refused", async () => {
     const { run } = create("laptop", {
       route: "cross-device",
@@ -282,6 +311,179 @@ describe("runPasskeyCreation", () => {
   })
 })
 
+describe("a browser that mislabels a cross-device answer", () => {
+  /** iCloud Keychain on the phone, reached over QR, labelled as the laptop's own. */
+  const applePhone = (over: FakeCeremonyOptions = {}): FakeCeremonyOptions => ({
+    route: "cross-device",
+    manager: "icloud",
+    aaguid: APPLE_ICLOUD_AAGUID,
+    transports: ["hybrid", "internal"],
+    attachment: "platform",
+    ...over,
+  })
+  const on = { misreportsCrossDevice: true }
+
+  it("laptop: reads Apple's mislabelled answer as another device and binds first", async () => {
+    const { ceremony, run } = create("laptop", applePhone(), on)
+    const result = await run
+    expect(result.slot).toBe("first")
+    expect(result.securityKey).toBe(false)
+    expect(result.created.authenticatorAttachment).toBe("cross-platform")
+    expect(ceremony.assertRequests).toHaveLength(0)
+    expect(bytesToHex(result.prfOutput)).toBe(
+      bytesToHex(ceremony.prfFor(result.created.credentialId, "first")),
+    )
+  })
+
+  it("laptop: an absent label is corrected the same way", async () => {
+    const result = await create("laptop", applePhone({ attachment: null }), on).run
+    expect(result.slot).toBe("first")
+    expect(result.created.authenticatorAttachment).toBe("cross-platform")
+  })
+
+  it("laptop: a corrected answer missing key material or flags is refused, never followed up", async () => {
+    const noPrf = create("laptop", applePhone({ prfAtCreate: false }), on)
+    await expect(noPrf.run).rejects.toThrow(named("IncompleteCreationError"))
+    expect(noPrf.ceremony.assertRequests).toHaveLength(0)
+    const noFlags = create("laptop", applePhone({ backupEligible: "unknown" }), on)
+    await expect(noFlags.run).rejects.toThrow(named("IncompleteCreationError"))
+    expect(noFlags.ceremony.assertRequests).toHaveLength(0)
+  })
+
+  it("laptop: a correctly labelled Apple answer keeps the follow-up path", async () => {
+    const { ceremony, run } = create(
+      "laptop",
+      applePhone({ attachment: "cross-platform", prfAtCreate: false }),
+      on,
+    )
+    const result = await run
+    expect(result.slot).toBe("first")
+    expect(ceremony.assertRequests).toHaveLength(1)
+    // And that follow-up is never corrected: a mislabelled one is refused as before.
+    const chained = create(
+      "laptop",
+      applePhone({
+        attachment: "cross-platform",
+        prfAtCreate: false,
+        assertAttachment: "platform",
+      }),
+      on,
+    )
+    await expect(chained.run).rejects.toThrow(named("PhoneRequiredError"))
+    expect(chained.ceremony.assertRequests).toHaveLength(1)
+  })
+
+  it("laptop: the transports must include the phone route, whatever the id says", async () => {
+    // A key's transports, or a browser that attests nothing about the credential.
+    for (const transports of [undefined, ["internal"], ["usb"]]) {
+      const { run } = create("laptop", applePhone({ route: "local", transports }), on)
+      await expect(run).rejects.toThrow(named("PhoneRequiredError"))
+    }
+  })
+
+  it("laptop: a local manager answer under an admitted id passes the gate and binds a cell no QR read reproduces", async () => {
+    // Transports list what the credential can be reached over, not which route answered, and the
+    // id is self-reported. Pinned as the accepted limit of the gate, not as a behaviour to keep.
+    const local = [
+      { manager: "1password", aaguid: APPLE_ICLOUD_AAGUID },
+      { manager: "gpm", aaguid: APPLE_ICLOUD_AAGUID },
+      { manager: "1password", aaguid: ONEPASSWORD_AAGUID },
+      { manager: "gpm", aaguid: GPM_AAGUID },
+    ] as const
+    for (const over of local) {
+      const answer = applePhone({ ...over, route: "local", transports: ["internal", "hybrid"] })
+      const { run, ceremony } = create("laptop", answer, on)
+      const result = await run
+      expect(result.slot).toBe("first")
+      const id = result.created.credentialId
+      const bound = bytesToHex(result.prfOutput)
+      expect(bytesToHex(ceremony.prfFor(id, "first", "cross-device"))).not.toBe(bound)
+      expect(bytesToHex(ceremony.prfFor(id, "second", "cross-device"))).not.toBe(bound)
+    }
+  })
+
+  it("laptop: a corrected answer's orphan is signalled for deletion when it is refused", async () => {
+    const seen: { rpId: string; credentialId: string }[] = []
+    vi.stubGlobal("PublicKeyCredential", {
+      signalUnknownCredential: async (o: { rpId: string; credentialId: string }) => {
+        seen.push(o)
+      },
+    })
+    try {
+      const { run } = create("laptop", applePhone({ prfAtCreate: false }), on)
+      await expect(run).rejects.toThrow(named("IncompleteCreationError"))
+      expect(seen).toHaveLength(1)
+      expect(seen[0]!.rpId).toBe("localhost")
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("laptop: without the flag the mislabel is refused as before", async () => {
+    await expect(create("laptop", applePhone()).run).rejects.toThrow(named("PhoneRequiredError"))
+  })
+
+  it("laptop: 1Password and Google Password Manager on the phone are corrected too, binding the cell a Chrome QR read reproduces", async () => {
+    const phones = [
+      { manager: "1password", aaguid: ONEPASSWORD_AAGUID },
+      { manager: "gpm", aaguid: GPM_AAGUID },
+    ] as const
+    for (const over of phones) {
+      const { run, ceremony } = create("laptop", applePhone(over), on)
+      const result = await run
+      expect(result.slot).toBe("first")
+      expect(ceremony.assertRequests).toHaveLength(0)
+      const id = result.created.credentialId
+      expect(bytesToHex(result.prfOutput)).toBe(bytesToHex(ceremony.prfFor(id, "first")))
+    }
+  })
+
+  it("laptop: an absent, zero or unmeasured id is not corrected", async () => {
+    for (const aaguid of [undefined, ZERO_AAGUID, BITWARDEN]) {
+      const { run } = create("laptop", applePhone({ aaguid }), on)
+      await expect(run).rejects.toThrow(named("PhoneRequiredError"))
+    }
+  })
+
+  it("laptop: a security key is never corrected", async () => {
+    const key = (over: FakeCeremonyOptions = {}) => ({
+      route: "cross-device" as const,
+      manager: "security-key" as const,
+      transports: ["usb"],
+      backupEligible: false as const,
+      aaguid: YUBIKEY_5_USB_A_AAGUID,
+      ...over,
+    })
+    await expect(create("laptop", key({ attachment: "platform" }), on).run).rejects.toThrow(
+      named("PhoneRequiredError"),
+    )
+    // Labelled correctly, a key still chains and is held to its own class there, flag or not.
+    const mixed = create("laptop", key({ prfAtCreate: false, assertAttachment: "platform" }), on)
+    await expect(mixed.run).rejects.toThrow(named("SecurityKeyRequiredError"))
+  })
+
+  it("phone: nothing changes", async () => {
+    const local = await create("phone", { route: "local", aaguid: APPLE_ICLOUD_AAGUID }, on).run
+    expect(local.slot).toBe("second")
+    expect(local.created.authenticatorAttachment).toBe("platform")
+    await expect(create("phone", { route: "cross-device" }, on).run).rejects.toThrow(
+      named("LocalPasskeyRequiredError"),
+    )
+  })
+
+  it("the observer's object keeps the reported label; the returned one is corrected", async () => {
+    const seen: ObservedCeremony[] = []
+    const { run } = create("laptop", applePhone(), {
+      ...on,
+      observe: (event) => void seen.push(event),
+    })
+    const result = await run
+    expect(seen).toHaveLength(1)
+    expect(seen[0]!.result.authenticatorAttachment).toBe("platform")
+    expect(result.created.authenticatorAttachment).toBe("cross-platform")
+  })
+})
+
 describe("the fake's security key", () => {
   it("applies the browser's contextualisation once on either route, and nothing of its own", () => {
     // Asserted against the primitives, not against the fake's own table: every other key test
@@ -397,12 +599,20 @@ describe("security keys at creation", () => {
       const refused: [FakeCeremonyOptions, DevicePosture, string][] = [
         [{ route: "local", prfAtCreate: false, prfAtAssert: false }, "phone", "NoPrfError"],
         [{ route: "local", secondSlot: false }, "phone", "SingleSaltProviderError"],
-        [key({ backupEligible: "unknown", createAuthData: false }), "laptop", "DeviceBoundPasskeyError"],
+        [
+          key({ backupEligible: "unknown", createAuthData: false }),
+          "laptop",
+          "DeviceBoundPasskeyError",
+        ],
         [{ route: "local", aaguid: BITWARDEN }, "phone", "UnsupportedProviderError"],
         // An unsupported security key, not just an unsupported manager.
         [key({ aaguid: BITWARDEN }), "phone", "UnsupportedProviderError"],
         [{ route: "cross-device" }, "phone", "LocalPasskeyRequiredError"],
-        [key({ assertAttachment: "platform", prfAtCreate: false }), "phone", "SecurityKeyRequiredError"],
+        [
+          key({ assertAttachment: "platform", prfAtCreate: false }),
+          "phone",
+          "SecurityKeyRequiredError",
+        ],
       ]
       // Built and awaited one at a time: a batch started up front leaves rejections unhandled.
       for (const [fake, posture, name] of refused) {
@@ -598,6 +808,53 @@ describe("runPasskeyAssertion", () => {
     expect(phases).toEqual(["asserted"])
   })
 
+  it("laptop: with the local route allowed, its own answer passes; a hybrid-only record sends no transports", async () => {
+    const ceremony = new FakePasskeyCeremony({ route: "local" })
+    const created = await ceremony.create({
+      rpId: "localhost",
+      rpName: "zk.money",
+      userName: "@alice",
+      prfFirstSalt: new Uint8Array(32),
+    })
+    const raw = await runPasskeyAssertion(ceremony, {
+      posture: "laptop",
+      rpId: "localhost",
+      challenge: CHALLENGE,
+      credentialIds: [created.credentialId],
+      transports: ["hybrid"],
+      localAllowed: true,
+    })
+    expect(raw.authenticatorAttachment).toBe("platform")
+    // The bound slot for a local answer, so the anchors have a candidate to check.
+    expect(candidatesFrom(raw).second).toBeDefined()
+    // No restriction: a hybrid-only record must not exclude the device's own copy.
+    expect(ceremony.assertRequests[0]!.transports).toBeUndefined()
+    // No security key named, so a manager's extension may answer for the synced copy.
+    expect(ceremony.assertRequests[0]!.hints).toEqual(["client-device"])
+  })
+
+  it("laptop: the local route with suppressed hints sends neither hints nor transports and still passes", async () => {
+    const ceremony = new FakePasskeyCeremony({ route: "local" })
+    const created = await ceremony.create({
+      rpId: "localhost",
+      rpName: "zk.money",
+      userName: "@alice",
+      prfFirstSalt: new Uint8Array(32),
+    })
+    const raw = await runPasskeyAssertion(ceremony, {
+      posture: "laptop",
+      rpId: "localhost",
+      challenge: CHALLENGE,
+      credentialIds: [created.credentialId],
+      transports: ["hybrid"],
+      laptopHints: null,
+      localAllowed: true,
+    })
+    expect(candidatesFrom(raw).second).toBeDefined()
+    expect(ceremony.assertRequests[0]!.transports).toBeUndefined()
+    expect(ceremony.assertRequests[0]!.hints).toBeUndefined()
+  })
+
   it("waits for the observer before checking the route", async () => {
     const ceremony = new FakePasskeyCeremony({ route: "local" })
     await ceremony.create({
@@ -666,5 +923,61 @@ describe("runPasskeyAssertion", () => {
     const { result } = await assertion("phone", { route: "local", backupEligible: false })
     const raw = await result
     expect(() => candidatesFrom(raw)).toThrow(named("DeviceBoundPasskeyError"))
+  })
+
+  describe("on a browser that mislabels a cross-device answer", () => {
+    async function mislabelled(posture: DevicePosture, fake: FakeCeremonyOptions, flag = true) {
+      const ceremony = new FakePasskeyCeremony(fake)
+      const created = await ceremony.create({
+        rpId: "localhost",
+        rpName: "zk.money",
+        userName: "@alice",
+        prfFirstSalt: new Uint8Array(32),
+      })
+      const seen: ObservedCeremony[] = []
+      const result = runPasskeyAssertion(ceremony, {
+        posture,
+        rpId: "localhost",
+        challenge: CHALLENGE,
+        credentialIds: [created.credentialId],
+        misreportsCrossDevice: flag,
+        observe: (event) => void seen.push(event),
+      })
+      return { ceremony, created, result, seen }
+    }
+
+    it("laptop: a phone's answer labelled as the laptop's own is returned as another device's", async () => {
+      const { ceremony, created, result, seen } = await mislabelled("laptop", {
+        route: "cross-device",
+        attachment: "platform",
+      })
+      const raw = await result
+      expect(raw.authenticatorAttachment).toBe("cross-platform")
+      expect(seen[0]!.result.authenticatorAttachment).toBe("platform")
+      expect(bytesToHex(candidatesFrom(raw).first!)).toBe(
+        bytesToHex(ceremony.prfFor(created.credentialId, "first")),
+      )
+    })
+
+    it("laptop: this device's own answer is admitted too, for the caller's anchors to judge", async () => {
+      const { result } = await mislabelled("laptop", { route: "local" })
+      const raw = await result
+      expect(raw.authenticatorAttachment).toBe("cross-platform")
+      expect(candidatesFrom(raw).second).toBeDefined()
+      // Even one that cannot be backed up: the corrected label exempts it from the backup gate, as
+      // any other device's answer is, and the anchors decide what it opens.
+      const bound = await mislabelled("laptop", { route: "local", backupEligible: false })
+      expect(candidatesFrom(await bound.result).first).toBeDefined()
+    })
+
+    it("laptop: without the flag a local answer is refused as before", async () => {
+      const { result } = await mislabelled("laptop", { route: "local" }, false)
+      await expect(result).rejects.toThrow(named("PhoneRequiredError"))
+    })
+
+    it("phone: nothing changes", async () => {
+      const { result } = await mislabelled("phone", { route: "local" })
+      expect((await result).authenticatorAttachment).toBe("platform")
+    })
   })
 })

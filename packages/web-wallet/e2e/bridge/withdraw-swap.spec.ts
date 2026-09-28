@@ -1,3 +1,4 @@
+import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { execSync } from "node:child_process"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -13,7 +14,8 @@ import {
   type Hex,
 } from "viem"
 import { mineBlocks } from "../support/chain"
-import { addVirtualAuthenticator, forwardBrowserProblems } from "../support/browser"
+import { dismissWithdrawDisclaimer } from "../support/wallet"
+import { addVirtualAuthenticator, forwardBrowserProblems, walletEntries } from "../support/browser"
 import { L1_RPC, pinnedDeployment } from "../support/l1"
 import { onboard } from "../support/onboarding"
 
@@ -31,15 +33,20 @@ import { onboard } from "../support/onboarding"
 // operator script because this browser has no injected L1 wallet. Either way the assertion is the
 // swap itself, not the release: a "Paid" phase alone would pass with the swap never happening.
 const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)
-const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../backend")
-// The balance is the registration deposit's change: REGISTRATION_MIN minus the registration sweep
-// fee, ≈$4.5, because the schedule fee goes to the beneficiary. `webwallet.pendingDeposits` is
-// redeemed by the paylink rail only, so a parked portal deposit would never reach a withdrawal.
-// 10 plus the processor tip does not fit that balance, so enabling this spec needs a funding step
+const SANDBOX_ENV_DIR = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../../tooling/sandbox-env",
+)
+// The balance is the registration deposit's change: the asked total less the schedule fee, which the
+// sweep's own cut is carved out of, and less the portal's funding cut, zero in the sandbox — ≈$10.
+// `webwallet.pendingDeposits` is redeemed by the paylink rail only, so a parked portal deposit would
+// never reach a withdrawal.
+// 10 plus the relayer tip does not fit that balance, so enabling this spec needs a funding step
 // like the one in `withdraw.spec.ts` first.
 const WITHDRAW_AMOUNT = "10"
 // The second deterministic Anvil account is a valid, distinct L1 withdrawal recipient.
-const RECIPIENT = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+const RECIPIENT = (process.env.E2E_L1_RECIPIENT ??
+  "0x70997970C51812dc3A010C7d01b50e0d17dc79C8") as Address
 
 const SWAP_ESCROW_FACTORY_ABI = parseAbi([
   "function IMPLEMENTATION() view returns (address)",
@@ -86,10 +93,11 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
     l1.readContract({ address: usdc, abi: erc20Abi, functionName: "balanceOf", args: [RECIPIENT] })
   const usdcBefore = await usdcBalance()
 
-  const handle = `ws${Date.now().toString(36)}`
+  const handle = suiteHandle("ws")
   await onboard(page, handle, FLOW_TIMEOUT)
 
   await page.getByRole("navigation").getByRole("button", { name: "Withdraw" }).click()
+  await dismissWithdrawDisclaimer(page)
   await page.getByPlaceholder("Enter or paste address").fill(RECIPIENT)
   await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled({ timeout: 30_000 })
 
@@ -99,8 +107,8 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   await receiveAs.click()
   await page.getByRole("option", { name: /USDC/ }).click()
   // The route is priced as soon as it is picked: the fee row states the simulated floor, and the
-  // relayer tip inside it.
-  await expect(page.getByText(/Includes .* DAI relayer tip for L1 gas/)).toBeVisible({
+  // note states the L1 gas inside it.
+  await expect(page.getByText(/Includes .* DAI for L1 gas/)).toBeVisible({
     timeout: 60_000,
   })
   await page.getByRole("button", { name: "Continue" }).click()
@@ -113,17 +121,17 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   await expect(amountDialog.locator('[data-quote-state="ready"]')).toBeVisible({ timeout: 60_000 })
   await expect(amountDialog.locator('[data-quote-state="ready"]')).toContainText("USDC")
 
-  // The registration change is credited by note discovery after onboarding settles, so the
+  // The registration change is credited by event discovery after onboarding settles, so the
   // overspend gate can still be up when the amount goes in; under --no-ticker (CI) the credit only
   // ripens with mined L2 blocks, so drive between checks.
-  const withdrawMoney = amountDialog.getByRole("button", { name: "Withdraw money" })
+  const withdrawMoney = amountDialog.getByRole("button", { name: "Withdraw funds" })
   for (let i = 0; i < 12 && !(await withdrawMoney.isEnabled()); i++) {
     await mineBlocks(2)
     await page.waitForTimeout(30_000)
   }
   await expect(withdrawMoney).toBeEnabled({ timeout: 60_000 })
   await withdrawMoney.click()
-  const confirm = amountDialog.getByRole("button", { name: "Confirm Withdrawal" })
+  const confirm = amountDialog.getByRole("button", { name: "Confirm withdrawal" })
   await expect(confirm).toBeEnabled({ timeout: 180_000 })
   await confirm.click()
 
@@ -132,27 +140,28 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   // relayer's real L1 release — deliberately stronger than a UI toast. The proven tip only advances
   // with mined L2 blocks, so drive between checks. The record is also the documented recovery
   // handle: with the recipient it rebuilds the factory deploy args by hand.
-  const swapRecord = () =>
-    page.evaluate(() => {
-      const key = Object.keys(localStorage).find((k) => k.endsWith("@obsidion/withdrawals/records"))
-      const records = Object.values(
-        JSON.parse(localStorage.getItem(key!) ?? "{}") as Record<
-          string,
-          {
-            phase: string
-            swapOutput?: string
-            swapEscrow?: string
-            swapNonce?: string
-            swapRecoveryAddress?: string
-            swapRelayerTip?: string
-            swapEstimatedOut?: string
-            swapExecuteTxHash?: string
-            recipient: string
-          }
-        >,
-      )
-      return records.find((r) => r.swapOutput) ?? null
-    })
+  const swapRecord = async () => {
+    const [raw] = Object.entries(await walletEntries(page))
+      .filter(([k]) => k.endsWith("@obsidion/withdrawals/records"))
+      .map(([, v]) => v)
+    const records = Object.values(
+      JSON.parse(raw ?? "{}") as Record<
+        string,
+        {
+          phase: string
+          swapOutput?: string
+          swapEscrow?: string
+          swapNonce?: string
+          swapRecoveryCommitment?: string
+          swapRelayerTip?: string
+          swapEstimatedOut?: string
+          swapExecuteTxHash?: string
+          recipient: string
+        }
+      >,
+    )
+    return records.find((r) => r.swapOutput) ?? null
+  }
   // The release parks a swap record at `swapping` (the tracker now watches the escrow itself);
   // `done` means a relayer already ran the swap. Either proves the burn was released to the escrow.
   const released = (phase?: string) => phase === "swapping" || phase === "done"
@@ -166,7 +175,7 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   expect(released(swap!.phase)).toBe(true)
   expect(swap!.swapEscrow).toBeTruthy()
   expect(swap!.swapNonce).toBeTruthy()
-  expect(swap!.swapRecoveryAddress).toBeTruthy()
+  expect(swap!.swapRecoveryCommitment).toBeTruthy()
   // Both figures come from the confirm-time simulation and are what L1 is held to below.
   expect(swap!.swapRelayerTip).toMatch(/^[1-9]\d*$/)
   expect(swap!.swapEstimatedOut).toMatch(/^[1-9]\d*$/)
@@ -174,8 +183,8 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   if (swap!.phase === "swapping") {
     const out = execSync(
       `pnpm exec tsx scripts/executeSandboxSwapEscrow.ts ${swap!.swapOutput} ${swap!.recipient} ` +
-        `${swap!.swapRecoveryAddress} ${swap!.swapRelayerTip} ${swap!.swapNonce}`,
-      { cwd: BACKEND_DIR, stdio: "pipe", timeout: 300_000 },
+        `${swap!.swapRecoveryCommitment} ${swap!.swapRelayerTip} ${swap!.swapNonce}`,
+      { cwd: SANDBOX_ENV_DIR, stdio: "pipe", timeout: 300_000 },
     ).toString()
 
     // The escrow must have been funded by the release, and the swap must have paid the recipient.

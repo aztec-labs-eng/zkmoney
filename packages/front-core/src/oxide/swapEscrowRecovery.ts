@@ -3,11 +3,11 @@
  * submission channel (any EOA can submit; the connected wallet pays gas):
  *
  *   - run the swap themselves: `SwapEscrowFactory.deployAndExecute(args)`, which pays them the tip;
- *   - recover the DAI: sign the escrow's `recoverERC20` with the key derived from the wallet secret
- *     and the record's `swapNonce`, failing closed unless it maps to the committed recovery
- *     address, and send it to `target` — deploying the clone first when it has no code, in the
- *     same transaction. The signature carries a short deadline: it is submitted at once, and past
- *     the deadline it can no longer divert DAI that reaches the escrow later.
+ *   - recover the DAI: the recovery account signs the escrow's `recoverERC20` through ERC-1271,
+ *     failing closed unless the account and salt open the committed `recoveryCommitment`, and the
+ *     DAI goes to `target` — deploying the clone first when it has no code, in the same
+ *     transaction. The signature carries a short deadline: it is submitted at once, and past the
+ *     deadline it can no longer divert DAI that reaches the escrow later.
  *
  * Both write the record on confirmation. Pure over injected collaborators so the sequence is
  * testable without a wallet or RPC.
@@ -15,24 +15,22 @@
 
 import { EthAddress } from "@aztec/foundation/eth-address"
 import type { Address, Hex } from "viem"
+import { swapEscrowERC20RecoveryDigest } from "@oxide/l1-contracts/swap_on_withdraw.js"
+import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import {
   buildSwapEscrowExecuteCall,
   buildSwapEscrowRecoverCall,
   type SwapEscrowReader,
+  type SwapRecovery,
 } from "@obsidion/sdk"
 import { logger } from "src/utils/logger"
 
-import {
-  buildSwapEscrowRecoverErc20Digest,
-  signSipaRecovery,
-} from "../core/services/deposits/sipa/recoverySignature"
 import { swapEscrowTarget } from "../core/services/bridge/swapEscrowArgs"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
 import type { WithdrawalStorage } from "../core/services/bridge/WithdrawalStorage"
-import { deriveSwapEscrowRecoveryKey, type FieldLike } from "./oxideAccountKeys"
 
-/** How long a recovery signature stays valid after signing. */
-export const SWAP_ESCROW_RECOVERY_DEADLINE_MS = 60 * 60 * 1000
+/** How long a recovery signature stays valid after signing, in chain seconds. */
+export const SWAP_ESCROW_RECOVERY_DEADLINE_S = 60n * 60n
 
 /** Who the transaction pays and how it reaches L1. */
 export interface SwapEscrowExitChannel {
@@ -49,8 +47,10 @@ export interface SwapEscrowExitDeps {
 }
 
 export interface SwapEscrowRecoveryDeps extends SwapEscrowExitDeps {
-  /** The wallet master secret the escrow's recovery key derives from. */
-  masterSecret: FieldLike
+  /** The account and salt the escrow's `recoveryCommitment` must open to. */
+  recovery: SwapRecovery
+  /** The recovery account's ERC-1271 signature over `digest`. */
+  signAccount: (account: Address, digest: Hex) => Promise<Hex>
   /** Where the DAI goes. */
   target: Address
   /** The withdrawn token (`tuple.token`). */
@@ -58,8 +58,8 @@ export interface SwapEscrowRecoveryDeps extends SwapEscrowExitDeps {
   chainId: number
   /** Injectable for tests; defaults to crypto.getRandomValues. */
   makeNonce?: () => Uint8Array
-  /** Injectable for tests; defaults to Date.now. */
-  now?: () => number
+  /** Latest L1 block timestamp in seconds: the escrow checks the deadline against `block.timestamp`. */
+  chainNow: () => Promise<bigint>
 }
 
 /** The record's escrow, or a user-facing error when the record cannot rebuild it. */
@@ -109,43 +109,43 @@ export async function runSwapEscrowExecute(deps: SwapEscrowExitDeps): Promise<He
   return hash
 }
 
-/** Sign the escrow's DAI out to `target` with the derived recovery key. */
+/** Send the escrow's DAI to `target`, signed by the recovery account. */
 export async function runSwapEscrowRecovery(deps: SwapEscrowRecoveryDeps): Promise<Hex> {
-  const { record } = deps
+  const { record, recovery } = deps
   const target = requireTarget(record)
 
-  // Fail closed on a key mismatch: signing with the wrong key wastes the user's gas on a
-  // guaranteed SwapEscrow__InvalidSignature revert.
-  const key = deriveSwapEscrowRecoveryKey(deps.masterSecret, target.args.nonce)
-  if (key.address.toLowerCase() !== target.args.recoveryAddress.toLowerCase()) {
-    throw new Error(
-      "derived recovery address does not match the escrow's — wrong wallet secret for this withdrawal",
-    )
+  // Fail closed: an account or salt that does not open the commitment is a guaranteed
+  // SwapEscrow__RecoveryCommitmentMismatch revert.
+  const commitment = deriveRecoveryCommitment(
+    recovery.salt,
+    EthAddress.fromString(recovery.account),
+  )
+  if (commitment.toString().toLowerCase() !== target.args.recoveryCommitment.toLowerCase()) {
+    throw new Error("This wallet's account is not the recovery account of this withdrawal's escrow")
   }
   await requireFunded(deps, target.escrow)
 
   const nonceBytes = deps.makeNonce?.() ?? crypto.getRandomValues(new Uint8Array(32))
-  const nonce = Buffer.from(nonceBytes)
-  const deadline = BigInt(
-    Math.floor(((deps.now?.() ?? Date.now()) + SWAP_ESCROW_RECOVERY_DEADLINE_MS) / 1000),
-  )
-  const digest = buildSwapEscrowRecoverErc20Digest({
-    escrow: EthAddress.fromString(target.escrow),
-    chainId: BigInt(deps.chainId),
-    target: EthAddress.fromString(deps.target),
-    token: EthAddress.fromString(deps.dai),
+  const nonce = `0x${Buffer.from(nonceBytes).toString("hex")}` as Hex
+  const deadline = (await deps.chainNow()) + SWAP_ESCROW_RECOVERY_DEADLINE_S
+  const digest = swapEscrowERC20RecoveryDigest(
+    target.escrow,
+    BigInt(deps.chainId),
+    deps.target,
+    deps.dai,
     nonce,
     deadline,
-  })
+  )
   const call = buildSwapEscrowRecoverCall({
     deployed: await deps.reader.isDeployed(target.escrow),
     factory: target.factory,
     escrow: target.escrow,
     args: target.args,
-    signature: signSipaRecovery(digest, key.scalar),
+    recovery,
+    signature: await deps.signAccount(recovery.account, digest),
     target: deps.target,
     token: deps.dai,
-    nonce: `0x${nonce.toString("hex")}` as Hex,
+    nonce,
     deadline,
   })
 

@@ -9,10 +9,10 @@ const PATHS = [
   "/docs",
   "/docs/guides",
   "/docs/guides/",
-  "/guide",
+  "/docs/desktop",
   "/assets/index-Bjl6K9NG.js",
   "/assets/index-Bjl6K9NG.css",
-  "/favicon.svg",
+  "/favicon.png",
   "/anything-else",
 ]
 

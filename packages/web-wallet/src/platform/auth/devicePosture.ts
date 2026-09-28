@@ -12,7 +12,7 @@ export type DeviceSnapshot = {
   userAgent: string
 }
 
-/** Client Hints win when present; the user-agent string is the fallback; anything unrecognised is a laptop. */
+/** Client Hints win when present; the user-agent string is the fallback; anything unrecognized is a laptop. */
 export function classifyDevicePosture(snapshot: DeviceSnapshot): DevicePosture {
   if (snapshot.userAgentDataMobile !== undefined) {
     return snapshot.userAgentDataMobile ? "phone" : "laptop"

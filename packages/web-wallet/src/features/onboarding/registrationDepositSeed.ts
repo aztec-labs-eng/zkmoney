@@ -23,22 +23,29 @@ import { loadWalletIdentity } from "../identity/walletIdentity"
 import { oxideEnvFor } from "../../config/oxideTuple"
 import { getPendingStore } from "./webRegistration"
 
-/** The rail-facing seeder the registration machine calls; idempotent — an existing record wins. */
+/** Seed claim inputs or backfill a missing fee without replacing an existing deposit's progress. */
 export function makeRegistrationDepositSeeder(env: {
   feeToken: string
   l1ChainId: number
 }): (seed: RegistrationSipaSeed) => Promise<void> {
   return async (seed) => {
     const store = SIPADepositStore.get(webStorage)
-    if (store.get(seed.sipaAddress as Address)) return
+    await store.load()
+    const existing = store.get(seed.sipaAddress as Address)
+    if (existing?.registrationFee !== undefined) return
     await store.upsert(
       seed.sipaAddress as Address,
-      { phase: "broadcast" },
+      {
+        phase: existing?.phase ?? "broadcast",
+        reorgEpoch: existing?.reorgEpoch,
+        registrationFee: seed.registrationFee.toString(),
+      },
       {
         recipientL2Address: seed.recipientL2Address,
         messageSecret: seed.messageSecret,
         recipientHash: seed.recipientHash,
-        recoveryAddress: seed.recoveryAddress,
+        recoveryAddress: seed.origin.protocol === "legacy-eoa" ? seed.origin.recoveryAddress : "",
+        origin: seed.origin,
         l1ChainId: env.l1ChainId,
         amount: "0",
         tokenSymbol: WALLET_TOKEN_SYMBOL,
@@ -61,8 +68,8 @@ function fundsBearing(record: PendingRegistrationRecord): boolean {
 }
 
 /**
- * One pass over this wallet's registrations, seeding any funds-bearing record the rail does not
- * know. Requires the unlocked master secret (re-derivation); silently does nothing when locked. A
+ * One pass over this wallet's registrations, seeding missing records and backfilling missing fees.
+ * Requires the unlocked master secret (re-derivation); silently does nothing when locked. A
  * record whose address no longer re-derives is a previous iteration's and is skipped, per the
  * no-backwards-compatibility rule.
  */
@@ -72,13 +79,14 @@ export async function healRegistrationDeposits(config: WebWalletConfig): Promise
   const secret = await getAuthService()?.getSecretKey?.()
   if (!secret) return 0
   const store = SIPADepositStore.get(webStorage)
+  await store.load()
   const candidates = getPendingStore()
     .list()
     .filter(
       (r) =>
         r.l2Address.toLowerCase() === identity.address.toLowerCase() &&
         (fundsBearing(r) || !isTerminalRegistrationPhase(r.phase)) &&
-        !store.get(r.sipaAddress as Address),
+        store.get(r.sipaAddress as Address)?.registrationFee === undefined,
     )
   if (candidates.length === 0) return 0
 
@@ -108,8 +116,9 @@ export async function healRegistrationDeposits(config: WebWalletConfig): Promise
         sipaAddress: derivation.sipaAddress,
         messageSecret: derivation.sharedSecretSalt,
         recipientHash: derivation.recipientCommitment,
-        recoveryAddress: derivation.sipaArgs.recoveryAddress as `0x${string}`,
+        origin: derivation.origin,
         recipientL2Address: record.l2Address,
+        registrationFee: BigInt(record.fee),
       })
       seeded += 1
     } catch (err) {

@@ -1,6 +1,10 @@
 import { isClaimAttemptsExhausted, isClaimConflict } from "@obsidion/front-core"
 import { NameTakenError } from "./oxideOnboarding"
 
+/** Shown in place of the deposit address where this network prices no registration a sweep can take. */
+export const REGISTRATIONS_PAUSED_NOTICE =
+  "Registrations on this network are paused. Your name is held for you. Check again in a few minutes."
+
 /** Each refusal leads somewhere different, so each says what it is rather than "couldn't claim". */
 const nameTakenMessage = (err: NameTakenError): string => {
   const tag = `@${err.handle}`
@@ -62,6 +66,19 @@ export const claimErrorMessage = (
       until,
       nowMs,
     )}. Try again after that.`
+  }
+  // The link's note is not where the witness needs it yet (sync, prune, reorg): nothing was
+  // spent, and the same claim can run again.
+  if ((err as { retryable?: unknown })?.retryable === true) {
+    return withCause("Your payment isn't visible on the network yet. Try again in a moment", err)
+  }
+  const cause = errorSummary(err)
+  if (
+    /cannot cover the account deposit|did not waive the tag price|not issuing paylink tickets|below the amount that waives/.test(
+      cause,
+    )
+  ) {
+    return withCause("Couldn't finish signup with this payment", err)
   }
   return withCause("Couldn't claim your tag", err)
 }

@@ -14,7 +14,10 @@ export function useAppNotifications(storage?: IStorageAdapter) {
   const markRead = useCallback((id: string) => store.markRead(id).catch(console.warn), [store])
   const markAllRead = useCallback(() => store.markAllRead().catch(console.warn), [store])
   const dismiss = useCallback((id: string) => store.dismiss(id).catch(console.warn), [store])
-  const dismissAll = useCallback(() => store.dismissAll().catch(console.warn), [store])
+  const dismissAll = useCallback(
+    (opts?: { keepPending?: boolean }) => store.dismissAll(undefined, opts).catch(console.warn),
+    [store],
+  )
   return {
     entries,
     hydrated,

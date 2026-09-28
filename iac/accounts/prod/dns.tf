@@ -123,7 +123,7 @@ locals {
     "_ens"                   = ["a=0x8c5EE3f90cA6D24eD2e2c1817f0caEE89e521601"]
     "mailgun"                = ["v=spf1 include:mailgun.org ~all"]
     "krs._domainkey.mailgun" = ["k=rsa; p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDXh7M54P4yWRCo1xtYmN+q62BfYngFSnVVNf8UeTYZB2yAAhloJpR7+M5cLiP6vDasEQs14ITxwKxIcqTWT6DF6/TWf4vr7Ypzn2IPFA2QhGlQz8VM8Zk5Es9mG1b8v6BkjYYZA2az/r0T6qXoP2s0MwkavVYD9iDiw35A+z108QIDAQAB"]
-    "_dmarc.mailgun"         = ["v=DMARC1; p=none; pct=100; fo=1; ri=3600; rua=mailto:fa911068@dmarc.mailgun.org,mailto:xdevlltwk2n@inbox.ondmarc.com; ruf=mailto:fa911068@dmarc.mailgun.org,mailto:xdevlltwk2n@inbox.ondmarc.com;"]
+    "_dmarc.mailgun"         = ["v=DMARC1; p=reject; adkim=s; aspf=s; pct=100; fo=1; ri=3600; rua=mailto:fa911068@dmarc.mailgun.org,mailto:xdevlltwk2n@inbox.ondmarc.com; ruf=mailto:fa911068@dmarc.mailgun.org,mailto:xdevlltwk2n@inbox.ondmarc.com;"]
   }
 }
 
@@ -140,7 +140,7 @@ locals {
     # apex-zone CNAMEs. Targets are Vercel project-specific, not the generic cname.vercel-dns.com.
     "paylink"      = { ttl = 300, records = ["6a3a40c68afb2c17.vercel-dns-016.com."] }
     "paylink.test" = { ttl = 300, records = ["6a3a40c68afb2c17.vercel-dns-016.com."] }
-    # WebAuthn RP origin — serves the passkey AASA and .well-known/webauthn related origins.
+    # WebAuthn RP origin — serves the .well-known/webauthn related origins.
     "auth" = { ttl = 300, records = ["28cc64c9d0e55255.vercel-dns-016.com."] }
     # Product docs, served by the desktop-download-web Vercel project. The live download.zk.money
     # CNAME (same target) was created by hand and is not managed here.
@@ -201,6 +201,16 @@ locals {
         "ns-1054.awsdns-03.org.",
         "ns-798.awsdns-35.net.",
         "ns-1773.awsdns-29.co.uk.",
+      ]
+    }
+    # Zone lives in the staging account (iac/accounts/staging): prod-backed wallet previews.
+    "preview" = {
+      ttl = 300
+      records = [
+        "ns-1104.awsdns-10.org.",
+        "ns-170.awsdns-21.com.",
+        "ns-1884.awsdns-43.co.uk.",
+        "ns-655.awsdns-17.net.",
       ]
     }
   }

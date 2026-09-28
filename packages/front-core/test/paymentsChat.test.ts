@@ -3,6 +3,7 @@ import { QueueStatus } from "@obsidion/sdk"
 import {
   buildChatMessages as buildChatMessagesCore,
   buildContactPayload,
+  DETECTING_AMOUNT,
   formatDateLabel,
   formatTimeLabel,
   type BuildChatMessageSources,
@@ -46,6 +47,7 @@ function tokenTx(overrides: {
   amount?: number
   timestamp?: number
   txHash?: string
+  memo?: string
 }): Transaction {
   return {
     timestamp: overrides.timestamp ?? 1_700_000_000_000,
@@ -53,6 +55,7 @@ function tokenTx(overrides: {
     txHash: overrides.txHash ?? "0xtxhash",
     action: overrides.action,
     token: { amount: overrides.amount ?? 5 } as any,
+    memo: overrides.memo,
     to: overrides.to,
     from: overrides.from,
     senderL2Address: overrides.senderL2Address,
@@ -117,6 +120,22 @@ describe("buildChatMessages", () => {
     expect(result).toHaveLength(1)
     expect(result[0].role).toBe("sent-confirmed")
     expect(result[0].amount).toBe("-$5.00")
+  })
+
+  it("carries the transfer memo onto the bubble; an empty memo is dropped", () => {
+    const withMemo = tokenTx({ action: "receive", from: MARIA_ADDRESS, memo: "for pizza 🍕" })
+    const blank = tokenTx({ action: "send", to: MARIA_ADDRESS, memo: "", txHash: "0xother" })
+    const result = buildChatMessages(maria, { transactions: [withMemo, blank] })
+    expect(result[0].memo).toBe("for pizza 🍕")
+    expect(result[1].memo).toBeUndefined()
+  })
+
+  it("carries the request note onto the request bubble", () => {
+    const result = buildChatMessages(maria, {
+      requests: [request({ note: "for pizza" }), request({ id: "r-2", note: "" })],
+    })
+    expect(result[0].memo).toBe("for pizza")
+    expect(result[1].memo).toBeUndefined()
   })
 
   it("maps a pending outgoing send to sent-pending and timeLabel='Pending'", () => {
@@ -409,6 +428,8 @@ describe("buildChatMessages", () => {
             sipaAddress: "0x00000000000000000000000000000000000000a1",
             phase: "claimed",
             amount: "12.5",
+            fee: "250000000000000000",
+            fpcFundingCut: "0",
             startTime: 1_700_000_000_000,
           }),
           sipaDeposit({
@@ -434,7 +455,7 @@ describe("buildChatMessages", () => {
     expect(result).toEqual([
       expect.objectContaining({
         id: "0x00000000000000000000000000000000000000a1",
-        amount: "+$12.50",
+        amount: "+$12.25",
         role: "received-confirmed",
       }),
       expect.objectContaining({
@@ -455,7 +476,12 @@ describe("buildChatMessages", () => {
     const result = buildChatMessages(l1Wallet, {
       bridge: {
         sipaDeposits: [
-          sipaDeposit({ phase: "recovered", amount: "100", fee: "250000000000000000" }),
+          sipaDeposit({
+            phase: "recovered",
+            amount: "100",
+            fee: "250000000000000000",
+            fpcFundingCut: "0",
+          }),
         ],
       },
     })
@@ -468,7 +494,12 @@ describe("buildChatMessages", () => {
     const result = buildChatMessages(l1Wallet, {
       bridge: {
         sipaDeposits: [
-          sipaDeposit({ phase: "recoverable", amount: "5000", fee: "250000000000000000" }),
+          sipaDeposit({
+            phase: "recoverable",
+            amount: "5000",
+            fee: "250000000000000000",
+            fpcFundingCut: "0",
+          }),
         ],
       },
     })
@@ -485,11 +516,42 @@ describe("buildChatMessages", () => {
     const result = buildChatMessages(l1Wallet, {
       bridge: {
         sipaDeposits: [
-          sipaDeposit({ phase: "recoverable", amount: "0.1", fee: "250000000000000000" }),
+          sipaDeposit({
+            phase: "recoverable",
+            amount: "0.1",
+            fee: "250000000000000000",
+            fpcFundingCut: "0",
+          }),
         ],
       },
     })
     expect(result).toEqual([expect.objectContaining({ amount: "$0.10", role: "received-pending" })])
+  })
+
+  it("shows a priced deposit whose net is zero as its gross, unsigned", () => {
+    const result = buildChatMessages(l1Wallet, {
+      bridge: {
+        sipaDeposits: [
+          // 0.2 sent against a 0.35 fee: the amount is read, the credit is nothing.
+          sipaDeposit({
+            phase: "sweeping",
+            amount: "0.2",
+            fee: "350000000000000000",
+            fpcFundingCut: "0",
+          }),
+        ],
+      },
+    })
+    expect(result).toEqual([expect.objectContaining({ amount: "$0.20" })])
+  })
+
+  it("says the amount is still being detected when a crediting phase has no gross", () => {
+    const result = buildChatMessages(l1Wallet, {
+      bridge: {
+        sipaDeposits: [sipaDeposit({ phase: "broadcast", amount: "0" })],
+      },
+    })
+    expect(result).toEqual([expect.objectContaining({ amount: DETECTING_AMOUNT })])
   })
 
   it("shows the net (gross - fee) for a SIPA deposit with a persisted fee", () => {
@@ -501,11 +563,23 @@ describe("buildChatMessages", () => {
             phase: "funded",
             amount: "100",
             fee: "250000000000000000",
+            fpcFundingCut: "0",
           }),
         ],
       },
     })
     expect(result).toEqual([expect.objectContaining({ amount: "+$99.75" })])
+  })
+
+  it("shows an unpriced deposit as its gross, so no bubble credits the unread fee", () => {
+    const result = buildChatMessages(l1Wallet, {
+      bridge: {
+        sipaDeposits: [sipaDeposit({ phase: "claimed", amount: "100" })],
+      },
+    })
+    expect(result).toEqual([
+      expect.objectContaining({ amount: "$100.00", role: "received-confirmed" }),
+    ])
   })
 
   it("maps a done L1 withdrawal into the recipient's contact chat as sent-confirmed", () => {

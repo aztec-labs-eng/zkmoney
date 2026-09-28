@@ -54,8 +54,8 @@ function isPaylinkRow(tx: Transaction): tx is PaylinkTransaction {
 
 /**
  * A creator PAY row eligible for a claim recheck: not already claimed/refunded/migrated,
- * not mid-refund, still carrying the refund material, and with a confirmed
- * create `txHash`.
+ * not mid-refund (in this tab, or submitted before a reload: `refundTxHash`), still carrying the
+ * refund material, and with a confirmed create `txHash`.
  */
 function isCandidate(row: PaylinkTransaction): boolean {
   return (
@@ -63,8 +63,9 @@ function isCandidate(row: PaylinkTransaction): boolean {
     !row.isClaimed &&
     !row.isRefunded &&
     !row.isMigrated &&
+    !row.refundTxHash &&
     !!row.paylink &&
-    !!row.taggingSecret &&
+    !!row.fallbackSecret &&
     !!row.payToEmailSecret &&
     !!row.txHash &&
     !isRefundInFlight(row.payToEmailSecret)
@@ -84,7 +85,7 @@ function isClaimedRecheckCandidate(row: PaylinkTransaction): boolean {
     !row.isRefunded &&
     !row.isMigrated &&
     !!row.paylink &&
-    !!row.taggingSecret &&
+    !!row.fallbackSecret &&
     !!row.txHash &&
     (activeNetworkId === undefined || row.networkId === activeNetworkId)
   )
@@ -155,13 +156,49 @@ export class PaylinkClaimReconciler {
    * reorg recheck over claimed rows. Never throws. */
   public async reconcile(): Promise<void> {
     try {
-      const rows = (await this.storage.getTransactions()).filter(isPaylinkRow)
+      const all = await this.storage.getTransactions()
+      const rows = all.filter(isPaylinkRow)
+      await this.settleSubmittedRefunds(rows, all)
       await this.reconcileCandidates(
         rows.filter(isCandidate),
         rows.filter(isClaimedRecheckCandidate),
       )
     } catch (error) {
       logger.warn("[PaylinkClaimReconciler] reconcile failed:", error)
+    }
+  }
+
+  /**
+   * A refund's hash lands on the creator row at submit; its own row settles on the chain like any
+   * other. This carries that outcome back, so a refund whose tab closed mid-flight still reads as
+   * refunded — or as refundable again if it was dropped.
+   */
+  private async settleSubmittedRefunds(
+    rows: PaylinkTransaction[],
+    all: Transaction[],
+  ): Promise<void> {
+    for (const row of rows) {
+      if (!row.refundTxHash || row.isRefunded || row.isMigrated) continue
+      const refund = all.find((tx) => tx !== row && tx.txHash === row.refundTxHash)
+      if (!refund || refund.status === "pending") continue
+      const landed = refund.status === "success"
+      await this.storage.updateTransaction(
+        (tx) =>
+          isPaylinkRow(tx) &&
+          tx.txHash === row.txHash &&
+          tx.refundTxHash === row.refundTxHash &&
+          !tx.isRefunded,
+        (tx) => {
+          const ptx = tx as PaylinkTransaction
+          if (landed) {
+            ptx.isRefunded = true
+            ptx.paylink = undefined
+          } else {
+            ptx.refundTxHash = undefined
+            ptx.refundKind = undefined
+          }
+        },
+      )
     }
   }
 
@@ -252,13 +289,8 @@ export function checkSpentViaPaylinkService(
     for (const row of rows) {
       try {
         const params = await refundParamsFromRow(row)
-        if (!params?.taggingPublicKey) continue
-        const spent = await paylinkService.isPaylinkClaimed(
-          params.paylinkType as ContractName,
-          params.initHash,
-          params.secret,
-          params.taggingPublicKey,
-        )
+        if (!params) continue
+        const spent = await paylinkService.isPaylinkClaimed(params)
         result.set(row.txHash, spent)
       } catch (err) {
         logger.warn("[PaylinkClaimReconciler] checkSpent row failed:", row.txHash, err)

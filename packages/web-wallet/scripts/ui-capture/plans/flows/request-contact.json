@@ -20,7 +20,7 @@
     {
       "action": "click",
       "role": "button",
-      "name": "Request money",
+      "name": "Request funds",
       "exact": true
     },
     {

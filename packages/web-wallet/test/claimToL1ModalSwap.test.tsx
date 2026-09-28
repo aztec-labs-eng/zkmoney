@@ -7,28 +7,40 @@ vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn(
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
 vi.mock("../src/config/oxideTuple", () => ({
   getOxideTuple: async () => ({ swapEscrowFactory: `0x${"11".repeat(20)}` }),
+  requireTupleField: (tuple: Record<string, string>, field: string) => tuple[field],
+}))
+const { EXECUTOR } = vi.hoisted(() => ({ EXECUTOR: `0x${"e8".repeat(20)}` }))
+vi.mock("../src/features/paylink/paylinkSource", () => ({
+  paylinkTuple: async () => ({ plainWithdrawalExecutor: EXECUTOR }),
 }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => ({}) }))
 vi.mock("../src/features/withdraw/WithdrawScreen", () => ({ useSavedL1Wallets: () => [] }))
-vi.mock("../src/features/withdraw/WithdrawToWalletModal", () => ({ WITHDRAW_TIP_DISPLAY: "0.1" }))
+vi.mock("../src/features/withdraw/WithdrawToWalletModal", () => ({}))
 vi.mock("../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => false }))
 vi.mock("../src/ui/screening", () => ({
   useScreenedAddress: () => ({ screener: {}, cleared: true }),
   ScreeningNotice: () => null,
 }))
-vi.mock("../src/ui/NotificationsPanel", () => ({ openNotificationsPanel: vi.fn() }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../src/features/contacts/PayWorking", () => ({ PayWorking: () => null }))
-const { simulation, verify } = vi.hoisted(() => ({ simulation: vi.fn(), verify: vi.fn() }))
+const { simulation, verify, caller } = vi.hoisted(() => ({
+  simulation: vi.fn(),
+  verify: vi.fn(),
+  // The caller stands in as the payee it binds, so a proof's first argument names its destination.
+  caller: vi.fn(async (_executor: string, payee: string) => payee),
+}))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   decodePaylinkInline: () => ({ email: "a@example.com" }),
 }))
-vi.mock("../src/features/paylink/emailClaim", () => ({ obtainEmailL1Proof: verify }))
+vi.mock("../src/features/paylink/emailClaim", () => ({
+  obtainEmailL1Proof: verify,
+  emailL1Caller: caller,
+}))
 vi.mock("../src/features/withdraw/withdrawQuote", () => ({
-  WITHDRAW_TIP_DISPLAY: "0.1",
-  withdrawalFeeDisplay: (asset: string, state: { fee?: { floorAtomic?: bigint } }) =>
-    asset === "DAI" ? "0.1" : state.fee ? String(state.fee.floorAtomic ?? 1n) : undefined,
+  FEE_UNAVAILABLE_COPY: "fee-unavailable",
+  withdrawalFeeDisplay: (state: { fee?: { floorAtomic?: bigint } }) =>
+    state.fee ? String(state.fee.floorAtomic ?? 1n) : undefined,
   swapFloorAtomic: (state: { fee?: { floorAtomic?: bigint } }) => state.fee?.floorAtomic ?? 1n,
   useSwapSimulation: simulation,
   WithdrawalEstimate: ({ state }: { state: { estimate?: { amountOut: bigint } } }) => (
@@ -74,7 +86,7 @@ beforeEach(() => {
   verify.mockResolvedValue(proof)
   simulation.mockReturnValue({
     status: "ready",
-    fee: { relayerTip: 5n, floorAtomic: 10n ** 18n },
+    fee: { withdrawalRelayerTip: 1n, fpcFundingCut: 2n, swapRelayerTip: 5n, floorAtomic: 8n },
     estimate: { amountOut: 123n, decimals: 6 },
   })
   container = document.createElement("div")
@@ -92,7 +104,9 @@ const renderSheet = (amount: string | undefined, flavor: string) =>
   act(async () =>
     root.render(
       <ClaimToL1Modal
-        link={{ amount, status: "unclaimed", flavor } as never}
+        link={
+          { amount, status: "unclaimed", flavor, tokenAddress: `0x${"5c".repeat(32)}` } as never
+        }
         ready
         onClose={() => {}}
         onHandOff={() => {}}
@@ -118,7 +132,7 @@ async function confirmSheet(amount: string | undefined = "25", flavor = "direct"
   await renderSheet(amount, flavor)
   await fillAddress()
   if (asset) await pickAsset(asset)
-  await click(amount ? `Claim $${amount}` : "Claim")
+  await click("Claim")
 }
 
 const pickAsset = async (asset: string, current = "DAI") => {
@@ -136,7 +150,7 @@ describe("ClaimToL1Modal email swap", () => {
     await confirmSheet("25", "email", "USDC")
     await click("Cancel")
     await act(async () => finish(leg))
-    await click("Claim $25")
+    await click("Claim")
     expect(button("Verify email with Google").disabled).toBe(false)
     expect(planSwap).toHaveBeenCalledTimes(1)
     await click("Verify email with Google")
@@ -151,10 +165,10 @@ describe("ClaimToL1Modal email swap", () => {
     await pickAsset("USDC")
     await pickAsset("DAI", "USDC")
     await act(async () => finish(leg))
-    await click("Claim $25")
+    await click("Claim")
     await click("Verify email with Google")
     expect(verify.mock.calls[0]![0]).toBe(recipient)
-    await click("Confirm and claim $25")
+    await click("Confirm and claim")
     expect(onConfirm.mock.calls[0]![0].swap).toBeUndefined()
   })
 
@@ -163,20 +177,20 @@ describe("ClaimToL1Modal email swap", () => {
     await click("Verify email with Google")
     const feeText = () =>
       [...container.querySelectorAll("span")].find(
-        (element) => element.textContent === "zk.money fee",
+        (element) => element.textContent === "Network fee",
       )!.parentElement!.textContent
     const committedFee = feeText()
     simulation.mockReturnValue({
       status: "ready",
-      fee: { relayerTip: 9n, floorAtomic: 30n * 10n ** 18n },
+      fee: { swapRelayerTip: 9n, floorAtomic: 30n * 10n ** 18n },
       estimate: { amountOut: 119n, decimals: 6 },
     })
     await renderSheet("25", "email")
     expect(container.textContent).toContain("Swap estimate 123")
     expect(container.textContent).not.toContain("Swap estimate 119")
     expect(feeText()).toBe(committedFee)
-    expect(button("Confirm and claim $25").disabled).toBe(false)
-    await click("Confirm and claim $25")
+    expect(button("Confirm and claim").disabled).toBe(false)
+    await click("Confirm and claim")
     expect(onConfirm.mock.calls[0]![0].quote).toEqual({
       relayerTip: 5n,
       amountOut: 123n,
@@ -191,7 +205,7 @@ describe("ClaimToL1Modal email swap", () => {
       "../src/features/withdraw/withdrawQuote",
     )
     const simulate = vi.fn(async ({ output }: { output: string }) => ({
-      fee: { relayerTip: output === "ETH" ? 99n : 5n, fpcFundingCut: 0n, floorAtomic: 100n },
+      fee: { swapRelayerTip: output === "ETH" ? 99n : 5n, fpcFundingCut: 0n, floorAtomic: 100n },
       estimate: { amountOut: 123n, decimals: output === "ETH" ? 18 : 6 },
     }))
     simulation.mockImplementation((args) => actual.useSwapSimulation({ ...args, simulate }))
@@ -203,30 +217,33 @@ describe("ClaimToL1Modal email swap", () => {
     })
     expect(planSwap).toHaveBeenCalledTimes(1)
     await pickAsset("ETH", "USDC")
-    await click("Claim $25")
+    await click("Claim")
     expect(planSwap).toHaveBeenCalledTimes(1)
     expect(button("Verify email with Google").disabled).toBe(true)
     await act(async () => {
       await vi.advanceTimersByTimeAsync(300)
     })
-    expect(planSwap).toHaveBeenLastCalledWith(recipient, "ETH", {
-      relayerTip: 99n,
-      amountOut: 123n,
-      decimals: 18,
-    })
+    expect(planSwap).toHaveBeenLastCalledWith(
+      recipient,
+      "ETH",
+      { relayerTip: 99n, amountOut: 123n, decimals: 18 },
+      25_000_000_000_000_000_000n,
+    )
     expect(button("Verify email with Google").disabled).toBe(false)
   })
 
   it("plans the leg before the popup and binds the proof to its escrow", async () => {
     await confirmSheet("25", "email", "USDC")
-    expect(planSwap).toHaveBeenCalledWith(recipient, "USDC", {
-      relayerTip: 5n,
-      amountOut: 123n,
-      decimals: 6,
-    })
+    expect(planSwap).toHaveBeenCalledWith(
+      recipient,
+      "USDC",
+      { relayerTip: 5n, amountOut: 123n, decimals: 6 },
+      25_000_000_000_000_000_000n,
+    )
     await click("Verify email with Google")
     expect(verify.mock.calls[0]![0]).toBe(escrow)
-    await click("Confirm and claim $25")
+    expect(caller).toHaveBeenCalledWith(EXECUTOR, escrow)
+    await click("Confirm and claim")
     expect(onConfirm).toHaveBeenCalledWith(
       expect.objectContaining({ receiveAsset: "USDC", zkProof: proof, swap: leg }),
       expect.any(Function),
@@ -249,10 +266,10 @@ describe("ClaimToL1Modal email swap", () => {
     // The asset lives on the form: back out of the review to change it.
     await click("Cancel")
     await pickAsset("DAI", "USDC")
-    await click("Claim $25")
+    await click("Claim")
     await click("Verify email with Google")
     expect(verify.mock.calls[1]![0]).toBe(recipient)
-    await click("Confirm and claim $25")
+    await click("Confirm and claim")
     expect(onConfirm).toHaveBeenCalledWith(
       expect.objectContaining({ receiveAsset: "DAI", swap: undefined }),
       expect.any(Function),
@@ -271,15 +288,15 @@ describe("ClaimToL1Modal receive asset", () => {
   it("blocks a swap while its fee simulation is unavailable", async () => {
     simulation.mockReturnValue({ status: "unavailable" })
     await confirmSheet("25", "direct", "USDC")
-    expect(button("Confirm and claim $25").disabled).toBe(true)
-    await click("Confirm and claim $25")
+    expect(button("Confirm and claim").disabled).toBe(true)
+    await click("Confirm and claim")
     expect(onConfirm).not.toHaveBeenCalled()
   })
 
   it("preserves swap selection and the confirm-time quote for account-backed claims", async () => {
     await confirmSheet("25", "direct", "USDC")
     expect(container.textContent).toContain("Swap estimate")
-    await click("Confirm and claim $25")
+    await click("Confirm and claim")
     expect(onConfirm).toHaveBeenCalledWith(
       expect.objectContaining({
         recipient,

@@ -7,10 +7,10 @@ name: Release Web Wallet Desktop
 # deploy-web-wallet.yml, same WEB_WALLET_* vars/secrets for the network
 # target), fans out to a 3-OS matrix that composes the launcher config and
 # packages installers (dmg/zip, nsis, AppImage), and attaches them — plus a
-# SHA256SUMS file — to a DRAFT GitHub release for the pushed tag. macOS builds
-# are signed + notarized when the DESKTOP_MAC_*/DESKTOP_APPLE_* secrets exist
-# (see the Build installers step); Windows signing is pending a cloud-signing
-# service.
+# SHA256SUMS file and the two user docs — to a DRAFT GitHub release for the
+# pushed tag, whose notes link those docs. macOS builds are signed + notarized
+# when the DESKTOP_MAC_*/DESKTOP_APPLE_* secrets exist (see the Build
+# installers step); Windows signing is pending a cloud-signing service.
 #
 # ── DISABLED BY DEFAULT ──
 # Every job hangs off the `gate` job, which only passes when the repo variable
@@ -18,16 +18,9 @@ name: Release Web Wallet Desktop
 # variables → Actions → Variables). Until then, tag pushes show the workflow
 # as skipped. Delete the variable to disable again.
 #
-# Launcher config: the committed config/default.json is the local-sandbox
-# pairing; the compose step rewrites it for the tier — hostname from
-# WEB_WALLET_PASSKEY_RP_ID (the SAME var the bundle bakes as VITE_PASSKEY_RP_ID,
-# so host ≡ RP ID by construction). A tier build composes NO enclave proxy: the
-# wallet dials the manifest's own enclaveUrl, exactly as the hosted slot does, so
-# the launcher needs no TEE host of its own. A retarget from the settings page
-# still works — with no proxy to rewrite, the launcher injects enclaveUrl into
-# __ZKMONEY_ENDPOINTS__ instead. The committed sandbox config keeps its proxy,
-# because the mock TEE serves no CORS. The smoke test runs BEFORE the rewrite —
-# it asserts that committed sandbox pairing.
+# The page hostname and RP are selected independently for the release tier. The bundle
+# records both in build-meta.json, and every installer composes config from that artifact.
+# Local development uses localhost for both.
 #
 # Trigger: push a tag like `desktop-v0.1.0` (the version after `desktop-v`
 # becomes the installer version via extraMetadata). workflow_dispatch builds
@@ -38,6 +31,12 @@ on:
   push:
     tags: ["desktop-v*"]
   workflow_dispatch:
+    inputs:
+      target:
+        description: Deployment environment
+        type: choice
+        options: [staging, prod]
+        default: staging
 
 env:
   AZTEC_VERSION: 5.2.0
@@ -54,6 +53,26 @@ jobs:
     # Kill switch + config presence check (mirrors deploy-web-wallet.yml).
     if: vars.WEB_WALLET_DESKTOP_RELEASE_ENABLED == 'true'
     runs-on: ubuntu-latest
+    outputs:
+      environment: ${{ steps.target.outputs.environment }}
+    steps:
+      - name: Select deployment environment
+        id: target
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.ref_name }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          tier=staging
+          if [[ "$EVENT" = push && "${TAG#desktop-v}" != *-* ]] || [[ "$TARGET" = prod ]]; then
+            tier=production
+          fi
+          echo "environment=$tier" >> "$GITHUB_OUTPUT"
+
+  config:
+    needs: gate
+    environment: ${{ needs.gate.outputs.environment }}
+    runs-on: ubuntu-latest
     steps:
       - name: Check deploy config presence
         env:
@@ -62,7 +81,6 @@ jobs:
             var WEB_WALLET_CONFIG_PROFILE_URL ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL != '' }}
             var WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID != '' }}
             var WEB_WALLET_ACCOUNT_SERVICE_URL ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL != '' }}
-            var WEB_WALLET_PASSKEY_RP_ID ${{ vars.WEB_WALLET_PASSKEY_RP_ID != '' }}
             secret WEB_WALLET_NODE_URL ${{ secrets.WEB_WALLET_NODE_URL != '' }}
             secret WEB_WALLET_L1_RPC_URL ${{ secrets.WEB_WALLET_L1_RPC_URL != '' }}
         run: |
@@ -74,7 +92,8 @@ jobs:
 
   bundle:
     # Build the platform-independent wallet bundle (web/) once.
-    needs: gate
+    needs: [gate, config]
+    environment: ${{ needs.gate.outputs.environment }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -170,9 +189,7 @@ jobs:
         run: node .github/scripts/noir-cache.mjs save
 
       - name: Build @obsidion deps
-        run: |
-          pnpm --filter @obsidion/config-client build
-          cd packages/front-core && pnpm build:sdk && pnpm build
+        run: pnpm build:web-deps
 
       # SKIP_MONOREPO_BUILD: install + front-core just ran above (with CI's
       # cache tiers), so build-web.sh only bakes the env, runs the vite build,
@@ -188,10 +205,17 @@ jobs:
           VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
           VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
-          VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
+          VITE_PASSKEY_ENVIRONMENT: ${{ needs.gate.outputs.environment }}
+          DESKTOP_PAGE_HOSTNAME: ${{ needs.gate.outputs.environment == 'production' && 'wallet.zk.money' || 'wallet.staging.zk.money' }}
+          VITE_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
+          VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
+          VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}
+          VITE_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
           VITE_ZKMONEY_API_URL: ${{ vars.WEB_WALLET_ZKMONEY_API_URL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
-        run: ./packages/web-wallet-desktop/scripts/build-web.sh
+        run: |
+          ./packages/web-wallet-desktop/scripts/build-web.sh
+          node scripts/passkeys/assert-target.mjs packages/web-wallet-desktop/web "$VITE_PASSKEY_ENVIRONMENT" --live
 
       - name: Upload wallet bundle
         uses: actions/upload-artifact@v4
@@ -205,6 +229,7 @@ jobs:
 
   installers:
     needs: [gate, bundle]
+    environment: ${{ needs.gate.outputs.environment }}
     # Architectures are passed explicitly: electron-builder otherwise targets the runner's own
     # arch, which would make the published asset names (mac/linux artifactName carry ${arch}) a
     # function of whichever image the `*-latest` label points at, and the download page's
@@ -241,7 +266,7 @@ jobs:
       - name: Install launcher dependencies
         run: npm ci --workspaces=false
 
-      # Runs against the COMMITTED sandbox config — keep before the compose step.
+      # Tests the committed defaults and generated launcher configuration in isolated fixtures.
       - name: Check + smoke test
         run: npm run check && npm test
 
@@ -252,23 +277,7 @@ jobs:
           path: packages/web-wallet-desktop
 
       - name: Compose launcher config for the tier
-        env:
-          WW_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
-        run: |
-          cat > "$RUNNER_TEMP/compose-config.cjs" <<'EOF'
-          const fs = require("fs")
-          const configPath = "config/default.json"
-          const config = JSON.parse(fs.readFileSync(configPath, "utf8"))
-          config.hostname = process.env.WW_RP_ID
-          config.localPort = 0
-          config.proxies = {
-            // No /svc/enclave: the wallet dials the manifest's enclaveUrl directly. Config
-            // comes from the profile document, so no registry proxy exists either.
-          }
-          fs.writeFileSync(configPath, JSON.stringify(config, null, 2) + "\n")
-          console.log("composed launcher config:", JSON.stringify(config))
-          EOF
-          node "$RUNNER_TEMP/compose-config.cjs"
+        run: node scripts/compose-config.js
 
       # Code signing activates when a credential set is complete and degrades to unsigned builds
       # when it is entirely absent, so releases never block on credential procurement. Every set
@@ -404,6 +413,13 @@ jobs:
       - name: Generate checksums
         run: (cd release-assets && sha256sum * > SHA256SUMS && cat SHA256SUMS)
 
+      # The docs site's own sources, attached after the checksums so SHA256SUMS covers installers
+      # only. Attaching them at all is the offline fallback: the hosted pages go down with the rest
+      # of zk.money, which is the outage these two documents exist for. Their in-page links are
+      # site-absolute (/docs/...), so they resolve only against the hosted site.
+      - name: Attach user docs
+        run: cp packages/desktop-download-web/content/{desktop,how-it-works}.md release-assets/
+
       # Channels: publishing the draft as a full release is the prod channel — the stable 
       # `releases/latest/download/<asset>` permalinks (version-less artifactNames, see 
       # package.json `build`) resolve to it; publishing as a PRE-RELEASE is the staging 
@@ -412,6 +428,9 @@ jobs:
       # pre-release automatically; the human can still toggle the box before publishing.
       # latest*.yml are electron-updater's metadata (auto-update is a follow-up; attaching
       # them now means already-shipped releases update once the app gains the updater).
+      # A re-run rewrites the notes on an existing release too (hand edits there are lost; title and
+      # the pre-release box are left alone). The doc links point at the sources pinned to THIS tag,
+      # so they describe the version being downloaded.
       - name: Create draft release + upload assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -419,7 +438,20 @@ jobs:
         run: |
           PRERELEASE_FLAG=()
           [[ "${TAG#desktop-v}" != *-* ]] || PRERELEASE_FLAG=(--prerelease)
-          gh release view "$TAG" >/dev/null 2>&1 || \
+          DOCS="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$TAG/packages/desktop-download-web/content"
+          NOTES="$RUNNER_TEMP/notes.md"
+          cat > "$NOTES" <<EOF
+          Desktop wallet installers (macOS dmg/zip, Windows nsis, Linux AppImage) + SHA256SUMS.
+
+          ### Guides
+
+          - **Using the desktop app** — [desktop.md]($DOCS/desktop.md)
+          - **How the local app works** — [how-it-works.md]($DOCS/how-it-works.md)
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file "$NOTES"
+          else
             gh release create "$TAG" --draft --verify-tag --title "$TAG" "${PRERELEASE_FLAG[@]}" \
-              --notes "Desktop wallet installers (macOS dmg/zip, Windows nsis, Linux AppImage) + SHA256SUMS. If the macOS build was produced without signing credentials, right-click → Open on first launch."
+              --notes-file "$NOTES"
+          fi
           gh release upload "$TAG" release-assets/* --clobber

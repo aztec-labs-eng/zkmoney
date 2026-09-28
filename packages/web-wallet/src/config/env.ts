@@ -1,14 +1,27 @@
-import { Network } from "@obsidion/sdk"
-import { admissionGateFrom, campaignOriginFrom } from "./campaignOrigin"
+import { selectWebPasskeyRpId } from "@obsidion/passkey-web"
+import { Network, createClassArtifactResolver } from "@obsidion/sdk"
+import { campaignOriginFrom } from "./campaignOrigin"
 import {
+  createArtifactPinResolver,
   resolveWalletProfile,
   type ConfigProfileErrorCode,
   type WalletProfileBoot,
   type ResolveWalletProfileInput,
 } from "@obsidion/config-client"
+import { setWebClassArtifactResolver } from "./classArtifacts"
+import {
+  adoptLegacyKeys,
+  DEMO_ROLLUP,
+  MIGRATION_LOCK,
+  setActiveRollup,
+} from "../platform/storage/rollupStorage"
+import { withWebLock } from "../platform/storage/webLock"
+import { opfsAvailable } from "../platform/storage/createPxeStore"
+import { openWalletStore } from "../platform/storage/walletStorage"
 import {
   DEFAULT_FPC_REFUEL_THRESHOLD,
   l1ChainIdForNetwork,
+  MAINNET_CLAIM_FPC_FLOAT,
   PASSKEY_RP_NAME,
   ZKJWT_VKEY_HASH,
 } from "@obsidion/core/constants"
@@ -24,7 +37,8 @@ export type WebWalletConfig = {
   /**
    * Key for a gateway-fronted node, sent as `x-api-key` on every JSON-RPC request. It ships in
    * the public bundle by design, so the gateway key must be origin-restricted or disposable.
-   * Empty means the node is open, which is what sandbox is.
+   * Empty means the node is open, which is what sandbox is. A host-injected node URL takes the
+   * host's key (or none) — the baked key is for the baked node only.
    */
   nodeApiKey?: string
   /**
@@ -51,14 +65,11 @@ export type WebWalletConfig = {
   accountServiceUrl: string
   /**
    * Launch-campaign API base: the admission verify call, the hand-off anchor tier, and (as an
-   * origin) the one sender the bridge page accepts material from. Empty means no campaign, for
+   * origin) the one referrer the sealed hand-off accepts material from. Empty means no campaign, for
    * sandbox and self-hosted setups.
    */
   campaignUrl: string
-  /**
-   * Whether wallet entry asks the campaign for admission (`VITE_ADMISSION_GATE=true`). Off, every
-   * passkey enters; on, the config refuses to load without a campaign to ask.
-   */
+  /** Always false: wallet entry asks no waitlist. `VITE_ADMISSION_GATE` is accepted and arms nothing. */
   admissionGate: boolean
   /**
    * Skip the account-service attestation gate. Only valid against an
@@ -75,9 +86,7 @@ export type WebWalletConfig = {
   /** Real WASM proving in the browser (overrides the per-network default). */
   proverEnabled: boolean
   /**
-   * XMTP network. Matches mobile's mapping — `XmtpClientManager.getInstance` defaults every build
-   * to `"dev"` — so web and mobile land on the same messaging network for the same account.
-   * `VITE_XMTP_ENV` overrides.
+   * XMTP network. Every build defaults to `"dev"`; `VITE_XMTP_ENV` overrides.
    */
   xmtpEnv: "local" | "dev" | "production"
   /**
@@ -218,16 +227,35 @@ function resolvePredicateConfig(
 }
 
 /**
- * Runtime endpoint overrides injected by a host page: the desktop launcher writes
+ * Runtime overrides injected by a host page: the desktop launcher writes
  * `window.__ZKMONEY_ENDPOINTS__` into index.html ahead of the module scripts, so a
  * packaged desktop bundle can be repointed without a rebuild. Nothing injects the
  * global on the hosted deployment, so every value falls through to the baked env.
  * Only the keys named here are honored — an injected object cannot touch the RP ID
  * or any other config.
  */
-export type RuntimeEndpoints = Partial<Pick<WebWalletConfig, "nodeUrl" | "l1RpcUrl" | "enclaveUrl">>
+export type RuntimeEndpoints = Partial<
+  Pick<WebWalletConfig, "nodeUrl" | "nodeApiKey" | "l1RpcUrl" | "enclaveUrl">
+> & {
+  /**
+   * Where to fetch the config profile, in place of `VITE_CONFIG_PROFILE_URL`. The document decides
+   * every contract address the wallet uses and carries no signature, so this is the one injected
+   * key that can cost a user their funds; the host that injects it owns that warning. The checks
+   * that still run — identity, network, schema, expiry, the mainnet policy — are format checks any
+   * author can satisfy, so they bound mistakes, not malice.
+   */
+  configProfileUrl?: string
+  /** Boot from the profile baked into this build, whatever the live document says. */
+  bootFromBakedProfile?: boolean
+}
 
-const RUNTIME_ENDPOINT_KEYS = ["nodeUrl", "l1RpcUrl", "enclaveUrl"] as const
+const RUNTIME_ENDPOINT_KEYS = [
+  "nodeUrl",
+  "nodeApiKey",
+  "l1RpcUrl",
+  "enclaveUrl",
+  "configProfileUrl",
+] as const
 
 function runtimeEndpoints(): RuntimeEndpoints {
   const raw = (globalThis as { __ZKMONEY_ENDPOINTS__?: unknown }).__ZKMONEY_ENDPOINTS__
@@ -238,6 +266,7 @@ function runtimeEndpoints(): RuntimeEndpoints {
     const value = source[key]
     if (typeof value === "string" && value.length > 0) picked[key] = value
   }
+  if (source.bootFromBakedProfile === true) picked.bootFromBakedProfile = true
   return picked
 }
 
@@ -248,7 +277,7 @@ export function resolveNetwork(env: Record<string, string | undefined>): Network
 /** Env-resolved half; the oxide pointer only ever comes from the profile version, so `mergeProfileConfig` completes it. */
 export type BaseWebWalletConfig = Omit<WebWalletConfig, "oxideProfile">
 
-/** The campaign URL as baked, once its origin has passed the bridge's rule (see campaignOrigin.ts). */
+/** The campaign URL as baked, once its origin has passed the hand-off's rule (see campaignOrigin.ts). */
 function resolveCampaignUrl(env: { VITE_CAMPAIGN_URL?: string }): string {
   const url = env.VITE_CAMPAIGN_URL ?? ""
   campaignOriginFrom(url)
@@ -260,32 +289,27 @@ export function loadConfig(
   runtime: RuntimeEndpoints = runtimeEndpoints(),
 ): BaseWebWalletConfig {
   const network = resolveNetwork(env)
-  // The endpoints below fall back to localhost, and the profile overwrites every one of them —
-  // except the passkey relying party, which no document carries. A mainnet build that omits it
-  // would bind credentials to "localhost", so it fails here rather than at a user's first passkey.
-  if (network === Network.MAINNET && !env.VITE_PASSKEY_RP_ID) {
-    throw new Error("Mainnet build is missing VITE_PASSKEY_RP_ID")
-  }
   const l1ChainId = l1ChainIdForNetwork(network)
   return {
     network,
     nodeUrl: runtime.nodeUrl ?? env.VITE_NODE_URL ?? "http://localhost:8080",
-    nodeApiKey: env.VITE_NODE_API_KEY || undefined,
+    nodeApiKey: (runtime.nodeUrl ? runtime.nodeApiKey : env.VITE_NODE_API_KEY) || undefined,
     l1ChainId,
     l1Chain: l1ChainFor(l1ChainId),
-    // Production ships "auth.zk.money" (via related-origins); localhost for dev/e2e.
-    rpId: env.VITE_PASSKEY_RP_ID ?? "localhost",
+    rpId: selectWebPasskeyRpId(env),
     rpName: env.VITE_PASSKEY_RP_NAME ?? PASSKEY_RP_NAME,
     l1RpcUrl: runtime.l1RpcUrl ?? env.VITE_L1_RPC_URL ?? "http://localhost:8545",
     // Whole fee-juice units (1 FJ = 1e18 wei).
     fpcRefuelThreshold: env.VITE_FPC_REFUEL_THRESHOLD
       ? BigInt(env.VITE_FPC_REFUEL_THRESHOLD) * 10n ** 18n
+      : network === Network.MAINNET
+      ? MAINNET_CLAIM_FPC_FLOAT
       : DEFAULT_FPC_REFUEL_THRESHOLD,
     // Same-origin dev-server proxy (vite.config.ts) — browsers refuse the raw
     // 5060 port (SIP, restricted).
     accountServiceUrl: env.VITE_ACCOUNT_SERVICE_URL ?? "/svc/account",
     campaignUrl: resolveCampaignUrl(env),
-    admissionGate: admissionGateFrom(env),
+    admissionGate: false,
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
     enclaveUrl: resolveEnclaveUrl(env, network, runtime),
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",
@@ -327,6 +351,8 @@ export interface ResolveBootConfigInput {
   runtime?: RuntimeEndpoints
   /** The profile baked into this build; the app tree passes the virtual module's export. */
   bakedProfile?: unknown
+  /** Demo mode: storage lives in its own partition and adopts nothing. */
+  demoStorage?: boolean
 }
 
 export interface WebBootConfig {
@@ -335,13 +361,24 @@ export interface WebBootConfig {
   contractServiceOptions: ContractServiceOptions
   /** The version's zkJWT vkey hash differs from the bundled one. Reported at boot, never gating. */
   zkJwtVkeySkew: boolean
-  /** The config service was unreachable and the build's baked profile booted the wallet. */
+  /** The build's baked profile booted the wallet: the service was unreachable, or the host asked. */
   bootedFromBakedProfile: boolean
-  /** Set on a snapshot boot: what the wallet is running on, and the live failure it stood in for. */
+  /**
+   * The host pointed the wallet at this profile URL and a document from it booted the wallet. Set
+   * only when that document is what the wallet is actually running on — a fallback to the baked
+   * copy reports `bakedProfile` instead.
+   */
+  customProfileUrl?: string
+  /** Set on a snapshot boot: what the wallet is running on and why. */
   bakedProfile?: {
     publishedAt: string
     current: string
-    liveFailure: { code: ConfigProfileErrorCode; message: string }
+    /** The host (the desktop launcher's setting) chose the snapshot; nothing was fetched. */
+    forced: boolean
+    /** The snapshot has passed its `expiresAt` — only a forced boot gets this far. */
+    expired: boolean
+    /** The live failure the snapshot stood in for; absent on a forced boot. */
+    liveFailure?: { code: ConfigProfileErrorCode; message: string }
   }
 }
 
@@ -385,15 +422,19 @@ function accountServiceFrom(boot: WalletProfileBoot, base: BaseWebWalletConfig):
 }
 
 /**
- * The app's one boot path: `VITE_CONFIG_PROFILE_URL` names the profile; a build without it does
- * not boot. Seeds `getConfig()` before returning — consumers read it synchronously.
+ * The app's one boot path: `VITE_CONFIG_PROFILE_URL` names the profile, or a host override replaces
+ * it; a build with neither does not boot. Seeds `getConfig()` before returning — consumers read it
+ * synchronously.
  */
 export async function resolveBootConfig(
   input: ResolveBootConfigInput = {},
 ): Promise<WebBootConfig> {
   const env = input.env ?? import.meta.env
+  const runtime = input.runtime ?? runtimeEndpoints()
 
-  const profileUrl = env.VITE_CONFIG_PROFILE_URL
+  // The expected profile id is NOT overridable alongside the URL: it is what makes an overridden
+  // URL serve this build's profile rather than some other one.
+  const profileUrl = runtime.configProfileUrl || env.VITE_CONFIG_PROFILE_URL
   if (!profileUrl) {
     throw new Error(
       "VITE_CONFIG_PROFILE_URL is not set — the wallet boots from a config profile and has no " +
@@ -413,9 +454,26 @@ export async function resolveBootConfig(
   const boot: WalletProfileBoot = await resolveWalletProfile({
     ...request,
     bakedProfile: input.bakedProfile,
+    forceBakedProfile: runtime.bootFromBakedProfile,
     fetchImpl: input.fetchImpl,
     now: input.now,
   })
+
+  // The rollup first, before anything reads storage. The sweep, the wallet store's open and its
+  // one-time import run under one lock, so no tab's sweep adds keys to a partition another tab is
+  // importing, and a logout (which takes the same lock) never races a database coming into being.
+  const rollup = input.demoStorage ? DEMO_ROLLUP : boot.profile.shared.rollupVersion
+  setActiveRollup(rollup)
+  if (input.demoStorage) {
+    await openWalletStore(rollup, { persistent: false })
+  } else {
+    const persistent = await opfsAvailable()
+    await withWebLock(MIGRATION_LOCK, async () => {
+      // An in-memory store leaves localStorage alone: an OPFS-capable boot imports it later.
+      if (persistent) adoptLegacyKeys(network)
+      await openWalletStore(rollup, { persistent })
+    })
+  }
 
   if (boot.zkJwtVkeySkew) {
     console.error(
@@ -423,30 +481,53 @@ export async function resolveBootConfig(
         `${boot.version.vkeys?.zkJwtVkeyHash}, this build bundles ${ZKJWT_VKEY_HASH}`,
     )
   }
-  const bakedProfile =
-    boot.bootedFromBakedProfile && boot.liveFailure
-      ? {
-          publishedAt: boot.profile.publishedAt,
-          current: boot.versionId,
-          liveFailure: boot.liveFailure,
-        }
-      : undefined
+  const bakedProfile: WebBootConfig["bakedProfile"] = boot.bootedFromBakedProfile
+    ? {
+        publishedAt: boot.profile.publishedAt,
+        current: boot.versionId,
+        forced: !boot.liveFailure,
+        expired: boot.bakedProfileExpired === true,
+        ...(boot.liveFailure ? { liveFailure: boot.liveFailure } : {}),
+      }
+    : undefined
   if (bakedProfile) {
+    const why = bakedProfile.liveFailure
+      ? `config service unreachable (${bakedProfile.liveFailure.message})`
+      : `the host asked for the shipped configuration${bakedProfile.expired ? " (expired)" : ""}`
     console.warn(
-      `[bootConfig] config service unreachable (${bakedProfile.liveFailure.message}); booting on ` +
-        `the baked profile "${boot.profile.profileId}" version ${bakedProfile.current}, published ` +
-        bakedProfile.publishedAt,
+      `[bootConfig] ${why}; booting on the baked profile "${boot.profile.profileId}" version ` +
+        `${bakedProfile.current}, published ${bakedProfile.publishedAt}`,
     )
   }
 
-  const runtime = input.runtime ?? runtimeEndpoints()
+  const customProfileUrl =
+    runtime.configProfileUrl && !boot.bootedFromBakedProfile ? runtime.configProfileUrl : undefined
+  if (customProfileUrl) {
+    console.warn(
+      `[bootConfig] running on the configuration at ${customProfileUrl}, set on this device — not ` +
+        "zk.money's own",
+    )
+  }
+
   const base = loadConfig(env, runtime)
   const merged = mergeProfileConfig(env, base, boot, runtime)
+  const resolveClassArtifact = createClassArtifactResolver(
+    createArtifactPinResolver({
+      profileUrl,
+      profileId: boot.profile.profileId,
+      versionId: boot.versionId,
+      expectedSha256: boot.version.artifactManifestSha256,
+      fetchImpl: input.fetchImpl,
+    }),
+    input.fetchImpl,
+  )
+  setWebClassArtifactResolver(resolveClassArtifact)
   return seed(request, {
     config: merged,
     contractServiceOptions: {
       source: "profile",
       config: boot.snapshot,
+      resolveClassArtifact,
       // The same pointer `getConfig()` now serves, so ContractService and every other oxide
       // consumer read one value.
       oxideEnvProfile: merged.oxideProfile,
@@ -454,6 +535,7 @@ export async function resolveBootConfig(
     zkJwtVkeySkew: boot.zkJwtVkeySkew,
     bootedFromBakedProfile: boot.bootedFromBakedProfile,
     ...(bakedProfile ? { bakedProfile } : {}),
+    ...(customProfileUrl ? { customProfileUrl } : {}),
   })
 }
 

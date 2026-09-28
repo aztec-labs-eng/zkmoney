@@ -12,7 +12,14 @@ import {
   processSqsRecords,
   type PushQueue,
 } from "../src/api/push-dispatch"
-import { createTestBackend, pickName, signInWithSiwe, testSigner, type TestBackend } from "./helpers"
+import {
+  bindReservation,
+  createTestBackend,
+  pickName,
+  signInWithSiwe,
+  testSigner,
+  type TestBackend,
+} from "./helpers"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -139,7 +146,8 @@ describe("resolveUsers", () => {
   it("matches ids and handle/tag spellings case-insensitively", async () => {
     const { backend, cookie, db, address } = await signedInBackend()
     const id = userId(backend)
-    // A siwe sign-up carries no handle yet; the reserve flow sets it via update-user.
+    // A siwe sign-up carries no handle yet; the reserve proxy binds it, update-user restates it.
+    await bindReservation(backend, address, "goosetavo")
     const picked = await pickName(backend, cookie, "goosetavo", address)
     expect(picked.status).toBe(200)
     expect(await resolveUsers(db, { ids: [id] })).toEqual([{ id, handle: "goosetavo" }])

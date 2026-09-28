@@ -4,17 +4,22 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "node ../../../scripts/build-oxide-tee.mjs && tsc --noEmit",
+    "build": "tsc --noEmit",
     "start": "tsx app.ts",
     "dev": "tsx watch app.ts",
     "test": "vitest run",
-    "pretest:ts": "node ../../../scripts/build-oxide-tee.mjs",
-    "test:ts": "vitest run",
+    "test:pg": "vitest run --config vitest.pg.config.ts",
     "db:migrate": "tsx src/db/migrate.ts",
+    "db:grant:names": "tsx src/db/grantNames.ts",
+    "db:revoke:name": "tsx src/db/revokeNames.ts",
+    "db:seed:blocklist": "tsx src/db/seed.ts",
     "db:up": "docker compose up -d",
     "db:down": "docker compose down"
   },
   "dependencies": {
+    "@aztec/bb.js": "v5.2.0",
+    "@aztec/foundation": "v5.2.0",
+    "@aztec/stdlib": "v5.2.0",
     "@aws-sdk/client-kms": "^3.658.0",
     "@obsidion/config-client": "workspace:*",
     "@obsidion/core": "workspace:*",
@@ -30,6 +35,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@obsidion/oxide-build": "workspace:*",
     "@noble/curves": "^1.9.0",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",

@@ -30,7 +30,7 @@ const row = (overrides: Partial<PaylinkTransaction> = {}): PaylinkTransaction =>
     status: "success",
     txHash: "0xRow",
     paylink: "https://x/#frag",
-    taggingSecret: "0xtag",
+    fallbackSecret: "0xtag",
     tokenAddress: "0xhistoric",
     fromClaimable: FROM,
     untilClaimable: UNTIL,
@@ -86,7 +86,7 @@ describe("PendingPaylinkMigrationService", () => {
     const list = notifications.list()
     expect(list).toHaveLength(1)
     expect(list[0]!.title).toBe("Paylink ready to reclaim")
-    expect(list[0]!.description).toContain("5 DAI")
+    expect(list[0]!.description).toContain("$5")
     expect(list[0]!.target).toEqual({ type: "paylink.reclaimable", txHash: "0xRow" })
   })
 

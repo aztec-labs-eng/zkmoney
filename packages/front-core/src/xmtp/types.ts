@@ -4,24 +4,17 @@
  * Lives in `@obsidion/front-core` so that the orchestration logic — "given
  * a recipient `xmtpAddress` and a successful `sendToken` result, build the
  * codec content and ship it through an XMTP sender" — can be unit-tested
- * without a React Native, XMTP, or PXE runtime.
- *
- * The mobile workspace supplies an `IXmtpSender` implementation that
- * forwards to `XmtpClientManager`; web or other environments can supply
- * their own.
+ * without an XMTP or PXE runtime. Each platform supplies its own
+ * `IXmtpSender` implementation.
  */
 
 import type { AztecPaymentRequestContent } from "@obsidion/sdk"
 
 /**
  * Minimal interface the broadcaster needs from an XMTP transport.
- *
- * Mirrors the public surface of
- * `wallet-mobile/src/backend/xmtp/XmtpClientManager` so the mobile
- * adapter is a trivial forwarder. Implementations should:
+ * Implementations should:
  *   - Resolve `canMessage` against the underlying XMTP network and return
- *     a lower-cased-address-keyed `Record<string, boolean>` (matches the
- *     XMTP RN SDK's existing shape).
+ *     a lower-cased-address-keyed `Record<string, boolean>`.
  *   - Throw if the underlying client is not initialized or if the network
  *     call fails. The broadcaster catches and maps to a `failed` status —
  *     it never lets a throw escape.
@@ -38,9 +31,7 @@ export interface IXmtpSender {
 // ── Inbox client port ───────────────────────────────────────────────────────
 //
 // Platform-neutral surface the inbox driver (`inboxDriver.ts`) consumes from an
-// XMTP client. Mobile's `XmtpClientManager` satisfies it structurally (RN SDK
-// `Conversation` / `DecodedMessage` match the DTO shapes below); web supplies a
-// browser-sdk adapter that normalizes at the boundary.
+// XMTP client. Web supplies a browser-sdk adapter that normalizes at the boundary.
 
 /**
  * Conversation handle as seen by the inbox driver. Opaque beyond these fields —
@@ -55,9 +46,9 @@ export interface InboxConversation {
 }
 
 /**
- * Decoded message DTO. `sentNs` may be a number (RN SDK) or bigint (browser
- * SDK, which exposes ns timestamps as bigint); the driver's cursor math is
- * bigint-safe either way.
+ * Decoded message DTO. `sentNs` may be a number or bigint (the browser SDK
+ * exposes ns timestamps as bigint); the driver's cursor math is bigint-safe
+ * either way.
  */
 export interface InboxMessage {
   id: string
@@ -68,8 +59,7 @@ export interface InboxMessage {
 }
 
 /**
- * Client surface the inbox driver depends on. Mirrors mobile's
- * `XmtpClientManager` public methods.
+ * Client surface the inbox driver depends on.
  */
 export interface XmtpClientManagerLike {
   isReady(): boolean

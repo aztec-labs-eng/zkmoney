@@ -5,10 +5,7 @@ import { NetworkStorage } from "../../../src/core/storages/NetworkStorage"
 import { TransactionStorage } from "../../../src/core/storages/TransactionStorage"
 import { WithdrawalStorage } from "../../../src/core/services/bridge/WithdrawalStorage"
 import { SIPADepositStore } from "../../../src/core/services/deposits/SIPADepositStore"
-import { TxRaceStorage } from "../../../src/core/services/transactions/TxRaceStorage"
-import { EncryptedStorageAdapter } from "../../../src/core/storages/EncryptedStorageAdapter"
 import { TransactionTracker } from "../../../src/core/services/transactions/TransactionTracker"
-import type { CryptoProvider } from "../../../src/core/storages/CryptoProvider"
 import {
   ReorgMonitor,
   runFreezeSweep,
@@ -41,30 +38,12 @@ const sampleToken = (): TokenInTxService => ({
   hasUnknownAmount: false,
 })
 
-function passThroughProvider(): CryptoProvider {
-  return {
-    async encrypt(p) {
-      return p
-    },
-    async decrypt(c) {
-      return c
-    },
-    keyAvailable() {
-      return true
-    },
-    onKeyChanged() {
-      return () => {}
-    },
-  }
-}
-
 const resetSingletons = () => {
   resetSingleton(AccountStorage as unknown as { instance: AccountStorage | null })
   resetSingleton(TransactionStorage as unknown as { instance: TransactionStorage | null })
   resetSingleton(NetworkStorage as unknown as { instance: NetworkStorage | null })
   resetSingleton(WithdrawalStorage as unknown as { instance: WithdrawalStorage | null })
   resetSingleton(SIPADepositStore as unknown as { instance: SIPADepositStore | null })
-  resetSingleton(TxRaceStorage as unknown as { instance: TxRaceStorage | null })
 }
 
 const stubTracker = () => {
@@ -167,6 +146,25 @@ describe("ReorgMonitor.runPass", () => {
     expect(row.reorgEpoch).toBe(1)
     expect(summary).toMatchObject({ checked: 1, failed: 1, demoted: 0, reConfirmed: 0 })
     expect(outcomes).toEqual([{ type: "failed", txHash: TX, reorgEpoch: 1 }])
+  })
+
+  it("a received payment that fails is flagged incoming", async () => {
+    const { chain, outcomes, deps } = setup()
+    await TransactionStorage.get().addIncomingTokenTransaction({
+      txHash: TX,
+      from: "@alice",
+      senderL2Address: "0xa11ce",
+      to: "0xme",
+      token: sampleToken(),
+      timestamp: 1111,
+      blockNumber: 42,
+    })
+    chain.script(TX, { status: "dropped" })
+
+    await runPass(deps)
+
+    expect((await rowByHash(TX)).status).toBe("failed")
+    expect(outcomes).toEqual([{ type: "failed", txHash: TX, reorgEpoch: 1, incoming: true }])
   })
 
   it("rows on a foreign network are untouched — no receipt fetch, no writes", async () => {
@@ -609,7 +607,7 @@ describe("ReorgMonitor.runPass", () => {
     expect(outcomes).toHaveLength(3)
   })
 
-  it("withdrawal, SIPA, and race records reconcile through their own demote paths", async () => {
+  it("withdrawal and SIPA records reconcile through their own demote paths", async () => {
     const { chain, deps } = setup()
     const adapter = new InMemoryStorageAdapter()
     const withdrawals = WithdrawalStorage.get(adapter)
@@ -640,20 +638,6 @@ describe("ReorgMonitor.runPass", () => {
       },
     )
 
-    const races = TxRaceStorage.get(
-      new EncryptedStorageAdapter(new InMemoryStorageAdapter(), passThroughProvider()),
-    )
-    await races.create({
-      originalTxHash: TX3,
-      replacementTxHash: "0x" + "33".repeat(32),
-      kind: "speedup",
-      feeMultiplier: 2,
-      status: "racing",
-      submittedAt: 1,
-      deadlineAt: 2,
-    })
-    await races.patch(TX3, { terminalState: "mined-as-original", terminalAt: 3 })
-
     chain.script(TX, { status: "dropped" }) // withdrawal burn dropped
     // SIPA claim re-included but reverted: gone from chain effect-wise, same undo as dropped
     chain.script(TX2, {
@@ -662,21 +646,16 @@ describe("ReorgMonitor.runPass", () => {
       blockHash: "0xb60",
       executionResult: "reverted",
     })
-    chain.script(TX3, { status: "pending" }) // mined race leg regressed
 
     const summary = await runPass({
       ...deps,
       withdrawalStorage: withdrawals,
       sipaDepositStore: sipa,
-      raceStorage: races,
     })
 
     expect(withdrawals.get("wdraw_1")?.phase).toBe("failed")
     expect(sipa.get(("0x" + "22".repeat(20)) as `0x${string}`)?.phase).toBe("pendingClaim")
-    const race = races.get(TX3)
-    expect(race?.terminalState).toBeUndefined()
-    expect(race?.status).toBe("racing")
     expect(summary.failed).toBe(1) // the burn
-    expect(summary.demoted).toBe(2) // SIPA + race
+    expect(summary.demoted).toBe(1) // SIPA
   })
 })

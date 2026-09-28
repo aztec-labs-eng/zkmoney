@@ -7,7 +7,7 @@ import { provingProgress } from "@obsidion/proving-progress"
 import { fixtureState, operation } from "../scripts/ui-capture/fixtures/control"
 import { capturePaylinkRows, claimSponsoredLink, createSponsoredLink } from "../scripts/ui-capture/fixtures/paylinks"
 import { runContactPay as runCaptureContactPay } from "../scripts/ui-capture/fixtures/contact-pay"
-import { demoClaimFragments } from "../src/dev/demoFixtures"
+import { demoClaimFragments, demoFundingTxHash } from "../src/dev/demoFixtures"
 import type { SponsoredPaylinkDeps } from "../src/features/paylink/sponsoredPaylink"
 
 const demo = vi.hoisted(() => ({ enabled: true }))
@@ -45,6 +45,13 @@ describe("capture service boundary contracts", () => {
       getItem: (key: string) => session.get(key) ?? null,
       setItem: (key: string, value: string) => { session.set(key, value) },
       removeItem: (key: string) => { session.delete(key) },
+    })
+    // The faked flows run inside real operations, whose store persists here.
+    const local = new Map<string, string>()
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => local.get(key) ?? null,
+      setItem: (key: string, value: string) => { local.set(key, value) },
+      removeItem: (key: string) => { local.delete(key) },
     })
     state("success")
     events.length = 0
@@ -189,7 +196,6 @@ describe("capture service boundary contracts", () => {
     expect(pending).toMatchObject({ kind: "paylink-create", status: "pending", amount: 24, paylink: observations[0].url })
     expect(pending.txHash).toBeFalsy()
     const prepared = decodePaylinkInline(observations[0].url.split("#")[1])
-    expect(prepared.txHash).toBeUndefined()
     expect(prepared.secret.toString()).toBe(pending.secret)
     expect(events[0]).toEqual({ kind: "start", operationId: pending.operationId })
     await vi.advanceTimersByTimeAsync(4700)
@@ -198,8 +204,7 @@ describe("capture service boundary contracts", () => {
     expect(value?.txHash).toMatch(/^0x[0-9a-f]{64}$/)
     const [settled] = await capturePaylinkRows()
     expect(settled).toMatchObject({ operationId: pending.operationId, secret: pending.secret, status: "success", txHash: value?.txHash, paylink: value?.url })
-    expect(decodePaylinkInline(value!.url.split("#")[1]).txHash).toBe(value!.txHash)
-    expect(value!.url).not.toBe(observations[0].url)
+    expect(decodePaylinkInline(value!.url.split("#")[1]).secret.toString()).toBe(pending.secret)
     expect(observations).toHaveLength(1)
   })
 
@@ -227,7 +232,7 @@ describe("capture service boundary contracts", () => {
   it.each(["success", "no-signing"])("returns the claim row's hash, not the funding hash (%s)", async (fixture) => {
     state(fixture)
     const fragment = demoClaimFragments().direct
-    const funding = decodePaylinkInline(fragment).txHash
+    const funding = demoFundingTxHash(fragment)
     const result = handled(claimSponsoredLink(deps, fragment))
     await vi.advanceTimersByTimeAsync(6000)
     const { value, error } = await result
@@ -240,8 +245,8 @@ describe("capture service boundary contracts", () => {
     expect(fixture === "no-signing" ? events.length : events.filter((event) => event.failed === false).length).toBe(fixture === "no-signing" ? 0 : 1)
   })
 
-  it("retains the email proof guard before creating a claim row", async () => {
-    await expect(claimSponsoredLink(deps, demoClaimFragments().email)).rejects.toThrow("sign in first")
+  it("refuses an email link before creating a claim row", async () => {
+    await expect(claimSponsoredLink(deps, demoClaimFragments().email)).rejects.toThrow("Email-locked payment links aren't supported")
     expect(await capturePaylinkRows()).toEqual([])
     expect(events).toEqual([])
   })

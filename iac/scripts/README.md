@@ -5,7 +5,7 @@ run _somewhere_ during the lifecycle.
 
 ## tf.sh
 
-Per-environment terraform wrapper for the iac roots (`dns`, `launch-campaign`, `deployment`):
+Per-environment terraform wrapper for the iac roots (`dns`, `launch-campaign`, `zkmoney-app`):
 keeps each environment's local terraform data in its own `TF_DATA_DIR` (`.terraform-<env>`,
 gitignored) so environments stay initialized side by side, injects that environment's backend
 bucket/key on `init`, appends `-var environment=<env>` to the commands that take it, and defaults
@@ -31,7 +31,7 @@ bastion instead.
 
 ### Prereqs
 
-- the backend-tier foundation (`modules/backend-tier/modules/core`) applied (RDS exists, master credentials in Secrets Manager — RDS-managed and
+- the app-tier foundation (`modules/app-tier/modules/core`) applied (RDS exists, master credentials in Secrets Manager — RDS-managed and
   untouchable; bastion in the private subnet).
 - The bastion's SG is permitted ingress to RDS on 5432 (set up at the env root via
   `aws_security_group_rule`).
@@ -42,7 +42,7 @@ bastion instead.
 
 ```sh
 # Get the bastion ID and connect via SSM Session Manager
-aws ssm start-session --target $(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw bastion_instance_id)
+aws ssm start-session --target $(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/zkmoney-app output -raw bastion_instance_id)
 
 # Inside the session
 export TIER=staging
@@ -78,6 +78,18 @@ Re-run.
 
 Not tracked. The script is the source of truth. If someone manually drops a role, you find out when
 the service can't connect. Mitigation: read the script before reasoning about who has access.
+
+## cloud-console-reader.sh
+
+Creates the restricted read-only login a console uses to read error reports from one zkmoney-api
+database, and records the database's verified environment. Run it once per database after the
+zkmoney-api migrations.
+[docs/cloud-console-read-contract.md](../../docs/cloud-console-read-contract.md#provisioning-a-reader)
+lists the required administrator privileges, inputs and database-wide effects.
+
+## cloud-console-reader-secret.sh
+
+Creates or rotates one tier's cloud-console reader login with `cloud-console-reader.sh` and writes its credential to SSM, holding an SSM rotation lock for the reader role. Run it from a workstation through the bastion port forward, with the operator's own AWS and Postgres administrator credentials. [The module README](../modules/app-tier/modules/cloud-console-reader/README.md) describes the inputs, rotation and stale-lock recovery.
 
 ## kms-eoa-address.mjs
 
@@ -120,12 +132,12 @@ broadcast a real transaction.
 # AWS-generated key (usable right after apply)
 SEPOLIA_RPC_URL=https://… \
 node iac/scripts/kms-eoa-send.mjs \
-  "$(TF_DATA_DIR=.terraform-prod terraform -chdir=iac/deployment output -raw eoa_key_arn)" 0xRecipient 0.001
+  "$(TF_DATA_DIR=.terraform-prod terraform -chdir=iac/zkmoney-app output -raw eoa_key_arn)" 0xRecipient 0.001
 
 # BYOK key — import material FIRST (else KMSInvalidStateException)
 SEPOLIA_RPC_URL=https://… \
 node iac/scripts/kms-eoa-send.mjs \
-  "$(TF_DATA_DIR=.terraform-prod terraform -chdir=iac/deployment output -raw byok_eoa_key_arn)" 0xRecipient 0.001
+  "$(TF_DATA_DIR=.terraform-prod terraform -chdir=iac/zkmoney-app output -raw byok_eoa_key_arn)" 0xRecipient 0.001
 ```
 
 `SEPOLIA_RPC_URL` defaults to a public node; override for a paid endpoint. The script refuses to

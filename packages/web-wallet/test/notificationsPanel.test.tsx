@@ -13,6 +13,7 @@ import {
   type IStorageAdapter,
 } from "@obsidion/front-core"
 import { NotificationsPanel, freshToasts, toastKey } from "../src/ui/NotificationsPanel"
+import { NotificationsBell } from "../src/ui/NotificationsBell"
 
 const layout = vi.hoisted(() => ({ phone: false }))
 vi.mock("../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => layout.phone }))
@@ -86,7 +87,7 @@ describe("NotificationsPanel", () => {
     })
     expect(landed).toEqual({
       openTxHash: "0xabc",
-      notice: "Transfer received — +1 ETH from @alice",
+      notice: "Transfer received: +1 ETH from @alice",
     })
     expect(AppNotificationStore.get().unreadCount()).toBe(0)
     expect(AppNotificationStore.get().get("transfer:receive:0xabc")?.dismissedAt).toBeTruthy()
@@ -124,6 +125,70 @@ describe("NotificationsPanel", () => {
 
     await act(async () => row.click())
     expect(store.get("send:1")?.dismissedAt).toBeUndefined()
+  })
+
+  const cashOut = (sourceId: string, timestampMs = 1_700_000_001_000) => ({
+    id: `bridge:withdrawal:${sourceId}`,
+    producer: "bridge",
+    domain: "bridge",
+    sourceId,
+    title: "Withdrawal complete",
+    description: `$5 · ${sourceId}`,
+    timestampMs,
+    systemIcon: "arrow.up.right",
+    severity: "success" as const,
+    target: { type: "bridge.txDetail", bridgeKind: "withdrawal", sourceId },
+  })
+  /** A visitor page's bell: one cash-out, no operations. */
+  const only = (sourceId: string) => ({
+    entry: (e: AppNotificationEntry) => (e.target as { sourceId?: string }).sourceId === sourceId,
+    operation: () => false,
+  })
+
+  it("a scoped panel lists, counts and clears only its scope, and leaves the rest untouched", async () => {
+    const store = AppNotificationStore.get()
+    await store.createIfAbsent(cashOut("mine"))
+    await store.createIfAbsent(cashOut("theirs"))
+    await store.createIfAbsent({
+      ...cashOut("other"),
+      target: { type: "transfer.txDetail", txHash: "0x1" },
+    })
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <NotificationsPanel onClose={() => {}} scope={only("mine")} />
+        </MemoryRouter>,
+      )
+    })
+    expect(container.textContent).toContain("1 new")
+    expect(container.textContent).toContain("$5 · mine")
+    expect(container.textContent).not.toContain("$5 · theirs")
+    expect(container.textContent).not.toContain("$5 · other")
+
+    await act(async () => {
+      ;[...container.querySelectorAll("button")].find((b) => b.textContent === "Clear all")!.click()
+    })
+    expect(store.get("bridge:withdrawal:mine")?.dismissedAt).toBeTruthy()
+    expect(store.get("bridge:withdrawal:theirs")?.dismissedAt).toBeUndefined()
+    expect(store.get("bridge:withdrawal:other")?.dismissedAt).toBeUndefined()
+  })
+
+  it("a scoped bell toasts and counts only its scope", async () => {
+    const store = AppNotificationStore.get()
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <NotificationsBell scope={only("toast-mine")} openEntry={() => null} />
+        </MemoryRouter>,
+      )
+    })
+    expect(container.querySelector(".ww-notifications__bell-dot")).toBeNull()
+    await act(async () => void (await store.createIfAbsent(cashOut("toast-theirs", Date.now()))))
+    expect(container.textContent).not.toContain("$5 · toast-theirs")
+    expect(container.querySelector(".ww-notifications__bell-dot")).toBeNull()
+    await act(async () => void (await store.createIfAbsent(cashOut("toast-mine", Date.now()))))
+    expect(container.textContent).toContain("$5 · toast-mine")
+    expect(container.querySelector(".ww-notifications__bell-dot")).toBeTruthy()
   })
 
   it("uses a dismissible native sheet on phones and the existing panel on desktop", async () => {

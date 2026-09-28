@@ -4,13 +4,17 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react"
-import type { AdmissionStatus } from "../../lib/rewards/constants"
+import { useQueryClient } from "@tanstack/react-query"
+import { FRIENDS_FOR_FREE_TAG, type AdmissionStatus } from "../../lib/rewards/constants"
+import { ADMISSION_QUERY_KEY } from "../admission"
 import { fetchSessionUser } from "../auth"
 import { fetchClaimedRoles } from "../eligibility"
-import { prefetchInviteLinks } from "../invites"
+import { prefetchInviteLinks, resetInviteLinks } from "../invites"
+import { deriveTagEarned } from "../registration/tagEarned"
 import {
   clearCompletionState,
   DEV_TOOLS_ENABLED,
@@ -18,42 +22,44 @@ import {
   getVerifiedRoles,
   initialScreenParam,
   isJoined,
-  isNotificationsModalSeen,
   isTagShared,
   mockUser,
   setJoined,
   setLastUserHandle,
-  setNotificationsModalSeen,
   setTagShared,
   setVerifiedRoles,
   tagForHandle,
   type RoleId,
   type WaitlistUser,
 } from "../mocks"
+import { completeSignOut } from "../signedOut"
 import { useAdmission } from "./useAdmission"
 
-export type Screen = "landing" | "queue"
+/** "verified" is the one-time full-page success after a past-user verification. */
+export type Screen = "landing" | "queue" | "verified"
 
 /** Sub-flows presented as modals over Queue Actions. */
-export type Flow = "verify-zk" | "verify-aztec" | "share-tag" | "invite" | "notifications" | null
+export type Flow = "verify-zk" | "invite" | "notifications" | null
 
 interface AppState {
   screen: Screen
   user: WaitlistUser | null
   verifiedRoles: RoleId[]
+  /** What screens price and hand off from: `deriveTagEarned` over the session, the roles and the
+   * polled friends count. `user.tagEarned` is the session's own answer, one of the three. */
+  tagEarned: boolean
   tagShared: boolean
   flow: Flow
-  /** True when the notifications modal was auto-opened on first arrival (vs the footer link). */
-  notificationsAutoOpened: boolean
   /** True only for the render right after joining, so the celebration does not repeat on return. */
   justJoined: boolean
-  /** True while a `?joined=1` page load waits for get-session before painting. */
-  completingSignIn: boolean
   /** True until the session and admission are known; the shell shows the boot splash instead of
    * user-bearing screens, so placeholder identity is never painted. */
   booting: boolean
   admissionStatus: AdmissionStatus
   queuePosition: number | null
+  /** Invited friends who reserved a tag: the admission poll's count once it answers, the session
+   * user's tallies until then (and under the dev override). */
+  friendsReserved: number
   /** Dev-tools-only window toggled by clicking the header avatar. */
   devWindowOpen: boolean
   setScreen: (screen: Screen) => void
@@ -64,6 +70,12 @@ interface AppState {
   closeFlow: () => void
   markRolesVerified: (roles: RoleId[]) => void
   markTagShared: () => void
+  /** Re-reads the session, so server-side changes (an awarded claim, a friend's sign-up) show
+   * without a reload. A gone or unreachable session leaves the state as it is. */
+  refreshUser: () => Promise<void>
+  /** Ends this account's session here, to sign up under another tag: the landing page paints at
+   * once, whatever the sign-out request ends as. */
+  signOut: () => Promise<void>
   setAdmissionStatus: (status: AdmissionStatus) => void
   toggleDevWindow: () => void
   /** Dev-tools-only: rewrites the joined user's handle and derived tag. */
@@ -76,7 +88,9 @@ const AppContext = createContext<AppState | null>(null)
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const devScreen =
-    initialScreenParam === "landing" || initialScreenParam === "queue"
+    initialScreenParam === "landing" ||
+    initialScreenParam === "queue" ||
+    initialScreenParam === "verified"
       ? initialScreenParam
       : null
   // A joined user reloading resumes at Queue Actions; the one-time verified screen is not repeated.
@@ -86,31 +100,79 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // empty behind the boot splash and paints nothing until get-session answers.
   const [user, setUser] = useState<WaitlistUser | null>(devScreen ? mockUser : null)
   const [booting, setBooting] = useState(() => !devScreen && initialScreen !== "landing")
-  const [completingSignIn, setCompletingSignIn] = useState(
-    () => !devScreen && !isJoined() && new URLSearchParams(window.location.search).has("joined"),
-  )
   const [verifiedRoles, setVerified] = useState<RoleId[]>(getVerifiedRoles)
   const [tagShared, setShared] = useState<boolean>(isTagShared)
   const [flow, setFlow] = useState<Flow>(null)
-  const [notificationsAutoOpened, setNotificationsAutoOpened] = useState(false)
   // Confetti belongs to the moment of joining, not to every later visit.
   const [justJoined, setJustJoined] = useState(false)
-  const { admissionStatus, queuePosition, settled, setAdmissionStatus } = useAdmission(
-    user !== null,
-  )
+  const signedIn = user !== null
+  const {
+    admissionStatus,
+    queuePosition,
+    friendsReserved: polledFriends,
+    settled,
+    setAdmissionStatus,
+  } = useAdmission(signedIn)
+  const friendsReserved =
+    polledFriends ?? (user ? user.inviteCountGeneral + user.inviteCountShareOnX : 0)
+  const tagEarned = deriveTagEarned(user?.tagEarned, verifiedRoles, friendsReserved)
   const [devWindowOpen, setDevWindowOpen] = useState(false)
+  const queryClient = useQueryClient()
 
-  const join = useCallback((joined: WaitlistUser) => {
-    setJoined(true)
-    setUser(joined)
-    setJustJoined(true)
-    setScreen("queue")
-    if (!isNotificationsModalSeen()) {
-      setNotificationsModalSeen(true)
-      setNotificationsAutoOpened(true)
-      setFlow("notifications")
-    }
+  // Server truth on sign-in: replaces (never merges into) whatever localStorage held.
+  const replaceRoles = useCallback((roles: RoleId[]) => {
+    setVerified(roles)
+    setVerifiedRoles(roles)
   }, [])
+
+  // The account the in-memory state belongs to, and a count of adoptions so an answer fetched for
+  // an earlier account is dropped when it lands.
+  const sessionHandle = useRef<string | null>(null)
+  const sessionGen = useRef(0)
+  /**
+   * Makes `adopted` the account every account-scoped state speaks for. Completion state persisted
+   * by a DIFFERENT account on this browser must not leak into this one (eligibility badges would
+   * expose the prior account's status and hide the CTA), and neither may what this session holds
+   * for the account that signed in before: its admission poll and its invite links are reset, and
+   * the server's eligibility claims replace the local roles (an empty answer is an answer; the
+   * local roles stay only when the request itself failed).
+   */
+  const adoptSession = useCallback(
+    (adopted: WaitlistUser) => {
+      const gen = ++sessionGen.current
+      if (getLastUserHandle() !== adopted.handle) {
+        clearCompletionState()
+        setVerified([])
+        setShared(false)
+      }
+      setLastUserHandle(adopted.handle)
+      const switched = sessionHandle.current !== null && sessionHandle.current !== adopted.handle
+      sessionHandle.current = adopted.handle
+      if (switched) {
+        resetInviteLinks()
+        void queryClient.resetQueries({ queryKey: ADMISSION_QUERY_KEY })
+      }
+      // Warm the invite-link cache so share buttons have the real link on first click.
+      void prefetchInviteLinks()
+      void fetchClaimedRoles()
+        .then((roles) => {
+          if (gen === sessionGen.current) replaceRoles(roles)
+        })
+        .catch(() => {})
+    },
+    [queryClient, replaceRoles],
+  )
+
+  const join = useCallback(
+    (joined: WaitlistUser) => {
+      adoptSession(joined)
+      setJoined(true)
+      setUser(joined)
+      setJustJoined(true)
+      setScreen("queue")
+    },
+    [adoptSession],
+  )
 
   const arriveAtQueue = useCallback((sharedTag: boolean) => {
     if (sharedTag) {
@@ -118,36 +180,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setTagShared(true)
     }
     setScreen("queue")
-    if (!isNotificationsModalSeen()) {
-      setNotificationsModalSeen(true)
-      setNotificationsAutoOpened(true)
-      setFlow("notifications")
-    }
   }, [])
 
-  // Mounting on the queue (dev jump or restored session) counts as a first arrival.
+  // Reconcile with the backend session. The localStorage flag renders the right screen
+  // instantly; the session then either joins a client that holds none yet, swaps the placeholder
+  // identity for the signed-in one, or, when the server session is gone, sends a stale joined
+  // client back to the landing page. Backend unreachable (front-end-only dev) keeps the
+  // localStorage behavior; dev screen jumps skip the check entirely.
   useEffect(() => {
-    if (initialScreen === "queue" && !isNotificationsModalSeen()) {
-      setNotificationsModalSeen(true)
-      setNotificationsAutoOpened(true)
-      setFlow("notifications")
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  // Reconcile with the backend session. The localStorage flag renders the
-  // right screen instantly; the session then either completes a fresh X
-  // OAuth return (join -> one-time verified screen), swaps the placeholder
-  // identity for the signed-in one, or, when the server session is gone,
-  // sends a stale joined client back to the landing page. Backend
-  // unreachable (front-end-only dev) keeps the localStorage behavior; dev
-  // screen jumps skip the check entirely.
-  useEffect(() => {
-    if (new URLSearchParams(window.location.search).has("joined")) {
-      const url = new URL(window.location.href)
-      url.searchParams.delete("joined")
-      window.history.replaceState(null, "", url)
-    }
     if (devScreen) return
     let cancelled = false
     void (async () => {
@@ -155,26 +195,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const sessionUser = await fetchSessionUser()
         if (cancelled) return
         if (sessionUser) {
-          // Completion state persisted by a DIFFERENT account on this browser must not leak into
-          // this one (eligibility badges would expose the prior account's status and hide the CTA).
-          if (getLastUserHandle() !== sessionUser.handle) {
-            clearCompletionState()
-            setVerified([])
-            setShared(false)
-          }
-          setLastUserHandle(sessionUser.handle)
-          if (isJoined()) setUser(sessionUser)
-          else join(sessionUser)
-          // Warm the invite-link cache so share buttons have the real link on first click.
-          void prefetchInviteLinks()
-          // Server-recorded eligibility claims are the durable verified state; REPLACE the local
-          // roles with them (an empty answer is an answer), keeping local only when the request
-          // itself failed.
-          void fetchClaimedRoles()
-            .then((roles) => {
-              if (!cancelled) replaceRoles(roles)
-            })
-            .catch(() => {})
+          if (isJoined()) {
+            adoptSession(sessionUser)
+            setUser(sessionUser)
+          } else join(sessionUser)
         } else if (isJoined()) {
           setJoined(false)
           clearCompletionState()
@@ -191,7 +215,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
       } finally {
         if (!cancelled) {
-          setCompletingSignIn(false)
           setBooting(false)
         }
       }
@@ -202,10 +225,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const openFlow = useCallback((next: Flow) => {
-    setNotificationsAutoOpened(false)
-    setFlow(next)
-  }, [])
+  const openFlow = useCallback((next: Flow) => setFlow(next), [])
 
   const closeFlow = useCallback(() => setFlow(null), [])
 
@@ -217,16 +237,69 @@ export function AppProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
-  // Server truth on sign-in: replaces (never merges into) whatever localStorage held.
-  const replaceRoles = useCallback((roles: RoleId[]) => {
-    setVerified(roles)
-    setVerifiedRoles(roles)
-  }, [])
-
   const markTagShared = useCallback(() => {
     setShared(true)
     setTagShared(true)
   }, [])
+
+  // Only fresh values, never routing: signing a stale client out belongs to the boot check, which
+  // knows a missing session from an unreachable backend. Refreshes overlap, and an older one can
+  // answer last with a session read before an award landed, so only the newest answer is applied.
+  const refreshSeq = useRef(0)
+  const refreshUser = useCallback(async () => {
+    if (devScreen) return
+    const seq = ++refreshSeq.current
+    try {
+      const sessionUser = await fetchSessionUser()
+      if (seq !== refreshSeq.current) return
+      // A different handle means another account signed in elsewhere. Adopting it here would leave
+      // this account's verified roles, links and polls in place, so the swap is left to
+      // `adoptSession` on the next load.
+      if (sessionUser) {
+        setUser((prev) => (prev && prev.handle === sessionUser.handle ? sessionUser : prev))
+      }
+    } catch {
+      // Unreachable backend: keep what the last good session gave us.
+    }
+  }, [devScreen])
+
+  // Leaving on purpose. This page's state goes first, so nothing of the account paints again
+  // while the request runs; the local marker and the cookie follow.
+  const signOut = useCallback(async () => {
+    sessionHandle.current = null
+    setFlow(null)
+    setJustJoined(false)
+    setUser(null)
+    setVerified([])
+    setShared(false)
+    setScreen("landing")
+    resetInviteLinks()
+    void queryClient.resetQueries({ queryKey: ADMISSION_QUERY_KEY })
+    await completeSignOut()
+  }, [queryClient])
+
+  // Invite sign-ups land while the tab sits in the background, so returning to it re-reads the
+  // session instead of polling for the change.
+  useEffect(() => {
+    if (!signedIn || devScreen) return
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") void refreshUser()
+    }
+    document.addEventListener("visibilitychange", onVisibilityChange)
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange)
+  }, [signedIn, devScreen, refreshUser])
+
+  // The poll learns of a friend's reservation first; the session must catch up so the price and
+  // the count agree. The ref holds the count already refreshed for, so a session that still says
+  // false is not asked again until the count moves.
+  const refreshedForFriends = useRef<number | null>(null)
+  useEffect(() => {
+    if (!signedIn || devScreen) return
+    if (user?.tagEarned === true || friendsReserved < FRIENDS_FOR_FREE_TAG) return
+    if (refreshedForFriends.current === friendsReserved) return
+    refreshedForFriends.current = friendsReserved
+    void refreshUser()
+  }, [signedIn, devScreen, user?.tagEarned, friendsReserved, refreshUser])
 
   const toggleDevWindow = useCallback(() => setDevWindowOpen((open) => !open), [])
 
@@ -245,14 +318,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       screen,
       user,
       verifiedRoles,
+      tagEarned,
       tagShared,
       flow,
-      notificationsAutoOpened,
       justJoined,
-      completingSignIn,
       booting: booting || (user !== null && !settled),
       admissionStatus,
       queuePosition,
+      friendsReserved,
       devWindowOpen,
       setScreen,
       join,
@@ -261,6 +334,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       closeFlow,
       markRolesVerified,
       markTagShared,
+      refreshUser,
+      signOut,
       setAdmissionStatus,
       toggleDevWindow,
       devSetHandle,
@@ -270,15 +345,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       screen,
       user,
       verifiedRoles,
+      tagEarned,
       tagShared,
       flow,
-      notificationsAutoOpened,
       justJoined,
-      completingSignIn,
       booting,
       settled,
       admissionStatus,
       queuePosition,
+      friendsReserved,
       devWindowOpen,
       join,
       arriveAtQueue,
@@ -286,6 +361,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       closeFlow,
       markRolesVerified,
       markTagShared,
+      refreshUser,
+      signOut,
       toggleDevWindow,
       devSetHandle,
       devSetInviteCounts,

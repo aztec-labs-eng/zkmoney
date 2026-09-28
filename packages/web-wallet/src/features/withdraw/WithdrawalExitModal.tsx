@@ -1,8 +1,8 @@
 import { Modal } from "../../ui/Modal"
 /**
- * The one exit from a withdrawal the relayer has not released: submit the Pool batch carrying it
- * yourself. There is nothing to choose — the burn fixed the recipient and the amount — so this is a
- * confirm sheet, not a form: the copy, the three facts, and a button.
+ * The one exit from a withdrawal the relayer has not released: submit its release yourself. There
+ * is nothing to choose — the burn fixed the recipient and the amount — so this is a confirm sheet,
+ * not a form: the copy, the three facts, and a button.
  *
  * The node and the TEE signer come from React context, which is why `selfFinalize` takes them as
  * an argument.
@@ -26,25 +26,35 @@ import {
 import { getConfig, l1ChainFor } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
+import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1TxUrl } from "../../ui/detailRows"
 import { useCopy } from "../../ui/hooks"
+import { isWalletRejection, useL1Wallet } from "../deposit/l1Wallet"
 import type { L1ExitStage } from "../deposit/sipaRecovery"
+import { ExitWalletRow } from "./ExitWalletRow"
 import { selfFinalize } from "./selfFinalize"
 
 const STAGE_LABEL: Record<L1ExitStage, string> = {
   "signing": "Approve the transaction in your wallet",
   "awaiting-browser": "Approve the transaction in your browser",
-  "confirming": "Waiting for L1 confirmation",
+  "confirming": "Waiting for Ethereum confirmation",
 }
 
+const WALLET_LEAD = "This withdrawal has already been deducted from your Aztec balance. "
+const PAYLINK_LEAD = "The link's funds have already left Aztec. "
+
 const EXPLAINER =
-  "This withdrawal has already been deducted from your Aztec balance. All that's left is one Ethereum transaction that sends the funds to the recipient, and you can send it yourself. You pay the gas, the tip this withdrawal set aside for whoever sends it comes back to your wallet, and the funds go to the address the withdrawal already named, so nobody can redirect them. If a relayer gets there first, your transaction completes without doing anything and the withdrawal still finishes."
+  "All that's left is one Ethereum transaction that sends the funds to the recipient, and you can send it yourself. You pay the gas, the tip this withdrawal set aside for whoever sends it comes back to your wallet, and the funds go to the address the withdrawal already named, so nobody can redirect them. If a relayer gets there first, your transaction fails without moving anything and the withdrawal still finishes."
+
+// The desktop helper page picks its account after the calldata is built, so the tip goes to the recipient.
+const DESKTOP_EXPLAINER =
+  "All that's left is one Ethereum transaction that sends the funds to the recipient, and you can send it yourself. You pay the gas; the funds, and the tip this withdrawal set aside for whoever sends it, go to the address the withdrawal already named, so nobody can redirect them. If a relayer gets there first, your transaction fails without moving anything and the withdrawal still finishes."
 
 // A swap withdrawal burned to a counterfactual escrow, so this transaction releases DAI THERE, not
 // to the recipient and not in the asset they chose. A separate L1 operation deploys the escrow and
 // runs the swap; finalizing here does not do it.
 const SWAP_EXPLAINER =
-  "This withdrawal has already been deducted from your Aztec balance. All that's left is one Ethereum transaction, and you can send it yourself. It releases the DAI to the swap escrow this withdrawal committed to — not to your recipient directly. The swap into your chosen asset is a separate step a relayer runs once the escrow is funded, so the recipient is paid after that, not by this transaction."
+  "All that's left is one Ethereum transaction, and you can send it yourself. It releases the DAI to the swap escrow this withdrawal committed to — not to your recipient directly. The swap into your chosen asset is a separate step a relayer runs once the escrow is funded, so the recipient is paid after that, not by this transaction."
 
 export function WithdrawalExitModal({
   record,
@@ -62,6 +72,9 @@ export function WithdrawalExitModal({
   const { obsidionWallet } = useAztecContext()
   const { teeSigner } = useAssetContext()
   const { copied, copy } = useCopy()
+  const bridgeMode = isDesktopL1SubmitActive()
+  const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
+  const ready = bridgeMode || (!!l1.account && !l1.wrongChain)
 
   const [phase, setPhase] = useState<"form" | "working" | "done">("form")
   const [stage, setStage] = useState<L1ExitStage>()
@@ -79,6 +92,7 @@ export function WithdrawalExitModal({
       const wallet =
         obsidionWallet && teeSigner ? { node: obsidionWallet.node, signer: teeSigner } : null
       const hash = await selfFinalize(record, wallet, {
+        from: l1.account ?? undefined,
         onHelperOpened: setSubmitUrl,
         onStage: setStage,
       })
@@ -88,13 +102,18 @@ export function WithdrawalExitModal({
       fireEvent("withdrawal_self_finalized", { duration_ms: elapsed() })
     } catch (e) {
       setPhase("form")
+      if (isWalletRejection(e)) return
       fireEvent("action_failed", { action: "withdrawal:self-finalize", code: failureCode(e) })
       showReportableError(e, "withdrawal:finalize", { title: "Finalization failed" })
     }
   }
 
   return (
-    <Modal variant="bare" label="Withdrawal recovery" onClose={phase === "working" ? undefined : onClose}>
+    <Modal
+      variant="bare"
+      label="Withdrawal recovery"
+      onClose={phase === "working" ? undefined : onClose}
+    >
       <div
         style={{
           display: "flex",
@@ -112,7 +131,8 @@ export function WithdrawalExitModal({
       {phase === "form" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
-            {swap ? SWAP_EXPLAINER : EXPLAINER}
+            {record.source === "paylink" ? PAYLINK_LEAD : WALLET_LEAD}
+            {swap ? SWAP_EXPLAINER : bridgeMode ? DESKTOP_EXPLAINER : EXPLAINER}
           </p>
           <div>
             <ConfirmationSheetDetailRow label="Amount" value={amount} />
@@ -126,12 +146,14 @@ export function WithdrawalExitModal({
                 value={`${swap} for ${recipient}`}
               />
             )}
-            <ConfirmationSheetDetailRow
-              label="Network"
-              value={l1ChainFor(config.l1ChainId).name}
-            />
+            <ConfirmationSheetDetailRow label="Network" value={l1ChainFor(config.l1ChainId).name} />
           </div>
-          <PrimaryGradientButton title="Finalize this withdrawal" onClick={() => void submit()} />
+          {!bridgeMode && <ExitWalletRow l1={l1} chainName={config.l1Chain.name} />}
+          <PrimaryGradientButton
+            title="Finalize this withdrawal"
+            isDisabled={!ready}
+            onClick={() => void submit()}
+          />
         </div>
       )}
 

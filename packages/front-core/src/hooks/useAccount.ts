@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import type { SignInRoute } from "@obsidion/core/types"
 import {
   AccountStorage,
   NetworkStorage,
@@ -94,8 +95,8 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
 
       const secretKey = await service.getSecretKey()
       if (!isDefined(secretKey, "secretKey")) {
-        // Mobile auth service returns `undefined` (not throws) when Face ID
-        // is cancelled or fails — surface a retryable error so the UI can
+        // An auth service may return `undefined` (not throw) when the
+        // authenticator is cancelled or fails — surface a retryable error so the UI can
         // prompt the user to try again instead of getting stuck.
         setUnlockError("Authentication failed. Tap retry to unlock your account.")
         return
@@ -188,11 +189,18 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       /** CREATE dispatch: "combined" presents both (iOS 26.4+), the forced variants
        * back the fallback button. Default platform. */
       mode?: "combined" | "platform" | "security-key"
+      /** The device the user picked on the laptop steps, so the browser opens on it. */
+      route?: SignInRoute
       replaceCurrentWallet?: boolean
       /** Post-detect/pre-deploy hook: when a fresh CREATE resolves to a security
        * key, await acknowledgement of the no-backup warning before any on-chain
        * deploy. Returning false aborts (only an orphan passkey remains). */
       onSecurityKeyDetected?: () => Promise<boolean>
+      /** Persist caller-owned recovery state before the new session is committed. */
+      onAccountCreated?: (account: {
+        credentialId: string
+        l2Address: string
+      }) => Promise<void> | void
     },
   ): Promise<ObsidionAccount> => {
     updateStatus(`${isImport ? "Recovering" : "Creating"} passkey...`)
@@ -210,10 +218,11 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       // R10 verify-before-commit: pick the candidate whose derived account
       // address matches the stored one (fail closed otherwise), then commit —
       // the ONLY Keychain reseed point. `deriveAccountAddress` is the pure,
-      // side-effect-free derivation, so it never registers a wrong account.
+      // side-effect-free derivation from the master key and the recovered
+      // signing key, so it never registers a wrong account.
       updateStatus(`Verifying recovered key...`)
       const secretKey = await selectRecoveredMsk(recovered, async (msk) =>
-        (await obsidionWallet.deriveAccountAddress(msk)).toString(),
+        (await obsidionWallet.deriveAccountAddress(msk, recovered.pubkey)).toString(),
       )
 
       // No-anchor guard: a security-key recover with no expected address commits
@@ -251,9 +260,9 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       return obsidionAccount
     } else {
       try {
-        // The MSK comes out of credential creation, never in: mobile derives
-        // it from the passkey's PRF output (regenerable at login from the
-        // credential itself); the test-mode service mints its own.
+        // The MSK comes out of credential creation, never in: it derives from
+        // the passkey's PRF output (regenerable at login from the credential
+        // itself).
         const {
           authProvider,
           credentialId,
@@ -265,6 +274,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
           transports,
         } = await authService.createPasskey(accountName, updateStatus, {
           mode: opts?.mode,
+          route: opts?.route,
         })
 
         // No-backup acknowledgement gate: a security-key wallet has no iCloud
@@ -303,6 +313,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
           authenticatorType,
           transports,
         })
+        await opts?.onAccountCreated?.({ credentialId, l2Address })
         updateStatus("Securing your master key...")
         await authService.commitSecret({ secretKey, authProvider })
 

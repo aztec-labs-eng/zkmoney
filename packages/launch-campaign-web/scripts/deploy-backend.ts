@@ -1,4 +1,4 @@
-// Code-only deploy of the backend Lambdas (API + push worker + origin authorizer), the
+// Code-only deploy of the backend Lambdas (API + push worker + facts worker + origin authorizer), the
 // local equivalent of CI's deploy-backend-<env> job: build the zips, upload them, wait for the
 // updates, then run the bundled migrations. The environment argument is validated before
 // anything builds, so a missing argument fails instantly.
@@ -26,24 +26,25 @@ if (!env || !["dev", "staging", "prod"].includes(env)) {
 }
 selectAwsProfile(env)
 
-execSync("pnpm build:api-lambda && pnpm build:push-lambda", { stdio: "inherit" })
+execSync(`pnpm build:api-lambda && pnpm build:push-lambda${env === "dev" ? "" : " && pnpm build:facts-lambda"}`, { stdio: "inherit" })
 
 const functions = [
   { name: `launch-campaign-api-${env}`, zip: "dist-lambda/api-lambda.zip" },
   { name: `launch-campaign-push-worker-${env}`, zip: "dist-lambda/push-lambda.zip" },
-  { name: `launch-campaign-authorizer-${env}`, zip: "dist-lambda/api-lambda.zip" },
+  ...(env === "dev" ? [] : [{ name: `launch-campaign-facts-${env}`, zip: "dist-lambda/facts-lambda.zip" }]),
 ]
 
 const lambda = new LambdaClient({ region: process.env.AWS_REGION ?? defaultRegion(env) })
 
 // Only a genuine missing authorizer is skippable during infrastructure rollout. Permission or
 // network failures must fail the deploy, otherwise CI can silently leave auth code stale.
+const authorizer = { name: `launch-campaign-authorizer-${env}`, zip: "dist-lambda/api-lambda.zip" }
 try {
-  await lambda.send(new GetFunctionCommand({ FunctionName: functions[2].name }))
+  await lambda.send(new GetFunctionCommand({ FunctionName: authorizer.name }))
+  functions.push(authorizer)
 } catch (error) {
   if (!(error instanceof ResourceNotFoundException)) throw error
-  console.log(`${functions[2].name}: not created by Terraform yet; skipping`)
-  functions.pop()
+  console.log(`${authorizer.name}: not created by Terraform yet; skipping`)
 }
 
 for (const fn of functions) {

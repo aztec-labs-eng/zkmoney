@@ -1,3 +1,6 @@
+import { type PasskeyReportEnv, passkeyReportEnvFor } from "@obsidion/passkey-web"
+import { passkeyTelemetry } from "../lib/passkeyTelemetry"
+
 /**
  * Module-level emitter for the global error/info modal, callable from any
  * catch block without a React context. `ErrorModalHost` (mounted once at the
@@ -16,6 +19,10 @@ export type ErrorModalPayload = {
   showReport?: boolean
   /** Flow tag included in shared error reports, e.g. "deposit:send". */
   context?: string
+  /** Device and passkey provider when the modal was raised; a report sends it. */
+  env?: PasskeyReportEnv
+  /** A way to try the failed step again, offered as a button that closes the modal first. */
+  retry?: { label: string; run: () => void }
 }
 
 let listener: ((payload: ErrorModalPayload) => void) | null = null
@@ -24,16 +31,26 @@ let listener: ((payload: ErrorModalPayload) => void) | null = null
 let pending: ErrorModalPayload[] = []
 const MAX_PENDING = 3
 
-export function showErrorModal(payload: ErrorModalPayload): void {
+export function showErrorModal(raised: Omit<ErrorModalPayload, "env">): void {
+  const payload = { ...raised, env: reportEnv() }
   if (listener) listener(payload)
   else if (pending.length < MAX_PENDING) pending.push(payload)
+}
+
+/** The error shows whether or not the device can be described. */
+function reportEnv(): PasskeyReportEnv | undefined {
+  try {
+    return passkeyReportEnvFor(passkeyTelemetry.snapshot())
+  } catch {
+    return undefined
+  }
 }
 
 /** Normalize a caught value into the reportable modal used for unexpected failures. */
 export function showReportableError(
   raw: unknown,
   context: string,
-  options: { title?: string; message?: string } = {},
+  options: { title?: string; message?: string; retry?: ErrorModalPayload["retry"] } = {},
 ): void {
   const error = raw instanceof Error ? raw : new Error(String(raw))
   showErrorModal({
@@ -42,6 +59,7 @@ export function showReportableError(
     detail: error.stack,
     showReport: true,
     context,
+    ...(options.retry ? { retry: options.retry } : {}),
   })
 }
 

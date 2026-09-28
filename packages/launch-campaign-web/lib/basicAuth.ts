@@ -2,21 +2,15 @@
 // counts as unset). Shared by the Vercel edge middleware and the dev server,
 // so no Node APIs here.
 
-import { INVITE_CODE_RE } from "./invite/constants"
-
 export type BasicAuthVerdict = "off" | "ok" | "challenge"
 
-/** Paths that must answer without credentials even when the gate is on: link-preview crawlers
- * (Slack, iMessage, X) fetch shared invite links anonymously, and a 401 kills the card. Covers
- * the invite landing page (both mounts) and the card images its og:image can point at. The
- * wallet's signed routes (admission, invite links) post cross-origin with no credentials and cannot
- * answer a challenge. */
-export function isPublicInvitePath(pathname: string): boolean {
+/** Paths that must answer without credentials even when the gate is on: card images fetched by
+ * link-preview crawlers, plus the wallet's cross-origin, signature-authenticated routes (admission,
+ * invite links). */
+export function isPublicBasicAuthPath(pathname: string): boolean {
   if (pathname === "/og.png") return true
   if (pathname === "/api/admission/verify" || pathname === "/api/invites/verify") return true
-  if (pathname.startsWith("/api/og-images/")) return true
-  const invite = pathname.match(/^\/(?:invite|api\/invite-visit)\/([^/]+)$/)
-  return invite !== null && INVITE_CODE_RE.test(invite[1])
+  return pathname.startsWith("/api/og-images/")
 }
 
 /** Root landing page escape hatch: correct `?user=<user>&pass=<pass>` query params substitute
@@ -73,3 +67,38 @@ export function checkBasicAuth(
 }
 
 export const BASIC_AUTH_CHALLENGE = 'Basic realm="zk.money launch campaign"'
+
+// Same name and attributes as the AWS edge's cookie (iac/launch-campaign/function).
+export const BASIC_AUTH_COOKIE = "__Host-basic-auth"
+const REMEMBER_ATTRIBUTES = "Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000"
+
+function cookieValue(header: string | null | undefined, name: string): string | undefined {
+  for (const part of (header ?? "").split(";")) {
+    const eq = part.indexOf("=")
+    if (eq !== -1 && part.slice(0, eq).trim() === name) return part.slice(eq + 1).trim()
+  }
+  return undefined
+}
+
+// Derived from the credentials, so rotating them revokes every remembered browser.
+async function rememberToken(user: string, pass: string): Promise<string> {
+  const data = new TextEncoder().encode(`${BASIC_AUTH_COOKIE}:${user}:${pass}`)
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data))
+  return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("")
+}
+
+/** The header gate plus its memory. Browsers drop basic-auth credentials when they quit, so a
+ * header login also issues a long-lived cookie the gate accepts on its own and the prompt shows
+ * once per browser. `setCookie` is set when that cookie needs issuing. */
+export async function gateBasicAuth(
+  headers: { authorization?: string | null; cookie?: string | null },
+  env: Record<string, string | undefined> = process.env,
+): Promise<{ verdict: BasicAuthVerdict; setCookie?: string }> {
+  const user = env.BASIC_AUTH_USER
+  if (!user) return { verdict: "off" }
+  const token = await rememberToken(user, env.BASIC_AUTH_PASS ?? "")
+  const remembered = cookieValue(headers.cookie, BASIC_AUTH_COOKIE)
+  if (remembered !== undefined && safeEqual(remembered, token)) return { verdict: "ok" }
+  if (checkBasicAuth(headers.authorization, env) !== "ok") return { verdict: "challenge" }
+  return { verdict: "ok", setCookie: `${BASIC_AUTH_COOKIE}=${token}; ${REMEMBER_ATTRIBUTES}` }
+}

@@ -10,17 +10,23 @@ import { execFileSync, execSync } from "node:child_process"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { Page } from "@playwright/test"
-import { REGISTRATION_FEE, REGISTRATION_MIN } from "@obsidion/core/constants"
+import { REGISTRATION_ASK_DEPOSIT_TOTAL, registrationFloor } from "@obsidion/core/constants"
+import { fixtureRequest, sharedStack } from "@obsidion/e2e-harness/suite-client"
+import { writeWalletKey } from "./browser"
 
 const MANIFEST_URL = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
 export const L1_RPC = process.env.E2E_L1_RPC ?? "http://localhost:8545"
 const MINT_KEY =
   process.env.E2E_MINT_KEY ?? "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 
-const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../backend")
+const SANDBOX_ENV_DIR = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../../tooling/sandbox-env",
+)
 
 /** anvil #9 — never a deployer or relayer key, so a withdrawal to it is unambiguous. */
-export const L1_RECIPIENT = "0xa0Ee7A142d267C1f36714E4a8F75612F20a79720"
+export const L1_RECIPIENT =
+  process.env.E2E_L1_RECIPIENT ?? "0xa0Ee7A142d267C1f36714E4a8F75612F20a79720"
 
 export interface ManifestDeployment {
   portal: string
@@ -69,6 +75,11 @@ function cast(args: string[]): string {
 /** `cast` annotates decimals ("10000000000000000000 [1e19]"); the first word is the value. */
 function castUint(address: string, sig: string, args: string[] = []): bigint {
   return BigInt(cast(["call", address, sig, ...args]).split(/\s+/)[0]!)
+}
+
+/** `OxidePortal.FPC_FUNDING_CUT` on the pinned deployment — the other half of the deposit floor. */
+export async function portalFundingCut(): Promise<bigint> {
+  return castUint((await pinnedDeployment()).portal, "FPC_FUNDING_CUT()(uint256)")
 }
 
 export async function erc20Balance(holder: string): Promise<bigint> {
@@ -124,17 +135,26 @@ function castReceipt(output: string): CastReceipt {
   throw new Error(`cast send printed no receipt:\n${output.slice(0, 800)}`)
 }
 
-/** What a registration deposit must cover: the deployment's minimum + fee (the signed terms the
- *  test-mode account-service issues mirror these immutables). The schedule is the
- *  RegistrationController's; the sandbox deploys it at 0, and a deposit only counts as funded when
- *  non-zero, so fund the wallet's quote instead. */
+/** What to send a registration SIPA: the deposit the wallet asks for, which the deployment's own
+ *  floor must sit under. A controller-less deployment has no floor to read, and the same asked
+ *  total still funds it. */
 async function registrationTotal(deployment: ManifestDeployment): Promise<bigint> {
   const controller = deployment.registrationController
-  const onChain = controller
-    ? castUint(controller, "REGISTRATION_MIN()(uint256)") +
-      castUint(controller, "REGISTRATION_FEE()(uint256)")
-    : 0n
-  return onChain > 0n ? onChain : REGISTRATION_MIN + REGISTRATION_FEE
+  const ask = REGISTRATION_ASK_DEPOSIT_TOTAL.standard
+  if (controller) {
+    const floor = registrationFloor(
+      {
+        min: castUint(controller, "REGISTRATION_MIN()(uint256)"),
+        fee: castUint(controller, "REGISTRATION_FEE()(uint256)"),
+      },
+      castUint(deployment.portal, "FPC_FUNDING_CUT()(uint256)"),
+    )
+    if (floor > ask)
+      throw new Error(
+        `this deployment's registration floor (${floor}) exceeds the deposit the wallet asks for (${ask})`,
+      )
+  }
+  return ask
 }
 
 /** Fund `depositAddress` with exactly the registration total on the sandbox L1. Verifies the
@@ -144,14 +164,32 @@ export async function fundRegistrationDeposit(depositAddress: string): Promise<v
   await fundSipaAddress(depositAddress, await registrationTotal(await pinnedDeployment()))
 }
 
+/**
+ * The least this deployment takes for a registration on `terms` — the signed schedule the wallet
+ * stored, not the controller's immutables, since a signed schedule outranks them.
+ */
+export async function signedRegistrationFloor(terms: {
+  fee: string
+  minDeposit: string
+}): Promise<bigint> {
+  return registrationFloor(
+    { min: BigInt(terms.minDeposit), fee: BigInt(terms.fee) },
+    await portalFundingCut(),
+  )
+}
+
 /** Send `amount` of the fee token to a SIPA deposit address, for the relayer to sweep. */
 export async function fundSipaAddress(depositAddress: string, amount: bigint): Promise<void> {
+  if (sharedStack()) {
+    await fixtureRequest("sipa", { to: depositAddress, amount: amount.toString() })
+    return
+  }
   mintToken((await pinnedDeployment()).token, depositAddress, amount)
 }
 
 /**
  * Give an onboarded account a spendable L2 balance over the bridge's stored-unclaimed-deposit rail:
- * an L1 portal deposit addressed to the account, whose STORE PARAMS go into `localStorage`, where
+ * an L1 portal deposit addressed to the account, whose STORE PARAMS go into wallet storage, where
  * the gateway redeems them (a free utility sim) and the next spend claims them lazily in-tx.
  *
  * The SIPA rail (`fundSipaAddress` against a deposit address the wallet generated) is the other way
@@ -159,15 +197,17 @@ export async function fundSipaAddress(depositAddress: string, amount: bigint): P
  * deposit rail use it to get to a funded wallet fast.
  */
 export async function fundWalletBalance(page: Page, l2Address: string, amount: bigint) {
+  if (sharedStack()) {
+    const params = await fixtureRequest("deposit", { to: l2Address, amount: amount.toString() })
+    await writeWalletKey(page, "webwallet.pendingDeposits", JSON.stringify([params]))
+    return
+  }
   const out = execSync(`pnpm exec tsx scripts/fundSandboxOxideDeposit.ts ${l2Address} ${amount}`, {
-    cwd: BACKEND_DIR,
+    cwd: SANDBOX_ENV_DIR,
     stdio: "pipe",
     timeout: 400_000,
   }).toString()
   const params = out.match(/DEPOSIT_PARAMS: (\{.*\})/)
   if (!params) throw new Error(`funding script produced no DEPOSIT_PARAMS:\n${out.slice(-800)}`)
-  await page.evaluate(
-    (p) => localStorage.setItem("webwallet.pendingDeposits", JSON.stringify([p])),
-    JSON.parse(params[1]!),
-  )
+  await writeWalletKey(page, "webwallet.pendingDeposits", JSON.stringify([JSON.parse(params[1]!)]))
 }

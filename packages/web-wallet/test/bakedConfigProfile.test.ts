@@ -32,6 +32,7 @@ describe("bakeConfigProfile", () => {
       network: "sandbox",
       current: "0.0.1",
       publishedAt: "2026-08-12T00:00:00.000Z",
+      expiresAt: "2099-01-01T00:00:00.000Z",
       currentVersionGitSha: "c".repeat(40),
       sha256: createHash("sha256").update(baked!.payload).digest("hex"),
     })
@@ -70,10 +71,21 @@ describe("bakeConfigProfile", () => {
     expect(fetchImpl).not.toHaveBeenCalled()
   })
 
+  it("bakes nothing on a 404 — the profile id does not exist yet", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    expect(await bakeConfigProfile(ENV, serve({}, 404))).toBeUndefined()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(URL))
+    warn.mockRestore()
+  })
+
   it.each([
-    ["a fetch that throws", async () => Promise.reject(new TypeError("fetch failed")), /fetch failed/],
+    [
+      "a fetch that throws",
+      async () => Promise.reject(new TypeError("fetch failed")),
+      /fetch failed/,
+    ],
     ["a 5xx", serve({}, 503), /503/],
-    ["a 404", serve({}, 404), /not found/],
+    ["a 403", serve({}, 403), /403/],
   ])("fails the build on %s, naming the URL", async (_name, fetchImpl, pattern) => {
     const failure = bakeConfigProfile(ENV, fetchImpl as unknown as typeof fetch)
     await expect(failure).rejects.toThrow(pattern)
@@ -159,7 +171,11 @@ describe("renderBakedProfileModule", () => {
 
 describe("the vite plugin", () => {
   type Hook = (...args: never[]) => unknown
-  function drive(env: Record<string, string>, command: "build" | "serve", fetchImpl?: typeof fetch) {
+  function drive(
+    env: Record<string, string>,
+    command: "build" | "serve",
+    fetchImpl?: typeof fetch,
+  ) {
     const plugin = bakedConfigProfile({ fetchImpl })
     ;(plugin.configResolved as Hook)({ env, command } as never)
     return plugin

@@ -12,31 +12,64 @@
   --ww-safe-area-left: env(safe-area-inset-left, 0px);
 }
 
+:is(.ww-shell, .ww-invite) {
+  --ww-notifications-width: 344px;
+}
+
 .ww-shell {
   position: relative;
   display: flex;
   min-height: 100vh;
-  min-height: 100dvh;
+  /* svh, not dvh: dvh re-resolves as Safari collapses its toolbars, and a page whose own height
+     changes mid-scroll reflows on every frame of that animation. Overlays that must track the
+     visible area keep dvh below. */
+  min-height: 100svh;
   background: var(--surface-dark);
   font-family: var(--font-body);
   isolation: isolate;
 }
+/*
+ * Fixed, and staying that way: iOS 26 shifts fixed elements as Safari minimises its address bar
+ * (WebKit 297779, a system component bug fixed in 26.1), but taking the glow out of the viewport's
+ * frame moves the desktop sidebar's own layout enough to break the laptop sign-out walk.
+ */
+/* Rasterized from glow.svg, which stays as the source. The vector's four feGaussianBlurs over a
+   2374x1323 filter region cost ~100ms of rasterization per paint, again on every repaint over it.
+   Nothing in it is sharper than a 66px blur, so a quarter-size file upscales with no visible loss.
+   Figma "Background Variations" (11613:37763): the field is a 1280:749 frame covering the viewport
+   width, so the two glows keep their relative positions on any desktop. Below 1280px it stays at
+   1280px and is cropped, centred, which is the Mobile frame. One rule for every screen. */
 .ww-shell__glow {
   position: fixed;
   top: 0;
   left: 50%;
-  width: 1280px;
-  height: 749px;
+  width: max(100%, 1280px);
+  aspect-ratio: 1280 / 749;
   transform: translateX(-50%) scaleY(-1);
   opacity: 0.5;
+  overflow: hidden;
   pointer-events: none;
   z-index: -1;
+  will-change: transform;
+}
+/* The raster is the blurred group with its filter margins, 2374x1323, which the frame places at
+   (-506, 71) and clips. Percentages of the frame keep that placement at every scale. */
+.ww-shell__glow::before {
+  content: "";
+  position: absolute;
+  left: -39.54%;
+  top: 9.53%;
+  width: 185.46%;
+  height: 176.58%;
+  background: url("../assets/home/glow.webp") 0 0 / 100% 100% no-repeat;
 }
 
 .ww-brand {
   display: flex;
   align-items: center;
   gap: 12px;
+  color: inherit;
+  text-decoration: none;
 }
 .ww-brand__tile {
   position: relative;
@@ -141,7 +174,7 @@
   color: var(--text-primary);
 }
 
-.ww-shell .ww-iconbtn {
+:is(.ww-shell, .ww-invite) .ww-iconbtn {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -155,14 +188,14 @@
   color: var(--text-secondary);
   cursor: pointer;
 }
-.ww-shell .ww-iconbtn:disabled {
+:is(.ww-shell, .ww-invite) .ww-iconbtn:disabled {
   cursor: default;
 }
-.ww-shell .ww-iconbtn--lg {
+:is(.ww-shell, .ww-invite) .ww-iconbtn--lg {
   width: 50px;
   height: 50px;
 }
-.ww-shell .ww-iconbtn--brand {
+:is(.ww-shell, .ww-invite) .ww-iconbtn--brand {
   background: var(--gradient-brand);
 }
 
@@ -263,6 +296,7 @@
   flex-direction: column;
   gap: 12px;
   max-height: 60dvh;
+  overflow-x: hidden;
   overflow-y: auto;
   padding: 24px;
   border-radius: 20px;
@@ -274,6 +308,7 @@
   align-items: center;
   gap: 12px;
   width: 100%;
+  box-sizing: border-box;
   padding: 12px;
   border-radius: 12px;
 }
@@ -401,6 +436,83 @@
   height: 171px;
   object-fit: contain;
 }
+.ww-home__deposit-art {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  max-width: 320px;
+}
+.ww-home__deposit-coins {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1253 / 582;
+  margin-bottom: -40px;
+  overflow: hidden;
+}
+.ww-home__cta .ww-home__deposit-coins img {
+  position: absolute;
+  top: -49.48%;
+  left: -6.23%;
+  width: 111.89%;
+  max-width: none;
+  height: 192.78%;
+}
+.ww-home__deposit-token {
+  position: relative;
+  flex: none;
+  margin: 3.462px 0;
+  transform: rotate(-2.11deg);
+  display: flex;
+  align-items: center;
+  gap: 5.593px;
+  box-sizing: border-box;
+  width: 188.966px;
+  height: 50.603px;
+  padding: 11.187px;
+  border: 0.744px solid rgba(189, 189, 189, 0.05);
+  border-radius: 11.187px;
+  background: rgba(132, 132, 132, 0.2);
+  /* Web Figma 10881:33998: zero-refraction glass with a 51.386px blur radius. */
+  backdrop-filter: blur(51.386px);
+  box-shadow: inset -0.744px 0 11.907px rgba(255, 255, 255, 0.25);
+}
+.ww-home__deposit-token-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 30.85px;
+  height: 30.85px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+}
+.ww-home__cta .ww-home__deposit-token-icon img {
+  width: 16px;
+  height: 16px;
+}
+.ww-home__deposit-token-label {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+  color: var(--text-secondary);
+  font-size: 9.772px;
+}
+.ww-home__deposit-token-label strong {
+  font-size: 12.437px;
+  font-weight: 600;
+  color: #fff;
+}
+.ww-home__deposit-token-label small {
+  display: inline-flex;
+  align-items: center;
+  height: 14.213px;
+  padding: 0 3.553px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 6.31px;
+  color: #fff;
+}
 .ww-home-txns {
   width: 100%;
   display: flex;
@@ -500,9 +612,32 @@
   --sheet-pad-bottom: 0px;
   display: flex;
   flex-direction: column;
-  max-height: calc(100dvh - 48px);
+  max-height: min(calc(100dvh - 48px), calc(100dvh - var(--ww-safe-area-top)));
   padding: 0;
   overflow: hidden;
+}
+/* The close sits in the card's corner wherever the sheet opens; `.ww-modal--create` used to be the
+   only thing placing it, so the in-wallet frame left it in the flow at the top of the column.
+   The phone block below deliberately gives it a row of its own instead. */
+.ww-modal.ww-reg-sheet {
+  position: relative;
+}
+.ww-modal.ww-reg-sheet > .ww-modal__close {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  z-index: 1;
+  margin: 0;
+}
+/* Doubled class: plain `.ww-modal` declares the generic 440px later in this file and would
+   otherwise win on source order. */
+.ww-modal.ww-reg-sheet--wallet {
+  --modal-pad-y: 24px;
+  --modal-pad-x: 24px;
+  --sheet-pad-bottom: var(--modal-pad-y);
+  width: min(500px, calc(100vw - 32px));
+  border: 1px solid #303030;
+  border-radius: 24px;
 }
 .ww-reg-sheet__card {
   display: flex;
@@ -665,8 +800,12 @@
 .ww-tag-pill {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   gap: 1px;
-  padding: 8px 24px;
+  padding: 8px 16px;
   border-radius: 20px;
   background: rgba(255, 255, 255, 0.05);
   box-shadow: inset -1px 0 21px 0 rgba(255, 255, 255, 0.25);
@@ -690,8 +829,10 @@
   min-height: 92px;
   padding-right: 268px;
 }
+/* The headline names the tag: one unbreakable word of up to 32 characters. */
 .ww-shell .ww-banner--activate .ww-banner__title {
   font-size: 20px;
+  overflow-wrap: anywhere;
 }
 .ww-shell .ww-banner--activate .ww-banner__body {
   font-size: 14px;
@@ -713,10 +854,10 @@
   transform: translateY(-50%);
   z-index: 1;
 }
-/* The art is decoration: below 640 the copy needs the whole width. */
+/* The art is decoration: below 640 the copy gets the width, up to the pinned chevron's lane. */
 @media (max-width: 640px) {
   .ww-shell .ww-banner--activate {
-    padding-right: 16px;
+    padding-right: 48px;
   }
   .ww-shell .ww-banner--activate img {
     display: none;
@@ -886,6 +1027,23 @@
   margin-bottom: 24px;
 }
 
+/* iOS zooms the page whenever a focused control is under 16px. The viewport no longer forbids
+   zoom (pinch-to-zoom is an accessibility right), so the floor lives here instead. */
+@media (max-width: 640px) {
+  input,
+  textarea,
+  select,
+  .ww-invite-field__input,
+  .ww-invite-field__input input,
+  .ww-withdraw__box input,
+  .ww-fund__amount input,
+  .ww-deposit__input,
+  .ww-manual-sweep__destination,
+  .ww-feedback__textarea {
+    font-size: 16px;
+  }
+}
+
 .ww-modal-overlay {
   position: fixed;
   inset: 0;
@@ -916,12 +1074,25 @@
   width: min(440px, calc(100vw - 32px));
   max-height: 86dvh;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
   box-sizing: border-box;
   background: var(--surface-sheet);
   border-radius: var(--radius-32);
   padding: var(--space-24);
   box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
   animation: ww-modal-in 0.22s ease;
+}
+/* Safari before 18.2 ignores scrollbar-width/color. */
+.ww-modal::-webkit-scrollbar {
+  width: 6px;
+}
+.ww-modal::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.18);
+}
+.ww-modal::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .ww-modal:focus {
@@ -1040,13 +1211,13 @@
   }
   .ww-main {
     height: auto;
-    min-height: 100dvh;
+    min-height: 100svh;
     overflow: visible;
   }
   .ww-content {
-    min-height: 100dvh;
-    padding: calc(16px + var(--ww-safe-area-top)) calc(16px + var(--ww-safe-area-right))
-      calc(24px + var(--ww-safe-area-bottom)) calc(16px + var(--ww-safe-area-left));
+    min-height: 100svh;
+    padding: calc(15px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right))
+      calc(40px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));
     gap: 24px;
   }
   .ww-topbar {
@@ -1112,13 +1283,7 @@
     width: 40px;
     height: 40px;
   }
-  .ww-shell--home > .ww-shell__glow {
-    object-fit: none;
-    object-position: calc(50% + 41.12px) 71.36px;
-  }
   .ww-shell--home .ww-content {
-    padding: calc(15px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right))
-      calc(40px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));
     gap: 39px;
   }
   .ww-home {
@@ -1157,82 +1322,6 @@
     padding: 24px 32px;
     justify-content: center;
     background: var(--surface-faint);
-  }
-  .ww-home__deposit-art {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    width: 100%;
-  }
-  .ww-home__deposit-coins {
-    position: relative;
-    width: 100%;
-    aspect-ratio: 1253 / 582;
-    margin-bottom: -40px;
-    overflow: hidden;
-  }
-  .ww-home__cta .ww-home__deposit-coins img {
-    position: absolute;
-    top: -49.48%;
-    left: -6.23%;
-    width: 111.89%;
-    max-width: none;
-    height: 192.78%;
-  }
-  .ww-home__deposit-token {
-    position: relative;
-    flex: none;
-    margin: 3.462px 0;
-    transform: rotate(-2.11deg);
-    display: flex;
-    align-items: center;
-    gap: 5.593px;
-    box-sizing: border-box;
-    width: 188.966px;
-    height: 50.603px;
-    padding: 11.187px;
-    border: 0.744px solid rgba(189, 189, 189, 0.05);
-    border-radius: 11.187px;
-    background: rgba(132, 132, 132, 0.2);
-    /* Web Figma 10881:33998: zero-refraction glass with a 51.386px blur radius. */
-    backdrop-filter: blur(51.386px);
-    box-shadow: inset -0.744px 0 11.907px rgba(255, 255, 255, 0.25);
-  }
-  .ww-home__deposit-token-icon {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex: none;
-    width: 30.85px;
-    height: 30.85px;
-    border-radius: 50%;
-    background: rgba(255, 255, 255, 0.2);
-  }
-  .ww-home__cta .ww-home__deposit-token-icon img {
-    width: 16px;
-    height: 16px;
-  }
-  .ww-home__deposit-token-label {
-    display: flex;
-    flex-direction: column;
-    line-height: 1.2;
-    color: var(--text-secondary);
-    font-size: 9.772px;
-  }
-  .ww-home__deposit-token-label strong {
-    font-size: 12.437px;
-    font-weight: 600;
-    color: #fff;
-  }
-  .ww-home__deposit-token-label small {
-    display: inline-flex;
-    align-items: center;
-    height: 14.213px;
-    padding: 0 3.553px;
-    border-radius: 4px;
-    background: rgba(255, 255, 255, 0.1);
-    font-size: 6.31px;
-    color: #fff;
   }
   .ww-home-txns {
     padding: 16px;
@@ -1340,7 +1429,9 @@
     min-height: 0;
   }
   .ww-onboard__pane {
-    padding: 16px 12px;
+    overflow: visible;
+    padding: calc(16px + var(--ww-safe-area-top)) calc(12px + var(--ww-safe-area-right))
+      calc(16px + var(--ww-safe-area-bottom)) calc(12px + var(--ww-safe-area-left));
   }
   .ww-onboard-card {
     max-height: none;
@@ -1379,6 +1470,12 @@
   align-items: center;
   justify-content: space-between;
   padding: 24px 32px;
+}
+
+.ww-invite__topbar-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .ww-invite__pill {
@@ -1498,7 +1595,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 12px 0 0;
+  margin: 12px 0;
   color: var(--text-secondary);
   font-size: 13px;
 }
@@ -1746,6 +1843,54 @@
   line-height: 1.45;
   text-align: center;
 }
+/* The sign-in screen's remembered accounts: five rows tall, the rest scroll inside the box. */
+.ww-account-list {
+  --ww-account-row: 48px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: calc(5 * var(--ww-account-row));
+  overflow-y: auto;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+}
+/* The separator is drawn inside the row, so five rows are exactly five row heights. */
+.ww-account-list li + li .ww-account-row {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.zkm-btn-reset.ww-account-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: var(--ww-account-row);
+  padding: 0 12px;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+}
+.zkm-btn-reset.ww-account-row:not(:disabled):hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.zkm-btn-reset.ww-account-row:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ww-account-row__tag {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ww-account-row__domain {
+  color: var(--text-secondary);
+}
+.ww-account-row__go {
+  color: var(--text-secondary);
+  font-size: 20px;
+  line-height: 1;
+}
 
 /* Registration deposit reveal (Campaign: Reserve / Instant access / Free names) — inside the
    onboarding "pending" step, above its existing status/retry controls. */
@@ -1924,6 +2069,19 @@
   margin-bottom: 12px;
   object-fit: contain;
 }
+.ww-carousel__copy {
+  display: grid;
+  width: 100%;
+}
+.ww-carousel__slide {
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.ww-carousel__slide--hidden {
+  visibility: hidden;
+}
 .ww-carousel__title {
   margin: 0 0 12px;
   font-family: var(--font-display);
@@ -1953,34 +2111,34 @@
   width: 168px;
   margin-bottom: 24px;
 }
-.ww-carousel__dot {
+/* The bar stays 8px; the padding grows the tap target around it without moving the row. */
+.zkm-btn-reset.ww-carousel__dot {
   position: relative;
   flex: 1;
   height: 8px;
+  box-sizing: content-box;
+  padding-block: 8px;
+  margin-block: -8px;
   border-radius: 999px;
   overflow: hidden;
   background: rgba(253, 253, 253, 0.25);
+  background-clip: content-box;
+  cursor: pointer;
 }
 .ww-carousel__dot::after {
   content: "";
   position: absolute;
-  inset: 0 auto 0 0;
+  inset: 8px auto 8px 0;
   width: 100%;
   border-radius: 999px;
   background: #fdfdfd;
   transform: scaleX(0);
   transform-origin: left;
 }
-.ww-carousel__dot--active::after {
-  animation: ww-carousel-progress var(--carousel-slide-duration) linear forwards;
-}
+/* Position, not elapsed time: the slide you are on and the ones behind it are filled. */
+.ww-carousel__dot--active::after,
 .ww-carousel__dot--complete::after {
   transform: scaleX(1);
-}
-@keyframes ww-carousel-progress {
-  to {
-    transform: scaleX(1);
-  }
 }
 
 @media (max-width: 640px) {
@@ -2090,7 +2248,7 @@
   font-weight: 600;
 }
 
-/* Contacts: the single centred glass panel (list, chat). */
+/* Contacts: the single glass panel (list, chat). It sits at the left edge of the content column, not centred. */
 .ww-panel {
   width: 560px;
   max-width: 100%;
@@ -2098,7 +2256,8 @@
   min-height: 0;
   /* Content padding + top bar + gap: the panel fills the viewport and scrolls inside. */
   max-height: calc(100dvh - 210px);
-  align-self: center;
+  /* .ww-content is a column flex, so this is the horizontal axis: left-align, not centre. */
+  align-self: flex-start;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
@@ -2106,13 +2265,33 @@
   background: var(--surface-faint);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
 }
-/* Send: Figma wallet card is 434×content, not the 560 contacts panel. */
-.ww-panel--send .ww-panel__scroll {
+/* Send / Receive entry screens breathe wider than the contacts list. */
+.ww-panel--entry .ww-panel__scroll {
   gap: 24px;
 }
 .ww-panel__head {
   padding: 40px 40px 0;
   text-align: center;
+}
+.ww-contacts__head {
+  position: relative;
+}
+.ww-shell .ww-contacts__add {
+  position: absolute;
+  top: 36px;
+  right: 40px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.1);
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 600;
+  color: #fff;
 }
 .ww-panel__scroll {
   flex: 1;
@@ -2141,93 +2320,13 @@
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.05);
 }
-/* Receive flow (ULT-671) */
-.ww-receive-page {
-  flex: 1;
+/* Send and Receive are sibling tabs whose contact lists differ — Receive shows only @tag contacts.
+   The empty state holds a one-row group's height (12px padding, a 48px row, 12px padding) so what
+   follows it does not move when you switch. */
+.ww-contacts__empty {
   display: flex;
   align-items: center;
-  justify-content: center;
-}
-.ww-receive-card {
-  width: min(434px, 100%);
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  padding: 40px;
-  border-radius: var(--radius-16);
-  background: var(--surface-faint);
-  border: 1px solid var(--border-hairline);
-}
-.ww-receive-card__title {
-  text-align: center;
-  margin-bottom: 40px;
-}
-@media (max-width: 640px) {
-  .ww-receive-page {
-    align-items: flex-start;
-  }
-  .ww-receive-card {
-    padding: 24px;
-  }
-}
-.zkm-btn-reset.ww-receive-paylink {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 12px;
-  border-radius: var(--radius-12);
-  background: var(--surface-card);
-  text-align: left;
-}
-.ww-receive-paylink__icon {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 999px;
-  background: var(--gradient-brand);
-}
-.ww-receive-paylink__text {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.ww-receive-paylink__title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.ww-receive-paylink__body {
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.ww-labeled-divider {
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  margin: 24px 0;
-  font-size: 14px;
-  color: var(--text-secondary);
-  white-space: nowrap;
-}
-.ww-labeled-divider::before,
-.ww-labeled-divider::after {
-  content: "";
-  flex: 1;
-  border-top: 1px solid var(--border-hairline);
-}
-.zkm-btn-reset.ww-receive-viewall {
-  width: 100%;
-  margin-top: 16px;
-  padding: 8px;
-  font-size: 14px;
-  font-weight: 500;
-  text-align: center;
-  color: var(--text-primary);
+  min-height: 72px;
 }
 /* Create-sheet modal content: icon badge over a centered title, then the step's fields. */
 .ww-create-modal__body {
@@ -2296,31 +2395,20 @@
 .ww-share-modal__meta {
   gap: 8px;
 }
-.zkm-btn-reset.ww-share-modal__link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
 .ww-share-modal__date {
   font-size: 14px;
   color: var(--text-secondary);
 }
-/* Fee explainer under the request sheet's detail card: who bears the deposit fee. */
-.ww-fee-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--text-secondary);
+.ww-share-modal__title {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-primary);
 }
-.ww-fee-note svg {
-  flex: none;
-  margin-top: 1px;
+.ww-share-modal__caption {
+  margin-top: 4px;
+  font-size: 14px;
+  color: var(--text-secondary);
 }
 .ww-request-contact__handle {
   font-size: 12px;
@@ -2437,6 +2525,9 @@
   color: var(--text-secondary);
   text-decoration: underline;
 }
+.ww-shell .ww-claim-modal__alt:disabled {
+  opacity: 0.4;
+}
 .ww-claim-modal__brand-actions {
   display: flex;
   flex-direction: column;
@@ -2454,19 +2545,6 @@
   color: #fff;
   font-size: 18px;
   font-weight: 600;
-}
-.ww-claim-modal__or {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.ww-claim-modal__or::before,
-.ww-claim-modal__or::after {
-  content: "";
-  flex: 1;
-  border-top: 1px solid var(--border-hairline);
 }
 /* Claim sheet: the beats before the notification row takes over. */
 .ww-claim-proving {
@@ -2489,43 +2567,6 @@
   color: #eed04e;
   text-align: center;
   line-height: 1.45;
-}
-.ww-info-section {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.ww-info-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 16px 12px;
-  border-radius: var(--radius-12);
-  background: var(--surface-card);
-}
-.ww-info-card__icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 48px;
-  height: 48px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-}
-.ww-info-card__text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.ww-info-card__title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.ww-info-card__body {
-  font-size: 12px;
-  color: var(--text-secondary);
 }
 
 .ww-empty {
@@ -2572,6 +2613,42 @@
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.ww-chat__unsaved {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 40px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.ww-shell .ww-chat__unsaved-add {
+  flex-shrink: 0;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.1);
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 600;
+  color: #fff;
+}
+.ww-shell .ww-chat__unsaved-add:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ww-chat__unsaved-error {
+  margin: 8px 40px 0;
+  color: var(--accent-pink);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.zkm-two-party-card.ww-chat__request-card--error {
+  box-shadow: inset 0 0 0 1px var(--accent-pink);
 }
 .ww-chat__catchup {
   display: flex;
@@ -2671,6 +2748,13 @@
   line-height: 1.5;
   color: var(--text-primary);
 }
+.ww-bubble__memo {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .ww-bubble__time {
   display: inline-flex;
   align-items: center;
@@ -2701,6 +2785,12 @@
 }
 .ww-shell .ww-bubble__btn[data-primary] {
   background: var(--gradient-brand);
+}
+/* Stacked request cards hold bare inputs, so the card carries the focus ring. */
+.ww-request-card:focus-within {
+  box-shadow:
+    inset 0 0 0 1px var(--purple-400),
+    0 0 22.4px rgba(0, 0, 0, 0.05);
 }
 .ww-chat__foot {
   display: flex;
@@ -2749,7 +2839,6 @@
   gap: 24px;
   padding: 24px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
 }
 .ww-deposit__fields {
   width: 100%;
@@ -2925,6 +3014,7 @@
   width: 242px;
   max-width: 100%;
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: 11px;
   line-height: 1.3;
   text-align: center;
@@ -2942,7 +3032,7 @@
   font-weight: 500;
   color: var(--text-secondary);
 }
-.ww-deposit__connect {
+.zkm-btn-reset.ww-deposit__connect {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2957,6 +3047,7 @@
   cursor: default;
 }
 .ww-deposit__connect-icon {
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2989,6 +3080,7 @@
   font-size: 12px;
 }
 .ww-qr-card {
+  flex: none;
   width: min(300px, 100%);
   margin: 0 auto;
   display: flex;
@@ -3338,6 +3430,95 @@
   font-size: 12px;
   color: var(--text-secondary);
 }
+.ww-limits__note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+.ww-limits__notice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 176, 32, 0.35);
+  background: rgba(255, 176, 32, 0.08);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.ww-limits__notice p {
+  margin: 0;
+}
+/* Shared deposit capacity: the figure, when it was read, and what it means for this amount. */
+.ww-capacity {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.08));
+  background: rgba(255, 255, 255, 0.03);
+}
+.ww-capacity--warn,
+.ww-capacity--blocked {
+  border-color: rgba(255, 176, 32, 0.35);
+  background: rgba(255, 176, 32, 0.08);
+}
+.ww-capacity--compact {
+  padding: 8px 10px;
+  gap: 4px;
+}
+.ww-capacity__status {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+.ww-capacity--ok .ww-capacity__status {
+  color: var(--accent-green);
+}
+.ww-capacity__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+/* A desktop deposit may still be sent: funding waits until it lands or the user starts again. */
+.ww-deposit__unresolved {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 176, 32, 0.35);
+  background: rgba(255, 176, 32, 0.08);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+.ww-deposit__unresolved b {
+  color: var(--text-primary);
+}
+.ww-deposit__unresolved p {
+  margin: 0;
+}
+.ww-deposit__unresolved-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.ww-capacity__reason {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: center;
+  color: var(--text-secondary);
+}
 .ww-fund__amount {
   height: 56px;
   gap: 12px;
@@ -3431,10 +3612,12 @@
   background: rgba(255, 255, 255, 0.3);
   color: rgba(255, 255, 255, 0.8);
 }
+/* The field's label on the left, the balance on the right. */
 .ww-withdraw__amount-label {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
 }
 .ww-withdraw__amount-label b {
   color: var(--text-primary);
@@ -3514,15 +3697,18 @@
 .ww-withdraw__saved-row span {
   color: var(--text-secondary);
 }
-/* Phone widths: the stealth card's centered content is taller than the panel, so let the panel
-   scroll instead of spilling the title into the header and Continue over the connect row. */
+/* Send and Receive pin their heading to the top of the card. The withdraw form is tall enough that
+   centring floats its heading down the panel, so it top-aligns too — against `.ww-deposit`'s own
+   40px, which is what `ww-panel__head` uses. */
+.ww-withdraw .ww-deposit__stealth {
+  justify-content: flex-start;
+  padding-top: 0;
+}
+/* Phone widths: the content is taller than the panel, so the document scrolls; the panel itself must
+   not become a second scroll container. */
 @media (max-width: 640px) {
-  .ww-panel.ww-withdraw {
-    overflow-y: auto;
-  }
   .ww-withdraw .ww-deposit__stealth {
     flex: none;
-    justify-content: flex-start;
   }
   .ww-withdraw .ww-deposit__or,
   .ww-withdraw .ww-deposit__connect,
@@ -3546,6 +3732,13 @@
   background: linear-gradient(90deg, #9c04ff, #0693ff);
   box-shadow: 0 0 17px 5px rgba(0, 0, 0, 0.1);
 }
+.ww-logout__body {
+  margin: 0;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.4;
+  opacity: 0.75;
+}
 .ww-logout__actions {
   display: flex;
   gap: 8px;
@@ -3553,6 +3746,13 @@
 }
 .ww-logout__actions > * {
   flex: 1;
+}
+/* The way past the block, kept small under OK so it reads as the exception. */
+.ww-logout__anyway {
+  margin-top: -8px;
+  font-size: 14px;
+  color: var(--text-secondary);
+  cursor: pointer;
 }
 
 /* Passkey policy: the phone steps before a laptop ceremony, and a refusal in place of a spinner. */
@@ -3594,7 +3794,6 @@
   font-weight: 600;
   line-height: 1.3;
 }
-
 .ww-phone-steps__hero-title {
   margin: 0;
   font-size: 16px;
@@ -3625,6 +3824,7 @@
 }
 .ww-passkey-sheet .ww-invite-spinner {
   padding: 0;
+  gap: 14px;
 }
 
 .ww-passkey-refusal__title {
@@ -3633,6 +3833,50 @@
   line-height: 1.25;
   margin: 0;
   text-align: center;
+}
+
+/* The likely reasons a prompt offered nothing, grouped so they read as one set of possibilities. */
+.ww-passkey-causes {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  width: 100%;
+  padding: var(--space-16);
+  border-radius: var(--radius-16);
+  background: rgba(255, 255, 255, 0.04);
+  text-align: left;
+}
+.ww-passkey-causes__heading {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.ww-passkey-causes__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ww-passkey-causes__list li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ww-passkey-causes__title {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.ww-passkey-causes__detail {
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.4;
 }
 
 /* Activity panel: filter chips over day-grouped rows. */
@@ -3720,7 +3964,7 @@
   line-height: 1.3;
   color: var(--text-primary);
 }
-.ww-send-option__text > span:last-child {
+.ww-send-option__text > span + span {
   font-size: 12px;
   font-weight: 400;
   line-height: 14px;
@@ -3752,10 +3996,15 @@
   padding: 32px;
   --sheet-pad-bottom: 32px;
 }
-.ww-pay__close {
+.ww-pay__close,
+.ww-pay__back {
   position: absolute;
   top: 20px;
   right: 20px;
+}
+.ww-pay__back {
+  right: auto;
+  left: 20px;
 }
 .ww-pay__head {
   display: flex;
@@ -3814,14 +4063,6 @@
   background: var(--surface-faint);
   box-shadow: inset 0 0 0 1px var(--border-hairline);
 }
-.ww-pay__back {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
-}
 .ww-select {
   position: relative;
 }
@@ -3873,9 +4114,6 @@
   font-weight: 600;
   color: var(--text-primary);
 }
-.ww-pay__cancel:disabled {
-  opacity: 0.4;
-}
 .ww-pay__warn {
   font-size: 11px;
   line-height: 1.4;
@@ -3908,6 +4146,10 @@
   color: #f5d547;
   box-shadow: inset 0 0 0 1px rgba(245, 213, 71, 0.35);
 }
+.ww-txd__notice--safe {
+  color: var(--accent-green);
+  box-shadow: inset 0 0 0 1px rgba(86, 231, 157, 0.35);
+}
 .ww-txd__card {
   display: flex;
   flex-direction: column;
@@ -3935,28 +4177,13 @@
   color: var(--text-primary);
   text-decoration: none;
 }
-.ww-txd__link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
 .ww-txd__actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
-.ww-txd__info {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.ww-txd__info-title {
-  font-family: var(--font-display);
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--text-primary);
+.ww-txd__actions > :only-child {
+  grid-column: 1 / -1;
 }
 .ww-txd__all {
   align-self: center;
@@ -4010,6 +4237,14 @@
   background: linear-gradient(90deg, #9c04ff, #0693ff);
   text-align: left;
 }
+/* The two banners are one block: the panel's 32px section gap between them would read as two
+   unrelated things. */
+.ww-settings__banners {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
 .ww-settings__banner-text {
   flex: 1;
   display: flex;
@@ -4019,17 +4254,45 @@
   font-size: 16px;
   font-weight: 500;
 }
-.ww-settings__banner-text > :last-child {
+/* Only a banner that has a subtitle gets one: alone, a line is the banner's title. */
+.ww-settings__banner-text > :last-child:not(:first-child) {
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 400;
 }
 
 /* Notifications: bell unread dot + dropdown panel anchored under the bell. */
-.ww-shell .ww-notifications__anchor {
+:is(.ww-shell, .ww-invite) .ww-notifications__anchor {
   position: relative;
 }
-.ww-shell .ww-notifications__bell-dot {
+/* The bell while a transaction is in progress: gold while the tab must stay open, green after. */
+:is(.ww-shell, .ww-invite) .ww-notifications__bell-ring {
+  position: absolute;
+  inset: 4px;
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  pointer-events: none;
+  animation: ww-bell-ring-spin 1.2s linear infinite;
+}
+:is(.ww-shell, .ww-invite) .ww-notifications__bell-ring.is-tab-bound {
+  border-top-color: var(--accent-gold);
+  border-right-color: var(--accent-gold);
+}
+:is(.ww-shell, .ww-invite) .ww-notifications__bell-ring.is-safe {
+  border-top-color: var(--accent-green);
+  border-right-color: var(--accent-green);
+}
+@keyframes ww-bell-ring-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.ww-shell, .ww-invite) .ww-notifications__bell-ring {
+    animation: none;
+  }
+}
+:is(.ww-shell, .ww-invite) .ww-notifications__bell-dot {
   position: absolute;
   top: 12px;
   right: 13px;
@@ -4039,12 +4302,12 @@
   background: #ff5c8a;
   box-shadow: 0 0 0 2px var(--surface-canvas);
 }
-.ww-shell .ww-notifications {
+:is(.ww-shell, .ww-invite) .ww-notifications {
   position: absolute;
   top: calc(100% + 12px);
   left: 0;
   z-index: 20;
-  width: 344px;
+  width: var(--ww-notifications-width);
   max-height: 420px;
   display: flex;
   flex-direction: column;
@@ -4053,7 +4316,7 @@
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07), 0 16px 40px rgba(0, 0, 0, 0.5);
   overflow: hidden;
 }
-.ww-shell .ww-notifications__head {
+:is(.ww-shell, .ww-invite) .ww-notifications__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -4063,7 +4326,7 @@
   color: var(--text-primary);
   border-bottom: 1px solid rgba(255, 255, 255, 0.07);
 }
-.ww-shell .ww-notifications__new {
+:is(.ww-shell, .ww-invite) .ww-notifications__new {
   padding: 3px 10px;
   border-radius: 9999px;
   background: var(--gradient-brand);
@@ -4071,18 +4334,18 @@
   font-weight: 600;
   color: #fff;
 }
-.ww-shell .ww-notifications__list {
+:is(.ww-shell, .ww-invite) .ww-notifications__list {
   overflow-y: auto;
   padding: 8px;
 }
-.ww-shell .ww-notifications__empty {
+:is(.ww-shell, .ww-invite) .ww-notifications__empty {
   margin: 0;
   padding: 24px;
   text-align: center;
   color: var(--text-secondary);
   font-size: 14px;
 }
-.ww-shell .ww-notifications__row {
+:is(.ww-shell, .ww-invite) .ww-notifications__row {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -4092,59 +4355,111 @@
   text-align: left;
   cursor: pointer;
 }
-.ww-shell .ww-notifications__row:hover {
+:is(.ww-shell, .ww-invite) .ww-notifications__row:hover {
   background: var(--surface-card);
 }
-.ww-shell .ww-notifications__body {
+:is(.ww-shell, .ww-invite) .ww-notifications__body {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
-.ww-shell .ww-notifications__title {
+:is(.ww-shell, .ww-invite) .ww-notifications__title {
   font-size: 15px;
   font-weight: 600;
   color: var(--text-primary);
 }
-.ww-shell .ww-notifications__desc,
-.ww-shell .ww-notifications__time {
+:is(.ww-shell, .ww-invite) .ww-notifications__desc,
+:is(.ww-shell, .ww-invite) .ww-notifications__time {
   font-size: 12px;
   color: var(--text-secondary);
+}
+/* Colored like the bell ring: gold while the tab must stay open, green after. */
+.ww-tabline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.ww-tabline::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: currentColor;
+}
+.ww-tabline--keep {
+  color: var(--accent-gold);
+}
+.ww-tabline--safe {
+  color: var(--accent-green);
+}
+/* A failure reason has to be readable in the panel: wrap to three lines rather than clip to one. */
+:is(.ww-shell, .ww-invite) .ww-notifications__desc {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+:is(.ww-shell, .ww-invite) .ww-notifications__time {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.ww-shell .ww-notifications__time {
+:is(.ww-shell, .ww-invite) .ww-notifications__time {
   flex: none;
   display: flex;
   align-items: center;
 }
-.ww-shell .ww-notifications__dot {
+:is(.ww-shell, .ww-invite) .ww-notifications__dot {
   flex: none;
   width: 8px;
   height: 8px;
   border-radius: 9999px;
   background: var(--accent-green, #4ade80);
 }
-.ww-shell .ww-notifications__toast {
+:is(.ww-shell, .ww-invite) .ww-notifications__toast {
   position: absolute;
   top: calc(100% + 12px);
   left: 0;
   z-index: 20;
-  max-width: min(420px, calc(100vw - 32px));
+  /* Capped at the panel width: both open from the bell. */
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(var(--ww-notifications-width), calc(100vw - 32px));
   animation: ww-fade-in 160ms ease-out;
 }
-.ww-shell .ww-notifications__item {
+/* The toast carries failure reasons too: wrap them at every width instead of clipping to one line. */
+:is(.ww-topbar, .ww-invite__topbar) .ww-notifications__toast .zkm-toast__message {
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:is(.ww-topbar, .ww-invite__topbar) .ww-notifications__toast > svg,
+:is(.ww-topbar, .ww-invite__topbar) .ww-notifications__toast > button {
+  flex-shrink: 0;
+}
+/* The visitor page's bell is at the right edge, so its panel and toast open leftward. */
+.ww-invite .ww-notifications,
+.ww-invite .ww-notifications__toast {
+  left: auto;
+  right: 0;
+}
+:is(.ww-shell, .ww-invite) .ww-notifications__item {
   display: flex;
   align-items: center;
   gap: 4px;
 }
-.ww-shell .ww-notifications__item .ww-notifications__row {
+:is(.ww-shell, .ww-invite) .ww-notifications__item .ww-notifications__row {
   flex: 1;
   min-width: 0;
 }
-.ww-shell .ww-notifications__dismiss {
+:is(.ww-shell, .ww-invite) .ww-notifications__dismiss {
   flex: none;
   cursor: pointer;
   display: grid;
@@ -4155,26 +4470,26 @@
   color: var(--text-secondary);
   opacity: 0;
 }
-.ww-shell .ww-notifications__item:hover .ww-notifications__dismiss,
-.ww-shell .ww-notifications__item:focus-within .ww-notifications__dismiss {
+:is(.ww-shell, .ww-invite) .ww-notifications__item:hover .ww-notifications__dismiss,
+:is(.ww-shell, .ww-invite) .ww-notifications__item:focus-within .ww-notifications__dismiss {
   opacity: 1;
 }
-.ww-shell .ww-notifications__dismiss:hover {
+:is(.ww-shell, .ww-invite) .ww-notifications__dismiss:hover {
   background: rgba(255, 255, 255, 0.12);
   color: var(--text-primary);
 }
-.ww-shell .ww-notifications__head-actions {
+:is(.ww-shell, .ww-invite) .ww-notifications__head-actions {
   display: flex;
   align-items: center;
   gap: 10px;
 }
-.ww-shell .ww-notifications__clear {
+:is(.ww-shell, .ww-invite) .ww-notifications__clear {
   font-size: 12px;
   font-weight: 500;
   color: var(--text-secondary);
   cursor: pointer;
 }
-.ww-shell .ww-notifications__clear:hover {
+:is(.ww-shell, .ww-invite) .ww-notifications__clear:hover {
   color: var(--text-primary);
 }
 
@@ -4539,12 +4854,6 @@
     padding: var(--ww-safe-area-top) calc(24px + var(--ww-safe-area-right))
       calc(24px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));
   }
-  /* Web Figma 10231:67228: retain the SVG's filter bounds inside its 1280×749 frame. */
-  .ww-shell:has(.ww-contacts) .ww-shell__glow {
-    top: 0;
-    object-fit: none;
-    object-position: calc(50% + 41.12px) 71.36px;
-  }
   .ww-panel.ww-contacts .ww-contacts__head {
     display: grid;
     grid-template-columns: 44px minmax(0, 1fr) 44px;
@@ -4656,10 +4965,120 @@
   align-items: center;
   gap: 12px;
 }
-.ww-claim-progress__sub {
-  margin: 0;
-  max-width: 314px;
+
+/* Paylink-funded signup: the three-step modal (Figma 11118:53472 / 53767 / 54014). */
+.ww-signup-step form {
+  display: contents;
+}
+.ww-signup-stepper {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  margin: 0 0 24px;
+  padding: 0;
+  list-style: none;
+}
+.ww-signup-stepper__step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 96px;
+  padding: 0 4px;
+  box-sizing: border-box;
+}
+.ww-signup-stepper__step + .ww-signup-stepper__step::before {
+  content: "";
+  position: absolute;
+  top: 16px;
+  right: calc(50% + 20px);
+  width: 48px;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.2);
+}
+.ww-signup-stepper__dot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px dashed transparent;
+  background: rgba(255, 255, 255, 0.1);
+}
+.ww-signup-stepper__step--active .ww-signup-stepper__dot {
+  border-color: var(--accent-green);
+  background: rgba(86, 231, 157, 0.1);
+}
+.ww-signup-stepper__step--done .ww-signup-stepper__dot {
+  background: rgba(86, 231, 157, 0.1);
+}
+.ww-signup-stepper__label {
   color: var(--text-secondary);
-  font-size: 16px;
-  line-height: 1.3;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+  text-align: center;
+}
+.ww-signup-stepper__step--active .ww-signup-stepper__label {
+  color: var(--text-primary);
+}
+.ww-signup-step .ww-invite-modal-head {
+  margin-bottom: 24px;
+}
+.ww-signup-step .ww-invite-facts {
+  margin-top: 0;
+}
+.ww-claim-review {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px 24px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.ww-claim-review__payment {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+}
+.ww-claim-review .ww-deposit-terms {
+  padding: 0;
+  background: none;
+}
+.ww-claim-review__status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  margin: 16px auto;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+.ww-claim-review__actions {
+  display: flex;
+  gap: 8px;
+}
+.ww-claim-review__actions > * {
+  flex: 1;
+}
+.ww-claim-review__actions .ww-claim-review__close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 56px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 600;
 }

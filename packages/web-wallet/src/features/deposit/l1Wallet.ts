@@ -118,6 +118,8 @@ interface L1WalletState {
   wrongChain: boolean
   /** Open RainbowKit's connect modal (the account modal once connected). */
   connect: () => Promise<void>
+  /** True while RainbowKit's wallet picker is up, the WalletConnect sheet it opens included. */
+  pickerOpen: boolean
   /** Drop the wagmi session. The wallet itself stays permitted until the user revokes it. */
   disconnect: () => void
   /** Switch to the expected chain (the connector adds it when the wallet lacks it). */
@@ -132,7 +134,7 @@ interface L1WalletState {
 export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }): L1WalletState {
   const { addresses, chainId, connector, isConnecting, isReconnecting } = useAccount()
   const { switchChainAsync, isPending: switching } = useSwitchChain()
-  const { openConnectModal } = useConnectModal()
+  const { openConnectModal, connectModalOpen } = useConnectModal()
   const { openAccountModal } = useAccountModal()
   const [selected, setSelected] = useState<Hex | null>(null)
   const [busy, setBusy] = useState(false)
@@ -195,6 +197,7 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
     connecting: isConnecting || isReconnecting || switching || busy,
     wrongChain,
     connect,
+    pickerOpen: connectModalOpen,
     disconnect,
     switchNetwork,
     selectAccount: setSelected,

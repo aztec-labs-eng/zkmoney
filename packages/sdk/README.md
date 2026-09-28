@@ -18,7 +18,7 @@ What does NOT belong here:
 - Storage classes, HTTP services, in-memory aggregators, or any persistence-/orchestration-layer
   code → `@obsidion/front-core`. All current storage classes including `NetworkStorage` live in
   front-core; this package no longer hosts persistence.
-- Mobile-only runtime adapters → `wallet-mobile/src/`.
+- Browser-only runtime adapters → `web-wallet/src/`.
 - Noir source or codegen pipeline → `@obsidion/contracts`.
 
 ### Run All Tests
@@ -48,7 +48,8 @@ AZTEC_VERSION=2.0.3 ./run-tests.sh
 ### Run Individual Tests
 
 ```shell
-pnpm test test/obsidion.test.ts
+pnpm test -- test/transferMeta.test.ts
+pnpm test:sandbox test/alpha_account/alpha_account.sandbox.test.ts
 ```
 
 #### Run mulitple PXEs

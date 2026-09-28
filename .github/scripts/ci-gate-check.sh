@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fail the CI gate if any sub-workflow failed. Reads "job result" lines on stdin;
-# `skipped` passes, because a change outside a suite's domain never runs it.
+# `skipped` passes, because the package plan may not select that capability.
 #
 # Usage: ci-gate-check.sh <<<"$RESULTS"
 

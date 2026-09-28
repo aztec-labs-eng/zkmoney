@@ -1,3 +1,4 @@
+import { emptyTransferMeta } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../../../obsidion/ObsidionWallet.js"
 import { MethodOptions, ServiceBase } from "../../ServiceBase.js"
 import type { ClaimService, ClaimSubmitContext, ZkProofClaimInput } from "../types.js"
@@ -62,6 +63,7 @@ export class PaylinkEmailClaimService extends ServiceBase implements ClaimServic
       hIss,
       recipient.getAddress(),
       new Fr(0),
+      submitContext.transferMeta ?? emptyTransferMeta(),
     )
 
     const { initFn, buildResult, sendOptions } = await preparePaylinkClaimSubmit({
@@ -78,9 +80,6 @@ export class PaylinkEmailClaimService extends ServiceBase implements ClaimServic
       profile: options?.profile,
       operationId: options?.operationId,
       kind: options?.kind,
-      // Forward the cancel predicate to the wallet's pre-sign guard so a
-      // confirm→sign-window cancel aborts before the passkey sheet.
-      isCancelled: options?.isCancelled,
     })
   }
 }

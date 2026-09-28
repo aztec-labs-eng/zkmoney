@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { Network } from "@obsidion/sdk"
+import { DEFAULT_FPC_REFUEL_THRESHOLD, MAINNET_CLAIM_FPC_FLOAT } from "@obsidion/core/constants"
 import { describe, expect, it } from "vitest"
 import { assertCampaignEnv, campaignOriginFrom } from "../src/config/campaignOrigin"
 import { getConfig, loadConfig } from "../src/config/env"
@@ -14,12 +15,12 @@ describe("getConfig", () => {
 const sandboxEnv = {}
 const testnetEnv = { VITE_NETWORK: "testnet" }
 
-// Mainnet bakes no profile: the node, L1 and passkey settings come from env.
+// Production deployment with a mainnet chain.
 const mainnetEnv = {
   VITE_NETWORK: "mainnet",
   VITE_NODE_URL: "https://node.example",
   VITE_L1_RPC_URL: "https://l1.example",
-  VITE_PASSKEY_RP_ID: "wallet.zk.money",
+  VITE_PASSKEY_ENVIRONMENT: "production",
 }
 
 describe("loadConfig", () => {
@@ -62,6 +63,27 @@ describe("loadConfig", () => {
     })
   })
 
+  describe("nodeApiKey", () => {
+    const keyed = { ...testnetEnv, VITE_NODE_API_KEY: "baked-key" }
+
+    it("sends the baked key to the baked node", () => {
+      expect(loadConfig(keyed).nodeApiKey).toBe("baked-key")
+      expect(loadConfig(testnetEnv).nodeApiKey).toBeUndefined()
+    })
+
+    it("never sends the baked key to an injected node", () => {
+      // The desktop user's own node takes the desktop user's key, or none.
+      expect(loadConfig(keyed, { nodeUrl: "https://my-node.example" }).nodeApiKey).toBeUndefined()
+      expect(
+        loadConfig(keyed, { nodeUrl: "https://my-node.example", nodeApiKey: "my-key" }).nodeApiKey,
+      ).toBe("my-key")
+    })
+
+    it("ignores an injected key without an injected node", () => {
+      expect(loadConfig(keyed, { nodeApiKey: "my-key" }).nodeApiKey).toBe("baked-key")
+    })
+  })
+
   describe("the campaign and its admission gate", () => {
     it("no campaign: gate off", () => {
       const config = loadConfig(testnetEnv)
@@ -78,30 +100,21 @@ describe("loadConfig", () => {
       expect(config.admissionGate).toBe(false)
     })
 
-    it("the gate arms on its own flag, with an https campaign or a local one", () => {
+    it("the flag arms nothing: entry asks no waitlist even with a campaign", () => {
       expect(
         loadConfig({
           ...testnetEnv,
           VITE_CAMPAIGN_URL: "https://launch.staging.zk.money",
           VITE_ADMISSION_GATE: "true",
         }).admissionGate,
-      ).toBe(true)
+      ).toBe(false)
       expect(
         loadConfig({ VITE_CAMPAIGN_URL: "http://localhost:3000", VITE_ADMISSION_GATE: "true" })
           .admissionGate,
-      ).toBe(true)
-      expect(
-        loadConfig({
-          VITE_CAMPAIGN_URL: "https://launch.staging.zk.money",
-          VITE_ADMISSION_GATE: "1",
-        }).admissionGate,
       ).toBe(false)
     })
 
-    it("an armed gate with no campaign, or a plain-http campaign, refuses to load", () => {
-      expect(() => loadConfig({ ...testnetEnv, VITE_ADMISSION_GATE: "true" })).toThrow(
-        /needs VITE_CAMPAIGN_URL/,
-      )
+    it("a plain-http campaign refuses to load", () => {
       expect(() =>
         loadConfig({ ...testnetEnv, VITE_CAMPAIGN_URL: "http://launch.staging.zk.money" }),
       ).toThrow(/https/)
@@ -124,6 +137,25 @@ describe("loadConfig", () => {
       }
       expect(() => campaignOriginFrom("launch.staging.zk.money")).toThrow(/not a URL/)
       expect(() => assertCampaignEnv({ VITE_CAMPAIGN_URL: "http://evil.example" })).toThrow(/https/)
+    })
+  })
+
+  describe("fpcRefuelThreshold", () => {
+    const screenedMainnet = {
+      ...mainnetEnv,
+      VITE_PREDICATE_VERIFICATION_HASH: "x-managed-policy-abc",
+      VITE_PREDICATE_CHAIN: "ethereum-mainnet",
+    }
+
+    it("refuels below the mainnet float on mainnet, and the default elsewhere", () => {
+      expect(loadConfig(screenedMainnet).fpcRefuelThreshold).toBe(MAINNET_CLAIM_FPC_FLOAT)
+      expect(loadConfig(testnetEnv).fpcRefuelThreshold).toBe(DEFAULT_FPC_REFUEL_THRESHOLD)
+    })
+
+    it("honors an explicit threshold in whole FJ", () => {
+      expect(loadConfig({ ...screenedMainnet, VITE_FPC_REFUEL_THRESHOLD: "5" }).fpcRefuelThreshold).toBe(
+        5n * 10n ** 18n,
+      )
     })
   })
 
@@ -157,12 +189,10 @@ describe("loadConfig", () => {
       VITE_PREDICATE_CHAIN: "ethereum-mainnet",
     }
 
-    it("requires the passkey relying party, which no profile supplies", () => {
-      // The endpoints below it all fall back to localhost and are then overwritten by the resolved
-      // profile; the rpId is the one value a document never carries, so it stays a build input.
-      expect(() => loadConfig({ VITE_NETWORK: "mainnet" })).toThrow(
-        /Mainnet build is missing VITE_PASSKEY_RP_ID/,
-      )
+    it("selects the RP by deployment even when the chain changes", () => {
+      expect(loadConfig({ ...mainnetEnv, ...screened }).rpId).toBe("auth.zk.money")
+      expect(loadConfig({ ...mainnetEnv, ...screened, VITE_NETWORK: "testnet" }).rpId).toBe("auth.zk.money")
+      expect(loadConfig({ VITE_NETWORK: "mainnet", ...screened }).rpId).toBe("localhost")
     })
 
     it("defaults xmtpEnv to production on mainnet, dev elsewhere", () => {
@@ -247,9 +277,7 @@ describe("loadConfig", () => {
     })
 
     it("mainnet refuses to build unscreened, with or without a client-side key", () => {
-      // A mainnet build must also carry the passkey relying party, which no document supplies —
-      // set here so this case fails on screening rather than on that.
-      const mainnetEnv = { VITE_NETWORK: "mainnet", VITE_PASSKEY_RP_ID: "zk.money" }
+      const mainnetEnv = { VITE_NETWORK: "mainnet", VITE_PASSKEY_ENVIRONMENT: "production" }
       expect(() => loadConfig(mainnetEnv)).toThrow(/requires L1 address screening/)
       expect(loadConfig({ ...mainnetEnv, ...complete }).predicate).toBeDefined()
       const { VITE_PREDICATE_API_KEY: _key, ...keyless } = complete

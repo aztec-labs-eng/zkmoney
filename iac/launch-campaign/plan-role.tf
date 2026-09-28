@@ -1,6 +1,6 @@
 # Review-time plan identity: ci-infra.yml's launch-campaign job assumes this to `terraform plan`
 # the root a pull request changed. Read-only and staging-only — prod never plans on a PR, matching
-# iac/deployment (iac/accounts/staging/oidc.tf). Separate from the code-deploy role in oidc.tf:
+# iac/zkmoney-app (iac/accounts/staging/oidc.tf). Separate from the code-deploy role in oidc.tf:
 # that one is assumed by merged code, this one by an unmerged pull request.
 
 locals {
@@ -101,6 +101,12 @@ data "aws_iam_policy_document" "ci_plan" {
     ]
   }
 
+  statement {
+    sid       = "FactsScheduleRead"
+    actions   = ["scheduler:GetSchedule"]
+    resources = ["arn:${data.aws_partition.current.partition}:scheduler:${local.region}:${data.aws_caller_identity.current.account_id}:schedule/default/launch-campaign-facts-*"]
+  }
+
   # Metadata only. GetSecretValue is deliberately absent: a refresh reads a secret's shape, never
   # its contents, and the values here are the X OAuth credentials and the database password.
   statement {
@@ -176,6 +182,15 @@ data "aws_iam_policy_document" "ci_plan" {
   statement {
     sid       = "LogsDescribeLogGroups"
     actions   = ["logs:DescribeLogGroups"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid = "ObservabilityRead"
+    actions = [
+      "cloudwatch:DescribeAlarms", "cloudwatch:GetDashboard", "cloudwatch:ListDashboards", "cloudwatch:ListTagsForResource",
+      "sns:GetTopicAttributes", "sns:ListSubscriptionsByTopic", "sns:ListTagsForResource",
+    ]
     resources = ["*"]
   }
 

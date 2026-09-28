@@ -1,5 +1,13 @@
+import type { PasskeyAttachment } from "../ceremony/passkeyCeremony.js"
 import type { DevicePosture } from "./devicePosture.js"
-import { type UserAgentInfo, currentUserAgentInfo, versionBelow } from "./userAgentInfo.js"
+import { PASSKEY_MANAGER_AAGUIDS } from "./passkeyProviders.js"
+import {
+  type UserAgentInfo,
+  UNKNOWN,
+  currentUserAgentInfo,
+  parseUserAgent,
+  versionBelow,
+} from "./userAgentInfo.js"
 
 /**
  * Whether this browser can hand a passkey ceremony to a phone at all. Asked on a laptop before the
@@ -16,13 +24,17 @@ export type PhoneReachInput = {
   capabilities?: Record<string, boolean>
 }
 
-/** Desktop browsers below these versions have no working cross-device route. */
+/**
+ * Desktop browsers below these versions cannot create a wallet passkey on a phone. Safari 18
+ * returns no PRF from a creation over QR, and labels the follow-up assertion as this computer's
+ * own, which a phone's answer cannot be told apart from (measured on 18.6).
+ */
 const DESKTOP_FLOORS: {
   os: UserAgentInfo["osFamily"]
   browser: UserAgentInfo["browserFamily"]
   floor: string
 }[] = [
-  { os: "macos", browser: "safari", floor: "18" },
+  { os: "macos", browser: "safari", floor: "26" },
   { os: "macos", browser: "firefox", floor: "139" },
 ]
 
@@ -50,6 +62,83 @@ export function probePhoneReach(input: PhoneReachInput): PhoneReach {
  * reports no route to a phone can still reach a security key over USB, and the steps say so.
  */
 export const mayStartLaptopCeremony = (reach: PhoneReach): boolean => reach !== "below-floor"
+
+/**
+ * The macOS Safari versions that label a phone-over-QR or security-key answer `platform`. Below
+ * 18.6 the hybrid PRF itself is suspect. 26.4 labels correctly; 26.0 to 26.3 are unobserved and
+ * stay outside the window.
+ */
+const MISLABEL_FLOOR = "18.6"
+const MISLABEL_CEILING = "26"
+
+/**
+ * Whether the browser reports a version inside that window. A window on the reported version,
+ * not proof of the browser: a desktop-mode iPad or a WebKit-family browser sending Safari's UA
+ * lands inside it too, and the evidence gates on the response carry the safety.
+ */
+export function safariMislabelsCrossDevice(ua: UserAgentInfo): boolean {
+  if (ua.osFamily !== "macos" || ua.browserFamily !== "safari") return false
+  const version = ua.browserVersionReported
+  if (version === UNKNOWN) return false
+  return !versionBelow(version, MISLABEL_FLOOR) && versionBelow(version, MISLABEL_CEILING)
+}
+
+/** The live browser's answer from its user-agent string alone; Safari sends no Client Hints. */
+export function currentMisreportsCrossDevice(): boolean {
+  if (typeof navigator === "undefined") return false
+  return safariMislabelsCrossDevice(parseUserAgent({ userAgent: navigator.userAgent ?? "" }))
+}
+
+/** The parts of a create answer the gate below reads. */
+type CreatedClass = {
+  authenticatorAttachment?: PasskeyAttachment
+  aaguid?: string
+  transports?: readonly string[]
+}
+
+/**
+ * Whether a laptop's create answer is a phone answer the browser labelled as the laptop's own.
+ * Only Apple's own stack is known to, only when the request asked for another device, and only
+ * for a phone provider measured over QR, so the slot it binds is the cell a Chrome-initiated read
+ * reproduces. The transports say what the credential can be reached over, not which route
+ * answered: `hybrid` marks a syncable passkey and keeps a security key out. The provider id is the
+ * only route evidence and it is self-reported, so a manager answering from its local copy under a
+ * measured id would pass; that is the accepted limit of this gate. In practice the laptop creation
+ * hints keep 1Password's own extension out of the ceremony.
+ */
+export function mislabelledCreation(input: {
+  reported: CreatedClass
+  requested: PasskeyAttachment | undefined
+  misreportsCrossDevice: boolean | undefined
+}): boolean {
+  const { reported } = input
+  return (
+    Boolean(input.misreportsCrossDevice) &&
+    input.requested === "cross-platform" &&
+    reported.aaguid !== undefined &&
+    PASSKEY_MANAGER_AAGUIDS.has(reported.aaguid.toLowerCase()) &&
+    reported.transports?.includes("hybrid") === true &&
+    reported.authenticatorAttachment !== "cross-platform"
+  )
+}
+
+/**
+ * Whether a laptop's assertion answer must be read as another device's. An assertion names no
+ * provider and no transports, so inside the window every answer the browser did not already call
+ * another device's is read that way — this device's own copy among them, since an assertion cannot
+ * say which answered.
+ */
+export function mislabelledAssertion(input: {
+  reportedAttachment: PasskeyAttachment | undefined
+  posture: DevicePosture
+  misreportsCrossDevice: boolean | undefined
+}): boolean {
+  return (
+    Boolean(input.misreportsCrossDevice) &&
+    input.posture === "laptop" &&
+    input.reportedAttachment !== "cross-platform"
+  )
+}
 
 type CapabilitiesStatic = { getClientCapabilities?: () => Promise<Record<string, boolean>> }
 

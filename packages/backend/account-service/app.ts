@@ -6,25 +6,37 @@
  * run directly. This is what makes it testable by the local-anvil harness.
  *
  * One sub-service: the domain signer, gated by the bootstrap-key credential (registration-fee.md).
- * Chain-bound config (chain id, Registry, RegistrationController, L1 RPC fallback) comes from the
- * config profile named by CONFIG_PROFILE_URL (src/profileBoot.ts); the rest is env.
+ * Chain-bound config (chain id, Registry, RegistrationController, L1 RPC fallback, and the golden
+ * ticket's token, Aztec node and paylink class ids) comes from the config profile named by
+ * CONFIG_PROFILE_URL (src/profileBoot.ts); the rest is env.
  */
 
 import express, { type Express, type NextFunction, type Request, type Response } from "express"
 import cors from "cors"
 import dotenv from "dotenv"
-import { createHash } from "node:crypto"
+import { randomUUID } from "node:crypto"
 import { pathToFileURL } from "url"
 
+import {
+  fingerprintUrl,
+  safeErrorDetail,
+  structuredLogRecord,
+} from "@obsidion/service-runtime/logging"
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "@obsidion/service-runtime/secrets"
 import { loadConfig, type AccountServiceConfig } from "./src/config.js"
 import { resolveProfileConfig, type ResolvedProfileConfig } from "./src/profileBoot.js"
 import { createLimiterPool, createPool } from "./src/db/pool.js"
 import { PgRateLimitStore } from "./src/gating/PgRateLimitStore.js"
-import { CREDENTIAL_HEADERS, type CredentialVerifier } from "./src/gating/credential.js"
+import {
+  CREDENTIAL_HEADERS,
+  type CredentialContext,
+  type CredentialVerifier,
+} from "./src/gating/credential.js"
 import { BootstrapKeyCredential } from "./src/gating/bootstrapKeyCredential.js"
 import { PgClaimStore } from "./src/stores/PgClaimStore.js"
 import { PgNamePolicyStore } from "./src/stores/PgNamePolicyStore.js"
+import { PgGoldenTicketStore } from "./src/stores/PgGoldenTicketStore.js"
+import { aztecNodeChain } from "./src/goldenTicket/verifier.js"
 import { IdentityHasher, INSECURE_TEST_PEPPER } from "./src/stores/identityHash.js"
 import { OperatorSigner } from "./src/signers/OperatorSigner.js"
 import { DomainService } from "./src/services/domain/domain_service.js"
@@ -32,38 +44,79 @@ import { domainConfigFrom } from "./src/services/domain/config.js"
 import { createDomainRouter } from "./src/services/domain/router.js"
 import { createLimiters } from "./src/gating/rateLimiting.js"
 
-import { createL1PublicClient } from "./src/clients.js"
+import { createL1PublicClient, createTermsConsumedReader } from "./src/clients.js"
 import { freezeGate } from "./src/gating/freeze.js"
 
-dotenv.config({ path: [".env", "../.env"] })
+dotenv.config()
 
 const RETENTION_SWEEP_INTERVAL_MS = 600_000
 
-function accountServiceRequestLog(req: Request, res: Response, next: NextFunction): void {
-  if (!/^\/domain(\/|$)/.test(req.path)) {
-    next()
-    return
-  }
+/** Closed route vocabulary: anything else collapses, so a future path parameter cannot leak. */
+const ACCOUNT_ROUTES = new Set([
+  "/domain/info",
+  "/domain/available",
+  "/domain/account",
+  "/domain/sign",
+  "/domain/reservation",
+  "/domain/entitlements",
+  "/domain/golden-ticket",
+])
 
-  const started = Date.now()
-  const body = req.body as Record<string, unknown> | undefined
-  console.log("[account-service] request", {
-    method: req.method,
-    path: req.path,
-    testMode: res.locals?.testMode,
-    keyId: typeof body?.keyId === "string" ? body.keyId : undefined,
-    nameHash: body?.nameHash,
-    userAddress: body?.userAddress,
-  })
-  res.on("finish", () => {
-    console.log("[account-service] response", {
-      method: req.method,
-      path: req.path,
-      status: res.statusCode,
-      ms: Date.now() - started,
+function safeAccountRoute(path: string): string {
+  const normalized = path.toLowerCase()
+  return ACCOUNT_ROUTES.has(normalized) ? normalized : "/domain/*"
+}
+
+/**
+ * One record per `/domain` request, written when the response finishes.
+ *
+ * Nothing is read from the request body. This middleware runs ahead of both the schema validation
+ * and the credential gate, so every body field here is unvalidated caller input: logging one would
+ * put an arbitrary attacker-chosen string — newlines and all — into a log group whose metric
+ * filters match on `$.event`.
+ */
+export function createAccountServiceRequestLog(identityHasher: IdentityHasher) {
+  return function accountServiceRequestLog(req: Request, res: Response, next: NextFunction): void {
+    if (!/^\/domain(\/|$)/i.test(req.path)) {
+      next()
+      return
+    }
+
+    const started = Date.now()
+    const requestId = randomUUID()
+    const route = safeAccountRoute(req.path)
+    res.setHeader("X-Request-ID", requestId)
+    res.once("finish", () => {
+      const status = res.statusCode
+      const level = status >= 500 ? "error" : status >= 400 ? "warn" : "info"
+      const credentialSubject = (req as Request & CredentialContext).credentialSubject
+      const line = JSON.stringify(
+        structuredLogRecord({
+          level,
+          service: "account-service",
+          environment: process.env.OBSIDION_TIER,
+          event: "http.request.completed",
+          request_id: requestId,
+          // The gate sets this only after re-deriving the subject from the verified credential.
+          // Keep it useful for correlation without exposing the raw, enumerable L1 address.
+          credential_subject_digest: credentialSubject
+            ? identityHasher
+                .hash("request-log:credential-subject", Buffer.from(credentialSubject))
+                .toString("hex")
+            : undefined,
+          route,
+          method: req.method,
+          status,
+          duration_ms: Date.now() - started,
+          outcome: status >= 500 ? "failed" : status >= 400 ? "refused" : "succeeded",
+        }),
+      )
+      if (level === "error") console.error(line)
+      else if (level === "warn") console.warn(line)
+      else console.log(line)
     })
-  })
-  next()
+    next()
+  }
 }
 
 export async function createApp(config: AccountServiceConfig): Promise<{
@@ -72,6 +125,12 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   shutdown: () => Promise<void>
 }> {
   const app: Express = express()
+  // Identity columns and the request-log correlation field share one pepper but use distinct
+  // domain-separation labels. Test mode has no configured pepper, so a fixed one keeps dev hashes
+  // stable across restarts (in-window replay depends on it).
+  const identityHasher = new IdentityHasher(
+    config.IS_TEST_MODE ? INSECURE_TEST_PEPPER : config.rateLimitPepper,
+  )
   // CloudFront → ALB → here: trust both hops so express-rate-limit keys on the viewer IP.
   // Safe only while the ALB refuses traffic that bypassed the distribution (x-origin-verify +
   // cloudfront-origins prefix list); without that, X-Forwarded-For would be forgeable.
@@ -82,17 +141,20 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       origin: true,
       methods: ["GET", "POST", "PUT", "OPTIONS"],
       allowedHeaders: ["Content-Type", "Authorization", ...CREDENTIAL_HEADERS],
-      // Browsers can only read whitelisted response headers; Retry-After drives client backoff.
-      exposedHeaders: ["Retry-After"],
+      // Browsers can only read whitelisted response headers; Retry-After drives client backoff
+      // and X-Request-ID is the handle a user can quote to support.
+      exposedHeaders: ["Retry-After", "X-Request-ID"],
       optionsSuccessStatus: 204,
     }),
   )
+  // Install the completion log before the body parser so malformed JSON still receives a request
+  // id and emits its terminal 400 record. The logger never reads the untrusted request body.
+  app.use(createAccountServiceRequestLog(identityHasher))
   app.use(express.json())
   app.use((req, res, next) => {
     res.locals.testMode = config.IS_TEST_MODE
     next()
   })
-  app.use(accountServiceRequestLog)
   // Emergency freeze ahead of every router: mutating handlers 503, GET/info stays live.
   app.use(freezeGate(config.freeze))
 
@@ -108,13 +170,11 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   // preserves evidence, and a carve-out would make that claim false.
   if (!config.freeze) rateLimitStore?.startCleanup()
   const limiters = createLimiters(rateLimitStore, config.IS_TEST_MODE, config.trustedProxyToken)
-  // Identity columns store keyed digests; test mode has no configured pepper, so a fixed one
-  // keeps dev hashes stable across restarts (in-window replay depends on it).
-  const identityHasher = new IdentityHasher(
-    config.IS_TEST_MODE ? INSECURE_TEST_PEPPER : config.rateLimitPepper,
-  )
   const claimStore = new PgClaimStore(pool, identityHasher)
   const namePolicyStore = new PgNamePolicyStore(pool)
+  // Built whether or not tickets are accepted: a redeemed ticket keeps binding its holder's
+  // reduced grant after the route is unmounted.
+  const goldenTicketStore = new PgGoldenTicketStore(pool)
 
   // The sole credential this tier accepts: a bootstrap-key signature over the request preimage.
   const credentialVerifiers: CredentialVerifier[] = config.acceptedCredentials.map(
@@ -139,16 +199,34 @@ export async function createApp(config: AccountServiceConfig): Promise<{
     const chainNow = publicClient
       ? async () => Number((await publicClient.getBlock({ blockTag: "latest" })).timestamp)
       : undefined
+    // The terms ledger releases a lapsed reduced grant only once the controller shows its nonce
+    // unspent; without this read it keeps every lapsed grant charged.
+    const termsConsumed =
+      publicClient && config.registrationController
+        ? createTermsConsumedReader(publicClient, config.registrationController)
+        : undefined
     domainService = new DomainService(
       domainConfigFrom(config),
       signer,
       claimStore,
       namePolicyStore,
       chainNow,
+      goldenTicketStore,
+      termsConsumed,
     )
     app.use(
       "/domain",
-      createDomainRouter(domainService, gateDeps, limiters, config.entitlementsToken),
+      createDomainRouter(
+        domainService,
+        gateDeps,
+        limiters,
+        config.entitlementsToken,
+        config.goldenTicket && {
+          config: config.goldenTicket,
+          store: goldenTicketStore,
+          chain: aztecNodeChain(config.goldenTicket.nodeUrl, config.goldenTicket.nodeApiKey),
+        },
+      ),
     )
   }
 
@@ -167,7 +245,20 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   let retentionTimer: NodeJS.Timeout | undefined
   if (!config.freeze) {
     const sweep = (label: string, run: () => Promise<unknown>) =>
-      run().catch((err) => console.error(`[retention] ${label} sweep failed:`, err))
+      run().catch((err) =>
+        console.error(
+          JSON.stringify(
+            structuredLogRecord({
+              level: "error",
+              service: "account-service",
+              environment: process.env.OBSIDION_TIER,
+              event: "retention.sweep.failed",
+              sweep: label,
+              error: safeErrorDetail(err),
+            }),
+          ),
+        ),
+      )
     retentionTimer = setInterval(() => {
       void sweep("domain-claims", () => claimStore.cleanupExpired())
       void sweep("name-reservations", () => namePolicyStore.cleanupExpiredReservations())
@@ -201,25 +292,6 @@ export async function loadTierSecrets(): Promise<void> {
   }
 }
 
-/**
- * Host plus a short digest of the whole URL.
- *
- * Keyed providers carry the API key in the path or query, and on a deployed tier this URL comes
- * from SSM — logging it verbatim would publish the credential to CloudWatch on every boot. The host
- * answers "which provider", and the digest distinguishes two keys on the same host across
- * deployments without disclosing either.
- */
-function redactRpcUrl(url: string | undefined): string {
-  if (!url) return "(unset)"
-  const digest = createHash("sha256").update(url).digest("hex").slice(0, 8)
-  try {
-    return `${new URL(url).host} (${digest})`
-  } catch {
-    // Not parseable: never fall back to the raw value.
-    return `(unparseable) (${digest})`
-  }
-}
-
 export function configResolvedEvent(
   config: AccountServiceConfig,
   provenance: ResolvedProfileConfig["provenance"],
@@ -228,10 +300,13 @@ export function configResolvedEvent(
     event: "account-service.config.resolved",
     ...provenance,
     chainId: config.chainId.toString(),
-    l1Rpc: redactRpcUrl(config.l1RpcUrl),
+    l1Rpc: fingerprintUrl(config.l1RpcUrl),
     l1RpcSource: config.l1RpcSource,
     registry: config.registry,
     registrationController: config.registrationController,
+    goldenTicketToken: config.goldenTicket?.token,
+    goldenTicketNode: config.goldenTicket && fingerprintUrl(config.goldenTicket.nodeUrl),
+    goldenTicketClassIds: config.goldenTicket?.classIds,
   }
 }
 
@@ -274,6 +349,7 @@ async function main() {
       console.log("  GET  /domain/info")
       console.log("  GET  /domain/available")
       console.log("  POST /domain/sign")
+      console.log("  POST /domain/reservation")
     }
     console.log("\nPress Ctrl+C to stop\n")
   })
@@ -288,25 +364,21 @@ async function main() {
   })
 }
 
-/**
- * Defence in depth for the boot log. Named sinks are sanitized where they are thrown; this catches
- * the ones nobody has thought of, because any library that embeds a request URL in an error will
- * put the keyed SSM endpoint into CloudWatch the first time it fails.
- */
-export function scrubUrls(text: string): string {
-  // Biased toward confidentiality over fidelity: the run stops only at whitespace, a double quote or a backtick, so a
-  // trailing `)` or `,` is absorbed rather than ending the match. Ending on punctuation is what
-  // leaves `b?key=SECRET` behind when a URL contains a paren or sits inside brackets. `ws`/`wss`
-  // are included because a keyed websocket endpoint is the same credential.
-  return text.replace(/\b(?:https?|wss?):\/\/[^\s"`]+/gi, (url) =>
-    redactRpcUrl(url.replace(/['").,;\]}]+$/, "")),
-  )
-}
-
+// safeErrorDetail is defence in depth for the boot log: any library that embeds a request URL in
+// an error would otherwise put the keyed SSM endpoint into CloudWatch the first time it fails.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((error) => {
-    const detail = error instanceof Error ? error.stack ?? error.message : String(error)
-    console.error("Failed to start account-service:", scrubUrls(detail))
+    console.error(
+      JSON.stringify(
+        structuredLogRecord({
+          level: "error",
+          service: "account-service",
+          environment: process.env.OBSIDION_TIER,
+          event: "service.boot.failed",
+          error: safeErrorDetail(error),
+        }),
+      ),
+    )
     process.exit(1)
   })
 }

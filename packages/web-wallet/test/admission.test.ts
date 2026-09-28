@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { walletStorage } from "../src/platform/storage/walletStorage"
 
 const getConfig = vi.fn()
 vi.mock("../src/config/env", () => ({ getConfig }))
@@ -13,11 +14,20 @@ vi.mock("../src/lib/analytics", () => ({ fireEvent }))
 const showReportableError = vi.fn()
 vi.mock("../src/errors/errorModal", () => ({ showReportableError }))
 
-const { cacheAdmission, checkAdmission, hasCachedAdmission, hasWalletEntry, registrationAdmits } =
-  await import("../src/features/identity/admission")
+const {
+  cacheAdmission,
+  checkAdmission,
+  hasCachedAdmission,
+  hasWalletEntry,
+  registrationAdmits,
+  recordDepositAdmission,
+  refundedEntry,
+  hasDepositAdmission,
+} = await import("../src/features/identity/admission")
 const { clearWalletIdentity, saveWalletIdentity } = await import(
   "../src/features/identity/walletIdentity"
 )
+const { saveRegistrationTerms } = await import("../src/features/onboarding/registrationTerms")
 
 const EOA = "0xE0A0000000000000000000000000000000000001"
 
@@ -29,7 +39,7 @@ const campaign = (admissionGate = true) => ({
   rpId: "localhost",
 })
 
-/** The gate is a flag of its own: a campaign URL alone admits everyone, as with no campaign. */
+/** The wallet arms no gate; the config field is what decides, and it is always false. */
 describe("admissionGateEnabled", () => {
   beforeEach(() => {
     localStorage.clear()
@@ -46,7 +56,7 @@ describe("admissionGateEnabled", () => {
     expect(registrationAdmits("awaiting_deposit", L2_A)).toBe(true)
   })
 
-  it("is on only with the flag", async () => {
+  it("follows the config field when a caller arms it", async () => {
     getConfig.mockReturnValue(campaign(true))
     const { admissionGateEnabled } = await import("../src/features/identity/admission")
     expect(admissionGateEnabled()).toBe(true)
@@ -54,8 +64,8 @@ describe("admissionGateEnabled", () => {
     expect(hasWalletEntry()).toBe(false)
   })
 })
-const L2_A = `0x${"aa".repeat(32)}`
-const L2_B = `0x${"bb".repeat(32)}`
+const L2_A = `0x${"aa".repeat(32)}` as const
+const L2_B = `0x${"bb".repeat(32)}` as const
 
 /** A cached grant is pinned to the identity it admitted: no other identity rides it. */
 describe("admission cache identity pin", () => {
@@ -80,7 +90,7 @@ describe("admission cache identity pin", () => {
 
   it("ignores a cache entry that carries no identity pin", () => {
     saveWalletIdentity({ address: L2_A, claimedAt: 1 })
-    localStorage.setItem(
+    walletStorage.setItem(
       "webwallet.admission",
       JSON.stringify({ address: EOA.toLowerCase(), grantedAt: 1 }),
     )
@@ -201,4 +211,187 @@ describe("admission_checked instrumentation", () => {
     expect((await checkAdmission(bootstrap, L2_A, "enter")).status).toBe("granted")
     expect(fireEvent).not.toHaveBeenCalled()
   })
+
+  /** A caller whose operation ended while the verify was pending gets nothing cached, emitted or shown. */
+  describe("under a caller's ownership guard", () => {
+    // The verify signs before it fetches, so the deferred fetch exists only after a tick.
+    const tick = () => new Promise((r) => setTimeout(r, 0))
+
+    it("a grant arriving after the operation ended is neither cached nor emitted", async () => {
+      let owns = true
+      let release!: (value: Response) => void
+      vi.stubGlobal("fetch", () => new Promise<Response>((r) => (release = r)))
+      const pending = checkAdmission(bootstrap, L2_A, "enter", () => owns)
+      await tick()
+      owns = false
+      release(new Response(JSON.stringify({ status: "granted" }), { status: 200 }))
+      expect((await pending).status).toBe("cancelled")
+      expect(hasCachedAdmission()).toBe(false)
+      expect(fireEvent).not.toHaveBeenCalled()
+      vi.unstubAllGlobals()
+    })
+
+    it("a failure arriving after the operation ended opens no modal and emits nothing", async () => {
+      let owns = true
+      let fail!: (err: unknown) => void
+      vi.stubGlobal("fetch", () => new Promise<Response>((_r, reject) => (fail = reject)))
+      const pending = checkAdmission(bootstrap, L2_A, "enter", () => owns)
+      await tick()
+      owns = false
+      fail(new Error("offline"))
+      expect((await pending).status).toBe("cancelled")
+      expect(showReportableError).not.toHaveBeenCalled()
+      expect(fireEvent).not.toHaveBeenCalled()
+      vi.unstubAllGlobals()
+    })
+
+    it("a caller that still owns the operation gets the answer, cached and emitted", async () => {
+      respond(200, { status: "granted" })
+      expect((await checkAdmission(bootstrap, L2_A, "enter", () => true)).status).toBe("granted")
+      expect(hasCachedAdmission(EOA)).toBe(true)
+      expect(fireEvent).toHaveBeenCalledWith("admission_checked", {
+        outcome: "granted",
+        surface: "enter",
+      })
+      vi.unstubAllGlobals()
+    })
+  })
+})
+
+describe("observed campaign deposit grants pending entry independently of sweep readiness", () => {
+  const record = {
+    account: "0x0000000000000000000000000000000000000001" as const,
+    nameHash: "0x01" as const,
+    sipaAddress: "0x0000000000000000000000000000000000000002" as const,
+    depositToken: "0x0000000000000000000000000000000000000003" as const,
+    l1ChainId: 11155111,
+    l2Address: L2_A,
+    phase: "awaiting_deposit" as const,
+    tag: "taga",
+    broadcast: true,
+    retries: 0,
+    startTime: 1,
+  }
+  const DAI = 10n ** 18n
+  // Staging's earned schedule: a 4.9 floor under the 5 an earned tag is asked to deposit.
+  const EARNED = { fee: String(DAI / 2n), minDeposit: String((44n * DAI) / 10n) }
+  const EARNED_FLOOR = (49n * DAI) / 10n
+  // Staging's portal cut, which the 4.4 minimum outranks.
+  const CUT = DAI / 10n
+  beforeEach(() => {
+    localStorage.clear()
+    getConfig.mockReturnValue(campaign())
+    list.mockReturnValue([record])
+    saveWalletIdentity({ address: L2_A, handle: "taga", pending: true, claimedAt: 1 })
+    saveRegistrationTerms({
+      account: record.account,
+      tag: record.tag,
+      deadline: 0,
+      feeWaived: true,
+      ...EARNED,
+    })
+  })
+  it("admits at 5 DAI while leaving the registration awaiting deposit", () => {
+    expect(recordDepositAdmission(record, 5n * DAI)).toBe(true)
+    expect(hasWalletEntry()).toBe(true)
+    expect(registrationAdmits("awaiting_deposit", L2_A)).toBe(true)
+    expect(record.phase).toBe("awaiting_deposit")
+  })
+  it("admits a deposit between the signed floor and the asked total", () => {
+    expect(recordDepositAdmission(record, EARNED_FLOOR, CUT)).toBe(true)
+    expect(hasWalletEntry()).toBe(true)
+  })
+
+  it("holds the asked total as the bar while the portal's cut is unread", () => {
+    expect(recordDepositAdmission(record, EARNED_FLOOR)).toBe(false)
+    expect(recordDepositAdmission(record, 5n * DAI)).toBe(true)
+  })
+  it("holds the asked total as the bar while no schedule is signed", () => {
+    walletStorage.removeItem("webwallet.registration.terms")
+    saveWalletIdentity({ address: L2_A, handle: "taga", pending: true, claimedAt: 1 })
+    expect(recordDepositAdmission(record, EARNED_FLOOR)).toBe(false)
+    expect(recordDepositAdmission(record, 5n * DAI)).toBe(true)
+  })
+
+  it("holds the asked total as the bar for an unpriced signed schedule", () => {
+    // A claim server with no schedule configured signs 0/0. That prices no floor, so the campaign's
+    // promise is what the deposit is measured against.
+    saveRegistrationTerms({
+      account: record.account,
+      tag: record.tag,
+      deadline: 0,
+      feeWaived: true,
+      fee: "0",
+      minDeposit: "0",
+    })
+    expect(recordDepositAdmission(record, EARNED_FLOOR, CUT)).toBe(false)
+    expect(recordDepositAdmission(record, 5n * DAI, CUT)).toBe(true)
+  })
+
+  it("never lifts the bar over the asked total, whatever the signed schedule prices", () => {
+    // Staging's standard schedule signed onto an earned registration: a 15 DAI floor the campaign
+    // never promised. The deposit the campaign asked for still admits.
+    saveRegistrationTerms({
+      account: record.account,
+      tag: record.tag,
+      deadline: 0,
+      feeWaived: false,
+      fee: String(5n * DAI),
+      minDeposit: String(10n * DAI),
+    })
+    expect(recordDepositAdmission(record, 5n * DAI, CUT)).toBe(true)
+    expect(recordDepositAdmission(record, 5n * DAI - 1n, CUT)).toBe(false)
+  })
+
+  it("admits an earned deposit of the ask on the standard signed floor it was quoted", () => {
+    expect(recordDepositAdmission(record, 5n * DAI, CUT)).toBe(true)
+    expect(hasWalletEntry()).toBe(true)
+  })
+  const refund = { amount: 5n * 10n ** 18n, txHash: "0x07" as const }
+  it("a replacement carrying the verified refund admits this wallet without paying the new address", () => {
+    recordDepositAdmission(record, 5n * 10n ** 18n)
+    const replacement = {
+      ...record,
+      sipaAddress: "new-address",
+      refundedEntry: refundedEntry(record, refund),
+    }
+    list.mockReturnValue([replacement])
+    expect(replacement.refundedEntry).toEqual({
+      sipaAddress: record.sipaAddress,
+      recoveryTxHash: "0x07",
+      amount: String(5n * 10n ** 18n),
+    })
+    expect(hasWalletEntry()).toBe(true)
+    expect(hasDepositAdmission(replacement)).toBe(false)
+    saveWalletIdentity({ address: L2_B, claimedAt: 1 })
+    expect(hasWalletEntry()).toBe(false)
+  })
+  it("keeps admitting through the replacement after a sign-out cleared every receipt", () => {
+    recordDepositAdmission(record, 5n * 10n ** 18n)
+    list.mockReturnValue([
+      { ...record, sipaAddress: "new-address", refundedEntry: refundedEntry(record, refund) },
+    ])
+    clearWalletIdentity()
+    expect(hasDepositAdmission(record)).toBe(false)
+    saveWalletIdentity({ address: L2_A, handle: "taga", pending: true, claimedAt: 2 })
+    expect(hasWalletEntry()).toBe(true)
+    expect(registrationAdmits("awaiting_deposit", L2_A)).toBe(true)
+  })
+  it("buys no entry with a refund short of the signed floor", () => {
+    expect(refundedEntry(record, { ...refund, amount: EARNED_FLOOR - 1n }, CUT)).toBeUndefined()
+    list.mockReturnValue([{ ...record, sipaAddress: "new-address" }])
+    expect(hasWalletEntry()).toBe(false)
+  })
+  it("does not admit a deposit under the signed floor", () => {
+    expect(recordDepositAdmission(record, EARNED_FLOOR - 1n, CUT)).toBe(false)
+    expect(hasWalletEntry()).toBe(false)
+  })
+  it.each(["sipaAddress", "l2Address", "nameHash", "depositToken", "account", "l1ChainId"])(
+    "does not apply the receipt to another %s",
+    (field) => {
+      recordDepositAdmission(record, 5n * 10n ** 18n)
+      list.mockReturnValue([{ ...record, [field]: "different" }])
+      expect(hasWalletEntry()).toBe(false)
+    },
+  )
 })

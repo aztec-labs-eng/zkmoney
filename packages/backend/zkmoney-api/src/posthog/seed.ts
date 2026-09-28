@@ -2,13 +2,21 @@
  * Idempotent PostHog seeder over the seedSpec dashboards, driven by PostHog's private API (a
  * personal API key — NOT the ingest project key the forwarder uses). Matches server objects by
  * exact name, creates what is missing, PATCHes drift, and reports seeded insights whose name left
- * the spec (--prune soft-deletes those). Names are the identity: renaming a spec insight creates a
- * new one and orphans the old.
+ * the spec (--prune soft-deletes those).
+ *
+ * A spec object's formerNames let a reseed rename a seeded object in place, which keeps its ID,
+ * links and placements. The rename happens only when no live object has the current name and
+ * exactly one seed-tagged object has a former name. A former-name object next to a current one is
+ * reported as a conflict and left alone, even with --prune. Several former-name objects for one
+ * spec object stop the run before any write.
  *
  * Drift detection is subset-based: the stored query must contain every key/value the spec sets
  * (the server may add defaults on save without triggering churn), and the insight must carry the
  * seed tag, the spec description, and its dashboard placement. Extra tags and extra dashboard
  * placements added by analysts are preserved on update.
+ *
+ * --reset soft-deletes a plan from planReset: every dashboard in the project, including ones analysts
+ * made, and every insight the seeder owns or would adopt by name. It then seeds from scratch.
  */
 import { DASHBOARDS, SEED_TAG, type DashboardSpec } from "./seedSpec.js"
 
@@ -24,17 +32,36 @@ export interface SeedTarget {
 export interface SeedOptions {
   /** Report the plan without writing. */
   dry?: boolean
-  /** Soft-delete seeded insights whose name is no longer in the spec. */
+  /** Soft-delete seeded insights whose name is no longer in the spec. Ignored with `reset`. */
   prune?: boolean
+  /** Soft-delete exactly these objects, then seed from scratch. */
+  reset?: ResetPlan
+  /** Called after each reset delete lands. */
+  onDeleted?: (type: "dashboard" | "insight", name: string) => void
   dashboards?: DashboardSpec[]
 }
 
-export type SeedActionKind = "create" | "update" | "unchanged" | "orphan" | "prune"
+export type SeedActionKind =
+  | "delete"
+  | "create"
+  | "update"
+  | "rename"
+  | "unchanged"
+  | "conflict"
+  | "orphan"
+  | "prune"
 
 export interface SeedAction {
   kind: SeedActionKind
   type: "dashboard" | "insight"
   name: string
+  /** rename and conflict: the former name the object carries on the server. */
+  from?: string
+}
+
+export interface ResetPlan {
+  dashboards: { id: number; name: string }[]
+  insights: { id: number; name: string }[]
 }
 
 export interface SeedSummary {
@@ -127,17 +154,129 @@ const byName = <T extends { name: string | null; deleted?: boolean }>(
   return map
 }
 
+interface RenamePlan<T> {
+  /** Spec name → the one seeded row still under a former name. */
+  renames: Map<string, { row: T; from: string }>
+  /** Seeded former-name rows left alone because the spec name already exists. */
+  conflicts: { row: T; name: string; from: string }[]
+}
+
+/**
+ * Pairs spec objects with seeded rows under their former names. Untagged rows are never
+ * candidates, so an analyst's object that happens to use an old name is not taken over. Throws
+ * when several rows are candidates for one spec object; runSeed calls this before any write.
+ */
+function planRenames<T extends { id: number; name: string | null; tags?: string[] }>(
+  type: "dashboard" | "insight",
+  specs: { name: string; formerNames?: string[] }[],
+  rows: T[],
+  current: Map<string, T>,
+): RenamePlan<T> {
+  const plan: RenamePlan<T> = { renames: new Map(), conflicts: [] }
+  for (const spec of specs) {
+    const former = new Set(spec.formerNames)
+    const candidates = rows.filter(
+      (r) => r.name !== null && former.has(r.name) && (r.tags ?? []).includes(SEED_TAG),
+    )
+    if (current.has(spec.name)) {
+      for (const row of candidates) plan.conflicts.push({ row, name: spec.name, from: row.name! })
+    } else if (candidates.length > 1) {
+      const found = candidates.map((r) => `#${r.id} "${r.name}"`).join(", ")
+      throw new Error(
+        `Several seeded ${type}s carry a former name of "${spec.name}" (${found}). ` +
+          "Delete or rename the extras in PostHog, then run the seed again.",
+      )
+    } else if (candidates.length === 1) {
+      plan.renames.set(spec.name, { row: candidates[0], from: candidates[0].name! })
+    }
+  }
+  return plan
+}
+
+/**
+ * Lists what --reset deletes. Both lists are read before any write, and runSeed deletes only these
+ * rows, so the operator confirms the exact set.
+ */
+export async function planReset(
+  target: SeedTarget,
+  spec: DashboardSpec[] = DASHBOARDS,
+): Promise<ResetPlan> {
+  const specInsightNames = new Set(spec.flatMap((d) => d.insights.map((i) => i.name)))
+  const [dashboards, insights] = await Promise.all([
+    listAll<RemoteDashboard>(target, "dashboards"),
+    listAll<RemoteInsight>(target, "insights"),
+  ])
+  const label = (row: { id: number; name: string | null }) => ({
+    id: row.id,
+    name: row.name ?? `#${row.id}`,
+  })
+  return {
+    dashboards: dashboards.filter((d) => !d.deleted).map(label),
+    insights: insights
+      .filter(
+        (i) =>
+          !i.deleted && ((i.tags ?? []).includes(SEED_TAG) || specInsightNames.has(i.name ?? "")),
+      )
+      .map(label),
+  }
+}
+
 export async function runSeed(target: SeedTarget, options: SeedOptions = {}): Promise<SeedSummary> {
   const spec = options.dashboards ?? DASHBOARDS
   const dry = options.dry === true
   const actions: SeedAction[] = []
   const root = apiRoot(target)
 
-  const remoteDashboards = byName(await listAll<RemoteDashboard>(target, "dashboards"))
+  const specInsightNames = new Set(spec.flatMap((d) => d.insights.map((i) => i.name)))
+
+  // Both lists are read before any write, so a failed read never leaves a half-reset project. Planned
+  // rows are excluded; anything added since planning is matched, not duplicated. Dashboard and
+  // insight IDs are separate sequences, so each list is filtered by its own plan.
+  const unplanned = <T extends { id: number }>(rows: T[], plan: { id: number }[] = []) => {
+    const ids = new Set(plan.map((r) => r.id))
+    return rows.filter((r) => !ids.has(r.id))
+  }
+  const [dashboardRows, insightRows] = await Promise.all([
+    listAll<RemoteDashboard>(target, "dashboards"),
+    listAll<RemoteInsight>(target, "insights"),
+  ])
+  const liveDashboards = unplanned(dashboardRows, options.reset?.dashboards).filter(
+    (d) => !d.deleted,
+  )
+  // Surviving insights drop placements on dashboards the reset deletes; PostHog rejects deleted IDs.
+  const deletedDashboards = new Set(options.reset?.dashboards.map((d) => d.id))
+  const liveInsights = unplanned(insightRows, options.reset?.insights)
+    .filter((i) => !i.deleted)
+    .map((i) => ({ ...i, dashboards: i.dashboards?.filter((id) => !deletedDashboards.has(id)) }))
+  const remoteDashboards = byName(liveDashboards)
+  const remoteInsights = byName(liveInsights)
+  const dashboardPlan = planRenames("dashboard", spec, liveDashboards, remoteDashboards)
+  const insightPlan = planRenames(
+    "insight",
+    spec.flatMap((d) => d.insights),
+    liveInsights,
+    remoteInsights,
+  )
+
+  if (options.reset) {
+    for (const [type, rows] of [
+      ["dashboard", options.reset.dashboards],
+      ["insight", options.reset.insights],
+    ] as const) {
+      for (const row of rows) {
+        actions.push({ kind: "delete", type, name: row.name })
+        if (dry) continue
+        await request(target, "PATCH", `${root}/${type}s/${row.id}/`, { deleted: true })
+        options.onDeleted?.(type, row.name)
+      }
+    }
+  }
+
   const dashboardIds = new Map<string, number>()
 
   for (const dashboard of spec) {
-    const existing = remoteDashboards.get(dashboard.name)
+    const renamed = dashboardPlan.renames.get(dashboard.name)
+    const existing = renamed?.row ?? remoteDashboards.get(dashboard.name)
     if (!existing) {
       actions.push({ kind: "create", type: "dashboard", name: dashboard.name })
       if (!dry) {
@@ -152,12 +291,17 @@ export async function runSeed(target: SeedTarget, options: SeedOptions = {}): Pr
     }
     dashboardIds.set(dashboard.name, existing.id)
     const tags = existing.tags ?? []
-    if (existing.description === dashboard.description && tags.includes(SEED_TAG)) {
+    if (!renamed && existing.description === dashboard.description && tags.includes(SEED_TAG)) {
       actions.push({ kind: "unchanged", type: "dashboard", name: dashboard.name })
     } else {
-      actions.push({ kind: "update", type: "dashboard", name: dashboard.name })
+      actions.push(
+        renamed
+          ? { kind: "rename", type: "dashboard", name: dashboard.name, from: renamed.from }
+          : { kind: "update", type: "dashboard", name: dashboard.name },
+      )
       if (!dry) {
         await request(target, "PATCH", `${root}/dashboards/${existing.id}/`, {
+          ...(renamed ? { name: dashboard.name } : {}),
           description: dashboard.description,
           tags: tags.includes(SEED_TAG) ? tags : [...tags, SEED_TAG],
         })
@@ -165,14 +309,11 @@ export async function runSeed(target: SeedTarget, options: SeedOptions = {}): Pr
     }
   }
 
-  const remoteInsights = byName(await listAll<RemoteInsight>(target, "insights"))
-  const specInsightNames = new Set<string>()
-
   for (const dashboard of spec) {
     const dashboardId = dashboardIds.get(dashboard.name)
     for (const insight of dashboard.insights) {
-      specInsightNames.add(insight.name)
-      const existing = remoteInsights.get(insight.name)
+      const renamed = insightPlan.renames.get(insight.name)
+      const existing = renamed?.row ?? remoteInsights.get(insight.name)
       if (!existing) {
         actions.push({ kind: "create", type: "insight", name: insight.name })
         if (!dry) {
@@ -191,6 +332,7 @@ export async function runSeed(target: SeedTarget, options: SeedOptions = {}): Pr
       const placements = existing.dashboards ?? []
       const placed = dashboardId === undefined || placements.includes(dashboardId)
       const current =
+        !renamed &&
         isSubset(insight.query, existing.query) &&
         existing.description === insight.description &&
         tags.includes(SEED_TAG) &&
@@ -199,9 +341,14 @@ export async function runSeed(target: SeedTarget, options: SeedOptions = {}): Pr
         actions.push({ kind: "unchanged", type: "insight", name: insight.name })
         continue
       }
-      actions.push({ kind: "update", type: "insight", name: insight.name })
+      actions.push(
+        renamed
+          ? { kind: "rename", type: "insight", name: insight.name, from: renamed.from }
+          : { kind: "update", type: "insight", name: insight.name },
+      )
       if (!dry) {
         await request(target, "PATCH", `${root}/insights/${existing.id}/`, {
+          ...(renamed ? { name: insight.name } : {}),
           description: insight.description,
           query: insight.query,
           tags: tags.includes(SEED_TAG) ? tags : [...tags, SEED_TAG],
@@ -211,12 +358,25 @@ export async function runSeed(target: SeedTarget, options: SeedOptions = {}): Pr
     }
   }
 
+  for (const [type, plan] of [
+    ["dashboard", dashboardPlan],
+    ["insight", insightPlan],
+  ] as const) {
+    for (const { name, from } of plan.conflicts)
+      actions.push({ kind: "conflict", type, name, from })
+  }
+
   // Seeded insights whose name left the spec. Dashboards are never pruned — only reported by
   // their own orphan action would be ambiguous with analyst-owned ones, so spec removal of a
   // dashboard leaves it in place for a human to delete.
+  const migrated = new Set(
+    [...insightPlan.renames.values(), ...insightPlan.conflicts].map(({ row }) => row.id),
+  )
   for (const [name, insight] of remoteInsights) {
-    if (specInsightNames.has(name) || !(insight.tags ?? []).includes(SEED_TAG)) continue
-    if (options.prune) {
+    if (specInsightNames.has(name) || migrated.has(insight.id)) continue
+    if (!(insight.tags ?? []).includes(SEED_TAG)) continue
+    // A reset deletes only its confirmed plan, which already holds every seeded orphan.
+    if (options.prune && !options.reset) {
       actions.push({ kind: "prune", type: "insight", name })
       if (!dry) await request(target, "PATCH", `${root}/insights/${insight.id}/`, { deleted: true })
     } else {

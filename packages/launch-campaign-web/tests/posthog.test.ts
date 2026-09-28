@@ -17,6 +17,7 @@ describe("campaign PostHog destinations", () => {
       await sender([
         {
           event: "campaign_signup",
+          uuid: "00000000-0000-8000-8000-000000000001",
           timestamp: "2026-09-07T00:00:00.000Z",
           properties: { source: "direct", metrics_environment: "spoofed" },
         },
@@ -28,6 +29,7 @@ describe("campaign PostHog destinations", () => {
         batch: [
           {
             event: "campaign_signup",
+            uuid: "00000000-0000-8000-8000-000000000001",
             distinct_id: "campaign",
             timestamp: "2026-09-07T00:00:00.000Z",
             properties: {
@@ -77,7 +79,14 @@ describe("campaign PostHog destinations", () => {
     )
     const sender = createPosthogFactsSender({ ...keys, CAMPAIGN_ENV: "prod" })!
     await expect(
-      sender([{ event: "campaign_signup", timestamp: "2026-09-07T00:00:00Z", properties: {} }]),
+      sender([
+        {
+          event: "campaign_signup",
+          uuid: "00000000-0000-8000-8000-000000000001",
+          timestamp: "2026-09-07T00:00:00Z",
+          properties: {},
+        },
+      ]),
     ).rejects.toThrow(/503/)
   })
 })

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react"
 import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { showReportableError, subscribeErrorModal, type ErrorModalPayload } from "./errorModal"
 import { copyErrorReport, sendErrorReport } from "./shareErrorReport"
+import { isExtensionError } from "./extensionError"
 
 /** Uncaught errors and promise rejections — nothing caught them, so no screen Toast owns them. */
 function surfaceUncaught(raw: unknown): void {
@@ -39,8 +40,12 @@ export function ErrorModalHost() {
   )
 
   useEffect(() => {
-    const onError = (e: ErrorEvent) => surfaceUncaught(e.error ?? e.message)
+    const onError = (e: ErrorEvent) => {
+      if (isExtensionError(e.filename, e.error)) return
+      surfaceUncaught(e.error ?? e.message)
+    }
     const onRejection = (e: PromiseRejectionEvent) => {
+      if (isExtensionError(undefined, e.reason)) return
       e.preventDefault() // handled: keep the default console spam down
       surfaceUncaught(e.reason)
     }
@@ -91,7 +96,13 @@ export function ErrorModalHost() {
           <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
         </div>
         <span
-          style={{ color: "var(--text-secondary)", fontFamily: "var(--font-body)", fontSize: 15 }}
+          style={{
+            color: "var(--text-secondary)",
+            fontFamily: "var(--font-body)",
+            fontSize: 15,
+            // RPC and viem messages routinely carry a URL or a 66-character hash.
+            overflowWrap: "anywhere",
+          }}
         >
           {payload.message}
         </span>
@@ -111,21 +122,42 @@ export function ErrorModalHost() {
             {payload.detail}
           </span>
         )}
+        {payload.retry && (
+          <PrimaryGradientButton
+            title={payload.retry.label}
+            onClick={() => {
+              const { run } = payload.retry!
+              dismiss()
+              run()
+            }}
+          />
+        )}
         {payload.showReport && (
-          <div style={{ display: "flex", gap: 12 }}>
-            <PrimaryGradientButton
-              title={copyLabel}
-              buttonStyle="dark"
-              onClick={() => void copy()}
-              style={{ flex: 1 }}
-            />
-            <PrimaryGradientButton
-              title={reportLabel}
-              isDisabled={reportLabel !== "Report"}
-              onClick={() => void report()}
-              style={{ flex: 1 }}
-            />
-          </div>
+          <>
+            <div style={{ display: "flex", gap: 12 }}>
+              <PrimaryGradientButton
+                title={copyLabel}
+                buttonStyle="dark"
+                onClick={() => void copy()}
+                style={{ flex: 1 }}
+              />
+              <PrimaryGradientButton
+                title={reportLabel}
+                isDisabled={reportLabel !== "Report"}
+                onClick={() => void report()}
+                style={{ flex: 1 }}
+              />
+            </div>
+            <span
+              style={{
+                color: "var(--text-secondary)",
+                fontFamily: "var(--font-body)",
+                fontSize: 12,
+              }}
+            >
+              The report includes your device type, OS, browser and passkey provider.
+            </span>
+          </>
         )}
     </Modal>
   )

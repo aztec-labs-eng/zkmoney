@@ -13,6 +13,8 @@ import {
   ContractService,
   ContractName,
   Network,
+  TeeSignerNotApprovedError,
+  onTeeSignerRefused,
   tokenDecimalsForNetwork,
   type TeeSigner,
 } from "@obsidion/sdk"
@@ -65,6 +67,9 @@ export const useAsset = (options?: UseAssetOptions) => {
 
   const [tokenService, setTokenService] = useState<TokenService | null>(null)
   const [teeSigner, setTeeSignerState] = useState<TeeSigner | undefined>(undefined)
+  // Last connect failure; cleared by the next successful connect so the UI can say why payments
+  // are unavailable while the retry loop runs.
+  const [teeSignerError, setTeeSignerError] = useState<Error | null>(null)
   const [globalTokens, setGlobalTokens] = useState<Token[]>([])
 
   // Read through a nullable accessor: `tokenAddress` throws before the address
@@ -240,8 +245,11 @@ export const useAsset = (options?: UseAssetOptions) => {
   // change. In-flight signing ops resolve lazily via `getTeeSigner()`, so an op mid-proving when a
   // roll lands fails at submit and the user retries — accepted (rolls are rare).
   const teeSignerSource = options?.teeSignerSource
+  // The connect effect's `connect`, for a reconnect requested outside it.
+  const reconnectRef = useRef<(() => void) | null>(null)
   useEffect(() => {
     setTeeSignerState(undefined)
+    setTeeSignerError(null)
     if (!teeSignerSource) return
 
     let active = true
@@ -272,11 +280,22 @@ export const useAsset = (options?: UseAssetOptions) => {
           source: teeSignerSource.label,
         })
         setTeeSignerState(signer)
+        setTeeSignerError(null)
       } catch (err) {
         if (!active || gen !== generation) return
         const delay = Math.min(4000 * 2 ** retryAttempt, 60_000)
         retryAttempt += 1
-        logger.warn(`[useAsset] TEE signer connect failed; retrying in ${delay / 1000}s:`, err)
+        setTeeSignerError(err instanceof Error ? err : new Error(String(err)))
+        if (err instanceof TeeSignerNotApprovedError) {
+          logger.warn(
+            `[useAsset] TEE signer refused: enclave not approved on the token; retrying in ${
+              delay / 1000
+            }s`,
+            { enclave: err.enclaveAddress.toString(), token: err.tokenAddress.toString() },
+          )
+        } else {
+          logger.warn(`[useAsset] TEE signer connect failed; retrying in ${delay / 1000}s:`, err)
+        }
         // teeSigner stays undefined until a retry lands; signing ops throw
         // via getTeeSigner(). Also ask the source to re-fetch (single-flight)
         // so the retry connects against a fresh snapshot.
@@ -286,13 +305,32 @@ export const useAsset = (options?: UseAssetOptions) => {
     }
 
     void connect()
+    reconnectRef.current = () => void connect()
     const unsubscribe = teeSignerSource.subscribe?.(() => void connect())
     return () => {
       active = false
+      reconnectRef.current = null
       if (retryTimer) clearTimeout(retryTimer)
       unsubscribe?.()
     }
   }, [teeSignerSource])
+
+  // `signTokenOperation` re-pins to another enclave when the pinned one goes away, and the finalizer
+  // refuses the replacement when the token has not approved it. Nothing else refuses this signer
+  // again (its signing calls succeed), so the refusal drops it here: submissions fail closed until
+  // the connect loop, with its approval check and backoff, lands an approved enclave.
+  useEffect(() => {
+    if (!teeSigner) return
+    return onTeeSignerRefused((signer, err) => {
+      if (signer !== teeSigner) return
+      logger.warn("[useAsset] TEE signer refused at sign time: enclave not approved on the token", {
+        enclave: err.enclaveAddress.toString(),
+        token: err.tokenAddress.toString(),
+      })
+      setTeeSignerError(err)
+      reconnectRef.current?.()
+    })
+  }, [teeSigner])
 
   // Fan the connected signer into the token service; the cleanup drops it from the service that
   // held it, so a stale signer never survives a reconnect or a service reused after a config switch.
@@ -433,13 +471,19 @@ export const useAsset = (options?: UseAssetOptions) => {
     /**
      * Connected TEE signer or `undefined` while loading / on connect
      * failure. Consumers that need to drive TEE-signed flows from a
-     * separately-constructed service (e.g. `PaylinkService` in
-     * `usePaylink`) should subscribe to this via `useAssetContext()` and
+     * separately-constructed `PaylinkService` should subscribe to this
+     * via `useAssetContext()` and
      * call `service.setTeeSigner(teeSigner)` reactively — passing
      * `undefined` clears any stale signer when the underlying config
      * changes (network / account / portal switch).
      */
     teeSigner,
+    /**
+     * Why the last TEE connect failed, or `null` after a successful one. A
+     * `TeeSignerNotApprovedError` means the fleet handed out an enclave the token
+     * has not approved; the connect keeps retrying until an approved one is pinned.
+     */
+    teeSignerError,
 
     // assets
     assets,

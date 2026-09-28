@@ -1,5 +1,8 @@
 const L2 = (n: string) => `0x${n.repeat(64).slice(0, 64)}`
 
+export const PAYLINK_DIRECT_CLASS_ID = L2("d")
+export const PAYLINK_EMAIL_CLASS_ID = L2("e")
+
 export function configProfile(
   overrides: {
     shared?: Record<string, unknown>
@@ -36,6 +39,8 @@ export function configProfile(
         },
         contracts: {
           oidcKeyRegistry: { address: L2("a"), classId: L2("b") },
+          paylinkDirect: { classId: PAYLINK_DIRECT_CLASS_ID },
+          paylinkEmail: { classId: PAYLINK_EMAIL_CLASS_ID },
         },
         ...overrides.version,
       },

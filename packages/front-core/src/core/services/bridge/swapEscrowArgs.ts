@@ -9,7 +9,7 @@ type SwapEscrowFields = Pick<
   | "swapEscrow"
   | "swapEscrowFactory"
   | "swapNonce"
-  | "swapRecoveryAddress"
+  | "swapRecoveryCommitment"
   | "swapRelayerTip"
 >
 
@@ -22,8 +22,7 @@ export interface SwapEscrowTarget {
 
 /**
  * Rebuild the escrow args a swap record's burn committed to. Undefined for a direct withdrawal and
- * for a swap record missing any committed value — notably one written before escrows carried a
- * recovery address, which nothing can recover.
+ * for a swap record missing any committed value.
  */
 export function swapEscrowTarget(record: SwapEscrowFields): SwapEscrowTarget | undefined {
   if (
@@ -31,7 +30,7 @@ export function swapEscrowTarget(record: SwapEscrowFields): SwapEscrowTarget | u
     !record.swapEscrow ||
     !record.swapEscrowFactory ||
     !record.swapNonce ||
-    !record.swapRecoveryAddress ||
+    !record.swapRecoveryCommitment ||
     record.swapRelayerTip === undefined
   ) {
     return undefined
@@ -42,7 +41,7 @@ export function swapEscrowTarget(record: SwapEscrowFields): SwapEscrowTarget | u
     args: {
       route: swapRouteForOutput(record.swapOutput),
       recipient: record.recipient,
-      recoveryAddress: record.swapRecoveryAddress,
+      recoveryCommitment: record.swapRecoveryCommitment,
       relayerTip: BigInt(record.swapRelayerTip),
       nonce: record.swapNonce,
     },

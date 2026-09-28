@@ -1,0 +1,75 @@
+import * as actual from "../../../src/features/deposit/capacityStore"
+import {
+  createPortalCapacityStore,
+  portalCapacityKey,
+  type PortalCapacityKey,
+  type PortalCapacityStore,
+} from "@obsidion/front-core"
+import type { PortalCapacitySnapshot } from "@obsidion/sdk"
+import { getConfig } from "../../../src/config/env"
+import { isDemoMode } from "../../../src/dev/demoFlag"
+import { DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
+
+const STATES = ["fits", "low", "short", "empty", "unavailable", "clock-ahead"] as const
+type CapacityState = (typeof STATES)[number]
+const KEY = "ui-capture.capacity-state"
+const DAI = 10n ** 18n
+
+/** `?capacityFixture=<state>` picks what the fake portal reports; a demo without it reads `fits`. */
+function capacityState(): CapacityState {
+  const requested = new URLSearchParams(location.search).get("capacityFixture")
+  const value = requested ?? sessionStorage.getItem(KEY) ?? "fits"
+  if (!STATES.includes(value as CapacityState))
+    throw new Error(`Unknown capacity fixture: ${value}`)
+  sessionStorage.setItem(KEY, value)
+  return value as CapacityState
+}
+
+const AVAILABLE: Record<Exclude<CapacityState, "unavailable">, bigint> = {
+  "fits": 48_250n * DAI,
+  "low": 1_200n * DAI,
+  "short": 500n * DAI,
+  "empty": 0n,
+  "clock-ahead": 48_250n * DAI,
+}
+
+function read(key: PortalCapacityKey): Promise<PortalCapacitySnapshot> {
+  const state = capacityState()
+  if (state === "unavailable") return Promise.reject(new Error("capture: capacity read failed"))
+  // A device clock two hours ahead makes every block look two hours old.
+  const skew = state === "clock-ahead" ? 2 * 3600 : 0
+  return Promise.resolve({
+    chainId: key.chainId,
+    portal: key.portal,
+    token: key.token,
+    decimals: 18,
+    blockNumber: BigInt(Math.floor(Date.now() / 12_000)),
+    blockTimestamp: BigInt(Math.floor(Date.now() / 1000) - skew),
+    rateAtomicPerSecond: (50_000n * DAI) / 86_400n,
+    globalLimitAtomic: 50_000n * DAI,
+    availableAtomic: AVAILABLE[state],
+  })
+}
+
+const stores = new Map<string, PortalCapacityStore>()
+
+export const depositCapacityStore: typeof actual.depositCapacityStore = (key) => {
+  if (!isDemoMode()) return actual.depositCapacityStore(key)
+  const id = `${key.chainId}|${key.portal.toLowerCase()}|${key.token.toLowerCase()}`
+  let store = stores.get(id)
+  if (!store) {
+    store = createPortalCapacityStore(key, { read })
+    stores.set(id, store)
+  }
+  return store
+}
+
+/** The demo tuple has no chain id; the demo's configured L1 chain stands in. */
+export const activeCapacityKey: typeof actual.activeCapacityKey = async () => {
+  if (!isDemoMode()) return actual.activeCapacityKey()
+  return portalCapacityKey({
+    chainId: getConfig().l1ChainId,
+    portal: DEMO_OXIDE_TUPLE.portal,
+    token: DEMO_OXIDE_TUPLE.token,
+  })
+}

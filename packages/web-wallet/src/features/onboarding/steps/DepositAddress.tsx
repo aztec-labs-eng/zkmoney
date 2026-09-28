@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore, type ReactNode } from "react"
 import { erc20Abi, type Address, type Hex } from "viem"
+import type { RegistrationKind } from "@obsidion/core/types"
 import { Icon } from "@obsidion/web-ds"
 import { getConfig } from "../../../config/env"
 import { l1PublicClient } from "../../../config/oxideTuple"
@@ -7,7 +8,7 @@ import { showReportableError } from "../../../errors/errorModal"
 import { shortAddr } from "../../../ui/format"
 import { useCopy } from "../../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
-import { getL1Clients, useL1Wallet } from "../../deposit/l1Wallet"
+import { getL1Clients, isWalletRejection, useL1Wallet } from "../../deposit/l1Wallet"
 import { reportRegistrationDepositShown } from "../registrationFunnel"
 import connectIcon from "../../../assets/deposit/eth-fill.svg"
 
@@ -22,16 +23,19 @@ function shorten(address: Address): string {
  */
 export function DepositAddressRow({
   address,
+  kind,
   note,
 }: {
   address: Address
+  /** The schedule the deposit this row asks for was quoted on; rides the funnel event. */
+  kind?: RegistrationKind
   /** Small line under the row, right-aligned: when it was last checked, and the retry. */
   note?: ReactNode
 }) {
   const { copied, copy } = useCopy()
   useEffect(() => {
-    reportRegistrationDepositShown(address)
-  }, [address])
+    reportRegistrationDepositShown(address, kind)
+  }, [address, kind])
   return (
     <>
       <div className="ww-send-to">
@@ -89,7 +93,9 @@ const payments = new Map<string, Payment>()
 const paymentListeners = new Set<() => void>()
 function subscribePayments(listener: () => void) {
   paymentListeners.add(listener)
-  return () => { paymentListeners.delete(listener) }
+  return () => {
+    paymentListeners.delete(listener)
+  }
 }
 function setPayment(key: string, payment?: Payment) {
   if (payment) payments.set(key, payment)
@@ -144,30 +150,32 @@ function ConnectedWalletPay({ address, token, chainId, total }: PayTarget) {
     } catch (e) {
       // An RPC error or timeout does not prove failure: recheck the same hash, never resend it.
       setPayment(key, hash && !failed ? { state: "check", hash } : undefined)
-      showReportableError(e, "registration:fund")
+      if (!isWalletRejection(e)) showReportableError(e, "registration:fund")
     }
   }
 
   // ponytail: an open amount has no one-click send; the connected wallet pays the address by hand.
-  const title = state === "sent"
-    ? "Payment sent"
-    : state === "sending"
-    ? "Approve in your wallet…"
-    : state === "confirming"
-    ? "Confirming payment…"
-    : state === "check"
-    ? "Check payment status"
-    : !l1.account
-    ? "Connect your wallet"
-    : total === 0n
-    ? "Wallet connected"
-    : `Pay from ${l1.walletName ?? "wallet"}`
+  const title =
+    state === "sent"
+      ? "Payment sent"
+      : state === "sending"
+      ? "Approve in your wallet…"
+      : state === "confirming"
+      ? "Confirming payment…"
+      : state === "check"
+      ? "Check payment status"
+      : !l1.account
+      ? "Connect your wallet"
+      : total === 0n
+      ? "Wallet connected"
+      : `Pay from ${l1.walletName ?? "wallet"}`
   const subtitle = !l1.account
     ? "Use WalletConnect, Rainbow, or MetaMask"
     : total === 0n
     ? "Send any amount to the address above"
     : shortAddr(l1.account)
-  const disabled = state !== "check" && (state !== "idle" || (!!l1.account && (!cleared || total === 0n)))
+  const disabled =
+    state !== "check" && (state !== "idle" || (!!l1.account && (!cleared || total === 0n)))
   return (
     <>
       <div className="ww-deposit__or">
@@ -180,7 +188,7 @@ function ConnectedWalletPay({ address, token, chainId, total }: PayTarget) {
           verdict={verdict}
           checkingCopy="Checking your wallet…"
           blockedFallback="This wallet can't be used to pay. Connect a different one."
-          errorCopy="Couldn't verify your wallet."
+          errorCopy="Couldn't verify your wallet. Check your internet connection or try another wallet."
           onRetry={rescreen}
         />
       )}

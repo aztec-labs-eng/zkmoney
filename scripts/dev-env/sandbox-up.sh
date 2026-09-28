@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # Bring up the full local sandbox stack (headless) for the web wallet or a
-# non-interactive mobile/CI run. Idempotent: every step checks before acting, so
+# non-interactive CI run. Idempotent: every step checks before acting, so
 # re-runs are cheap and a partially-up stack is completed rather than restarted.
 #
 #   1. Anvil on 8545 with the P256 precompile (Odyssey flag on foundry ≤1.3,
 #      `--hardfork osaka` on newer anvils — EIP-7951 puts P256VERIFY at 0x100).
 #   2. Aztec local network on 8080, pointed at that anvil (never the embedded
-#      one — see docs/mobile/sandbox.md "embedded-Anvil trap").
+#      one).
 #   3. Vendored @oxide/* build + the generated @oxide/noir-contracts.js package
-#      (compile the two L2 contracts, codegen via the repo's @aztec/builder,
+#      (compile the L2 contracts, codegen via the repo's @aztec/builder,
 #      tsc) — deploySandboxOxide.ts imports its dest/ output by path.
-#   4. Obsidion sandbox contracts (run:deploy with locally compiled artifacts;
-#      ADMIN_SECRET_KEY auto-generated Fr-valid into packages/backend/.env) and
+#   4. Obsidion sandbox contracts (sandbox-env deploy:contracts with locally compiled artifacts;
+#      ADMIN_SECRET_KEY auto-generated Fr-valid into packages/tooling/sandbox-env/.env) and
 #      sponsorFPC fee-juice funding (a fresh sponsorFPC starts at zero balance).
 #   5. The backend service launcher (start-servers-sandbox.sh) — deploys the
 #      oxide sandbox stack on first run, then config-service (profile +
@@ -40,7 +40,7 @@ VENDOR_YP="$REPO_ROOT/vendor/oxide/yarn-project"
 # The node, aztec-nargo and @aztec/builder all have to be the repo's pinned SDK version: bindings
 # codegen'd by one @aztec/builder against another's artifacts don't typecheck. Read the pin rather
 # than hardcoding it so a `pnpm bump` can't leave this behind. CI exports AZTEC_VERSION already.
-AZTEC_VERSION="${AZTEC_VERSION:-$(node -p "require('$REPO_ROOT/packages/backend/package.json').dependencies['@aztec/aztec.js'].replace(/^v/, '')")}"
+AZTEC_VERSION="${AZTEC_VERSION:-$(node -p "require('$SANDBOX_ENV_DIR/package.json').dependencies['@aztec/aztec.js'].replace(/^v/, '')")}"
 AZTEC_BIN_DIR="$HOME/.aztec/versions/$AZTEC_VERSION/bin"
 LOG_DIR="${SANDBOX_LOG_DIR:-/tmp/webwallet-sandbox-logs}"
 mkdir -p "$LOG_DIR"
@@ -55,9 +55,13 @@ if [ "${SANDBOX_UP_SKIP_CONFIG_CLIENT_BUILD:-0}" = "1" ]; then
   say "skipping @obsidion/config-client build (SANDBOX_UP_SKIP_CONFIG_CLIENT_BUILD=1)"
 else
   say "building @obsidion/config-client"
-  (cd "$REPO_ROOT/packages/backend" && pnpm build:config-client) > "$LOG_DIR/config-build.log" 2>&1 || {
+  (cd "$REPO_ROOT" && pnpm build:config-client) > "$LOG_DIR/config-build.log" 2>&1 || {
     echo "@obsidion/config-client build failed (see $LOG_DIR/config-build.log)"; exit 1; }
 fi
+
+say "seeding the bb.js CRS cache"
+"$HERE/seed-bb-crs.sh" > "$LOG_DIR/bb-crs-seed.log" 2>&1 || {
+  echo "bb.js CRS seed failed (see $LOG_DIR/bb-crs-seed.log)"; exit 1; }
 
 # --no-ticker is consumed here; everything else is forwarded to the launcher.
 # Seed --with-enclave (web paylinks need the TEE co-signer) so the array is never
@@ -112,7 +116,16 @@ else
   else
     ANVIL_FLAGS="--hardfork osaka"
   fi
-  nohup anvil $ANVIL_FLAGS --host 0.0.0.0 --port 8545 --chain-id 31337 > "$LOG_DIR/anvil.log" 2>&1 &
+  if [ "${SANDBOX_ANVIL_DETERMINISTIC_FEES:-0}" = "1" ]; then
+    # Shared E2E runs several transaction-heavy suites concurrently. A large block limit keeps
+    # those blocks below the EIP-1559 target; the one-wei floor prevents live swap quotes from
+    # becoming hundreds of sandbox tokens as the base fee compounds across the run.
+    say "using deterministic Anvil fees for shared E2E"
+    nohup anvil $ANVIL_FLAGS --base-fee 1 --gas-price 1 --gas-limit 1000000000 \
+      --host 0.0.0.0 --port 8545 --chain-id 31337 > "$LOG_DIR/anvil.log" 2>&1 &
+  else
+    nohup anvil $ANVIL_FLAGS --host 0.0.0.0 --port 8545 --chain-id 31337 > "$LOG_DIR/anvil.log" 2>&1 &
+  fi
   for _ in $(seq 1 15); do anvil_up && break; sleep 1; done
   anvil_up || { echo "anvil did not come up (see $LOG_DIR/anvil.log)"; exit 1; }
 fi
@@ -125,6 +138,56 @@ if [ "$probe" != "0x000000000000000000000000000000000000000000000000000000000000
   exit 1
 fi
 say "P256 precompile OK"
+
+# ── 1b. Datastores + sanctions fixture ──────────────────────────────────────
+# The containers need no chain, so they start under the deploys; the launcher's own
+# `docker compose up` then finds them running.
+( (cd "$BACKEND_DIR/account-service" && docker compose up -d) &&
+  (cd "$SANDBOX_ENV_DIR/resolver-service" && docker compose up -d) ) > "$LOG_DIR/datastores.log" 2>&1 &
+DATASTORES_PID=$!
+
+# The relayer and resolver exit when their OFAC SDN.XML download (29MB) is slow.
+SDN_FIXTURE_PORT=5097
+if ! port_in_use "$SDN_FIXTURE_PORT"; then
+  SDN_FIXTURE_PORT="$SDN_FIXTURE_PORT" nohup node "$HERE/sdn-fixture-server.mjs" > "$LOG_DIR/sdn-fixture.log" 2>&1 &
+fi
+export OXIDE_RELAYER_SDN_URL="${OXIDE_RELAYER_SDN_URL:-http://127.0.0.1:$SDN_FIXTURE_PORT/SDN.XML}"
+export OXIDE_RESOLVER_SDN_URL="${OXIDE_RESOLVER_SDN_URL:-http://127.0.0.1:$SDN_FIXTURE_PORT/SDN.XML}"
+
+# ── 1c. Analytics ingest (zkmoney-api on 5090 + its dockerized postgres) ─────
+# 5090, not SERVICE_PORTS.zkmoneyApi (5070): resolver-service owns 5070 in this
+# stack. Wallet side: VITE_ZKMONEY_API_URL=http://localhost:5090/v1/usage — direct posts must carry
+# x-metrics-key (the all-zeros dev key below); the vite /svc/usage proxy stamps it for you.
+# Query events: psql postgresql://postgres:postgres@localhost:5434/zkmoney_api -c 'table events'
+ZKM_DIR="$BACKEND_DIR/zkmoney-api"
+ZKM_DB_URL="postgresql://postgres:postgres@localhost:5434/zkmoney_api"
+# Its postgres needs nothing, so it starts under the deploys. Migrate and serve import
+# @obsidion/service-runtime's dist, which the obsidion deploy (4) builds, so they start after it,
+# beside the service launcher, and are collected at 5a.
+start_zkmoney() {
+  # Retry: a fresh postgres container reports healthy during initdb's temp server, then
+  # restarts — the first connection can land in that gap (ECONNRESET).
+  for i in 1 2 3 4 5; do
+    (cd "$ZKM_DIR" && DATABASE_URL="$ZKM_DB_URL" pnpm db:migrate) >> "$LOG_DIR/zkmoney-db.log" 2>&1 && break
+    [ "$i" = 5 ] && { echo "zkmoney-api migrate failed:"; tail -40 "$LOG_DIR/zkmoney-db.log"; exit 1; }
+    sleep 2
+  done
+  # ANALYTICS_PEPPER is required at boot (paylink funnel join key) and must be 32+ chars; a fixed
+  # sandbox value keeps pids stable across restarts. Never use this off a local machine.
+  # METRICS_KEY is likewise required at boot; the all-zeros dev value matches zkmoney-api's
+  # .env.example and the vite /svc/usage proxy default.
+  (cd "$ZKM_DIR" && PORT=5090 DATABASE_URL="$ZKM_DB_URL" \
+    ANALYTICS_PEPPER="sandbox-pepper-0000000000000000000000000000000000" \
+    METRICS_KEY="0000000000000000000000000000000000000000000000000000000000000000" \
+    nohup pnpm start > "$LOG_DIR/zkmoney-api.log" 2>&1 &)
+  wait_http http://localhost:5090/health 15 1 || { echo "zkmoney-api did not come up:"; tail -40 "$LOG_DIR/zkmoney-api.log"; exit 1; }
+}
+ZKM_PID=""
+ZKM_DB_PID=""
+if ! port_in_use 5090; then
+  (cd "$ZKM_DIR" && docker compose up -d --wait) > "$LOG_DIR/zkmoney-db.log" 2>&1 &
+  ZKM_DB_PID=$!
+fi
 
 # ── 2. Aztec local network ──────────────────────────────────────────────────
 aztec_up() { curl -sf -m 3 -X POST http://localhost:8080 -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","method":"node_getNodeInfo","params":[],"id":1}' 2>/dev/null | grep -q l1ContractAddresses; }
@@ -169,6 +232,20 @@ if [ -f "$MANIFEST" ]; then
   fi
 fi
 
+# A deployment without a plain withdrawal executor predates oxide's withdraw-and-execute protocol,
+# which this tree speaks; nothing here can drive it, so it has to be wiped rather than reused.
+if [ -f "$MANIFEST" ]; then
+  executor=$(node -e "const d = require('$MANIFEST').deployments?.at(-1); console.log(d?.plainWithdrawalExecutor ?? '')")
+  if [ -z "$executor" ]; then
+    echo "sandbox.json names a deployment without a plainWithdrawalExecutor (pre withdraw-and-execute)."
+    echo "Wipe and redeploy:"
+    echo ""
+    echo "  pnpm sandbox:down --wipe"
+    echo "  pnpm sandbox:up"
+    exit 1
+  fi
+fi
+
 # A surviving manifest points at a live deployment. The oxide deploy is not safe to replay over it:
 # deterministic L2 accounts collide with their existing initialization nullifiers after the new L1
 # contracts have already been deployed, leaving the sandbox in a partially updated state.
@@ -190,15 +267,15 @@ mkdir -p "$LOG_DIR"
   echo "@obsidion/core build failed (see $LOG_DIR/core-build.log)"; exit 1; }
 (cd "$REPO_ROOT" && node scripts/build-oxide-tee.mjs) > "$LOG_DIR/oxide-vendor.log" 2>&1
 
-# Stamped by vendor SHA: deploySandboxOxide deploys OxideToken/SIPABroadcaster THROUGH this
+# Stamped by vendor SHA: deploySandboxOxide deploys OxideToken/Broadcaster THROUGH this
 # package, so a dest left over from an older pin silently deploys the old contract classes
 # even after a full sandbox wipe.
 NC_STAMP="$VENDOR_YP/noir-contracts.js/dest/.vendor-sha"
 VENDOR_SHA=$(git -C "$REPO_ROOT/vendor/oxide" rev-parse HEAD)
-if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/SIPABroadcaster.js" ] || [ "$(cat "$NC_STAMP" 2>/dev/null)" != "$VENDOR_SHA" ]; then
+if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/Broadcaster.js" ] || [ "$(cat "$NC_STAMP" 2>/dev/null)" != "$VENDOR_SHA" ]; then
   say "materializing @oxide/noir-contracts.js (compile + codegen + tsc)"
   (cd "$REPO_ROOT/vendor/oxide/noir-projects" && \
-    PATH="$AZTEC_BIN_DIR:$PATH" ./bootstrap.sh oxide_token_contract sipa_broadcaster_contract) \
+    PATH="$AZTEC_BIN_DIR:$PATH" ./bootstrap.sh oxide_token_contract passkey_test_account_contract broadcaster_contract) \
     > "$LOG_DIR/noir-contracts-compile.log" 2>&1 || {
     echo "oxide L2 compile failed (see $LOG_DIR/noir-contracts-compile.log)"; exit 1; }
   # generate-types.sh expects @aztec/builder under yarn-project/node_modules; link the repo's pin.
@@ -240,28 +317,25 @@ fi
 # first and the proven order is oxide-stack-first.
 if [ ! -f "$MANIFEST" ] || [ "$FORCE_DEPLOY" = "1" ]; then
   say "deploying oxide sandbox stack"
-  (cd "$BACKEND_DIR" && pnpm run oxide:sandbox:deploy) > "$LOG_DIR/oxide-deploy.log" 2>&1 || {
+  (cd "$SANDBOX_ENV_DIR" && pnpm run oxide:sandbox:deploy) > "$LOG_DIR/oxide-deploy.log" 2>&1 || {
     echo "oxide sandbox deploy failed (see $LOG_DIR/oxide-deploy.log)"; exit 1; }
 fi
 say "oxide sandbox stack OK"
 
 # ── 4. Obsidion sandbox contracts + sponsorFPC funding ──────────────────────
-if ! grep -q '^ADMIN_SECRET_KEY=' "$BACKEND_DIR/.env" 2>/dev/null; then
-  say "generating ADMIN_SECRET_KEY into packages/backend/.env"
-  (cd "$BACKEND_DIR" && umask 077 && node -e "import('@aztec/foundation/curves/bn254').then(m => require('fs').appendFileSync('.env', 'ADMIN_SECRET_KEY=' + m.Fr.random().toString() + '\n'))")
+if ! grep -q '^ADMIN_SECRET_KEY=' "$SANDBOX_ENV_DIR/.env" 2>/dev/null; then
+  say "generating ADMIN_SECRET_KEY into packages/tooling/sandbox-env/.env"
+  (cd "$SANDBOX_ENV_DIR" && umask 077 && node -e "import('@aztec/foundation/curves/bn254').then(m => require('fs').appendFileSync(process.argv[1], 'ADMIN_SECRET_KEY=' + m.Fr.random().toString() + '\n'))" "$SANDBOX_ENV_DIR/.env")
 fi
 
-ENVELOPE_JSON="$BACKEND_DIR/.deploy-state/sandbox/manifest-slice.json"
-DEPLOY_VERSION="${DEPLOY_VERSION:-$(cd "$BACKEND_DIR" && node -e "import('@obsidion/core/constants').then(m => console.log(m.CONTRACT_SERVICE_VERSION))")}"
+ENVELOPE_JSON="$SANDBOX_DEPLOY_STATE/manifest-slice.json"
+DEPLOY_VERSION="${DEPLOY_VERSION:-$(cd "$SANDBOX_ENV_DIR" && node -e "import('@obsidion/core/constants').then(m => console.log(m.CONTRACT_SERVICE_VERSION))")}"
 # One run covers the whole graph — FPCs, funding, OIDC seeding, ClaimFPC (config bound to the
 # oxide stack deployed above). Idempotent against the chain, so re-runs self-heal.
 say "deploying obsidion sandbox contracts (version $DEPLOY_VERSION)"
-# The envelope pair makes the deploy emit its manifest slice — the profile generator's input.
-(cd "$BACKEND_DIR" && set -a && . ./.env && set +a && \
-  GOOGLE_CLIENT_ID_SANDBOX="${GOOGLE_CLIENT_ID_SANDBOX:-local-sandbox-google-client-id}" \
-  MANIFEST_SLICE_PATH="$BACKEND_DIR/.deploy-state/sandbox/manifest-slice.json" \
-  DEPLOY_SOURCE_COMMIT="$(git rev-parse HEAD)" \
-  pnpm run:deploy -n sandbox --version "$DEPLOY_VERSION") > "$LOG_DIR/obsidion-deploy.log" 2>&1 || {
+# The run emits its manifest slice at $ENVELOPE_JSON — the profile generator's input.
+(cd "$SANDBOX_ENV_DIR" && MANIFEST_SLICE_PATH="$ENVELOPE_JSON" \
+  pnpm deploy:contracts --version "$DEPLOY_VERSION") > "$LOG_DIR/obsidion-deploy.log" 2>&1 || {
   echo "obsidion deploy failed (see $LOG_DIR/obsidion-deploy.log)"; exit 1; }
 # The obsidion contracts come from the envelope the deploy just wrote; the oxide token is
 # oxide's, reached through its manifest (the envelope cannot express it by design).
@@ -280,48 +354,75 @@ if (missing.length) {
 say "obsidion contracts OK"
 
 # ── 4b. Resolver broadcaster fee juice ──────────────────────────────────────
-# resolver-service pays every broadcast_sipa from the resolver's own L2 account, so an empty
+# resolver-service pays every SIPA broadcast from the resolver's own L2 account, so an empty
 # balance stalls the deposit rail silently — the SIPA is discovered, never broadcast, never swept.
-# Idempotent: a no-op once the account is above the floor.
+# Idempotent: a no-op once the account is above the floor. Nothing below needs the balance before
+# a deposit, so it runs beside the service launcher, bridging from its own anvil key (index 6) so
+# its L1 nonces never race another signer.
+fund_resolver() {
+  (cd "$SANDBOX_ENV_DIR" && \
+    pnpm oxide:sandbox:fund-resolver \
+      --l1PrivateKey "$(cast wallet private-key 'test test test test test test test test test test test junk' 6)") \
+    > "$LOG_DIR/fund-resolver.log" 2>&1
+}
+wait_fund_resolver() {
+  [ -n "${FUND_RESOLVER_PID:-}" ] || return 0
+  wait "$FUND_RESOLVER_PID" || {
+    echo "resolver fee-juice funding failed (see $LOG_DIR/fund-resolver.log)"; exit 1; }
+  FUND_RESOLVER_PID=""
+  say "resolver fee juice OK"
+}
 say "funding the resolver L2 account's fee juice"
-(cd "$BACKEND_DIR" && set -a && . ./.env && set +a && \
-  pnpm oxide:sandbox:fund-resolver) > "$LOG_DIR/fund-resolver.log" 2>&1 || {
-  echo "resolver fee-juice funding failed (see $LOG_DIR/fund-resolver.log)"; exit 1; }
-say "resolver fee juice OK"
+fund_resolver &
+FUND_RESOLVER_PID=$!
+[ "${SANDBOX_UP_SERIAL:-0}" = "1" ] && wait_fund_resolver
+
+if port_in_use 5090; then
+  say "zkmoney-api already on 5090"
+else
+  wait "$ZKM_DB_PID" || { echo "zkmoney-api postgres did not come up:"; tail -40 "$LOG_DIR/zkmoney-db.log"; exit 1; }
+  say "starting zkmoney-api (migrate + serve)"
+  start_zkmoney > "$LOG_DIR/zkmoney-start.log" 2>&1 &
+  ZKM_PID=$!
+  [ "${SANDBOX_UP_SERIAL:-0}" = "1" ] && { wait "$ZKM_PID" || { cat "$LOG_DIR/zkmoney-start.log"; exit 1; }; ZKM_PID=""; }
+fi
 
 # ── 5. Backend services ─────────────────────────────────────────────────────
 LAUNCHER_READY_FILE="$LOG_DIR/launcher-ready"
+# This side owns the bring-up budget: the launcher's own resolver deadline is derived from it, so
+# the inner wait always expires first and reports which service is late. The budget covers a cold
+# resolver runtime build, measured just under 4 minutes on a CI runner. A service that dies is
+# caught by its pid in seconds, so this number only has to be too large to hit by accident.
+LAUNCHER_READY_SECS="${LAUNCHER_READY_SECS:-480}"
 LAUNCHER_PID=""
 if wait_http http://localhost:8083/health 1 && wait_http http://localhost:5060/health 2; then
   say "backend services already up"
 else
+  wait "$DATASTORES_PID" 2>/dev/null || true
   say "starting backend services launcher (${SERVER_ARGS[*]})"
   rm -f "$LAUNCHER_READY_FILE"
-  LAUNCHER_READY_FILE="$LAUNCHER_READY_FILE" nohup "$HERE/start-servers-sandbox.sh" "${SERVER_ARGS[@]}" > "$LOG_DIR/servers.log" 2>&1 &
+  LAUNCHER_READY_FILE="$LAUNCHER_READY_FILE" RESOLVER_READY_SECS="$((LAUNCHER_READY_SECS - 60))" \
+    nohup "$HERE/start-servers-sandbox.sh" "${SERVER_ARGS[@]}" > "$LOG_DIR/servers.log" 2>&1 &
   LAUNCHER_PID=$!
   # The launcher exits on a failed precondition — account-service's postgres never accepting a
   # connection, say — minutes before either port would bind. Give up the moment it dies rather
   # than spending the whole budget and then blaming whichever service was waited on first.
   wait_launcher_http() {
-    local url="$1" tries="$2"
-    for _ in $(seq 1 "$tries"); do
-      curl -sf -m 3 "$url" >/dev/null 2>&1 && return 0
-      if ! kill -0 "$LAUNCHER_PID" 2>/dev/null; then
-        echo "services launcher exited early — its last output:"
-        tail -20 "$LOG_DIR/servers.log"
-        return 1
-      fi
-      sleep 2
-    done
-    return 1
+    local url="$1" secs="$2" rc=0
+    wait_until_pid "$LAUNCHER_PID" "$secs" curl -sf -m 3 "$url" || rc=$?
+    if [ "$rc" = "2" ]; then
+      echo "services launcher exited early — its last output:"
+      tail -20 "$LOG_DIR/servers.log"
+    fi
+    return "$rc"
   }
-  wait_launcher_http http://localhost:8083/health 120 || { echo "config-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
-  wait_launcher_http http://localhost:5060/health 60 || { echo "account-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
+  wait_launcher_http http://localhost:8083/health 240 || { echo "config-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
+  wait_launcher_http http://localhost:5060/health 120 || { echo "account-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
   # The relayer needs no user before a deposit is funded, and the specs spend their first minute
   # building the app and booting PXE — so its startup overlaps that instead of preceding it. The
   # sweeper is still a hard requirement: e2e/support/global-setup.ts blocks on it before any spec
   # runs. This short probe only catches a runner that died on the spot.
-  RELAYER_BIN="$REPO_ROOT/packages/backend/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js"
+  RELAYER_BIN="$SANDBOX_ENV_DIR/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js"
   if [ "${SANDBOX_UP_SERIAL:-0}" = "1" ]; then
     say "waiting for the oxide relayer"
     tries=$(( ${RELAYER_BOOT_SECS:-1200} / 5 ))
@@ -335,37 +436,12 @@ else
   done
 fi
 
-# ── 5a. Analytics ingest (zkmoney-api on 5090 + its dockerized postgres) ─────
-# 5090, not SERVICE_PORTS.zkmoneyApi (5070): resolver-service owns 5070 in this
-# stack. Wallet side: VITE_ZKMONEY_API_URL=http://localhost:5090/v1/usage — direct posts must carry
-# x-metrics-key (the all-zeros dev key below); the vite /svc/usage proxy stamps it for you.
-# Query events: psql postgresql://postgres:postgres@localhost:5434/zkmoney_api -c 'table events'
-ZKM_DIR="$BACKEND_DIR/zkmoney-api"
-ZKM_DB_URL="postgresql://postgres:postgres@localhost:5434/zkmoney_api"
-if port_in_use 5090; then
-  say "zkmoney-api already on 5090"
-else
-  say "starting zkmoney-api (postgres + migrate + serve)"
-  (cd "$ZKM_DIR" && docker compose up -d --wait) > "$LOG_DIR/zkmoney-db.log" 2>&1 || {
-    echo "zkmoney-api postgres did not come up:"; tail -40 "$LOG_DIR/zkmoney-db.log"; exit 1; }
-  # Retry: a fresh postgres container reports healthy during initdb's temp server, then
-  # restarts — the first connection can land in that gap (ECONNRESET).
-  for i in 1 2 3 4 5; do
-    (cd "$ZKM_DIR" && DATABASE_URL="$ZKM_DB_URL" pnpm db:migrate) >> "$LOG_DIR/zkmoney-db.log" 2>&1 && break
-    [ "$i" = 5 ] && { echo "zkmoney-api migrate failed:"; tail -40 "$LOG_DIR/zkmoney-db.log"; exit 1; }
-    sleep 2
-  done
-  # ANALYTICS_PEPPER is required at boot (paylink funnel join key) and must be 32+ chars; a fixed
-  # sandbox value keeps pids stable across restarts. Never use this off a local machine.
-  # METRICS_KEY is likewise required at boot; the all-zeros dev value matches zkmoney-api's
-  # .env.example and the vite /svc/usage proxy default.
-  (cd "$ZKM_DIR" && PORT=5090 DATABASE_URL="$ZKM_DB_URL" \
-    ANALYTICS_PEPPER="sandbox-pepper-0000000000000000000000000000000000" \
-    METRICS_KEY="0000000000000000000000000000000000000000000000000000000000000000" \
-    nohup pnpm start > "$LOG_DIR/zkmoney-api.log" 2>&1 &)
-  wait_http http://localhost:5090/health 15 1 || { echo "zkmoney-api did not come up:"; tail -40 "$LOG_DIR/zkmoney-api.log"; exit 1; }
+# ── 5a. Collect the side jobs ───────────────────────────────────────────────
+if [ -n "$ZKM_PID" ]; then
+  wait "$ZKM_PID" || { cat "$LOG_DIR/zkmoney-start.log"; exit 1; }
 fi
 say "zkmoney-api OK"
+wait_fund_resolver
 
 # ── 5b. L2 block ticker (default; --no-ticker skips it) ──────────────────────
 # `aztec start --local-network` mines only when a tx lands (no continuous
@@ -380,7 +456,7 @@ if [ "$TICKER" = "1" ]; then
     say "block ticker already running"
   else
     say "starting L2 block ticker (empty tx every ~10s; sweeps/messages ripen without it)"
-    (cd "$BACKEND_DIR" && nohup pnpm sandbox:drive-blocks > "$LOG_DIR/drive-blocks.log" 2>&1 &)
+    (cd "$SANDBOX_ENV_DIR" && nohup pnpm sandbox:drive-blocks > "$LOG_DIR/drive-blocks.log" 2>&1 &)
   fi
 else
   say "block ticker disabled (--no-ticker): self-driving flows only; avoids chain-clock midnight drift"
@@ -390,7 +466,7 @@ fi
 CONFIG_DIR="$BACKEND_DIR/config-service"
 PROFILE_DIR="$CONFIG_DIR/generated"
 say "generating sandbox config profile"
-(cd "$CONFIG_DIR" && pnpm generate:sandbox) > "$LOG_DIR/config-profile.log" 2>&1 || {
+(cd "$CONFIG_DIR" && pnpm generate:sandbox --envelope "$ENVELOPE_JSON") > "$LOG_DIR/config-profile.log" 2>&1 || {
   echo "sandbox profile generation failed (see $LOG_DIR/config-profile.log)"; exit 1; }
 
 if port_in_use 8083; then
@@ -416,20 +492,14 @@ echo ""
 # before it reaches steady state reports ports that are killed seconds later.
 if [ -n "$LAUNCHER_PID" ]; then
   say "waiting for the services launcher to reach steady state"
-  for _ in $(seq 1 150); do
-    [ -f "$LAUNCHER_READY_FILE" ] && break
-    kill -0 "$LAUNCHER_PID" 2>/dev/null || break
-    sleep 2
-  done
-  [ -f "$LAUNCHER_READY_FILE" ] || { echo "services launcher exited before steady state (see $LOG_DIR/servers.log)"; exit 1; }
+  LAUNCHER_RC=0
+  wait_until_pid "$LAUNCHER_PID" "$LAUNCHER_READY_SECS" test -f "$LAUNCHER_READY_FILE" || LAUNCHER_RC=$?
+  case "$LAUNCHER_RC" in
+    0) ;;
+    2) echo "services launcher exited before steady state (see $LOG_DIR/servers.log)"; exit 1 ;;
+    *) echo "services launcher did not reach steady state within ${LAUNCHER_READY_SECS}s (see $LOG_DIR/servers.log)"; exit 1 ;;
+  esac
 fi
-
-# resolver-service compiles its runtime on first launch, so give it a bounded wait rather than an
-# exemption below — a resolver that is merely slow and one that died both read as "000" otherwise.
-# The budget covers a cold build: yarn install plus native bcrypto/lmdb/secp256k1 measured just
-# under 4 minutes on a CI runner, against which 60s reported a healthy service as dead. A warm
-# runtime answers in seconds and never spends this.
-wait_http http://localhost:5070/health "${RESOLVER_BOOT_SECS:-420}" >/dev/null 2>&1 || true
 
 # The delete has had the whole bring-up to run; collect it before the e2e fills the disk it
 # frees, so a failure is reported here and `df` shows what the run actually starts from.

@@ -1,13 +1,6 @@
-/**
- * App-wide logger — use instead of `console` in front-core and wallet-mobile. Routine output is
- * gated so release builds stay silent: on iOS, console output lands in the globally-readable
- * system log (os_log), which must never see key material or account internals. The mobile release
- * bundle additionally strips the underlying console calls (babel-plugin-transform-remove-console,
- * `error` excluded).
- */
+/** App-wide logger — use instead of `console` in front-core. Routine output can be gated off. */
 
-// RN bundles define __DEV__ (false in release); web/node/tests leave it undefined → logging on.
-let enabled: boolean = (globalThis as { __DEV__?: boolean }).__DEV__ !== false
+let enabled = true
 
 /** Gates log/info/debug/warn. `error` always emits. */
 export function setLoggingEnabled(value: boolean): void {

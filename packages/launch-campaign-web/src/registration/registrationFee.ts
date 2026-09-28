@@ -1,18 +1,12 @@
 /**
  * Registration deposit terms shown on the "Deposit for instant access" row (registration-fee.md
- * Campaign). The AUTHORITATIVE amounts are on-chain immutables (`AccountRegistry.REGISTRATION_MIN` /
- * `REGISTRATION_FEE`) the wallet reads at deposit time; this standalone site can't read the chain, so
- * it shows the deployment's configured quote (`VITE_REGISTRATION_*`) and otherwise falls back to the
- * values in `@obsidion/core/constants`.
- *
- * The split is a $5 activation minimum plus a $10 tag fee — $15 to register without earning the tag,
- * $5 with it, since earning signs the fee away and never the minimum.
+ * Campaign). This standalone site cannot read the chain, so it quotes what the wallet asks every
+ * registration to deposit: a build-time constant per kind. `VITE_REGISTRATION_ASK_DEPOSIT_TOTAL`
+ * and `VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL` override it per deployment.
  */
 
-import {
-  REGISTRATION_FEE as CORE_REGISTRATION_FEE,
-  REGISTRATION_MIN as CORE_REGISTRATION_MIN,
-} from "@obsidion/core/constants"
+import { REGISTRATION_ASK_DEPOSIT_TOTAL } from "@obsidion/core/constants"
+import type { RegistrationKind } from "@obsidion/core/types"
 import { formatUnits } from "viem"
 
 function bigintEnv(raw: string | undefined, fallback: bigint): bigint {
@@ -24,44 +18,73 @@ function bigintEnv(raw: string | undefined, fallback: bigint): bigint {
   }
 }
 
-/** `AccountRegistry.REGISTRATION_MIN`, in the fee token's base units. */
-export const REGISTRATION_MIN = bigintEnv(
-  import.meta.env.VITE_REGISTRATION_MIN,
-  CORE_REGISTRATION_MIN,
-)
-/** `AccountRegistry.REGISTRATION_FEE`, in the fee token's base units. */
-export const REGISTRATION_FEE = bigintEnv(
-  import.meta.env.VITE_REGISTRATION_FEE,
-  CORE_REGISTRATION_FEE,
-)
-
 /** Fee token the deposit is quoted in — DAI on mainnet (registration-fee.md §Registry). */
 export const REGISTRATION_TOKEN_SYMBOL = import.meta.env.VITE_REGISTRATION_TOKEN_SYMBOL || "DAI"
 export const REGISTRATION_TOKEN_DECIMALS = Number(
   import.meta.env.VITE_REGISTRATION_TOKEN_DECIMALS || 18,
 )
 
-/** What a deposit must cover to register instantly: floor + fee, in the token's base units. */
-export const REGISTRATION_DEPOSIT_TOTAL = REGISTRATION_MIN + REGISTRATION_FEE
-
-/** What the operator signed for one name: the floor plus the fee it defines, already authoritative. */
-export function signedTermsLabel(terms: { fee: string; minDeposit: string }): string | null {
-  const total = BigInt(terms.minDeposit) + BigInt(terms.fee)
-  if (total <= 0n) return null
-  return `Deposit ${formatUnits(total, REGISTRATION_TOKEN_DECIMALS)} ${REGISTRATION_TOKEN_SYMBOL}`
+/** The kind a waiver flag stands for: true is an earned tag, anything else is the standard schedule. */
+export function registrationKind(earned: boolean | undefined): RegistrationKind {
+  return earned === true ? "earned_tag" : "standard"
 }
 
-/** "Deposit 25 DAI" once amounts are configured; null while the total is still 0 (nothing to quote).
- * An earned tag waives the fee, so only the activation minimum is quoted. */
-export function depositAmountLabel(tagEarned = false): string | null {
-  const total = tagEarned ? REGISTRATION_MIN : REGISTRATION_DEPOSIT_TOTAL
-  if (total <= 0n) return null
-  return `Deposit ${formatUnits(total, REGISTRATION_TOKEN_DECIMALS)} ${REGISTRATION_TOKEN_SYMBOL}`
+// Read as literals: Vite substitutes `import.meta.env.X` at build time, and a computed key is not
+// substituted at all.
+function askOverride(kind: RegistrationKind): string | undefined {
+  switch (kind) {
+    case "earned_tag":
+      return import.meta.env.VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL
+    case "standard":
+      return import.meta.env.VITE_REGISTRATION_ASK_DEPOSIT_TOTAL
+    default: {
+      const unpriced: never = kind
+      throw new Error(`no registration ask is defined for kind ${String(unpriced)}`)
+    }
+  }
 }
 
-/** Just the amount ("25 DAI"), for copy that supplies its own verb; null while nothing is quoted. */
-export function depositAmountOnly(tagEarned = false): string | null {
-  const total = tagEarned ? REGISTRATION_MIN : REGISTRATION_DEPOSIT_TOTAL
+/** What this site asks a registration of `kind` to deposit, in the token's base units. */
+const askedTotal = (kind: RegistrationKind) =>
+  bigintEnv(askOverride(kind), REGISTRATION_ASK_DEPOSIT_TOTAL[kind])
+
+/**
+ * What the standard deposit pays for the tag: the signed fee plus the portal's cut, in the token's
+ * base units. `VITE_REGISTRATION_TAG_PRICE_TOTAL` overrides it per deployment.
+ */
+const TAG_PRICE_TOTAL = bigintEnv(
+  import.meta.env.VITE_REGISTRATION_TAG_PRICE_TOTAL,
+  5n * 10n ** 18n,
+)
+
+/** A base-units amount as dollars; the fee token is a dollar stablecoin. */
+const dollars = (units: bigint) => `$${formatUnits(units, REGISTRATION_TOKEN_DECIMALS)}`
+
+/** The deposit asked for as a dollar figure. Null when this build asks for no deposit. */
+export function depositDollars(kind: RegistrationKind = "standard"): string | null {
+  const total = askedTotal(kind)
+  if (total <= 0n) return null
+  return dollars(total)
+}
+
+/** The deposit asked for, with the fee token's symbol. Null when this build asks for no deposit. */
+export function depositAmount(kind: RegistrationKind = "standard"): string | null {
+  const total = askedTotal(kind)
   if (total <= 0n) return null
   return `${formatUnits(total, REGISTRATION_TOKEN_DECIMALS)} ${REGISTRATION_TOKEN_SYMBOL}`
+}
+
+/**
+ * "$15 total · $5 tag + $10 opening balance", under the Buy CTA; null when this build asks for no
+ * deposit. An earned tag names its total alone: its tag price is waived.
+ */
+export function buyTagHelper(kind: RegistrationKind = "standard"): string | null {
+  const total = askedTotal(kind)
+  if (total <= 0n) return null
+  if (kind !== "standard" || TAG_PRICE_TOTAL <= 0n || TAG_PRICE_TOTAL >= total) {
+    return `${dollars(total)} total`
+  }
+  return `${dollars(total)} total · ${dollars(TAG_PRICE_TOTAL)} tag + ${dollars(
+    total - TAG_PRICE_TOTAL,
+  )} opening balance`
 }

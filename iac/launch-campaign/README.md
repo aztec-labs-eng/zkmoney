@@ -8,7 +8,7 @@ For the end-to-end staging sequence (init through deploy and smoke test), see [l
 
 ## Apply
 
-Build the Lambda bundles first (local artifacts, not committed). The three functions
+Build the Lambda bundles first (local artifacts, not committed). The functions
 `ignore_changes` on `filename` and `source_code_hash`, so an apply against an existing function
 never touches its code — but a **create** ships whatever ZIP is on disk, and that covers a
 replacement as much as a greenfield apply (`function_name` and `package_type` force one, as does
@@ -18,9 +18,12 @@ replacement as much as a greenfield apply (`function_name` and `package_type` fo
 cd packages/launch-campaign-web
 pnpm build:api-lambda    # dist-lambda/api-lambda.zip  -> api.tf + authorizer.tf
 pnpm build:push-lambda   # dist-lambda/push-lambda.zip -> lambda.tf
+pnpm build:facts-lambda  # dist-lambda/facts-lambda.zip -> facts.tf (hosted tiers)
 ```
 
 Staging also applies on a push to `next` (`deploy-launch-campaign-infra.yml`), under the tier's shared `github-actions-admin-staging` — the same identity every other canonical deploy uses, trusted on this root's own `launch-campaign-staging` environment as well as `staging` (`iac/accounts/staging`). Prod stays operator-applied.
+
+Before the first facts-worker apply in either hosted account, inventory EventBridge Scheduler schedules and legacy EventBridge rules/targets for an existing `lcw.facts-forward` payload. Import an exact existing schedule or retire the old trigger so the new schedule cannot run beside it. No Terraform apply or schedule activation is part of local bundle validation.
 
 Then run via the per-env wrapper (`iac/scripts/tf.sh`): it keeps each environment's local terraform data in its own `TF_DATA_DIR` (`.terraform-<env>`, gitignored) so all environments stay initialized side by side, injects that environment's backend bucket/key on `init`, appends `-var environment=<env>`, and defaults `AWS_PROFILE` to `zkmoney-<env>`:
 
@@ -38,7 +41,7 @@ Switching environments is just running the wrapper with the other environment na
 ## What it creates
 
 - A shared CloudFront WAF ACL for the site, preview and invite hosts: count mode by default, scoped rate limiting and 30-day redacted logs. Sampling is disabled; the OG CDN is excluded.
-- `launch-campaign-authorizer-<env>` Lambda (`authorizer.tf`): a 128 MB / 5 s origin-stamp checker from the API ZIP, outside the VPC. API Gateway requires a valid stamp before invoking the API; the app checks again before DB-backed rate limiting.
+- `launch-campaign-authorizer-<env>` Lambda (`authorizer.tf`): a 128 MB / 5 s origin-stamp checker from the API ZIP, outside the VPC. API Gateway requires a valid stamp before invoking the API; the app checks again before DB-backed rate limiting. Two stamps: `CAMPAIGN_ORIGIN_SECRET` (the canonical edges, any host) and, on prod, `CAMPAIGN_PREVIEW_ORIGIN_SECRET`, accepted only when `x-forwarded-host` is `launch-pr-<n>.preview.zk.money` — the prod-backed PR previews the staging account hosts (`iac/zkmoney-app`). The gateway keys its 300 s result cache on both headers, so every stamping edge must send `x-forwarded-host` (the CloudFront functions write it; Vercel adds it on proxied rewrites).
 - `launch-campaign-api-<env>` Lambda (`api.tf`): the whole campaign backend (`src/api/lambda.ts`, Node 22) behind an API Gateway HTTP API with payload v2 and a `$default` route/stage, access-logged to CloudWatch. Its role is least-privilege: its own log group, `kms:Encrypt`/`kms:Decrypt` on the campaign key, `GetSecretValue` on the campaign secret, OG-bucket read/write, and async self-invocation (off-request OG card generation). Plus the `alias/launch-campaign-api-<env>` KMS CMK (rotation enabled; encrypts the X OAuth tokens at rest) and the `launch-campaign-api-<env>` Secrets Manager secret.
 - `zkmoney-launch-campaign-og-<env>-<region>` bucket, BucketOwnerEnforced, ACLs blocked. Objects under `og/*` are public-read via bucket policy: link previews (Slack, iMessage, X) fetch `og:image` unauthenticated.
 - A CloudFront distribution in front of the bucket (`cdn.tf`; `cdn.launch.<env>.zk.money`, prod `cdn.launch.zk.money`) reading via Origin Access Control, with the same variable scheme as the API domain: every environment defaults on, its us-east-1 certificate and alias records created in the account root's zone, `-var cdn_domain=""` opts out. Set `OG_IMAGE_PUBLIC_BASE_URL` to the `cdn_url` output so served card URLs go through it; direct S3 read keeps working either way.
@@ -48,9 +51,16 @@ Switching environments is just running the wrapper with the other environment na
 - `launch-campaign-ci-deploy-<env>` IAM role (dev/staging only; `oidc.tf`): GitHub Actions assumes it via OIDC for code-only deploys of the API, worker and authorizer plus front-end publishing; staging additionally has write/delete access under `frontend/previews/*`. It is now the PR-preview path's role only — `deploy-launch-campaign-preview.yml` and `cleanup-preview-app.yml`, which publish unreviewed pull-request bundles, so the `previews/*`-scoped delete is load-bearing; they read it from the `launch-campaign-staging` environment's `AWS_PREVIEW_ROLE_ARN`. The canonical deploys read that environment's `AWS_DEPLOY_ROLE_ARN`, which points at the tier admin role. The dev role exists but no CI job uses it since the auto dev-tier label path was retired. Point the `AWS_LAUNCH_CAMPAIGN_DEPLOY_ROLE_STAGING` repo secret and the `launch-campaign-staging` environment's `AWS_DEPLOY_ROLE_ARN` variable at staging's `ci_deploy_role_arn` output. Code deploys and applies no longer race: those functions `ignore_changes` on their zip attrs, so an apply against an existing environment leaves CI's code in place.
 - `launch-campaign-ci-plan-staging` IAM role (staging only; `plan-role.tf`): the read-only identity `ci-infra.yml`'s `plan-staging-campaign` job assumes on a pull request to `terraform plan` this root, trusted on subject `repo:<repo>:pull_request`. Enumerated reads plus the root's own state key; `secretsmanager:GetSecretValue` is deliberately absent, since an unmerged pull request can assume it. Point the `AWS_LAUNCH_CAMPAIGN_PLAN_ROLE_STAGING` repo secret at the `ci_plan_role_arn` output. No apply job exists — applies stay operator-run.
 - `zkmoney-launch-campaign-frontend-<env>-<region>` bucket + `launch-campaign-frontend-<env>` CloudFront distribution (`frontend.tf`): the canonical host for the Vite bundle, private bucket behind Origin Access Control, `/api/*` and `/invite/*` proxied to the API on the same origin. Staging also creates one shared wildcard preview distribution for `pr-<number>.launch.staging.zk.money`; its viewer-request function maps each host to `previews/pr-<number>/` in the same bucket while keeping API traffic on staging. Both distributions share the basic-auth/origin-stamp KeyValueStore. Hostnames: prod `launch.zk.money`, staging `launch.staging.zk.money`, dev `launch-aws.dev.zk.money` until its cutover.
-- `launch-campaign-frontend-<env>` invite distribution (`invite.tf`; `invite_domain`, staging `invite.staging.zk.money`, prod `invite.zk.money`, dev `invite-aws.dev.zk.money`): the bare-domain invite flavor, API as its only origin, the same function in `invite` mode turning `<host>/<code>` into the stamped `/invite/<code>` and redirecting other paths to the site. Only the configured invite Host is accepted (case-insensitively); raw CloudFront and explicit-port Host values return 403. Shares the site certificate as a SAN.
+- `launch-campaign-frontend-<env>` invite distribution (`invite.tf`; `invite_domain`, staging `invite.staging.zk.money`, prod `invite.zk.money`, dev `invite-aws.dev.zk.money`): the bare-domain invite flavor, API as its only origin, the same function in `invite` mode applying the site's KeyValueStore basic-auth curtain and turning `<host>/<code>` into the stamped `/invite/<code>` and `<host>/@<tag>` into `/invite/@<tag>`, while redirecting other paths to the gated site. Only the configured invite Host is accepted (case-insensitively); raw CloudFront and explicit-port Host values return 403. Shares the site certificate as a SAN.
 - `launch-campaign-push-worker-<env>` Lambda + SQS event source mapping: the serverless queue consumer (batch size 10, `ReportBatchItemFailures`, max concurrency 5). Its secret contains `DATABASE_URL` and VAPID values; Terraform sets the database connection mode and proxy details.
+- `launch-campaign-facts-<env>` Lambda (`facts.tf`, staging/prod only): a five-minute Node 22 worker for the existing Postgres facts transaction. It reads the selected PostHog capture key, optional project ID, and tier-specific host override (falling back to the shared host) from the tier's zkmoney-api SSM tree, plus the facts UUID key from its own SSM parameter in `eu-west-2` on each invocation. Terraform supplies RDS Proxy IAM configuration; direct-mode rollback reads only `DATABASE_URL` from the API secret. Dev continues to use the API task. After creation, the normal backend publisher updates and waits for the facts ZIP; Terraform ignores subsequent ZIP changes.
+- One hourly EventBridge Scheduler schedule per hosted tier: staging is enabled after phase-one manual verification, while production remains `DISABLED` pending two healthy scheduled staging runs and a separate production release. The 14-day encrypted failure queue receives Scheduler delivery failures and accepted Lambda handler failures. Scheduler delivery retries are bounded at two; Lambda function-error retries are disabled. The `facts_lambda_name`, `facts_schedule_name`, and `facts_failure_queue_url` outputs are null on dev.
+
 - `launch-campaign-<env>` RDS Proxy for staging/prod when `rds_proxy_enabled=true`: Lambda clients use IAM tokens and verified TLS; the proxy uses the dedicated `launch-campaign-db-proxy-<env>` credential secret for Postgres.
+
+Before enabling the staging schedule, confirm migration 0021 and the facts UUID key parameter, then run `pnpm facts:forward:aws staging -- --dry` from `packages/launch-campaign-web`; the response should report `keyBinding: "would bind"` or `"matched"`. Repeat live invocations until all stream counts are zero. Asynchronously invoke the worker with an invalid payload and confirm one sanitized failure reaches `facts_failure_queue_url`; inspect without deleting it. After activation, confirm the backend publisher updates the worker ZIP and observe two healthy scheduled runs with no worker errors or new failure-queue arrivals.
+
+Before the first production facts-worker infrastructure apply, run `pnpm metrics:check --require-forwarding --pre-provision-prod-facts` from the repository root. This checks the worker's future SSM capture source but uses the existing API Lambda for the database destination. After the production worker is created, rerun without `--pre-provision-prod-facts` to check its actual Lambda configuration; production scheduling remains disabled until a separate activation release.
 
 ## The API secret
 
@@ -64,6 +74,8 @@ aws secretsmanager put-secret-value \
 Or run `pnpm secrets:push <env>` in `packages/launch-campaign-web`: it reads `.env.secrets.<env>`, strips local-only keys, updates the API secret and the worker's delivery subset, then recycles their readers (API, authorizer and worker) with completion waits.
 
 Terraform sets `DATABASE_CONNECTION_MODE`, proxy details, OG-image infrastructure, and certificates directly on the function; function env wins over same-named secret keys. The secret keeps `DATABASE_URL` for direct operation and rollback. Other keys (see `packages/launch-campaign-web/.env.example`): `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `TRUSTED_ORIGINS`, `X_CLIENT_ID`, `X_CLIENT_SECRET`, `INVITE_LINK_BASE_URL`, `INVITE_COOKIE_DOMAIN`, `XAI_API_KEY`, `XAI_IMAGE_MODEL`, `VAPID_PUBLIC_KEY`, and `VAPID_PRIVATE_KEY`.
+
+The facts key is not in this document. The API and dedicated facts roles read the SSM SecureString `/obsidion/<env>/launch-campaign-facts/FACTS_UUID_KEY` in `eu-west-2` when the `lcw.facts-forward` task runs; see [Facts key](../../docs/analytics/campaign-dashboards.md#operating-the-forwarder).
 
 ## The database (staging/prod: RDS; dev: Neon)
 
@@ -126,6 +138,7 @@ Route 53 -> CloudFront, site distribution (viewer-request function on every beha
   everything  -> private S3 bucket through Origin Access Control
 Route 53 -> CloudFront, invite distribution (bare-domain invite links)
   /<code>     -> the campaign API, as /invite/<code>
+  /@<tag>     -> the campaign API, as /invite/@<tag>
   everything  -> 302 to the site
 Route 53 -> CloudFront, shared staging preview distribution
   pr-<n>.launch.staging.zk.money -> previews/pr-<n>/ in the private site bucket
@@ -148,9 +161,9 @@ Every environment defaults all four hostnames, so an ordinary prod apply enables
 
 ### Edge secrets (KeyValueStore)
 
-Both keys must exist before the host serves anything useful: the site answers `503` until `basic-auth` exists (while `basic_auth_required` holds), and `/api/*`, `/invite/*` and the invite host answer `503` until `origin-secret` exists. Neither enters Terraform state.
+Both keys must exist before the hosts serve anything useful: the site and valid invite-host links answer `503` until `basic-auth` exists (while `basic_auth_required` holds), and `/api/*`, `/invite/*` and valid invite-host links answer `503` until `origin-secret` exists. Neither enters Terraform state.
 
-`basic-auth` holds the full expected `Authorization` value. Shared invite URLs and OG images stay public once it is set.
+`basic-auth` holds the full expected `Authorization` value. A header login is remembered: the `launch-campaign-frontend-<env>-viewer-response` function (default behavior of the site, preview and invite distributions) sets a one-year `__Host-basic-auth` cookie holding a SHA-256 of that value, and the viewer-request function accepts it in place of the header. Rewriting the key revokes those cookies; with the key deleted and `basic_auth_required = false` the cookie is never read. All invite landing-page flavors follow the curtain until launch; only their static OG images stay public so preview crawlers can fetch them directly.
 
 ```shell
 ENV=staging
@@ -188,7 +201,7 @@ AWS_PROFILE="zkmoney-$ENV" aws apigatewayv2 reset-authorizers-cache \
 
 ### Publish a bundle
 
-Every canonical build input is a variable of the GitHub environment `launch-campaign-<env>`: the public `VITE_*` values the bundle reads (`VITE_SITE_ORIGIN` must stay on the API's `BETTER_AUTH_URL` origin, because the sign-in message names its host) and `AWS_DEPLOY_ROLE_ARN`. `VITE_WALLET_URL` and `VITE_PASSKEY_RP_ID` are required: staging uses `https://wallet.staging.zk.money` and `staging.zk.money`; production uses `https://wallet.zk.money` and `wallet.zk.money`. No staging RP ID is hardcoded in the workflow. The `publish` job of `deploy-launch-campaign.yml` runs inside that environment, exports the `VITE_*` variables, builds, asserts they are baked in, and runs `scripts/publish-frontend.ts`: hashed assets first, the unhashed root next and `index.html` last, with the right content types and cache headers, then an invalidation. Bucket and distribution come from the SSM facts this root publishes (`/launch-campaign/<env>/facts/frontend/*`), so nothing is pasted in, and an `index.html` built for another origin is refused. An operator runs the same two commands, including for prod, which has no CI role yet:
+Canonical site and service inputs are variables of the GitHub environment `launch-campaign-<env>`: the public `VITE_*` values the bundle reads (`VITE_SITE_ORIGIN` must stay on the API's `BETTER_AUTH_URL` origin, because the sign-in message names its host) and `AWS_DEPLOY_ROLE_ARN`. `VITE_WALLET_URL` is required: staging uses `https://wallet.staging.zk.money`; production uses `https://wallet.zk.money`. The workflow selects `VITE_PASSKEY_ENVIRONMENT` from its deployment target: staging uses RP `staging.zk.money`; production uses RP `auth.zk.money`. It ignores environment RP overrides and validates the built target before publication. See the [web passkey RP runbook](../../docs/account/web-passkey-rps.md) for deployment order. The `publish` job of `deploy-launch-campaign.yml` runs inside that environment, exports the `VITE_*` variables, builds, asserts they are baked in, and runs `scripts/publish-frontend.ts`: hashed assets first, the unhashed root next and `index.html` last, with the right content types and cache headers, then an invalidation. Bucket and distribution come from the SSM facts this root publishes (`/launch-campaign/<env>/facts/frontend/*`), so nothing is pasted in, and an `index.html` built for another origin is refused. An operator runs the same two commands, including for prod, which has no CI role yet:
 
 ```shell
 cd packages/launch-campaign-web

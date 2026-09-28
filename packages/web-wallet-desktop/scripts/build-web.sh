@@ -33,7 +33,7 @@ fi
 # VITE_ACCOUNT_SERVICE_URL is optional: empty keeps the wallet's relative /svc/account
 # default, which the local server proxies (config/default.json).
 REQUIRED_KEYS=(VITE_NETWORK VITE_NODE_URL VITE_L1_RPC_URL VITE_CONFIG_PROFILE_URL
-  VITE_CONFIG_EXPECTED_PROFILE_ID VITE_PASSKEY_RP_ID)
+  VITE_CONFIG_EXPECTED_PROFILE_ID VITE_PASSKEY_ENVIRONMENT DESKTOP_PAGE_HOSTNAME)
 for key in "${REQUIRED_KEYS[@]}"; do
   if [[ -z "${!key:-}" ]]; then
     echo "ERROR: $key is unset or empty — export it or fill $ENV_FILE" >&2
@@ -52,14 +52,51 @@ fi
 if [[ -z "${SKIP_MONOREPO_BUILD:-}" ]]; then
   (cd "$REPO_ROOT" && pnpm install --frozen-lockfile)
 
-  if compgen -G "$REPO_ROOT/packages/contracts/src/artifacts/target/*/*.json" > /dev/null; then
-    echo "Contract artifacts present — skipping pnpm build-contracts"
-  else
+  # A bare glob accepts any single leftover JSON, so a partial set — or one built from
+  # another vendor/oxide pin, which renames that pin's contracts — reads as present and
+  # fails later in the @obsidion/contracts typecheck. Ask the two real questions instead:
+  # is every artifact the lazy loaders import on disk, and was the set built from these
+  # sources. The loaders are the list because they are what the typecheck compiles.
+  ARTIFACTS_DIR="$REPO_ROOT/packages/contracts/src/artifacts"
+
+  missing_artifacts() {
+    local loader rel
+    for loader in "$ARTIFACTS_DIR"/lazy/*.ts; do
+      [[ -f "$loader" ]] || continue
+      rel="$(sed -n 's#.*from "\.\./target/\([^"]*\)".*#\1#p' "$loader" | head -1)"
+      if [[ -n "$rel" && ! -f "$ARTIFACTS_DIR/target/$rel" ]]; then echo "$rel"; fi
+    done
+    return 0
+  }
+
+  # Content key over the Noir sources, in the spelling build_contracts.sh stamps and CI
+  # keys its cache with. Empty when it cannot be computed, which drops the staleness
+  # question rather than forcing a rebuild.
+  current_noir_key() {
+    local version
+    version="$(grep -m 1 '"update-versions":' "$REPO_ROOT/package.json" \
+      | grep -o -- "--newVersion [0-9a-zA-Z.-]*" | awk '{print $2}')"
+    AZTEC_VERSION="${version#v}" node "$REPO_ROOT/.github/scripts/noir-cache.mjs" store-key 2>/dev/null || true
+  }
+
+  MISSING_ARTIFACTS="$(missing_artifacts)"
+  NOIR_KEY="$(current_noir_key)"
+  STAMPED_NOIR_KEY="$(cat "$ARTIFACTS_DIR/target/.noir-store-key" 2>/dev/null || true)"
+
+  if [[ -n "$MISSING_ARTIFACTS" ]]; then
+    echo "Building contracts — artifacts the lazy loaders import are missing:"
+    sed 's/^/  - /' <<<"$MISSING_ARTIFACTS"
     (cd "$REPO_ROOT" && pnpm build-contracts)
+  elif [[ -n "$NOIR_KEY" && "$STAMPED_NOIR_KEY" != "$NOIR_KEY" ]]; then
+    echo "Building contracts — the artifact set does not match the current Noir sources"
+    echo "  sources: $NOIR_KEY"
+    echo "  artifacts: ${STAMPED_NOIR_KEY:-<unstamped>}"
+    (cd "$REPO_ROOT" && pnpm build-contracts)
+  else
+    echo "Contract artifacts complete and current — skipping pnpm build-contracts"
   fi
 
-  (cd "$REPO_ROOT" && pnpm --filter @obsidion/config-client build)
-  (cd "$REPO_ROOT/packages/front-core" && pnpm build:sdk && pnpm build)
+  (cd "$REPO_ROOT" && pnpm build:web-deps)
 fi
 
 # Bake the network target. Written (and removed again below) rather than passed as
@@ -67,15 +104,14 @@ fi
 BAKE_KEYS=("${REQUIRED_KEYS[@]}" VITE_APP_VERSION)
 # Optional keys, baked only when set — mirrors deploy-web-wallet.yml's optional block.
 for optional in VITE_ACCOUNT_SERVICE_URL VITE_ZKMONEY_API_URL VITE_GOOGLE_CLIENT_ID \
-                VITE_NODE_API_KEY; do
+                VITE_NODE_API_KEY VITE_PASSKEY_RP_ID VITE_CAMPAIGN_URL \
+                VITE_PREDICATE_VERIFICATION_HASH VITE_PREDICATE_CHAIN VITE_PREDICATE_DISABLED; do
   [[ -n "${!optional:-}" ]] && BAKE_KEYS+=("$optional")
 done
 : > "$WALLET_DIR/.env.production"
 for key in "${BAKE_KEYS[@]}"; do
   printf '%s=%s\n' "$key" "${!key}" >> "$WALLET_DIR/.env.production"
 done
-echo "--- baked network target ---"
-cat "$WALLET_DIR/.env.production"
 
 cleanup() { rm -f "$WALLET_DIR/.env.production"; }
 trap cleanup EXIT
@@ -107,8 +143,5 @@ echo "Wallet bundle copied to $PKG_DIR/web ($(du -sh "$PKG_DIR/web" | cut -f1))"
 
 # Build provenance for the settings page, plus the baked endpoints so the launcher's
 # startup probe knows what to check (both are already public inside the JS bundle).
-node -e "require('fs').writeFileSync('$PKG_DIR/build-meta.json', JSON.stringify({
-  builtAt: new Date().toISOString(),
-  bakedL1RpcUrl: process.env.VITE_L1_RPC_URL,
-  bakedNodeUrl: process.env.VITE_NODE_URL,
-}, null, 2) + '\n')"
+node "$PKG_DIR/scripts/write-build-meta.mjs"
+node "$PKG_DIR/scripts/compose-config.js"

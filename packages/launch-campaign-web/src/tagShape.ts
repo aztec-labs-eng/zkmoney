@@ -1,11 +1,12 @@
 import { normalize } from "viem/ens"
+import { INVITE_TAG_RE } from "../lib/invite/constants"
 
 /**
- * Bare tag rules: lowercase letters, digits, internal hyphens, 3-30 chars. Shared by the picker
- * (Register.tsx) and the reserve proxy (api/registration.ts) so the server refuses exactly what
- * the UI does.
+ * Bare tag rules, shared by the picker (Register.tsx) and the reserve proxy (api/registration.ts)
+ * so the server refuses exactly what the UI does. Case-sensitive, unlike the invite lookup: an
+ * uppercase tag is refused, not folded.
  */
-const BARE_TAG = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/
+const BARE_TAG = new RegExp(INVITE_TAG_RE.source)
 
 /**
  * Whether a tag can be reserved.

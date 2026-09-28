@@ -3,9 +3,9 @@
  *
  * Derivation check: `deriveClaimFpcGasBudgets` carries its own cross-checks and throws on any of:
  * `CLAIM_FPC_OVERHEAD_GAS` disagreeing with the kernel's metering constants or the measured table; a
- * fixed-shape model (authorize_intents, account_setup, sipa broadcast, the publish_da chunking) not
- * reproducing its measured marginal to the gas; a worst-case spend budget failing to cover its
- * measured shape. Fails when an aztec bump moves the metering constants, when Noir and TS drift
+ * fixed-shape model (authorize_intents, the registration gate, the SIPA notify, the publish_da
+ * chunking) not reproducing its measured marginal to the gas; a worst-case spend budget failing to
+ * cover its measured shape. Fails when an aztec bump moves the metering constants, when Noir and TS drift
  * apart, or when the checked-in gas table goes stale — the fix is updating the model / re-measuring
  * (CLAIMFPC_GAS_REPORT=1, sdk fpc suites), never editing numbers. The ladder case pins the modeled
  * spend recursion against the vendored oxide token source so a bumped pin that moves the ladder
@@ -27,7 +27,6 @@ import { dirname, join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { claimFpcGateGas, claimFpcOverheadGas, claimFpcRefuelGas } from "@obsidion/contracts"
-import { SIPA_INTENT_BROADCAST_TIERS } from "@oxide/oxide-lib/intent_payload.js"
 import {
   CLAIM_FPC_BATCH_CAPS,
   claimFpcBatchGas,
@@ -37,7 +36,11 @@ import {
 } from "../../src/feePaymentMethod/claimFpcBatchGas.js"
 import { claimFpcRefuelFee } from "../../src/feePaymentMethod/claimFpcRefuel.js"
 import { deriveClaimFpcGasBudgets } from "../../src/feePaymentMethod/claimFpcGasBudgets.js"
-import { SPEND_LADDER } from "../../src/feePaymentMethod/claimFpcGasModel.js"
+import {
+  SPEND_LADDER,
+  authorizeIntentsEffects,
+  privateSideEffectGas,
+} from "../../src/feePaymentMethod/claimFpcGasModel.js"
 import { CLAIM_FPC_GAS_TABLE } from "../../src/feePaymentMethod/claimFpcGasTable.js"
 import { meterClaimFpcOverheadGas } from "../../src/feePaymentMethod/claimFpcOverhead.js"
 import {
@@ -54,7 +57,7 @@ const OXIDE_TOKEN_MAIN = join(
 
 /**
  * The fee-per-gas a deployed policy prices its ceilings at
- * (MAX_FEE_PER_{DA,L2}_GAS in packages/backend/src/claimFpcConfig.ts). A deploy that lowers it
+ * (MAX_FEE_PER_{DA,L2}_GAS in packages/tooling/l2-contracts-deployer/src/claimFpcConfig.ts). A deploy that lowers it
  * without the declared-limits side following turns every sponsored tx into the assertion failure
  * these cases exist to prevent.
  */
@@ -97,13 +100,14 @@ describe("ClaimFPC gas derivation", () => {
   it("charges a name-claim subscribe the overhead plus that gate's own reported gas", () => {
     // A gate is its own circuit, and gas is metered on side effects: the NameClaim gate emits
     // none. The only shape the shipped deployment sends through it is the strict rail's
-    // registration broadcast, and a `sponsor` carrying the same lone broadcast differs from it by
+    // registration publish, and a `sponsor` carrying the same lone publish differs from it by
     // exactly the gate — nothing — measured on chain instead of read off the artifact.
     const gate = claimFpcGateGas("nameClaim")
     expect(gate).toEqual({ daGas: 0, l2Gas: 0 })
 
-    const strict = CLAIM_FPC_GAS_TABLE["subscribe[nameClaim,sipa_broadcaster.broadcast_sipa]"]!
-    const bare = CLAIM_FPC_GAS_TABLE["sponsor[sipa_broadcaster.broadcast_sipa]"]!
+    const publish = "oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_2k"
+    const strict = CLAIM_FPC_GAS_TABLE[`subscribe[nameClaim,${publish}]`]!
+    const bare = CLAIM_FPC_GAS_TABLE[`sponsor[${publish}]`]!
     expect({ daGas: strict.daGas - bare.daGas, l2Gas: strict.l2Gas - bare.l2Gas }).toEqual(gate)
   })
 
@@ -114,20 +118,21 @@ describe("ClaimFPC gas derivation", () => {
     const gate = claimFpcGateGas("registration")
     expect(gate).toEqual(claimFpcGateMarginal("registration"))
 
-    const { base, mSetup } = deriveClaimFpcGasBudgets()
-    const measured = CLAIM_FPC_GAS_TABLE["subscribe[registration,account_setup]"]!
+    const { base } = deriveClaimFpcGasBudgets()
+    const mAuth = privateSideEffectGas(authorizeIntentsEffects())
+    const measured = CLAIM_FPC_GAS_TABLE["subscribe[registration,authorize_intents]"]!
     expect({
-      daGas: measured.daGas - mSetup.daGas,
-      l2Gas: measured.l2Gas - mSetup.l2Gas,
+      daGas: measured.daGas - mAuth.daGas,
+      l2Gas: measured.l2Gas - mAuth.l2Gas,
     }).toEqual({ daGas: base.daGas + gate.daGas, l2Gas: base.l2Gas + gate.l2Gas })
   })
 
   it("adds the gate's cost to what a registration subscribe declares", () => {
-    const { base, mSetup } = deriveClaimFpcGasBudgets()
+    const { base, mAuth } = deriveClaimFpcGasBudgets()
     const gate = claimFpcGateMarginal("registration")!
-    expect(claimFpcBatchGas(callsOf("subscribe[registration,account_setup]"))).toEqual({
-      daGas: base.daGas + gate.daGas + mSetup.daGas,
-      l2Gas: base.l2Gas + gate.l2Gas + mSetup.l2Gas,
+    expect(claimFpcBatchGas(callsOf("subscribe[registration,authorize_intents]"))).toEqual({
+      daGas: base.daGas + gate.daGas + mAuth.daGas,
+      l2Gas: base.l2Gas + gate.l2Gas + mAuth.l2Gas,
     })
     // A gate name is not a sponsorable call: only a subscribe's leading leg may carry one.
     expect(() => claimFpcCallGas({ name: "registration" })).toThrow(/no per-call gas budget/)
@@ -149,7 +154,7 @@ describe("ClaimFPC gas derivation", () => {
     // The base exceeds every fixed marginal by construction (it carries the protocol's per-tx gas).
     expect(budgets.base.l2Gas).toBeGreaterThan(budgets.mAuth.l2Gas)
     // Worst-case spend budgets sit strictly above the fixed marginals.
-    expect(budgets.mTransfer.l2Gas).toBeGreaterThan(budgets.mSetup.l2Gas)
+    expect(budgets.mTransfer.l2Gas).toBeGreaterThan(budgets.mAuth.l2Gas)
   })
 
   it("accepts the compiled contract's overhead and rejects a drifted one", () => {
@@ -175,12 +180,13 @@ describe("ClaimFPC gas derivation", () => {
 describe("ClaimFPC per-call inventory", () => {
   it("prices every per-call-budgeted call and refuses the rest", () => {
     const budgets = deriveClaimFpcGasBudgets()
-    expect(claimFpcCallGas({ name: "entrypoint_setup_intents_only" })).toEqual(budgets.mSetup)
     expect(claimFpcCallGas({ name: "authorize_intents" })).toEqual(budgets.mAuth)
-    // Every payload tier is sponsorable, all on the one broadcast budget.
-    for (const tier of SIPA_INTENT_BROADCAST_TIERS) {
-      expect(claimFpcCallGas({ name: tier.method }), tier.method).toEqual(budgets.mSipa)
-    }
+    expect(claimFpcCallGas({ name: "notify_sipa_recipient" })).toEqual(budgets.mSipaNotify)
+    expect(claimFpcCallGas({ name: "broadcast_l1_operation_2k" })).toEqual(budgets.mL1Operation)
+    expect(claimFpcCallGas({ name: "broadcast_l1_operation_4k" })).toEqual(budgets.mL1Operation4k)
+    expect(claimFpcCallGas({ name: "broadcast_l1_operation_pair_2k" })).toEqual(
+      budgets.mL1OperationPair,
+    )
     expect(claimFpcCallGas({ name: "gift_voucher" })).toEqual(budgets.mGift)
     expect(claimFpcCallGas({ name: "transfer" })).toEqual(budgets.mTransfer)
     expect(claimFpcCallGas({ name: "withdraw" })).toEqual(budgets.mWithdraw)
@@ -197,18 +203,17 @@ describe("ClaimFPC per-call inventory", () => {
       budgets.mPaylinkEmailClaim,
     )
     expect(budgets.mPaylinkEmailClaim.l2Gas).toBeGreaterThan(budgets.mPaylinkClaim.l2Gas)
-    // The DA leg rides its operation's budget, so it adds nothing of its own.
-    expect(claimFpcCallGas({ name: "publish_da" })).toEqual({ daGas: 0, l2Gas: 0 })
+    expect(claimFpcCallGas({ name: "publish_da" })).toEqual(budgets.mPublishDa)
     expect(() => claimFpcCallGas({ name: "mint_to_private" })).toThrow(/no per-call gas budget/)
   })
 
   it("charges the entrypoint overhead once per batch", () => {
-    const { base, mAuth, mSipa } = deriveClaimFpcGasBudgets()
+    const { base, mAuth, mSipaNotify, mL1Operation } = deriveClaimFpcGasBudgets()
     expect(claimFpcBatchGas([])).toEqual(base)
-    const broadcast = { name: SIPA_INTENT_BROADCAST_TIERS[0].method }
-    expect(claimFpcBatchGas([{ name: "authorize_intents" }, broadcast])).toEqual({
-      daGas: base.daGas + mAuth.daGas + mSipa.daGas,
-      l2Gas: base.l2Gas + mAuth.l2Gas + mSipa.l2Gas,
+    const sipaPublish = [{ name: "notify_sipa_recipient" }, { name: "broadcast_l1_operation_2k" }]
+    expect(claimFpcBatchGas([{ name: "authorize_intents" }, ...sipaPublish])).toEqual({
+      daGas: base.daGas + mAuth.daGas + mSipaNotify.daGas + mL1Operation.daGas,
+      l2Gas: base.l2Gas + mAuth.l2Gas + mSipaNotify.l2Gas + mL1Operation.l2Gas,
     })
   })
 
@@ -273,8 +278,8 @@ describe("ClaimFPC flat batch caps", () => {
     // The circuit's cap for an open batch: the entrypoint overhead plus the ByAny budget, both at
     // the config's price. Why declare at all — left to default, the gas-estimation simulation
     // declares three times MAX_PROCESSABLE_L2_GAS (GasSettings.forEstimation), already past the
-    // ceiling, and a real send the network's per-tx admission limit, which fits today's testnet fee
-    // with ~1% to spare and so breaks on the first uptick. Declaring the caps keeps 3x.
+    // ceiling, and a real send the network's per-tx admission limit, which leaves under 1.5x fee
+    // headroom at today's testnet fee. Declaring the caps keeps 3x.
     // Numbers are testnet's (txsLimits.gas l2 6_540_000).
     const ceiling =
       maxPossibleFee(claimFpcOverheadGas(), CONFIG_FEE_PER_GAS, CONFIG_FEE_PER_GAS) + BY_ANY_BUDGET
@@ -286,7 +291,7 @@ describe("ClaimFPC flat batch caps", () => {
       maxPossibleFee(CLAIM_FPC_BATCH_CAPS, CONFIG_FEE_PER_GAS, CONFIG_FEE_PER_GAS),
     ).toBeLessThanOrEqual(ceiling)
     expect(atTestnetFees(3 * 6_540_000)).toBeGreaterThan(ceiling)
-    expect(atTestnetFees(6_540_000 + 6_540_000 / 8)).toBeGreaterThan((ceiling * 95n) / 100n)
+    expect((atTestnetFees(6_540_000) * 3n) / 2n).toBeGreaterThan(ceiling)
   })
 })
 

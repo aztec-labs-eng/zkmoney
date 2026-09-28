@@ -3,7 +3,10 @@ import { useSyncExternalStore } from "react"
 const query = "(max-width: 640px)"
 let media: MediaQueryList | undefined
 const getMedia = () => {
-  if (!media && typeof window !== "undefined") media = window.matchMedia(query)
+  // jsdom has no matchMedia; without it the layout reads as desktop.
+  if (!media && typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    media = window.matchMedia(query)
+  }
   return media
 }
 const subscribe = (notify: () => void) => {

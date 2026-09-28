@@ -13,9 +13,10 @@ loads compiled artifacts into PXE. Specifically:
   `scripts/transform-artifact.js` and the loader on the consumer side.
 - Backward-compat re-exports of `@obsidion/core` types/constants so
   consumers that pull them from `@obsidion/contracts` keep working.
+- The offline paylink codegen under `scripts/` (see below).
 
 This package depends only on `@obsidion/core` (its leaf). It never
-depends on sdk / front-core / wallet-mobile.
+depends on sdk / front-core / web-wallet.
 
 What does NOT belong here:
 
@@ -26,10 +27,13 @@ What does NOT belong here:
   drive contract methods, not artifact loading.
 - Storage classes, HTTP services, or business logic that doesn't load
   artifacts → `@obsidion/front-core`.
-- Mobile-only runtime adapters (RN/Expo/JSI/SwiftUI) →
-  `wallet-mobile/src/`.
+- Browser-only runtime adapters → `web-wallet/src/`.
 - Pure type aliases or runtime-free constants used by 2+ packages →
   `@obsidion/core` (the leaf).
 
 See the root `CLAUDE.md` "Package Layering" section for the full rule
 set, decision tree, and gotchas.
+
+## Paylink recompilation (`pnpm recompile:paylinks`)
+
+Run it when the paylink Noir source or the zkJWT circuit changes. It refreshes `ZKJWT_VKEY_HASH` in `@obsidion/core/constants` (and the committed vk) from the current zkJWT circuit, then compiles the paylink contracts (email, direct) and prints their class ids. No registry, wallet, PXE, or node connection is needed. The canonical package test runs Check D against the committed verification key and both core pins.

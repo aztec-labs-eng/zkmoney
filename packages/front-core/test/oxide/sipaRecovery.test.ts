@@ -35,10 +35,11 @@ const TOKEN = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b"
 const HASH = `0x${"ab".repeat(32)}`
 
 function makeDeps(overrides: Record<string, unknown> = {}) {
-  const store = { upsert: vi.fn(async () => undefined) }
+  const store = { get: vi.fn(() => null), upsert: vi.fn(async () => undefined) }
   const deps = {
     record: {
       sipaAddress: SIPA,
+      phase: "recoverable",
       messageSecret: `0x${"11".repeat(32)}`,
       recoveryAddress: RECOVERY,
       tokenAddress: undefined,
@@ -93,10 +94,59 @@ describe("runSipaRecovery", () => {
       }),
     )
     expect(send).toHaveBeenCalledWith(SIPA, "0xdeadbeef")
-    expect(store.upsert).toHaveBeenCalledWith(SIPA, {
+    expect(store.upsert).toHaveBeenLastCalledWith(SIPA, {
       phase: "recovered",
       recoveryTxHash: HASH,
+      tokenAddress: TOKEN,
     })
+  })
+
+  it("names the token it moved on the recovered record, with the display the caller pinned", async () => {
+    const recordToken = "0x1111111111111111111111111111111111111111"
+    const { deps, store } = makeDeps({
+      record: {
+        sipaAddress: SIPA,
+        phase: "recoverable",
+        messageSecret: `0x${"11".repeat(32)}`,
+        recoveryAddress: RECOVERY,
+        tokenAddress: recordToken,
+        tokenSymbol: "DAI",
+        tokenDecimals: 18,
+      },
+    })
+    await runSipaRecovery(deps)
+    expect(store.upsert).toHaveBeenLastCalledWith(SIPA, {
+      phase: "recovered",
+      recoveryTxHash: HASH,
+      tokenAddress: recordToken,
+      tokenSymbol: "DAI",
+      tokenDecimals: 18,
+    })
+  })
+
+  it("stamps the submitted hash on the record before waiting for its receipt", async () => {
+    const { deps, store } = makeDeps({
+      waitForReceipt: vi.fn(() => new Promise<boolean>(() => {})),
+    })
+    const pending = runSipaRecovery(deps)
+    await vi.waitFor(() => expect(store.upsert).toHaveBeenCalled())
+    expect(store.upsert).toHaveBeenCalledWith(SIPA, {
+      phase: "recoverable",
+      recoveryTxHash: HASH,
+    })
+    expect(store.upsert).toHaveBeenCalledTimes(1)
+    void pending
+  })
+
+  it("stamps the hash on the record's live phase, not the one captured before signing", async () => {
+    const { deps, store } = makeDeps({
+      waitForReceipt: vi.fn(() => new Promise<boolean>(() => {})),
+    })
+    store.get.mockReturnValue({ phase: "claimed" } as never)
+    const pending = runSipaRecovery(deps)
+    await vi.waitFor(() => expect(store.upsert).toHaveBeenCalled())
+    expect(store.upsert).toHaveBeenCalledWith(SIPA, { phase: "claimed", recoveryTxHash: HASH })
+    void pending
   })
 
   it("fails closed before signing when the derived recovery address mismatches", async () => {
@@ -112,7 +162,10 @@ describe("runSipaRecovery", () => {
   it("does not mark recovered when the transaction reverts", async () => {
     const { deps, store } = makeDeps({ waitForReceipt: vi.fn(async () => false) })
     await expect(runSipaRecovery(deps)).rejects.toThrow(/reverted/)
-    expect(store.upsert).not.toHaveBeenCalled()
+    expect(store.upsert).not.toHaveBeenCalledWith(
+      SIPA,
+      expect.objectContaining({ phase: "recovered" }),
+    )
   })
 
   it("prefers the record's own token over the fallback", async () => {
@@ -145,8 +198,8 @@ describe("runSipaRecovery", () => {
   })
 
   it("deploy-and-recovers an undeployed SIPA through the predicted candidate", async () => {
-    const candidate = { sipaFactory: TARGET, args: { resweepable: false } }
-    const decoy = { sipaFactory: TARGET, args: { resweepable: true } }
+    const candidate = { protocol: "legacy-eoa", sipaFactory: TARGET, args: { resweepable: false } }
+    const decoy = { protocol: "legacy-eoa", sipaFactory: TARGET, args: { resweepable: true } }
     const predict = vi.fn(async (c: { args: { resweepable: boolean } }) =>
       c.args.resweepable ? "0x9999999999999999999999999999999999999999" : SIPA,
     )
@@ -161,8 +214,7 @@ describe("runSipaRecovery", () => {
     expect(mocks.buildSipaRecoverCall).toHaveBeenCalledWith(
       expect.objectContaining({
         deployed: false,
-        sipaFactory: candidate.sipaFactory,
-        deployArgs: candidate.args,
+        deployment: candidate,
       }),
     )
   })

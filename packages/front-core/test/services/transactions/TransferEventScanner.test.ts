@@ -2,14 +2,16 @@ import { describe, expect, it, vi } from "vitest"
 import { buildChatMessages } from "../../../src/core/paymentsChat"
 import type { IStorageAdapter } from "../../../src/core/storages/adapter"
 import type { TokenTransaction } from "../../../src/types/transactions"
-import type { NewIncomingTokenTx } from "../../../src/xmtp/receiverTypes"
+import type { NewIncomingTokenTx, NewPaylinkPayoutTx } from "../../../src/xmtp/receiverTypes"
 import {
   TransferEventScanner,
+  TRANSFER_SCAN_CATCH_UP_BLOCKS,
   TRANSFER_SCAN_REORG_MARGIN,
   type ScannedTransferEvent,
   type TransferEventSource,
 } from "../../../src/core/services/transactions/TransferEventScanner"
 import { fakeIncomingTokenTx, makeScheduler } from "../../utils/xmtpReceiveFixtures"
+import { globalEventEmitter } from "../../../src/core/services/GlobalEventEmitter"
 
 vi.mock("@obsidion/sdk", () => ({
   QueueStatus: { CANCELLED: "cancelled", FAILED: "failed", PENDING: "pending" },
@@ -59,6 +61,7 @@ function harness(opts: {
 }) {
   const rows = new Map<string, TokenTransaction>()
   const adds: NewIncomingTokenTx[] = []
+  const payouts: NewPaylinkPayoutTx[] = []
   const registered: { tag: string; l2Address: string }[] = []
   const listIncoming = vi.fn(async (a: number, b: number) =>
     opts.list ? opts.list(a, b) : opts.events ?? [],
@@ -87,6 +90,14 @@ function harness(opts: {
         rows.set(input.txHash.toLowerCase(), tx)
         return { tx, inserted: true }
       },
+      addRecoveredPaylinkPayout: async (input) => {
+        payouts.push(input)
+        rows.set(
+          input.txHash.toLowerCase(),
+          fakeIncomingTokenTx({ ...input, from: "", senderL2Address: "", to: ME }),
+        )
+        return true
+      },
     },
     tags: {
       resolveL2: opts.resolve ?? (async (tag) => (tag === "alice" ? { l2Address: ALICE } : null)),
@@ -101,10 +112,86 @@ function harness(opts: {
     now: () => 777,
   })
   const ctx = { accountAddress: ME, accountTag: "me", networkId: "net" }
-  return { scanner, ctx, adds, rows, registered, listIncoming, scheduler, cursor }
+  return { scanner, ctx, adds, payouts, rows, registered, listIncoming, scheduler, cursor }
 }
 
 describe("TransferEventScanner", () => {
+  it("files a receive with a verified payout lane as a paylink claim, not a receive", async () => {
+    const lane = { flavor: "direct" as const, secret: {} as never, fallbackKeyHash: {} as never }
+    const h = harness({
+      events: [
+        event({ paylinkPayout: lane, senderTag: "notme", memo: "lunch" }),
+        event({ txHash: "0x" + "02".repeat(32) }),
+      ],
+    })
+    await h.scanner.start(h.ctx)
+    expect(h.payouts).toEqual([
+      expect.objectContaining({
+        action: "Claim With Email",
+        txHash: "0x" + "01".repeat(32),
+        flavor: "direct",
+        memo: "lunch",
+        blockNumber: 10,
+        timestamp: 10_000,
+        networkId: "net",
+      }),
+    ])
+    expect(h.adds.map((a) => a.txHash)).toEqual(["0x" + "02".repeat(32)])
+    await h.scanner.tickNow()
+    expect(h.payouts).toHaveLength(2) // re-offered each pass; the store upgrades only a plain receive
+    h.scanner.stop()
+  })
+
+  it("upgrades a payout filed as a plain receive before its lane was read", async () => {
+    const lane = { flavor: "direct" as const, secret: {} as never, fallbackKeyHash: {} as never }
+    const h = harness({ events: [event({ paylinkPayout: lane })] })
+    h.rows.set(event().txHash, fakeIncomingTokenTx(event() as never))
+    await h.scanner.start(h.ctx)
+    expect(h.adds).toEqual([])
+    expect(h.payouts.map((p) => p.txHash)).toEqual([event().txHash])
+    h.scanner.stop()
+  })
+
+  it("flags catch-up for the cursorless first pass, and clears it when that pass ends", async () => {
+    const seen: boolean[] = []
+    const listener = (v: boolean) => void seen.push(v)
+    globalEventEmitter.onSyncCatchUpChanged(listener)
+    const h = harness({ events: [event()] })
+    await h.scanner.start(h.ctx)
+    expect(seen).toEqual([true, false])
+    expect(globalEventEmitter.isSyncCatchingUp()).toBe(false)
+    await h.scanner.tickNow()
+    expect(seen).toEqual([true, false]) // cursor present: a normal reopen never flags
+    h.scanner.stop()
+
+    // Nested holders (withdrawal rescan, deposit sync) collapse into one true/false pair.
+    const endA = globalEventEmitter.beginSyncCatchUp()
+    const endB = globalEventEmitter.beginSyncCatchUp()
+    endA()
+    endA()
+    expect(globalEventEmitter.isSyncCatchingUp()).toBe(true)
+    endB()
+    expect(seen).toEqual([true, false, true, false])
+    globalEventEmitter.offSyncCatchUpChanged(listener)
+  })
+
+  it("holds catch-up only when the cursor lags head by more than the catch-up distance", async () => {
+    const seen: boolean[] = []
+    const listener = (v: boolean) => void seen.push(v)
+    globalEventEmitter.onSyncCatchUpChanged(listener)
+    let head = 100
+    const h = harness({ events: [event()], head: () => head })
+    await h.scanner.start(h.ctx) // cursorless first pass
+    head = 100 + TRANSFER_SCAN_CATCH_UP_BLOCKS
+    await h.scanner.tickNow() // an hours-long gap is still a routine reopen: rows land live
+    expect(seen).toEqual([true, false])
+    head += TRANSFER_SCAN_CATCH_UP_BLOCKS + 1
+    await h.scanner.tickNow() // far behind head: rows land behind the skeleton
+    expect(seen).toEqual([true, false, true, false])
+    h.scanner.stop()
+    globalEventEmitter.offSyncCatchUpChanged(listener)
+  })
+
   it("writes a verified receive attributed to the sender's tag and auto-adds the contact", async () => {
     const h = harness({ events: [event({ requestId: "0x" + "0c".repeat(32), memo: "hi" })] })
     await h.scanner.start(h.ctx)

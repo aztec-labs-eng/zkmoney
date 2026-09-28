@@ -1,10 +1,11 @@
 import { useState } from "react"
 import { Modal } from "../../ui/Modal"
+import { deviceStorage } from "../../platform/storage/rollupStorage"
 
 const HIDE_KEY = "webwallet.hide-deposit-privacy-disclaimer"
 
 export function isDepositPrivacyDisclaimerHidden(): boolean {
-  return localStorage.getItem(HIDE_KEY) === "true"
+  return deviceStorage.getItem(HIDE_KEY) === "true"
 }
 
 /** Explains the fresh-address-per-deposit model on arrival at the deposit screen. */
@@ -49,7 +50,7 @@ export function DepositPrivacyDisclaimer({
           type="button"
           className="zkm-btn-reset zkm-pressable ww-deposit__btn"
           onClick={() => {
-            if (dontShowAgain) localStorage.setItem(HIDE_KEY, "true")
+            if (dontShowAgain) deviceStorage.setItem(HIDE_KEY, "true")
             onClose()
           }}
         >

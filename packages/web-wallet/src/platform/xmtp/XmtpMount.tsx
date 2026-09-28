@@ -23,6 +23,9 @@ import {
   createClaimedTagVerifier,
   flushPendingConnectBacks,
   getActiveNetworkId,
+  importHistory,
+  startArchivePublisher,
+  startHistoryImporter,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { resolveTagForCommit } from "../../features/contacts/registryResolution"
@@ -45,7 +48,10 @@ import {
 const XMTP_CATCH_UP_TIMEOUT_MS = 120_000
 
 /** Construct the client and mount the full receive pipeline; runs only as the lock leader. */
-async function createLeaderClient(dbEncryptionKey: Uint8Array): Promise<XmtpClientHandle> {
+async function createLeaderClient(
+  dbEncryptionKey: Uint8Array,
+  signal: AbortSignal,
+): Promise<XmtpClientHandle> {
   const config = getConfig()
   const msk = await getAuthService().getSecretKey()
   if (!msk) throw new Error("wallet locked — cannot derive the XMTP identity")
@@ -55,13 +61,18 @@ async function createLeaderClient(dbEncryptionKey: Uint8Array): Promise<XmtpClie
     dbEncryptionKey,
     env: config.xmtpEnv,
     storage,
+    signal,
   })
+  if (signal.aborted) {
+    client.close()
+    throw new Error("xmtp client construction abandoned")
+  }
   // Sends are usable the moment the client exists — don't hold them behind the catch-up drain
   // below, which can run for a long time on a fresh installation.
   setXmtpSender(client)
 
   try {
-    return await mountReceivePipeline(client, storage)
+    return await mountReceivePipeline(client, storage, signal)
   } catch (err) {
     setXmtpSender(null)
     client.close()
@@ -73,14 +84,14 @@ async function createLeaderClient(dbEncryptionKey: Uint8Array): Promise<XmtpClie
 async function mountReceivePipeline(
   client: WebXmtpClient,
   storage: WebStorageAdapter,
+  signal: AbortSignal,
 ): Promise<XmtpClientHandle> {
-  // KTD-10: a fresh installation pulls history from the account's other installations.
-  if (client.isFirstInstallation) {
-    try {
-      await client.requestHistorySync()
-    } catch (err) {
-      console.warn("[XmtpMount] first-installation history sync failed", err)
-    }
+  // KTD-10: a fresh installation pulls history from the account's other installations. Must
+  // finish before the driver starts so its cursors still sit at zero. No history server on `local`.
+  const deviceSyncAvailable = getConfig().xmtpEnv !== "local"
+  if (deviceSyncAvailable && client.isFirstInstallation) {
+    await importHistory(client, console)
+    if (signal.aborted) throw new Error("xmtp client construction abandoned")
   }
 
   const receiverLogger = {
@@ -139,8 +150,19 @@ async function mountReceivePipeline(
   // pin "catching-up" forever (the drain keeps running in the background; local content shows
   // meanwhile). Not awaited here: client construction is bounded by the lifecycle's own timeout.
   let disposed = false
+  let stopPublisher: (() => void) | null = null
   setXmtpInboxState("catching-up")
   await driver.start()
+  if (signal.aborted) {
+    setXmtpInboxState("idle")
+    XmtpInboxReceiverDriver.resetInstance()
+    // The driver's first poll is already queued; a closed client is what stops it.
+    client.close()
+    throw new Error("xmtp client construction abandoned")
+  }
+  const stopImporter = deviceSyncAvailable
+    ? startHistoryImporter(client, console, () => driver.requestHistoryReplay())
+    : null
   void driver.startStream()
   const drain = driver
     .pollNow()
@@ -148,7 +170,10 @@ async function mountReceivePipeline(
   void withTimeout(drain, XMTP_CATCH_UP_TIMEOUT_MS, "xmtp catch-up drain")
     .catch(() => {}) // a wedged drain flips "ready" anyway; it keeps running in the background
     .then(() => {
-      if (!disposed) setXmtpInboxState("ready")
+      if (disposed) return
+      setXmtpInboxState("ready")
+      // Publish history for other installations that can access the sync group.
+      if (deviceSyncAvailable) stopPublisher = startArchivePublisher(client, console)
     })
 
   // Drain the U8-queued connect-backs now that a client exists. Idempotent on the sharer's side.
@@ -161,6 +186,8 @@ async function mountReceivePipeline(
   return {
     close: () => {
       disposed = true
+      stopPublisher?.()
+      stopImporter?.()
       setXmtpSender(null)
       setXmtpInboxState("idle")
       XmtpInboxReceiverDriver.resetInstance()
@@ -183,7 +210,7 @@ export function XmtpMount(): null {
         return () => document.removeEventListener("visibilitychange", listener)
       },
       deriveDbKey: () => getAuthService().getDerivedKey("xmtp-store"),
-      createClient: (key) => createLeaderClient(key),
+      createClient: (key, signal) => createLeaderClient(key, signal),
       onState: setXmtpUiState,
       log: (message, ...args) => console.warn(message, ...args),
     })

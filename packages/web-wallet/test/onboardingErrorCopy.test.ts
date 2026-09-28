@@ -10,6 +10,17 @@ const conflict = new AccountServiceError(409, SERVER_MESSAGE, {
 })
 
 describe("claimErrorMessage", () => {
+  it("a retryable witness failure says the payment is not visible yet, and invites a retry", () => {
+    const err = Object.assign(
+      new Error("The link's note is not under block 12. Try again after the next block."),
+      {
+        name: "GoldenTicketWitnessError",
+        retryable: true,
+      },
+    )
+    expect(claimErrorMessage(err)).toContain("isn't visible on the network yet")
+  })
+
   it("tells the three name refusals apart, and none of them borrows the conflict's deadline", () => {
     const registered = claimErrorMessage(new NameTakenError("registered", "satoshi"))
     const reserved = claimErrorMessage(new NameTakenError("reserved", "satoshi"))
@@ -70,5 +81,18 @@ describe("claimErrorMessage", () => {
     expect(claimErrorMessage(inflight, { until: 1 })).toBe(
       "Couldn't claim your tag. in flight. Try again.",
     )
+  })
+
+  it("does not call a paylink shortfall a failed tag claim", () => {
+    expect(claimErrorMessage(new Error("this payment cannot cover the account deposit"))).toBe(
+      "Couldn't finish signup with this payment. this payment cannot cover the account deposit. Try again.",
+    )
+    expect(
+      claimErrorMessage(
+        new Error(
+          "this payment's ticket did not waive the tag price, so the deposit is still the paid schedule",
+        ),
+      ),
+    ).toMatch(/^Couldn't finish signup with this payment\./)
   })
 })

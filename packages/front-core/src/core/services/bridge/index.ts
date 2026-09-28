@@ -23,11 +23,14 @@ export type { SwapEscrowTarget } from "./swapEscrowArgs"
 export { rebuildWithdrawals } from "./withdrawalRescan"
 export type { WithdrawalRescanDeps } from "./withdrawalRescan"
 
-export { WITHDRAWAL_STEPS, withdrawalStepIndex } from "./withdrawalSteps"
+export { WITHDRAWAL_STEPS, withdrawalStepIndex, withdrawalSteps } from "./withdrawalSteps"
+export { WITHDRAWAL_PHASE_COPY } from "./withdrawalCopy"
+export type { WithdrawalPhaseCopy } from "./withdrawalCopy"
 export type { WithdrawalStep } from "./withdrawalSteps"
 
 export {
   WithdrawalTrackingService,
+  trackWithdrawalSubmission,
   WITHDRAWAL_DELAYED_THRESHOLD_MS,
   SWAP_STUCK_THRESHOLD_MS,
   canRecoverSwap,
@@ -48,8 +51,6 @@ export {
   isBridgeActivityItem,
   itemStartTime,
   itemEndTime,
-  itemWalletAddress,
-  itemWalletProvider,
 } from "./BridgeActivityFeed"
 export type {
   ActivityItem,
@@ -57,9 +58,6 @@ export type {
   BridgeItem,
   TransferActivityItem,
 } from "./BridgeActivityFeed"
-
-export { groupBridgeHistory, bridgeGroupKey } from "./groupBridgeHistory"
-export type { BridgeGroup, GroupProvenance } from "./groupBridgeHistory"
 
 export { resolveWithdrawalWiring } from "./withdrawalWiring"
 export type { WithdrawalWiring } from "./withdrawalWiring"

@@ -3,7 +3,7 @@
  * deposit store since the legacy stealth stack was removed.
  *
  * Records are keyed by the counterfactual SIPA address. In the primary
- * third-party flow the record is created at `broadcast` — note discovery is
+ * third-party flow the record is created at `broadcast` — SIPA event discovery is
  * the recipient's first observable signal (`resolved`/`funded` are reachable
  * only in the self-initiated flow where this device is also the sender; the
  * receive screen is a passive share surface, not a phase renderer).
@@ -13,12 +13,28 @@
 
 import type { SIPADepositPhase } from "@obsidion/core/types"
 import type { IStorageAdapter } from "../../storages/adapter"
-import type { Address, Hash } from "viem"
+import type { Address, Hash, Hex } from "viem"
 import { RecordStorage } from "../bridge/RecordStorage"
 import { getActiveNetworkId } from "../../activeNetworkId"
 
 // Defined in the DTO leaf so sdk services share the vocabulary.
 export type { SIPADepositPhase }
+
+export type SipaOrigin = {
+  sipaFactory: Address
+  implementation: Address
+  intentHash: Hex
+  rollupVersion: string
+  resweepable: boolean
+} & (
+  | { protocol: "legacy-eoa"; recoveryAddress: Address }
+  | {
+      protocol: "account"
+      recoveryAccount: Address
+      recoveryCommitment: Hex
+      accountFactory: Address
+    }
+)
 
 export interface SIPADepositRecord {
   /** Counterfactual SIPA address (canonical key, lowercased on store). */
@@ -26,7 +42,7 @@ export interface SIPADepositRecord {
   /** The recipient's L2 account — the feed's group identity for SIPA deposits. */
   recipientL2Address: string
   /**
-   * The note's message_secret (Fr hex). Everything else re-derives from it;
+   * The SIPA event's `shared_secret_salt` (Fr hex). Everything else re-derives from it;
    * persisting it lets a claim resume across restarts. Device-local like the
    * rest of the store; it is half the recovery key (the other half is the
    * user's stealth scalar, which is never persisted).
@@ -36,6 +52,7 @@ export interface SIPADepositRecord {
   recipientHash: string
   /** Derived recovery address (the recoverERC20 signer identity). */
   recoveryAddress: string
+  origin?: SipaOrigin
   /** L1 chain the SIPA lives on. */
   l1ChainId: number
   /** L2 network the record was created on (rollup L1 address). Unset only pre-boot. */
@@ -48,6 +65,11 @@ export interface SIPADepositRecord {
   phase: SIPADepositPhase
   /** ms epoch when the record was created. */
   startTime: number
+  /**
+   * Created from a discovered SIPA event with no local record: history replayed onto this device rather
+   * than an address it handed out. Such a record gets no fresh-broadcast scan window.
+   */
+  replayed?: boolean
   /** ms epoch when the record reached a terminal phase. */
   endTime?: number
   /** Incremented on each reorg demote; stale forward writes carry an older epoch. */
@@ -58,6 +80,8 @@ export interface SIPADepositRecord {
   intent?: "registration"
   /** L1 token address of the funding transfer. */
   tokenAddress?: Address
+  /** Decimals of `tokenAddress` (6 for the mainnet USDC/USDT swap route, else 18). */
+  tokenDecimals?: number
   /** Sweep log values — the claim inputs. Strings for JSON-safe bigints. */
   inboxIndex?: string
   /**
@@ -68,8 +92,12 @@ export interface SIPADepositRecord {
   claimedInboxIndexes?: string[]
   /** Net amount forwarded to the portal (gross − fee), raw token units. */
   netAmount?: string
-  /** Protocol deposit fee at funding time, raw token units. Stamped alongside the gross `amount`. */
+  /** Deductions between the gross and L2 credit, raw token units. */
   fee?: string
+  /** Registration fee paid to the beneficiary, raw token units. */
+  registrationFee?: string
+  /** The portal's funding cut, raw token units: the part of `fee` the portal takes. */
+  fpcFundingCut?: string
   /** L1 deploy-and-sweep tx hash. */
   sweepTxHash?: Hash
   /** L2 claim (store_deposit consumer) tx hash, once one exists. */
@@ -86,6 +114,8 @@ export interface SIPADepositRecord {
   lastScannedBlock?: string
   /** ms epoch of the last `Sweep` scan — the slow lane's cadence check. */
   lastScanAt?: number
+  /** Blocks (decimal strings) of sweeps a tick left unresolved; the next tick re-reads each one. */
+  unresolvedSweepBlocks?: string[]
   /**
    * On-chain funding attribution, read from the token's `Transfer(to = sipa)`. The self-initiated
    * flow also stamps `fundingTxHash` from its own receipt, which lands first; the sender address is
@@ -124,7 +154,7 @@ export function isSettledSipaPhase(phase: SIPADepositPhase): boolean {
  * A deposit address that was derived and broadcast but never paid. Opening Add funds publishes one
  * whether or not the visitor goes on to send anything, and discovery records it at `amount: "0"` —
  * publishing an address is not an incoming payment, so it must neither sit in the feed as "Pending"
- * nor spin in the notification bar. Any evidence that funds arrived (a nonzero amount, a sweep, an
+ * nor spin under the bell. Any evidence that funds arrived (a nonzero amount, a sweep, an
  * advanced phase) shows the row.
  */
 export function isUnfundedSipaDeposit(record: SIPADepositRecord): boolean {
@@ -134,6 +164,38 @@ export function isUnfundedSipaDeposit(record: SIPADepositRecord): boolean {
     !record.sweepTxHash &&
     !record.inboxIndex
   )
+}
+
+type SIPADepositPatch = Partial<SIPADepositRecord> & Pick<SIPADepositRecord, "phase">
+
+/** The record a patch leaves, or null when the reorg-epoch guard refuses it. */
+function merge(
+  sipaAddress: Address,
+  existing: SIPADepositRecord | null,
+  patch: SIPADepositPatch,
+  fallback?: Omit<SIPADepositRecord, "sipaAddress" | "phase">,
+): SIPADepositRecord | null {
+  let next: SIPADepositRecord
+  if (existing) {
+    // Reorg-epoch guard: a demoted record (epoch > 0) ignores forward writes
+    // that don't carry the matching epoch.
+    const epoch = existing.reorgEpoch ?? 0
+    if (epoch > 0 && (patch.reorgEpoch ?? 0) !== epoch) return null
+    next = { ...existing, ...patch, sipaAddress }
+  } else {
+    if (!fallback) {
+      throw new Error(
+        `SIPADepositStore.upsert: no existing record for ${sipaAddress} and no fallback supplied`,
+      )
+    }
+    next = { ...fallback, ...patch, sipaAddress }
+    next.networkId ??= getActiveNetworkId()
+  }
+
+  if (SETTLED_PHASES.has(next.phase) && !next.endTime) {
+    next.endTime = Date.now()
+  }
+  return next
 }
 
 export class SIPADepositStore {
@@ -179,36 +241,28 @@ export class SIPADepositStore {
    */
   async upsert(
     sipaAddress: Address,
-    patch: Partial<SIPADepositRecord> & Pick<SIPADepositRecord, "phase">,
+    patch: SIPADepositPatch,
     fallback?: Omit<SIPADepositRecord, "sipaAddress" | "phase">,
   ): Promise<SIPADepositRecord> {
-    await this.store.load()
+    const stored = await this.store.updateRecord(sipaAddress.toLowerCase(), (existing) =>
+      merge(sipaAddress, existing, patch, fallback),
+    )
+    return stored as SIPADepositRecord
+  }
 
-    const key = sipaAddress.toLowerCase()
-    const existing = this.store.getByKey(key)
-
-    let next: SIPADepositRecord
-    if (existing) {
-      // Reorg-epoch guard: a demoted record (epoch > 0) ignores forward writes
-      // that don't carry the matching epoch.
-      const epoch = existing.reorgEpoch ?? 0
-      if (epoch > 0 && (patch.reorgEpoch ?? 0) !== epoch) return existing
-      next = { ...existing, ...patch, sipaAddress }
-    } else {
-      if (!fallback) {
-        throw new Error(
-          `SIPADepositStore.upsert: no existing record for ${sipaAddress} and no fallback supplied`,
-        )
-      }
-      next = { ...fallback, ...patch, sipaAddress }
-      next.networkId ??= getActiveNetworkId()
-    }
-
-    if (SETTLED_PHASES.has(next.phase) && !next.endTime) {
-      next.endTime = Date.now()
-    }
-
-    return this.store.setRecord(key, next)
+  /**
+   * Merge a patch worked out from the record as it stands at the write, so a check on the record
+   * and the write it decides cannot straddle another writer. `patch` returns null to write nothing;
+   * a missing record is left missing.
+   */
+  async update(
+    sipaAddress: Address,
+    patch: (current: SIPADepositRecord) => SIPADepositPatch | null,
+  ): Promise<SIPADepositRecord | null> {
+    return this.store.updateRecord(sipaAddress.toLowerCase(), (existing) => {
+      const next = existing && patch(existing)
+      return next ? merge(existing.sipaAddress, existing, next) : null
+    })
   }
 
   /**
@@ -220,21 +274,18 @@ export class SIPADepositStore {
    * Returns null when no record exists.
    */
   async demote(sipaAddress: Address, toPhase: SIPADepositPhase): Promise<SIPADepositRecord | null> {
-    await this.store.load()
-    const key = sipaAddress.toLowerCase()
-    const existing = this.store.getByKey(key)
-    if (!existing) return null
-    if (existing.phase !== "claimed" || SETTLED_PHASES.has(toPhase)) return existing
-    const next: SIPADepositRecord = {
-      ...existing,
-      phase: toPhase,
-      endTime: undefined,
-      reorgEpoch: (existing.reorgEpoch ?? 0) + 1,
-      // The reorged-out claim is the record's latest (`inboxIndex`); drop it
-      // from the dedup set so the next scan re-attempts the claim.
-      claimedInboxIndexes: existing.claimedInboxIndexes?.filter((i) => i !== existing.inboxIndex),
-    }
-    return this.store.setRecord(key, next)
+    return this.store.updateRecord(sipaAddress.toLowerCase(), (existing) => {
+      if (!existing || existing.phase !== "claimed" || SETTLED_PHASES.has(toPhase)) return null
+      return {
+        ...existing,
+        phase: toPhase,
+        endTime: undefined,
+        reorgEpoch: (existing.reorgEpoch ?? 0) + 1,
+        // The reorged-out claim is the record's latest (`inboxIndex`); drop it
+        // from the dedup set so the next scan re-attempts the claim.
+        claimedInboxIndexes: existing.claimedInboxIndexes?.filter((i) => i !== existing.inboxIndex),
+      }
+    })
   }
 
   async remove(sipaAddress: Address): Promise<void> {

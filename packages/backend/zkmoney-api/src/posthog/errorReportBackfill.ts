@@ -1,6 +1,6 @@
 import { z } from "zod"
 import type { Pool } from "../db/pool.js"
-import { metricsEnvironment } from "./environment.js"
+import { metricsEnvironment } from "../environment.js"
 
 export class BackfillUsageError extends Error {}
 

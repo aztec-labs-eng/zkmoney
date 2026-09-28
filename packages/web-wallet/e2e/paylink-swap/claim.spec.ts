@@ -1,3 +1,4 @@
+import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test } from "@playwright/test"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import type { Address } from "viem"
@@ -7,6 +8,7 @@ import {
   forwardBrowserProblems,
   raceErrorModal,
   FLOW_TIMEOUT,
+  walletEntries,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
 import { fundWalletBalance } from "../support/l1"
@@ -26,7 +28,7 @@ test("account holder withdraws a direct paylink as USDC through the relayer", as
   await addVirtualAuthenticator(context, page)
   await context.grantPermissions(["clipboard-read", "clipboard-write"])
   forwardBrowserProblems(page, "creator")
-  const handle = `ps${Date.now().toString(36)}`
+  const handle = suiteHandle("ps")
   const creatorAddress = await onboard(page, handle, FLOW_TIMEOUT)
   const recipientContext = await browser.newContext()
   try {
@@ -41,7 +43,7 @@ test("account holder withdraws a direct paylink as USDC through the relayer", as
     await page.getByRole("button", { name: "Confirm", exact: true }).click()
     await expect(page.getByTestId("paylink-create")).toBeEnabled({ timeout: 180_000 })
     await page.getByTestId("paylink-create").click()
-    await raceErrorModal(page, "Additional information")
+    await raceErrorModal(page, "Date created")
     await page.getByRole("button", { name: "Copy paylink" }).click()
     const link = await page.evaluate(() => navigator.clipboard.readText())
     expect(link).toContain("/link#")
@@ -54,7 +56,7 @@ test("account holder withdraws a direct paylink as USDC through the relayer", as
     const claim = recipient.getByRole("dialog", { name: "Claim your payment" })
     await expect(claim.getByText("$20", { exact: true })).toBeVisible({ timeout: 60_000 })
     await claim
-      .getByRole("button", { name: "Claim to an external wallet instead" })
+      .getByRole("button", { name: "Claim to an Ethereum wallet instead" })
       .click({ timeout: 180_000 })
     await recipient.getByPlaceholder("Paste an address").fill(payout)
     await recipient.getByRole("button", { name: "Token" }).click()
@@ -62,26 +64,23 @@ test("account holder withdraws a direct paylink as USDC through the relayer", as
     await expect(recipient.locator('[data-quote-state="ready"]')).toContainText("USDC", {
       timeout: 60_000,
     })
-    await recipient.getByRole("button", { name: /^Claim \$/ }).click()
+    await recipient.getByRole("button", { name: "Claim", exact: true }).click()
     await recipient.getByRole("button", { name: /^Confirm and claim/ }).click({ timeout: 180_000 })
 
-    const readSwap = () =>
-      recipient.evaluate((address) => {
-        const key = Object.keys(localStorage).find((k) =>
-          k.endsWith("@obsidion/withdrawals/records"),
-        )
-        const records = Object.values(
-          JSON.parse(key ? localStorage.getItem(key) ?? "{}" : "{}"),
-        ) as {
-          recipient: string
-          phase: string
-          swapOutput?: string
-          swapEscrow?: string
-          swapEstimatedOut?: string
-          txHash?: string
-        }[]
-        return records.find((r) => r.recipient.toLowerCase() === address.toLowerCase()) ?? null
-      }, payout)
+    const readSwap = async () => {
+      const [raw] = Object.entries(await walletEntries(recipient))
+        .filter(([k]) => k.endsWith("@obsidion/withdrawals/records"))
+        .map(([, v]) => v)
+      const records = Object.values(JSON.parse(raw ?? "{}")) as {
+        recipient: string
+        phase: string
+        swapOutput?: string
+        swapEscrow?: string
+        swapEstimatedOut?: string
+        txHash?: string
+      }[]
+      return records.find((r) => r.recipient.toLowerCase() === payout.toLowerCase()) ?? null
+    }
     await expect.poll(readSwap, { timeout: 180_000 }).toMatchObject({ swapOutput: "USDC" })
     const swap = (await readSwap())!
     expect(swap.swapEscrow).toMatch(/^0x[0-9a-fA-F]{40}$/)

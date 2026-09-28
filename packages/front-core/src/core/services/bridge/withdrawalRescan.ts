@@ -1,8 +1,9 @@
 /**
  * Rebuild the withdrawal records a store lost from the account's own `Withdraw` events. Every
- * burn the account made delivered one to it, and a swap's carries the escrow args in `meta`, so a
- * fresh device gets its history back — and with it a stuck or unswappable escrow's exits — from
- * chain alone. Records the store already holds (by burn tx hash) are left as they are; the rest
+ * burn the account made delivered one to it, its `meta` names the L1 address the burn pays, and a
+ * swap's also carries the escrow args, so a fresh device gets its history back — and with it a
+ * stuck or unswappable escrow's exits — from chain alone. A burn whose meta names no address is
+ * skipped. Records the store already holds (by burn tx hash) are left as they are; the rest
  * are created at `l2_mined` for the tracker to walk forward like any mined burn. Pure over
  * injected collaborators.
  */
@@ -10,6 +11,7 @@
 import { formatUnits, type Hash } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { ScannedWithdrawEvent, WithdrawEventSource } from "@obsidion/sdk"
+import { globalEventEmitter } from "../GlobalEventEmitter"
 import { newWithdrawalLocalId, type WithdrawalStorage } from "./WithdrawalStorage"
 import type { WithdrawalDeployment, WithdrawalRecord } from "./types"
 
@@ -30,18 +32,32 @@ export async function rebuildWithdrawals(deps: WithdrawalRescanDeps): Promise<Wi
   await deps.store.load()
   const head = await deps.source.headBlock()
   const events = await deps.source.listWithdrawals(deps.fromBlock ?? 1, head + 1)
+  const missing = events
+    .filter(
+      (event): event is ScannedWithdrawEvent & { l1Recipient: Hash } =>
+        event.l1Recipient !== undefined && !deps.store.getByL2TxHash(event.txHash),
+    )
+    .sort((a, b) => a.blockNumber - b.blockNumber)
+  // Rebuilt rows join an in-progress chain catch-up so they land behind the activity skeleton.
+  const end =
+    missing.length && globalEventEmitter.isSyncCatchingUp()
+      ? globalEventEmitter.beginSyncCatchUp()
+      : undefined
   const created: WithdrawalRecord[] = []
-  for (const event of [...events].sort((a, b) => a.blockNumber - b.blockNumber)) {
-    if (deps.store.getByL2TxHash(event.txHash)) continue
-    const startTime =
-      (await deps.source.blockTimestampMs(event.blockNumber)) ?? (deps.now ?? Date.now)()
-    created.push(await deps.store.create(rebuiltRecord(event, startTime, deps)))
+  try {
+    for (const event of missing) {
+      const startTime =
+        (await deps.source.blockTimestampMs(event.blockNumber)) ?? (deps.now ?? Date.now)()
+      created.push(await deps.store.create(rebuiltRecord(event, startTime, deps)))
+    }
+  } finally {
+    end?.()
   }
   return created
 }
 
 function rebuiltRecord(
-  event: ScannedWithdrawEvent,
+  event: ScannedWithdrawEvent & { l1Recipient: Hash },
   startTime: number,
   deps: WithdrawalRescanDeps,
 ): WithdrawalRecord {
@@ -65,7 +81,7 @@ function rebuiltRecord(
           swapEscrow: event.l1Recipient,
           swapEscrowFactory: swap.factory,
           swapNonce: swap.nonce,
-          swapRecoveryAddress: swap.recoveryAddress,
+          swapRecoveryCommitment: swap.recoveryCommitment,
           swapRelayerTip: swap.relayerTip.toString(),
         }
       : {}),

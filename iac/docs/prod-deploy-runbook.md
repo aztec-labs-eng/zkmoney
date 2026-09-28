@@ -9,8 +9,9 @@ AWS account, `eu-west-2`. It mirrors the staging tier
 ([staging-deploy-runbook.md](./staging-deploy-runbook.md)) — if staging works, prod works.
 
 Each item is marked **done** or **todo**. Markers reflect what's been applied so far — adjust as
-you go. Run Terraform with prod-account credentials; region is `eu-west-2` throughout. Nothing here
-is triggered from a branch — the final prod roll is a `deploy-new-version.yml` dispatch (target: prod) from `main`'s tip.
+you go. Run Terraform with prod-account credentials; region is `eu-west-2` throughout. The final
+prod roll starts when an approved `release-prod.yml` run creates a protected `v*` tag at the exact
+tip of `next` that received approval.
 
 ## Phase 0 — Prerequisites
 
@@ -19,9 +20,10 @@ is triggered from a branch — the final prod roll is a `deploy-new-version.yml`
 - **done** — Prod OIDC admin role applied (now `iac/accounts/prod/deploy-role.tf`,
   `module.deploy_oidc`): `terraform output deploy_oidc_role_arn` → GitHub secret
   `AWS_DEPLOY_ROLE_PROD`. Verify it's set.
-- **todo** — `production` GitHub Environment created with **required reviewers** (repo Settings →
-  Environments) — the deploy approval gate; the workflow assumes it exists.
-- **todo** — `zk.money` hosted zone exists in the prod account (the backend-tier module's `aws_route53_zone`
+- **todo** — `release-production` GitHub Environment created with required reviewers and the
+  deployer App credentials; `production` holds the deployment configuration and credentials but
+  admits only protected `v*` tags after the tag-only release workflow lands.
+- **todo** — `zk.money` hosted zone exists in the prod account (the app-tier module's `aws_route53_zone`
   data source resolves it at plan time).
 - **todo** — GitHub secret `OXIDE_SUBMODULE_PAT` present (vendored oxide submodule during build).
 
@@ -30,21 +32,27 @@ is triggered from a branch — the final prod roll is a `deploy-new-version.yml`
 The prod root's first slice — account-service's KMS signing keys plus the SSM secret shells.
 
 - **todo** — domainOwner KMS signing key: `terraform apply` creates it AWS-managed
-  (`module.backend_tier.module.account_service_domain_owner`). The first apply after the
+  (`module.app_tier.module.account_service_domain_owner`). The first apply after the
   managed-key switch REPLACES the imported BYOK key — the old key goes to a 30-day pending
   deletion and the derived Ethereum address rotates. No import step: the material never
   exists outside KMS.
 - **todo** — Derive + record the key address for the Phase 6 on-chain wiring, e.g.
   `node iac/scripts/kms-eoa-address.mjs "$(TF_DATA_DIR=.terraform-prod terraform
-  -chdir=iac/deployment output -raw domain_owner_alias)"`.
+  -chdir=iac/zkmoney-app output -raw domain_owner_alias)"`.
 - **todo** — Retire the paymaster-signer KMS key + bundler SSM param (created by an earlier slice;
   the claim server neither sponsors nor bundles, so neither is used): the next `terraform apply`
   schedules the `account_service_paymaster_signer` KMS deletion (7-day window), and the seeded
   `/obsidion/prod/account-service/OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY` param can be deleted with
   `aws ssm delete-parameter`.
-- **todo** — Seed the standard registration schedule (`ACCOUNT_REGISTRATION_FEE`,
-  `ACCOUNT_REGISTRATION_MIN`, fee-token base units) via `iac/scripts/seed-secrets.sh prod` —
-  mandatory at boot once the mainnet oxide manifest carries the `RegistrationController`.
+- **todo** — Seed the registration schedules (`ACCOUNT_REGISTRATION_FEE`, `ACCOUNT_REGISTRATION_MIN`,
+  `ACCOUNT_REGISTRATION_EARNED_MIN`, fee-token base units) via `iac/scripts/seed-secrets.sh prod` —
+  mandatory at boot once the mainnet oxide manifest carries the `RegistrationController`. Standard:
+  $4.90 fee, $9.50 minimum; reduced (earned tags): $4.40 minimum plus
+  `ACCOUNT_REGISTRATION_EARNED_FEE`, which is optional and defaults to the registration sweep fee.
+- **todo** — After seeding, confirm every signed fee is at or above the deployed registration
+  SIPA's `depositFee()` (read via `implementationFor(pool, 2)` on the manifest's `sipaFactory`,
+  then `depositFee()`), and that it equals `ACCOUNT_REGISTRATION_SWEEP_FEE` if that is set. A fee
+  below it makes every sweep revert; the staging runbook has the `cast` lines.
 
 > The KMS-signing PoC keys (`module.eoa` / `module.eoa_byok`) are gone from the config; the apply
 > that drops them schedules a 7-day KMS deletion (their funded EOA is preserved offline). See the
@@ -52,9 +60,8 @@ The prod root's first slice — account-service's KMS signing keys plus the SSM 
 
 ## Phase 2 — Foundation, address registry, images
 
-The big apply — the backend-tier foundation (VPC/ALB/RDS/ECS cluster/ECR/WAF/bastion + zone lookup
-+ edge/ALB certs), the address registry, `account-service` (the only service enabled so far —
-`oidc-jwk-cron` is deferred; see "Re-enabling deferred services" below), and the remaining SSM
+The big apply — the app-tier foundation (VPC/ALB/RDS/ECS cluster/ECR/WAF/bastion + zone lookup
++ edge/ALB certs), the address registry, the enabled backend workloads, and the remaining SSM
 shells. Chicken-and-egg with the immutable ECR: services can't pull images before they're pushed,
 images can't push before the ECR exists.
 
@@ -62,7 +69,7 @@ By default (`publish_dns = false`) the apply creates **no** public `<service>.zk
 services stand up on their `*.cloudfront.net` domains only, undiscoverable under zk.money until you
 publish at launch (Phase 7). The `*.zk.money` ACM cert is still issued (visible in CT logs).
 
-- **todo** — 2a. Apply the tier. `terraform apply -var environment=prod` from `iac/deployment`
+- **todo** — 2a. Apply the tier. `terraform apply -var environment=prod` from `iac/zkmoney-app`
   (prod backend-config at init — see that root's README). Stands up the foundation
   (incl. the `obsidion-prod` ECR + the SSM `REPLACE` shells), the address registry, and the ECS
   services. **Services will crashloop here** — no image tag exists yet (2b), DBs aren't bootstrapped
@@ -71,9 +78,9 @@ publish at launch (Phase 7). The `*.zk.money` ACM cert is still issued (visible 
   `-var 'account_service_track_deployed_image=false'` — the var now defaults to `true` (steady-state
   reuses the CI-rolled image), but the track data source errors on a not-yet-existing task-def
   family, so override it for the cold apply only.
-- **todo** — 2b. Build + push images: no standalone build dispatch exists — the Phase-7
-  `deploy-new-version.yml` run builds, pushes to ECR as `obsidion-prod:<service>-<sha>`, and rolls
-  in one dispatch. Services keep crashlooping until that run lands (2a's circuit-breaker note).
+- **todo** — 2b. Build + push images: no standalone prod build dispatch exists — the Phase-7
+  protected-tag release builds, pushes to ECR as `obsidion-prod:<service>-<sha>`, and rolls in one
+  run. Services keep crashlooping until that run lands (2a's circuit-breaker note).
   To pre-push earlier, `scripts/deployctl backend deploy --target prod --build-only` from a
   workstation with prod credentials and Docker. Note the 8-char SHA for 2c.
 - **todo** — 2c. Pin the image: re-apply with `-var 'account_service_image_tag=<sha>' -var
@@ -96,10 +103,12 @@ It's idempotent — every param is skipped if already set, so the admin key from
 alone (nothing is categorically excluded; the skip is just a consequence of the value already
 existing). It:
 
-- **generates** `common/ADMIN_SECRET_KEY` and `common/FPC_PASSWORD` if unset, backing up any
-  freshly generated value to a 0600 file;
+- **generates** `deploy/ADMIN_SECRET_KEY` and `deploy/FPC_PASSWORD` if unset, backing up any freshly generated value to a 0600 file, and mirrors them into `oidc-jwk-cron/`;
+- **prompts** for the optional canonical `deploy/AZTEC_NODE_API_KEY` and mirrors it into `oidc-jwk-cron/` and `account-service/` when present;
 - **prompts** for `common/L1_RPC_URL`, account-service's `OXIDE_ACCOUNT_L1_RPC_URL`, and the
-  standard registration schedule (`ACCOUNT_REGISTRATION_FEE`, `ACCOUNT_REGISTRATION_MIN`);
+  registration schedules (`ACCOUNT_REGISTRATION_FEE`, `ACCOUNT_REGISTRATION_MIN`,
+  `ACCOUNT_REGISTRATION_EARNED_MIN`; `ACCOUNT_REGISTRATION_EARNED_FEE` is optional and defaults to
+  the registration sweep fee);
 - leaves `*/DATABASE_URL` to `rds-bootstrap.sh` (Phase 4).
 
 The Registry is not an SSM value: account-service resolves it (and the optional
@@ -121,7 +130,7 @@ writes `/obsidion/prod/<service>/DATABASE_URL`. Its `SERVICES` list covers `acco
 `zkmoney-api`.
 
 - **todo** — `aws ssm start-session --target "$(TF_DATA_DIR=.terraform-prod terraform
-  -chdir=iac/deployment output -raw bastion_instance_id)"`, then run the script with
+  -chdir=iac/zkmoney-app output -raw bastion_instance_id)"`, then run the script with
   `TIER=prod` and `RDS_MASTER_SECRET_ARN` /
   `RDS_ENDPOINT` / `RDS_PORT` from the terraform outputs.
 - **todo** — Apply account-service DB migrations through an RDS tunnel (the runtime image has no AWS
@@ -134,7 +143,7 @@ writes `/obsidion/prod/<service>/DATABASE_URL`. Its `SERVICES` list covers `acco
 ## Phase 5 — Deploy mainnet contracts + publish the profile
 
 - **todo** — Before the first contracts deploy after `obsidion-deploy-state-prod` exists (the
-  bucket and its `deploy/state-bucket` fact come from the same reviewed `iac/deployment` apply
+  bucket and its `deploy/state-bucket` fact come from the same reviewed `iac/zkmoney-app` apply
   Phase 2 uses): confirm the old registry copy holds no in-flight bridge claim —
   `s3://obsidion-prod-address-registry/deploy-state/mainnet.json` has `pendingClaims: {}` and
   `deploy-state/mainnet/passwordFpcBootstrap.json` is absent. A contracts deploy that finds an
@@ -150,9 +159,9 @@ writes `/obsidion/prod/<service>/DATABASE_URL`. Its `SERVICES` list covers `acco
 
   Then delete both registry originals (`aws s3 rm`) and invalidate `/deploy-state/*` on the
   registry's CloudFront distribution — the registry serves every key publicly and a live record
-  carries the claim secret. Re-check, then deploy. Do all of this before dispatching a run that
-  creates the bucket and deploys contracts back-to-back (`deploy-new-version` does both).
-- **todo** — Deploy contracts to mainnet through `Deploy zkMoney` (target: prod) or
+  carries the claim secret. Re-check, then deploy. Do all of this before cutting the release tag;
+  `deploy-new-version` creates the bucket and deploys contracts back-to-back.
+- **todo** — Deploy contracts to mainnet through the protected-tag `Deploy zkMoney` run or
   `scripts/deployctl contracts deploy --target prod [--slot <version>] [--dry-run]` by hand — the
   full-graph deploy whose manifest-slice envelope the profile publish composes and finalizes as
   the single store write. The deploy refuses at the early manifest gate
@@ -164,16 +173,16 @@ writes `/obsidion/prod/<service>/DATABASE_URL`. Its `SERVICES` list covers `acco
 Once the mainnet contracts and the Phase-1 key addresses are known:
 
 - **todo** — domainOwner: authorize its address to sign `NameClaim` on the `Registry`.
-- The task-role `kms:Sign` grant is Terraform-managed (backend-tier's
+- The task-role `kms:Sign` grant is Terraform-managed (app-tier's
   `aws_iam_role_policy.account_service_kms_sign`), so it lands with the Phase-2 apply — confirm it.
 
 ## Phase 7 — Cut the release
 
-- **todo** — Dispatch `release-prod.yml`: fast-forwards `main` to `next`'s tip (reviewer-gated;
-  no tag is cut).
-- **todo** — Dispatch `deploy-new-version.yml` (target: prod, `contracts` unticked) from `main`;
-  it **pauses for reviewer approval** (the `production` environment) before building + rolling —
-  the first actual service roll.
+- **todo** — Dispatch `release-prod.yml` from `next` with the next version. It validates before the
+  `release-production` reviewer gate, then creates an immutable `v*` tag at the approved commit.
+- **todo** — Confirm the tag automatically starts `deploy-prod-release.yml`; its `Deploy zkMoney`
+  job performs the full infrastructure, contracts, backend and web-wallet deployment, and its
+  Launch Campaign job runs in parallel.
 - **todo** — Verify healthy on the `*.cloudfront.net` domains first (the ECS ones need a
   `-H "Host: <service>.zk.money"` override — the ALB routes by that host header).
 - **todo** — Publish DNS: set `publish_dns = true` and `terraform apply` — creates the
@@ -182,8 +191,35 @@ Once the mainnet contracts and the Phase-1 key addresses are known:
   services.
 - **todo** — Smoke: `curl -fsS https://account.zk.money/health`.
 
+## Prod-backed PR previews
+
+`preview-prod` on a PR publishes its wallet bundle — built against THIS tier's backend — to
+`https://wallet-pr-<n>.preview.zk.money`, hosted in the STAGING account under its own passkey
+namespace, so no prod passkey is reachable from PR code (docs/deploy-runbook.md §3.7). This tier's
+only part is the delegation:
+
+- **todo** — Apply this root: `dns.tf` pins the `preview` NS delegation to the staging account's
+  zone.
+- **todo** — Campaign: run `pnpm build:api-lambda`, then apply `iac/launch-campaign` as prod so the
+  API and authorizer Lambdas receive the preview-host configuration and the authorizer cache keys on
+  `x-forwarded-host`. Because Terraform ignores code changes on existing Lambdas, follow the apply
+  with `pnpm deploy:backend prod` to upload this change to the API and authorizer. Then add a fresh
+  `CAMPAIGN_PREVIEW_ORIGIN_SECRET` (distinct from both canonical origin stamps) and
+  `https://*.preview.zk.money` in `TRUSTED_ORIGINS` to the prod API secret, and run
+  `pnpm secrets:push prod`. Reset the HTTP API authorizer cache as documented in
+  `iac/launch-campaign/README.md` before setting the prod-preview KVS stamp. Everything else is the
+  staging runbook's "Prod-backed wallet previews" section.
+
 ## Incident controls
 
+- **A misbehaving prod-backed preview** — delete `previews/wallet-pr-<n>/` and
+  `campaign/previews/launch-pr-<n>/` from `obsidion-staging-web-wallet-prod-previews` in the
+  STAGING account (`aws s3 rm --recursive`; immediate, entrypoints are no-store), then remove its
+  `preview-prod` and `preview-keep` labels so it is not republished. Removing labels alone leaves
+  the bundle serving. Not FREEZE.
+- **A leaked preview campaign stamp** — delete `origin-secret` from the prod-preview KVS (every
+  preview's campaign API path 503s at once), then rotate `CAMPAIGN_PREVIEW_ORIGIN_SECRET` in the
+  API secret and `pnpm secrets:push prod`. The canonical `CAMPAIGN_ORIGIN_SECRET` is unaffected.
 - **FREEZE** — account-service's kill switch: set an ad-hoc SSM param
   `/obsidion/prod/account-service/FREEZE=true` and force a new deployment; every mutating handler
   503s while `/health` stays live. The domainOwner key is non-rotatable, so on a suspected leak
@@ -191,30 +227,6 @@ Once the mainnet contracts and the Phase-1 key addresses are known:
 - **Rollback** — each ECS service has a `deployment_circuit_breaker` (auto-rollback on a failed
   deploy); to roll back manually, re-point the service at an earlier task-def revision.
 
-## Re-enabling deferred services (oidc-jwk-cron)
+## OIDC JWK cron
 
-`oidc-jwk-cron` (the OidcKeyRegistry JWK sync worker) is **deferred from the initial prod
-launch (2026-07-14)** — only `account-service` ships first. It is gated off behind a tier flag, so
-re-enabling is one flag flip and re-running the relevant phases. `account-service`
-and all shared infra (VPC/ALB/RDS/ECR/WAF/CloudFront/bastion) are unaffected. The cron has no
-HTTP surface, no DNS record, and no database — it is a scheduled ECS task only.
-
-Reverse the deferral in this order:
-
-1. **Terraform** — in `iac/deployment/environment.tf`, flip `enable_oidc_jwk_cron`'s
-   prod branch to `true`.
-   The backend-tier module then declares the EventBridge-scheduled task and the `oidc-jwk-cron`
-   secret bundle (the same definitions staging runs). The cron reads `ADMIN_SECRET_KEY` +
-   `FPC_PASSWORD` from `/obsidion/prod/common/` — both already seeded in Phase 3.
-2. **CI workflow** — nothing to edit: the deployed service set resolves from the tier's facts,
-   so the flipped flag adds `oidc-jwk-cron` on the next deploy.
-3. **Apply + roll** — `terraform apply` (creates the scheduled task + log group), then a
-   `deploy-new-version.yml` (target: prod) dispatch builds + rolls it (register-only for
-   scheduled tasks). The first apply of a brand-new family MUST pass
-   `-var 'oidc_jwk_cron_track_deployed_image=false'` alongside a real
-   `-var 'oidc_jwk_cron_image_tag=<sha>'`, same as account-service in Phase 2 — the track data
-   source errors before any revision exists. Drop both overrides after that roll; the var defaults
-   to `true`, so every later apply reuses the CI-rolled image.
-
-Sanity check before applying: `TF_DATA_DIR=.terraform-prod terraform -chdir=iac/deployment
-state list | grep -i jwk` shows what will be created.
+Production runs `oidc-jwk-cron` hourly as an EventBridge-scheduled ECS task. It reads the current production config profile plus `ADMIN_SECRET_KEY` and `FPC_PASSWORD` from its own `/obsidion/prod/oidc-jwk-cron/` namespace; the PasswordFPC must remain funded. The standard protected-tag release discovers the cron through the tier's `backend/services` fact, builds its immutable image, and registers the latest task-definition revision for the scheduler to resolve on its next fire.

@@ -17,8 +17,8 @@ export function fakeSwapSimulator(sdk: typeof import("@obsidion/sdk"), control: 
     async simulate(args: SwapSimulationArgs): Promise<SwapSimulation> {
       control.calls.push(args)
       if (control.failure) throw control.failure
-      const { processorTip, proverTip, fpcFundingCut } = args.deductions
-      const funding = args.amount - processorTip - proverTip - fpcFundingCut
+      const { withdrawalRelayerTip, proverTip, fpcFundingCut } = args.deductions
+      const funding = args.amount - withdrawalRelayerTip - proverTip - fpcFundingCut
       const tip = {
         relayerTip: control.relayerTip,
         breakEven: (control.relayerTip * 2n) / 3n,

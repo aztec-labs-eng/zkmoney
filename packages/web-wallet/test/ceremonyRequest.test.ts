@@ -38,7 +38,7 @@ describe("recoverPasskey requests", () => {
       prfSlot: created.prfSlot,
       isMskRoot: true,
     })
-    await service.recoverPasskey()
+    await service.recoverPasskey({})
     expect(ceremony.asserts.at(-1)).toEqual([created.credentialId])
     await service.recoverPasskey({ discover: true })
     expect(ceremony.asserts.at(-1)).toBeUndefined()
@@ -88,7 +88,7 @@ describe("recoverPasskey requests", () => {
     expect(ceremony.asserts[0]).toEqual([a.credentialId])
   })
 
-  it("a laptop refuses an on-device answer to a discoverable request before using its key", async () => {
+  it("a laptop admits its own on-device answer to a discoverable request", async () => {
     const ceremony = new FakePasskeyCeremony({ route: "cross-device", assertAttachment: "platform" })
     const service = new WebAlphaAuthService({
       storage: new MemoryStorage(),
@@ -96,10 +96,11 @@ describe("recoverPasskey requests", () => {
       ceremony,
       posture: () => "laptop",
     })
-    await service.createPasskey("@alice")
-    await expect(service.recoverPasskey({ discover: true })).rejects.toMatchObject({
-      name: "PhoneRequiredError",
-    })
+    const created = await service.createPasskey("@alice")
+    // The browser's own chooser decides which device answers; a `platform` answer (this computer's
+    // synced copy) is accepted, the anchors settle it.
+    const recovered = await service.recoverPasskey({ discover: true })
+    expect(recovered.credentialId).toBe(created.credentialId)
   })
 })
 

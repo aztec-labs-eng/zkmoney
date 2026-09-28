@@ -25,7 +25,7 @@ export function StatusPill({ label, icon, labelColor = "#fff", iconColor = "#fff
   )
 }
 
-export type StatusBadgeStyle = "pending" | "awaitingClaim" | "request" | "failed" | "cancelled" | "replaced" | "paid"
+export type StatusBadgeStyle = "pending" | "awaitingClaim" | "request" | "failed" | "cancelled" | "paid"
 
 const BADGE_COLORS: Record<StatusBadgeStyle, string> = {
   pending: "#EE9B4E",
@@ -33,7 +33,6 @@ const BADGE_COLORS: Record<StatusBadgeStyle, string> = {
   request: "#EED04E",
   failed: "#FE708B",
   cancelled: "#BFC2D7",
-  replaced: "#BFC2D7",
   paid: "#56E79D",
 }
 
@@ -43,7 +42,6 @@ const BADGE_CLOCK: Record<StatusBadgeStyle, boolean> = {
   request: true,
   failed: false,
   cancelled: false,
-  replaced: false,
   paid: false,
 }
 
@@ -53,7 +51,7 @@ export interface StatusBadgeProps {
   className?: string
 }
 
-/** Tiny colored capsule under a row amount (Pending / Unclaimed / You owe / Failed / Cancelled / Replaced). */
+/** Tiny colored capsule under a row amount (Pending / Unclaimed / You owe / Failed / Cancelled). */
 export function StatusBadge({ label, badgeStyle, className }: StatusBadgeProps) {
   const color = BADGE_COLORS[badgeStyle]
   return (

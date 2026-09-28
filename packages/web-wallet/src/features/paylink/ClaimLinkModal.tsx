@@ -5,81 +5,109 @@ import {
   PrimaryGradientButton,
   StatusBadge,
 } from "@obsidion/web-ds"
-import appleLogo from "../../assets/paylink/apple-logo.png"
 import googleLogo from "../../assets/paylink/google-logo.png"
 import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
 import { rowTimestamp, shortAddr } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
-import { formatClaimCountdown } from "./claimWindow"
-import type { CreateStage, PaymentLink } from "./types"
+import { BalanceSkeleton, TextSkeleton } from "../../ui/Skeletons"
+import { useUserFlowActive } from "../provingGate"
+import { closedLinkMessage, LINK_STATUS_LABEL } from "./claimWindow"
+import type { CreateStage, LinkStatus, PaymentLink } from "./types"
 import type { EmailClaimStage } from "./emailClaim"
+import { useBusyLabel } from "../operations/operations"
+import { OperationHandOff } from "../operations/OperationHandOff"
+import { WORKING_WARNING } from "../contacts/PayWorking"
 
 export type ClaimStage = CreateStage | EmailClaimStage
 
-/** The beats the claim sheet holds the user for; the sheet is gone before the claim proves. */
-export type ClaimBeat = EmailClaimStage | "building" | "signing"
+/** The beats the claim sheet holds the user for before the passkey. */
+export type ClaimBeat = EmailClaimStage | "building"
 
 const BEAT_LABEL: Record<ClaimBeat, string> = {
-  "signing-in": "Signing in with Google...",
+  "signing-in": "Signing in with Google…",
   "proving-jwt": "Proving your email — this can take a minute",
-  "building": "Preparing transaction...",
-  "signing": "Confirm with passkey...",
+  "building": "Preparing transaction…",
 }
+const SIGNING_LABEL = "Confirm with passkey…"
+
+const BADGE_STYLE = {
+  unclaimed: "awaitingClaim",
+  claimed: "paid",
+  expired: "cancelled",
+} as const satisfies Record<LinkStatus, string>
 
 /**
  * Claim prompt for an inbound paylink, shown over Home (ULT-671 page 6). Direct flavor offers
- * Decline / Accept; email flavor offers Claim with Google (the zkJWT path) and a Claim with Apple
- * stub. Declining only dismisses the prompt — the link stays claimable from its URL. The claim
+ * Decline / Accept; email flavor offers Claim with Google (the zkJWT path). Declining only dismisses the prompt — the link stays claimable from its URL. The claim
  * itself runs through useClaimLinkFlow, which swaps this prompt for ClaimProvingModal.
  */
 export function ClaimLinkModal({
   link,
-  claimableInSec,
+  claimWait,
+  countdown,
+  loading = false,
+  onRetryRead,
   onClose,
   onClaim,
-  onClaimApple,
   onClaimToL1,
 }: {
   link: PaymentLink
-  /** Seconds of grace left; while set the claim buttons give way to a countdown. */
-  claimableInSec?: number
+  /** Seconds until a claim is offered: a countdown while positive, none offered while the window
+   *  or chain time is unknown. */
+  claimWait: number | undefined
+  /** The countdown label while `claimWait` is positive. */
+  countdown: string | undefined
+  /** The escrow note (amount, memo) is still being read. */
+  loading?: boolean
+  /** Set when the note could not be read, so the claim window is unknown: offers a re-read. */
+  onRetryRead?: () => void
   onClose: () => void
   onClaim: () => void
-  onClaimApple: () => void
   /** Open the external-wallet claim sheet instead of claiming into the wallet. */
   onClaimToL1?: () => void
 }) {
   const config = getConfig()
-  const claimed = link.status === "claimed"
+  const closed = closedLinkMessage(link.status)
+  const busy = useUserFlowActive()
+  const busyLabel = useBusyLabel()
+  const timingPending = claimWait === undefined
   return (
     <Modal variant="create" label="Claim your payment" onClose={onClose}>
       <div className="ww-create-modal__body">
         <div className="ww-claim-modal__head">
           <StatusBadge
-            label={claimed ? "Claimed" : "Unclaimed"}
-            badgeStyle={claimed ? "pending" : "awaitingClaim"}
+            label={LINK_STATUS_LABEL[link.status]}
+            badgeStyle={BADGE_STYLE[link.status]}
           />
-          {link.amount && <span className="ww-claim-modal__amount">${link.amount}</span>}
+          {loading ? (
+            <BalanceSkeleton />
+          ) : (
+            link.amount && <span className="ww-claim-modal__amount">${link.amount}</span>
+          )}
           <div className="ww-claim-modal__copy">
             <span className="ww-claim-modal__title">Claim your payment</span>
             <span className="ww-claim-modal__sub">
-              {claimed
-                ? "Someone already claimed these funds — this link can't be claimed again."
+              {closed
+                ? closed
                 : link.flavor === "email"
                 ? `Confirm ${link.email ?? "your email"} to securely receive funds in your account`
-                : "Accept to receive money in your account"}
+                : "Accept to receive funds in your account"}
             </span>
           </div>
         </div>
 
         <div className="ww-review-card">
-          {link.memo && <ConfirmationSheetDetailRow label="Note" value={link.memo} />}
-          <ConfirmationSheetDetailRow label="Date" value={rowTimestamp(Date.now())} />
+          {/* Always shown: the note arrives after the modal opens, and a row that comes or goes shifts the buttons. */}
           <ConfirmationSheetDetailRow
-            label="Tx Hash"
-            value={
-              link.txHash ? (
+            label="Note"
+            value={loading ? <TextSkeleton /> : link.memo || "—"}
+          />
+          <ConfirmationSheetDetailRow label="Date" value={rowTimestamp(Date.now())} />
+          {link.txHash && (
+            <ConfirmationSheetDetailRow
+              label="Tx hash"
+              value={
                 <a
                   className="ww-request-detail__hash"
                   href={l2TxUrl(config.network, config.nodeUrl, link.txHash)}
@@ -89,23 +117,28 @@ export function ClaimLinkModal({
                   {shortAddr(link.txHash)}
                   <Icon name="share-box" size={16} color="currentColor" />
                 </a>
-              ) : (
-                <span className="ww-request-detail__hash">
-                  --
-                  <Icon name="share-box" size={16} color="currentColor" />
-                </span>
-              )
-            }
-          />
+              }
+            />
+          )}
         </div>
 
-        {claimed ? (
+        {closed ? (
           <PrimaryGradientButton title="Go to wallet" buttonStyle="dark" onClick={onClose} />
-        ) : claimableInSec != null ? (
+        ) : onRetryRead ? (
           <div className="ww-claim-modal__actions">
             <span className="ww-claim-modal__sub">
-              {`Claim available in ${formatClaimCountdown(claimableInSec)}`}
+              Couldn't check when this link can be claimed.
             </span>
+            <PrimaryGradientButton title="Try again" buttonStyle="dark" onClick={onRetryRead} />
+          </div>
+        ) : claimWait ? (
+          <div className="ww-claim-modal__actions">
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <span className="ww-claim-modal__sub">{countdown}</span>
+              <span className="ww-claim-modal__sub">
+                New links wait a moment so the sender can cancel a mistake.
+              </span>
+            </div>
             <PrimaryGradientButton title="Close" buttonStyle="dark" onClick={onClose} />
           </div>
         ) : link.flavor === "email" ? (
@@ -114,42 +147,40 @@ export function ClaimLinkModal({
               <button
                 type="button"
                 className="zkm-btn-reset ww-claim-modal__alt"
+                disabled={timingPending}
                 onClick={onClaimToL1}
               >
-                Claim to an external wallet instead
+                Claim to an Ethereum wallet instead
               </button>
             )}
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-brand-claim-btn"
+              disabled={busy || timingPending || !link.commitment}
               onClick={onClaim}
             >
               <img src={googleLogo} alt="" width={20} height={20} />
-              Claim with Google
-            </button>
-            <span className="ww-claim-modal__or">or</span>
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-pressable ww-brand-claim-btn"
-              onClick={onClaimApple}
-            >
-              <img src={appleLogo} alt="" width={16} height={20} />
-              Claim with Apple
+              {link.commitment && !timingPending ? "Claim with Google" : "Reading link…"}
             </button>
           </div>
         ) : (
           <>
             <div className="ww-claim-modal__actions">
               <PrimaryGradientButton title="Decline" buttonStyle="dark" onClick={onClose} />
-              <PrimaryGradientButton title="Accept" onClick={onClaim} />
+              <PrimaryGradientButton
+                title={busy ? busyLabel : timingPending ? "Checking…" : "Accept"}
+                isDisabled={busy || timingPending}
+                onClick={onClaim}
+              />
             </div>
             {onClaimToL1 && (
               <button
                 type="button"
                 className="zkm-btn-reset ww-claim-modal__alt"
+                disabled={timingPending}
                 onClick={onClaimToL1}
               >
-                Claim to an external wallet instead
+                Claim to an Ethereum wallet instead
               </button>
             )}
           </>
@@ -160,25 +191,49 @@ export function ClaimLinkModal({
 }
 
 /**
- * The claim sheet for the beats that need the user present (ULT-671 page 7): spinner + active
- * beat + the don't-close warning. useClaimLinkFlow closes it when the passkey ceremony ends and
- * the notification row carries the proof from there. No close control: leaving mid-beat is what
- * the warning is about.
+ * The claim sheet (ULT-671 page 7): the beats that need the user present, with the don't-close
+ * warning, until the claim is handed to the bell. No close control: leaving mid-beat is what the
+ * warning is about. `onCancel` is offered only while the Google popup is up: nothing has moved yet,
+ * so backing out is safe.
  */
-export function ClaimProvingModal({ beat }: { beat?: ClaimBeat }) {
+export function ClaimProvingModal({
+  beat,
+  onCancel,
+  onLeave,
+}: {
+  beat?: ClaimBeat
+  onCancel?: () => void
+  onLeave: () => void
+}) {
   return (
     <Modal variant="create" label="Claiming payment">
-      <div className="ww-create-modal__body ww-claim-proving">
-        <div className="ww-claim-proving__status">
-          <GradientSpinner size={48} />
-          <span className="ww-claim-proving__label">{BEAT_LABEL[beat ?? "building"]}</span>
-        </div>
-        <span className="ww-claim-proving__warning">
-          Don't close this screen,
-          <br />
-          your transaction may be lost
-        </span>
-      </div>
+      <OperationHandOff
+        onLeave={onLeave}
+        renderWorking={(passkey, child) => (
+          <div className="ww-create-modal__body ww-claim-proving">
+            <div className="ww-claim-proving__status">
+              <GradientSpinner size={48} />
+              <span className="ww-claim-proving__label">
+                {passkey === "signing"
+                  ? SIGNING_LABEL
+                  : (beat ?? "building") === "building" && child
+                  ? child
+                  : BEAT_LABEL[beat ?? "building"]}
+              </span>
+            </div>
+            {/* Cancel is offered only while nothing has moved; the warning takes over after. */}
+            {onCancel ? (
+              <PrimaryGradientButton title="Cancel" buttonStyle="dark" onClick={onCancel} />
+            ) : (
+              <span className="ww-claim-proving__warning">
+                {WORKING_WARNING[0]}
+                <br />
+                {WORKING_WARNING[1]}
+              </span>
+            )}
+          </div>
+        )}
+      />
     </Modal>
   )
 }

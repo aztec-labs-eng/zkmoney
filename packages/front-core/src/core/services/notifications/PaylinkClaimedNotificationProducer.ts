@@ -22,6 +22,7 @@ import {
 } from "./AppNotificationStore"
 import type { NotificationProducer } from "./NotificationProducer"
 import { logger } from "src/utils/logger"
+import { dollars } from "./TransferReceiveNotificationProducer"
 
 const PRODUCER_ID = "paylinkClaimed"
 const RECONCILIATION_WINDOW_MS = 24 * 60 * 60 * 1000
@@ -43,7 +44,7 @@ export function isPaylinkTransaction(tx: Transaction): tx is PaylinkTransaction 
 }
 
 export function paylinkAmountLabel(tx: PaylinkTransaction): string {
-  return tx.token ? `${tx.token.amount} ${tx.token.symbol} ` : ""
+  return tx.token ? `${dollars(tx.token.amount)} ` : ""
 }
 
 /** Intended-recipient suffix, only for non-direct flavors where it's known. */
@@ -168,8 +169,8 @@ export class PaylinkClaimedNotificationProducer implements NotificationProducer 
         producer: PRODUCER_ID,
         domain: "paylink",
         sourceId: txHash.toLowerCase(),
-        title: "Paylink claim reversed",
-        description: "A network reorganization reversed a paylink claim we notified you about",
+        title: "Paylink claim reverted",
+        description: "A network reorganization reverted a paylink claim we notified you about",
         timestampMs: this.now(),
         systemIcon: "arrow.uturn.backward",
         severity: "info",

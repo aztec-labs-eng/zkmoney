@@ -1,11 +1,14 @@
 import {
   isBridgeActivityItem,
+  withdrawalAmounts,
   type ActivityItem,
   type BridgeActivityItem,
   type WithdrawalRecord,
 } from "../bridge"
-import type { SIPADepositPhase, WithdrawalPhase } from "@obsidion/core/types"
-import { isUnfundedSipaDeposit, type SIPADepositRecord } from "../deposits/SIPADepositStore"
+import { depositAmounts } from "../deposits/depositAmounts"
+import { WITHDRAWAL_PHASE_COPY } from "../bridge/withdrawalCopy"
+import { depositPhaseCopy } from "../deposits/depositCopy"
+import type { SIPADepositRecord } from "../deposits/SIPADepositStore"
 import { AppNotificationStore } from "./AppNotificationStore"
 import type {
   AppNotificationSeverity,
@@ -14,6 +17,7 @@ import type {
 } from "./AppNotificationStore"
 import { SnapshotNotificationProducer } from "./NotificationProducer"
 import type { NotificationFeed, NotificationProducer } from "./NotificationProducer"
+import { dollars } from "./TransferReceiveNotificationProducer"
 import { logger } from "src/utils/logger"
 import { AMOUNT_MAX_DECIMALS } from "src/utils/validate"
 import { formatUnits, parseUnits } from "viem"
@@ -48,30 +52,52 @@ function terminalPhaseForItem(item: BridgeActivityItem): TerminalBridgePhase | n
 }
 
 /**
- * What the user is waiting on, per non-terminal phase. A phase absent from these maps has nothing in
- * flight — the deposit has not been funded yet (`resolved`), or it is parked waiting on the user
- * (`recoverable`), and a spinner would claim progress that is not happening. Kept short: the row
- * ellipsizes past roughly thirty characters including the amount.
+ * What a deposit's live row says it is waiting on; undefined for one not yet funded, parked, or
+ * settled, where a spinner would claim progress that is not happening.
  */
-const SIPA_INFLIGHT: Partial<Record<SIPADepositPhase, string>> = {
-  funding: "Awaiting transfer",
-  funded: "Transfer received",
-  broadcast: "Deposit detected",
-  sweeping: "Moving into the pool",
-  pendingClaim: "Crediting balance",
+export function sipaDepositInflightLabel(record: SIPADepositRecord): string | undefined {
+  return depositPhaseCopy(record).live
 }
 
-const WITHDRAWAL_INFLIGHT: Partial<Record<WithdrawalPhase, string>> = {
-  submitting: "Proving privately",
-  l2_mined: "Confirming on Aztec",
-  awaiting_proven: "Waiting for proof",
-  finalizing_l1: "Releasing on L1",
-  swapping: "Swapping on L1",
+/**
+ * A withdrawal's burn before it mines is the front's own operation, which the front shows with
+ * whether the tab may close; the live row starts once the chain has it.
+ */
+function inflightLabel(item: BridgeActivityItem, migration: boolean): string | undefined {
+  if (migration) {
+    if (item.kind === "bridge.withdrawal") {
+      const phase = item.record.phase
+      return phase === "submitting" || !WITHDRAWAL_PHASE_COPY[phase].live
+        ? undefined
+        : "Leaving old network"
+    }
+    // Funded and on its way in; before that the exit's row says where the funds are.
+    return sipaDepositInflightLabel(item.record) ? "Arriving on new network" : undefined
+  }
+  if (item.kind === "bridge.withdrawal") {
+    return item.record.phase === "submitting"
+      ? undefined
+      : WITHDRAWAL_PHASE_COPY[item.record.phase].live
+  }
+  return sipaDepositInflightLabel(item.record)
 }
 
-function inflightLabel(item: BridgeActivityItem): string | undefined {
-  if (item.kind === "bridge.withdrawal") return WITHDRAWAL_INFLIGHT[item.record.phase]
-  return isUnfundedSipaDeposit(item.record) ? undefined : SIPA_INFLIGHT[item.record.phase]
+/**
+ * A migration is one exit (a withdrawal record with `intent: "migration"`) and one arrival (the
+ * SIPA that exit pays), reported as one move of funds rather than a withdrawal and a deposit.
+ */
+function migrationMatcher(items: BridgeActivityItem[]): (item: BridgeActivityItem) => boolean {
+  const arrivals = new Set(
+    items.flatMap((i) =>
+      i.kind === "bridge.withdrawal" && i.record.intent === "migration"
+        ? [i.record.recipient.toLowerCase()]
+        : [],
+    ),
+  )
+  return (item) =>
+    item.kind === "bridge.withdrawal"
+      ? item.record.intent === "migration"
+      : arrivals.has(item.record.sipaAddress.toLowerCase())
 }
 
 /**
@@ -84,7 +110,11 @@ function inflightSourceId(item: BridgeActivityItem): string {
     : `bridge:sipaDeposit:${item.record.sipaAddress.toLowerCase()}:inflight`
 }
 
-function inflightInput(item: BridgeActivityItem, label: string): CreateAppNotificationInput {
+function inflightInput(
+  item: BridgeActivityItem,
+  label: string,
+  migration: boolean,
+): CreateAppNotificationInput {
   const id = inflightSourceId(item)
   const withdrawal = item.kind === "bridge.withdrawal"
   return {
@@ -92,12 +122,14 @@ function inflightInput(item: BridgeActivityItem, label: string): CreateAppNotifi
     producer: "bridge",
     domain: "bridge",
     sourceId: id,
-    title: withdrawal
+    title: migration
+      ? "Moving funds"
+      : withdrawal
       ? item.record.source === "paylink"
         ? "Paylink withdrawal in progress"
         : "Withdrawal in progress"
       : "Deposit in progress",
-    description: `${amountLabel(item.record)} · ${label}`,
+    description: `${amountLabel(item, migration)} · ${label}`,
     timestampMs: item.record.startTime,
     systemIcon: withdrawal ? "arrow.up.right" : "arrow.down.left",
     severity: "info",
@@ -121,10 +153,26 @@ function notificationTimestamp(item: BridgeActivityItem): number | undefined {
   return item.record.endTime
 }
 
-/** `99.73 USDC` — at cents like the activity row; a sweep is stamped at the pool token's full precision. */
-function amountLabel(record: SIPADepositRecord | WithdrawalRecord): string {
-  const cents = formatUnits(parseUnits(record.amount, AMOUNT_MAX_DECIMALS), AMOUNT_MAX_DECIMALS)
-  return `${cents} ${record.tokenSymbol}`
+/**
+ * The figure the push names. A withdrawal names the burn in the token that lands on L1; a deposit
+ * names what credits the balance once the fee has come off, in the dollars the balance is in. A
+ * migration moves the wallet's dollars between versions, so it reads in dollars too.
+ */
+function amountLabel(item: BridgeActivityItem, migration: boolean): string {
+  const amount = item.kind === "bridge.withdrawal" ? item.record.amount : depositFigure(item.record)
+  if (migration || item.kind !== "bridge.withdrawal") return dollars(Number(amount))
+  // At cents like the activity row; a sweep is stamped at the deposit token's full precision.
+  const cents = formatUnits(parseUnits(amount, AMOUNT_MAX_DECIMALS), AMOUNT_MAX_DECIMALS)
+  return `${cents} ${item.record.tokenSymbol}`
+}
+
+/**
+ * Net, except for a recovery: `recoverERC20` returns the whole balance with no fee taken, so its
+ * gross is the figure.
+ */
+function depositFigure(record: SIPADepositRecord): string {
+  const amounts = depositAmounts(record)
+  return record.phase === "recovered" ? amounts.grossDisplay : amounts.netDisplay
 }
 
 function targetForItem(item: BridgeActivityItem): BridgeNotificationTarget {
@@ -144,7 +192,12 @@ function targetForItem(item: BridgeActivityItem): BridgeNotificationTarget {
   }
 }
 
-function titleForItem(item: BridgeActivityItem, phase: TerminalBridgePhase): string {
+function titleForItem(
+  item: BridgeActivityItem,
+  phase: TerminalBridgePhase,
+  migration: boolean,
+): string {
+  if (migration) return phase === "done" ? "Migration complete" : "Migration failed"
   if (item.kind === "bridge.withdrawal") {
     const what = item.record.source === "paylink" ? "Paylink withdrawal" : "Withdrawal"
     if (item.record.phase === "recovered") return `${what} recovered`
@@ -154,14 +207,19 @@ function titleForItem(item: BridgeActivityItem, phase: TerminalBridgePhase): str
   return phase === "done" ? "Deposit complete" : "Deposit failed"
 }
 
-function descriptionForItem(item: BridgeActivityItem, phase: TerminalBridgePhase): string {
+function descriptionForItem(
+  item: BridgeActivityItem,
+  phase: TerminalBridgePhase,
+  migration: boolean,
+): string {
   if (phase === "done") {
+    const amountDisplay = amountLabel(item, migration)
     if (item.record.phase === "recovered") {
-      return `${amountLabel(item.record)} returned to your wallet`
+      return `${amountDisplay} returned to your wallet`
     }
     return item.kind === "bridge.withdrawal"
-      ? `${amountLabel(item.record)} sent to L1`
-      : `${amountLabel(item.record)} arrived`
+      ? `${amountDisplay} sent to Ethereum`
+      : `${amountDisplay} arrived`
   }
   return item.record.error ?? "Tap to view details"
 }
@@ -177,6 +235,7 @@ function severityForPhase(phase: TerminalBridgePhase): AppNotificationSeverity {
 function inputForItem(
   item: BridgeActivityItem,
   phase: TerminalBridgePhase,
+  migration: boolean,
 ): CreateAppNotificationInput {
   const id = bridgeNotificationSourceId(item, phase)
   return {
@@ -184,8 +243,8 @@ function inputForItem(
     producer: "bridge",
     domain: "bridge",
     sourceId: id,
-    title: titleForItem(item, phase),
-    description: descriptionForItem(item, phase),
+    title: titleForItem(item, phase, migration),
+    description: descriptionForItem(item, phase, migration),
     timestampMs: notificationTimestamp(item)!,
     systemIcon: iconForPhase(phase),
     severity: severityForPhase(phase),
@@ -196,8 +255,8 @@ function inputForItem(
 export interface BridgeNotificationOptions {
   /**
    * Also mint a live row per in-flight record, retired when it settles. Opt-in: a retired row is
-   * dismissed rather than deleted, so a client whose list does not filter `dismissedAt` (mobile's
-   * `useHomeAppNotifications`) would keep it forever beside the completion row.
+   * dismissed rather than deleted, so a client whose list does not filter `dismissedAt` would keep
+   * it forever beside the completion row.
    */
   liveRows?: boolean
 }
@@ -207,6 +266,7 @@ export class BridgeNotificationProducer implements NotificationProducer {
   private notifications: AppNotificationStore
   private runner: SnapshotNotificationProducer<ActivityItem>
   private liveRows: boolean
+  private hasSeenBridgeItems = false
   readonly id = "bridge"
 
   constructor(
@@ -266,20 +326,23 @@ export class BridgeNotificationProducer implements NotificationProducer {
    * The survivor set is read back off the store rather than tracked in memory, so a row left behind
    * by a previous page load is retired too.
    */
-  private async syncLiveRows(items: BridgeActivityItem[]): Promise<void> {
-    // An empty snapshot is ambiguous — the feed's stores may simply not have loaded yet — and
-    // retiring on it would hide every live row a page load just restored. A wallet with no bridge
-    // records at all has no live rows to retire either way.
-    if (!items.length) return
+  private async syncLiveRows(
+    items: BridgeActivityItem[],
+    isMigration: (item: BridgeActivityItem) => boolean,
+  ): Promise<void> {
+    // Preserve restored rows until the feed has loaded; from then on an empty snapshot means the
+    // last record was removed (a cancelled withdrawal) or is another producer's to carry.
+    if (!this.hasSeenBridgeItems) return
     await this.notifications.load()
     const stillFlying = new Set<string>()
     for (const item of items) {
-      const label = inflightLabel(item)
+      const migration = isMigration(item)
+      const label = inflightLabel(item, migration)
       if (!label) continue
       // No baseline gate: a deposit that started before this session is still worth a live row.
       stillFlying.add(inflightSourceId(item))
       try {
-        await this.notifications.upsert(inflightInput(item, label))
+        await this.notifications.upsert(inflightInput(item, label, migration))
       } catch (err) {
         logger.warn("[BridgeNotificationProducer] failed to update in-flight notification:", err)
       }
@@ -291,12 +354,24 @@ export class BridgeNotificationProducer implements NotificationProducer {
   }
 
   private async process(items: ActivityItem[], baseline: number): Promise<void> {
-    const bridgeItems = items.filter(isBridgeActivityItem)
-    if (this.liveRows) await this.syncLiveRows(bridgeItems)
+    const allBridgeItems = items.filter(isBridgeActivityItem)
+    // Readiness is read off every bridge record, before the exclusion below: a wallet whose only
+    // bridge activity is its registration deposit still retires the stored live row for it.
+    if (allBridgeItems.length) this.hasSeenBridgeItems = true
+    // A registration deposit is carried by RegistrationNotificationProducer as its own claim
+    // story; excluding it here is what stops the two minting a duplicate row for the same deposit.
+    const bridgeItems = allBridgeItems.filter(
+      (item) => !(item.kind === "bridge.sipaDeposit" && item.record.intent === "registration"),
+    )
+    const isMigration = migrationMatcher(bridgeItems)
+    if (this.liveRows) await this.syncLiveRows(bridgeItems, isMigration)
 
     for (const item of bridgeItems) {
       const phase = terminalPhaseForItem(item)
       if (!phase) continue
+      const migration = isMigration(item)
+      // A migration's exit is half of one move; its arrival reports the move.
+      if (migration && item.kind === "bridge.withdrawal" && phase === "done") continue
 
       const endTime = notificationTimestamp(item)
       if (endTime == null) {
@@ -310,7 +385,7 @@ export class BridgeNotificationProducer implements NotificationProducer {
       if (endTime < baseline) continue
 
       try {
-        await this.notifications.createIfAbsent(inputForItem(item, phase))
+        await this.notifications.createIfAbsent(inputForItem(item, phase, migration))
       } catch (err) {
         logger.warn("[BridgeNotificationProducer] failed to create notification:", err)
       }

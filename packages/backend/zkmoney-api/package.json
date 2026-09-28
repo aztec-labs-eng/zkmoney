@@ -3,6 +3,7 @@
   "module": "app.ts",
   "type": "module",
   "scripts": {
+    "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "start": "tsx app.ts",
     "dev": "tsx watch app.ts",
@@ -12,7 +13,8 @@
     "posthog:seed": "tsx src/posthog/seedCli.ts",
     "db:up": "docker compose up -d",
     "db:down": "docker compose down",
-    "posthog:backfill-reports": "tsx src/posthog/errorReportBackfillCli.ts"
+    "posthog:backfill-reports": "tsx src/posthog/errorReportBackfillCli.ts",
+    "reports:maintenance": "tsx src/maintenance/errorReportsCli.ts"
   },
   "dependencies": {
     "@obsidion/core": "workspace:*",
@@ -26,6 +28,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@obsidion/passkey-web": "workspace:*",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
     "@types/node": "^22.19.6",

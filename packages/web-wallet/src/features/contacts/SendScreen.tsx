@@ -1,18 +1,21 @@
+import { useMemo } from "react"
 import { useNavigate } from "react-router-dom"
 import { useContactsDirectory } from "@obsidion/front-core"
 import { ContactRow, GradientText, Icon, avatarColors } from "@obsidion/web-ds"
+import { recentPeople } from "./recentPeople"
+import { useContactActivity } from "./useContactActivity"
 
-// ponytail: "recent" = first N directory rows; swap for last-paid ordering once we track it.
 const RECENT_COUNT = 4
 
-/** Send entry: paylink shortcut or pick a recent contact. */
+/** Send entry: paylink shortcut or pick someone recent. */
 export function SendScreen() {
   const navigate = useNavigate()
   const { contacts } = useContactsDirectory()
-  const recent = contacts.slice(0, RECENT_COUNT)
+  const sources = useContactActivity(true)
+  const recent = useMemo(() => recentPeople(contacts, sources, RECENT_COUNT), [contacts, sources])
 
   return (
-    <div className="ww-panel ww-panel--send">
+    <div className="ww-panel ww-panel--entry">
       <div className="ww-panel__head">
         <GradientText size={24} weight={700}>
           Send
@@ -30,7 +33,6 @@ export function SendScreen() {
             </span>
             <span className="ww-send-option__text">
               <span>Send via paylink</span>
-              <span>Generate a shareable paylink. You can pay anyone, no account needed.</span>
             </span>
           </span>
           <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
@@ -38,14 +40,16 @@ export function SendScreen() {
 
         <div className="ww-send-or">
           <hr className="ww-divider" />
-          <span>or select a contact</span>
+          <span>or pick someone</span>
           <hr className="ww-divider" />
         </div>
 
         <div className="ww-contacts__section">
-          <span className="ww-contacts__label">Recent contacts</span>
+          <span className="ww-contacts__label">Recent</span>
           {recent.length === 0 ? (
-            <span className="ww-contacts__label">No contacts yet — search a @tag above.</span>
+            <span className="ww-contacts__label ww-contacts__empty">
+              No one yet. Search a @tag above, or use a paylink.
+            </span>
           ) : (
             <div className="ww-contacts__group">
               {recent.map((c) => {

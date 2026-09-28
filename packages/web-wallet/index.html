@@ -4,11 +4,28 @@
     <meta charset="UTF-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content"
     />
-    <meta name="theme-color" content="#070707" />
+    <!-- Chromium browsers tint their chrome with this. Safari 26 ignores it and samples a fixed
+         element at the viewport edge instead, which #tint below exists to be. Both carry the
+         colour the top of the app shows. -->
+    <meta name="theme-color" content="#49087e" />
     <meta name="color-scheme" content="dark" />
     <title>zk.money</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png" />
+    <!-- Chat apps render these as a card, so a shared link reads as a message rather than a bare URL.
+         The fragment never reaches a crawler, so the card cannot name the amount. __OG_IMAGE_URL__ is
+         filled at build time (vite.config.ts): crawlers need an absolute image URL. -->
+    <meta property="og:site_name" content="zk.money" />
+    <meta property="og:title" content="You have a zk.money payment link" />
+    <meta property="og:description" content="Private payments on Ethereum. Open it to continue." />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="__OG_IMAGE_URL__" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="You have a zk.money payment link" />
+    <meta name="twitter:image" content="__OG_IMAGE_URL__" />
     <link rel="preload" as="font" type="font/ttf" href="/fonts/Sen-VariableFont.ttf" crossorigin />
     <style>
       /* The brand font is declared here, not only in the design system's fonts.css: that arrives
@@ -25,15 +42,30 @@
       html,
       body {
         margin: 0;
-        background: #070707;
         color-scheme: dark;
         -webkit-text-size-adjust: 100%;
         touch-action: manipulation;
+        background: #070707;
         font-family: "Sen", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
+      /* Safari 26 tints its toolbars from the background-color of fixed elements at the viewport
+         edge and ignores the theme-color meta. This strip is here to be that element and nothing
+         else: it carries the colour the top of the app shows, and the app's own opaque surface
+         paints over it, so it is never seen. */
+      #tint {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 1px;
+        background: #49087e;
+        pointer-events: none;
+        z-index: -1;
       }
     </style>
   </head>
   <body>
+    <div id="tint" aria-hidden="true"></div>
     <div id="root"></div>
     <script type="module" src="/src/boot.tsx"></script>
   </body>

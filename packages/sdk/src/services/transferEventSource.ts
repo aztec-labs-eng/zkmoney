@@ -1,8 +1,11 @@
 /**
- * Chain-native source of the wallet's incoming `Transfer` events: reads the account-scoped private
- * events of the oxide token and decodes their `meta`. `ObsidionWallet.getPrivateEvents` syncs
+ * Chain-native source of the account's `Transfer` events, both received and sent (the token
+ * delivers each transfer to both parties): reads the account-scoped private events of the oxide
+ * token and decodes their `meta`. `ObsidionWallet.getPrivateEvents` syncs
  * PXE first, so each scan is also the note-discovery trigger. Consumed by front-core's
- * `TransferEventScanner`.
+ * `TransferEventScanner`. A payout lane is kept only when its keys derive the event's `from` under
+ * the given contract service, so a lane reaching a consumer is a verified paylink claim; without a
+ * contract service every payout lane is dropped.
  */
 
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -10,7 +13,13 @@ import { BlockNumber } from "@aztec/foundation/branded-types"
 import { OxideTokenContract, type Transfer as TransferEvent } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import type { PrivateEvent } from "@aztec/aztec.js/wallet"
-import { decodeTransferMeta } from "./transferMeta.js"
+import {
+  decodeTransferMeta,
+  type PaylinkCreatedMeta,
+  type PaylinkPayoutMeta,
+} from "./transferMeta.js"
+import type { ContractService } from "@obsidion/contracts"
+import { paylinkEscrowInstance } from "./paylink/paylinkEscrow.js"
 
 /** One decoded `Transfer` event addressed to the scanned account. */
 export interface ScannedTransferEvent {
@@ -24,7 +33,13 @@ export interface ScannedTransferEvent {
   senderTag?: string
   recipientTag?: string
   memo?: string
+  /** On an escrow's funding transfer: the link it escrows (see `PaylinkService.recoverPaylinkFromTransfer`). */
+  paylinkCreated?: PaylinkCreatedMeta
+  /** On a claim's payout, once the source verified it: the escrow `from` is. */
+  paylinkPayout?: PaylinkPayoutMeta
 }
+
+type EscrowVerifier = Pick<ContractService, "getArtifactForContract"> | undefined
 
 export interface WalletSyncSnapshot {
   events: ScannedTransferEvent[]
@@ -54,6 +69,8 @@ export function createTransferEventSource(deps: {
   wallet: ObsidionWallet
   tokenAddress: string
   accountAddress: string
+  /** Verifies payout lanes; absent, they are dropped. */
+  contractService?: EscrowVerifier
 }): TransferEventSource {
   const contractAddress = AztecAddress.fromStringUnsafe(deps.tokenAddress)
   const scope = AztecAddress.fromStringUnsafe(deps.accountAddress)
@@ -69,7 +86,7 @@ export function createTransferEventSource(deps: {
           scopes: [scope],
         },
       )
-      return events.map(decodeEvent)
+      return decodeEvents(events, deps.contractService)
     },
     async anchorBlock() {
       try {
@@ -99,6 +116,7 @@ export function createWalletSyncSource(deps: {
   wallet: ObsidionWallet
   tokenAddress: string
   accountAddress: string
+  contractService?: EscrowVerifier
   readBalance: () => Promise<bigint>
 }): WalletSyncSource {
   return {
@@ -118,11 +136,40 @@ export function createWalletSyncSource(deps: {
         deps.readBalance,
       )
       return {
-        events: events.map(decodeEvent),
+        events: await decodeEvents(events, deps.contractService),
         balance: projection,
         anchorBlock,
       }
     },
+  }
+}
+
+async function decodeEvents(
+  events: PrivateEvent<TransferEvent>[],
+  contractService: EscrowVerifier,
+): Promise<ScannedTransferEvent[]> {
+  return Promise.all(events.map(decodeEvent).map((e) => verifyPayout(e, contractService)))
+}
+
+/** Keeps the payout lane only when its keys derive the event's `from`. */
+async function verifyPayout(
+  event: ScannedTransferEvent,
+  contractService: EscrowVerifier,
+): Promise<ScannedTransferEvent> {
+  const lane = event.paylinkPayout
+  if (!lane) return event
+  const { paylinkPayout: _, ...plain } = event
+  if (!contractService) return plain
+  try {
+    const escrow = await paylinkEscrowInstance(
+      contractService,
+      lane.flavor,
+      lane.secret,
+      lane.fallbackKeyHash,
+    )
+    return escrow.address.equals(AztecAddress.fromStringUnsafe(event.from)) ? event : plain
+  } catch {
+    return plain
   }
 }
 

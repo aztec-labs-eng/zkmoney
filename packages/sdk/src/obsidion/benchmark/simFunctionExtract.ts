@@ -23,7 +23,7 @@ export const NON_ALLOWLISTED = "<non-allowlisted>"
  * full-name match only (never bare/suffix) so a future partner contract reusing
  * a generic name like `claim` cannot leak. Grounded in the Noir contracts under
  * `packages/contracts/contracts/` and the SDK dispatch in `TokenService.ts` /
- * `paylink/*Submit.ts` / `ObsidionAccountEntrypoint.ts` / `buildCancelTxRequest.ts`.
+ * `paylink/*Submit.ts` / `ObsidionAccountEntrypoint.ts`.
  * The wallet's token artifact registers as `OxideToken` (not the Noir source
  * name `Token`).
  *
@@ -46,9 +46,6 @@ export const ALLOWLISTED_NAMES: ReadonlySet<string> = new Set([
     (c) => [
       `${c}:entrypoint`,
       `${c}:entrypoint_with_intent`,
-      `${c}:entrypoint_setup`,
-      `${c}:entrypoint_setup_with_intent`,
-      `${c}:entrypoint_cancel`,
     ],
   ),
   // Paylink contracts
@@ -61,7 +58,6 @@ export const ALLOWLISTED_NAMES: ReadonlySet<string> = new Set([
   "SponsorFPC:fee_entrypoint_private",
   "SponsorFPC:fee_entrypoint_public",
   "PasswordFPC:fee_entrypoint_private",
-  "ObsidionFPC:fee_entrypoint_sponsor_zk",
 ])
 
 /** Protocol-circuit name prefixes (no first-party contract prefix) allowed verbatim. */

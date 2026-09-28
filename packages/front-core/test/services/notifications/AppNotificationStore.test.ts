@@ -4,7 +4,6 @@ import {
   APP_NOTIFICATION_LIMIT,
   APP_NOTIFICATION_STORAGE_KEY,
   AppNotificationStore,
-  toNativeNotificationDTO,
   type CreateAppNotificationInput,
 } from "../../../src/index.js"
 
@@ -125,6 +124,19 @@ describe("AppNotificationStore", () => {
     expect(writes).not.toHaveBeenCalled()
   })
 
+  it("dismissAll can leave live rows to their producer, in one write", async () => {
+    await store.createIfAbsent(notification({ id: "live", pending: true }))
+    await store.createIfAbsent(notification({ id: "done" }))
+    const writes = vi.spyOn(storage, "setItem")
+    await store.dismissAll(500, { keepPending: true })
+    expect(writes).toHaveBeenCalledTimes(1)
+    expect(store.get("live")?.dismissedAt).toBeUndefined()
+    expect(store.get("done")?.dismissedAt).toBe(500)
+    writes.mockClear()
+    await store.dismissAll(900, { keepPending: true })
+    expect(writes).not.toHaveBeenCalled()
+  })
+
   it("a dismiss followed by markAllRead in the same tick keeps the dismissal", async () => {
     await store.createIfAbsent(notification({ id: "a" }))
     await store.createIfAbsent(notification({ id: "b" }))
@@ -197,19 +209,10 @@ describe("AppNotificationStore", () => {
     expect(persisted["legacy-1"]).toBeUndefined()
   })
 
-  it("preserves target metadata while keeping native DTOs presentation-only", async () => {
+  it("preserves target metadata", async () => {
     const { entry } = await store.createIfAbsent(notification())
 
     expect(entry.target).toEqual(BASE_NOTIFICATION.target)
-    expect(toNativeNotificationDTO(entry)).toEqual({
-      id: entry.id,
-      title: entry.title,
-      description: entry.description,
-      timestampMs: entry.timestampMs,
-      systemIcon: entry.systemIcon,
-      isUnread: true,
-    })
-    expect(toNativeNotificationDTO(entry)).not.toHaveProperty("target")
   })
 
   it("upserts a live entry in place, keeping read state", async () => {

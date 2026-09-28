@@ -1,5 +1,5 @@
 /**
- * Rate limiting ahead of `/domain/sign`. Keyed by viewer address: the device keyId is
+ * Rate limiting ahead of `/domain/sign` and `/domain/reservation`. Keyed by viewer address: the device keyId is
  * caller-supplied and untrusted until the credential gate verifies it, so keying on it here would
  * let an attacker rotate keyIds to evade the limit.
  *
@@ -136,6 +136,9 @@ const both =
 /** The limiter handlers, built once so no call site can mint a second budget by accident. */
 export interface AccountServiceLimiters {
   onboardingGated: RequestHandler
+  /** The request ceiling alone, the same limiter `onboardingGated` runs first: for gated requests
+   * that name no name, so they share the ceiling without spending the name budget. */
+  onboardingRequests: RequestHandler
 }
 
 const passThrough: RequestHandler = (_req, _res, next) => next()
@@ -151,7 +154,7 @@ export function createLimiters(
   trustedProxyToken = "",
 ): AccountServiceLimiters {
   if (disabled || !store) {
-    return { onboardingGated: passThrough }
+    return { onboardingGated: passThrough, onboardingRequests: passThrough }
   }
 
   const build = (
@@ -177,15 +180,18 @@ export function createLimiters(
   const byViewer = viewerKey(trustedProxyToken)
   const charge = perNameCharge(store, ONBOARDING_WINDOW_MS, byViewer)
 
+  const requests = build(
+    "onboarding-requests",
+    ONBOARDING_WINDOW_MS,
+    ONBOARDING_REQUEST_MAX,
+    "Too many onboarding requests",
+    byViewer,
+  )
+
   return {
+    onboardingRequests: requests,
     onboardingGated: both(
-      build(
-        "onboarding-requests",
-        ONBOARDING_WINDOW_MS,
-        ONBOARDING_REQUEST_MAX,
-        "Too many onboarding requests",
-        byViewer,
-      ),
+      requests,
       releaseOnRefuse(
         build(
           "onboarding-gated",

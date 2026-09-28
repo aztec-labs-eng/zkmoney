@@ -24,9 +24,31 @@ const row = async () =>
   (await pool.query("SELECT * FROM error_reports ORDER BY id LIMIT 1")).rows[0]
 const due = () =>
   pool.query("UPDATE error_reports SET posthog_next_attempt_at = now() - interval '1 second'")
+const submit = async (body: unknown) => {
+  const app = express()
+  app.use(express.json())
+  app.use("/error-reports", createErrorReportsRouter(pool, "staging"))
+  let server: Server
+  await new Promise<void>((resolve) => {
+    server = app.listen(0, () => resolve())
+  })
+  try {
+    return await fetch(
+      `http://127.0.0.1:${(server!.address() as AddressInfo).port}/error-reports`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    )
+  } finally {
+    await new Promise<void>((resolve) => server!.close(() => resolve()))
+  }
+}
 
 beforeAll(() => {
-  if (process.env.DATABASE_URL !== "postgres://postgres:postgres@localhost:5436/zkmoney_api_test") {
+  const disposable = process.env.ZKMONEY_API_TEST_DATABASE_URL
+  if (!disposable || process.env.DATABASE_URL !== disposable) {
     throw new Error("Only the disposable globalSetup Docker database is allowed")
   }
   pool = new pg.Pool({ connectionString: process.env.DATABASE_URL })
@@ -36,30 +58,12 @@ beforeEach(() => pool.query("TRUNCATE error_reports RESTART IDENTITY"))
 
 describe("durable error report forwarding", () => {
   it("persists a real HTTP submission during an outage, then retries after restart", async () => {
-    const app = express()
-    app.use(express.json())
-    app.use("/error-reports", createErrorReportsRouter(pool, "staging"))
-    let server: Server
-    await new Promise<void>((resolve) => {
-      server = app.listen(0, () => resolve())
+    const response = await submit({
+      title: "Unexpected error",
+      message: "alice timed out",
+      report_environment: "production",
     })
-    try {
-      const response = await fetch(
-        `http://127.0.0.1:${(server!.address() as AddressInfo).port}/error-reports`,
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            title: "Unexpected error",
-            message: "alice timed out",
-            report_environment: "production",
-          }),
-        },
-      )
-      expect(response.status).toBe(204)
-    } finally {
-      await new Promise<void>((resolve) => server!.close(() => resolve()))
-    }
+    expect(response.status).toBe(204)
     expect(
       await new ErrorReportForwarder(
         pool,
@@ -251,6 +255,57 @@ describe("durable error report forwarding", () => {
     expect(await pending).toBe(1)
     await stopped
     expect(send).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("error report env", () => {
+  const env = {
+    device_class: "laptop",
+    os: "macos",
+    os_major: 15,
+    browser: "chrome",
+    browser_major: 140,
+    provider: "1password",
+  }
+
+  it("stores a valid env and forwards its families; an invalid env is stored null", async () => {
+    expect((await submit({ title: "Unexpected error", message: "m", env })).status).toBe(204)
+    expect(
+      (await submit({ title: "Unexpected error", message: "m", env: { ...env, os_major: 15.5 } }))
+        .status,
+    ).toBe(204)
+    const { rows } = await pool.query("SELECT env, posthog_uuid FROM error_reports ORDER BY id")
+    expect(rows.map((stored) => stored.env)).toEqual([env, null])
+    const send = vi.fn<typeof fetch>(async () => ack())
+    expect(await new ErrorReportForwarder(pool, destination, send).runOnce()).toBe(2)
+    const batch = JSON.parse(send.mock.calls[0][1]!.body as string).batch
+    const [withEnv, withoutEnv] = rows.map(
+      (stored) => batch.find((event: any) => event.uuid === stored.posthog_uuid).properties,
+    )
+    expect(withEnv).toMatchObject({
+      export_version: 2,
+      device_class: "laptop",
+      os: "macos",
+      browser: "chrome",
+      provider: "1password",
+    })
+    expect(withEnv).not.toHaveProperty("os_major")
+    expect(withEnv).not.toHaveProperty("browser_major")
+    expect(withoutEnv.export_version).toBe(1)
+    expect(withoutEnv).not.toHaveProperty("device_class")
+  })
+
+  it("forwards a payload frozen without env unchanged after env is set", async () => {
+    await insert()
+    const offline = vi.fn().mockRejectedValue(new Error("offline"))
+    await new ErrorReportForwarder(pool, destination, offline).runOnce()
+    const frozen = (await row()).posthog_payload
+    expect(frozen.properties.export_version).toBe(1)
+    await pool.query("UPDATE error_reports SET env = $1", [JSON.stringify(env)])
+    await due()
+    const send = vi.fn<typeof fetch>(async () => ack())
+    expect(await new ErrorReportForwarder(pool, destination, send).runOnce()).toBe(1)
+    expect(JSON.parse(send.mock.calls[0][1]!.body as string).batch).toEqual([frozen])
   })
 })
 

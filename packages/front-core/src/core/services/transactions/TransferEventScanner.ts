@@ -3,7 +3,8 @@
  *
  * Polls the wallet's own private `Transfer` events from a persisted block cursor and writes a
  * verified row per event: a `receive` when the account is `to`, a `send` when it is `from` (the
- * token delivers every transfer to both parties, so a fresh client rebuilds what it sent too).
+ * token delivers every transfer to both parties, so a fresh client rebuilds what it sent too), and
+ * a paylink claim row when the source verified the event's payout lane.
  * Nothing arrives off-chain: the sender's tag (and memo / request id) ride the event's `meta`, and
  * the tag is display attribution only — it is kept when the name registry resolves it to the
  * on-chain `from`, else the row shows the raw address and no contact is auto-added. Sends keep the
@@ -47,7 +48,9 @@ import type {
   ITagForwardResolver,
   TransactionStoreWrites,
 } from "../../../xmtp/receiverTypes"
+import { globalEventEmitter } from "../GlobalEventEmitter"
 import { logger } from "src/utils/logger"
+import { PaylinkActionEnum } from "@obsidion/core/constants"
 
 export type { ScannedTransferEvent, TransferEventSource }
 
@@ -55,6 +58,8 @@ const LOG_PREFIX = "[TransferEventScanner]"
 export const TRANSFER_SCAN_POLL_INTERVAL_MS = 5_000
 export const TRANSFER_SCAN_REORG_MARGIN = 64
 export const TRANSFER_SCAN_MAX_BLOCKS_PER_TICK = 10_000
+/** Cursor lag that hides a pass behind the activity skeleton: a rebuild or a gap of many hours, not a reopen. */
+export const TRANSFER_SCAN_CATCH_UP_BLOCKS = 1_000
 export const TRANSFER_SCAN_SOURCE_TIMEOUT_MS = 30_000
 const MAX_BACKOFF_MS = 60_000
 const CURSOR_STORAGE_KEY = "@obsidion/transfer-scan/cursor/v1"
@@ -62,6 +67,10 @@ const CURSOR_STORAGE_KEY = "@obsidion/transfer-scan/cursor/v1"
 const MAX_INGEST_ATTEMPTS = 3
 /** Full rescan cadence while head is static, so a reorg that rebuilt without advancing head lands. */
 const IDLE_TICKS_PER_FULL_PASS = 12
+
+function cursorKey(ctx: Pick<TransferScanContext, "accountAddress" | "networkId">): string {
+  return `${CURSOR_STORAGE_KEY}/${ctx.networkId}/${ctx.accountAddress.toLowerCase()}`
+}
 
 export interface TransferScanContext {
   accountAddress: string
@@ -105,6 +114,8 @@ export class TransferEventScanner {
   private readonly ingestAttempts = new Map<string, number>()
   private lastScannedHead: number | undefined
   private idleTicks = 0
+  /** Held while a pass rebuilds history: no cursor, or cursor more than `TRANSFER_SCAN_CATCH_UP_BLOCKS` behind head. */
+  private endCatchUp: (() => void) | null = null
 
   constructor(options: TransferEventScannerOptions) {
     this.opts = options
@@ -128,6 +139,8 @@ export class TransferEventScanner {
     this.running = false
     this.context = undefined
     this.clearTimer()
+    this.endCatchUp?.()
+    this.endCatchUp = null
   }
 
   /**
@@ -164,6 +177,9 @@ export class TransferEventScanner {
     } catch (err) {
       logger.warn(`${LOG_PREFIX} scan failed:`, err)
     } finally {
+      // ponytail: one pass, complete or not, ends the catch-up; a partial history then lands live.
+      this.endCatchUp?.()
+      this.endCatchUp = null
       this.consecutiveFailures = ok ? 0 : this.consecutiveFailures + 1
       // Reschedule off CURRENT state, not the captured ctx: a restart mid-tick (new context
       // object) must still get its next tick, else the scanner silently stops.
@@ -210,6 +226,11 @@ export class TransferEventScanner {
       return true
     }
     this.idleTicks = 0
+
+    // Catching up: rows from this pass land behind the activity skeleton, released when the pass ends.
+    if (cursor === undefined || head - cursor > TRANSFER_SCAN_CATCH_UP_BLOCKS) {
+      this.endCatchUp ??= globalEventEmitter.beginSyncCatchUp()
+    }
 
     while (from <= head) {
       // A stale ctx (stop/restart mid-tick) aborts without counting as a failure.
@@ -329,11 +350,39 @@ export class TransferEventScanner {
     action: "send" | "receive",
     degraded: boolean,
   ): Promise<void> {
+    // A verified payout lane: the escrow paid this account's claim. No sender to attribute, and no
+    // hash check: the write upgrades a plain receive filed before the lane was read and is a no-op
+    // on any other row, so a claim row is never duplicated.
+    if (
+      action === "receive" &&
+      event.paylinkPayout &&
+      this.opts.transactionStore.addRecoveredPaylinkPayout
+    ) {
+      const timestamp = await this.timestampOf(event)
+      if (!this.running || this.context !== ctx) return
+      const written = await this.opts.transactionStore.addRecoveredPaylinkPayout({
+        action: PaylinkActionEnum.CLAIM,
+        txHash: event.txHash,
+        flavor: event.paylinkPayout.flavor,
+        token: buildTokenInTxService({ ...this.opts.token, rawAmount: event.amount }),
+        timestamp,
+        blockNumber: event.blockNumber,
+        memo: event.memo,
+        networkId: ctx.networkId,
+      })
+      if (written) logger.log(`${LOG_PREFIX} paylink claim ${event.txHash}`)
+      return
+    }
+
     // Any row already carrying this hash, not just a send/receive: the paylink escrow pays the
     // claimant with the same token `transfer`, so a claim or refund arrives here as a `Transfer`
     // to us. Matching only send/receive would file it a second time as a stranger receive. It is
-    // also what keeps a send this client made itself from being filed twice.
-    if (await this.opts.transactionStore.hasTxHash(event.txHash)) return
+    // also what keeps a send this client made itself from being filed twice. The payout carries the
+    // creator's memo, which a claim or refund row written before the tx mined does not have yet.
+    if (await this.opts.transactionStore.hasTxHash(event.txHash)) {
+      if (event.memo) await this.opts.transactionStore.backfillMemo?.(event.txHash, event.memo)
+      return
+    }
 
     const counterparty =
       action === "receive"
@@ -342,11 +391,7 @@ export class TransferEventScanner {
     if (action === "send") {
       await this.bounded(this.adoptRecipient(event, ctx, degraded), "adoptRecipient")
     }
-    const timestamp =
-      (await this.bounded(
-        Promise.resolve(this.opts.source.blockTimestampMs?.(event.blockNumber)),
-        "blockTimestampMs",
-      )) ?? this.now()
+    const timestamp = await this.timestampOf(event)
     // The awaits above can outlive a stop/restart or network switch; never write under a stale ctx.
     if (!this.running || this.context !== ctx) return
     const { inserted } = await this.opts.transactionStore.addIncomingTokenTransaction({
@@ -364,6 +409,15 @@ export class TransferEventScanner {
       networkId: ctx.networkId,
     })
     if (inserted) logger.log(`${LOG_PREFIX} ${action} ${event.txHash} ${counterparty}`)
+  }
+
+  private async timestampOf(event: ScannedTransferEvent): Promise<number> {
+    return (
+      (await this.bounded(
+        Promise.resolve(this.opts.source.blockTimestampMs?.(event.blockNumber)),
+        "blockTimestampMs",
+      )) ?? this.now()
+    )
   }
 
   /**
@@ -401,7 +455,11 @@ export class TransferEventScanner {
   }
 
   /** Registers `tag` as a contact when the registry resolves it to `l2Address`; throws on transport failure. */
-  private async adoptTag(tag: string, l2Address: string, ctx: TransferScanContext): Promise<boolean> {
+  private async adoptTag(
+    tag: string,
+    l2Address: string,
+    ctx: TransferScanContext,
+  ): Promise<boolean> {
     const resolved = await this.opts.tags.resolveL2(tag, ctx.networkId)
     if (!resolved || resolved.l2Address.toLowerCase() !== l2Address.toLowerCase()) {
       logger.warn(`${LOG_PREFIX} tag "${tag}" does not resolve to ${l2Address}; using address`)
@@ -413,18 +471,14 @@ export class TransferEventScanner {
     return true
   }
 
-  private cursorKey(ctx: TransferScanContext): string {
-    return `${CURSOR_STORAGE_KEY}/${ctx.networkId}/${ctx.accountAddress.toLowerCase()}`
-  }
-
   private async loadCursor(ctx: TransferScanContext): Promise<number | undefined> {
-    const raw = await this.opts.storage.getItem(this.cursorKey(ctx))
+    const raw = await this.opts.storage.getItem(cursorKey(ctx))
     const n = raw === null ? NaN : Number(raw)
     return Number.isFinite(n) && n > 0 ? n : undefined
   }
 
   private async saveCursor(ctx: TransferScanContext, head: number): Promise<void> {
-    await this.opts.storage.setItem(this.cursorKey(ctx), String(head))
+    await this.opts.storage.setItem(cursorKey(ctx), String(head))
   }
 
   private clearTimer(): void {

@@ -25,8 +25,7 @@ The two variables only catch a mixup if they have independent sources. In `iac`,
 tier's own identity — so repointing a tier at another profile fails at boot instead of quietly
 succeeding. Wiring both from one input would make the check confirm itself.
 
-`OBSIDION_TIER` selects the AWS secrets namespace `loadSecretsIntoEnv` reads `ADMIN_SECRET_KEY`
-from; it plays no part in which profile the cron accepts.
+`OBSIDION_TIER` selects the tier under the cron's consumer-specific `/obsidion/<tier>/oidc-jwk-cron/` secrets namespace; it plays no part in which profile the cron accepts.
 
 Locally, serve the shipped profiles and point at them:
 
@@ -58,5 +57,4 @@ root's `config_service_profiles_base_url` output plus `staging-v5.json`, and the
 profile id the tier accepts. That id is authoritative rather than derived: deriving both from one
 input would make the runtime comparison confirm itself.
 
-This package also exports `OidcKeyRegistryServer`, the admin-side contract wrapper used by
-`packages/backend`'s `deploy.ts` and the sdk integration tests.
+`OidcKeyRegistryServer` is owned by the SDK contract-interaction layer and published through `@obsidion/sdk/backend`; this worker consumes that public backend entry point and never loads the broad SDK root.

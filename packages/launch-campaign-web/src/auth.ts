@@ -1,6 +1,7 @@
 // Real backend calls for the campaign account (src/registration/campaignAccount.ts signs in via
 // better-auth's siwe plugin — no OAuth redirect, so there is no return-leg URL to build here).
 // Everything else on the joined screens still comes from src/mocks until ULT-453 lands.
+import { hasCurrentCampaignSession } from "./registration/campaignSession"
 import { mockUser, tagForHandle, type WaitlistUser } from "./mocks"
 import type { SessionUser } from "./registration/campaignAccount"
 
@@ -23,6 +24,7 @@ export function toWaitlistUser(user: SessionUser | null | undefined): WaitlistUs
     avatarUrl: user.image || mockUser.avatarUrl,
     inviteCountGeneral: user.inviteCountGeneral ?? 0,
     inviteCountShareOnX: user.inviteCountShareOnX ?? 0,
+    tagEarned: user.tagEarned === true,
   }
 }
 
@@ -43,9 +45,10 @@ export async function saveContactEmail(email: string): Promise<void> {
  * unreachable" (front-end-only dev keeps its localStorage behavior then).
  */
 export async function fetchSessionUser(): Promise<WaitlistUser | null> {
+  if (!hasCurrentCampaignSession()) return null
   const res = await fetch("/api/auth/get-session", { headers: { accept: "application/json" } })
   if (!res.ok) throw new Error(`get-session failed: ${res.status}`)
-  // A signed-out answer is not always `null`: an expired or unrecognised cookie comes back as a
+  // A signed-out answer is not always `null`: an expired or unrecognized cookie comes back as a
   // session object carrying no user, and reading a handle off that takes the app down on load.
   const session = (await res.json()) as Partial<SessionResponse> | null
   return session?.user ? toWaitlistUser(session.user) : null

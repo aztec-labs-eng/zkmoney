@@ -2,20 +2,21 @@ import { useEffect, useState } from "react"
 import { HomeQuickActionsRow, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { useBalance } from "@obsidion/front-core"
 import { useNavigate } from "react-router-dom"
-import { PhoneDepositArt } from "../PhoneDepositArt"
+import { DepositArt } from "../DepositArt"
 import { PhoneIcon, type PhoneIconName } from "../PhoneIcon"
 import { usePhoneLayout } from "../usePhoneLayout"
-import daiCoins from "../../assets/home/dai-coins.webp"
 import gift from "../../assets/home/gift.webp"
 import iosApp from "../../assets/home/ios-app.webp"
 import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import shareTag from "../../assets/home/share-tag.webp"
 import {
-  campaignInviteMessage,
   displayInviteUrl,
+  openXCompose,
   useInviteUrl,
 } from "../../features/identity/campaignInvites"
 import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegistrationNoticeCard"
+import { useAwaitingDepositRecord } from "../../features/onboarding/RegistrationDepositPrompt"
+import { openActivationPrompt } from "../../features/onboarding/activationPrompt"
 import { ShareTagModal } from "../../features/contacts/ShareTagModal"
 import {
   RegisterNameCard,
@@ -24,6 +25,7 @@ import {
 import { getConfig } from "../../config/env"
 import { healRegistrationDeposits } from "../../features/onboarding/registrationDepositSeed"
 import { peekClaimStash } from "../../features/paylink/claimStash"
+import { takeClaimPromptRequest, useClaimPromptRequest } from "../../features/paylink/claimPrompt"
 import { useClaimLinkFlow } from "../../features/paylink/useClaimLinkFlow"
 import { usdBalance } from "../format"
 import { useHideBalances } from "../prefs"
@@ -33,7 +35,7 @@ import { useActivityEntries, type ActivityEntry } from "./useActivityEntries"
 
 /**
  * Home. Reached through the identity and unlock gates. Balance comes from
- * the shared front-core asset layer (same as mobile).
+ * the shared front-core asset layer.
  */
 const HOME_TXN_TABS = ["Transactions", "Pending"] as const
 
@@ -98,9 +100,18 @@ export function HomeScreen() {
   const [hideBal, setHideBal] = useHideBalances()
   const balanceText = hideBal ? "$••••••" : usdBalance(walletBalance)
   const [inviteOpen, setInviteOpen] = useState(true)
+  // While the name waits for its deposit, every Deposit control raises the activation sheet the
+  // shell hosts, since that deposit is the one the account needs first.
+  const nameAwaitingDeposit = useAwaitingDepositRecord() !== null
+  const openDeposit = () => (nameAwaitingDeposit ? openActivationPrompt() : navigate("/deposit"))
   const [shareTagOpen, setShareTagOpen] = useState(false)
   // An inbound paylink stashed by /link — prompts until claimed or dismissed.
   const [claimFragment, setClaimFragment] = useState(peekClaimStash)
+  // An activation surface asked for the claim of a link that funds the pending name.
+  const requestedClaim = useClaimPromptRequest()
+  useEffect(() => {
+    if (requestedClaim) setClaimFragment(takeClaimPromptRequest())
+  }, [requestedClaim])
   const claim = useClaimLinkFlow(claimFragment, () => setClaimFragment(null))
   const { entries, hydrated, detailModals } = useActivityEntries()
   const requestEntries = entries.filter((entry) => entry.incomingRequest)
@@ -109,25 +120,11 @@ export function HomeScreen() {
   const invite = useInviteUrl()
   const inviteReady = invite.state === "ready"
   const { copied: inviteCopied, copy: copyInvite } = useCopy()
-  // The OS share sheet gets the campaign's message; without one (desktop), the message is copied.
-  const shareInvite = async () => {
-    if (!inviteReady) return
-    const text = campaignInviteMessage(invite.url)
-    if (typeof navigator.share === "function") {
-      try {
-        await navigator.share({ text })
-        return
-      } catch (cause) {
-        if (cause instanceof DOMException && cause.name === "AbortError") return
-      }
-    }
-    await copyInvite(text)
-  }
 
   return (
     <>
       <LostRegistrationNoticeCard />
-      <SecureNameNoticeCard />
+      <SecureNameNoticeCard onActivate={openActivationPrompt} />
       <RegisterNameCard />
       <div className="ww-home">
         <section className="ww-home__wallet">
@@ -175,7 +172,7 @@ export function HomeScreen() {
                   key={title}
                   type="button"
                   className="zkm-btn-reset zkm-quick-action zkm-pressable"
-                  onClick={() => navigate(path)}
+                  onClick={() => (path === "/deposit" ? openDeposit() : navigate(path))}
                 >
                   <span className="zkm-quick-action__tile">
                     <PhoneIcon name={icon} size={32} />
@@ -187,7 +184,7 @@ export function HomeScreen() {
           ) : (
             <HomeQuickActionsRow
               actions={[
-                { title: "Deposit", icon: "coins", onClick: () => navigate("/deposit") },
+                { title: "Deposit", icon: "coins", onClick: openDeposit },
                 { title: "Send", icon: "send", onClick: () => navigate("/send") },
                 { title: "Receive", icon: "arrow-down", onClick: () => navigate("/receive") },
                 { title: "Withdraw", icon: "tray-withdraw", onClick: () => navigate("/withdraw") },
@@ -202,8 +199,8 @@ export function HomeScreen() {
             ))}
           {hydrated && feedEntries.length === 0 ? (
             <div className="ww-home__cta">
-              {phone ? <PhoneDepositArt /> : <img src={daiCoins} alt="" />}
-              <PrimaryGradientButton title="Deposit funds" onClick={() => navigate("/deposit")} />
+              <DepositArt />
+              <PrimaryGradientButton title="Deposit funds" onClick={openDeposit} />
             </div>
           ) : (
             <HomeTransactions
@@ -223,7 +220,7 @@ export function HomeScreen() {
               onClick={() => navigate("/links/new")}
             >
               <span className="ww-banner__text">
-                <span className="ww-banner__title">Send money via paylink</span>
+                <span className="ww-banner__title">Send funds via paylink</span>
                 <span className="ww-banner__body">
                   Generate a shareable paylink. You can pay anyone, no account needed.
                 </span>
@@ -242,7 +239,7 @@ export function HomeScreen() {
                 <span className="ww-banner__body">Let your friend find you directly.</span>
               </span>
               <span className="ww-banner__chevron">
-                <Icon name="chevron-right" size={12} color="#fff" />
+                <Icon name="chevron-right" size={8.5} color="#fff" />
               </span>
             </button>
 
@@ -276,9 +273,9 @@ export function HomeScreen() {
                     type="button"
                     className="zkm-btn-reset"
                     disabled={!inviteReady}
-                    onClick={() => void shareInvite()}
+                    onClick={() => openXCompose(invite.url)}
                   >
-                    Share
+                    Share on X
                     <Icon name="share-box" size={20} color="#fff" />
                   </button>
                 </div>

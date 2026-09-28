@@ -1,32 +1,35 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { NO_WAIT } from "@aztec/aztec.js/contracts"
+import { EthCheatCodes } from "@aztec/ethereum/test"
 import { Fr } from "@aztec/aztec.js/fields"
+import { DateProvider } from "@aztec/foundation/timer"
+import { createAztecNodeAdminClient } from "@aztec/stdlib/interfaces/client"
 import { setupTest } from "../../../sdk/test/utils/helper.js"
 // @ts-expect-error zero-dep .mjs script, no types
-import { healNonceGaps, makeRpc, reorgL1 } from "../../../../scripts/reorg-l1.mjs"
+import { healNonceGaps, makeRpc } from "../../../../scripts/reorg-l1.mjs"
 import { AccountStorage } from "../../src/core/storages/AccountStorage"
 import { TransactionStorage } from "../../src/core/storages/TransactionStorage"
 import {
   ReorgMonitor,
   type ConfirmationOutcome,
 } from "../../src/core/services/coordination/ReorgMonitor"
-import { INCLUDED_TIERS, type ReorgTxReceiptLike } from "../../src/core/services/chain/receiptTypes"
+import type { ReorgTxReceiptLike } from "../../src/core/services/chain/receiptTypes"
 import { setActiveNetworkId } from "../../src/core/activeNetworkId"
 import { TRANSACTION_STATUS } from "../../src/core/services/transactions/constants"
 import type { TokenInTxService } from "../../src/types/tokens"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
+import { PausableSerialTask } from "./PausableSerialTask"
+import { withPausedReorgWriters } from "./ReorgRollbackGuard"
 
 /**
  * Real-reorg e2e: real sandbox node, real anvil rollbacks, real front-core stores.
- * Needs `PROVER_TEST_DELAY_MS=120000 aztec start --local-network` — the prover delay keeps
- * recent blocks unproven so rollbacks can unwind them. Four scenarios, one tx each:
- *   recover (sender / recipient): rollback → demote outcome, no premature alert; quiet
- *   re-confirm asserted when the sequencer re-includes (if it never does, the fallback
- *   asserts the held demoted state instead).
- *   no-recover (sender / recipient): deeper rollback, then whichever designed terminal the
- *   chain produces — eviction (dropped → failed, alert), grace-expiry (alert), or
- *   re-inclusion inside grace (quiet re-confirm, no alert) — with that path's invariants.
+ * Needs `AZTEC_DISABLE_ADMIN_API_KEY=1 PROVER_TEST_DELAY_MS=120000 aztec start --local-network`
+ * — the admin API pauses the sequencer for the alert legs, and the prover delay keeps recent
+ * blocks unproven so rollbacks can unwind them. Four scenarios, one tx each:
+ *   recover-before-grace (sender / recipient): rollback → demote → quiet re-confirm.
+ *   recover-after-grace (sender / recipient): rollback → demote, hold publication until the
+ *   alert deadline, then resume and require the corrective re-confirmation.
  *
  * XMTP is deliberately absent: it only delivers the recipient's txHash hint. Rows enter
  * the watch set here exactly as the transfer scanner would insert them.
@@ -34,9 +37,33 @@ import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapt
 
 const L1_RPC = process.env.SANDBOX_L1_RPC_URL ?? "http://localhost:8545"
 const L2_RPC = process.env.SANDBOX_URL ?? "http://localhost:8080"
+const ADMIN_RPC = process.env.AZTEC_NODE_ADMIN_URL ?? "http://localhost:8880"
 
 const l1 = makeRpc(L1_RPC)
 const l1Tip = async () => Number(await l1("eth_blockNumber"))
+const l1CheatCodes = new EthCheatCodes([L1_RPC], new DateProvider())
+const nodeAdmin = createAztecNodeAdminClient(
+  ADMIN_RPC,
+  undefined,
+  undefined,
+  process.env.AZTEC_ADMIN_API_KEY,
+)
+const CHECKPOINT_PROPOSED_TOPIC =
+  "0x6ff492bf2b4ca1b93a175167d14b3e46085b935cab3f39ca94013000799b93a0"
+
+const uint256Topic = (value: number) => `0x${BigInt(value).toString(16).padStart(64, "0")}`
+
+type CheckpointLog = { blockNumber?: string; blockHash?: string }
+
+const checkpointLogs = (rollupAddress: string, checkpointNumber: number) =>
+  l1("eth_getLogs", [
+    {
+      address: rollupAddress,
+      fromBlock: "0x0",
+      toBlock: "latest",
+      topics: [CHECKPOINT_PROPOSED_TOPIC, uint256Topic(checkpointNumber)],
+    },
+  ]) as Promise<CheckpointLog[]>
 
 const waitUntil = async (pred: () => Promise<boolean> | boolean, timeoutMs: number) => {
   const start = Date.now()
@@ -89,10 +116,12 @@ describe("reorg e2e (sandbox)", () => {
   let adminAddress: any
   let sendOptions: any
   let storage: TransactionStorage
+  let rollupAddress: string
 
   const txHashObjs = new Map<string, unknown>()
   const outcomes: ConfirmationOutcome[] = []
-  let healTimer: ReturnType<typeof setInterval> | null = null
+  const activeMonitors = new Set<ReorgMonitor>()
+  let nonceHealer: PausableSerialTask
 
   const receiptNode = {
     getTxReceipt: async (txHash: string): Promise<ReorgTxReceiptLike> => {
@@ -119,6 +148,7 @@ describe("reorg e2e (sandbox)", () => {
       console.log("[reorg e2e] outcome", JSON.stringify(o))
     })
     monitor.start()
+    activeMonitors.add(monitor)
     return monitor
   }
 
@@ -158,7 +188,8 @@ describe("reorg e2e (sandbox)", () => {
         const transient =
           msg.includes("Reference block") ||
           msg.includes("Existing nullifier") ||
-          (msg.includes("Block hash") && msg.includes("not found"))
+          ((msg.includes("Block hash") || msg.includes("Block header")) &&
+            msg.includes("not found"))
         if (attempt >= 4 || !transient) throw err
         await new Promise((r) => setTimeout(r, 4_000))
       }
@@ -171,29 +202,40 @@ describe("reorg e2e (sandbox)", () => {
     const sent = await sendAccountDeploy()
     const hash = sent.txHash.toString().toLowerCase()
     txHashObjs.set(hash, sent.txHash)
-    // The L1 tip from the latest poll that still saw the tx un-checkpointed. The checkpoint's
-    // L1 tx is therefore above it, so unwinding back to it is the SMALLEST rollback that
-    // removes the checkpoint. Read the tip before the receipt so a checkpoint landing between
-    // the two reads can only make this too low (still a valid unwind), never too high.
-    let tipBeforeCheckpoint = await l1Tip()
     // "proposed" is only the gossiped L2 block; the tx is not on L1 until its block is
     // CHECKPOINTED. Rolling back earlier cannot touch it, so wait for the checkpoint — keeping
     // the builder fed, since a chain left idle mid-reconcile can sit on a pending tx for minutes.
     await waitForWithActivity(
       `${label} checkpointed on L1`,
       async () => {
-        const tip = await l1Tip()
         const r = await receiptNode.getTxReceipt(hash)
         if (r.status === "checkpointed" || r.status === "proven" || r.status === "finalized") {
           return true
         }
-        tipBeforeCheckpoint = tip
         return false
       },
       420_000,
     )
     const receipt = await receiptNode.getTxReceipt(hash)
-    return { hash, blockNumber: receipt.blockNumber!, tipBeforeCheckpoint }
+    const checkpointNumber = receipt.blockNumber!
+    const logs = await checkpointLogs(rollupAddress, checkpointNumber)
+    const checkpointL1Blocks = logs
+      .map((log) => (log.blockNumber ? Number(log.blockNumber) : Number.NaN))
+      .filter(Number.isFinite)
+    if (checkpointL1Blocks.length !== 1) {
+      throw new Error(
+        `expected one canonical L1 checkpoint log for checkpoint ${checkpointNumber}, got ${checkpointL1Blocks.length}`,
+      )
+    }
+    if (!logs[0].blockHash) {
+      throw new Error(`checkpoint ${checkpointNumber} log is missing its L1 block hash`)
+    }
+    return {
+      hash,
+      blockNumber: checkpointNumber,
+      checkpointL1Block: checkpointL1Blocks[0],
+      checkpointL1BlockHash: logs[0].blockHash,
+    }
   }
 
   const rowFor = async (hash: string) => {
@@ -232,20 +274,31 @@ describe("reorg e2e (sandbox)", () => {
     sendOptions = await wallet.getDefaultSendOptions(adminAddress)
 
     const info = await node.getNodeInfo()
-    setActiveNetworkId(String(info.l1ContractAddresses.rollupAddress))
+    rollupAddress = String(info.l1ContractAddresses.rollupAddress)
+    setActiveNetworkId(rollupAddress)
 
     const adapter = new InMemoryStorageAdapter()
     AccountStorage.get(adapter)
     storage = TransactionStorage.get(adapter)
 
     // A rollback rewinds the sequencer publisher's L1 account nonce while its cached nonce
-    // manager keeps counting; the next checkpoint parks behind the gap and the rollup
-    // freezes. Heal continuously so post-reorg re-inclusion can actually happen.
-    healTimer = setInterval(() => void healNonceGaps(L1_RPC).catch(() => {}), 3_000)
+    // manager keeps counting; the next checkpoint parks behind the gap and the rollup freezes.
+    // Serialize heals so pauseAndDrain() is a real barrier before the held rollback starts.
+    nonceHealer = new PausableSerialTask(
+      () => healNonceGaps(L1_RPC).then(() => {}),
+      3_000,
+      (error) => console.warn("[reorg e2e] nonce healing failed", error),
+    )
+    nonceHealer.start()
+  })
+
+  afterEach(() => {
+    for (const monitor of activeMonitors) monitor.stop()
+    activeMonitors.clear()
   })
 
   afterAll(async () => {
-    if (healTimer) clearInterval(healTimer)
+    await nonceHealer?.stop()
   })
 
   const seedRow = async (kind: "send" | "receive", hash: string, blockNumber: number) => {
@@ -274,13 +327,15 @@ describe("reorg e2e (sandbox)", () => {
    * Send one tx, seed its row, wait for the monitor to stamp the block anchor,
    * then roll L1 back past the tx's checkpoint. One tx per cycle, reorged right after
    * checkpointing: the prover-delayed sandbox keeps recent blocks unproven and unwindable.
-   * No mining hold — the automine sequencer re-includes restored txs at the same height
-   * within milliseconds, and the hash-aware anchor compare is what detects it.
+   * Mining stays paused until the wallet observes the unwind. Otherwise anvil can re-mine the
+   * rolled-back checkpoint before the node sees the replacement chain, producing no reorg at all.
    */
   const includeAndReorg = async (
     kind: "send" | "receive",
     graceWindowMs: number,
-    opts: { extraDepth?: number } = {},
+    opts: {
+      whileMiningHeld?: (tx: Awaited<ReturnType<typeof sendRealTx>>) => Promise<void>
+    } = {},
   ) => {
     outcomes.length = 0
     const monitor = startMonitor(graceWindowMs)
@@ -293,16 +348,76 @@ describe("reorg e2e (sandbox)", () => {
     )
     const anchorHash = (await rowFor(tx.hash)).blockHash
 
-    // Unwind back to just under the checkpoint: the minimum that removes the tx from L1, so
-    // it regresses to pending in the pool and can be re-included. `extraDepth` is what
-    // deliberately overshoots the tx's proof anchor for the no-recover legs, making the pool
-    // evict it instead (dropped -> terminal failed). Anchoring depth to the checkpoint rather
-    // than to a pre-send tip keeps the two legs distinct no matter how many L1 blocks the
-    // checkpoint took to land — that span is wall-clock-dependent, and on a slow/cold chain it
-    // is deep enough to evict on its own, collapsing the recover leg into the failure path.
-    const depth = (await l1Tip()) - tx.tipBeforeCheckpoint + (opts.extraDepth ?? 0)
-    expect(depth).toBeGreaterThan(0)
-    await reorgL1(L1_RPC, depth)
+    // Stop checkpoint production before draining nonce healing. Reversing these calls leaves a
+    // window in which the sequencer can submit a new checkpoint between the drain and the L1 hold;
+    // rolling that submission back poisons the publisher nonce and starves every later scenario.
+    await withPausedReorgWriters(nodeAdmin, nonceHealer, async () => {
+      await l1CheatCodes.execWithPausedAnvil(async () => {
+        const preRollbackReceipt = await receiptNode.getTxReceipt(tx.hash)
+        if (preRollbackReceipt.status === "finalized") {
+          throw new Error(
+            `${kind} tx ${tx.hash} finalized before rollback; increase PROVER_TEST_DELAY_MS`,
+          )
+        }
+
+        // Read the tip only after interval mining and automine are disabled, then target the block
+        // immediately below the checkpoint. This makes the target stable rather than carrying a
+        // depth sampled from a moving chain into the rollback helper.
+        const frozenTip = await l1Tip()
+        const targetTip = tx.checkpointL1Block - 1
+        const depth = frozenTip - targetTip
+        expect(targetTip).toBeGreaterThan(0)
+        expect(depth).toBeGreaterThan(0)
+        console.log(
+          `[reorg e2e] ${kind} tx ${tx.hash}: frozen L1 tip ${frozenTip}, checkpoint block ${tx.checkpointL1Block}, target tip ${targetTip}, rollback depth ${depth}`,
+        )
+
+        await l1CheatCodes.reorg(depth)
+        expect(await l1Tip()).toBe(targetTip)
+
+        // A lowered-but-static L1 tip is not enough: the archiver can wait forever for the
+        // missing heights it had already synced. Replace the entire removed range with empty
+        // blocks while publisher txs remain unmineable, so it can compare the old and new chain
+        // through the former tip without the checkpoint being immediately rebuilt.
+        await l1CheatCodes.mineEmptyBlock(depth)
+        expect(await l1Tip()).toBe(frozenTip)
+
+        // Prove the old checkpoint was actually removed before accepting any wallet observation.
+        // This also catches an unexpected miner or nonce-heal evm_mine during the hold.
+        const replacementCheckpointBlock = (await l1("eth_getBlockByNumber", [
+          `0x${tx.checkpointL1Block.toString(16)}`,
+          false,
+        ])) as { hash?: string } | null
+        expect(replacementCheckpointBlock?.hash).toBeDefined()
+        expect(replacementCheckpointBlock?.hash).not.toBe(tx.checkpointL1BlockHash)
+        expect(await checkpointLogs(rollupAddress, tx.blockNumber)).toEqual([])
+
+        await waitFor(
+          "wallet emitted demoted for the removed checkpoint while mining was held",
+          () => {
+            const txOutcomes = outcomesFor(tx.hash)
+            if (txOutcomes.some((outcome) => outcome.type === "demoted")) return true
+            const unexpected = txOutcomes.find(
+              (outcome) =>
+                outcome.type === "failed" ||
+                outcome.type === "grace-expired" ||
+                outcome.type === "re-confirmed" ||
+                outcome.type === "finalized",
+            )
+            if (unexpected) {
+              throw new Error(
+                `expected demoted before ${unexpected.type} for ${tx.hash}: ${JSON.stringify(
+                  txOutcomes,
+                )}`,
+              )
+            }
+            return false
+          },
+          REORG_DETECT_MS,
+        )
+        await opts.whileMiningHeld?.(tx)
+      })
+    })
     return { monitor, tx, anchorHash }
   }
 
@@ -325,15 +440,15 @@ describe("reorg e2e (sandbox)", () => {
   ): Promise<boolean> => {
     const start = Date.now()
     let lastNudge = 0
-    while (!(await pred())) {
-      if (Date.now() - start > timeoutMs) return false
+    while (true) {
       if (Date.now() - lastNudge >= NUDGE_INTERVAL_MS) {
         lastNudge = Date.now()
         await sendAccountDeploy().catch(() => {})
       }
+      if (await pred()) return true
+      if (Date.now() - start > timeoutMs) return false
       await new Promise((r) => setTimeout(r, 250))
     }
-    return true
   }
 
   const waitForWithActivity = async (
@@ -346,49 +461,7 @@ describe("reorg e2e (sandbox)", () => {
     }
   }
 
-  /**
-   * The self-proving sandbox can finalize the tx despite PROVER_TEST_DELAY_MS — before the
-   * rollback lands, or mid-wait on a slow runner whose send→rollback span outlives the prover
-   * delay. A finalized block cannot unwind (impossible on a real network), so no demote or
-   * later terminal ever fires; the wallet stops watching at FINALIZED by design, and the honest
-   * assertion is the held terminal row. The receipt is polled directly because the monitor's
-   * proven slow lane can lag the chain by minutes.
-   */
-  const finalizedDespiteRollback = async (hash: string) =>
-    outcomesFor(hash).some((o) => o.type === "finalized") ||
-    (await receiptNode.getTxReceipt(hash)).status === "finalized"
-
-  const closeAsFinalized = async (kind: string, hash: string, monitor: { stop(): void }) => {
-    expect((await rowFor(hash)).status).toBe(TRANSACTION_STATUS.SUCCESS)
-    console.log(
-      `[reorg e2e] ${kind} tx ${hash}: finalized despite the rollback — watch closed by design`,
-    )
-    monitor.stop()
-  }
-
-  const assertRecovers = async (kind: "send" | "receive") => {
-    // Grace outlasts the observation window (detection + re-confirm) so the no-alert invariant
-    // holds in both branches — otherwise it expires mid-observation and mints the very alert
-    // this leg asserts never happens.
-    const { monitor, tx, anchorHash } = await includeAndReorg(kind, REORG_DETECT_MS + 360_000)
-
-    if (await finalizedDespiteRollback(tx.hash)) return closeAsFinalized(kind, tx.hash, monitor)
-    await waitForWithActivity(
-      "demote or finalized outcome",
-      async () =>
-        outcomesFor(tx.hash).some((o) => o.type === "demoted") ||
-        (await finalizedDespiteRollback(tx.hash)),
-      REORG_DETECT_MS,
-    )
-    if (!outcomesFor(tx.hash).some((o) => o.type === "demoted")) {
-      return closeAsFinalized(kind, tx.hash, monitor)
-    }
-    // Give the sequencer every chance to re-include: re-gossip the original tx and supply
-    // fresh activity (the sandbox only builds blocks on activity). Best-effort — the automine
-    // sequencer usually re-includes the restored tx at the same height within ms (see
-    // includeAndReorg), so by now its nullifier is often already on-chain and re-gossip throws
-    // "Existing nullifier". That IS the recovery the re-confirm wait below asserts, so tolerate
-    // it; any other send error is unexpected and still surfaces.
+  const encourageReinclusion = async (tx: Awaited<ReturnType<typeof sendRealTx>>) => {
     const pooled = await node.getTxByHash(txHashObjs.get(tx.hash))
     if (pooled) {
       try {
@@ -398,107 +471,132 @@ describe("reorg e2e (sandbox)", () => {
         if (!msg.includes("Existing nullifier")) throw err
       }
     }
-    await nudgeBlockBuild()
+    // The PXE can still be re-anchoring immediately after the rollback. A nudge is only a hint;
+    // waitForReconfirmation keeps retrying activity and owns the timeout if recovery stalls.
+    await nudgeBlockBuild().catch(() => {})
+  }
 
-    // Re-inclusion is a block build too, so this wait has to keep the builder fed as well.
-    const reconfirmed = await waitUntilWithActivity(
-      () => outcomesFor(tx.hash).some((o) => o.type === "re-confirmed"),
+  const waitForReconfirmation = async (
+    tx: Awaited<ReturnType<typeof sendRealTx>>,
+    allowedPriorOutcome: "none" | "grace-expired",
+  ) => {
+    await waitForWithActivity(
+      "wallet emitted re-confirmed after checkpoint publication resumed",
+      () => {
+        const txOutcomes = outcomesFor(tx.hash)
+        const reconfirmed = txOutcomes.find((outcome) => outcome.type === "re-confirmed")
+        if (reconfirmed) return true
+        const unexpected = txOutcomes.find(
+          (outcome) =>
+            outcome.type === "failed" ||
+            outcome.type === "finalized" ||
+            (outcome.type === "grace-expired" && allowedPriorOutcome === "none"),
+        )
+        if (unexpected) {
+          throw new Error(
+            `expected re-confirmed before ${unexpected.type} for ${tx.hash}: ${JSON.stringify(
+              txOutcomes,
+            )}`,
+          )
+        }
+        return false
+      },
       180_000,
     )
+    return outcomesFor(tx.hash).find((outcome) => outcome.type === "re-confirmed")!
+  }
 
-    const row = await rowFor(tx.hash)
-    expect(row.reorgEpoch).toBeGreaterThanOrEqual(1)
-    // A reorged-but-not-failed payment never surfaces an alert inside the grace window.
+  const waitForCanonicalReinclusion = async (tx: Awaited<ReturnType<typeof sendRealTx>>) => {
+    await waitForWithActivity(
+      "re-included transaction checkpointed on the replacement chain",
+      async () => {
+        const receipt = await receiptNode.getTxReceipt(tx.hash)
+        if (
+          receipt.status !== "checkpointed" &&
+          receipt.status !== "proven" &&
+          receipt.status !== "finalized"
+        ) {
+          return false
+        }
+        const row = await rowFor(tx.hash)
+        return row.status === TRANSACTION_STATUS.SUCCESS && row.blockHash === receipt.blockHash
+      },
+      180_000,
+    )
+    return rowFor(tx.hash)
+  }
+
+  const expectEpochMatchesDemotions = (txHash: string, reorgEpoch: number | undefined) => {
+    const demotions = outcomesFor(txHash).filter((outcome) => outcome.type === "demoted").length
+    expect(demotions).toBeGreaterThan(0)
+    expect(reorgEpoch).toBe(demotions)
+  }
+
+  const assertRecovers = async (kind: "send" | "receive") => {
+    // The grace window outlasts detection and re-confirmation so this leg must recover quietly.
+    const { monitor, tx, anchorHash } = await includeAndReorg(kind, REORG_DETECT_MS + 360_000)
+
+    await encourageReinclusion(tx)
+    const reconfirmed = await waitForReconfirmation(tx, "none")
+
+    const row = await waitForCanonicalReinclusion(tx)
+    expectEpochMatchesDemotions(tx.hash, row.reorgEpoch)
+    expect(row.status).toBe(TRANSACTION_STATUS.SUCCESS)
+    expect(row.blockHash).toBeDefined()
+    expect(row.blockHash).not.toBe(anchorHash)
+    expect(reconfirmed).toMatchObject({ type: "re-confirmed", hadAlerted: false, reorgEpoch: 1 })
     expect(outcomesFor(tx.hash).map(notificationIdFor).filter(Boolean)).toEqual([])
-
-    if (reconfirmed) {
-      expect(row.status).toBe(TRANSACTION_STATUS.SUCCESS)
-      expect(row.blockHash).toBeDefined()
-      expect(row.blockHash).not.toBe(anchorHash) // re-included on the new chain
-      expect(outcomesFor(tx.hash).find((o) => o.type === "re-confirmed")).toMatchObject({
-        type: "re-confirmed",
-        hadAlerted: false,
-      })
-    } else {
-      // The sandbox never re-included the restored tx. The wallet's job is to hold
-      // the honest demoted state: in-progress, epoch-fenced, no false heal, no premature
-      // alert. Quiet re-confirm mechanics are covered by the ReorgMonitor unit suite.
-      // False-green guard: this branch is only valid while the chain really has NOT
-      // re-included the tx — an included receipt here means the monitor failed to
-      // re-confirm, a wallet regression rather than the platform gap.
-      const receipt = await receiptNode.getTxReceipt(tx.hash)
-      expect(INCLUDED_TIERS.has(receipt.status) || receipt.status === "finalized").toBe(false)
-      expect(row.status).toBe(TRANSACTION_STATUS.PENDING)
-      console.log(
-        `[reorg e2e] ${kind} tx ${tx.hash}: sandbox never re-included — row held demoted (pending)`,
-      )
-    }
     monitor.stop()
   }
 
-  /**
-   * "Does not recover" — the deeper rollback also prunes the block the tx's proof anchored
-   * on, so the pool evicts the restored tx (dropped → terminal failed) or, if it survives
-   * as pending without re-inclusion, grace expires. Both are designed alert paths minting
-   * the same reorg:failed notification.
-   */
-  const assertAlertsAsFailed = async (kind: "send" | "receive") => {
-    const { monitor, tx } = await includeAndReorg(kind, 4_000, { extraDepth: 3 })
-    if (await finalizedDespiteRollback(tx.hash)) return closeAsFinalized(kind, tx.hash, monitor)
-    // The chain decides which designed terminal follows the demote: eviction (dropped →
-    // terminal failed, alert), grace-expiry (still pending at deadline, alert), or
-    // re-inclusion inside grace (quiet re-confirm, no alert — the debounce working).
-    await waitForWithActivity(
-      "a designed terminal or finalized outcome",
-      async () =>
-        outcomesFor(tx.hash).some(
-          (o) => o.type === "grace-expired" || o.type === "failed" || o.type === "re-confirmed",
-        ) || (await finalizedDespiteRollback(tx.hash)),
-      REORG_DETECT_MS,
-    )
-    const terminal = outcomesFor(tx.hash).find(
-      (o) => o.type === "grace-expired" || o.type === "failed" || o.type === "re-confirmed",
-    )
-    if (!terminal) return closeAsFinalized(kind, tx.hash, monitor)
-    expect((await rowFor(tx.hash)).reorgEpoch).toBeGreaterThanOrEqual(1)
+  const assertAlertsThenRecovers = async (kind: "send" | "receive") => {
+    const { monitor, tx, anchorHash } = await includeAndReorg(kind, 4_000, {
+      whileMiningHeld: async (heldTx) => {
+        await waitFor(
+          "wallet emitted grace-expired while checkpoint publication remained held",
+          () => {
+            const txOutcomes = outcomesFor(heldTx.hash)
+            if (txOutcomes.some((outcome) => outcome.type === "grace-expired")) return true
+            const unexpected = txOutcomes.find(
+              (outcome) =>
+                outcome.type === "failed" ||
+                outcome.type === "re-confirmed" ||
+                outcome.type === "finalized",
+            )
+            if (unexpected) {
+              throw new Error(
+                `expected grace-expired before ${unexpected.type} for ${
+                  heldTx.hash
+                }: ${JSON.stringify(txOutcomes)}`,
+              )
+            }
+            return false
+          },
+          30_000,
+        )
+      },
+    })
 
-    if (terminal.type === "re-confirmed") {
-      expect(terminal).toMatchObject({ hadAlerted: false })
-      // quiet recovery inside grace: nothing may map to a user-facing notification
-      expect(outcomesFor(tx.hash).map(notificationIdFor).filter(Boolean)).toEqual([])
-      console.log(
-        `[reorg e2e] ${kind} tx ${tx.hash}: re-included inside grace — quiet recovery, no alert`,
-      )
-      monitor.stop()
-      return
-    }
+    const alert = outcomesFor(tx.hash).find((outcome) => outcome.type === "grace-expired")!
+    expect(alert).toMatchObject({ type: "grace-expired", reorgEpoch: 1 })
+    expect(notificationIdFor(alert)).toBe(`reorg:failed:${tx.hash}:1`)
+    expect(await rowFor(tx.hash)).toMatchObject({
+      status: TRANSACTION_STATUS.PENDING,
+      reorgEpoch: 1,
+    })
 
-    const alertEpoch = (terminal as { reorgEpoch?: number }).reorgEpoch ?? 0
-    expect(alertEpoch).toBeGreaterThanOrEqual(1)
-    expect(notificationIdFor(terminal)).toBe(`reorg:failed:${tx.hash}:${alertEpoch}`)
-    if (terminal.type === "grace-expired") {
-      expect((await rowFor(tx.hash)).status).toBe(TRANSACTION_STATUS.PENDING)
-    } else {
-      expect((await rowFor(tx.hash)).status).toBe(TRANSACTION_STATUS.FAILED)
-    }
-
-    // Late re-inclusion: the alerted row corrects itself. An evicted tx can never
-    // re-include (terminal failed); a merely-pending one may sit unrecovered — either way
-    // the row must not silently flip healthy without the corrective outcome.
-    const corrected = await waitUntilWithActivity(
-      async () => (await rowFor(tx.hash)).status === TRANSACTION_STATUS.SUCCESS,
-      60_000,
-    )
-    if (corrected) {
-      const reconfirm = outcomesFor(tx.hash).find((o) => o.type === "re-confirmed")!
-      expect(reconfirm).toMatchObject({ type: "re-confirmed", hadAlerted: true })
-      const reconfirmEpoch = (reconfirm as { reorgEpoch?: number }).reorgEpoch ?? 0
-      expect(notificationIdFor(reconfirm)).toBe(`reorg:reconfirmed:${tx.hash}:${reconfirmEpoch}`)
-    } else {
-      const status = (await rowFor(tx.hash)).status
-      expect(status).not.toBe(TRANSACTION_STATUS.SUCCESS)
-      console.log(`[reorg e2e] ${kind} tx ${tx.hash} stayed unrecovered (${status})`)
-    }
+    await encourageReinclusion(tx)
+    const reconfirmed = await waitForReconfirmation(tx, "grace-expired")
+    const row = await waitForCanonicalReinclusion(tx)
+    expect(reconfirmed).toMatchObject({ type: "re-confirmed", hadAlerted: true, reorgEpoch: 1 })
+    expect(notificationIdFor(reconfirmed)).toBe(`reorg:reconfirmed:${tx.hash}:1`)
+    expectEpochMatchesDemotions(tx.hash, row.reorgEpoch)
+    expect(row.status).toBe(TRANSACTION_STATUS.SUCCESS)
+    expect(row.blockHash).not.toBe(anchorHash)
+    expect(outcomesFor(tx.hash).map(notificationIdFor).filter(Boolean)).toEqual([
+      `reorg:failed:${tx.hash}:1`,
+      `reorg:reconfirmed:${tx.hash}:1`,
+    ])
     monitor.stop()
   }
 
@@ -510,11 +608,11 @@ describe("reorg e2e (sandbox)", () => {
     await assertRecovers("receive")
   })
 
-  it("sender payment that does not recover: reorg:failed alert, corrective notice if it re-includes late", async () => {
-    await assertAlertsAsFailed("send")
+  it("sender payment held past grace: reorg:failed alert followed by corrective recovery notice", async () => {
+    await assertAlertsThenRecovers("send")
   })
 
-  it("received payment that does not recover: same alert path as the sender side", async () => {
-    await assertAlertsAsFailed("receive")
+  it("received payment held past grace: same alert and corrective recovery path", async () => {
+    await assertAlertsThenRecovers("receive")
   })
 })

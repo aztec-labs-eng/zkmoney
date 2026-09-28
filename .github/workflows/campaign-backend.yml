@@ -59,10 +59,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Build declared workspace dependencies
+        run: pnpm build:core
+
       - name: Build Lambda bundles
         run: |
           pnpm --filter "$PKG_NAME" build:api-lambda
           pnpm --filter "$PKG_NAME" build:push-lambda
+          pnpm --filter "$PKG_NAME" build:facts-lambda
 
       - name: Assume the deploy role
         if: ${{ !inputs.dry_run }}
@@ -79,8 +83,11 @@ jobs:
             --zip-file "fileb://$PKG_DIR/dist-lambda/api-lambda.zip" >/dev/null
           aws lambda update-function-code --function-name "launch-campaign-push-worker-$TARGET_ENV" \
             --zip-file "fileb://$PKG_DIR/dist-lambda/push-lambda.zip" >/dev/null
+          aws lambda update-function-code --function-name "launch-campaign-facts-$TARGET_ENV" \
+            --zip-file "fileb://$PKG_DIR/dist-lambda/facts-lambda.zip" >/dev/null
           aws lambda wait function-updated --function-name "launch-campaign-api-$TARGET_ENV"
           aws lambda wait function-updated --function-name "launch-campaign-push-worker-$TARGET_ENV"
+          aws lambda wait function-updated --function-name "launch-campaign-facts-$TARGET_ENV"
 
       - name: Run database migrations
         if: ${{ !inputs.dry_run }}
@@ -97,4 +104,4 @@ jobs:
       - name: Dry run — nothing deployed
         if: ${{ inputs.dry_run }}
         run: |
-          echo "::notice::dry run: built both bundles for $TARGET_ENV; no code pushed, no migration run"
+          echo "::notice::dry run: built all three bundles for $TARGET_ENV; no code pushed, no migration run"

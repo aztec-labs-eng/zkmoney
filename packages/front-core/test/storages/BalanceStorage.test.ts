@@ -109,6 +109,16 @@ describe("BalanceStorage (record store)", () => {
       expect(balances.list()[0].updatedAt).toBeLessThanOrEqual(Date.now())
     })
 
+    it("ignores a write read at an older anchor than the stored one", async () => {
+      const { balances } = setup()
+      await balances.updateBalance(SCOPE, TOKEN_A, 100n, 50)
+      await balances.updateBalance(SCOPE, TOKEN_A, 40n, 42)
+      expect(balances.list()[0]).toMatchObject({ balance: "100", anchorBlock: 50 })
+      await balances.updateBalance(SCOPE, TOKEN_A, 120n, 50)
+      await balances.updateBalance(SCOPE, TOKEN_A, 130n)
+      expect(balances.list()[0]).toMatchObject({ balance: "130" })
+    })
+
     it("notifies list subscribers on every balance write", async () => {
       const { balances } = setup()
       const listener = vi.fn()

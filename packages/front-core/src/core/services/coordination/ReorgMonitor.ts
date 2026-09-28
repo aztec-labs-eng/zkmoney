@@ -5,7 +5,7 @@
 // while started — the receipt is the source of truth, so reorgs need no separate detection channel.
 // Side effects (withdrawal-finalization re-arm, PXE sync kick) run only on demand passes.
 
-import { QueueStatus } from "@obsidion/sdk"
+import { QueueStatus, TokenActionEnum } from "@obsidion/sdk"
 import {
   hasBlockMoved,
   INCLUDED_TIERS,
@@ -19,17 +19,17 @@ import { getActiveNetworkId } from "../../activeNetworkId"
 import type { TransactionStorage } from "../../storages/TransactionStorage"
 import type { WithdrawalStorage } from "../bridge/WithdrawalStorage"
 import type { SIPADepositStore } from "../deposits/SIPADepositStore"
-import type { TxRaceStorage } from "../transactions/TxRaceStorage"
 import type { Transaction } from "src/types"
 import { makeLimiter } from "src/utils/makeLimiter"
 import { TxExecutionResult, TxStatus } from "@aztec/stdlib/tx"
 
 // `reorgEpoch` identifies the reorg episode the outcome belongs to (notification identity).
+// `incoming` marks a payment this wallet received, so the alert speaks to the recipient.
 export type ConfirmationOutcome = { txHash: string } & (
   | { type: "demoted" }
   | { type: "re-confirmed"; hadAlerted: boolean; reorgEpoch?: number }
-  | { type: "failed"; reorgEpoch?: number }
-  | { type: "grace-expired"; reorgEpoch?: number }
+  | { type: "failed"; reorgEpoch?: number; incoming?: true }
+  | { type: "grace-expired"; reorgEpoch?: number; incoming?: true }
   | { type: "finalized" }
   | { type: "exit-required" }
 )
@@ -42,7 +42,6 @@ export type ReorgTransactionStore = Pick<
 >
 export type ReorgWithdrawalStore = Pick<WithdrawalStorage, "load" | "list" | "demote">
 export type ReorgSipaStore = Pick<SIPADepositStore, "load" | "list" | "demote">
-export type ReorgRaceStore = Pick<TxRaceStorage, "load" | "list" | "reopen">
 
 export interface ReorgMonitorDeps {
   node: ReorgNodeLike
@@ -50,7 +49,6 @@ export interface ReorgMonitorDeps {
   transactionStorage?: ReorgTransactionStore
   withdrawalStorage?: ReorgWithdrawalStore
   sipaDepositStore?: ReorgSipaStore
-  raceStorage?: ReorgRaceStore
   /** Cold-start re-arm of the withdrawal phase watcher. Runs on side-effect passes only. */
   rerunWithdrawalFinalization?: () => Promise<void>
   /** Invoked once after all record writes, on side-effect passes only. */
@@ -218,8 +216,8 @@ export class ReorgMonitor {
     }
 
     // --- TransactionStorage rows: every txHash-bearing row across all kinds, including
-    // failed rows for the re-inclusion corrective path. Race outcomes (CANCELLED/REPLACED)
-    // are owned by the race-record walk below.
+    // failed rows for the re-inclusion corrective path. CANCELLED rows were aborted before
+    // submit and carry no receipt to reconcile.
     const txStore = this.deps.transactionStorage
     if (txStore) {
       const rows = (await txStore.getTransactions()).filter(
@@ -227,7 +225,6 @@ export class ReorgMonitor {
           !!tx.txHash &&
           tx.tier !== TxStatus.FINALIZED &&
           tx.detailedStatus !== QueueStatus.CANCELLED &&
-          tx.detailedStatus !== QueueStatus.REPLACED &&
           isActiveNetwork(tx.networkId),
       )
       for (const row of rows) {
@@ -298,30 +295,6 @@ export class ReorgMonitor {
       }
     }
 
-    // Race records: a reorged mined-as-* resolution reopens; the lifecycle loop re-resolves by
-    // the receipt-by-txHash rule.
-    const raceStore = this.deps.raceStorage
-    if (raceStore) {
-      await raceStore.load()
-      const rows = raceStore
-        .list()
-        .filter(
-          (r) =>
-            (r.terminalState === "mined-as-original" ||
-              r.terminalState === "mined-as-replacement") &&
-            isActiveNetwork(r.networkId),
-        )
-      for (const row of rows) {
-        const minedHash =
-          row.terminalState === "mined-as-original" ? row.originalTxHash : row.replacementTxHash
-        if (!minedHash) continue
-        checkRegression(minedHash, async () => {
-          await raceStore.reopen(row.originalTxHash)
-          summary.demoted++
-        })
-      }
-    }
-
     await Promise.all(jobs)
 
     if (sideEffects && this.deps.rerunWithdrawalFinalization) {
@@ -353,6 +326,8 @@ export class ReorgMonitor {
     const txHash = row.txHash
     const key = txHash.toLowerCase()
     const epoch = row.reorgEpoch
+    const incoming =
+      "action" in row && row.action === TokenActionEnum.RECEIVE ? { incoming: true as const } : {}
     // Demoted by the reorg layer: pending with a bumped epoch. A restart loses the in-memory
     // debounce, so a demoted row found without one gets a fresh window.
     const demoted = row.status === "pending" && (epoch ?? 0) > 0
@@ -401,12 +376,12 @@ export class ReorgMonitor {
           await store.updateByTxHash(txHash, QueueStatus.FAILED, this.now(), epoch)
           summary.failed++
           this.grace.delete(key)
-          this.emit({ type: "failed", txHash, reorgEpoch: epoch })
+          this.emit({ type: "failed", txHash, reorgEpoch: epoch, ...incoming })
         } else {
           const result = await store.demoteByTxHash(txHash, { terminal: "failed" })
           summary.failed++
           this.grace.delete(key)
-          this.emit({ type: "failed", txHash, reorgEpoch: result.reorgEpoch })
+          this.emit({ type: "failed", txHash, reorgEpoch: result.reorgEpoch, ...incoming })
         }
       }
       return
@@ -456,7 +431,7 @@ export class ReorgMonitor {
         const entry = this.grace.get(key)
         if (entry && !entry.alerted && this.now() >= entry.deadline) {
           entry.alerted = true
-          this.emit({ type: "grace-expired", txHash, reorgEpoch: epoch })
+          this.emit({ type: "grace-expired", txHash, reorgEpoch: epoch, ...incoming })
         }
       }
       return
@@ -502,7 +477,6 @@ export async function runFreezeSweep(deps: FreezeSweepDeps): Promise<{ swept: nu
         tx.tier !== TxStatus.FINALIZED &&
         tx.status !== "failed" &&
         tx.detailedStatus !== QueueStatus.CANCELLED &&
-        tx.detailedStatus !== QueueStatus.REPLACED &&
         isActiveNetwork(tx.networkId),
     )
     for (const row of rows) {

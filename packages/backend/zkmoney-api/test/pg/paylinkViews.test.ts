@@ -1,13 +1,18 @@
 /**
  * Pins the paylink reporting views' privacy algorithm on real PostgreSQL: the open→claim k=5
- * floors (007), the funnel view's link_opened exclusion (004), the stage CHECK replay (006/006a),
- * and the zkmoney_reporting grant surface. globalSetup applied every migration twice already.
+ * floors (007), the funnel view's link_opened exclusion (004), the stage and amount CHECK replays
+ * (006/006a, 012/012a), the route's inserts, and the zkmoney_reporting grant surface. globalSetup
+ * applied every migration twice already.
  */
 import { readFileSync, readdirSync } from "node:fs"
+import type { AddressInfo } from "node:net"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import express from "express"
 import { afterAll, beforeEach, describe, expect, it } from "vitest"
 import pg from "pg"
+
+import { createPaylinkEventsRouter } from "../../src/routes/paylinkEvents.js"
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL })
 afterAll(() => pool.end())
@@ -21,7 +26,7 @@ async function seed(opened: number, claimed: number, claimTs = CLAIM_TS) {
   for (let i = 0; i < opened; i++) {
     await pool.query(
       `INSERT INTO paylink_events (paylink_pid, stage, flavor, amount_bucket, ts_hour)
-       VALUES ($1, 'link_opened', 'direct', '<50', $2)`,
+       VALUES ($1, 'link_opened', 'direct', 'unknown', $2)`,
       [`pid${i}`, OPEN_TS],
     )
     if (i < claimed) {
@@ -137,6 +142,27 @@ describe("schema", () => {
     expect(rows).toEqual([{ convalidated: true }])
   })
 
+  it("leaves the widened amount CHECK validated after replay", async () => {
+    const { rows } = await pool.query(
+      `SELECT convalidated FROM pg_constraint
+       WHERE conname = 'paylink_events_amount_bucket_check' AND conrelid = 'paylink_events'::regclass`,
+    )
+    expect(rows).toEqual([{ convalidated: true }])
+  })
+
+  it("rejects amount buckets outside the closed set", async () => {
+    for (const bucket of ["any", "Unknown", "<1000"]) {
+      await expect(
+        pool.query(
+          `INSERT INTO paylink_events (paylink_pid, stage, flavor, amount_bucket, ts_hour)
+           VALUES ('x', 'claimed', 'direct', $1, $2)`,
+          [bucket, OPEN_TS],
+        ),
+        bucket,
+      ).rejects.toThrow(/paylink_events_amount_bucket_check/)
+    }
+  })
+
   it("rejects stages outside the closed set", async () => {
     await expect(
       pool.query(
@@ -145,6 +171,61 @@ describe("schema", () => {
         [OPEN_TS],
       ),
     ).rejects.toThrow(/paylink_events_stage_check/)
+  })
+})
+
+describe("route inserts", () => {
+  // The bodies the wallet sends when it cannot read an amount (sponsoredPaylink.ts): every open,
+  // a claim whose note read failed, a refund without its create row.
+  it("stores what the wallet sends for an open, a claim and a refund of unknown amount", async () => {
+    const app = express()
+    app.use(express.json())
+    app.use("/paylink-events", createPaylinkEventsRouter(pool, "route-pepper-0123456789abcdef0123"))
+    const server = app.listen(0)
+    try {
+      const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/paylink-events`
+      for (const stage of ["link_opened", "claimed", "refunded"]) {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            stage,
+            flavor: "direct",
+            amount_bucket: "unknown",
+            paylink_ph: "c".repeat(64),
+            app_version: "dev",
+          }),
+        })
+        expect(res.status, stage).toBe(204)
+      }
+    } finally {
+      await new Promise((r) => server.close(r))
+    }
+    const { rows } = await pool.query(`SELECT stage, amount_bucket FROM paylink_events ORDER BY id`)
+    expect(rows).toEqual([
+      { stage: "link_opened", amount_bucket: "unknown" },
+      { stage: "claimed", amount_bucket: "unknown" },
+      { stage: "refunded", amount_bucket: "unknown" },
+    ])
+  })
+})
+
+describe("conflicts view", () => {
+  it("counts contradictory ranges for one link and stage, but not a range beside unknown", async () => {
+    const insert = (pid: string, bucket: string) =>
+      pool.query(
+        `INSERT INTO paylink_events (paylink_pid, stage, flavor, amount_bucket, ts_hour)
+         VALUES ($1, 'claimed', 'direct', $2, $3)`,
+        [pid, bucket, CLAIM_TS],
+      )
+    await insert("ranges", "<50")
+    await insert("ranges", "<100")
+    await insert("unread", "<50")
+    await insert("unread", "unknown")
+    const { rows } = await pool.query(
+      `SELECT conflicting_pid_stages::int AS n FROM paylink_conflicts_weekly`,
+    )
+    expect(rows).toEqual([{ n: 1 }])
   })
 })
 

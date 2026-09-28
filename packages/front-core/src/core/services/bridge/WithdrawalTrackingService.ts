@@ -27,8 +27,8 @@
  *   - on a swap record, poll the escrow's DAI balance and code, and simulate `deployAndExecute`
  *     while it stays funded.
  *
- * `failed` is reachable from a pre-mine local error (owned by the hook /
- * `cancelByLocalId`), from a rejected/reverted paylink submission verified by its receipt,
+ * `failed` is reachable from a pre-mine local error (owned by the flow),
+ * from a rejected/reverted paylink submission verified by its receipt,
  * or from a reorg-dropped burn (`WithdrawalStorage.demote`
  * with `droppedBurn`, owned by the reorg layer). A post-mine stall (relayer not running, dry subsidy reserve,
  * gas spike) surfaces as the derived, non-terminal `delayed` presentation (see
@@ -57,14 +57,53 @@ import type { Hex } from "viem"
 
 import { WithdrawalStorage } from "./WithdrawalStorage"
 import { swapEscrowTarget } from "./swapEscrowArgs"
-import { withdrawalAmounts } from "./withdrawalAmounts"
 import { withdrawalRecipients } from "./withdrawalRecipients"
 import type { WithdrawalDeployment, WithdrawalPhase, WithdrawalRecord } from "./types"
 import { logger } from "src/utils/logger"
-import {
-  isFailedPaylinkSubmission,
-  isPaylinkSubmissionActive,
-} from "../paylink/trackPaylinkSubmission"
+import { isFailedSubmission, trackSubmission } from "../transactions/trackSubmission"
+
+/** Records a live in-process submission owns, so this tracker stands off until it releases. */
+const liveSubmissions = new Set<string>()
+
+/**
+ * {@link trackSubmission} over a withdrawal record: stamps the hash onto the record at the submit
+ * boundary, and answers a rejection with the record itself whenever the burn may still land, so a
+ * lost connection never fails a withdrawal that is already on chain. The stamp is strict: a hash
+ * that did not persist is never announced. `announce: false` for a record riding another's tx.
+ */
+export function trackWithdrawalSubmission(
+  store: WithdrawalStorage,
+  localId: string,
+  operationId: string,
+  opts: { announce?: boolean } = {},
+) {
+  liveSubmissions.add(localId)
+  const submission = trackSubmission(
+    operationId,
+    (txHash) => store.patch(localId, { phase: "submitting", l2TxHash: txHash }, { strict: true }),
+    opts,
+  )
+  return {
+    /** The hash emitted at the submit boundary; undefined until then. */
+    get txHash() {
+      return submission.txHash
+    },
+    /** The record while the burn may still land, else null. */
+    async recover(node: Pick<AztecNode, "getTxReceipt">) {
+      if (!(await submission.survived(node))) return null
+      return store.get(localId)
+    },
+    /** Whether the hash stamp persisted. */
+    saved: () => submission.saved(),
+    async stop() {
+      try {
+        await submission.stop()
+      } finally {
+        liveSubmissions.delete(localId)
+      }
+    },
+  }
+}
 
 const DEFAULT_POLL_INTERVAL_MS = 20_000
 
@@ -203,6 +242,15 @@ export interface WithdrawalTrackingServiceOptions {
   }
   /** Clock override for tests. Defaults to `Date.now`. */
   now?: () => number
+}
+
+/**
+ * `endTime` for a record rebuilt from chain that settles on this device. Its settlement was never
+ * observed, so the burn time dates it; the wall clock would date it at discovery. Undefined for a
+ * live record, whose settlement the store stamps as it happens.
+ */
+function rebuiltSettledAt(record: WithdrawalRecord): number | undefined {
+  return record.rebuilt ? record.startTime : undefined
 }
 
 export class WithdrawalTrackingService {
@@ -440,16 +488,18 @@ export class WithdrawalTrackingService {
     const txHash = TxHash.fromString(l2TxHash)
     const { reader, portalContext } = this.bindingsFor(record)
 
-    if (record.phase === "submitting" && record.source === "paylink") {
+    if (record.phase === "submitting") {
       // Mining publishes the hash before sendTx; don't race the live submission.
-      if (isPaylinkSubmissionActive(record.localId)) return
+      if (liveSubmissions.has(record.localId)) return
       const receipt = await this.node.getTxReceipt(txHash)
-      if (isFailedPaylinkSubmission(receipt)) {
+      if (isFailedSubmission(receipt)) {
         await this.store.patch(record.localId, {
           phase: "failed",
           error:
             receipt.error ||
-            "The withdrawal transaction was dropped or reverted. You can retry the link.",
+            (record.source === "paylink"
+              ? "The withdrawal transaction was dropped or reverted. You can retry the link."
+              : "The withdrawal transaction was dropped or reverted. You can try again."),
         })
         return
       }
@@ -471,7 +521,7 @@ export class WithdrawalTrackingService {
             l2TxHash,
             receipt.blockNumber,
             withdrawal.amount.toString(),
-            withdrawal.processorTip.toString(),
+            withdrawal.relayerTip.toString(),
           )
         }
       } catch (err) {
@@ -503,18 +553,18 @@ export class WithdrawalTrackingService {
       const spent = await reader.isSpent(withdrawalId)
       if (!spent) return
       // Best-effort explorer link — never blocks `done`, omitted when ambiguous.
-      const l1TxHash = await reader
-        .resolveL1TxHash(
-          withdrawalId,
-          withdrawalRecipients(record).release,
-          this.recipientAmount(record),
-        )
-        .catch(() => undefined)
+      const l1TxHash = await reader.resolveL1TxHash(withdrawalId).catch(() => undefined)
+      const phase =
+        withdrawalRecipients(record).viaEscrow && this.swapEscrowReader ? "swapping" : "done"
+      const endTime =
+        phase === "done"
+          ? (l1TxHash && (await reader.l1TxTimestampMs?.(l1TxHash))) || rebuiltSettledAt(record)
+          : undefined
       const released = await this.store.patch(l2TxHash, {
-        phase:
-          withdrawalRecipients(record).viaEscrow && this.swapEscrowReader ? "swapping" : "done",
+        phase,
         phaseEnteredAt: this.now(),
         l1TxHash,
+        ...(endTime === undefined ? {} : { endTime }),
         error: undefined,
         reorgEpoch: record.reorgEpoch,
       })
@@ -562,6 +612,7 @@ export class WithdrawalTrackingService {
       await this.store.patch(l2TxHash, {
         phase: "done",
         swapExecuteTxHash: executed ?? record.swapExecuteTxHash,
+        endTime: rebuiltSettledAt(record),
         reorgEpoch: record.reorgEpoch,
       })
       return
@@ -584,17 +635,5 @@ export class WithdrawalTrackingService {
       phaseEnteredAt: this.now(),
       reorgEpoch: record.reorgEpoch,
     })
-  }
-
-  /**
-   * The amount `WithdrawFromAztec` carries, for the release-tx disambiguation. The portal emits the
-   * NET figure and the reader matches on exact equality, so the gross burn never matches.
-   */
-  private recipientAmount(record: WithdrawalRecord): bigint {
-    try {
-      return withdrawalAmounts(record).netAtomic
-    } catch {
-      return 0n
-    }
   }
 }

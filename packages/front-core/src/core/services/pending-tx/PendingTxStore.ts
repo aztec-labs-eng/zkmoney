@@ -2,13 +2,15 @@
  * PendingTxStore — encrypted, persistent `IPendingTxStore` for the wallet.
  *
  * Implements the SDK-side `IPendingTxStore` contract; the wallet sees only
- * that interface. Mobile injects this concrete impl at construction so cold
- * launches can rebuild a Cancel or Speed Up tx without re-prompting the
- * user. Web/Node/test consumers fall back to `InMemoryPendingTxStore`
+ * that interface. A platform injects this concrete impl at construction so a
+ * record submitted before a cold launch is still there for the lifecycle to
+ * resolve. Other consumers fall back to `InMemoryPendingTxStore`
  * (lives in SDK) which has identical semantics minus encryption + persistence.
  *
  * Backed by `RecordStorage<PendingTxRecord>` (the same primitive
- * the bridge stores use) wrapped through `EncryptedStorageAdapter`.
+ * the bridge stores use) wrapped through `EncryptedStorageAdapter`. The
+ * record holds a tx hash and two timestamps; it stays on the shared
+ * encrypted adapter because moving it would be a storage-key migration.
  *
  * Passive eviction model:
  *   - `get`/`list` filter expired records out (UI sees them as gone).
@@ -22,10 +24,11 @@
  * caller, used to undo a pre-submit `create` write when `node.sendTx`
  * throws.
  *
- * Rotation handling: on `load()`, records that fail to decrypt (e.g. a
- * fresh install with a different MSK) are dropped silently rather than
- * crashing the app. The encrypted blob shape is self-contained, so a
- * rotation only loses pending records — no other state is implicated.
+ * Unreadable blob: a read that throws (MSK still locked at boot, a different
+ * MSK after a fresh install, tampered ciphertext) leaves the store unloaded
+ * rather than empty, so a later `load()` recovers the records once the key
+ * unlocks. Under a key that works but cannot read the blob, the next
+ * successful write replaces it; only pending records are lost.
  */
 
 import type {
@@ -71,15 +74,19 @@ export class PendingTxStore implements IPendingTxStore {
       storage: adapter,
       storageKey: KEY_PENDING,
       keyOf: (r) => r.txHash.toLowerCase(),
-      sortBy: (r) => r.submittedAt,
+      // Null-safe: a malformed persisted entry must not throw out of the kernel's sort.
+      sortBy: (r) => (r ? r.submittedAt : 0),
       label: "PendingTxStore",
+      // The store boots before the MSK may be unlocked; a locked read must not count as an empty store.
+      retryLoadOnReadError: true,
     })
   }
 
   /**
    * Singleton accessor. The storage adapter MUST be an
-   * `EncryptedStorageAdapter` — refuses plain adapters via brand check
-   * (persisted record reveals recipient/amount, must be encrypted).
+   * `EncryptedStorageAdapter` — refuses plain adapters via brand check so
+   * the blob under `KEY_PENDING` is always written through the same
+   * encryption layer.
    *
    * First call must pass an adapter. Subsequent calls return the same
    * instance and the adapter argument is ignored (matches the bridge stores'
@@ -94,9 +101,9 @@ export class PendingTxStore implements IPendingTxStore {
       }
       if (!EncryptedStorageAdapter.isEncrypted(storage)) {
         throw new Error(
-          "PendingTxStore requires an EncryptedStorageAdapter — passing a plain " +
-            "IStorageAdapter is rejected because the persisted record contains " +
-            "recipient and amount data.",
+          "PendingTxStore requires an EncryptedStorageAdapter — the pending blob " +
+            "lives on the shared encrypted adapter and a plain IStorageAdapter " +
+            "would write it under the same key unencrypted.",
         )
       }
       PendingTxStore.instance = new PendingTxStore(storage)
@@ -109,31 +116,17 @@ export class PendingTxStore implements IPendingTxStore {
   // ============================================================================
 
   /**
-   * Load persisted state. Records that fail to decrypt (key rotation, fresh
-   * install, tampered ciphertext) are dropped on-load — the underlying
-   * `RecordStorage.load()` has its own try/catch and warns; if that catch
-   * fires from a decryption error the in-memory map stays empty and the
-   * blob will be overwritten by the next `create`. We do an explicit
-   * post-load sweep so a partial-corruption scenario (single bad entry)
-   * doesn't poison the rest of the store.
+   * Load persisted state. A blob that cannot be read (locked key, rotated key, tampered ciphertext)
+   * leaves the store unloaded, so the next `load()` retries; a write that succeeds meanwhile replaces
+   * the unreadable blob. The sweep below drops single malformed entries so one does not poison the rest.
    */
   async load(): Promise<void> {
     await this.store.load()
 
-    // Sweep: drop entries that fail to round-trip through `decodeRecord`.
-    // This catches the case where the JSON parsed but a field's Zod schema
-    // refuses the wire shape (forward-compat / format-drift defense).
-    for (const stored of this.store.list()) {
-      try {
-        decodeRecord(stored)
-      } catch (err) {
-        logger.warn(
-          "[PendingTxStore] dropping unparsable record %s: %s",
-          stored.txHash,
-          (err as Error).message,
-        )
-        await this.store.removeByKey(stored.txHash.toLowerCase())
-      }
+    // Drop entries that fail `decodeRecord` by their stored key: a malformed entry may have no usable txHash.
+    for (const [key, stored] of this.store.entries()) {
+      if (safeDecode(stored)) continue
+      await this.store.removeByKey(key)
     }
   }
 
@@ -144,16 +137,16 @@ export class PendingTxStore implements IPendingTxStore {
   async get(txHash: string): Promise<PendingTxRecord | undefined> {
     const stored = this.store.getByKey(txHash.toLowerCase())
     if (!stored) return undefined
-    if (this.isExpired(stored)) return undefined
-    return safeDecode(stored)
+    const decoded = safeDecode(stored)
+    if (!decoded || this.isExpired(decoded)) return undefined
+    return decoded
   }
 
   async list(): Promise<readonly PendingTxRecord[]> {
     const out: PendingTxRecord[] = []
     for (const stored of this.store.list()) {
-      if (this.isExpired(stored)) continue
       const decoded = safeDecode(stored)
-      if (decoded) out.push(decoded)
+      if (decoded && !this.isExpired(decoded)) out.push(decoded)
     }
     return out
   }
@@ -161,9 +154,8 @@ export class PendingTxStore implements IPendingTxStore {
   async listExpired(): Promise<readonly PendingTxRecord[]> {
     const out: PendingTxRecord[] = []
     for (const stored of this.store.list()) {
-      if (!this.isExpired(stored)) continue
       const decoded = safeDecode(stored)
-      if (decoded) out.push(decoded)
+      if (decoded && this.isExpired(decoded)) out.push(decoded)
     }
     return out
   }
@@ -248,9 +240,8 @@ export class PendingTxStore implements IPendingTxStore {
     return this.store.onListChanged((records) => {
       const live: PendingTxRecord[] = []
       for (const stored of records) {
-        if (this.isExpired(stored)) continue
         const decoded = safeDecode(stored)
-        if (decoded) live.push(decoded)
+        if (decoded && !this.isExpired(decoded)) live.push(decoded)
       }
       try {
         listener(live)
@@ -298,7 +289,7 @@ function safeDecode(stored: StoredRecord): PendingTxRecord | undefined {
   } catch (err) {
     logger.warn(
       "[PendingTxStore] decode failed for %s: %s",
-      stored.txHash,
+      stored?.txHash,
       (err as Error).message,
     )
     return undefined

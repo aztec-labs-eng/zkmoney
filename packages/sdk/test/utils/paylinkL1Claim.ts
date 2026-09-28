@@ -2,52 +2,39 @@
  * Assertions around a `claim_to_l1` burn: that it published a withdrawal the enclave actually
  * signed, plus balance helpers for the escrow and the creator.
  */
-import type { EthAddress } from "@aztec/aztec.js/addresses"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import type { TxHash } from "@aztec/stdlib/tx"
 import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
-import type { ContractName } from "@obsidion/contracts"
 import {
   extractRequiredNullifiers,
   extractTeeNotes,
   extractWithdrawalMessageHashes,
 } from "@oxide/oxide-lib/da_extractors.js"
-import { fetchPublishedWithdrawals } from "@oxide/oxide-client/published_withdrawal.js"
+import {
+  fetchPublishedWithdrawals,
+  type PublishedWithdrawal,
+} from "@oxide/oxide-client/published_withdrawal.js"
 import { buildWithdrawalOperationDigest } from "@oxide/tee-enclave/digest.js"
 import { k1NoteSignatureToRS, type LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import { verifyEcdsa } from "@oxide/tee-enclave/libsecp256k1_signer.js"
-import type { K1NoteSignature } from "@oxide/oxide-lib/types.js"
 
 import type { PaylinkService, PaylinkParams } from "../../src/services/PaylinkService.js"
 import type { TokenService } from "../../src/services/TokenService.js"
-import { reconstructPaylinkPublicKeys } from "../../src/services/paylink/paylinkKeys.js"
 
-export type L1ClaimTips = { processorTip: bigint; proverTip: bigint }
-export const ZERO_TIPS: L1ClaimTips = { processorTip: 0n, proverTip: 0n }
+export type L1ClaimTips = { proverTip: bigint }
+export const ZERO_TIPS: L1ClaimTips = { proverTip: 0n }
 
 /** The escrow's instance as rebuilt in the claimer's PXE. */
 export async function escrowInstance(
   paylinkService: PaylinkService,
-  paylinkType: ContractName,
   params: PaylinkParams,
 ): Promise<ContractInstanceWithAddress> {
-  const publicKeys = await reconstructPaylinkPublicKeys(params.secret, params.taggingPublicKey)
-  const { instance } = await paylinkService.reconstructPaylinkContract(
-    paylinkType,
-    params.secret,
-    params.initHash,
-    publicKeys,
-  )
+  const { instance } = await paylinkService.reconstructPaylinkContract(params)
   return instance
 }
 
-export type PublishedL1Claim = {
-  l1Recipient: EthAddress
-  amount: bigint
-  processorTip: bigint
-  proverTip: bigint
-  signature: K1NoteSignature
+export type PublishedL1Claim = PublishedWithdrawal & {
   /** True when the published signature verifies against the enclave key over the rebuilt operation digest. */
   signedByEnclave: boolean
 }

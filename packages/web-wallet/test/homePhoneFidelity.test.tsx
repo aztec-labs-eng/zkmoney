@@ -9,9 +9,10 @@ const state = vi.hoisted(() => ({
   navigate: vi.fn(),
   claimFragment: null as string | null,
   clearClaimStash: vi.fn(),
-  openNotificationsPanel: vi.fn(),
-  progress: { stage: vi.fn(), done: vi.fn(), fail: vi.fn() },
 }))
+vi.mock("../src/features/operations/operations", async () =>
+  (await import("./support/fakeOperations")).fakeOperationsModule(),
+)
 vi.mock("react-router-dom", async (original) => ({
   ...(await original<typeof import("react-router-dom")>()),
   useNavigate: () => state.navigate,
@@ -20,6 +21,7 @@ vi.mock("../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => state.phone }
 vi.mock("@obsidion/front-core", () => ({
   useBalance: () => ({ walletBalance: 0, balanceKnown: true }),
   isPaylinkWindowRevert: () => false,
+  INTERRUPTED_ERRORS: {},
   useAztecContext: () => ({}),
   useContractServiceContext: () => ({}),
   formatDateLabel: () => "Today",
@@ -57,6 +59,10 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
 vi.mock("../src/features/onboarding/LostRegistrationNoticeCard", () => ({
   LostRegistrationNoticeCard: () => <div>Recover registration</div>,
 }))
+vi.mock("../src/features/onboarding/RegistrationDepositPrompt", () => ({
+  RegistrationDepositPrompt: () => null,
+  useAwaitingDepositRecord: () => null,
+}))
 vi.mock("../src/features/onboarding/SecureNameNoticeCard", () => ({
   SecureNameNoticeCard: () => <div>Secure name</div>,
   RegisterNameCard: () => <div>Register name</div>,
@@ -65,7 +71,7 @@ vi.mock("../src/features/contacts/ShareTagModal", () => ({ ShareTagModal: () => 
 vi.mock("../src/features/identity/campaignInvites", () => ({
   useInviteUrl: () => ({ state: "ready", url: "https://invite.zk.money/k7mv2xq" }),
   displayInviteUrl: (url: string) => url.replace(/^https?:\/\//, ""),
-  campaignInviteMessage: (url: string) => url,
+  openXCompose: vi.fn(),
 }))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ network: "sandbox", nodeUrl: "http://node" }),
@@ -86,14 +92,29 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
     amount: "100",
     status: "unclaimed",
     flavor: "direct",
+    claimableFrom: 0,
   }),
   claimSponsoredLink: (...args: Parameters<typeof claimSponsoredLink>) =>
-    claimSponsoredLink(...args),
+    asOperation(claimSponsoredLink, "paylink-claim")(...args),
 }))
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
   usePaylinkDeps: () => ({ account: { getAddress: () => "0xme" } }),
 }))
-vi.mock("../src/features/paylink/chainTime", () => ({ usePolledChainSeconds: () => undefined }))
+vi.mock("../src/features/paylink/chainTime", () => ({ usePolledChainSeconds: () => 1_000 }))
+// The ticket signup's review continuation is out of scope here: Home's phone layout is the subject.
+vi.mock("../src/features/paylink/ticketContinuation", () => ({
+  ticketSignupContinuation: () => null,
+  ticketHoldNotice: () => undefined,
+}))
+vi.mock("../src/features/withdraw/withdrawGateway", () => ({
+  getWithdrawalStore: () => ({ list: () => [] }),
+}))
+vi.mock("../src/features/onboarding/registrationTerms", () => ({
+  PAYLINK_TICKET_REFUSED_MESSAGE: "this payment's ticket did not waive the tag price",
+  useDepositSkim: () => undefined,
+  useSweepDeductions: () => undefined,
+}))
+vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({ ClaimReviewStep: () => null }))
 // Ethereum withdrawals and email verification have separate flow tests.
 vi.mock("../src/features/paylink/ClaimToL1Modal", () => ({ ClaimToL1Modal: () => null }))
 vi.mock("../src/features/paylink/emailClaim", () => ({ obtainEmailClaimProof: vi.fn() }))
@@ -107,13 +128,6 @@ vi.mock("../src/errors/errorModal", () => ({
   showReportableError: vi.fn(),
 }))
 vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
-vi.mock("../src/ui/NotificationsPanel", () => ({
-  openNotificationsPanel: () => state.openNotificationsPanel(),
-}))
-const trackClaimProgress = vi.fn((_summary: string) => state.progress)
-vi.mock("../src/features/notifications/txProgress", () => ({
-  trackClaimProgress: (summary: string) => trackClaimProgress(summary),
-}))
 vi.mock("../src/ui/prefs", () => ({ useHideBalances: () => [false, vi.fn()] }))
 vi.mock("../src/ui/hooks", () => ({
   writeClipboard: vi.fn(),
@@ -129,6 +143,7 @@ vi.mock("../src/ui/screens/useActivityEntries", () => ({
 }))
 import { HomeScreen } from "../src/ui/screens/HomeScreen"
 import { resetRunningClaimsForTests } from "../src/features/paylink/useClaimLinkFlow"
+import { asOperation, endSigningAndHandOff } from "./support/handOff"
 let host: HTMLDivElement
 let root: Root
 beforeEach(() => {
@@ -188,7 +203,7 @@ describe("phone Home rail alternatives", () => {
       for (const text of [
         "Invite friends",
         "iOS app release",
-        "Send money via paylink",
+        "Send funds via paylink",
         "Share your @tag",
       ]) {
         expect(host.textContent!.includes(text)).toBe(!phone)
@@ -211,13 +226,12 @@ describe("phone Home rail alternatives", () => {
       expect(state.clearClaimStash).toHaveBeenCalledTimes(1)
       expect(state.clearClaimStash).toHaveBeenCalledWith("claim")
       expect(claimSponsoredLink).not.toHaveBeenCalled()
-      expect(state.openNotificationsPanel).not.toHaveBeenCalled()
       expectNoLegacyClaim()
     },
   )
 
   it.each([true, false])(
-    "hands the claim from Home to notifications only after successful signing with phone=%s",
+    "hands the claim from Home to the bell only after successful signing with phone=%s",
     async (phone) => {
       state.claimFragment = "claim"
       let finish!: (hash: string) => void
@@ -231,44 +245,31 @@ describe("phone Home rail alternatives", () => {
       await renderHome(phone)
       click("Accept")
       expect(host.querySelector('[role="dialog"][aria-label="Claiming payment"]')).not.toBeNull()
-      expect(trackClaimProgress).toHaveBeenCalledTimes(1)
-      expect(trackClaimProgress).toHaveBeenCalledWith("$100 via paylink")
-      expect(state.progress.stage).toHaveBeenNthCalledWith(1, "building")
-      expect(state.progress.stage).toHaveBeenNthCalledWith(2, "proving")
       expectNoLegacyClaim()
 
       act(() => provingProgress.emitSigningStart())
       expect(host.textContent).toContain("Confirm with passkey")
       act(() => provingProgress.emitSigningEnd(undefined, true))
       expect(host.querySelector('[role="dialog"][aria-label="Claiming payment"]')).not.toBeNull()
-      expect(state.openNotificationsPanel).not.toHaveBeenCalled()
 
       act(() => provingProgress.emitSigningStart())
-      act(() => provingProgress.emitSigningEnd())
-      expect(state.openNotificationsPanel).toHaveBeenCalledTimes(1)
+      await endSigningAndHandOff()
       expect(host.querySelector('[role="dialog"]')).toBeNull()
       expectNoLegacyClaim()
 
       await act(async () => finish("0xclaimtx"))
-      expect(state.progress.done).toHaveBeenCalledTimes(1)
-      expect(state.progress.done).toHaveBeenCalledWith("0xclaimtx")
-      expect(state.progress.fail).not.toHaveBeenCalled()
       expect(state.clearClaimStash).toHaveBeenCalledTimes(1)
       expect(state.clearClaimStash).toHaveBeenCalledWith("claim")
-      expect(state.openNotificationsPanel).toHaveBeenCalledTimes(1)
       expect(host.querySelector('[role="dialog"]')).toBeNull()
     },
   )
 
   it.each([true, false])(
-    "closes Home's claim modal on a no-sign settlement and opens notifications with phone=%s",
+    "closes Home's claim modal on a no-sign settlement with phone=%s",
     async (phone) => {
       state.claimFragment = "claim"
       await renderHome(phone)
       await act(async () => click("Accept"))
-      expect(state.progress.done).toHaveBeenCalledTimes(1)
-      expect(state.progress.done).toHaveBeenCalledWith("0xclaimtx")
-      expect(state.openNotificationsPanel).toHaveBeenCalledTimes(1)
       expect(state.clearClaimStash).toHaveBeenCalledTimes(1)
       expect(state.clearClaimStash).toHaveBeenCalledWith("claim")
       expect(host.querySelector('[role="dialog"]')).toBeNull()

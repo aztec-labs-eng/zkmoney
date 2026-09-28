@@ -56,8 +56,7 @@ export async function contextualize(canonical: Uint8Array): Promise<Uint8Array> 
 // telemetry 2026-06-16), land the browser-reproducible value in `first`; Google Password Manager
 // lands it in `second`. 1Password contextualizes `K` internally on iOS native like iCloud, and our
 // recovery is iOS-native-only, so the cross-platform `second` case never applies to us. Every
-// recognized security key maps to `first` here, and the mobile ceremony also fixes a detected
-// security-key class to `first` on its own, since `attestation: "none"` may zero the AAGUID. Every
+// recognized security key maps to `first` here (`attestation: "none"` may zero the AAGUID). Every
 // other provider's contextualization behavior is UNMEASURED, so it must fail closed — binding an
 // MSK to an unverified slot risks a wallet no browser can ever recover.
 //

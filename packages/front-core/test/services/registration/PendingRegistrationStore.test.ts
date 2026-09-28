@@ -63,13 +63,31 @@ describe("PendingRegistrationStore", () => {
     expect(reloaded.get(ACCOUNT)).toEqual(written)
   })
 
-  it("deserializes a versioned fixture identically through web- and mobile-shaped adapters", async () => {
+  it("reload picks up records written behind its back and drops removed ones", async () => {
+    const adapter = new InMemoryStorageAdapter()
+    const store = freshStore(adapter)
+    await store.load()
+    const changed = vi.fn()
+    store.onListChanged(changed)
+
+    const otherTab = freshStore(adapter)
+    await otherTab.upsert(ACCOUNT, {}, fallback())
+    expect(store.current()).toBeNull()
+    await store.reload()
+    expect(store.current()?.tag).toBe("alice")
+    expect(changed).toHaveBeenCalledTimes(1)
+
+    await otherTab.remove(ACCOUNT)
+    await store.reload()
+    expect(store.current()).toBeNull()
+  })
+
+  it("deserializes a versioned fixture identically across adapter instances", async () => {
     // The persisted schema pin: every field, JSON-portable (no bigints anywhere).
     const record = { ...fallback({ startTime: 1_700_000_000_000 }), account: ACCOUNT }
     const fixture = JSON.stringify({ [ACCOUNT.toLowerCase()]: record })
 
-    // Both platform adapters are string-based IStorageAdapters; shape the pin as two
-    // independent adapter instances seeded with the same serialized payload.
+    // Two independent string-based adapters seeded with the same serialized payload.
     for (const adapter of [new InMemoryStorageAdapter(), new InMemoryStorageAdapter()]) {
       await adapter.setItem(STORAGE_KEY, fixture)
       const store = freshStore(adapter)

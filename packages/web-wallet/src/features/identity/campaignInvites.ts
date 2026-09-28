@@ -3,7 +3,7 @@
 // this wallet derives from the passkey, so a personal-sign proves which user's links to serve.
 
 import { useEffect, useState } from "react"
-import { CAMPAIGN_INVITE_SHARE_TEXT } from "@obsidion/core/constants"
+import { CAMPAIGN_SHARE_POST_PREFIX } from "@obsidion/core/constants"
 import { deriveBootstrapKey } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -15,6 +15,8 @@ const GENERAL_INVITE = "general-invite"
 export interface InviteLinkInfo {
   sourceType: string
   url: string
+  /** The public `@tag` form; null until the account holds a tag. */
+  tagUrl: string | null
 }
 
 /** Links once known; `[]` once the campaign said this key never signed up there. */
@@ -59,10 +61,12 @@ export function fetchInviteLinks(): Promise<InviteLinkInfo[] | null> {
       if (!res.ok) return null
       const { links } = (await res.json()) as { links?: unknown }
       if (!Array.isArray(links)) return null
-      return (cached = links.filter(
-        (l): l is InviteLinkInfo =>
-          typeof l === "object" && l !== null && typeof (l as InviteLinkInfo).url === "string",
-      ))
+      return (cached = links
+        .filter(
+          (l): l is InviteLinkInfo =>
+            typeof l === "object" && l !== null && typeof (l as InviteLinkInfo).url === "string",
+        )
+        .map((l) => ({ ...l, tagUrl: typeof l.tagUrl === "string" ? l.tagUrl : null })))
     } catch {
       return null
     } finally {
@@ -73,13 +77,19 @@ export function fetchInviteLinks(): Promise<InviteLinkInfo[] | null> {
   return pending
 }
 
-export function campaignInviteMessage(url: string): string {
-  return CAMPAIGN_INVITE_SHARE_TEXT + url
-}
-
 /** Link form shown to the user (the copy still uses the full URL). */
 export function displayInviteUrl(url: string): string {
   return url.replace(/^https?:\/\//, "")
+}
+
+/** The X post the campaign's "Share on X" prefills, for the same link. */
+export function campaignSharePostText(url: string): string {
+  return CAMPAIGN_SHARE_POST_PREFIX + displayInviteUrl(url)
+}
+
+export function openXCompose(url: string): void {
+  const text = campaignSharePostText(url)
+  window.open(`https://x.com/intent/post?text=${encodeURIComponent(text)}`, "_blank", "noopener")
 }
 
 export type InviteUrlState =
@@ -93,11 +103,13 @@ const RETRY_MS = 4000
 
 const fromCache = (): InviteUrlState => {
   if (!cached) return { state: "loading", url: "" }
-  const url = cached.find((l) => l.sourceType === GENERAL_INVITE)?.url
+  const link = cached.find((l) => l.sourceType === GENERAL_INVITE)
+  const url = link?.tagUrl ?? link?.url
   return url ? { state: "ready", url } : { state: "none", url: "" }
 }
 
-/** The general-invite share URL; an unreachable campaign is re-asked while mounted. */
+/** The general-invite share URL (its @tag form once a tag is held); an unreachable campaign is
+ * re-asked while mounted. */
 export function useInviteUrl(): InviteUrlState {
   const [value, setValue] = useState<InviteUrlState>(() =>
     getConfig().campaignUrl ? fromCache() : { state: "none", url: "" },

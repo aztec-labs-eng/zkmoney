@@ -4,7 +4,7 @@
  */
 import type { StorageLock } from "@obsidion/front-core"
 
-// Degrades to a direct call where Web Locks is unavailable — single-context behavior matches mobile.
+// Degrades to a direct call where Web Locks is unavailable.
 const webLock =
   (name: string): StorageLock =>
   <T>(fn: () => Promise<T>): Promise<T> =>

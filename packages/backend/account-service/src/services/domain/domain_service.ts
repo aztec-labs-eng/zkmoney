@@ -17,10 +17,17 @@ import type { Address, Hex } from "viem"
 import { HttpError } from "../../httpError.js"
 import type { OperatorSigner } from "../../signers/OperatorSigner.js"
 import type { PgClaimStore, ReserveResult } from "../../stores/PgClaimStore.js"
-import type {
-  AvailabilityStatus,
-  PgNamePolicyStore,
-  ReservationOutcome,
+import type { PgGoldenTicketStore } from "../../stores/PgGoldenTicketStore.js"
+import {
+  NameRegisteredError,
+  TicketBoundError,
+  type AvailabilityResult,
+  type IssuedHold,
+  type PgNamePolicyStore,
+  type ReservationOutcome,
+  type TermsGrant,
+  type TermsSchedule,
+  type TicketBinding,
 } from "../../stores/PgNamePolicyStore.js"
 import type { DomainConfig } from "./config.js"
 import { buildSignedTermsTypedData } from "./registrationTerms.js"
@@ -45,14 +52,34 @@ export interface SignNameOutput {
   signature: Hex
   nonce: string
   deadline: string
+  /** The reservation hold: the name frees for anyone past `deadline` (unix seconds). Anchored at
+   * the holder's first reserve, so a re-sign inside a live hold reports the same end. */
+  hold: { deadline: string }
   /**
    * Present whenever terms signing is configured (OXIDE_REGISTRATION_CONTROLLER). Exactly the
    * operator-signed `SignedTerms` struct `register()` verifies — it DEFINES the registration fee
    * and minimum deposit for this name (the reduced schedule for free-first-Y grants, the standard
    * one otherwise); the caller passes it straight through. Absent, the contract's immutable
-   * schedule applies. Amounts and uint256s are decimal strings — JSON has no bigint.
+   * schedule applies. Amounts and uint256s are decimal strings — JSON has no bigint. `reduced`
+   * says which schedule was quoted, so the wallet never infers it from the amounts.
    */
-  terms?: { fee: string; minDeposit: string; nonce: string; deadline: string; signature: Hex }
+  terms?: {
+    fee: string
+    minDeposit: string
+    nonce: string
+    deadline: string
+    signature: Hex
+    /** The reduced schedule: the tag price is waived and `fee` is at least the relayer's sweep fee. */
+    reduced: boolean
+    /** A golden ticket bought this reduced schedule (no opening minimum); otherwise an earned tag. */
+    ticket: boolean
+  }
+}
+
+/** One entry of /domain/reservation's `issued`: a live hold whose claim was signed. */
+export interface IssuedHoldOutput {
+  nameHash: Hex
+  hold: { deadline: string }
 }
 
 export class DomainService {
@@ -70,6 +97,10 @@ export class DomainService {
     private readonly claims: PgClaimStore,
     private readonly policy: PgNamePolicyStore,
     private readonly chainNow?: () => Promise<number>,
+    private readonly tickets?: Pick<PgGoldenTicketStore, "ticketsFor">,
+    /** Whether the RegistrationController burned a terms nonce. Absent, a lapsed reduced grant is
+     *  never released: the ledger treats a registration it cannot rule out as one that happened. */
+    private readonly termsConsumed?: (nonce: bigint) => Promise<boolean>,
   ) {}
 
   private lastChainRead: { chainSeconds: number; atMs: number } | null = null
@@ -123,18 +154,72 @@ export class DomainService {
     return this.signer.publicKey
   }
 
+  /** What an earned tag is quoted: the sweep fee plus a positive opening balance. */
+  get earnedSchedule(): TermsSchedule {
+    return { fee: this.config.earnedFee, minDeposit: this.config.earnedMin }
+  }
+
+  /** What a golden ticket buys, published so a ticket holder can size the slice first. */
+  get ticketSchedule(): TermsSchedule {
+    return { fee: this.config.ticketFee, minDeposit: this.config.ticketMin }
+  }
+
   /**
-   * Read-only availability probe for the unauthenticated GET /domain/available: the same global
-   * blocklist + live-reservation state /domain/sign gates on, but issues nothing and reserves
-   * nothing. Liveness uses the chain clock, so the answer matches what a sign would decide.
+   * Read-only availability probe for /domain/available. The grant-bearing POST also checks whether
+   * the token is active for this name and whether it is already bound. Liveness uses the chain clock.
    */
-  async checkAvailability(nameHash: Hex): Promise<AvailabilityStatus> {
+  async checkAvailability(
+    nameHash: Hex,
+    grantToken?: string,
+    bootstrap?: string,
+  ): Promise<AvailabilityResult> {
     const nowSeconds = await this.nowSeconds()
     try {
-      return await this.policy.checkAvailability(nameHash, nowSeconds)
+      const tokenHash = grantToken
+        ? createHash("sha256").update(grantToken, "utf8").digest()
+        : undefined
+      return await this.policy.checkAvailability(
+        nameHash,
+        nowSeconds,
+        tokenHash,
+        bootstrap ? `bootstrap-key:${bootstrap.toLowerCase()}` : undefined,
+      )
     } catch {
       throw new HttpError(503, "name policy store unavailable")
     }
+  }
+
+  /**
+   * The names a verified key has claimed. Sign-in reads it to tell which of a passkey's two keys
+   * is the account when neither the Registry nor the campaign knows it yet.
+   */
+  async claimedNames(keyId: string): Promise<Hex[]> {
+    try {
+      return await this.claims.nameHashesFor(keyId)
+    } catch {
+      throw new HttpError(503, "claim ledger unavailable")
+    }
+  }
+
+  /**
+   * The live holds a verified key has with a signed claim, each with the hold's end, read off the
+   * hold rather than the claim ledger so the answer lasts the hold's whole life. The campaign
+   * records a reservation from this when its own write failed on a /domain/sign 200, so a hold
+   * whose sign never completed must not appear, nor a lapsed one: past its deadline the name is
+   * anyone's.
+   */
+  async issuedHolds(keyId: string): Promise<IssuedHoldOutput[]> {
+    const nowSeconds = await this.nowSeconds()
+    let holds: IssuedHold[]
+    try {
+      holds = await this.policy.issuedHoldsFor(keyId, nowSeconds)
+    } catch {
+      throw new HttpError(503, "name policy store unavailable")
+    }
+    return holds.map(({ nameHash, deadline }) => ({
+      nameHash,
+      hold: { deadline: deadline.toString() },
+    }))
   }
 
   async signName(input: SignNameInput): Promise<SignNameOutput> {
@@ -143,7 +228,7 @@ export class DomainService {
     // The global name-availability gate runs FIRST, ahead of the per-device claim ledger: a
     // blocked or already-reserved-elsewhere name must fail before a nonce is spent or a signature
     // produced. The deadline passed here is the reservation HOLD (campaign spec: a reserved tag is
-    // held while its owner queues, 15 days at most) — the store anchors it at the first reserve
+    // held while its owner queues, 7 days at most) — the store anchors it at the first reserve
     // and a re-sign inside a live hold never extends it. The NameClaim's own deadline stays the
     // short validity window; re-signing refreshes the claim, not the hold.
 
@@ -172,15 +257,26 @@ export class DomainService {
     } catch {
       throw new HttpError(503, "name policy store unavailable")
     }
-    if (availability === "blocked") {
+    if (availability.kind === "blocked") {
       throw new HttpError(403, "this name is not available", {
         details: { reason: "name_blocked" },
       })
     }
-    if (availability === "held-by-other") {
+    if (availability.kind === "held-by-other") {
       throw new HttpError(409, "this name is reserved by another user", {
         details: { reason: "name_reserved" },
       })
+    }
+
+    // The reduced path is decided before the claim ledger so its refusals spend no attempt.
+    const earned = await this.earnedReducedTerms(input.credentialSubject)
+    let ticket: TicketBinding | undefined
+    if (earned) {
+      this.assertOwnerIsSubject(input.userAddress, input.credentialSubject!)
+      ticket = await this.selectTicket(input.credentialSubject!, input.nameHash, input.userAddress)
+      if (ticket && this.config.registrationController && this.config.earnedTagMax > 0) {
+        this.assertRegistrable(this.ticketSchedule)
+      }
     }
 
     const freshNonce = BigInt(`0x${randomBytes(32).toString("hex")}`)
@@ -254,17 +350,25 @@ export class DomainService {
       claim = { signature, nonce: reservation.nonce, deadline: reservation.deadline }
     }
 
-    const earned = await this.earnedReducedTerms(input.credentialSubject)
-    const terms = await this.maybeSignTerms(
-      input.nameHash,
-      input.userAddress,
-      claim.deadline,
+    // Stamped before the claim is answered, so a 200 always has its evidence on the hold; a failure
+    // here is a retryable 503 whose retry replays the issued claim and stamps again.
+    try {
+      await this.policy.markIssued(input.nameHash, input.keyId)
+    } catch {
+      throw new HttpError(503, "name policy store unavailable")
+    }
+
+    const terms = await this.maybeSignTerms(input.nameHash, input.userAddress, claim.deadline, {
       earned,
-    )
+      nowSeconds,
+      keyId: input.keyId,
+      ticket,
+    })
     return {
       signature: claim.signature,
       nonce: claim.nonce.toString(),
       deadline: claim.deadline.toString(),
+      hold: { deadline: availability.deadline.toString() },
       ...(terms ? { terms } : {}),
     }
   }
@@ -294,30 +398,116 @@ export class DomainService {
   }
 
   /**
+   * The reduced schedule is quoted to the subject's own OxideAccount only, so an entitlement
+   * cannot price a stranger's registration. The paid path takes any owner.
+   */
+  private assertOwnerIsSubject(owner: Address, subject: Address): void {
+    if (this.predictAccount(subject).toLowerCase() !== owner.toLowerCase()) {
+      throw new HttpError(403, "userAddress is not the account of the credential's subject", {
+        details: { reason: "owner_subject_mismatch" },
+      })
+    }
+  }
+
+  /**
+   * A ticket fee of 0 or below the sweep fee can never register: RegistrationController reverts
+   * with FeeBelowRelayerFee. Refused rather than signed, and never swapped for a paid quote the
+   * subject did not agree to.
+   */
+  private assertRegistrable(schedule: TermsSchedule): void {
+    if (schedule.fee <= 0n || schedule.fee < this.config.registrationSweepFee) {
+      throw new HttpError(503, "the ticket schedule cannot register — fee below the sweep fee", {
+        details: { reason: "reduced_schedule_invalid" },
+      })
+    }
+  }
+
+  /**
+   * The ticket to spend on this name: one already bound to it, else an unbound one, else one bound
+   * elsewhere for the store to move or refuse. None when the subject holds no ticket (an
+   * entitlement the campaign granted). A lookup failure refuses the sign: pricing a ticket
+   * holder without its ticket would hand out a slot the ticket never pays for.
+   */
+  private async selectTicket(
+    subject: Address,
+    nameHash: Hex,
+    owner: Address,
+  ): Promise<TicketBinding | undefined> {
+    if (!this.tickets) return undefined
+    let tickets
+    try {
+      tickets = await this.tickets.ticketsFor(subject)
+    } catch {
+      throw new HttpError(503, "golden ticket store unavailable")
+    }
+    const name = nameHash.toLowerCase()
+    const chosen =
+      tickets.find((t) => t.boundNameHash?.toLowerCase() === name) ??
+      tickets.find((t) => t.boundNameHash === null) ??
+      tickets[0]
+    if (!chosen) return undefined
+    return { nullifier: chosen.nullifier, userAddress: owner }
+  }
+
+  /**
    * Signs the terms the store quotes for this name: the reduced schedule when the subject holds an
-   * entitlement and the campaign cap has room, the standard one otherwise. Degrades to "no terms" rather than failing the whole sign —
-   * the NameClaim above is the essential grant, and absent terms the contract's immutable schedule
-   * still lets the caller register. The signature binds the persisted nonce and amounts, so a
-   * re-sign after a config change re-quotes the ORIGINAL schedule with a fresh deadline.
+   * entitlement and the campaign cap has room, the standard one otherwise. A store or signer fault
+   * degrades to "no terms" rather than failing the whole sign — the NameClaim above is the
+   * essential grant, and absent terms the contract's immutable schedule still lets the caller
+   * register. A persisted earned or standard schedule the sweep could never clear is never signed
+   * either: the claim goes out without terms. A refusal (a ticket bound elsewhere, a name whose
+   * terms already registered, a ticket quote that cannot register) fails the sign instead. The
+   * signature binds the persisted nonce and amounts, so a re-sign after a config change re-quotes
+   * the persisted schedule with a fresh deadline.
    */
   private async maybeSignTerms(
     nameHash: Hex,
     owner: Address,
     deadline: bigint,
-    earned: boolean,
+    sign: { earned: boolean; nowSeconds: number; keyId: string; ticket?: TicketBinding },
   ): Promise<SignNameOutput["terms"]> {
     const registrationController = this.config.registrationController
     if (!registrationController) return undefined
     try {
       const freshNonce = BigInt(`0x${randomBytes(32).toString("hex")}`)
-      const grant = await this.policy.getOrCreateTerms(
-        nameHash,
-        freshNonce,
-        { fee: this.config.registrationFee, minDeposit: this.config.registrationMin },
-        { fee: this.config.waivedFee, minDeposit: this.config.waivedMin },
-        this.config.reducedTermsMax,
-        earned,
-      )
+      let grant: TermsGrant
+      try {
+        grant = await this.policy.getOrCreateTerms(
+          nameHash,
+          freshNonce,
+          { fee: this.config.registrationFee, minDeposit: this.config.registrationMin },
+          sign.ticket ? this.ticketSchedule : this.earnedSchedule,
+          this.config.earnedTagMax,
+          sign.earned,
+          {
+            deadline,
+            nowSeconds: sign.nowSeconds,
+            keyId: sign.keyId,
+            ticket: sign.ticket,
+            termsConsumed: this.termsConsumed,
+          },
+        )
+      } catch (err) {
+        if (err instanceof TicketBoundError) {
+          throw new HttpError(409, "this golden ticket is bound to a live grant for another name", {
+            details: { reason: "ticket_bound", boundNameHash: err.nameHash },
+          })
+        }
+        if (err instanceof NameRegisteredError) {
+          throw new HttpError(409, "this name's registration terms were already spent on chain", {
+            details: { reason: "name_registered" },
+          })
+        }
+        throw err
+      }
+      if (grant.ticket) {
+        // A sticky row from a misconfigured ticket schedule is refused here, at re-sign time.
+        this.assertRegistrable(grant)
+      } else if (grant.fee < this.config.registrationSweepFee || grant.minDeposit <= 0n) {
+        throw new Error(
+          "refusing to sign registration terms below the sweep fee or with no opening balance",
+        )
+      }
       const typedData = buildSignedTermsTypedData({
         chainId: this.config.chainId,
         registrationController,
@@ -335,8 +525,11 @@ export class DomainService {
         nonce: grant.nonce.toString(),
         deadline: deadline.toString(),
         signature,
+        reduced: grant.reduced,
+        ticket: grant.ticket ?? false,
       }
     } catch (err) {
+      if (err instanceof HttpError) throw err
       console.error("[domain] terms issuance failed, continuing without terms:", err)
       return undefined
     }

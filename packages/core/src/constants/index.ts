@@ -32,9 +32,7 @@ export const DEFAULT_CONTRACTS = {
   oxideToken: "oxideToken",
   oidcKeyRegistry: "oidcKeyRegistry",
   sponsorFPC: "sponsorFPC",
-  obsidionFPC: "obsidionFPC",
-  // Campaign sponsorship for clients without App Attest: eligibility is the
-  // user's NameClaim + bootstrap-key binding, not a device attestation.
+  // Campaign sponsorship: eligibility is the user's NameClaim + bootstrap-key binding.
   claimFpc: "claimFpc",
   obsidionAccountAlpha: "obsidionAccountAlpha",
   obsidionAccountAlphaTest: "obsidionAccountAlphaTest",
@@ -47,7 +45,6 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.oxideToken,
   DEFAULT_CONTRACTS.oidcKeyRegistry,
   DEFAULT_CONTRACTS.sponsorFPC,
-  DEFAULT_CONTRACTS.obsidionFPC,
   DEFAULT_CONTRACTS.claimFpc,
   DEFAULT_CONTRACTS.obsidionAccountAlpha,
   DEFAULT_CONTRACTS.obsidionAccountAlphaTest,
@@ -63,7 +60,6 @@ export const DEFAULT_CONTRACTS_NAME = [
  */
 export enum FPCPaymentType {
   SPONSOR_FPC = "sponsorFPC",
-  OBSIDION_FPC = "obsidionFPC",
   PASSWORD_FPC = "passwordFPC",
 }
 
@@ -77,8 +73,6 @@ export function getFPCContractName(paymentType: FPCPaymentType): ContractName {
   switch (paymentType) {
     case FPCPaymentType.SPONSOR_FPC:
       return DEFAULT_CONTRACTS.sponsorFPC
-    case FPCPaymentType.OBSIDION_FPC:
-      return DEFAULT_CONTRACTS.obsidionFPC
     case FPCPaymentType.PASSWORD_FPC:
       return DEFAULT_CONTRACTS.passwordFPC
     default:
@@ -116,6 +110,20 @@ export const MSK_PRF_SALT: Uint8Array = new Uint8Array([
 /** Default relying-party display name in the passkey sheet; the web wallet allows an environment override. */
 export const PASSKEY_RP_NAME = "zk.money"
 
+export const WEB_PASSKEY_RP_IDS = {
+  "production": "auth.zk.money",
+  "staging": "staging.zk.money",
+  "preview": "staging.zk.money",
+  "prod-preview": "preview.zk.money",
+  "local": "localhost",
+} as const
+
+export const WEB_PASSKEY_PRODUCTION_ORIGINS = [
+  "https://auth.zk.money",
+  "https://wallet.zk.money",
+  "https://launch.zk.money",
+] as const
+
 /** All-zeros AAGUID; iCloud Keychain reports it on iOS native. */
 export const ZERO_AAGUID = "00000000-0000-0000-0000-000000000000"
 /** Apple iCloud Keychain, when a non-zero AAGUID is surfaced. */
@@ -130,13 +138,104 @@ export const YUBIKEY_5_USB_C_AAGUID = "ee882879-721c-4913-9775-3dfcce97072a"
 export const YUBIKEY_5_NFC_AAGUID = "2fc0579f-8113-47ea-b116-bb5a8db9202a"
 export const YUBIKEY_5_SERIES_AAGUID = "fa2b99dc-9e39-4257-8f92-4a30d23c4118"
 
-/** The security keys the wallet accepts: the YubiKey 5 family (FIDO MDS). */
+/**
+ * Every Yubico FIDO2 authenticator the FIDO Metadata Service lists, per firmware and profile:
+ * YubiKey 5, 5 FIPS, 5 CCN, Bio and Security Key. Read off the MDS-backed
+ * passkeydeveloper/passkey-authenticator-aaguids list on 2026-09-25 and checked against MDS blob 285:
+ * every id's metadata lists the `hmac-secret` extension the PRF output rides on. A new firmware
+ * ships a new id.
+ */
+export const YUBICO_AAGUIDS: readonly string[] = [
+  "a4e9fc6d-4cbe-4758-b8ba-37598bb5bbaa", // Security Key NFC by Yubico
+  "b7d3f68e-88a6-471e-9ecf-2df26d041ede", // Security Key NFC by Yubico
+  "e77e3c64-05e3-428b-8824-0cbeb04b829d", // Security Key NFC by Yubico
+  "0bb43545-fd2c-4185-87dd-feb0b2916ace", // Security Key NFC by Yubico - Enterprise Edition
+  "47ab2fb4-66ac-4184-9ae1-86be814012d5", // Security Key NFC by Yubico - Enterprise Edition
+  "ed042a3a-4b22-4455-bb69-a267b652ae7e", // Security Key NFC by Yubico - Enterprise Edition
+  "72c6b72d-8512-4c66-8359-9d3d10d9222f", // Security Key NFC by Yubico - Enterprise Edition (Enterprise Profile)
+  "9ff4cc65-6154-4fff-ba09-9e2af7882ad2", // Security Key NFC by Yubico - Enterprise Edition (Enterprise Profile)
+  "2772ce93-eb4b-4090-8b73-330f48477d73", // Security Key NFC by Yubico - Enterprise Edition Preview
+  "760eda36-00aa-4d29-855b-4012a182cdeb", // Security Key NFC by Yubico Preview
+  "b92c3f9a-c014-4056-887f-140a2501163b", // Security Key by Yubico
+  "f8a011f3-8c0a-4d15-8006-17111f9edc7d", // Security Key by Yubico
+  "149a2021-8ef6-4133-96b8-81f8d5b7f1f5", // Security Key by Yubico with NFC
+  "6d44ba9b-f6ec-2e49-b930-0c8fe920cb73", // Security Key by Yubico with NFC
+  "3aa78eb1-ddd8-46a8-a821-8f8ec57a7bd5", // YubiKey 5 CCN Series with NFC
+  "eb7ef748-cbe0-4b40-b8f6-07bd2d592d35", // YubiKey 5 CCN Series with NFC (Consumer Profile)
+  "3ec9c8d3-a5a7-415b-a7b5-f1d606368d3f", // YubiKey 5 CCN Series with NFC (Enterprise Profile)
+  "4fc84f16-2545-4e53-b8fc-7bf4d7282a10", // YubiKey 5 CCN Series with NFC (Enterprise Profile)
+  "57f7de54-c807-4eab-b1c6-1c9be7984e92", // YubiKey 5 FIPS Series
+  "73bb0cd4-e502-49b8-9c6f-b59445bf720b", // YubiKey 5 FIPS Series
+  "905b4cb4-ed6f-4da9-92fc-45e0d4e9b5c7", // YubiKey 5 FIPS Series (Enterprise Profile)
+  "d2fbd093-ee62-488d-9dad-1e36389f8826", // YubiKey 5 FIPS Series (RC Preview)
+  "7b96457d-e3cd-432b-9ceb-c9fdd7ef7432", // YubiKey 5 FIPS Series with Lightning
+  "85203421-48f9-4355-9bc8-8a53846e5083", // YubiKey 5 FIPS Series with Lightning
+  "3a662962-c6d4-4023-bebb-98ae92e78e20", // YubiKey 5 FIPS Series with Lightning (Enterprise Profile)
+  "9e66c661-e428-452a-a8fb-51f7ed088acf", // YubiKey 5 FIPS Series with Lightning (RC Preview)
+  "5b0e46ba-db02-44ac-b979-ca9b84f5e335", // YubiKey 5 FIPS Series with Lightning Preview
+  "c1f9a0bc-1dd2-404a-b27f-8e29047a43fd", // YubiKey 5 FIPS Series with NFC
+  "fcc0118f-cd45-435b-8da1-9782b2da0715", // YubiKey 5 FIPS Series with NFC
+  "79f3c8ba-9e35-484b-8f47-53a5a0f5c630", // YubiKey 5 FIPS Series with NFC (Enterprise Profile)
+  "ce6bf97f-9f69-4ba7-9032-97adc6ca5cf1", // YubiKey 5 FIPS Series with NFC (RC Preview)
+  "62e54e98-c209-4df3-b692-de71bb6a8528", // YubiKey 5 FIPS Series with NFC Preview
+  "19083c3d-8383-4b18-bc03-8f1c9ab2fd1b", // YubiKey 5 Series
+  "cb69481e-8ff7-4039-93ec-0a2729a154a8", // YubiKey 5 Series
+  "ee882879-721c-4913-9775-3dfcce97072a", // YubiKey 5 Series
+  "ff4dac45-ede8-4ec2-aced-cf66103f4335", // YubiKey 5 Series
+  "0a357157-9b18-4c8a-920e-d156e972b2f8", // YubiKey 5 Series (Consumer Profile)
+  "20ac7a17-c814-4833-93fe-539f0d5e3389", // YubiKey 5 Series (Enterprise Profile)
+  "4599062e-6926-4fe7-9566-9e8fb1aedaa0", // YubiKey 5 Series (Enterprise Profile)
+  "524de2de-982f-49b4-a769-2b5e3b73ad79", // YubiKey 5 Series (Enterprise Profile)
+  "24673149-6c86-42e7-98d9-433fb5b73296", // YubiKey 5 Series with Lightning
+  "a02167b9-ae71-4ac7-9a07-06432ebb6f1c", // YubiKey 5 Series with Lightning
+  "c5ef55ff-ad9a-4b9f-b580-adebafe026d0", // YubiKey 5 Series with Lightning
+  "03012cb7-4fb2-42e7-9e8d-a81f10e2a5e9", // YubiKey 5 Series with Lightning (Consumer Profile)
+  "3b24bf49-1d45-4484-a917-13175df0867b", // YubiKey 5 Series with Lightning (Enterprise Profile)
+  "b90e7dc1-316e-4fee-a25a-56a666a670fe", // YubiKey 5 Series with Lightning (Enterprise Profile)
+  "c3479970-e58a-4f70-836f-853bf42fb063", // YubiKey 5 Series with Lightning (Enterprise Profile)
+  "3124e301-f14e-4e38-876d-fbeeb090e7bf", // YubiKey 5 Series with Lightning Preview
+  "2fc0579f-8113-47ea-b116-bb5a8db9202a", // YubiKey 5 Series with NFC
+  "a25342c0-3cdc-4414-8e46-f4807fca511c", // YubiKey 5 Series with NFC
+  "d7781e5d-e353-46aa-afe2-3ca49f13332a", // YubiKey 5 Series with NFC
+  "fa2b99dc-9e39-4257-8f92-4a30d23c4118", // YubiKey 5 Series with NFC
+  "f4ce5fc0-57d3-46f5-a736-efb7d5bc63b5", // YubiKey 5 Series with NFC (Consumer Profile)
+  "7dab85a5-d16d-4eaf-a7ef-4c1385b151c5", // YubiKey 5 Series with NFC (Consumer Profile) KVZR57-2
+  "1ac71f64-468d-4fe0-bef1-0e5f2f551f18", // YubiKey 5 Series with NFC (Enterprise Profile)
+  "41e39911-c669-4811-b860-c6ad0b411b96", // YubiKey 5 Series with NFC (Enterprise Profile)
+  "6ab56fad-881f-4a43-acb2-0be065924522", // YubiKey 5 Series with NFC (Enterprise Profile)
+  "662ef48a-95e2-4aaa-a6c1-5b9c40375824", // YubiKey 5 Series with NFC - Enhanced PIN
+  "b2c1a50b-dad8-4dc7-ba4d-0ce9597904bc", // YubiKey 5 Series with NFC - Enhanced PIN (Enterprise Profile)
+  "0ebd9f2c-f685-441c-8c3e-a02a234a840a", // YubiKey 5 Series with NFC Enhanced PIN (Consumer Profile)
+  "9a3f2abd-a73d-439c-9ee7-1b53a857eaa7", // YubiKey 5 Series with NFC Enhanced PIN (Enterprise Profile)
+  "9eb7eabc-9db5-49a1-b6c3-555a802093f4", // YubiKey 5 Series with NFC KVZR57
+  "34f5766d-1536-4a24-9033-0e294e510fb0", // YubiKey 5 Series with NFC Preview
+  "9dd8d593-2213-438a-97f8-d6b813d51c27", // YubiKey Bio Fido Edition (Consumer Profile)
+  "add92433-0d69-4026-8166-29b25bce64e9", // YubiKey Bio Fido Edition (Enterprise Profile)
+  "ba0a9266-40d8-4048-9786-d710b5474752", // YubiKey Bio Multi-protocol Edition (Consumer Profile)
+  "9806a2c8-c0da-478e-b4ca-620005d34182", // YubiKey Bio Multi-protocol Edition (Consumer Profile) 1VDJSN-2
+  "dc5e949d-f939-43b3-9877-a85c7186b753", // YubiKey Bio Multi-protocol Edition (Enterprise Profile)
+  "7409272d-1ff9-4e10-9fc9-ac0019c124fd", // YubiKey Bio Series - FIDO Edition
+  "d8522d9f-575b-4866-88a9-ba99fa02f35b", // YubiKey Bio Series - FIDO Edition
+  "dd86a2da-86a0-4cbe-b462-4bd31f57bc6f", // YubiKey Bio Series - FIDO Edition
+  "83c47309-aabb-4108-8470-8be838b573cb", // YubiKey Bio Series - FIDO Edition (Enterprise Profile)
+  "8c39ee86-7f9a-4a95-9ba3-f6b097e5c2ee", // YubiKey Bio Series - FIDO Edition (Enterprise Profile)
+  "ad08c78a-4e41-49b9-86a2-ac15b06899e2", // YubiKey Bio Series - FIDO Edition (Enterprise Profile)
+  "34744913-4f57-4e6e-a527-e9ec3c4b94e6", // YubiKey Bio Series - Multi-protocol Edition
+  "7d1351a6-e097-4852-b8bf-c9ac5c9ce4a3", // YubiKey Bio Series - Multi-protocol Edition
+  "90636e1f-ef82-43bf-bdcf-5255f139d12f", // YubiKey Bio Series - Multi-protocol Edition
+  "6ec5cff2-a0f9-4169-945b-f33b563f7b99", // YubiKey Bio Series - Multi-protocol Edition (Enterprise Profile)
+  "97e6a830-c952-4740-95fc-7c78dc97ce47", // YubiKey Bio Series - Multi-protocol Edition (Enterprise Profile)
+  "58276709-bb4b-4bb3-baf1-60eea99282a7", // YubiKey Bio Series - Multi-protocol Edition 1VDJSN
+]
+
+/** The security keys the wallet accepts: the Yubico family (FIDO MDS). */
 export const SECURITY_KEY_AAGUIDS: ReadonlySet<string> = new Set([
   YUBIKEY_5_SERIES_NFC_AAGUID,
   YUBIKEY_5_USB_A_AAGUID,
   YUBIKEY_5_USB_C_AAGUID,
   YUBIKEY_5_NFC_AAGUID,
   YUBIKEY_5_SERIES_AAGUID,
+  ...YUBICO_AAGUIDS,
 ])
 
 // ── Field moduli ─────────────────────────────────────────────────────
@@ -170,11 +269,10 @@ export const PROXY_TOKEN_HEADER = "x-obsidion-proxy-token"
  */
 export const CAMPAIGN_ADMISSION_PREIMAGE_PREFIX = "OBSIDION_CAMPAIGN_AUTH_V1:ADMISSION:"
 
-/** Body of an invite share (WhatsApp reference copy from ULT-566); the invite URL follows it. */
-export const CAMPAIGN_INVITE_SHARE_TEXT =
-  "No one should see what I spend my money on. Now, no one can. " +
-  "Public tags... private everything else.\n\n" +
-  "Join the waitlist for private payments: "
+/** The invite post both fronts prefill into X; the scheme-stripped tag invite link follows it. */
+export const CAMPAIGN_SHARE_POST_PREFIX =
+  "No one should see what I spend my money on. Now, no one can. Public tags, private everything else." +
+  "\n\nReserve your tag here: "
 
 // ── Cross-cutting transaction/UI enums ───────────────────────────────
 
@@ -216,7 +314,6 @@ export enum QueueStatus {
   SUCCESS = "success",
   FAILED = "failed",
   CANCELLED = "cancelled",
-  REPLACED = "replaced",
 }
 
 export enum TransactionProgress {
@@ -264,26 +361,15 @@ export const PAYLINK_GRACE_PERIOD_SECONDS = 100n
 export const PAYLINK_CANCEL_MARGIN_SECONDS = 30n
 
 /**
- * Fee juice the wallet funds for the L2 claim, in {@link DEFAULT_DECIMALS} base units. The other
- * half of a deposit's cost — the relayer's L1 fee — is the `depositFee()` immutable on the SIPA
- * implementation and is read from there; this half has no on-chain counterpart, so it is set here.
- */
-export const FEE_JUICE_FUNDING_FEE = 250000000000000000n
-
-/**
- * What a depositor is quoted: both halves of the cost as one number. Every fee the user sees or is
- * gated against goes through here, so the two are never shown apart.
+ * What a depositor is quoted: the whole cost of a deposit as one number. Every fee the user sees or
+ * is gated against goes through here, so the two halves are never shown apart.
  *
- * Sandbox pays the relayer half only. Its FPC is funded by the local deploy and nothing reimburses
- * it, so adding the fee-juice half there would quote a charge that never lands and put the gate
- * above what the pool actually takes.
- *
- * Not for sweepability (`readSipaFundingStatus`) or the `fee` persisted on `SIPADepositRecord`:
- * the pool's revert floor is the relayer half alone, and the record's fee is settlement data
- * feeding `gross = netAmount + fee`, which the pool only ever took that half of.
+ * Both are on-chain immutables read live — the relayer's sweep fee off the SIPA implementation
+ * (`depositFee()`), the portal's funding cut off the portal (`FPC_FUNDING_CUT`) — so no network
+ * branches here: a deployment that charges no cut simply reads zero.
  */
-export const quotedDepositFee = (relayerFee: bigint, network: Network): bigint =>
-  network === Network.SANDBOX ? relayerFee : relayerFee + FEE_JUICE_FUNDING_FEE
+export const quotedDepositFee = (relayerFee: bigint, fpcFundingCut: bigint): bigint =>
+  relayerFee + fpcFundingCut
 
 /**
  * Length of the `meta` passthrough on the oxide token's `transfer` (aztec-nr's
@@ -316,9 +402,23 @@ export const MAX_TAG_LENGTH = 32
 export const emptyTransferMeta = (): number[] => new Array<number>(TRANSFER_META_LEN).fill(0)
 export const emptyWithdrawMeta = (): number[] => new Array<number>(WITHDRAW_META_LEN).fill(0)
 
+/**
+ * Pending-record TTL ceiling. A record is expired once `Date.now()` is past
+ * `min(record.expiresAtMs, record.submittedAt + MAX_TX_LIFETIME_MS) + CLOCK_SKEW_MARGIN_MS`.
+ * The 24h ceiling matches the kernel's `MAX_TX_LIFETIME` and holds regardless of `expiresAtMs`, so a
+ * pathologically large kernel expiry cannot pin a record. The skew margin sits on the read side so a
+ * record dipping briefly past expiry is not yanked from a coordinator that just observed it live. Every
+ * `IPendingTxStore` uses this one formula.
+ */
+export const MAX_TX_LIFETIME_MS = 86_400 * 1000
+export const CLOCK_SKEW_MARGIN_MS = 30_000
+
 /** ClaimFPC fee-juice balance (wei, 1 FJ = 1e18) below which the wallet tries a `refuel` tx after
- * its own L2 ops. Matches the backend deploy's minimum funding threshold. */
+ * its own L2 ops. Matches the contract deploy's minimum funding threshold. */
 export const DEFAULT_FPC_REFUEL_THRESHOLD = 100n * 10n ** 18n
+
+/** Mainnet ClaimFPC float: the deploy seeds this much, and wallets refuel whenever the balance is below it. */
+export const MAINNET_CLAIM_FPC_FLOAT = 1000n * 10n ** 18n
 
 /** Fixed sandbox configure-password (sandbox chains are disposable). Other tiers hold theirs in
  * SSM (`deploy/CLAIM_FPC_PASSWORD`). */
@@ -336,15 +436,14 @@ export const SANDBOX_FPC_PASSWORD = "sandbox-password-fpc-pw"
  * share one number. (A per-call policy budgets each committed call instead, and its clients declare
  * the per-call inventory: sdk `claimFpcBatchGas.ts`.)
  *
- * Sized to roughly 2x the most expensive measured product flow, fee-payer public-data write and
- * publish_da DA logs included (worst shapes in the sdk's measured gas table: paylink deposit
- * ~da 8.4k, email paylink claim ~l2 973k). `claimFpcGasInventory.test.ts` asserts they dominate
- * every measured shape and every per-call inventory sum, so a re-measurement that outgrows them
- * fails there instead of in a sponsored send. Worst case per sponsored tx is caps x the config's
- * fee-per-gas ceilings.
+ * Sized to the largest per-call inventory sums (golden-ticket claim plus burn, l2 ~2.21M; paylink
+ * deposit plus gift, da ~14.3k), so a per-call policy can replace the open one without moving them. `claimFpcGasInventory.test.ts`
+ * asserts they dominate every measured shape and every per-call inventory sum, so a
+ * re-measurement that outgrows them fails there instead of in a sponsored send. Worst case per
+ * sponsored tx is caps x the config's fee-per-gas ceilings.
  */
 export const CLAIM_FPC_MAX_BATCH_DA_GAS = 16_000
-export const CLAIM_FPC_MAX_BATCH_L2_GAS = 2_000_000
+export const CLAIM_FPC_MAX_BATCH_L2_GAS = 2_250_000
 
 // Every network runs an 18-dec stablecoin (TestERC20 on sandbox/testnet, DAI on
 // mainnet). The resolver + fail-loud guard are retained so a future token with
@@ -368,28 +467,53 @@ export function tokenDecimalsForNetwork(network: Network): number {
 /** Display symbol for the wallet's single asset. Never a `ContractName` — that is `oxideToken`. */
 export const WALLET_TOKEN_SYMBOL = "DAI"
 
+/** What the UI calls the wallet balance; the asset itself stays `WALLET_TOKEN_SYMBOL`. */
+export const WALLET_DISPLAY_CURRENCY = "USD"
+
 /**
- * What every withdrawal offers the processor that settles it on L1, in the 18-dec token above.
- *
- * The L1 portal deducts this from the withdrawn amount — the recipient lands `amount - tip` — and
- * `OxideToken.withdraw` asserts `processor_tip + prover_tip <= amount`, so a withdrawal below the
- * tip reverts with "tips exceed amount". Flat rather than proportional at oxide's request.
+ * The published per-operation limit, in whole US dollars. A deposit counts the value sent and a
+ * withdrawal the amount taken from the balance, fees included in both. It is product policy, kept
+ * apart from the protocol's `TX_AMOUNT_CAP`, which caps settlement-token units and sits above it.
  */
-export const WITHDRAW_PROCESSOR_TIP = 100_000_000_000_000_000n
+export const PUBLIC_TX_LIMIT_USD = 2_500
+
+/**
+ * What every withdrawal offers the relayer that settles it on L1, in the 18-dec token above.
+ *
+ * It rides the withdrawal's user payload. The portal takes the prover tip and its `FPC_FUNDING_CUT`,
+ * then the plain withdrawal executor pays this tip out of the rest, so the recipient lands
+ * `amount - tips - cut`. A tip above what reaches the executor makes the L1 release revert, so the
+ * wallet checks it before the burn. Flat rather than proportional at oxide's request.
+ */
+export const WITHDRAW_RELAYER_TIP = 100_000_000_000_000_000n
+
+/**
+ * What a golden-ticket registration withdrawal offers the prover for faster proving. Hardcoded ~$1
+ * until live pricing exists. The portal deducts it before the relayer tip; SIPA receives the rest.
+ */
+export const GOLDEN_TICKET_PROVER_TIP = 10n ** 18n
+
+/** "GOLD": separator for the golden ticket nullifier, so it never matches a note's own nullifier. */
+export const DOM_SEP__GOLDEN_TICKET = 0x474f4c44
+
+/**
+ * Dust a golden-ticket SIPA burn keeps above the signed floor, the relayer tip, the prover tip
+ * and the portal's FPC funding cut. The SIPA sweeps only above the fee and the portal credits only
+ * above its cut, so this is the slice that actually bridges back to the recipient.
+ */
+export const GOLDEN_TICKET_BRIDGE_REMAINDER = 10n ** 16n
+
+/** UltraHonk verification key of `circuits/golden_ticket`, pinned so the account-service verifies without the circuit. */
+// GOLDEN_TICKET_VK_BASE64_START
+export const GOLDEN_TICKET_VK_BASE64 =
+  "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"
+// GOLDEN_TICKET_VK_BASE64_END
 
 // ── Registration by deposit ──────────────────────────────────────────
-// registration-fee.md §Registry / §Fee beneficiary. Mirrors PR #1181
-// (feat/registration-core-types) — reconcile with it on merge.
 
-/**
- * Client-quote defaults for the registration floor + fee, in the fee token's base units. The
- * AUTHORITATIVE values are the claim server's signed terms, then the RegistrationController's
- * immutable schedule read on-chain; these constants only answer before those resolve or when they
- * fail. Held to the campaign spec: activation deposit $5 minimum plus a $10 tag fee — the $15
- * unearned activation total — with an earned tag signing the fee away (the $5 minimum stays).
- */
-export const REGISTRATION_MIN = 5n * 10n ** 18n
-export const REGISTRATION_FEE = 10n * 10n ** 18n
+// ./registration.ts prices a registration: the schedule the chain enforces, the deposit each kind
+// is asked for, and the floor rule relating them. Every consumer reads it from there.
+export * from "./registration.js"
 
 /**
  * The fee beneficiary (FPC funder) the client selects by default, an index into the Registry's
@@ -461,7 +585,7 @@ export function l1ChainIdForNetwork(network: Network): number {
 export const L2_BINDING_MESSAGE_PREFIX = "OBSIDION_L2_BINDING_V1"
 
 // Keyless public endpoints, used only as the last-resort default when no build supplies its own
-// (VITE_L1_RPC_URL / EXPO_PUBLIC_L1_RPC_URL). They are rate-limited — a deployment that reads L1 in
+// (VITE_L1_RPC_URL). They are rate-limited — a deployment that reads L1 in
 // anger points at a keyed provider.
 export const L1_RPC_URL = {
   LOCAL: "http://localhost:8545",
@@ -471,8 +595,7 @@ export const L1_RPC_URL = {
 
 // ── URLs ─────────────────────────────────────────────────────────────
 // Preserve eager `process.env || fallback` evaluation timing so consumers
-// that write to process.env at module-load time (notably mobile config.ts)
-// keep working. Do not memoize; do not lazy-getter; do not consolidate.
+// that write to process.env at module-load time keep working. Do not memoize; do not lazy-getter; do not consolidate.
 //
 // The `typeof process` guard makes pure-enum imports (Visibility,
 // TransactionStatusEnum, etc.) safe in browser/worker contexts that lack a
@@ -495,7 +618,7 @@ export const AZTEC_API_KEY_HEADER = "x-api-key"
 
 // Key for a node behind an API gateway (the gateway 403s unauthenticated calls). Node-side
 // consumers -- backend services, deploy scripts, tests -- read it from the environment; the
-// browser and mobile builds bake their own build-time value instead. Unset means the target
+// browser build bakes its own build-time value instead. Unset means the target
 // node is open, which is what sandbox is.
 export const AZTEC_NODE_API_KEY = _env("AZTEC_NODE_API_KEY") || undefined
 
@@ -525,11 +648,11 @@ export const SERVICE_PORTS = {
 } as const
 
 // ── BEGIN AUTO-GEN: zkjwt vkey hash ──
-// AUTO-GENERATED by packages/backend/src/paylinkCodegen.ts (refreshZkJwtVkeyHash). The zkJWT
+// AUTO-GENERATED by packages/contracts/scripts/paylinkCodegen.ts (refreshZkJwtVkeyHash). The zkJWT
 // circuit's verifying-key hash: plain Poseidon2 of the `bb write_vk` fields. PaylinkEmail
 // .deposit binds it per paylink; the SDK reads it to supply the deposit
 // `vkey_hash` arg. Kept in lockstep with circuits/zkJWT/target/vk/vk by Check D in
-// packages/backend/scripts/check-paylink-freshness.ts. Do NOT edit by hand.
+// packages/contracts/scripts/check-paylink-freshness.ts. Do NOT edit by hand.
 export const ZKJWT_VKEY_HASH = "0x26e5b9a1fb1eda2dfcc52fb4cc48da0c6f2996a08aa51c0fc3105ff32ecc7150"
 // The vk itself (base64 of the committed circuits/zkJWT/target/vk/vk bytes): the [Field; 115]
 // PaylinkEmail.claim takes; hashing it must reproduce ZKJWT_VKEY_HASH (sdk getZkJwtVkey asserts).
@@ -571,12 +694,7 @@ export const GENERATIONS = [
   {
     version: 4127419662, // v4 testnet canonical v4 rollup (:8080, pre-upgrade)
     status: "frozen",
-    stack: "v4", // wallet/PXE built from the frozen sdk snapshot (sdk-mobile-v4), 4.3.0 node_* RPC
-    // v4 native fork: the *_v4 dynamic frameworks (BBRN_v4 / ACVMRN_v4 / NoircAbiRN_v4),
-    // acvm/noirc crates pinned to noir 1d9727a6 (v4.3.0). nativeHandles bind the
-    // toolchain (prover/simulator) and the honk path (setHonkGeneration) to this fork.
-    nativeRuntime: true,
-    nativeHandles: { bb: "BBRNV4", acvm: "__acvmnativeV4", noirc: "__noircabinativeV4" },
+    stack: "v4", // wallet/PXE built from the frozen v4 sdk snapshot, 4.3.0 node_* RPC
     contractServiceVersion: "0.0.2", // v4 deployed contracts live in the registry's 0.0.2 slot
     nodeUrl: "https://v4.testnet.rpc.aztec-labs.com",
     // Staging v4 band, from oxide SSM /oxide/staging/versions/v4/* and verified on chain.
@@ -596,8 +714,7 @@ export const GENERATIONS = [
     // Deploy sha of the staging v4 oxide cut; the exit WARNs if the live manifest drifts.
     expectedGitSha: "6e97c0bc0207ab0334734ac941165f3c76479d9b",
     bundleAsset: "exit-v4",
-    // Canonical v4 backend pins the staging tier (*.staging.zk.money). Sandbox/local
-    // overrides still win via EXPO_PUBLIC_* in wallet-mobile config.ts.
+    // Canonical v4 backend pins the staging tier (*.staging.zk.money).
     services: {
       addressRegistry: "https://addresses.staging.zk.money",
       accountService: "https://account.staging.zk.money",
@@ -608,11 +725,6 @@ export const GENERATIONS = [
     version: 1821665230, // v5 testnet rollup (v5.testnet.rpc.aztec-labs.com node_getNodeInfo → rollupVersion)
     status: "canonical",
     stack: "v5", // wallet/PXE built from the current @obsidion/sdk (v5 aztec_* RPC)
-    // v5 native fork: the *_v5 dynamic frameworks (BBRN_v5 / ACVMRN_v5 / NoircAbiRN_v5),
-    // rust-v5 crate pinned to noir c57152f9 (aztec 5.0.1). Packaged
-    // alongside v4 (both nativeRuntime) — the JS toolchain selects per generation.
-    nativeRuntime: true,
-    nativeHandles: { bb: "BBRNV5", acvm: "__acvmnativeV5", noirc: "__noircabinativeV5" },
     contractServiceVersion: "0.0.3", // v5 deployed contracts live in the registry's 0.0.3 slot
     nodeUrl: "https://v5.testnet.rpc.aztec-labs.com",
     // Staging v5 band's portal. Verified against the manifest before pinning, per the v4 entry's
@@ -637,13 +749,3 @@ export const GENERATIONS = [
 // canonical test mnemonic. Centralizing eliminates 9 duplicate copies.
 
 export const ANVIL_TEST_MNEMONIC = "test test test test test test test test test test test junk"
-
-// ── BEGIN AUTO-GEN: app_attest_chain vkey ──
-// AUTO-GENERATED by packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs
-// (run via `pnpm build-contracts -c app_attest_chain`). Do NOT edit by hand —
-// the regenerator rewrites everything between the BEGIN/END markers verbatim,
-// and only inert literals survive. Mobile, sdk, and the SponsorZK fee path all
-// import APP_ATTEST_VK_BASE64 from here.
-// prettier-ignore
-export const APP_ATTEST_VK_BASE64 = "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"
-// ── END AUTO-GEN: app_attest_chain vkey ──

@@ -58,7 +58,7 @@ echo "=================================================="
 
 echo "Updating Nargo.toml files..."
 
-# Find all Nargo.toml in the repo (skip mobile workspace — bumped separately).
+# Find all Nargo.toml under packages/contracts.
 for toml_file in $(find packages/contracts -type f -name 'Nargo.toml' -not -path '*/node_modules/*' -not -path '*/.git/*'); do
   echo " -> Updating $toml_file"
 
@@ -78,10 +78,9 @@ echo ""
 
 echo "Updating package.json files..."
 
-# Skips: mobile (bumped separately because of the forks), vendor/ (the oxide submodule carries
-# its own Aztec pin and is moved by gitlink, not sed), and .claude/ (live git worktrees — rewriting
-# them silently edits unrelated branches).
-for json_file in $(find . -type f -name 'package.json' -not -path '*/node_modules/*' -not -path '*/.git/*' -not -path '*/packages/mobile/*' -not -path './vendor/*' -not -path './.claude/*'); do
+# Skips: vendor/ (the oxide submodule carries its own Aztec pin and is moved by gitlink, not sed)
+# and .claude/ (live git worktrees — rewriting them silently edits unrelated branches).
+for json_file in $(find . -type f -name 'package.json' -not -path '*/node_modules/*' -not -path '*/.git/*' -not -path './vendor/*' -not -path './.claude/*'); do
   echo " -> Updating $json_file"
 
   # Use double quotes to allow variable expansion and properly escape the pattern

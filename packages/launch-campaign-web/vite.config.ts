@@ -1,8 +1,18 @@
+/// <reference types="vitest/config" />
+import { fileURLToPath } from "node:url"
+import { webPasskeyBuildPlugin } from "@obsidion/passkey-web"
 import devServer from "@hono/vite-dev-server"
 import react from "@vitejs/plugin-react-swc"
 import { defineConfig, loadEnv, type PluginOption } from "vite"
-import { metricsBuildPlugin } from "../../scripts/metrics/build.mjs"
+import { metricsBuildPlugin } from "@obsidion/metrics-policy/build"
+import { ELIGIBILITY_LISTS_ENV } from "./lib/eligibility/anchor"
+import {
+  configuredEligibilityLists,
+  writeEligibilityArtifact,
+} from "./scripts/lib/eligibility-artifact"
 import { walletOriginFrom } from "./src/registration/handoff"
+
+const publicDir = fileURLToPath(new URL("public", import.meta.url))
 
 // Local dev is plain `pnpm dev` (vite): the SPA with HMR, plus the whole backend (src/api/dev.ts)
 // served in-process by @hono/vite-dev-server on the same origin.
@@ -19,6 +29,45 @@ export default defineConfig(({ mode }) => {
   }
   return {
     plugins: [
+      {
+        // The eligible-address leaf hashes are served as a static file named by their root: 11 MB
+        // for the real list, past what the API Lambda can return. Generated into publicDir, so the
+        // dev server, previews and production all serve the one path the client asks for, and a
+        // list that does not hash to the committed root stops the build here.
+        name: "eligibility-artifact",
+        // Written while the config resolves, not from a build hook: the dev server snapshots
+        // publicDir as it starts, and a file that appears after that is answered with index.html.
+        // Vitest skips it: each test writes its own artifact into a scratch directory.
+        config(_, { command }) {
+          if (mode === "test") return
+          const artifactEnv = { ...process.env, ...env }
+          // A build serves the real lists; the dev server starts on the sample unless told
+          // otherwise, since hashing the real list takes minutes.
+          if (command === "serve" && !artifactEnv[ELIGIBILITY_LISTS_ENV]) {
+            artifactEnv[ELIGIBILITY_LISTS_ENV] = "sample"
+          }
+          const lists = configuredEligibilityLists(artifactEnv)
+          if (lists !== "real" && command === "build" && mode === "production") {
+            throw new Error(
+              `${ELIGIBILITY_LISTS_ENV}=${lists}: a production build serves the real lists only`,
+            )
+          }
+          // The in-process dev API reads the environment and the client gets the same value
+          // inlined, so the API's root, the served file and the client's path agree whichever way
+          // the value was chosen.
+          process.env[ELIGIBILITY_LISTS_ENV] = lists
+          const { file, leafCount, bytes, cached } = writeEligibilityArtifact(
+            publicDir,
+            artifactEnv,
+          )
+          console.log(
+            `eligibility artifact (${lists} lists${cached ? ", unchanged" : ""}): ${leafCount} ` +
+              `leaves, ${bytes} bytes -> ${file}`,
+          )
+          return { define: { [`process.env.${ELIGIBILITY_LISTS_ENV}`]: JSON.stringify(lists) } }
+        },
+      },
+      webPasskeyBuildPlugin(env),
       metricsBuildPlugin("campaign"),
       react(),
       devServer({
@@ -51,6 +100,11 @@ export default defineConfig(({ mode }) => {
     // BETTER_AUTH_URL defaults to that origin) but fall back to the next free port when it's taken;
     // everything except the Sign in with X round trip works on the fallback.
     server: { port: 3000 },
+    // Tests prove against the twenty-address sample tree (well-known dev keys), never the real one.
+    test: {
+      env: { [ELIGIBILITY_LISTS_ENV]: "sample" },
+      setupFiles: ["./tests/setup/loopbackFetchOnly.ts"],
+    },
     // The eligibility prover worker (lib/eligibility/prover/worker.ts) pulls bb.js + noir_js, which
     // code-split; only the "es" worker format supports that.
     worker: { format: "es" },

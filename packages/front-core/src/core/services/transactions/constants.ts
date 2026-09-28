@@ -41,18 +41,6 @@ export const QUEUE_STATUS = {
 // Log prefixes
 export const LOG_PREFIX = "[TransactionStorage]" as const
 
-// ─── Activity-row visibility threshold ───────────────────────────────────────
-//
-// Drives the per-row `canShowCancel` flag from `submittedAt`. The default is
-// tuned for the wallet's current product brief; the activity feed reads it
-// at render time.
-//
-// `canShowCancel = !terminal && pendingTxStore.has(txHash) && now - submittedAt >= CANCEL_VISIBLE_THRESHOLD_MS`
-//
-// Cancel is exposed immediately because a user changing their mind has no
-// floor to wait for.
-export const CANCEL_VISIBLE_THRESHOLD_MS = 0
-
 // util method to get estimated time for a transaction: the production estimate
 // applies to testnet AND mainnet; only the local sandbox uses the short one.
 export const getEstTime = async (time?: number) => {

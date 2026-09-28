@@ -67,6 +67,22 @@ export class SecurityKeyNoPrfError extends PasskeyPolicyError {
   }
 }
 
+/**
+ * A laptop creation the browser mislabelled came back without key material or a backup flag and
+ * is not followed up (see the creation driver). Its own refusal: the provider is fine and the
+ * phone was reached, so neither `NoPrfError` nor `PhoneUnreachableError` tells the truth.
+ */
+export class IncompleteCreationError extends PasskeyPolicyError {
+  constructor() {
+    super(
+      "This browser didn't return everything the wallet needs from your phone. Update Safari or " +
+        "use Chrome, then try again. The passkey it left in the passkey manager you chose on your " +
+        "phone can be deleted.",
+    )
+    this.name = "IncompleteCreationError"
+  }
+}
+
 /** The provider returned no PRF output at creation nor on the follow-up assertion. */
 export class NoPrfError extends PasskeyPolicyError {
   constructor() {
@@ -118,19 +134,19 @@ export class SingleSaltProviderError extends PasskeyPolicyError {
 export class NoWalletForPasskeyError extends PasskeyPolicyError {
   constructor() {
     super(
-      "No wallet was found for this passkey from this device. Open zk.money on the device you " +
-        "signed up on, or contact support.",
+      "No wallet was found for this passkey. Open zk.money on the device you signed up on, or " +
+        "contact support.",
     )
     this.name = "NoWalletForPasskeyError"
   }
 }
 
-/** This browser reports no way to reach a phone, or is too old to have one. */
+/** This browser is below the floor for creating a wallet passkey on a phone. */
 export class PhoneUnreachableError extends PasskeyPolicyError {
   constructor() {
     super(
-      "This browser can't reach your phone to unlock the wallet. Update it, or open zk.money in a " +
-        "current version of Chrome or Safari.",
+      "This browser can't create a wallet passkey with your phone. Update it, or open zk.money in " +
+        "a current version of Chrome or Safari.",
     )
     this.name = "PhoneUnreachableError"
   }
@@ -155,6 +171,21 @@ export class AmbiguousPasskeyError extends PasskeyPolicyError {
   }
 }
 
+export class RelatedOriginPasskeyError extends PasskeyPolicyError {
+  constructor(rpId: string) {
+    super(
+      `This browser could not authorize passkeys for ${rpId} on this site. Update your browser and try again. If it still fails, contact support.`,
+    )
+    this.name = "RelatedOriginPasskeyError"
+  }
+}
+
 export function isPasskeyPolicyError(err: unknown): err is PasskeyPolicyError {
   return err instanceof PasskeyPolicyError
+}
+
+/** The browser's passkey prompt was closed, or timed out, before it answered. Nothing was signed. */
+export function isPasskeyCancelled(err: unknown): boolean {
+  const name = (err as { name?: unknown } | null)?.name
+  return name === "NotAllowedError" || name === "AbortError"
 }

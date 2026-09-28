@@ -1,9 +1,10 @@
-import { Router } from "express"
+import { Router, type RequestHandler } from "express"
 import rateLimit from "express-rate-limit"
 import { z } from "zod"
 
 import type { Pool } from "../db/pool.js"
-import { metricsEnvironment } from "../posthog/environment.js"
+import { metricsEnvironment } from "../environment.js"
+import { ReportEnvSchema } from "../posthog/errorReportExport.js"
 import { ipKey } from "./events.js"
 
 /** Free-text fields are size-capped, not shape-validated: the client sends whatever the error was. */
@@ -16,6 +17,8 @@ export const ErrorReportSchema = z.object({
   platform: z.string().max(32).optional(),
   // 64 chars: deployed builds bake the full 40-char commit SHA, not a semver.
   app_version: z.string().max(64).optional(),
+  // Checked on its own: an invalid env is stored as null and never rejects the report.
+  env: z.unknown().optional(),
 })
 
 // A user hitting Report is a rare, deliberate act — anything past a trickle is abuse.
@@ -37,10 +40,14 @@ const globalLimiter = rateLimit({
   message: { error: "Ingest at capacity" },
 })
 
-export function createErrorReportsRouter(pool: Pool, environment = metricsEnvironment()): Router {
+export function createErrorReportsRouter(
+  pool: Pool,
+  environment = metricsEnvironment(),
+  limiters: RequestHandler[] = [globalLimiter, reportsLimiter],
+): Router {
   const router = Router()
 
-  router.post("/", globalLimiter, reportsLimiter, async (req, res) => {
+  router.post("/", ...limiters, async (req, res) => {
     const parsed = ErrorReportSchema.safeParse(req.body)
     if (!parsed.success) {
       // Never log the body — reports carry free text; issue paths only.
@@ -52,11 +59,12 @@ export function createErrorReportsRouter(pool: Pool, environment = metricsEnviro
       return
     }
     const { title, message, detail, context, session_id, platform, app_version } = parsed.data
+    const env = ReportEnvSchema.safeParse(parsed.data.env).data
     const userAgent = req.headers["user-agent"]?.slice(0, 256) ?? null
     try {
       await pool.query(
-        `INSERT INTO error_reports (title, message, detail, context, session_id, platform, app_version, user_agent, report_environment)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        `INSERT INTO error_reports (title, message, detail, context, session_id, platform, app_version, user_agent, report_environment, env)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
         [
           title,
           message,
@@ -67,6 +75,7 @@ export function createErrorReportsRouter(pool: Pool, environment = metricsEnviro
           app_version ?? null,
           userAgent,
           environment,
+          env ? JSON.stringify(env) : null,
         ],
       )
       res.status(204).end()

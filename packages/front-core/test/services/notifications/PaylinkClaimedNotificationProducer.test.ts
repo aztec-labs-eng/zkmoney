@@ -43,7 +43,7 @@ function paylinkRow(overrides: Partial<PaylinkTransaction> = {}): PaylinkTransac
     txHash: "0xpay-1",
     to: "alice@x.com",
     paylink: "https://x/#frag",
-    taggingSecret: "0xtag",
+    fallbackSecret: "0xtag",
     fromClaimable: 1000,
     untilClaimable: 2000,
     isClaimed: true,
@@ -80,7 +80,7 @@ describe("PaylinkClaimedNotificationProducer", () => {
     const list = store.list()
     expect(list).toHaveLength(1)
     expect(list[0].title).toBe("Paylink claimed")
-    expect(list[0].description).toBe("Your 5 DAI paylink to alice@x.com was claimed")
+    expect(list[0].description).toBe("Your $5 paylink to alice@x.com was claimed")
     expect(list[0].target).toEqual({ type: "paylink.claimed", txHash: "0xpay-1" })
   })
 
@@ -93,7 +93,7 @@ describe("PaylinkClaimedNotificationProducer", () => {
     globalEventEmitter.emitPaylinkClaimed({ txHash: "0xpay-1" })
     await producer.flush()
     producer.stop()
-    expect(store.list()[0].description).toBe("Your 5 DAI paylink was claimed")
+    expect(store.list()[0].description).toBe("Your $5 paylink was claimed")
   })
 
   it("dedups repeated events for the same paylink (fire-once)", async () => {
@@ -140,7 +140,7 @@ describe("PaylinkClaimedNotificationProducer", () => {
     const list = store.list()
     expect(list).toHaveLength(2)
     const corrective = list.find((n) => n.id === "paylink:claim-reversed:0xpay-1")
-    expect(corrective?.title).toBe("Paylink claim reversed")
+    expect(corrective?.title).toBe("Paylink claim reverted")
     expect(corrective?.target).toEqual({ type: "paylink.claimed", txHash: "0xpay-1" })
   })
 

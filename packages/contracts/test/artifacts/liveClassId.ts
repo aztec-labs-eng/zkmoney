@@ -11,7 +11,7 @@ import { AZTEC_API_KEY_HEADER, AZTEC_NODE_API_KEY } from "@obsidion/core/constan
 
 const TESTNET_NODE_URL = "https://v5.testnet.rpc.aztec-labs.com"
 
-type OxideField = "l2Token" | "l2SipaBroadcaster"
+type OxideField = "l2Token" | "l2Broadcaster"
 
 function requireEnv(name: string): string {
   const value = process.env[name]

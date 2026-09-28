@@ -1,4 +1,5 @@
 import { QueueStatus, TokenActionEnum, createNode } from "@obsidion/sdk"
+import { PaylinkActionEnum } from "@obsidion/core/constants"
 import { getActiveGenerationNode } from "../activeGenerationNode.js"
 import { getNodeApiKey } from "../nodeApiKey.js"
 import { TxHash, TxStatus } from "@aztec/stdlib/tx"
@@ -34,6 +35,7 @@ import { getActiveNetworkId } from "../activeNetworkId"
 import { AccountStorage } from "./AccountStorage"
 import { NetworkStorage } from "./NetworkStorage"
 import type { IStorageAdapter } from "./adapter"
+import type { NewPaylinkPayoutTx } from "../../xmtp/receiverTypes"
 import { TRANSACTIONS_STORAGE_KEY } from "./constants"
 import { logger } from "src/utils/logger"
 
@@ -111,8 +113,46 @@ function projectTransaction(tx: Transaction): Transaction {
 /** Longest a pre-submit row may sit without a hash before it counts as interrupted; proving takes minutes. */
 export const SEND_SUBMIT_TIMEOUT_MS = 10 * 60 * 1000
 
+/** Why a pre-submit row failed when its tab closed, per action: the row's Reason and the bell both say it. */
+export const INTERRUPTED_ERRORS = {
+  send: "The tab closed before it was sent. The amount is still in your balance.",
+  paylinkCreate: "The tab closed before the link was funded. The amount is still in your balance.",
+  paylinkClaim: "The tab closed before your claim was sent. The link can still be claimed.",
+  other: "The tab closed before it was sent.",
+} as const
+
+/** The one text rows failed by an older sweep carry, whatever their action. */
 export const INTERRUPTED_SEND_ERROR =
   "This payment was interrupted before it was sent. The amount is still in your balance."
+
+function interruptedErrorFor(tx: Transaction): string {
+  if (tx.action === "send") return INTERRUPTED_ERRORS.send
+  if (tx.action === PaylinkActionEnum.PAY) return INTERRUPTED_ERRORS.paylinkCreate
+  if (tx.action === PaylinkActionEnum.CLAIM) return INTERRUPTED_ERRORS.paylinkClaim
+  return INTERRUPTED_ERRORS.other
+}
+
+const INTERRUPTED_TEXTS = new Set<string>([
+  INTERRUPTED_SEND_ERROR,
+  ...Object.values(INTERRUPTED_ERRORS),
+])
+
+/** Why one of the user's own rows failed, when its stored error is a raw throw not fit to show. */
+const FAILED_ERRORS: Partial<Record<string, string>> = {
+  send: "It didn't go through. The amount is still in your balance.",
+  [PaylinkActionEnum.PAY]: "It didn't go through. The amount is still in your balance.",
+  [PaylinkActionEnum.CLAIM]: "It didn't go through.",
+}
+
+/**
+ * A failed row's reason in its action's words: the tab-close text, else a plain line for the user's
+ * own send, link or claim. Undefined for anything else, such as a receive the network took back.
+ */
+export function failureReason(tx: Transaction): string | undefined {
+  if (tx.status !== TRANSACTION_STATUS.FAILED) return
+  if (INTERRUPTED_TEXTS.has(tx.error ?? "")) return interruptedErrorFor(tx)
+  return FAILED_ERRORS[tx.action]
+}
 
 export class TransactionStorage {
   private static instance: TransactionStorage | null = null
@@ -248,15 +288,9 @@ export class TransactionStorage {
   /**
    * Raw read of the persisted transaction list.
    *
-   * Previously this method also called `checkTxStatusFromNode` internally as a
-   * UI-read-path lazy poll. That bypass was removed: every direct caller
-   * (`useTransactions`
-   * and friends) implicitly probed the Aztec node and patched terminal
-   * status without going through `TxLifecycleService`, undermining the
-   * `TxRaceStorage` canonicalization and the stale-tick race-creation
-   * guard. The unified 1Hz polling loop owned by `TxLifecycleService` is
-   * the sole authority for terminal-status writes from the polling path;
-   * UI reads do not touch the network.
+   * Pure read: UI reads do not touch the network. The 1Hz polling loop owned
+   * by `TxLifecycleService` is the sole authority for terminal-status writes
+   * from the polling path.
    */
   public async getTransactions(): Promise<Transaction[]> {
     return await this.loadTransactions()
@@ -345,6 +379,19 @@ export class TransactionStorage {
     )
   }
 
+  /** Drop the first transaction matching `predicate`. Returns whether one was removed. */
+  public async removeTransaction(predicate: (tx: Transaction) => boolean): Promise<boolean> {
+    return this.withSerializedTransactions(
+      (transactions) => {
+        const idx = transactions.findIndex(predicate)
+        if (idx < 0) return false
+        transactions.splice(idx, 1)
+        return true
+      },
+      (changed) => changed,
+    )
+  }
+
   /**
    * Fail pre-submit rows older than `maxAgeMs`: a `pending` row with no hash exists only while the
    * tab that created it is proving, so one that old was interrupted before anything was sent.
@@ -363,7 +410,7 @@ export class TransactionStorage {
         (tx) => {
           tx.status = TRANSACTION_STATUS.FAILED as TransactionStatus
           tx.detailedStatus = QueueStatus.FAILED
-          tx.error = INTERRUPTED_SEND_ERROR
+          tx.error = interruptedErrorFor(tx)
         },
       )
       failed.push(row)
@@ -374,11 +421,10 @@ export class TransactionStorage {
   /**
    * Map a terminal `QueueStatus` to its legacy tri-state `TransactionStatus`
    * counterpart. CANCELLED maps to "failed" (no on-chain effect for the
-   * original tx); REPLACED maps to "success" (a successor tx took its place).
-   * SUCCESS maps to "success", FAILED to "failed".
+   * original tx). SUCCESS maps to "success", FAILED to "failed".
    */
   private static legacyStatusFor(status: QueueStatus): TransactionStatus {
-    return status === QueueStatus.SUCCESS || status === QueueStatus.REPLACED ? "success" : "failed"
+    return status === QueueStatus.SUCCESS ? "success" : "failed"
   }
 
   /**
@@ -436,20 +482,17 @@ export class TransactionStorage {
 
   /**
    * Update a transaction by its `txHash` to a terminal state. Single-writer
-   * fan-in for `TxLifecycleService` (C4 — cancel-tx review): with the lazy
-   * `getTransactions` poller removed, the only remaining writer of
-   * terminal status is the unified 1Hz lifecycle loop. This method preserves
-   * the same monotonicity guard as `updateTransactionCompletion`: once a row
-   * has reached `CANCELLED`/`REPLACED`, a subsequent `SUCCESS`/`FAILED`
-   * write is a no-op (the eager hook write of CANCELLED is treated as the
-   * source of truth).
+   * fan-in for `TxLifecycleService`'s polling loop. Preserves the same
+   * monotonicity guard as `updateTransactionCompletion`: once a row has
+   * reached `CANCELLED`, a subsequent `SUCCESS`/`FAILED` write is a no-op
+   * (the eager hook write of CANCELLED is treated as the source of truth).
    *
    * Returns `true` if a row was matched and persisted; `false` otherwise.
    * `txHash` matching is case-insensitive.
    */
   public async updateByTxHash(
     txHash: string,
-    status: QueueStatus.SUCCESS | QueueStatus.FAILED | QueueStatus.CANCELLED | QueueStatus.REPLACED,
+    status: QueueStatus.SUCCESS | QueueStatus.FAILED | QueueStatus.CANCELLED,
     completionTime: number = Date.now(),
     reorgEpoch?: number,
   ): Promise<{ matched: boolean; queueId?: string }> {
@@ -470,8 +513,7 @@ export class TransactionStorage {
         }
         const existingDetailed = existing.detailedStatus as QueueStatus | undefined
         if (
-          (existingDetailed === QueueStatus.CANCELLED ||
-            existingDetailed === QueueStatus.REPLACED) &&
+          existingDetailed === QueueStatus.CANCELLED &&
           (status === QueueStatus.SUCCESS || status === QueueStatus.FAILED)
         ) {
           return { matched: true, save: false, queueId: existing.queueId }
@@ -487,9 +529,7 @@ export class TransactionStorage {
           queueId: undefined,
         }
         // Scrub paylink-specific fields on CANCELLED (mirror of
-        // `updateTransactionCompletion`). This path fires when the
-        // post-submit cancel race wins via the polling loop. See the comment
-        // at `updateTransactionCompletion` for rationale.
+        // `updateTransactionCompletion`; see the rationale there).
         if (status === QueueStatus.CANCELLED) {
           const ptx = updated as Partial<PaylinkTransaction>
           if ("payToEmailSecret" in ptx) ptx.payToEmailSecret = undefined
@@ -501,7 +541,7 @@ export class TransactionStorage {
       (r) => r.save,
     )
     // surface the matched row's `queueId` so callers
-    // (TxLifecycleService's pending-resolved + race-terminal writers)
+    // (TxLifecycleService's pending-resolved writer)
     // can free their op-id ↔ queue-id maps and the row-source registry. The
     // row's `queueId` is always the pre-clear value here — the column is
     // wiped on the terminal write below for fresh-row scrubbing, but the
@@ -583,6 +623,7 @@ export class TransactionStorage {
     queueId?: string,
     hasUnknownAmount?: boolean,
     memo?: string,
+    toTag?: string,
   ): Promise<void> {
     assert(token, "Token must be provided")
     assert(
@@ -613,6 +654,7 @@ export class TransactionStorage {
       status,
       txHash,
       to: recipient,
+      ...(toTag ? { toTag } : {}),
       memo,
       queueId,
       detailedStatus: queueItem?.status as QueueStatus | undefined,
@@ -671,9 +713,20 @@ export class TransactionStorage {
     )
   }
 
+  /** Sets the memo on the row with this hash when it has none: a claim row predates its payout event. */
+  public async backfillMemo(txHash: string, memo: string): Promise<boolean> {
+    const target = normalizeTxHash(txHash)
+    return this.updateTransaction(
+      (tx) => normalizeTxHash(tx.txHash ?? "") === target && !(tx as { memo?: string }).memo,
+      (tx) => {
+        ;(tx as { memo?: string }).memo = memo
+      },
+    )
+  }
+
   /**
    * Look up a `receive` row by the payment-request id its `Transfer.meta` carried. Used by the
-   * request-fulfilment reconciler's reverse join when the request row lands after the receive.
+   * request-fulfillment reconciler's reverse join when the request row lands after the receive.
    */
   public async findReceivesByRequestId(requestId: string): Promise<TokenTransaction[]> {
     const target = requestId.toLowerCase()
@@ -756,9 +809,9 @@ export class TransactionStorage {
       inserted: boolean
     }>(
       (transactions) => {
-        const existing = transactions.find(
-          (tx) => tx.action === action && normalizeTxHash(tx.txHash ?? "") === txHash,
-        ) as TokenTransaction | undefined
+        const existing = transactions.find((tx) => normalizeTxHash(tx.txHash ?? "") === txHash) as
+          | TokenTransaction
+          | undefined
         if (existing) {
           return { tx: existing, inserted: false }
         }
@@ -793,6 +846,86 @@ export class TransactionStorage {
     }
 
     return result
+  }
+
+  /**
+   * A creator PAY row rebuilt from the funding transfer's own Transfer copy (see `rebuildPaylinks`):
+   * mined, carrying the refund material, and claimed or refunded when the escrow is spent. Upgrades
+   * a scanner's plain send row; a link this device created (or already rebuilt) is left as it is.
+   */
+  public async addRecoveredPaylinkTransaction(input: {
+    txHash: string
+    flavor: "direct" | "email"
+    token: TokenInTxService
+    timestamp: number
+    blockNumber: number
+    to?: string
+    payToEmailSecret: string
+    obsidionAccountAddress: string
+    tokenAddress: string
+    paylink: string
+    fallbackSecret: string
+    fromClaimable?: number
+    untilClaimable?: number
+    refundableUntil?: number
+    memo?: string
+    networkId: string
+    isClaimed?: boolean
+    isRefunded?: boolean
+    refundTxHash?: string
+  }): Promise<{ tx: PaylinkTransaction; inserted: boolean }> {
+    const txHash = normalizeTxHash(input.txHash)
+    return this.withSerializedTransactions<{ tx: PaylinkTransaction; inserted: boolean }>(
+      (transactions) => {
+        const index = transactions.findIndex((tx) => normalizeTxHash(tx.txHash ?? "") === txHash)
+        const existing = transactions[index]
+        if (existing && existing.action !== TokenActionEnum.SEND) {
+          return { tx: existing as PaylinkTransaction, inserted: false }
+        }
+        const { networkId, ...row } = input
+        const transaction: PaylinkTransaction = {
+          ...row,
+          txHash,
+          action: PaylinkActionEnum.PAY,
+          emailPaymentAction: PaylinkActionEnum.PAY,
+          status: TRANSACTION_STATUS.SUCCESS as TransactionStatus,
+          networkId,
+          isClaimed: row.isClaimed ?? false,
+          // A settled refund scrubs the link, as the refund flow does.
+          ...(row.isRefunded ? { paylink: undefined } : {}),
+        }
+        if (existing) transactions[index] = transaction
+        else transactions.push(transaction)
+        return { tx: transaction, inserted: true }
+      },
+      (r) => r.inserted,
+    )
+  }
+
+  /**
+   * The escrow's payout of a rebuilt link (see `rebuildPaylinks`): a `CLAIM` when the creator
+   * claimed it, a `CLAIM_BACK` when they refunded it. Upgrades a scanner's plain receive row;
+   * any other row with the hash is left as it is.
+   */
+  public async addRecoveredPaylinkPayout(input: NewPaylinkPayoutTx): Promise<boolean> {
+    const txHash = normalizeTxHash(input.txHash)
+    return this.withSerializedTransactions<boolean>(
+      (transactions) => {
+        const index = transactions.findIndex((tx) => normalizeTxHash(tx.txHash ?? "") === txHash)
+        const existing = transactions[index]
+        if (existing && existing.action !== TokenActionEnum.RECEIVE) return false
+        const transaction: PaylinkTransaction = {
+          ...input,
+          txHash,
+          emailPaymentAction: input.action,
+          status: TRANSACTION_STATUS.SUCCESS as TransactionStatus,
+        }
+        if (existing) transactions[index] = transaction
+        else transactions.push(transaction)
+        return true
+      },
+      (written) => written,
+    )
   }
 
   /**
@@ -913,7 +1046,7 @@ export class TransactionStorage {
       paylink?: string
       partialAddress?: string
       tokenAddress?: string
-      taggingSecret?: string
+      fallbackSecret?: string
       fromClaimable?: number
       untilClaimable?: number
       memo?: string
@@ -928,7 +1061,7 @@ export class TransactionStorage {
         if (fields.paylink !== undefined) ptx.paylink = fields.paylink
         if (fields.partialAddress !== undefined) ptx.partialAddress = fields.partialAddress
         if (fields.tokenAddress !== undefined) ptx.tokenAddress = fields.tokenAddress
-        if (fields.taggingSecret !== undefined) ptx.taggingSecret = fields.taggingSecret
+        if (fields.fallbackSecret !== undefined) ptx.fallbackSecret = fields.fallbackSecret
         if (fields.fromClaimable !== undefined) ptx.fromClaimable = fields.fromClaimable
         if (fields.untilClaimable !== undefined) ptx.untilClaimable = fields.untilClaimable
         if (fields.memo !== undefined) ptx.memo = fields.memo
@@ -961,17 +1094,14 @@ export class TransactionStorage {
       (tx) => {
         if (TransactionStorage.isStaleEpochWrite(tx, reorgEpoch)) return
         // Terminal-state guard: a stale/replayed bridge event must not
-        // move CANCELLED/REPLACED/SUCCESS/FAILED back to MINING. The
-        // only legitimate writer for these states is the cancel router
-        // (`updateTransactionCompletion`) and the lifecycle poll
-        // (`updateByTxHash`), and once a row is terminal the synth-row
-        // mount gate hides Cancel anyway.
+        // move CANCELLED/SUCCESS/FAILED back to MINING. The only legitimate
+        // writers for these states are `updateTransactionCompletion` and the
+        // lifecycle poll (`updateByTxHash`).
         const existing = tx.detailedStatus as QueueStatus | undefined
         if (
           existing === QueueStatus.SUCCESS ||
           existing === QueueStatus.FAILED ||
-          existing === QueueStatus.CANCELLED ||
-          existing === QueueStatus.REPLACED
+          existing === QueueStatus.CANCELLED
         ) {
           return
         }
@@ -993,14 +1123,14 @@ export class TransactionStorage {
    * Pre-terminal stages (`SIMULATING`/`PROVING`/`MINING`) only update
    * `detailedStatus` — the row stays `"pending"` because the legacy
    * tri-state has no slot for them. Terminal stages
-   * (`SUCCESS`/`FAILED`/`CANCELLED`/`REPLACED`) ALSO flip `tx.status`,
-   * `progress`, and `endTime` so the hero pill switches off "Sending…"
-   * the moment ServiceBase emits success — without waiting for the
-   * lifecycle poll's `updateByTxHash` retry to catch up.
+   * (`SUCCESS`/`FAILED`/`CANCELLED`) ALSO flip `tx.status`, `progress`, and
+   * `endTime` so the hero pill switches off "Sending…" the moment ServiceBase
+   * emits success — without waiting for the lifecycle poll's `updateByTxHash`
+   * retry to catch up.
    *
    * Mirrors `updateByTxHash`'s monotonicity: if the row already reached
-   * `CANCELLED`/`REPLACED`, a later `SUCCESS`/`FAILED` write is a no-op
-   * (the eager hook write of CANCELLED is the source of truth).
+   * `CANCELLED`, a later `SUCCESS`/`FAILED` write is a no-op (the eager hook
+   * write of CANCELLED is the source of truth).
    */
   public async patchDetailedStatusForQueue(
     queueId: string,
@@ -1010,13 +1140,12 @@ export class TransactionStorage {
     const isTerminal =
       status === QueueStatus.SUCCESS ||
       status === QueueStatus.FAILED ||
-      status === QueueStatus.CANCELLED ||
-      status === QueueStatus.REPLACED
+      status === QueueStatus.CANCELLED
 
     // Monotonicity guard runs inside the mutex critical section. A
     // pre-check outside the mutex can stale before
-    // the queued write fires — e.g., the cancel router writes CANCELLED
-    // between this read and the queued write, then the queued SUCCESS
+    // the queued write fires — e.g., a flow writes CANCELLED between this
+    // read and the queued write, then the queued SUCCESS
     // clobbers it. With the check inside, the loaded snapshot is the
     // same one the save will persist, so the guard is sound.
     const result = await this.withSerializedTransactions(
@@ -1031,7 +1160,7 @@ export class TransactionStorage {
         const existingDetailed = tx.detailedStatus as QueueStatus | undefined
         if (
           (status === QueueStatus.SUCCESS || status === QueueStatus.FAILED) &&
-          (existingDetailed === QueueStatus.CANCELLED || existingDetailed === QueueStatus.REPLACED)
+          existingDetailed === QueueStatus.CANCELLED
         ) {
           return { matched: true, save: false }
         }
@@ -1103,7 +1232,7 @@ export class TransactionStorage {
     tokenAddress?: string,
     paylink?: string,
     refundFields?: {
-      taggingSecret?: string
+      fallbackSecret?: string
       fromClaimable?: number
       untilClaimable?: number
       refundableUntil?: number
@@ -1134,7 +1263,7 @@ export class TransactionStorage {
       partialAddress,
       tokenAddress,
       paylink,
-      taggingSecret: refundFields?.taggingSecret,
+      fallbackSecret: refundFields?.fallbackSecret,
       fromClaimable: refundFields?.fromClaimable,
       untilClaimable: refundFields?.untilClaimable,
       refundableUntil: refundFields?.refundableUntil,
@@ -1145,22 +1274,17 @@ export class TransactionStorage {
    * Mark a tx complete by queueId. Strips `queueId` so the tracker no longer
    * considers the record active.
    *
-   * Widened to accept `CANCELLED` and `REPLACED` so the cancel/speed-up
-   * race classifier can write the right terminal status. Adds a light-weight
-   * monotonicity guard: once the row has reached `CANCELLED` or `REPLACED`, a
+   * Accepts `CANCELLED` for a flow that abandons its row before submit. Adds a
+   * light-weight monotonicity guard: once the row has reached `CANCELLED`, a
    * later `SUCCESS`/`FAILED` write from a stale polling-loop tick is a no-op
-   * (the eager hook write of CANCELLED is treated as the source of truth).
+   * (the eager flow write of CANCELLED is treated as the source of truth).
    * Defensive — coexists with the eager `completeTransaction` calls from
    * send-screen hooks (`usePaymentFlow.ts:251`) and the polling-driven writes
    * from `TxLifecycleService`.
    */
   public async updateTransactionCompletion(
     queueId: string,
-    status:
-      | QueueStatus.SUCCESS
-      | QueueStatus.FAILED
-      | QueueStatus.CANCELLED
-      | QueueStatus.REPLACED = QueueStatus.SUCCESS,
+    status: QueueStatus.SUCCESS | QueueStatus.FAILED | QueueStatus.CANCELLED = QueueStatus.SUCCESS,
     completionTime: number = Date.now(),
     reorgEpoch?: number,
   ): Promise<void> {
@@ -1169,16 +1293,13 @@ export class TransactionStorage {
         const txIndex = transactions.findIndex((tx) => tx.queueId === queueId)
         if (txIndex < 0) return false
 
-        // Monotonicity: once CANCELLED/REPLACED is written, ignore subsequent
-        // SUCCESS/FAILED writes. The cancel/speed-up race terminal classification
-        // takes precedence over a stale polling-loop SUCCESS observation racing
-        // against it.
+        // Monotonicity: once CANCELLED is written, ignore subsequent
+        // SUCCESS/FAILED writes from a stale polling-loop tick.
         const existing = transactions[txIndex]
         if (TransactionStorage.isStaleEpochWrite(existing, reorgEpoch)) return false
         const existingDetailed = existing.detailedStatus as QueueStatus | undefined
         if (
-          (existingDetailed === QueueStatus.CANCELLED ||
-            existingDetailed === QueueStatus.REPLACED) &&
+          existingDetailed === QueueStatus.CANCELLED &&
           (status === QueueStatus.SUCCESS || status === QueueStatus.FAILED)
         ) {
           return false
@@ -1186,11 +1307,10 @@ export class TransactionStorage {
 
         // Legacy `TransactionStatus` is the narrow `"pending" | "success" | "failed"`
         // tri-state used by older UI rows. CANCELLED maps to "failed" (no-op
-        // outcome from the user's perspective); REPLACED maps to "success" (a
-        // successor tx took its place). The richer `detailedStatus` field carries
-        // the precise QueueStatus for screens that wire rich rendering.
+        // outcome from the user's perspective). The richer `detailedStatus` field
+        // carries the precise QueueStatus for screens that wire rich rendering.
         const legacyStatus: TransactionStatus =
-          status === QueueStatus.SUCCESS || status === QueueStatus.REPLACED ? "success" : "failed"
+          status === QueueStatus.SUCCESS ? "success" : "failed"
 
         transactions[txIndex].endTime = completionTime
         transactions[txIndex].status = legacyStatus
@@ -1198,14 +1318,13 @@ export class TransactionStorage {
         transactions[txIndex].queueId = undefined
 
         // On CANCELLED, scrub paylink-specific fields
-        // (`payToEmailSecret`, `paylink`) so the row no longer satisfies
-        // `usePaylinkEmail.matchesEmailPayment`. Without this, a cancelled
-        // email paylink would still match by secret and a later
+        // (`payToEmailSecret`, `paylink`) so the row no longer matches by
+        // secret. Without this, a cancelled
+        // email paylink would still match and a later
         // `markTransactionAsClaimed`/`markTransactionAsRefunded` call could
-        // mutate the cancelled row. The on-chain state is the source of
-        // truth — a cancelled paylink cannot be claimed because
-        // `proveCancel` reverted it — but local-storage hygiene matters
-        // for the activity feed and the claim flow's matcher.
+        // mutate the cancelled row. A cancelled paylink never reached the
+        // chain, but local-storage hygiene matters for the activity feed and
+        // the claim flow's matcher.
         if (status === QueueStatus.CANCELLED) {
           const ptx = transactions[txIndex] as Partial<PaylinkTransaction>
           if ("payToEmailSecret" in ptx) ptx.payToEmailSecret = undefined
