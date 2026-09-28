@@ -77,7 +77,7 @@ const { resumeFreshAddressFunds, submitFreshAddressWithdrawal } = gateway
 const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
 const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
 
-type Withdrawal = { group: { id: Hex; leg: string } }
+type Withdrawal = { group: { id: Hex; leg: string }; swap?: unknown }
 type ExitOpts = {
   operationId: string
   useRawAmount?: boolean
@@ -196,6 +196,25 @@ describe("submitFreshAddressWithdrawal", () => {
     ])
     expect(d.screener.screen).toHaveBeenCalledTimes(1)
     expect(getWithdrawalStore().list()).toHaveLength(2)
+  })
+
+  it("burns a DAI funds leg straight to the address, under the same group and signature", async () => {
+    const d = deps()
+    const floorAtomic = parseUnits("0.35", 18)
+    const direct = { relayerTip: 0n, amountOut: 0n, decimals: 18, floorAtomic }
+    const quotes = { gas: GAS_QUOTE, funds: direct }
+    const input = { ...INPUT, fundsAsset: "DAI" as const, quotes }
+    const { groupId, gas, funds } = await submitFreshAddressWithdrawal(d, input, vi.fn())
+
+    expectLeg(gas!, exitCalls(d)[0]!, groupId, "gas")
+    const burn = (parseUnits("120", 18) + floorAtomic).toString()
+    expect(funds).toMatchObject({ groupId, groupLeg: "funds", phase: "l2_mined", rawAmount: burn })
+    expect([funds!.swapOutput, funds!.swapEscrow]).toEqual([undefined, undefined])
+    const [to, amount, , opts] = exitCalls(d)[1]!
+    expect([to.toString().toLowerCase(), amount]).toEqual([RECIPIENT.toLowerCase(), burn])
+    expect(opts.withdrawal.group).toEqual({ id: groupId, leg: "funds" })
+    expect(opts.withdrawal.swap).toBeUndefined()
+    expect(opts.authorization).toBe(SHARES[1])
   })
 
   it("takes one signature over both exits, each burn then running its share of it", async () => {

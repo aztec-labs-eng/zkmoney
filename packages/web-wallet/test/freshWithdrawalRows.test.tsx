@@ -194,6 +194,15 @@ describe("fresh withdrawal rows", () => {
     expect(sheet.resume).toEqual({ groupId: GROUP, fundsAsset: "USDC" })
   })
 
+  it("sends a failed DAI funds leg again as DAI, and names no asset without a funds record", async () => {
+    await render(leg("gas", "l2_mined"))
+    await click("[title='Send remaining funds']")
+    expect(freshModal.mock.lastCall![0].resume).toEqual({ groupId: GROUP })
+    await upsert(leg("funds", "failed", { swapOutput: undefined, ...unsent }))
+    await click("[title='Send remaining funds']")
+    expect(freshModal.mock.lastCall![0].resume).toEqual({ groupId: GROUP, fundsAsset: "DAI" })
+  })
+
   it("lists a row per leg in the group detail, and the rerun after a failed funds leg", async () => {
     await render(leg("gas", "done", quoted), leg("funds", "failed", { ...quoted, ...unsent }))
     await click("[data-testid=row-text]")

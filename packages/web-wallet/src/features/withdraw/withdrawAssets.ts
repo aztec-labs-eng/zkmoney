@@ -7,9 +7,6 @@ import ethIcon from "../../assets/deposit/ethereum.webp"
 
 export type WithdrawalReceiveAsset = "DAI" | SwapOnWithdrawOutput
 
-/** What the fresh-address funds leg can land: both legs burn to swap escrows, so only a swap output. */
-export type FreshFundsAsset = SwapOnWithdrawOutput
-
 export interface WithdrawalReceiveAssetOption {
   id: WithdrawalReceiveAsset
   symbol: WithdrawalReceiveAsset
@@ -25,13 +22,6 @@ export const WITHDRAWAL_RECEIVE_ASSETS: readonly WithdrawalReceiveAssetOption[] 
   { id: "USDT", symbol: "USDT", name: "Tether", icon: usdtIcon, direct: false },
   { id: "ETH", symbol: "ETH", name: "Ether", icon: ethIcon, direct: false },
 ]
-
-const isSwapOutput = (
-  option: WithdrawalReceiveAssetOption,
-): option is WithdrawalReceiveAssetOption & { id: FreshFundsAsset } => !option.direct
-
-/** The fresh-address funds choices; the branch is offered only where the swap stack exists. */
-export const FRESH_FUNDS_ASSETS = WITHDRAWAL_RECEIVE_ASSETS.filter(isSwapOutput)
 
 /**
  * The choices to actually offer. A swap route needs the factory whose counterfactual escrow the

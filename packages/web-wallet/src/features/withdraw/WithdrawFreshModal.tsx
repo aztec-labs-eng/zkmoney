@@ -49,7 +49,11 @@ import {
 } from "./freshAddressGateway"
 import { AssetPicker } from "./WithdrawalAssetPicker"
 import { estimateText, WithdrawReview } from "./WithdrawReview"
-import { FRESH_FUNDS_ASSETS, type FreshFundsAsset } from "./withdrawAssets"
+import {
+  WITHDRAWAL_RECEIVE_ASSETS,
+  withdrawalReceiveAsset,
+  type WithdrawalReceiveAsset,
+} from "./withdrawAssets"
 
 /** Dollars of the wallet asset that land as ETH, on top of the funds. */
 const GAS_CHIPS = [1, 5, 10, 15]
@@ -58,12 +62,9 @@ const DEFAULT_GAS = 5
 /** A resume runs no gas leg; the gateway's input still names one. */
 const NO_GAS_QUOTE: FreshLegQuote = { relayerTip: 0n, amountOut: 0n, decimals: 18, floorAtomic: 0n }
 
-/** A network without a swap stack cannot price either leg, so the sheet stops at the amount step. */
+/** A network without a swap stack cannot price the gas leg, so the sheet stops at the amount step. */
 export const NO_SWAP_STACK_COPY =
   "Swap routes are not available on this network, so this withdrawal cannot be priced here."
-/** Every chip sits under the ETH route's floor: no gas share would leave anything to swap. */
-export const NO_GAS_CHIP_COPY =
-  "No gas share clears the current Ethereum gas floor. Try again when gas is cheaper."
 
 const dollars = (atomic?: bigint) =>
   atomic === undefined ? "$--" : usdFigure(formatUnits(atomic, DEFAULT_DECIMALS))
@@ -76,7 +77,7 @@ const legQuote = ({ status, fee, estimate }: WithdrawalQuoteState): FreshLegQuot
 
 /**
  * Amount entry → review → two sponsored burns to a fresh L1 address: the gas leg (ETH) first, the
- * funds leg (the picked swap output) once the gas leg has mined. Each leg burns its amount plus
+ * funds leg (the picked asset) once the gas leg has mined. Each leg burns its amount plus
  * its route's floor, and the floor comes from pricing that very burn, so a change prices a route
  * twice: once to learn the floor, once with it included.
  *
@@ -98,7 +99,7 @@ export function WithdrawFreshModal({
   /** User label for the destination; saved with the contact on success. */
   walletName?: string
   /** The funds leg alone, under a group whose gas leg went out. */
-  resume?: { groupId: Hex; fundsDisplay?: string; fundsAsset?: FreshFundsAsset }
+  resume?: { groupId: Hex; fundsDisplay?: string; fundsAsset?: WithdrawalReceiveAsset }
   onClose: () => void
   onDone: () => void
 }) {
@@ -116,7 +117,7 @@ export function WithdrawFreshModal({
   const [amount, setAmount] = useState(resume?.fundsDisplay ?? "")
   // MAX sticks: the amount follows the chip, the asset and the priced fee until it is edited.
   const [maxed, setMaxed] = useState(false)
-  const [fundsAsset, setFundsAsset] = useState<FreshFundsAsset>(resume?.fundsAsset ?? "USDC")
+  const [fundsAsset, setFundsAsset] = useState(resume?.fundsAsset ?? "USDC")
   const [gasChoice, setGasChoice] = useState(DEFAULT_GAS)
   const [failedOnce, setFailedOnce] = useState(false)
   // The floor each route charges, as last learned from its own quote; the burns carry it on top.
@@ -139,10 +140,7 @@ export function WithdrawFreshModal({
   const charged = chargedAmount(amount, "0", DEFAULT_DECIMALS)
   const fundsAtomic = charged !== undefined ? parseUnits(charged, DEFAULT_DECIMALS) : undefined
 
-  const clears = (chip: number) => parseUnits(String(chip), DEFAULT_DECIMALS) >= floors.gas
-  const enabledChips = GAS_CHIPS.filter(clears)
-  const disabledChips = GAS_CHIPS.filter((chip) => !clears(chip))
-  const gas = resuming ? 0 : clears(gasChoice) ? gasChoice : enabledChips[0] ?? gasChoice
+  const gas = resuming ? 0 : gasChoice
   const gasAtomic = parseUnits(String(gas), DEFAULT_DECIMALS)
 
   const fundsQuote = useSwapSimulation({
@@ -175,11 +173,7 @@ export function WithdrawFreshModal({
   const unavailable =
     fundsQuote.status === "unavailable" || (!resuming && ethQuote.status === "unavailable")
   const valid =
-    charged !== undefined &&
-    parsed >= 1 &&
-    quotes.funds !== undefined &&
-    quotes.gas !== undefined &&
-    !disabledChips.includes(gas)
+    charged !== undefined && parsed >= 1 && quotes.funds !== undefined && quotes.gas !== undefined
   const balance = walletAsset?.balanceAtomic ?? 0n
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
   const overspent = assetsLoaded && valid && totalAtomic !== undefined && totalAtomic > balance
@@ -352,22 +346,15 @@ export function WithdrawFreshModal({
                   values={GAS_CHIPS}
                   glass={false}
                   selectedValue={gas}
-                  disabledValues={disabledChips}
                   onSelect={setGasChoice}
                 />
-                {enabledChips.length > 0 ? (
-                  <small>About {usdFigure(String(gas))} of ETH lands with the funds.</small>
-                ) : (
-                  <p className="ww-withdraw__warning" role="status">
-                    {NO_GAS_CHIP_COPY}
-                  </p>
-                )}
+                <small>About {usdFigure(String(gas))} of ETH lands with the funds.</small>
               </div>
             )}
             <div className="ww-deposit__facts">
               <AssetPicker
                 value={fundsAsset}
-                options={FRESH_FUNDS_ASSETS}
+                options={WITHDRAWAL_RECEIVE_ASSETS}
                 onChange={setFundsAsset}
               />
               <DepositFact label="Withdrawal fee">
@@ -405,7 +392,11 @@ export function WithdrawFreshModal({
               recipient={recipient}
               walletName={walletName}
               asset={fundsAsset}
-              send={`${dollars(fundsAtomic)} ≈ ${estimateText(quotes.funds, fundsAsset)}`}
+              send={
+                withdrawalReceiveAsset(fundsAsset).direct
+                  ? dollars(fundsAtomic)
+                  : `${dollars(fundsAtomic)} ≈ ${estimateText(quotes.funds, fundsAsset)}`
+              }
               gas={
                 resuming
                   ? undefined

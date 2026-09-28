@@ -1,7 +1,7 @@
 /**
  * The fresh-address withdrawal: two sponsored burns to one pasted L1 address, sharing a group id.
  * The gas leg (ETH) goes first, so the address can spend without anyone funding it; the funds leg
- * (the picked swap output) starts only once the gas burn is mined, or PXE could select the same
+ * (the picked asset) starts only once the gas burn is mined, or PXE could select the same
  * notes twice. Each leg is its own operation and proof through `runSponsoredBurn`, and one
  * signature covers both; the group id sits on both records and in both burns' meta, so a rescan
  * pairs the legs again.
@@ -19,7 +19,7 @@ import type { Address, Hex } from "viem"
 import { parseUnits } from "viem"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { runOperation, type OperationHandle } from "../operations/operations"
-import type { FreshFundsAsset } from "./withdrawAssets"
+import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 import {
   burnContext,
   getWithdrawalStore,
@@ -49,7 +49,7 @@ export interface FreshWithdrawalInput {
   fundsDisplay: string
   gasDisplay: string
   /** What the funds leg lands; the gas leg always lands ETH. */
-  fundsAsset: FreshFundsAsset
+  fundsAsset: WithdrawalReceiveAsset
   quotes: { funds: FreshLegQuote; gas: FreshLegQuote }
 }
 
@@ -139,7 +139,7 @@ export async function submitFreshAddressWithdrawal(
   const gas = await runLeg(input, groupId, "gas", onStage, async (op, stage) => {
     const ctx = await burnContext(deps, input.recipient)
     const recoverer = await ownSwapRecoverer(ctx.tuple)
-    // Both escrows are planned before anything persists, so a bad manifest or a locked wallet
+    // Both burns are planned before anything persists, so a bad manifest or a locked wallet
     // aborts with no record and never strands a mined gas leg without its funds leg.
     const gasBurn = await planLeg(deps, ctx, input, groupId, "gas", recoverer)
     const fundsBurn = await planLeg(deps, ctx, input, groupId, "funds", recoverer)
@@ -248,7 +248,7 @@ function runLeg<T>(
   }).finally(() => runningLegs.delete(operation.operationId))
 }
 
-/** One leg's burn: its escrow planned, the group on its record and in its meta. */
+/** One leg's burn, the group on its record and in its meta: to its escrow, or direct for DAI. */
 async function planLeg(
   deps: WithdrawDeps,
   ctx: BurnContext,
@@ -263,7 +263,6 @@ async function planLeg(
   const amount = freshLegBurnAmount(display, quote.floorAtomic)
   const asset = leg === "gas" ? "ETH" : input.fundsAsset
   const swap = await planSwapLeg(deps.wallet, asset, recipient, amount, quote, recoverer, ctx.tuple)
-  if (!swap) throw new Error(`The ${leg} leg has no swap route`)
   const group = { record: { groupId, groupLeg: leg }, options: { group: { id: groupId, leg } } }
-  return { recipient, recipientAlias, amount, swap, swapCommit: quote, ...group }
+  return { recipient, recipientAlias, amount, swap, swapCommit: swap && quote, ...group }
 }

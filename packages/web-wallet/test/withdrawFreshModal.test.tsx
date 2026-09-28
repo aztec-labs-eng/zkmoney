@@ -28,7 +28,7 @@ const freshRoutes = (): Record<Route, ReturnType<typeof priced>> => ({
   USDC: priced("0.35", "0.05"),
   USDT: priced("0.3", "0.04"),
   ETH: priced("0.45", "0.15"),
-  // The direct route a resume prices in place of the gas leg; its answer is ignored.
+  // The direct route: a DAI funds leg, and what a resume prices in place of the gas leg.
   DAI: priced("0.1", "0"),
 })
 let routes = freshRoutes()
@@ -151,22 +151,13 @@ describe("WithdrawFreshModal", () => {
     container.remove()
   })
 
-  it("disables the chips under the ETH floor and moves the selection to the smallest left", async () => {
-    routes.ETH.floor = parseUnits("7", 18)
-    await type("20")
-    expect(button("$5").getAttribute("aria-disabled")).toBe("true")
-    expect(button("$10").getAttribute("aria-pressed")).toBe("true")
-    // A disabled chip cannot be picked; an enabled one can.
-    await click("$1")
-    expect(button("$10").getAttribute("aria-pressed")).toBe("true")
-    await click("$15")
-    expect(button("$15").getAttribute("aria-pressed")).toBe("true")
-    expect(button("Review").disabled).toBe(false)
-
+  it("offers every gas share, whatever the ETH floor", async () => {
     routes.ETH.floor = parseUnits("20", 18)
     await type("21")
-    expect(container.textContent).toContain(sheet.NO_GAS_CHIP_COPY)
-    expect(button("Review").disabled).toBe(true)
+    expect(button("$5").getAttribute("aria-pressed")).toBe("true")
+    await click("$1")
+    expect(button("$1").getAttribute("aria-pressed")).toBe("true")
+    expect(button("Review").disabled).toBe(false)
   })
 
   it("prices each burn with its own floor on top", async () => {
@@ -239,6 +230,24 @@ describe("WithdrawFreshModal", () => {
       },
     })
     expect(fireEvent).toHaveBeenCalledWith("withdraw_confirmed")
+  })
+
+  it("offers DAI as a direct withdrawal: its own floor, and no swap estimate to review", async () => {
+    await pick("DAI")
+    await click("MAX")
+    expect(input().value).toBe("94.45")
+    await type("20")
+    expect(routes.DAI.amounts.at(-1)).toBe(parseUnits("20.1", 18))
+    await click("Review")
+    expect(row("Token")).toBe("DAI")
+    expect(row("Send")).toBe("$20")
+    expect(row("Withdrawal fee")).toBe("$0.55")
+    expect(row("Sending total")).toBe("$25.55")
+    await click("Withdraw privately")
+    expect(submit.mock.calls[0][1]).toMatchObject({
+      fundsAsset: "DAI",
+      quotes: { funds: { relayerTip: 0n, floorAtomic: routes.DAI.floor } },
+    })
   })
 
   it.each([

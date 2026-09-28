@@ -1041,7 +1041,11 @@ export function useActivityEntries(): ActivityEntriesState {
             recipient={(resume.legs.gas ?? resume.records[0]).recipient}
             walletName={resume.legs.gas?.recipientAlias}
             // No amount prefill: a failed leg's `amount` holds the floor, which the sheet adds again.
-            resume={{ groupId: resume.groupId, fundsAsset: resume.legs.funds?.swapOutput }}
+            resume={{
+              groupId: resume.groupId,
+              // A funds leg recorded without a swap is a DAI one.
+              fundsAsset: resume.legs.funds && (resume.legs.funds.swapOutput ?? "DAI"),
+            }}
             onClose={() => setResume(null)}
             onDone={() => setResume(null)}
           />

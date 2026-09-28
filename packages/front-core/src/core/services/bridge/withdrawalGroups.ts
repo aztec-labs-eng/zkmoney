@@ -1,5 +1,5 @@
 /**
- * A fresh-address withdrawal is two burns to one recipient, the ETH gas leg and the USDC funds leg,
+ * A fresh-address withdrawal is two burns to one recipient, the ETH gas leg and the funds leg,
  * sharing a `groupId`. Every surface that shows the pair as one withdrawal (the activity row, the
  * detail sheet, the bell) derives its phase, time and figure here.
  */

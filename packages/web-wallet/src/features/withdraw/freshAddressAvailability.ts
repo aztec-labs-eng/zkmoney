@@ -23,8 +23,8 @@ const REQUIRED: readonly (keyof OxideEnvTuple)[] = [
 ]
 
 /**
- * Whether this deployment can run a fresh-address withdrawal: both legs ride the swap escrow
- * routes, so the network must carry a swap stack and the manifest must name every contract their
+ * Whether this deployment can run a fresh-address withdrawal: the gas leg rides a swap escrow
+ * route, so the network must carry a swap stack and the manifest must name every contract the
  * quotes and burns read. `undefined` until the manifest answers; one that cannot be read fails
  * closed.
  */
