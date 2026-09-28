@@ -80,7 +80,7 @@ export function wagmiConfig() {
   }
   cached = getDefaultConfig({
     appName: "zk.money",
-    appDescription: "Private payments on Aztec",
+    appDescription: "Private payments on Ethereum",
     appUrl: window.location.origin,
     appIcon: `${window.location.origin}/favicon.png`,
     projectId,
