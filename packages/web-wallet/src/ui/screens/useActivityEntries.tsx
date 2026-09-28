@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
   ActivityListRow,
@@ -18,7 +26,9 @@ import {
   isSettledSipaPhase,
   isUnfundedSipaDeposit,
   isWithdrawalDelayed,
+  onRefundInFlightChanged,
   payerForPaidLink,
+  refundInFlightVersion,
   requestLinkedSipaAddresses,
   useAssetContext,
   useCachedRecords,
@@ -566,11 +576,12 @@ export function useActivityEntries(): ActivityEntriesState {
     [tokenService],
   )
 
+  const refunds = useSyncExternalStore(onRefundInFlightChanged, refundInFlightVersion)
   const rows = useMemo(() => {
     const visible = withoutPaidLinkReceives(transactions, requests)
     return buildActivityRows(visible, directory, chainNow)
     // directory is a fresh object each render; contacts is the state that actually feeds the rows.
-  }, [transactions, requests, directory.contacts, chainNow])
+  }, [transactions, requests, directory.contacts, chainNow, refunds])
   useEffect(() => {
     if (!openTxHash && !openPaylink) return
     const row = rows.find((r) =>
@@ -776,7 +787,7 @@ export function useActivityEntries(): ActivityEntriesState {
                   },
                 ]
               : []),
-            ...(row.paylink && row.paylinkStatus === "awaitingClaim"
+            ...(row.paylink && row.canShare
               ? [
                   phone
                     ? {

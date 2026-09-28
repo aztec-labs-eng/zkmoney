@@ -6,6 +6,11 @@
 import React, { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
+import {
+  clearRefundInFlight,
+  markRefundInFlight,
+  type PaylinkTransaction,
+} from "@obsidion/front-core"
 import type { ActivityRowView } from "../src/ui/screens/activityView"
 
 const h = vi.hoisted(() => ({
@@ -200,23 +205,39 @@ describe("TxDetailModal", () => {
     expect(seeAll()).toBeNull()
   })
 
-  it("pending creator paylink: the link is copyable and the sheet says the proof still runs here", async () => {
-    const paylink = "https://wallet/link#frag"
-    const pendingLink: ActivityRowView = {
-      ...plain,
-      id: "queue-1",
-      counterparty: "Sent via paylink",
-      amount: "-$25.00",
-      status: "pending",
-      txHash: undefined,
+  const paylink = "https://wallet/link#frag"
+  const linkRow = (
+    status: ActivityRowView["status"],
+    over: Partial<PaylinkTransaction> = {},
+  ): ActivityRowView => ({
+    ...plain,
+    id: "queue-1",
+    counterparty: status === "success" ? "Sent via paylink" : "Paylink",
+    amount: "-$25.00",
+    status,
+    txHash: status === "success" ? HASH : undefined,
+    paylink,
+    paylinkStatus: "awaitingClaim",
+    paylinkRow: {
+      action: "Pay To Email",
+      emailPaymentAction: "Pay To Email",
+      flavor: "direct",
+      status,
+      timestamp: plain.timestampMs,
       paylink,
-      paylinkStatus: "awaitingClaim",
-    }
+      untilClaimable: Math.floor(Date.now() / 1000) + 86_400,
+      ...over,
+    } as PaylinkTransaction,
+  })
+
+  it("pending creator paylink: the link is copyable and the sheet says the proof still runs here", async () => {
+    const pendingLink = linkRow("pending")
     await show(<TxDetailModal row={pendingLink} onClose={vi.fn()} />)
 
     const live = container.querySelector(".ww-txd__notice--live")
     expect(live?.textContent).toContain("Keep the tab open")
     expect(container.textContent).toContain("Copy paylink")
+    expect(container.querySelector(".ww-pay__title")?.textContent).toBe("Paylink")
     expect(value("Status")).toBe("Pending")
 
     // Landed: the notice leaves with the pending state.
@@ -224,5 +245,51 @@ describe("TxDetailModal", () => {
       <TxDetailModal row={{ ...pendingLink, status: "success", txHash: HASH }} onClose={vi.fn()} />,
     )
     expect(container.querySelector(".ww-txd__notice--live")).toBeNull()
+  })
+
+  it("failed creator paylink: no Share or Copy, no expiry, and its reason", async () => {
+    await show(
+      <TxDetailModal
+        row={{ ...linkRow("failed"), error: "The send was interrupted" }}
+        onClose={vi.fn()}
+      />,
+    )
+
+    expect(container.querySelector(".ww-pay__title")?.textContent).toBe("Paylink")
+    expect(value("Status")).toBe("Failed")
+    expect(value("Reason")).toBe("The send was interrupted")
+    expect(labels()).not.toContain("Link expiry")
+    expect(container.querySelectorAll("button:not([aria-label])")).toHaveLength(0)
+  })
+
+  it("creator paylink this page is refunding: Cancelling until the refund ends", async () => {
+    const secret = `0x${"66".repeat(32)}`
+    await show(
+      <TxDetailModal row={linkRow("success", { payToEmailSecret: secret })} onClose={vi.fn()} />,
+    )
+    expect(value("Status")).toBe("Unclaimed")
+
+    await act(async () => markRefundInFlight(secret))
+    expect(value("Status")).toBe("Cancelling")
+    expect(container.textContent).not.toContain("Copy paylink")
+
+    await act(async () => clearRefundInFlight(secret))
+    expect(value("Status")).toBe("Unclaimed")
+    expect(container.textContent).toContain("Copy paylink")
+  })
+
+  it("creator paylink with a refund in flight: Cancelling, and nothing to tap", async () => {
+    const refundTxHash = `0x${"77".repeat(32)}`
+    await show(
+      <TxDetailModal
+        row={{ ...linkRow("success", { refundTxHash }), refundTxHash, refundStatus: "pending" }}
+        onClose={vi.fn()}
+      />,
+    )
+
+    expect(container.querySelector(".ww-pay__title")?.textContent).toBe("Send via paylink")
+    expect(value("Status")).toBe("Cancelling")
+    expect(container.textContent).not.toContain("Copy paylink")
+    expect(container.textContent).not.toContain("Cancel paylink")
   })
 })
