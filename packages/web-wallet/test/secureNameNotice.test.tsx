@@ -259,6 +259,48 @@ describe("SecureNameNoticeCard", () => {
     expect(container.textContent).not.toContain("Send a deposit")
   })
 
+  it("reads as claiming from the rail before the record's own detection catches up", async () => {
+    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: Math.floor((Date.now() + 3 * DAY) / 1000),
+      fee: String(10n * 10n ** 18n),
+      minDeposit: String(5n * 10n ** 18n),
+      feeWaived: false,
+    })
+    const rec = record()
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, {}, rec)
+      const rail = SIPADepositStore.get(webStorage)
+      await rail.load()
+      // The deposit rail saw the sweep begin; the record carries no fundedAt/sweptAt of its own yet.
+      await rail.upsert(
+        rec.sipaAddress as Hex,
+        { phase: "sweeping" },
+        {
+          recipientL2Address: L2_ADDRESS,
+          tokenAddress: rec.depositToken,
+          tokenSymbol: "DAI",
+          l1ChainId: 11155111,
+          messageSecret: rec.nameHash,
+          recoveryAddress: ACCOUNT,
+          recipientHash: rec.nameHash,
+          amount: "15",
+          startTime: 1,
+          intent: "registration",
+        },
+      )
+    })
+    await render()
+    await settleReads()
+    // The bell is already showing this deposit moving; the hero reads the same rail and matches.
+    expect(container.querySelector('[data-testid="deposit-detected"]')).not.toBeNull()
+    expect(container.textContent).toContain("Claiming @taga")
+    expect(container.textContent).not.toContain("Send a deposit")
+  })
+
   it("asks without a figure when nothing is waived, and holds once the deposit is seen", async () => {
     h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })

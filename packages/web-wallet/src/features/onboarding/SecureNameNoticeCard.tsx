@@ -272,7 +272,15 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
    * promoted the record yet. The money is in: the hero reads as claiming and spins, rather than
    * asking again for what was just sent.
    */
-  const detected = !quoteStale && !paused && !stalled && (record.fundedAt !== undefined || swept)
+  // `stage` is the SIPA rail's own read of the deposit, which the bell shows too; it can see the
+  // funds land or the sweep begin before the record's detection tick stamps them. Reading it here
+  // keeps the hero in step with the bell: it spins and reads as claiming the moment either source
+  // shows money in, rather than asking for a deposit the bell already reports moving.
+  const detected =
+    !quoteStale &&
+    !paused &&
+    !stalled &&
+    (record.fundedAt !== undefined || swept || stage !== null)
   // A live quote's deadline is the headline. The amount it holds is the sheet's to name.
   const held =
     !quoteStale && terms !== null && terms.deadline > 0 ? terms.deadline * 1000 : undefined
