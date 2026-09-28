@@ -173,7 +173,7 @@ describe("InvitationStep availability", () => {
     await type("admin")
     await settle()
 
-    expect(container.textContent).toContain("isn't available")
+    expect(container.textContent).toContain("is reserved")
     expect(cta().disabled).toBe(true)
   })
 
@@ -183,18 +183,22 @@ describe("InvitationStep availability", () => {
     await type("admin")
     await settle()
 
-    expect(container.textContent).toContain("isn't available")
+    expect(container.textContent).toContain("is reserved")
     expect(container.textContent).not.toContain("Continue with your passkey")
     expect(cta().disabled).toBe(true)
   })
 
-  it("blocks a blocklisted name", async () => {
+  it("blocks a blocklisted name and links to the reserved-names docs", async () => {
     vi.stubGlobal("fetch", answering({ status: "blocked" }))
     await render()
     await type("admin")
     await settle()
 
-    expect(container.textContent).toContain("isn't available")
+    expect(container.textContent).toContain("is reserved")
+    const link = container.querySelector<HTMLAnchorElement>("a.ww-invite__link")
+    expect(link?.textContent).toBe("Learn more")
+    expect(link?.getAttribute("href")).toBe("https://docs.zk.money/docs/get-started")
+    expect(link?.getAttribute("target")).toBe("_blank")
     expect(cta().disabled).toBe(true)
   })
 
@@ -207,7 +211,7 @@ describe("InvitationStep availability", () => {
     await type("admin")
     await settle()
 
-    expect(container.textContent).not.toContain("isn't available")
+    expect(container.textContent).not.toContain("is reserved")
     expect(cta().disabled).toBe(false)
   })
 
@@ -427,7 +431,7 @@ describe("InvitationStep availability", () => {
       )
     })
     await settle()
-    expect(container.textContent).toContain("isn't available")
+    expect(container.textContent).toContain("is reserved")
     expect(cta().disabled).toBe(true)
   })
 })
