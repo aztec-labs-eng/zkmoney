@@ -106,7 +106,7 @@ This example uses a keystore signer; the Signer section below says why.
 docker pull azteclabs/oxide-relayer:1.0.0
 
 docker run -d \
-  --name oxide-relayer \
+  --name oxide-relayer-production \
   --restart unless-stopped \
   -v relayer-data:/data \
   -v /host/path/keystore.json:/run/secrets/relayer-keystore.json:ro \
@@ -177,11 +177,13 @@ recording work, but does not screen, simulate or submit it.
 ## Address screening
 
 `l1-operations` always screens the target, the payout token, and every address in the simulation
-logs against the OFAC SDN list. A match blocks that operation permanently. This is the same policy
-the wallet applies before a withdrawal; see [Limits](/docs/limits).
+logs against the OFAC SDN list. A match blocks that operation permanently.
 
-To add Predicate screening on top, set `--predicate-api-key` (or
-`OXIDE_RELAYER_PREDICATE_API_KEY`), `--predicate-verification-hash` and `--predicate-chain`.
+That is narrower than what the wallet does. The wallet screens addresses through Predicate before a
+deposit or a withdrawal; see [Limits](/docs/limits). The examples above configure only the OFAC
+check, so a relayer run that way does not apply the wallet's policy. To apply it, set
+`--predicate-api-key` (or `OXIDE_RELAYER_PREDICATE_API_KEY`), `--predicate-verification-hash` and
+`--predicate-chain`. With all three set, Predicate screening runs in addition to the OFAC check.
 
 ## Check your configuration
 
