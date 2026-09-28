@@ -13,20 +13,15 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
-import { createPublicClient, formatUnits, type Hex, type PublicClient } from "viem"
+import { createPublicClient, formatUnits, type PublicClient } from "viem"
 import type { AztecNode } from "@aztec/aztec.js/node"
-import {
-  L1IdentityUnavailableError,
-  decodeRequestInline,
-  normalizeTag,
-  type RequestInlinePacket,
-} from "@obsidion/front-core"
-import { readPortalChainIdentity } from "@obsidion/sdk"
+import { decodeRequestInline, normalizeTag, type RequestInlinePacket } from "@obsidion/front-core"
 import { Card, Icon, PrimaryGradientButton, ScreenNavBar, Spinner } from "@obsidion/web-ds"
 import { getConfig, l1Transport } from "../../config/env"
-import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
+import { getOxideTuple } from "../../config/oxideTuple"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
 import { usdBalance, usdFigure } from "../../ui/format"
+import { verifiedIdentity } from "../../ui/PxeBoot"
 import { loadOnboardedIdentity } from "../identity/walletIdentity"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
@@ -47,23 +42,11 @@ const PROBLEM_COPY: Record<RequestLinkProblem, string> = {
 }
 
 /**
- * Read off the portal on L1: this screen mounts outside AccountGate, before any identity is pinned.
- * When L1 gives no answer, the default node stands in, as it does at boot; a custom node never does.
+ * This screen mounts outside AccountGate, before any identity is pinned, so it reads the identity
+ * the boot would: L1's, with the default node standing in when L1 gives no answer.
  */
 async function fetchRollupAddress(node: AztecNode): Promise<string> {
-  const config = getConfig()
-  try {
-    const { rollupAddress } = await readPortalChainIdentity(
-      l1PublicClient(config),
-      config.oxideProfile.portal as Hex,
-      config.l1ChainId,
-    )
-    return rollupAddress
-  } catch (e) {
-    if (!(e instanceof L1IdentityUnavailableError) || !config.endpoints.node.isDefault) throw e
-    const { rollupAddress } = await node.getL1ContractAddresses()
-    return rollupAddress.toString()
-  }
+  return (await verifiedIdentity(getConfig(), node)).rollupAddress
 }
 
 export function RequestLandingScreen({ node }: { node: AztecNode }) {
@@ -299,7 +282,11 @@ function AccountlessRequest({
               title="Log in"
               onClick={() => navigate("/enter", { state: { next: `/request${hash}` } })}
             />
-            <PrimaryGradientButton title="Create account" buttonStyle="dark" onClick={startSignup} />
+            <PrimaryGradientButton
+              title="Create account"
+              buttonStyle="dark"
+              onClick={startSignup}
+            />
           </div>
           <p className="ww-invite-modal-foot">
             <button
