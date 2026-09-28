@@ -20,7 +20,7 @@ export function InfoButton({
       data-testid={testId}
       onClick={onClick}
     >
-      <Icon name="info-circle" size={18} />
+      <Icon name="info-circle" />
     </button>
   )
 }

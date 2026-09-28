@@ -3462,19 +3462,20 @@
   clip: rect(0 0 0 0);
   border: 0;
 }
+/* The status and its info button share these metrics. */
 .ww-capacity__line {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
+  font-size: 12px;
+  line-height: 1.45;
 }
 .ww-capacity__status {
   display: flex;
   align-items: flex-start;
   gap: 6px;
   margin: 0;
-  font-size: 12px;
-  line-height: 1.45;
   color: var(--text-primary);
 }
 .ww-capacity__actions {
@@ -3531,7 +3532,6 @@
 }
 .ww-pending-reason b {
   color: var(--text-primary);
-  font-size: 13px;
 }
 /* A deposit exit's longer explanation, opened on request. */
 .ww-exit-more {
@@ -3567,10 +3567,12 @@
   line-height: 1.45;
   text-align: center;
 }
+/* The headline and its info button share these metrics. */
 .ww-pending-reason__head {
   display: flex;
   align-items: center;
   gap: 4px;
+  font-size: 13px;
 }
 .ww-pending-reason p {
   margin: 0;

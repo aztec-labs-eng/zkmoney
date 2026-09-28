@@ -106,17 +106,21 @@
   font-weight: 600;
 }
 
-/* Info icon beside a limit or reason. Negative margins keep the line compact around a 36px target. */
+/* Info icon after a limit or reason. It inherits the text's metrics: one line tall, glyph one em. */
 .zkm-btn-reset.ww-info-button {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
-  margin: -9px -9px -9px 0;
+  width: 1lh;
+  height: 1lh;
+  vertical-align: top;
   border-radius: 50%;
   color: var(--text-secondary);
+}
+.ww-info-button svg {
+  width: 1em;
+  height: 1em;
 }
 .zkm-btn-reset.ww-info-button:hover {
   color: var(--text-primary);
