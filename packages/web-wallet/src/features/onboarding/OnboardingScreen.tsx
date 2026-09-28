@@ -1,3 +1,4 @@
+import { leavePage } from "../../platform/storage/walletStorage"
 import { ModalFrame } from "../../ui/Modal"
 import {
   useCallback,
@@ -629,7 +630,7 @@ export function OnboardingScreen({
   const leaveForCampaign = (): boolean => {
     if (mock || embedded || hasRouteGrant || !config.campaignUrl) return false
     try {
-      window.location.assign(config.campaignUrl)
+      void leavePage(config.campaignUrl)
     } catch {
       return false
     }
@@ -955,15 +956,16 @@ export function OnboardingScreen({
       }
       const account = await passkeyAttempt(CREATE_PASSKEY, gen, async (own) => {
         const { route } = await gate({ purpose: "create" })
-        const ticket = ticketId ? beginTicketSignupAccount(config.rpId, ticketId, handle) : null
+        const ticket = ticketId
+          ? await beginTicketSignupAccount(config.rpId, ticketId, handle)
+          : null
         if (ticket) setTicketAttempt(ticket)
         return createAccount(false, AUTH_TYPE.WEB_AUTHN, statusForAttempt(own), handle, undefined, {
           route,
           ...(ticket && ticketId
             ? {
-                onAccountCreated: (created: { credentialId: string; l2Address: string }) => {
-                  completeTicketSignupAccount(config.rpId, ticketId, ticket.attemptId, created)
-                },
+                onAccountCreated: (created: { credentialId: string; l2Address: string }) =>
+                  completeTicketSignupAccount(config.rpId, ticketId, ticket.attemptId, created),
               }
             : {}),
         })
@@ -1079,7 +1081,7 @@ export function OnboardingScreen({
    * The handle is a parameter rather than the `handle` state so that what gets persisted is the
    * tag this completion actually claimed, not whatever the field happened to hold.
    */
-  const completeSignup = (effectiveHandle: string) => {
+  const completeSignup = async (effectiveHandle: string) => {
     const rec = oxideAccountRef.current ? getPendingStore().get(oxideAccountRef.current) : null
     const stillPending = rec !== null && rec.phase !== "confirmed"
     // The persisted terms are the waiver authority; a custody/nameless completion has none.
@@ -1089,12 +1091,18 @@ export function OnboardingScreen({
       named: !!effectiveHandle,
       fee_waived: completedTerms ? completedTerms.feeWaived === true : undefined,
     })
-    saveWalletIdentity({
-      handle: effectiveHandle,
-      address: addressRef.current!,
-      claimedAt: Date.now(),
-      ...(stillPending ? { pending: true } : {}),
-    })
+    // Nothing advances until the identity is saved; a failure keeps this screen.
+    try {
+      await saveWalletIdentity({
+        handle: effectiveHandle,
+        address: addressRef.current!,
+        claimedAt: Date.now(),
+        ...(stillPending ? { pending: true } : {}),
+      })
+    } catch (e) {
+      showReportableError(e, "onboarding:identity")
+      return
+    }
     if (rec?.phase === "confirmed") clearNameGrant(effectiveHandle)
     // The intro is waiting, or gave up on this very claim: its wait enters once the broadcast has
     // settled too, however late this completion lands.
@@ -1159,7 +1167,8 @@ export function OnboardingScreen({
    * run yet, so the tap is not spent and the last slide asks again — `handoffDone` says whether an
    * account exists. A refusal falls back to the terms sheet, which carries the retry.
    */
-  const handoffDone = () => loadOnboardedIdentity()?.handle === handle
+  // A saved identity: an intro that enters on one still being written could land with none.
+  const handoffDone = () => loadOnboardedIdentity({ saved: true })?.handle === handle
   /**
    * The hand-off material needs no tap. It is taken as soon as the wallet can use it, while the
    * first slide is read, so a hand-off that has it is done before the last slide. Only one that
@@ -1352,7 +1361,7 @@ export function OnboardingScreen({
   const applyClaimOutcome = async (outcome: ClaimTagOutcome) => {
     oxideAccountRef.current = outcome.oxideAccount
     if (outcome.kind === "custody") {
-      completeSignup(handle)
+      await completeSignup(handle)
       return
     }
     let ticket = fromPaylink ? peekTicketSignup() : null
@@ -1523,13 +1532,18 @@ export function OnboardingScreen({
   }
 
   /** Reloaded-tab completion: the record carries the identity and no wizard step remains. */
-  const enterWithRecordIdentity = (rec: PendingRegistrationRecord) => {
-    saveWalletIdentity({
-      handle: rec.tag,
-      address: rec.l2Address,
-      claimedAt: Date.now(),
-      ...(rec.phase !== "confirmed" ? { pending: true } : {}),
-    })
+  const enterWithRecordIdentity = async (rec: PendingRegistrationRecord) => {
+    try {
+      await saveWalletIdentity({
+        handle: rec.tag,
+        address: rec.l2Address,
+        claimedAt: Date.now(),
+        ...(rec.phase !== "confirmed" ? { pending: true } : {}),
+      })
+    } catch (e) {
+      showReportableError(e, "onboarding:identity")
+      return
+    }
     if (rec.phase === "confirmed") clearNameGrant(rec.tag)
     // All navigations in this screen replace: onboarding panes must never be back targets once in
     // the wallet (useBack pops history), and a pushed /enter hop would keep /claim behind it.
@@ -1595,12 +1609,16 @@ export function OnboardingScreen({
     setModalBusy(false)
     keysRef.current = undefined
     recoveredRef.current = false
-    void signOut({ keepPointers: true, localOnly: true }).catch((e) =>
-      showReportableError(e, "onboarding:sign-out"),
-    )
     const account = oxideAccountRef.current
-    if (account && !registrationTermsAreInUse(account, tag)) clearRegistrationTerms(account, tag)
-    steerToInvite(takenNotice(tag))
+    // Steering can leave for the campaign, so it waits until the sign-out is saved.
+    void signOut({ keepPointers: true, localOnly: true }).then(
+      () => {
+        if (account && !registrationTermsAreInUse(account, tag))
+          clearRegistrationTerms(account, tag)
+        steerToInvite(takenNotice(tag))
+      },
+      (e) => showReportableError(e, "onboarding:sign-out"),
+    )
   }
   const failedNotice: InviteNotice = {
     kind: "error",
@@ -2401,10 +2419,15 @@ export function OnboardingScreen({
     setModalBusy(false)
     keysRef.current = undefined
     recoveredRef.current = false
-    void signOut({ keepPointers: true }).catch((e) => showReportableError(e, "onboarding:sign-out"))
-    if (record && !registrationTermsAreInUse(record.account, record.tag))
-      clearRegistrationTerms(record.account, record.tag)
-    steerToInvite()
+    // Steering can leave for the campaign, so it waits until the sign-out is saved.
+    void signOut({ keepPointers: true }).then(
+      () => {
+        if (record && !registrationTermsAreInUse(record.account, record.tag))
+          clearRegistrationTerms(record.account, record.tag)
+        steerToInvite()
+      },
+      (e) => showReportableError(e, "onboarding:sign-out"),
+    )
   }
   // Rendered beside every terminal step, including the carousel, which returns early.
   const consentModal = consentPending ? (

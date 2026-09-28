@@ -58,7 +58,7 @@ export function RequestLandingScreen({ node }: { node: AztecNode }) {
       return null
     }
   }, [fragment])
-  // Synchronous branch: localStorage identity + MSK breadcrumb, no gate needed.
+  // Synchronous branch: stored identity + MSK breadcrumb, no gate needed.
   const hasIdentity = !!loadOnboardedIdentity()
 
   if (!packet) {

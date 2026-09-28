@@ -1,3 +1,4 @@
+import { reloadPage } from "../../platform/storage/walletStorage"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { clearWalletIdentity, loadWalletIdentity } from "../identity/walletIdentity"
@@ -19,7 +20,7 @@ export function reloadIfSessionSwitched(
     (previousStorageId !== null && previousStorageId !== getActiveStorageId())
   ) {
     markOnboardingResume()
-    window.location.reload()
+    void reloadPage()
     return true
   }
   return false

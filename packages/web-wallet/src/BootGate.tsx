@@ -4,6 +4,7 @@ import { App } from "./App"
 import type { WebBootConfig } from "./config/env"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { WebLocksUnavailableError } from "./platform/storage/webLock"
+import { isWalletOpenElsewhere } from "./platform/storage/walletStorage"
 import { BootSplash } from "./ui/PxeBoot"
 
 /** Account consumers mount only after configuration and session cleanup succeed. */
@@ -25,11 +26,26 @@ export function BootGate({ resolveBoot }: { resolveBoot: () => Promise<WebBootCo
     }
   }, [attempt, resolveBoot])
 
+  const retry = () => {
+    bootAttempt.current = undefined
+    setError(undefined)
+    setAttempt((n) => n + 1)
+  }
+
   if (error instanceof WebLocksUnavailableError) {
     return (
       <div role="alert" style={{ padding: 24 }}>
         <h1>Browser not supported</h1>
         <p>{UNSUPPORTED_BROWSER_MESSAGE}</p>
+      </div>
+    )
+  }
+  if (isWalletOpenElsewhere(error)) {
+    return (
+      <div role="alert" style={{ padding: 24 }}>
+        <h1>zk.money is already open</h1>
+        <p>zk.money runs in one tab at a time. Close the other tab, then retry.</p>
+        <button onClick={retry}>Retry</button>
       </div>
     )
   }
@@ -45,15 +61,7 @@ export function BootGate({ resolveBoot }: { resolveBoot: () => Promise<WebBootCo
             the wallet at other services or start it from the configuration it shipped with.
           </p>
         )}
-        <button
-          onClick={() => {
-            bootAttempt.current = undefined
-            setError(undefined)
-            setAttempt((n) => n + 1)
-          }}
-        >
-          Retry
-        </button>
+        <button onClick={retry}>Retry</button>
       </div>
     )
   }

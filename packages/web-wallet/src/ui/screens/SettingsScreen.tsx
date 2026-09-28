@@ -1,3 +1,4 @@
+import { leavePage } from "../../platform/storage/walletStorage"
 import { useState, type ReactNode } from "react"
 import {
   GradientInitialAvatar,
@@ -142,7 +143,7 @@ export function SettingsScreen() {
           <SettingsRow
             icon="trash"
             label="Clear local data"
-            onClick={() => location.replace(RESET_PATH)}
+            onClick={() => void leavePage(RESET_PATH, true)}
             trailing={<RowChevron />}
           />
         </Section>

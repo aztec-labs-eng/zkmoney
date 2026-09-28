@@ -1,3 +1,4 @@
+import { leavePage } from "../../platform/storage/walletStorage"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import type { Hex } from "viem"
@@ -414,7 +415,7 @@ export function EnterAppScreen() {
   const reloadIfSwitched = (entry: Pick<Entry, "tag" | "action">): boolean => {
     if (!storesStale()) return false
     const hinted = entry.action === "enter:by-tag"
-    location.assign(enterAgain({ tag: entry.tag, strict: hinted || strict }))
+    void leavePage(enterAgain({ tag: entry.tag, strict: hinted || strict }))
     return true
   }
 
@@ -1108,7 +1109,7 @@ export function EnterAppScreen() {
     const leaving = campaignSignedOutUrl()
     if (stashed) navigate(`/link#${stashed}`, { replace: true })
     else if (next) navigate(next, { replace: true })
-    else if (leaving) window.location.assign(leaving)
+    else if (leaving) void leavePage(leaving)
     else toClaim()
   }
   // The same for a committed account whose signup may hold a tag, where the signup picks it back up.

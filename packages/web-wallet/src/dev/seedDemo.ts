@@ -31,7 +31,8 @@ import { getAuthService } from "../platform/auth/useAuthenticator"
 import { WebPasskeyIdentityMap } from "../platform/auth/WebPasskeyIdentityMap"
 import { contactsWriteLock, requestsWriteLock } from "../platform/storage/contactsLock"
 import { WebStorageAdapter, WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
-import { deviceStorage, rollupStorage } from "../platform/storage/rollupStorage"
+import { deviceStorage } from "../platform/storage/rollupStorage"
+import { walletStorage } from "../platform/storage/walletStorage"
 import {
   disableDemoMode,
   DEMO_DEFAULT_SCENARIO,
@@ -68,9 +69,9 @@ import { installL1RpcStub, registerDemoSipaPrediction } from "./fakeL1Rpc"
 function resetWalletStorage(): void {
   // Both prefixes: front-core's stores go through the adapter, while the identity record and the
   // session are written directly.
-  for (const key of rollupStorage.keys()) {
+  for (const key of walletStorage.keys()) {
     if (key.startsWith(WEB_STORAGE_PREFIX) || key.startsWith("webwallet.")) {
-      rollupStorage.removeItem(key)
+      walletStorage.removeItem(key)
     }
   }
   // A hidden-balance pref left behind would blank the seeded figure.
@@ -102,7 +103,7 @@ async function seedIdentity(rpId: string): Promise<void> {
       webauthnData: { credentialId: DEMO_CREDENTIAL_ID, pubkey: DEMO_PASSKEY_PUBKEY_HEX },
     },
   })
-  saveWalletIdentity({ handle: DEMO_HANDLE, address: DEMO_L2_ADDRESS, claimedAt: Date.now() })
+  await saveWalletIdentity({ handle: DEMO_HANDLE, address: DEMO_L2_ADDRESS, claimedAt: Date.now() })
 }
 
 /** Token row + scoped balance record — the pair `useAsset` hydrates the home figure from. */
