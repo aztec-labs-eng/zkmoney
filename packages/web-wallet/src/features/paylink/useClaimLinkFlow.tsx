@@ -411,9 +411,12 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         busy={false}
         status={LINK_STATUS_LABEL[link.status]}
         error={
-          closedLinkMessage(link.status) ??
-          hold ??
-          (claimableInSec != null ? PAYLINK_NOT_CLAIMABLE_YET_MESSAGE : undefined)
+          // This account's own claim spent the link: the sweep notice says what happens next.
+          continuation.activation.state === "submitted"
+            ? hold
+            : closedLinkMessage(link.status) ??
+              hold ??
+              (claimableInSec != null ? PAYLINK_NOT_CLAIMABLE_YET_MESSAGE : undefined)
         }
         notices={
           hold && continuation.activation.state !== "submitted" ? (

@@ -708,6 +708,12 @@ describe("useClaimLinkFlow", () => {
       expect(button("Claim")?.disabled).toBe(true)
       expect(button("Check registration")).toBeUndefined()
       expect(claimSponsoredLink).not.toHaveBeenCalled()
+
+      // The chain reads that burn as a spent link; the sweep notice still says what happens next.
+      decodeLink.mockReturnValue({ ...directLink, status: "claimed" })
+      await render()
+      expect(container.querySelector('[role="alert"]')?.textContent).toMatch(/already claimed/)
+      expect(container.textContent).not.toContain("no longer available")
     })
 
     it("re-reads the signup at the click: terms that lapsed after the render claim nothing", async () => {
