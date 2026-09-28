@@ -9,10 +9,13 @@ import inviteGradient from "../../assets/onboarding/invite-gradient.svg"
  */
 export function InvitationChrome({
   topBar = true,
+  actions,
   children,
 }: {
   /** The onboarding carousel hides the bar (its frames carry only the gradient). */
   topBar?: boolean
+  /** Controls at the bar's end, after the pill. */
+  actions?: ReactNode
   children: ReactNode
 }) {
   return (
@@ -21,9 +24,12 @@ export function InvitationChrome({
       {topBar && (
         <header className="ww-invite__topbar">
           <BrandLockup />
-          <span className="ww-invite__pill" data-testid="early-access-pill">
-            EARLY ACCESS
-            <span className="ww-invite__pill-open">OPEN</span>
+          <span className="ww-invite__topbar-end">
+            <span className="ww-invite__pill" data-testid="early-access-pill">
+              EARLY ACCESS
+              <span className="ww-invite__pill-open">OPEN</span>
+            </span>
+            {actions}
           </span>
         </header>
       )}
