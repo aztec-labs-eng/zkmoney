@@ -22,41 +22,42 @@ data exists:
 
 | Metric                | Panel                                                   | Pass                                    | Review trigger                                                   |
 | --------------------- | ------------------------------------------------------- | --------------------------------------- | ---------------------------------------------------------------- |
-| Total signups         | `campaign_signup` cumulative                            | on pace for **~20,000** by campaign end | cumulative pace under the **7,804 floor** for 3 consecutive days |
-| Signups/day by source | `campaign_signup` by `source`                           | any channel trending up week-over-week  | every channel flat or falling for 7 days                         |
-| Reserve conversion    | `campaign_reserve_started` → `campaign_reserved`        | ≥ 70%                                   | < 50% (passkey ceremony is losing users)                         |
-| Granted → launch      | `campaign_granted_seen` → `campaign_launch_app_clicked` | ≥ 50% within 7 days of grant            | < 30% (grants not converting to wallet entries)                  |
+| Total signups         | Campaign signups, running total                         | on pace for **~20,000** by campaign end | cumulative pace under the **7,804 floor** for 3 consecutive days |
+| Signups/day by source | Daily campaign signups by source                        | any channel trending up week-over-week  | every channel flat or falling for 7 days                         |
+| Reserve conversion    | `campaign_reserve_started` → `campaign_reserved`        | ≥ 70%                                   | < 50% (check Reserve failures and abandoned reservations)        |
+| Granted → launch      | Not measured: pings carry no id, so no panel follows a grant to a later launch; Queue views, grant views and launch clicks shows same-day counts | ≥ 50% within 7 days of grant            | < 30% (grants not converting to wallet entries)                  |
 
 ## Dashboards
 
 Same conventions as dashboards.md: Trends/Funnel insights over the named events unless a HogQL note
-says otherwise.
+says otherwise. HogQL panels follow the dashboard date and property filters.
 
 ### 6. Campaign — waitlist funnel (client pings)
 
 | Panel                    | Insight                                                                                                                                                           | Events                                                                                               |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Waitlist funnel          | Funnel — landing → first name check → reserve → reserved; the step-conversion rates ULT-451 leads with                                                            | `campaign_landing_view` → `campaign_name_checked` → `campaign_reserve_started` → `campaign_reserved` |
+| Waitlist funnel          | HogQL — daily counts of landing → first name check → reserve → reserved, with `reserved_per_start`: a same-day ratio that can exceed 100%                         | `campaign_landing_view` → `campaign_name_checked` → `campaign_reserve_started` → `campaign_reserved` |
 | Landing views by channel | Trends, breakdown `source`, split by `page` (landing vs invite) — acquisition mix at the top of the funnel                                                        | `campaign_landing_view`                                                                              |
 | Reserve failures         | Trends, breakdown `code` (`taken \| blocked \| passkey_cancelled \| retry`) — which wall reserve hits                                                             | `campaign_reserve_failed`                                                                            |
 | Name-check verdicts      | Trends, breakdown `status` — how often the first pick is already taken/blocked                                                                                    | `campaign_name_checked`                                                                              |
-| Free-window share        | Trends, breakdown `fee_waived` — reserved under the waiver vs paying                                                                                              | `campaign_reserved`                                                                                  |
-| Queue → granted → launch | Funnel — the post-reserve wait resolving into a wallet entry; compare with the wallet's `wallet_entered (entry=campaign)` Wallet entries by source panel (ULT-777; consenting signups only) for the cross-app read | `campaign_queue_viewed` → `campaign_granted_seen` → `campaign_launch_app_clicked`                    |
+| Reservations by fee-waiver status | Trends, breakdown `fee_waived` — whether the reservation's terms waive the fee, recorded before any payment, so `false` does not mean the user paid        | `campaign_reserved`                                                                                  |
+| Queue views, grant views and launch clicks | HogQL — daily counts, with `launches_per_grant_view`: a same-day ratio that does not follow a grant to a later launch and can exceed 100%; for wallet entries, compare with the wallet's `wallet_entered (entry=campaign)` Wallet entries by source panel (ULT-777; consenting signups only) for the cross-app read | `campaign_queue_viewed` → `campaign_granted_seen` → `campaign_launch_app_clicked`                    |
 | Earned entries seen      | Trends over both — how often a visit reaches the past-user verified screen or the three-friends Tag Claimed screen; each fires once per page load                 | `campaign_verified_seen`, `campaign_tag_claimed_seen`                                                |
 
 ### 7. Campaign — queue mechanics (forwarded facts)
 
 | Panel                      | Insight                                                                                                                                                                                                                                 | Events                                                                        |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Signups/day vs targets     | Trends, breakdown `source`, with the 7,804 floor and ~20k target as horizontal markers                                                                                                                                                  | `campaign_signup`                                                             |
-| Referred share             | Trends, breakdown `referred` — invite-attributed vs organic signups                                                                                                                                                                     | `campaign_signup`                                                             |
-| Referral conversion        | HogQL — `campaign_invite_converted / campaign_invite_visited` per day; visit → signup conversion of invite links                                                                                                                        | `campaign_invite_visited`, `campaign_invite_converted`                        |
-| K-factor                   | HogQL — `campaign_invite_converted / campaign_signup` per week: invited signups generated per signup                                                                                                                                    | `campaign_invite_converted`, `campaign_signup`                                |
+| Daily campaign signups by source | Trends, breakdown `source` — daily counts; the targets are running totals                                                                                                                                                         | `campaign_signup`                                                             |
+| Campaign signups, running total | Trends, cumulative from the first signup, to compare with the 7,804 floor and the ~20k target; a dashboard date filter restarts the total at its first day                                                                          | `campaign_signup`                                                             |
+| Signups by referral status | Trends, breakdown `referred` — invite-attributed vs organic signup counts                                                                                                                                                               | `campaign_signup`                                                             |
+| Invite visits and signups by day | HogQL — `campaign_invite_visited` and `campaign_invite_converted` per day, with `signups_per_visit`; each event is dated to its own day, so this is not the conversion of a group of visitors and can exceed 100%            | `campaign_invite_visited`, `campaign_invite_converted`                        |
+| Referred signup ratio, weekly | HogQL — `campaign_invite_converted / campaign_signup` per week: the share of signups that came from an invite. Not a K-factor: it does not count the new signups each signup brings in                                             | `campaign_invite_converted`, `campaign_signup`                                |
 | Referral credit            | HogQL — `campaign_invite_reserved` vs `campaign_invite_converted` per day: invited signups that went on to reserve a tag, which is what credits the inviter; reserve dates lag signup dates, so compare cumulatively                    | `campaign_invite_converted`, `campaign_invite_reserved`                       |
 | Admits by lane             | Trends, breakdown `lane` (`grant \| queue \| deposit`) — operator batches vs queue-front promotions vs paid entries; rows granted before lane stamping (or by the wallet's deposit path, which writes nothing back yet) carry no `lane` | `campaign_access_granted`                                                     |
 | Verification split         | Trends, breakdown `category` (`past-zk-user \| aztec-sale`), split by `awarded` — "both" needs the per-user Postgres query below                                                                                                        | `campaign_eligibility_claimed`                                                |
 | Reward mix                 | Trends, breakdown `type` — **label `share-tag-on-x` "client-asserted (soft)"** in the panel description: it stays self-reported until real share verification lands (ULT-453 scope)                                                     | `campaign_reward_awarded`                                                     |
-| Push funnel                | HogQL — `campaign_push_clicked / campaign_push_delivered` per broadcast day (CTR); delivered counts are self-reported by service workers, so a missing delivery means unknown, not failed                                               | `campaign_push_delivered`, `campaign_push_clicked`                            |
+| Push deliveries and clicks by day | HogQL — deliveries and clicks per day, each dated to its own event, with `clicks_per_delivery`: not a per-broadcast CTR, and it can exceed 100%; delivered counts are self-reported by service workers, so a missing delivery means unknown, not failed                                               | `campaign_push_delivered`, `campaign_push_clicked`                            |
 | Reserve → granted → launch | Funnel over day-level counts — `campaign_reserved` (ping) → `campaign_access_granted` (fact) → `campaign_launch_app_clicked` (ping); counts joined by date, not by person (no shared id exists, on purpose)                             | `campaign_reserved`, `campaign_access_granted`, `campaign_launch_app_clicked` |
 
 ### Passkey results
@@ -106,11 +107,11 @@ select case
 from "user" group by 1;
 ```
 
-K-factor over exact attribution:
+Referred signup ratio over exact attribution:
 
 ```sql
 select date_trunc('week', u."created_at") as week,
-  count(*) filter (where u."referred_by_invite_code" is not null)::float / count(*) as k_factor
+  count(*) filter (where u."referred_by_invite_code" is not null)::float / count(*) as referred_signup_ratio
 from "user" u group by 1 order by 1;
 ```
 

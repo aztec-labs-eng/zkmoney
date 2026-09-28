@@ -284,7 +284,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // self-sweep. `stuck` is shared; the two exits differ on whether the escrow can still fill.
   reason: enumOf("registration", "stuck", "unswappable", "unsweepable"),
   simulation_ms: INT,
-  // Time from a withdrawal's L2 confirm to its L1 leg becoming finalizable (withdrawFunnel).
+  // Time from a withdrawal's start, before its proof, to its L1 leg becoming finalizable
+  // (withdrawFunnel).
   since_confirm_ms: INT,
   // request events (contact|link) + the campaign acquisition-channel taxonomy (ULT-775;
   // launch-campaign-web lib/traffic-source/constants.ts is the minting rule).
