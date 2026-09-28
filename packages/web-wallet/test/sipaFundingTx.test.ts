@@ -151,20 +151,21 @@ describe("depositWindowError", () => {
     expect(depositWindowError(dai("0.34"), FEE, 18, "DAI")).toBeDefined()
   })
 
-  it("refuses a send whose credited amount would exceed the cap, naming the maximum", () => {
+  it("refuses a send whose credited amount would exceed the cap, without naming the internal ceiling", () => {
     // The fee rides on top of what the portal meters, so the cap plus the fee is still accepted.
     expect(depositWindowError(dai(CAP) + FEE, FEE, 18, "DAI")).toBeUndefined()
-    expect(depositWindowError(dai(CAP) + FEE + 1n, FEE, 18, "DAI")).toBe(
-      `Deposit up to ${CAP} DAI at a time`,
-    )
+    const over = depositWindowError(dai(CAP) + FEE + 1n, FEE, 18, "DAI")
+    expect(over).toBe("This amount is over the network's maximum per deposit")
+    expect(over).not.toContain(CAP)
   })
 
   it("measures a 6-decimal token in its own units", () => {
     const usdc = (display: string) => parseUnits(display, 6)
     const fee = usdc("0.35")
     expect(depositWindowError(usdc("100"), fee, 6, "USDC")).toBeUndefined()
+    expect(depositWindowError(usdc(CAP) + fee, fee, 6, "USDC")).toBeUndefined()
     expect(depositWindowError(usdc(CAP) + fee + 1n, fee, 6, "USDC")).toBe(
-      `Deposit up to ${CAP} USDC at a time`,
+      "This amount is over the network's maximum per deposit",
     )
   })
 })

@@ -1,11 +1,14 @@
 /**
  * The wallet-funding sheet's gates: the charged total (amount + fee) against the wallet's balance,
- * the fee having loaded, the per-transaction cap, screening, and the confirm step.
+ * the fee having loaded, the published limit on the gross send, the protocol ceiling on the credit,
+ * screening, and the confirm step.
  */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { Hex } from "viem"
+import { formatUnits, type Hex } from "viem"
+import { NOMINAL_USD_VALUATION, type UsdValuation } from "@obsidion/front-core"
+import { TX_AMOUNT_CAP } from "@obsidion/sdk"
 import type { L1TokenBalance } from "../src/features/deposit/l1DepositTokenBalance"
 import type { DepositTokenOption } from "../src/features/deposit/loadDepositFacts"
 
@@ -100,7 +103,12 @@ const onClose = vi.fn()
 const onSent = vi.fn()
 const onSendFailed = vi.fn()
 
-async function render(fee?: string, pick = token) {
+async function render(
+  fee?: string,
+  pick = token,
+  /** `null`: no valuation for this token. */
+  valuation: UsdValuation | null = NOMINAL_USD_VALUATION,
+) {
   await act(async () => {
     root.render(
       <DepositFromWalletModal
@@ -108,6 +116,7 @@ async function render(fee?: string, pick = token) {
         deposit={{ address: "0xdeadbeef" as Hex, name: "alice" }}
         token={pick}
         fee={fee}
+        valuation={valuation ?? undefined}
         onClose={onClose}
         onSent={onSent}
         onSendFailed={onSendFailed}
@@ -167,23 +176,90 @@ describe("DepositFromWalletModal", () => {
     expect(button("Deposit funds").disabled).toBe(true)
   })
 
-  it("refuses a send over the cap and names the maximum it will take", async () => {
-    const { TX_AMOUNT_CAP } = await import("@obsidion/sdk")
-    const { DEFAULT_DECIMALS } = await import("@obsidion/core/constants")
-    const { formatUnits } = await import("viem")
-    const cap = formatUnits(TX_AMOUNT_CAP, DEFAULT_DECIMALS)
-    balance.current = holds("5000")
-
+  it("shows the minimum and the maximum per deposit, and its basis, before anything is typed", async () => {
     await render("0.5")
-    await type(String(Number(cap) + 1))
-    expect(button("Deposit funds").disabled).toBe(true)
-    expect(container.textContent).toContain("$2583")
-    // Nothing lands, so nothing is quoted as received either.
-    expect(container.textContent).toContain("$--")
+    const limits = container.querySelector('[data-testid="operation-limits"]')!.textContent
+    expect(limits).toContain("Minimum$1")
+    expect(limits).toContain("Maximum per deposit$2,500")
+    expect(limits).toContain("sent, including fees")
+    expect(limits).toContain("counts 1 DAI as $1")
+    expect(limits).toContain("not a market price")
+    expect(container.textContent).toContain("Amount to receive")
+    for (const label of ["You send", "Fee", "You receive"]) {
+      expect(container.textContent).toContain(label)
+    }
+  })
 
-    await type(cap)
-    expect(container.textContent).not.toContain("Deposit up to")
+  it("counts the gross send, fee included, against the $2,500 limit and offers the largest amount that fits", async () => {
+    balance.current = holds("5000")
+    await render("0.5")
+    await type("2499.5")
     expect(button("Deposit funds").disabled).toBe(false)
+    expect(container.textContent).toContain("You send$2,500")
+    expect(container.querySelector('[data-testid="limit-notice"]')).toBeNull()
+
+    await type("2499.51")
+    expect(button("Deposit funds").disabled).toBe(true)
+    const notice = container.querySelector('[data-testid="limit-notice"]')!
+    expect(notice.textContent).toContain("Each deposit can send up to $2,500, including fees.")
+    expect(notice.textContent).toContain("make separate deposits")
+    expect(notice.textContent).toContain("pays its own fee")
+    // Nothing lands, so nothing is quoted as sent or received either.
+    expect(container.textContent).toContain("You send$--")
+    expect(container.textContent).toContain("You receive$--")
+
+    // The correction is the user's choice, never applied on its own.
+    expect(container.querySelector("input")!.value).toBe("2499.51")
+    await act(async () => button("Use maximum ($2,499.50)").click())
+    expect(container.querySelector("input")!.value).toBe("2499.5")
+    expect(button("Deposit funds").disabled).toBe(false)
+  })
+
+  it("never shows the internal settlement ceiling as a deposit limit", async () => {
+    balance.current = holds("5000")
+    await render("0.5")
+    await type(formatUnits(TX_AMOUNT_CAP + 10n ** 18n, 18))
+    expect(button("Deposit funds").disabled).toBe(true)
+    expect(container.textContent).not.toMatch(/2,?583/)
+  })
+
+  it("checks the credit against the protocol ceiling separately from the published limit", async () => {
+    // A valuation under a dollar puts the published limit above the ceiling, so only the ceiling
+    // stops 2,583.01; the correction names no figure for it.
+    const cheap: UsdValuation = { source: "test", usdPerToken: { numerator: 9n, denominator: 10n } }
+    balance.current = holds("5000")
+    await render("0.5", token, cheap)
+    await type(formatUnits(TX_AMOUNT_CAP, 18))
+    expect(button("Deposit funds").disabled).toBe(false)
+    await type(`${formatUnits(TX_AMOUNT_CAP, 18)}.01`)
+    expect(button("Deposit funds").disabled).toBe(true)
+    const notice = container.querySelector('[data-testid="limit-notice"]')!
+    expect(notice.textContent).toContain("over the network's maximum per deposit")
+    expect(notice.textContent).not.toMatch(/2,?583/)
+    await act(async () => button("Use maximum").click())
+    expect(container.querySelector("input")!.value).toBe(formatUnits(TX_AMOUNT_CAP, 18))
+  })
+
+  it("refuses to send a token it cannot value against the limit", async () => {
+    await render("0.5", token, null)
+    expect(container.querySelector('[data-testid="limit-notice"]')!.textContent).toContain(
+      "can't be checked against the $2,500 limit",
+    )
+    await type("5")
+    expect(button("Deposit funds").disabled).toBe(true)
+  })
+
+  it("counts a 6-decimal token's send in its own units and does not promise a 1:1 swap", async () => {
+    const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" as Hex
+    const usdcToken = { address: USDC, symbol: "USDC", decimals: 6, icon: "" }
+    balance.current = undefined
+    await render("0.5", usdcToken)
+    await type("2499.5")
+    expect(button("Deposit funds").disabled).toBe(false)
+    expect(container.textContent).toContain("USDC is swapped to DAI at the market rate")
+    expect(container.textContent).toContain("counts 1 USDC as $1")
+    await type("2499.51")
+    expect(button("Deposit funds").disabled).toBe(true)
   })
 
   it("is gated on the sender clearing screening", async () => {

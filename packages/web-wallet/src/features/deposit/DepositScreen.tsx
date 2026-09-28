@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import {
+  depositTokenValuation,
   SIPADepositStore,
+  type UsdValuation,
   useAztecContext,
   useCachedRecords,
   useContractServiceContext,
 } from "@obsidion/front-core"
+import type { Address } from "viem"
+import { l1ChainIdForNetwork, Network } from "@obsidion/core/constants"
 import { GradientText, Icon, Spinner } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { runUserFlow, useUserFlowActive } from "../provingGate"
@@ -69,6 +73,22 @@ function friendlyError(e: unknown): string {
 
 /** The Fee row while the quote is still being read. */
 export const QUOTE_PENDING = "Checking\u2026"
+
+/**
+ * The picked token's USD valuation for the published limit, matched by address. The dev demo
+ * offers the mainnet USDC and USDT on any chain (`depositTokensFor`), so only there does a token
+ * this chain does not accept fall back to its mainnet identity.
+ */
+export function depositValuation(
+  token: DepositTokenOption,
+  manifestToken: Address,
+  chainId: number,
+): UsdValuation | undefined {
+  const identity = { portalToken: manifestToken, token: token.address ?? manifestToken }
+  const valuation = depositTokenValuation({ chainId, ...identity })
+  if (valuation || !import.meta.env.DEV || !isDemoMode()) return valuation
+  return depositTokenValuation({ chainId: l1ChainIdForNetwork(Network.MAINNET), ...identity })
+}
 
 /** What to do when the fee read failed and the funding controls are held. */
 export const FEE_UNAVAILABLE_NOTE = "Use Retry above to load the fee and continue."
@@ -573,6 +593,7 @@ export function DepositScreen() {
           deposit={deposit}
           token={token}
           fee={fee}
+          valuation={manifestToken && depositValuation(token, manifestToken, l1ChainId)}
           onClose={() => setFundOpen(false)}
           onSent={(next) => {
             setFundOpen(false)
