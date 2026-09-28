@@ -25,6 +25,12 @@
     "phase": "ordinary"
   },
   {
+    "id": "desktop-settings",
+    "runner": "playwright",
+    "path": "desktop/settingsPage.spec.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "onboarding-smoke",
     "runner": "playwright",
     "path": "onboarding/smoke.spec.ts",

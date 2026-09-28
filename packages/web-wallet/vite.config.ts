@@ -8,6 +8,7 @@ import { nodePolyfills } from "vite-plugin-node-polyfills"
 import { BASIC_AUTH_CHALLENGE, gateBasicAuth, isPublicPath } from "./basicAuth.js"
 import { bakedConfigProfile } from "./bakedConfigProfile.js"
 import { resolveBuildCommit } from "./buildCommit.js"
+import { desktopSettingsGuard } from "./desktopSettingsGuard.js"
 import { metricsBuildPlugin } from "@obsidion/metrics-policy/build"
 import { assertCampaignEnv, campaignOriginFrom } from "./src/config/campaignOrigin"
 
@@ -196,6 +197,7 @@ export default defineConfig(({ mode }) => {
       basicAuthGate,
       // Bakes the config profile into the bundle and emits build-target.json.
       bakedConfigProfile(),
+      desktopSettingsGuard(),
       ogImageUrl(env),
     ],
     // Per the @xmtp/browser-sdk README: the SDK + wasm-bindings use import.meta.url (worker/WASM
