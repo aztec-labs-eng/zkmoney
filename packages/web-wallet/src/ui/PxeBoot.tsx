@@ -2,6 +2,8 @@ import { useAztecContext, type InitializePXEOptions } from "@obsidion/front-core
 import { Spinner } from "@obsidion/web-ds"
 import type { ReactNode } from "react"
 import type { AztecNode } from "@aztec/aztec.js/node"
+import { createLogger } from "@aztec/foundation/log"
+import { NoRetryError, makeBackoff, retry } from "@aztec/foundation/retry"
 import { createContext, useCallback, useContext, useEffect, useState } from "react"
 import { getConfig } from "../config/env"
 import { isDemoMode } from "../dev/demoFlag"
@@ -36,35 +38,11 @@ export function usePxeBoot() {
 let bootPromise: Promise<void> | undefined
 
 /**
- * Backoff between automatic boot attempts. WebKit releases the previous page's OPFS sync access
- * handles lazily, so right after a reload Safari can fail to open the store even though the Web
- * Lock is free — a second attempt moments later succeeds. Other transient failures (a node
- * hiccup) ride the same loop; only a persistent failure reaches the user.
+ * WebKit releases the previous page's OPFS sync access handles lazily, so right after a reload
+ * Safari can fail to open the store even though the Web Lock is free — a second attempt moments
+ * later succeeds. Seconds between attempts; a busy pool lock (another tab) is never retried.
  */
-const BOOT_RETRY_DELAYS_MS = [500, 1000, 2000]
-
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
-
-async function bootAttempt(
-  initializePXE: (opts: InitializePXEOptions) => Promise<unknown>,
-  node: AztecNode,
-) {
-  let store: Awaited<ReturnType<typeof createPxeStore>> | undefined
-  try {
-    const config = getConfig()
-    // An unreachable node rejects here (after the client's built-in retries) before the OPFS
-    // pool lock is taken.
-    const { rollupAddress } = await node.getL1ContractAddresses()
-    store = await createPxeStore(rollupAddress.toString())
-    // The same client the pre-boot read used, so the wallet does not build a second one.
-    await initializePXE({ node, proverEnabled: config.proverEnabled, store })
-  } catch (e) {
-    // Release the OPFS pool lock, or every retry after a post-open failure
-    // collides with our own leaked store.
-    await store?.close().catch(() => {})
-    throw e
-  }
-}
+const BOOT_BACKOFF_S = [1, 1, 2]
 
 function bootOnce(
   initializePXE: (opts: InitializePXEOptions) => Promise<unknown>,
@@ -72,26 +50,36 @@ function bootOnce(
 ) {
   bootPromise ??= (async () => {
     const elapsed = lapTimer()
-    for (let attempt = 0; ; attempt++) {
-      try {
-        await bootAttempt(initializePXE, node)
-        fireEvent("pxe_boot_completed", { duration_ms: elapsed(), attempts: attempt + 1 })
-        return
-      } catch (e) {
-        const delay = BOOT_RETRY_DELAYS_MS[attempt]
-        // Another tab holding the pool lock is not transient: surface it at once.
-        if (delay === undefined || isPoolBusy(e)) {
-          bootPromise = undefined
-          fireEvent("pxe_boot_failed", {
-            duration_ms: elapsed(),
-            code: failureCode(e),
-            attempts: attempt + 1,
-          })
-          throw e
-        }
-        console.warn(`PXE boot attempt ${attempt + 1} failed, retrying in ${delay}ms`, e)
-        await sleep(delay)
-      }
+    let attempts = 0
+    try {
+      await retry(
+        async () => {
+          attempts++
+          let store: Awaited<ReturnType<typeof createPxeStore>> | undefined
+          try {
+            const config = getConfig()
+            // An unreachable node rejects here (after the client's built-in retries) before the
+            // OPFS pool lock is taken.
+            const { rollupAddress } = await node.getL1ContractAddresses()
+            store = await createPxeStore(rollupAddress.toString())
+            // The same client the pre-boot read used, so the wallet does not build a second one.
+            await initializePXE({ node, proverEnabled: config.proverEnabled, store })
+          } catch (e) {
+            // Release the OPFS pool lock, or every retry after a post-open failure
+            // collides with our own leaked store.
+            await store?.close().catch(() => {})
+            throw isPoolBusy(e) ? new NoRetryError(e.message, { cause: e }) : e
+          }
+        },
+        "pxe boot",
+        makeBackoff(BOOT_BACKOFF_S),
+        createLogger("web-wallet:pxe:boot"),
+      )
+      fireEvent("pxe_boot_completed", { duration_ms: elapsed(), attempts })
+    } catch (e) {
+      bootPromise = undefined
+      fireEvent("pxe_boot_failed", { duration_ms: elapsed(), code: failureCode(e), attempts })
+      throw e
     }
   })()
   return bootPromise
@@ -102,8 +90,8 @@ function bootOnce(
  * open in another tab. Name check instead of instanceof — the bundle may
  * carry more than one @aztec/kv-store instance.
  */
-function isPoolBusy(e: unknown): boolean {
-  return e instanceof Error && e.name === "SqlitePoolBusyError"
+function isPoolBusy(e: unknown): e is Error {
+  return e instanceof Error && (e.name === "SqlitePoolBusyError" || isPoolBusy(e.cause))
 }
 
 /**
