@@ -238,7 +238,7 @@ export function SidebarLayout({
     <div className="ww-sidebar__account">
       <button
         type="button"
-        className="zkm-btn-reset ww-iconbtn ww-iconbtn--brand"
+        className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--brand"
         aria-label="Share @tag"
         onClick={openShareTag}
       >
@@ -266,7 +266,7 @@ export function SidebarLayout({
           {!drawerAccount && (
             <button
               type="button"
-              className="zkm-btn-reset ww-iconbtn ww-iconbtn--brand"
+              className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--brand"
               aria-label="Share @tag"
               onClick={openShareTag}
             >
@@ -279,7 +279,7 @@ export function SidebarLayout({
           )}
           <button
             type="button"
-            className={phone ? "zkm-btn-reset ww-iconbtn ww-iconbtn--lg" : "zkm-btn-reset ww-iconbtn"}
+            className={phone ? "zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg" : "zkm-btn-reset zkm-pressable ww-iconbtn"}
             aria-label="Close menu"
             onClick={() => setOpen(false)}
           >
@@ -369,7 +369,7 @@ export function SidebarLayout({
                     {!phone && (
                       <button
                         type="button"
-                        className="zkm-btn-reset ww-iconbtn ww-iconbtn--lg"
+                        className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg"
                         aria-label="Share @tag"
                         onClick={openShareTag}
                       >
@@ -381,7 +381,7 @@ export function SidebarLayout({
                     {phone && (
                       <button
                         type="button"
-                        className="zkm-btn-reset ww-iconbtn ww-iconbtn--lg ww-iconbtn--menu"
+                        className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg ww-iconbtn--menu"
                         aria-label="Open menu"
                         aria-haspopup="dialog"
                         aria-expanded={open}
