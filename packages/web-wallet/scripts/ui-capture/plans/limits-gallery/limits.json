@@ -49,13 +49,14 @@
       "state": "Settings > Limits: every section expanded; capacity up to date, 42 sponsored transactions"
     },
     {
-      "action": "hover",
-      "testId": "about-limits-sponsorship-state"
+      "action": "scroll",
+      "selector": "dialog[aria-label=\"About limits\"] .ww-modal",
+      "top": "end"
     },
     {
       "action": "screenshot",
       "file": "02-fits-available-sponsorship.png",
-      "state": "Scrolled to the sponsorship section (available)"
+      "state": "Scrolled to the end of the sheet: the sponsorship section with 42 sponsored transactions left"
     },
     {
       "action": "press",
@@ -95,13 +96,14 @@
       "state": "Low capacity, scrolled to the capacity section"
     },
     {
-      "action": "hover",
-      "testId": "about-limits-sponsorship-state"
+      "action": "scroll",
+      "selector": "dialog[aria-label=\"About limits\"] .ww-modal",
+      "top": "end"
     },
     {
       "action": "screenshot",
       "file": "04-renewal-unknown-sponsorship.png",
-      "state": "Low capacity with the sponsorship renewal status unknown"
+      "state": "Scrolled to the end of the sheet: sponsorship renewal status unknown, with the allowance, the renewal rule and the can't-confirm note"
     },
     {
       "action": "press",
