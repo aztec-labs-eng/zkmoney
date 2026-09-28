@@ -292,8 +292,8 @@ function bridgeItemTime(item: BridgeActivityItem): number {
 
 /** What each recovery calls itself, in the words the detail sheet's button uses. */
 const LINK_RECOVERY_TITLE: Record<CreatorLinkAction, string> = {
-  reclaim: "Reclaim",
-  cancel: "Cancel",
+  reclaim: "Reclaim funds",
+  cancel: "Cancel link",
 }
 
 /** Share sheet where the browser has one; clipboard otherwise. */
@@ -373,7 +373,7 @@ export function RequestRow({
       counterpartyBadge={isLink ? undefined : "Requested"}
       timestamp={rowTimestamp(row.timestampMs)}
       amount={row.amount}
-      statusLabel={isLink && row.statusLabel === "Pending" ? "Unpaid" : row.statusLabel}
+      statusLabel={row.statusLabel}
       avatarIcon={row.kind === "outgoingLink" ? "link" : undefined}
       avatar={
         row.contactTag ? (
@@ -481,7 +481,7 @@ export function useActivityEntries(): ActivityEntriesState {
   // the filtered list, and a sheet mid-submit must not go with it.
   const [exit, setExit] = useState<BridgeExit | null>(null)
   const [linkRecovery, setLinkRecovery] = useState<LinkRecovery | null>(null)
-  // Rows offer Cancel during grace and Reclaim after expiry; a mounted list must flip as chain
+  // Rows offer Cancel link during grace and Reclaim funds after expiry; a mounted list must flip as chain
   // time crosses those boundaries, and offers neither until the tip has been read.
   const chainNow = usePolledChainSeconds(paylinkDeps?.wallet.node)
 

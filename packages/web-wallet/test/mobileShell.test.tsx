@@ -79,7 +79,7 @@ vi.mock("../src/features/contacts/ShareTagModal", () => ({
 }))
 vi.mock("../src/ui/LogoutModal", () => ({
   LogoutModal: ({ onConfirm }: { onConfirm: () => void }) => (
-    <div role="dialog" aria-label="Logout">
+    <div role="dialog" aria-label="Log out">
       <button onClick={onConfirm}>Confirm logout</button>
     </div>
   ),
@@ -286,7 +286,7 @@ describe("phone shell", () => {
     expect(button("Notifications")).toBeUndefined()
     click("Open menu")
     expect(menu()?.open).toBe(true)
-    expect(button("Logout")).toBeDefined()
+    expect(button("Log out")).toBeDefined()
     click("Close menu")
     state.unlocked = true
     render("/contacts", ["/contacts"])
@@ -430,14 +430,14 @@ describe("logout gate", () => {
   const dialog = (label: string) => host.querySelector(`[role="dialog"][aria-label="${label}"]`)
   const openLogout = () => {
     click("Open menu")
-    click("Logout")
+    click("Log out")
   }
 
   it("confirms and logs out when no claim is in flight", () => {
     render()
     openLogout()
     expect(menu()).toBeNull()
-    expect(dialog("Logout")).not.toBeNull()
+    expect(dialog("Log out")).not.toBeNull()
     expect(dialog("Registration in progress")).toBeNull()
     click("Confirm logout")
     expect(state.logout).toHaveBeenCalledTimes(1)
@@ -449,7 +449,7 @@ describe("logout gate", () => {
     openLogout()
     expect(menu()).toBeNull()
     expect(dialog("Registration in progress")).not.toBeNull()
-    expect(dialog("Logout")).toBeNull()
+    expect(dialog("Log out")).toBeNull()
     click("OK")
     expect(host.querySelector('[role="dialog"]')).toBeNull()
     expect(state.logout).not.toHaveBeenCalled()
@@ -459,13 +459,13 @@ describe("logout gate", () => {
     render()
     click("Open menu")
     state.blocked = true
-    click("Logout")
+    click("Log out")
     expect(dialog("Registration in progress")).not.toBeNull()
     click("OK")
     click("Open menu")
     state.blocked = false
-    click("Logout")
-    expect(dialog("Logout")).not.toBeNull()
+    click("Log out")
+    expect(dialog("Log out")).not.toBeNull()
   })
 
   it("keeps the open popup when the claim settles underneath it", () => {
@@ -475,18 +475,18 @@ describe("logout gate", () => {
     state.blocked = false
     render()
     expect(dialog("Registration in progress")).not.toBeNull()
-    expect(dialog("Logout")).toBeNull()
+    expect(dialog("Log out")).toBeNull()
     click("OK")
     openLogout()
-    expect(dialog("Logout")).not.toBeNull()
+    expect(dialog("Log out")).not.toBeNull()
   })
 
-  it("leaves a locked wallet's Logout alone even with a claim in flight", () => {
+  it("leaves a locked wallet's Log out alone even with a claim in flight", () => {
     state.unlocked = false
     state.blocked = true
     render()
     openLogout()
-    expect(dialog("Logout")).not.toBeNull()
+    expect(dialog("Log out")).not.toBeNull()
     click("Confirm logout")
     expect(state.logout).toHaveBeenCalledTimes(1)
   })

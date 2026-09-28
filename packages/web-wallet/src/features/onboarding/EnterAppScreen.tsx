@@ -1219,7 +1219,7 @@ export function EnterAppScreen() {
               </p>
             )}
             <OnboardingSpinnerBody
-              label="Signing in with passkey..."
+              label="Signing in with passkey…"
               cancelLabel="Cancel sign-in"
               onCancel={cancelSignIn}
             />

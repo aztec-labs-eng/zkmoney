@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import {
+  formatDateLabel,
+  formatTimeLabel,
   PAYLINK_STATUS_LABEL,
   type ContactRow,
   type SIPADepositRecord,
@@ -209,11 +211,14 @@ describe("buildActivityRows — row projection", () => {
 
   it("marks pending and failed rows", () => {
     const [pending] = buildActivityRows([send(L2_ADDR, { status: "pending" })], directory([]))
+    // The pill says Pending; the time slot keeps the time.
     expect(pending.statusLabel).toBe("Pending")
-    expect(pending.timestamp).toBe("Sending…")
+    const when = (ms: number) => `${formatDateLabel(ms)}, ${formatTimeLabel(ms)}`
+    expect(pending.timestamp).toBe(when(pending.timestampMs))
     expect(pending.avatarIcon).toBe("clock-outline")
     const [receiving] = buildActivityRows([receive("bob", { status: "pending" })], directory([]))
-    expect(receiving.timestamp).toBe("Receiving…")
+    expect(receiving.statusLabel).toBe("Pending")
+    expect(receiving.timestamp).toBe(when(receiving.timestampMs))
     expect(receiving.avatarIcon).toBe("clock-outline")
     const [failed] = buildActivityRows([send(L2_ADDR, { status: "failed" })], directory([]))
     expect(failed.statusLabel).toBe("Failed")

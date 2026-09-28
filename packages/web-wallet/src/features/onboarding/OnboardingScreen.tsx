@@ -2439,16 +2439,16 @@ export function OnboardingScreen({
       <OnboardingSpinnerBody
         label={
           adopting
-            ? "Finishing sign-in..."
+            ? "Finishing sign-in…"
             : createBusyPhase === "broadcast"
-            ? "Publishing your deposit address..."
+            ? "Publishing your deposit address…"
             : createBusyPhase === "claim"
             ? fromPaylink
-              ? "Using your paylink..."
-              : "Preparing deposit address..."
+              ? "Using your paylink…"
+              : "Preparing deposit address…"
             : passkeyEntry || resumingTicket
-            ? "Confirming with your passkey..."
-            : "Creating your passkey..."
+            ? "Confirming with your passkey…"
+            : "Creating your passkey…"
         }
         cancelLabel="Cancel"
         onCancel={adopting ? undefined : cancelModalOp}
@@ -2746,7 +2746,7 @@ export function OnboardingScreen({
                     paylinkClaiming &&
                     !claimLeft &&
                     (busyStage === "passkey" ? (
-                      <OnboardingSpinnerBody label="Confirming with your passkey..." />
+                      <OnboardingSpinnerBody label="Confirming with your passkey…" />
                     ) : (
                       <OperationHandOff
                         onLeave={() => void enterPastClaim(pendingTag)}
@@ -2839,7 +2839,7 @@ export function OnboardingScreen({
       <InvitationChrome topBar={false}>
         {awaitingEntry ? (
           <div className="ww-carousel" data-testid="handoff-entering">
-            <OnboardingSpinnerBody label="Setting up your wallet..." />
+            <OnboardingSpinnerBody label="Setting up your wallet…" />
           </div>
         ) : (
           <OnboardingCarousel

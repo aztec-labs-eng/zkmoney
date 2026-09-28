@@ -298,7 +298,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
             }
           />
         ) : phase === "working" ? (
-          <PayWorking beat="preparing" />
+          <PayWorking beat="preparing" label="Sending request…" warn={false} />
         ) : (
           <>
             <PayModalChrome

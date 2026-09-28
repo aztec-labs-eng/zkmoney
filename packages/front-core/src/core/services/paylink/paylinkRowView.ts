@@ -10,7 +10,11 @@ export type PaylinkRowStatusLabel =
   | "Failed"
   | "Cancelling"
   | "Reclaiming"
+  | "Cancelled"
+  | "Reclaimed"
   | (typeof PAYLINK_STATUS_LABEL)[PaylinkStatusKind]
+
+const RECOVERED_LABEL = { cancel: "Cancelled", reclaim: "Reclaimed" } as const
 
 export interface PaylinkRowView {
   title: "Paylink" | "Sent via paylink" | "Received via paylink"
@@ -21,6 +25,8 @@ export interface PaylinkRowView {
   recovery: PaylinkRecovery | null
   /** A refund of this link is on its way; the row offers nothing until it settles. */
   recovering: PaylinkRecovery | null
+  /** The escrow came back to the creator. */
+  refunded: boolean
 }
 
 /**
@@ -32,8 +38,9 @@ export interface PaylinkRowView {
  * `offer` is the recovery the escrow's windows allow (the caller's chain-time gate); this only
  * withholds it. A refund is in flight from `refundStarting` (this page is running it, before its
  * hash exists) until the transaction behind `row.refundTxHash` settles: `refundStatus` "success"
- * reads Refunded ahead of the reconciler's flag, and "failed" returns the link to its recovery (the
- * reconciler then clears the hash).
+ * reads refunded ahead of the reconciler's flag, and "failed" returns the link to its recovery (the
+ * reconciler then clears the hash). A refunded link reads Cancelled or Reclaimed by the recovery
+ * that ran, or Refunded where the row never recorded which.
  */
 export function paylinkRowView(
   row: PaylinkTransaction,
@@ -47,7 +54,7 @@ export function paylinkRowView(
   },
 ): PaylinkRowView {
   const create = row.action === PaylinkActionEnum.PAY
-  const none = { canShare: false, recovery: null, recovering: null } as const
+  const none = { canShare: false, recovery: null, recovering: null, refunded: false } as const
   if (row.status === "failed") return { title: "Paylink", statusLabel: "Failed", ...none }
   if (row.status === "pending") {
     return { title: "Paylink", statusLabel: "Pending", ...none, canShare: create && !!row.paylink }
@@ -62,8 +69,11 @@ export function paylinkRowView(
   const refunding =
     opts.refundStarting || (!!row.refundTxHash && !row.isRefunded && opts.refundStatus !== "failed")
   if (unspent && refunding) {
+    // The kind is the live refund's only while its hash is: a failed try's goes with its hash.
+    const recorded = row.refundTxHash && opts.refundStatus !== "failed" ? row.refundKind : undefined
     const recovering =
-      row.untilClaimable != null && opts.nowSec > row.untilClaimable ? "reclaim" : "cancel"
+      recorded ??
+      (row.untilClaimable != null && opts.nowSec > row.untilClaimable ? "reclaim" : "cancel")
     return {
       title,
       statusLabel: recovering === "reclaim" ? "Reclaiming" : "Cancelling",
@@ -71,11 +81,16 @@ export function paylinkRowView(
       recovering,
     }
   }
+  const refunded = linkStatus === "refunded"
   return {
     title,
-    statusLabel: PAYLINK_STATUS_LABEL[linkStatus],
+    statusLabel:
+      refunded && row.refundKind
+        ? RECOVERED_LABEL[row.refundKind]
+        : PAYLINK_STATUS_LABEL[linkStatus],
     canShare: linkStatus === "awaitingClaim" && !!row.paylink,
     recovery: unspent ? opts.offer ?? null : null,
     recovering: null,
+    refunded,
   }
 }

@@ -19,6 +19,7 @@ import {
   trackSubmission,
   trackWithdrawalSubmission,
   TxInFlightError,
+  type PaylinkRecovery,
   type SubmissionTracker,
 } from "@obsidion/front-core"
 import {
@@ -358,6 +359,7 @@ export async function markCreateRowRefunded(
   flavor: LinkFlavor,
   account: string,
   refundTxHash?: string,
+  refundKind?: PaylinkRecovery,
 ): Promise<void> {
   try {
     await TransactionStorage.get(webStorage).updateTransaction(
@@ -367,6 +369,7 @@ export async function markCreateRowRefunded(
         ptx.isRefunded = true
         ptx.paylink = undefined
         if (refundTxHash) ptx.refundTxHash = refundTxHash
+        if (refundKind) ptx.refundKind = refundKind
       },
     )
   } catch (e) {
@@ -380,11 +383,14 @@ export async function markCreateRowRefundSubmitted(
   flavor: LinkFlavor,
   account: string,
   refundTxHash: string,
+  refundKind: PaylinkRecovery,
 ): Promise<void> {
   await TransactionStorage.get(webStorage).updateTransaction(
     createRowMatcher(secret, flavor, account),
     (tx) => {
-      ;(tx as PaylinkTransaction).refundTxHash = refundTxHash
+      const ptx = tx as PaylinkTransaction
+      ptx.refundTxHash = refundTxHash
+      ptx.refundKind = refundKind
     },
   )
 }
@@ -1350,6 +1356,7 @@ async function recoverSponsoredLinkFlow(
   const svc = service(deps)
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED, { tuple })
   const expired = row?.untilClaimable != null && now > row.untilClaimable
+  const refundKind: PaylinkRecovery = expired ? "reclaim" : "cancel"
   if (!expired && row?.refundableUntil != null && !canCancelAt(row.refundableUntil, now)) {
     throw new PaylinkWindowClosedError()
   }
@@ -1372,7 +1379,7 @@ async function recoverSponsoredLinkFlow(
   // otherwise read the spent note as a recipient's claim.
   const submission = trackSubmission(operationId, async (txHash) => {
     await saveRowTxHash(queueId)(txHash)
-    await markCreateRowRefundSubmitted(secret, flavor, account, txHash)
+    await markCreateRowRefundSubmitted(secret, flavor, account, txHash, refundKind)
   })
   let txHash: string
   try {
@@ -1383,7 +1390,7 @@ async function recoverSponsoredLinkFlow(
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
     await finishPaylinkRow(queueId, txHash)
-    await markCreateRowRefunded(secret, flavor, account, txHash)
+    await markCreateRowRefunded(secret, flavor, account, txHash, refundKind)
   } catch (e) {
     throw await paylinkFailure(queueId, e, submission, deps.wallet.node)
   } finally {

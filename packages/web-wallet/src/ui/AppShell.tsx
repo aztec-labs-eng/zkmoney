@@ -277,7 +277,7 @@ export function SidebarLayout({
         }}
       >
         {phone ? <PhoneIcon name="logout" /> : <Icon name="logout" size={24} />}
-        <span>Logout</span>
+        <span>Log out</span>
       </button>
     </nav>
   )

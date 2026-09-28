@@ -210,8 +210,8 @@ describe("detail sheet hero badge", () => {
       const row = plainRow(status)
       await showTx(row)
 
-      // A plain pending send says what it is doing; settled rows keep the feed row's word.
-      expect(hero()).toBe(status === "pending" ? "Sending" : row.statusLabel ?? "Completed")
+      // A plain pending send reads Pending like its row; settled rows keep the feed row's word.
+      expect(hero()).toBe(status === "pending" ? "Pending" : row.statusLabel ?? "Completed")
     },
   )
 
