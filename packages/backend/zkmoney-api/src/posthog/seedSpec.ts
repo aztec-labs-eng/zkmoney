@@ -1713,7 +1713,7 @@ group by day order by day desc`,
       {
         name: "Campaign signups, running total",
         description:
-          "All campaign accounts created to date, as a running total. A dashboard date filter restarts the total at its first day. Target: about 20,000 by the end of the campaign. Review if the total stays under the 7,804 floor for 3 days in a row.",
+          "All campaign accounts created to date, as a running total. A dashboard date filter restarts the total at its first day. The chart does not plot the 7,804 floor or the campaign-end target of about 20,000. Compare the total with them by hand. Review if the total stays under the floor for 3 days in a row.",
         query: trends([ev("campaign_signup", { label: "Signups, running total" })], {
           dateFrom: "all",
           cumulative: true,

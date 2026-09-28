@@ -36,6 +36,8 @@ data exists:
 | Signups/day by source | Daily campaign signups by source                        | any channel trending up week-over-week  | every channel flat or falling for 7 days                         |
 | Ceremony success      | Waitlist funnel `ceremony_success`                      | ≥ 70%                                   | < 50% (check Reserve failures and abandoned attempts)            |
 
+Campaign signups, running total does not plot the ~20,000 target or the 7,804 floor. Compare its total with them by hand.
+
 `ceremony_success` is `campaign_reserved` / `campaign_reserve_started` on the same day. The funnel's `attempt_success` also counts the device-check losses the ceremony never saw; it has no threshold until a week of data exists. Every rate here is a same-day ratio of event counts, not a per-person conversion within a window: the pings carry no identifier to join on.
 
 ## Dashboards
@@ -87,7 +89,7 @@ None of the three is a signup. The completed signup stays `wallet_entered` (`ent
 | Panel | Insight | Events |
 | --- | --- | --- |
 | Daily campaign signups by source | Trends, breakdown `source` — campaign accounts created per day, before the tag is reserved; the targets are running totals | `campaign_signup` |
-| Campaign signups, running total | Trends, cumulative from the first account creation, to compare with the 7,804 floor and the ~20k target; a dashboard date filter restarts the total at its first day | `campaign_signup` |
+| Campaign signups, running total | Trends, cumulative from the first account creation; the 7,804 floor and the ~20k target are not plotted, so compare the total with them by hand; a dashboard date filter restarts the total at its first day | `campaign_signup` |
 | Signups by referral status | Trends, breakdown `referred` — invite-attributed vs organic account creations; counts, no share | `campaign_signup` |
 | Invite visits and signups by day | HogQL — invite link visits (requests, not people) beside the account creations credited to them, per day, with `signups_per_visit`; each event is dated to its own day, so this is not the conversion of a group of visitors and can exceed 100% | `campaign_invite_visited`, `campaign_invite_converted` |
 | Referral credit | HogQL — invited account creations beside the credits they became (the friend's first reservation); credit dates lag creation dates, so compare cumulatively | `campaign_invite_converted`, `campaign_invite_reserved` |
