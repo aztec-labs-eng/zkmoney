@@ -5,14 +5,11 @@ import {
   type SIPADepositRecord,
   type SipaProcessingObserver,
 } from "@obsidion/front-core"
-import type { Address } from "viem"
 import { getConfig } from "../../../src/config/env"
 import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
-import { DEMO_L1_TOKEN, DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
-import { DEMO_DEPOSIT_FEE, DEMO_FPC_FUNDING_CUT } from "../../../src/dev/fakeL1Rpc"
 import { depositCapacityStore } from "./capacity"
 import { fixtureState } from "./control"
-import { DEMO_ORIGIN } from "./processing-origin"
+import { DEMO_ORIGIN, captureSipaPortalTerms } from "./processing-origin"
 
 let observer: SipaProcessingObserver | undefined
 
@@ -44,12 +41,7 @@ export const sipaProcessingObserver: typeof actual.sipaProcessingObserver = () =
       onListChanged: (listener) => store.onListChanged(listener),
     },
     capacity: depositCapacityStore,
-    readTerms: async () => ({
-      portal: DEMO_OXIDE_TUPLE.portal as Address,
-      token: DEMO_L1_TOKEN,
-      depositFee: DEMO_DEPOSIT_FEE,
-      fpcFundingCut: DEMO_FPC_FUNDING_CUT,
-    }),
+    readTerms: captureSipaPortalTerms,
     l1ChainId,
   })
   return observer

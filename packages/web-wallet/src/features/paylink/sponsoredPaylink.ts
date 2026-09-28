@@ -30,9 +30,8 @@ import {
   nextOperationId,
   PaylinkActionEnum,
   QueueStatus,
-  claimFpcSubscriptionUses,
-  hasClaimFpcSubscription,
   paylinkVoucherUses,
+  readClaimFpcAllowance,
   UnknownRailError,
   type ClaimSponsorContext,
   type ObsidionAccount,
@@ -68,6 +67,8 @@ import {
   PendingRegistrationStore,
   goldenTicketCoverage,
   withRefundInFlight,
+  allowanceCovers,
+  deriveAllowanceState,
 } from "@obsidion/front-core"
 import {
   loadRegistrationTerms,
@@ -504,10 +505,11 @@ async function linkVoucher(
 }
 
 /**
- * Whether a link created now can carry a voucher: the deployment offers the voucher rail and
- * the creator's allowance covers both the create and the gift it pops. A creator not yet subscribed
- * on the open rail subscribes in the create batch and holds the whole allowance. Never throws — a
- * link without a voucher is still a link.
+ * Whether a link created now can carry a voucher: the deployment offers the voucher rail and the
+ * creator's allowance covers both the create and the gift it pops. A creator not yet subscribed on
+ * the open rail subscribes in the create batch and holds the whole allowance. A stored zero counts as
+ * none, since the read cannot say whether the create renews it. Never throws — a link without a
+ * voucher is still a link.
  */
 export async function voucherAvailable(deps: SponsoredPaylinkDeps): Promise<boolean> {
   try {
@@ -516,25 +518,14 @@ export async function voucherAvailable(deps: SponsoredPaylinkDeps): Promise<bool
         // The deployment has to offer the rail at all — an older one has no voucher slot.
         await claimSponsorRail(deps, RAIL_VOUCHER)
         const { sponsor } = await claimSponsorRail(deps, RAIL_REGISTERED)
-        const user = deps.account.getAddress()
-        const uses = await claimFpcSubscriptionUses(
+        const allowance = await readClaimFpcAllowance(
           deps.wallet,
           sponsor.fpcAddress,
           sponsor.fpcArtifact,
-          user,
+          deps.account.getAddress(),
           sponsor.railId,
         )
-        if (uses >= 2) return true
-        // A stored 0 is either no subscription (the create subscribes, full allowance) or an
-        // allowance spent today; 1 covers the create alone.
-        if (uses === 1) return false
-        return !(await hasClaimFpcSubscription(
-          deps.wallet,
-          sponsor.fpcAddress,
-          sponsor.fpcArtifact,
-          user,
-          sponsor.railId,
-        ))
+        return allowanceCovers(deriveAllowanceState(allowance), 2)
       })(),
       VOUCHER_CHECK_TIMEOUT_MS,
     )

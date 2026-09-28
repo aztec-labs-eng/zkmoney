@@ -65,7 +65,6 @@ function view(
     now: NOW,
   })
   return fundingCapacityView({
-    state,
     eligibility,
     mode,
     symbol: "DAI",
@@ -153,37 +152,34 @@ describe("fundingCapacityView", () => {
   })
 
   it("pauses while loading, and never calls a stale or failed reading current", () => {
-    const loading = view({ status: "loading", key }, known(10n))
-    expect(loading).toMatchObject({ canFund: false, capacityText: CAPACITY_CHECKING })
+    const loadingState: PortalCapacityState = { status: "loading", key }
+    expect(view(loadingState, known(10n))).toMatchObject({ tone: "checking", canFund: false })
+    expect(capacityStateLabel(loadingState, "DAI")).toBe(CAPACITY_CHECKING)
 
-    const aged = view(
-      { status: "stale", key, reason: "age", snapshot: snapshot(), fetchedAt: NOW - 40_000 },
-      known(10n),
-    )
-    expect(aged).toMatchObject({
-      canFund: false,
-      offerRetry: true,
-      capacityText: "500 DAI (not current)",
-    })
+    const agedState: PortalCapacityState = {
+      status: "stale",
+      key,
+      reason: "age",
+      snapshot: snapshot(),
+      fetchedAt: NOW - 40_000,
+    }
+    expect(view(agedState, known(10n))).toMatchObject({ canFund: false, offerRetry: true })
+    expect(capacityStateLabel(agedState, "DAI")).toBe("500 DAI (not current)")
 
-    const failed = view(
-      {
-        status: "unavailable",
-        key,
-        error: new Error("rpc"),
-        failedAt: NOW,
-        lastSnapshot: snapshot(),
-        lastFetchedAt: NOW - 50_000,
-      },
-      known(10n),
-    )
-    expect(failed).toMatchObject({
+    const failedState: PortalCapacityState = {
+      status: "unavailable",
+      key,
+      error: new Error("rpc"),
+      failedAt: NOW,
+      lastSnapshot: snapshot(),
+      lastFetchedAt: NOW - 50_000,
+    }
+    expect(view(failedState, known(10n))).toMatchObject({
       canFund: false,
       offerRetry: true,
       statusText: CAPACITY_UNAVAILABLE,
-      capacityText: "500 DAI (not current)",
-      checkedAt: NOW - 50_000,
     })
+    expect(capacityStateLabel(failedState, "DAI")).toBe("500 DAI (not current)")
   })
 
   it("points at the device clock when the block reads as old, without promising Retry fixes it", () => {

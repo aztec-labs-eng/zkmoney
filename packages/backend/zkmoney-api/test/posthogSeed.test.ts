@@ -10,7 +10,6 @@ import { isSubset, planReset, runSeed, type SeedTarget } from "../src/posthog/se
 import {
   CAMPAIGN_EVENT_PROPS,
   CAMPAIGN_VALUES,
-  ERROR_REPORT_DASHBOARD,
   DASHBOARDS,
   INSIGHT_DESCRIPTION_MAX_LENGTH,
   KNOWN_EVENTS,
@@ -70,7 +69,7 @@ describe("seed spec", () => {
   })
 
   it("keeps every insight description within PostHog's limit", () => {
-    for (const dashboard of [...DASHBOARDS, ERROR_REPORT_DASHBOARD]) {
+    for (const dashboard of DASHBOARDS) {
       for (const insight of dashboard.insights) {
         expect(
           insight.description?.length ?? 0,
@@ -135,6 +134,22 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
     }
   })
 
+  // The seeder upserts by name, so a definition here would recreate retired report panels.
+  it("defines no error-report panels", () => {
+    const names = DASHBOARDS.flatMap((d) => [d.name, ...d.insights.map((i) => i.name)])
+    for (const name of [
+      "Error reports",
+      "Latest error reports",
+      "Error reports per day",
+      "Common reported error categories",
+      "Error reports by provider and browser",
+    ]) {
+      expect(names).not.toContain(name)
+    }
+    expect(JSON.stringify(DASHBOARDS)).not.toContain("error_reported")
+    expect(JSON.stringify(DASHBOARDS).toLowerCase()).not.toContain("error report")
+  })
+
   it("names every exported event on some panel, or says why it has none", () => {
     // An event exported for ad-hoc queries only goes here, with the reason no panel reads it.
     const unpanelled = new Map<string, string>([
@@ -164,7 +179,6 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
 
   it("knows only events the export sends, plus the server-made streams", () => {
     const serverMade = new Set([
-      "error_reported",
       "paylink_funnel",
       "campaign_signup",
       "campaign_tag_earned",
@@ -909,54 +923,6 @@ describe("isSubset", () => {
   })
 })
 
-describe("error report dashboard", () => {
-  it("seeds independently and idempotently in both projects and prints bookmark URLs", async () => {
-    for (const projectId of ["101", "202"]) {
-      const server = fakeServer()
-      const destination = { ...target(server.fetchFn), projectId }
-      const first = await runSeed(destination, { dashboards: [ERROR_REPORT_DASHBOARD] })
-      expect(first.actions.filter((a) => a.kind === "create")).toHaveLength(4)
-      expect(first.dashboardUrls[0]).toMatchObject({ name: "Error reports" })
-      expect(first.dashboardUrls[0].url).toContain(`/project/${projectId}/dashboard/`)
-      const again = await runSeed(destination, { dashboards: [ERROR_REPORT_DASHBOARD] })
-      expect(again.actions.every((a) => a.kind === "unchanged")).toBe(true)
-      expect(again.dashboardUrls).toEqual(first.dashboardUrls)
-      expect(server.calls.every((c) => c.url.includes(`/projects/${projectId}/`))).toBe(true)
-    }
-  })
-  it("plots deduplicated report counts by day", () => {
-    const insight = ERROR_REPORT_DASHBOARD.insights.find(
-      (item) => item.name === "Error reports per day",
-    )!
-    expect(insight.query).toMatchObject({
-      kind: "DataVisualizationNode",
-      display: "ActionsLineGraph",
-      chartSettings: { xAxis: { column: "day" }, yAxis: [{ column: "reports" }] },
-    })
-    expect((insight.query.source as Json).query).toContain("count(distinct properties.report_id)")
-  })
-  it("applies dashboard filters and avoids counting delivery retries twice", () => {
-    for (const insight of ERROR_REPORT_DASHBOARD.insights) {
-      const source = insight.query.source as Json
-      expect(source.filters).toMatchObject({ dateRange: { date_to: null } })
-      expect(source.query).toContain("and {filters}")
-      expect(source.query).toContain("distinct")
-    }
-    const query = (ERROR_REPORT_DASHBOARD.insights[0].query.source as Json).query as string
-    expect(query).toContain("order by timestamp desc, report_id desc")
-    for (const prop of [
-      "platform",
-      "app_version",
-      "context",
-      "diagnostic_detail",
-      "message",
-      "title",
-    ]) {
-      expect(query).toContain(`properties.${prop}`)
-    }
-  })
-})
-
 describe("passkeys dashboard", () => {
   const dashboard = DASHBOARDS.find((d) => d.name === "Passkeys")!
   const queryOf = (name: string) =>
@@ -976,7 +942,6 @@ describe("passkeys dashboard", () => {
       "Passkey attempts",
       "Credentials created",
       "Refusals by reason and provider",
-      "Error reports by provider and browser",
     ])
     for (const insight of dashboard.insights) {
       if (countPanels.has(insight.name)) continue
@@ -1040,12 +1005,6 @@ describe("passkeys dashboard", () => {
     )
     expect(query).toContain("group by week, front, provider")
     expect(query).toContain("where week_front_creations >= 5")
-  })
-
-  it("counts error reports once per report among reports with device fields", () => {
-    const query = queryOf("Error reports by provider and browser")
-    expect(query).toContain("count(distinct properties.report_id)")
-    expect(query).toContain("toInt(properties.export_version) = 2")
   })
 })
 

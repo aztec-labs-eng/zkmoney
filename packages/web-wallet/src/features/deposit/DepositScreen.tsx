@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import {
-  depositTokenValuation,
+  addressShareDecision,
   isUnfundedSipaDeposit,
+  maximumCreditAtomic,
+  maximumSendAtomic,
+  maximumSendForCapacity,
   SIPADepositStore,
+  type AddressRoute,
   type SIPADepositRecord,
-  type UsdValuation,
   useAztecContext,
   useCachedRecords,
   useContractServiceContext,
 } from "@obsidion/front-core"
-import type { Address } from "viem"
-import { l1ChainIdForNetwork, Network } from "@obsidion/core/constants"
+import { quotedDepositFee } from "@obsidion/core/constants"
 import { GradientText, Icon, Spinner } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { runUserFlow, useUserFlowActive } from "../provingGate"
@@ -36,6 +38,13 @@ import {
   type DepositTokenOption,
 } from "./loadDepositFacts"
 import { sentDepositRecord } from "./sentDepositRecord"
+import { AddressLimits, AddressLimitsDetail, tokenAmountLabel } from "./AddressLimits"
+import { ADDRESS_RECHECK_NOTE, AddressCapacityPanel, capacityShareWarning } from "./AddressCapacity"
+import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
+import { sourceFromTarget } from "../limits/capacitySources"
+import type { LimitsTopic } from "../limits/aboutLimitsView"
+import { targetEligibility, useTargetCapacity } from "./addressCapacity"
+import { fundingCapacityView } from "./fundingCapacity"
 import { useL1Wallet } from "./l1Wallet"
 import { readL1TokenBalance } from "./l1DepositTokenBalance"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
@@ -52,6 +61,7 @@ import {
   UnresolvedSendHeldError,
   type UnresolvedSendState,
 } from "./unresolvedSend"
+import { depositValuation } from "./depositValuation"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
 
@@ -84,22 +94,6 @@ const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase(
 
 /** The Fee row while the quote is still being read. */
 export const QUOTE_PENDING = "Checking\u2026"
-
-/**
- * The picked token's USD valuation for the published limit, matched by address. The dev demo
- * offers the mainnet USDC and USDT on any chain (`depositTokensFor`), so only there does a token
- * this chain does not accept fall back to its mainnet identity.
- */
-export function depositValuation(
-  token: DepositTokenOption,
-  manifestToken: Address,
-  chainId: number,
-): UsdValuation | undefined {
-  const identity = { portalToken: manifestToken, token: token.address ?? manifestToken }
-  const valuation = depositTokenValuation({ chainId, ...identity })
-  if (valuation || !import.meta.env.DEV || !isDemoMode()) return valuation
-  return depositTokenValuation({ chainId: l1ChainIdForNetwork(Network.MAINNET), ...identity })
-}
 
 /** What to do when the fee read failed and the funding controls are held. */
 export const FEE_UNAVAILABLE_NOTE = "Use Retry above to load the fee and continue."
@@ -134,9 +128,11 @@ export function DepositScreen() {
   const canFund = bridgeMode || !!l1.account
   // The one-time-address warning fronts every copy / QR until the user checks "Don't show this
   // again" and confirms. "Got it" continues to the QR when that was the intent, otherwise dismisses.
-  const [warning, setWarning] = useState<"copy" | "qr">()
+  // `qr-copy`: Copy inside the open QR sheet, which repeats only the capacity warning.
+  const [warning, setWarning] = useState<"copy" | "qr" | "qr-copy">()
   const [showQr, setShowQr] = useState(false)
   const [fundOpen, setFundOpen] = useState(false)
+  const [aboutLimits, setAboutLimits] = useState<LimitsTopic>()
   // A funding click made while disconnected, waiting on the wallet the picker is asking for.
   const [fundOnConnect, setFundOnConnect] = useState(false)
   // A desktop send may have been approved without a known hash: that address may still be funded, so
@@ -357,6 +353,70 @@ export function DepositScreen() {
 
   const ready = !!deposit && !generating && fee != null
   const qrToken = token.address ?? manifestToken
+  // Tokens other than the manifest token are swapped into it before the portal credits them.
+  const swap = !!token.address
+  const route: AddressRoute = {
+    kind: "deposit",
+    decimals: token.decimals,
+    swap,
+    feeAtomic: facts && quotedDepositFee(facts.sweepFeeAtomic, facts.fpcFundingCutAtomic),
+  }
+  const valuation = manifestToken && depositValuation(token, manifestToken, l1ChainId)
+  const maxSend = maximumSendAtomic(route, valuation)
+  const settlement = tokens[0]
+  // The address on this screen is derived from the active deployment, so its bucket is the active one.
+  const capacity = useTargetCapacity({ kind: "active" })
+  const capacityEligibility = targetEligibility(capacity, { status: "unknown" })
+  const capacityView = fundingCapacityView({
+    eligibility: capacityEligibility,
+    mode: "address",
+    symbol: settlement.symbol,
+    sentSymbol: token.symbol,
+    exactCredit: !swap,
+  })
+  const capacityWarning = capacityShareWarning(addressShareDecision(capacityEligibility, false))
+  const fitsNow =
+    capacityEligibility.kind === "amount-unknown" && !capacityEligibility.zero
+      ? maximumSendForCapacity(route, capacityEligibility.snapshot.availableAtomic, valuation)
+      : undefined
+  const fitsLabel =
+    fitsNow !== undefined && maxSend !== undefined && fitsNow < maxSend
+      ? tokenAmountLabel(fitsNow, token.decimals, token.symbol)
+      : undefined
+  const limits = (
+    <>
+      <AddressLimits onInfo={() => setAboutLimits("limit")} />
+      <AddressCapacityPanel
+        view={capacityView}
+        onRetry={capacity.retry}
+        detail={!swap && fitsLabel && `To fit current capacity, send at most ${fitsLabel}.`}
+        onAboutLimits={() => setAboutLimits("capacity")}
+      />
+    </>
+  )
+  const limitsDetails = {
+    limit: (
+      <AddressLimitsDetail
+        symbol={token.symbol}
+        decimals={token.decimals}
+        checking={quoteLoading}
+        maxSendAtomic={maxSend}
+        maxCreditAtomic={maximumCreditAtomic(route, valuation)}
+        swapInto={swap ? settlement.symbol : undefined}
+      />
+    ),
+    capacity: (
+      <>
+        {swap && (
+          <p className="ww-about-limits__note" data-testid="address-capacity-swap">
+            Maximum send amount for current capacity unavailable: the {settlement.symbol} credited
+            from {token.symbol} is set by the swap.
+          </p>
+        )}
+        <p className="ww-about-limits__note">{ADDRESS_RECHECK_NOTE}</p>
+      </>
+    ),
+  }
 
   // A third-party send leaves no local trace, and the sync loop's own funding read drops to a
   // five-minute lane once the address is ten minutes old — too slow for a screen someone is
@@ -415,15 +475,17 @@ export function DepositScreen() {
     }
   }, [deposit, handle, gateway])
 
-  // The warning gates first use: the clipboard is written on "Got it", not before.
+  // The warning gates first use, and every use while capacity is zero or unconfirmed: the
+  // clipboard is written on "Got it", not before.
+  const warnBeforeSharing = () => !!capacityWarning || !isOneTimeAddressWarningHidden()
   const copyAddress = () => {
-    if (isOneTimeAddressWarningHidden()) void copy(deposit!.address)
-    else setWarning("copy")
+    if (warnBeforeSharing()) setWarning("copy")
+    else void copy(deposit!.address)
   }
 
   const showQrCode = () => {
-    if (isOneTimeAddressWarningHidden()) setShowQr(true)
-    else setWarning("qr")
+    if (warnBeforeSharing()) setWarning("qr")
+    else setShowQr(true)
   }
 
   return (
@@ -596,6 +658,7 @@ export function DepositScreen() {
                   </button>
                 )}
               </div>
+              {limits}
             </div>
 
             <div className="ww-deposit__actions">
@@ -756,6 +819,8 @@ export function DepositScreen() {
       {warning && (
         <OneTimeAddressWarning
           symbol={token.symbol}
+          capacityWarning={capacityWarning}
+          privacy={warning !== "qr-copy" && !isOneTimeAddressWarningHidden()}
           onClose={() => setWarning(undefined)}
           onGotIt={() => {
             if (warning === "qr") setShowQr(true)
@@ -774,8 +839,20 @@ export function DepositScreen() {
             to: deposit.address,
           })}
           copied={copied}
-          onCopy={() => void copy(deposit.address)}
+          limits={limits}
+          // The capacity reading can change while the sheet is open, so each copy asks again.
+          onCopy={() => (capacityWarning ? setWarning("qr-copy") : void copy(deposit.address))}
           onClose={() => setShowQr(false)}
+        />
+      )}
+
+      {aboutLimits && (
+        <WalletAboutLimitsSheet
+          topic={aboutLimits}
+          details={limitsDetails}
+          capacity={sourceFromTarget(capacity)}
+          settlementSymbol={settlement.symbol}
+          onClose={() => setAboutLimits(undefined)}
         />
       )}
     </div>

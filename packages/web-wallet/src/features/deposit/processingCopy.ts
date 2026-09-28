@@ -12,6 +12,9 @@ import {
 
 export interface ProcessingCopy {
   headline: string
+  /** Where the funds are and what can move them; shown under the headline where it applies. */
+  funds?: string
+  /** The rest of the explanation, for the details. */
   lines: string[]
   /** When the read this copy rests on started. */
   checkedAt?: number
@@ -86,19 +89,17 @@ function reasonCopy(state: SipaProcessingState, symbol: string): ProcessingCopy 
               reason.availableAtomic,
               reason.decimals,
             )} of network capacity is available now.`
+      // Without an estimate, the limits details state the general refill rule.
       const refill =
         reason.refill.status === "none"
-          ? "No automatic refill is configured."
+          ? ["No automatic refill is configured."]
           : reason.refill.status === "estimate"
-          ? `Estimated capacity in ${waitLabel(reason.refill.seconds)}, if no one else uses it.`
-          : "Capacity is shared by everyone and refills over time."
+          ? [`Estimated capacity in ${waitLabel(reason.refill.seconds)}, if no one else uses it.`]
+          : []
       return {
         headline,
-        lines: [
-          need,
-          refill,
-          `${FUNDS_STAY} When capacity is available you can sweep it yourself.`,
-        ],
+        funds: FUNDS_STAY,
+        lines: [need, ...refill, "When capacity is available you can sweep it yourself."],
         checkedAt: reason.observedAt,
         canCheckAgain: true,
       }
@@ -114,8 +115,8 @@ function reasonCopy(state: SipaProcessingState, symbol: string): ProcessingCopy 
             reason.ceilingAtomic,
             reason.decimals,
           )}. Waiting won't change this.`,
-          `${FUNDS_STAY} Only a recovery can move them.`,
         ],
+        funds: `${FUNDS_STAY} Only a recovery can move them.`,
         checkedAt: reason.observedAt,
         canCheckAgain: false,
       }
@@ -124,17 +125,15 @@ function reasonCopy(state: SipaProcessingState, symbol: string): ProcessingCopy 
         headline,
         lines: [
           "This deposit is larger than the network can process in one deposit. Waiting won't change this.",
-          `${FUNDS_STAY} Only a recovery can move them.`,
         ],
+        funds: `${FUNDS_STAY} Only a recovery can move them.`,
         canCheckAgain: false,
       }
     case "processing":
       return {
         headline,
-        lines: [
-          "Capacity is currently sufficient; your deposit is still awaiting processing.",
-          FUNDS_STAY,
-        ],
+        funds: FUNDS_STAY,
+        lines: ["Capacity is currently sufficient; your deposit is still awaiting processing."],
         checkedAt: reason.observedAt,
         canCheckAgain: true,
       }
@@ -154,8 +153,8 @@ function reasonCopy(state: SipaProcessingState, symbol: string): ProcessingCopy 
                 reason.availableAtomic,
                 reason.decimals,
               )} of network capacity is available now. The wallet can't tell how much of this deposit the network would credit, so it can't tell whether it fits.`,
-              FUNDS_STAY,
             ],
+            funds: FUNDS_STAY,
             checkedAt: reason.observedAt,
             canCheckAgain: true,
           }
@@ -172,15 +171,16 @@ function reasonCopy(state: SipaProcessingState, symbol: string): ProcessingCopy 
                     )} available. It may have changed since.`,
                   ]
                 : []),
-              FUNDS_STAY,
             ],
+            funds: FUNDS_STAY,
             checkedAt: reason.last?.observedAt,
             canCheckAgain: true,
           }
         case "portal-unknown":
           return {
             headline,
-            lines: ["The wallet could not determine why processing is delayed.", FUNDS_STAY],
+            funds: FUNDS_STAY,
+            lines: ["The wallet could not determine why processing is delayed."],
             canCheckAgain: true,
           }
       }

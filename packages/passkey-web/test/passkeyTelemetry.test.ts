@@ -21,7 +21,6 @@ import {
   elapsedBucketFor,
   passkeyEnvironmentPropsFor,
   passkeyReportEnvFor,
-  passkeyReportExportFor,
   passkeyRouteFor,
   promptsBucketFor,
 } from "../src/policy/passkeyTelemetry.js"
@@ -32,7 +31,6 @@ import {
   PASSKEY_MAJOR_MAX,
   PASSKEY_MAJOR_MIN,
   PASSKEY_REFUSAL_REASONS,
-  PASSKEY_REPORT_EXPORT_KEYS,
 } from "../src/policy/passkeyTelemetryVocabulary.js"
 import { type UserAgentSnapshot, parseUserAgent } from "../src/policy/userAgentInfo.js"
 
@@ -489,7 +487,7 @@ describe("buckets", () => {
 })
 
 describe("report env", () => {
-  it("describes the device and the provider, and exports only the families", () => {
+  it("describes the device and the provider", () => {
     const reportEnv = passkeyReportEnvFor({
       posture: "laptop",
       userAgent: parseUserAgent(hinted(UA.chromeMac, "macOS", "15.1.0")),
@@ -503,14 +501,6 @@ describe("report env", () => {
       browser_major: 140,
       provider: "icloud_keychain",
     })
-    const exported = passkeyReportExportFor(reportEnv)
-    expect(exported).toEqual({
-      device_class: "laptop",
-      os: "macos",
-      browser: "chrome",
-      provider: "icloud_keychain",
-    })
-    expect(Object.keys(exported).sort()).toEqual([...PASSKEY_REPORT_EXPORT_KEYS].sort())
   })
 
   it("names an unlisted provider unknown", () => {

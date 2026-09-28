@@ -138,7 +138,12 @@ import {
   REGISTRATIONS_PAUSED_NOTICE,
 } from "./onboardingErrorCopy"
 import { passkeysSupported, UNSUPPORTED_BROWSER_MESSAGE } from "@obsidion/passkey-web"
-import { formatDepositDue, formatDepositSeen, fundingAssetsLabel } from "./steps/DepositTermsRows"
+import {
+  formatDepositDue,
+  formatDepositSeen,
+  fundingAssetsLabel,
+  swapAssetsLabel,
+} from "./steps/DepositTermsRows"
 import { RegistrationSheet } from "./RegistrationSheet"
 import {
   assertRegistrationUnfunded,
@@ -2641,6 +2646,7 @@ export function OnboardingScreen({
                     kind: termsKind ?? registrationKind(termsFree),
                     tokenSymbol: mock?.tokenSymbol ?? WALLET_TOKEN_SYMBOL,
                     fundingAssets: fundingAssetsLabel(config.network),
+                    swapAssets: swapAssetsLabel(config.network),
                     tokenDecimals: tokenDecimalsForNetwork(config.network),
                   }
             }
@@ -2728,6 +2734,7 @@ export function OnboardingScreen({
                   kind: quotedKind ?? registrationKind(feeWaived),
                   tokenSymbol: mock?.tokenSymbol ?? WALLET_TOKEN_SYMBOL,
                   fundingAssets: fundingAssetsLabel(config.network),
+                  swapAssets: swapAssetsLabel(config.network),
                   tokenDecimals: tokenDecimalsForNetwork(config.network),
                   received: depositSeenAny ? depositSeen : undefined,
                   funded: record.phase === "funded",

@@ -11,7 +11,7 @@ const AT = Date.UTC(2026, 8, 25, 12)
 
 const text = (state: SipaProcessingState) => {
   const copy = processingCopy(state, "DAI")
-  return [copy.headline, ...copy.lines].join(" ")
+  return [copy.headline, copy.funds, ...copy.lines].filter(Boolean).join(" ")
 }
 
 /** Wording that would promise the deposit goes through, name a cause for an earlier failure, or reset daily. */
@@ -38,7 +38,8 @@ describe("processingCopy", () => {
     expect(copy.lines[0]).toBe(
       "This deposit needs 2,000 DAI; 500 DAI of network capacity is available now.",
     )
-    expect(copy.lines.join(" ")).toContain("Your funds remain at your Ethereum deposit address.")
+    expect(copy.funds).toBe("Your funds remain at your Ethereum deposit address.")
+    expect(copy.lines.join(" ")).not.toContain("Your funds remain")
     expect(copy.checkedAt).toBe(AT)
     expect(copy.canCheckAgain).toBe(true)
   })

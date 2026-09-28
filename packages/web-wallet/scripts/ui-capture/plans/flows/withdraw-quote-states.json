@@ -84,7 +84,7 @@
     },
     {
       "action": "goto",
-      "path": "/withdraw/existing?flowFixture=success&quoteFixture=unavailable"
+      "path": "/withdraw/existing?flowFixture=success&quoteFixture=amount-unavailable"
     },
     {
       "action": "waitFor",
@@ -154,6 +154,14 @@
     {
       "action": "wait",
       "ms": 1500
+    },
+    {
+      "action": "waitFor",
+      "selector": "dialog[open] .ww-withdraw__warning:has-text(\"Swap fee unavailable. Withdraw DAI instead.\")"
+    },
+    {
+      "action": "waitFor",
+      "selector": "dialog[open] button:disabled:has-text(\"Withdraw funds\")"
     },
     {
       "action": "screenshot",

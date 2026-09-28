@@ -18,8 +18,9 @@ export function DepositProcessingNotice({
   state: SipaProcessingState
   /** The settlement token capacity is counted in. */
   symbol: string
-  /** A link to the limits explanation, placed after the reason. */
-  help?: ReactNode
+  /** The info button beside the headline, given the explanation to show in its details. Without one, the
+   *  explanation is shown here. */
+  help?: (detail: ReactNode) => ReactNode
 }) {
   const [checking, setChecking] = useState(false)
   const copy = processingCopy(state, symbol)
@@ -31,14 +32,25 @@ export function DepositProcessingNotice({
       setChecking(false)
     }
   }
+  const detail = copy.lines.map((line) => (
+    <p key={line} className="ww-about-limits__note">
+      {line}
+    </p>
+  ))
   return (
     <div className="ww-pending-reason" role="status" data-testid="deposit-pending-reason">
-      <b>{copy.headline}</b>
-      {copy.lines.map((line) => (
-        <p key={line}>{line}</p>
-      ))}
-      {copy.checkedAt !== undefined && <small>Last checked {whenLabel(copy.checkedAt)}</small>}
-      {help && <span data-testid="deposit-pending-reason-help">{help}</span>}
+      <span className="ww-pending-reason__head">
+        <b>{copy.headline}</b>
+        {help && <span data-testid="deposit-pending-reason-help">{help(detail)}</span>}
+      </span>
+      {copy.funds && <p>{copy.funds}</p>}
+      {!help && (
+        <>
+          {detail}
+          {/* The details show their own read time. */}
+          {copy.checkedAt !== undefined && <small>Last checked {whenLabel(copy.checkedAt)}</small>}
+        </>
+      )}
       {copy.canCheckAgain && (
         <button
           type="button"

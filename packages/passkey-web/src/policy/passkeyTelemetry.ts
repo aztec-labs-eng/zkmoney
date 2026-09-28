@@ -22,7 +22,6 @@ import {
   PASSKEY_OS_FAMILIES,
   PASSKEY_PROVIDERS,
   PASSKEY_REFUSAL_REASONS,
-  type PASSKEY_REPORT_EXPORT_KEYS,
   type PasskeyAttempt,
   type PasskeyBackupEligible,
   type PasskeyBrowser,
@@ -270,20 +269,7 @@ export type PasskeyTelemetrySnapshot = {
 /** The `env` object an error report carries. */
 export type PasskeyReportEnv = PasskeyEnvironmentProps & { provider: PasskeyProvider }
 
-/** The part of a report's `env` that is exported; majors are left out. */
-export type PasskeyReportExport = Pick<
-  PasskeyReportEnv,
-  (typeof PASSKEY_REPORT_EXPORT_KEYS)[number]
->
-
 export const passkeyReportEnvFor = (snapshot: PasskeyTelemetrySnapshot): PasskeyReportEnv => ({
   ...passkeyEnvironmentPropsFor(snapshot),
   provider: listed(PASSKEY_PROVIDERS, snapshot.provider, "unknown"),
-})
-
-export const passkeyReportExportFor = (env: PasskeyReportEnv): PasskeyReportExport => ({
-  device_class: env.device_class,
-  os: env.os,
-  browser: env.browser,
-  provider: env.provider,
 })

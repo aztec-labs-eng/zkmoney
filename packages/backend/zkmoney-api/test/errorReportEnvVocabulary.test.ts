@@ -8,13 +8,8 @@ import {
   PASSKEY_OS_FAMILIES,
   PASSKEY_PROVIDERS,
   PASSKEY_REPORT_ENV_KEYS,
-  PASSKEY_REPORT_EXPORT_KEYS,
 } from "../../../passkey-web/src/policy/passkeyTelemetryVocabulary.ts"
-import {
-  ReportEnvSchema,
-  exportErrorReport,
-  type StoredErrorReport,
-} from "../src/posthog/errorReportExport.js"
+import { ReportEnvSchema } from "../src/routes/errorReports.js"
 
 const FAMILIES = {
   device_class: PASSKEY_DEVICE_CLASSES,
@@ -31,17 +26,6 @@ const env = {
   browser: "edge",
   browser_major: 140,
   provider: "windows_hello",
-}
-const report: StoredErrorReport = {
-  posthog_uuid: "64d29034-0510-4e84-89bc-30dca6bd9339",
-  created_at: new Date("2026-09-01T12:00:00.000Z"),
-  report_environment: "staging",
-  title: "Unexpected error",
-  message: "unknown",
-  detail: null,
-  context: null,
-  platform: "web",
-  app_version: "dev",
 }
 
 describe("error report env against the passkey-web vocabulary", () => {
@@ -70,13 +54,5 @@ describe("error report env against the passkey-web vocabulary", () => {
         expect(ReportEnvSchema.safeParse({ ...env, [key]: value }).success).toBe(false)
       }
     }
-  })
-
-  it("exports exactly the vocabulary's export keys beside the report fields", () => {
-    const withEnv = Object.keys(exportErrorReport({ ...report, env }).properties)
-    const without = new Set(Object.keys(exportErrorReport(report).properties))
-    expect(withEnv.filter((key) => !without.has(key)).sort()).toEqual(
-      [...PASSKEY_REPORT_EXPORT_KEYS].sort(),
-    )
   })
 })
