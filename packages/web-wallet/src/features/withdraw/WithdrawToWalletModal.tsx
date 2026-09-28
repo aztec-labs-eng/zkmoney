@@ -4,6 +4,7 @@ import { formatUnits, parseUnits, type Address } from "viem"
 import {
   DEFAULT_DECIMALS,
   WALLET_DISPLAY_CURRENCY,
+  WALLET_TOKEN_SYMBOL,
   WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
 import {
@@ -95,7 +96,6 @@ export function WithdrawToWalletModal({
     onDone()
   }
 
-  const symbol = WALLET_DISPLAY_CURRENCY
   const parsed = parseAmount(amount)
   const receiveOption = withdrawalReceiveAsset(receiveAsset)
   const tipDisplay = formatUnits(WITHDRAW_RELAYER_TIP, DEFAULT_DECIMALS)
@@ -233,7 +233,7 @@ export function WithdrawToWalletModal({
           </div>
           <div className="ww-deposit__fact">
             <span>Token</span>
-            <b>{symbol}</b>
+            <b>{WALLET_TOKEN_SYMBOL}</b>
           </div>
           <div className="ww-deposit__fact">
             <span>Network</span>
@@ -335,7 +335,7 @@ export function WithdrawToWalletModal({
                 >
                   MAX
                 </button>
-                <span className="ww-deposit__pill">{symbol}</span>
+                <span className="ww-deposit__pill">{WALLET_DISPLAY_CURRENCY}</span>
               </span>
             </label>
             {overspent && <span className="ww-pay__error">Balance not enough</span>}
