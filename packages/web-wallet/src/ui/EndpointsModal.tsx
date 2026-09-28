@@ -11,6 +11,7 @@ import {
   type EndpointKind,
   type EndpointOverrides,
 } from "../config/endpointOverrides"
+import { reloadPage } from "../platform/storage/walletStorage"
 import { Modal } from "./Modal"
 
 type Field = {
@@ -99,7 +100,7 @@ function invalidKeyReason(key: string, node: string): string | undefined {
  */
 export function EndpointsModal({
   onClose,
-  reload = () => window.location.reload(),
+  reload = () => void reloadPage(),
 }: {
   onClose: () => void
   reload?: () => void

@@ -23,6 +23,7 @@ import { isDemoMode } from "../dev/demoFlag"
 import { showErrorModal, showReportableError } from "../errors/errorModal"
 import { fireEvent, lapTimer } from "../lib/analytics"
 import { createPxeStore } from "../platform/storage/createPxeStore"
+import { reloadPage } from "../platform/storage/walletStorage"
 
 type BootStatus = "booting" | "ready" | "error"
 
@@ -395,7 +396,7 @@ export function PxeBootProvider({ node, children }: { node: AztecNode; children:
 
   // A reload, not a re-run: the node client memoizes `getNodeInfo` for minutes, so a corrected
   // node would still be judged on its old answer.
-  const retryBoot = useCallback(() => window.location.reload(), [])
+  const retryBoot = useCallback(() => void reloadPage(), [])
 
   return (
     <PxeBootContext.Provider value={{ ...state, retryBoot }}>{children}</PxeBootContext.Provider>
