@@ -39,7 +39,7 @@ export function scrubUrls(text: string): string {
 /** Removes common wallet identifiers and credentials from otherwise-safe diagnostic text. */
 export function scrubSensitiveText(text: string): string {
   return scrubUrls(text)
-    .replace(/0x[a-f0-9]{32,}/gi, "[identifier]")
+    .replace(/(?:0x)?[a-f0-9]{32,}/gi, "[identifier]")
     .replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi, "[email]")
     .replace(/\bbearer\s+[^\s,;]+/gi, "Bearer [credential]")
 }

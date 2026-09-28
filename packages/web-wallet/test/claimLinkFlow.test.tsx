@@ -65,6 +65,7 @@ vi.mock("@obsidion/front-core", async () => {
       }
     },
     isPaylinkWindowRevert: (e: unknown) => isWindowRevert(e),
+    INTERRUPTED_ERRORS: {},
     useAztecContext: () => aztec,
     useContractServiceContext: () => contracts,
     formatDateLabel: () => "Today",
@@ -369,7 +370,7 @@ describe("useClaimLinkFlow", () => {
     await act(async () => button("Accept")?.click())
     // The sheet holds the user through the beats that need them (never the proof); the row
     // mirrors each stage.
-    expect(container.textContent).toContain("Preparing transaction...")
+    expect(container.textContent).toContain("Preparing transaction…")
     expect(container.textContent).not.toContain("Proving")
     expect(container.textContent).toContain("Don't close this screen")
     expect(container.textContent).not.toContain("Claim your payment")
@@ -428,7 +429,7 @@ describe("useClaimLinkFlow", () => {
     await render()
     await act(async () => button("Accept")?.click())
     await act(async () => advance("building"))
-    expect(container.textContent).toContain("Preparing transaction...")
+    expect(container.textContent).toContain("Preparing transaction…")
 
     // Leave Home and come back while the stash still holds the fragment.
     await act(async () => root.unmount())
@@ -459,7 +460,7 @@ describe("useClaimLinkFlow", () => {
     )
     await render("fragA")
     await act(async () => button("Accept")?.click())
-    expect(container.textContent).toContain("Preparing transaction...")
+    expect(container.textContent).toContain("Preparing transaction…")
 
     // The user lands on another link while A is still proving.
     decodeLink.mockReturnValue({ ...directLink, fragment: "fragB", amount: "7" })
@@ -773,5 +774,22 @@ describe("useClaimLinkFlow", () => {
     await render()
     expect(onDone).toHaveBeenCalled()
     expect(clearClaimStash).toHaveBeenCalled()
+  })
+})
+
+describe("ClaimProvingModal", () => {
+  it("offers Cancel with no warning while nothing has moved, then the warning", async () => {
+    const { ClaimProvingModal } = await import("../src/features/paylink/ClaimLinkModal")
+    const container = document.createElement("div")
+    const root = createRoot(container)
+    await act(async () =>
+      root.render(<ClaimProvingModal beat="signing-in" onCancel={vi.fn()} onLeave={vi.fn()} />),
+    )
+    expect(container.textContent).toContain("Signing in with Google")
+    expect(container.textContent).toContain("Cancel")
+    expect(container.textContent).not.toContain("Don't close this screen")
+    await act(async () => root.render(<ClaimProvingModal beat="proving-jwt" onLeave={vi.fn()} />))
+    expect(container.textContent).toContain("Don't close this screen")
+    act(() => root.unmount())
   })
 })

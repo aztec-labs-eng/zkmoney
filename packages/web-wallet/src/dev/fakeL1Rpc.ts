@@ -27,9 +27,9 @@ export const DEMO_FPC_FUNDING_CUT = 100_000_000_000_000_000n
 const DEMO_SIPA_IMPLEMENTATION = 0x5117a0000000000000000000000000000000119en
 
 /**
- * How long a submitted transaction stays pending, so a flow's "Waiting for L1 confirmation" stage
- * is actually seen. viem re-reads the receipt once per new block, so the wait shows as one block
- * time longer than this.
+ * How long a submitted transaction stays pending, so a flow's "Waiting for Ethereum confirmation"
+ * stage is actually seen. viem re-reads the receipt once per new block, so the wait shows as one
+ * block time longer than this.
  */
 export const DEMO_RECEIPT_DELAY_MS = 3_000
 

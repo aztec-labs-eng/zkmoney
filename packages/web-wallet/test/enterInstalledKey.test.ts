@@ -26,7 +26,7 @@ const h = vi.hoisted(() => ({
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => h.service }))
 vi.mock("../src/platform/storage/handoffMaterial", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/platform/storage/handoffMaterial")>()),
-  awaitHandoffMaterial: async () => null,
+  takeHandoffMaterial: () => null,
 }))
 vi.mock("../src/features/onboarding/recoveryProbes", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/recoveryProbes")>()),

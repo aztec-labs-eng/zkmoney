@@ -55,12 +55,12 @@ const STAGE_LABEL: Record<ExitAction, Record<L1ExitStage, string>> = {
   sweep: {
     "signing": "Approve the sweep in your wallet",
     "awaiting-browser": "Approve the sweep in your browser",
-    "confirming": "Waiting for L1 confirmation",
+    "confirming": "Waiting for Ethereum confirmation",
   },
   recover: {
     "signing": "Approve the recovery in your wallet",
     "awaiting-browser": "Approve the recovery in your browser",
-    "confirming": "Waiting for L1 confirmation",
+    "confirming": "Waiting for Ethereum confirmation",
   },
 }
 

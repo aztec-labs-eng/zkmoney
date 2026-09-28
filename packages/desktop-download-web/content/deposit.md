@@ -1,8 +1,7 @@
 # Deposit
 
 You can get funds into zk.money by sending USDC, USDT, or DAI on Ethereum to a new deposit
-address. The one exception is the deposit that claims your tag, which must be DAI. Every deposit
-after that can be any of the three.
+address. That includes the deposit that claims your tag: any of the three works.
 
 ## What you need
 

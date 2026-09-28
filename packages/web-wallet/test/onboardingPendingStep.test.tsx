@@ -472,6 +472,9 @@ const { CLAIM_STASH_KEY, TICKET_STASH_KEY, stashTicketSignup } = await import(
   "../src/features/paylink/claimStash"
 )
 const { firstWalletEntry } = await import("../src/features/onboarding/walletEntry")
+const { isClaimRunning } = await import("../src/features/paylink/runningClaims")
+const { getOperationStore } = await import("../src/features/operations/operations")
+const { provingProgress } = await import("@obsidion/proving-progress")
 
 const fakeAccount = {
   getAuthProvider: () => ({}),
@@ -4829,6 +4832,98 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(container.textContent).toContain("already claimed")
     })
 
+    it("claims from the pending step on the working beat, and enters once it is sent", async () => {
+      screenProps = {}
+      // No burn left in the store by an earlier case: this one's claim is ready.
+      ;(WithdrawalStorage as unknown as { instance: unknown }).instance = null
+      await seedRecord()
+      saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "taga",
+        deadline: Math.floor(Date.now() / 1000) + 7200,
+        fee: (ONE / 2n).toString(),
+        minDeposit: "0",
+        feeWaived: true,
+        paylinkFunded: true,
+        paylinkId: "id:paylink-frag",
+      })
+      ticketStash({ amount: 20n * ONE })
+      const controller = new AbortController()
+      h.gateHook = () => ({
+        gate: async () => ({ signal: controller.signal, reach: "unknown" as const }),
+        state: { kind: "idle" },
+        cancel: () => controller.abort(),
+        dismiss: () => {},
+      })
+      const settle = {} as { resolve: (hash: string) => void }
+      h.claimSponsoredLink.mockImplementation(async () => {
+        await getOperationStore().begin({
+          operationId: "pending-claim-op",
+          flow: "paylink-claim",
+          summary: "$20",
+          scope: null,
+        })
+        return new Promise<string>((resolve) => Object.assign(settle, { resolve }))
+      })
+      await render("/claim")
+      await settleReads()
+      await click("Claim your payment")
+      await settleReads()
+      expect(h.claimSponsoredLink).toHaveBeenCalledOnce()
+      expect(container.textContent).toContain("Don't close this screen")
+      expect(loadWalletIdentity()).toBeNull()
+
+      // The proof runs in this page: the beat holds until it is sent.
+      await act(async () => {
+        provingProgress.emitStageStart("proving", "pending-claim-op")
+        await new Promise((r) => setTimeout(r, 0))
+      })
+      expect(container.textContent).toContain("Proving privately")
+      expect(loadWalletIdentity()).toBeNull()
+
+      await act(async () => {
+        provingProgress.emitTxHashSaved("pending-claim-op", `0x${"cd".repeat(32)}`)
+        await new Promise((r) => setTimeout(r, 0))
+      })
+      expect(loadWalletIdentity()).toMatchObject({ handle: "taga" })
+      expect(container.textContent).not.toContain("Don't close this screen")
+      expect(isClaimRunning("paylink-frag")).toBe(true)
+
+      await act(async () => settle.resolve("0xclaim"))
+      expect(isClaimRunning("paylink-frag")).toBe(false)
+      expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBeNull()
+      getOperationStore().release("pending-claim-op")
+      await getOperationStore().remove("pending-claim-op")
+    })
+
+    it("a status check on the pending step is no claim: the Claim stays, held, with no working beat", async () => {
+      screenProps = {}
+      await seedRecord()
+      saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "taga",
+        deadline: Math.floor(Date.now() / 1000) + 7200,
+        fee: (ONE / 2n).toString(),
+        minDeposit: "0",
+        feeWaived: true,
+        paylinkFunded: true,
+        paylinkId: "id:paylink-frag",
+      })
+      ticketStash({ amount: 20n * ONE })
+      let tick!: () => void
+      h.runDetectionTick.mockImplementation(
+        () => new Promise<string>((resolve) => (tick = () => resolve("pending"))),
+      )
+      await render("/claim")
+      await settleReads()
+      await click("Check again")
+      expect(button("Claim your payment")?.disabled).toBe(true)
+      expect(container.textContent).not.toContain("Don't close this screen")
+      await act(async () => tick())
+      await settleReads()
+      expect(button("Claim your payment")?.disabled).toBe(false)
+    })
+
     /**
      * Expired paylink-funded terms plus a forced tick whose re-sign answers `quote`. A reduced quote
      * runs a stubbed tick (the real machine would go on to broadcast); a paid one runs the real
@@ -5250,10 +5345,21 @@ describe("deposit terms step — before any passkey prompt", () => {
           if (!target) throw new Error(`no button containing "${label}"`)
           target.click()
         })
-      /** Account → tag → welcome → passkey → the review's Claim, held open with its burn seeded. */
-      const walkToHeldClaim = async () => {
+      /**
+       * Account → tag → welcome → passkey → the review's Claim, held open with its burn seeded;
+       * `asOperation` also begins the claim's operation, as the real claim does.
+       */
+      const walkToHeldClaim = async (asOperation = false) => {
         const settle = {} as { resolve: (hash: string) => void; reject: (err: unknown) => void }
         h.claimSponsoredLink.mockImplementation(async () => {
+          if (asOperation) {
+            await getOperationStore().begin({
+              operationId: "paylink-claim-1",
+              flow: "paylink-claim",
+              summary: "$20",
+              scope: null,
+            })
+          }
           await seedBurn()
           return new Promise<string>((resolve, reject) =>
             Object.assign(settle, { resolve, reject }),
@@ -5319,6 +5425,40 @@ describe("deposit terms step — before any passkey prompt", () => {
         expect(button("Claim")).toBeTruthy()
         expect(loadWalletIdentity()).toBeNull()
         expect(store().list()).toHaveLength(0)
+      })
+
+      it("enters once the claim is sent, with no cancel, and leaves its end to the bell", async () => {
+        const settle = await walkToHeldClaim(true)
+        expect(container.textContent).toContain("Don't close this screen")
+        expect(button("Cancel")).toBeUndefined()
+        expect(loadWalletIdentity()).toBeNull()
+
+        await act(async () => {
+          provingProgress.emitStageStart("proving", "paylink-claim-1")
+          await new Promise((r) => setTimeout(r, 0))
+        })
+        expect(container.textContent).toContain("Proving privately")
+        expect(loadWalletIdentity()).toBeNull()
+        await act(async () => {
+          provingProgress.emitTxHashSaved("paylink-claim-1", BURN_HASH)
+          await new Promise((r) => setTimeout(r, 0))
+        })
+        expect(container.textContent).toContain("all-set")
+        expect(loadWalletIdentity()).toMatchObject({ handle: "taga", pending: true })
+        // Home holds its prompt for the link while the claim spends it.
+        expect(isClaimRunning("paylink-frag")).toBe(true)
+
+        await act(async () => {
+          await store().patch("wdraw_burn", { phase: "failed", error: "Dropped" })
+          settle.reject(new Error("Dropped"))
+        })
+        expect(container.textContent).not.toContain("Dropped")
+        expect(container.textContent).toContain("all-set")
+        // Home offers the link again.
+        expect(isClaimRunning("paylink-frag")).toBe(false)
+        expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe("paylink-frag")
+        getOperationStore().release("paylink-claim-1")
+        await getOperationStore().remove("paylink-claim-1")
       })
 
       it("an ordinary cash-out of the link still shows its withdrawal page", async () => {
