@@ -3,10 +3,11 @@ import type { PaylinkSignupQuote } from "../../paylink/paylinkSignupQuote"
 import { DEPOSIT_TERMS_PENDING, formatTokenAmount } from "./DepositTermsRows"
 
 /**
- * Where a paylink-funded signup's money goes: what the user keeps now and after the sweep, the tag
- * price (waived when the signed fee is the sweep fee), L1 processing (sweep fee, both portal cuts,
- * relayer tip) and the prover tip. Every figure waits for its own read rather than showing one
- * that would move once a cut or the sweep fee lands.
+ * Where a paylink-funded signup's funds go: what the user keeps now, the tag price (waived when the
+ * signed fee is the sweep fee), L1 processing (sweep fee, both portal cuts, relayer tip) and the
+ * prover tip. The sweep's small return deposit is the sheet's note to mention, not a row: at cents
+ * it reads as a fee. Every figure waits for its own read rather than showing one that would move
+ * once a cut or the sweep fee lands.
  */
 export function PaylinkSignupRows({
   quote,
@@ -43,7 +44,6 @@ export function PaylinkSignupRows({
       )}
       {row("network-fee", "Network fee", amount(quote?.networkFee))}
       {row("proving-fee", "Proving fee", amount(quote?.provingFee))}
-      {row("returned", "Returned after registration", amount(quote?.returned))}
     </div>
   )
 }

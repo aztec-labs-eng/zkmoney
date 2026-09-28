@@ -143,7 +143,11 @@ export function PaylinkVisitorScreen({
       </span>
       <div className="ww-paylink-summary">
         <span className="ww-paylink-summary__label">
-          {tracking ? "You withdrew" : link.status === "claimed" ? "This link has been used" : "Someone sent you"}
+          {tracking
+            ? "You withdrew"
+            : link.status === "claimed"
+            ? "This link has been used"
+            : "Someone sent you"}
         </span>
         {link.amount && <span className="ww-paylink-summary__amount">${link.amount}</span>}
         {link.memo && <span className="ww-paylink-summary__note">{link.memo}</span>}
@@ -222,7 +226,7 @@ export function PaylinkVisitorScreen({
             >
               {offer !== undefined && (
                 <span className="ww-paymethod__flag">
-                  <span>{offer === null ? "Private" : "Free"}</span>
+                  <span>Private</span>
                 </span>
               )}
               <span className="ww-deposit__connect-icon">
@@ -237,7 +241,7 @@ export function PaylinkVisitorScreen({
                     ? "Checking what this link pays for…"
                     : offer === null
                     ? "Create an account to receive it. Your balance stays private."
-                    : "Free and instant. Your balance stays private."}
+                    : "Instant. Your balance stays private."}
                 </span>
               </span>
               {offer === undefined && !offerFailed ? (

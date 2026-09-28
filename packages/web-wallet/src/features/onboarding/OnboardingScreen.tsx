@@ -2447,7 +2447,7 @@ export function OnboardingScreen({
   )
   const termsActions =
     termsBusy && gateState.kind === "awaiting-action" ? (
-      <GateStep state={gateState} onCancel={cancelModalOp} />
+      <GateStep state={gateState} onCancel={cancelModalOp} handle={handle} />
     ) : termsBusy ? (
       <OnboardingSpinnerBody
         label={
@@ -2672,6 +2672,7 @@ export function OnboardingScreen({
                     markAttempts("userCancelled", true)
                     cancelGate()
                   }}
+                  handle={handle}
                 />
               )}
               {(quoteMismatch || replaceUnfunded || depositAdmitted || needsRefund) &&
@@ -2870,7 +2871,7 @@ export function OnboardingScreen({
               tag={handle}
               title="Confirm it's you"
               onClose={cancelModalOp}
-              actions={<GateStep state={gateState} onCancel={cancelModalOp} />}
+              actions={<GateStep state={gateState} onCancel={cancelModalOp} handle={handle} />}
             />
           </ModalFrame>
         )}

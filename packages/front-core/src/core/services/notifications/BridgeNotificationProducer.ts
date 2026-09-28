@@ -357,11 +357,11 @@ export class BridgeNotificationProducer implements NotificationProducer {
   private async process(items: ActivityItem[], baseline: number): Promise<void> {
     const bridgeItems = items
       .filter(isBridgeActivityItem)
-      // A registration deposit is carried by RegistrationNotificationProducer as its own claim
-      // story; excluding it here is what stops the two minting a duplicate row for the same deposit.
-      .filter(
-        (item) => !(item.kind === "bridge.sipaDeposit" && item.record.intent === "registration"),
-      )
+      // A registration's deposit and the burn that funds it (a ticket signup's claim) are carried
+      // by RegistrationNotificationProducer as one claim story. Excluding both here is what stops a
+      // duplicate row for the deposit, and what stops the funding burn reading as a cash-out
+      // withdrawal to Ethereum.
+      .filter((item) => item.record.intent !== "registration")
     const isMigration = migrationMatcher(bridgeItems)
     if (this.liveRows) await this.syncLiveRows(bridgeItems, isMigration)
 

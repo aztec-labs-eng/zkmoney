@@ -1835,7 +1835,8 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     // The source stage answers first (no held key here), then the gate opens.
     await settleReads()
     expect(container.querySelector('[data-testid="phone-steps"]')).not.toBeNull()
-    expect(container.textContent).toContain("Your new passkey will be saved")
+    // The campaign's sign-up sheet, mirrored: what the passkey gives, not the sign-in copy.
+    expect(container.textContent).toContain("No password, no seed phrase")
     expect(container.textContent).not.toContain("signed up with")
     expect(h.createAccount).not.toHaveBeenCalled()
     expect(container.querySelector('button[aria-label="Close"]')).toBeNull()
@@ -4356,7 +4357,10 @@ describe("deposit terms step — before any passkey prompt", () => {
       const write = vi
         .spyOn(Storage.prototype, "setItem")
         .mockImplementation(function (this: Storage, key, value) {
-          if (key.startsWith(rollupKey("obsidion.ticket-signup.account:")) && JSON.parse(value).credentialId)
+          if (
+            key.startsWith(rollupKey("obsidion.ticket-signup.account:")) &&
+            JSON.parse(value).credentialId
+          )
             throw new DOMException("full", "QuotaExceededError")
           return original.call(this, key, value)
         })
@@ -4595,7 +4599,10 @@ describe("deposit terms step — before any passkey prompt", () => {
 
     it("an unreadable saved binding fails without creating or claiming", async () => {
       ticketStash()
-      localStorage.setItem(rollupKey("obsidion.ticket-signup.account:localhost:id:paylink-frag"), "broken")
+      localStorage.setItem(
+        rollupKey("obsidion.ticket-signup.account:localhost:id:paylink-frag"),
+        "broken",
+      )
       await walkToPasskey()
       expect(h.createAccount).not.toHaveBeenCalled()
       expect(h.claimTag).not.toHaveBeenCalled()
@@ -5154,7 +5161,8 @@ describe("deposit terms step — before any passkey prompt", () => {
       // The mocked portal cut (0.25) is paid on both legs: 0.5 sweep + 0.25 + 0.25 + 0.1 relayer.
       expect(text).toContain("Network fee1.1 DAI")
       expect(text).toContain("Proving fee1 DAI")
-      expect(text).toContain("Returned after registration0.01 DAI")
+      // The sweep's tiny return deposit is the note's to mention, not a row of its own.
+      expect(text).not.toContain("Returned after registration")
       // 20 - (0.5 + 0.25 + 0.01 to the SIPA, then 0.25 + 0.1 + 1 on the way there).
       expect(text).toContain("You'll receive17.89 DAI")
       expect(text).toContain("Unclaimed")

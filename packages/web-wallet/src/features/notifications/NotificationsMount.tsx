@@ -53,6 +53,7 @@ export function NotificationsMount(): null {
         notificationStore,
         pendingStore: PendingRegistrationStore.get(webStorage),
         sipaStore: SIPADepositStore.get(webStorage),
+        withdrawalStore: getWithdrawalStore(),
         currentAccount: () => loadWalletIdentity()?.address ?? null,
       }),
     )

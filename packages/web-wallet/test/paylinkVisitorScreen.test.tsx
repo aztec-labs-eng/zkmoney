@@ -300,7 +300,9 @@ describe("PaylinkVisitorScreen", () => {
     voucher.uses = 1
     offer.value = { threshold: "1", schedule: { fee: "5", minDeposit: "0" } }
     render({ link: link({ memo: "Pizza dinner" }) })
-    expect(container.textContent).toContain("Free and instant")
+    // The link pays fees out of the payment, so the option promises privacy and speed, never "free".
+    expect(container.textContent).toContain("Instant. Your balance stays private.")
+    expect(container.textContent).not.toContain("Free and instant")
 
     act(() => button("Receive to zk.money")!.click())
 
@@ -348,7 +350,7 @@ describe("PaylinkVisitorScreen", () => {
     offer.value = undefined
     render({ link: link() })
     expect(container.textContent).toContain("Checking what this link pays for")
-    expect(container.textContent).not.toContain("Free and instant")
+    expect(container.textContent).not.toContain("Instant. Your balance")
     expect(button("Receive to zk.money")?.disabled).toBe(true)
     act(() => button("Receive to zk.money")!.click())
     expect(testId("signup")).toBeNull()
@@ -370,7 +372,7 @@ describe("PaylinkVisitorScreen", () => {
     offer.failed = true
     render({ link: link() })
     expect(container.textContent).toContain("Couldn't check what this link pays for")
-    expect(container.textContent).not.toContain("Free and instant")
+    expect(container.textContent).not.toContain("Instant. Your balance")
     expect(button("Receive to zk.money")?.disabled).toBe(false)
     act(() => button("Receive to zk.money")!.click())
     expect(offer.retry).toHaveBeenCalledOnce()
@@ -403,7 +405,7 @@ describe("PaylinkVisitorScreen", () => {
     voucher.uses = 1
     offer.value = null
     render({ link: link() })
-    expect(container.textContent).not.toContain("Free and instant")
+    expect(container.textContent).not.toContain("Instant. Your balance")
     expect(container.textContent).toContain("Create an account to receive it")
   })
 
