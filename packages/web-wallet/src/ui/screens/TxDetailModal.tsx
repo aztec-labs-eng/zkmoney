@@ -271,8 +271,8 @@ export function TxDetailModal({
         <div className="ww-txd__notice ww-txd__notice--live" role="status">
           <Spinner size={14} />
           <span>
-            Your link is ready to share. Keep this tab open until it's sent, or the link will have
-            nothing to pay out.
+            Your link is ready to share. Keep this tab open until it's finished creation. You can
+            close this modal now, we'll notify you.
           </span>
         </div>
       )}

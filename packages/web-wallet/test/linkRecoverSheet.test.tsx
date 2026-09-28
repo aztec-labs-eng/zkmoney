@@ -45,7 +45,7 @@ vi.mock("@obsidion/web-ds", () => ({
       {title}
     </button>
   ),
-  Spinner: () => null,
+  GradientSpinner: () => null,
   TopNavIconButton: () => null,
   Icon: () => null,
 }))

@@ -19,7 +19,6 @@ import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
   ConfirmationSheetDetailRow,
   PrimaryGradientButton,
-  Spinner,
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
@@ -29,16 +28,8 @@ import { useUserFlowActive } from "../provingGate"
 import { PAYLINK_WINDOW_MESSAGE } from "./claimWindow"
 import type { CreatorLinkAction } from "./creatorLinkActions"
 import { recoverSponsoredLink, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
-import type { CreateStage } from "./types"
 import { useBusyLabel } from "../operations/operations"
 import { OperationHandOff } from "../operations/OperationHandOff"
-import { WORKING_WARNING } from "../contacts/PayWorking"
-
-const STAGE_LABEL: Record<CreateStage, string> = {
-  building: "Reconstructing the link",
-  proving: "Proving, this can take a minute",
-  submitting: "Submitting to the network",
-}
 
 const ALREADY_SPENT_TITLE = "Already claimed"
 
@@ -98,7 +89,6 @@ export function LinkRecoverModal({
   const busyLabel = useBusyLabel()
   const windowSec = action === "cancel" ? refundableUntilSec : untilClaimableSec
   const [phase, setPhase] = useState<"form" | "working">("form")
-  const [stage, setStage] = useState<CreateStage>()
   const left = useRef(false)
   const leave = () => {
     left.current = true
@@ -114,9 +104,8 @@ export function LinkRecoverModal({
       return
     }
     setPhase("working")
-    setStage(undefined)
     try {
-      await recoverSponsoredLink(deps, fragment, setStage)
+      await recoverSponsoredLink(deps, fragment)
     } catch (e) {
       if (isPasskeyCancelled(e)) {
         setPhase("form")
@@ -146,65 +135,50 @@ export function LinkRecoverModal({
   }
 
   return (
-    <Modal variant="bare" label="Recover payment" onClose={phase === "working" ? undefined : onClose}>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          marginBottom: 12,
-        }}
-      >
-        <span className="zkm-type-title-sm" style={{ color: "var(--text-primary)" }}>
-          {copy.title}
-        </span>
-        {phase !== "working" && <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />}
-      </div>
-
-      {phase === "form" && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
-            {copy.explainer}
-          </p>
-          <div>
-            <ConfirmationSheetDetailRow label="Amount" value={amount} />
-            <ConfirmationSheetDetailRow label="Link created" value={whenLabel(createdMs)} />
-            {windowSec != null && (
-              <ConfirmationSheetDetailRow
-                label={copy.windowLabel}
-                value={whenLabel(windowSec * 1000)}
-              />
-            )}
+    <Modal
+      variant="bare"
+      label="Recover payment"
+      onClose={phase === "working" ? undefined : onClose}
+    >
+      {phase === "working" ? (
+        <OperationHandOff onLeave={leave} />
+      ) : (
+        <>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              marginBottom: 12,
+            }}
+          >
+            <span className="zkm-type-title-sm" style={{ color: "var(--text-primary)" }}>
+              {copy.title}
+            </span>
+            <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
           </div>
-          <PrimaryGradientButton
-            title={busy ? busyLabel : copy.cta}
-            isDisabled={busy}
-            onClick={() => void submit()}
-          />
-        </div>
-      )}
 
-      {phase === "working" && (
-        <OperationHandOff
-          onLeave={leave}
-          renderWorking={(beat, child) => (
-            <div style={{ padding: "24px 0", display: "flex", flexDirection: "column", gap: 12 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                <Spinner size={20} />
-                <span style={{ fontSize: 15 }}>
-                  {beat === "signing"
-                    ? "Confirm with passkey…"
-                    : (child ?? (stage ? STAGE_LABEL[stage] : "Preparing…"))}
-                </span>
-              </div>
-              <span className="ww-pay__warn">
-                {WORKING_WARNING[0]}
-                <br />
-                {WORKING_WARNING[1]}
-              </span>
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
+              {copy.explainer}
+            </p>
+            <div>
+              <ConfirmationSheetDetailRow label="Amount" value={amount} />
+              <ConfirmationSheetDetailRow label="Link created" value={whenLabel(createdMs)} />
+              {windowSec != null && (
+                <ConfirmationSheetDetailRow
+                  label={copy.windowLabel}
+                  value={whenLabel(windowSec * 1000)}
+                />
+              )}
             </div>
-          )}
-        />
+            <PrimaryGradientButton
+              title={busy ? busyLabel : copy.cta}
+              isDisabled={busy}
+              onClick={() => void submit()}
+            />
+          </div>
+        </>
       )}
     </Modal>
   )
