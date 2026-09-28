@@ -25,6 +25,7 @@ import { usePolledChainSeconds } from "./chainTime"
 import { claimWaitSeconds, useClaimCountdown } from "./claimWindow"
 import { cashOutLink, planCashOutSwap } from "./paylinkExit"
 import { useLinkVoucher, useLinkWithdrawal } from "./usePaylinkDeps"
+import { CLOSED_LINK_COPY } from "./claimWindow"
 import type { PaymentLink } from "./types"
 
 /**
@@ -149,6 +150,7 @@ export function PaylinkVisitorScreen({
     setSignup(true)
   }
 
+  const closed = link.status === "unclaimed" ? undefined : CLOSED_LINK_COPY[link.status]
   const summary = (
     <>
       <span className="ww-invite-modal-badge">
@@ -156,7 +158,7 @@ export function PaylinkVisitorScreen({
       </span>
       <div className="ww-paylink-summary">
         <span className="ww-paylink-summary__label">
-          {tracking ? "You withdrew" : link.status === "claimed" ? "This link has been used" : "Someone sent you"}
+          {tracking ? "You withdrew" : closed ? closed.title : "Someone sent you"}
         </span>
         {link.amount && <span className="ww-paylink-summary__amount">${link.amount}</span>}
         {link.memo && <span className="ww-paylink-summary__note">{link.memo}</span>}
@@ -166,12 +168,12 @@ export function PaylinkVisitorScreen({
           EMAIL <b>{link.email}</b>
         </span>
       )}
-      {(tracking || link.status === "claimed" || (known && !canCashOut)) && (
+      {(tracking || closed || (known && !canCashOut)) && (
         <p className="ww-paylink-summary__caption">
           {tracking
             ? `${withdrawalStatus(withdrawal).label} — to ${shortAddr(withdrawal.recipient)}`
-            : link.status === "claimed"
-            ? "It was claimed, or the sender cancelled it. Either way it can't be claimed again."
+            : closed
+            ? closed.caption
             : "Log in or sign up to zk.money to receive your payment"}
         </p>
       )}
@@ -200,8 +202,8 @@ export function PaylinkVisitorScreen({
         </div>
       </InvitationChrome>
     )
-  } else if (link.status === "claimed" && !cashOut) {
-    // A spent link has nothing to offer: the message is the whole page. A link this browser is
+  } else if (closed && !cashOut) {
+    // A closed link has nothing to offer: the message is the whole page. A link this browser is
     // cashing out reads as claimed once the burn lands, so that sheet stays up until it resolves.
     page = (
       <InvitationChrome actions={bell}>

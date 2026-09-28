@@ -14,6 +14,8 @@ import {
   type ViewLinkDeps,
 } from "./sponsoredPaylink"
 import { watchLink } from "./linkStatus"
+import { usePolledChainSeconds } from "./chainTime"
+import { withExpiry } from "./claimWindow"
 import type { PaymentLink } from "./types"
 
 /**
@@ -62,6 +64,7 @@ export function LinkViewScreen() {
     [obsidionWallet, contractService],
   )
   const [status, setStatus] = useState<PaymentLink | null>(null)
+  const chainNow = usePolledChainSeconds(obsidionWallet?.node)
   // Settled either way: the visitor page's voucher read waits on it, and a failed check must not
   // hold that read forever.
   const [statusSettled, setStatusSettled] = useState(false)
@@ -97,7 +100,7 @@ export function LinkViewScreen() {
   if (link)
     return (
       <PaylinkVisitorScreen
-        link={link}
+        link={withExpiry(link, chainNow)}
         statusSettled={statusSettled}
         onRetryStatus={() => setStatusAttempt((n) => n + 1)}
       />

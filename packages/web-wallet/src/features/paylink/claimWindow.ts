@@ -8,6 +8,32 @@ import { useEffect, useRef, useState } from "react"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import { PAYLINK_CANCEL_MARGIN_SECONDS } from "@obsidion/core/constants"
 import { isPaylinkWindowNotOpenRevert, isPaylinkWindowRevert } from "@obsidion/front-core"
+import type { LinkStatus, PaymentLink } from "./types"
+
+/** A link that can no longer be claimed has nothing else to offer: its message is the whole page. */
+export const CLOSED_LINK_COPY: Record<
+  Exclude<LinkStatus, "unclaimed">,
+  { title: string; caption: string }
+> = {
+  claimed: {
+    title: "This link is no longer available",
+    caption: "It has already been claimed or cancelled by the sender.",
+  },
+  expired: { title: "This link has expired", caption: "Ask the sender to send a new link." },
+}
+
+/** One-line form of `CLOSED_LINK_COPY` for sheets over an open claim. */
+export function closedLinkMessage(status: LinkStatus): string | undefined {
+  if (status === "unclaimed") return undefined
+  const { title, caption } = CLOSED_LINK_COPY[status]
+  return `${title}. ${caption}`
+}
+
+export const LINK_STATUS_LABEL: Record<LinkStatus, string> = {
+  unclaimed: "Unclaimed",
+  claimed: "Claimed",
+  expired: "Expired",
+}
 
 export const PAYLINK_NOT_CLAIMABLE_YET_MESSAGE =
   "This link isn't claimable yet. Try again in a moment."
@@ -20,6 +46,13 @@ export const PAYLINK_NOT_CLAIMABLE_YET_MESSAGE =
 export const PAYLINK_CLAIM_MARGIN_SECONDS = 30
 export const PAYLINK_WINDOW_MESSAGE =
   "The window for this action has closed. Refresh the link to see what it offers now."
+
+/** The link at `chainNow`, by the contract's `is_past`. An unknown tip or window reads as open;
+ *  the contract still refuses a late claim. */
+export function withExpiry(link: PaymentLink, chainNow: number | undefined): PaymentLink {
+  const past = link.claimableUntil != null && chainNow != null && chainNow > link.claimableUntil
+  return link.status === "unclaimed" && past ? { ...link, status: "expired" } : link
+}
 
 /** Error-sheet copy for a claim the escrow's time gate refused; `undefined` for any other error. */
 export function claimWindowRevertCopy(

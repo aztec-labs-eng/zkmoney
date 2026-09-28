@@ -484,11 +484,14 @@ describe("PaylinkVisitorScreen", () => {
     expect(button("Claim to an Ethereum wallet")!.hasAttribute("disabled")).toBe(true)
   })
 
-  it("says a claimed link is spent, and offers nothing to do", () => {
+  it.each([
+    ["claimed", "This link is no longer available"],
+    ["expired", "This link has expired"],
+  ] as const)("says a %s link is closed, and offers nothing to do", (status, title) => {
     voucher.uses = 0
-    render({ link: link({ status: "claimed" }) })
+    render({ link: link({ status }) })
 
-    expect(container.textContent).toContain("This link has been used")
+    expect(container.textContent).toContain(title)
     expect(button("Claim to an Ethereum wallet")).toBeUndefined()
     expect(button("Receive to zk.money")).toBeUndefined()
   })

@@ -12,7 +12,8 @@ import { rowTimestamp, shortAddr } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { BalanceSkeleton, TextSkeleton } from "../../ui/Skeletons"
 import { useUserFlowActive } from "../provingGate"
-import type { CreateStage, PaymentLink } from "./types"
+import { closedLinkMessage, LINK_STATUS_LABEL } from "./claimWindow"
+import type { CreateStage, LinkStatus, PaymentLink } from "./types"
 import type { EmailClaimStage } from "./emailClaim"
 import { useBusyLabel } from "../operations/operations"
 import { OperationHandOff } from "../operations/OperationHandOff"
@@ -29,6 +30,12 @@ const BEAT_LABEL: Record<ClaimBeat, string> = {
   "building": "Preparing transaction…",
 }
 const SIGNING_LABEL = "Confirm with passkey…"
+
+const BADGE_STYLE = {
+  unclaimed: "awaitingClaim",
+  claimed: "paid",
+  expired: "cancelled",
+} as const satisfies Record<LinkStatus, string>
 
 /**
  * Claim prompt for an inbound paylink, shown over Home (ULT-671 page 6). Direct flavor offers
@@ -61,7 +68,7 @@ export function ClaimLinkModal({
   onClaimToL1?: () => void
 }) {
   const config = getConfig()
-  const claimed = link.status === "claimed"
+  const closed = closedLinkMessage(link.status)
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
   const timingPending = claimWait === undefined
@@ -70,8 +77,8 @@ export function ClaimLinkModal({
       <div className="ww-create-modal__body">
         <div className="ww-claim-modal__head">
           <StatusBadge
-            label={claimed ? "Claimed" : "Unclaimed"}
-            badgeStyle={claimed ? "paid" : "awaitingClaim"}
+            label={LINK_STATUS_LABEL[link.status]}
+            badgeStyle={BADGE_STYLE[link.status]}
           />
           {loading ? (
             <BalanceSkeleton />
@@ -81,8 +88,8 @@ export function ClaimLinkModal({
           <div className="ww-claim-modal__copy">
             <span className="ww-claim-modal__title">Claim your payment</span>
             <span className="ww-claim-modal__sub">
-              {claimed
-                ? "This link has been used: claimed, or cancelled by the sender. It can't be claimed again."
+              {closed
+                ? closed
                 : link.flavor === "email"
                 ? `Confirm ${link.email ?? "your email"} to securely receive funds in your account`
                 : "Accept to receive funds in your account"}
@@ -115,7 +122,7 @@ export function ClaimLinkModal({
           )}
         </div>
 
-        {claimed ? (
+        {closed ? (
           <PrimaryGradientButton title="Go to wallet" buttonStyle="dark" onClick={onClose} />
         ) : onRetryRead ? (
           <div className="ww-claim-modal__actions">

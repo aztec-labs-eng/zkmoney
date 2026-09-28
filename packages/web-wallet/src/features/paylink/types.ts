@@ -1,4 +1,5 @@
-export type LinkStatus = "unclaimed" | "claimed"
+/** `claimed`: the nullifier is spent, by a claim or the sender's refund. `expired`: unspent past `claimableUntil` by chain time (`withExpiry`). */
+export type LinkStatus = "unclaimed" | "claimed" | "expired"
 
 export type CreateStage = "building" | "proving" | "submitting"
 
@@ -24,6 +25,8 @@ export interface PaymentLink {
   commitment?: string
   /** Unix seconds the claim window opens (`from_claimable`). From the escrow note or this device's create row. */
   claimableFrom?: number
+  /** Unix seconds the claim window closes (`until_claimable`), from the escrow note. */
+  claimableUntil?: number
   /** L2 tx that funded the escrow. Known once the create lands; a link minted before that carries none. */
   txHash?: string
   /** Creator's memo, off the escrow's funding transfer, or set on create. */

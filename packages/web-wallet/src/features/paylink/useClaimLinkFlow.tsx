@@ -26,6 +26,9 @@ import { ClaimToL1Modal, type ClaimToL1Choice } from "./ClaimToL1Modal"
 import {
   claimWaitSeconds,
   claimWindowRevertCopy,
+  closedLinkMessage,
+  LINK_STATUS_LABEL,
+  withExpiry,
   PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
   useClaimCountdown,
 } from "./claimWindow"
@@ -140,7 +143,8 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     emitLinkOpened(rollupAddress, fragment)
   }, [fragment, rollupAddress])
 
-  const [link, setLink] = useState<PaymentLink | null>(null)
+  const [read, setLink] = useState<PaymentLink | null>(null)
+  const link = read && withExpiry(read, chainNow)
   const [claiming, setClaiming] = useState(false)
   // The signup this link paid for, when this account still owes it the claim's burn. Read again at
   // the click: the terms can lapse, and the burn can go out elsewhere, after the render.
@@ -241,7 +245,14 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   const retryRead = () => setReadAttempt((n) => n + 1)
 
   const claim = () => {
-    if (!fragment || !link || isClaimRunning(fragment) || claimWait !== 0) return
+    if (
+      !fragment ||
+      !link ||
+      link.status !== "unclaimed" ||
+      isClaimRunning(fragment) ||
+      claimWait !== 0
+    )
+      return
     if (continuation) {
       const live = readContinuation()
       if (live?.activation.state !== "ready") {
@@ -404,15 +415,20 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         tokenDecimals={tokenDecimalsForNetwork(config.network)}
         memo={continuation.stash.memo ?? link.memo}
         busy={false}
+        status={LINK_STATUS_LABEL[link.status]}
         error={
-          hold ??
-          (claimWait
-            ? PAYLINK_NOT_CLAIMABLE_YET_MESSAGE
-            : unreadable
-            ? "Couldn't check when this link can be claimed."
-            : claimWait === undefined
-            ? "Checking when this link can be claimed…"
-            : undefined)
+          // This account's own claim spent the link: the sweep notice says what happens next.
+          continuation.activation.state === "submitted"
+            ? hold
+            : closedLinkMessage(link.status) ??
+              hold ??
+              (claimWait
+                ? PAYLINK_NOT_CLAIMABLE_YET_MESSAGE
+                : unreadable
+                ? "Couldn't check when this link can be claimed."
+                : claimWait === undefined
+                ? "Checking when this link can be claimed…"
+                : undefined)
         }
         notices={
           hold && continuation.activation.state !== "submitted" ? (
@@ -424,16 +440,16 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
               Check registration
             </button>
           ) : !hold && unreadable ? (
-            <button
-              type="button"
-              className="zkm-btn-reset ww-send-to__link"
-              onClick={retryRead}
-            >
+            <button type="button" className="zkm-btn-reset ww-send-to__link" onClick={retryRead}>
               Try again
             </button>
           ) : undefined
         }
-        claimable={continuation.activation.state === "ready" && claimWait === 0}
+        claimable={
+          continuation.activation.state === "ready" &&
+          link.status === "unclaimed" &&
+          claimWait === 0
+        }
         onClaim={claim}
         onClose={onDone}
       />
