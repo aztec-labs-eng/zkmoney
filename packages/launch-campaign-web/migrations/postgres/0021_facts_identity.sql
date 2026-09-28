@@ -5,6 +5,5 @@ alter table "posthog_facts_cursor" add column "floor_ts" text;
 
 alter table "posthog_facts_cursor" add column "floor_id" text;
 
--- Where forwarders before 0022 kept the UUID key. The forwarder now takes the key from outside the
--- database, checks it against a row left here, and deletes the row (0022_facts_key_binding.sql).
-create table "posthog_facts_key" ("id" integer not null primary key, "secret" text not null);
+-- Binds the database to its SSM key without storing the key itself.
+create table "posthog_facts_binding" ("id" integer not null primary key check ("id" = 1), "key_check" text not null, "bound_at" text not null);

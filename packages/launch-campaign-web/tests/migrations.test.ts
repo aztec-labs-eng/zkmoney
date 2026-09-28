@@ -32,7 +32,6 @@ const ALL_MIGRATIONS = [
   "0019_reservation_credit.sql",
   "0020_tag_earned.sql",
   "0021_facts_identity.sql",
-  "0022_facts_key_binding.sql",
 ]
 
 // Asserts the checked-in SQL files fully produce the schema better-auth
@@ -62,7 +61,6 @@ const APP_TABLES = [
   "push_subscription",
   "push_notification",
   "rate_limit_counters",
-  "posthog_facts_key",
   "posthog_facts_binding",
 ]
 
@@ -71,6 +69,17 @@ async function expectAppSchema(db: Db) {
     const row = await dbGet<{ n: number | string }>(db, `select count(*) as "n" from "${table}"`)
     expect(row, table).not.toBeNull()
   }
+  const factsTables = await dbAll<{ name: string }>(
+    db,
+    db.kind === "sqlite"
+      ? `select name from sqlite_master where type = 'table' and name like 'posthog_facts_%'`
+      : `select table_name as name from information_schema.tables
+         where table_schema = 'public' and table_name like 'posthog_facts_%'`,
+  )
+  expect(factsTables.map((row) => row.name).sort()).toEqual([
+    "posthog_facts_binding",
+    "posthog_facts_cursor",
+  ])
   // The reward catalogue seed landed, matching the constants the code awards against.
   const seeded = await dbGet<{ n: number | string }>(
     db,
@@ -135,11 +144,7 @@ async function expectTagEarnedBackfill(db: Db, files: MigrationFile[]) {
   await refer("tie", "f5", "07")
   await refer("pending", "f6", null)
 
-  expect(await migrate(db, files)).toEqual([
-    "0020_tag_earned.sql",
-    "0021_facts_identity.sql",
-    "0022_facts_key_binding.sql",
-  ])
+  expect(await migrate(db, files)).toEqual(["0020_tag_earned.sql", "0021_facts_identity.sql"])
   const rows = await dbAll<{ id: string; at: unknown; camp: string | null }>(
     db,
     `select "id", "tag_earned_at" as "at", "tag_earned_camp" as "camp" from "user"
@@ -246,7 +251,7 @@ describe("sqlite migrations", () => {
     await expectTagEarnedBackfill(db, listMigrations("sqlite"))
   })
 
-  it("0021 leaves existing forwarder cursors unadopted and adds the key table", async () => {
+  it("0021 leaves existing forwarder cursors unadopted and allows one key binding", async () => {
     const db: Db = { kind: "sqlite", database: new DatabaseSync(":memory:") }
     const files = listMigrations("sqlite")
     await migrate(
@@ -264,27 +269,12 @@ describe("sqlite migrations", () => {
         `select "stream", "last_ts", "floor_ts", "floor_id" from "posthog_facts_cursor"`,
       ),
     ).toEqual([{ stream: "signup", last_ts: "t", floor_ts: null, floor_id: null }])
-    expect(await dbAll(db, `select * from "posthog_facts_key"`)).toEqual([])
-  })
-
-  it("0022 leaves a stored facts key for the forwarder to verify and allows one binding", async () => {
-    const db: Db = { kind: "sqlite", database: new DatabaseSync(":memory:") }
-    const files = listMigrations("sqlite")
-    await migrate(
-      db,
-      files.filter((f) => f.name < "0022"),
-    )
-    await dbRun(db, `insert into "posthog_facts_key" ("id", "secret") values (1, 'stored')`)
-    await migrate(db, files)
-    expect(await dbAll(db, `select * from "posthog_facts_key"`)).toEqual([
-      { id: 1, secret: "stored" },
-    ])
     expect(await dbAll(db, `select * from "posthog_facts_binding"`)).toEqual([])
     await expect(
       dbRun(
         db,
-        `insert into "posthog_facts_binding" ("id", "key_check", "bound_from", "bound_at")
-         values (2, 'c', 'new', 't')`,
+        `insert into "posthog_facts_binding" ("id", "key_check", "bound_at")
+         values (2, 'c', 't')`,
       ),
     ).rejects.toThrow()
   })

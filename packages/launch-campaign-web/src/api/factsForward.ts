@@ -182,10 +182,8 @@ export function factUuid(key: string, stream: string, id: string): string {
 }
 
 /**
- * A facts key as generated (`openssl rand -hex 32`, or the earlier forwarder's randomBytes(32) in
- * hex). factUuid uses its text as the HMAC key, so a key in any other form, such as uppercase or
- * with a trailing newline, would derive other UUIDs; it is refused, never normalized. Errors name
- * `source`, never the value.
+ * Validates the text used as the HMAC key. Uppercase or trailing whitespace would change the UUIDs,
+ * so the value is refused, never normalized. Errors name `source`, never the value.
  */
 export function parseFactsKey(value: unknown, source: string): string {
   if (typeof value !== "string" || value === "") throw new Error(`${source} is not set`)
@@ -205,7 +203,7 @@ function sameCheck(a: string, b: string): boolean {
   return a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 }
 
-export type KeyBinding = "matched" | "bound" | "moved" | "would bind" | "would move"
+export type KeyBinding = "matched" | "bound" | "would bind"
 
 const WRONG_KEY =
   "the facts key does not match the key this database is bound to (posthog_facts_binding); nothing was sent"
@@ -218,30 +216,13 @@ async function boundCheck(tx: Db): Promise<string | undefined> {
   return row?.key_check
 }
 
-/**
- * Checks `check` against the database, binding it on the first run. A database whose earlier
- * forwarder kept its key in posthog_facts_key is bound only to that same key, and the stored copy is
- * then deleted. A dry run (`write` false) reports what a real one would do and writes nothing.
- */
+/** Binds the database on its first live run; dry runs only check the binding. */
 async function bindKey(tx: Db, check: string, write: boolean): Promise<KeyBinding> {
   const bound = await boundCheck(tx)
-  if (bound !== undefined && !sameCheck(bound, check)) throw new Error(WRONG_KEY)
-  const stored = await dbGet<{ secret: string }>(
-    tx,
-    `select "secret" from "posthog_facts_key" where "id" = 1`,
-  )
-  if (stored) {
-    if (!sameCheck(keyCheck(stored.secret), check)) {
-      throw new Error(
-        "the facts key does not match the key this database already used (posthog_facts_key); nothing was sent",
-      )
-    }
-    if (!write) return "would move"
-    await insertBinding(tx, check, "posthog_facts_key")
-    await dbRun(tx, `delete from "posthog_facts_key"`)
-    return "moved"
+  if (bound !== undefined) {
+    if (!sameCheck(bound, check)) throw new Error(WRONG_KEY)
+    return "matched"
   }
-  if (bound !== undefined) return "matched"
   // Only a run that held a key sets a floor, so this database's key existed and its binding is lost.
   const identified = await dbGet(
     tx,
@@ -253,16 +234,16 @@ async function bindKey(tx: Db, check: string, write: boolean): Promise<KeyBindin
     )
   }
   if (!write) return "would bind"
-  await insertBinding(tx, check, "new")
+  await insertBinding(tx, check)
   return "bound"
 }
 
-async function insertBinding(tx: Db, check: string, from: string) {
+async function insertBinding(tx: Db, check: string) {
   await dbRun(
     tx,
-    `insert into "posthog_facts_binding" ("id", "key_check", "bound_from", "bound_at")
-     values (1, ?, ?, ?) on conflict ("id") do nothing`,
-    [check, from, new Date().toISOString()],
+    `insert into "posthog_facts_binding" ("id", "key_check", "bound_at")
+     values (1, ?, ?) on conflict ("id") do nothing`,
+    [check, new Date().toISOString()],
   )
   // Another run may have bound first.
   if (!sameCheck((await boundCheck(tx)) ?? "", check)) throw new Error(WRONG_KEY)

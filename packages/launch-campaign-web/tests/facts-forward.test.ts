@@ -70,7 +70,6 @@ async function keyState(db: Db) {
   return {
     cursors: await dbAll(db, `select * from "posthog_facts_cursor" order by "stream"`),
     binding: await dbAll(db, `select * from "posthog_facts_binding"`),
-    stored: await dbAll(db, `select * from "posthog_facts_key"`),
   }
 }
 
@@ -483,7 +482,7 @@ describe("facts key", () => {
     await expect(forwardFacts(db, captureSender().sender, `${KEY}\n`)).rejects.toThrow(
       "the facts key is malformed",
     )
-    expect(await keyState(db)).toEqual({ cursors: [], binding: [], stored: [] })
+    expect(await keyState(db)).toEqual({ cursors: [], binding: [] })
   })
 
   it("binds a new database on its first live run and stores no key", async () => {
@@ -491,13 +490,15 @@ describe("facts key", () => {
     await insertUser(db, "u1", "2026-08-20T09:00:00.000Z")
     const dry = await forwardFacts(db, captureSender().sender, KEY, { dry: true })
     expect(dry.keyBinding).toBe("would bind")
-    expect(await keyState(db)).toEqual({ cursors: [], binding: [], stored: [] })
+    expect(await keyState(db)).toEqual({ cursors: [], binding: [] })
 
     const first = captureSender()
     expect((await forwardFacts(db, first.sender, KEY)).keyBinding).toBe("bound")
     expect(first.all().map((e) => e.uuid)).toEqual([factUuid(KEY, "signup", "u1")])
     const binding = await dbAll(db, `select * from "posthog_facts_binding"`)
-    expect(binding).toMatchObject([{ id: 1, bound_from: "new" }])
+    expect(binding).toEqual([
+      { id: 1, key_check: expect.stringMatching(/^[0-9a-f]{64}$/), bound_at: expect.any(String) },
+    ])
     expect(JSON.stringify(await keyState(db))).not.toContain(KEY)
     expect((await forwardFacts(db, captureSender().sender, KEY)).keyBinding).toBe("matched")
   })
@@ -525,47 +526,6 @@ describe("facts key", () => {
     const resumed = captureSender()
     await forwardFacts(db, resumed.sender, KEY)
     expect(resumed.all().map((e) => e.uuid)).toEqual([factUuid(KEY, "signup", "u2")])
-  })
-
-  it("moves a stored key out of the database only when given that key, keeping its UUIDs", async () => {
-    // As a forwarder before migration 0022 left it: its key stored, "u1" sent under it.
-    const db = await freshDb()
-    await insertUser(db, "u1", "2026-08-20T09:00:00.000Z")
-    await insertUser(db, "u2", "2026-08-21T09:00:00.000Z")
-    await dbRun(db, `insert into "posthog_facts_key" ("id", "secret") values (1, ?)`, [KEY])
-    await dbRun(
-      db,
-      `insert into "posthog_facts_cursor" ("stream", "last_ts", "last_id", "floor_ts", "floor_id")
-       values ('signup', ?, 'u1', '', '')`,
-      ["2026-08-20T09:00:00.000Z"],
-    )
-    const before = await keyState(db)
-    const wrong = captureSender()
-    for (const options of [{}, { dry: true }, { reset: true }]) {
-      await expect(forwardFacts(db, wrong.sender, OTHER_KEY, options)).rejects.toThrow(
-        "does not match the key this database already used",
-      )
-    }
-    expect(wrong.all()).toEqual([])
-    expect((await forwardFacts(db, wrong.sender, KEY, { dry: true })).keyBinding).toBe("would move")
-    expect(await keyState(db)).toEqual(before)
-
-    const moved = captureSender()
-    expect((await forwardFacts(db, moved.sender, KEY)).keyBinding).toBe("moved")
-    expect(moved.all().map((e) => e.uuid)).toEqual([factUuid(KEY, "signup", "u2")])
-    expect(await dbAll(db, `select * from "posthog_facts_key"`)).toEqual([])
-    expect(await dbAll(db, `select "bound_from" from "posthog_facts_binding"`)).toEqual([
-      { bound_from: "posthog_facts_key" },
-    ])
-
-    // A reset resends "u1" under the UUID its first copy carried.
-    const replay = captureSender()
-    await forwardFacts(db, replay.sender, KEY, { reset: true })
-    expect(replay.all().map((e) => e.uuid)).toEqual([
-      "c7379577-8153-83b1-bd87-39351a7dfea3",
-      factUuid(KEY, "signup", "u2"),
-    ])
-    await expect(forwardFacts(db, captureSender().sender, OTHER_KEY)).rejects.toThrow("bound to")
   })
 
   it("refuses a database that sent identified facts but lost its binding", async () => {
@@ -615,7 +575,7 @@ describe("facts key", () => {
     )
     await expect(runFactsForward(db, ["--dry"], cap.sender, missing)).rejects.toThrow("not set")
     expect(cap.all()).toEqual([])
-    expect(await keyState(db)).toEqual({ cursors: [], binding: [], stored: [] })
+    expect(await keyState(db)).toEqual({ cursors: [], binding: [] })
 
     const report = await runFactsForward(db, ["--dry"], cap.sender, loadKey)
     expect(report).toMatch(/^would forward\nkey: would bind\nsignup: 1\n/)
