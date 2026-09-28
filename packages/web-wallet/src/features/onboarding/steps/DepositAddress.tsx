@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 import { erc20Abi, formatUnits, type Address, type Hex } from "viem"
+import { SIPA_SWAP_MAX_SLIPPAGE_BPS } from "@obsidion/core/constants"
 import type { RegistrationKind } from "@obsidion/core/types"
 import {
   addressShareDecision,
@@ -240,15 +241,18 @@ export function DepositPayBlock({
 
 /**
  * `total` (fee-token base units) in `pick`'s base units, rounded up so a coarser token never
- * underpays. The ask sits above the floor by more than the sweep swap's slippage, so parity holds.
+ * underpays. A `swapped` token is padded by the sweep's conversion allowance, since the floor is
+ * checked against the balance less that allowance; anything over lands in the opening balance.
  */
 export function pickedAmount(
   total: bigint,
   feeDecimals: number,
   pick: { decimals: number },
+  swapped = false,
 ): bigint {
-  const scale = 10n ** BigInt(Math.max(feeDecimals - pick.decimals, 0))
-  return (total + scale - 1n) / scale
+  const ceilDiv = (n: bigint, d: bigint) => (n + d - 1n) / d
+  const padded = swapped ? ceilDiv(total * 10_000n, 10_000n - SIPA_SWAP_MAX_SLIPPAGE_BPS) : total
+  return ceilDiv(padded, 10n ** BigInt(Math.max(feeDecimals - pick.decimals, 0)))
 }
 
 // Session-scoped: closing a sheet or disconnecting must not forget an in-flight payment.
@@ -297,7 +301,7 @@ function ConnectedWalletPay({
     ? tokens.find((t) => (t.address ?? token).toLowerCase() === heldToken.toLowerCase())
     : undefined
   const pick = held ?? picked
-  const amount = pickedAmount(total, tokens[0].decimals, pick)
+  const amount = pickedAmount(total, tokens[0].decimals, pick, pick !== tokens[0])
 
   const pay = async () => {
     const current = payments.get(key)
