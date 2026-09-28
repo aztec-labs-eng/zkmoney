@@ -105,6 +105,14 @@ function twitterCard(request) {
   }
 }
 
+function robotsTxt(request) {
+  return {
+    statusCode: 200,
+    headers: { "content-type": { value: "text/plain; charset=utf-8" } },
+    body: request.method === "HEAD" ? "" : "User-agent: *\nAllow: /\n",
+  }
+}
+
 async function basicAuth(request, publicPath) {
   const expected = await readKey("basic-auth")
   if (!expected && BASIC_AUTH_REQUIRED) return unavailable()
@@ -171,6 +179,11 @@ async function handler(event) {
   const prefix = MODE === "preview" ? previewPrefix(request) : ""
   if (MODE === "preview" && !prefix) {
     return { statusCode: 404, statusDescription: "Not Found" }
+  }
+
+  if (MODE === "site" && SITE_HOST && request.headers.host && request.headers.host.value === SITE_HOST &&
+    request.uri === "/robots.txt" && (request.method === "GET" || request.method === "HEAD")) {
+    return robotsTxt(request)
   }
 
   const authResponse = await basicAuth(request, isPublicPath(request.uri))
