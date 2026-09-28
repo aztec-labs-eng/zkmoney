@@ -81,6 +81,7 @@ import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
 import { SwapExitModal } from "../../features/withdraw/SwapExitModal"
 import { swapExitReasonFor, type SwapExitReason } from "../../features/withdraw/swapRecovery"
 import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal"
+import { remainingFundsRefusal } from "../../features/withdraw/freshAddressGateway"
 import { WithdrawFreshModal } from "../../features/withdraw/WithdrawFreshModal"
 import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
 import { migrationAmounts } from "../../features/migration/migrationFee"
@@ -223,21 +224,8 @@ function WithdrawalRow({
   )
 }
 
-/** Gas legs whose ETH is on its way or landed; a stuck or recovered one gives the address no gas. */
-const GAS_UNDERWAY = new Set<WithdrawalRecord["phase"]>([
-  "l2_mined",
-  "awaiting_proven",
-  "finalizing_l1",
-  "swapping",
-  "done",
-])
-
-/**
- * Whether the funds leg may be sent again under this group: the gas leg is on chain, and the
- * funds leg never started or failed before its burn was mined.
- */
-const canSendRemainingFunds = ({ legs: { gas, funds } }: WithdrawalGroup): boolean =>
-  !!gas && GAS_UNDERWAY.has(gas.phase) && (!funds || funds.phase === "failed")
+/** Whether the funds leg is offered again under this group: the gateway's own rule at commit. */
+const canSendRemainingFunds = (group: WithdrawalGroup): boolean => !remainingFundsRefusal(group)
 
 function DepositRow({
   row,

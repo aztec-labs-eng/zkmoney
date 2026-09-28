@@ -9,7 +9,12 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { WithdrawalGroupLeg } from "@obsidion/core/types"
 import { nextOperationId } from "@obsidion/sdk"
-import { AppNotificationStore, type WithdrawalRecord } from "@obsidion/front-core"
+import {
+  AppNotificationStore,
+  withdrawalGroupsOf,
+  type WithdrawalGroup,
+  type WithdrawalRecord,
+} from "@obsidion/front-core"
 import type { Address, Hex } from "viem"
 import { parseUnits } from "viem"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -67,6 +72,37 @@ export const FUNDS_LEG_FAILED_COPY =
   "The gas withdrawal went out, but the funds did not. Send the remaining funds from Activity."
 
 const LEG_INDEX: Record<FreshLeg, 1 | 2> = { gas: 1, funds: 2 }
+
+/** Gas legs whose ETH is on its way or landed; a stuck or recovered one gives the address no gas. */
+const GAS_UNDERWAY = new Set<WithdrawalRecord["phase"]>([
+  "l2_mined",
+  "awaiting_proven",
+  "finalizing_l1",
+  "swapping",
+  "done",
+])
+
+/**
+ * Why the funds leg cannot be sent under this group; undefined when it can. The gas burn must be
+ * on chain and not reading as dropped. Every funds leg must have failed before its burn was sent:
+ * a burn that was sent may still land, so sending again could burn the funds twice.
+ */
+export function remainingFundsRefusal(group: WithdrawalGroup | undefined): string | undefined {
+  const gas = group?.legs.gas
+  if (!gas || !GAS_UNDERWAY.has(gas.phase)) {
+    return "The gas withdrawal has not gone through, so the funds were not sent."
+  }
+  if (gas.burnDroppedAt !== undefined) {
+    return "The gas withdrawal is being checked. Try again in a few minutes."
+  }
+  const funds = group.records.filter((r) => r.groupLeg === "funds")
+  if (funds.some((r) => r.phase !== "failed")) {
+    return "The funds withdrawal for this address is already on its way."
+  }
+  return funds.some((r) => r.droppedBurn || r.l2TxHash)
+    ? "The funds withdrawal was sent and may still land, so it cannot be sent again."
+    : undefined
+}
 
 const runningLegs = new Map<string, Hex>()
 
@@ -143,7 +179,7 @@ export async function submitFreshAddressWithdrawal(
 
 /**
  * The funds leg alone, under an existing group whose gas leg went out: the "Send remaining funds"
- * path. Refuses when the store already holds a funds leg for the group that is not `failed`.
+ * path. Refuses, on a fresh read of the store, for the reason {@link remainingFundsRefusal} gives.
  */
 export async function resumeFreshAddressFunds(
   deps: WithdrawDeps,
@@ -153,10 +189,11 @@ export async function resumeFreshAddressFunds(
   const { groupId } = input
   const store = getWithdrawalStore()
   await store.load()
-  const live = store
-    .list()
-    .find((r) => r.groupId === groupId && r.groupLeg === "funds" && r.phase !== "failed")
-  if (live) throw new Error("The funds withdrawal for this address is already on its way.")
+  const group = withdrawalGroupsOf(store.list()).find(
+    (g) => g.groupId.toLowerCase() === groupId.toLowerCase(),
+  )
+  const refusal = remainingFundsRefusal(group)
+  if (refusal) throw new Error(refusal)
 
   const funds = await runLeg(input, groupId, "funds", onStage, async (op, stage) => {
     const ctx = await burnContext(deps, input.recipient)

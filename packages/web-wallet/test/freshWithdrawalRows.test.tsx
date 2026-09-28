@@ -103,6 +103,8 @@ const escrowed: Partial<WithdrawalRecord> = {
 }
 /** A recorded quote: a leg that swapped says what arrives, a failed one does not. */
 const quoted = { relayerTip: "0", fpcFundingCut: "0", swapEstimatedOut: "5", swapOutputDecimals: 1 }
+/** A leg that failed before its burn was sent. */
+const unsent = { l2TxHash: undefined }
 
 function Feed() {
   const { entries, detailModals } = useActivityEntries()
@@ -166,6 +168,13 @@ describe("fresh withdrawal rows", () => {
     ],
     ["a paid pair", [paidGas, leg("funds", "done", { endTime: 4_000 })], "-$105.85", false, []],
     ["a lone submitting leg", [leg("gas", "submitting")], "-$5.35 | Pending", true, []],
+    [
+      "a dropped funds burn, not sent again while it may still land",
+      [paidGas, leg("funds", "failed", { droppedBurn: true })],
+      "-$105.85 | Failed",
+      false,
+      [],
+    ],
   ])("shows a group as one row: %s", async (_rule, legs, figure, pending, actions) => {
     expect(await render(...legs)).toEqual([`Ghost | Fresh address | ${figure}`])
     expect(attrs("[data-testid=entry]", "data-pending")).toEqual([String(pending)])
@@ -177,7 +186,7 @@ describe("fresh withdrawal rows", () => {
     // A delayed leg's re-check comes first, and the subline says so.
     expect(texts("[data-testid=row-action]")).toEqual(["Check again", "Send remaining funds"])
     expect(attrs("[data-testid=row-text]", "data-time")).toEqual(["Taking longer than usual"])
-    await upsert(leg("funds", "failed", { error: "Proving failed" }))
+    await upsert(leg("funds", "failed", { error: "Proving failed", ...unsent }))
     expect(texts("[data-testid=row-text]")).toEqual(["Ghost | Fresh address | -$105.85 | Failed"])
     await click("[title='Send remaining funds']")
     const sheet = freshModal.mock.lastCall![0]
@@ -186,7 +195,7 @@ describe("fresh withdrawal rows", () => {
   })
 
   it("lists a row per leg in the group detail, and the rerun after a failed funds leg", async () => {
-    await render(leg("gas", "done", quoted), leg("funds", "failed", quoted))
+    await render(leg("gas", "done", quoted), leg("funds", "failed", { ...quoted, ...unsent }))
     await click("[data-testid=row-text]")
     expect(texts("[data-leg]")).toEqual(["Gas~0.5\u00a0ETH-$5.35 Paid", "Funds-$100.50 Failed"])
     expect(attrs("[data-leg] [data-tone]", "data-tone")).toEqual(["done", "failed"])

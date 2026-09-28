@@ -314,15 +314,24 @@ describe("resumeFreshAddressFunds", () => {
     expect(getWithdrawalStore().list()).toHaveLength(2)
   })
 
-  it("refuses while a funds leg for the group is still live", async () => {
-    await seed({ groupId: GROUP, groupLeg: "gas", l2TxHash: GAS_TX })
-    await seed({ groupId: GROUP, groupLeg: "funds", phase: "submitting" })
+  // What the store holds by the time the user confirms, whatever Activity showed at open.
+  const dropped = { phase: "failed", droppedBurn: true } as const
+  type Leg = Partial<WithdrawalRecord>
+  it.each<[string, Leg, Leg | undefined, RegExp]>([
+    ["a funds leg is still live", {}, { phase: "submitting" }, /already on its way/],
+    ["a funds leg's dropped burn may still land", {}, dropped, /may still land/],
+    ["a funds leg failed after its burn was sent", {}, { phase: "failed" }, /may still land/],
+    ["the gas burn was dropped", dropped, undefined, /gas withdrawal has not gone through/],
+    ["the gas burn reads as dropped", { burnDroppedAt: 1 }, undefined, /is being checked/],
+  ])("refuses when %s", async (_, gas, funds, refusal) => {
+    await seed({ groupId: GROUP, groupLeg: "gas", l2TxHash: GAS_TX, ...gas })
+    if (funds) await seed({ groupId: GROUP, groupLeg: "funds", l2TxHash: FUNDS_TX, ...funds })
     const d = deps()
 
     const run = resumeFreshAddressFunds(d, INPUT_RESUME, vi.fn())
-    await expect(run).rejects.toThrow(/already on its way/)
+    await expect(run).rejects.toThrow(refusal)
     expect(exitCalls(d)).toHaveLength(0)
-    expect(getWithdrawalStore().list()).toHaveLength(2)
+    expect(getWithdrawalStore().list()).toHaveLength(funds ? 2 : 1)
   })
 
   it("runs again over a failed funds leg, keeping its record and retiring the bell's entry", async () => {
