@@ -46,7 +46,7 @@ export class DesktopBridgeUpdateRequiredError extends Error {
 export class DesktopSendOpenError extends Error {
   constructor() {
     super(
-      "Your browser wallet still has a transfer open from zk.money Desktop. Finish or cancel it there first.",
+      "zk.money Desktop is still waiting on an earlier transfer from your browser wallet. Finish or cancel it there. If your wallet no longer shows it, restart zk.money Desktop.",
     )
     this.name = "DesktopSendOpenError"
   }
