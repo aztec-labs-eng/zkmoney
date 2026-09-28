@@ -351,10 +351,21 @@ describe("email external-wallet claim modal", () => {
     m.confirm.mockRejectedValue(new Error("Assertion failed: window not open"))
     link.flavor = "direct"
     await review()
-    await click("Confirm and claim 24.65")
+    await click("Confirm and claim")
     expect(m.error).not.toHaveBeenCalled()
     expect(m.errorModal).toHaveBeenCalledWith(
       expect.objectContaining({ title: "Not claimable yet", context: "paylink:claim-l1" }),
+    )
+  })
+
+  it("says the window closed when the claim expires, instead of asking to wait", async () => {
+    m.confirm.mockRejectedValue(new Error("Invalid expiration timestamp"))
+    link.flavor = "direct"
+    await review()
+    await click("Confirm and claim")
+    expect(m.error).not.toHaveBeenCalled()
+    expect(m.errorModal).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Window closed", context: "paylink:claim-l1" }),
     )
   })
 

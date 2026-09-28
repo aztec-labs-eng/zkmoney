@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "viem"
 import { DEFAULT_CONTRACTS, DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { Fr } from "@aztec/aztec.js/fields"
-import { isPaylinkWindowRevert, type AddressScreener } from "@obsidion/front-core"
+import type { AddressScreener } from "@obsidion/front-core"
 import type { PaylinkL1Proof } from "@obsidion/sdk"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -35,7 +35,7 @@ import {
 import { paylinkTuple } from "./paylinkSource"
 import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "./claimWindow"
+import { claimWindowRevertCopy } from "./claimWindow"
 import type { PaymentLink } from "./types"
 import { emailL1Caller, obtainEmailL1Proof, type EmailClaimStage } from "./emailClaim"
 import { useBusyLabel } from "../operations/operations"
@@ -352,13 +352,9 @@ export function ClaimToL1Modal({
         return
       }
       outcome.finish()
-      if (isPaylinkWindowRevert(e)) {
-        showErrorModal({
-          title: "Not claimable yet",
-          message: PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
-          context: "paylink:claim-l1",
-        })
-      } else showReportableError(e, "paylink:claim-l1")
+      const windowCopy = claimWindowRevertCopy(e)
+      if (windowCopy) showErrorModal({ ...windowCopy, context: "paylink:claim-l1" })
+      else showReportableError(e, "paylink:claim-l1")
       setPhase("confirm")
     } finally {
       submitting.current = false

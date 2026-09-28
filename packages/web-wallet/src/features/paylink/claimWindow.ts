@@ -7,8 +7,10 @@
 import { useEffect, useRef, useState } from "react"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import { PAYLINK_CANCEL_MARGIN_SECONDS } from "@obsidion/core/constants"
+import { isPaylinkWindowNotOpenRevert, isPaylinkWindowRevert } from "@obsidion/front-core"
 
-export const PAYLINK_NOT_CLAIMABLE_YET_MESSAGE = "This link isn't claimable yet. Try again in a moment."
+export const PAYLINK_NOT_CLAIMABLE_YET_MESSAGE =
+  "This link isn't claimable yet. Try again in a moment."
 
 /**
  * Seconds past `from_claimable` before the wallet offers a claim. The prompt reads the node tip, but the
@@ -18,6 +20,17 @@ export const PAYLINK_NOT_CLAIMABLE_YET_MESSAGE = "This link isn't claimable yet.
 export const PAYLINK_CLAIM_MARGIN_SECONDS = 30
 export const PAYLINK_WINDOW_MESSAGE =
   "The window for this action has closed. Refresh the link to see what it offers now."
+
+/** Error-sheet copy for a claim the escrow's time gate refused; `undefined` for any other error. */
+export function claimWindowRevertCopy(
+  error: unknown,
+): { title: string; message: string } | undefined {
+  if (isPaylinkWindowNotOpenRevert(error))
+    return { title: "Not claimable yet", message: PAYLINK_NOT_CLAIMABLE_YET_MESSAGE }
+  // Expired at the window's end: waiting won't reopen it.
+  if (isPaylinkWindowRevert(error))
+    return { title: "Window closed", message: PAYLINK_WINDOW_MESSAGE }
+}
 
 /**
  * Seconds until a claim can be offered: 0 once the window plus the proving margin is open, and

@@ -66,6 +66,7 @@ vi.mock("@obsidion/front-core", async () => {
       }
     },
     isPaylinkWindowRevert: (e: unknown) => isWindowRevert(e),
+    isPaylinkWindowNotOpenRevert: (e: unknown) => isWindowRevert(e),
     INTERRUPTED_ERRORS: {},
     useAztecContext: () => aztec,
     useContractServiceContext: () => contracts,
@@ -684,6 +685,22 @@ describe("useClaimLinkFlow", () => {
       )
       await act(async () => new Promise((r) => setTimeout(r)))
       expect(clearClaimStash).toHaveBeenCalledWith("frag")
+    })
+
+    it("holds Claim while the claim window is unread, and offers a re-read once the reads stop", async () => {
+      left()
+      decodeLink.mockReturnValue({ ...directLink, claimableFrom: undefined })
+      viewLink.mockRejectedValueOnce(new Error("node down"))
+      aztec.obsidionWallet = {}
+      contracts.contractService = {}
+      await render()
+      expect(button("Claim")!.disabled).toBe(true)
+      expect(container.textContent).toContain("Couldn't check when this link can be claimed.")
+      viewLink.mockResolvedValueOnce(directLink)
+      await act(async () => button("Try again")!.click())
+      expect(viewLink).toHaveBeenCalledTimes(2)
+      expect(button("Claim")!.disabled).toBe(false)
+      expect(button("Try again")).toBeUndefined()
     })
 
     it("Close keeps the link stashed: the signup's funding waits for its claim", async () => {

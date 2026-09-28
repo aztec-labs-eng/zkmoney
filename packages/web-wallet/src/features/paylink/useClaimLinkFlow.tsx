@@ -1,12 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { parseUnits } from "viem"
-import {
-  isPaylinkWindowRevert,
-  useAztecContext,
-  useContractServiceContext,
-  TxInFlightError,
-} from "@obsidion/front-core"
+import { useAztecContext, useContractServiceContext, TxInFlightError } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { EmailMismatchError } from "@obsidion/sdk"
 import {
@@ -30,6 +25,7 @@ import {
 import { ClaimToL1Modal, type ClaimToL1Choice } from "./ClaimToL1Modal"
 import {
   claimWaitSeconds,
+  claimWindowRevertCopy,
   PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
   useClaimCountdown,
 } from "./claimWindow"
@@ -242,6 +238,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   const countdown = useClaimCountdown(claimWait, chainNow, obsidionWallet?.node)
   // The reads stopped without the note, so the window stays unknown until the link is read again.
   const unreadable = readSettled && link?.status === "unclaimed" && link.claimableFrom == null
+  const retryRead = () => setReadAttempt((n) => n + 1)
 
   const claim = () => {
     if (!fragment || !link || isClaimRunning(fragment) || claimWait !== 0) return
@@ -296,14 +293,11 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         // Failed before the hand-off: the reopened prompt is the retry, and the sheet says why.
         if (!live()) return
         setClaiming(false)
+        const windowCopy = claimWindowRevertCopy(e)
         if (e instanceof EmailMismatchError) {
           showErrorModal({ title: "Email mismatch", message: e.message, context: "paylink:claim" })
-        } else if (isPaylinkWindowRevert(e)) {
-          showErrorModal({
-            title: "Not claimable yet",
-            message: PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
-            context: "paylink:claim",
-          })
+        } else if (windowCopy) {
+          showErrorModal({ ...windowCopy, context: "paylink:claim" })
         } else {
           showReportableError(e, "paylink:claim", {
             title: "Claim failed",
@@ -410,7 +404,16 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         tokenDecimals={tokenDecimalsForNetwork(config.network)}
         memo={continuation.stash.memo ?? link.memo}
         busy={false}
-        error={hold ?? (claimWait ? PAYLINK_NOT_CLAIMABLE_YET_MESSAGE : undefined)}
+        error={
+          hold ??
+          (claimWait
+            ? PAYLINK_NOT_CLAIMABLE_YET_MESSAGE
+            : unreadable
+            ? "Couldn't check when this link can be claimed."
+            : claimWait === undefined
+            ? "Checking when this link can be claimed…"
+            : undefined)
+        }
         notices={
           hold && continuation.activation.state !== "submitted" ? (
             <button
@@ -419,6 +422,14 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
               onClick={registrationPage}
             >
               Check registration
+            </button>
+          ) : !hold && unreadable ? (
+            <button
+              type="button"
+              className="zkm-btn-reset ww-send-to__link"
+              onClick={retryRead}
+            >
+              Try again
             </button>
           ) : undefined
         }
@@ -432,7 +443,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         claimWait={claimWait}
         countdown={countdown}
         loading={loading}
-        onRetryRead={unreadable ? () => setReadAttempt((n) => n + 1) : undefined}
+        onRetryRead={unreadable ? retryRead : undefined}
         onClose={dismiss}
         onClaim={claim}
         onClaimToL1={() => setL1Open(true)}
