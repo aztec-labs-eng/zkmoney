@@ -2,7 +2,6 @@ import { useAztecContext, type InitializePXEOptions } from "@obsidion/front-core
 import { Spinner } from "@obsidion/web-ds"
 import type { ReactNode } from "react"
 import type { AztecNode } from "@aztec/aztec.js/node"
-import { createLogger } from "@aztec/foundation/log"
 import { NoRetryError, makeBackoff, retry } from "@aztec/foundation/retry"
 import { createContext, useCallback, useContext, useEffect, useState } from "react"
 import { getConfig } from "../config/env"
@@ -73,7 +72,6 @@ function bootOnce(
         },
         "pxe boot",
         makeBackoff(BOOT_BACKOFF_S),
-        createLogger("web-wallet:pxe:boot"),
       )
       fireEvent("pxe_boot_completed", { duration_ms: elapsed(), attempts })
     } catch (e) {
