@@ -321,13 +321,9 @@ body {
   color: var(--text-primary, #fdfdfd);
 }
 
-.dlw-doc-nav__home {
+/* The one sidebar link that leaves the docs says so. */
+.dlw-doc-nav__out {
   color: var(--text-tertiary, #8a8a8a);
-  text-decoration: none;
-}
-
-.dlw-doc-nav__home:hover {
-  color: var(--text-primary, #fdfdfd);
 }
 
 @media (max-width: 860px) {

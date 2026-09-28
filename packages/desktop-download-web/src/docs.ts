@@ -30,7 +30,13 @@ export type DocPage = {
 export type Route =
   { kind: "download" } | { kind: "doc"; path: string; page: DocPage } | { kind: "not-found" }
 
-export type NavItem = { path: string; group: string; label: string }
+export type NavItem = {
+  path: string
+  group: string
+  label: string
+  /** Leaves the docs: the download page is served from its own host, and has no sidebar. */
+  external?: true
+}
 export type NavGroup = { group: string; items: NavItem[] }
 
 /**
@@ -176,13 +182,25 @@ export function downloadPageHref(hostname: string): string {
     : "/"
 }
 
-/** The sidebar, derived from the route table, so the two can never disagree. */
-export function docNav(): NavGroup[] {
+/** The group the download page joins: it is the first thing you do to run zk.money yourself. */
+const DOWNLOAD_NAV_GROUP = "Run zk.money locally"
+
+/**
+ * The sidebar, derived from the route table, so the two can never disagree — plus the download
+ * page, which is a page of this deploy served from the other host rather than a docs route.
+ */
+export function docNav(hostname: string): NavGroup[] {
   const items: NavItem[] = Object.entries(DOC_PAGES).map(([path, page]) => ({
     path,
     group: page.nav.group,
     label: page.nav.label,
   }))
+  items.push({
+    path: downloadPageHref(hostname),
+    group: DOWNLOAD_NAV_GROUP,
+    label: "Download the zk.money desktop app",
+    external: true,
+  })
   return [...new Set(items.map((item) => item.group))].map((group) => ({
     group,
     items: items.filter((item) => item.group === group),

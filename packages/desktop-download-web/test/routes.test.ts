@@ -59,6 +59,7 @@ const EXPECTED_NAV = [
       "How the desktop app works",
       "How to run an enclave",
       "How to run a relayer",
+      "Download the zk.money desktop app",
     ],
   },
   { group: "Legal", labels: ["Privacy Policy", "Terms of Use"] },
@@ -204,20 +205,36 @@ describe("downloadPageHref", () => {
 describe("docNav", () => {
   it("builds exactly the published sidebar, in order", () => {
     expect(
-      docNav().map((group) => ({ group: group.group, labels: group.items.map((i) => i.label) })),
+      docNav(DOCS_HOST).map((group) => ({
+        group: group.group,
+        labels: group.items.map((i) => i.label),
+      })),
     ).toEqual(EXPECTED_NAV)
   })
 
   it("lists every page, because nav is not optional", () => {
-    const listed = docNav().flatMap((group) => group.items.map((item) => item.path))
+    const listed = docNav(DOCS_HOST)
+      .flatMap((group) => group.items)
+      .filter((item) => !item.external)
+      .map((item) => item.path)
     expect(listed.sort()).toEqual([...EXPECTED_ROUTES].sort())
   })
 
-  it("resolves every path it lists", () => {
-    for (const group of docNav()) {
+  it("resolves every path it lists but the one that leaves", () => {
+    for (const group of docNav(DOCS_HOST)) {
       for (const item of group.items) {
+        if (item.external) continue
         expect(resolveRoute(item.path, DOCS_HOST).kind).toBe("doc")
       }
+    }
+  })
+
+  it("sends the download item to the download host of the environment it is read on", () => {
+    for (const environment of ENVIRONMENTS) {
+      const item = docNav(environment.docs)
+        .flatMap((group) => group.items)
+        .find((entry) => entry.external)
+      expect(item?.path).toBe(`https://${environment.download}/`)
     }
   })
 })
