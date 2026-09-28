@@ -8,6 +8,7 @@ import {
 import {
   closeWalletStore,
   isWalletOpenElsewhere,
+  leavePage,
   openWalletStore,
   walletStorage,
   walletStoreIsPersistent,
@@ -33,6 +34,23 @@ async function reopen(version = ROLLUP, persistent = true) {
   await closeWalletStore()
   setActiveRollup(version)
   await openWalletStore(version, { persistent })
+}
+
+/** Counts the backend's opens; `failFirst` makes the first one throw its error. */
+function countOpens(failFirst?: () => Error) {
+  const open = dbs.open.bind(dbs)
+  let count = 0
+  dbs.open = async (version, persistent) => {
+    count++
+    if (count === 1 && failFirst) throw failFirst()
+    return open(version, persistent)
+  }
+  return {
+    attempts: () => count,
+    restore: () => {
+      delete (dbs as { open?: unknown }).open
+    },
+  }
 }
 
 type LockInfo = { name: string; clientId: string }
@@ -186,6 +204,12 @@ describe("walletStorage writes", () => {
     await expect(inner!).rejects.toThrow("disk")
   })
 
+  it("refuses a batch whose write is asynchronous, leaving nothing queued", () => {
+    const write = (async () => {}) as unknown as () => void
+    expect(() => walletStorage.batch(write)).toThrow(/synchronous/)
+    expect(walletStorage.keys()).toEqual([])
+  })
+
   it("keeps call order when a committing write runs inside a batch", async () => {
     await reopen()
     let joined: Promise<void> | undefined
@@ -214,6 +238,47 @@ describe("walletStorage writes", () => {
   it("refuses reads before the store opens", async () => {
     await closeWalletStore()
     expect(() => walletStorage.getItem("k")).toThrow(/before the wallet store opened/)
+  })
+})
+
+describe("leavePage", () => {
+  it("leaves once every queued write is saved", async () => {
+    await reopen()
+    const assign = vi.fn()
+    vi.stubGlobal("location", { assign })
+    try {
+      walletStorage.setItem("k", "v")
+      await leavePage("/claim")
+      expect(assign).toHaveBeenCalledWith("/claim")
+      expect(dbs.db(ROLLUP).state.get("k")).toBe("v")
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("still leaves when a write has not been answered within the exit bound", async () => {
+    await reopen()
+    vi.useFakeTimers()
+    const assign = vi.fn()
+    vi.stubGlobal("location", { assign })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    let answer!: () => void
+    dbs.onApply = () => new Promise<void>((resolve) => (answer = resolve))
+    try {
+      walletStorage.setItem("k", "v")
+      const leaving = leavePage("/claim")
+      await vi.advanceTimersByTimeAsync(4_999)
+      expect(assign).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      await leaving
+      expect(assign).toHaveBeenCalledWith("/claim")
+    } finally {
+      answer()
+      dbs.onApply = undefined
+      await walletStorage.flush()
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
   })
 })
 
@@ -291,12 +356,34 @@ describe("openWalletStore", () => {
     await other.close()
   })
 
-  it("fails as already open when another document holds the database", async () => {
+  it("fails as already open when another document holds the database, with no second try", async () => {
     await closeWalletStore()
     const other = await dbs.open(ROLLUP, true)
-    const error = await openWalletStore(ROLLUP, { persistent: true }).catch((e: unknown) => e)
-    expect(isWalletOpenElsewhere(error)).toBe(true)
-    await other.close()
+    const { attempts, restore } = countOpens()
+    try {
+      const error = await openWalletStore(ROLLUP, { persistent: true }).catch((e: unknown) => e)
+      expect(isWalletOpenElsewhere(error)).toBe(true)
+      expect(attempts()).toBe(1)
+    } finally {
+      restore()
+      await other.close()
+    }
+  })
+
+  it("tries again when an open fails for a reason other than a held database", async () => {
+    await closeWalletStore()
+    vi.useFakeTimers()
+    const { attempts, restore } = countOpens(() => new Error("access handles still held"))
+    try {
+      const opening = openWalletStore(ROLLUP, { persistent: true })
+      await vi.advanceTimersByTimeAsync(1_000)
+      await opening
+      expect(attempts()).toBe(2)
+      expect(dbs.db(ROLLUP).held).toBe(true)
+    } finally {
+      restore()
+      vi.useRealTimers()
+    }
   })
 
   it("releases the database when the open fails after acquiring it, so a retry succeeds", async () => {

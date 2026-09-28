@@ -39,12 +39,12 @@ export class WebStorageAdapter implements IStorageAdapter {
     return walletStorage.getItem(this.scoped(key))
   }
 
-  setItem(key: string, value: string): Promise<void> {
-    return walletStorage.commitItem(this.scoped(key), value)
+  async setItem(key: string, value: string): Promise<void> {
+    await walletStorage.commitItem(this.scoped(key), value)
   }
 
-  removeItem(key: string): Promise<void> {
-    return walletStorage.commitRemove(this.scoped(key))
+  async removeItem(key: string): Promise<void> {
+    await walletStorage.commitRemove(this.scoped(key))
   }
 
   /** Wipes the active account's namespace, not other accounts' or the global keys. No-op without an account. */

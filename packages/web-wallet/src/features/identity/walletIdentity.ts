@@ -36,7 +36,7 @@ export function loadWalletIdentity({ saved = false } = {}): WalletIdentity | nul
 }
 
 /**
- * Resolves once the identity is saved and the passkey hint is written too, and rejects when the
+ * Resolves once the identity is saved and the passkey hint is saved too, and rejects when the
  * identity could not be saved; a caller about to enter the wallet or leave the page awaits it.
  * Settled tags only: a pending claim can still lose the name race, and a nameless save must not
  * disturb a hint from an earlier claim. The session's passkey carries the tag through logout

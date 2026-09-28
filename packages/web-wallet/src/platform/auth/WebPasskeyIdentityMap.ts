@@ -105,7 +105,7 @@ export function rememberUsertag(
     const entry = map?.entries[credentialId]
     if (!map || entry?.rpId !== rpId || entry.usertag === usertag) return
     map.entries[credentialId] = { ...entry, usertag }
-    walletStorage.setItem(WEB_STORAGE_PREFIX + STORAGE_KEY, JSON.stringify(map))
+    await walletStorage.commitItem(WEB_STORAGE_PREFIX + STORAGE_KEY, JSON.stringify(map))
   })
 }
 

@@ -31,6 +31,12 @@ export function BootGate({ resolveBoot }: { resolveBoot: () => Promise<WebBootCo
     setError(undefined)
     setAttempt((n) => n + 1)
   }
+  // The screen's only way on, so it must be a comfortable tap.
+  const retryButton = (
+    <button onClick={retry} style={{ minHeight: 44, padding: "0 20px", fontSize: 16 }}>
+      Retry
+    </button>
+  )
 
   if (error instanceof WebLocksUnavailableError) {
     return (
@@ -45,7 +51,7 @@ export function BootGate({ resolveBoot }: { resolveBoot: () => Promise<WebBootCo
       <div role="alert" style={{ padding: 24 }}>
         <h1>zk.money is already open</h1>
         <p>zk.money runs in one tab at a time. Close the other tab, then retry.</p>
-        <button onClick={retry}>Retry</button>
+        {retryButton}
       </div>
     )
   }
@@ -61,7 +67,7 @@ export function BootGate({ resolveBoot }: { resolveBoot: () => Promise<WebBootCo
             the wallet at other services or start it from the configuration it shipped with.
           </p>
         )}
-        <button onClick={retry}>Retry</button>
+        {retryButton}
       </div>
     )
   }

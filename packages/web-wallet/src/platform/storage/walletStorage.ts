@@ -10,6 +10,7 @@
  * in demo mode the database is in memory and nothing persistent is touched.
  */
 import { createLogger } from "@aztec/foundation/log"
+import { NoRetryError, makeBackoff, retry } from "@aztec/foundation/retry"
 import {
   AztecSQLiteOPFSStore,
   deleteStore,
@@ -154,10 +155,18 @@ function openDb(): WalletDb {
  * also imports the rollup's `localStorage` partition; the caller holds the migration lock around
  * it.
  */
-export function openWalletStore(version: string, { persistent }: { persistent: boolean }): Promise<void> {
+export function openWalletStore(
+  version: string,
+  { persistent }: { persistent: boolean },
+): Promise<void> {
   const target = `${version}:${persistent}`
   if (store.opening && store.openingTarget === target) return store.opening
-  if (!store.lifecycleBusy && store.db && store.version === version && store.db.persistent === persistent) {
+  if (
+    !store.lifecycleBusy &&
+    store.db &&
+    store.version === version &&
+    store.db.persistent === persistent
+  ) {
     return Promise.resolve()
   }
   const run = inLifecycle(() => openNow(version, persistent))
@@ -180,10 +189,33 @@ function inLifecycle(task: () => Promise<void>): Promise<void> {
   return run
 }
 
+/** Seconds between attempts at an open that failed for a reason other than a held database. */
+const OPEN_BACKOFF_S = [1, 1, 2]
+
+/**
+ * A document that was just left can still hold its OPFS handles for a moment after its lock is
+ * gone, so an open that fails for any reason but a held database is tried again, briefly. A held
+ * database fails at once: that is another tab, and it will not go away.
+ */
+async function openDatabase(version: string, persistent: boolean): Promise<WalletDb> {
+  try {
+    return await retry(
+      () =>
+        store.backend.open(version, persistent).catch((e: unknown) => {
+          throw isWalletOpenElsewhere(e) ? new NoRetryError(String(e), { cause: e }) : e
+        }),
+      "wallet store open",
+      makeBackoff(OPEN_BACKOFF_S),
+    )
+  } catch (e) {
+    throw e instanceof NoRetryError && e.cause !== undefined ? e.cause : e
+  }
+}
+
 async function openNow(version: string, persistent: boolean): Promise<void> {
   if (store.db && store.version === version && store.db.persistent === persistent) return
   await closeNow()
-  const db = await store.backend.open(version, persistent)
+  const db = await openDatabase(version, persistent)
   try {
     const loaded = await db.load()
     store.committed = loaded.state
@@ -369,7 +401,13 @@ export const walletStorage = {
     store.pending.push(entry)
     store.batch = entry
     try {
-      write()
+      const result = write() as unknown
+      if (result instanceof Promise) {
+        result.catch(() => {})
+        throw new Error(
+          "walletStorage.batch takes a synchronous write: writes after an await would fall outside it",
+        )
+      }
     } catch (e) {
       store.pending.splice(store.pending.indexOf(entry), 1)
       settle.reject(e)
@@ -484,11 +522,23 @@ export async function reloadPage(): Promise<void> {
   location.reload()
 }
 
+/** A database that stops answering must not trap the user on the page: past this, the exit goes ahead. */
+const EXIT_FLUSH_MS = 5_000
+
 async function flushForExit(): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const expiry = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`still saving after ${EXIT_FLUSH_MS}ms`)),
+      EXIT_FLUSH_MS,
+    )
+  })
   try {
-    await walletStorage.flush()
+    await Promise.race([walletStorage.flush(), expiry])
   } catch (e) {
     console.error("[walletStorage] leaving with a lost write:", e)
+  } finally {
+    clearTimeout(timer)
   }
 }
 
@@ -557,8 +607,7 @@ function installTestHook(): { opened(): void } | undefined {
       await deleteStore(`${DB_PREFIX}${version}`)
       clearImportMarker(version)
     },
-    seedOther: (version, entries) =>
-      withOther(version, (db) => db.apply(Object.entries(entries))),
+    seedOther: (version, entries) => withOther(version, (db) => db.apply(Object.entries(entries))),
     readOther: (version) =>
       withOther(version, async (db) => Object.fromEntries((await db.load()).state)),
     holdOther: async (version) => {

@@ -124,16 +124,18 @@ describe("sipa pool", () => {
     expect(readSipaPool(KEY)).toEqual([])
   })
 
-  it("take pops oldest-first and removes what it hands out", async () => {
+  it("take pops oldest-first into the slot and removes what it hands out", async () => {
     appendToSipaPool(KEY, entry({ nonce: 1, published: true }))
     appendToSipaPool(KEY, entry({ nonce: 2, published: true }))
     expect((await takeFromSipaPool(KEY))?.nonce).toBe(1)
+    expect(readCachedSipa(KEY)?.nonce).toBe(1)
     // The popped one is gone — a second take must never hand the same address out twice.
     expect((await takeFromSipaPool(KEY))?.nonce).toBe(2)
+    expect(readCachedSipa(KEY)?.nonce).toBe(2)
     expect(await takeFromSipaPool(KEY)).toBeNull()
   })
 
-  it("hands out no address when its removal from the pool is not saved", async () => {
+  it("hands out no address when its move from the pool to the slot is not saved", async () => {
     appendToSipaPool(KEY, entry({ nonce: 1, published: true }))
     await walletStorage.flush()
     testWalletDbs().onApply = () => {
@@ -141,7 +143,9 @@ describe("sipa pool", () => {
     }
     await expect(takeFromSipaPool(KEY)).rejects.toThrow("disk")
     testWalletDbs().onApply = undefined
+    // Neither side moved: the pool keeps the entry and the slot stays empty.
     expect(readSipaPool(KEY).map((e) => e.nonce)).toEqual([1])
+    expect(readCachedSipa(KEY)).toBeNull()
   })
 })
 

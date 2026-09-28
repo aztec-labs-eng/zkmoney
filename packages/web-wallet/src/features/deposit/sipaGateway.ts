@@ -202,12 +202,13 @@ function isPublished(cacheKey: string, entry: CachedSipa): boolean {
 /**
  * Only stamp the entry this publish actually broadcast. A slower publish finishing after a newer
  * derivation replaced it would otherwise mark the NEW address published without ever having told
- * the relayer about it.
+ * the relayer about it. Resolves once the stamp is saved: an address whose stamp is lost would be
+ * handed out again as unpublished, and two senders would share it.
  */
-function markPublished(cacheKey: string, entry: CachedSipa): void {
+async function markPublished(cacheKey: string, entry: CachedSipa): Promise<void> {
   const current = readCachedSipa(cacheKey)
   if (current?.day === entry.day && current?.nonce === entry.nonce) {
-    writeCachedSipa(cacheKey, { ...entry, published: true, broadcastTxHash: undefined })
+    await saveCachedSipa(cacheKey, { ...entry, published: true, broadcastTxHash: undefined })
   }
 }
 
@@ -245,7 +246,7 @@ const BROADCAST_WAIT: BroadcastWait = { intervalMs: 5_000, timeoutMs: 5 * 60_000
 export function makePublish(deps: {
   published: () => boolean
   send: (opts?: SipaPublishOptions) => Promise<void>
-  pending?: { state: () => Promise<BroadcastState>; markPublished: () => void }
+  pending?: { state: () => Promise<BroadcastState>; markPublished: () => void | Promise<void> }
   wait?: BroadcastWait
 }): (opts?: SipaPublishOptions) => Promise<void> {
   let run: Promise<void> | undefined
@@ -320,13 +321,18 @@ function writeSipaPool(cacheKey: string, entries: CachedSipa[]): void {
 }
 
 /**
- * Pop the oldest entry, removing it so it can never be handed out twice. Resolves once the removal
- * is saved: an address whose removal failed must not be shown.
+ * Pop the oldest entry into the slot, as one transaction: the pool loses it as the slot gains it,
+ * so it is never handed out twice and never lost between the two. Resolves once saved: an address
+ * whose move failed must not be shown.
  */
 export async function takeFromSipaPool(cacheKey: string): Promise<CachedSipa | null> {
   const [pick, ...rest] = readSipaPool(cacheKey)
-  if (pick) await walletStorage.commitItem(poolStorageKey(cacheKey), JSON.stringify(rest))
-  return pick ?? null
+  if (!pick) return null
+  await walletStorage.commitTransaction([
+    [poolStorageKey(cacheKey), JSON.stringify(rest)],
+    [cacheKey, JSON.stringify(pick)],
+  ])
+  return pick
 }
 
 /** Callers append only entries whose broadcast has landed (`published: true`). */
@@ -749,7 +755,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         const sent = cached.broadcastTxHash
         const state = sent ? await broadcastState(wallet, sent) : "dropped"
         if (state === "included") {
-          markPublished(cacheKey, cached)
+          await markPublished(cacheKey, cached)
           return { address: cached.address, name }
         }
         return {
@@ -764,7 +770,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       // slot entry so the handed-out-once bookkeeping is shared with the derive path.
       const pooled = await takeFromSipaPool(cacheKey)
       if (pooled) {
-        await saveCachedSipa(cacheKey, pooled)
         await this.rearmDepositRecord(pooled.address)
         return { address: pooled.address, name }
       }
@@ -803,7 +808,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const cacheKey = this.addressCacheKey(tuple, tag)
     const entry = await takeFromSipaPool(cacheKey)
     if (!entry) return null
-    await saveCachedSipa(cacheKey, entry)
     await this.rearmDepositRecord(entry.address)
     void this.refillPool(wallet, contractService, tuple, cacheKey)
     return { address: entry.address, name: tuple.ensDomain ? `${tag}.${tuple.ensDomain}` : tag }
@@ -1100,7 +1104,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     } finally {
       await submission?.stop()
     }
-    markPublished(cacheKey, entry)
+    await markPublished(cacheKey, entry)
   }
 
   /**

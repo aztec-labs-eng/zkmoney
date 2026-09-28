@@ -1157,6 +1157,28 @@ describe("pending step — a resumed signup's wallet entry", () => {
     expect(entries()).toEqual([["wallet_entered", { has_claim_link: true, entry: "link" }]])
   })
 
+  it("a funded record whose identity save fails keeps a retry that enters once saving works", async () => {
+    await seedRecord({ phase: "funded", fundedAt: 1, broadcast: true })
+    let refuse = true
+    let attempts = 0
+    testWalletDbs().onApply = (_version, ops) => {
+      if (!ops.some(([key]) => key === "webwallet.identity")) return
+      attempts++
+      if (refuse) throw new Error("disk")
+    }
+    await render("/claim/taga")
+    await act(async () => {})
+    expect(h.navigate).not.toHaveBeenCalledWith("/", { replace: true })
+    expect(button("Retry entering wallet")).toBeDefined()
+    // The failed entry is not tried again on its own.
+    expect(attempts).toBe(1)
+
+    refuse = false
+    await click("Retry entering wallet")
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+    expect(loadWalletIdentity()?.handle).toBe("taga")
+  })
+
   it("adds no consent prompt: the entry goes to the consent-gated sender", async () => {
     h.asked = false
     await seedRecord({ broadcast: false })

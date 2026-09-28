@@ -8,6 +8,7 @@ import {
   forwardBrowserProblems,
   readWalletKey,
   signInPrompt,
+  waitForWalletHook,
   walletEntries,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
@@ -113,8 +114,11 @@ test("a logout clears another rollup's database, and refuses while that database
     "webwallet.msk": "other-key",
     "obsidion.other-sid.contacts": "[]",
   }
-  const other = (version: string) =>
-    page.evaluate((v) => window.__zkmWalletStorage!.readOther(v), version)
+  // The logout below replaces the document, so each read waits for the new one's hook.
+  const other = async (version: string) => {
+    await waitForWalletHook(page)
+    return page.evaluate((v) => window.__zkmWalletStorage!.readOther(v), version)
+  }
   await page.evaluate(
     async ({ tuple }) => {
       await window.__zkmWalletStorage!.seedOther("999998", tuple)

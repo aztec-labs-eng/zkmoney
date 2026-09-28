@@ -454,6 +454,10 @@ export function OnboardingScreen({
   // A policy refusal on the pending step's retry, rendered with its own retry.
   const [pendingRefusal, setPendingRefusal] = useState<RefusalState>()
   const [queuedNote, setQueuedNote] = useState<string>()
+  // An identity save that failed, kept as the entry to try again once storage answers. The effects
+  // that enter on their own stand down from then on: only the retry enters, once.
+  const [identityRetry, setIdentityRetry] = useState<() => Promise<void>>()
+  const entryRetryRef = useRef(false)
   const [lastCheckedAt, setLastCheckedAt] = useState<number>()
   const [broadcastInFlight, setBroadcastInFlight] = useState(false)
   const autoRebroadcastRef = useRef(false)
@@ -1100,9 +1104,12 @@ export function OnboardingScreen({
         ...(stillPending ? { pending: true } : {}),
       })
     } catch (e) {
+      entryRetryRef.current = true
+      setIdentityRetry(() => () => completeSignup(effectiveHandle))
       showReportableError(e, "onboarding:identity")
       return
     }
+    setIdentityRetry(undefined)
     if (rec?.phase === "confirmed") clearNameGrant(effectiveHandle)
     // The intro is waiting, or gave up on this very claim: its wait enters once the broadcast has
     // settled too, however late this completion lands.
@@ -1541,9 +1548,12 @@ export function OnboardingScreen({
         ...(rec.phase !== "confirmed" ? { pending: true } : {}),
       })
     } catch (e) {
+      entryRetryRef.current = true
+      setIdentityRetry(() => () => enterWithRecordIdentity(rec))
       showReportableError(e, "onboarding:identity")
       return
     }
+    setIdentityRetry(undefined)
     if (rec.phase === "confirmed") clearNameGrant(rec.tag)
     // All navigations in this screen replace: onboarding panes must never be back targets once in
     // the wallet (useBack pops history), and a pushed /enter hop would keep /claim behind it.
@@ -1942,7 +1952,7 @@ export function OnboardingScreen({
   // deposit above the minimum activates the moment it's seen, without waiting for the relayer's
   // sweep. Skipped in a dev preview (`mock`), which must never navigate the screen it demonstrates.
   useEffect(() => {
-    if (step !== "pending" || !record || mock) return
+    if (step !== "pending" || !record || mock || entryRetryRef.current) return
     if (record.sweptAt !== undefined) {
       reportRegistrationDepositSwept(
         record.account,
@@ -2239,7 +2249,7 @@ export function OnboardingScreen({
       !recordDepositAdmission(record, depositSeen, sweepDeductions?.fpcCut)
     )
       return
-    if (recoveryVisit) return
+    if (recoveryVisit || entryRetryRef.current) return
     if (keysRef.current && !recoveredRef.current) completeSignup(record.tag)
     else enterWithRecordIdentity(record)
   }, [
@@ -2813,6 +2823,13 @@ export function OnboardingScreen({
           }
           actions={
             <div className="ww-deposit-actions">
+              {identityRetry && (
+                <PrimaryGradientButton
+                  title="Retry entering wallet"
+                  isDisabled={busy}
+                  onClick={() => void identityRetry()}
+                />
+              )}
               {openPending && !wrongChain && (
                 <>
                   {quoteExpired && !replaceUnfunded && (

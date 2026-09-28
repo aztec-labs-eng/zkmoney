@@ -279,8 +279,21 @@ declare global {
 
 const NO_HOOK = "no __zkmWalletStorage: the wallet was not built with VITE_E2E_WALLET_HOOK=true"
 
+/**
+ * The hook of the document now loaded. A page exit replaces the document, and the new one installs
+ * its hook only once the wallet module runs, so a read right after a navigation waits for it.
+ */
+export async function waitForWalletHook(page: Page): Promise<void> {
+  await page
+    .waitForFunction(() => window.__zkmWalletStorage !== undefined, undefined, { timeout: 30_000 })
+    .catch(() => {
+      throw new Error(NO_HOOK)
+    })
+}
+
 /** The wallet database's entries whose key starts with `prefix`. */
 export async function walletEntries(page: Page, prefix = ""): Promise<Record<string, string>> {
+  await waitForWalletHook(page)
   return page.evaluate(
     async ({ prefix, noHook }) => {
       const store = window.__zkmWalletStorage
@@ -302,6 +315,7 @@ export async function walletStorageKeys(page: Page): Promise<string[]> {
 }
 
 export async function readWalletKey(page: Page, key: string): Promise<string | null> {
+  await waitForWalletHook(page)
   return page.evaluate(
     async ({ key, noHook }) => {
       const store = window.__zkmWalletStorage
@@ -315,6 +329,7 @@ export async function readWalletKey(page: Page, key: string): Promise<string | n
 
 /** Saves `value` under `key`, or removes the key when `value` is null; resolves once saved. */
 export async function writeWalletKey(page: Page, key: string, value: string | null): Promise<void> {
+  await waitForWalletHook(page)
   await page.evaluate(
     async ({ key, value, noHook }) => {
       const store = window.__zkmWalletStorage
@@ -332,6 +347,7 @@ export async function writeWalletKey(page: Page, key: string, value: string | nu
  * the right answer for an entered account.
  */
 export async function readAccountStorage<T>(page: Page, key: string): Promise<T | null> {
+  await waitForWalletHook(page)
   return page
     .evaluate(
       async ({ key, noHook }) => {
