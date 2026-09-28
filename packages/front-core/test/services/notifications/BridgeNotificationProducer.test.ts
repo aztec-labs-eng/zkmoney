@@ -135,7 +135,9 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     feed.emit([sipaDeposit({ amount: "99.732114451234567891", tokenSymbol: "USDC" })])
     await producer.flush()
 
-    expect(notifications.list()).toEqual([expect.objectContaining({ description: "$99.73 arrived" })])
+    expect(notifications.list()).toEqual([
+      expect.objectContaining({ description: "$99.73 arrived" }),
+    ])
   })
 
   it("creates a recovered notification with its own title", async () => {
@@ -360,9 +362,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
 
     feed.emit([sipaDeposit({ phase: "pendingClaim", endTime: undefined })])
     await producer.flush()
-    expect(notifications.list()).toMatchObject([
-      { description: "$10 · Crediting", pending: true },
-    ])
+    expect(notifications.list()).toMatchObject([{ description: "$10 · Crediting", pending: true }])
 
     feed.emit([sipaDeposit({ phase: "claimed", endTime: Date.now() })])
     await producer.flush()
@@ -390,9 +390,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
 
     feed.emit([sipaDeposit({ phase: "sweeping", endTime: undefined, fee: undefined })])
     await producer.flush()
-    expect(notifications.list()).toMatchObject([
-      { description: "$10 · Receiving", pending: true },
-    ])
+    expect(notifications.list()).toMatchObject([{ description: "$10 · Receiving", pending: true }])
   })
 
   it("says why a deposit waits for its sweep and updates the same row in place", async () => {
@@ -600,6 +598,16 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     await producer.flush()
 
     expect(notifications.list()).toEqual([])
+  })
+
+  it("still notifies a reorg-dropped withdrawal that failed before the startup baseline", async () => {
+    producer.start()
+
+    feed.emit([withdrawal({ phase: "failed", endTime: 999, droppedBurn: true })])
+    await producer.flush()
+
+    expect(notifications.list()).toHaveLength(1)
+    expect(notifications.list()[0].title).toBe("Withdrawal failed")
   })
 
   it("dedupes repeated feed snapshots by stable source event id", async () => {
