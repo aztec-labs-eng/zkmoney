@@ -31,6 +31,7 @@ import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { waitedLabel } from "../deposit/DepositExitModal"
 import { isWalletRejection, useL1Wallet } from "../deposit/l1Wallet"
 import type { L1ExitStage } from "../deposit/sipaRecovery"
+import { ExitWalletRow } from "./ExitWalletRow"
 import { executeSwapWithdrawal, recoverSwapWithdrawal, type SwapExitReason } from "./swapRecovery"
 import { unswappableCopy } from "./unswappableCopy"
 
@@ -156,20 +157,7 @@ export function SwapExitModal({
               {canExecute ? EXECUTE_COPY : unswappableCopy(record)}
             </p>
 
-            {!bridgeMode && !l1.account ? (
-              <PrimaryGradientButton
-                title={l1.connecting ? "Connecting…" : "Connect wallet"}
-                isLoading={l1.connecting}
-                onClick={l1.connect}
-              />
-            ) : !bridgeMode && l1.wrongChain ? (
-              <PrimaryGradientButton
-                title={l1.connecting ? "Switching…" : `Switch to ${config.l1Chain.name}`}
-                buttonStyle="dark"
-                isLoading={l1.connecting}
-                onClick={l1.switchNetwork}
-              />
-            ) : null}
+            {!bridgeMode && <ExitWalletRow l1={l1} chainName={config.l1Chain.name} />}
 
             <div>
               <ConfirmationSheetDetailRow label="Amount" value={amount} />
