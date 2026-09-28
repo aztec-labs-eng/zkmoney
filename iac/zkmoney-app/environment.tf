@@ -175,6 +175,4 @@ module "app_tier" {
   # here — which is the deliberate redeploy.
   config_profile_generation  = "v5"
   config_expected_profile_id = var.environment == "prod" ? "prod-v5" : "staging-v5"
-
-  cloud_console_reader = var.cloud_console_reader
 }
