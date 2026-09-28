@@ -7,8 +7,7 @@
  * relays to company@obsidion.xyz via Mailgun and stores nothing; unconfigured Mailgun answers 503. With a key for its metrics environment, the service dual-writes to PostHog server-side:
  * /events rows pass through near-realtime, except passkey results not from the wallet, which ship
  * hourly once their hour has closed; paylink rows ship only as a delayed, further-coarsened copy,
- * in acknowledged batches (src/posthog/). Error reports use a durable worker to export sanitized
- * diagnostics.
+ * in acknowledged batches (src/posthog/). Error reports stay in Postgres and are not exported.
  * Postgres stays authoritative.
  *
  * Factory + guarded-main shape (mirrors account-service): createApp never calls listen; main()
@@ -25,7 +24,6 @@ import { loadSecretsIntoEnv, type SecretsEnvironment } from "@obsidion/service-r
 import { resolveAnalyticsPepper, resolvePepperVersion } from "./src/analyticsPepper.js"
 import { requireMetricsKey, resolveMetricsKey } from "./src/metricsKey.js"
 import { createPool } from "./src/db/pool.js"
-import { startErrorReportForwardJob } from "./src/posthog/errorReportForward.js"
 import { createPosthogForwarder } from "./src/posthog/forwarder.js"
 import { startPasskeyForwardJob } from "./src/posthog/passkeyForward.js"
 import {
@@ -62,7 +60,6 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
   // the paylink funnel ships only as the delayed degraded copy, and only when the second pepper
   // is configured.
   const posthog = createPosthogForwarder()
-  const stopErrorReportForward = startErrorReportForwardJob(pool)
   let stopPasskeyForward: (() => Promise<void>) | undefined
   let stopPaylinkForward: (() => Promise<void>) | undefined
   if (posthog) {
@@ -101,7 +98,6 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
     app,
     shutdown: async () => {
       // The jobs settle their in-flight runs before the forwarder's final flush and the pool closes.
-      await stopErrorReportForward?.()
       await stopPasskeyForward?.()
       await stopPaylinkForward?.()
       await posthog?.stop()
