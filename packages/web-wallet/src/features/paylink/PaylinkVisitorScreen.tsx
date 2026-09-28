@@ -1,12 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
-import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { useAztecContext } from "@obsidion/front-core"
 import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
-import { currentFpcFundingCut } from "../fees/fpcFundingCut"
 import { fireEvent } from "../../lib/analytics"
-import { shortAddr, usdFigure } from "../../ui/format"
+import { shortAddr } from "../../ui/format"
 import type { EntryOpener, NotificationScope } from "../../ui/NotificationsPanel"
 import { NotificationsBell } from "../../ui/NotificationsBell"
 import { withdrawalStatus } from "../../ui/screens/WithdrawalDetailModal"
@@ -72,21 +69,6 @@ export function PaylinkVisitorScreen({
   // account (the three-step signup), or an ordinary signup with the link claimed on Home after. A
   // read that failed decides neither, so the choice retries it instead.
   const { offer, failed: offerFailed, retry: retryOffer } = useGoldenTicketOffer()
-  // An external claim pays the relayer tip and the portal's cut. The figure waits on the cut.
-  const [feeDisplay, setFeeDisplay] = useState<string>()
-
-  useEffect(() => {
-    let live = true
-    void currentFpcFundingCut()
-      .then((cut) => {
-        if (live)
-          setFeeDisplay(usdFigure(formatUnits(WITHDRAW_RELAYER_TIP + cut, DEFAULT_DECIMALS)))
-      })
-      .catch(() => {})
-    return () => {
-      live = false
-    }
-  }, [])
 
   useEffect(() => {
     stashClaimLink(link.fragment)
@@ -222,9 +204,7 @@ export function PaylinkVisitorScreen({
       ? countdown
       : !deps
       ? "Connecting…"
-      : feeDisplay
-      ? `Slower and pays a ${feeDisplay} fee. Public onchain payment.`
-      : "Slower and pays a network fee. Public onchain payment."
+      : "Slower. Public onchain payment."
     page = (
       <InvitationChrome actions={bell}>
         <div className="ww-invite__content ww-invite__content--landing">
