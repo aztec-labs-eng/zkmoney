@@ -1,3 +1,4 @@
+import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test } from "@playwright/test"
 import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
 import { onboard } from "../support/onboarding"
@@ -25,7 +26,7 @@ test("request link: minted from Receive, read by a browser with no account", asy
   forwardBrowserProblems(page)
   await context.grantPermissions(["clipboard-read", "clipboard-write"])
 
-  const tag = `rq${Date.now().toString(36)}`
+  const tag = suiteHandle("rq")
   await onboard(page, tag, FLOW_TIMEOUT)
 
   // Minting derives and publishes a FRESH SIPA for the payee rather than drawing on the pool, so
@@ -37,18 +38,16 @@ test("request link: minted from Receive, read by a browser with no account", asy
   // Mint: amount + note → review → create. The CTA sits on "Deriving your payment address" until
   // the broadcast lands.
   await navigateTo(page, "Receive")
-  await page.getByRole("button", { name: /Request via paylink/ }).click()
+  await page.getByRole("button", { name: /^Request link/ }).click()
   await page.getByLabel("Amount", { exact: true }).fill(REQUEST_AMOUNT)
   await page.getByLabel("Add note (optional)").fill(REQUEST_NOTE)
-  await page.getByRole("button", { name: "Request money" }).click()
-  const create = page.getByRole("button", { name: "Create paylink" })
+  await page.getByRole("button", { name: "Request funds" }).click()
+  const create = page.getByRole("button", { name: "Create request link" })
   await expect(create).toBeEnabled({ timeout: 120_000 })
   await create.click()
 
-  // The share sheet is the created link: copy it and hand it to a browser with nothing in it. The
-  // sheet offers two controls named "Copy link" — the URL chip and the CTA; the chip is the one
-  // that also shows the link, so it is what the assertion names.
-  const copyLink = page.getByLabel("Copy link")
+  // The share sheet is the created link: copy it and hand it to a browser with nothing in it.
+  const copyLink = page.getByRole("button", { name: "Copy link" })
   await expect(copyLink).toBeVisible({ timeout: 180_000 })
   await copyLink.click()
   const url = await page.evaluate(() => navigator.clipboard.readText())
@@ -68,7 +67,7 @@ test("request link: minted from Receive, read by a browser with no account", asy
   // Both ways to pay are offered, and the external one only arms once the payee address resolves —
   // an unresolved requester must never leave a live button that sends money nowhere.
   await expect(visitor.getByRole("button", { name: /Pay with zk.money/ })).toBeEnabled()
-  const external = visitor.getByRole("button", { name: /Pay with an external wallet/ })
+  const external = visitor.getByRole("button", { name: /Pay with an Ethereum wallet/ })
   await expect(external).toBeEnabled({ timeout: 120_000 })
   await expect(external).toContainText("Public onchain payment")
 

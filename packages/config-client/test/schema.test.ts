@@ -196,6 +196,15 @@ describe("versions", () => {
     expect(doc.versions["0.0.2"].oxide.expectedGitSha).not.toBe(doc.versions["0.0.2"].gitSha)
   })
 
+  it("accepts an optional artifact manifest pin and rejects anything but lowercase SHA-256", () => {
+    const doc = stagingDoc()
+    doc.versions["0.0.2"].artifactManifestSha256 = "a".repeat(64)
+    expect(() => parseConfigProfile(doc)).not.toThrow()
+
+    doc.versions["0.0.2"].artifactManifestSha256 = "A".repeat(64)
+    expect(() => parseConfigProfile(doc)).toThrow(/artifactManifestSha256/)
+  })
+
   it("requires the oxide gitSha pin on every version of a mainnet document", () => {
     // Mainnet consumers enforce same-sha against the live manifest; a document omitting the pin
     // would degrade that gate to schema-only. The fixture's 0.0.1 carries no pin — fine on

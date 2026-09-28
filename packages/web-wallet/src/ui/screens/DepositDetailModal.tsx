@@ -4,7 +4,12 @@
  * own, handed back so the exit sheet keeps one owner. A registration deposit additionally names the
  * identity it claimed (`registrationTag`).
  */
-import { depositAmounts, type SIPADepositPhase, type SIPADepositRecord } from "@obsidion/front-core"
+import {
+  depositAmounts,
+  depositPhaseCopy,
+  type SIPADepositPhase,
+  type SIPADepositRecord,
+} from "@obsidion/front-core"
 import {
   GradientText,
   PrimaryGradientButton,
@@ -24,28 +29,25 @@ import { DepositFact } from "./DepositFact"
 import { DepositHashFact } from "./DepositHashFact"
 import { DepositStatusValue } from "./DepositStatusValue"
 
-/** Per-phase sheet status: a pending label while in flight, then Completed / Cancelled / Recovered. */
-const PHASE_STATUS: Record<SIPADepositPhase, { label: string; badge: StatusBadgeStyle }> = {
-  resolved: { label: "Awaiting funds", badge: "pending" },
-  funding: { label: "Waiting for L1 confirmation", badge: "pending" },
-  funded: { label: "Detecting funds", badge: "pending" },
-  broadcast: { label: "Detecting funds", badge: "pending" },
-  sweeping: { label: "Sweeping into Aztec", badge: "pending" },
-  pendingClaim: { label: "Claiming on Aztec", badge: "pending" },
-  claimed: { label: "Completed", badge: "awaitingClaim" },
-  recovered: { label: "Recovered", badge: "cancelled" },
-  recoverable: { label: "Needs recovery", badge: "failed" },
-  failed: { label: "Cancelled", badge: "failed" },
+/** The sheet's badge per phase; the word is front-core's `DEPOSIT_PHASE_COPY`. */
+const PHASE_BADGE: Record<SIPADepositPhase, StatusBadgeStyle> = {
+  resolved: "pending",
+  funding: "pending",
+  funded: "pending",
+  broadcast: "pending",
+  sweeping: "pending",
+  pendingClaim: "pending",
+  claimed: "awaitingClaim",
+  recovered: "cancelled",
+  recoverable: "failed",
+  failed: "failed",
 }
 
-export function depositStatus(record: Pick<SIPADepositRecord, "phase" | "sweepTxHash">): {
+export function depositStatus(record: SIPADepositRecord): {
   label: string
   badge: StatusBadgeStyle
 } {
-  const status = PHASE_STATUS[record.phase]
-  return record.phase === "sweeping" && !record.sweepTxHash
-    ? { ...status, label: "Waiting to be swept" }
-    : status
+  return { label: depositPhaseCopy(record).status, badge: PHASE_BADGE[record.phase] }
 }
 
 export function DepositDetailModal({
@@ -71,12 +73,17 @@ export function DepositDetailModal({
   const status = depositStatus(record)
   const { fundingTxHash } = depositAttribution(record)
   const { title, address } = depositHeadline(record)
-  const amount = amounts.grossAtomic > 0n ? usdFigure(amounts.grossDisplay) : "--"
+  const sentFigure = amounts.grossAtomic > 0n ? usdFigure(amounts.grossDisplay) : "--"
+  // The sheet leads with what lands on L2; the gross the wallet was charged is the Sent row. A
+  // deposit that never credits L2 has no net anyone is owed, so it leads with that gross instead.
+  const headline =
+    !neverCreditsL2(record.phase) && amounts.netAtomic > 0n
+      ? usdFigure(amounts.netDisplay)
+      : sentFigure
   const funderUrl = address ? l1AddressUrl(address) : undefined
   const sipaUrl = l1AddressUrl(record.sipaAddress)
-  const tokenIcon = depositTokensFor(config.network).find(
-    (t) => t.symbol === record.tokenSymbol,
-  )?.icon
+  const depositTokens = depositTokensFor(config.network)
+  const tokenIcon = depositTokens.find((t) => t.symbol === record.tokenSymbol)?.icon
 
   return (
     <Modal
@@ -90,9 +97,9 @@ export function DepositDetailModal({
       </span>
       <div className="ww-sheet__title">
         <GradientText size={32} weight={700}>
-          {amount}
+          {headline}
         </GradientText>
-        <small>{record.endTime ? whenLabel(record.endTime) : "--"}</small>
+        <small>{whenLabel(record.endTime ?? record.startTime)}</small>
       </div>
 
       {notice && <p className="ww-txd__notice">{notice}</p>}
@@ -121,9 +128,9 @@ export function DepositDetailModal({
           </b>
         </DepositFact>
         {fundingTxHash ? (
-          <DepositHashFact label="Tx Hash" hash={fundingTxHash} url={l1TxUrl(fundingTxHash)} />
+          <DepositHashFact label="Tx hash" hash={fundingTxHash} url={l1TxUrl(fundingTxHash)} />
         ) : (
-          <DepositFact label="Tx Hash">
+          <DepositFact label="Tx hash">
             <b>--</b>
           </DepositFact>
         )}
@@ -140,7 +147,7 @@ export function DepositDetailModal({
           </b>
         </DepositFact>
         <DepositFact label="Sent">
-          <b>{amount}</b>
+          <b>{sentFigure}</b>
         </DepositFact>
         {showBreakdown && (
           <DepositFact label="Fee">
@@ -180,7 +187,7 @@ export function DepositDetailModal({
       </div>
 
       {record.phase === "recoverable" && (
-        <p className="ww-sheet__note">{unsweepableCopy(record)}</p>
+        <p className="ww-sheet__note">{unsweepableCopy(record, depositTokens[0]?.symbol)}</p>
       )}
       {exit && <PrimaryGradientButton title={exit.title} onClick={exit.onStart} />}
     </Modal>

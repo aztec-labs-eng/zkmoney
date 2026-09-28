@@ -49,20 +49,10 @@ export interface BaseServiceMethodOptions {
   /**
    * Original-flow kind. Threaded through
    * `wallet.sendTx`'s `opts.kind` so withdraw / paylink-create flows route
-   * their proving-progress events, persisted record, and `cancelled-local`
-   * emission with the right discriminator. Defaults to `"send"` at the
-   * wallet boundary when omitted.
+   * their proving-progress events and persisted record with the right
+   * discriminator. Defaults to `"send"` at the wallet boundary when omitted.
    */
   kind?: OriginalFlowKind
-  /**
-   * Optional cancellation predicate. Routers (PaylinkService.claimPaylink,
-   * refundPaylink) check this AFTER consumeNote and BEFORE leaf dispatch;
-   * if true, throw `makePaylinkPreDispatchAbortError`. Leaves do not consume it
-   * themselves, but they forward it through their `sendAndWait` bag (into
-   * `mergedSendOptions` below) so it reaches `wallet.sendTx`'s pre-sign guard —
-   * do not drop the forward as "dead."
-   */
-  isCancelled?: () => boolean
   /**
    * When true, `sendAndWait` suppresses ALL of its own progress/status
    * emissions for this call: the service status events
@@ -276,7 +266,7 @@ export class ServiceBase extends EventEmitter {
    * `ProvingStage.Mining` start) is achieved by threading
    * `options.operationId` / `options.kind` into the merged `sendOptions`
    * — NOT by emitting a second Mining stage-start here, which would
-   * double-fire to subscribers (TxLifecycleService, mobile UI proving feed).
+   * double-fire to subscribers (TxLifecycleService, UI proving feeds).
    *
    * @param initFn Function that returns the interaction and any extra data { interaction, ...extra }
    * @param buildResult Function that transforms the result after tx is mined (can be async)
@@ -367,9 +357,6 @@ export class ServiceBase extends EventEmitter {
             // signing/prove/submit until the user confirms. (`silent` is NOT put
             // here — it is consumed by sendAndWait itself, above, not by sendTx.)
             confirmGate: options.confirmGate,
-            // Forward the cancel predicate to wallet.sendTx's pre-sign guard so a
-            // confirm→sign-window cancel aborts before the passkey sheet.
-            isCancelled: options.isCancelled,
           }
 
           // Send with NO_WAIT to get txHash immediately

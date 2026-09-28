@@ -19,7 +19,7 @@ const STATUS_VIEW: Record<
   PaymentRequest["status"],
   { label: string; icon: string; color: string }
 > = {
-  pending: { label: "Waiting", icon: "clock", color: "#eed04e" },
+  pending: { label: "Unpaid", icon: "clock", color: "#eed04e" },
   fulfilled: { label: "Completed", icon: "check", color: "#2ecc71" },
   declined: { label: "Declined", icon: "x", color: "#fe708b" },
   cancelled: { label: "Cancelled", icon: "x", color: "#fe708b" },
@@ -166,7 +166,7 @@ export function RequestDetailModal({
           {row.note && <ConfirmationSheetDetailRow label="Note" value={row.note} />}
           <ConfirmationSheetDetailRow label="Request date" value={rowTimestamp(row.createdAt)} />
           <ConfirmationSheetDetailRow
-            label="Tx Hash"
+            label="Tx hash"
             value={
               txHash ? (
                 <a

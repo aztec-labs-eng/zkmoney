@@ -1,32 +1,30 @@
+import { getWebBroadcasterArtifact, getWebOxideToken } from "../../config/classArtifacts"
 /**
  * D3a: publish a registration SIPA to relayers (registration-fee.md §Relayers). It rides the
  * one-shot `registration-broadcast` rail, so the tx that subscribes against the NameClaim also pays
  * for itself and spends the rail's only use.
  *
- * This is the account's first sponsored batch, so it is also where the account initializes: the
- * rail's `BY_ANY` leaf admits the setup call beside the broadcast, and folding it in here is what
- * leaves a registered wallet able to publish deposit addresses in the background — that refill
- * rides the registered rail and cannot assert a passkey of its own.
+ * The batch carries no account call and needs no signature: the account has no setup step, and
+ * the subscribe leg's eligibility is the NameClaim.
  *
- * The plain-SIPA analogue is `sipaGateway.broadcastSipa`; registration rides the same generic
- * `broadcast_sipa` — it is just one more intent (the registration record + its consent/domain/waiver
- * proofs) — and caches the fresh claim here so the subscribe leg can find it (it can't be recovered
- * from the `NameClaimed` log before registration).
+ * The plain-SIPA analogue is `sipaGateway.broadcastSipa`; registration rides the same `SIPA` event
+ * and sweep broadcast — it is just one more intent (the registration record + its
+ * consent/domain/waiver proofs) — and caches the fresh claim here so the subscribe leg can find it
+ * (it can't be recovered from the `NameClaimed` log before registration).
  */
+import type { Address } from "viem"
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
-  buildSipaBroadcast,
-  authorizeSponsoredBatch,
+  buildSipaSweepBroadcasts,
   claimFpcSponsoredFee,
   encodeRegistrationProofs,
-  getSipaBroadcasterArtifact,
+  encodeLegacyRegistrationProofs,
+  BroadcasterContract,
   ContractService,
-  SIPABroadcasterContract,
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
@@ -38,9 +36,8 @@ import {
   type RegistrationBroadcastPayload,
 } from "@obsidion/front-core"
 
-import { claimSponsorContext } from "./accountSetup"
+import { claimSponsorContext } from "./claimSponsorship"
 import { RAIL_REGISTRATION_BROADCAST } from "./rails"
-import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
 
@@ -94,32 +91,19 @@ export function createWebRegistrationBroadcaster(
       RAIL_REGISTRATION_BROADCAST,
     )
     const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
-    // Only the account's own passkey can enable itself, and the assertion has to be taken before
-    // anything slow. The registration click is still the live gesture here: the claim ran on it,
-    // and this broadcast is the same session's next step.
-    let authorized: Awaited<ReturnType<typeof authorizeSponsoredBatch>> | undefined
-    if (subscribe?.setupPubkey) {
-      const authProvider = await getAuthService().getAuthProvider()
-      if (!authProvider) throw new Error("wallet is locked — cannot initialize the account")
-      authorized = await authorizeSponsoredBatch(
-        wallet,
-        contractService,
-        sponsor,
-        address,
-        authProvider,
-        [],
-      )
-    }
 
     // The PXE only simulates calls into contracts it holds an instance + artifact for, and at
     // onboarding nothing else has registered the broadcaster yet (the deposit-discovery mount does,
     // but only once the wallet is open). Upserts, so a repeat is free.
     const broadcasterAddress = AztecAddress.fromStringUnsafe(
-      requireTupleField(tuple, "l2SipaBroadcaster"),
+      requireTupleField(tuple, "l2Broadcaster"),
     )
-    const artifact = await getSipaBroadcasterArtifact()
+    const artifact = await getWebBroadcasterArtifact(
+      wallet,
+      requireTupleField(tuple, "l2Broadcaster"),
+    )
     const instance = await wallet.node.getContract(broadcasterAddress)
-    if (!instance) throw new Error(`SIPABroadcaster instance not found at ${broadcasterAddress}`)
+    if (!instance) throw new Error(`Broadcaster instance not found at ${broadcasterAddress}`)
     const pxe = wallet.pxe as never as {
       registerContractClass: (a: unknown) => Promise<unknown>
       registerContract: (c: unknown) => Promise<unknown>
@@ -130,29 +114,38 @@ export function createWebRegistrationBroadcaster(
       await pxe.registerContractClass(artifact)
       await pxe.registerContract(instance)
     }
-    const broadcaster = SIPABroadcasterContract.at(broadcasterAddress, artifact, wallet as never)
-    // The registration intent: intentData is the record encoding (`registrationData`), proofs are the
-    // consent/domain/waiver the intent's `_execute` consumes. It publishes over the same tiered
-    // `broadcast_sipa_*` entrypoints as a deposit, on whichever tier its payload fits.
-    const broadcastCall = (
-      await buildSipaBroadcast(broadcaster, {
-        recipient: AztecAddress.fromStringUnsafe(payload.recipient),
-        sharedSecretSalt: Fr.fromString(payload.sharedSecretSalt),
-        implementation: EthAddress.fromString(payload.sipaArgs.implementation),
-        recoveryAddress: EthAddress.fromString(payload.sipaArgs.recoveryAddress),
-        depositPool: EthAddress.fromString(requireTupleField(tuple, "pool")),
-        resweepable: payload.sipaArgs.resweepable,
-        intent: {
-          intentHash: payload.sipaArgs.intentHash,
-          intentData: payload.registrationData,
-          proofs: encodeRegistrationProofs({
-            consentSig: payload.consentSig,
-            domainAuth: payload.domainAuth,
-            signedTerms: payload.signedTerms,
-          }),
-        },
-      }).request()
-    ).calls[0]!
+    const broadcaster = BroadcasterContract.at(broadcasterAddress, artifact, wallet as never)
+    const token = await getWebOxideToken(
+      wallet,
+      contractService,
+      requireTupleField(tuple, "l2Token"),
+    )
+    const interactions = buildSipaSweepBroadcasts(token, broadcaster, {
+      recipient: AztecAddress.fromStringUnsafe(payload.recipient),
+      sharedSecretSalt: Fr.fromString(payload.sharedSecretSalt),
+      resweepable: payload.sipaArgs.resweepable,
+      intentHash: payload.sipaArgs.intentHash,
+      sipa: payload.sipaAddress,
+      sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+      deployArgs: payload.sipaArgs,
+      intentData: payload.registrationData,
+      proofs: ("recoveryAddress" in payload.sipaArgs
+        ? encodeLegacyRegistrationProofs
+        : encodeRegistrationProofs)({
+        consentSig: payload.consentSig,
+        bootstrap: payload.bootstrap,
+        domainAuth: payload.domainAuth,
+        signedTerms: payload.signedTerms,
+        r1Install: payload.r1Install,
+      }),
+      operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
+      depositSubsidy: requireTupleField(tuple, "depositSubsidy") as Address,
+      chainId: BigInt(config.l1ChainId),
+      tokens: [requireTupleField(tuple, "token") as Address],
+    })
+    const broadcastCalls = (await Promise.all(interactions.map((call) => call.request()))).flatMap(
+      (payload) => payload.calls,
+    )
 
     const common = {
       fpcAddress,
@@ -160,19 +153,15 @@ export function createWebRegistrationBroadcaster(
       railId,
       policy,
       user: address,
-      // The account call leads the batch when present: the setup has to be in place before the
-      // broadcast the same tx pays for.
-      innerCalls: [...(authorized ? [authorized.accountCall.call] : []), broadcastCall],
-      classWitnesses: authorized ? [authorized.accountCall.classWitness] : [],
-      intentHashes: authorized?.intentHashes,
-      combinedAuthWitness: authorized?.combinedAuthWitness,
+      innerCalls: broadcastCalls,
+      classWitnesses: [],
     }
     const txPayload = subscribe
       ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
       : await buildClaimSponsorPayload(common)
 
     // NO_FROM: eligibility is the entrypoint's subscription, not a user signature over the broadcast.
-    // The event is public (no self-tagged note), but the subscribe leg reads this account's notes.
+    // The subscribe leg reads this account's notes, and the `SIPA` event is sent to it.
     await wallet.sendTx(txPayload, {
       from: NO_FROM,
       sendMessagesAs: address,

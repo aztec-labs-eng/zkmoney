@@ -34,15 +34,25 @@ Flavours are keyed by `ContractName` (`DEFAULT_CONTRACTS.paylink{Direct,Email}`)
 > The email flavour relies on a zkJWT proof that can be [cached and reused](zkjwt-proof-caching.md),
 > reducing repeat-verification cost.
 
+### Web wallet availability
+
+The contracts, the SDK and front-core support the email flavor. The web wallet turns it off by default: `emailLockedLinksEnabled` in `packages/web-wallet/src/config/features.ts` is on only when the build sets `VITE_EMAIL_LOCKED_LINKS=true`. No build configuration in this repository sets it, the e2e build included. While it is off:
+
+- **Create:** the link options offer no "Protect payment" email lock, and `createSponsoredLink` refuses an `email` option with `EmailPaylinkUnsupportedError`. It never creates a direct link in its place.
+- **Inbound links:** `decodeLink` refuses an email link with the same error. Every inbound link decodes there: `/link` (opened directly, redirected from paylink-web, pasted or scanned), Home's claim stash, and `viewLink`. `/link` shows its error card ("Email-locked payment links aren't supported in this wallet"), stashes nothing, and starts no signup, Google sign-in, zkJWT proof or transaction. The flavor comes from the decoded `paylinkType`, never from stored action names such as `Pay To Email`, `Claim With Email`, `emailPaymentAction` or `payToEmailSecret`, which direct links also use.
+- **Unchanged:** direct links (create, share, claim, signup, Ethereum exits, cancel and reclaim) and payment-request links.
+
+Email links and email-funded signups left by builds before launch are not supported. The wallet has no migration, recovery or dedicated notice for them. The email flows described elsewhere in this document, including "Web withdrawals to Ethereum" below, run in the web wallet only with the switch on; their code and unit tests stay for later use.
+
 ## 2. Lifecycle
 
 ### Web withdrawals to Ethereum
 
 Both direct and email links support withdrawing the escrow directly to an Ethereum address. Signed-in recipients use their registered sponsorship allowance. Visitors need an available voucher on the link; new email links receive the same automatic voucher offer as direct links when the creator has sufficient allowance. Existing links are not retroactively funded. A visitor without a voucher follows the signup route and can then withdraw with registered sponsorship.
 
-Email withdrawal supports Google on web. Enter and screen the Ethereum address and pick the output asset on the form (the fee and net amount update live), review the claim, choose **Verify email with Google**, then **Confirm and claim**. The zkJWT caller field is the burn destination, so an account-bound proof or a proof for another destination cannot authorize it. On a swap route that destination is oxide's swap escrow, so the web wallet plans the swap leg before the Google popup and binds the proof to the escrow it derived; the burn then pays the relayer tip that plan was quoted on. Editing the address or changing the output asset requires fresh verification. Closing during sign-in or email proving invalidates the attempt; a confirmed transaction remains tracked through L2 mining and Ethereum finalization.
+Email withdrawal supports Google on web. Enter and screen the Ethereum address and pick the output asset on the form (the fee and net amount update live), review the claim, choose **Verify email with Google**, then **Confirm and claim**. The zkJWT caller field commits to the burn's executor and payload, and through them to the destination, so an account-bound proof or a proof for another destination cannot authorize it. On a swap route that destination is oxide's swap escrow, so the web wallet plans the swap leg before the Google popup and binds the proof to the escrow it derived; the burn then pays the relayer tip that plan was quoted on. Editing the address or changing the output asset requires fresh verification. Closing during sign-in or email proving invalidates the attempt; a confirmed transaction remains tracked through L2 mining and Ethereum finalization.
 
-The withdrawal record carries an opaque hash of the paylink reconstruction inputs so reopening the link in the same browser shows its withdrawal status without persisting the bearer secret. Legacy records with a nonzero initialization hash remain discoverable; zero initialization hashes alone cannot distinguish initializerless links. A known broadcast hash survives receipt timeouts and the tracker recovers from the indexed burn. The escrow's claim window, registry checks and single-spend protection still apply. Apple web verification and native mobile paylink withdrawals are outside this flow.
+The withdrawal record carries an opaque hash of the paylink reconstruction inputs so reopening the link in the same browser shows its withdrawal status without persisting the bearer secret. Legacy records with a nonzero initialization hash remain discoverable; zero initialization hashes alone cannot distinguish initializerless links. A known broadcast hash survives receipt timeouts and the tracker recovers from the indexed burn. The escrow's claim window, registry checks and single-spend protection still apply. Apple web verification is outside this flow.
 
 1. **Create** — the sender commits to the recipient identity, deploys the escrow, and funds it in a
    single tx. The deposit uses constrained on-chain delivery and sets the delivery sender to the
@@ -73,11 +83,12 @@ struct PaylinkNote {
 }
 ```
 
-The creator's optional memo (≤ `PAYLINK_MEMO_MAX_BYTES` UTF-8, truncated client-side) is escrowed in
-the note. The claimer reads it with `sync_note` and sees it on the claim screen; `claim` forwards it
-into the payout's `Transfer.meta`, so their own receive event carries it and a rebuilt wallet recovers
-it from chain events. The refund forwards it the same way. Nothing is in the link, so the accountless
-landing page cannot show it. See
+The creator's optional memo (≤ `PAYLINK_MEMO_MAX_BYTES` UTF-8, truncated client-side) and tag ride
+the funding transfer's `Transfer.meta`, not the note. The claimer decrypts the escrow's funding
+`Transfer` event with the link's keys (`readDepositMeta`), shows the memo on the claim screen, and
+forwards the meta into `claim`, so their own receive event carries it and a rebuilt wallet recovers
+it from chain events. The refund forwards the creator's memo the same way. Nothing is in the link,
+so the accountless landing page cannot show it. See
 [Paylink Contracts §2](paylink-contracts.md#2-the-escrow-note).
 
 ## 4. Creation
@@ -100,8 +111,20 @@ the escrow, authorizes the funding transfer, and submits the deposit.
   requires a master secret (or bring-your-own `paylinkKeys`).
 - An **auth witness** built for the selected token authorizes the funding transfer
   (`sender → escrow`). `deposit` performs the private-to-private transfer internally
-  (`OxideToken::at(token_address).transfer(sender, paylink, amount, 0)`), and nullifies the sender's
-  notes as part of the deposit.
+  (`OxideToken::at(token_address).transfer(sender, paylink, amount, meta, 0)`), and nullifies the
+  sender's notes as part of the deposit.
+- The funding transfer's `meta` carries the paylink-created lane: flavor, the nonce `day`, the
+  escrow's `secret`, the fallback key's hash (`fbpkMHash`) and the lock email. The token delivers
+  the transfer to both parties and a link holder can decrypt the escrow's copy, so the lane carries
+  only what the link gives them anyway; the `fallbackSecret` never leaves the creator. The creator's
+  own copy is the resync record: `rebuildPaylinks` (front-core) reads those copies on the
+  creator-side upkeep mounts from a persisted block cursor (a reorg margin behind, never past a
+  deferred link or PXE's synced block, like the transfer scanner) and, with the cached master secret,
+  `PaylinkService.recoverPaylinkFromTransfer` checks that the lane's secret and key derive the
+  escrow the transfer funded, then finds the slot `n` on the lane's `day` whose derivation matches,
+  which yields the creator-only fallback secret. A lane from anyone else's master secret, or from
+  bring-your-own keys, yields nothing. The creator tags the funding transaction, so the link carries
+  `escrowTagSecret` for the claimer, on both the direct and the sponsored path.
 - Both deposit entrypoints take the funding `sender` explicitly, so the same call works when the
   account submits it directly or a ClaimFPC sponsors it. They also take `token_address` as a
   per-link argument and persist it in the note; there is no compile-time paylink token constant.
@@ -111,36 +134,47 @@ the escrow, authorizes the funding transfer, and submits the deposit.
 
 ## 5. Link & encoding
 
-The URL fragment contains the reconstruction payload; there is no backend.
+The URL fragment names the escrow; everything else is read from chain. There is no backend.
 
 - **Plaintext CBOR, no encryption** — the fragment is an integer-keyed CBOR map of
-  `{secret, initHash, txHash?, paylinkType, amount, commitment?, taggingPublicKey, email?, configVersion?}`,
-  base64url-encoded (`packages/sdk/src/services/paylink/paylinkInlineCodec.ts`). `txHash` is
-  omitted on a link minted before its deposit was submitted — the web wallet shows the link before
-  the passkey prompt — and the claim then anchors on the escrow note's own creation tx; the
-  creator's stored row upgrades to the tx-bearing link once it lands. The link is a
-  bearer secret, so an encryption layer added no protection. `taggingPublicKey` is written
-  unconditionally and carries just the master tagging public key, since the other master public keys
-  are reconstructed from `secret`. For an email link, `email` is also plaintext in the fragment
-  (integer key `9`) so the claim UI can show which account to use. Anyone with the link can read
-  that email. The on-chain commitment, not this display value, enforces who can claim.
-  `configVersion` (integer key `11`) names the config profile version whose contracts the escrow
-  was derived against — the escrow address depends on the paylink contract class, so a link is only
-  reconstructible against the contracts it was made with. It is written as opaque bounded text and
-  absent outside profile mode. Nothing reads it back yet; it exists so a wallet can later resolve
-  the artifact and interface for a link's own contract rather than assuming its own.
+  `{secret, paylinkType, classId, chainId, rollupVersion, fallbackKeyHash, escrowTagSecret?}`,
+  base64url-encoded (`packages/sdk/src/services/paylink/paylinkInlineCodec.ts`), about 190 bytes. The link is a
+  bearer secret, so an encryption layer added no protection.
+  - `secret` yields every escrow master key but one (`derivePaylinkKeys`): nullifier, viewing,
+    tagging and message-signing keys all follow from it.
+  - `fallbackKeyHash` (`fbpkMHash`) is the one slot the secret does not yield. Its secret is the
+    creator's migration factor (the escape-door refund signs with it), derived from the master
+    secret beside the escrow secret and stored on the creator's row, never in the link. A claimer
+    gets the hash, which is all the escrow address needs: `PublicKeys` stores the fallback key as
+    its hash, and nothing on the claim side ever needs the point.
+  - `classId` pins the paylink contract class the escrow was derived against. A build carrying
+    another class would derive another address, so it refuses the link instead (`assertLinkClass`).
+  - `chainId` is the L1 chain id of the rollup the escrow was funded on: a testnet link opened on
+    mainnet is refused (`assertLinkChain`) rather than resolving to an escrow that exists nowhere.
+  - `rollupVersion` is that rollup's version. Two deployments on one L1 chain (a generation roll, a
+    testnet reset) share a chain id and, with unchanged contracts, a class id too, so without it a
+    link could resolve to the same escrow address on a rollup that never held the note.
+  - `escrowTagSecret` is the ECDH point behind the `(creator -> escrow)` tag on the escrow's token
+    note. The pinned oxide token tags the creator's own Transfer copy with the tx's tag sender, so
+    the creator must tag the funding tx and a claimer needs this point to find the note. Once the
+    token pins the sender's copy to `from`, the escrow can tag its own note again and the key
+    drops out with no format change.
+- **Read from chain** (`PaylinkService.resolveLink`) — the funding tx is located from the escrow's
+  initialization nullifier (`findEscrowDepositTx`); the escrow note gives the amount, the claim
+  window and, for an email link, the commitment; the funding transfer's created lane gives the lock
+  email, its memo lane the creator's memo. The link's own figures are never shown because it
+  carries none.
 - **Fragment-only** — the payload sits in the URL **fragment** (`#…`), which is never sent to a
   host, keeping it out of request logs and `Referer` headers.
-- **Fail-closed decode** — a hard ≤512-byte cap is enforced before CBOR decode; malformed,
+- **Fail-closed decode** — a hard ≤256-byte cap is enforced before CBOR decode; malformed,
   oversized, or out-of-range input throws a single opaque error.
 
 ```
 https://paylink.zk.money/claim#<base64url-cbor>
-                               └ decode → reconstruct ┘
+                               └ decode → derive keys → read escrow ┘
 ```
 
 `parsePaylinkUrl` reads the fragment and calls `decodePaylinkInline` — no network, no decryption.
-Balance, token, and claim window are read from the on-chain note at claim time.
 
 ## 6. Claiming
 
@@ -161,16 +195,18 @@ can pay the fee without becoming the payout target.
 A recipient with no account can still cash a direct link out to Ethereum. The creator hands the link
 a **voucher** at creation: one use of their own ClaimFPC allowance, minted by `gift_voucher` as a
 single-use note the escrow owns on the FPC's `voucher` rail
-([Fee sponsorship §2.10](../fees/fpc.md#210-vouchers-a-subscription-minted-by-a-gift)). Whoever
+([Fee sponsorship §1.10](../fees/fpc.md#110-vouchers-a-subscription-minted-by-a-gift)). Whoever
 holds the link holds the escrow's keys, so `exitPaylinkWithVoucher` (`paylink/paylinkVoucher.ts`)
-builds a `sponsor` batch with the escrow as the FPC's `user`, carrying `claim_to_l1` and nothing
-else: no account call, no passkey, no registration. `paylinkVoucherUses` reports whether a link
+builds a `sponsor` batch with the escrow as the FPC's `user`, carrying `claim_to_l1`, the broadcast
+that releases the burn and the token's `publish_da`: no account call, no passkey, no registration. `paylinkVoucherUses` reports whether a link
 still carries one. Email exits use the same sponsorship with a destination-bound zkJWT proof.
+
+The same voucher pays an L2 claim. `claimSponsoredPaylink` with `voucher` set rides the voucher rail with the escrow as the FPC's `user`; the recipient account authorizes the claim intent through `authorize_intents`. Its signing key is bound into the account address, so a fresh account needs no initialization call. A recipient signing up from the link needs no allowance of their own. The web wallet takes the voucher first whenever the escrow still holds a use and falls back to the claimer's registered rail otherwise (`claimRail`). Only a read that succeeded can call the voucher spent: a read that failed leaves a claimer with a rail of their own on that rail, and stops one without on a retryable `VoucherReadError` rather than a refusal.
 
 In the web wallet direct and email links are vouchered when the creator's allowance covers the gift
 (`voucherAvailable`, checked on the review sheet), and the link page offers a visitor with no
 account "Claim to an external wallet" beside signup whenever the escrow still holds a use
-(`useLinkVoucher`), held until the page's own status read is over: both reads register the escrow in the PXE, and two registrations of one contract at once corrupt the store. The cash-out takes the same output asset choice as an account holder's withdrawal: a non-DAI output burns to oxide's swap escrow with the deploy broadcast riding the voucher batch (`teeUnsignedInteractions`). The burn is recorded in the same withdrawal store as the wallet's own, with
+(`useLinkVoucher`), held until the page's own status read is over: both reads register the escrow in the PXE, and two registrations of one contract at once corrupt the store. The cash-out takes the same output asset choice as an account holder's withdrawal: a non-DAI output burns to oxide's swap escrow, and the voucher batch broadcasts the release paired with the escrow's swap operation (`teeUnsignedInteractions`). The burn is recorded in the same withdrawal store as the wallet's own, with
 source `paylink` and the opaque link identity, so the tracker walks it to `done` and
 reopening the link in the same browser shows the withdrawal's progress instead of "already claimed".
 
@@ -197,8 +233,9 @@ Per-flavour claim orchestration lives in
   tree data), reads the deposit `txHash` from the hit block's tx effects, and returns everything
   `refundPaylink` needs — no link, no local state. Paylinks created before the nonce derivation
   landed have random secrets and are refundable only from the local paylink row or link.
-- **An L2 claim or a refund orphans the voucher.** The gift costs the creator one use whether or not
-  the recipient exits to Ethereum; a link claimed on L2 or refunded leaves its voucher unspent.
+- **A refund orphans the voucher.** The gift costs the creator one use whether or not the link is
+  ever claimed; a refunded link leaves its voucher unspent. An unvouchered link still needs a
+  claimer with a registered allowance.
 
 ## 8. Key files
 
@@ -212,3 +249,9 @@ Per-flavour claim orchestration lives in
 | Noir contracts        | `packages/contracts/contracts/paylink/paylink_{direct,email}`             |
 | Voucher + bearer exit | `packages/sdk/src/services/paylink/paylinkVoucher.ts`                     |
 | Web cash-out          | `packages/web-wallet/src/features/paylink/paylinkExit.ts`                 |
+
+## Withdrawal source
+
+A link withdrawal reads its token from the escrow note. That token selects the source deployment for the TEE signer, ClaimFPC rail, portal fee, swap factory and withdrawal record. A token that is absent from the current and historical manifests blocks the withdrawal. A saved swap plan must name the same source portal and token. Quotes discard the previous source's fee and tip when the link source changes.
+
+The voucher exit also checks that its supplied token equals the escrow note token before it constructs the burn. Existing funded links keep their source identity when a new staging generation becomes active.

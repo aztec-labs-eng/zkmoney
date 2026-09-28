@@ -37,6 +37,19 @@
   box-sizing: border-box;
 }
 
+/* Tags run to 30 characters, so every surface that renders one must be able to break it. */
+.lcw-screen,
+.lcw-sheet {
+  overflow-wrap: anywhere;
+}
+
+:root {
+  --lcw-safe-top: env(safe-area-inset-top, 0px);
+  --lcw-safe-right: env(safe-area-inset-right, 0px);
+  --lcw-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --lcw-safe-left: env(safe-area-inset-left, 0px);
+}
+
 html,
 body {
   margin: 0;
@@ -66,11 +79,16 @@ button {
 
 /* ---- Screen scaffold + background ------------------------------------- */
 
-/* Screens are designed to fit the viewport: exactly 100vh, never scrolled. */
+/* A screen fills the viewport and grows with its content, so a short viewport scrolls the document
+   to the rest of it. The clip only trims the off-canvas art (glow, coins), never in-flow content. */
 .lcw-screen {
   position: relative;
-  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
   overflow: clip;
+  padding-bottom: var(--lcw-safe-bottom);
 }
 
 .lcw-bg {
@@ -104,6 +122,18 @@ button {
   z-index: 6;
 }
 
+/* Static confetti on the success frames, anchored top-centre-right behind the content. */
+.lcw-confetti-static {
+  position: absolute;
+  left: calc(12.5% + 162px);
+  top: 0;
+  width: 636px;
+  height: 636px;
+  max-width: none;
+  pointer-events: none;
+  z-index: 1;
+}
+
 /* ---- Header ------------------------------------------------------------ */
 
 .lcw-header {
@@ -115,7 +145,8 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 20px 40px;
+  padding: calc(20px + var(--lcw-safe-top)) calc(40px + var(--lcw-safe-right)) 20px
+    calc(40px + var(--lcw-safe-left));
   z-index: 10;
 }
 
@@ -177,14 +208,6 @@ button {
   color: var(--text-primary);
 }
 
-.lcw-logo-text__by {
-  font-family: var(--lcw-mono);
-  font-size: 8px;
-  font-weight: 500;
-  letter-spacing: 1px;
-  color: var(--text-secondary);
-}
-
 .lcw-logo-text__tag {
   font-size: 12px;
   font-weight: 500;
@@ -200,6 +223,18 @@ button {
   box-shadow: 0 0 8px rgba(0, 0, 0, 0.15);
   object-fit: cover;
   -webkit-user-drag: none;
+}
+
+.lcw-avatar--letter {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: var(--lcw-gradient-cta);
+  color: #fff;
+  font-size: 20px;
+  font-weight: 600;
+  user-select: none;
 }
 
 .lcw-status {
@@ -253,7 +288,7 @@ button {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 56px;
+  min-height: 56px;
   padding: 12px 58px;
   border: none;
   border-radius: 9999px;
@@ -397,12 +432,15 @@ button {
 
 /* ---- Landing ----------------------------------------------------------- */
 
+/* The coins illustration per the frame (layer "coins (2) 1"): 1004x1004 at left -420 / top 87 in
+   the 1280 frame, so only its right arc shows past the viewport's left edge. Scales with the
+   viewport; the page's own overflow does the clipping. */
 .lcw-landing__coins {
   position: absolute;
-  top: 87px;
-  left: calc(50% - 1060px);
-  width: 1004px;
-  height: 1004px;
+  top: 6.8vw;
+  left: -32.81vw;
+  width: 78.44vw;
+  height: auto;
   pointer-events: none;
   z-index: 1;
 }
@@ -411,7 +449,7 @@ button {
   position: relative;
   width: min(1280px, 100%);
   margin: 0 auto;
-  height: 100%;
+  flex: 1 0 auto;
   padding: 200px 140px 82px;
   display: flex;
   flex-direction: column;
@@ -424,27 +462,18 @@ button {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  /* Centers in the space left above the in-flow feature card. */
+  /* Centers in the space left above the footer links. */
   margin-top: auto;
   margin-bottom: auto;
 }
 
-.lcw-landing__badge {
-  display: flex;
-  align-items: center;
-  width: fit-content;
-  height: 30px;
-  margin: 0 0 32px;
-  padding: 3px 12px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-  font-family: var(--lcw-mono);
-  font-size: 12px;
-  color: var(--accent-green);
-}
-
+/* Bottom of the screen, at the hero column's left edge — which the frame reads as centered
+   under the CTA button (the row and the button are near-equal widths). */
 .lcw-landing__terms {
+  align-self: flex-end;
+  width: min(556px, 100%);
   display: flex;
+  justify-content: flex-start;
   gap: 26px;
   margin: 0;
   font-size: 11px;
@@ -494,204 +523,163 @@ button {
   color: var(--text-secondary);
 }
 
-/* In flow below the CTA block so the two can never collide; the transform reproduces the
-   Figma offset (card left edge at calc(50% - 56px)) without affecting layout. */
-.lcw-landing__info {
-  flex: none;
-  align-self: center;
-  transform: translateX(222px);
-  margin-top: 32px;
-  width: 556px;
-  display: flex;
-  gap: 23px;
-  padding: 12px 16px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
-}
-
-.lcw-landing__feature {
-  flex: 1;
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  min-width: 0;
-}
-
-.lcw-landing__feature-icon {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.1);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+/* The "Sign in" link inside the microcopy, and its header pill twin below. */
+.lcw-landing__signin {
+  padding: 0;
+  border: none;
+  background: none;
   color: #fff;
+  font-size: inherit;
+  line-height: inherit;
+  font-weight: 700;
 }
 
-.lcw-landing__feature-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 2px 0;
-}
-
-.lcw-landing__feature-text b {
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.2;
-  color: var(--text-primary);
-  white-space: nowrap;
-}
-
-.lcw-landing__feature-text span {
-  font-size: 11px;
-  line-height: 1.35;
-  color: var(--text-secondary);
-}
-
-.lcw-landing__divider {
-  width: 1px;
-  background: rgba(255, 255, 255, 0.08);
+.lcw-landing__signin:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* ---- Waitlist (the joined resting screen) ----------------------------------------------- */
 
-/* The screen is exactly 100vh and never scrolls, so the blocks must not shrink to fit: without
-   flex:none below they compress and the text squashes together. Padding is sized so the whole
-   column clears the 832px design height. */
+/* The 500px content column, centred in the space under the 84px header; the per-block margins
+   below are the frame's exact gaps, so the whole column fits an 832 viewport with room to spare
+   and never scrolls at heights >= 800. */
 .lcw-waitlist__content {
   position: relative;
-  width: min(1280px, 100%);
+  width: min(446px, 100%);
   margin: 0 auto;
-  height: 100%;
-  padding: 88px 140px 56px;
+  flex: 1 0 auto;
+  padding: 84px 16px 12px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 24px;
   z-index: 2;
 }
 
-.lcw-waitlist__content > * {
-  flex: none;
-}
-
-.lcw-waitlist__text {
-  width: 374px;
-  max-width: 100%;
+.lcw-waitlist__heading {
+  margin: 0 0 24px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   text-align: center;
-}
-
-/* The CTA gradient lightened by a flat white wash, so the label reads as a quiet echo of the
-   button rather than competing with it. */
-.lcw-waitlist__position {
-  margin: 0;
-  font-family: var(--lcw-mono);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 3px;
-  background-image: linear-gradient(90deg, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0.3)),
-    var(--lcw-gradient-cta);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-/* The source art carries a wide transparent margin; the design crops it away by scaling past the
-   frame and offsetting, so the badge itself fills the 141px box. Percentages are the Figma ones. */
-.lcw-waitlist__badge {
-  position: relative;
-  flex: none;
-  width: 141px;
-  height: 141px;
-  overflow: hidden;
-}
-
-.lcw-waitlist__badge img {
-  position: absolute;
-  left: -19.17%;
-  top: -17.56%;
-  width: 135.13%;
-  height: 135.13%;
-  max-width: none;
 }
 
 .lcw-waitlist__headline {
   margin: 0;
-  font-size: 24px;
-  font-weight: 700;
-  line-height: 1.3;
-  letter-spacing: 0.3px;
-  color: var(--text-primary);
-}
-
-/* Reserved-name chip: the inset highlight is what lifts it off the panel behind. */
-.lcw-waitlist__tag {
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 1px;
-  padding: 8px 24px;
-  border-radius: 20px;
-  background: rgba(255, 255, 255, 0.05);
-  box-shadow: inset -1.3px 0 20.8px 0 rgba(255, 255, 255, 0.25);
-  font-size: 16px;
-}
-
-.lcw-waitlist__tag-handle {
-  font-weight: 600;
-  line-height: 1.2;
+  font-size: 40px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.4px;
   color: #fff;
-}
-
-.lcw-waitlist__tag-domain {
-  line-height: 1.35;
-  color: var(--text-secondary);
 }
 
 .lcw-waitlist__subhead {
   margin: 0;
-  max-width: 336px;
-  font-size: 16px;
-  line-height: 1.3;
+  font-size: 14px;
+  line-height: 1.4;
   color: var(--text-secondary);
+}
+
+.lcw-waitlist__content .lcw-tagcard {
+  margin-bottom: 12px;
+}
+
+/* "🔔 CLAIM TAG BEFORE  Sep 9, 10:47 ●", directly under the Tag Card; clicking it opens the
+   reminder options. */
+.lcw-claim-until {
+  margin: 0 0 32px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  font-size: 12px;
+  font-weight: 500;
+  transition: background-color 0.15s ease;
+}
+
+.lcw-claim-until {
+  position: relative;
+}
+
+.lcw-claim-until:hover {
+  background-color: rgba(255, 255, 255, 0.07);
+}
+
+/* Styled tooltip above the pill; hover-capable pointers and keyboard focus only, so touch taps go
+   straight to the reminder options. Instant in and out. */
+.lcw-tooltip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: #0d0d0d;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  display: none;
+}
+
+@media (hover: hover) {
+  .lcw-claim-until:hover .lcw-tooltip {
+    display: block;
+  }
+}
+
+.lcw-claim-until:focus-visible .lcw-tooltip {
+  display: block;
+}
+
+.lcw-claim-until--tip-off .lcw-tooltip {
+  display: none !important;
+}
+
+/* Badge on the bell's top-right corner. */
+.lcw-claim-until__dot {
+  position: absolute;
+  left: 14px;
+  top: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-green);
+  box-shadow: 0 0 4px rgba(86, 231, 157, 0.8);
+}
+
+.lcw-claim-until__label {
+  color: var(--text-secondary);
+}
+
+.lcw-claim-until__value {
+  color: #fff;
 }
 
 /* Wider than the text block above it: the design's modal body is 374px, but the actions panel and
    the button below span the full 472px content column. At 374 the rows compress and the titles
    collide with their CTAs. */
 .lcw-waitlist__earn {
-  width: 472px;
-  max-width: 100%;
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 12px;
 }
 
-.lcw-waitlist__earn-title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--text-primary);
-}
-
-/* Fixed height with the rows pinned to its ends, so the panel keeps its shape whether a row shows
-   a CTA or a done state. */
+/* Per the frame: 16px padding, 16px between row / divider / row. */
 .lcw-waitlist__earn-actions {
   width: 100%;
-  height: 192px;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  padding: 24px;
+  gap: 16px;
+  padding: 16px;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.05);
 }
@@ -714,136 +702,175 @@ button {
 }
 
 .lcw-waitlist__instant {
-  width: 100%;
-}
-
-/* ---- Share card --------------------------------------------------------- */
-
-/* Fixed width + max-width (not min()) because the parent is content-sized; a percentage there
-   resolves against the widest sibling and shrinks the card. */
-.lcw-sharecard {
-  width: 358px;
+  width: 414px;
   max-width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
 }
 
-.lcw-sharecard__canvas {
+.lcw-waitlist__buy-helper {
+  margin: 0;
+  font-size: 12px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+/* The quiet way out of the account: sign out and pick another tag. */
+.lcw-switch-tag {
+  align-self: center;
+  margin: 16px 0 0;
+  padding: 4px;
+  background: none;
+  border: none;
+  font-size: 12px;
+  color: var(--text-secondary);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.lcw-switch-tag:hover {
+  color: #fff;
+}
+
+/* ---- Tag card ------------------------------------------------------------ */
+
+/* The Figma Tag Card component: 414x217, the coins background under one label and the tag pill.
+   The share sheets show the same card at 370 wide. */
+.lcw-tagcard {
   position: relative;
-  height: 216px;
-  border-radius: 15.4px;
-  border: 1.28px solid #212121;
+  width: 414px;
+  max-width: 100%;
+  aspect-ratio: 414 / 217;
+  flex: none;
+  border-radius: 15.5px;
+  border: 1.3px solid rgba(239, 243, 244, 0.1);
   background: #181818;
+  box-shadow: 0 16px 129.7px 18px rgba(255, 255, 255, 0.1);
   overflow: hidden;
 }
 
-/* Frame for the generated 1200x630 OG card: same box as the mock canvas, spinner centered
-   while the card is fetched and downloaded. */
-.lcw-sharecard__frame {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 216px;
-  border-radius: 15.4px;
-  border: 1.28px solid #212121;
-  background: #181818;
-  overflow: hidden;
+.lcw-tagcard--share {
+  width: 370px;
+  border-radius: 14px;
+  border-width: 1.16px;
+  box-shadow: none;
 }
 
-/* The card itself fills the frame and appears only once fully loaded. */
-.lcw-sharecard__og {
+.lcw-tagcard__bg {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: opacity 0.25s ease;
-}
-
-.lcw-sharecard__og--loading {
-  opacity: 0;
-}
-
-/* Figma export of the card backdrop (gradient + static copy), pre-clipped to the card bounds. */
-.lcw-sharecard__bg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
   pointer-events: none;
 }
 
-.lcw-sharecard__coin {
+.lcw-tagcard__head {
   position: absolute;
-  width: 65px;
-  height: 58px;
-  object-fit: contain;
-}
-
-.lcw-sharecard__coin--left {
-  left: 17.7px;
-  top: 61.3px;
-}
-
-.lcw-sharecard__coin--right {
-  left: 282.7px;
-  top: 116px;
-}
-
-.lcw-sharecard__chip {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(calc(-50% + 0.5px), calc(-50% + 5.3px));
+  top: 14%;
+  left: 0;
+  right: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8.5px;
-  padding: 17px;
-  border-radius: 17px;
-  background: rgba(255, 255, 255, 0.05);
-  box-shadow: inset -1.1px 0 18.2px rgba(255, 255, 255, 0.25);
+  gap: 12px;
+  z-index: 1;
+}
+
+.lcw-tagcard__label {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: #bfc2d7;
+}
+
+.lcw-tagcard__pill {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  padding: 9px 28px;
+  border-radius: 22.6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(20, 20, 24, 0.55);
+  box-shadow: inset -1.5px 0 24px rgba(255, 255, 255, 0.18);
+  font-size: 18px;
+  white-space: nowrap;
   backdrop-filter: blur(4px);
 }
 
-.lcw-sharecard__avatar {
-  width: 40.5px;
-  height: 40.5px;
-  border-radius: 999px;
-  border: 1.56px solid #9c04ff;
-  object-fit: cover;
-}
-
-.lcw-sharecard__handle {
-  margin: 0;
-  font-size: 17.6px;
+.lcw-tagcard__pill b {
   font-weight: 600;
   color: #fff;
 }
 
-.lcw-sharecard__domain {
-  margin: 0;
-  font-size: 13.7px;
-  color: var(--text-secondary);
+.lcw-tagcard__pill span {
+  font-weight: 400;
+  color: #bfc2d7;
 }
 
-.lcw-sharecard__pill {
+.lcw-tagcard--share .lcw-tagcard__label {
+  font-size: 12px;
+}
+
+.lcw-tagcard--share .lcw-tagcard__pill {
+  padding: 6.5px 19.5px;
+  border-radius: 16px;
+  font-size: 13px;
+}
+
+/* Hover/focus only: the card explains the invite route and opens it. Sits above the pill, which
+   it covers on purpose — the card is showing one thing at a time. */
+.lcw-tagcard__share {
   position: absolute;
-  left: 37.4px;
-  bottom: 11px;
+  inset: 0;
+  z-index: 2;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  height: 15.4px;
-  padding: 0 7.7px;
-  border-radius: 2.6px;
-  background: rgba(0, 0, 0, 0.81);
-  font-family: Roboto, sans-serif;
-  font-size: 10px;
-  font-weight: 500;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  padding: 0 32px;
+  border: none;
+  text-align: center;
+  cursor: pointer;
+  background: rgba(10, 10, 14, 0.82);
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.lcw-tagcard:hover .lcw-tagcard__share,
+.lcw-tagcard__share:focus-visible {
+  opacity: 1;
+}
+
+.lcw-tagcard__share-title {
   color: #fff;
-  white-space: nowrap;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.lcw-tagcard__share-body {
+  max-width: 300px;
+  color: #bfc2d7;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.lcw-tagcard__share-cta {
+  margin-top: 2px;
+  padding: 9px 26px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #8c30f5 0%, #1d9bf0 100%);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* No hover to reveal it with: the Share on Socials row is the route on a phone. */
+@media (hover: none) {
+  .lcw-tagcard__share {
+    display: none;
+  }
 }
 
 /* ---- Queue actions (screen 3) ------------------------------------------ */
@@ -852,7 +879,7 @@ button {
   position: relative;
   width: min(1280px, 100%);
   margin: 0 auto;
-  height: 100%;
+  flex: 1 0 auto;
   padding: 120px 140px 60px;
   display: flex;
   flex-direction: column;
@@ -943,20 +970,22 @@ button {
   min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: 2px;
 }
 
 .lcw-row__title {
-  font-size: 20px;
-  font-weight: 500;
-  line-height: 1.5;
-  color: var(--text-primary);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.15;
+  color: #fdfdfd;
   white-space: nowrap;
 }
 
+/* Rows are one line each (39px in the frame); the subtext never wraps under the CTA pill. */
 .lcw-row__subtext {
-  font-family: var(--lcw-mono);
   font-size: 12px;
-  color: var(--accent-green);
+  color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 .lcw-row__cta {
@@ -1022,6 +1051,78 @@ button {
   font-size: 16px;
 }
 
+/* ---- Verified (full-page success) --------------------------------------- */
+
+/* One 372px column: title, subtitle, card and buttons, 12px apart (buttons 24px below the card). */
+.lcw-verified__content {
+  position: relative;
+  width: min(372px, 100%);
+  margin: 0 auto;
+  flex: 1 0 auto;
+  padding: 100px 0 56px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  z-index: 2;
+}
+
+.lcw-verified__headline {
+  margin: 0;
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  color: #fff;
+}
+
+.lcw-verified__subhead {
+  margin: 0;
+  max-width: 314px;
+  font-size: 16px;
+  line-height: 1.3;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+/* The pair spans the card width, aligned to its edges. */
+.lcw-verified__ctas {
+  display: flex;
+  width: 368px;
+  max-width: 100%;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.lcw-verified__ctas > button {
+  flex: 1;
+  min-width: 0;
+  height: 56px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.lcw-verified__share {
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.lcw-claimed__status {
+  margin: 0;
+  font-family: var(--lcw-mono);
+  font-size: 13px;
+  color: var(--accent-green);
+}
+
+.lcw-claimed__link {
+  width: 368px;
+  max-width: 100%;
+}
+
 /* ---- Modal ------------------------------------------------------------- */
 
 .lcw-overlay {
@@ -1031,16 +1132,19 @@ button {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: calc(24px + var(--lcw-safe-top)) calc(24px + var(--lcw-safe-right))
+    calc(24px + var(--lcw-safe-bottom)) calc(24px + var(--lcw-safe-left));
   background: rgba(0, 0, 0, 0.6);
 }
 
 .lcw-sheet {
   position: relative;
   width: min(500px, 100%);
-  max-height: calc(100dvh - 48px);
+  max-height: calc(100dvh - 48px - var(--lcw-safe-top) - var(--lcw-safe-bottom));
   overflow-y: auto;
   overflow-x: hidden;
+  /* A tall sheet must not chain its scroll into the page behind it. */
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1126,7 +1230,7 @@ button {
   }
 }
 
-/* Boot-time session check (see SigningIn in screens/Landing.tsx). */
+/* Boot-time session check (BootSplash in App.tsx). */
 .lcw-signing-in {
   position: absolute;
   inset: 0;
@@ -1187,6 +1291,7 @@ button {
 /* Wraps to two lines, as drawn. */
 .lcw-sheet-form__title--narrow {
   width: 250px;
+  max-width: 100%;
 }
 
 .lcw-sheet-form__actions {
@@ -1219,45 +1324,40 @@ button {
   width: 100%;
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 16px;
 }
 
-.lcw-phone-steps__hero {
+/* What the passkey gives, as two lines on one card. */
+.lcw-phone-steps__points {
+  box-sizing: border-box;
+  width: 100%;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  padding-top: 4px;
+  gap: 14px;
+  margin: 0;
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.06);
+  list-style: none;
+  text-align: left;
 }
 
-.lcw-phone-steps__hero > svg {
-  width: 77px;
-  height: 88px;
+.lcw-phone-steps__point {
+  display: flex;
+  gap: 12px;
+  font-size: 14px;
+  line-height: 1.4;
   color: var(--text-primary);
 }
 
-.lcw-phone-steps__hero-title svg {
-  width: 19px;
-  height: 19px;
-  vertical-align: -3px;
-  margin-right: 7px;
-}
-
-.lcw-phone-steps__hero-title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 700;
-  line-height: 1.3;
-  text-align: center;
-  text-wrap: balance;
+.lcw-phone-steps__point img,
+.lcw-phone-steps__point svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
   color: var(--text-primary);
-}
-
-.lcw-phone-steps__caption {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--text-secondary);
 }
 
 .lcw-phone-steps .lcw-btn-gradient {
@@ -1265,21 +1365,13 @@ button {
   margin-top: 4px;
 }
 
-/* The second route: a quieter button, so the phone stays the obvious answer. */
-.lcw-phone-steps__alt {
-  width: 100%;
-  padding: 14px 20px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: var(--radius-full, 9999px);
-  background: transparent;
-  color: var(--text-primary);
-  font-family: inherit;
-  font-size: 15px;
-  font-weight: 700;
-}
-
-.lcw-phone-steps__alt:hover {
-  border-color: rgba(255, 255, 255, 0.32);
+/* The routes the one button opens on, under it. */
+.lcw-phone-steps__hint {
+  margin: -6px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--text-secondary);
 }
 
 .lcw-ios-notice {
@@ -1288,36 +1380,6 @@ button {
   line-height: 1.4;
   text-align: center;
   color: var(--accent-green);
-}
-
-.lcw-facts {
-  list-style: none;
-  margin: 0;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  width: 100%;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
-}
-
-.lcw-facts li {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 4px 0;
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.3;
-  color: var(--text-primary);
-  text-align: left;
-}
-
-.lcw-facts li svg,
-.lcw-facts li img {
-  flex: none;
-  margin-top: 1px;
 }
 
 .lcw-verify__art {
@@ -1330,71 +1392,6 @@ button {
   height: 168px;
 }
 
-.lcw-verify__img--aztec {
-  width: 156px;
-  height: 169px;
-  margin-left: 11px;
-}
-
-.lcw-verify__chip {
-  position: absolute;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  width: 182.5px;
-  height: 44.3px;
-  padding: 9.8px;
-  border-radius: 9.8px;
-  border: 0.65px solid rgba(189, 189, 189, 0.1);
-  background: rgba(132, 132, 132, 0.2);
-  box-shadow: inset -0.65px 0 10.4px rgba(255, 255, 255, 0.25);
-  backdrop-filter: blur(5px);
-  transform: rotate(-2.11deg);
-}
-
-.lcw-verify__chip--zk {
-  left: 30px;
-  top: 103px;
-}
-
-.lcw-verify__chip--aztec {
-  left: 0;
-  top: 84px;
-}
-
-.lcw-verify__chip-icon {
-  flex: none;
-  width: 23.6px;
-  height: 23.6px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.2);
-  box-shadow: 0 0 9.2px rgba(0, 0, 0, 0.1);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.lcw-verify__chip-text {
-  display: flex;
-  flex-direction: column;
-  gap: 1.8px;
-}
-
-.lcw-verify__chip-text b {
-  font-size: 9.8px;
-  font-weight: 600;
-  line-height: 1.2;
-  color: #fff;
-  white-space: nowrap;
-}
-
-.lcw-verify__chip-text i {
-  font-style: normal;
-  font-size: 7.8px;
-  line-height: 1.35;
-  color: var(--accent-green);
-}
-
 .lcw-verify__title {
   margin: 0 0 8px;
   font-size: 24px;
@@ -1405,9 +1402,10 @@ button {
   color: var(--text-primary);
 }
 
+/* Full content width (the connect row's), so the copy wraps as two lines like the frame. */
 .lcw-verify__subtext {
   margin: 0 0 32px;
-  max-width: 242px;
+  width: 100%;
   font-size: 14px;
   line-height: 1.3;
   text-align: center;
@@ -1498,6 +1496,16 @@ button {
   color: var(--text-secondary);
 }
 
+/* iOS zooms the page whenever a focused control is under 16px. The viewport no longer forbids
+   zoom (pinch-to-zoom is an accessibility right), so the floor lives here instead. */
+@media (max-width: 640px) {
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
+
 .lcw-field__input {
   width: 100%;
   height: 48px;
@@ -1565,6 +1573,24 @@ button {
 
 .lcw-field__input .lcw-spinner {
   border-width: 2px;
+}
+
+/* Existing tag: informational light blue, never the error red. */
+.lcw-field__input--info {
+  border-color: #7cc4ff;
+  background: rgba(124, 196, 255, 0.05);
+}
+
+.lcw-field__status--info {
+  background: rgba(124, 196, 255, 0.1);
+  color: #7cc4ff;
+}
+
+.lcw-field__info {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: #7cc4ff;
 }
 
 /* Ticket-confirmed amber border for the claimed residual state (Figma export shows white). */
@@ -1741,6 +1767,7 @@ button {
 .lcw-addr {
   font-size: 11px;
   line-height: 20px;
+  white-space: nowrap;
   color: var(--text-primary);
 }
 
@@ -1764,6 +1791,12 @@ button {
 .lcw-verify__sign .lcw-btn-gradient {
   width: 100%;
   font-size: 16px;
+}
+
+.lcw-verify__sign .lcw-spinner {
+  border-width: 3px;
+  border-color: rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
 }
 
 .lcw-verify__enter {
@@ -1908,7 +1941,8 @@ button {
 
 .lcw-notif__art {
   width: 277px;
-  height: 222px;
+  max-width: 100%;
+  height: auto;
   object-fit: contain;
   margin-bottom: 32px;
 }
@@ -1987,8 +2021,6 @@ button {
 
 /* ---- Share tag / invite flows -------------------------------------------- */
 
-.lcw-share,
-/* Sheet padding is 24; the design's modal breathes at 64 top and bottom. */
 .lcw-invite {
   width: 100%;
   display: flex;
@@ -2022,78 +2054,43 @@ button {
   color: var(--accent-green);
 }
 
-.lcw-invite__share {
+/* The share card and the referral row read as one block. */
+.lcw-invite__group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+/* The pair spans the referral row's width, aligned to its edges. */
+.lcw-invite__actions {
+  display: flex;
   width: 368px;
   max-width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  gap: 8px;
 }
 
-/* Five targets spread across the field's width, as the design spaces them. */
-.lcw-invite__targets {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+.lcw-invite__actions > * {
+  flex: 1;
+  min-width: 0;
+  height: 56px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  font-size: 18px;
+  font-weight: 600;
 }
 
-.lcw-invite__target {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+.lcw-invite__copy {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.lcw-invite__x {
   gap: 4px;
-  border: none;
-  background: none;
-  padding: 0;
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.3;
-  transition: color 0.15s ease;
-}
-
-.lcw-invite__target:hover {
-  color: var(--text-primary);
-}
-
-.lcw-invite__logo {
-  width: 57px;
-  height: 57px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-  transition: transform 0.15s ease;
-}
-
-.lcw-invite__target:hover .lcw-invite__logo {
-  transform: scale(1.06);
-}
-
-.lcw-invite__target:active .lcw-invite__logo {
-  transform: scale(0.98);
-}
-
-.lcw-invite__back {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 8px 24px;
-  border: none;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-  color: var(--text-secondary);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.3;
-}
-
-.lcw-invite__back:hover {
-  color: var(--text-primary);
 }
 
 .lcw-referral {
-  width: 100%;
+  width: 368px;
+  max-width: 100%;
   height: 48px;
   display: flex;
   align-items: center;
@@ -2236,9 +2233,38 @@ button {
   background: #101012;
 }
 
+/* ---- Tablet (768-1023): the desktop split layout, tightened so the coins, CTA column and
+   footer links never collide. ------------------------------------------------------------- */
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  .lcw-landing__content {
+    padding: 160px 48px 56px;
+  }
+
+  .lcw-landing__text,
+  .lcw-landing__terms {
+    width: min(440px, 58%);
+  }
+
+  .lcw-landing__headline {
+    font-size: 44px;
+  }
+
+  .lcw-landing__subhead {
+    font-size: 18px;
+  }
+
+  /* Same asset and bleed, shrunk so the visible arc clears the text column at 768px. */
+  .lcw-landing__coins {
+    top: 14vw;
+    left: -28vw;
+    width: 60vw;
+  }
+}
+
 /* ---- Mobile ------------------------------------------------------------- */
 /* From the 402px mobile Figma frames: centered hero under a 200px top inset, coins full-bleed
-   below the text, feature callouts and joined-badge off-canvas (hidden). */
+   below the text, header sign-in pill hidden. */
 
 @media (max-width: 1023px) {
   .lcw-header {
@@ -2275,61 +2301,23 @@ button {
     white-space: nowrap;
   }
 
-  .lcw-landing__content {
-    padding: min(200px, 24svh) 16px 20px;
-    align-items: center;
-    justify-content: flex-start;
-  }
-
-  .lcw-landing__text {
-    width: 100%;
-    max-width: 370px;
-    align-items: center;
-    text-align: center;
-    /* The feature card is hidden here; content packs to the top per the mobile frame. */
-    margin: 0;
-  }
-
-  .lcw-landing__badge {
-    display: none;
-  }
-
-  .lcw-landing__headline {
-    font-size: clamp(40px, 12vw, 48px);
-  }
-
-  .lcw-landing__subhead {
-    font-size: 16px;
-    max-width: 282px;
-  }
-
-  .lcw-landing__cta {
-    max-width: 100%;
-  }
-
   .lcw-btn-gradient {
     max-width: 100%;
     padding: 12px min(58px, 12vw);
-  }
-
-  .lcw-landing__coins {
-    top: 466px;
-    left: 50%;
-    transform: translateX(-50%);
-  }
-
-  .lcw-landing__info {
-    display: none;
+    white-space: normal;
+    line-height: 1.2;
+    font-size: clamp(15px, 4.6vw, 18px);
   }
 
   .lcw-waitlist__content {
-    padding: 120px 16px 40px;
-    gap: 32px;
+    padding: 100px 16px 24px;
+    justify-content: flex-start;
   }
 
   .lcw-queue__content {
     padding: 110px 16px 40px;
     gap: 32px;
+    justify-content: flex-start;
   }
 
   .lcw-waitlist__earn-actions {
@@ -2353,7 +2341,7 @@ button {
   }
 
   .lcw-sheet {
-    max-height: calc(100dvh - 32px);
+    max-height: calc(100dvh - 32px - var(--lcw-safe-top) - var(--lcw-safe-bottom));
   }
 
   .lcw-privacy {
@@ -2363,6 +2351,128 @@ button {
   /* 16px stops iOS Safari from auto-zooming focused inputs. */
   .lcw-field__raw {
     font-size: 16px;
+  }
+}
+
+@media (max-width: 767px) {
+  /* Per the 402x874 mobile landing frame: tighter header keeping both actions, the 20px wordmark. */
+  .lcw-landing .lcw-header {
+    padding: calc(20px + var(--lcw-safe-top)) calc(12px + var(--lcw-safe-right)) 20px
+      calc(12px + var(--lcw-safe-left));
+  }
+
+  .lcw-landing .lcw-logo-text__name {
+    font-size: 20px;
+  }
+
+  .lcw-landing .lcw-doclink {
+    font-size: 11px;
+  }
+
+  .lcw-header__signin {
+    display: none;
+  }
+
+  .lcw-landing .lcw-header__signin {
+    display: inline-flex;
+    height: 32px;
+    padding: 0 12px;
+    font-size: 12px;
+  }
+
+  /* The 84px floor is the header's height, which a short landscape viewport's 24svh undercuts. */
+  .lcw-landing__content {
+    padding: max(84px, min(200px, 24svh)) 16px 0;
+    align-items: center;
+    justify-content: flex-start;
+  }
+
+  .lcw-landing__text {
+    width: 100%;
+    max-width: 370px;
+    padding: 0 24px;
+    align-items: center;
+    text-align: center;
+    /* The feature card is hidden here; content packs to the top per the mobile frame. */
+    margin: 0;
+  }
+
+  .lcw-landing__headline {
+    font-size: clamp(40px, 12vw, 48px);
+    background: linear-gradient(180deg, #fff 55%, rgba(255, 255, 255, 0.72) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .lcw-landing__subhead {
+    font-size: 16px;
+    max-width: 244px;
+  }
+
+  .lcw-landing__cta {
+    max-width: 100%;
+    gap: 12px;
+  }
+
+  .lcw-landing__cta .lcw-btn-gradient {
+    padding: 12px 58px;
+  }
+
+  .lcw-landing__microcopy {
+    font-size: 12px;
+  }
+
+  /* The coin ring at 1004px, centred, filling the bottom half behind the footer;
+     the screen's own clip trims the sides. */
+  .lcw-landing__coins {
+    top: 466px;
+    left: 50%;
+    width: 1004px;
+    transform: translateX(-50%);
+  }
+
+  /* Terms pinned to the screen bottom, legible over the coins via the gradient below. */
+  .lcw-landing__terms {
+    justify-content: center;
+    margin-top: auto;
+    padding: 24px 0 16px;
+  }
+
+  .lcw-landing::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 140px;
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.7) 100%);
+    z-index: 1;
+    pointer-events: none;
+  }
+}
+
+/* The narrowest phones: the landing header's four pieces only fit with everything tightened. */
+@media (max-width: 359px) {
+  .lcw-landing .lcw-header {
+    padding-left: calc(8px + var(--lcw-safe-left));
+    padding-right: calc(8px + var(--lcw-safe-right));
+  }
+
+  .lcw-landing .lcw-logo-group {
+    gap: 8px;
+  }
+
+  .lcw-landing .lcw-logo-text__name {
+    font-size: 17px;
+  }
+
+  .lcw-landing .lcw-header__actions {
+    gap: 8px;
+  }
+
+  .lcw-landing .lcw-header__signin {
+    padding: 0 10px;
   }
 }
 
@@ -2394,4 +2504,14 @@ button {
   color: #fff;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+.lcw-header__signin {
+  gap: 8px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.lcw-header__signin:not(:disabled):hover {
+  background-color: rgba(255, 255, 255, 0.22);
 }

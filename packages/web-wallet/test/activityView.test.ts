@@ -1,19 +1,25 @@
 import { describe, expect, it } from "vitest"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import {
+  formatDateLabel,
+  formatTimeLabel,
   PAYLINK_STATUS_LABEL,
   type ContactRow,
   type SIPADepositRecord,
   type Transaction,
+  INTERRUPTED_ERRORS,
   INTERRUPTED_SEND_ERROR,
+  withRefundInFlight,
 } from "@obsidion/front-core"
 import {
   buildActivityRows,
   depositAttribution,
   depositHeadline,
   depositRowAmount,
+  isPendingActivityRow,
   linkFragmentOf,
   txNoteFor,
+  DETECTING_AMOUNT,
 } from "../src/ui/screens/activityView"
 
 const L2_ADDR = "0x" + "0a".repeat(32)
@@ -99,13 +105,25 @@ describe("buildActivityRows — counterparty enrichment", () => {
     expect(row.counterparty).toBe("Alice")
   })
 
+  it("names an unrenamed contact by its @tag, as request rows do", () => {
+    const bob: ContactRow = { id: "bob", name: "bob", tag: "bob", address: OTHER_L2, addressKind: "aztec-l2" }
+    const [row] = buildActivityRows([send(OTHER_L2)], directory([bob]))
+    expect(row.counterparty).toBe("@bob")
+  })
+
   it("an L1 contact never matches an L2 counterparty (address shapes differ)", () => {
     const [row] = buildActivityRows([send(OTHER_L2)], directory([coldWallet]))
     expect(row.contact).toBeUndefined()
   })
 })
 
-describe("buildActivityRows — unsaved fallbacks (mobile parity)", () => {
+describe("buildActivityRows — unsaved fallbacks", () => {
+  it("names an unsaved send by the tag it was sent to", () => {
+    const [row] = buildActivityRows([send(OTHER_L2, { toTag: "pleaswork" })], directory([]))
+    expect(row.counterparty).toBe("@pleaswork")
+  })
+
+
   it("truncates an unsaved send address and passes an unsaved tag through raw", () => {
     const dir = directory([])
     const [addrRow] = buildActivityRows([send(OTHER_L2)], dir)
@@ -114,12 +132,12 @@ describe("buildActivityRows — unsaved fallbacks (mobile parity)", () => {
     expect(tagRow.counterparty).toBe("bob")
   })
 
-  it("labels a zero-address receive Faucet and an unknown-address receive Private Money", () => {
+  it("labels a zero-address receive Faucet and an unknown-address receive Unknown sender", () => {
     const dir = directory([])
     const [faucet] = buildActivityRows([receive(ZERO_L2)], dir)
     expect(faucet.counterparty).toBe("Faucet")
     const [unknown] = buildActivityRows([receive(OTHER_L2)], dir)
-    expect(unknown.counterparty).toBe("Private Money")
+    expect(unknown.counterparty).toBe("Unknown sender")
   })
 })
 
@@ -148,7 +166,7 @@ describe("txNoteFor", () => {
 })
 
 describe("buildActivityRows — row projection", () => {
-  it("labels paylink and faucet rows and signs their amounts like mobile", () => {
+  it("labels paylink and faucet rows and signs their amounts", () => {
     const rows = buildActivityRows(
       [
         send(L2_ADDR, {
@@ -193,28 +211,53 @@ describe("buildActivityRows — row projection", () => {
 
   it("marks pending and failed rows", () => {
     const [pending] = buildActivityRows([send(L2_ADDR, { status: "pending" })], directory([]))
+    // The pill says Pending; the time slot keeps the time.
     expect(pending.statusLabel).toBe("Pending")
-    expect(pending.timestamp).toBe("Sending…")
+    const when = (ms: number) => `${formatDateLabel(ms)}, ${formatTimeLabel(ms)}`
+    expect(pending.timestamp).toBe(when(pending.timestampMs))
     expect(pending.avatarIcon).toBe("clock-outline")
     const [receiving] = buildActivityRows([receive("bob", { status: "pending" })], directory([]))
-    expect(receiving.timestamp).toBe("Receiving…")
+    expect(receiving.statusLabel).toBe("Pending")
+    expect(receiving.timestamp).toBe(when(receiving.timestampMs))
     expect(receiving.avatarIcon).toBe("clock-outline")
     const [failed] = buildActivityRows([send(L2_ADDR, { status: "failed" })], directory([]))
     expect(failed.statusLabel).toBe("Failed")
   })
 
-  it("carries a reason only for the interruption sweep's own message", () => {
+  it("carries a failed row's reason in words, never its raw throw", () => {
     const [interrupted] = buildActivityRows(
+      [send(L2_ADDR, { status: "failed", error: INTERRUPTED_ERRORS.send })],
+      directory([]),
+    )
+    expect(interrupted.error).toBe(INTERRUPTED_ERRORS.send)
+    // A row an older sweep failed keeps its reason, in the current words.
+    const [legacy] = buildActivityRows(
       [send(L2_ADDR, { status: "failed", error: INTERRUPTED_SEND_ERROR })],
       directory([]),
     )
-    expect(interrupted.error).toBe(INTERRUPTED_SEND_ERROR)
-    // A raw throw stays off the screen, as does any error on a row that did not fail.
+    expect(legacy.error).toBe(INTERRUPTED_ERRORS.send)
+    const legacyLinks = buildActivityRows(
+      [PaylinkActionEnum.PAY, PaylinkActionEnum.CLAIM].map((action) =>
+        send(L2_ADDR, {
+          action,
+          emailPaymentAction: action,
+          timestamp: action === PaylinkActionEnum.PAY ? 2 : 1,
+          status: "failed",
+          error: INTERRUPTED_SEND_ERROR,
+        } as never),
+      ),
+      directory([]),
+    )
+    expect(legacyLinks.map((row) => row.error)).toEqual([
+      INTERRUPTED_ERRORS.paylinkCreate,
+      INTERRUPTED_ERRORS.paylinkClaim,
+    ])
+    // A raw throw reads as a plain line; any error on a row that did not fail stays off the screen.
     const [raw] = buildActivityRows(
       [send(L2_ADDR, { status: "failed", error: "Assertion failed: Balance too low" })],
       directory([]),
     )
-    expect(raw.error).toBeUndefined()
+    expect(raw.error).toBe("It didn't go through. The amount is still in your balance.")
     const [succeeded] = buildActivityRows(
       [send(L2_ADDR, { status: "success", error: INTERRUPTED_SEND_ERROR })],
       directory([]),
@@ -284,7 +327,7 @@ const builtPayRow = (over: object) => buildActivityRows([payRow(over)], director
 
 /** A creator row with its refund material intact — what `paylinkRefundEligibility` reads. */
 const escrowRow = (flavor: "email" | "direct", untilClaimable: number): Transaction =>
-  payRow({ flavor, taggingSecret: `0x${"55".repeat(32)}`, fromClaimable: 0, untilClaimable })
+  payRow({ flavor, fallbackSecret: `0x${"55".repeat(32)}`, fromClaimable: 0, untilClaimable })
 
 describe("buildActivityRows — the recovery a creator link row offers", () => {
   it("offers the reclaim on a link past its window", () => {
@@ -300,7 +343,7 @@ describe("buildActivityRows — the recovery a creator link row offers", () => {
   it("offers cancel while the refund window is still open", () => {
     const row = payRow({
       flavor: "direct",
-      taggingSecret: `0x${"55".repeat(32)}`,
+      fallbackSecret: `0x${"55".repeat(32)}`,
       fromClaimable: 0,
       untilClaimable: NOW_SEC + 86_400,
       refundableUntil: NOW_SEC + 60,
@@ -373,6 +416,43 @@ describe("buildActivityRows — the badge on a creator link row", () => {
   })
 })
 
+describe("isPendingActivityRow — what Home and Activity file under Pending", () => {
+  it("a settled link nobody has claimed, with or without a saved expiry", () => {
+    expect(isPendingActivityRow(builtPayRow({ untilClaimable: NOW_SEC + 60 }))).toBe(true)
+    expect(isPendingActivityRow(builtPayRow({}))).toBe(true)
+  })
+
+  it("a transaction still waiting for the network", () => {
+    expect(isPendingActivityRow(builtPayRow({ status: "pending" }))).toBe(true)
+    const [transfer] = buildActivityRows([send(L2_ADDR, { status: "pending" })], directory([]))
+    expect(isPendingActivityRow(transfer)).toBe(true)
+  })
+
+  // A failed create keeps an unclaimed link's flags, so its link status alone would file it under
+  // Pending until its expiry — forever where the failure came before one was saved.
+  it("never a failed create, whether its expiry lies ahead or was never saved", () => {
+    for (const over of [{ untilClaimable: NOW_SEC + 60 }, {}]) {
+      const failed = builtPayRow({ ...over, status: "failed" })
+      expect(failed.paylinkStatus).toBe("awaitingClaim")
+      expect(failed.statusLabel).toBe("Failed")
+      expect(isPendingActivityRow(failed)).toBe(false)
+    }
+  })
+
+  it.each([
+    ["claimed", { isClaimed: true }],
+    ["refunded", { isRefunded: true }],
+    ["migrated", { isMigrated: true }],
+    ["expired", { untilClaimable: NOW_SEC - 1 }],
+  ] as const)("not a settled link that is %s", (_status, over) => {
+    expect(isPendingActivityRow(builtPayRow(over))).toBe(false)
+  })
+
+  it("not a settled transfer", () => {
+    expect(isPendingActivityRow(buildActivityRows([send(L2_ADDR)], directory([]))[0])).toBe(false)
+  })
+})
+
 describe("depositRowAmount", () => {
   const ONE = "1000000000000000000"
   function deposit(over: Partial<SIPADepositRecord>): SIPADepositRecord {
@@ -394,25 +474,70 @@ describe("depositRowAmount", () => {
   // Neither phase can ever reach the L2 balance, so neither carries the "+" that colours a credit.
   it.each(["recoverable", "recovered"] as const)("shows the unsigned gross for %s", (phase) => {
     // Over the fee: a net exists, and showing it would read as money arriving.
-    expect(depositRowAmount(deposit({ phase, amount: "4200", fee: ONE }), true)).toBe("$4200")
+    expect(
+      depositRowAmount(deposit({ phase, amount: "4200", fee: ONE, fpcFundingCut: "0" }), true),
+    ).toBe("$4200")
     // Under the fee: gross is all there ever was.
-    expect(depositRowAmount(deposit({ phase, amount: "0.4", fee: ONE }), true)).toBe("$0.40")
+    expect(
+      depositRowAmount(deposit({ phase, amount: "0.4", fee: ONE, fpcFundingCut: "0" }), true),
+    ).toBe("$0.40")
     // No exit to offer (no note secret) still shows the sum sitting at the address.
-    expect(depositRowAmount(deposit({ phase, amount: "0.2", fee: ONE }), false)).toBe("$0.20")
+    expect(
+      depositRowAmount(deposit({ phase, amount: "0.2", fee: ONE, fpcFundingCut: "0" }), false),
+    ).toBe("$0.20")
   })
 
   it("credits the net once a deposit is on its way into the balance", () => {
-    const record = deposit({ phase: "claimed", netAmount: "249000000000000000000", fee: ONE })
+    const record = deposit({
+      phase: "claimed",
+      netAmount: "249000000000000000000",
+      fee: ONE,
+      fpcFundingCut: "0",
+    })
     expect(depositRowAmount(record, false)).toBe("+$249")
+  })
+
+  it("credits a record that carries its own net without a fee", () => {
+    const record = deposit({ phase: "claimed", amount: "249", netAmount: "249000000000000000000" })
+    expect(depositRowAmount(record, false)).toBe("+$249")
+  })
+
+  it.each(["sweeping", "pendingClaim"] as const)(
+    "shows an unpriced %s deposit as its deposited gross, not as a credit",
+    (phase) => {
+      // A pass that could not read the fee writes the gross alone; crediting it would hand the user
+      // the fee back on the row.
+      expect(depositRowAmount(deposit({ phase, amount: "100.35" }), false)).toBe("$100.35")
+    },
+  )
+
+  it("shows a priced deposit whose net is zero as its gross, not as detecting", () => {
+    // 0.2 sent against a 0.35 fee: the amount is read, the credit is nothing.
+    const record = deposit({
+      phase: "sweeping",
+      amount: "0.2",
+      fee: "350000000000000000",
+      fpcFundingCut: "0",
+    })
+    expect(depositRowAmount(record, false)).toBe("$0.20")
+  })
+
+  it("reads a zero gross on a crediting phase as detecting", () => {
+    expect(depositRowAmount(deposit({ phase: "broadcast", amount: "0" }), false)).toBe(
+      DETECTING_AMOUNT,
+    )
   })
 
   it("reads a netless deposit as detecting, and as the gross where an exit is offered", () => {
     expect(depositRowAmount(deposit({ phase: "pendingClaim", amount: "0" }), false)).toBe(
-      "Detecting amount…",
+      DETECTING_AMOUNT,
     )
-    expect(depositRowAmount(deposit({ phase: "sweeping", amount: "0.4", fee: ONE }), true)).toBe(
-      "$0.40",
-    )
+    expect(
+      depositRowAmount(
+        deposit({ phase: "sweeping", amount: "0.4", fee: ONE, fpcFundingCut: "0" }),
+        true,
+      ),
+    ).toBe("$0.40")
   })
 })
 
@@ -490,5 +615,108 @@ describe("depositHeadline", () => {
       title: "Wallet",
       address: "0x22",
     })
+  })
+})
+
+describe("buildActivityRows — what a creator link row offers across its lifecycle", () => {
+  const REFUND_HASH = "0x" + "9".repeat(64)
+  const cancellable = {
+    flavor: "direct",
+    fallbackSecret: `0x${"55".repeat(32)}`,
+    fromClaimable: 0,
+    untilClaimable: NOW_SEC + 86_400,
+    refundableUntil: NOW_SEC + 3_600,
+  }
+  const refund = (status: Transaction["status"]): Transaction =>
+    ({
+      action: PaylinkActionEnum.CLAIM_BACK,
+      emailPaymentAction: PaylinkActionEnum.CLAIM_BACK,
+      token,
+      timestamp: 3000,
+      status,
+      txHash: REFUND_HASH,
+    }) as Transaction
+  const withRefund = (status: Transaction["status"]) =>
+    buildActivityRows(
+      [payRow({ ...cancellable, refundTxHash: REFUND_HASH }), refund(status)],
+      directory([]),
+      NOW_SEC,
+    )
+
+  it("a pending create is shareable but offers no recovery", () => {
+    const row = builtPayRow({ ...cancellable, status: "pending" })
+    expect(row).toMatchObject({ counterparty: "Paylink", statusLabel: "Pending", canShare: true })
+    expect(row.creatorAction).toBeUndefined()
+  })
+
+  it("a failed create offers neither Share nor recovery", () => {
+    const row = builtPayRow({ ...cancellable, status: "failed" })
+    expect(row).toMatchObject({ counterparty: "Paylink", statusLabel: "Failed", canShare: false })
+    expect(row.creatorAction).toBeUndefined()
+  })
+
+  it("a settled unclaimed link offers Share and Cancel", () => {
+    expect(builtPayRow(cancellable)).toMatchObject({
+      counterparty: "Sent via paylink",
+      statusLabel: "Unclaimed",
+      canShare: true,
+      creatorAction: "cancel",
+    })
+  })
+
+  it("a refund in flight reads Cancelling and offers nothing", () => {
+    const rows = withRefund("pending")
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({
+      statusLabel: "Cancelling",
+      canShare: false,
+      refundStatus: "pending",
+    })
+    expect(rows[0].creatorAction).toBeUndefined()
+  })
+
+  // The recovery sheet hands off at the passkey; the refund proves before its hash exists.
+  it("a refund this page is proving reads Cancelling before its hash reaches the row", async () => {
+    const secret = `0x${"66".repeat(32)}`
+    const row = payRow({ ...cancellable, payToEmailSecret: secret })
+    let during: ReturnType<typeof buildActivityRows>[number] | undefined
+    await withRefundInFlight(secret, async () => {
+      during = buildActivityRows([row], directory([]), NOW_SEC)[0]
+    })
+    expect(during).toMatchObject({ statusLabel: "Cancelling", canShare: false })
+    expect(during?.creatorAction).toBeUndefined()
+    expect(buildActivityRows([row], directory([]), NOW_SEC)[0]).toMatchObject({
+      statusLabel: "Unclaimed",
+      creatorAction: "cancel",
+    })
+  })
+
+  it("a landed refund reads Refunded before the reconciler flags the row", () => {
+    const [row] = withRefund("success")
+    expect(row).toMatchObject({ statusLabel: "Refunded", canShare: false })
+    expect(row.creatorAction).toBeUndefined()
+  })
+
+  it("a failed refund returns the link to Unclaimed with Cancel", () => {
+    expect(withRefund("failed")[0]).toMatchObject({
+      statusLabel: "Unclaimed",
+      canShare: true,
+      creatorAction: "cancel",
+    })
+  })
+
+  it("a pending claim row is a paylink until it settles", () => {
+    const [claim] = buildActivityRows(
+      [
+        send(L2_ADDR, {
+          action: PaylinkActionEnum.CLAIM,
+          emailPaymentAction: PaylinkActionEnum.CLAIM,
+          status: "pending",
+        } as never),
+      ],
+      directory([]),
+      NOW_SEC,
+    )
+    expect(claim).toMatchObject({ counterparty: "Paylink", statusLabel: "Pending" })
   })
 })

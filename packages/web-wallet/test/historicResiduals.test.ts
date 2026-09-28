@@ -44,7 +44,7 @@ const payRow = (over: Record<string, unknown>) => ({
   emailPaymentAction: "Pay To Email",
   status: "success",
   paylink: "https://link",
-  taggingSecret: "0x1",
+  fallbackSecret: "0x1",
   fromClaimable: 0,
   untilClaimable: 1, // window long past → refund-eligible
   timestamp: Date.parse("2026-08-01T00:00:00Z"),
@@ -111,7 +111,7 @@ describe("probeHistoricResiduals", () => {
               sipaAddress,
               recipientL2Address: account.getAddress().toString(),
               messageSecret: "0x01",
-              origin: "broadcaster-note",
+              origin: "sipa-event",
             },
           ],
           balance: async () => 55n,
@@ -126,7 +126,7 @@ describe("probeHistoricResiduals", () => {
     )
   })
 
-  it("reports an incomplete probe when the SIPA scan fails, so the modal still shows", async () => {
+  it("reports an incomplete probe when the SIPA scan fails without counting it as a residual", async () => {
     createMock.mockResolvedValue({ getBalance: async () => 0n })
     const [summary] = await probeHistoricResiduals(
       deps({
@@ -138,7 +138,7 @@ describe("probeHistoricResiduals", () => {
               sipaAddress: "0x" + "77".repeat(20),
               recipientL2Address: account.getAddress().toString(),
               messageSecret: "0x01",
-              origin: "broadcaster-note",
+              origin: "sipa-event",
             },
           ],
           balance: async () => 0n,
@@ -146,7 +146,7 @@ describe("probeHistoricResiduals", () => {
         },
       }),
     )
-    expect(summary).toMatchObject({ incomplete: true, hasResiduals: true, inTransitDeposits: 0 })
+    expect(summary).toMatchObject({ incomplete: true, hasResiduals: false, inTransitDeposits: 0 })
   })
 
   it("probes every retired deployment when two rolls separate the funds from current (A → B → C)", async () => {

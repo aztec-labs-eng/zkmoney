@@ -4,62 +4,86 @@
  * owns, in the same store as the wallet's own, so the tracker finalizes it like any other.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { parseUnits, type Address, type Hex } from "viem"
-import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { formatUnits, parseUnits, type Address, type Hex } from "viem"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { provingProgress, ProvingStage } from "@obsidion/proving-progress"
 import { TxStatus } from "@aztec/stdlib/tx"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
-const INIT_HASH = "0xescrow-init-hash"
-/** The escrow's whole balance; the burn takes all of it and the portal pays the tip out of it. */
+/** The escrow's whole balance; the burn takes all of it and the portal's fee comes out of it. */
 const ESCROW = parseUnits("25", 18)
+// What the stubbed portal reads back as FPC_FUNDING_CUT — the other half of the fee.
+const CUT = 250_000_000_000_000_000n
+const SOURCE = { portal: `0x${"70".repeat(20)}`, l2Token: `0x${"11".repeat(32)}` }
+// What the stubbed portal answers the sdk's pre-burn relayer-tip check with.
+const PORTAL_STATE = { fpcFundingCut: CUT, frozen: false }
 
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
   getConfig: () => ({ network: "sandbox", l1ChainId: 11155111 }),
   l1Transport: () => ({}),
 }))
-// An empty tuple resolves no withdrawal wiring, so the record carries no deployment and the chain
-// watcher is skipped — the assertions here are about what the burn writes, not about finalization.
+// The portal alone resolves no withdrawal wiring, so the record carries no deployment and the chain
+// watcher is skipped — the assertions here are about what the burn writes, not about finalization —
+// while the fee's portal half still reads back.
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
-  getOxideTuple: async () => ({}),
-  l1PublicClient: () => ({ readContract: async () => 0n }),
+  getOxideTuple: async () => SOURCE,
+  l1PublicClient: () => ({
+    readContract: async ({ functionName }: { functionName: string }) =>
+      functionName === "$frozen" ? false : CUT,
+  }),
 }))
 const { claimSponsorRail } = vi.hoisted(() => ({
   claimSponsorRail: vi.fn(async () => ({ sponsor: { railId: 2 }, rail: { railId: 2 } })),
 }))
-vi.mock("../src/features/onboarding/accountSetup", () => ({ claimSponsorRail }))
+vi.mock("../src/features/onboarding/claimSponsorship", () => ({ claimSponsorRail }))
+
+vi.mock("../src/features/migration/historicTokenContext", () => ({
+  findHistoricTuple: vi.fn(async () => null),
+  historicTeeSigner: vi.fn(async () => ({ _id: "enclave" })),
+}))
 
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: vi.fn() }))
 
+const PH = "f0".repeat(32)
+const analytics = vi.hoisted(() => ({ enabled: true, firePaylinkEvent: vi.fn() }))
+vi.mock("../src/lib/analytics", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/analytics")>()),
+  analyticsEnabled: () => analytics.enabled,
+  firePaylinkEvent: analytics.firePaylinkEvent,
+  paylinkPh: async () => PH,
+}))
+
 const SWAP_ESCROW = `0x${"ee".repeat(20)}` as Address
-const { planSwapLeg } = vi.hoisted(() => ({
+const COMMITMENT = `0x${"c0".repeat(32)}` as Hex
+const { planSwapLeg, linkSecret } = vi.hoisted(() => ({
   planSwapLeg: vi.fn(async (_wallet: unknown, receiveAsset: string) =>
     receiveAsset === "DAI"
       ? undefined
       : {
           output: receiveAsset,
+          source: SOURCE,
           plan: {
             escrow: `0x${"ee".repeat(20)}`,
             escrowArgs: {
               nonce: `0x${"07".repeat(32)}`,
-              recoveryAddress: `0x${"dd".repeat(20)}`,
+              recoveryCommitment: `0x${"c0".repeat(32)}`,
               relayerTip: 5n,
             },
+            recovery: { account: `0x${"dd".repeat(20)}`, salt: { toString: () => "0x5a" } },
           },
-          broadcast: { _id: "swap-broadcast" },
-          fpcFundingCut: 3n,
         },
   ),
+  linkSecret: { toString: () => "test-secret" },
 }))
 vi.mock("../src/features/withdraw/withdrawGateway", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/withdraw/withdrawGateway")>()),
   planSwapLeg,
 }))
 
-const { exitPaylinkWithVoucher, paylinkVoucherUses } = vi.hoisted(() => ({
+const { exitPaylinkWithVoucher, paylinkVoucherUses, readPaylinkEscrowNote } = vi.hoisted(() => ({
   exitPaylinkWithVoucher: vi.fn(async (_args: Record<string, unknown>) => ({
     txHash: L2_TX,
     blockNumber: 42,
@@ -67,32 +91,47 @@ const { exitPaylinkWithVoucher, paylinkVoucherUses } = vi.hoisted(() => ({
     l1Recipient: RECIPIENT,
   })),
   paylinkVoucherUses: vi.fn(async () => 1),
+  // The escrow note the burn spends; the link itself carries no amount.
+  readPaylinkEscrowNote: vi.fn(async () => ({
+    amount: ESCROW,
+    tokenAddress: { toString: () => SOURCE.l2Token },
+  })),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   decodePaylinkInline: () => ({
-    amount: ESCROW,
-    initHash: { toString: () => INIT_HASH },
-    secret: { toString: () => "test-secret" },
-    taggingPublicKey: { toString: () => "test-public-key" },
+    secret: linkSecret,
     paylinkType: "paylink_direct",
+    classId: { toString: () => "0xclass" },
+    chainId: 31337,
+    rollupVersion: 1,
   }),
   exitPaylinkWithVoucher,
   paylinkVoucherUses,
+  readPaylinkEscrowNote,
 }))
 
 const { cashOutLink, cashOutNet, linkVoucherUses } = await import(
   "../src/features/paylink/paylinkExit"
 )
 const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
+const { getOperationStore } = await import("../src/features/operations/operations")
+const { reportPaylinkClaims } = await import("../src/features/paylink/paylinkClaimReport")
+const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
 
 const deps = (compliant = true) =>
   ({
     wallet: { node: { getTxReceipt: vi.fn(async () => ({ status: TxStatus.PENDING })) }, pxe: {} },
     contractService: { getContractAddress: async () => ({ toString: () => "0xtoken" }) },
     teeSigner: { _id: "enclave" },
+    rollupAddress: `0x${"ab".repeat(20)}`,
     screener: { screen: async () => ({ compliant, reason: { message: "Sanctioned address" } }) },
   } as unknown as Parameters<typeof cashOutLink>[0])
+
+const claimedEvents = () =>
+  analytics.firePaylinkEvent.mock.calls.filter(
+    ([e]) => (e as { stage: string }).stage === "claimed",
+  )
 
 describe("cashOutLink", () => {
   beforeEach(async () => {
@@ -101,27 +140,37 @@ describe("cashOutLink", () => {
     vi.clearAllMocks()
   })
 
-  it("burns a swap cash-out to the planned escrow, with the deploy broadcast riding the burn", async () => {
+  it("burns a swap cash-out to the planned escrow, with its escrow args for the sdk's broadcast", async () => {
     const quote = { relayerTip: 5n, amountOut: 24_500_000n, decimals: 6 as const }
     const record = await cashOutLink(deps(), "fragment", RECIPIENT, undefined, "USDC", quote)
+    // A bearer has no account: recovery commits to the destination, salted from the link secret.
     expect(planSwapLeg).toHaveBeenCalledWith(
       expect.anything(),
       "USDC",
       RECIPIENT,
       ESCROW,
       quote,
-      RECIPIENT,
+      { account: RECIPIENT, secret: linkSecret },
+      SOURCE,
     )
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
       l1Recipient: { toString(): string }
-      teeUnsignedInteractions?: unknown[]
+      withdrawal: { tuple: unknown; swap?: unknown }
     }
     expect(args.l1Recipient.toString().toLowerCase()).toBe(SWAP_ESCROW)
-    expect(args.teeUnsignedInteractions).toEqual([{ _id: "swap-broadcast" }])
+    expect(args.withdrawal).toEqual({
+      tuple: SOURCE,
+      portal: PORTAL_STATE,
+      swap: expect.objectContaining({
+        escrowArgs: expect.objectContaining({ relayerTip: 5n }),
+        recovery: expect.objectContaining({ account: RECIPIENT }),
+      }),
+    })
     expect(record).toMatchObject({
       recipient: RECIPIENT,
       swapOutput: "USDC",
       swapEscrow: SWAP_ESCROW,
+      swapRecoveryCommitment: COMMITMENT,
       swapEstimatedOut: "24500000",
     })
   })
@@ -129,12 +178,12 @@ describe("cashOutLink", () => {
   it("burns to a pre-planned leg's escrow without planning again", async () => {
     const leg = {
       output: "USDC",
+      source: SOURCE,
       plan: {
         escrow: SWAP_ESCROW,
-        escrowArgs: { nonce: "0x01", recoveryAddress: RECIPIENT, relayerTip: 5n },
+        escrowArgs: { nonce: "0x01", recoveryCommitment: COMMITMENT, relayerTip: 5n },
+        recovery: { account: RECIPIENT, salt: { toString: () => "0x5a" } },
       },
-      broadcast: { _id: "planned-broadcast" },
-      fpcFundingCut: 3n,
     } as never
     const record = await cashOutLink(
       deps(),
@@ -149,21 +198,28 @@ describe("cashOutLink", () => {
     expect(planSwapLeg).not.toHaveBeenCalled()
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
       l1Recipient: { toString(): string }
-      teeUnsignedInteractions?: unknown[]
+      withdrawal: { tuple: unknown; swap?: unknown }
     }
     expect(args.l1Recipient.toString().toLowerCase()).toBe(SWAP_ESCROW)
-    expect(args.teeUnsignedInteractions).toEqual([{ _id: "planned-broadcast" }])
+    expect(args.withdrawal).toEqual({
+      tuple: SOURCE,
+      portal: PORTAL_STATE,
+      swap: expect.objectContaining({ escrowArgs: expect.objectContaining({ nonce: "0x01" }) }),
+    })
     expect(record.swapEscrow).toBe(SWAP_ESCROW)
+    expect(record.swapRecoveryCommitment).toBe(COMMITMENT)
   })
 
-  it("burns a DAI cash-out straight to the recipient, with nothing riding it", async () => {
+  it("burns a DAI cash-out straight to the recipient, with no swap and no meta", async () => {
     await cashOutLink(deps(), "fragment", RECIPIENT, undefined, "DAI")
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
       l1Recipient: { toString(): string }
-      teeUnsignedInteractions?: unknown[]
+      meta?: unknown
+      withdrawal: { tuple: unknown; swap?: unknown }
     }
     expect(args.l1Recipient.toString().toLowerCase()).toBe(RECIPIENT)
-    expect(args.teeUnsignedInteractions).toBeUndefined()
+    expect(args.withdrawal).toEqual({ tuple: SOURCE, portal: PORTAL_STATE })
+    expect(args.meta).toBeUndefined()
   })
 
   it("records the burn as a paylink cash-out, with what the recipient is left with", async () => {
@@ -176,18 +232,19 @@ describe("cashOutLink", () => {
     expect(record.source).toBe("paylink")
     expect(record.recipientProvenance).toBe("saved-recipient")
     // The escrow the burn spent — how the link page finds this record again.
-    expect(record.paylinkInitHash).toBe(INIT_HASH)
+    expect(record.paylinkId).toMatch(/^0x[0-9a-f]{64}$/)
     expect(record.l2TxHash).toBe(L2_TX)
-    // Gross is the escrow; the display amount is what lands after the portal pays the finalizer.
+    // Gross is the escrow; the display amount is what lands once the portal's fee comes out.
     expect(record.rawAmount).toBe(ESCROW.toString())
-    expect(record.processorTip).toBe(WITHDRAW_PROCESSOR_TIP.toString())
-    expect(record.amount).toBe("24.9")
+    expect(record.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
+    expect(record.fpcFundingCut).toBe(CUT.toString())
+    expect(record.amount).toBe(formatUnits(ESCROW - WITHDRAW_RELAYER_TIP - CUT, 18))
   })
 
   it("burns through the voucher rail with the link's escrow as the only identity", async () => {
     await cashOutLink(deps(), "fragment", RECIPIENT)
 
-    expect(claimSponsorRail).toHaveBeenCalledWith(expect.anything(), "voucher")
+    expect(claimSponsorRail).toHaveBeenCalledWith(expect.anything(), "voucher", { tuple: SOURCE })
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as unknown as Record<string, unknown>
     expect(args.sponsor).toEqual({ railId: 2 })
     expect(args.signer).toEqual({ _id: "enclave" })
@@ -215,8 +272,14 @@ describe("cashOutLink", () => {
     const mark = vi
       .spyOn(store, "markMined")
       .mockRejectedValueOnce(new Error("Storage unavailable"))
-    await expect(cashOutLink(deps(), "fragment", RECIPIENT)).rejects.toThrow("Storage unavailable")
+    const record = await cashOutLink(deps(), "fragment", RECIPIENT)
+    expect(record.phase).toBe("submitting")
     expect(store.list()[0]!.phase).toBe("submitting")
+    // Left to the chain under the mined hash.
+    expect(getOperationStore().get(record.operationId!)).toMatchObject({
+      state: "sent",
+      txHash: L2_TX,
+    })
     mark.mockRestore()
   })
 
@@ -229,6 +292,9 @@ describe("cashOutLink", () => {
     expect(record.phase).toBe("submitting")
     expect(record.l2TxHash).toBe(L2_TX)
     expect(record.error).toBeUndefined()
+    const op = getOperationStore().get(record.operationId!)
+    expect(op).toMatchObject({ state: "sent", txHash: L2_TX, flow: "paylink-claim-l1" })
+    expect(getOperationStore().isLive(record.operationId!)).toBe(false)
   })
 
   it("makes a rejected broadcast retryable instead of returning a pending withdrawal", async () => {
@@ -253,20 +319,81 @@ describe("cashOutLink", () => {
     expect(record!.phase).toBe("failed")
     expect(record!.error).toBe("proving died")
     expect(record!.l2TxHash).toBeUndefined()
+    // Seeded with the tip, so the sheet could show the breakdown while the burn was in flight.
+    expect(record!.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
+  })
+})
+
+describe("cashOutLink claim reporting", () => {
+  beforeEach(async () => {
+    localStorage.clear()
+    await getWithdrawalStore().clearAll()
+    vi.clearAllMocks()
+    analytics.enabled = true
+  })
+
+  it("reports the spent escrow as one claimed link, with no address, amount or hash", async () => {
+    await cashOutLink(deps(), "fragment", RECIPIENT)
+    await vi.waitFor(() => expect(claimedEvents()).toHaveLength(1))
+    expect(claimedEvents()[0]).toEqual([
+      { stage: "claimed", flavor: "direct", amount_bucket: "<50", paylink_ph: PH },
+    ])
+    const wire = JSON.stringify(analytics.firePaylinkEvent.mock.calls).toLowerCase()
+    expect(wire).not.toContain("dd".repeat(20))
+    expect(wire).not.toContain("0a".repeat(32))
+    expect(wire).not.toContain(ESCROW.toString())
+    // The withdrawals view reporting again finds nothing owed.
+    await reportPaylinkClaims(getWithdrawalStore().list(), webStorage)
+    expect(claimedEvents()).toHaveLength(1)
+  })
+
+  it("reports a burn left to the chain once its record mines, and only then", async () => {
+    exitPaylinkWithVoucher.mockImplementationOnce(async (args) => {
+      provingProgress.emitStageStart(ProvingStage.Mining, args.operationId as string, L2_TX)
+      throw new Error("Receipt timed out")
+    })
+    const record = await cashOutLink(deps(), "fragment", RECIPIENT)
+    expect(record.phase).toBe("submitting")
+    await reportPaylinkClaims(getWithdrawalStore().list(), webStorage)
+    expect(claimedEvents()).toHaveLength(0)
+
+    // The tracker finds the receipt later, perhaps after a reload.
+    await getWithdrawalStore().markMined(record.localId, L2_TX, 42, ESCROW.toString())
+    await reportPaylinkClaims(getWithdrawalStore().list(), webStorage)
+    await reportPaylinkClaims(getWithdrawalStore().list(), webStorage)
+    expect(claimedEvents()).toHaveLength(1)
+  })
+
+  it("reports nothing for a cash-out that failed or was refused", async () => {
+    exitPaylinkWithVoucher.mockRejectedValueOnce(new Error("proving died"))
+    await expect(cashOutLink(deps(), "fragment", RECIPIENT)).rejects.toThrow(/proving died/)
+    await expect(cashOutLink(deps(false), "fragment", RECIPIENT)).rejects.toThrow(/Sanctioned/)
+    await reportPaylinkClaims(getWithdrawalStore().list(), webStorage)
+    expect(claimedEvents()).toHaveLength(0)
+  })
+
+  it("reports nothing from a browser without analytics consent", async () => {
+    analytics.enabled = false
+    await cashOutLink(deps(), "fragment", RECIPIENT)
+    analytics.enabled = true
+    await reportPaylinkClaims(getWithdrawalStore().list(), webStorage)
+    expect(claimedEvents()).toHaveLength(0)
   })
 })
 
 describe("linkVoucherUses", () => {
   it("asks the escrow, on the voucher rail", async () => {
     expect(await linkVoucherUses(deps(), "fragment")).toBe(1)
-    expect(claimSponsorRail).toHaveBeenCalledWith(expect.anything(), "voucher")
+    expect(claimSponsorRail).toHaveBeenCalledWith(expect.anything(), "voucher", { tuple: SOURCE })
   })
 })
 
 describe("cashOutNet", () => {
-  it("takes the finalizer's tip off the top, and never goes negative", () => {
-    expect(cashOutNet(ESCROW)).toBe(ESCROW - WITHDRAW_PROCESSOR_TIP)
+  it("takes the relayer tip and the portal's cut off the top, and never goes negative", () => {
+    expect(cashOutNet(ESCROW, CUT)).toBe(ESCROW - WITHDRAW_RELAYER_TIP - CUT)
+    // A link that clears the tip but not the cut leaves the recipient nothing.
+    expect(cashOutNet(WITHDRAW_RELAYER_TIP + CUT / 2n, CUT)).toBe(0n)
     // The sdk refuses such a link outright; the sheet must still render a figure.
-    expect(cashOutNet(WITHDRAW_PROCESSOR_TIP / 2n)).toBe(0n)
+    expect(cashOutNet(WITHDRAW_RELAYER_TIP / 2n, CUT)).toBe(0n)
   })
 })

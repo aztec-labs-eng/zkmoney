@@ -1,7 +1,7 @@
 import { Modal } from "../../ui/Modal"
 /**
  * The two exits from a deposit the relayer has not moved, behind one surface: finish the sweep
- * yourself (funds continue into the private balance, the pool tip comes back) or recover
+ * yourself (funds continue into the private balance, the deposit fee comes back) or recover
  * (`recoverERC20` sends them back out to an L1 address). A stuck deposit offers both, sweep first;
  * one no sweep can ever move offers recovery alone.
  *
@@ -9,7 +9,7 @@ import { Modal } from "../../ui/Modal"
  * injected wallet, so the paid address is typed and the transaction is approved on a helper page in
  * the user's default browser.
  */
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { isAddress, type Address, type Hex } from "viem"
 import { depositAmounts, useAztecContext, type SIPADepositRecord } from "@obsidion/front-core"
 import {
@@ -23,13 +23,18 @@ import {
 import { getConfig, l1ChainFor } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
+import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1TxUrl, whenLabel } from "../../ui/detailRows"
 import { useCopy } from "../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { PasskeyRefusal, type RefusalState } from "../identity/PasskeyRefusal"
-import { isPasskeyPolicyError } from "@obsidion/passkey-web"
+import {
+  isPasskeyCancelled,
+  isPasskeyPolicyError,
+  type PasskeyAttemptHandle,
+} from "@obsidion/passkey-web"
 import { GateStep } from "../identity/PhoneSteps"
 import { reusePasskeyAccount } from "../onboarding/oxideOnboarding"
 import {
@@ -38,6 +43,7 @@ import {
   registrationRecordForSipa,
 } from "../onboarding/registrationSweep"
 import { isWalletRejection, useL1Wallet } from "./l1Wallet"
+import { depositTokensFor } from "./loadDepositFacts"
 import { recoverDeposit, type L1ExitStage, type RecoveryReason } from "./sipaRecovery"
 import { selfSweep } from "./sipaSweep"
 import { unsweepableCopy } from "./unsweepableCopy"
@@ -49,12 +55,12 @@ const STAGE_LABEL: Record<ExitAction, Record<L1ExitStage, string>> = {
   sweep: {
     "signing": "Approve the sweep in your wallet",
     "awaiting-browser": "Approve the sweep in your browser",
-    "confirming": "Waiting for L1 confirmation",
+    "confirming": "Waiting for Ethereum confirmation",
   },
   recover: {
     "signing": "Approve the recovery in your wallet",
     "awaiting-browser": "Approve the recovery in your browser",
-    "confirming": "Waiting for L1 confirmation",
+    "confirming": "Waiting for Ethereum confirmation",
   },
 }
 
@@ -101,6 +107,18 @@ export function DepositExitModal({
   const [destination, setDestination] = useState("")
   const [phase, setPhase] = useState<"form" | "working" | "done">("form")
   const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
+  // Leaving the sheet ends a registration sign-in wherever it is, prompt or held key, before it
+  // sweeps, and closes the passkey attempt it was reported as.
+  const attemptRef = useRef<PasskeyAttemptHandle | undefined>(undefined)
+  const op = useRef<AbortController | undefined>(undefined)
+  useEffect(
+    () => () => {
+      attemptRef.current?.unmounted()
+      cancelGate()
+      op.current?.abort()
+    },
+    [cancelGate],
+  )
   const [refusal, setRefusal] = useState<RefusalState>()
   const [action, setAction] = useState<ExitAction>(canSweep ? "sweep" : "recover")
   const [stage, setStage] = useState<L1ExitStage>()
@@ -146,7 +164,14 @@ export function DepositExitModal({
           "This deposit's registration has moved on, so the sweep was stopped before signing. Close and reopen the deposit for its current options.",
         )
       }
-      const keys = await reusePasskeyAccount(obsidionWallet, reg.l2Address, undefined, gate)
+      op.current?.abort()
+      op.current = new AbortController()
+      const signal = op.current.signal
+      const signIn = passkeyTelemetry.begin({ ceremony: "unlock", flow: "deposit" })
+      attemptRef.current = signIn
+      const keys = await signIn.run((own) =>
+        reusePasskeyAccount(obsidionWallet, reg.l2Address, undefined, gate, signal, own),
+      )
       return manualRegistrationSweep(reg, { keys, ...opts, onNotice: setNotice })
     }
     try {
@@ -167,7 +192,7 @@ export function DepositExitModal({
       else fireEvent("deposit_recovered", { duration_ms: elapsed(), reason: reason ?? "stuck" })
     } catch (e) {
       setPhase("form")
-      if (isGateCancelled(e) || isWalletRejection(e)) return
+      if (isGateCancelled(e) || isPasskeyCancelled(e) || isWalletRejection(e)) return
       const scope = next === "sweep" ? "deposit:self-sweep" : "deposit:recover"
       fireEvent("action_failed", { action: scope, code: failureCode(e) })
       if (isPasskeyPolicyError(e)) {
@@ -232,8 +257,10 @@ export function DepositExitModal({
               ? registration
                 ? REGISTRATION_SWEEP_COPY
                 : SWEEP_COPY
+              : reason === "registration-quote"
+              ? "This address uses the old registration price. Recover this deposit to your connected Ethereum wallet, then request a new address at the earned price. Recovery requires ETH for gas. Your zk.money wallet stays open."
               : reason === "unsweepable"
-              ? unsweepableCopy(record)
+              ? unsweepableCopy(record, depositTokensFor(config.network)[0]?.symbol)
               : STUCK_COPY}
           </p>
 
@@ -336,7 +363,13 @@ export function DepositExitModal({
       )}
 
       {phase === "working" && gateState.kind === "awaiting-action" && (
-        <GateStep state={gateState} onCancel={cancelGate} choose />
+        <GateStep
+          state={gateState}
+          onCancel={() => {
+            attemptRef.current?.userCancelled()
+            cancelGate()
+          }}
+        />
       )}
       {phase === "working" && gateState.kind !== "awaiting-action" && (
         <div style={{ padding: "24px 0" }}>

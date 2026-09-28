@@ -1,6 +1,6 @@
 /**
  * Orchestrator for the payment-request lifecycle over XMTP: announce a request
- * to a contact, and signal a decline back to the requester. (Fulfilment rides the
+ * to a contact, and signal a decline back to the requester. (Fulfillment rides the
  * on-chain `Transfer.meta`, not XMTP.)
  *
  * Two entry points — `announce`, `signalDeclined`. Each
@@ -10,8 +10,8 @@
  * a status so callers pick their own UI policy. No retry, no persistence.
  *
  * Depends only on `@obsidion/sdk`'s pure builders + the injected `IXmtpSender`
- * adapter — no React Native, no XMTP SDK, no PXE imports. The mobile workspace
- * supplies the real adapter; tests use a hand-rolled fake.
+ * adapter — no XMTP SDK, no PXE imports. The platform supplies the real
+ * adapter; tests use a hand-rolled fake.
  */
 
 import { buildPaymentRequest, buildPaymentRequestDeclined } from "@obsidion/sdk"
@@ -22,7 +22,7 @@ import type { BroadcastStatus, IXmtpSender } from "./types.js"
 export interface AnnounceRequestInput {
   /** Requester's resolved XMTP address (from the ens-gateway tag lookup). */
   recipientXmtpAddress: string | null | undefined
-  /** Join key minted by the requester (`0x`-hex field); echoed back on decline, rides `Transfer.meta` on fulfilment. */
+  /** Join key minted by the requester (`0x`-hex field); echoed back on decline, rides `Transfer.meta` on fulfillment. */
   requestId: string
   /** Requester's normalized Aztec tag — the payee. */
   requesterTag: string

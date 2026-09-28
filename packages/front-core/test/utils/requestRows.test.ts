@@ -6,7 +6,7 @@ import {
   buildPaidLinkRows,
   buildRequestRows,
   payerForPaidLink,
-  withoutInFlightRequests,
+  withoutAnsweredRequests,
   withoutPaidLinkReceives,
   type PaidLinkSipaDeposit,
 } from "../../src/utils/requestRows"
@@ -64,7 +64,7 @@ describe("buildRequestRows", () => {
     expect(row).toMatchObject({
       kind: "outgoingLink",
       counterparty: "Requested via link",
-      statusLabel: "Pending",
+      statusLabel: "Unpaid",
       amount: "+$47.63",
     })
     expect(row.contactTag).toBeUndefined()
@@ -95,24 +95,24 @@ describe("buildRequestRows", () => {
     }
   })
 
-  it("keeps a link row 'Pending' with no deposit, an unfunded one, or another SIPA's", () => {
+  it("keeps a link row 'Unpaid' with no deposit, an unfunded one, or another SIPA's", () => {
     const request = req({
       direction: "outgoing",
       kind: "link",
       contactTag: "",
       sipaAddress: "0xabc1",
     })
-    expect(buildRequestRows([request], NOW)[0].statusLabel).toBe("Pending")
+    expect(buildRequestRows([request], NOW)[0].statusLabel).toBe("Unpaid")
     expect(
       buildRequestRows([request], NOW, [
         { sipaAddress: "0xabc1", phase: "broadcast", amount: "0" },
       ])[0].statusLabel,
-    ).toBe("Pending")
+    ).toBe("Unpaid")
     expect(
       buildRequestRows([request], NOW, [
         { sipaAddress: "0xother", phase: "sweeping", amount: "9" },
       ])[0].statusLabel,
-    ).toBe("Pending")
+    ).toBe("Unpaid")
   })
 
   it("ignores deposits for contact rows", () => {
@@ -322,23 +322,29 @@ describe("withoutPaidLinkReceives", () => {
   })
 })
 
-describe("withoutInFlightRequests", () => {
-  const send = (status: "pending" | "success", requestId?: string) =>
+describe("withoutAnsweredRequests", () => {
+  const send = (status: "pending" | "success" | "failed", requestId?: string) =>
     ({ action: "send", status, requestId } as const)
 
   it("hides a pending incoming request while its send is pending", () => {
-    expect(withoutInFlightRequests([req({})], [send("pending", "REQ-A")])).toEqual([])
+    expect(withoutAnsweredRequests([req({})], [send("pending", "REQ-A")])).toEqual([])
   })
 
-  it("keeps the request once the send is no longer pending, and ignores other sends", () => {
+  // A send the wallet stopped watching mid-flight marks nothing when it lands, so the row is all
+  // that speaks for it; re-offering the payment there is how someone pays twice.
+  it("keeps hiding the request once its send has landed", () => {
+    expect(withoutAnsweredRequests([req({})], [send("success", "req-a")])).toEqual([])
+  })
+
+  it("lets the request reappear when the send failed, and ignores other sends", () => {
     const rows = [req({})]
-    expect(withoutInFlightRequests(rows, [send("success", "req-a")])).toEqual(rows)
-    expect(withoutInFlightRequests(rows, [send("pending", "req-b"), send("pending")])).toEqual(rows)
+    expect(withoutAnsweredRequests(rows, [send("failed", "req-a")])).toEqual(rows)
+    expect(withoutAnsweredRequests(rows, [send("pending", "req-b"), send("pending")])).toEqual(rows)
   })
 
   it("never hides outgoing rows", () => {
     const rows = [req({ direction: "outgoing" })]
-    expect(withoutInFlightRequests(rows, [send("pending", "req-a")])).toEqual(rows)
+    expect(withoutAnsweredRequests(rows, [send("pending", "req-a")])).toEqual(rows)
   })
 })
 

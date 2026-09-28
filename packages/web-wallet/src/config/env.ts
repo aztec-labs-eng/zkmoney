@@ -1,14 +1,25 @@
-import { Network } from "@obsidion/sdk"
-import { admissionGateFrom, campaignOriginFrom } from "./campaignOrigin"
+import { selectWebPasskeyRpId } from "@obsidion/passkey-web"
+import { Network, createClassArtifactResolver } from "@obsidion/sdk"
+import { campaignOriginFrom } from "./campaignOrigin"
 import {
+  createArtifactPinResolver,
   resolveWalletProfile,
   type ConfigProfileErrorCode,
   type WalletProfileBoot,
   type ResolveWalletProfileInput,
 } from "@obsidion/config-client"
+import { setWebClassArtifactResolver } from "./classArtifacts"
+import {
+  adoptLegacyKeys,
+  DEMO_ROLLUP,
+  MIGRATION_LOCK,
+  setActiveRollup,
+} from "../platform/storage/rollupStorage"
+import { withWebLock } from "../platform/storage/webLock"
 import {
   DEFAULT_FPC_REFUEL_THRESHOLD,
   l1ChainIdForNetwork,
+  MAINNET_CLAIM_FPC_FLOAT,
   PASSKEY_RP_NAME,
   ZKJWT_VKEY_HASH,
 } from "@obsidion/core/constants"
@@ -51,14 +62,11 @@ export type WebWalletConfig = {
   accountServiceUrl: string
   /**
    * Launch-campaign API base: the admission verify call, the hand-off anchor tier, and (as an
-   * origin) the one sender the bridge page accepts material from. Empty means no campaign, for
+   * origin) the one referrer the sealed hand-off accepts material from. Empty means no campaign, for
    * sandbox and self-hosted setups.
    */
   campaignUrl: string
-  /**
-   * Whether wallet entry asks the campaign for admission (`VITE_ADMISSION_GATE=true`). Off, every
-   * passkey enters; on, the config refuses to load without a campaign to ask.
-   */
+  /** Always false: wallet entry asks no waitlist. `VITE_ADMISSION_GATE` is accepted and arms nothing. */
   admissionGate: boolean
   /**
    * Skip the account-service attestation gate. Only valid against an
@@ -75,9 +83,7 @@ export type WebWalletConfig = {
   /** Real WASM proving in the browser (overrides the per-network default). */
   proverEnabled: boolean
   /**
-   * XMTP network. Matches mobile's mapping — `XmtpClientManager.getInstance` defaults every build
-   * to `"dev"` — so web and mobile land on the same messaging network for the same account.
-   * `VITE_XMTP_ENV` overrides.
+   * XMTP network. Every build defaults to `"dev"`; `VITE_XMTP_ENV` overrides.
    */
   xmtpEnv: "local" | "dev" | "production"
   /**
@@ -248,7 +254,7 @@ export function resolveNetwork(env: Record<string, string | undefined>): Network
 /** Env-resolved half; the oxide pointer only ever comes from the profile version, so `mergeProfileConfig` completes it. */
 export type BaseWebWalletConfig = Omit<WebWalletConfig, "oxideProfile">
 
-/** The campaign URL as baked, once its origin has passed the bridge's rule (see campaignOrigin.ts). */
+/** The campaign URL as baked, once its origin has passed the hand-off's rule (see campaignOrigin.ts). */
 function resolveCampaignUrl(env: { VITE_CAMPAIGN_URL?: string }): string {
   const url = env.VITE_CAMPAIGN_URL ?? ""
   campaignOriginFrom(url)
@@ -260,12 +266,6 @@ export function loadConfig(
   runtime: RuntimeEndpoints = runtimeEndpoints(),
 ): BaseWebWalletConfig {
   const network = resolveNetwork(env)
-  // The endpoints below fall back to localhost, and the profile overwrites every one of them —
-  // except the passkey relying party, which no document carries. A mainnet build that omits it
-  // would bind credentials to "localhost", so it fails here rather than at a user's first passkey.
-  if (network === Network.MAINNET && !env.VITE_PASSKEY_RP_ID) {
-    throw new Error("Mainnet build is missing VITE_PASSKEY_RP_ID")
-  }
   const l1ChainId = l1ChainIdForNetwork(network)
   return {
     network,
@@ -273,19 +273,20 @@ export function loadConfig(
     nodeApiKey: env.VITE_NODE_API_KEY || undefined,
     l1ChainId,
     l1Chain: l1ChainFor(l1ChainId),
-    // Production ships "auth.zk.money" (via related-origins); localhost for dev/e2e.
-    rpId: env.VITE_PASSKEY_RP_ID ?? "localhost",
+    rpId: selectWebPasskeyRpId(env),
     rpName: env.VITE_PASSKEY_RP_NAME ?? PASSKEY_RP_NAME,
     l1RpcUrl: runtime.l1RpcUrl ?? env.VITE_L1_RPC_URL ?? "http://localhost:8545",
     // Whole fee-juice units (1 FJ = 1e18 wei).
     fpcRefuelThreshold: env.VITE_FPC_REFUEL_THRESHOLD
       ? BigInt(env.VITE_FPC_REFUEL_THRESHOLD) * 10n ** 18n
+      : network === Network.MAINNET
+      ? MAINNET_CLAIM_FPC_FLOAT
       : DEFAULT_FPC_REFUEL_THRESHOLD,
     // Same-origin dev-server proxy (vite.config.ts) — browsers refuse the raw
     // 5060 port (SIP, restricted).
     accountServiceUrl: env.VITE_ACCOUNT_SERVICE_URL ?? "/svc/account",
     campaignUrl: resolveCampaignUrl(env),
-    admissionGate: admissionGateFrom(env),
+    admissionGate: false,
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
     enclaveUrl: resolveEnclaveUrl(env, network, runtime),
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",
@@ -327,6 +328,8 @@ export interface ResolveBootConfigInput {
   runtime?: RuntimeEndpoints
   /** The profile baked into this build; the app tree passes the virtual module's export. */
   bakedProfile?: unknown
+  /** Demo mode: storage lives in its own partition and adopts nothing. */
+  demoStorage?: boolean
 }
 
 export interface WebBootConfig {
@@ -417,6 +420,13 @@ export async function resolveBootConfig(
     now: input.now,
   })
 
+  // The partition first, before anything reads storage; the sweep is serialized across tabs and
+  // fails the boot rather than leave a half-moved record for a fresh write to shadow.
+  setActiveRollup(input.demoStorage ? DEMO_ROLLUP : boot.profile.shared.rollupVersion)
+  if (!input.demoStorage) {
+    await withWebLock(MIGRATION_LOCK, async () => adoptLegacyKeys(network))
+  }
+
   if (boot.zkJwtVkeySkew) {
     console.error(
       `[bootConfig] zkJWT vkey skew: profile "${boot.profile.profileId}" serves ` +
@@ -442,11 +452,23 @@ export async function resolveBootConfig(
   const runtime = input.runtime ?? runtimeEndpoints()
   const base = loadConfig(env, runtime)
   const merged = mergeProfileConfig(env, base, boot, runtime)
+  const resolveClassArtifact = createClassArtifactResolver(
+    createArtifactPinResolver({
+      profileUrl,
+      profileId: boot.profile.profileId,
+      versionId: boot.versionId,
+      expectedSha256: boot.version.artifactManifestSha256,
+      fetchImpl: input.fetchImpl,
+    }),
+    input.fetchImpl,
+  )
+  setWebClassArtifactResolver(resolveClassArtifact)
   return seed(request, {
     config: merged,
     contractServiceOptions: {
       source: "profile",
       config: boot.snapshot,
+      resolveClassArtifact,
       // The same pointer `getConfig()` now serves, so ContractService and every other oxide
       // consumer read one value.
       oxideEnvProfile: merged.oxideProfile,

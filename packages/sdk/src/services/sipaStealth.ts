@@ -3,13 +3,13 @@
  * `resolver-lib/src/resolution.ts` + `oxide-lib/src/content_hash.ts`
  * (themselves TS mirrors of `noir-projects/resolver_circuit`), pinned to the
  * circuit's `valid()` fixture in the colocated tests. oxide's resolver-lib
- * rides native libsecp256k1 bindings, which don't load in React Native, so
+ * rides native libsecp256k1 bindings, which don't load in a browser, so
  * the secp256k1 ops here are `@noble/curves` instead.
  *
- * Primary path: a discovered SIPANote carries `shared_secret_salt`, which IS
- * the resolver's ECDH shared secret — the phone derives the recipient
+ * Primary path: a discovered SIPA event carries `shared_secret_salt`, which IS
+ * the resolver's ECDH shared secret — the wallet derives the recipient
  * commitment and recovery key from it with no ECDH and no day/nonce search.
- * `deriveSharedSecret` exists for the no-note recovery path (blind day/nonce
+ * `deriveSharedSecret` exists for the no-event recovery path (blind day/nonce
  * enumeration), which stays gated.
  *
  * Pure compute only — no contract call, no RPC, no storage.

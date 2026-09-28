@@ -1,7 +1,7 @@
+// @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { EthAddress } from "@aztec/aztec.js/addresses"
-import type { PaylinkParams } from "@obsidion/sdk"
 
 const mocks = vi.hoisted(() => ({
   login: vi.fn(),
@@ -18,21 +18,34 @@ vi.mock("../src/config/env", () => ({ getConfig: () => ({ googleClientId: "googl
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: mocks.auth }))
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 vi.mock("../src/platform/storage/MskWebCryptoProvider", () => ({ MskWebCryptoProvider: class {} }))
-vi.mock("@obsidion/sdk", () => ({
-  assertJwtEmailMatchesCommitment: mocks.assertEmail,
-  PaylinkService: { computeNonce: mocks.nonce },
-  EmailMismatchError: class extends Error {},
-}))
+vi.mock("@obsidion/sdk", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@obsidion/sdk")>()
+  return {
+    assertJwtEmailMatchesCommitment: mocks.assertEmail,
+    PaylinkService: { computeNonce: mocks.nonce },
+    EmailMismatchError: class extends Error {},
+    paylinkL1Caller: actual.paylinkL1Caller,
+    plainUserPayload: actual.plainUserPayload,
+  }
+})
 vi.mock("@obsidion/front-core", () => ({
   generateZkJwtProof: mocks.generate,
   EncryptedStorageAdapter: class {},
   ZkJwtService: class {},
   ZkJwtStorage: class {},
 }))
-const { obtainEmailL1Proof } = await import("../src/features/paylink/emailClaim")
+const { emailL1Caller, obtainEmailL1Proof } = await import("../src/features/paylink/emailClaim")
+const { paylinkL1Caller, plainUserPayload } = await vi.importActual<typeof import("@obsidion/sdk")>(
+  "@obsidion/sdk",
+)
 const recipient = "0x2222222222222222222222222222222222222222"
-const caller = EthAddress.fromString(recipient).toField()
-const params = { commitment: new Fr(3), email: "a@example.com" } as PaylinkParams
+const executor = "0x3333333333333333333333333333333333333333"
+const caller = await emailL1Caller(executor, recipient)
+const params = {
+  paylinkType: "paylinkEmail",
+  commitment: new Fr(3).toString(),
+  email: "a@example.com",
+}
 const bundle = () => ({
   proof: ["proof"],
   vkey: ["key"],
@@ -46,10 +59,28 @@ beforeEach(() => {
   mocks.assertEmail.mockImplementation(() => {})
 })
 
+describe("email withdrawal caller", () => {
+  it("binds the executor and the plain payload paying the payee", async () => {
+    expect(caller.equals(EthAddress.fromString(recipient).toField())).toBe(false)
+    expect(
+      caller.equals(
+        await paylinkL1Caller({
+          executor: EthAddress.fromString(executor),
+          userPayload: plainUserPayload(EthAddress.fromString(recipient)),
+        }),
+      ),
+    ).toBe(true)
+    // Another payee (a swap escrow) or another executor is another caller.
+    const escrow = "0x4444444444444444444444444444444444444444"
+    expect((await emailL1Caller(executor, escrow)).equals(caller)).toBe(false)
+    expect((await emailL1Caller(escrow, recipient)).equals(caller)).toBe(false)
+  })
+})
+
 describe("email withdrawal verification", () => {
-  it("opens Google immediately and binds the nonce and prover to the Ethereum field without account access", async () => {
+  it("opens Google immediately and binds the nonce and prover to the caller without account access", async () => {
     const controller = new AbortController()
-    const result = obtainEmailL1Proof(recipient, params, vi.fn(), () => true, controller.signal)
+    const result = obtainEmailL1Proof(caller, params, vi.fn(), () => true, controller.signal)
     expect(mocks.login).toHaveBeenCalledWith(
       "nonce",
       "google-client",
@@ -73,7 +104,7 @@ describe("email withdrawal verification", () => {
     mocks.assertEmail.mockImplementation(() => {
       throw new Error("Wrong email")
     })
-    await expect(obtainEmailL1Proof(recipient, params, vi.fn(), () => true)).rejects.toThrow(
+    await expect(obtainEmailL1Proof(caller, params, vi.fn(), () => true)).rejects.toThrow(
       "Wrong email",
     )
     expect(mocks.generate).not.toHaveBeenCalled()
@@ -87,7 +118,7 @@ describe("email withdrawal verification", () => {
       }),
     )
     let active = true
-    const pending = obtainEmailL1Proof(recipient, params, vi.fn(), () => active)
+    const pending = obtainEmailL1Proof(caller, params, vi.fn(), () => active)
     active = false
     resolve("jwt")
     await expect(pending).rejects.toThrow("Cancelled")
@@ -100,25 +131,25 @@ describe("email withdrawal verification", () => {
       return bundle()
     })
     let active = true
-    await expect(obtainEmailL1Proof(recipient, params, vi.fn(), () => active)).rejects.toThrow(
+    await expect(obtainEmailL1Proof(caller, params, vi.fn(), () => active)).rejects.toThrow(
       "Cancelled",
     )
     mocks.generate.mockResolvedValueOnce({
       ...bundle(),
       publicInputs: ["0x01", ...bundle().publicInputs.slice(1)],
     })
-    await expect(obtainEmailL1Proof(recipient, params, vi.fn(), () => true)).rejects.toThrow(
+    await expect(obtainEmailL1Proof(caller, params, vi.fn(), () => true)).rejects.toThrow(
       /destination/,
     )
   })
 
   it("propagates popup and prover errors so the UI can retry", async () => {
     mocks.login.mockRejectedValueOnce(new Error("Popup closed"))
-    await expect(obtainEmailL1Proof(recipient, params, vi.fn(), () => true)).rejects.toThrow(
+    await expect(obtainEmailL1Proof(caller, params, vi.fn(), () => true)).rejects.toThrow(
       "Popup closed",
     )
     mocks.generate.mockRejectedValueOnce(new Error("Prover failed"))
-    await expect(obtainEmailL1Proof(recipient, params, vi.fn(), () => true)).rejects.toThrow(
+    await expect(obtainEmailL1Proof(caller, params, vi.fn(), () => true)).rejects.toThrow(
       "Prover failed",
     )
   })

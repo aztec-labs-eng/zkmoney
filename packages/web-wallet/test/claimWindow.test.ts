@@ -12,10 +12,12 @@ describe("isPaylinkNotYetClaimable", () => {
     expect(isPaylinkNotYetClaimable(undefined, undefined)).toBe(false)
   })
 
-  it("is true strictly before from_claimable, false at the boundary", () => {
+  it("is true until from_claimable plus the proving margin, false from there", () => {
     expect(isPaylinkNotYetClaimable(100, 99)).toBe(true)
-    expect(isPaylinkNotYetClaimable(100, 100)).toBe(false)
-    expect(isPaylinkNotYetClaimable(100, 101)).toBe(false)
+    expect(isPaylinkNotYetClaimable(100, 100)).toBe(true)
+    expect(isPaylinkNotYetClaimable(100, 129)).toBe(true)
+    expect(isPaylinkNotYetClaimable(100, 130)).toBe(false)
+    expect(isPaylinkNotYetClaimable(100, 131)).toBe(false)
   })
 })
 

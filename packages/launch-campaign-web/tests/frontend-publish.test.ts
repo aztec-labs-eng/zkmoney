@@ -36,6 +36,7 @@ describe("frontend publish plan", () => {
     expect(cacheControl("index.html")).toBe("no-cache, no-store, must-revalidate")
     expect(cacheControl("push-sw.js")).toBe("no-cache, must-revalidate")
     expect(cacheControl("og.png")).toBe("no-cache, must-revalidate")
+    expect(cacheControl("eligibility/0xabc.bin")).toBe("public, max-age=31536000, immutable")
   })
 
   it("maps only staging PR handles into the preview prefix", () => {
@@ -43,6 +44,14 @@ describe("frontend publish plan", () => {
     expect(previewKeyPrefix("pr-1482", "staging")).toBe("previews/pr-1482/")
     expect(() => previewKeyPrefix("pr-1482", "prod")).toThrow(/staging-only/)
     expect(() => previewKeyPrefix("../../root", "staging")).toThrow(/pr-<number>/)
+  })
+
+  it("maps prod-backed previews — prod bundles, launch-pr handles — into the campaign subtree", () => {
+    expect(previewKeyPrefix("launch-pr-1482", "prod", true)).toBe("campaign/previews/launch-pr-1482/")
+    expect(() => previewKeyPrefix("launch-pr-1482", "staging", true)).toThrow(/publish them as prod/)
+    expect(() => previewKeyPrefix("pr-1482", "prod", true)).toThrow(/launch-pr-<number>/)
+    expect(() => previewKeyPrefix("launch-pr-1482", "staging")).toThrow(/pr-<number>/)
+    expect(() => previewKeyPrefix(undefined, "prod", true)).toThrow(/needs a preview handle/)
   })
 
   it("uploads assets, then the root, then index.html alone, and invalidates only the root", () => {

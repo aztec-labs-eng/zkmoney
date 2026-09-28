@@ -6,7 +6,10 @@ import {
   canManualRegistrationSweep,
   registrationRecordForSipa,
 } from "../src/features/onboarding/registrationSweep"
-import { getPendingStore } from "../src/features/onboarding/webRegistration"
+import {
+  archiveReplacedRegistration,
+  getPendingStore,
+} from "../src/features/onboarding/webRegistration"
 
 describe("canManualRegistrationSweep", () => {
   const base = { phase: "awaiting_deposit", sweptAt: undefined, sweepTxHash: undefined } as const
@@ -80,5 +83,14 @@ describe("registrationRecordForSipa", () => {
   it("returns null for an address no registration owns", async () => {
     await getPendingStore().upsert(ACCOUNT, {}, record())
     expect(registrationRecordForSipa("0x00000000000000000000000000000000000000ee")).toBeNull()
+  })
+
+  it("finds a registration the earned quote replaced, closed to any sweep; a live record wins", async () => {
+    archiveReplacedRegistration({ ...record(), account: ACCOUNT })
+    const archived = registrationRecordForSipa(SIPA)!
+    expect(archived).toMatchObject({ tag: "alice", fee: "1", phase: "failed_terminal" })
+    expect(canManualRegistrationSweep(archived)).toBe(false)
+    await getPendingStore().upsert(ACCOUNT, {}, { ...record(), tag: "alice-live" })
+    expect(registrationRecordForSipa(SIPA)?.tag).toBe("alice-live")
   })
 })

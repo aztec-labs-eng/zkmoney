@@ -1,30 +1,25 @@
 import { useEffect } from "react"
 import { Backdrop, GradientButton, UserHeader } from "../components/Chrome"
 import { ConfettiBurst } from "../components/ConfettiBurst"
+import { SwitchTagLink } from "../components/SwitchTagLink"
 import { ping, pingOncePerVisit } from "../lib/metrics"
 import { DEV_TOOLS_ENABLED, devKnobs } from "../mocks"
-import { reservationIsFree, reservationTerms } from "../registration/handoff"
-import { depositAmountLabel, signedTermsLabel } from "../registration/registrationFee"
-import { mountWalletBridge, openWalletHandoff } from "../registration/walletBridge"
+import { depositAmount, registrationKind } from "../registration/registrationFee"
+import { openWalletHandoff, prepareWalletHandoff } from "../registration/walletHandoff"
 import { useApp } from "../state/app"
 
 /** "You're in!" — replaces the queue hub once the backend grants access. */
 export function Granted() {
-  const { user } = useApp()
+  const { user, tagEarned } = useApp()
   useEffect(() => {
     pingOncePerVisit("campaign_granted_seen")
-    mountWalletBridge()
+    void prepareWalletHandoff()
   }, [])
   if (!user) return null
 
-  // The batch route keeps the tag free while its window is open; after that it costs the fee.
   const tagFree =
-    DEV_TOOLS_ENABLED && devKnobs.waiver !== "auto"
-      ? devKnobs.waiver === "free"
-      : reservationIsFree(user.handle)
-  // Prefer what the operator signed for this name over the configured quote.
-  const terms = reservationTerms(user.handle)
-  const amount = terms ? signedTermsLabel(terms) : depositAmountLabel(tagFree)
+    DEV_TOOLS_ENABLED && devKnobs.waiver !== "auto" ? devKnobs.waiver === "free" : tagEarned
+  const amount = depositAmount(registrationKind(tagFree))
 
   return (
     <div className="lcw-screen lcw-granted">
@@ -38,7 +33,9 @@ export function Granted() {
           <p className="lcw-queue__delta">Access unlocked</p>
           {amount && (
             <p className="lcw-queue__wait">
-              {tagFree ? `Tag free. ${amount} to activate.` : `${amount} to activate.`}
+              {tagFree
+                ? `Tag free. Deposit ${amount} to activate.`
+                : `Deposit ${amount} to activate.`}
             </p>
           )}
         </div>
@@ -49,11 +46,12 @@ export function Granted() {
           className="lcw-granted__launch"
           onClick={() => {
             ping("campaign_launch_app_clicked")
-            openWalletHandoff(user.handle)
+            openWalletHandoff(user.handle, tagFree)
           }}
         >
           Launch app
         </GradientButton>
+        <SwitchTagLink />
       </main>
     </div>
   )

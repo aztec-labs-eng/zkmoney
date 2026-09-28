@@ -51,7 +51,7 @@
     {
       "action": "click",
       "role": "button",
-      "name": "Withdraw money",
+      "name": "Withdraw funds",
       "exact": true
     },
     {
@@ -62,7 +62,7 @@
     {
       "action": "click",
       "role": "button",
-      "name": "Confirm Withdrawal",
+      "name": "Confirm withdrawal",
       "exact": true
     },
     {
@@ -80,8 +80,8 @@
     },
     {
       "action": "screenshot",
-      "file": "notifications-pending.png",
-      "state": "notifications pending"
+      "file": "handed-off.png",
+      "state": "Handed off to the bell after simulated signing"
     },
     {
       "action": "wait",

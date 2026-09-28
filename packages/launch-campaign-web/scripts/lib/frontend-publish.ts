@@ -34,19 +34,32 @@ export function contentType(key: string): string {
   return CONTENT_TYPES[extname(key).toLowerCase()] ?? "application/octet-stream"
 }
 
-/** Hashed assets are immutable. index.html names the current hashes, so it is never cached. The
- * rest of the root (og.png, push-sw.js) revalidates on every request. */
+/** Hashed assets are immutable, as are the eligibility leaf hashes (named by their root, so a
+ * rotation is a new name). index.html names the current hashes, so it is never cached. The rest of
+ * the root (og.png, push-sw.js) revalidates on every request. */
 export function cacheControl(key: string): string {
-  if (key.startsWith("assets/")) return "public, max-age=31536000, immutable"
+  if (key.startsWith("assets/") || key.startsWith("eligibility/")) {
+    return "public, max-age=31536000, immutable"
+  }
   if (key === "index.html") return "no-cache, no-store, must-revalidate"
   return "no-cache, must-revalidate"
 }
 
-/** A preview is a staging-only bundle under a deterministic per-PR prefix. The handle is also the
- * left-most label of its CloudFront hostname, so accepting anything else would let CI write or
- * report an arbitrary location. */
-export function previewKeyPrefix(handle: string | undefined, env: string): string {
-  if (!handle) return ""
+/** Deterministic per-PR prefix: staging previews (pr-<n>) in the front-end bucket, prod-backed ones
+ * (launch-pr-<n>, a prod bundle) under campaign/ in the prod-preview bucket. The handle is the host's
+ * left-most label, so anything else would let CI write or report an arbitrary location. */
+export function previewKeyPrefix(handle: string | undefined, env: string, prodBacked = false): string {
+  if (!handle) {
+    if (prodBacked) throw new Error("--prod-backed needs a preview handle")
+    return ""
+  }
+  if (prodBacked) {
+    if (env !== "prod") throw new Error("prod-backed previews are prod bundles: publish them as prod")
+    if (!/^launch-pr-\d+$/.test(handle)) {
+      throw new Error(`preview handle '${handle}' must match launch-pr-<number>`)
+    }
+    return `campaign/previews/${handle}/`
+  }
   if (env !== "staging") throw new Error("front-end previews are staging-only")
   if (!/^pr-\d+$/.test(handle)) throw new Error(`preview handle '${handle}' must match pr-<number>`)
   return `previews/${handle}/`

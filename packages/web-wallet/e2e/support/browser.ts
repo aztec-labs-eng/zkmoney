@@ -4,7 +4,9 @@ import {
   type CDPSession,
   type Locator,
   type Page,
+  type Route,
 } from "@playwright/test"
+import { e2eBuildEnv } from "@obsidion/e2e-harness/build-env"
 
 /**
  * Per-test budget. Nothing is expected to use this — it is the ceiling that turns a hang into a
@@ -26,9 +28,25 @@ export async function continuePastPhoneSteps(page: Page, timeout = 60_000): Prom
 }
 
 /**
- * Where a sign-in lands after its one passkey prompt. The "approve again" sheet instead means the
- * account did not name its key and the passkey is being asked again — reported as that, not sat
- * out.
+ * A sign-in lands on the tag screen, whose "Show passkeys" opens the browser's own prompt, and an
+ * unlock on "Unlock with passkey"; either way the prompt then offers whatever holds the passkey,
+ * which the suite's virtual authenticator answers. This presses on from whichever the page shows.
+ * The screen's other ways in — a remembered account's row, a typed tag's Login — are pressed by the
+ * specs that cover them.
+ */
+export const signInPrompt = (page: Page): Locator =>
+  page
+    .getByTestId("sign-in-show-passkeys")
+    .or(page.getByRole("button", { name: "Unlock with passkey" }))
+
+export async function continueSignIn(page: Page, timeout = 60_000): Promise<void> {
+  await signInPrompt(page).first().click({ timeout })
+}
+
+/**
+ * Where a sign-in on a browser with no record of the passkey lands when its L1 account names the
+ * passkey's key. The "approve again" sheet instead means the key was not read from L1 and the
+ * passkey is being asked again — reported as that, not sat out.
  */
 export async function afterOnePrompt(page: Page, landed: Locator, timeout: number): Promise<void> {
   const again = page.getByTestId("approve-again")
@@ -37,21 +55,87 @@ export async function afterOnePrompt(page: Page, landed: Locator, timeout: numbe
 }
 
 /**
+ * Where a sign-in lands when nothing names the passkey's key: it holds at the "approve again" sheet
+ * and a second assertion recovers the key; landing without that sheet means the key came from
+ * somewhere else.
+ */
+export async function afterApprovingAgain(
+  page: Page,
+  landed: Locator,
+  timeout: number,
+): Promise<void> {
+  const again = page.getByTestId("approve-again")
+  await expect(landed.or(again).first()).toBeVisible({ timeout })
+  expect(await again.isVisible(), "the sign-in settled the passkey key with no second prompt").toBe(
+    true,
+  )
+  await page.getByTestId("approve-again-continue").click()
+  await expect(landed).toBeVisible({ timeout })
+}
+
+type JsonRpcRequest = { id: number | string; method: string; params?: unknown[] }
+type JsonRpcResponse = { id: number | string } & Record<string, unknown>
+
+/**
+ * Makes every L1 account the page asks `eth_getCode` about look undeployed, so a sign-in finds no
+ * installed passkey key and falls back to the second assertion. The wallet batches JSON-RPC, so a
+ * batch is forwarded whole and only its `eth_getCode` answers are replaced, matched by id.
+ * `deployed` collects each rewritten address that really had code, once its answer is sent.
+ */
+export async function hideL1AccountCode(page: Page, rpcUrl: string) {
+  const origin = new URL(rpcUrl).origin
+  const deployed: string[] = []
+  const matches = (url: URL) => url.origin === origin
+  const handler = async (route: Route) => {
+    const body = route.request().postDataJSON() as JsonRpcRequest | JsonRpcRequest[] | null
+    const requests = body === null ? [] : Array.isArray(body) ? body : [body]
+    if (!requests.some((request) => request.method === "eth_getCode")) return route.continue()
+    const response = await route.fetch()
+    const answered = (await response.json()) as JsonRpcResponse | JsonRpcResponse[]
+    const byId = new Map((Array.isArray(answered) ? answered : [answered]).map((a) => [a.id, a]))
+    const hadCode: string[] = []
+    const replies = requests.map((request) => {
+      const real = byId.get(request.id)
+      if (request.method !== "eth_getCode") {
+        return (
+          real ?? { jsonrpc: "2.0", id: request.id, error: { code: -32603, message: "no reply" } }
+        )
+      }
+      if (typeof real?.result === "string" && real.result !== "0x") {
+        hadCode.push(String(request.params?.[0]).toLowerCase())
+      }
+      return { jsonrpc: "2.0", id: request.id, result: "0x" }
+    })
+    // The body changes length, so the upstream length and encoding headers no longer describe it.
+    const {
+      "content-length": _length,
+      "content-encoding": _encoding,
+      ...headers
+    } = response.headers()
+    await route.fulfill({
+      status: response.status(),
+      headers,
+      json: Array.isArray(body) ? replies : replies[0],
+    })
+    deployed.push(...hadCode)
+  }
+  await page.route(matches, handler)
+  return { deployed, restore: () => page.unroute(matches, handler) }
+}
+
+/**
  * After a reload the cached master key normally reopens the wallet with no prompt; a session
  * without a cache (a wiped one, a mismatch) lands on the unlock screen instead. Wait for either the
- * unlock button or `settled`, and unlock through the phone steps only when asked.
+ * unlock prompt or `settled`, and press on only when the prompt is what appeared.
  */
 export async function unlockIfLocked(
   page: Page,
   settled: Locator,
   timeout = 120_000,
 ): Promise<void> {
-  const unlock = page.getByRole("button", { name: "Unlock with passkey" })
-  await expect(unlock.or(settled).first()).toBeVisible({ timeout })
-  if (await unlock.isVisible()) {
-    await unlock.click()
-    await continuePastPhoneSteps(page)
-  }
+  const prompt = signInPrompt(page)
+  await expect(prompt.or(settled).first()).toBeVisible({ timeout })
+  if (await prompt.first().isVisible()) await continueSignIn(page)
 }
 
 /** Which side of the passkey policy a virtual authenticator plays. */
@@ -171,16 +255,49 @@ export async function raceErrorModal(page: Page, successText: string, timeout = 
 }
 
 /**
+ * The wallet keys its storage by the booted profile's rollup, so every raw key a spec reads or
+ * writes carries `rollup.<version>.`. The version comes from the profile the stack serves, read
+ * once per worker.
+ */
+let partition: Promise<string> | undefined
+export function walletKey(key: string): Promise<string> {
+  partition ??= fetch(e2eBuildEnv.VITE_CONFIG_PROFILE_URL)
+    .then((response) => response.json() as Promise<{ shared: { rollupVersion: string } }>)
+    .then((profile) => `rollup.${profile.shared.rollupVersion}.`)
+    .catch((e: unknown) => {
+      partition = undefined
+      throw e
+    })
+  return partition.then((prefix) => prefix + key)
+}
+
+/** The active partition's keys, prefix stripped. */
+export async function walletStorageKeys(page: Page): Promise<string[]> {
+  const prefix = await walletKey("")
+  return page.evaluate(
+    (p) =>
+      Object.keys(localStorage)
+        .filter((k) => k.startsWith(p))
+        .map((k) => k.slice(p.length)),
+    prefix,
+  )
+}
+
+/**
  * A value read out of `localStorage` under the account-scoped namespace `WebStorageAdapter` uses
  * (`obsidion.<storageId>.<key>`). Returns null before an account exists — the unscoped key is never
  * the right answer for an entered account.
  */
-export function readAccountStorage<T>(page: Page, key: string): Promise<T | null> {
+export async function readAccountStorage<T>(page: Page, key: string): Promise<T | null> {
+  const prefix = await walletKey("")
   return page
-    .evaluate((k) => {
-      const id = localStorage.getItem("webwallet.storageId")
-      const raw = id && localStorage.getItem(`obsidion.${id}.${k}`)
-      return raw ? (JSON.parse(raw) as unknown) : null
-    }, key)
+    .evaluate(
+      ({ p, k }) => {
+        const id = localStorage.getItem(`${p}webwallet.storageId`)
+        const raw = id && localStorage.getItem(`${p}obsidion.${id}.${k}`)
+        return raw ? (JSON.parse(raw) as unknown) : null
+      },
+      { p: prefix, k: key },
+    )
     .catch(() => null) as Promise<T | null> // a navigation mid-read is not a failure
 }

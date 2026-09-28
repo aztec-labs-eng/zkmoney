@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { resolveContactByCounterparty, resolveContactForTx, type ContactRow } from "../src/index.js"
 
-// Characterization tests for the counterparty→contact resolution hoisted from mobile's
-// txDetailContact.ts — behavior must stay byte-compatible with the mobile bridge.
+// Characterization tests for the counterparty→contact resolution.
 
 const L2_ADDR = "0x" + "ab".repeat(32)
 const L1_ADDR = "0x1111111111111111111111111111111111111111"

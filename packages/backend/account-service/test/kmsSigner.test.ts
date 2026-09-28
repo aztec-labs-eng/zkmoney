@@ -44,7 +44,7 @@ vi.mock("@aws-sdk/client-kms", () => {
   return { KMSClient, GetPublicKeyCommand, SignCommand }
 })
 
-import { createKmsAccount } from "../src/signers/kmsAccount.js"
+import { createKmsAccount } from "@obsidion/service-runtime/signers/kmsAccount"
 import { OperatorSigner } from "../src/signers/OperatorSigner.js"
 
 // Standard secp256k1 SubjectPublicKeyInfo DER prefix (the verifier reads the

@@ -14,7 +14,11 @@ export const slotForAttachment = (attachment: PasskeyAttachment): PrfSlot =>
   attachment === "platform" ? "second" : "first"
 
 /** How a roaming hardware key is reached. A phone over QR reports `hybrid` instead. */
-const PHYSICAL_TRANSPORTS: ReadonlySet<string> = new Set(["usb", "nfc", "ble", "smart-card"])
+const PHYSICAL_TRANSPORTS: readonly string[] = ["usb", "nfc", "ble", "smart-card"]
+
+/** A non-empty list naming only physical transports: the shape a hardware key's creation reports. */
+export const isPhysicalOnly = (transports: readonly string[] | undefined): boolean =>
+  Boolean(transports?.length) && transports!.every((t) => PHYSICAL_TRANSPORTS.includes(t))
 
 /**
  * A security key: another device's authenticator that the browser says is reached only over a
@@ -28,10 +32,29 @@ export function isSecurityKey(response: {
   // assertion passed here would silently answer "not a key" on a route that holds one.
   transports: readonly string[] | undefined
 }): boolean {
-  if (response.authenticatorAttachment !== "cross-platform") return false
-  const { transports } = response
-  if (!transports?.length) return false
-  return transports.every((transport) => PHYSICAL_TRANSPORTS.has(transport))
+  return (
+    response.authenticatorAttachment === "cross-platform" && isPhysicalOnly(response.transports)
+  )
+}
+
+/**
+ * What a consumer key is asked over when nothing was recorded for it. Never `ble`: Chrome reads
+ * it as the phone route and opens its picker again.
+ */
+const IMPLIED_KEY_TRANSPORTS: readonly string[] = ["usb", "nfc", "smart-card"]
+
+/**
+ * The transports an assertion implies for its authenticator, when it implies any. An assertion
+ * names none, but creation admits only a synced passkey or a security key, so another device's
+ * answer that cannot be backed up is a key.
+ */
+export function impliedKeyTransports(evidence: {
+  authenticatorAttachment?: PasskeyAttachment
+  backupEligible?: boolean
+}): readonly string[] | undefined {
+  const key =
+    evidence.authenticatorAttachment === "cross-platform" && evidence.backupEligible === false
+  return key ? IMPLIED_KEY_TRANSPORTS : undefined
 }
 
 /**
@@ -67,8 +90,14 @@ export function checkCreationRoute(
 export function checkAssertionRoute(
   posture: DevicePosture,
   attachment: PasskeyAttachment | undefined,
+  localAllowed = false,
 ): void {
-  if (posture === "laptop" && attachment !== "cross-platform") throw new PhoneRequiredError()
+  if (posture !== "laptop") return
+  if (attachment === "cross-platform") return
+  // The device's own passkey is admitted only when the caller opted in; an unreported attachment
+  // is refused either way, so nothing downstream picks a slot from a route the browser did not name.
+  if (localAllowed && attachment === "platform") return
+  throw new PhoneRequiredError()
 }
 
 /**
@@ -86,20 +115,36 @@ const LOCAL_TRANSPORT = "internal"
 const CROSS_DEVICE_TRANSPORTS: readonly string[] = ["hybrid", ...PHYSICAL_TRANSPORTS]
 
 /**
- * The transports a ceremony may offer for a recorded credential. A laptop never offers the device's
- * own: the route rule refuses an answer from it, so the copy synced to this computer would sit at
- * the top of the browser's list as a dead end. A record that names nothing else — no transports at
- * all, or only `internal` — falls back to the cross-device set rather than to nothing, because an
- * empty list is what lets the browser hand the ceremony to that synced copy anyway.
+ * The transports a ceremony may offer for a recorded credential. When the local route is not
+ * allowed a laptop never offers the device's own: the route rule refuses an answer from it, so the
+ * copy synced to this computer would sit at the top of the browser's list as a dead end. A record
+ * that names nothing else — no transports at all, or only `internal` — falls back to the
+ * cross-device set rather than to nothing, because an empty list is what lets the browser hand the
+ * ceremony to that synced copy anyway. With `localAllowed`, a laptop sends only a physical-only
+ * list — a hardware key's, which names no synced copy to hide — and otherwise no restriction: a
+ * synced passkey's record can name only `hybrid`, and sending it would exclude `internal` and hide
+ * the very copy the user picked. Transaction signing applies the same rule.
  */
 export function offerableTransports(
   posture: DevicePosture,
   transports?: readonly string[],
+  localAllowed = false,
 ): readonly string[] | undefined {
   if (posture !== "laptop") return transports?.length ? transports : undefined
+  if (localAllowed) return isPhysicalOnly(transports) ? transports : undefined
   const offered = transports?.filter((t) => t !== LOCAL_TRANSPORT) ?? []
   return offered.length ? offered : CROSS_DEVICE_TRANSPORTS
 }
+
+/**
+ * Name a security key after the route the consumer asked for. A password manager's browser
+ * extension reads a request's hints to decide whether to take it over, and 1Password's stands aside
+ * only when a security key is named; otherwise it answers a laptop's QR route from its synced copy,
+ * which the route rule then refuses. The browser opens its sheet on the first hint, so the
+ * consumer's route still comes first.
+ */
+const namingSecurityKey = (hints: readonly PasskeyHint[]): readonly PasskeyHint[] =>
+  hints.includes("security-key") ? hints : [...hints, "security-key"]
 
 /**
  * Steering for the browser sheet on a sign-in, sent only where a consumer asks for it. A laptop may
@@ -113,7 +158,7 @@ export function hintsFor(
   laptopHints?: readonly PasskeyHint[] | null,
 ): readonly PasskeyHint[] | undefined {
   if (posture !== "laptop" || !laptopHints?.length) return undefined
-  return laptopHints
+  return namingSecurityKey(laptopHints)
 }
 
 /** The two classes a phone creation admits, named so its sheet opens on them rather than on QR. */
@@ -131,14 +176,21 @@ export function creationHintsFor(
   return posture === "laptop" ? hintsFor(posture, laptopHints) : PHONE_CREATION_HINTS
 }
 
-/** The only two routes a laptop sign-in can end on; the route rule refuses everything else. */
+/** The two routes a laptop sign-in accepts when the device's own copy is not admitted. */
 const LAPTOP_SIGN_IN_HINTS: readonly PasskeyHint[] = ["hybrid", "security-key"]
 
 /**
- * Steering for a sign-in. A laptop names both routes it accepts, because `checkAssertionRoute`
- * refuses a local answer there — so this describes the rule rather than expressing a preference,
- * and the synced copy the sheet would otherwise list first is one the wallet cannot use. Both are
- * named: `hybrid` alone risks a sheet that hides the security-key option. A consumer's own hints
+ * Steering when the device's own copy IS admitted: open the sheet on this computer. No security key
+ * is named, so a password manager's browser extension answers for a synced passkey; one is named
+ * beside it only for a credential the consumer knows to be a hardware key.
+ */
+const LAPTOP_LOCAL_HINTS: readonly PasskeyHint[] = ["client-device"]
+
+/**
+ * Steering for a sign-in. Without `localAllowed` a laptop names the two cross-device routes it
+ * accepts, because `checkAssertionRoute` refuses a local answer there — both, since `hybrid` alone
+ * risks a sheet that hides the security-key option. With `localAllowed` it opens on this computer,
+ * naming a security key only when `securityKey` says the credential is one. A consumer's own hints
  * still win, and `null` still sends none.
  *
  * A phone sends none. Its sign-in legitimately accepts another phone over QR, so steering there
@@ -147,7 +199,11 @@ const LAPTOP_SIGN_IN_HINTS: readonly PasskeyHint[] = ["hybrid", "security-key"]
 export function signInHintsFor(
   posture: DevicePosture,
   laptopHints?: readonly PasskeyHint[] | null,
+  localAllowed = false,
+  securityKey = false,
 ): readonly PasskeyHint[] | undefined {
   if (posture !== "laptop" || laptopHints === null) return undefined
-  return laptopHints?.length ? laptopHints : LAPTOP_SIGN_IN_HINTS
+  if (laptopHints?.length) return namingSecurityKey(laptopHints)
+  if (!localAllowed) return LAPTOP_SIGN_IN_HINTS
+  return securityKey ? namingSecurityKey(LAPTOP_LOCAL_HINTS) : LAPTOP_LOCAL_HINTS
 }

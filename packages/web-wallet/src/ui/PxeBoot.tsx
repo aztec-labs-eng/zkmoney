@@ -1,7 +1,7 @@
 import { useAztecContext, type InitializePXEOptions } from "@obsidion/front-core"
-import { createNode } from "@obsidion/sdk"
 import { Spinner } from "@obsidion/web-ds"
 import type { ReactNode } from "react"
+import type { AztecNode } from "@aztec/aztec.js/node"
 import { createContext, useCallback, useContext, useEffect, useState } from "react"
 import { getConfig } from "../config/env"
 import { isDemoMode } from "../dev/demoFlag"
@@ -45,18 +45,19 @@ const BOOT_RETRY_DELAYS_MS = [500, 1000, 2000]
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
-async function bootAttempt(initializePXE: (opts: InitializePXEOptions) => Promise<unknown>) {
+async function bootAttempt(
+  initializePXE: (opts: InitializePXEOptions) => Promise<unknown>,
+  node: AztecNode,
+) {
   let store: Awaited<ReturnType<typeof createPxeStore>> | undefined
   try {
     const config = getConfig()
     // An unreachable node rejects here (after the client's built-in retries) before the OPFS
     // pool lock is taken.
-    const { rollupAddress } = await createNode(
-      config.nodeUrl,
-      config.nodeApiKey,
-    ).getL1ContractAddresses()
+    const { rollupAddress } = await node.getL1ContractAddresses()
     store = await createPxeStore(rollupAddress.toString())
-    await initializePXE({ proverEnabled: config.proverEnabled, store })
+    // The same client the pre-boot read used, so the wallet does not build a second one.
+    await initializePXE({ node, proverEnabled: config.proverEnabled, store })
   } catch (e) {
     // Release the OPFS pool lock, or every retry after a post-open failure
     // collides with our own leaked store.
@@ -65,12 +66,15 @@ async function bootAttempt(initializePXE: (opts: InitializePXEOptions) => Promis
   }
 }
 
-function bootOnce(initializePXE: (opts: InitializePXEOptions) => Promise<unknown>) {
+function bootOnce(
+  initializePXE: (opts: InitializePXEOptions) => Promise<unknown>,
+  node: AztecNode,
+) {
   bootPromise ??= (async () => {
     const elapsed = lapTimer()
     for (let attempt = 0; ; attempt++) {
       try {
-        await bootAttempt(initializePXE)
+        await bootAttempt(initializePXE, node)
         fireEvent("pxe_boot_completed", { duration_ms: elapsed(), attempts: attempt + 1 })
         return
       } catch (e) {
@@ -106,10 +110,9 @@ function isPoolBusy(e: unknown): boolean {
  * Kicks off PXE init. MUST sit inside ObsidionCoreProvider but OUTSIDE
  * ObsidionAppProvider: the app provider renders null until the contract
  * service exists, which needs the wallet `initializePXE` creates — mounting
- * the initializer underneath it deadlocks into a black screen (mobile's
- * PXEInitializer solves the same cycle, `app/_layout.tsx`).
+ * the initializer underneath it deadlocks into a black screen.
  */
-export function PxeBootProvider({ children }: { children: ReactNode }) {
+export function PxeBootProvider({ node, children }: { node: AztecNode; children: ReactNode }) {
   const { currentNetwork, initializePXE } = useAztecContext()
   const [state, setState] = useState<Omit<PxeBootState, "retryBoot">>({ bootStatus: "booting" })
   const [attempt, setAttempt] = useState(0)
@@ -125,7 +128,7 @@ export function PxeBootProvider({ children }: { children: ReactNode }) {
     if (!currentNetwork) return
     let cancelled = false
     setState({ bootStatus: "booting" })
-    bootOnce(initializePXE)
+    bootOnce(initializePXE, node)
       .then(() => !cancelled && setState({ bootStatus: "ready" }))
       .catch((e: unknown) => {
         if (cancelled) return
@@ -154,7 +157,14 @@ export function PxeBootProvider({ children }: { children: ReactNode }) {
   )
 }
 
-export function BootSplash() {
+/**
+ * The wait before any screen exists. Several gates can show it in turn on one cold load, so it
+ * owns its surface and fills the viewport itself: identical in each, on the same background the
+ * document already paints, which is what makes the hand-offs read as one spinner rather than
+ * several on moving ground. `inShell` is the same wait inside a mounted shell, whose canvas is
+ * already on screen: it fills the content column and paints no surface of its own.
+ */
+export function BootSplash({ inShell = false }: { inShell?: boolean }) {
   return (
     <div
       style={{
@@ -164,6 +174,7 @@ export function BootSplash() {
         alignItems: "center",
         justifyContent: "center",
         gap: 16,
+        ...(inShell ? {} : { minHeight: "100dvh", background: "var(--surface-dark)" }),
       }}
     >
       <Spinner size={28} />

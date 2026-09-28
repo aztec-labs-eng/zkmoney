@@ -7,7 +7,7 @@
 # functions ignore_changes on the zip attrs, but a create or a forced replacement still ships
 # whatever is on disk. Never call this after campaign-lambda-placeholders.sh.
 #
-# Usage: [PLAN_ONLY=true] tf-apply.sh <deployment|launch-campaign> <staging|prod>
+# Usage: [PLAN_ONLY=true] tf-apply.sh <zkmoney-app|launch-campaign> <staging|prod>
 
 set -euo pipefail
 
@@ -18,9 +18,9 @@ SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/stdout}"
 # State keys predate the roots being applied together, so each keeps its own (same mapping as
 # tf-plan.sh and iac/scripts/tf.sh).
 case "${ROOT}" in
-  deployment) KEY="iac/envs/${ENV}/app/terraform.tfstate" ;;
+  zkmoney-app) KEY="iac/envs/${ENV}/app/terraform.tfstate" ;;
   launch-campaign) KEY="iac/envs/${ENV}/launch-campaign/terraform.tfstate" ;;
-  *) echo "unknown root: ${ROOT} (deployment|launch-campaign)" >&2; exit 1 ;;
+  *) echo "unknown root: ${ROOT} (zkmoney-app|launch-campaign)" >&2; exit 1 ;;
 esac
 
 cd "iac/${ROOT}"

@@ -18,36 +18,29 @@ import {
 } from "@obsidion/contracts"
 
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
+import type { ChainInfo } from "@aztec/entrypoints/interfaces"
 import {
-  computeIntentsOnlySignatureHash,
+  computeIntentsOnlyAuthWitHash,
   padIntentHashes,
 } from "../feePaymentMethod/sponsoredCall.js"
 import type { AlphaAuthProvider } from "../obsidion/alpha/auth/AlphaAuthProvider.js"
 import {
-  KIND_BY_ADDRESS,
   parseClaimFpcPolicyManifest,
   railByName,
   type ClaimFpcGateKind,
   type ClaimFpcGateWitness,
   type ClaimFpcPolicy,
-  type ClaimFpcPolicyManifest,
   type ClaimFpcRailPolicy,
   type ClassWitnessInput,
 } from "../feePaymentMethod/index.js"
 
 /**
  * First-transaction subscribe context: when present, the sponsored leg rides `subscribe` instead of
- * `sponsor`, so ONE tx claims the rail's subscription, (optionally) initializes the account, and
- * runs the batched operation. `gate` carries the witnesses the rail's gate consumes.
+ * `sponsor`, so ONE tx claims the rail's subscription and runs the batched operation. `gate`
+ * carries the witnesses the rail's gate consumes.
  */
 export interface ClaimSubscribeContext {
   gate: ClaimFpcGateWitness
-  /**
-   * R1 pubkey halves for `entrypoint_setup_intents_only` — the account call becomes the setup
-   * variant, initializing the account in the same tx. Omit when the account is already
-   * initialized (the account call stays `authorize_intents`).
-   */
-  setupPubkey?: { x: number[]; y: number[] }
 }
 
 /**
@@ -101,66 +94,49 @@ export async function loadClaimFpcPolicy(
 }
 
 /**
- * Whether the named rail of a raw manifest whitelists every target BY_ADDRESS — parse only what
- * gets selected. A manifest without rails (an older version) never covers: its FPC class predates
- * rails, and this sdk cannot build batches for it.
+ * The declared rail of one named ClaimFPC instance: the current one, or the retired generation the
+ * profile still publishes. An oxide portal roll leaves the displaced FPC live and sponsoring its own
+ * generation's token, so a balance on a retired deployment is spent through the instance that
+ * deployment named.
+ *
+ * Callers name the instance from the deployment's own `fpcBeneficiary`, which is the address oxide's
+ * FPCFunder pays and the deploy refuses to land anywhere else. An address the profile does not
+ * publish is refused rather than substituted: an FPC's Config pins its own NamePortal, and its
+ * address is part of the message leaf its registration gate consumes, so any other instance yields a
+ * subscribe that can never be gated.
  */
-function manifestCoversTargets(
-  manifest: unknown,
-  railName: string,
-  targets: AztecAddress[],
-): boolean {
-  const rails = (manifest as Partial<ClaimFpcPolicyManifest> | undefined)?.rails
-  const entries = Array.isArray(rails)
-    ? rails.find((rail) => rail?.name === railName)?.policy?.entries
-    : undefined
-  if (!Array.isArray(entries)) return false
-  return targets.every((target) =>
-    entries.some(
-      (e) =>
-        e.kind === KIND_BY_ADDRESS && e.target.toLowerCase() === target.toString().toLowerCase(),
-    ),
-  )
-}
-
-/**
- * The ClaimFPC whose declared rail covers every given BY_ADDRESS target — the current instance when
- * it does (the common case), else the first covering retired generation (an oxide portal roll leaves
- * the displaced FPC live and sponsoring its own generation's token/broadcaster). Falls back to
- * current when nothing covers, so the proof builder throws its precise per-call error.
- * ponytail: recompile between generations invalidates retired policies; redeploy everything.
- */
-export async function loadClaimFpcPolicyForTargets(
+export async function loadClaimFpcPolicyAt(
   contractService: ContractService,
   railName: string,
-  targets: AztecAddress[],
+  fpcAddress: string,
 ): Promise<{ rail: ClaimFpcRailPolicy; fpcAddress: AztecAddress | undefined }> {
+  const wanted = fpcAddress.toLowerCase()
   const current = await loadClaimFpcPolicy(contractService, railName)
-  if (targets.length === 0) return current
+  if (current.fpcAddress?.toString().toLowerCase() === wanted) return current
 
-  const { meta: metadata } = await contractService.getContractRecord(DEFAULT_CONTRACTS.claimFpc)
-  if (manifestCoversTargets(metadata?.policyManifest, railName, targets)) return current
-
-  const retired = Array.isArray(metadata?.retired)
-    ? (metadata.retired as { address: string; policyManifest: unknown }[])
+  const { meta } = await contractService.getContractRecord(DEFAULT_CONTRACTS.claimFpc)
+  const retired = Array.isArray(meta?.retired)
+    ? (meta.retired as { address?: string; policyManifest?: unknown }[])
     : []
-  for (const generation of retired) {
-    if (generation.address.toLowerCase() === current.fpcAddress?.toString().toLowerCase()) continue
-    if (!manifestCoversTargets(generation.policyManifest, railName, targets)) continue
-    return {
-      rail: railByName(await parseClaimFpcPolicyManifest(generation.policyManifest), railName),
-      fpcAddress: AztecAddress.fromStringUnsafe(generation.address),
-    }
+  const generation = retired.find((entry) => entry.address?.toLowerCase() === wanted)
+  if (!generation?.address) {
+    throw new Error(
+      `this profile publishes no ClaimFPC at ${fpcAddress} — it names ` +
+        `${current.fpcAddress?.toString() ?? "no current instance"} and ${retired.length} ` +
+        "retired generation(s)",
+    )
   }
-  return current
+  return {
+    rail: railByName(await parseClaimFpcPolicyManifest(generation.policyManifest), railName),
+    fpcAddress: AztecAddress.fromStringUnsafe(generation.address),
+  }
 }
 
 /**
  * The account's authorization of a sponsored batch: its account call, the operation's own intents
- * that call authorizes, and the one signature over them. The account call is the setup variant
- * while the subscribe context says the account is uninitialized. One intent list feeds the
- * signature, the account call and the payload's capsule, since the account's intents note commits
- * to exactly that list. Spread the result into `buildSponsoredTeeOperation`'s args or the payload
+ * that call authorizes, and the one signature over them. One intent list feeds the signature, the
+ * account call and the payload's capsule, since the account's intents note commits to exactly
+ * that list. Spread the result into `buildSponsoredTeeOperation`'s args or the payload
  * builder's options.
  */
 export async function authorizeSponsoredBatch(
@@ -170,6 +146,7 @@ export async function authorizeSponsoredBatch(
   user: AztecAddress,
   authProvider: Pick<AlphaAuthProvider, "createAuthWit">,
   ownIntents: Fr[],
+  chainInfo: ChainInfo,
 ): Promise<{
   accountCall: { call: FunctionCall; classWitness: ClassWitnessInput }
   intentHashes: Fr[]
@@ -178,15 +155,9 @@ export async function authorizeSponsoredBatch(
   // The signature first: on the web it is a passkey assertion that has to land inside the click's
   // user-activation window, before anything slow.
   const combinedAuthWitness = await authProvider.createAuthWit(
-    await computeIntentsOnlySignatureHash(ownIntents),
+    await computeIntentsOnlyAuthWitHash(user, chainInfo, ownIntents),
   )
-  const accountCall = await buildAccountBatchCall(
-    wallet,
-    contractService,
-    user,
-    ownIntents,
-    sponsor.subscribe?.setupPubkey,
-  )
+  const accountCall = await buildAccountBatchCall(wallet, contractService, user, ownIntents)
   return { accountCall, intentHashes: ownIntents, combinedAuthWitness }
 }
 
@@ -239,30 +210,19 @@ export async function contractClassWitness(
   }
 }
 
-/**
- * The account call riding a sponsored batch: `authorize_intents` normally, or the
- * `entrypoint_setup_intents_only` setup variant when `setupPubkey` is given — same
- * intents-only signature hash either way, so the user's single assertion covers both.
- */
+/** The account call riding a sponsored batch: `authorize_intents` over the batch's intents. */
 export async function buildAccountBatchCall(
   wallet: ObsidionWallet,
   contractService: ContractService,
   user: AztecAddress,
   intentHashes: Fr[],
-  setupPubkey?: { x: number[]; y: number[] },
 ): Promise<{ call: FunctionCall; classWitness: ClassWitnessInput }> {
   const accountArtifact = await contractService.getArtifactForContract(
     DEFAULT_CONTRACTS.obsidionAccountAlpha,
     user,
   )
   const methods = Contract.at(user, accountArtifact, wallet).methods
-  const interaction = setupPubkey
-    ? methods.entrypoint_setup_intents_only!(
-        padIntentHashes(intentHashes),
-        setupPubkey.x,
-        setupPubkey.y,
-      )
-    : methods.authorize_intents!(padIntentHashes(intentHashes))
+  const interaction = methods.authorize_intents!(padIntentHashes(intentHashes))
   const call = (await interaction.request()).calls[0]!
   const instance = await wallet.pxe.getContractInstance(user)
   if (!instance) throw new Error("user account instance not registered in PXE")
@@ -310,10 +270,15 @@ export async function claimFpcSubscriptionUses(
   return Number(sim.result)
 }
 
-/** Chain binding fields for authwit intent hashes. */
-export async function chainInfoFields(
+/** The rollup a link is stamped with (`PaylinkParams.chainId` / `rollupVersion`), as plain numbers. */
+export async function linkChainInfo(
   wallet: ObsidionWallet,
-): Promise<{ chainId: Fr; version: Fr }> {
+): Promise<{ chainId: number; rollupVersion: number }> {
   const info = await wallet.node.getNodeInfo()
-  return { chainId: new Fr(info.l1ChainId), version: new Fr(info.rollupVersion) }
+  return { chainId: Number(info.l1ChainId), rollupVersion: Number(info.rollupVersion) }
+}
+
+/** Chain binding fields for authwit hashes: the wallet's cached snapshot, which its tx contexts use. */
+export function chainInfoFields(wallet: ObsidionWallet): Promise<ChainInfo> {
+  return wallet.getChainInfo()
 }

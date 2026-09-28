@@ -1,3 +1,5 @@
+import type { LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
+import { EthAddress } from "@aztec/foundation/eth-address"
 /**
  * SIPA intent builders — the wallet-side wrappers over the vendored intent codec.
  *
@@ -10,23 +12,33 @@
  * for the L2 broadcast.
  */
 
+import type { AztecAddress } from "@aztec/aztec.js/addresses"
 import type { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
-import type { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import type { Fr } from "@aztec/aztec.js/fields"
 import {
   encodeDepositIntentData,
-  encodeIntentPayload,
+  buildSipaDeployAndSweepOperation,
+  depositPayoutTokenFor,
+  type SipaDeployArgs,
   encodeRegistrationIntentData,
   encodeRegistrationProofs,
   readSIPAImplementation,
   SipaIntent as OxideSipaIntent,
   type DomainAuthArg,
+  type R1InstallArg,
   type RegistrationIntent,
   type SignedTermsArg,
 } from "@oxide/l1-contracts"
-import { packIntentPayload } from "@oxide/oxide-lib/intent_payload.js"
+import {
+  broadcastL1Operation,
+  type L1OperationBroadcaster,
+} from "@oxide/oxide-client/broadcaster_calls.js"
+import { notifySipaRecipient, type SipaNotifier } from "@oxide/oxide-client/sipa_event_calls.js"
+import {
+  L1OperationCondition,
+  type BroadcastL1Operation,
+} from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { keccak256, toHex, type Address, type Hex, type PublicClient } from "viem"
-import type { SIPABroadcasterContract } from "@obsidion/contracts"
 
 /**
  * An unset pointer reads as the zero address rather than reverting. Deriving over it yields an
@@ -34,48 +46,48 @@ import type { SIPABroadcasterContract } from "@obsidion/contracts"
  * against it would quote zero, which reads as "everything is sweepable". Fail closed instead.
  *
  * The reads themselves come from `@oxide/l1-contracts` rather than a local ABI: the pointers are
- * keyed on the pool and the intent, and a hand-kept copy of that key is exactly what goes silently wrong when
- * oxide re-keys them.
+ * keyed on the portal and the intent, and a hand-kept copy of that key is exactly what goes silently
+ * wrong when oxide re-keys them.
  */
 function requireBlessedImplementation(
   implementation: Address,
   family: string,
-  depositPool: Address,
+  portal: Address,
 ): Address {
   if (/^0x0+$/i.test(implementation)) {
-    throw new Error(`SIPAFactory has no ${family} implementation blessed for pool ${depositPool}`)
+    throw new Error(`SIPAFactory has no ${family} implementation blessed for portal ${portal}`)
   }
   return implementation
 }
 
-/** The deposit implementation `depositPool` is served by (`SIPAFactory.implementationFor`). */
+/** The deposit implementation `portal` is served by (`SIPAFactory.implementationFor`). */
 export async function readDepositSIPAImplementation(
   publicClient: PublicClient,
   sipaFactory: Address,
-  depositPool: Address,
+  portal: Address,
 ): Promise<Address> {
   const implementation = await readSIPAImplementation(
     publicClient,
     sipaFactory,
-    depositPool,
+    portal,
     OxideSipaIntent.Deposit,
   )
-  return requireBlessedImplementation(implementation, "deposit", depositPool)
+  return requireBlessedImplementation(implementation, "deposit", portal)
 }
 
-/** The registration implementation `depositPool` is served by. */
+/** The registration implementation `portal` is served by. */
 export async function readRegistrationSIPAImplementation(
   publicClient: PublicClient,
   sipaFactory: Address,
-  depositPool: Address,
+  portal: Address,
 ): Promise<Address> {
   const implementation = await readSIPAImplementation(
     publicClient,
     sipaFactory,
-    depositPool,
+    portal,
     OxideSipaIntent.Registration,
   )
-  return requireBlessedImplementation(implementation, "registration", depositPool)
+  return requireBlessedImplementation(implementation, "registration", portal)
 }
 
 /** A built intent: what a SIPA commits to plus what the sweep reveals. */
@@ -92,93 +104,146 @@ export interface SipaIntent {
 
 /**
  * The deposit intent: forward the whole balance to an L2 recipient, no fee, no side effect.
- * `implementation` is the pool's `SIPAFactory.implementationFor`.
+ * `implementation` is the portal's `SIPAFactory.implementationFor`.
  */
-export function buildDepositIntent(params: { implementation: Address; recipientCommitment: Hex }): SipaIntent {
+export function buildDepositIntent(params: {
+  implementation: Address
+  recipientCommitment: Hex
+}): SipaIntent {
   const intentData = encodeDepositIntentData(params.recipientCommitment)
-  return { implementation: params.implementation, intentHash: keccak256(intentData), intentData, proofs: "0x" }
+  return {
+    implementation: params.implementation,
+    intentHash: keccak256(intentData),
+    intentData,
+    proofs: "0x",
+  }
 }
 
 /**
  * The registration intent: register the identity record, fee to the beneficiary, remainder to the
- * owner. `implementation` is the pool's `SIPAFactory.implementationFor`.
+ * owner. `implementation` is the portal's `SIPAFactory.implementationFor`.
  */
 export function buildRegistrationIntent(params: {
   implementation: Address
   intent: RegistrationIntent
   consentSig: Hex
+  bootstrap: Address
   domainAuth: DomainAuthArg
   signedTerms: SignedTermsArg
+  r1Install: R1InstallArg
 }): SipaIntent {
   const intentData = encodeRegistrationIntentData(params.intent)
   const proofs = encodeRegistrationProofs({
     consentSig: params.consentSig,
+    bootstrap: params.bootstrap,
     domainAuth: params.domainAuth,
     signedTerms: params.signedTerms,
+    r1Install: params.r1Install,
   })
-  return { implementation: params.implementation, intentHash: keccak256(intentData), intentData, proofs }
+  return {
+    implementation: params.implementation,
+    intentHash: keccak256(intentData),
+    intentData,
+    proofs,
+  }
 }
 
-/** Split a `bytes32` intentHash into the two big-endian u128 limbs the `SIPANote` carries. */
+/** Split a `bytes32` intentHash into the two big-endian u128 limbs the `SIPA` event carries. */
 export function splitIntentHash(intentHash: Hex): { hi: bigint; lo: bigint } {
   const value = BigInt(intentHash)
   return { hi: value >> 128n, lo: value & ((1n << 128n) - 1n) }
 }
 
-/** Recombine the note's two big-endian u128 limbs back into the `bytes32` intentHash. */
+/** Recombine the event's two big-endian u128 limbs back into the `bytes32` intentHash. */
 export function joinIntentHash(hi: bigint, lo: bigint): Hex {
   return toHex((hi << 128n) | lo, { size: 32 })
 }
 
-/** The SIPA broadcast plumbing the recipient cannot otherwise derive, plus the built intent. */
-export interface SipaBroadcastParams {
+/** What the recipient of a SIPA learns from its `SIPA` event. */
+export interface SipaNotification {
   recipient: AztecAddress
-  /** The ECDH shared secret — the note's `shared_secret_salt`. */
   sharedSecretSalt: Fr
-  implementation: EthAddress
-  recoveryAddress: EthAddress
-  /** Published for the relayer alongside the intent. Deployment config, not address preimage: the
-   *  SIPA's four committed words do not hold it, and the implementation bakes it in. */
-  depositPool: EthAddress
   resweepable: boolean
-  intent: Pick<SipaIntent, "intentHash" | "intentData" | "proofs">
+  /** `keccak256(intentData)`, the word the SIPA address commits to. */
+  intentHash: Hex
 }
 
 /**
- * Build the `SIPABroadcaster.broadcast_sipa_*` interaction: it inserts the recipient's discovery
- * `SIPANote` and publishes the opaque intent payload
- * (`packIntentPayload(encodeIntentPayload(intentData, proofs))`) in the enqueued public
- * call's args, which a relayer reads to sweep. The caller supplies the fee method and sends.
- *
- * The payload picks the tier: `packIntentPayload` zero-pads to the smallest `intent_payload`
- * capacity that fits and names the entrypoint to call (a deposit takes the small tier,
- * registration the large one). Every tier enqueues the same `sipa_broadcast_event()`, so a
- * relayer matches one selector whichever the client picked.
+ * Publish a SIPA: the token's `SIPA` event to its recipient, then the L1 operations that sweep it.
+ * The calls must ride one L2 tx.
  */
 export function buildSipaBroadcast(
-  broadcaster: SIPABroadcasterContract,
-  params: SipaBroadcastParams,
-): ContractFunctionInteraction {
-  const { hi, lo } = splitIntentHash(params.intent.intentHash)
-  const payload = Buffer.from(encodeIntentPayload(params.intent.intentData, params.intent.proofs).slice(2), "hex")
-  const { tier, bytesLen, fields } = packIntentPayload(payload)
-  return broadcaster.methods[tier.method](
-    params.recipient,
-    params.sharedSecretSalt,
-    hi,
-    lo,
-    params.implementation,
-    params.recoveryAddress,
-    params.depositPool,
-    params.resweepable,
-    bytesLen,
-    fields,
-  )
+  token: SipaNotifier,
+  broadcaster: L1OperationBroadcaster,
+  notification: SipaNotification,
+  operations: BroadcastL1Operation[],
+): ContractFunctionInteraction[] {
+  const { recipient, ...event } = notification
+  return [
+    notifySipaRecipient(token, recipient, event),
+    ...operations.map((operation) => broadcastL1Operation(broadcaster, operation)),
+  ]
 }
 
 /** Re-exported so a caller names the intent/auth shapes the builders take from one import site. */
 export type { RegistrationIntent, DomainAuthArg }
-export type { RegistrationProofs, K1PointArg } from "@oxide/l1-contracts"
+export type { RegistrationProofs, R1InstallArg, K1PointArg } from "@oxide/l1-contracts"
 /** Re-exported so an out-of-workspace caller (the web wallet's registration broadcast) can assemble a
  *  registration intent's `proofs` without importing the vendored package directly. */
-export { encodeRegistrationProofs } from "@oxide/l1-contracts"
+export { encodeRegistrationProofs, encodeLegacyRegistrationProofs } from "@oxide/l1-contracts"
+
+export {
+  buildSipaDeployAndSweepOperation,
+  predictAccountAddress,
+  encodeAccountInitCode,
+  depositPayoutTokenFor,
+} from "@oxide/l1-contracts"
+export { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
+export { predictLegacySIPA } from "@oxide/l1-contracts/legacy_sipa.js"
+
+/** Publish a SIPA with one deploy-and-sweep operation per funding token. */
+export function buildSipaSweepBroadcasts(
+  token: SipaNotifier,
+  broadcaster: L1OperationBroadcaster,
+  params: SipaNotification & {
+    sipa: Address
+    sipaFactory: Address
+    deployArgs: SipaDeployArgs | LegacySipaDeployArgs
+    intentData: Hex
+    proofs: Hex
+    operationExecutor: Address
+    depositSubsidy: Address
+    chainId: bigint
+    tokens: Address[]
+  },
+): ContractFunctionInteraction[] {
+  const tokens = [...new Set(params.tokens.map((token) => token.toLowerCase() as Address))]
+  if (!tokens.length) throw new Error("A SIPA broadcast needs at least one funding token")
+  return buildSipaBroadcast(
+    token,
+    broadcaster,
+    params,
+    tokens.map((token) =>
+      buildSipaDeployAndSweepOperation({
+        sipa: params.sipa,
+        sipaFactory: params.sipaFactory,
+        deployArgs: params.deployArgs,
+        sweepArgs: {
+          token,
+          relayer: params.operationExecutor,
+          intentData: params.intentData,
+          proofs: params.proofs,
+        },
+        depositSubsidy: params.depositSubsidy,
+        payoutToken: depositPayoutTokenFor(
+          params.chainId,
+          EthAddress.fromString(token),
+        ).toString() as Address,
+        condition: L1OperationCondition.balance(
+          EthAddress.fromString(token),
+          EthAddress.fromString(params.sipa),
+        ),
+      }),
+    ),
+  )
+}

@@ -104,19 +104,15 @@ jobs:
         # variable as "required" without saying the workflow never set it.
         run: |
           test -n "${{ vars.STAGING_CONFIG_PROFILE_URL }}" || {
-            echo "::error::repository variable STAGING_CONFIG_PROFILE_URL is not set — seed it from the app root's config_service_profiles_base_url output plus staging-v5.json"; exit 1; }
+            echo "::error::repository variable STAGING_CONFIG_PROFILE_URL is not set — seed it from the app root's config_service_profiles_base_url output plus v5/current.json"; exit 1; }
           test -n "${{ vars.STAGING_CONFIG_EXPECTED_PROFILE_ID }}" || {
             echo "::error::repository variable STAGING_CONFIG_EXPECTED_PROFILE_ID is not set — it is the literal profile id this tier accepts"; exit 1; }
 
       - name: Build workspace packages
-        # Sequential, not one recursive --filter: both chains reach @obsidion/core (config-client
-        # directly, sdk through contracts) and each starts with `rm -rf dist`, so run concurrently
-        # one can delete core's output while the other is reading or writing it.
-        # config-client is here because it publishes only dist/ and `pnpm exec tsx` does not
-        # trigger its prebuild.
+        # pnpm topologically builds the union once; config-client publishes only dist/ and
+        # `pnpm exec tsx` does not trigger a build.
         run: |
-          pnpm --filter @obsidion/sdk build
-          pnpm --filter @obsidion/config-client build
+          pnpm --filter '@obsidion/sdk...' --filter '@obsidion/config-client...' --filter '!@oxide/*' -r --if-present run build
 
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
@@ -127,11 +123,11 @@ jobs:
       - name: Fetch parameters
         env:
           PARAMS: |
-            /obsidion/staging/common/ ADMIN_SECRET_KEY
+            /obsidion/staging/oidc-jwk-cron/ ADMIN_SECRET_KEY
             # add_aud pays via the PasswordFPC off-sandbox — never the drainable SponsorFPC.
-            /obsidion/staging/common/ FPC_PASSWORD
+            /obsidion/staging/oidc-jwk-cron/ FPC_PASSWORD
           OPTIONAL_PARAMS: |
-            /obsidion/staging/common/ AZTEC_NODE_API_KEY | a gateway-fronted node rejects every call with 403
+            /obsidion/staging/oidc-jwk-cron/ AZTEC_NODE_API_KEY | a gateway-fronted node rejects every call with 403
         run: .github/scripts/fetch-deploy-params.sh
 
       - name: Add aud

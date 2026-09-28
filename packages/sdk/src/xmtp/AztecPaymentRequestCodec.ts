@@ -38,7 +38,7 @@ export const AztecPaymentRequestContentTypeId = new ContentTypeId({
 /**
  * Codec for `AztecPaymentRequestContent`. Implements XMTP's `ContentCodec`
  * interface so it can be registered with `Client.create({ codecs: [...] })`
- * in any XMTP SDK (browser / node / react-native).
+ * in any XMTP SDK (browser / node).
  */
 export class AztecPaymentRequestCodec implements ContentCodec<AztecPaymentRequestContent> {
   readonly contentType = AztecPaymentRequestContentTypeId

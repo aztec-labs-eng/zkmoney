@@ -11,7 +11,7 @@ import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { decimalInput, usdBalance } from "../../ui/format"
+import { amountError, decimalInput, usdBalance } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { requestFromContact } from "../contacts/contactPay"
 import { parseRequestAmount } from "./receiveView"
@@ -39,8 +39,9 @@ export function RequestContactModal({
   const [busy, setBusy] = useState(false)
 
   const parsedAmount = parseRequestAmount(amount)
-  const amountError =
-    amount.trim() && parsedAmount === null ? "Enter an amount above $0." : undefined
+  const amountFieldError =
+    amountError(amount.trim().replace(/^\$/, "")) ??
+    (amount.trim() && parsedAmount === null ? "Enter an amount above $0." : undefined)
 
   const submit = async () => {
     if (!tokenService || parsedAmount === null || busy) return
@@ -86,7 +87,7 @@ export function RequestContactModal({
               autoFocus
               value={amount}
               onChange={(v) => setAmount(decimalInput(v))}
-              error={amountError}
+              error={amountFieldError}
               onSubmit={() => parsedAmount !== null && setStep("review")}
             />
             <TextField
@@ -96,7 +97,7 @@ export function RequestContactModal({
               onChange={setNote}
             />
             <PrimaryGradientButton
-              title="Request money"
+              title="Request funds"
               isDisabled={parsedAmount === null}
               onClick={() => setStep("review")}
             />

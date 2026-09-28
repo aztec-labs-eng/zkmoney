@@ -1,5 +1,6 @@
 import { getConfig } from "../../config/env"
 import { getActiveCredentialId } from "../../platform/storage/activeStorage"
+import { rollupStorage } from "../../platform/storage/rollupStorage"
 import { hasMskRootBreadcrumb, rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"
 import { clearAdmission } from "./admission"
 
@@ -22,7 +23,7 @@ const STORAGE_KEY = "webwallet.identity"
  */
 export function loadWalletIdentity(): WalletIdentity | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = rollupStorage.getItem(STORAGE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as WalletIdentity
     if (typeof parsed.address !== "string") return null
@@ -37,17 +38,21 @@ export function loadWalletIdentity(): WalletIdentity | null {
  * Resolves once the passkey hint is written too; a caller about to leave the page awaits it.
  * Settled tags only: a pending claim can still lose the name race, and a nameless save must not
  * disturb a hint from an earlier claim. The session's passkey carries the tag through logout
- * and account switching, which clear this record.
+ * and account switching, which clear this record. `stillOwns` reaches the hint's write: a sign-in
+ * that ended while the map lock was held leaves it unwritten.
  */
-export function saveWalletIdentity(identity: WalletIdentity): Promise<void> {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(identity))
+export function saveWalletIdentity(
+  identity: WalletIdentity,
+  stillOwns?: () => boolean,
+): Promise<void> {
+  rollupStorage.setItem(STORAGE_KEY, JSON.stringify(identity))
   const credentialId = getActiveCredentialId()
   if (identity.pending || !identity.handle || !credentialId) return Promise.resolve()
-  return rememberUsertag(getConfig().rpId, credentialId, identity.handle).catch(() => {})
+  return rememberUsertag(getConfig().rpId, credentialId, identity.handle, stillOwns).catch(() => {})
 }
 
 export function clearWalletIdentity(): void {
-  localStorage.removeItem(STORAGE_KEY)
+  rollupStorage.removeItem(STORAGE_KEY)
   // The cached grant was proved for this identity; a successor proves its own.
   clearAdmission()
 }

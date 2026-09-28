@@ -1,0 +1,142 @@
+# Using the desktop app
+
+zk.money Desktop runs the zk.money wallet on your own computer. A Chrome window opens showing the
+wallet, and you sign in with the same passkey you use on zk.money. Your accounts and your funds are
+the same. The only thing that changes is where the website is served from.
+
+For how the app makes your passkey work without the real website, see
+[How the local app works](/docs/how-it-works).
+
+## What you need
+
+- Google Chrome. The app uses the Chrome you already have installed, and other browsers do not work.
+- Your passkey, reachable from this computer. It does not have to be stored on it.
+
+## How to use it
+
+1. **Open zk.money Desktop.** A Chrome window appears showing the wallet.
+2. **Sign in with your passkey.** Use the same one you use on zk.money.
+3. **Close the window when you have finished.** Nothing keeps running in the background.
+
+## Where your wallet data is stored
+
+In the app's own data folder on your computer, separate from your normal browser. Deleting the app
+or its data does not affect your funds. They live on the network, and signing in with your passkey
+restores everything.
+
+## What to watch for
+
+- **Only install official releases.** The app carries a full copy of the wallet, so a tampered copy
+  could act as the real wallet and take your funds. Never download it from a third-party website,
+  and check the file you got against its published fingerprint before you open it.
+- **One window at a time.** The wallet locks its local database while it runs. Do not open extra
+  tabs on the wallet, and do not open the app twice.
+- **The first launch starts fresh.** The app keeps its wallet data separate from your normal
+  browser, so there is nothing there the first time you open it. Signing in with your passkey
+  restores your accounts.
+- **Anything involving your Ethereum wallet happens in your regular browser.** Some actions need a
+  signature from an Ethereum wallet such as MetaMask, which lives in your normal browser rather than
+  in this app. When one comes up, the app opens a page there showing what you are about to approve.
+  Approve it and close the tab, and the app picks the result up on its own.
+
+## Reaching your passkey
+
+Your passkey has to be reachable from this computer, but it does not have to be stored on it. Pick
+the option that matches where yours lives.
+
+- **iCloud Keychain.** On a Mac it is offered automatically: allow Chrome to use iCloud Keychain the
+  first time it asks, then confirm with Touch ID. On any other computer, choose the QR code option
+  and scan it with your iPhone.
+- **Google Password Manager**, for a passkey you created in Chrome. Choose the QR code option and
+  scan it with a phone signed in to the same Google account, which syncs the passkey to it.
+- **Windows Hello.** Offered automatically, but only on the machine where the passkey was created.
+- **A hardware security key.** Plug it in. This works on every platform.
+
+The phone and security-key options work everywhere. On Linux, which has no built-in passkey storage,
+they are the only options.
+
+## Verifying your download
+
+Every release publishes a file called `SHA256SUMS`, a list of fingerprints with one per installer.
+Checking the fingerprint proves the file on your disk is byte-for-byte the published one, and was
+not corrupted or tampered with on the way.
+
+Download `SHA256SUMS` from the
+[official GitHub releases page](https://github.com/aztec-labs-eng/obsidion-wallet/releases/latest/download/SHA256SUMS),
+separate from the website the installer came from. Put it in the same folder as the installer,
+usually Downloads, then run the command for your platform.
+
+**macOS**, in Terminal:
+
+```
+cd ~/Downloads
+shasum -a 256 --check --ignore-missing SHA256SUMS
+```
+
+You should see the file you downloaded followed by `OK`.
+
+**Linux**, in a terminal:
+
+```
+cd ~/Downloads
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+You should see the file you downloaded followed by `OK`.
+
+**Windows**, in PowerShell:
+
+```
+cd ~\Downloads
+Get-FileHash "zkmoney-desktop-windows-setup.exe"
+```
+
+Open `SHA256SUMS` in Notepad and compare the long code PowerShell printed with the one next to your
+file's name. The whole string must be identical, and upper or lower case does not matter.
+
+If the check says `FAILED`, or the codes differ, do not open the installer. Delete it and download
+it again from the official download page.
+
+## Pointing the wallet at a different service
+
+The wallet talks to a few services on the internet: an Ethereum connection, an Aztec node, and a
+signing service. If one is unavailable, the app has a settings page where you can name a
+replacement, such as an Ethereum endpoint from another provider.
+
+Open the settings page in one of these ways:
+
+- **Automatically.** If the app finds at startup that the Ethereum connection is down, it opens the
+  settings page instead of the wallet, with a message explaining what failed.
+- **macOS.** While the app is running, right-click the zk.money Desktop icon in the Dock and choose
+  **Endpoint Settings**.
+- **Windows and Linux.** While the app is running, click the zk.money icon in the system tray, next
+  to the clock. On Windows it may be hidden behind the **^** arrow.
+
+Fill in the replacement address and click **Save & relaunch wallet**. Each field shows the app's
+built-in address as a placeholder, and leaving a field empty keeps the built-in one.
+
+Only use addresses from a source you trust. Never paste one a stranger sent you.
+
+## Troubleshooting the desktop app
+
+If the app does not work, one of these is usually the cause:
+
+- **Nothing opens, or the app cannot find Chrome.** Install Google Chrome and open the app again.
+  Edge, Firefox and Safari do not work, because they cannot offer your zk.money passkey the way
+  Chrome does.
+- **Chrome opens but does not ask for your passkey.** The prompt can only offer passkeys it can
+  reach. For a passkey on your phone, choose the QR code option, and check that the phone is signed
+  in to the account holding the passkey, that Bluetooth is on for both devices, and that both are
+  online. If no QR code appears, look for "More options" or "Use a different device". For Touch ID,
+  check that Chrome is allowed to use iCloud Keychain in **System Settings > Privacy & Security >
+  Passkeys Access for Web Browsers**. Windows Hello offers only passkeys created on that machine.
+  If none of the options appear at all, update Chrome, because the passkey features the wallet
+  relies on need a recent version.
+- **A passkey saved in your normal Chrome does not appear.** The app runs its own Chrome profile,
+  and its bare window has no way to sign in to Chrome. Use the QR code option instead, which reaches
+  the same passkey through your phone.
+- **Your passkey works, but your accounts do not appear.** Either you used a different passkey than
+  the one your wallet was created with, or this copy of the app targets a different network than
+  your wallet does. Check that the release you installed matches your wallet and is up to date.
+- **The page shows an error or never finishes loading.** Close the Chrome window, quit the app, and
+  open it again. If it still fails, restart your computer and try once more.

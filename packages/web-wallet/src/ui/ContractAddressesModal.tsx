@@ -21,6 +21,8 @@ type TupleNonAddress =
   | "version"
   | "gitSha"
   | "timestamp"
+  | "deployedAt"
+  | "deployedAtBlock"
   | "chainId"
   | "enclaveUrl"
   | "pcr0"
@@ -30,6 +32,7 @@ type TupleNonAddress =
   | "frozenNotesRefundVkSha256"
   | "frozenDepositRefundVkSha256"
   | "fpcBeneficiarySalt"
+  | "sipaRecoveryProtocol"
 
 const OXIDE_CHAIN = {
   portal: "L1",
@@ -45,11 +48,12 @@ const OXIDE_CHAIN = {
   sipaFactory: "L1",
   sipaResolver: "L1",
   resolverProofVerifier: "L1",
-  pool: "L1",
   depositSIPAImplementation: "L1",
   registrationSIPAImplementation: "L1",
-  subsidyManager: "L1",
-  withdrawalSubsidyManager: "L1",
+  depositSubsidy: "L1",
+  withdrawalSubsidy: "L1",
+  proverSubsidy: "L1",
+  plainWithdrawalExecutor: "L1",
   swapEscrowFactory: "L1",
   operationExecutor: "L1",
   certManager: "L1",
@@ -57,7 +61,8 @@ const OXIDE_CHAIN = {
   frozenNotesRefundVerifier: "L1",
   frozenDepositRefundVerifier: "L1",
   unprocessedDepositRefundVerifier: "L1",
-  l2SipaBroadcaster: "L2",
+  l2Broadcaster: "L2",
+  fpcFunder: "L1",
   fpcBeneficiary: "L2",
 } satisfies Record<Exclude<keyof OxideEnvTuple, TupleNonAddress>, Chain>
 

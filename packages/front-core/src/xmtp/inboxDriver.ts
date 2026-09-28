@@ -9,7 +9,7 @@
  * lifecycle messages land for every consented conversation, on a single 5s
  * cadence, while the app is foregrounded.
  *
- * Lifecycle is owned by the platform wiring (mobile's driver mount):
+ * Lifecycle is owned by the platform wiring:
  *   - `start()` after PXE + XMTP are both ready (idempotent)
  *   - `stop()` when the app leaves the foreground
  *   - `start()` on return to foreground
@@ -29,8 +29,8 @@
  *     (or a per-message throw), the cursor stays unmoved and the
  *     message is re-presented on the next cycle.
  *   - Cursor math is bigint (ns timestamps exceed 2^53); persisted values
- *     stay JSON numbers when losslessly representable (the RN SDK's number
- *     timestamps always are), decimal strings otherwise.
+ *     stay JSON numbers when losslessly representable, decimal strings
+ *     otherwise.
  *   - Connect-back budget is global per pollOnce (10); when exhausted,
  *     the next cycle resumes from `resumeConversationId` so under
  *     sustained backlog every conversation is eventually visited.
@@ -133,9 +133,8 @@ interface CursorMap {
   resumeConversationId?: string
 }
 
-// On-disk shape: cursor values are JSON numbers when losslessly representable
-// (always true for the RN SDK's number timestamps, so mobile's stored maps
-// stay readable and identically formatted), decimal strings otherwise.
+// On-disk shape: cursor values are JSON numbers when losslessly representable,
+// decimal strings otherwise.
 interface PersistedCursorMap {
   installationId: string | null
   cursors: Record<string, number | string>
@@ -147,13 +146,13 @@ export interface XmtpInboxReceiverDriverOptions {
   /**
    * Sharer-side connect-back handler. Optional — when omitted, connect-back
    * messages are treated like any other unhandled content (cursor advances,
-   * no processing). The mobile mount always supplies it.
+   * no processing).
    */
   connectBackReceiver?: ConnectBackReceiverLike
   /**
    * Payment-request handler. Optional — when omitted, payment-request messages
    * are treated like any other unhandled content (cursor advances, no
-   * processing). The mobile mount always supplies it.
+   * processing).
    */
   requestReceiver?: RequestReceiverLike
   /**
@@ -221,6 +220,7 @@ export class XmtpInboxReceiverDriver {
   private currentRun: Promise<void> | null = null
   private state: CursorMap = { installationId: null, cursors: {} }
   private loaded = false
+  private historyReplayPending = false
 
   // ── Stream-driven dirty drain ──
   private readonly dirtyIds = new Set<string>()
@@ -323,6 +323,11 @@ export class XmtpInboxReceiverDriver {
   async pollNow(): Promise<void> {
     if (this.currentRun) await this.currentRun.catch(() => {})
     await this.pollOnce()
+  }
+
+  /** Queue a replay after archive import; the next sweep resets cursors under its consumer guard. */
+  requestHistoryReplay(): void {
+    this.historyReplayPending = true
   }
 
   /**
@@ -590,6 +595,12 @@ export class XmtpInboxReceiverDriver {
         installationId: liveInstallationId,
         cursors: {},
       }
+    }
+
+    if (this.historyReplayPending) {
+      this.historyReplayPending = false
+      this.state.cursors = {}
+      this.state.resumeConversationId = undefined
     }
 
     this.debug("cycle start", {

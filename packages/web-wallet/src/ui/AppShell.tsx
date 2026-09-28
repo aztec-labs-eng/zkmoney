@@ -1,37 +1,32 @@
-import { GradientInitialAvatar, Icon, Toast, ZkMoneyRoot } from "@obsidion/web-ds"
+import { GradientInitialAvatar, Icon, ZkMoneyRoot } from "@obsidion/web-ds"
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { ShareTagModal } from "../features/contacts/ShareTagModal"
+import {
+  RegistrationDepositPrompt,
+  useAwaitingDepositRecord,
+} from "../features/onboarding/RegistrationDepositPrompt"
+import { openActivationPrompt } from "../features/onboarding/activationPrompt"
 import { TagSearchBar } from "../features/contacts/TagSearchBar"
 import { loadOnboardedIdentity, loadWalletIdentity } from "../features/identity/walletIdentity"
 import { logout } from "../features/identity/logout"
 import { hasWalletEntry } from "../features/identity/admission"
+import { isLogoutBlockedByRegistration } from "../features/onboarding/webRegistration"
 import { getAuthService } from "../platform/auth/useAuthenticator"
 import { getDesktopL1Bridge } from "../platform/desktopBridge"
 import { ScannerModal } from "../features/scan/ScannerModal"
 import { scanPayload } from "../features/scan/scanPayload"
 import { useScanNavigation } from "../features/scan/ScanNavigation"
 import { useScanShare } from "../features/scan/useScanShare"
-import glow from "../assets/home/glow.svg"
 import { BrandLockup } from "./BrandLockup"
+import { LogoutBlockedModal } from "./LogoutBlockedModal"
 import { LogoutModal } from "./LogoutModal"
 import { MobileMenu } from "./MobileMenu"
 import { PhoneIcon, type PhoneIconName } from "./PhoneIcon"
 import { usePhoneLayout } from "./usePhoneLayout"
-import {
-  NotificationsPanel,
-  freshToasts,
-  notificationRoute,
-  toastKey,
-  useNotificationsPanelOpen,
-} from "./NotificationsPanel"
-import {
-  ContactStorage,
-  useAccountContext,
-  useAppNotifications,
-  type AppNotificationEntry,
-} from "@obsidion/front-core"
-import { webStorage } from "../platform/storage/WebStorageAdapter"
+import { useNotificationsPanelOpen } from "./NotificationsPanel"
+import { NotificationsBell } from "./NotificationsBell"
+import { ContactStorage, useAccountContext, useAztecContext } from "@obsidion/front-core"
 import { isDemoMode } from "../dev/demoFlag"
 import { createContext, useContext, useMemo } from "react"
 import "./shell.css"
@@ -71,6 +66,8 @@ const NAV_PHONE: NavItem[] = [
   { label: "Activity", icon: "history-clock", path: "/activity" },
 ]
 const NAV_SETTINGS: NavItem = { label: "Settings", icon: "settings", path: "/settings" }
+/** Routes that move money: with a name still waiting for its deposit they raise the activation sheet. */
+const ACTIVATION_GATED = new Set(["/deposit", "/send", "/receive", "/withdraw"])
 
 function activePath(pathname: string): string {
   if (pathname.startsWith("/contacts") || pathname.startsWith("/connect")) return "/contacts"
@@ -115,16 +112,22 @@ export function SidebarLayout({
   const navigate = useNavigate()
   const location = useLocation()
   const identity = loadWalletIdentity()
+  const awaitingActivation = useAwaitingDepositRecord() !== null
   const active = activePath(location.pathname)
   const [open, setOpen] = useState(false)
   const phone = usePhoneLayout()
   const [searchOpen, setSearchOpen] = useState(false)
   const searchButton = useRef<HTMLButtonElement>(null)
   const [notificationsOpen, setNotificationsOpen] = useNotificationsPanelOpen()
-  const [logoutPrompt, setLogoutPrompt] = useState(false)
+  const [logoutPrompt, setLogoutPrompt] = useState<null | "confirm" | "blocked">(null)
   const main = useRef<HTMLElement>(null)
   const menuOpener = useRef<HTMLElement | null>(null)
   const handoff = useScanNavigation()
+  const { obsidionWallet } = useAztecContext()
+  const finishLogout = useCallback(
+    () => logout(() => obsidionWallet?.pxe.stop() ?? Promise.resolve()),
+    [obsidionWallet],
+  )
   // Same unlock condition as UnlockGate: the bell must not surface stored notifications
   // above the locked pane.
   const unlocked = !!useAccountContext().obsidionAccount || isDemoMode()
@@ -203,7 +206,8 @@ export function SidebarLayout({
 
   const go = (item: NavItem) => {
     setOpen(false)
-    navigate(item.path)
+    if (awaitingActivation && ACTIVATION_GATED.has(item.path)) openActivationPrompt()
+    else navigate(item.path)
   }
 
   const navButton = (item: NavItem) => (
@@ -269,11 +273,11 @@ export function SidebarLayout({
           setOpen(false)
           setSearchOpen(false)
           setNotificationsOpen(false)
-          setLogoutPrompt(true)
+          setLogoutPrompt(unlocked && isLogoutBlockedByRegistration() ? "blocked" : "confirm")
         }}
       >
         {phone ? <PhoneIcon name="logout" /> : <Icon name="logout" size={24} />}
-        <span>Logout</span>
+        <span>Log out</span>
       </button>
     </nav>
   )
@@ -283,11 +287,11 @@ export function SidebarLayout({
       type="button"
       className="zkm-btn-reset ww-account"
       aria-label={
-        identity.handle
-          ? `Account settings, @${identity.handle}.zk.money`
-          : `Account settings, ${identity.address.slice(0, 8)}… no name yet`
+        (phone ? "Home, " : "Account settings, ") +
+        (identity.handle ? `@${identity.handle}.zk.money` : `${identity.address.slice(0, 8)}… no name yet`)
       }
-      onClick={() => navigate("/settings")}
+      // Phone: the pill is the one-tap way home; Settings stays in the menu.
+      onClick={() => navigate(phone ? "/" : "/settings")}
     >
       <GradientInitialAvatar
         name={identity.handle ?? identity.address}
@@ -314,7 +318,8 @@ export function SidebarLayout({
   return (
     <ShellActionsContext.Provider value={shellActions}>
       <div className={phone && location.pathname === "/" ? "ww-shell ww-shell--home" : "ww-shell"}>
-        <img className="ww-shell__glow" src={glow} alt="" aria-hidden />
+        <div className="ww-shell__glow" aria-hidden />
+        <RegistrationDepositPrompt />
         {phone
           ? open && <MobileMenu onClose={() => setOpen(false)}>{navigation}</MobileMenu>
           : navigation}
@@ -382,7 +387,12 @@ export function SidebarLayout({
             <Outlet />
           </div>
         </main>
-        {logoutPrompt && <LogoutModal onClose={() => setLogoutPrompt(false)} onConfirm={logout} />}
+        {logoutPrompt === "blocked" && (
+          <LogoutBlockedModal onClose={() => setLogoutPrompt(null)} onConfirm={finishLogout} />
+        )}
+        {logoutPrompt === "confirm" && (
+          <LogoutModal onClose={() => setLogoutPrompt(null)} onConfirm={finishLogout} />
+        )}
         {scanShare.session?.surface === "share" && (
           <ShareTagModal key={scanShare.session.id} onClose={() => scanShare.close(scanShare.session!.id)}
             onScan={scannerAvailable ? () => scanShare.switchTo(scanShare.session!.id, "scan") : undefined} />
@@ -395,96 +405,5 @@ export function SidebarLayout({
         )}
       </div>
     </ShellActionsContext.Provider>
-  )
-}
-
-/** Bell + dropdown. Closing by any route marks everything read (mobile parity). */
-function NotificationsBell() {
-  const phone = usePhoneLayout()
-  const navigate = useNavigate()
-  const [open, setOpen] = useNotificationsPanelOpen()
-  const anchorRef = useRef<HTMLDivElement>(null)
-  const { entries, hydrated, unreadCount, dismiss, markAllRead } = useAppNotifications(webStorage)
-  const wasOpen = useRef(open)
-  useEffect(() => {
-    if (wasOpen.current && !open) void markAllRead()
-    wasOpen.current = open
-  }, [open, markAllRead])
-  const close = useCallback(() => setOpen(false), [setOpen])
-
-  // Entries minted after hydration pop a toast, one at a time; the stored backlog stays behind the
-  // bell. An id leaves the queue once its toast has shown.
-  const seen = useRef<Set<string> | null>(null)
-  const [queue, setQueue] = useState<AppNotificationEntry[]>([])
-  const toast = queue[0] ?? null
-  useEffect(() => {
-    if (!hydrated) return
-    if (!seen.current) {
-      seen.current = new Set(entries.map(toastKey))
-      return
-    }
-    const fresh = freshToasts(entries, seen.current)
-    fresh.forEach((e) => seen.current!.add(toastKey(e)))
-    if (fresh.length) setQueue((q) => [...q, ...fresh])
-  }, [entries, hydrated])
-  const dropToast = useCallback(() => setQueue((q) => q.slice(1)), [])
-  useEffect(() => {
-    if (!toast) return
-    const t = setTimeout(dropToast, 8000)
-    return () => clearTimeout(t)
-  }, [toast, dropToast])
-  // Opening the panel shows the same entries; a toast for a dismissed entry has nothing to open.
-  useEffect(() => {
-    if (open) setQueue([])
-  }, [open])
-  useEffect(() => {
-    if (toast && !entries.some((e) => e.id === toast.id)) dropToast()
-  }, [entries, toast, dropToast])
-  const openToast = () => {
-    if (!toast) return
-    void dismiss(toast.id)
-    dropToast()
-    const route = notificationRoute(toast)
-    if (route) navigate(route.to, route.state ? { state: route.state } : undefined)
-  }
-
-  useEffect(() => {
-    if (!open) return
-    const onDown = (e: MouseEvent) => {
-      if (!anchorRef.current?.contains(e.target as Node)) close()
-    }
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close()
-    document.addEventListener("mousedown", onDown)
-    document.addEventListener("keydown", onKey)
-    return () => {
-      document.removeEventListener("mousedown", onDown)
-      document.removeEventListener("keydown", onKey)
-    }
-  }, [open, close])
-
-  return (
-    <div className="ww-notifications__anchor" ref={anchorRef}>
-      <button
-        type="button"
-        className="zkm-btn-reset ww-iconbtn ww-iconbtn--lg"
-        aria-label="Notifications"
-        aria-expanded={open}
-        onClick={() => (open ? close() : setOpen(true))}
-      >
-        {phone ? <PhoneIcon name="bell" color="#fff" /> : <Icon name="bell" size={24} />}
-        {unreadCount > 0 && <span className="ww-notifications__bell-dot" />}
-      </button>
-      {open && <NotificationsPanel onClose={close} />}
-      {toast && !open && (
-        <Toast
-          className="ww-notifications__toast"
-          kind={toast.severity === "error" ? "error" : "success"}
-          message={`${toast.title} — ${toast.description}`}
-          actionLabel={notificationRoute(toast) ? "Open" : undefined}
-          onAction={openToast}
-          onDismiss={dropToast}
-        />
-      )}
-    </div>
   )
 }

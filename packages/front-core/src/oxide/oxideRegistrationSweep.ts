@@ -4,7 +4,7 @@
  *
  * It builds the SAME deploy-and-sweep a relayer runs for the RegistrationSIPA, from the broadcast
  * payload the wallet already assembled (`registrationData` + consent/domain/terms proofs), naming
- * the user's own L1 address as the relayer so the pool tip returns to them. The returned call is
+ * the user's own L1 address as the relayer so the deposit fee returns to them. The returned call is
  * submitted over the same L1 channel a plain deposit self-sweep uses; the on-chain registration fee
  * still comes out of the deposit — bypassing the relayer changes who submits, not what is charged.
  */
@@ -28,7 +28,14 @@ export interface RegistrationSweepManifest {
 export function buildRegistrationSelfSweepCall(
   payload: Pick<
     RegistrationBroadcastPayload,
-    "sipaAddress" | "sipaArgs" | "registrationData" | "consentSig" | "domainAuth" | "signedTerms"
+    | "sipaAddress"
+    | "sipaArgs"
+    | "registrationData"
+    | "consentSig"
+    | "bootstrap"
+    | "domainAuth"
+    | "signedTerms"
+    | "r1Install"
   >,
   params: { deployed: boolean; relayer: Address; manifest: RegistrationSweepManifest },
 ): SipaSweepCall {
@@ -39,8 +46,10 @@ export function buildRegistrationSelfSweepCall(
     deployArgs: payload.sipaArgs,
     registrationData: payload.registrationData,
     consentSig: payload.consentSig,
+    bootstrap: payload.bootstrap,
     domainAuth: payload.domainAuth,
     signedTerms: payload.signedTerms,
+    r1Install: payload.r1Install,
     token: params.manifest.token,
     relayer: params.relayer,
     multicall3: params.manifest.multicall3,

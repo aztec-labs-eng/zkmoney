@@ -61,7 +61,7 @@ export class NetworkStorage {
     return NetworkStorage.instance
   }
 
-  /** Refresh URLs from the latest app config (mobile LAN IP, env changes) without resetting storage. */
+  /** Refresh URLs from the latest app config (env changes) without resetting storage. */
   private updateRuntimeConfig(config: NetworkStorageConfig) {
     this.runtimeConfig = config
     this.defaultNetworks = this.getDefaultNetworks(config)
@@ -69,7 +69,7 @@ export class NetworkStorage {
   }
 
   /**
-   * Persisted network list can lag behind EXPO_PUBLIC_* URLs (e.g. localhost on device).
+   * Persisted network list can lag behind the build's configured URLs.
    * Patch the active default entry from runtime config and clear chain id when the L2 URL changes.
    */
   private syncStoredConfigsWithRuntime(configs: Record<string, NetworkConfig>): boolean {
@@ -214,7 +214,7 @@ export class NetworkStorage {
     }, {} as Record<string, NetworkConfig>)
   }
 
-  // Testnet AND mainnet are production (native prover on, long tx timeout); only
+  // Testnet AND mainnet are production (prover on, long tx timeout); only
   // the local sandbox is not. The one genuinely per-network value (`l1ChainId`)
   // is selected by `network.type` at its call site, not via this flag.
   public async isProd(): Promise<boolean> {

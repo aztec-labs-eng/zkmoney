@@ -37,21 +37,12 @@ const EXPECTED_ALLOWLIST = [
   // ObsidionAccountAlpha (real)
   "ObsidionAccountAlpha:entrypoint",
   "ObsidionAccountAlpha:entrypoint_with_intent",
-  "ObsidionAccountAlpha:entrypoint_setup",
-  "ObsidionAccountAlpha:entrypoint_setup_with_intent",
-  "ObsidionAccountAlpha:entrypoint_cancel",
   // ObsidionAccountAlphaSimulated (stub)
   "ObsidionAccountAlphaSimulated:entrypoint",
   "ObsidionAccountAlphaSimulated:entrypoint_with_intent",
-  "ObsidionAccountAlphaSimulated:entrypoint_setup",
-  "ObsidionAccountAlphaSimulated:entrypoint_setup_with_intent",
-  "ObsidionAccountAlphaSimulated:entrypoint_cancel",
   // ObsidionAccountAlphaTest
   "ObsidionAccountAlphaTest:entrypoint",
   "ObsidionAccountAlphaTest:entrypoint_with_intent",
-  "ObsidionAccountAlphaTest:entrypoint_setup",
-  "ObsidionAccountAlphaTest:entrypoint_setup_with_intent",
-  "ObsidionAccountAlphaTest:entrypoint_cancel",
   // Paylink contracts
   "PaylinkDirect:claim",
   "PaylinkDirect:refund",
@@ -63,7 +54,6 @@ const EXPECTED_ALLOWLIST = [
   "SponsorFPC:fee_entrypoint_private",
   "SponsorFPC:fee_entrypoint_public",
   "PasswordFPC:fee_entrypoint_private",
-  "ObsidionFPC:fee_entrypoint_sponsor_zk",
 ]
 
 describe("extractSimFunctions", () => {

@@ -21,6 +21,8 @@ interface Entry {
   l2Token: string
   timestamp: string
   rollupVersion?: string
+  /** Absent on an entry published before withdraw-and-execute. */
+  plainWithdrawalExecutor?: string | null
 }
 
 function deployment(entry: Entry) {
@@ -37,6 +39,10 @@ function deployment(entry: Entry) {
     token: "0x" + "cc".repeat(20),
     enclaveUrl: "https://tee.example.test/rpc",
     pcr0: "0x" + "dd".repeat(48),
+    ...(entry.plainWithdrawalExecutor === null
+      ? {}
+      : { plainWithdrawalExecutor: entry.plainWithdrawalExecutor ?? "0x" + "ab".repeat(20) }),
+    l2Broadcaster: "0x" + "44".repeat(32),
   }
 }
 
@@ -211,6 +217,19 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
     expect(found.historic.map((t) => t.portal)).toEqual([PORTAL_A])
   })
 
+  it("leaves an entry without a plain withdrawal executor out", async () => {
+    const found = await IntraRollupMigrationService.detectHistoricDeployments({
+      manifestUrl: MANIFEST_URL,
+      portal: PORTAL_C,
+      network: Network.SANDBOX,
+      fetchImpl: fetchReturning(
+        manifest({ ...TUPLE_A, plainWithdrawalExecutor: null }, TUPLE_B, TUPLE_C),
+      ),
+    })
+    expect(found.historic.map((t) => t.portal)).toEqual([PORTAL_B])
+    expect(found.historic[0]!.plainWithdrawalExecutor).toBe("0x" + "ab".repeat(20))
+  })
+
   it("throws on a failed fetch", async () => {
     const fetchImpl = (async () => ({ ok: false, status: 500 } as Response)) as typeof fetch
     await expect(
@@ -229,8 +248,6 @@ describe("the mainnet gate on the pinned entry", () => {
     ...deployment(TUPLE_A),
     gitSha: "b".repeat(40),
     nameRegistry: "0x" + "11".repeat(20),
-    pool: "0x" + "22".repeat(20),
-    l2SipaBroadcaster: "0x" + "44".repeat(32),
     resolverGatewayUrl: "https://resolver.example/{sender}/{data}.json",
   }
   const args = {

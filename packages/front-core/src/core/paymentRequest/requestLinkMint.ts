@@ -1,5 +1,5 @@
 /**
- * Pure request-link minting shared by mobile and web. Platform callers own
+ * Pure request-link minting. Platform callers own
  * request-id generation, wallet/network lookups, persistence, sharing UI, and
  * amount/expiry display formatting from the returned row.
  */

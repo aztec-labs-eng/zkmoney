@@ -1,5 +1,6 @@
 import { sha256 } from "@noble/hashes/sha2"
 import { isDemoMode } from "../dev/demoFlag"
+import { deviceStorage } from "../platform/storage/rollupStorage"
 
 /** Every event the web wallet emits, grouped by funnel. */
 export type AnalyticsEvent =
@@ -20,6 +21,9 @@ export type AnalyticsEvent =
   | "onboarding_oxide_stage"
   // `named` separates tag-claiming completions from nameless wallets, which skip the tag events.
   | "onboarding_completed"
+  // A finished signup leaving for the wallet with analytics on. Consent is asked at that exit, so for
+  // a first signup this is the first event the device sends; nothing before it is sent after.
+  | "wallet_entered"
   // Screen-action failures, reported by useAsyncAction for any named action.
   | "action_failed"
   // A Predicate verdict blocked a flow (`flow` prop only — never the address).
@@ -38,6 +42,8 @@ export type AnalyticsEvent =
   | "paylink_create_submitted"
   // A visitor with no account, on a link that can pay its own way out: which way they took it.
   | "paylink_visitor_chose"
+  // A ticket signup that went on without its ticket: the network paused them under it.
+  | "paylink_ticket_paused"
   // ── Pay-a-request funnel (ULT-734) ── `source` prop separates contact requests (XMTP row) from
   // request links. Amount ranges only; an any-amount link reports "any".
   | "request_created"
@@ -48,8 +54,11 @@ export type AnalyticsEvent =
   // unfinished attempt before handoff; `proving_abandoned` = page teardown during that attempt.
   // Normal background handoffs, completion, and failures end tracking without either event.
   // Both carry `flow` and the coarse `stage`; `retry_clicked` carries `flow`.
+  // `proving_leave_prompted` = the browser's leave prompt was raised over a running proof; it
+  // carries `flow`. Whether the user then left shows as a `proving_abandoned`, if any.
   | "proving_cancelled"
   | "proving_abandoned"
+  | "proving_leave_prompted"
   | "retry_clicked"
   // ── Withdraw funnel (ULT-503) ── The screen emits the first three; the last two ride the
   // persisted record's own timestamps via the phase reporter in `withdrawFunnel.ts`, so an L1
@@ -75,24 +84,36 @@ export type AnalyticsEvent =
   | "address_resolve_failed"
   | "address_published"
   | "address_publish_failed"
+  // The address was shown before any rail could pay for its broadcast (`reason` is the
+  // registration's pending state); the sync loop sends it later.
+  | "address_publish_deferred"
   | "deposit_funded"
   | "deposit_swept"
   | "deposit_self_swept"
   | "deposit_recovered"
   // ── Campaign crossing + admission gate (ULT-777) ── One emit per admission verify resolution
   // (`outcome`), tagged with the surface that asked (`gate` is the WalletGate bounce, which runs
-  // no verify and reports `unknown`). onboarding_started's `entry` prop is the cohort crossing:
-  // campaign hand-offs carry a constant src=campaign — a label, never a per-user id.
+  // no verify and reports `unknown`). The `entry` prop on onboarding_started and wallet_entered is
+  // the cohort crossing (Entry cohorts reads wallet_entered): campaign hand-offs carry a constant
+  // src=campaign — a label, never a per-user id.
   | "admission_checked"
   // ── Registration deposit (deposit-to-skip, ULT-777) ── The paid admission path between
   // onboarding_account_created and onboarding_tag_claimed. terms → shown → funded → swept, plus
-  // the lapse terminal for a reservation that expired unfunded. No event carries an address or an
-  // amount (the floor is a fixed $5 — nothing to bucket).
+  // the lapse terminal for a quote that ran out unfunded. No event carries an address or an amount
+  // (the ask is a fixed figure per kind, nothing to bucket). `registration_terms_accepted` carries
+  // `fee_waived`, whether the hand-off hinted the campaign price; `registration_deposit_shown`
+  // carries `kind`, which schedule was signed.
   | "registration_terms_accepted"
   | "registration_deposit_shown"
   | "registration_deposit_funded"
   | "registration_deposit_swept"
   | "registration_lapsed"
+  // ── Find my passkey by tag ── The L1 read found the tag's credential (`more_keys`: the account
+  // holds more than the one pinned). Every other by-tag outcome is an action_failed with its own
+  // code under action `enter:by-tag`.
+  | "passkey_by_tag_lookup_resolved"
+  // ── Passkeys ── One per passkey attempt, in the closed vocabulary `@obsidion/passkey-web` owns.
+  | "passkey_ceremony"
 
 export type AnalyticsProps = Record<string, string | number | boolean | undefined>
 
@@ -107,7 +128,9 @@ export const appVersion = (import.meta.env.VITE_APP_VERSION as string | undefine
 
 /**
  * Opt-in consent gate. Fails closed: until App.tsx binds the config-backed getter AND the user has
- * granted consent (local config `analyticsConsent`), no event leaves the device.
+ * granted consent (local config `analyticsConsent`), no event leaves the device. Two things do not
+ * pass through it: a passkey result the signup flow opened, which carries no identifier (see
+ * `fireSignupPasskeyEvent`), and a report the user submits by hand, which is its own consent.
  */
 let consentGranted: () => boolean = () => false
 
@@ -152,11 +175,11 @@ const baseIdMemory: { id?: string } = {}
  */
 function baseId(): string {
   try {
-    let id = localStorage.getItem(BASE_ID_KEY)
+    let id = deviceStorage.getItem(BASE_ID_KEY)
     if (!id) {
       id = baseIdMemory.id ?? crypto.randomUUID()
-      localStorage.setItem(BASE_ID_KEY, id)
-      for (const key of LEGACY_ID_KEYS) localStorage.removeItem(key)
+      deviceStorage.setItem(BASE_ID_KEY, id)
+      for (const key of LEGACY_ID_KEYS) deviceStorage.removeItem(key)
     }
     return (baseIdMemory.id = id)
   } catch {
@@ -245,12 +268,59 @@ function postJson(path: string, body: Record<string, unknown>): void {
   }
 }
 
+/** The same POST with the cookie left off, for a ping that must carry nothing identifying. */
+function postWithoutCookies(path: string, body: Record<string, unknown>): void {
+  try {
+    void fetch(`${analyticsUrl}${path}`, {
+      method: "POST",
+      keepalive: true,
+      credentials: "omit",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }).catch(() => {})
+  } catch {
+    // Never let analytics break the app.
+  }
+}
+
+const SIGNUP_PLATFORM = "web-signup"
+
+/** The attempt flows the signup wizard opens. A result carrying one of these is a signup result. */
+const SIGNUP_FLOWS: ReadonlySet<string> = new Set(["onboarding", "handoff"])
+
+/**
+ * A passkey result the signup flow opened, on the footing the campaign's pings have always used:
+ * no session id, no viewport, no cookie, and no consent answer consulted. The build version rides
+ * along and the API keeps it off the export.
+ */
+function fireSignupPasskeyEvent(props: AnalyticsProps): void {
+  try {
+    if (!analyticsUrl || isDemoMode()) return
+    postWithoutCookies("/events", {
+      event: "passkey_ceremony",
+      platform: SIGNUP_PLATFORM,
+      app_version: appVersion,
+      props,
+    })
+  } catch {
+    // Optional analytics must never break the wallet action that fired it.
+  }
+}
+
 /**
  * Fire-and-forget POST to the self-hosted zkmoney-api events table.
  * Explicit allowlisted events only — no autocapture, no identify.
  */
 export function fireEvent(event: AnalyticsEvent, props?: AnalyticsProps) {
   try {
+    // A passkey result the signup flow opened takes the identifier-free channel instead.
+    if (
+      event === "passkey_ceremony" &&
+      typeof props?.flow === "string" &&
+      SIGNUP_FLOWS.has(props.flow)
+    ) {
+      return fireSignupPasskeyEvent(props)
+    }
     if (!analyticsEnabled()) return
     postJson("/events", {
       event,
@@ -265,7 +335,7 @@ export function fireEvent(event: AnalyticsEvent, props?: AnalyticsProps) {
 }
 
 /** Ascending ladder; anything at or above the last threshold clamps to ">=1k". */
-const AMOUNT_BUCKETS: [bigint, string][] = [
+const AMOUNT_BUCKETS: [bigint, AmountRange][] = [
   [5n, "<5"],
   [10n, "<10"],
   [50n, "<50"],
@@ -274,8 +344,10 @@ const AMOUNT_BUCKETS: [bigint, string][] = [
   [1000n, "<1k"],
 ]
 
+export type AmountRange = "<5" | "<10" | "<50" | "<100" | "<500" | "<1k" | ">=1k"
+
 /** Compares in atomic units — an exact amount never becomes a float and never leaves the device. */
-export function amountBucket(amount: bigint, decimals: number): string {
+export function amountBucket(amount: bigint, decimals: number): AmountRange {
   const scale = 10n ** BigInt(decimals)
   for (const [threshold, label] of AMOUNT_BUCKETS) if (amount < threshold * scale) return label
   return ">=1k"
@@ -287,35 +359,34 @@ export function requestAmountBucket(amount: number): string {
   return amountBucket(BigInt(Math.floor(amount)), 0)
 }
 
-const PAYLINK_PH_DOMAIN = "zkm/paylink-analytics/v2\0"
+const PAYLINK_PH_DOMAIN = "zkm/paylink-analytics/v3\0"
 
 export type PaylinkFlavor = "direct" | "email" | "zk"
 
 const ROLLUP_ADDRESS_BYTES = 20
-const TAGGING_PUBLIC_KEY_BYTES = 64
+const SECRET_BYTES = 32
 
 /**
- * Funnel join key, client stage. Creator and claimant both hold the link's tagging public key (it
- * rides the bearer fragment and never appears on-chain), so both derive the same value — and only
- * link holders can. The key already separates flavors, since flavor is an input to the
- * deterministic derivation; the rollup address is mixed in because the same key material recurs
- * across networks. This stage keeps the raw key off the wire; the server's pepper breaks the
- * stored pid back to this hash.
+ * Funnel join key, client stage. Creator and claimant both hold the link's secret (it rides the
+ * bearer fragment and never appears on-chain), so both derive the same value — and only link
+ * holders can. The secret already separates flavors, since flavor is an input to its derivation;
+ * the rollup address is mixed in because the same secret could recur across networks. This stage
+ * keeps the secret off the wire; the server's pepper breaks the stored pid back to this hash.
  */
 export async function paylinkPh(input: {
   /** Active network's rollup address, `0x` + 40 hex. */
   rollupAddress: string
-  /** The paylink inline codec's 64-byte (x ‖ y) point encoding. */
-  taggingPublicKey: { toBuffer(): Uint8Array }
+  /** The link's escrow secret, a 32-byte field. */
+  secret: { toBuffer(): Uint8Array }
 }): Promise<string> {
   const addr = input.rollupAddress.toLowerCase()
   if (!/^0x[0-9a-f]{40}$/.test(addr)) throw new Error("malformed rollup address")
-  const keyBytes = input.taggingPublicKey.toBuffer()
-  if (keyBytes.length !== TAGGING_PUBLIC_KEY_BYTES) {
-    throw new Error("tagging public key must be the 64-byte inline-codec point")
+  const keyBytes = input.secret.toBuffer()
+  if (keyBytes.length !== SECRET_BYTES) {
+    throw new Error("paylink secret must be a 32-byte field")
   }
   const prefix = new TextEncoder().encode(PAYLINK_PH_DOMAIN)
-  const bytes = new Uint8Array(prefix.length + ROLLUP_ADDRESS_BYTES + TAGGING_PUBLIC_KEY_BYTES)
+  const bytes = new Uint8Array(prefix.length + ROLLUP_ADDRESS_BYTES + SECRET_BYTES)
   bytes.set(prefix)
   for (let i = 0; i < ROLLUP_ADDRESS_BYTES; i++) {
     bytes[prefix.length + i] = parseInt(addr.slice(2 + 2 * i, 4 + 2 * i), 16)
@@ -325,11 +396,22 @@ export async function paylinkPh(input: {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("")
 }
 
+/** A range, or `unknown` when this device could not read the amount — never a guessed range. */
+export type PaylinkAmountBucket = AmountRange | "unknown"
+
+export function paylinkAmountBucket(
+  amount: bigint | undefined,
+  decimals: number,
+): PaylinkAmountBucket {
+  return amount === undefined ? "unknown" : amountBucket(amount, decimals)
+}
+
 export interface PaylinkEvent {
-  // `link_opened` is the funnel top: any /link mount by a link holder, claimed or not.
+  // `link_opened` is the funnel top: any /link mount by a link holder, claimed or not. `claimed`
+  // is the escrow spent on L2, into an account or to Ethereum; the L1 payout is not part of it.
   stage: "created" | "link_opened" | "claimed" | "refunded"
   flavor: PaylinkFlavor
-  amount_bucket: string
+  amount_bucket: PaylinkAmountBucket
   paylink_ph: string
 }
 
@@ -374,6 +456,7 @@ export type FailureCode =
   | "wallet_locked"
   | "wallet_not_ready"
   | "passkey_no_key_material"
+  | "passkey_incomplete_creation"
   | "state_lost"
   | "userop_timeout"
   | "userop_reverted"
@@ -389,6 +472,23 @@ export type FailureCode =
   | "passkey_no_wallet"
   | "passkey_unsupported_provider"
   | "passkey_phone_unreachable"
+  // The sign-in prompt closed without a passkey: a deliberate cancel and a "no passkeys" sheet
+  // are counted together, since the wallet cannot tell them apart.
+  | "passkey_prompt_closed"
+  // Find my passkey by tag, one per terminal outcome (findPasskeyByTag.ts BY_TAG_FAILURE_CODES).
+  | "bytag_tag_not_found"
+  | "bytag_stale_rollup"
+  | "bytag_no_key_installed"
+  | "bytag_key_unreadable"
+  | "bytag_lookup_failed"
+  | "bytag_not_reproduced_here"
+  | "bytag_different_passkey"
+  | "bytag_inconclusive"
+  | "bytag_local_copy_wrong_key"
+  | "passkey_not_on_device"
+  | "passkey_wrong_credential"
+  | "registry_unanchored"
+  | "passkey_key_mismatch"
   | "unknown"
 
 /** The passkey policy's refusals, by their stable error names. */
@@ -398,6 +498,7 @@ const POLICY_REFUSAL_CODES: Record<string, FailureCode> = {
   SecurityKeyRequiredError: "passkey_wrong_device",
   DeviceBoundPasskeyError: "passkey_device_bound",
   NoPrfError: "passkey_no_key_material",
+  IncompleteCreationError: "passkey_incomplete_creation",
   SecurityKeyNoPrfError: "passkey_no_key_material",
   SingleSaltProviderError: "passkey_no_key_material",
   UnsupportedProviderError: "passkey_unsupported_provider",

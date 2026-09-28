@@ -21,6 +21,7 @@ import {
 } from "@obsidion/web-ds"
 import { getConfig, l1ChainFor } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
+import { Modal } from "../../ui/Modal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1TxUrl, whenLabel } from "../../ui/detailRows"
@@ -39,12 +40,12 @@ const STAGE_LABEL: Record<ExitAction, Record<L1ExitStage, string>> = {
   execute: {
     "signing": "Approve the swap in your wallet",
     "awaiting-browser": "Approve the swap in your browser",
-    "confirming": "Waiting for L1 confirmation",
+    "confirming": "Waiting for Ethereum confirmation",
   },
   recover: {
     "signing": "Approve the recovery in your wallet",
     "awaiting-browser": "Approve the recovery in your browser",
-    "confirming": "Waiting for L1 confirmation",
+    "confirming": "Waiting for Ethereum confirmation",
   },
 }
 
@@ -131,8 +132,8 @@ export function SwapExitModal({
       : "Recover withdrawal"
 
   return (
-    <div className="ww-modal-overlay" onClick={phase === "working" ? undefined : onClose}>
-      <div className="ww-modal" onClick={(e) => e.stopPropagation()}>
+    <Modal variant="bare" label={title} onClose={phase === "working" ? undefined : onClose}>
+      <>
         <div
           style={{
             display: "flex",
@@ -289,7 +290,7 @@ export function SwapExitModal({
             <PrimaryGradientButton title="Done" onClick={onClose} />
           </div>
         )}
-      </div>
-    </div>
+      </>
+    </Modal>
   )
 }

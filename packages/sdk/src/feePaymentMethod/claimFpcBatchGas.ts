@@ -37,7 +37,6 @@ import {
   PROOF_FIELD_COUNT,
   VKEY_FIELD_COUNT,
 } from "@obsidion/core/constants"
-import { SIPA_INTENT_BROADCAST_TIERS } from "@oxide/oxide-lib/intent_payload.js"
 import {
   CLAIM_FPC_GATE_FUNCTIONS,
   claimFpcPolicySponsorsAnyCall,
@@ -58,30 +57,24 @@ export const CLAIM_FPC_BATCH_CAPS: ClaimFpcMeasuredTx = {
   l2Gas: CLAIM_FPC_MAX_BATCH_L2_GAS,
 }
 
-/**
- * The sponsorable calls a per-call policy can commit, keyed by the function name it matches on.
- * `publish_da` is zero: it only ever rides beside the operation whose DA it publishes, and that
- * operation's entry budgets the leg (matching the zero `max_fee` such a policy commits for it).
- */
+/** The sponsorable calls a per-call policy can commit, keyed by the function name it matches on. */
 const MARGINAL_BY_FUNCTION: Record<string, keyof ReturnType<typeof deriveClaimFpcGasBudgets>> = {
-  entrypoint_setup_intents_only: "mSetup",
   authorize_intents: "mAuth",
   gift_voucher: "mGift",
-  // Every broadcast payload tier, all on one budget: they meter the same shape
-  // (`sipaBroadcastEffects`), and the deploy commits an entry per tier off the same list.
-  ...Object.fromEntries(SIPA_INTENT_BROADCAST_TIERS.map((tier) => [tier.method, "mSipa"] as const)),
+  notify_sipa_recipient: "mSipaNotify",
+  broadcast_l1_operation_2k: "mL1Operation",
+  broadcast_l1_operation_4k: "mL1Operation4k",
+  broadcast_l1_operation_pair_2k: "mL1OperationPair",
+  publish_da: "mPublishDa",
   transfer: "mTransfer",
   withdraw: "mWithdraw",
   deposit: "mPaylinkDeposit",
   claim: "mPaylinkClaim",
-  // Refund reuses the claim budget (same escrow-note spend + payout, at most two timestamp
-  // checks and no registry view).
+  // Refund reuses the claim budget (same escrow-note spend and payout, no registry view).
   refund: "mPaylinkClaim",
   // The email flavor is selected from the proof-bearing arguments below.
   claim_to_l1: "mPaylinkClaimToL1",
 }
-
-const ZERO_MARGINAL_FUNCTIONS = new Set(["publish_da"])
 
 /**
  * What each gate's self-call adds to a `subscribe`, on top of the entrypoint overhead — the
@@ -89,7 +82,7 @@ const ZERO_MARGINAL_FUNCTIONS = new Set(["publish_da"])
  * pricing a batch needs no contract artifact. `claimFpcGasInventory.test.ts` pins them against the
  * artifact and the measured table.
  *
- * A subscribe's shape names its gate as its first leg (`subscribe[registration,account_setup]`),
+ * A subscribe's shape names its gate as its first leg (`subscribe[registration,authorize_intents]`),
  * which is how the declaration prices the gate that actually runs.
  */
 const GATE_MARGINAL: Record<ClaimFpcGateKind, ClaimFpcMeasuredTx> = {
@@ -125,7 +118,6 @@ const budgets = () => (cached ??= deriveClaimFpcGasBudgets())
  * declares the caps, and any call it dispatches is by definition outside the inventory.
  */
 export function claimFpcCallGas(call: SponsorableCall): ClaimFpcMeasuredTx {
-  if (ZERO_MARGINAL_FUNCTIONS.has(call.name)) return { daGas: 0, l2Gas: 0 }
   if (call.name === "claim_to_l1" && carriesZkJwt(call)) {
     return budgets().mPaylinkEmailClaimToL1
   }
@@ -134,7 +126,7 @@ export function claimFpcCallGas(call: SponsorableCall): ClaimFpcMeasuredTx {
     throw new Error(
       `ClaimFPC has no per-call gas budget for "${call.name}", so a per-call policy cannot ` +
         "sponsor it. Budgeted calls: " +
-        [...Object.keys(MARGINAL_BY_FUNCTION), ...ZERO_MARGINAL_FUNCTIONS].join(", "),
+        Object.keys(MARGINAL_BY_FUNCTION).join(", "),
     )
   }
   return budgets()[key]
@@ -182,10 +174,8 @@ export function claimFpcDeclaredGas(
  * Teardown is zero: no sponsorable call registers a public teardown function, and the assert sums
  * both dimensions, so the whole allowance rides `gasLimits`.
  *
- * Pass the calls of the SIMULATED batch. A staged send that appends `publish_da` while finalizing
- * needs no adjustment: under the caps the appended leg is inside the flat budget, and under an
- * inventory declaration its marginal is zero because the operation entry that pays for it already
- * budgets the DA leg at its capsule ceiling.
+ * Pass every call the sent batch carries, including a `publish_da` a staged send appends while
+ * finalizing.
  */
 export function claimFpcSponsoredFee(
   policy: ClaimFpcPolicy,

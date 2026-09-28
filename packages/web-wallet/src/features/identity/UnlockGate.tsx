@@ -1,76 +1,103 @@
-import { useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Navigate } from "react-router-dom"
 import { useAccountContext, useAztecContext } from "@obsidion/front-core"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
 import { failureCode, fireEvent } from "../../lib/analytics"
-import { isPasskeyPolicyError } from "@obsidion/passkey-web"
+import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
+import {
+  isPasskeyCancelled,
+  isPasskeyPolicyError,
+  type PasskeyAttemptHandle,
+} from "@obsidion/passkey-web"
+import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { mismatchVerdictOf } from "../../platform/auth/WebAlphaAuthService"
 import { hasRecordFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { getActiveCredentialId } from "../../platform/storage/activeStorage"
 import { useAsyncAction } from "../../ui/hooks"
 import { BootSplash } from "../../ui/PxeBoot"
-import { isGateCancelled, useCeremonyGate } from "./ceremonyGate"
-import { IosFloorNotice } from "./IosFloorNotice"
-import { PasskeyRefusal, type RefusalState } from "./PasskeyRefusal"
-import { PhoneSteps } from "./PhoneSteps"
+import { PasskeyRefusal, STORED_ADDRESS_MISMATCH, type RouteRefusal } from "./PasskeyRefusal"
 import { signOut } from "./signOut"
 
 /**
- * Holds the wallet surface until the account is unlocked. A session whose
- * cached key proves out never lands here: the auth service restores it before
- * front-core asks. The locked pane is the no-cache case (a fresh browser, a
- * sign-out, a cache that failed its checks): one passkey assertion re-derives
- * the key, the candidate is verified against this browser's record through the
- * wallet's pure address derivation (`unlock`), then front-core's `retryUnlock`
- * installs the recovered account. On a laptop
- * the assertion is a phone ceremony, so the gate shows the phone steps first
- * and starts nothing until the user is ready. A device whose AccountStorage
- * record is gone, or whose active passkey has no record here, is routed to
- * /enter, the full passkey re-entry flow.
+ * Holds the wallet surface until the account is unlocked. A session whose cached key proves out
+ * never lands here: the auth service restores it before front-core asks. The locked pane is the
+ * no-cache case (a fresh browser, a sign-out, a cache that failed its checks): "Unlock with passkey"
+ * opens the browser's own prompt, one assertion re-derives the key, verified against this browser's
+ * record through the wallet's pure address derivation (`unlock`), then front-core's `retryUnlock`
+ * installs the account. A device whose AccountStorage record is gone, or whose active passkey has no
+ * record here, is routed to /enter.
  */
 export function UnlockGate({ children }: { children: ReactNode }) {
   const { obsidionAccount, accountExists, unlockError, retryUnlock } = useAccountContext()
   const { obsidionWallet } = useAztecContext()
   const { busy, run } = useAsyncAction()
-  const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
-  const [refusal, setRefusal] = useState<RefusalState>()
+  const [refusal, setRefusal] = useState<RouteRefusal>()
   const [toEnter, setToEnter] = useState(false)
+  // The key was recovered but front-core could not install the account; its reason is shown.
+  const [installFailed, setInstallFailed] = useState(false)
+  const attempt = useRef<AbortController | undefined>(undefined)
+  const attemptRef = useRef<PasskeyAttemptHandle | undefined>(undefined)
+
+  // Leaving the screen ends the attempt behind its prompt: nothing commits for a pane that is gone.
+  useEffect(
+    () => () => {
+      attemptRef.current?.unmounted()
+      attempt.current?.abort()
+    },
+    [],
+  )
 
   // Demo mode holds the master key in memory but builds no account contract — there is no PXE.
   if (obsidionAccount || isDemoMode()) return <>{children}</>
   if (accountExists === false || toEnter) return <Navigate to="/enter" replace />
-  // An account record without a passkey record can never unlock here; front-core's mount effect
-  // returns without an error in that case, which would otherwise leave the splash up forever.
   const credentialId = getActiveCredentialId()
   if (accountExists && (!credentialId || !hasRecordFor(getConfig().rpId, credentialId))) {
     return <Navigate to="/enter" replace />
   }
-  // Storage probe / auto-restore still in flight — front-core's mount effect
-  // sets either obsidionAccount or unlockError when it lands. The wallet is
-  // what verifies the recovered key, so no ceremony starts before it exists.
-  if (!unlockError || !obsidionWallet) return <BootSplash />
+  if (!unlockError || !obsidionWallet) return <BootSplash inShell />
 
   const unlock = () => {
     setRefusal(undefined)
+    setInstallFailed(false)
+    // A newer tap supersedes the attempt behind any open prompt: its abort tears that prompt down
+    // and lets the service start a fresh flight rather than a second, competing one.
+    attempt.current?.abort()
+    attemptRef.current?.superseded()
+    const controller = new AbortController()
+    attempt.current = controller
+    const tracked = passkeyTelemetry.begin({ ceremony: "unlock", flow: "unlock" })
+    attemptRef.current = tracked
     void run(async () => {
       try {
-        await gate()
-        await getAuthService().unlock((msk) =>
-          obsidionWallet.deriveAccountAddress(msk).then((address) => address.toString()),
+        await tracked.run((own) =>
+          getAuthService().unlock(
+            (msk, pubkeyHex) =>
+              obsidionWallet
+                .deriveAccountAddress(msk, pubkeyHex)
+                .then((address) => address.toString()),
+            { signal: controller.signal, own },
+          ),
         )
       } catch (e) {
-        if (isGateCancelled(e)) return
-        if (e instanceof DOMException && (e.name === "NotAllowedError" || e.name === "AbortError"))
-          return
+        // A superseded attempt's late answer belongs to nobody: the newer tap owns the pane.
+        if (controller.signal.aborted || isPasskeyCancelled(e)) return
         if (e instanceof Error && e.name === "NoPasskeySessionError") {
           setToEnter(true)
           return
         }
-        // The session moved while the prompt was open: its owner (a commit here, the guard's
-        // reload after another tab's change) settles the screen.
+        // The session moved while the prompt was open: its owner (a commit here, the guard's reload
+        // after another tab's change) settles the screen.
         if (e instanceof Error && e.name === "SessionChangedError") return
+        // A record we hold no longer reproduces from this passkey: our own refusal row, with the
+        // verdict that picks the copy.
+        const verdict = mismatchVerdictOf(e)
+        if (verdict) {
+          fireEvent("action_failed", { action: "identity:unlock", code: failureCode(e) })
+          setRefusal({ name: STORED_ADDRESS_MISMATCH, message: "", verdict })
+          return
+        }
         if (isPasskeyPolicyError(e)) {
           fireEvent("action_failed", { action: "identity:unlock", code: failureCode(e) })
           setRefusal({ name: e.name, message: e.message })
@@ -78,14 +105,26 @@ export function UnlockGate({ children }: { children: ReactNode }) {
         }
         throw e
       }
+      if (controller.signal.aborted) return
       await retryUnlock()
+      // An installed account unmounts this pane; a pane still here means the install failed and
+      // front-core's `unlockError` now carries the reason.
+      setInstallFailed(true)
     }, "identity:unlock")
   }
 
-  const chooseAnotherPasskey = () => {
+  /**
+   * Sign out and land on the sign-in screen with Show passkeys first. `avoid` names the credential
+   * that just returned the wrong key, so the screen hides its row instead of offering it again.
+   */
+  const chooseAnotherPasskey = (avoid?: string) => {
+    attempt.current?.abort()
+    attemptRef.current?.userCancelled()
     void run(async () => {
       await signOut()
-      location.assign("/enter?choose=1")
+      location.assign(
+        avoid ? `/enter?choose=1&avoid=${encodeURIComponent(avoid)}` : "/enter?choose=1",
+      )
     }, "identity:choose-passkey")
   }
 
@@ -94,7 +133,8 @@ export function UnlockGate({ children }: { children: ReactNode }) {
       type="button"
       className="zkm-btn-reset zkm-pressable ww-invite-pill"
       data-testid="unlock-choose-passkey"
-      onClick={chooseAnotherPasskey}
+      disabled={busy}
+      onClick={() => chooseAnotherPasskey()}
     >
       Use a different passkey
     </button>
@@ -114,37 +154,56 @@ export function UnlockGate({ children }: { children: ReactNode }) {
       {refusal ? (
         <PasskeyRefusal
           error={refusal}
-          onRetry={unlock}
+          verdict={refusal.verdict}
+          onRetry={() => unlock()}
           busy={busy}
+          // The certain wrong key: this copy would answer again, so the way on is another device.
+          primary={
+            refusal.verdict === "wrong-key"
+              ? {
+                  title: "Show passkeys",
+                  onClick: () => chooseAnotherPasskey(credentialId ?? undefined),
+                  testId: "unlock-show-passkeys",
+                }
+              : undefined
+          }
           exits={exits}
           testId="unlock-refused"
           retryTestId="unlock-retry"
         />
-      ) : gateState.kind === "awaiting-action" ? (
-        <PhoneSteps
-          onContinue={() => gateState.proceed()}
-          onCancel={cancelGate}
-          reach={gateState.reach}
-        />
       ) : (
-        <>
-          <div style={{ textAlign: "center", padding: "48px 0 16px" }}>
-            <h1 style={{ fontSize: 26, fontWeight: 700, lineHeight: 1.25, margin: "12px 0 8px" }}>
-              Welcome back
-            </h1>
+        <div style={{ textAlign: "center", padding: "48px 0 16px" }}>
+          <h1 style={{ fontSize: 26, fontWeight: 700, lineHeight: 1.25, margin: "12px 0 8px" }}>
+            Welcome back
+          </h1>
+          <p style={{ color: "var(--text-secondary)", fontSize: 14, lineHeight: 1.45, margin: 0 }}>
+            Unlock with the passkey you signed up with. Transactions are approved with it
+            afterwards.
+          </p>
+          {installFailed && (
             <p
-              style={{ color: "var(--text-secondary)", fontSize: 14, lineHeight: 1.45, margin: 0 }}
+              role="alert"
+              data-testid="unlock-install-failed"
+              style={{
+                color: "var(--accent-gold)",
+                fontSize: 13,
+                lineHeight: 1.45,
+                margin: "16px 0 0",
+                overflowWrap: "anywhere",
+              }}
             >
-              Unlock with the passkey you signed up with, on the phone or security key that holds
-              it. Transactions are approved with the passkey afterwards: on this computer when it
-              holds a synced copy, otherwise on that phone or key.
+              Your passkey worked, but the wallet could not load the account: {unlockError}
             </p>
-            <IosFloorNotice />
+          )}
+          <div style={{ marginTop: 24 }}>
+            <PrimaryGradientButton
+              title="Unlock with passkey"
+              isLoading={busy}
+              onClick={() => unlock()}
+            />
           </div>
-          <div style={{ marginTop: "auto", padding: "24px 0" }}>
-            <PrimaryGradientButton title="Unlock with passkey" isLoading={busy} onClick={unlock} />
-          </div>
-        </>
+          <div style={{ marginTop: 12 }}>{exits}</div>
+        </div>
       )}
     </div>
   )

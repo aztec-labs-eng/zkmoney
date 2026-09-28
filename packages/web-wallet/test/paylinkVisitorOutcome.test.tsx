@@ -41,11 +41,11 @@ vi.mock("../src/features/withdraw/withdrawFunnel", () => ({ reportWithdrawFunnel
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 vi.mock("../src/features/paylink/paylinkExit", () => ({
   cashOutLink: m.cashOut,
-  linkWithdrawalIdentity: () => ({ id: "paylink-id", initHash: "1" }),
+  linkWithdrawalIdentity: () => ({ id: "paylink-id" }),
 }))
 vi.mock("../src/features/paylink/claimStash", () => ({ stashClaimLink: vi.fn() }))
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
-vi.mock("../src/lib/analytics", () => ({ fireEvent: m.fireEvent }))
+vi.mock("../src/lib/analytics", () => ({ fireEvent: m.fireEvent, failureCode: () => "unknown" }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: m.error }))
 vi.mock("../src/ui/screens/WithdrawalDetailModal", () => ({
   withdrawalStatus: () => ({ label: "Releasing on Ethereum" }),
@@ -54,6 +54,10 @@ vi.mock("../src/features/onboarding/InvitationChrome", () => ({
   InvitationChrome: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }))
 vi.mock("../src/features/onboarding/OnboardingScreen", () => ({ OnboardingScreen: () => null }))
+vi.mock("../src/features/notifications/NotificationsMount", () => ({
+  NotificationsMount: () => null,
+}))
+vi.mock("../src/ui/NotificationsBell", () => ({ NotificationsBell: () => null }))
 vi.mock("@obsidion/web-ds", () => ({
   Icon: () => null,
   Spinner: () => null,
@@ -83,17 +87,24 @@ vi.mock("../src/ui/screening", () => ({
 }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => ({}) }))
 vi.mock("../src/features/withdraw/WithdrawScreen", () => ({ useSavedL1Wallets: () => [] }))
+// A priced direct route: the modal only offers Confirm once the fee is known.
 vi.mock("../src/features/withdraw/withdrawQuote", () => ({
-  WITHDRAW_TIP_DISPLAY: "0.1",
-  withdrawalFeeDisplay: () => "0.1",
-  useSwapSimulation: () => ({ status: "idle" }),
-  swapFloorAtomic: () => 0n,
+  withdrawalFeeDisplay: () => "0.35",
+  useSwapSimulation: () => ({
+    status: "ready",
+    fee: {
+      withdrawalRelayerTip: 100_000_000_000_000_000n,
+      fpcFundingCut: 250_000_000_000_000_000n,
+      swapRelayerTip: 0n,
+      floorAtomic: 350_000_000_000_000_000n,
+    },
+  }),
+  swapFloorAtomic: () => 350_000_000_000_000_000n,
   WithdrawalEstimate: () => null,
 }))
 vi.mock("../src/features/paylink/emailClaim", () => ({ obtainEmailL1Proof: vi.fn() }))
 vi.mock("../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => true }))
 vi.mock("../src/ui/format", () => ({ shortAddr: (v: string) => v, usdFigure: (v: string) => v }))
-vi.mock("../src/ui/NotificationsPanel", () => ({ openNotificationsPanel: vi.fn() }))
 
 import { PaylinkVisitorScreen } from "../src/features/paylink/PaylinkVisitorScreen"
 
@@ -118,10 +129,14 @@ const publish = (records: WithdrawalRecord[]) => {
   m.records = records
   for (const listener of m.listeners) listener(records)
 }
-const button = (label: string) =>
-  [...container.querySelectorAll("button")].find(
-    (b) => b.textContent?.startsWith(label) || b.getAttribute("aria-label") === label,
+// Exact first: "Claim" is also a prefix of the "Claim to an Ethereum wallet" option.
+const button = (label: string) => {
+  const buttons = [...container.querySelectorAll("button")]
+  return (
+    buttons.find((b) => b.textContent === label || b.getAttribute("aria-label") === label) ??
+    buttons.find((b) => b.textContent?.startsWith(label))
   )
+}
 const click = async (label: string) => {
   expect(button(label)).toBeDefined()
   await act(async () => button(label)!.click())
@@ -132,7 +147,7 @@ const outcomes = () =>
   )
 async function startCashOut() {
   await act(async () => root.render(<PaylinkVisitorScreen link={link} />))
-  await click("Claim to an external wallet")
+  await click("Claim to an Ethereum wallet")
   const input = container.querySelector('input[placeholder="Paste an address"]')!
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
@@ -141,8 +156,8 @@ async function startCashOut() {
     )
     input.dispatchEvent(new Event("input", { bubbles: true }))
   })
-  await click("Claim 25")
-  await click("Confirm and claim 25")
+  await click("Claim")
+  await click("Confirm and claim")
   expect(m.cashOut).toHaveBeenCalledOnce()
 }
 
@@ -209,7 +224,11 @@ describe("visitor cash-out outcome tracking", () => {
       rejectCashOut(error)
     })
     expect(m.error).toHaveBeenCalledWith(error, "paylink:claim-l1")
-    expect(button("Confirm and claim 25")).toBeDefined()
+    expect(m.fireEvent).toHaveBeenCalledWith("action_failed", {
+      action: "paylink:claim-l1",
+      code: "unknown",
+    })
+    expect(button("Confirm and claim")).toBeDefined()
     await act(async () => root.render(null))
     expect(outcomes()).toEqual([])
   })

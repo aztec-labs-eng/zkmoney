@@ -140,6 +140,31 @@ describe("RecordStorage", () => {
     })
   })
 
+  describe("updateRecord", () => {
+    it("on a loaded store, applies the update before the call returns", async () => {
+      const store = makeStore(new InMemoryStorageAdapter())
+      await store.setRecord("a", { id: "a", value: 1 })
+
+      const pending = store.updateRecord("a", (current) => current && { ...current, value: 2 })
+
+      expect(store.getByKey("a")).toEqual({ id: "a", value: 2 })
+      await pending
+    })
+
+    it("on a store not yet loaded, updates what storage holds", async () => {
+      const adapter = new InMemoryStorageAdapter()
+      await adapter.setItem(STORAGE_KEY, JSON.stringify({ a: { id: "a", value: 1 } }))
+      const store = makeStore(adapter)
+
+      await store.updateRecord(
+        "a",
+        (current) => current && { ...current, value: current.value + 1 },
+      )
+
+      expect(store.getByKey("a")).toEqual({ id: "a", value: 2 })
+    })
+  })
+
   describe("rekey", () => {
     it("when oldKey differs from newKey, deletes oldKey and sets newKey in a single persist", async () => {
       const adapter = new InMemoryStorageAdapter()
@@ -431,5 +456,82 @@ describe("RecordStorage", () => {
       await store.setRecord("b", { id: "b", value: 2 })
       expect(updated).toHaveBeenCalledTimes(1)
     })
+  })
+})
+
+/** Fails the next `failNext` writes, then behaves. */
+class FlakyAdapter extends InMemoryStorageAdapter {
+  failNext = 0
+  override async setItem(key: string, value: string): Promise<void> {
+    if (this.failNext > 0) {
+      this.failNext--
+      throw new Error("QuotaExceededError")
+    }
+    return super.setItem(key, value)
+  }
+}
+
+describe("RecordStorage strict rollback", () => {
+  const strictStore = (adapter: FlakyAdapter) =>
+    new RecordStorage<TRec>({ storage: adapter, storageKey: STORAGE_KEY, keyOf, label: LABEL, strict: true })
+
+  it("leaves a newer write that landed meanwhile untouched when an older write is rejected", async () => {
+    const adapter = new FlakyAdapter()
+    const store = strictStore(adapter)
+    await store.setRecord("a", { id: "a", value: 0 })
+    adapter.failNext = 1
+    const older = store.setRecord("a", { id: "a", value: 1 })
+    const newer = store.setRecord("a", { id: "a", value: 2 })
+    await expect(older).rejects.toThrow("QuotaExceededError")
+    await newer
+    expect(store.getByKey("a")).toEqual({ id: "a", value: 2 })
+    expect(JSON.parse((await adapter.getItem(STORAGE_KEY))!).a).toEqual({ id: "a", value: 2 })
+  })
+
+  it("returns the key to what storage holds when every pending write is rejected", async () => {
+    const adapter = new FlakyAdapter()
+    const store = strictStore(adapter)
+    await store.setRecord("a", { id: "a", value: 0 })
+    adapter.failNext = 2
+    const older = store.setRecord("a", { id: "a", value: 1 })
+    const newer = store.updateRecord("a", (current) => ({ id: "a", value: (current?.value ?? 0) + 10 }))
+    await expect(older).rejects.toThrow()
+    await expect(newer).rejects.toThrow()
+    expect(store.getByKey("a")).toEqual({ id: "a", value: 0 })
+    expect(JSON.parse((await adapter.getItem(STORAGE_KEY))!).a).toEqual({ id: "a", value: 0 })
+  })
+
+  it("rolls a rejected write back to what the last write serialized, not to a value that only landed in memory", async () => {
+    const adapter = new DeferredSetItemAdapter()
+    const store = new RecordStorage<TRec>({
+      storage: adapter,
+      storageKey: STORAGE_KEY,
+      keyOf,
+      label: LABEL,
+      strict: true,
+    })
+    const first = store.setRecord("a", { id: "a", value: 1 })
+    await flushMicrotasks()
+    // A second write lands in memory while the first one's setItem is still in flight.
+    const second = store.setRecord("a", { id: "a", value: 2 })
+    await flushMicrotasks()
+    expect(adapter.pendingSetItems).toHaveLength(1)
+    adapter.flushOne()
+    await first
+    await flushMicrotasks()
+    expect(adapter.pendingSetItems).toHaveLength(1)
+    adapter.failOne(new Error("QuotaExceededError"))
+    await expect(second).rejects.toThrow("QuotaExceededError")
+    // Storage holds value 1; memory must say the same, never the value 2 that never landed.
+    expect(store.getByKey("a")).toEqual({ id: "a", value: 1 })
+    expect(JSON.parse((await adapter.getItem(STORAGE_KEY))!).a).toEqual({ id: "a", value: 1 })
+  })
+
+  it("drops a first write that never persisted", async () => {
+    const adapter = new FlakyAdapter()
+    const store = strictStore(adapter)
+    adapter.failNext = 1
+    await expect(store.setRecord("a", { id: "a", value: 1 })).rejects.toThrow()
+    expect(store.getByKey("a")).toBeNull()
   })
 })

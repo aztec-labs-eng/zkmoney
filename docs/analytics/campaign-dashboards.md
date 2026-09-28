@@ -41,7 +41,8 @@ says otherwise.
 | Reserve failures         | Trends, breakdown `code` (`taken \| blocked \| passkey_cancelled \| retry`) — which wall reserve hits                                                             | `campaign_reserve_failed`                                                                            |
 | Name-check verdicts      | Trends, breakdown `status` — how often the first pick is already taken/blocked                                                                                    | `campaign_name_checked`                                                                              |
 | Free-window share        | Trends, breakdown `fee_waived` — reserved under the waiver vs paying                                                                                              | `campaign_reserved`                                                                                  |
-| Queue → granted → launch | Funnel — the post-reserve wait resolving into a wallet entry; join with the wallet's `onboarding_started (entry=campaign)` panel (ULT-777) for the cross-app read | `campaign_queue_viewed` → `campaign_granted_seen` → `campaign_launch_app_clicked`                    |
+| Queue → granted → launch | Funnel — the post-reserve wait resolving into a wallet entry; compare with the wallet's `wallet_entered (entry=campaign)` Entry cohorts panel (ULT-777; consenting signups only) for the cross-app read | `campaign_queue_viewed` → `campaign_granted_seen` → `campaign_launch_app_clicked`                    |
+| Earned entries seen      | Trends over both — how often a visit reaches the past-user verified screen or the three-friends Tag Claimed screen; each fires once per page load                 | `campaign_verified_seen`, `campaign_tag_claimed_seen`                                                |
 
 ### 7. Campaign — queue mechanics (forwarded facts)
 
@@ -51,11 +52,18 @@ says otherwise.
 | Referred share             | Trends, breakdown `referred` — invite-attributed vs organic signups                                                                                                                                                                     | `campaign_signup`                                                             |
 | Referral conversion        | HogQL — `campaign_invite_converted / campaign_invite_visited` per day; visit → signup conversion of invite links                                                                                                                        | `campaign_invite_visited`, `campaign_invite_converted`                        |
 | K-factor                   | HogQL — `campaign_invite_converted / campaign_signup` per week: invited signups generated per signup                                                                                                                                    | `campaign_invite_converted`, `campaign_signup`                                |
+| Referral credit            | HogQL — `campaign_invite_reserved` vs `campaign_invite_converted` per day: invited signups that went on to reserve a tag, which is what credits the inviter; reserve dates lag signup dates, so compare cumulatively                    | `campaign_invite_converted`, `campaign_invite_reserved`                       |
 | Admits by lane             | Trends, breakdown `lane` (`grant \| queue \| deposit`) — operator batches vs queue-front promotions vs paid entries; rows granted before lane stamping (or by the wallet's deposit path, which writes nothing back yet) carry no `lane` | `campaign_access_granted`                                                     |
 | Verification split         | Trends, breakdown `category` (`past-zk-user \| aztec-sale`), split by `awarded` — "both" needs the per-user Postgres query below                                                                                                        | `campaign_eligibility_claimed`                                                |
 | Reward mix                 | Trends, breakdown `type` — **label `share-tag-on-x` "client-asserted (soft)"** in the panel description: it stays self-reported until real share verification lands (ULT-453 scope)                                                     | `campaign_reward_awarded`                                                     |
 | Push funnel                | HogQL — `campaign_push_clicked / campaign_push_delivered` per broadcast day (CTR); delivered counts are self-reported by service workers, so a missing delivery means unknown, not failed                                               | `campaign_push_delivered`, `campaign_push_clicked`                            |
 | Reserve → granted → launch | Funnel over day-level counts — `campaign_reserved` (ping) → `campaign_access_granted` (fact) → `campaign_launch_app_clicked` (ping); counts joined by date, not by person (no shared id exists, on purpose)                             | `campaign_reserved`, `campaign_access_granted`, `campaign_launch_app_clicked` |
+
+### Passkey results
+
+The campaign's passkey step (creation, including the laptop phone-reach check) sends one `passkey_ceremony` ping per attempt. Signing in no longer runs a ceremony here — it sends the person to the wallet, where the account lives — so campaign rows are creations. Its panels share the **Passkeys** dashboard with the wallet's passkey events; panels, rate definitions and caveats are in [dashboards.md §7](./dashboards.md#7-passkeys), and the campaign-only panels filter `platform = campaign-web`.
+
+The wallet reports its own signups on the same footing, under `platform = web-signup`: no identifier, no consent asked, the same hourly batches. Nothing about the campaign's own collection changes.
 
 ## Data-quality caveats (write these into panel descriptions)
 
@@ -71,6 +79,18 @@ says otherwise.
   belong in campaign Postgres (below).
 - **Day truncation.** Fact timestamps are truncated to the day; intra-day ordering questions are
   Postgres questions.
+- **Passkey pings count attempts, not people.** `passkey_ceremony` pings carry no identifier, and
+  the API stores them at hour precision with no id of any kind; the distinct id `anonymous` is
+  attached when they are sent. A visitor who retries counts once per attempt. Shuffling and the
+  shared hour stamp keep one visitor's pings from being ordered against another's, but `attempt`
+  (1 / 2 / 3+) orders the tries inside one visit, so in a sparse hour two pings from the same visit
+  can be told apart.
+- **Passkey pings arrive in hourly batches.** Each closed UTC hour reaches PostHog whole and
+  shuffled, every ping at that hour, up to about 80 minutes after it was sent when nothing is
+  waiting — a run sends at most 24 hours, so a backlog drains over several runs. Campaign passkey
+  panels never include the current hour, and a resent ping keeps its event id. Wallet signup pings
+  ride the same batches; the wallet's consent-gated passkey events forward in real time. Details in
+  [dashboards.md §7](./dashboards.md#7-passkeys).
 
 ## Postgres precision queries (authoritative store)
 

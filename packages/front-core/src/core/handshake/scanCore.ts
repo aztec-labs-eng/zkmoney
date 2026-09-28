@@ -18,7 +18,7 @@ function connectBackContent(version: number, uuid: string, ownTag?: string): Con
 
 /**
  * Pure scanner-side core for the serverless QR / link contact handshake. The platform React hooks
- * (mobile `useQRHandshakeScan`, web) wrap this with storage / XMTP / router wiring; the
+ * wrap this with storage / XMTP / router wiring; the
  * parse→decode→add→connect-back orchestration is unit-testable with plain injected collaborators —
  * the packet is decoded by an injected `decodeInline` (the codec beside this module), no server fetch.
  *
@@ -89,7 +89,7 @@ export interface QRHandshakeScanDeps {
    * Persist a connect-back whose send FAILED (peer unreachable at scan time, or
    * a `dm.send` throw) so a later foreground/connectivity flush can resend it.
    * Optional — when absent, a failed send is simply logged-and-dropped (the
-   * pre-outbox behaviour). A successful send never enqueues.
+   * pre-outbox behavior). A successful send never enqueues.
    */
   enqueueFailedConnectBack?: (entry: {
     peerXmtp: string
@@ -266,7 +266,7 @@ export interface QRHandshakePreviewDeps {
  * The read-only half of a scan: parse → decode → kind/version check →
  * self-scan → registry cross-check → build the contact. No storage write, no
  * connect-back — web inserts a user confirmation between this and
- * `commitQRHandshake`; mobile composes both in `runQRHandshakeScan`.
+ * `commitQRHandshake`; `runQRHandshakeScan` composes both.
  *
  * Ordering is load-bearing:
  *   1. `parseConnectLink` FIRST — a non-connect payload returns `not-a-connect` and the
@@ -465,8 +465,8 @@ export async function commitQRHandshake(
 /* -------------------------------------------------------------------------- */
 
 /**
- * Drive one scanned payload to a terminal result: preview + commit in one shot
- * (mobile's single-confirmation flow). Never throws — errors map to a
+ * Drive one scanned payload to a terminal result: preview + commit in one shot.
+ * Never throws — errors map to a
  * `{ kind: "error" }` result. The contact is added before the caller
  * navigates; connect-back never gates the result.
  */
@@ -497,7 +497,7 @@ export interface ReentrancyGuard {
 export const ERR_SCAN_IN_FLIGHT = "Already processing a scan"
 
 /**
- * Run `body` under a SYNCHRONOUS in-flight guard. A native camera can fire
+ * Run `body` under a SYNCHRONOUS in-flight guard. A camera scanner can fire
  * `onScanResult` twice in the same event-loop turn (before any `busy`
  * re-render lands), so the gate must flip BEFORE the first `await` — async
  * state can't catch the second call. The guard flips synchronously here and
@@ -505,8 +505,8 @@ export const ERR_SCAN_IN_FLIGHT = "Already processing a scan"
  * `error` short-circuit without running `body` (no double add / connect-back).
  *
  * Pulled out of the React hook as a pure helper so the same-tick double-fire
- * guarantee is unit-testable without the expo-router / XMTP / native-crypto
- * import chain the full hook drags in.
+ * guarantee is unit-testable without the router / XMTP / crypto import chain
+ * the full hook drags in.
  */
 export async function withReentrancyGuard(
   guard: ReentrancyGuard,

@@ -109,7 +109,7 @@ const record = {
   swapEscrow: `0x${"e5".repeat(20)}`,
   swapEscrowFactory: `0x${"fa".repeat(20)}`,
   swapNonce: `0x${"77".repeat(32)}`,
-  swapRecoveryAddress: `0x${"5a".repeat(20)}`,
+  swapRecoveryCommitment: `0x${"5a".repeat(32)}`,
   swapRelayerTip: "5000000000000000000",
 } as WithdrawalRecord
 
@@ -159,10 +159,10 @@ describe("SwapExitModal", () => {
       expect(container.textContent).toMatch(/instead of swapping it/)
     })
 
-    it("promises what the factory route delivers: gas out, tip back, a lost race costs nothing", () => {
+    it("promises what the factory route delivers: gas out, the reserved fee back, a lost race costs nothing", () => {
       const text = container.textContent!
       expect(text).toMatch(/paid in the asset you chose/)
-      expect(text).toMatch(/tip.*comes back to your wallet/)
+      expect(text).toMatch(/comes back to your wallet/)
       expect(text).toMatch(/completes without doing anything/)
     })
 

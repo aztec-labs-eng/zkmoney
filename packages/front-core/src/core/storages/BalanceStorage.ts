@@ -127,7 +127,17 @@ export class BalanceStorage {
     anchorBlock?: number,
   ): Promise<void> {
     await this.load()
-    await this.store.setRecord(recordKey(scope, token), {
+    const key = recordKey(scope, token)
+    const current = this.store.getByKey(key)
+    // A read at an older anchor (one pinned behind an in-flight send) never regresses a newer value.
+    if (
+      anchorBlock !== undefined &&
+      current?.anchorBlock !== undefined &&
+      anchorBlock < current.anchorBlock
+    ) {
+      return
+    }
+    await this.store.setRecord(key, {
       scope,
       tokenAddress: token,
       balance: balance.toString(),

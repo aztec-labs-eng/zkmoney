@@ -1,3 +1,5 @@
+import { ZERO_AAGUID } from "@obsidion/core/constants"
+
 /**
  * The flags byte of a WebAuthn `authenticatorData` buffer (Level 3 §6.1: 32-byte rpIdHash, then
  * flags, then a 4-byte counter). Backup-eligible is the wallet's credential class: unset means a
@@ -24,10 +26,18 @@ const AAGUID_LENGTH = 16
  * `attestation: "none"`: both mean "unknown provider", never a match.
  */
 export function parseAaguid(authenticatorData: Uint8Array): string | undefined {
+  const aaguid = parseAttestedAaguid(authenticatorData)
+  return aaguid === ZERO_AAGUID ? undefined : aaguid
+}
+
+/**
+ * The AAGUID as attested, all zeros included, so a provider that did not report itself can be told
+ * from a response with no attested data. `undefined` only in the second case.
+ */
+export function parseAttestedAaguid(authenticatorData: Uint8Array): string | undefined {
   if (authenticatorData.length < AAGUID_OFFSET + AAGUID_LENGTH) return undefined
   if (!parseAuthenticatorDataFlags(authenticatorData).attestedCredentialData) return undefined
   const bytes = authenticatorData.subarray(AAGUID_OFFSET, AAGUID_OFFSET + AAGUID_LENGTH)
-  if (bytes.every((b) => b === 0)) return undefined
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")
   const cuts = [8, 12, 16, 20]
   return [0, ...cuts].map((start, i) => hex.slice(start, cuts[i])).join("-")

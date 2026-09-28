@@ -1,10 +1,13 @@
+import type { LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
 /**
  * Deposit-gated name registration (registration-fee.md: registration by deposit). The name is
  * registered by funding a registration SIPA whose address commits to the record and the owner's
  * consent; a relayer sweeps the deposit, and the sweep runs `RegistrationController.register` — writing the
- * name, paying the fee to the selected beneficiary, deploying the owner's 4337 account, and bridging
- * the rest. There is no bundler, no sponsored userOp, and no App Attest: `/domain/sign` is
- * bootstrap-key gated, and custody is "the L1 deposit landed and was swept."
+ * name, paying the fee to the selected beneficiary, deploying the owner's 4337 account, installing the
+ * owner's passkey (r1) key, and bridging the rest. The wallet runs no bundler and pays no gas: it signs
+ * a zero-fee install UserOp with the bootstrap key, carried in the proofs, and the controller submits it
+ * to the EntryPoint inside the sweep. `/domain/sign` is bootstrap-key gated, and custody is "the L1
+ * deposit landed and was swept."
  *
  * One machine, two entry points. `startOxideRegistrationSession` prechecks the name, derives the
  * registration SIPA, obtains the NameClaim (+ signed terms) and the consent signature,
@@ -15,16 +18,18 @@
  * never heard about the SIPA. The record exists before the claim, so no crash strands a registration.
  *
  * Pure over injected collaborators (claim server client, L1 reader, SIPA deriver, broadcaster,
- * deposit reader) so the full sequence is testable without HTTP/RPC/native passkeys. Deterministic
+ * deposit reader) so the full sequence is testable without HTTP/RPC/real passkeys. Deterministic
  * key material makes it resumable: a crash mid-flow re-derives the SAME account and SIPA.
  */
 
 import { type Address, type Hex, zeroAddress } from "viem"
-import type {
-  AuthKeyEntry,
-  PackedUserOperation,
-  R1PublicKeyArg,
-  UserRecordArg,
+import {
+  buildR1InstallUserOp,
+  type AuthKeyEntry,
+  type PackedUserOperation,
+  type R1InstallArg,
+  type R1PublicKeyArg,
+  type UserRecordArg,
 } from "@oxide/l1-contracts"
 import {
   EMPTY_SIGNED_TERMS,
@@ -50,7 +55,11 @@ import {
   isNameBlocked,
   isNameReserved,
 } from "./accountServiceClient"
-import { deriveBootstrapKey, signRegistrationConsent, type FieldLike } from "./oxideAccountKeys"
+import { deriveBootstrapKey, type FieldLike } from "./oxideAccountKeys"
+import { credentialIdToMetadata } from "./oxideWebAuthn"
+import { consentDigest } from "./oxideRegistrationData"
+import { signAccountDigest, type AccountPasskey } from "./accountSignature"
+import type { SipaOrigin } from "../core/services/deposits/SIPADepositStore"
 import { logger } from "src/utils/logger"
 
 /**
@@ -75,8 +84,27 @@ export interface OxideL1Reader {
   getUserOpHash(entryPoint: Address, op: PackedUserOperation): Promise<Hex>
   /** The account's installed r1 keys — the enter flow's passkey match. */
   getAuthKeys(account: Address): Promise<readonly AuthKeyEntry[]>
+  /**
+   * At most `max` installed r1 keys in storage order, read by count and index so an account with
+   * many keys never sends the whole array.
+   */
+  readAuthKeys(account: Address, max: number): Promise<readonly AuthKeyEntry[]>
+  /**
+   * The same bounded read, keeping the account's total key count beside the entries, so a reader
+   * can tell a full read from a truncated one.
+   */
+  readAuthKeysCounted(account: Address, max: number): Promise<BoundedAuthKeys>
   /** Deployed bytecode at `address`, or undefined/"0x" when absent. */
   getCode(address: Address): Promise<Hex | undefined>
+  readNamePortalRegistry(namePortal: Address): Promise<Address>
+  readFactoryImplementation(accountFactory: Address): Promise<Address>
+}
+
+/** A bounded auth-key read with the account's total count, so completeness is knowable. */
+export interface BoundedAuthKeys {
+  entries: readonly AuthKeyEntry[]
+  /** The account's total installed key count; entries hold at most `max` of them. */
+  authKeyCount: number
 }
 
 /** The registry reads the registration machine actually calls — a narrow slice of the shared reader. */
@@ -87,6 +115,9 @@ export type RegistrationL1Reads = Pick<
   | "readNameOf"
   | "readAccountMetadataRegistry"
   | "readUserRecord"
+  | "getUserOpHash"
+  | "getCode"
+  | "readAuthKeys"
 >
 
 /** The claim-server routes the flow drives — just the NameClaim signer now (registration-fee.md §Removed). */
@@ -108,7 +139,9 @@ export interface OxideRegistrationEnv {
    * intent. Zero notifies nobody — correct only where no L2 contract gates on the message.
    */
   namePortalRecipient: Hex
-  /** ERC-4337 EntryPoint — retained for the minimal migration relay (updateUserL2Address), not registration. */
+  /** ERC-4337 EntryPoint the passkey-install op binds to. Optional because the SIPA deposit and
+   *  detection flows share this env and never install a key; registration guards it at use
+   *  (`requireEntryPoint` rejects a missing or zero value). */
   entryPoint?: Address
 }
 
@@ -130,7 +163,8 @@ export interface RegistrationDerivationInput {
 export interface RegistrationDerivation {
   sipaAddress: Address
   /** CREATE2 args (incl. the nonzero `registration`) a relayer deploys the clone with. */
-  sipaArgs: SipaDeployArgs
+  sipaArgs: SipaDeployArgs | LegacySipaDeployArgs
+  origin: SipaOrigin
   /** ABI-encoded registration intent — the `registrationData` the sweep passes to `register`. */
   registrationData: Hex
   /** The identity slice of `registrationData` — the bytes `consentSig` covers. */
@@ -139,9 +173,9 @@ export interface RegistrationDerivation {
   registration: Hex
   /** The stealth scalar the SIPA recovery key derives from; persisted so SP-B can sweep. */
   stealthScalar: bigint
-  /** The L2 recipient the broadcast SIPANote is delivered to (`UserRecord.l2Address`). */
+  /** The L2 recipient the broadcast `SIPA` event is delivered to (`UserRecord.l2Address`). */
   recipient: Hex
-  /** The SIPANote `shared_secret_salt` (ECDH secret) the recipient commitment binds to. */
+  /** The `SIPA` event's `shared_secret_salt` (ECDH secret) the recipient commitment binds to. */
   sharedSecretSalt: Hex
   /** The stealth recipient commitment the post-fee remainder bridges to (the intent's `recipientCommitment`). */
   recipientCommitment: Hex
@@ -149,18 +183,20 @@ export interface RegistrationDerivation {
 
 /**
  * Self-initiated intent tracking (sipa-intents.md §Wallet): a registration deposit cannot be
- * identified from its discovery note (the note carries no intent type), so the wallet records the
+ * identified from its discovery event (the event carries no intent type), so the wallet records the
  * claim inputs itself — the SIPA rail's known-address scan then reads the sweep and claims. Seeded
  * wherever the derivation is in hand; idempotent by address.
  */
 export interface RegistrationSipaSeed {
   sipaAddress: Address
-  /** The note's shared_secret_salt — the rail's `messageSecret`. */
+  /** The event's shared_secret_salt — the rail's `messageSecret`. */
   messageSecret: Hex
   /** The stealth recipient commitment — the rail's `recipientHash`. */
   recipientHash: Hex
-  recoveryAddress: Hex
+  origin: SipaOrigin
   recipientL2Address: Hex
+  /** Registration fee the sweep takes, base units. */
+  registrationFee: bigint
 }
 
 /** Derives the registration SIPA for a record; closes over env + resolver so the session stays pure. */
@@ -169,27 +205,32 @@ export type RegistrationSipaDeriver = (
 ) => Promise<RegistrationDerivation>
 
 /** Everything a relayer needs to deploy the SIPA and call the 7-arg registration sweep, plus the
- *  note-delivery pair (`recipient` + `sharedSecretSalt`) the L2 broadcast delivers the recipient's
- *  SIPANote from. */
+ *  event-delivery pair (`recipient` + `sharedSecretSalt`) the L2 broadcast delivers the recipient's
+ *  `SIPA` event from. */
 export interface RegistrationBroadcastPayload {
   sipaAddress: Address
-  sipaArgs: SipaDeployArgs
+  sipaArgs: SipaDeployArgs | LegacySipaDeployArgs
   registrationData: Hex
   consentSig: Hex
+  bootstrap: Address
   domainAuth: DomainAuthArg
   /** {@link EMPTY_SIGNED_TERMS} to register on the contract's immutable schedule. */
   signedTerms: SignedTermsArg
-  /** The L2 recipient the broadcast SIPANote is delivered to; the contract commits it into the hash. */
+  /** The passkey install the sweep bundles through the EntryPoint: the r1 key, its credential-id
+   *  metadata, and the bootstrap-key signature over the install UserOp. */
+  r1Install: R1InstallArg
+  /** The L2 recipient the broadcast `SIPA` event is delivered to; the contract commits it into the hash. */
   recipient: Hex
-  /** The SIPANote `shared_secret_salt` the recipient commitment binds to. */
+  /** The `SIPA` event's `shared_secret_salt` the recipient commitment binds to. */
   sharedSecretSalt: Hex
 }
 
 /**
- * Publishes a registration SIPA to relayers so one can sweep it (D3a). Registration rides the one
- * generic `SIPABroadcaster.broadcast_sipa` — it is just one more intent, the registration record plus
- * its consent/domain/terms proofs packed as the intent payload. Platform-specific (the send rides a
- * sponsored L2 tx): web's impl is `createWebRegistrationBroadcaster`, over `buildSipaBroadcast` in the sdk.
+ * Publishes a registration SIPA to relayers so one can sweep it (D3a). Registration rides the same
+ * `SIPA` event plus L1-operation broadcast as a deposit — it is just one more intent, the registration
+ * record plus its consent/domain/terms proofs packed as the intent payload. Platform-specific (the send
+ * rides a sponsored L2 tx): web's impl is `createWebRegistrationBroadcaster`, over `buildSipaBroadcast`
+ * in the sdk.
  */
 export type RegistrationBroadcaster = (payload: RegistrationBroadcastPayload) => Promise<void>
 
@@ -211,6 +252,8 @@ export const RESUME_TRANSIENT_RETRY_MS = 30_000
 const RESUME_DETECT_POLL_MS = 5_000
 /** After the deposit is funded, how long to wait for the sweep before re-broadcasting. */
 export const AWAITING_SWEEP_WINDOW_MS = 3 * 60_000
+/** How long a started broadcast is the proving session's alone before a tick may broadcast again. */
+export const BROADCAST_IN_FLIGHT_MS = 10 * 60_000
 
 export const signedTermsStruct = (terms?: SignedTermsResponse): SignedTermsArg =>
   terms
@@ -227,21 +270,58 @@ function assemblePayload(
   derivation: RegistrationDerivation,
   claim: NameClaimResponse,
   consentSig: Hex,
+  r1Install: R1InstallArg,
+  bootstrap: Address,
 ): RegistrationBroadcastPayload {
   return {
     sipaAddress: derivation.sipaAddress,
     sipaArgs: derivation.sipaArgs,
     registrationData: derivation.registrationData,
     consentSig,
+    bootstrap,
     domainAuth: {
       nonce: BigInt(claim.nonce),
       deadline: BigInt(claim.deadline),
       signature: claim.signature,
     },
     signedTerms: signedTermsStruct(claim.terms),
+    r1Install,
     recipient: derivation.recipient,
     sharedSecretSalt: derivation.sharedSecretSalt,
   }
+}
+
+/** The EntryPoint the install op is bound to; registration needs it present and non-zero. */
+function requireEntryPoint(env: OxideRegistrationEnv): Address {
+  if (!env.entryPoint || /^0x0+$/.test(env.entryPoint)) {
+    throw new Error(
+      "oxide registration env lacks a non-zero EntryPoint — the sweep installs the passkey through it",
+    )
+  }
+  return env.entryPoint
+}
+
+/**
+ * The passkey install the sweep bundles: an ERC-4337 UserOp calling `addAuthKey(r1Key, credentialId)`
+ * on the owner's account, signed by the bootstrap key over the EntryPoint's hash of it. The controller
+ * rebuilds this exact op at sweep time, so any deviation fails the sweep. Deterministic in the inputs —
+ * a resumed rebuild re-signs identical bytes — since the op fixes nonce 0 and zero gas fees.
+ */
+export async function buildRegistrationR1Install(
+  masterSecret: FieldLike,
+  owner: Address,
+  env: OxideRegistrationEnv,
+  l1: Pick<RegistrationL1Reads, "getUserOpHash">,
+  r1Key: R1PublicKeyArg,
+  credentialId: string,
+): Promise<R1InstallArg> {
+  const entryPoint = requireEntryPoint(env)
+  const metadata = credentialIdToMetadata(credentialId)
+  const op = buildR1InstallUserOp(owner, 0n, r1Key, metadata)
+  const userOpHash = await l1.getUserOpHash(entryPoint, op)
+  const bootstrap = deriveBootstrapKey(masterSecret)
+  const signature = await bootstrap.sign({ hash: userOpHash })
+  return { qx: r1Key.qx, qy: r1Key.qy, metadata, signature }
 }
 
 /**
@@ -255,18 +335,26 @@ function assemblePayload(
  */
 async function consentFor(
   masterSecret: FieldLike,
+  account: Address,
   derivation: RegistrationDerivation,
   env: OxideRegistrationEnv,
-  l1: Pick<RegistrationL1Reads, "readAccountMetadataRegistry">,
+  l1: RegistrationL1Reads,
+  passkey?: AccountPasskey,
 ): Promise<Hex> {
-  const accountMetadataRegistry = await l1.readAccountMetadataRegistry(env.registry)
-  return signRegistrationConsent(
-    masterSecret,
-    derivation.recordData,
-    env.l1ChainId,
-    accountMetadataRegistry,
-    derivation.sipaAddress,
-  )
+  const metadata = await l1.readAccountMetadataRegistry(env.registry)
+  if ("recoveryAddress" in derivation.sipaArgs) {
+    return deriveBootstrapKey(masterSecret).sign({
+      hash: consentDigest(derivation.recordData, env.l1ChainId, metadata, derivation.sipaAddress),
+    })
+  }
+  return signAccountDigest({
+    account,
+    chainId: env.l1ChainId,
+    hash: consentDigest(derivation.recordData, env.l1ChainId, metadata, derivation.sipaAddress),
+    bootstrap: deriveBootstrapKey(masterSecret),
+    reader: l1,
+    passkey,
+  })
 }
 
 /** Whether the account's metadata record still points at `l2Address` — the name-adoption gate. */
@@ -295,19 +383,25 @@ export interface PendingRegistrationStoreLike {
   remove(account: string): Promise<void>
 }
 
-/** L1 deposit/sweep reads for a registration SIPA — the progress signal behind the registry read. */
+/**
+ * L1 deposit/sweep reads for a registration SIPA — the progress signal behind the registry read.
+ *
+ * What the tick expects of the set: `readBalance` and `floor` may each come back without a figure.
+ * Either gap leaves the funding verdict unknown, so the record keeps its phase and only a positive
+ * balance nudges a re-broadcast. `readSweeps` and `scheduleFee` must produce a value; a rejection
+ * there ends the tick on its transient retry.
+ */
 export interface RegistrationDepositReader {
-  /** ERC-20 transfers of `token` into `sipa` (bounded window). */
+  /** ERC-20 transfers of `token` into `sipa` (bounded window): names the funding tx. */
   readFunding(sipa: Address, token: Address): Promise<{ amount: bigint; txHash: Hex }[]>
-  /** `sipa`'s held `token` balance. Transfers are a bounded log scan and miss a deposit whose log
-   *  falls outside the window or is dropped by the RPC; the balance cannot be missed that way. */
+  /** `sipa`'s held `token` balance — the funded signal, the read the relayer sweeps on. */
   readBalance(sipa: Address, token: Address): Promise<bigint>
   /** `Sweep` events on `sipa`. */
   readSweeps(sipa: Address): Promise<{ txHash: Hex }[]>
-  /** The floor `account`'s deposit must clear in `token` base units: the signed terms' min + fee
-   *  when the claim carries terms, else the contract's immutable schedule; never below the bridge
-   *  skim. */
-  floor(token: Address, account: string): Promise<bigint>
+  /** The least `account`'s deposit must hold, in `token` base units. Undefined while a read
+   *  is outstanding. Null when the schedule's fee is below the SIPA's sweep fee: the controller
+   *  rejects that sweep, so no balance can ever fund it. */
+  floor(token: Address, account: string): Promise<bigint | null | undefined>
   /** The controller's current schedule fee, base units: what a terms-less quote commits. */
   scheduleFee(): Promise<bigint>
 }
@@ -316,6 +410,13 @@ export interface RegistrationDepositReader {
 export interface OxideSignDeps {
   masterSecret: FieldLike
   accountService: OxideAccountServiceRoutes
+  /** The device passkey's P-256 public key — installed on the account by the sweep. */
+  r1Key: R1PublicKeyArg
+  passkey?: AccountPasskey
+  /** The passkey credential id (base64url) — the install's `addAuthKey` metadata. */
+  credentialId: string
+  /** L1 reads the re-broadcast rebuild needs (the AccountMetadataRegistry pointer + the install op hash). */
+  l1: RegistrationL1Reads
   deriveRegistrationSipa: RegistrationSipaDeriver
   broadcast: RegistrationBroadcaster
   persistStealthScalar?: (scalar: bigint) => Promise<void>
@@ -338,8 +439,11 @@ export interface OxideRegistrationDeps {
    *  signed terms. Signed terms override it, which is why the claim is requested before the SIPA
    *  is derived. */
   scheduleFee: () => Promise<bigint>
-  /** The device passkey's P-256 public key — pinned into the record for the later account setup. */
-  r1Key?: R1PublicKeyArg
+  /** The device passkey's P-256 public key — installed on the account by the sweep. */
+  r1Key: R1PublicKeyArg
+  passkey?: AccountPasskey
+  /** The passkey credential id (base64url) — the install's `addAuthKey` metadata. */
+  credentialId: string
   /** Records the deposit's claim inputs for the SIPA rail (self-initiated intent tracking). */
   seedSipaDeposit?: (seed: RegistrationSipaSeed) => Promise<void>
   l1: RegistrationL1Reads
@@ -362,6 +466,12 @@ export interface OxideRegistrationSessionDeps extends OxideRegistrationDeps {
    * stamps `broadcast: true` on landing, and reports through the result's `broadcastDone`.
    */
   deferBroadcast?: boolean
+  /** Written with the record at its checkpoint: the entry a verified refund of the prior address bought. */
+  refundedEntry?: PendingRegistrationRecord["refundedEntry"]
+  /** Written with the record at its checkpoint: the address this session replaces. */
+  replaced?: PendingRegistrationRecord["replaced"]
+  /** Runs once the record is durable, before the L1 reads that can still fail the session. */
+  onCheckpoint?: (record: PendingRegistrationRecord) => Promise<void>
 }
 
 export interface OxideResumeDeps {
@@ -369,10 +479,11 @@ export interface OxideResumeDeps {
   l1: RegistrationL1Reads
   deposits: RegistrationDepositReader
   pendingStore: PendingRegistrationStoreLike
-  /** Lazy + account-scoped: called only when a tick enters the re-broadcast branch. Return null
-   *  (or throw) when secrets are unavailable — the tick stays pending and no retry budget is spent. */
+  /** Lazy + account-scoped: called only when a tick enters the re-sign branch (a re-broadcast, or a
+   *  forced tick renewing a spent-rail record's claim). Return null (or throw) when secrets are
+   *  unavailable — the tick stays pending and no retry budget is spent. */
   getSignDeps?: (record: PendingRegistrationRecord) => Promise<OxideSignDeps | null>
-  /** Whether the record's broadcast mined: its discovery SIPANote is in the PXE. Throw when it
+  /** Whether the record's broadcast mined: its discovery `SIPA` event is in the PXE. Throw when it
    *  cannot tell (locked, unseeded, no PXE) — the tick then spends nothing. */
   broadcastSeen?: (record: PendingRegistrationRecord) => Promise<boolean>
   resolveLocalTag?: (nameHash: Hex) => Promise<string | null>
@@ -403,8 +514,12 @@ export type OxideSessionResult =
       claim: NameClaimResponse
       terms?: SignedTermsResponse
       payload: RegistrationBroadcastPayload
-      /** Deferred-broadcast sessions only: resolves true when the broadcast lands, false if it failed. */
+      /** Deferred-broadcast sessions only: resolves true when the started broadcast lands, false if
+       *  it failed. Settles nothing until `startBroadcast` is called. */
       broadcastDone?: Promise<boolean>
+      /** Deferred-broadcast sessions only: proves and sends the broadcast, once; every call returns
+       *  the same landing. The deposit address is good before it, so the caller picks the moment. */
+      startBroadcast?: () => Promise<boolean>
     }
   | { status: "taken"; reason: NameTakenReason }
   /** The account already holds a different name on-chain — the chain wins. `name` is set only when a
@@ -508,19 +623,16 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     masterSecret: deps.masterSecret,
   })
 
-  // The rail's claim inputs are recorded the moment the derivation exists — the discovery note
+  // The rail's claim inputs are recorded the moment the derivation exists — the discovery event
   // cannot identify a registration deposit, so this local seed is what credits the funds.
-  await deps
-    .seedSipaDeposit?.({
-      sipaAddress: derivation.sipaAddress,
-      messageSecret: derivation.sharedSecretSalt,
-      recipientHash: derivation.recipientCommitment,
-      recoveryAddress: derivation.sipaArgs.recoveryAddress as Hex,
-      recipientL2Address: deps.l2Address,
-    })
-    .catch((err) =>
-      logger.warn("[oxideRegistration] deposit seed failed (rail re-seeds on retry):", err),
-    )
+  await deps.seedSipaDeposit?.({
+    sipaAddress: derivation.sipaAddress,
+    messageSecret: derivation.sharedSecretSalt,
+    recipientHash: derivation.recipientCommitment,
+    origin: derivation.origin,
+    recipientL2Address: deps.l2Address,
+    registrationFee: fee,
+  })
 
   // Durable checkpoint BEFORE the claim: a crash in claim / broadcast leaves an `awaiting_deposit`
   // record the resume tick re-drives. A live record for the SAME name keeps its deposit bookmarks —
@@ -532,12 +644,14 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     !isTerminalRegistrationPhase(prior.phase) &&
     prior.nameHash.toLowerCase() === nameHash.toLowerCase() &&
     eqAddr(prior.sipaAddress, derivation.sipaAddress)
+  let checkpoint = prior
   if (!reentry) {
     const base: Omit<PendingRegistrationRecord, "account"> = {
       tag: deps.tag,
       nameHash,
       l2Address: deps.l2Address,
-      r1Key: deps.r1Key ? { qx: deps.r1Key.qx, qy: deps.r1Key.qy } : undefined,
+      r1Key: { qx: deps.r1Key.qx, qy: deps.r1Key.qy },
+      credentialId: deps.credentialId,
       l1ChainId: env.l1ChainId,
       sipaAddress: derivation.sipaAddress,
       fee: fee.toString(),
@@ -547,8 +661,22 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
       phase: "awaiting_deposit",
       retries: 0,
       startTime: now(),
+      fundedAt: undefined,
+      fundingTxHash: undefined,
+      sweptAt: undefined,
+      sweepTxHash: undefined,
+      lastBroadcastAt: undefined,
+      nextAttemptAt: undefined,
+      endTime: undefined,
+      ...(deps.refundedEntry ? { refundedEntry: deps.refundedEntry } : {}),
+      ...(deps.replaced ? { replaced: deps.replaced } : {}),
     }
-    await pendingStore.upsert(oxideAccount, base, base)
+    checkpoint = await pendingStore.upsert(oxideAccount, base, base)
+  }
+  try {
+    if (checkpoint) await deps.onCheckpoint?.(checkpoint)
+  } catch (err) {
+    logger.warn("[oxideRegistration] onCheckpoint failed:", err)
   }
   try {
     await deps.persistStealthScalar?.(derivation.stealthScalar)
@@ -556,27 +684,72 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     logger.warn("[oxideRegistration] persistStealthScalar failed (re-derivable):", err)
   }
 
-  const consentSig = await consentFor(deps.masterSecret, derivation, env, l1)
-  const payload = assemblePayload(derivation, claim, consentSig)
+  const consentSig = await consentFor(
+    deps.masterSecret,
+    oxideAccount,
+    derivation,
+    env,
+    l1,
+    deps.passkey,
+  )
+  const r1Install = await buildRegistrationR1Install(
+    deps.masterSecret,
+    oxideAccount,
+    env,
+    l1,
+    deps.r1Key,
+    deps.credentialId,
+  )
+  const payload = assemblePayload(derivation, claim, consentSig, r1Install, bootstrap.address)
 
   deps.onStage?.("broadcast")
   // A failed broadcast is resumable, not fatal: the deposit address is valid (funds wait at the
   // counterfactual address), and a later tick re-broadcasts. Never fails the session.
-  const runBroadcast = () =>
-    deps.broadcast(payload).then(
+  // A deferred broadcast can land after the account moved to another address: the rail's one use
+  // then went to this address, which the current one records instead of claiming the broadcast.
+  const runBroadcast = async () => {
+    await pendingStore.upsert(oxideAccount, { broadcastStartedAt: Date.now() }).catch(() => {})
+    return deps.broadcast(payload).then(
       async () => {
-        await pendingStore
-          .upsert(oxideAccount, { broadcast: true, lastBroadcastAt: Date.now() })
-          .catch(() => {})
+        const current = pendingStore.get(oxideAccount)
+        const patch: Partial<PendingRegistrationRecord> =
+          !current || eqAddr(current.sipaAddress, derivation.sipaAddress)
+            ? { broadcast: true, lastBroadcastAt: Date.now(), broadcastStartedAt: undefined }
+            : {
+                broadcastStartedAt: undefined,
+                replaced: {
+                  sipaAddress: current.replaced?.sipaAddress ?? derivation.sipaAddress,
+                  refunded: current.replaced?.refunded ?? false,
+                  broadcastSpent: true,
+                },
+              }
+        await pendingStore.upsert(oxideAccount, patch).catch(() => {})
         return true
       },
-      (err) => {
+      async (err) => {
         logger.warn("[oxideRegistration] broadcast failed; deposit address still valid:", err)
+        await pendingStore.upsert(oxideAccount, { broadcastStartedAt: undefined }).catch(() => {})
         return false
       },
     )
-  const broadcastDone = deps.deferBroadcast ? runBroadcast() : undefined
-  if (!broadcastDone) await runBroadcast()
+  }
+  // A predecessor that spent the account's one-shot rail leaves nothing to broadcast.
+  const spent = deps.replaced?.broadcastSpent === true
+  // Deferred: the proof waits for `startBroadcast`, so the caller picks the moment it costs the
+  // page; `broadcastDone` reports that started broadcast's landing and nothing before it.
+  const deferred = deps.deferBroadcast === true && !spent
+  let started: Promise<boolean> | undefined
+  let signalStart!: () => void
+  const startSignal = new Promise<void>((resolve) => (signalStart = resolve))
+  const startBroadcast = deferred
+    ? () => {
+        started ??= runBroadcast()
+        signalStart()
+        return started
+      }
+    : undefined
+  const broadcastDone = deferred ? startSignal.then(() => started!) : undefined
+  if (!deferred && !spent) await runBroadcast()
 
   logger.info(
     "[oxideRegistration] awaiting deposit at",
@@ -593,13 +766,13 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     terms: claim.terms,
     payload,
     broadcastDone,
+    startBroadcast,
   }
 }
 
 // ── Resume / detection tick ─────────────────────────────────────────────────────
 
-/** Options carry the record identity `deps` were built for so a queued tick can't apply them to
- *  a different registration that became current while it waited its turn. */
+/** Select the record `deps` were built for and refuse it if its name changed while queued. */
 export interface ResumeOptions {
   force?: boolean
   expectedRecord?: { account: string; nameHash: string }
@@ -614,8 +787,11 @@ export function resumeOxideRegistration(
 
 async function resumeTick(deps: OxideResumeDeps, opts: ResumeOptions): Promise<OxideResumeOutcome> {
   const now = deps.now ?? Date.now
-  const record = deps.pendingStore.current()
-  if (!record) return "idle"
+  const record = opts.expectedRecord
+    ? deps.pendingStore.get(opts.expectedRecord.account)
+    : deps.pendingStore.current()
+  if (!record) return opts.expectedRecord ? "pending" : "idle"
+  if (isTerminalRegistrationPhase(record.phase)) return "idle"
   const t0 = Date.now()
   try {
     const outcome = await resumeTickBody(deps, opts, record)
@@ -696,21 +872,21 @@ async function resumeTickBody(
   }
 
   // ── Deposit / sweep observation — progress, not confirmation. ──
-  const [funding, sweeps, floor] = await Promise.all([
-    deposits.readFunding(sipa, record.depositToken as Address),
+  const depositToken = record.depositToken as Address
+  const [balance, sweeps, floor] = await Promise.all([
+    deposits.readBalance(sipa, depositToken).catch(() => undefined),
     deposits.readSweeps(sipa),
-    deposits.floor(record.depositToken as Address, record.account),
+    deposits.floor(depositToken, record.account).catch(() => undefined),
   ])
-  const observed = funding.reduce((sum, f) => sum + f.amount, 0n)
-  // Transfers are a bounded, chunked log scan, so a deposit whose log falls outside the window or
-  // is dropped by the RPC leaves `observed` at zero while the SIPA plainly holds the money. The
-  // balance cannot be missed that way, so it backstops the scan — the same read the relayer sweeps
-  // on. A swept SIPA reads zero either way and correctly stays unfunded.
-  const total =
-    observed > 0n
-      ? observed
-      : await deposits.readBalance(sipa, record.depositToken as Address).catch(() => 0n)
-  const funded = total > 0n && total >= floor
+  // Funded is what the address holds now: a recovery leaves the incoming transfers behind, so
+  // their sum overstates a refunded address. An unread balance or an unknown floor leaves the
+  // verdict undefined: the record keeps its phase and the nudge below falls back to a positive
+  // balance. A null floor stamps nothing and nudges nothing.
+  const funded =
+    balance === undefined || floor === undefined
+      ? undefined
+      : floor !== null && balance > 0n && balance >= floor
+  const unreadDeposit = balance === undefined || floor === undefined
   const swept = sweeps.length > 0
 
   if (swept && record.sweptAt === undefined) {
@@ -721,7 +897,8 @@ async function resumeTickBody(
       .catch(() => {})
     return backoff(RESUME_DETECT_POLL_MS)
   }
-  if (funded && record.fundedAt === undefined) {
+  if (funded === true && record.fundedAt === undefined) {
+    const funding = await deposits.readFunding(sipa, depositToken).catch(() => [])
     await pendingStore
       .upsert(account, { fundedAt: now(), fundingTxHash: funding[0]?.txHash, phase: "funded" })
       .catch(() => {})
@@ -730,21 +907,35 @@ async function resumeTickBody(
   // ── Re-broadcast branch: the relayer never heard about the SIPA. Needs sign deps (re-derive
   //    consent, re-request the claim). ──
   // `broadcast` is stamped at submission, not inclusion. Once the window since the last broadcast
-  // has passed with no sweep, the mined SIPANote decides: absent means the tx never landed and the
-  // one-shot registration rail is still unspent, so broadcast again; present means the relayer
-  // already heard it, and a second broadcast the rail would refuse buys nothing. Without the note
-  // read, a funded record is nudged on the window as before.
+  // has passed with no sweep, the mined `SIPA` event decides: absent means the tx never landed and
+  // the one-shot registration rail is still unspent, so broadcast again; present means the relayer
+  // already heard it, and a second broadcast the rail would refuse buys nothing. Without the event
+  // read, a funded record is nudged on the window, and one whose verdict is unknown is nudged on
+  // any positive balance.
   // Paced off the last broadcast, not off `fundedAt`: `fundedAt` never moves, so keying the nudge
   // on it re-broadcasts on EVERY poll once the window has passed — a client proof each time.
+  // A record whose predecessor spent the rail has nothing to re-broadcast, whatever the event
+  // read says: only a manual sweep registers it. Its sign half serves the reservation alone, so
+  // only a forced tick (the user renewing a lapsed claim) runs it.
+  const spent = record.replaced?.broadcastSpent === true
+  if (spent && !opts.force) return backoff(RESUME_DETECT_POLL_MS)
   const lastNudge = record.lastBroadcastAt ?? record.fundedAt
   const windowPassed = lastNudge !== undefined && now() - lastNudge > AWAITING_SWEEP_WINDOW_MS
   let needsBroadcast = !record.broadcast
   if (!needsBroadcast && windowPassed && !swept) {
     needsBroadcast = deps.broadcastSeen
       ? !(await deps.broadcastSeen(record).catch(() => true))
-      : funded
+      : funded ?? (balance !== undefined && balance > 0n)
   }
-  if (!needsBroadcast) return backoff(RESUME_DETECT_POLL_MS)
+  // A broadcast a session is still proving is not missing: inside its window the tick leaves it.
+  const inFlight =
+    record.broadcastStartedAt !== undefined &&
+    now() - record.broadcastStartedAt < BROADCAST_IN_FLIGHT_MS
+  if (needsBroadcast && inFlight && !opts.force) return backoff(RESUME_DETECT_POLL_MS)
+  // A tick that learned nothing and could not read the deposit asks for the transient window: the
+  // detect cadence would only hammer an RPC that just failed to answer.
+  if (!needsBroadcast)
+    return backoff(unreadDeposit ? RESUME_TRANSIENT_RETRY_MS : RESUME_DETECT_POLL_MS)
   if (escalated && !opts.force) return backoff(RESUME_TRANSIENT_RETRY_MS)
 
   let signDeps: OxideSignDeps | null = null
@@ -790,7 +981,11 @@ async function resumeTickBody(
   // record: it is removed and the caller falls back to a fresh claim. A record money already
   // touched is never dropped — funds follow the address, so it holds for manual recovery instead
   // of being silently forgotten.
-  if (committed === null || derivation === null || !eqAddr(derivation.sipaAddress, record.sipaAddress)) {
+  if (
+    committed === null ||
+    derivation === null ||
+    !eqAddr(derivation.sipaAddress, record.sipaAddress)
+  ) {
     const custodial =
       record.fundedAt !== undefined ||
       record.sweptAt !== undefined ||
@@ -799,11 +994,12 @@ async function resumeTickBody(
     // Those flags are written by deposit detection, which only ever polls the record's CURRENT
     // SIPA — so a deposit sent to the address this record is about to be dropped for leaves no
     // trace on it, and the record reads as clean. Ask the chain before discarding: money at the
-    // old address makes the record custodial no matter what the flags say.
+    // old address makes the record custodial no matter what the flags say. An unread balance is
+    // no proof the address is empty, so the record holds for a tick that can read it.
     const held = await deposits
       .readBalance(record.sipaAddress as Address, env.feeToken as Address)
-      .catch(() => 0n)
-    if (held > 0n) return backoff(RESUME_TRANSIENT_RETRY_MS)
+      .catch(() => undefined)
+    if (held === undefined || held > 0n) return backoff(RESUME_TRANSIENT_RETRY_MS)
     await pendingStore.remove(account).catch(() => {})
     return "failed"
   }
@@ -812,8 +1008,9 @@ async function resumeTickBody(
       sipaAddress: derivation.sipaAddress,
       messageSecret: derivation.sharedSecretSalt,
       recipientHash: derivation.recipientCommitment,
-      recoveryAddress: derivation.sipaArgs.recoveryAddress as Hex,
+      origin: derivation.origin,
       recipientL2Address: record.l2Address,
+      registrationFee: committed.fee,
     })
     .catch(() => {})
 
@@ -836,19 +1033,45 @@ async function resumeTickBody(
   // fee and the controller refuses any other, so a payload carrying different terms cannot land.
   const quotedFee = claim.terms ? BigInt(claim.terms.fee) : await deposits.scheduleFee()
   if (quotedFee !== committed.fee) {
-    logger.warn("[oxideRegistration] re-issued quote does not match the committed fee; not re-broadcasting", {
-      committed: committed.fee.toString(),
-      quoted: quotedFee.toString(),
-    })
+    logger.warn(
+      "[oxideRegistration] re-issued quote does not match the committed fee; not re-broadcasting",
+      {
+        committed: committed.fee.toString(),
+        quoted: quotedFee.toString(),
+      },
+    )
     return backoff(RESUME_TRANSIENT_RETRY_MS)
   }
+  // The renewed claim is all a spent rail gets: nothing to publish.
+  if (spent) return backoff(RESUME_DETECT_POLL_MS)
 
   try {
-    const consentSig = await consentFor(signDeps.masterSecret, derivation, env, l1)
-    await signDeps.broadcast(assemblePayload(derivation, claim, consentSig))
+    const consentSig = await consentFor(
+      signDeps.masterSecret,
+      account,
+      derivation,
+      env,
+      l1,
+      signDeps.passkey,
+    )
+    const r1Install = await buildRegistrationR1Install(
+      signDeps.masterSecret,
+      account,
+      env,
+      signDeps.l1,
+      signDeps.r1Key,
+      signDeps.credentialId,
+    )
+    await pendingStore.upsert(account, { broadcastStartedAt: now() }).catch(() => {})
+    await signDeps.broadcast(
+      assemblePayload(derivation, claim, consentSig, r1Install, bootstrap.address),
+    )
     await signDeps.persistStealthScalar?.(derivation.stealthScalar)
-    await pendingStore.upsert(account, { broadcast: true, lastBroadcastAt: now() }).catch(() => {})
+    await pendingStore
+      .upsert(account, { broadcast: true, lastBroadcastAt: now(), broadcastStartedAt: undefined })
+      .catch(() => {})
   } catch (err) {
+    await pendingStore.upsert(account, { broadcastStartedAt: undefined }).catch(() => {})
     return backoff(retryDelayMs(err, RESUME_TRANSIENT_RETRY_MS))
   }
   return backoff(RESUME_DETECT_POLL_MS)

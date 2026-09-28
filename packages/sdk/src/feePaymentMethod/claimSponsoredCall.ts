@@ -374,7 +374,7 @@ export async function parseClaimFpcPolicyManifest(raw: unknown): Promise<ClaimFp
   if (!raw || typeof raw !== "object")
     throw new Error(
       "ClaimFPC policy manifest is missing — deploy it with " +
-        "`pnpm run:deploy -n <network>` from packages/backend",
+        "`pnpm run:deploy -n <network>` from packages/tooling/l2-contracts-deployer",
     )
   const manifest = raw as Partial<ClaimFpcPolicyManifest>
   if (manifest.version !== CLAIM_FPC_POLICY_VERSION) {
@@ -446,13 +446,23 @@ export async function parseClaimFpcPolicyManifest(raw: unknown): Promise<ClaimFp
  */
 export function railByName(rails: ClaimFpcRailPolicy[], name: string): ClaimFpcRailPolicy {
   const rail = rails.find((candidate) => candidate.name === name)
-  if (!rail) {
-    throw new Error(
-      `ClaimFPC has no rail named "${name}" — this deployment offers ` +
-        `${rails.map((r) => `"${r.name}"`).join(", ")}`,
+  if (!rail)
+    throw new UnknownRailError(
+      name,
+      rails.map((r) => r.name),
     )
-  }
   return rail
+}
+
+/** A rail name the deployment does not declare: a client/deploy mismatch, not a failed read. */
+export class UnknownRailError extends Error {
+  constructor(readonly railName: string, offered: string[]) {
+    super(
+      `ClaimFPC has no rail named "${railName}" — this deployment offers ` +
+        offered.map((n) => `"${n}"`).join(", "),
+    )
+    this.name = "UnknownRailError"
+  }
 }
 
 /** Split a 32-byte value into the (hi, lo) 16-byte field halves config.nr stores. */
@@ -520,10 +530,13 @@ interface CommonOpts {
   /** That rail's policy, already checked against its declared root. */
   policy: ClaimFpcPolicy
   user: AztecAddress
+  /** The account whose call authorizes `intentHashes`, when it is not `user` (a paylink's escrow
+   *  paying for a claim into the recipient's account). Owns the intent capsule. */
+  intentsAccount?: AztecAddress
   innerCalls: FunctionCall[]
   classWitnesses?: (ClassWitnessInput | undefined)[]
   /**
-   * Intent hashes the batch's account call (`authorize_intents` / setup) authorizes. The FPC
+   * Intent hashes the batch's `authorize_intents` call authorizes. The FPC
    * never sees these — they feed the PXE-side capsule `verify_private_authwit` reads, and
    * `combinedAuthWitness` (the user's one signature over their intents-only hash) rides the
    * payload for the account's oracle load.
@@ -650,7 +663,9 @@ async function buildPayload(
     [entrypointCall],
     opts.combinedAuthWitness ? [opts.combinedAuthWitness] : [],
     [
-      ...(intentHashes.length > 0 ? [buildIntentCapsule(opts.user, intentHashes)] : []),
+      ...(intentHashes.length > 0
+        ? [buildIntentCapsule(opts.intentsAccount ?? opts.user, intentHashes)]
+        : []),
       ...(opts.extraCapsules ?? []),
     ],
     [...extraHashedArgs, ...extraArgsPreimages],
@@ -661,9 +676,9 @@ async function buildPayload(
 /**
  * Build the `subscribe` ExecutionPayload: onboarding onto one rail. The gate's witnesses ride the
  * tx's hashed args and `subscribe` carries only their hash, so the entrypoint's ABI is the same
- * whichever gate the rail names. Account initialization is not an FPC concern — include the account
- * class's `entrypoint_setup_intents_only` call in `innerCalls`. Send with `{ from: NO_FROM }` and
- * `additionalScopes: [user]` — the user owns every note the batch reads.
+ * whichever gate the rail names. The account's `authorize_intents` call rides `innerCalls` like any
+ * other batched call. Send with `{ from: NO_FROM }` and `additionalScopes: [user]` — the user owns
+ * every note the batch reads.
  */
 export async function buildClaimSubscribePayload(
   opts: CommonOpts & {

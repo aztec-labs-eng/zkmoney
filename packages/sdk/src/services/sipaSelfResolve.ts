@@ -1,18 +1,20 @@
+import { predictLegacySIPA, type LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
 /**
  * SIPA self-resolution — the recipient plays resolver against the resolver's registry public
  * key using its own stealth private key (the ECDH is symmetric, so both sides derive the same
  * message secret). Pure derivation — no gateway, no RPC — except `resolveAddress`, which adds
- * the one Registry CREATE2-predict read on top. A self-resolved address is broadcast on L2 via
- * ClaimFPC's `broadcast_sipa`, with no user signature and no resolver involvement — eligibility
- * is the sponsoring entrypoint's subscription.
+ * the one Registry CREATE2-predict read on top. A self-resolved address is announced on L2 through
+ * a ClaimFPC-sponsored `OxideToken.notify_sipa_recipient`, with no user signature and no resolver
+ * involvement — eligibility is the sponsoring entrypoint's subscription.
  */
 
 import type { Fr } from "@aztec/foundation/curves/bn254"
-import type { EthAddress } from "@aztec/foundation/eth-address"
+import { EthAddress } from "@aztec/foundation/eth-address"
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { predictSIPA, type SipaDeployArgs } from "@oxide/l1-contracts"
 import type { Address, Hex, PublicClient } from "viem"
+import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import {
   buildDepositIntent,
   readDepositSIPAImplementation,
@@ -21,13 +23,13 @@ import {
 import {
   MAX_NONCE,
   computeStealthRecipientHash,
-  deriveRecoveryAddress,
   deriveSharedSecret,
+  deriveRecoveryAddress,
   type SipaK1Point,
 } from "./sipaStealth.js"
 
 /**
- * The `resweepable` flag self-broadcast clients pass to `SIPABroadcaster.broadcast_sipa` and
+ * The `resweepable` flag self-broadcast clients pass to `OxideToken.notify_sipa_recipient` and
  * predict the address with. Part of the SIPA's CREATE2 commitment, so an address predicted with a
  * different value is not the address the broadcast publishes.
  */
@@ -36,10 +38,11 @@ export const SELF_BROADCAST_RESWEEPABLE = true
 export interface SipaSelfResolution {
   day: number
   nonce: number
-  /** The ECDH shared secret — the broadcast SIPANote's `shared_secret_salt`. */
+  /** The ECDH shared secret — the SIPA event's `shared_secret_salt`. */
   messageSecret: Fr
   recipientHash: Fr
-  recoveryAddress: EthAddress
+  recoveryCommitment: Fr
+  recoveryAccount: EthAddress
 }
 
 /**
@@ -64,7 +67,12 @@ export class SipaSelfResolver {
   }
 
   /** Derive the SIPA parameters for `(day, nonce)` with `user` as the L2 recipient. */
-  async resolve(user: AztecAddress, day: number, nonce: number): Promise<SipaSelfResolution> {
+  async resolve(
+    user: AztecAddress,
+    day: number,
+    nonce: number,
+    recoveryAccount: EthAddress,
+  ): Promise<SipaSelfResolution> {
     const messageSecret = deriveSharedSecret(
       this.resolverPublicKey,
       this.userPrivateKey,
@@ -76,55 +84,75 @@ export class SipaSelfResolver {
       nonce,
       messageSecret,
       recipientHash: await computeStealthRecipientHash(messageSecret, user),
-      recoveryAddress: deriveRecoveryAddress(this.userPublicKey, messageSecret),
+      recoveryCommitment: deriveRecoveryCommitment(messageSecret, recoveryAccount),
+      recoveryAccount,
     }
   }
 
   /**
    * {@link resolve} + the SIPAFactory's CREATE2 prediction in one step — the standard self-generated
-   * deposit address, shaped exactly as `SIPABroadcaster.broadcast_sipa` publishes it (resweepable,
-   * derived recovery key). The one method here that reads L1. Deterministic in `(day, nonce)`,
+   * deposit address, shaped exactly as `OxideToken.notify_sipa_recipient` announces it (resweepable,
+   * account recovery commitment). The one method here that reads L1. Deterministic in `(day, nonce)`,
    * so callers re-derive rather than persisting the secret.
    */
   async resolveAddress(args: {
     user: AztecAddress
+    recoveryAccount: Address
+    protocol?: "legacy-eoa" | "account"
     day: number
     /** See {@link selfSipaNonce}. */
     nonce: number
     publicClient: PublicClient
     /** The permanent CREATE2 deployer every SIPA address commits to. */
     sipaFactory: Address
-    /** The pool the factory serves this generation's implementations under. */
-    depositPool: Address
+    /** The portal the factory serves this generation's implementations under. */
+    portal: Address
     rollupVersion: bigint
   }): Promise<SelfResolvedSipa> {
-    const resolution = await this.resolve(args.user, args.day, args.nonce)
+    const resolution = await this.resolve(
+      args.user,
+      args.day,
+      args.nonce,
+      EthAddress.fromString(args.recoveryAccount),
+    )
     // A self-broadcast deposit is the deposit intent; its clone delegates to the deposit impl.
     const implementation = await readDepositSIPAImplementation(
       args.publicClient,
       args.sipaFactory,
-      args.depositPool,
+      args.portal,
     )
     const intent = buildDepositIntent({
       implementation,
       recipientCommitment: resolution.recipientHash.toString() as Hex,
     })
-    const sipaArgs: SipaDeployArgs = {
+    const common = {
       implementation,
       intentHash: intent.intentHash,
-      recoveryAddress: resolution.recoveryAddress.toString() as Address,
       rollupVersion: args.rollupVersion,
       resweepable: SELF_BROADCAST_RESWEEPABLE,
     }
-    const sipaAddress = await predictSIPA(
-      args.publicClient,
-      args.sipaFactory,
-      sipaArgs.implementation,
-      sipaArgs.intentHash,
-      sipaArgs.recoveryAddress,
-      sipaArgs.rollupVersion,
-      sipaArgs.resweepable,
-    )
+    const sipaArgs: SipaDeployArgs | LegacySipaDeployArgs =
+      args.protocol === "legacy-eoa"
+        ? {
+            ...common,
+            recoveryAddress: deriveRecoveryAddress(
+              this.userPublicKey,
+              resolution.messageSecret,
+            ).toString() as Address,
+          }
+        : { ...common, recoveryCommitment: resolution.recoveryCommitment.toString() as Hex }
+    const sipaAddress =
+      "recoveryAddress" in sipaArgs
+        ? await predictLegacySIPA(args.publicClient, args.sipaFactory, sipaArgs)
+        : await predictSIPA(
+            args.publicClient,
+            args.sipaFactory,
+            sipaArgs.implementation,
+            sipaArgs.intentHash,
+            sipaArgs.recoveryCommitment,
+            sipaArgs.rollupVersion,
+            sipaArgs.resweepable,
+          )
     return { sipaAddress, sipaArgs, intent, resolution }
   }
 }
@@ -133,7 +161,7 @@ export class SipaSelfResolver {
 export interface SelfResolvedSipa {
   sipaAddress: Address
   /** The address's CREATE2 preimage, in the SIPAFactory's deploy-args shape. */
-  sipaArgs: SipaDeployArgs
+  sipaArgs: SipaDeployArgs | LegacySipaDeployArgs
   /** The built deposit intent — `intentData`/`proofs` the broadcast publishes and the sweep reveals. */
   intent: SipaIntent
   resolution: SipaSelfResolution

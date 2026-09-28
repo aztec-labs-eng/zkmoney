@@ -52,6 +52,38 @@ export interface SignedTermsResponse {
   nonce: string
   deadline: string
   signature: Hex
+  /** The reduced schedule: the tag price is waived and `fee` is at least the relayer's sweep fee. */
+  reduced?: boolean
+  /** A golden ticket bought the reduced schedule (no opening minimum); otherwise an earned tag. */
+  ticket?: boolean
+}
+
+export interface DomainInfoResponse {
+  service: string
+  registry: Hex
+  chainId: string
+  domainOwner: Hex
+  domainOwnerPubKey: Hex
+  /**
+   * What a paylink must hold to buy the ticket schedule, and the schedule itself (base units),
+   * so a signup can price the registration slice before it spends a ticket. Null when tickets are
+   * not accepted.
+   */
+  goldenTicket?: { threshold: string; schedule?: { fee: string; minDeposit: string } } | null
+}
+
+/** A golden ticket proof and its public claim; the server supplies threshold, token and class ids. */
+export interface GoldenTicketRedeemRequest {
+  proof: Hex
+  root: Hex
+  blockNumber: number
+  nullifier: Hex
+  /** testMode only: the bootstrap address the proof names. Ignored when a bootstrap provider is set. */
+  owner?: Hex
+}
+
+export interface GoldenTicketRedeemResponse {
+  status: "created" | "repeat"
 }
 
 export interface NameClaimResponse {
@@ -116,6 +148,12 @@ export const ATTEST_KEY_PREIMAGE = (keyId: string): string =>
 export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string): string =>
   `OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:${nameHash.toLowerCase()}:${userAddress.toLowerCase()}`
 
+export const DOMAIN_RESERVATION_PREIMAGE = (subject: string, timestamp: number): string =>
+  `OBSIDION_ACCT_AUTH_V1:DOMAIN_RESERVATION:${subject.toLowerCase()}:${timestamp}`
+
+export const GOLDEN_TICKET_PREIMAGE = (nullifier: string, owner: string): string =>
+  `OBSIDION_ACCT_AUTH_V1:GOLDEN_TICKET:${nullifier.toLowerCase()}:${owner.toLowerCase()}`
+
 export const PAYMASTER_SPONSOR_PREIMAGE = (fingerprint: string): string =>
   `OBSIDION_ACCT_AUTH_V1:SPONSOR:${fingerprint.toLowerCase()}`
 
@@ -160,12 +198,27 @@ export class AccountServiceError extends Error {
 
 /** How the global name gate sees a tag: blocklisted, held by a live reservation, or free. */
 export type AvailabilityStatus = "available" | "reserved" | "blocked"
+/** A name can be both reserved and blocklisted; status keeps the existing primary result. */
+export type AvailabilityDetails = { status: AvailabilityStatus; blocked: boolean }
 
 /** Reads retry a rejected fetch this many times before giving up. */
 const READ_ATTEMPTS = 3
 const READ_BACKOFF_MS = 250
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+/**
+ * A call that did not finish within its caller's deadline. Deliberately not an `AbortError`: web
+ * sign-in reads every `AbortError` as a passkey prompt the user closed.
+ */
+export class AccountServiceTimeoutError extends Error {
+  constructor(path: string, timeoutMs: number) {
+    super(`account-service ${path} did not answer within ${timeoutMs}ms`)
+    this.name = "AccountServiceTimeoutError"
+  }
+}
+
+const NAME_HASH_HEX = /^0x[0-9a-fA-F]{64}$/
 
 /** A gated route was called on a read-only (detection) client. */
 export class ReadOnlyClientError extends Error {
@@ -357,34 +410,36 @@ export class AccountServiceClient {
    * Bootstrap-key gated (PR #1174): the bootstrap provider signs the request's `clientDataHash` and
    * the recovered address is both the header signer and the `keyId` the server binds the claim to,
    * so `keyId` is taken from the provider, not the caller. Under `testMode` (sandbox, the e2e) the
-   * gate is a pass-through and the caller's synthetic `keyId` is sent as-is.
+   * signature gate is a pass-through that takes the declared `keyId` as the subject: the provider's
+   * subject when one is set, so a prior golden-ticket entitlement is priced for the same subject,
+   * else the caller's synthetic id.
    */
   async signDomain(req: {
     nameHash: Hex
     userAddress: Hex
-    /** Synthetic keyId for testMode only; ignored when a bootstrap provider is set. */
+    /** Synthetic keyId for testMode without a bootstrap provider; ignored when one is set. */
     keyId?: string
   }): Promise<NameClaimResponse> {
     if (this.readOnly) throw new ReadOnlyClientError("/domain/sign")
     const preimage = DOMAIN_SIGN_PREIMAGE(req.nameHash, req.userAddress)
 
-    if (this.bootstrapProvider && !this.testMode) {
-      const clientDataHash = sha256(Buffer.from(preimage, "utf-8"))
-      const signature = await this.bootstrapProvider.signClientDataHash(clientDataHash)
+    if (this.bootstrapProvider) {
       const keyId = this.bootstrapProvider.subject
-      return this.post(
-        "/domain/sign",
-        {
-          keyId,
-          nameHash: req.nameHash,
-          userAddress: req.userAddress,
-          grantToken: this.grantToken,
-        },
-        { [BOOTSTRAP_SIGNATURE_HEADER]: signature },
-      )
+      const body = {
+        keyId,
+        nameHash: req.nameHash,
+        userAddress: req.userAddress,
+        grantToken: this.grantToken,
+      }
+      if (!this.testMode) {
+        const clientDataHash = sha256(Buffer.from(preimage, "utf-8"))
+        const signature = await this.bootstrapProvider.signClientDataHash(clientDataHash)
+        return this.post("/domain/sign", body, { [BOOTSTRAP_SIGNATURE_HEADER]: signature })
+      }
+      return this.postGated("/domain/sign", keyId, preimage, body)
     }
 
-    // testMode / legacy providers: keyId is the caller's synthetic id (or a placeholder).
+    // testMode / legacy providers without a bootstrap key: the caller's synthetic id (or a placeholder).
     const keyId = req.keyId ?? "test"
     return this.postGated("/domain/sign", keyId, preimage, {
       keyId,
@@ -394,15 +449,113 @@ export class AccountServiceClient {
     })
   }
 
+  /** GET /domain/info — open route. */
+  async domainInfo(): Promise<DomainInfoResponse> {
+    return this.get("/domain/info")
+  }
+
+  /**
+   * POST /domain/golden-ticket — spend a paylink's golden ticket for the reduced schedule. The
+   * proof is bound to this client's bootstrap subject, which also signs the request.
+   */
+  async redeemGoldenTicket(req: GoldenTicketRedeemRequest): Promise<GoldenTicketRedeemResponse> {
+    if (this.readOnly) throw new ReadOnlyClientError("/domain/golden-ticket")
+    const owner = (this.bootstrapProvider?.subject ?? req.owner)?.toLowerCase()
+    if (!owner) throw new Error("redeemGoldenTicket: no bootstrap subject to bind the ticket to")
+    const body = {
+      keyId: owner,
+      proof: req.proof,
+      root: req.root,
+      blockNumber: req.blockNumber,
+      owner,
+      nullifier: req.nullifier,
+    }
+    const preimage = GOLDEN_TICKET_PREIMAGE(req.nullifier, owner)
+    if (this.bootstrapProvider && !this.testMode) {
+      const clientDataHash = sha256(Buffer.from(preimage, "utf-8"))
+      const signature = await this.bootstrapProvider.signClientDataHash(clientDataHash)
+      return this.post("/domain/golden-ticket", body, { [BOOTSTRAP_SIGNATURE_HEADER]: signature })
+    }
+    return this.postGated("/domain/golden-ticket", owner, preimage, body)
+  }
+
+  /**
+   * POST /domain/reservation — gated, read-only: the name hashes this client's bootstrap key has
+   * claimed. `timeoutMs` bounds the whole exchange, the reply body included, and ends it with
+   * `AccountServiceTimeoutError`. Anything but a well-formed list throws, so no failure can read as
+   * "no claims". Never retried and never sends the grant token, which only `/domain/sign` spends.
+   */
+  async claimedNames(req: {
+    timeoutMs: number
+    /** Synthetic keyId for testMode only; ignored when a bootstrap provider is set. */
+    keyId?: string
+  }): Promise<Hex[]> {
+    const path = "/domain/reservation"
+    if (this.readOnly) throw new ReadOnlyClientError(path)
+    const timestamp = Math.floor(Date.now() / 1000)
+    let keyId: string
+    const headers: Record<string, string> = { "Content-Type": "application/json" }
+    if (this.bootstrapProvider && !this.testMode) {
+      keyId = this.bootstrapProvider.subject
+      const clientDataHash = sha256(
+        Buffer.from(DOMAIN_RESERVATION_PREIMAGE(keyId, timestamp), "utf-8"),
+      )
+      headers[BOOTSTRAP_SIGNATURE_HEADER] = await this.bootstrapProvider.signClientDataHash(
+        clientDataHash,
+      )
+    } else if (this.testMode) {
+      keyId = req.keyId ?? "test"
+    } else {
+      throw new Error(`AccountServiceClient: ${path} needs a bootstrap provider`)
+    }
+
+    const controller = new AbortController()
+    let timedOut = false
+    const timer = setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, req.timeoutMs)
+    try {
+      const res = await fetch(`${this.baseUrl}${path}`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ keyId, timestamp }),
+        signal: controller.signal,
+      })
+      const body = await this.parse<{ nameHashes?: unknown } | null>(res)
+      const nameHashes = body?.nameHashes
+      if (
+        !Array.isArray(nameHashes) ||
+        !nameHashes.every((h) => typeof h === "string" && NAME_HASH_HEX.test(h))
+      ) {
+        throw new Error(`account-service ${path} answered with a malformed body`)
+      }
+      return nameHashes as Hex[]
+    } catch (err) {
+      if (timedOut) throw new AccountServiceTimeoutError(path, req.timeoutMs)
+      throw err
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
   /**
    * GET /domain/available — open route, no credential, issues nothing. The pre-commit probe of
    * the global blocklist and live reservations; `/domain/sign` still decides the claim.
    */
-  async availableName(nameHash: Hex): Promise<AvailabilityStatus> {
-    const { status } = await this.get<{ status: AvailabilityStatus }>(
+  async availableNameDetails(nameHash: Hex): Promise<AvailabilityDetails> {
+    const { status, blocked } = await this.get<{
+      status: AvailabilityStatus
+      blocked?: boolean
+    }>(
       `/domain/available?nameHash=${nameHash}`,
     )
-    return status
+    return { status, blocked: blocked ?? (status === "blocked") }
+  }
+
+  /** Existing status-only view for callers that do not need the simultaneous blocklist state. */
+  async availableName(nameHash: Hex): Promise<AvailabilityStatus> {
+    return (await this.availableNameDetails(nameHash)).status
   }
 
   /** POST /paymaster/sponsor — gated; returns the sponsored fields to adopt into the local op. */

@@ -8,6 +8,8 @@ import {
   inlinePanelState,
   l1AliasDraft,
   l1ContactHeader,
+  l2ContactHeader,
+  l2ContactLabel,
   removeIdentityOf,
   shouldResolveInline,
 } from "../src/features/contacts/contactsView"
@@ -160,10 +162,31 @@ describe("findContactEntry / addressKindLabel", () => {
   })
 })
 
+describe("renamed zk.money contacts", () => {
+  const l2 = (name: string): Contact => ({ name, address: ADDR_A, addressKind: "aztec-l2", tag: "harry" })
+
+  it("treats a name other than the tag as the user's own label", () => {
+    expect(l2ContactLabel(l2("Harry B"))).toBe("Harry B")
+    expect(l2ContactHeader(l2("Harry B"))).toEqual({ title: "Harry B", subtitle: "@harry.zk.money" })
+  })
+
+  it("counts a case-only change as a rename", () => {
+    expect(l2ContactHeader(l2("Harry"))).toEqual({ title: "Harry", subtitle: "@harry.zk.money" })
+  })
+
+  it("reads the tag, a blank name, or a messaging address as no rename", () => {
+    for (const name of ["harry", " harry ", "  ", "0x" + "c".repeat(40)]) {
+      expect(l2ContactLabel(l2(name))).toBeUndefined()
+      expect(l2ContactHeader(l2(name))).toEqual({ title: "@harry", subtitle: ".zk.money" })
+    }
+  })
+})
+
 describe("freshResolutionConfirms", () => {
   const resolved = (l2Address: string) =>
     ({
       status: "resolved",
+      account: "0x00000000000000000000000000000000000000aa",
       l2Address,
       rollupId: "r1",
       sipaStealthPublicKey: { x: 1n, y: 2n },

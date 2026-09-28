@@ -10,10 +10,6 @@
  * spy on the instance's `sendAndWait` to capture the third arg, and assert
  * the captured `sendOptions` shape.
  *
- * Per-flavor leaves do not *consume* `options.isCancelled` (that gate lives in
- * the router, `PaylinkService.claimPaylink`), but they DO forward it through
- * their `sendAndWait` bag so it reaches `wallet.sendTx`'s pre-sign guard. This
- * suite asserts both the operationId/kind spread and the `isCancelled` forward.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -122,16 +118,6 @@ describe("PaylinkDirectClaimService.claimPayment — sendOptions spread", () => 
     expect(calls[0].kind).toBe("paylink-claim")
   })
 
-  it("forwards isCancelled to sendAndWait so it reaches the wallet's pre-sign guard", async () => {
-    const calls = spySendAndWait(service)
-    const isCancelled = () => false
-    await service.claimPayment(contract, undefined, recipient, TEE_CTX_STUB, {
-      operationId: "op-direct-4",
-      isCancelled,
-    })
-    expect(calls[0].isCancelled).toBe(isCancelled)
-  })
-
   it("omits operationId / kind when caller does not pass them (back-compat)", async () => {
     const calls = spySendAndWait(service)
     await service.claimPayment(contract, undefined, recipient, TEE_CTX_STUB)
@@ -198,16 +184,6 @@ describe("PaylinkEmailClaimService.claimPayment — sendOptions spread", () => {
     expect(calls).toHaveLength(1)
     expect(calls[0].operationId).toBe("op-email-1")
     expect(calls[0].kind).toBe("paylink-claim")
-  })
-
-  it("forwards isCancelled to sendAndWait so it reaches the wallet's pre-sign guard", async () => {
-    const calls = spySendAndWait(service)
-    const isCancelled = () => false
-    await service.claimPayment(contract, makeStubProof(), recipient, TEE_CTX_STUB, {
-      operationId: "op-email-2",
-      isCancelled,
-    })
-    expect(calls[0].isCancelled).toBe(isCancelled)
   })
 
   it("omits operationId / kind when caller does not pass them (back-compat)", async () => {

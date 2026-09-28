@@ -9,11 +9,13 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { formatUnits, parseUnits } from "viem"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
-import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { SWAP_UNAVAILABLE_COPY } from "../src/features/withdraw/withdrawQuote"
 import type { FakeSwapControl } from "./fixtures/fakeSwapSimulator"
 
 const control = vi.hoisted<FakeSwapControl>(() => ({ relayerTip: 3n * 10n ** 18n, calls: [] }))
+// What the mocked portal reads back as FPC_FUNDING_CUT.
+const CUT = vi.hoisted(() => 250_000_000_000_000_000n)
 const submit = vi.hoisted(() => vi.fn())
 
 vi.mock("@obsidion/sdk", async (importOriginal) => {
@@ -49,7 +51,7 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
     swapEscrowFactory: `0x${"fa".repeat(20)}`,
     operationExecutor: `0x${"e0".repeat(20)}`,
   }),
-  l1PublicClient: () => ({ readContract: async () => 0n }),
+  l1PublicClient: () => ({ readContract: async () => CUT }),
 }))
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: vi.fn(),
@@ -58,7 +60,6 @@ vi.mock("../src/lib/analytics", () => ({
   amountBucket: () => "under_50",
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
-vi.mock("../src/ui/NotificationsPanel", () => ({ openNotificationsPanel: vi.fn() }))
 vi.mock("@obsidion/web-ds", () => ({
   GradientSpinner: () => null,
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
@@ -152,7 +153,7 @@ describe("WithdrawToWalletModal — swap fee note", () => {
     // 3 DAI tip on a 12 DAI burn: 25%.
     await type("12")
     expect(container.textContent).toMatch(HIGH_TIP_WARNING)
-    expect(button("Withdraw money")?.disabled).toBe(false)
+    expect(button("Withdraw funds")?.disabled).toBe(false)
 
     await type("50")
     expect(container.textContent).not.toMatch(HIGH_TIP_WARNING)
@@ -168,25 +169,24 @@ describe("WithdrawToWalletModal — swap fee note", () => {
       (f) => f.querySelector("span")?.textContent === "Fee",
     )
     expect(fee?.querySelector("b")?.textContent).toBe("$--")
-    expect(button("Withdraw money")?.disabled).toBe(true)
+    expect(button("Withdraw funds")?.disabled).toBe(true)
   })
 
   it("commits the simulated tip and estimate the confirm step showed", async () => {
     await mount()
     await type("50")
-    expect(container.textContent).toContain(
-      `Includes ${formatUnits(3n * 10n ** 18n, 18)} DAI relayer tip`,
-    )
-    await act(async () => button("Withdraw money")!.click())
-    await act(async () => button("Confirm Withdrawal")!.click())
+    expect(container.textContent).toContain(`Includes ${formatUnits(3n * 10n ** 18n, 18)} DAI`)
+    await act(async () => button("Withdraw funds")!.click())
+    await act(async () => button("Confirm withdrawal")!.click())
 
     expect(submit).toHaveBeenCalledTimes(1)
     const [, recipient, charged, , , receiveAsset, swapCommit] = submit.mock.calls[0]!
     expect(recipient).toBe(RECIPIENT)
-    expect(charged).toBe("50.1")
+    // The burn is what was typed; the tip comes out of it rather than on top.
+    expect(charged).toBe("50")
     expect(receiveAsset).toBe("USDC")
-    // The fake pays (burn - processor tip - tip) * 0.99 in 6-dp USDC.
-    const swapInput = parseUnits("50.1", 18) - WITHDRAW_PROCESSOR_TIP - 3n * 10n ** 18n
+    // The fake pays (burn - withdrawal tip - portal cut - swap tip) * 0.99 in 6-dp USDC.
+    const swapInput = parseUnits("50", 18) - WITHDRAW_RELAYER_TIP - CUT - 3n * 10n ** 18n
     expect(swapCommit).toEqual({
       relayerTip: 3n * 10n ** 18n,
       amountOut: (swapInput * 99n) / 100n / 10n ** 12n,

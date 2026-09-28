@@ -168,6 +168,15 @@ resource "aws_cloudfront_function" "frontend_preview_viewer_request" {
   key_value_store_associations = [aws_cloudfront_key_value_store.frontend_auth.arn]
 }
 
+# Issues the cookie that remembers a basic-auth login (function/viewer-response.js). Pages and
+# invite links arrive through the default behaviors, so those are the only ones associated.
+resource "aws_cloudfront_function" "frontend_viewer_response" {
+  name    = "${local.frontend_name}-viewer-response"
+  runtime = "cloudfront-js-2.0"
+  publish = true
+  code    = file("${path.module}/function/viewer-response.js")
+}
+
 data "aws_cloudfront_cache_policy" "disabled" {
   name = "Managed-CachingDisabled"
 }
@@ -250,6 +259,11 @@ resource "aws_cloudfront_distribution" "frontend" {
     function_association {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.frontend_viewer_request.arn
+    }
+
+    function_association {
+      event_type   = "viewer-response"
+      function_arn = aws_cloudfront_function.frontend_viewer_response.arn
     }
   }
 
@@ -372,6 +386,11 @@ resource "aws_cloudfront_distribution" "frontend_preview" {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.frontend_preview_viewer_request[0].arn
     }
+
+    function_association {
+      event_type   = "viewer-response"
+      function_arn = aws_cloudfront_function.frontend_viewer_response.arn
+    }
   }
 
   ordered_cache_behavior {
@@ -434,7 +453,7 @@ resource "aws_cloudfront_distribution" "frontend_preview" {
   }
 }
 
-# The facts bus, campaign flavor of iac/deployment/ssm-facts.tf: what publish-frontend.ts needs to
+# The facts bus, campaign flavor of iac/zkmoney-app/ssm-facts.tf: what publish-frontend.ts needs to
 # know, resolved from SSM by CI and operators alike instead of being fed in by hand. Non-secret.
 locals {
   frontend_facts = {

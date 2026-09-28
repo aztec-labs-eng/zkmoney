@@ -13,7 +13,7 @@
  * the creator, so it reads a zero escrow balance and the claim reverts inside the token with
  * "Balance too low". The create therefore returns `escrowTagSecret` — the ECDH point behind that
  * tag — for the link to carry, and every claim path registers it as an `arbitrary-secret` source.
- * `direct/escrow-tag-secret.test.ts` proves that unlocks the note on a real token; this file pins
+ * `direct/escrow-tag-secret.sandbox.test.ts` proves that unlocks the note on a real token; this file pins
  * the wiring that produces and consumes it.
  *
  * Everything before dispatch (key derivation, authwit, the ClaimFPC batch and its TEE signing) is
@@ -24,17 +24,45 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { EthAddress } from "@aztec/aztec.js/addresses"
+import { getUserPayloadHash } from "@oxide/oxide-lib/content_hash.js"
 
 const INSTANCE_ADDR = AztecAddress.fromBigIntUnsafe(33n)
 const USER_ADDR = AztecAddress.fromBigIntUnsafe(11n)
 const TOKEN_ADDR = AztecAddress.fromBigIntUnsafe(44n)
 const FPC_ADDR = AztecAddress.fromBigIntUnsafe(55n)
 
-const { depositSpy, claimSpy, claimToL1Spy, TAG_SECRET } = vi.hoisted(() => ({
-  depositSpy: vi.fn(() => ({ __fake: "depositInteraction" })),
-  claimSpy: vi.fn(() => ({ __fake: "claimInteraction" })),
-  claimToL1Spy: vi.fn(() => ({ __fake: "claimToL1Interaction" })),
-  TAG_SECRET: { __fake: "escrowTagSecret" },
+const { depositSpy, claimSpy, claimToL1Spy, releaseSpy, syncNoteSpy, TAG_SECRET, FBPK, CLASS_ID } =
+  vi.hoisted(() => ({
+    depositSpy: vi.fn(() => ({ __fake: "depositInteraction" })),
+    releaseSpy: vi.fn(() => ({ __fake: "releaseBroadcast" })),
+    claimSpy: vi.fn(() => ({ __fake: "claimInteraction" })),
+    claimToL1Spy: vi.fn(() => ({ __fake: "claimToL1Interaction" })),
+    // A 3-token escrow note: `data` packs the amount in its top 16 bytes.
+    syncNoteSpy: vi.fn(() => ({
+      simulate: async () => ({
+        result: {
+          hash: 0n,
+          sender_hash: 0n,
+          data: 3_000_000_000_000_000_000n << 128n,
+          refundable_until: 0n,
+          oidc_key_registry: 0n,
+          vkey_hash: 0n,
+          token_address: 44n,
+        },
+      }),
+    })),
+    TAG_SECRET: { __fake: "escrowTagSecret" },
+    FBPK: { __fake: "fallbackKeyHash" },
+    CLASS_ID: { __fake: "classId", equals: (o: unknown) => o === CLASS_ID },
+  }))
+
+// The deployment's broadcaster: registration is a PXE write, and the release rides the smallest tier.
+vi.mock("@obsidion/contracts", async (importActual) => ({
+  ...(await importActual<typeof import("@obsidion/contracts")>()),
+  ensureContractRegisteredInPXE: vi.fn(async () => undefined),
+  BroadcasterContract: {
+    at: vi.fn(() => ({ methods: { broadcast_l1_operation_2k: releaseSpy } })),
+  },
 }))
 
 // The escrow contract handle: `deposit` on create, `claim` on claim.
@@ -45,7 +73,13 @@ vi.mock("@aztec/aztec.js/contracts", async (importActual) => {
     Contract: {
       ...(actual.Contract as object),
       at: vi.fn(() => ({
-        methods: { deposit: depositSpy, claim: claimSpy, claim_to_l1: claimToL1Spy },
+        address: INSTANCE_ADDR,
+        methods: {
+          deposit: depositSpy,
+          claim: claimSpy,
+          claim_to_l1: claimToL1Spy,
+          sync_note: syncNoteSpy,
+        },
       })),
     },
   }
@@ -60,6 +94,7 @@ vi.mock("@aztec/stdlib/contract", async (importActual) => {
     getContractInstanceFromInstantiationParams: vi.fn(async () => ({
       address: INSTANCE_ADDR,
       initializationHash: Fr.ZERO,
+      currentContractClassId: CLASS_ID,
       publicKeys: { __fake: "publicKeys" },
     })),
   }
@@ -67,14 +102,20 @@ vi.mock("@aztec/stdlib/contract", async (importActual) => {
 
 vi.mock("../../src/services/paylink/paylinkKeys.js", () => ({
   registerPaylinkContractWithKeys: vi.fn(async () => undefined),
-  reconstructPaylinkPublicKeys: vi.fn(async () => ({ __fake: "publicKeys" })),
+  derivePaylinkKeys: vi.fn(async () => paylinkKeyMaterial()),
   deriveDeterministicPaylinkKeys: vi.fn(async () => paylinkKeyMaterial()),
   computeEscrowTagSecret: vi.fn(async () => TAG_SECRET),
   registerEscrowTagSecret: vi.fn(async () => undefined),
 }))
 
+// The funding tx, located from the escrow's init nullifier; a claim anchors its spend on it.
+vi.mock("../../src/services/paylink/paylinkRecovery.js", () => ({
+  findEscrowDepositTx: vi.fn(async () => ({ txHash: { __fake: "depositTx" }, l2BlockNumber: 3 })),
+}))
+
 vi.mock("../../src/services/claimSponsor.js", () => ({
   chainInfoFields: vi.fn(async () => ({ chainId: new Fr(31337n), version: new Fr(1n) })),
+  linkChainInfo: vi.fn(async () => ({ chainId: 31337, rollupVersion: 1 })),
   contractClassWitness: vi.fn(async () => ({ __fake: "classWitness" })),
   registerSponsorFpc: vi.fn(async () => ({ __fake: "fpcArtifact" })),
   authorizeSponsoredBatch: vi.fn(async () => ({
@@ -96,7 +137,7 @@ vi.mock("../../src/services/sponsoredTeeOperation.js", () => ({
 }))
 
 vi.mock("../../src/feePaymentMethod/sponsoredCall.js", () => ({
-  computeIntentsOnlySignatureHash: vi.fn(async () => Fr.ZERO),
+  computeIntentsOnlyAuthWitHash: vi.fn(async () => Fr.ZERO),
 }))
 
 vi.mock("@aztec/aztec.js/authorization", () => ({
@@ -110,13 +151,15 @@ import {
   registerEscrowTagSecret,
 } from "../../src/services/paylink/paylinkKeys.js"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
+import { buildSponsoredTeeOperation } from "../../src/services/sponsoredTeeOperation.js"
+import { plainUserPayload, type WithdrawalOptions } from "../../src/services/plainWithdrawal.js"
 
 function paylinkKeyMaterial() {
   return {
     publicKeys: { __fake: "publicKeys" },
     secretKey: Fr.fromString("0x77"),
-    taggingSecret: Fr.fromString("0x88"),
-    taggingPublicKey: { __fake: "taggingPublicKey" },
+    fallbackSecret: Fr.fromString("0x88"),
+    fallbackKeyHash: FBPK,
   }
 }
 
@@ -152,23 +195,16 @@ function makeService() {
     tokenService,
     {
       getArtifactForContract: vi.fn(async () => ({ __fake: "artifact" })),
+      getArtifactForInstance: vi.fn(async () => ({ __fake: "broadcasterArtifact" })),
       getConfiguredClassId: vi.fn(() => undefined),
-      getConfigVersion: vi.fn(() => "0.5.0"),
     } as any,
     undefined,
     { __fake: "teeSigner" } as any,
   )
   // Nonce-slot scan is a node read; the key material it lands on is what matters here.
   ;(service as any).deriveDepositKeys = vi.fn(async () => paylinkKeyMaterial())
-  // Class-id + keystore registration of the reconstructed escrow (claim side).
-  ;(service as any).reconstructPaylinkContract = vi.fn(async () => ({
-    contract: { methods: { claim: claimSpy } },
-    instance: {
-      address: INSTANCE_ADDR,
-      initializationHash: Fr.ZERO,
-      publicKeys: { __fake: "publicKeys" },
-    },
-  }))
+  // The payout meta read is a PXE event query; the claim wiring is what is under test.
+  ;(service as any).payoutMeta = vi.fn(async () => [])
   return { service, sendTx }
 }
 
@@ -181,12 +217,24 @@ const sponsor = {
 
 const linkParams = {
   secret: Fr.fromString("0x77"),
-  initHash: Fr.ZERO,
-  txHash: Fr.fromString("0x1234").toString(),
   paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
-  amount: 3_000_000_000_000_000_000n,
-  taggingPublicKey: { __fake: "taggingPublicKey" } as any,
+  classId: CLASS_ID as any,
+  chainId: 31337,
+  fallbackKeyHash: FBPK as any,
+  rollupVersion: 1,
   escrowTagSecret: TAG_SECRET as any,
+}
+
+const EXECUTOR = EthAddress.fromString(`0x${"33".repeat(20)}`)
+const withdrawal: WithdrawalOptions = {
+  tuple: {
+    portal: `0x${"11".repeat(20)}`,
+    token: `0x${"22".repeat(20)}`,
+    l2Token: TOKEN_ADDR.toString(),
+    plainWithdrawalExecutor: EXECUTOR.toString(),
+    l2Broadcaster: AztecAddress.fromBigIntUnsafe(66n).toString(),
+  },
+  portal: { fpcFundingCut: 0n, frozen: false },
 }
 
 describe("sponsored paylink dispatch — tag sender", () => {
@@ -201,7 +249,7 @@ describe("sponsored paylink dispatch — tag sender", () => {
     let prepared: Awaited<ReturnType<typeof service.createSponsoredPaylink>> | undefined
     const params = await service.createSponsoredPaylink(
       {
-        amount: linkParams.amount,
+        amount: 3_000_000_000_000_000_000n,
         token: TOKEN_ADDR,
         window: {
           fromClaimable: 0n,
@@ -234,8 +282,28 @@ describe("sponsored paylink dispatch — tag sender", () => {
     )
     expect(params.escrowTagSecret).toBe(TAG_SECRET)
 
-    expect(prepared?.configVersion).toBe("0.5.0")
-    expect(params.configVersion).toBe("0.5.0")
+    // The link is complete before the passkey: class, chain and tag point all known up front.
+    expect(prepared?.classId).toBe(CLASS_ID)
+    expect(prepared?.chainId).toBe(31337)
+    expect(prepared?.fallbackKeyHash).toBe(FBPK)
+    expect(params.classId).toBe(CLASS_ID)
+    expect(params.chainId).toBe(31337)
+    // The creator keeps the migration factor; the link gets its point only.
+    expect(params.fallbackSecret).toEqual(Fr.fromString("0x88"))
+  })
+
+  it("claimSponsoredPaylink refuses a link made against another class or chain", async () => {
+    const { service, sendTx } = makeService()
+    await expect(
+      service.claimSponsoredPaylink(
+        { ...linkParams, classId: { __fake: "other" } as any },
+        sponsor,
+      ),
+    ).rejects.toThrow(/another version/)
+    await expect(
+      service.claimSponsoredPaylink({ ...linkParams, chainId: 1 }, sponsor),
+    ).rejects.toThrow(/different network/)
+    expect(sendTx).not.toHaveBeenCalled()
   })
 
   it("claimSponsoredPaylink tags the payout from the claimer and registers the link's tag secret", async () => {
@@ -263,14 +331,20 @@ describe("sponsored paylink dispatch — tag sender", () => {
     const result = await service.claimSponsoredPaylinkToL1(
       linkParams,
       l1Recipient,
-      { processorTip: 5n, proverTip: 0n },
+      { proverTip: 5n, withdrawal },
       sponsor,
       { operationId: "op-l1" },
     )
 
     expect(result).toEqual({ txHash: "0xabc", blockNumber: 7 })
-    expect(claimToL1Spy).toHaveBeenCalledWith(l1Recipient, 5n, 0n)
+    expect(claimToL1Spy).toHaveBeenCalledWith(
+      EXECUTOR,
+      getUserPayloadHash(plainUserPayload(l1Recipient)),
+      5n,
+    )
     expect(claimSpy).not.toHaveBeenCalled()
+    const args = vi.mocked(buildSponsoredTeeOperation).mock.calls[0]![1]
+    expect(args.teeUnsignedInteractions).toEqual([{ __fake: "releaseBroadcast" }])
     const opts = sendTx.mock.calls[0]![1] as any
     expect(opts.sendMessagesAs).toBe(USER_ADDR)
     expect(opts.additionalScopes).toEqual([USER_ADDR, INSTANCE_ADDR])
@@ -287,7 +361,7 @@ describe("sponsored paylink dispatch — tag sender", () => {
       service.claimSponsoredPaylinkToL1(
         { ...linkParams, paylinkType: DEFAULT_CONTRACTS.paylinkEmail },
         EthAddress.fromString("0x1111111111111111111111111111111111111111"),
-        { processorTip: 0n, proverTip: 0n },
+        { proverTip: 0n, withdrawal },
         sponsor,
       ),
     ).rejects.toThrow(/zkProof/)

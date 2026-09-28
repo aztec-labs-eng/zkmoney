@@ -1,24 +1,13 @@
 use aztec::{
-    authwit::{
-        auth::compute_authwit_message_hash,
-        account::AccountFeePaymentMethodOptions,
-        entrypoint::FunctionCall,
-    },
+    authwit::{auth::compute_authwit_message_hash, account::AccountFeePaymentMethodOptions},
     context::PrivateContext,
-    oracle::{
-        logging::{debug_log, debug_log_format},
-        keys::get_public_keys_and_partial_address,
-    },
     protocol::{
-        constants::{DOM_SEP__TX_NULLIFIER, DOM_SEP__SIGNATURE_PAYLOAD},
+        constants::{DOM_SEP__SIGNATURE_PAYLOAD, DOM_SEP__TX_NULLIFIER},
         hash::poseidon2_hash_with_separator,
         address::AztecAddress,
-        public_keys::{PublicKeys, hash_public_key},
-        traits::{Hash, ToField},
+        traits::{FromField, Hash},
     },
 };
-
-use std::embedded_curve_ops::{EmbeddedCurveScalar, fixed_base_scalar_mul};
 
 use aztec::oracle::capsules;
 use crate::payloads::AppPayload;
@@ -43,14 +32,21 @@ pub fn set_as_fee_payer(context: &mut PrivateContext, fee_payment_method: u8) {
     }
 }
 
-pub fn push_tx_nullifier_if_cancellable(context: &mut PrivateContext, cancellable: bool, tx_nonce: Field) {
-    if cancellable {
-        let tx_nullifier = poseidon2_hash_with_separator(
-            [tx_nonce],
-            DOM_SEP__TX_NULLIFIER,
-        );
-        context.push_nullifier_unsafe(tx_nullifier);
-    }
+/// Spends the payload's nonce, so a signed payload executes at most once: a second tx reusing it
+/// emits the same nullifier and is rejected.
+pub fn push_tx_nonce_nullifier(context: &mut PrivateContext, tx_nonce: Field) {
+    context.push_nullifier_unsafe(poseidon2_hash_with_separator([tx_nonce], DOM_SEP__TX_NULLIFIER));
+}
+
+/// The outer hash the account's signature covers: the inner signature payload bound to this
+/// account, chain id and rollup version, as upstream accounts sign it.
+pub fn compute_signed_message_hash(context: &mut PrivateContext, inner_hash: Field) -> Field {
+    compute_authwit_message_hash(
+        context.this_address(),
+        context.chain_id(),
+        context.version(),
+        inner_hash,
+    )
 }
 
 pub fn compute_combined_payloads_and_intents_hash(
@@ -102,90 +98,29 @@ pub fn compute_intents_hash_from_inner_hash(context: &mut PrivateContext, inner_
     compute_intents_hash(capsuled_intent_hashes)
 }
 
-/// Pay for a cancel through an FPC fee call. The account never nominates itself as fee payer here,
-/// so the callee must: a call that only spends leaves the tx with no fee payer, which the kernel
-/// rejects. The call runs as the
-/// account, so it must never target the account itself: that would satisfy `enable_key`'s sender check.
-pub fn handle_cancel_fee(context: &mut PrivateContext, address: AztecAddress, fee_call: FunctionCall) {
-    assert(fee_call.target_address != address, "cancel: fee call cannot target the account");
-    AppPayload::execute_call(context, fee_call);
-}
-
-/// Verify master secret key ownership by deriving ovpk_m and tpk_m in-circuit,
-/// fetching npk_m, ivpk_m, and partial_address from the PXE oracle, then
-/// asserting all four public keys produce the given account address.
-pub fn verify_master_key_ownership(
-    address: AztecAddress,
-    ovsk_m_hi: Field,
-    ovsk_m_lo: Field,
-    tsk_m_hi: Field,
-    tsk_m_lo: Field,
-) {
-    let (oracle_keys, partial_address) = unsafe {
-        get_public_keys_and_partial_address(address)
-    };
-
-    let ovpk_m_point = fixed_base_scalar_mul(EmbeddedCurveScalar { hi: ovsk_m_hi, lo: ovsk_m_lo });
-    let tpk_m_point = fixed_base_scalar_mul(EmbeddedCurveScalar { hi: tsk_m_hi, lo: tsk_m_lo });
-
-    // v5 PublicKeys exposes hashes for every master key except ivpk_m (a point).
-    // Deriving ovpk_m/tpk_m points from the provided secrets and hashing them
-    // preserves the ownership proof: only the true secret holder reproduces the
-    // hashes committed by the on-chain address.
-    let public_keys = PublicKeys {
-        npk_m_hash: oracle_keys.npk_m_hash,
-        ivpk_m: oracle_keys.ivpk_m,
-        ovpk_m_hash: hash_public_key(ovpk_m_point),
-        tpk_m_hash: hash_public_key(tpk_m_point),
-        mspk_m_hash: oracle_keys.mspk_m_hash,
-        fbpk_m_hash: oracle_keys.fbpk_m_hash,
-    };
-
-    let computed_address = AztecAddress::compute(public_keys, partial_address);
-    assert(computed_address == address, "master key: address mismatch");
-}
-
 // =============================================
 // TESTS
 // =============================================
-//
-// The load-bearing protocol invariant for the cancel/speed-up feature is
-// that `entrypoint_cancel` and a regular `entrypoint{,_with_intent}` call
-// with `cancellable=true` push a *bit-identical* tx nullifier whenever
-// they share a `tx_nonce`. Both code paths funnel through
-// `push_tx_nullifier_if_cancellable`, so asserting the nullifier domain
-// here closes the protocol-level collision proof for U5b.
-//
-// Witness-correctness for `verify_master_key_ownership` (correct +
-// incorrect ovsk/tsk witnesses) requires PXE oracle mocking that Noir's
-// `#[test]` framework does not support; that scenario is covered by the
-// real-PXE SDK tests `packages/sdk/test/alpha_account/entrypoint-cancel.test.ts`
-// (sandbox) and `packages/sdk/test/testnet/cancel-tx*.testnet.test.ts`.
+
+/// `compute_authwit_message_hash(0x1234, 31337, 1, 0xabc)`. The SDK pins the same value over
+/// `computeOuterAuthWitHash`, so the two sides agree on argument order and separator.
+global SIGNED_MESSAGE_VECTOR: Field = 0x2ca23d1f9e552b59f588bd5d060d0208869f813ca982298eadbc462930218933;
 
 #[test]
-fn test_cancellation_nullifier_matches_tx_nonce_domain() {
-    let tx_nonce: Field = 0xdeadbeef;
-    let expected = poseidon2_hash_with_separator([tx_nonce], DOM_SEP__TX_NULLIFIER);
-    let computed = poseidon2_hash_with_separator([tx_nonce], DOM_SEP__TX_NULLIFIER);
-    assert(computed == expected, "tx nullifier domain drifted");
+fn test_signed_message_vector() {
+    let account = AztecAddress::from_field(0x1234);
+    let computed = compute_authwit_message_hash(account, 31337, 1, 0xabc);
+    assert(computed == SIGNED_MESSAGE_VECTOR, "signed message vector drifted");
 }
 
 #[test]
-fn test_cancellation_nullifier_collides_for_same_tx_nonce() {
-    // Same tx_nonce -> same nullifier, regardless of which entrypoint
-    // pushed it. This is the cross-entrypoint collision invariant that
-    // makes Cancel and Speed Up exclusive on chain.
-    let tx_nonce: Field = 42;
-    let from_entrypoint = poseidon2_hash_with_separator([tx_nonce], DOM_SEP__TX_NULLIFIER);
-    let from_entrypoint_cancel = poseidon2_hash_with_separator([tx_nonce], DOM_SEP__TX_NULLIFIER);
-    assert(from_entrypoint == from_entrypoint_cancel, "nullifier collision broken");
-}
-
-#[test]
-fn test_cancellation_nullifier_differs_for_distinct_tx_nonces() {
-    // Sanity: distinct tx_nonces must produce distinct nullifiers,
-    // otherwise Cancel could accidentally burn an unrelated tx.
-    let a = poseidon2_hash_with_separator([1], DOM_SEP__TX_NULLIFIER);
-    let b = poseidon2_hash_with_separator([2], DOM_SEP__TX_NULLIFIER);
-    assert(a != b, "distinct tx_nonces collided");
+fn test_signed_message_binds_account_chain_and_version() {
+    let account = AztecAddress::from_field(0x1234);
+    let base = compute_authwit_message_hash(account, 31337, 1, 0xabc);
+    let other_account = compute_authwit_message_hash(AztecAddress::from_field(0x1235), 31337, 1, 0xabc);
+    let other_chain = compute_authwit_message_hash(account, 31338, 1, 0xabc);
+    let other_version = compute_authwit_message_hash(account, 31337, 2, 0xabc);
+    assert(other_account != base, "account must change the signed message");
+    assert(other_chain != base, "chain id must change the signed message");
+    assert(other_version != base, "version must change the signed message");
 }

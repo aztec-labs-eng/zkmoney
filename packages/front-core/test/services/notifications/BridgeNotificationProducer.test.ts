@@ -11,6 +11,10 @@ import {
   NotificationProducerRegistry,
 } from "../../../src/index.js"
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
+import { resetSingleton } from "../../__test-helpers__/resetSingleton"
+import { ActivityFeed } from "../../../src/core/services/bridge/BridgeActivityFeed"
+import { WithdrawalStorage } from "../../../src/core/services/bridge/WithdrawalStorage"
+import { SIPADepositStore } from "../../../src/core/services/deposits/SIPADepositStore"
 
 const SIPA_ADDRESS = "0x00000000000000000000000000000000000000Aa"
 const WALLET_ADDRESS = "0x0000000000000000000000000000000000000002"
@@ -123,27 +127,33 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     ])
   })
 
-  it("rounds a full-precision sweep amount to cents in the description", async () => {
+  it("names a full-precision sweep amount in dollars, at cents", async () => {
     producer.start()
 
     feed.emit([sipaDeposit({ amount: "99.732114451234567891", tokenSymbol: "USDC" })])
     await producer.flush()
 
-    expect(notifications.list()).toEqual([
-      expect.objectContaining({ description: "99.73 USDC arrived" }),
-    ])
+    expect(notifications.list()).toEqual([expect.objectContaining({ description: "$99.73 arrived" })])
   })
 
   it("creates a recovered notification with its own title", async () => {
     producer.start()
 
-    feed.emit([sipaDeposit({ phase: "recovered" })])
+    // A recovery returns the whole balance, so the push names the gross, not a net no fee came off.
+    feed.emit([
+      sipaDeposit({
+        phase: "recovered",
+        fee: "250000000000000000",
+        fpcFundingCut: "250000000000000000",
+      }),
+    ])
     await producer.flush()
 
     expect(notifications.list()).toEqual([
       expect.objectContaining({
         id: `bridge:sipaDeposit:${SIPA_ADDRESS.toLowerCase()}:7:done`,
         title: "Deposit recovered",
+        description: "$10 returned to your wallet",
         severity: "success",
       }),
     ])
@@ -164,7 +174,26 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     ])
   })
 
-  it("creates a success notification for a done withdrawal (sent to L1)", async () => {
+  it("names the withdrawal's burn and what a deposit credits", async () => {
+    producer.start()
+
+    feed.emit([
+      withdrawal({
+        phase: "done",
+        rawAmount: "4000000000000000000",
+        relayerTip: "100000000000000000",
+        fpcFundingCut: "250000000000000000",
+      }),
+      sipaDeposit({ fee: "350000000000000000", fpcFundingCut: "250000000000000000" }),
+    ])
+    await producer.flush()
+
+    expect(notifications.list().map((n) => n.description)).toEqual(
+      expect.arrayContaining(["4 DAI sent to Ethereum", "$9.65 arrived"]),
+    )
+  })
+
+  it("creates a success notification for a done withdrawal (sent to Ethereum)", async () => {
     producer.start()
 
     feed.emit([withdrawal({ phase: "done" })])
@@ -174,7 +203,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       expect.objectContaining({
         id: "bridge:withdrawal:withdraw-local-id:done",
         title: "Withdrawal complete",
-        description: "4 DAI sent to L1",
+        description: "4 DAI sent to Ethereum",
         severity: "success",
         target: {
           type: "bridge.txDetail",
@@ -213,10 +242,105 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     expect(notifications.list()).toMatchObject([
       {
         title: "Withdrawal in progress",
-        description: "4 DAI · Waiting for proof",
+        description: "4 DAI · Releasing to Ethereum",
         pending: true,
       },
     ])
+  })
+
+  // The front shows a burn that has not mined as its own operation, with whether the tab may close.
+  it("mints no live row for a withdrawal before its burn mines", async () => {
+    producer.start()
+    feed.emit([withdrawal({ phase: "submitting", endTime: undefined })])
+    await producer.flush()
+    expect(notifications.list()).toEqual([])
+  })
+
+  // A migration's exit pays its own new-deployment SIPA: one move, reported once, as a move.
+  describe("a migration", () => {
+    const exit = (phase: WithdrawalRecord["phase"]) =>
+      withdrawal({ phase, intent: "migration", recipient: SIPA_ADDRESS, endTime: 1_100 })
+
+    it("shows one live move while the exit releases", async () => {
+      producer.start()
+      feed.emit([exit("awaiting_proven")])
+      await producer.flush()
+      expect(notifications.list()).toMatchObject([
+        { title: "Moving funds", description: "$4 · Leaving old network", pending: true },
+      ])
+    })
+
+    it("shows no live row for an arrival whose burn dropped before it was funded", async () => {
+      producer.start()
+      const unfunded = sipaDeposit({
+        phase: "broadcast",
+        amount: "0",
+        inboxIndex: undefined,
+        endTime: undefined,
+      })
+      feed.emit([exit("failed"), unfunded])
+      await producer.flush()
+      expect(notifications.list().filter((e) => e.pending)).toEqual([])
+    })
+
+    it("reports the arrival as the move's end, not the exit as a withdrawal", async () => {
+      producer.start()
+      feed.emit([exit("done"), sipaDeposit({ phase: "claimed", endTime: 1_200 })])
+      await producer.flush()
+      const titles = notifications.list().map((e) => e.title)
+      expect(titles).toContain("Migration complete")
+      expect(notifications.list().map((e) => e.description)).toContain("$10 arrived")
+      expect(titles).not.toContain("Withdrawal complete")
+      expect(titles).not.toContain("Deposit complete")
+    })
+
+    it("walks the real feed from leaving to arriving to complete, one live row at a time", async () => {
+      resetSingleton(ActivityFeed as unknown as { instance: ActivityFeed | null })
+      resetSingleton(SIPADepositStore as unknown as { instance: SIPADepositStore | null })
+      resetSingleton(WithdrawalStorage as unknown as { instance: WithdrawalStorage | null })
+      const sipa = SIPADepositStore.get(new InMemoryStorageAdapter())
+      const withdrawals = WithdrawalStorage.get(new InMemoryStorageAdapter())
+      await Promise.all([sipa.load(), withdrawals.load()])
+      const real = new BridgeNotificationProducer(ActivityFeed.get(sipa, withdrawals), notifications, {
+        liveRows: true,
+      })
+      const pending = () =>
+        notifications
+          .list()
+          .filter((e) => e.pending && !e.dismissedAt)
+          .map((e) => e.description)
+      const { record: deposit } = sipaDeposit({
+        phase: "resolved",
+        amount: "0",
+        inboxIndex: undefined,
+        endTime: undefined,
+      })
+      const { phase: _, ...fallback } = deposit
+      real.start()
+      try {
+        await withdrawals.create(exit("awaiting_proven").record as WithdrawalRecord)
+        await sipa.upsert(deposit.sipaAddress, { phase: "resolved" }, fallback)
+        await real.flush()
+        expect(pending()).toEqual(["$4 · Leaving old network"])
+
+        // Published and discovered, still unfunded: the exit's row alone says where the funds are.
+        await sipa.upsert(deposit.sipaAddress, { phase: "broadcast", amount: "0" }, fallback)
+        await real.flush()
+        expect(pending()).toEqual(["$4 · Leaving old network"])
+
+        await withdrawals.patch("withdraw-local-id", { phase: "done", endTime: 1_100 })
+        await sipa.upsert(deposit.sipaAddress, { phase: "sweeping", amount: "4" }, fallback)
+        await real.flush()
+        expect(pending()).toEqual(["$4 · Arriving on new network"])
+
+        await sipa.upsert(deposit.sipaAddress, { phase: "claimed", endTime: 1_200 }, fallback)
+        await real.flush()
+        expect(pending()).toEqual([])
+        expect(notifications.list().map((e) => e.title)).toContain("Migration complete")
+      } finally {
+        real.stop()
+      }
+    })
   })
 
   it("tracks an in-flight deposit live and retires the row once it settles", async () => {
@@ -225,13 +349,13 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     feed.emit([sipaDeposit({ phase: "broadcast", endTime: undefined })])
     await producer.flush()
     expect(notifications.list()).toMatchObject([
-      { title: "Deposit in progress", description: "10 DAI · Deposit detected", pending: true },
+      { title: "Deposit in progress", description: "$10 · Receiving", pending: true },
     ])
 
-    feed.emit([sipaDeposit({ phase: "sweeping", endTime: undefined })])
+    feed.emit([sipaDeposit({ phase: "pendingClaim", endTime: undefined })])
     await producer.flush()
     expect(notifications.list()).toMatchObject([
-      { description: "10 DAI · Moving into the pool", pending: true },
+      { description: "$10 · Crediting", pending: true },
     ])
 
     feed.emit([sipaDeposit({ phase: "claimed", endTime: Date.now() })])
@@ -242,10 +366,36 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     ])
   })
 
+  it("names an in-flight deposit's net once the fee is read, its gross until then", async () => {
+    producer.start()
+
+    feed.emit([
+      sipaDeposit({
+        phase: "sweeping",
+        endTime: undefined,
+        fee: "350000000000000000",
+        fpcFundingCut: "250000000000000000",
+      }),
+    ])
+    await producer.flush()
+    expect(notifications.list()).toMatchObject([
+      { description: "$9.65 · Receiving", pending: true },
+    ])
+
+    feed.emit([sipaDeposit({ phase: "sweeping", endTime: undefined, fee: undefined })])
+    await producer.flush()
+    expect(notifications.list()).toMatchObject([
+      { description: "$10 · Receiving", pending: true },
+    ])
+  })
+
   it("retires the live row when its record disappears from a loaded feed", async () => {
     producer.start()
 
-    feed.emit([sipaDeposit({ phase: "claimed" }), withdrawal({ phase: "submitting", endTime: undefined })])
+    feed.emit([
+      sipaDeposit({ phase: "claimed" }),
+      withdrawal({ phase: "l2_mined", endTime: undefined }),
+    ])
     await producer.flush()
     expect(notifications.list().filter((e) => e.pending && !e.dismissedAt)).toHaveLength(1)
 
@@ -254,20 +404,33 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     expect(notifications.list().filter((e) => e.pending && !e.dismissedAt)).toEqual([])
   })
 
-  it("keeps live rows through an empty snapshot — a feed that has not loaded is not a feed that settled", async () => {
+  it("retires the last live row when a previously populated feed becomes empty", async () => {
     producer.start()
-    feed.emit([withdrawal({ phase: "submitting", endTime: undefined })])
+    feed.emit([withdrawal({ phase: "l2_mined", endTime: undefined })])
     await producer.flush()
 
     feed.emit([])
     await producer.flush()
 
+    expect(notifications.list().filter((e) => !e.dismissedAt)).toHaveLength(0)
+  })
+
+  it("keeps restored live rows while the initial feed is empty", async () => {
+    producer.start()
+    feed.emit([withdrawal({ phase: "l2_mined", endTime: undefined })])
+    await producer.flush()
+    producer.stop()
+    feed.emit([])
+    const reloaded = new BridgeNotificationProducer(feed, notifications, { liveRows: true })
+    reloaded.start()
+    await reloaded.flush()
     expect(notifications.list().filter((e) => !e.dismissedAt)).toHaveLength(1)
+    reloaded.stop()
   })
 
   it("retires a live row left behind by an earlier page load", async () => {
     producer.start()
-    feed.emit([withdrawal({ phase: "submitting", endTime: undefined })])
+    feed.emit([withdrawal({ phase: "l2_mined", endTime: undefined })])
     await producer.flush()
     producer.stop()
 

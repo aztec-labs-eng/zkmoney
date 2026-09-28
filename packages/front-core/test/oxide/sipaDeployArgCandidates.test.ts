@@ -10,13 +10,11 @@ const RECOVERY = "0x1111111111111111111111111111111111111111" as Address
 
 const deploymentA = {
   sipaFactory: "0x2222222222222222222222222222222222222222" as Address,
-  pool: "0x3333333333333333333333333333333333333333" as Address,
   rollupVersion: 7n,
   implementation: "0x5555555555555555555555555555555555555555" as Address,
 }
 const deploymentB = {
   sipaFactory: "0x6666666666666666666666666666666666666666" as Address,
-  pool: "0x7777777777777777777777777777777777777777" as Address,
   rollupVersion: 8n,
   implementation: "0x9999999999999999999999999999999999999999" as Address,
 }
@@ -43,7 +41,7 @@ describe("sipaDeployArgCandidates", () => {
     ] as const) {
       expect(candidate.sipaFactory).toBe(deployment.sipaFactory)
       expect(candidate.args.implementation).toBe(deployment.implementation)
-      expect(candidate.args.depositPool).toBe(deployment.pool)
+      expect(candidate.protocol).toBe("legacy-eoa")
       expect(candidate.args.rollupVersion).toBe(deployment.rollupVersion)
       expect(candidate.args.recoveryAddress).toBe(RECOVERY)
     }

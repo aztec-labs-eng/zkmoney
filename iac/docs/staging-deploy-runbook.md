@@ -46,16 +46,16 @@ RDS is bootstrapped.
 
 ### 5a — Pin image tags, then apply
 
-The backend-tier module composes each image as `${ecr.url}:<service>-${var.<service>_image_tag}`,
+The app-tier module composes each image as `${ecr.url}:<service>-${var.<service>_image_tag}`,
 so the value is the **bare SHA**, not `<service>-<sha>`. The variable default of
 `"latest"` resolves to `:oidc-jwk-cron-latest` etc. — a tag that doesn't exist in
 IMMUTABLE ECR — so it must be overridden.
 
-Staging is the joint `iac/deployment` root run with `-var environment=staging`
+Staging is the joint `iac/zkmoney-app` root run with `-var environment=staging`
 (see its README for the invocation pattern; init once per shell/checkout):
 
 ```sh
-cd iac/deployment
+cd iac/zkmoney-app
 TF_DATA_DIR=.terraform-staging terraform init \
   -backend-config=bucket=obsidion-tfstate-staging \
   -backend-config=key=iac/envs/staging/app/terraform.tfstate
@@ -84,13 +84,13 @@ It creates a database + LOGIN role per service and writes
 
 ```sh
 aws ssm start-session \
-  --target $(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw bastion_instance_id)
+  --target $(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/zkmoney-app output -raw bastion_instance_id)
 
 # inside the session:
 export TIER=staging
 export AWS_REGION=eu-west-2
-export RDS_MASTER_SECRET_ARN=$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw rds_master_secret_arn)
-export RDS_ENDPOINT=$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw rds_endpoint)
+export RDS_MASTER_SECRET_ARN=$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/zkmoney-app output -raw rds_master_secret_arn)
+export RDS_ENDPOINT=$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/zkmoney-app output -raw rds_endpoint)
 export RDS_PORT=5432
 bash /tmp/rds-bootstrap.sh   # (curl the script onto the bastion first)
 ```
@@ -142,7 +142,7 @@ Smoke-verify the profile published:
 
 ```sh
 ZONE=staging.zk.money
-curl -fsS https://cdn.$ZONE/profiles/staging-v5.json | jq '.current, .versions[.current].gitSha'
+curl -fsS https://cdn.$ZONE/profiles/v5/current.json | jq '.current, .versions[.current].gitSha'
 ```
 
 Once the profile is live, any profile-reading service goes healthy. Re-roll
@@ -159,7 +159,7 @@ aws ecs update-service --region eu-west-2 \
 Re-run the same slot. Idempotency is on-chain — addresses are deterministic in
 (artifact, config, slot), so contracts that already deployed no-op and the run
 picks up where it crashed. Bridge-claim resume state
-(`packages/backend/.deploy-state/<network>/state.json` and
+(`packages/tooling/l2-contracts-deployer/.deploy-state/<network>/state.json` and
 `passwordFpcBootstrap.json`, gitignored) is round-tripped through the tier's
 private `obsidion-deploy-state-<env>` bucket (facts key `deploy/state-bucket`),
 so an interrupted fee-juice bridge resumes instead of double-spending. A tier
@@ -245,7 +245,7 @@ with a warning (no ECS service yet) — still a green run.
 ### AS-2 — Apply (creates the service + secret shells)
 
 ```sh
-cd iac/deployment
+cd iac/zkmoney-app
 TF_DATA_DIR=.terraform-staging terraform apply -var environment=staging \
   -var 'account_service_image_tag=<sha>' \
   -var 'account_service_track_deployed_image=false' \
@@ -288,13 +288,30 @@ for kv in \
     --name "/obsidion/staging/account-service/${kv%%=*}" --value "${kv#*=}"
 done
 
-# standard SignedTerms schedule — fee-token base units (18-dp DAI): $5 fee, $10 minimum
+# SignedTerms schedules — fee-token base units (18-dp DAI).
+# Standard: $4.90 fee, $9.50 minimum, the minimum matching the deployment's RegistrationController REGISTRATION_MIN.
+# Reduced (earned tags): $4.40 minimum plus default sweep-fee.
 for kv in \
-  ACCOUNT_REGISTRATION_FEE=5000000000000000000 \
-  ACCOUNT_REGISTRATION_MIN=10000000000000000000 ; do
+  ACCOUNT_REGISTRATION_FEE=4900000000000000000 \
+  ACCOUNT_REGISTRATION_MIN=9500000000000000000 \
+  ACCOUNT_REGISTRATION_EARNED_MIN=4400000000000000000 ; do
   aws ssm put-parameter --region eu-west-2 --overwrite --type SecureString \
     --name "/obsidion/staging/account-service/${kv%%=*}" --value "${kv#*=}"
 done
+```
+
+Then confirm the fees the service signs can pay the relayer. Every signed fee must be at or above
+the registration SIPA's `depositFee()`, which the service knows only as
+`ACCOUNT_REGISTRATION_SWEEP_FEE` (default 0.5e18); a fee below it makes every sweep revert, so a
+deposit at that address can only be refunded. Read the deployed value off the manifest's
+`sipaFactory` and `pool` (2 is the registration intent):
+
+```sh
+IMPL=$(cast call "$SIPA_FACTORY" "implementationFor(address,uint8)(address)" "$POOL" 2 \
+  --rpc-url "$RPC")
+cast call "$IMPL" "depositFee()(uint256)" --rpc-url "$RPC"
+# Must equal ACCOUNT_REGISTRATION_SWEEP_FEE if set (else 500000000000000000), and be at or below
+# ACCOUNT_REGISTRATION_FEE and ACCOUNT_REGISTRATION_EARNED_FEE.
 ```
 
 (`DATABASE_URL` stays `REPLACE` — the validator auto-defers it; it's written in AS-6.)
@@ -302,7 +319,7 @@ done
 ### AS-4 — Verify the domainOwner key (read-only)
 
 - **domainOwner** — is Registry-authorized to sign `NameClaim`: derive the KMS
-  key's address (`node iac/scripts/kms-eoa-address.mjs "$(terraform -chdir=iac/deployment
+  key's address (`node iac/scripts/kms-eoa-address.mjs "$(terraform -chdir=iac/zkmoney-app
   output -raw domain_owner_alias)"`) and confirm it is the address the Registry trusts.
 If the domainOwner is not authorized, do the Registry authorization from the
 domain owner, then re-check.
@@ -325,7 +342,10 @@ for account-service and zkmoney-api, so `ecs-roll.sh` runs `src/db/migrate.ts` a
 a one-off Fargate task on the newly registered revision before it updates the
 service; a non-zero exit fails the deploy with the service still on its previous
 revision. The runner resolves `DATABASE_URL` from SSM exactly as the app does, so
-nothing needs it in the task definition.
+nothing needs it in the task definition. After the migrations it seeds `name_blocklist`
+from `src/db/seed/reservedNames.ts` under the wire domain the tier's profile pins, so a
+roll that adds names to the list also adds their rows; a tier whose profile pins no
+domain fails the migration task rather than seeding nothing.
 
 Nothing to do here on a normal deploy. Two cases still need the manual path —
 seeding a database before its first roll, and repairing a tier whose schema
@@ -334,16 +354,17 @@ drifted out of band. Tunnel RDS to a local checkout and run the same `migrate.ts
 ```sh
 # 1) forward RDS:5432 to localhost through the bastion (SSM; no repo on the bastion)
 aws ssm start-session --region eu-west-2 \
-  --target "$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw bastion_instance_id)" \
+  --target "$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/zkmoney-app output -raw bastion_instance_id)" \
   --document-name AWS-StartPortForwardingSessionToRemoteHost \
-  --parameters "{\"host\":[\"$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw rds_endpoint)\"],\"portNumber\":[\"5432\"],\"localPortNumber\":[\"5432\"]}"
+  --parameters "{\"host\":[\"$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/zkmoney-app output -raw rds_endpoint)\"],\"portNumber\":[\"5432\"],\"localPortNumber\":[\"5432\"]}"
 
 # 2) in another shell, from a local oxide-bump checkout — take the SSM DATABASE_URL,
 #    rewrite the host to localhost:5432, and KEEP the ?sslmode=no-verify query:
 DB=$(aws ssm get-parameter --region eu-west-2 --with-decryption \
   --name /obsidion/staging/account-service/DATABASE_URL --query Parameter.Value --output text)
 DATABASE_URL="$(echo "$DB" | sed -E 's#@[^/]+/#@localhost:5432/#')" \
-  pnpm --filter @obsidion/account-service db:migrate
+ENS_DOMAIN=oxidestaging.eth \
+  pnpm --filter @obsidion/account-service db:migrate    # ENS_DOMAIN: the blocklist seed's wire domain
 ```
 
 The migrations are idempotent — DDL is `CREATE … IF NOT EXISTS`, and `008`'s data
@@ -362,7 +383,7 @@ behavior.
 
 ```sh
 # track is back to its default (true) — no override needed
-cd iac/deployment && TF_DATA_DIR=.terraform-staging terraform apply -var environment=staging
+cd iac/zkmoney-app && TF_DATA_DIR=.terraform-staging terraform apply -var environment=staging
 aws ecs update-service --region eu-west-2 \
   --cluster obsidion-staging-cluster --service obsidion-staging-account-service \
   --force-new-deployment >/dev/null
@@ -372,7 +393,7 @@ curl -fsS -o /dev/null -w '%{http_code}\n' https://account.staging.zk.money/heal
 ```
 
 Every mutating route is gated by the wallet's own bootstrap-key signature
-(`x-obsidion-bootstrap-signature`) — browsers and iOS alike, so there is no
+(`x-obsidion-bootstrap-signature`) on every platform, so there is no
 per-platform credential to enable. The CloudFront origin-request policy forwards
 that header; a 401 `missing credentials` on a gated call through the edge means the
 whitelist and the service's `CREDENTIAL_HEADERS` disagree.
@@ -520,22 +541,23 @@ Worker/cron log groups are surfaced as Terraform outputs
 
 ### Contracts deployed badly
 
-A deployment's contracts are one version entry in the tier's profile document
-(`profiles/staging-v5.json` in the config-service bucket); `current` names the
-live one. Roll back by pointing `current` at the previous entry — the bad entry
-stays in the document (versions are append-only):
+A deployment's contracts are one version document in the config-service
+bucket (`profiles/v5/<version>.json`); `profiles/v5/current.json` is a copy of the
+live one. Roll back by copying the previous version over it — the bad version
+stays in the store:
 
 ```sh
 read -r BUCKET < <(.github/scripts/read-ssm-facts.sh staging config-service/bucket)
 read -r DIST < <(.github/scripts/read-ssm-facts.sh staging config-service/distribution-id)
-aws s3 cp "s3://${BUCKET}/profiles/staging-v5.json" /tmp/staging-v5.json
-jq '.current = "<previous-version-id>"' /tmp/staging-v5.json > /tmp/staging-v5.rollback.json
-cd packages/backend/config-service && pnpm publish:profile -- \
-  --profile /tmp/staging-v5.rollback.json --bucket "${BUCKET}" --distribution "${DIST}"
+aws s3 ls "s3://${BUCKET}/profiles/v5/"                    # pick the previous version
+aws s3 cp "s3://${BUCKET}/profiles/v5/<previous-version-id>.json" "s3://${BUCKET}/profiles/v5/current.json" \
+  --cache-control "max-age=60, must-revalidate" --content-type application/json \
+  --metadata-directive REPLACE
+aws cloudfront create-invalidation --distribution-id "${DIST}" --paths /profiles/v5/current.json
 ```
 
-The publish re-validates the document, uploads it with a 60-second TTL, and
-invalidates the profile path. Then force a new deployment of `account-service`
+The copy carries the 60-second TTL and the invalidation reaches the edge. Then
+force a new deployment of `account-service`
 (it resolves the profile once at boot); the cron picks the pointer up on its
 next hourly fire and wallets on their next load.
 
@@ -587,6 +609,73 @@ new material, new Ethereum address — so it's a short ceremony, in this order:
    deploy: the config-drift gate throws on the in-place instance by design,
    and the bump is what moves the address so a fresh instance deploys bound
    to the KMS pubkey.
+
+## Prod-backed wallet previews (one-time host bring-up)
+
+`preview-prod` on a PR publishes its wallet and campaign bundles — built against PROD's backend —
+to `https://wallet-pr-<n>.preview.zk.money` and `https://launch-pr-<n>.preview.zk.money`, one
+preview host in THIS account under its own passkey namespace (docs/deploy-runbook.md §3.7 has the
+model). In order:
+
+1. **Zone.** Apply `iac/accounts/staging` (workstation): creates the `preview.zk.money` hosted
+   zone. Note `terraform output preview_zone_name_servers`.
+2. **Delegation — the only prod change.** Confirm that NS set matches the `preview` entry in
+   `iac/accounts/prod/dns.tf` and apply that root. `dig NS preview.zk.money` must answer
+   before step 3: the certificate validates inside the new zone.
+3. **Host.** Apply `iac/zkmoney-app` as staging: the `*.preview.zk.money` us-east-1 certificate,
+   the wildcard record, the `obsidion-staging-web-wallet-prod-previews` bucket + distribution
+   (both apps; `/api/*` origin `api.launch.zk.money`) + KVS,
+   `github-actions-web-wallet-prod-preview-staging`, and the
+   `web-wallet/prod-preview/{bucket,distribution-id,host-zone}` facts. Note
+   `terraform output web_wallet_prod_preview_publish_role_arn` and
+   `web_wallet_prod_preview_auth_kvs_arn`. The distribution sits behind its own WAF ACL (rate rule
+   blocks; managed groups and geo count).
+4. **Gate.** Write the `preview-basic-auth` key into that KVS
+   (`aws cloudfront-keyvaluestore put-key --kvs-arn <arn> --if-match <etag> --key preview-basic-auth --value 'Basic <base64(user:pass)>'`)
+   — a credential distinct from staging's — and hand it to testers. Both hosts 503 until it exists
+   and never disarm.
+5. **Campaign stamp (prod).** From `packages/launch-campaign-web`, run
+   `pnpm build:api-lambda`, then apply `iac/launch-campaign` as prod. That apply gives the API and
+   authorizer Lambdas `CAMPAIGN_PREVIEW_HOST_SUFFIX` and keys the authorizer cache on
+   `x-forwarded-host`. Terraform's `ignore_changes` means the apply does not update code on an
+   existing Lambda, so run
+   `pnpm deploy:backend prod` to upload this change to both the API and authorizer. Generate a
+   fresh `CAMPAIGN_PREVIEW_ORIGIN_SECRET` (distinct from both canonical origin stamps), add it to
+   the prod API secret together with `https://*.preview.zk.money` in `TRUSTED_ORIGINS`, and recycle
+   the readers with `pnpm secrets:push prod`. Reset the HTTP API authorizer cache using the command
+   in `iac/launch-campaign/README.md`, then write that same preview secret as `origin-secret` into
+   the prod-preview KVS above.
+6. **GitHub.** Environment `web-wallet-preview-prod`: deployment branch policy **`next` only**,
+   one variable `AWS_PREVIEW_ROLE_ARN` = the role above (it publishes both apps' prod-backed
+   previews and runs their cleanup); nothing PR-triggered may ever be attached to it. Environment
+   `preview-prod` (same branch policy as `Preview`, variables only, no role):
+   `WEB_WALLET_PREVIEW_{NETWORK=mainnet, HOST_ZONE=preview.zk.money, ADMISSION_GATE=true, CONFIG_PROFILE_URL=https://cdn.zk.money/profiles/prod-v5.json,
+   CONFIG_EXPECTED_PROFILE_ID=prod-v5, ACCOUNT_SERVICE_URL=https://account.zk.money, NODE_URL,
+   NODE_API_KEY, L1_RPC_URL, PREDICATE_VERIFICATION_HASH, PREDICATE_CHAIN}` copied from
+   `production`, `WEB_WALLET_GOOGLE_CLIENT_ID`, `LAUNCH_CAMPAIGN_PREVIEW_HOST_ZONE=preview.zk.money`,
+   and the campaign set `LAUNCH_CAMPAIGN_PREVIEW_{SITE_ORIGIN=https://launch.zk.money,
+   ENS_DOMAIN=zk.money, WALLET_URL=https://wallet.zk.money,
+   REGISTRATION_*, WALLETCONNECT_PROJECT_ID}` copied from `launch-campaign-production`. Leave
+   `LAUNCH_CAMPAIGN_PREVIEW_ZKMONEY_API_URL` unset (or staging's
+   `https://wallet.staging.zk.money/svc/usage`): every preview is a staging-metrics bundle, and a
+   prod value fails the build. Variables, not secrets: every value is already baked into a public
+   prod bundle. The existing `Preview` environment carries
+   `LAUNCH_CAMPAIGN_PREVIEW_HOST_ZONE=launch.staging.zk.money`, which every `preview-full` build
+   now needs (the wallet no longer derives it from the site origin); keep it. Labels `preview-prod`
+   and `preview-keep`.
+7. **Google sign-in (optional).** Open one long-lived PR that is never merged, label it
+   `preview-prod` + `preview-keep`, register `https://wallet-pr-<n>.preview.zk.money`
+   (+ `/auth/google/callback`) on the prod Google client, and record its number here:
+   **PR #____**. The nightly cleanup skips an open PR carrying `preview-keep`; the bucket's 14-day
+   lifecycle still expires its objects, so push to the PR when the host goes dark — same number,
+   same host, the registration survives.
+
+Before the first preview, confirm prod's node gateway and L1 RPC keys accept a
+`*.preview.zk.money` origin (staging's accept `*.staging.zk.money`; prod's allowlists may differ),
+that the enclave endpoint in the prod profile answers CORS for it, that Predicate accepts
+staging's key for prod's policy hash, and — before applying the authorizer change to dev — that
+Vercel's rewrite proxy delivers `x-forwarded-host` to the dev campaign API (the CloudFront edges
+write it themselves).
 
 ## What you do not need to do
 

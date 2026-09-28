@@ -12,6 +12,7 @@ import { resolve, dirname } from "path"
 import { fileURLToPath } from "url"
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "@obsidion/service-runtime/secrets"
 import { createPool } from "./pool.js"
+import { resolveBlocklistDomain, seedBlocklist } from "./seed/blocklist.js"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -53,6 +54,7 @@ async function migrate() {
       }
     }
     console.log("All migrations complete")
+    await seedBlocklistForDeployment(pool)
   } catch (error) {
     console.error("Migration failed:", error)
     process.exit(1)
@@ -60,6 +62,33 @@ async function migrate() {
     client.release()
     await pool.end()
   }
+}
+
+/**
+ * `name_blocklist` (015) is created empty and only ever filled from `seed/reservedNames.ts`, so the
+ * roll seeds it here under the deployment's own wire domain. A deployed task always has a profile;
+ * a local database without one is left unseeded, loudly.
+ */
+async function seedBlocklistForDeployment(pool: ReturnType<typeof createPool>): Promise<void> {
+  const ensDomain = await resolveBlocklistDomain(process.env)
+  if (!ensDomain) {
+    if (process.env.OBSIDION_TIER) {
+      throw new Error(
+        "blocklist seed: the tier's profile pins no ensDomain and ENS_DOMAIN is unset",
+      )
+    }
+    console.warn("blocklist seed skipped: no ENS_DOMAIN and no CONFIG_PROFILE_URL")
+    return
+  }
+  const { names, inserted, skipped } = await seedBlocklist(pool, ensDomain)
+  if (skipped.length > 0) {
+    console.warn(
+      `blocklist seed: ${skipped.length} entries outside the tag shape skipped: ${skipped.join(
+        ", ",
+      )}`,
+    )
+  }
+  console.log(`blocklist seeded (ensDomain=${ensDomain}): ${names} names, ${inserted} new`)
 }
 
 migrate()

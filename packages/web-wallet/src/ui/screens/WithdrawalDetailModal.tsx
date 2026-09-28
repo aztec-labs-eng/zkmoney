@@ -8,12 +8,15 @@
  */
 import {
   swapWithdrawalAmounts,
+  WITHDRAWAL_PHASE_COPY,
   withdrawalAmounts,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { getConfig } from "../../config/env"
+import { migrationAmounts } from "../../features/migration/migrationFee"
+import { TabLine } from "../../features/operations/TabLine"
 import { waitingNote } from "../../features/withdraw/waitingNote"
 import { withdrawalReceiveAsset } from "../../features/withdraw/withdrawAssets"
 import { l2TxUrl } from "../../lib/explorer"
@@ -24,30 +27,34 @@ import { DepositFact } from "./DepositFact"
 import { DepositHashFact } from "./DepositHashFact"
 import { DepositStatusValue } from "./DepositStatusValue"
 
-/** Per-phase sheet status: the leg in flight, then Paid / Recovered / Failed. */
-const PHASE_STATUS: Record<WithdrawalRecord["phase"], { label: string; badge: StatusBadgeStyle }> =
-  {
-    submitting: { label: "Waiting for Aztec confirmation", badge: "pending" },
-    l2_mined: { label: "Waiting to be proven", badge: "pending" },
-    awaiting_proven: { label: "Waiting to be proven", badge: "pending" },
-    finalizing_l1: { label: "Releasing on Ethereum", badge: "pending" },
-    swapping: { label: "Waiting for the swap", badge: "pending" },
-    recoverable: { label: "Needs recovery", badge: "failed" },
-    recovered: { label: "Recovered", badge: "cancelled" },
-    done: { label: "Paid", badge: "awaitingClaim" },
-    failed: { label: "Failed", badge: "failed" },
-  }
+const PHASE_BADGE: Record<WithdrawalRecord["phase"], StatusBadgeStyle> = {
+  submitting: "pending",
+  l2_mined: "pending",
+  awaiting_proven: "pending",
+  finalizing_l1: "pending",
+  swapping: "pending",
+  recoverable: "failed",
+  recovered: "cancelled",
+  done: "awaitingClaim",
+  failed: "failed",
+}
 
 export function withdrawalStatus(
   record: Pick<
     WithdrawalRecord,
-    "phase" | "finalizeTxHash" | "swapExecuteTxHash" | "recoveryTxHash"
+    "phase" | "l2TxHash" | "finalizeTxHash" | "swapExecuteTxHash" | "recoveryTxHash"
   >,
 ): {
   label: string
   badge: StatusBadgeStyle
 } {
-  const status = PHASE_STATUS[record.phase]
+  const status = {
+    label: WITHDRAWAL_PHASE_COPY[record.phase].status,
+    badge: PHASE_BADGE[record.phase],
+  }
+  if (record.phase === "submitting" && !record.l2TxHash) {
+    return { ...status, label: WITHDRAWAL_PHASE_COPY.submitting.proving ?? status.label }
+  }
   if (record.phase === "finalizing_l1" && record.finalizeTxHash) {
     return { ...status, label: "Waiting for your finalization" }
   }
@@ -60,13 +67,9 @@ export function withdrawalStatus(
   return status
 }
 
-/** Detail-sheet hero: a swap withdrawal leads with the dollar figure — its Token row names the output asset. */
-export function withdrawalHeroAmount(
-  record: Pick<WithdrawalRecord, "amount" | "tokenSymbol" | "swapOutput">,
-): string {
-  return record.swapOutput
-    ? `-${usdFigure(record.amount)}`
-    : `-${record.amount} ${record.tokenSymbol}`
+/** Detail-sheet hero: the burn in dollars, the unit the balance and the Sent/Fee rows are in. */
+export function withdrawalHeroAmount(record: Pick<WithdrawalRecord, "amount">): string {
+  return `-${usdFigure(record.amount)}`
 }
 
 export function WithdrawalDetailModal({
@@ -99,7 +102,11 @@ export function WithdrawalDetailModal({
   // A failed exit released nothing, and a recovered one swapped nothing, so neither names a fee or
   // an output figure.
   const unpaid = record.phase === "failed" || record.phase === "recovered"
-  const showBreakdown = !swap && amounts.tipKnown && amounts.netAtomic > 0n && !unpaid
+  // A migration's recipient is the new balance, which also pays the arrival's fee.
+  const migration = record.intent === "migration" ? migrationAmounts(record) : undefined
+  const showBreakdown =
+    !swap && record.intent !== "migration" && amounts.feeKnown && amounts.netAtomic > 0n && !unpaid
+  const showMigration = migration && migration.netAtomic > 0n && !unpaid
   const showSwapFee = swap && swap.feeKnown && swap.swapInputAtomic > 0n && !unpaid
   const estimate = !unpaid ? swap?.estimate : undefined
   const recipientUrl = l1AddressUrl(record.recipient)
@@ -128,25 +135,30 @@ export function WithdrawalDetailModal({
           <DepositStatusValue {...withdrawalStatus(record)} />
         </DepositFact>
         <DepositFact label="To">
-          <b>
-            {record.recipientAlias && `${record.recipientAlias} · `}
-            {recipientUrl ? (
-              <a href={recipientUrl} target="_blank" rel="noreferrer">
-                {shortAddr(record.recipient)}
-              </a>
-            ) : (
-              shortAddr(record.recipient)
-            )}
-          </b>
+          {/* A migration pays this wallet's own arrival address, which means nothing to a user. */}
+          {record.intent === "migration" ? (
+            <b>{record.recipientAlias}</b>
+          ) : (
+            <b>
+              {record.recipientAlias && `${record.recipientAlias} · `}
+              {recipientUrl ? (
+                <a href={recipientUrl} target="_blank" rel="noreferrer">
+                  {shortAddr(record.recipient)}
+                </a>
+              ) : (
+                shortAddr(record.recipient)
+              )}
+            </b>
+          )}
         </DepositFact>
         {record.l2TxHash ? (
           <DepositHashFact
-            label="Tx Hash"
+            label="Tx hash"
             hash={record.l2TxHash}
             url={l2TxUrl(config.network, config.nodeUrl, record.l2TxHash)}
           />
         ) : (
-          <DepositFact label="Tx Hash">
+          <DepositFact label="Tx hash">
             <b>--</b>
           </DepositFact>
         )}
@@ -177,8 +189,18 @@ export function WithdrawalDetailModal({
         )}
         {showBreakdown && (
           <DepositFact label="Fee">
-            <b>-{usdFigure(amounts.tipDisplay)}</b>
+            <b>-{usdFigure(amounts.feeDisplay)}</b>
           </DepositFact>
+        )}
+        {showMigration && (
+          <>
+            <DepositFact label="Old version fee">
+              <b>-{usdFigure(migration.exitFeeDisplay)}</b>
+            </DepositFact>
+            <DepositFact label="New version fee">
+              <b>-{usdFigure(migration.arrivalFeeDisplay)}</b>
+            </DepositFact>
+          </>
         )}
         {showSwapFee && (
           <DepositFact label="Fee">
@@ -218,7 +240,17 @@ export function WithdrawalDetailModal({
           <>
             <hr className="ww-divider" />
             <DepositFact label="Recipient receives">
-              <b>{usdFigure(amounts.netDisplay)}</b>
+              <b>
+                {tokenAmount(amounts.netDisplay)} {record.tokenSymbol}
+              </b>
+            </DepositFact>
+          </>
+        )}
+        {showMigration && (
+          <>
+            <hr className="ww-divider" />
+            <DepositFact label="You'll receive">
+              <b>~{usdFigure(migration.netDisplay)}</b>
             </DepositFact>
           </>
         )}
@@ -238,6 +270,7 @@ export function WithdrawalDetailModal({
       </div>
 
       {note && <p className="ww-sheet__note">{note}</p>}
+      <TabLine operationId={record.operationId} />
       {onCheckAgain && (
         <PrimaryGradientButton
           title="Check again"

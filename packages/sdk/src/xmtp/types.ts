@@ -84,7 +84,7 @@ export const PAYMENT_REQUEST_NOTE_MAX_LEN = 500
  *   - `request`           — the requester announces a bill to a contact.
  *   - `request-declined`  — the payer signals a decline back.
  *
- * Fulfilment has no signal: the fulfilling send carries `requestId` in the on-chain
+ * Fulfillment has no signal: the fulfilling send carries `requestId` in the on-chain
  * `Transfer.meta`, and the requester joins it there. `requestId` is a `0x`-hex BN254 field (it
  * must fit one Field). Payloads carry no `Fr`/`Point` — only
  * strings/numbers — so the wire form is plain JSON (mirrors
@@ -93,7 +93,7 @@ export const PAYMENT_REQUEST_NOTE_MAX_LEN = 500
 export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("request"),
-    /** Join key minted by the requester (`Fr.random()` hex); echoed back on decline, rides `Transfer.meta` on fulfilment. */
+    /** Join key minted by the requester (`Fr.random()` hex); echoed back on decline, rides `Transfer.meta` on fulfillment. */
     requestId: PaymentRequestIdSchema,
     /** Requester's Aztec tag (normalized, e.g. `"alice"`) — the payee. */
     requesterTag: z.string().min(1),

@@ -1,10 +1,39 @@
 import { useEffect, useState, useSyncExternalStore } from "react"
 import { parseAbi, zeroAddress, type Address, type PublicClient } from "viem"
-import { Network, REGISTRATION_FEE, REGISTRATION_MIN } from "@obsidion/core/constants"
+import { Network } from "@obsidion/core/constants"
+import { rollupStorage } from "../../platform/storage/rollupStorage"
 import type { WebWalletConfig } from "../../config/env"
 import { readDepositFee } from "@obsidion/sdk"
-import { registrationSipaImplementation } from "@obsidion/front-core"
+import { registrationSipaImplementation, type NameClaimResponse } from "@obsidion/front-core"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { fpcFundingCut } from "../fees/fpcFundingCut"
+import type { RegistrationSchedule } from "@obsidion/core/types"
+
+export {
+  askedTotal,
+  floorExceedsAsk,
+  quotedRegistrationKind,
+  registrationKind,
+  registrationOffer,
+  registrationQuote,
+  scheduleForRecord,
+  signedSchedule,
+  signedWithoutSchedule,
+  termsUnpriced,
+  ticketTagCharge,
+  wireTermsFundTicket,
+  type RegistrationOffer,
+  type RegistrationQuote,
+} from "./registrationAsk"
+import { registrationOffer, wireTermsFundTicket } from "./registrationAsk"
+
+/** Why a ticket signup cannot go on: its renewed quote is not one the link can pay. */
+export const PAYLINK_TICKET_REFUSED_MESSAGE =
+  "this payment's ticket did not waive the tag price, so the deposit is still the paid schedule"
+
+/** A ticket signup that goes on without its ticket: the network paused them before it was redeemed. */
+export const PAYLINK_TICKET_PAUSED_MESSAGE =
+  "paylink tickets are paused right now, so the tag is at its usual price. Your payment is claimed once you enter the wallet."
 
 /**
  * What a fresh NameClaim told the user about their reservation: the deadline and the signed
@@ -22,18 +51,90 @@ export interface RegistrationTerms {
    *  immutable schedule prices the floor. */
   fee?: string
   minDeposit?: string
-  /** The signed fee is zero — kept stored (not derived) so pre-terms records stay readable. */
-  feeWaived: boolean
+  /** The signed schedule is the reduced one: the tag price is waived and `fee` is the relayer's
+   *  sweep fee. Stored, not derived, so pre-terms records stay readable. Absent where no signed
+   *  schedule has named a kind, which is not the same as one signed on the standard schedule. */
+  feeWaived?: boolean
+  /** A paylink's golden ticket bought this schedule; the link's claim funds the SIPA. */
+  paylinkFunded?: boolean
+  /** That link, as `linkIdentity` names it: never the fragment, whose secret spends the link. Only
+   *  a stashed marker for this link continues the signup, on Home or on the pending step. */
+  paylinkId?: string
+  /** The last re-sign quoted a schedule the link cannot pay. The link stays this registration's,
+   *  and nothing claims it, until a re-sign quotes a ticket again or the registration is
+   *  abandoned. */
+  paylinkBlocked?: boolean
+  /** Campaign expectation, distinct from the signer's authoritative waiver. Survives reopening. */
+  earnedExpected?: boolean
   /** The deposit seen at the SIPA, base units as a decimal string; the sweep empties the address
    *  so the feed keeps the number from here. */
   depositAmount?: string
 }
 
-const TERMS_KEY = "webwallet.registration.terms"
+/** Prefix of every per-registration terms key; the account and tag follow. */
+const TERMS_KEY_PREFIX = "webwallet.registration.terms"
+/** Terms written before the per-registration keys existed. Read as a fallback, migrated on write. */
+const LEGACY_TERMS_KEY = "webwallet.registration.terms"
 const listeners = new Set<() => void>()
 
+/** One key per registration, so a second one on the same device cannot evict the first's schedule. */
+function termsKey(account: string, tag: string): string {
+  return `${TERMS_KEY_PREFIX}:${account.toLowerCase()}:${tag.toLowerCase()}`
+}
+
+function readTerms(key: string): RegistrationTerms | null {
+  const raw = rollupStorage.getItem(key)
+  if (!raw) return null
+  try {
+    return JSON.parse(raw) as RegistrationTerms
+  } catch {
+    return null
+  }
+}
+
+/** The legacy entry, while it names this registration. */
+function legacyTerms(account: string, tag?: string): RegistrationTerms | null {
+  const terms = readTerms(LEGACY_TERMS_KEY)
+  if (!terms?.account || terms.account.toLowerCase() !== account.toLowerCase()) return null
+  if (tag !== undefined && terms.tag?.toLowerCase() !== tag.toLowerCase()) return null
+  return terms
+}
+
+/**
+ * The ticket binding one write carries forward. A write that does not name the funding keeps
+ * what the registration had; `paylinkFunded: false` is the one lifecycle transition that drops
+ * it. `paylinkBlocked` is kept unless the write says true or false.
+ */
+function ticketBinding(
+  previous: RegistrationTerms | null,
+  terms: RegistrationTerms,
+): Pick<RegistrationTerms, "paylinkFunded" | "paylinkId" | "paylinkBlocked"> {
+  if (terms.paylinkFunded === false) return {}
+  const funded = terms.paylinkFunded === true || previous?.paylinkFunded === true
+  if (!funded) return {}
+  const blocked = terms.paylinkBlocked ?? previous?.paylinkBlocked
+  return {
+    paylinkFunded: true,
+    paylinkId: terms.paylinkId ?? previous?.paylinkId,
+    ...(blocked === true ? { paylinkBlocked: true } : {}),
+  }
+}
+
 export function saveRegistrationTerms(terms: RegistrationTerms): void {
-  localStorage.setItem(TERMS_KEY, JSON.stringify(terms))
+  const previous = loadRegistrationTerms(terms.account, terms.tag)
+  const { paylinkFunded, paylinkId, paylinkBlocked, ...rest } = terms
+  void paylinkFunded
+  void paylinkId
+  void paylinkBlocked
+  rollupStorage.setItem(
+    termsKey(terms.account, terms.tag),
+    JSON.stringify({
+      ...rest,
+      ...(previous?.earnedExpected || terms.earnedExpected ? { earnedExpected: true } : {}),
+      ...ticketBinding(previous, terms),
+    }),
+  )
+  if (legacyTerms(terms.account, terms.tag)) rollupStorage.removeItem(LEGACY_TERMS_KEY)
   listeners.forEach((fn) => fn())
 }
 
@@ -42,38 +143,79 @@ export function saveRegistrationTerms(terms: RegistrationTerms): void {
  * does not identify it: an OxideAccount is CREATE2-derived from the passkey, so every claim from
  * one device shares an account, and matching on that hands the previous tag's quote to the next
  * tag. A caller that cannot name both gets nothing.
+ *
+ * A caller naming only the account gets the first per-registration entry under it, else the
+ * legacy one.
  */
 export function loadRegistrationTerms(
   account: string | undefined,
   tag?: string,
 ): RegistrationTerms | null {
   if (account === undefined) return null
-  const raw = localStorage.getItem(TERMS_KEY)
-  if (!raw) return null
-  try {
-    const terms = JSON.parse(raw) as RegistrationTerms
-    if (terms.account.toLowerCase() !== account.toLowerCase()) return null
-    if (tag !== undefined && terms.tag.toLowerCase() !== tag.toLowerCase()) return null
-    return terms
-  } catch {
-    return null
+  if (tag !== undefined) {
+    return readTerms(termsKey(account, tag)) ?? legacyTerms(account, tag)
   }
+  const prefix = `${TERMS_KEY_PREFIX}:${account.toLowerCase()}:`
+  for (const key of rollupStorage.keys()) {
+    if (key.startsWith(prefix)) return readTerms(key)
+  }
+  return legacyTerms(account)
+}
+
+/**
+ * A re-issued claim's deadline and schedule replace the stored terms when it prices the fee the
+ * record's address committed to. One priced otherwise cannot register that address, and is left for
+ * the caller to refuse. A claim carrying no schedule is no evidence the signed one was wrong, so it
+ * refreshes the deadline and leaves the schedule standing.
+ *
+ * A ticket-funded registration keeps its link either way. Renewed terms the link cannot pay, or
+ * that price another fee, block it (`ticketRefused`); terms it can pay lift the block; terms that
+ * carry no schedule leave it as it was.
+ */
+export function rememberReissuedClaim(
+  record: { account: string; tag: string; fee?: string },
+  claim: Pick<NameClaimResponse, "deadline" | "terms">,
+): { ticketRefused: boolean } {
+  const stored = loadRegistrationTerms(record.account, record.tag)
+  const funded = registrationOffer(stored).funding === "paylink"
+  const fundable = wireTermsFundTicket(claim.terms)
+  if (record.fee !== undefined && claim.terms && BigInt(claim.terms.fee) !== BigInt(record.fee)) {
+    // Terms priced for another fee cannot register this address, so the stored quote stands; a
+    // link-funded registration is blocked on them all the same, since its link cannot pay them.
+    if (funded && stored && !stored.paylinkBlocked) {
+      saveRegistrationTerms({ ...stored, paylinkBlocked: true })
+    }
+    return { ticketRefused: funded }
+  }
+  const schedule = claim.terms
+    ? {
+        fee: claim.terms.fee,
+        minDeposit: claim.terms.minDeposit,
+        feeWaived: claim.terms.reduced === true,
+      }
+    : { fee: stored?.fee, minDeposit: stored?.minDeposit, feeWaived: stored?.feeWaived }
+  saveRegistrationTerms({
+    account: record.account,
+    tag: record.tag,
+    deadline: Number(claim.deadline),
+    ...schedule,
+    depositAmount: stored?.depositAmount,
+    ...(funded && claim.terms ? { paylinkBlocked: !fundable } : {}),
+  })
+  return { ticketRefused: funded && claim.terms !== undefined && !fundable }
 }
 
 /** Stamp the deposit the L1 watcher saw onto the account's terms (a missing terms record gets a bare one). */
 export function recordRegistrationDeposit(account: string, tag: string, amount: bigint): void {
-  const terms = loadRegistrationTerms(account, tag) ?? {
-    account,
-    tag,
-    deadline: 0,
-    feeWaived: false,
-  }
+  const terms = loadRegistrationTerms(account, tag) ?? { account, tag, deadline: 0 }
   if (terms.depositAmount === amount.toString()) return
   saveRegistrationTerms({ ...terms, depositAmount: amount.toString() })
 }
 
-export function clearRegistrationTerms(): void {
-  localStorage.removeItem(TERMS_KEY)
+/** Drops one registration's stored quote, the legacy entry it may still live under included. */
+export function clearRegistrationTerms(account: string, tag: string): void {
+  rollupStorage.removeItem(termsKey(account, tag))
+  if (legacyTerms(account, tag)) rollupStorage.removeItem(LEGACY_TERMS_KEY)
   listeners.forEach((fn) => fn())
 }
 
@@ -88,8 +230,11 @@ export function useRegistrationTerms(
   account: string | undefined,
   tag?: string,
 ): RegistrationTerms | null {
-  const raw = useSyncExternalStore(subscribeTerms, () => localStorage.getItem(TERMS_KEY))
-  return raw === null ? null : loadRegistrationTerms(account, tag)
+  // Serialized so the snapshot is a primitive; the store hands out a fresh object per read.
+  const raw = useSyncExternalStore(subscribeTerms, () =>
+    JSON.stringify(loadRegistrationTerms(account, tag)),
+  )
+  return JSON.parse(raw) as RegistrationTerms | null
 }
 
 /**
@@ -98,63 +243,18 @@ export function useRegistrationTerms(
  * the pre-read fallback. A single funding tranche must never stand in for a topped-up total — the
  * credit projection subtracts the fee from this, so a short gross would misreport the credit as the
  * first tranche instead of the whole deposit.
+ *
+ * Undefined while the funding read is out and nothing else names a figure: an unread total is not
+ * a deposit of nothing.
  */
 export function registrationDepositGross(
   live: bigint,
-  fundedTotal: bigint,
+  fundedTotal: bigint | undefined,
   stamped: bigint,
-): bigint {
+): bigint | undefined {
   if (live > 0n) return live
+  if (fundedTotal === undefined) return stamped > 0n ? stamped : undefined
   return fundedTotal > stamped ? fundedTotal : stamped
-}
-
-/** The deposit floor and fee, in the fee token's base units. */
-export interface RegistrationAmounts {
-  minimum: bigint
-  fee: bigint
-}
-
-/** The shape both a fresh NameClaim and the stored terms share: the signed schedule, or nothing. */
-type SignedSchedule = { fee?: string; minDeposit?: string } | null | undefined
-
-/**
- * A signed quote that prices the tag at nothing. That is a claim server running without a
- * schedule configured, not a free registration, so neither its amounts nor its waiver are usable.
- */
-export function termsUnpriced(terms: SignedSchedule): boolean {
-  if (terms?.fee === undefined || terms.minDeposit === undefined) return false
-  return BigInt(terms.fee) === 0n && BigInt(terms.minDeposit) === 0n
-}
-
-/**
- * What the claim committed to, when it committed to anything usable. Signed amounts outrank the
- * deployment's own schedule, so an unpriced quote has to fall through rather than win at zero.
- */
-export function signedRegistrationAmounts(terms: SignedSchedule): RegistrationAmounts | undefined {
-  if (terms?.fee === undefined || terms.minDeposit === undefined) return undefined
-  if (termsUnpriced(terms)) return undefined
-  return { minimum: BigInt(terms.minDeposit), fee: BigInt(terms.fee) }
-}
-
-function bigintEnv(raw: string | undefined, fallback: bigint): bigint {
-  if (!raw) return fallback
-  try {
-    return BigInt(raw)
-  } catch {
-    return fallback
-  }
-}
-
-/**
- * The quote shown before (or without) a chain read: `VITE_REGISTRATION_MIN` / `VITE_REGISTRATION_FEE`
- * in base units, else `@obsidion/core/constants`. The same two names, in the same units, configure
- * the campaign site's quote, which is how the two stay aligned.
- */
-export function quotedRegistrationAmounts(): RegistrationAmounts {
-  return {
-    minimum: bigintEnv(import.meta.env.VITE_REGISTRATION_MIN, REGISTRATION_MIN),
-    fee: bigintEnv(import.meta.env.VITE_REGISTRATION_FEE, REGISTRATION_FEE),
-  }
 }
 
 /** Where the deposit is sent, for copy: the L1 by name, or the sandbox's local chain. */
@@ -234,75 +334,156 @@ export async function resolveBeneficiary(
 }
 
 /** The deployment's on-chain default schedule, the amounts a terms-less deposit must cover. */
-export async function readRegistrationAmounts(
+export async function readRegistrationSchedule(
   config: WebWalletConfig,
-): Promise<RegistrationAmounts> {
+): Promise<RegistrationSchedule> {
   const client = l1PublicClient(config)
   const address = await scheduleSource(config, client)
-  const [minimum, fee] = await Promise.all([
+  const [min, fee] = await Promise.all([
     client.readContract({ address, abi: REGISTRY_PARAMS_ABI, functionName: "REGISTRATION_MIN" }),
     client.readContract({ address, abi: REGISTRY_PARAMS_ABI, functionName: "REGISTRATION_FEE" }),
   ])
-  return { minimum, fee }
+  return { min, fee }
+}
+
+/** Waits between the three attempts a one-shot read makes before it waits for its next trigger. */
+const READ_RETRY_MS = [500, 1_000]
+
+async function readWithRetry<T>(read: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await read()
+    } catch (err) {
+      if (attempt >= READ_RETRY_MS.length) throw err
+      await new Promise((resolve) => setTimeout(resolve, READ_RETRY_MS[attempt]))
+    }
+  }
+}
+
+/** Retries a surface asks for while its reads stay unread. The count restarts each time they
+ *  become unread again. */
+export const CHAIN_READ_RETRIES = 5
+
+/** Gap between those retries. Long enough that a struggling RPC is left alone between attempts. */
+export const CHAIN_READ_RETRY_MS = 24_000
+
+/**
+ * A refresh key for the one-shot reads below. They make three attempts and then wait for a trigger;
+ * a surface with no Check pill has none, so this supplies one: the key bumps on a slow cadence
+ * while `pending` says something is still unread, and stops once nothing is. Each time `pending`
+ * turns true again the budget starts over, so the bound is per spell of unread figures.
+ */
+export function useChainReadRetry(pending: boolean, retry: () => void): void {
+  const [attempts, setAttempts] = useState(0)
+  useEffect(() => {
+    if (pending) setAttempts(0)
+  }, [pending])
+  useEffect(() => {
+    if (!pending || attempts >= CHAIN_READ_RETRIES) return
+    const timer = setTimeout(() => {
+      setAttempts((n) => n + 1)
+      retry()
+    }, CHAIN_READ_RETRY_MS)
+    return () => clearTimeout(timer)
+  }, [pending, attempts, retry])
 }
 
 /**
- * The amounts to show. The quote shows immediately; the registry's immutables are what a deposit
- * must actually cover, so a configured (non-zero) deployment wins once read, and a quote that
- * disagrees with it is flagged as a config bug. A deployment left at zero (sandbox) keeps the quote.
+ * The deployment's schedule, in three states: undefined while the read is outstanding or has
+ * failed, so nothing prices a registration against a guess and the caller keeps retrying; null when
+ * this deployment cannot take a registration by deposit at all, because it answers zero or because
+ * its fee sits under `sweepFee` and no balance at the address would fund the sweep; else the
+ * amounts. A zero-priced deployment is null without `sweepFee`; any other schedule stays undefined
+ * until that cut lands. `refreshKey` is the caller's way back to a read that gave up: bump it and
+ * the read runs again.
  */
-export function useRegistrationAmounts(
+export function useRegistrationSchedule(
   config: WebWalletConfig,
   enabled = true,
-): RegistrationAmounts {
-  const [amounts, setAmounts] = useState<RegistrationAmounts>(quotedRegistrationAmounts)
+  refreshKey = 0,
+  sweepFee?: bigint,
+): RegistrationSchedule | null | undefined {
+  const [schedule, setSchedule] = useState<RegistrationSchedule | null>()
   useEffect(() => {
-    if (!enabled) return
+    // An immutable already read is not read again on a retry bump; null is an answer too.
+    if (!enabled || schedule !== undefined) return
     let live = true
-    readRegistrationAmounts(config)
+    readWithRetry(() => readRegistrationSchedule(config))
       .then((read) => {
-        if (read.minimum === 0n && read.fee === 0n) return
-        const quote = quotedRegistrationAmounts()
-        if (read.minimum !== quote.minimum || read.fee !== quote.fee) {
-          console.warn(
-            `registration amounts on-chain (min ${read.minimum}, fee ${read.fee}) differ from ` +
-              `the quote (min ${quote.minimum}, fee ${quote.fee}); update VITE_REGISTRATION_* / ` +
-              "@obsidion/core constants (and the campaign's mirror) to match the deployment",
-          )
-        }
-        if (live) setAmounts(read)
+        if (live) setSchedule(read.min === 0n && read.fee === 0n ? null : read)
       })
-      .catch((err) => console.warn("registration amounts read failed; showing defaults", err))
+      .catch((err) => console.warn("registration schedule read failed", err))
     return () => {
       live = false
     }
     // Keyed on the deployment, not the config object: callers may build it per render.
-  }, [enabled, config.network, config.l1RpcUrl])
-  return amounts
+  }, [enabled, refreshKey, schedule, config.network, config.l1RpcUrl])
+  if (schedule == null) return schedule
+  if (sweepFee === undefined) return undefined
+  return schedule.fee < sweepFee ? null : schedule
+}
+
+/** Sweep costs besides the registration fee. */
+export interface SweepDeductions {
+  /** `OxidePortal.FPC_FUNDING_CUT` taken off every credited deposit. */
+  fpcCut: bigint
+}
+
+/** What a registration deposit is worth, once the figures that price it are known. */
+export interface RegistrationDepositCredit {
+  /** What the sweep leaves after the registration fee and the portal's cut. Set only for a deposit
+   *  the chain would accept. */
+  credit?: bigint
+  /** True for a deposit under the floor: nothing is credited and the gross is all there is. False
+   *  covers both a credited deposit and one nothing has priced yet, which `credit` tells apart. */
+  short: boolean
 }
 
 /**
- * The bridge's deposit fee on a registration sweep (the skim), read off the RegistrationSIPA
- * implementation this generation blesses; 0n until the read lands. A registration sweep registers
- * the name on the way through, so its implementation prices a heavier fee than a plain deposit's.
- * What a registration deposit credits is gross minus the registration fee minus this.
+ * Projected L2 credit for a registration deposit. A short deposit names no credit but is a settled
+ * verdict, which is what lets a row show the gross instead of waiting on a read. Neither figure is
+ * decided while an input is unread.
  */
-export function useDepositSkim(config: WebWalletConfig, token: string | undefined): bigint {
-  const [skim, setSkim] = useState(0n)
+export function registrationDepositCredit(input: {
+  gross?: bigint
+  floor: bigint | undefined
+  feeOwed: bigint | undefined
+  fpcCut: bigint | undefined
+}): RegistrationDepositCredit {
+  const { gross, floor, feeOwed, fpcCut } = input
+  if (gross === undefined || floor === undefined || feeOwed === undefined || fpcCut === undefined)
+    return { short: false }
+  if (gross < floor) return { short: true }
+  const spent = feeOwed + fpcCut
+  return { credit: gross > spent ? gross - spent : 0n, short: false }
+}
+
+/**
+ * The relayer's cut on a registration sweep, read off the RegistrationSIPA implementation this
+ * generation blesses. It is paid out of the registration fee, which the controller refuses to sign
+ * below it, so it is what a free tag still costs. Undefined until the read lands, so a failed read
+ * never reads as a zero cut. `refreshKey` re-runs a read that gave up.
+ */
+export function useDepositSkim(
+  config: WebWalletConfig,
+  enabled = true,
+  refreshKey = 0,
+): bigint | undefined {
+  const [skim, setSkim] = useState<bigint>()
   useEffect(() => {
-    // Gated on the token only because there is nothing to price before the record names one.
-    if (!token) return
+    // An immutable already read is not read again on a retry bump.
+    if (!enabled || skim !== undefined) return
     let live = true
     const publicClient = l1PublicClient(config)
-    getOxideTuple(config)
-      .then((tuple) =>
-        registrationSipaImplementation(
-          publicClient,
-          requireTupleField(tuple, "sipaFactory") as Address,
-          requireTupleField(tuple, "pool") as Address,
-        ),
+    readWithRetry(async () => {
+      const tuple = await getOxideTuple(config)
+      const implementation = await registrationSipaImplementation(
+        publicClient,
+        requireTupleField(tuple, "sipaFactory") as Address,
+        requireTupleField(tuple, "portal") as Address,
       )
-      .then((implementation) => readDepositFee(publicClient, implementation))
+      return readDepositFee(publicClient, implementation)
+    })
       .then((fee) => {
         if (live) setSkim(fee)
       })
@@ -310,8 +491,40 @@ export function useDepositSkim(config: WebWalletConfig, token: string | undefine
     return () => {
       live = false
     }
-  }, [token, config.network, config.l1RpcUrl])
+  }, [enabled, refreshKey, skim, config.network, config.l1RpcUrl])
   return skim
+}
+
+/**
+ * The portal's funding cut for this deployment, the deduction every registration floor is priced
+ * against. Undefined until the read lands. The same cut yields the same object, so an effect that
+ * depends on it does not re-run on a re-read. `refreshKey` re-runs a read that gave up.
+ */
+export function useSweepDeductions(
+  config: WebWalletConfig,
+  token: string | undefined,
+  enabled = Boolean(token),
+  refreshKey = 0,
+): SweepDeductions | undefined {
+  const [deductions, setDeductions] = useState<SweepDeductions>()
+  useEffect(() => {
+    // An immutable already read is not read again on a retry bump.
+    if (!enabled || deductions !== undefined) return
+    let live = true
+    const publicClient = l1PublicClient(config)
+    readWithRetry(async () => {
+      const tuple = await getOxideTuple(config)
+      return fpcFundingCut(publicClient, requireTupleField(tuple, "portal") as Address)
+    })
+      .then((fpcCut) => {
+        if (live) setDeductions((prev) => (prev?.fpcCut === fpcCut ? prev : { fpcCut }))
+      })
+      .catch((err) => console.warn("portal funding cut read failed", err))
+    return () => {
+      live = false
+    }
+  }, [enabled, token, refreshKey, deductions, config.network, config.l1RpcUrl])
+  return deductions
 }
 
 /** "3 days", "5 hours", "40 minutes" left until `deadlineMs`, or "" once it has passed. */

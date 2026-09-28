@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { rollupKey } from "../src/platform/storage/rollupStorage"
 import { zeroAddress, type Address, type Hex } from "viem"
 import {
+  ESCALATION_MAX_AGE_MS,
+  ESCALATION_MAX_RETRIES,
   NameClaimStore,
   PendingRegistrationStore,
   type OxideResumeDeps,
@@ -17,22 +20,35 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   readNameClaimLog,
 }))
 vi.mock("../src/lib/analytics", () => ({ fireEvent }))
+// The logout-gate reader is the only path here that touches config; boot-failure cases pass their own.
+vi.mock("../src/config/env", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/config/env")>()),
+  getConfig: () => ({ l1ChainId: 11155111 }),
+}))
 
 import {
   abandonPendingRegistration,
   acknowledgeLostRegistration,
+  archiveReplacedRegistration,
   applyIdentityOutcome,
   getPendingStore,
   hasCustody,
+  registrationSwept,
+  isLogoutBlockedByRegistration,
   isTagPresentationPending,
+  logoutBlockedByRegistration,
   lostRegistrationNotice,
   onDetectionSettled,
+  registrationScheduleForSipa,
+  registrationTermsAreInUse,
   runDetectionTick,
   startDetectionLoop,
+  syncPendingStoreAcrossTabs,
   type WebDetectionDeps,
 } from "../src/features/onboarding/webRegistration"
+import { saveRegistrationTerms } from "../src/features/onboarding/registrationTerms"
 import type { WebWalletConfig } from "../src/config/env"
-import { WebStorageAdapter } from "../src/platform/storage/WebStorageAdapter"
+import { WEB_STORAGE_PREFIX, WebStorageAdapter } from "../src/platform/storage/WebStorageAdapter"
 import {
   clearWalletIdentity,
   confirmWalletIdentity,
@@ -64,7 +80,9 @@ function resetStore(): PendingRegistrationStore {
 const SIPA = "0x00000000000000000000000000000000000000c3" as Address
 const FEE_TOKEN = "0x00000000000000000000000000000000000000d4" as Address
 
-function record(over: Partial<PendingRegistrationRecord> = {}): Omit<PendingRegistrationRecord, "account"> {
+function record(
+  over: Partial<PendingRegistrationRecord> = {},
+): Omit<PendingRegistrationRecord, "account"> {
   return {
     tag: "alice",
     nameHash: NAME_HASH,
@@ -94,6 +112,7 @@ function detectionDeps(store: PendingRegistrationStore, l1Over: Record<string, u
       l1ChainId: 11155111,
     },
     l1: {
+      getCode: vi.fn(async () => "0x"),
       predictAccountAddress: vi.fn(async () => ACCOUNT),
       readUserAddress: vi.fn(async () => zeroAddress),
       readNameOf: vi.fn(async () => `0x${"00".repeat(32)}`),
@@ -183,6 +202,122 @@ describe("tag presentation gate", () => {
   })
 })
 
+describe("logout gate", () => {
+  const identity: WalletIdentity = {
+    handle: "alice",
+    address: L2_ADDRESS,
+    claimedAt: 1,
+    pending: true,
+  }
+  const CHAIN = 11155111
+
+  async function seeded(over: Partial<PendingRegistrationRecord> = {}, account = ACCOUNT) {
+    const store = getPendingStore()
+    await store.upsert(account, {}, record(over))
+    return store
+  }
+
+  it("blocks while a claim awaits its deposit or its sweep", async () => {
+    const store = await seeded()
+    expect(logoutBlockedByRegistration(store.list(), identity, CHAIN)).toBe(true)
+    await store.upsert(ACCOUNT, { phase: "funded", fundedAt: Date.now() })
+    expect(logoutBlockedByRegistration(store.list(), identity, CHAIN)).toBe(true)
+  })
+
+  it("releases once the record is terminal", async () => {
+    for (const phase of ["confirmed", "failed_taken", "failed_terminal"] as const) {
+      const store = resetStore()
+      await store.upsert(ACCOUNT, {}, record({ phase }))
+      expect(logoutBlockedByRegistration(store.list(), identity, CHAIN)).toBe(false)
+    }
+  })
+
+  it("releases once the claim is escalated, by retries or by age", async () => {
+    const retried = await seeded({ retries: ESCALATION_MAX_RETRIES })
+    expect(logoutBlockedByRegistration(retried.list(), identity, CHAIN)).toBe(false)
+
+    const aged = resetStore()
+    const startTime = 1_000
+    await aged.upsert(ACCOUNT, {}, record({ startTime }))
+    expect(logoutBlockedByRegistration(aged.list(), identity, CHAIN, startTime + 1)).toBe(true)
+    expect(
+      logoutBlockedByRegistration(
+        aged.list(),
+        identity,
+        CHAIN,
+        startTime + ESCALATION_MAX_AGE_MS + 1,
+      ),
+    ).toBe(false)
+  })
+
+  it("ignores another wallet's record and another chain's record", async () => {
+    const other = await seeded({ l2Address: `0x${"ab".repeat(32)}` as Hex })
+    expect(logoutBlockedByRegistration(other.list(), identity, CHAIN)).toBe(false)
+
+    const chain = resetStore()
+    await chain.upsert(ACCOUNT, {}, record({ l1ChainId: 1 }))
+    expect(logoutBlockedByRegistration(chain.list(), identity, CHAIN)).toBe(false)
+  })
+
+  it("still blocks when a newer other-chain record sits above the active-chain one", async () => {
+    const store = await seeded({ startTime: 1_000 })
+    await store.upsert(OTHER, {}, record({ l1ChainId: 1, startTime: 2_000 }))
+    expect(store.list()[0]?.l1ChainId).toBe(1)
+    expect(logoutBlockedByRegistration(store.list(), identity, CHAIN, 3_000)).toBe(true)
+  })
+
+  it("still blocks when a newer escalated record sits above one that is still retrying", async () => {
+    const store = await seeded({ startTime: 1_000 })
+    await store.upsert(OTHER, {}, record({ retries: ESCALATION_MAX_RETRIES, startTime: 2_000 }))
+    expect(store.list()[0]?.retries).toBe(ESCALATION_MAX_RETRIES)
+    expect(logoutBlockedByRegistration(store.list(), identity, CHAIN, 3_000)).toBe(true)
+    await store.close(ACCOUNT, "confirmed")
+    expect(logoutBlockedByRegistration(store.list(), identity, CHAIN, 3_000)).toBe(false)
+  })
+
+  it("never blocks without an identity, and a nameless wallet with no claim is free", async () => {
+    const store = await seeded()
+    expect(logoutBlockedByRegistration(store.list(), null, CHAIN)).toBe(false)
+    expect(logoutBlockedByRegistration([], { address: L2_ADDRESS, claimedAt: 1 }, CHAIN)).toBe(
+      false,
+    )
+  })
+
+  it("reads the live store, identity and config", async () => {
+    const now = Date.now()
+    const store = await seeded({ startTime: now - 1_000 })
+    await store.upsert(OTHER, {}, record({ l1ChainId: 1, startTime: now }))
+    saveWalletIdentity(identity)
+    expect(isLogoutBlockedByRegistration()).toBe(true)
+    await store.close(ACCOUNT, "confirmed")
+    expect(isLogoutBlockedByRegistration()).toBe(false)
+  })
+
+  it("sees a claim another tab started once that tab's write lands", async () => {
+    const off = syncPendingStoreAcrossTabs()
+    try {
+      await getPendingStore().load()
+      saveWalletIdentity(identity)
+      expect(isLogoutBlockedByRegistration()).toBe(false)
+
+      // Another tab's write reaches localStorage without touching this store's memory; the
+      // browser then fires `storage` here.
+      const scopedKey = rollupKey(`${WEB_STORAGE_PREFIX}@obsidion/pending-registration/records`)
+      const written = { ...record({ startTime: Date.now() }), account: ACCOUNT }
+      localStorage.setItem(scopedKey, JSON.stringify({ [ACCOUNT.toLowerCase()]: written }))
+      expect(isLogoutBlockedByRegistration()).toBe(false)
+      window.dispatchEvent(new StorageEvent("storage", { key: scopedKey }))
+      await vi.waitFor(() => expect(isLogoutBlockedByRegistration()).toBe(true))
+
+      localStorage.removeItem(scopedKey)
+      window.dispatchEvent(new StorageEvent("storage", { key: scopedKey }))
+      await vi.waitFor(() => expect(isLogoutBlockedByRegistration()).toBe(false))
+    } finally {
+      off()
+    }
+  })
+})
+
 describe("boot reconcile — the record close and the identity write are not one write", () => {
   const pendingIdentity: WalletIdentity = {
     handle: "alice",
@@ -260,6 +395,44 @@ describe("boot reconcile — the record close and the identity write are not one
 })
 
 describe("runDetectionTick — identity consequences + settle", () => {
+  it("a pinned confirmation preserves a newer account's identity and caches the selected account", async () => {
+    const store = resetStore()
+    await store.upsert(ACCOUNT, {}, record({ startTime: Date.now() - 60000 }))
+    await store.upsert(OTHER, {}, record({ tag: "bob", l2Address: `0x${"ef".repeat(32)}` }))
+    const identity: WalletIdentity = {
+      handle: "bob",
+      address: `0x${"ef".repeat(32)}`,
+      claimedAt: 1,
+      pending: true,
+    }
+    await saveWalletIdentity(identity)
+    const deps = detectionDeps(store, { readUserAddress: vi.fn(async () => ACCOUNT) })
+    expect(
+      await runDetectionTick(deps, { expectedRecord: { account: ACCOUNT, nameHash: NAME_HASH } }),
+    ).toBe("confirmed")
+    expect(loadWalletIdentity()).toEqual(identity)
+    expect(store.get(OTHER)?.phase).toBe("awaiting_deposit")
+    await vi.waitFor(() => expect(readNameClaimLog).toHaveBeenCalled())
+    expect(readNameClaimLog.mock.calls[0][2]).toBe(ACCOUNT)
+  })
+
+  it("abandoning a selected registration leaves the newer registration and identity intact", async () => {
+    const store = resetStore()
+    await store.upsert(ACCOUNT, {}, record({ startTime: Date.now() - 60000 }))
+    await store.upsert(OTHER, {}, record({ tag: "bob", l2Address: `0x${"ef".repeat(32)}` }))
+    const identity: WalletIdentity = {
+      handle: "bob",
+      address: `0x${"ef".repeat(32)}`,
+      claimedAt: 1,
+      pending: true,
+    }
+    await saveWalletIdentity(identity)
+    expect(await abandonPendingRegistration(ACCOUNT)).toBe(true)
+    expect(store.get(ACCOUNT)?.phase).toBe("failed_terminal")
+    expect(store.get(OTHER)?.phase).toBe("awaiting_deposit")
+    expect(loadWalletIdentity()).toEqual(identity)
+  })
+
   it("a lost race retracts the pending identity and marks detection settled", async () => {
     const store = resetStore()
     await store.upsert(ACCOUNT, {}, record())
@@ -346,6 +519,89 @@ describe("hasCustody", () => {
     expect(hasCustody(base)).toBe(false)
     expect(hasCustody({ ...base, fundedAt: Date.now() })).toBe(true)
     expect(hasCustody({ ...base, sweptAt: Date.now() })).toBe(true)
+  })
+})
+
+describe("registrationSwept", () => {
+  it("is true on either sweep stamp, false for a funded or untouched address", () => {
+    const base = { ...record({ broadcast: false }), account: ACCOUNT } as PendingRegistrationRecord
+    const funded: PendingRegistrationRecord = { ...base, fundedAt: Date.now() }
+    expect(registrationSwept(base)).toBe(false)
+    expect(registrationSwept(funded)).toBe(false)
+    expect(registrationSwept({ ...base, sweptAt: Date.now() })).toBe(true)
+    expect(registrationSwept({ ...base, sweepTxHash: `0x${"33".repeat(32)}` })).toBe(true)
+  })
+})
+
+describe("registrationTermsAreInUse", () => {
+  const terms = (tag: string) =>
+    saveRegistrationTerms({ account: ACCOUNT, tag, deadline: 0, fee: "1", feeWaived: true })
+
+  it("holds the terms of an open record, so a sign-out cannot drop the floor it prices", async () => {
+    const store = getPendingStore()
+    await store.upsert(ACCOUNT, {}, record())
+    terms("alice")
+    expect(registrationTermsAreInUse(ACCOUNT, "alice")).toBe(true)
+  })
+
+  it("releases them once the record they priced is closed", async () => {
+    const store = getPendingStore()
+    await store.upsert(ACCOUNT, {}, record({ phase: "failed_taken" }))
+    terms("alice")
+    expect(registrationTermsAreInUse(ACCOUNT, "alice")).toBe(false)
+  })
+
+  it("releases terms no open record claims", async () => {
+    const store = getPendingStore()
+    await store.upsert(ACCOUNT, {}, record())
+    terms("othertag")
+    expect(registrationTermsAreInUse(ACCOUNT, "othertag")).toBe(false)
+  })
+
+  it("holds nothing when no record exists", () => {
+    terms("alice")
+    expect(registrationTermsAreInUse(ACCOUNT, "alice")).toBe(false)
+  })
+})
+
+describe("registrationScheduleForSipa", () => {
+  const priced = (fee: string, minDeposit: string) =>
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "alice",
+      deadline: 1_700_000_000,
+      fee,
+      minDeposit,
+      feeWaived: false,
+    })
+
+  it("says nothing about an address this wallet never registered", () => {
+    expect(registrationScheduleForSipa(OTHER)).toBeUndefined()
+  })
+
+  it("prices one of ours off the schedule its claim was signed on", async () => {
+    await getPendingStore().upsert(ACCOUNT, {}, record({ fee: "1" }))
+    priced("1", "5")
+    expect(registrationScheduleForSipa(SIPA)).toEqual({ min: 5n, fee: 1n })
+  })
+
+  it("holds a live one of ours whose terms are missing", async () => {
+    await getPendingStore().upsert(ACCOUNT, {}, record({ fee: "1" }))
+    // Ours, but nothing prices it: the floor is unknown, which is not "classify as a plain deposit".
+    expect(registrationScheduleForSipa(SIPA)).toBeNull()
+  })
+
+  it("gives up on one whose terms name another fee than its address commits to", async () => {
+    await getPendingStore().upsert(ACCOUNT, {}, record({ fee: "1" }))
+    priced("2", "5")
+    expect(registrationScheduleForSipa(SIPA)).toBe("unsweepable")
+  })
+
+  it("gives up on an archived registration the earned quote replaced", () => {
+    archiveReplacedRegistration({ account: ACCOUNT, ...record({ fee: "1" }) })
+    // The replacement overwrote the terms for this account:tag, so they never price it again.
+    priced("2", "5")
+    expect(registrationScheduleForSipa(SIPA)).toBe("unsweepable")
   })
 })
 
@@ -678,7 +934,11 @@ describe("startDetectionLoop", () => {
     const store = resetStore()
     const tick = vi.fn(async () => "pending" as const)
     const stop = startDetectionLoop(config, { buildDeps: async () => detectionDeps(store), tick })
-    await store.upsert(ACCOUNT, {}, record({ fundedAt: Date.now(), startTime: Date.now() - 60_000 }))
+    await store.upsert(
+      ACCOUNT,
+      {},
+      record({ fundedAt: Date.now(), startTime: Date.now() - 60_000 }),
+    )
     await vi.advanceTimersByTimeAsync(0)
     expect(tick).toHaveBeenCalledTimes(1)
     stop()
@@ -691,7 +951,11 @@ describe("startDetectionLoop", () => {
       () => new Promise<"pending">((resolve) => (release = () => resolve("pending"))),
     )
     const stop = startDetectionLoop(config, { buildDeps: async () => detectionDeps(store), tick })
-    await store.upsert(ACCOUNT, {}, record({ fundedAt: Date.now(), startTime: Date.now() - 60_000 }))
+    await store.upsert(
+      ACCOUNT,
+      {},
+      record({ fundedAt: Date.now(), startTime: Date.now() - 60_000 }),
+    )
     await vi.advanceTimersByTimeAsync(0)
     expect(tick).toHaveBeenCalledTimes(1)
 
@@ -739,6 +1003,34 @@ describe("startDetectionLoop", () => {
   })
 })
 
+describe("the chooser exit and a pending registration", () => {
+  it("the sign-out behind Show passkeys leaves the record under its storage id, where a recovery of the account finds it", async () => {
+    const { getActiveCredentialId, getActiveStorageId, setActiveCredentialId, setActiveStorageId } =
+      await import("../src/platform/storage/activeStorage")
+    const { signOut } = await import("../src/features/identity/signOut")
+    const reopen = async () => {
+      ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+      await getPendingStore().load()
+      return getPendingStore()
+    }
+    const store = resetStore()
+    setActiveStorageId("aaa")
+    setActiveCredentialId("cred")
+    await store.upsert(ACCOUNT, {}, record())
+
+    await signOut()
+    expect(getActiveStorageId()).toBeNull()
+    expect(getActiveCredentialId()).toBeNull()
+    // The document that boots after the navigation has no active id, so nothing pending shows.
+    expect((await reopen()).list()).toEqual([])
+
+    // A recovery of the same account moves the pointer back; the record is still on disk under it.
+    // The watcher's reattachment on that move is the reload after login, not this store's.
+    setActiveStorageId("aaa")
+    expect((await reopen()).get(ACCOUNT)?.tag).toBe("alice")
+  })
+})
+
 describe("forced resume tick — re-broadcast wiring (the pending step's retry path)", () => {
   const MASTER_SECRET = `0x${"11".repeat(32)}`
   const PIN = { account: ACCOUNT, nameHash: NAME_HASH }
@@ -757,6 +1049,12 @@ describe("forced resume tick — re-broadcast wiring (the pending step's retry p
       sign: {
         masterSecret: MASTER_SECRET,
         accountService: { signDomain },
+        r1Key: { qx: `0x${"a1".repeat(32)}` as Hex, qy: `0x${"a2".repeat(32)}` as Hex },
+        credentialId: "Y3JlZC1pZC0wMDE",
+        l1: {
+          getUserOpHash: vi.fn(async () => `0x${"77".repeat(32)}` as Hex),
+          readAccountMetadataRegistry: vi.fn(async () => OTHER),
+        },
         broadcast,
         deriveRegistrationSipa: vi.fn(async () => ({
           sipaAddress: SIPA,
@@ -770,7 +1068,10 @@ describe("forced resume tick — re-broadcast wiring (the pending step's retry p
     }
   }
 
-  function signingDeps(store: PendingRegistrationStore, sign: ReturnType<typeof makeSignDeps>["sign"]) {
+  function signingDeps(
+    store: PendingRegistrationStore,
+    sign: ReturnType<typeof makeSignDeps>["sign"],
+  ) {
     const getSignDeps = vi.fn(async () => sign as unknown as OxideSignDeps)
     return { deps: { ...detectionDeps(store), getSignDeps } as WebDetectionDeps, getSignDeps }
   }
@@ -792,7 +1093,11 @@ describe("forced resume tick — re-broadcast wiring (the pending step's retry p
 
   it("an escalated record reaches the re-broadcast branch only on a forced tick", async () => {
     const store = resetStore()
-    await store.upsert(ACCOUNT, {}, record({ broadcast: false, retries: 3, startTime: Date.now() - 60_000 }))
+    await store.upsert(
+      ACCOUNT,
+      {},
+      record({ broadcast: false, retries: 3, startTime: Date.now() - 60_000 }),
+    )
     const sign = makeSignDeps()
     const { deps } = signingDeps(store, sign.sign)
 

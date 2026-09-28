@@ -1,7 +1,8 @@
 import { Modal } from "../../ui/Modal"
 import { useState } from "react"
 import { formatUnits, parseUnits, type Hex } from "viem"
-import { Network } from "@obsidion/sdk"
+import { Network, TX_AMOUNT_CAP } from "@obsidion/sdk"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
@@ -26,7 +27,7 @@ const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
   "minting": "Minting test tokens",
   "sending": "Approve the transfer in your wallet",
   "awaiting-browser": "Approve the transfer in your browser",
-  "confirming": "Waiting for L1 confirmation",
+  "confirming": "Waiting for Ethereum confirmation",
   "done": "Done",
 }
 
@@ -50,8 +51,6 @@ export interface SentDeposit {
   txHash: Hex
   /** Charged amount, display units. */
   amount: string
-  /** Fee, display units. */
-  fee: string
   tokenSymbol: string
   walletName?: string
   walletAddress?: Hex
@@ -97,7 +96,10 @@ export function DepositFromWalletModal({
 
   const parsed = parseAmount(amount)
   const minimum = 1
-  const valid = Number.isFinite(parsed) && parsed >= minimum
+  // The cap meters what the portal credits, which is the typed amount.
+  const maximum = Number(formatUnits(TX_AMOUNT_CAP, DEFAULT_DECIMALS))
+  const overCap = Number.isFinite(parsed) && parsed > maximum
+  const valid = Number.isFinite(parsed) && parsed >= minimum && !overCap
   // The typed amount is what lands; the wallet is charged that plus the fee.
   const charged = valid && fee != null ? chargedAmount(amount, fee, token.decimals) : undefined
   // ponytail: sandbox always mints (TestERC20 faucet); the deployer account must be the one connected.
@@ -130,7 +132,6 @@ export function DepositFromWalletModal({
             address: deposit.address,
             txHash,
             amount: charged!,
-            fee: fee!,
             tokenSymbol: token.symbol,
             walletName: l1.walletName ?? undefined,
             walletAddress: l1.account ?? undefined,
@@ -202,7 +203,7 @@ export function DepositFromWalletModal({
       />
     ) : phase === "form" ? (
       <PrimaryGradientButton
-        title="Deposit money"
+        title="Deposit funds"
         isDisabled={!canSubmit}
         onClick={() => setPhase("confirm")}
         style={{ width: "100%", height: 48 }}
@@ -256,6 +257,8 @@ export function DepositFromWalletModal({
                 <small>
                   {overspent
                     ? `Not enough funds — your wallet holds ${ceiling!.display}`
+                    : overCap
+                    ? `Deposit up to ${usdFigure(String(maximum))} at a time`
                     : amountError(amount) ?? `$${valid ? parsed : 0}`}
                 </small>
               </span>

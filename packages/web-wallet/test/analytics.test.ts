@@ -302,6 +302,13 @@ describe("failureCode", () => {
     err.name = "SecurityKeyNoPrfError"
     expect(failureCode(err)).toBe("passkey_no_key_material")
   })
+
+  it("gives a creation the browser mislabelled and left incomplete its own code", () => {
+    // Its own bucket, so the Safari cohort is not folded into the provider refusals.
+    const err = new Error("This browser didn't return everything the wallet needs from your phone.")
+    err.name = "IncompleteCreationError"
+    expect(failureCode(err)).toBe("passkey_incomplete_creation")
+  })
 })
 
 describe("lapTimer", () => {

@@ -2,7 +2,7 @@
  * Shared helpers for tests that claim PaylinkEmail via a pre-generated zkJWT
  * proof. Each helper pulls straight from test/fixtures/zkjwt/fixture.json and
  * centralizes the Fr conversions + registry registration so call sites stay
- * short and identical across happy-path-zk / failures / fpc-benchmark.
+ * short and identical across happy-path-zk / failures.
  */
 
 import { readFileSync } from "fs"
@@ -14,7 +14,7 @@ import { ContractArtifact } from "@aztec/stdlib/abi"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { ContractService } from "../../src/index.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
-import type { OidcKeyRegistryServer } from "../../../backend/oidc-jwk-cron/src/services/OidcKeyRegistryServer"
+import type { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
 
 const FIXTURE_PATH = resolve(__dirname, "../fixtures/zkjwt/fixture.json")
 

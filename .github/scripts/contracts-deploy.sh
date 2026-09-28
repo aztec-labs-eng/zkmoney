@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploy a target's contracts into a deployment slot: resolve the slot, load the deploy secrets
 # from SSM straight into the process environment (never printed), restore the bridge-claim resume
-# state from S3, run the backend deploy CLI (declarative, idempotent — the on-chain inventory
+# state from S3, run the l2-contracts-deployer CLI (declarative, idempotent — the on-chain inventory
 # decides what deploys), then persist the resume state. The profile publish is a separate
 # publish-manifest.sh step composing the envelope this deploy emits.
 #
@@ -70,16 +70,16 @@ SLOT="$("${HERE}/resolve-contract-slot.sh" "${slot}")"
 # is aliased onto both per-network env slots deploy.ts reads — the unused network's slot is inert.
 env_file="$(mktemp)"
 GITHUB_ENV="${env_file}" SSM_REGION="${AWS_REGION}" PARAMS="
-  ${SSM_PREFIX}/common/ ADMIN_SECRET_KEY
+  ${SSM_PREFIX}/deploy/ ADMIN_SECRET_KEY
   ${SSM_PREFIX}/common/ L1_RPC_URL L1_RPC_URL_TESTNET
   ${SSM_PREFIX}/common/ L1_RPC_URL L1_RPC_URL_MAINNET
   ${SSM_PREFIX}/common/ AZTEC_NODE_URL NODE_URL_MAINNET
-  ${SSM_PREFIX}/common/ FPC_PASSWORD
+  ${SSM_PREFIX}/deploy/ FPC_PASSWORD
   ${SSM_PREFIX}/deploy/ L1_PRIVATE_KEY
   ${SSM_PREFIX}/deploy/ GOOGLE_CLIENT_ID
   ${SSM_PREFIX}/deploy/ CLAIM_FPC_PASSWORD
 " OPTIONAL_PARAMS="
-  ${SSM_PREFIX}/common/ AZTEC_NODE_API_KEY | a gateway-fronted node rejects every deploy call with 403
+  ${SSM_PREFIX}/deploy/ AZTEC_NODE_API_KEY | a gateway-fronted node rejects every deploy call with 403
 " "${HERE}/fetch-deploy-params.sh"
 while IFS= read -r kv; do
   [ -n "${kv}" ] && export "${kv?}"
@@ -101,7 +101,7 @@ rm -f "${env_file}"
 # bridging paths: the framework's graph funding (state.json) and the PasswordFPC bootstrap
 # (passwordFpcBootstrap.json), which holds either a pre-send marker or, once the deposit has mined,
 # the claim record carrying the secret.
-STATE_DIR="packages/backend/.deploy-state/${NETWORK}"
+STATE_DIR="packages/tooling/l2-contracts-deployer/.deploy-state/${NETWORK}"
 STATE_FILES=(state.json passwordFpcBootstrap.json)
 STATE_PREFIX="${NETWORK}"
 if [ "${dry_run}" != true ]; then
@@ -109,7 +109,7 @@ if [ "${dry_run}" != true ]; then
   # `s3 cp` HeadObjects first, and a missing BUCKET is the same 404 as a missing key — assert the
   # bucket so only a genuinely absent key can read as a fresh tier.
   aws s3api head-bucket --bucket "${STATE_BUCKET}" >/dev/null ||
-    { echo "Deploy-state bucket s3://${STATE_BUCKET} is unreadable — iac/deployment not applied?" >&2; exit 1; }
+    { echo "Deploy-state bucket s3://${STATE_BUCKET} is unreadable — iac/zkmoney-app not applied?" >&2; exit 1; }
   for f in "${STATE_FILES[@]}"; do
     key="${STATE_PREFIX}/${f}"
     # Only a confirmed absence may continue. Treating a 403, an expired credential or a transient
@@ -129,7 +129,7 @@ args=(--network "${NETWORK}" --version "${SLOT}")
 [ "${dry_run}" != true ] || args+=(--dryRun)
 
 status=0
-(cd packages/backend && pnpm exec tsx scripts/deploy.ts "${args[@]}") || status=$?
+(cd packages/tooling/l2-contracts-deployer && pnpm exec tsx scripts/deploy.ts "${args[@]}") || status=$?
 
 if [ "${dry_run}" = true ]; then
   exit "${status}"

@@ -19,7 +19,7 @@ const row = (overrides: Partial<PaylinkTransaction> = {}): PaylinkTransaction =>
     txHash: "0xrow",
     payToEmailSecret: "0xsecret",
     paylink: "https://x/#frag",
-    taggingSecret: "0xtag",
+    fallbackSecret: "0xtag",
     fromClaimable: 1000,
     untilClaimable: 2000,
     ...overrides,
@@ -110,9 +110,9 @@ describe("PaylinkClaimReconciler", () => {
     expect(claimed).toEqual([])
   })
 
-  it("skips legacy rows missing taggingSecret or paylink", async () => {
+  it("skips legacy rows missing fallbackSecret or paylink", async () => {
     const storage = makeStorage([
-      row({ txHash: "0xa", taggingSecret: undefined }),
+      row({ txHash: "0xa", fallbackSecret: undefined }),
       row({ txHash: "0xb", paylink: undefined }),
     ])
     const checkSpent = spentCheck(["0xa", "0xb"])
@@ -285,5 +285,50 @@ describe("reverse leg — reconcile rechecks claimed rows", () => {
     await new PaylinkClaimReconciler({ checkSpent, storage }).reconcile()
     expect((storage.rows[0] as PaylinkTransaction).isClaimed).toBe(true)
     expect(demoted).toEqual([])
+  })
+})
+
+// A refund whose tab closed after submit leaves only its hash on the creator row.
+describe("PaylinkClaimReconciler — refund submitted before a reload", () => {
+  const refundRow = (status: Transaction["status"]) =>
+    ({ timestamp: Date.now(), status, txHash: "0xrefund" }) as Transaction
+
+  it("never reads the spent note as a recipient's claim", async () => {
+    const storage = makeStorage([row({ refundTxHash: "0xrefund" }), refundRow("pending")])
+    await new PaylinkClaimReconciler({ checkSpent: spentCheck(["0xrow"]), storage }).reconcile()
+    expect((storage.rows[0] as PaylinkTransaction).isClaimed).toBeUndefined()
+    expect(claimed).toEqual([])
+  })
+
+  it("marks the link refunded once the refund lands", async () => {
+    const storage = makeStorage([row({ refundTxHash: "0xrefund" }), refundRow("success")])
+    await new PaylinkClaimReconciler({ checkSpent: spentCheck(["0xrow"]), storage }).reconcile()
+    const creator = storage.rows[0] as PaylinkTransaction
+    expect(creator.isRefunded).toBe(true)
+    expect(creator.paylink).toBeUndefined()
+    expect(creator.isClaimed).toBeUndefined()
+  })
+
+  it("waits, and never reads a claim, while the refund's own row is missing", async () => {
+    const storage = makeStorage([row({ refundTxHash: "0xrefund" })])
+    await new PaylinkClaimReconciler({ checkSpent: spentCheck(["0xrow"]), storage }).reconcile()
+    const creator = storage.rows[0] as PaylinkTransaction
+    expect(creator.refundTxHash).toBe("0xrefund")
+    expect(creator.isRefunded).toBeUndefined()
+    expect(creator.isClaimed).toBeUndefined()
+    expect(claimed).toEqual([])
+  })
+
+  it("makes the link refundable again when the refund failed", async () => {
+    const storage = makeStorage([
+      row({ refundTxHash: "0xrefund", refundKind: "cancel" }),
+      refundRow("failed"),
+    ])
+    await new PaylinkClaimReconciler({ checkSpent: spentCheck([]), storage }).reconcile()
+    const creator = storage.rows[0] as PaylinkTransaction
+    expect(creator.refundTxHash).toBeUndefined()
+    expect(creator.refundKind).toBeUndefined()
+    expect(creator.isRefunded).toBeUndefined()
+    expect(creator.paylink).toBe("https://x/#frag")
   })
 })

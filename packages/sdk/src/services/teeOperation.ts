@@ -1,4 +1,5 @@
 import { BatchCall, Contract, ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
+import type { AztecNode } from "@aztec/aztec.js/node"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { Capsule } from "@aztec/stdlib/tx"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -9,6 +10,7 @@ import { type ViemClient } from "@aztec/ethereum/types"
 import type { Hex } from "viem"
 import {
   buildNoteSignatureCapsule,
+  buildPlainExecutorUserPayloadCapsules,
   buildSeedCapsule,
   buildStrictModeCapsule,
   buildTeeMetadataCapsule,
@@ -20,6 +22,8 @@ import {
 import type { Timeouts } from "@oxide/oxide-client/enclave_transport.js"
 import { FleetSigner } from "@oxide/oxide-client/fleet_signer.js"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
+import { assertPlainWithdrawals } from "@oxide/oxide-client/l2_operations.js"
+import { declaredWithdrawals, type PlainWithdrawalContext } from "../oxide/plainWithdrawal.js"
 import { computePublishDaLogEmittedLengths } from "../oxide/publishDaLogs.js"
 import {
   type SpendMetadataResolver,
@@ -36,20 +40,19 @@ import {
   type PayloadFinalizer,
 } from "../obsidion/stagedExecution.js"
 import { benchmarkRegistry } from "../obsidion/benchmark/benchmarkRegistry.js"
+import { assertSigningKeyApproved, assertTeeSignerApproved } from "./teeSignerApproval.js"
 import { benchNow } from "../obsidion/benchmark/proveTimingExtract.js"
 import { readTimingBenchFlag } from "../obsidion/proving-progress-helpers.js"
 
-// Re-export `TeeSigner` from the SDK barrel so front-core / mobile callers
-// can consume it without depending on `@oxide/oxide-lib` directly. Per the
-// project memory, `sdk-mobile` only forwards the SDK barrel — no subpath
-// imports — so this re-export is the supported integration point.
+// Re-export `TeeSigner` from the SDK barrel so front-core callers can consume
+// it without depending on `@oxide/oxide-lib` directly.
 export type { TeeSigner }
 
 /**
  * Default network timeout for `RemoteTeeSigner.connect()` and subsequent
  * RPCs when callers don't override. The signer holds a single timeout for
  * both the background connect and every signing round-trip, so this must
- * leave headroom for the heavyweight sign RPC on a flaky mobile network —
+ * leave headroom for the heavyweight sign RPC on a flaky network —
  * 10s was observed timing out real claims mid-dispatch. The oxide vendor
  * default is 60s; backend / script callers that want that ceiling can pass
  * `opts.timeoutMs` explicitly.
@@ -79,6 +82,12 @@ export interface LoadTeeSignerOptions {
   timeouts?: Partial<Timeouts>
   /** Attempts (obtain a pin, then send) per operation before giving up. Defaults to 3. */
   maxAttempts?: number
+  /**
+   * Refuse the pinned enclave unless the token approved its key, read at the `latest` block. The
+   * connect otherwise verifies the L1 binding only, and a wallet handed an unapproved pin would only
+   * learn at sign time. Retrying the connect re-pins and can land on an approved enclave.
+   */
+  l2Approval?: { node: AztecNode; tokenAddress: AztecAddress }
 }
 
 /**
@@ -93,6 +102,8 @@ export interface LoadTeeSignerOptions {
  *   - the attestation's `(secp256k1 pubkey, P-256 encryption pubkey)` do not match
  *     the binding's keys
  *   - the underlying HTTP `getAttestation` call times out or rejects
+ *   - `opts.l2Approval` is set and the pinned key is not in the token's `approved_signers`
+ *     (`TeeSignerNotApprovedError`); no signer is returned
  *
  * NOTE: the full Nitro COSE_Sign1 attestation is NOT re-verified client-side
  * by `connect()`. That verification was done L1-side at register-enclave
@@ -115,10 +126,22 @@ export async function loadTeeSigner(
   opts?: LoadTeeSignerOptions,
 ): Promise<TeeSigner> {
   const portal = new OxidePortalContract(viemClient, portalAddress)
-  return await FleetSigner.connect(url, portal, {
+  const signer = await FleetSigner.connect(url, portal, {
     ...(opts?.timeouts ? { timeouts: opts.timeouts } : {}),
     ...(opts?.maxAttempts !== undefined ? { maxAttempts: opts.maxAttempts } : {}),
   })
+  if (opts?.l2Approval) {
+    const { node, tokenAddress } = opts.l2Approval
+    const latest = await node.getBlockData("latest")
+    if (!latest) throw new Error("loadTeeSigner: no latest block to read the enclave approval at")
+    await assertTeeSignerApproved({
+      node,
+      tokenAddress,
+      publicKey: signer.publicKey,
+      blockHash: await latest.header.hash(),
+    })
+  }
+  return signer
 }
 
 /**
@@ -176,7 +199,7 @@ export interface BuildTeeOperationSendOpts {
  * capture + gas estimation + the TEE-attestation source, all in the same
  * pass) and invokes `sendOpts.finalize` with the result, then proves and
  * submits the finalized payload. The full pipeline (proving-progress emits,
- * withProvingScope, pendingTxStore, cancel) fires as for any other send.
+ * withProvingScope, pendingTxStore) fires as for any other send.
  */
 export interface BuildTeeOperationResult {
   batchCall: BatchCall
@@ -213,7 +236,7 @@ export function requireSpendMetadataResolver(
  * simulation-shape `BatchCall` plus a {@link PayloadFinalizer} that maps the
  * wallet's pre-simulation result to the production (TEE-signed) payload. The
  * caller owns dispatch (so `wallet.sendTx` runs and the full
- * proving-progress / persist / cancel pipeline fires); the wallet owns the
+ * proving-progress / persist pipeline fires); the wallet owns the
  * single simulation that feeds BOTH the TEE attestation and its own
  * authwit-capture / gas-estimation pass, plus the PXE sync point and the
  * gas pricing of the finalize delta (see `obsidion/stagedExecution.ts`).
@@ -282,6 +305,9 @@ export function requireSpendMetadataResolver(
  *     objects: kept local to the finalizer closure and never returned.
  *     Callers must not log, persist, or propagate them beyond the immediate
  *     dispatch site.
+ *   - The finalizer rejects with `TeeSignerNotApprovedError` when the key that
+ *     signed is not in the token's `approved_signers` at the anchor block; no
+ *     capsule or batch is built and nothing reaches `send`.
  */
 export async function buildTeeOperation(
   ctx: L2SubmitContext,
@@ -312,6 +338,9 @@ export async function buildTeeOperation(
      *  simulation. Required for paylink flavour where `batchSender =
      *  claimer.account` but the spent notes are owned by `paylink.address`. */
     additionalScopes?: AztecAddress[]
+    teeUnsignedInteractions?: ContractFunctionInteraction[]
+    /** The deployment's plain withdrawal executor and portal state. Required when the batch withdraws. */
+    plainWithdrawal?: PlainWithdrawalContext
   },
 ): Promise<BuildTeeOperationResult> {
   const {
@@ -326,15 +355,23 @@ export async function buildTeeOperation(
   if (operations.length === 0) {
     throw new Error("buildTeeOperation called with no operations")
   }
+  const declared = declaredWithdrawals(operations)
+  if (declared.length > 0 && !args.plainWithdrawal) {
+    throw new Error(
+      "buildTeeOperation: a withdrawal needs the deployment's plain withdrawal executor",
+    )
+  }
+  assertPlainWithdrawals(declared, {
+    plainWithdrawalExecutor: args.plainWithdrawal?.executor,
+    fpcFundingCut: args.plainWithdrawal?.fpcFundingCut,
+    portalFrozen: args.plainWithdrawal?.frozen,
+  })
 
-  // The finalized batch is [reset_randomness_index, ...ops, publish_da], and the wallet merges one
-  // more fee call (sponsor-ZK FPC) into the same AppPayload. Overflowing ACCOUNT_MAX_CALLS fails
-  // deep in payload encoding with an unhelpful error, so guard here before any proving work.
-  const batchCallCount = operations.length + 2
+  const batchCallCount = operations.length + (args.teeUnsignedInteractions?.length ?? 0) + 1
   if (batchCallCount + 1 > ACCOUNT_MAX_CALLS) {
     throw new Error(
       `TEE batch of ${operations.length} operation(s) needs ${batchCallCount} entrypoint calls ` +
-        `(reset_randomness_index + ops + publish_da) plus the fee call, exceeding ACCOUNT_MAX_CALLS = ` +
+        `(operations + broadcasts + publish_da) plus the fee call, exceeding ACCOUNT_MAX_CALLS = ` +
         `${ACCOUNT_MAX_CALLS}. Split the operations across transactions.`,
     )
   }
@@ -374,6 +411,8 @@ export async function buildTeeOperation(
   for (const op of operations) {
     simBatchCalls.push(buildOperationCall(op, [seedCapsule]))
   }
+
+  simBatchCalls.push(...(args.teeUnsignedInteractions ?? []))
 
   // 2. Finalizer: consumes the wallet's simulation result and produces the
   // production payload. Everything TEE-related (effects collection, spend
@@ -488,6 +527,15 @@ export async function buildTeeOperation(
     const { createdNotes, withdrawals } = tokenOperation
     const opAnchorBlockHeader = tokenOperation.anchorBlockHeader
 
+    // The key that signed, checked before any capsule or batch exists; the recipient's PXE would
+    // drop every note signed by an unapproved key. The TEE metadata capsule carries this same key.
+    const signerPublicKey = await assertSigningKeyApproved({
+      signer,
+      node,
+      tokenAddress: tokenContract.address,
+      blockHash: anchorBlockHash,
+    })
+
     // 2c. Assemble the production batch.
     // Real signature capsules cover post-squash insertions; dummies cover transient pairs.
     const sigCapsules = await Promise.all(
@@ -524,22 +572,33 @@ export async function buildTeeOperation(
       ),
     )
 
+    // The relayer rebuilds each withdrawal's user payload from the recipient and relayer tip these
+    // capsules publish (TEMPORARY upstream, OX-1700).
+    if (declared.length === 0 && withdrawals.length > 0) {
+      throw new Error("buildTeeOperation: the batch withdraws without declaring its user payloads")
+    }
+    const userPayloadCapsules = await buildPlainExecutorUserPayloadCapsules(
+      tokenContract.address,
+      withdrawals,
+      declared.map((withdrawal) => withdrawal.userPayload),
+      args.plainWithdrawal?.executor,
+    )
+
     const realCallCapsules = [
       seedCapsule,
       buildStrictModeCapsule(tokenContract.address),
       ...sigCapsules,
       ...dummyCapsules,
       ...withdrawalSigCapsules,
+      ...userPayloadCapsules,
     ]
 
-    const teeMetadata = TEEMetadata.fromPublicKey(
-      signer.publicKey,
-      await opAnchorBlockHeader.hash(),
-    )
+    const teeMetadata = TEEMetadata.fromPublicKey(signerPublicKey, await opAnchorBlockHeader.hash())
     const realBatchCalls: ContractFunctionInteraction[] = []
     for (const op of operations) {
       realBatchCalls.push(buildOperationCall(op, realCallCapsules))
     }
+    realBatchCalls.push(...(args.teeUnsignedInteractions ?? []))
     realBatchCalls.push(
       tokenContract.methods.publish_da!().with({
         capsules: [

@@ -61,9 +61,10 @@ export interface ContractServiceOptions {
   /**
    * Generation seam for hardcoded artifacts: return the canonical generation's
    * compiled artifact JSON for a contract, or null to use this branch's
-   * compilation (the dual-stack mobile app supplies its vendored v4 set).
+   * compilation.
    */
   resolveGenerationArtifact?: (contract: ContractName) => unknown | null
+  resolveClassArtifact?: (classId: string) => Promise<ContractArtifact>
   onL1AddressesLoaded?: (addresses: { token: string; portal: string }) => void
 }
 
@@ -128,6 +129,13 @@ export interface OxideEnvTuple {
    * guard (an older tuple is never applied over a newer one).
    */
   timestamp: string
+  /**
+   * The entry's `deployedAt` — when this deployment came into existence. Republishing advances
+   * `timestamp` and leaves this alone, so an L1 scan for the deployment starts here.
+   */
+  deployedAt: string
+  /** The number of the L1 block the deployment's own transactions start at, as a decimal string. */
+  deployedAtBlock?: string
   /** L1 TEE portal address (20-byte hex). */
   portal: string
   /** L1 chain id as a decimal string. */
@@ -151,8 +159,9 @@ export interface OxideEnvTuple {
   paymaster?: string
   entryPoint?: string
   ensDomain?: string
-  /** SIPA stealth-deposit surface; `pool`, `subsidyManager`, `l2SipaBroadcaster` roll per deployment. */
+  /** SIPA stealth-deposit surface; the implementations, `depositSubsidy` and `l2Broadcaster` roll per deployment. */
   sipaFactory?: string
+  sipaRecoveryProtocol?: "legacy-eoa" | "account"
   /** The latest CCIP resolution module (`NameRegistry.resolver`) — the `resolve` target. */
   sipaResolver?: string
   /** The blessed RegistrationController — the payment-policy contract holding the registration
@@ -165,11 +174,10 @@ export interface OxideEnvTuple {
   namePortal?: string
   resolverProofVerifier?: string
   resolverGatewayUrl?: string
-  pool?: string
   /**
    * The generation's blessed SIPA implementations, one per intent family. Deployment-coupled
    * (`current` only), and the word every SIPA address commits to: each bakes in this generation's
-   * pool and its own `depositFee()`, which is why a registration sweep prices higher than a plain
+   * portal and its own `depositFee()`, which is why a registration sweep prices higher than a plain
    * deposit's. `SIPAFactory` keeps only one forward pointer per rollup version, and every
    * generation deployed against that version overwrites it, so a retired generation's SIPAs are
    * derivable from these alone. Absent on generations that predate version-scoped implementations —
@@ -177,9 +185,15 @@ export interface OxideEnvTuple {
    */
   depositSIPAImplementation?: string
   registrationSIPAImplementation?: string
-  subsidyManager?: string
-  withdrawalSubsidyManager?: string
-  l2SipaBroadcaster?: string
+  depositSubsidy?: string
+  /** Pays a relayer that finalizes a withdrawal or refund through the plain withdrawal executor. */
+  withdrawalSubsidy?: string
+  proverSubsidy?: string
+  /** L1 executor every wallet withdrawal settles into; it pays the relayer tip and forwards the rest to the
+   *  recipient named in the user payload. */
+  plainWithdrawalExecutor?: string
+  /** L2 Broadcaster the wallet broadcasts L1 operations through. */
+  l2Broadcaster?: string
   frozenNotesRefundVerifier?: string
   frozenDepositRefundVerifier?: string
   unprocessedDepositRefundVerifier?: string
@@ -194,6 +208,7 @@ export interface OxideEnvTuple {
   /** The ClaimFPC counterfactual oxide's FPCFunder deposits to, and the deploy salt it was derived
    *  with. Oxide derives both from the seeded ClaimFPC inputs at its L1 deploy; our deploy rederives
    *  the address from the salt and refuses to land anywhere else. */
+  fpcFunder?: string
   fpcBeneficiary?: string
   fpcBeneficiarySalt?: string
 }
@@ -229,15 +244,23 @@ export { AUTH_TYPE } from "../constants/index.js"
 /**
  * Which WebAuthn PRF output slot a credential's MSK is derived from.
  *
- * iOS native passkey providers contextualize the PRF salt differently:
+ * Passkey providers contextualize the PRF salt differently:
  * iCloud Keychain (and Apple's security-key path) produce the
  * browser-reproducible value in `eval.first`; Google Password Manager
  * produces it in `eval.second`. The slot is decided once at credential
  * creation (from the attestation AAGUID) and persisted, because an
- * assertion carries no AAGUID. Shared here so the SDK auth contract and
- * the mobile PRF layer agree on the same union.
+ * assertion carries no AAGUID. Shared here so every consumer agrees on
+ * the same union.
  */
 export type PrfSlot = "first" | "second"
+
+/**
+ * Which device answers a laptop sign-in or unlock. The user picks one on every laptop ceremony:
+ * `this-device` admits the browser's own synced passkey, `phone` scans a QR to the phone, and
+ * `security-key` uses a roaming hardware key. Shared here so the recovery requests, the SDK's
+ * `createPasskey` options and the web screens agree on one union without a layering break.
+ */
+export type SignInRoute = "this-device" | "phone" | "security-key"
 
 // ── Cross-cutting transaction/UI enum types ──────────────────────────
 
@@ -338,6 +361,21 @@ export type AccountTransactionResult = {
   txHash: Promise<string>
 }
 
+// ── Pending tx record ────────────────────────────────────────────────
+
+/**
+ * The lifecycle's receipt probe. The wallet writes one right after a successful node submit so the
+ * activity row can flip to mined or dropped, and it survives restarts. Evicted at
+ * `min(expiresAtMs, submittedAt + MAX_TX_LIFETIME_MS)` plus the read-side clock-skew margin.
+ */
+export interface PendingTxRecord {
+  readonly txHash: string
+  /** Kernel `expirationTimestamp` in ms, capped at `MAX_TX_LIFETIME_MS` past submit. */
+  readonly expiresAtMs: number
+  /** Wall-clock at submission. */
+  readonly submittedAt: number
+}
+
 // ── Pure-data paylink commitment / claim types ─
 // Types whose import chains stay clean (only @aztec/* in type position) live
 // here. Types carrying SDK-local runtime references stay in @obsidion/sdk's
@@ -376,36 +414,6 @@ export interface BaseClaimInput {
   // Processor-specific data will be added by each implementation
   [key: string]: unknown
 }
-
-/**
- * Google email claim input — JWT from Google Sign-In.
- */
-export interface GoogleEmailClaimInput {
-  jwt: string
-  provider: "google"
-  /** Random preimage r such that poseidon2(r, address) equals the JWT nonce claim. */
-  nonce_preimage: bigint
-}
-
-/**
- * Apple email claim input — JWT from Apple Sign-In plus authorization code
- * (required for c_hash verification).
- */
-export interface AppleEmailClaimInput {
-  jwt: string
-  provider: "apple"
-  authorizationCode: string
-  /** Random preimage r such that poseidon2(r, address) equals the JWT nonce claim. */
-  nonce_preimage: bigint
-}
-
-/**
- * Email claim input — supports Google and Apple Sign-In.
- * Plain string is kept for backwards compat (treated as Google).
- * Parsing via prepareJwtFromProvider and encoding into
- * EncodedJwtInput both happen inside EmailPaylinkProcessor.
- */
-export type EmailClaimInput = string | GoogleEmailClaimInput | AppleEmailClaimInput
 
 /**
  * Direct paylink claim input — no proof needed.
@@ -457,7 +465,14 @@ export type {
 // Version-agnostic contract each generation's adapter implements.
 export type { GenerationStack, FrozenNotesEnumeration } from "./generationStack.js"
 
-export type { RegistrationIntent, UserRecord, K1PointArg } from "./registration.js"
+export type {
+  RegistrationIntent,
+  UserRecord,
+  K1PointArg,
+  RegistrationKind,
+  RegistrationSchedule,
+  RegistrationPricing,
+} from "./registration.js"
 
 // ── Local config ─────────────────────────────────────────────────────
 // Declared next to LOCAL_CONFIG_DEFAULTS in ./constants; re-exported here so
@@ -467,16 +482,11 @@ export type { LocalConfig } from "../constants/index.js"
 // ── Benchmark DTOs ───────────────────────────────────────────────────
 // Time-performance benchmark schema (docs/plans/2026-06-03-001). Pure data.
 export type {
-  ThermalState,
   BenchmarkFlow,
   BenchmarkSampleStatus,
   PhaseDurations,
   SimFunctionTiming,
   BenchmarkSample,
-  BenchmarkProvenance,
-  PhaseStat,
-  FlowSummary,
-  BenchmarkReport,
 } from "./benchmark.js"
 
 // ── Bridge lifecycle phases ──────────────────────────────────────────

@@ -1,5 +1,6 @@
 import {
   fetchConfigProfile,
+  pinnedProfileUrl,
   resolveVersion,
   toContractServiceConfig,
   type ConfigProfile,
@@ -58,7 +59,7 @@ function firstEnv(...keys: string[]): string | undefined {
 
 const DEFAULTS = {
   ensGatewayUrl: "",
-  // Empty string signals "auto-detect from Aztec node at runtime" — the mobile app
+  // Empty string signals "auto-detect from Aztec node at runtime" — the wallet
   // and ens-gateway key l2_bindings on the L1 rollup address (hex), so the CLI
   // must use the same value or resolvers return 404.
   rollupId: "",
@@ -113,7 +114,8 @@ async function resolveFromProfile(
   fetchImpl?: typeof fetch,
 ): Promise<ProfileLayer> {
   const expected = process.env.XMTP_BOT_CONFIG_EXPECTED_PROFILE_ID
-  const profile = await fetchConfigProfile(profileUrl, { fetchImpl })
+  const versionId = process.env.XMTP_BOT_CONFIG_VERSION
+  const profile = await fetchConfigProfile(pinnedProfileUrl(profileUrl, versionId), { fetchImpl })
   if (expected && profile.profileId !== expected) {
     throw new Error(
       `Profile at ${profileUrl} identifies as "${profile.profileId}" but ` +
@@ -121,7 +123,6 @@ async function resolveFromProfile(
     )
   }
 
-  const versionId = process.env.XMTP_BOT_CONFIG_VERSION
   const { version } = resolveVersion(profile, versionId)
   return {
     profile,
@@ -191,16 +192,14 @@ export async function resolveConfig(overrides: ConfigOverrides = {}): Promise<Re
   return {
     ensGatewayUrl:
       overrides.ensGatewayUrl ??
-      firstEnv("ENS_GATEWAY_URL", "EXPO_PUBLIC_ENS_GATEWAY_URL", "VITE_ENS_GATEWAY_URL") ??
+      firstEnv("ENS_GATEWAY_URL", "VITE_ENS_GATEWAY_URL") ??
       DEFAULTS.ensGatewayUrl,
     snapshot: layer.snapshot,
     oxidePointer,
     l1RpcUrl: overrides.l1RpcUrl ?? firstEnv("L1_RPC_URL", "VITE_L1_RPC_URL") ?? layer.l1RpcUrl,
     l1ChainId: layer.l1ChainId,
     aztecNodeUrl:
-      overrides.aztecNodeUrl ??
-      firstEnv("AZTEC_NODE_URL", "EXPO_PUBLIC_AZTEC_NODE_URL", "VITE_AZTEC_NODE_URL") ??
-      layer.nodeUrl,
+      overrides.aztecNodeUrl ?? firstEnv("AZTEC_NODE_URL", "VITE_AZTEC_NODE_URL") ?? layer.nodeUrl,
     xmtpEnv: parsedEnv.data,
     rollupId: overrides.rollupId ?? process.env.ROLLUP_ID ?? DEFAULTS.rollupId,
     network: parsedNetwork.data,

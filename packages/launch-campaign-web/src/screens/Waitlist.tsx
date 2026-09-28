@@ -1,110 +1,113 @@
-import { useEffect } from "react"
-import badgeReserved from "../assets/badge-reserved.webp"
-import iconRowInvite from "../assets/icon-row-invite.svg"
+import { useEffect, useState } from "react"
+import iconBell from "../assets/icon-bell.svg"
 import { FRIENDS_FOR_FREE_TAG } from "../../lib/rewards/constants"
-import { ActionRow, shareBoxIcon, walletIcon } from "../components/ActionRow"
-import { Backdrop, GradientButton, UserHeader } from "../components/Chrome"
+import { ActionRow, walletLineIcon, xLineIcon } from "../components/ActionRow"
+import { Backdrop, GradientButton, LandingHeader } from "../components/Chrome"
 import { ConfettiBurst } from "../components/ConfettiBurst"
+import { TagCard } from "../components/TagCard"
+import { SwitchTagLink } from "../components/SwitchTagLink"
 import { pingOncePerVisit } from "../lib/metrics"
-import { freeTagWindowEndsAt } from "../registration/handoff"
-import { depositAmountOnly } from "../registration/registrationFee"
-import { mountWalletBridge, openWalletHandoff } from "../registration/walletBridge"
+import { FREE_TAG_WINDOW_MS, freeTagWindowEndsAt } from "../registration/handoff"
+import { buyTagHelper, registrationKind } from "../registration/registrationFee"
+import { openWalletHandoff, prepareWalletHandoff } from "../registration/walletHandoff"
 import { useApp } from "../state/app"
 
-const dayMonth = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric" })
-
-/** Coarse countdown to the reservation deadline, e.g. "7D 23H". */
-function remainingLabel(endsAt: number, now = Date.now()): string {
-  const hours = Math.max(0, Math.floor((endsAt - now) / 3_600_000))
-  return `${Math.floor(hours / 24)}D ${hours % 24}H`
-}
-
-function TagExpiryBadge({ endsAt }: { endsAt: number }) {
-  return (
-    <div className="lcw-status">
-      <span className="lcw-status__dot" />
-      <span className="lcw-status__label">TAG EXPIRES</span>
-      <span className="lcw-status__value">{remainingLabel(endsAt)}</span>
-    </div>
-  )
-}
+/** "Sep 9, 10:47" — the deadline format the CLAIM UNTIL pill and the invite progress line share. */
+export const deadlineFormat = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+})
 
 /**
- * The waitlist screen: where a joined user lands and returns. The tag is reserved, not owned, so
- * this is where that is said and where the two ways to keep it sit side by side — earn it with the
- * actions, or pay the deposit now and skip the queue.
+ * Tag Reserved: where a joined user lands and returns. The tag is held until the deadline pill's
+ * date; the options card holds the two free routes (verify as a past user, invite friends) and the
+ * gradient CTA buys the tag outright.
  */
 export function Waitlist() {
-  const { user, queuePosition, verifiedRoles, openFlow, justJoined } = useApp()
+  const { user, friendsReserved, verifiedRoles, tagEarned, openFlow, justJoined } = useApp()
+  const [tipSuppressed, setTipSuppressed] = useState(false)
   useEffect(() => {
     pingOncePerVisit("campaign_queue_viewed")
-    mountWalletBridge()
+    void prepareWalletHandoff()
+  }, [])
+  // Escape hides the tooltip even when the pill is only hovered, not focused.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setTipSuppressed(true)
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
   }, [])
   if (!user) return null
 
-  const reservedUntil = freeTagWindowEndsAt(user.handle)
-  const friends = user.inviteCountGeneral + user.inviteCountShareOnX
+  // The local reservation hint knows the real deadline; a session restored without it (another
+  // browser, cleared storage) still shows the pill, quoting the full hold from now. Follow-up:
+  // read the true deadline from the session once the backend exposes it.
+  const reservedUntil = freeTagWindowEndsAt(user.handle) ?? Date.now() + FREE_TAG_WINDOW_MS
   const zkVerified = verifiedRoles.includes("past-zk-user")
   // Either route earns the tag; both still owe the activation deposit, so the CTA stays.
-  const tagEarned = zkVerified || friends >= FRIENDS_FOR_FREE_TAG
-  const dueNow = depositAmountOnly(tagEarned)
+  const helper = buyTagHelper(registrationKind(tagEarned))
 
   return (
     <div className="lcw-screen lcw-waitlist">
       <Backdrop dim />
       {justJoined && <ConfettiBurst />}
-      <UserHeader
-        user={user}
-        status={reservedUntil ? <TagExpiryBadge endsAt={reservedUntil} /> : undefined}
-      />
+      <LandingHeader />
       <main className="lcw-waitlist__content">
-        {/* Real position only; a non-breaking space holds the line while it loads. */}
-        <p className="lcw-waitlist__position">
-          {queuePosition === null
-            ? "\u00a0"
-            : `WAITLIST POSITION #${queuePosition.toLocaleString("en-US")}`}
-        </p>
-        <div className="lcw-waitlist__text">
-          <div className="lcw-waitlist__badge">
-            <img src={badgeReserved} alt="" />
-          </div>
-          <h1 className="lcw-waitlist__headline">You reserved</h1>
-          <p className="lcw-waitlist__tag">
-            <span className="lcw-waitlist__tag-handle">@{user.handle}</span>
-            <span className="lcw-waitlist__tag-domain">.zk.money</span>
-          </p>
-          <p className="lcw-waitlist__subhead">
-            {reservedUntil ? `The tag is reserved until ${dayMonth.format(reservedUntil)}. ` : ""}
-            Earn it for free below or buy instant access.
-          </p>
+        <div className="lcw-waitlist__heading">
+          <h1 className="lcw-waitlist__headline">Tag reserved</h1>
+          <p className="lcw-waitlist__subhead">Earn it free, or buy it and get in today</p>
         </div>
+        <TagCard
+          handle={user.handle}
+          friendsNeeded={FRIENDS_FOR_FREE_TAG}
+          onShare={() => openFlow("invite")}
+        />
+        {/* Also the one entry point to the reminder options. The tooltip is hover/focus-driven in
+            CSS (none on touch, where hover never matches); Escape suppresses it until the pointer
+            leaves. */}
+        <button
+          className={"lcw-claim-until" + (tipSuppressed ? " lcw-claim-until--tip-off" : "")}
+          aria-label="Remind me before my reservation ends"
+          onClick={() => openFlow("notifications")}
+          onMouseLeave={() => setTipSuppressed(false)}
+          onBlur={() => setTipSuppressed(false)}
+        >
+          <img src={iconBell} alt="" width={14} height={14} />
+          <span className="lcw-claim-until__dot" />
+          <span className="lcw-claim-until__label">CLAIM TAG BEFORE</span>
+          <span className="lcw-claim-until__value">{deadlineFormat.format(reservedUntil)}</span>
+          <span className="lcw-tooltip" role="tooltip" aria-hidden>
+            Remind me before my reservation ends
+          </span>
+        </button>
         <div className="lcw-waitlist__earn">
-          <h2 className="lcw-waitlist__earn-title">Earn it free</h2>
           <div className="lcw-waitlist__earn-actions">
             <ActionRow
-              icon={<span className="lcw-row__zk">zk</span>}
               title="Past zk.money user"
-              subtext="Free tag + instant access"
+              subtext="Free tag · Get in today"
               status={
                 zkVerified
                   ? { kind: "done", label: "Verified" }
                   : {
                       kind: "cta",
                       label: "Verify",
-                      icon: walletIcon,
+                      icon: walletLineIcon,
                       onClick: () => openFlow("verify-zk"),
                     }
               }
             />
             <hr className="lcw-waitlist__divider" />
             <ActionRow
-              icon={<img src={iconRowInvite} width="27" height="27" alt="" />}
-              title="Invite friends"
-              subtext={`Free tag \u00b7 ${friends} of ${FRIENDS_FOR_FREE_TAG} friends`}
+              title="Share on socials"
+              subtext={`Share for a free tag · ${friendsReserved} of ${FRIENDS_FOR_FREE_TAG} ${
+                FRIENDS_FOR_FREE_TAG === 1 ? "referral" : "referrals"
+              }`}
               status={{
                 kind: "cta",
-                label: "Invite",
-                icon: shareBoxIcon,
+                label: "Share on",
+                icon: xLineIcon,
                 onClick: () => openFlow("invite"),
               }}
             />
@@ -112,19 +115,17 @@ export function Waitlist() {
           <div className="lcw-waitlist__or">
             <span>or</span>
           </div>
+          {/* One layout: always the Buy CTA. An earned tag still owes the activation deposit; the
+              hand-off carries the earned route and the wallet quotes the real amounts. */}
           <GradientButton
             className="lcw-waitlist__instant"
             onClick={() => openWalletHandoff(user.handle, tagEarned)}
           >
-            {tagEarned
-              ? dueNow
-                ? `Claim your free tag for ${dueNow}`
-                : "Claim your free tag"
-              : dueNow
-              ? `Get instant access for ${dueNow}`
-              : "Get instant access"}
+            Buy your tag
           </GradientButton>
+          {helper && <p className="lcw-waitlist__buy-helper">{helper}</p>}
         </div>
+        <SwitchTagLink />
       </main>
     </div>
   )

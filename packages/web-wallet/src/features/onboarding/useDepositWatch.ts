@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react"
-import { parseAbi, type Address } from "viem"
+import type { Address } from "viem"
+import { readSipaBalance } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
+import { sipaFundingTokens } from "../deposit/loadDepositFacts"
 
-const BALANCE_ABI = parseAbi(["function balanceOf(address) view returns (uint256)"])
 const POLL_MS = 5_000
 
 /**
@@ -15,22 +16,26 @@ export function useDepositWatch(
   config: WebWalletConfig,
   watch: { token: Address; address: Address } | null,
 ): bigint {
-  const [balance, setBalance] = useState(0n)
+  const [observed, setObserved] = useState<{ at: string; balance: bigint }>()
   const token = watch?.token
   const address = watch?.address
+  const at = `${token}:${address}`
   useEffect(() => {
     if (!token || !address) return
     let live = true
     const client = l1PublicClient(config)
     const read = async () => {
       try {
-        const seen = await client.readContract({
-          address: token,
-          abi: BALANCE_ABI,
-          functionName: "balanceOf",
-          args: [address],
-        })
-        if (live) setBalance(seen)
+        const seen = await readSipaBalance(
+          client,
+          address,
+          sipaFundingTokens(config.network, token),
+        )
+        // Same balance at the same address is the same state: re-storing it would re-run this effect.
+        if (live)
+          setObserved((prev) =>
+            prev?.at === at && prev.balance === seen ? prev : { at, balance: seen },
+          )
       } catch (err) {
         console.warn("deposit balance read failed", err)
       }
@@ -41,6 +46,7 @@ export function useDepositWatch(
       live = false
       clearInterval(timer)
     }
-  }, [config, token, address])
-  return balance
+  }, [config, token, address, at])
+  // Never carry the previous address's balance into a newly selected registration.
+  return observed?.at === at ? observed.balance : 0n
 }

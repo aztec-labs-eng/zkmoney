@@ -24,9 +24,9 @@ export { OxideManifestValidationError, extractPinnedOxideEnvTuple }
 // layer) consumes the tuple for its read-time address overlay, and front-core
 // sits ABOVE contracts. Do not treat this as precedent for other HTTP clients.
 //
-// Runtime constraints (this file runs on Hermes, Node, and Bun):
+// Runtime constraints (this file runs in browsers, Node, and Bun):
 //   - global fetch only (injectable for tests, mirroring ContractService)
-//   - NO AbortSignal.timeout (missing on Hermes) — manual AbortController
+//   - manual AbortController timeout
 //   - NO process.env reads at module scope
 
 const DEFAULT_FETCH_TIMEOUT_MS = 15_000
@@ -59,7 +59,7 @@ function tuplesEqual(a: OxideEnvTuple, b: OxideEnvTuple): boolean {
 
 export interface OxideEnvRegistryClientDeps {
   profile: OxideEnvProfile
-  /** Injectable fetch (tests / RN custom fetch); defaults to global fetch. */
+  /** Injectable fetch (tests); defaults to global fetch. */
   fetchFunction?: FetchFunction
   /** Fetch timeout override (ms). */
   timeoutMs?: number
@@ -162,8 +162,7 @@ export class OxideEnvRegistryClient {
       const controller = new AbortController()
       // Held on the instance so dispose() can cancel an in-flight fetch (R14)
       // — a reset/unmount must not leave a request running for up to the
-      // full timeout. Manual timeout — AbortSignal.timeout is unavailable
-      // on Hermes.
+      // full timeout.
       this.activeAbort = controller
       const timer = setTimeout(() => controller.abort(), this.timeoutMs)
       try {
@@ -238,7 +237,7 @@ export class OxideEnvRegistryClient {
   private applyLive(tuple: OxideEnvTuple, timestampMs: number): void {
     // Monotonic apply (R13): a tuple older than the applied one is stale-edge
     // noise (CloudFront edges can briefly disagree post-roll) — never applied,
-    // so neither mobile roll classification nor the relayer exit policy flaps.
+    // so neither wallet roll classification nor the relayer exit policy flaps.
     if (this.appliedTimestampMs !== null && timestampMs < this.appliedTimestampMs) {
       console.warn(
         `[OxideEnvRegistryClient] discarding stale-edge tuple (ts ${tuple.timestamp} < applied ` +

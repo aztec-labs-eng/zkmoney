@@ -4,7 +4,9 @@ import { ORIGIN_VERIFY_HEADER } from "../lib/originTrust"
 const { readSecretKeys } = vi.hoisted(() => ({ readSecretKeys: vi.fn() }))
 vi.mock("../src/api/aws/secrets", () => ({ readSecretKeys }))
 
-const event = (stamp: string) => ({ headers: { [ORIGIN_VERIFY_HEADER]: stamp } })
+const event = (stamp: string, forwardedHost?: string) => ({
+  headers: { [ORIGIN_VERIFY_HEADER]: stamp, ...(forwardedHost ? { "x-forwarded-host": forwardedHost } : {}) },
+})
 let handler: typeof import("../src/api/authorizer").handler
 
 beforeEach(async () => {
@@ -82,4 +84,47 @@ describe("origin authorizer", () => {
     await expect(handler(event("current"))).rejects.toThrow("could not load valid credentials")
   })
 
+  describe("the preview stamp is scoped to prod-backed campaign preview hosts", () => {
+    beforeEach(() => {
+      vi.stubEnv("CAMPAIGN_PREVIEW_HOST_SUFFIX", "preview.zk.money")
+      readSecretKeys.mockResolvedValue({
+        CAMPAIGN_ORIGIN_SECRET: "current",
+        CAMPAIGN_PREVIEW_ORIGIN_SECRET: "preview",
+      })
+    })
+
+    it("accepts it only when the edge forwarded a launch-pr-<n> host under the suffix", async () => {
+      expect(await handler(event("preview", "launch-pr-812.preview.zk.money"))).toEqual({ isAuthorized: true })
+      expect(await handler(event("preview", "LAUNCH-PR-812.Preview.zk.money"))).toEqual({ isAuthorized: true })
+      for (const host of [
+        undefined,
+        "launch.zk.money",
+        "preview.zk.money",
+        "wallet-pr-812.preview.zk.money",
+        "pr-812.preview.zk.money",
+        "launch-pr-812.preview.zk.money.attacker.example",
+        "launch-pr-812.launch.preview.zk.money",
+        "launch-pr-x.preview.zk.money",
+      ]) {
+        expect(await handler(event("preview", host)), String(host)).toEqual({ isAuthorized: false })
+      }
+    })
+
+    it("the canonical stamp is accepted on any host, forged ones on none", async () => {
+      for (const host of [undefined, "launch.zk.money", "launch-pr-812.preview.zk.money"]) {
+        expect(await handler(event("current", host))).toEqual({ isAuthorized: true })
+        expect(await handler(event("forged", host))).toEqual({ isAuthorized: false })
+      }
+    })
+
+    it("is never accepted where no suffix is configured or no preview secret exists", async () => {
+      vi.stubEnv("CAMPAIGN_PREVIEW_HOST_SUFFIX", "")
+      expect(await handler(event("preview", "launch-pr-812.preview.zk.money"))).toEqual({ isAuthorized: false })
+      vi.stubEnv("CAMPAIGN_PREVIEW_HOST_SUFFIX", "preview.zk.money")
+      readSecretKeys.mockResolvedValue({ CAMPAIGN_ORIGIN_SECRET: "current" })
+      vi.setSystemTime(60_000)
+      expect(await handler(event("preview", "launch-pr-812.preview.zk.money"))).toEqual({ isAuthorized: false })
+      expect(await handler(event("", "launch-pr-812.preview.zk.money"))).toEqual({ isAuthorized: false })
+    })
+  })
 })

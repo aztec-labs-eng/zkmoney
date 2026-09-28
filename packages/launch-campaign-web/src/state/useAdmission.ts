@@ -1,6 +1,6 @@
 import { useCallback, useState, useSyncExternalStore } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import type { AdmissionState, AdmissionStatus } from "../../lib/rewards/constants"
+import type { AdmissionPoll, AdmissionStatus } from "../../lib/rewards/constants"
 import { ADMISSION_QUERY_KEY, fetchAdmission, nextAdmissionRefreshMs } from "../admission"
 import { DEV_TOOLS_ENABLED, getQueueStats, subscribeQueueStats } from "../mocks"
 import { postRewardAction } from "../rewards"
@@ -12,7 +12,7 @@ export function useAdmission(signedIn: boolean) {
   const [override, setOverride] = useState<AdmissionStatus | null>(null)
   const [refreshInterval] = useState(nextAdmissionRefreshMs)
   const mockFeed = useSyncExternalStore(subscribeMockFeed, getQueueStats)
-  const admission = useQuery<AdmissionState | null>({
+  const admission = useQuery<AdmissionPoll | null>({
     queryKey: ADMISSION_QUERY_KEY,
     queryFn: ({ signal }) => fetchAdmission(signal),
     enabled: signedIn && override !== "granted",
@@ -29,6 +29,8 @@ export function useAdmission(signedIn: boolean) {
   return {
     admissionStatus,
     queuePosition: granted ? null : admission.data?.queuePosition ?? mockPosition,
+    /** Invited friends who reserved a tag, per the last poll; null before it answers. */
+    friendsReserved: admission.data?.friendsReserved ?? null,
     settled: admission.isFetched,
     setAdmissionStatus: setOverride,
   }
@@ -39,7 +41,7 @@ export function useAdmission(signedIn: boolean) {
  * admission query, so the position it fetches primes the app-level useAdmission after join. */
 export function useAdmissionPeek(enabled: boolean): number | null {
   const mockFeed = useSyncExternalStore(subscribeMockFeed, getQueueStats)
-  const admission = useQuery<AdmissionState | null>({
+  const admission = useQuery<AdmissionPoll | null>({
     queryKey: ADMISSION_QUERY_KEY,
     queryFn: ({ signal }) => fetchAdmission(signal),
     enabled,

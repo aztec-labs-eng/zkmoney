@@ -5,9 +5,6 @@
  * (e.g. the sweep's block) widened by `widenBlocks` to reach the checkpoint's earlier leaves; a miss
  * or incomplete subtree retries from genesis, then throws — upstream classifies that as transient,
  * never benign.
- *
- * Imports only `@aztec/*`, so the v4 exit subprocess vendors this module verbatim (see
- * run-migration-tests.sh) — no separate copy to keep in sync.
  */
 import { L1_TO_L2_MSG_SUBTREE_HEIGHT } from "@aztec/constants"
 import { Fr } from "@aztec/aztec.js/fields"
