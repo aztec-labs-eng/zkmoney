@@ -65,18 +65,21 @@ export function notificationRoute(entry: AppNotificationEntry): NotificationRout
   }
   if (t.type === "migration.residuals") return { to: "/activity" }
   const notice = `${entry.title}: ${entry.description}`
+  // A failure alert is stale once a re-inclusion confirms its row or revives its withdrawal. The
+  // bridge producer's failed entry is one; "Funds not sent", an error on the same target, is not.
+  const failure =
+    t.type === "reorg.txDetail" || (t.bridgeKind === "withdrawal" && /:failed(:|$)/.test(entry.id))
+  const noticeStale: Record<string, string> =
+    failure && entry.severity === "error" ? { noticeStaleOn: "success" } : {}
   if (t.type === "bridge.txDetail" && t.sourceId) {
     return {
       to: "/activity",
       state:
         t.bridgeKind === "withdrawal"
-          ? { openWithdrawalId: t.sourceId, notice }
+          ? { openWithdrawalId: t.sourceId, notice, ...noticeStale }
           : { openDepositAddress: t.sourceId, notice },
     }
   }
-  // A reorg failure alert is stale once a re-inclusion confirms its row.
-  const noticeStale: Record<string, string> =
-    t.type === "reorg.txDetail" && entry.severity === "error" ? { noticeStaleOn: "success" } : {}
   return t.txHash
     ? { to: "/activity", state: { openTxHash: t.txHash, notice, ...noticeStale } }
     : null

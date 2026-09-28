@@ -439,14 +439,18 @@ export interface ActivityEntriesState {
  * outgoing link is omitted — the paid-link row is the canonical incoming entry; the detail modal's
  * Paid by row comes from `payerForPaidLink`.
  */
-/** The notification text a detail opened with; `staleOn` is the row status that outdates it. */
+/**
+ * The notification text a detail opened with. `staleOn` marks a failure alert: the row status that
+ * outdates it, and a withdrawal outdates it in every phase but failed.
+ */
 export type DetailNotice = { text: string; staleOn?: "success" }
 
 export function detailNoticeFor(
   notice: DetailNotice | undefined,
-  row: Pick<ActivityRowView, "status">,
+  row: Pick<ActivityRowView, "status"> | Pick<WithdrawalRecord, "phase">,
 ): string | undefined {
-  return notice?.staleOn && row.status === notice.staleOn ? undefined : notice?.text
+  const stale = "phase" in row ? row.phase !== "failed" : row.status === notice?.staleOn
+  return notice?.staleOn && stale ? undefined : notice?.text
 }
 
 /**
@@ -637,9 +641,17 @@ export function useActivityEntries(): ActivityEntriesState {
     if (hit.kind === "bridge.withdrawal")
       setWithdrawalDetailId(hit.record.groupId ?? hit.record.localId)
     else if (hit.kind === "bridge.sipaDeposit") setDepositDetailId(hit.record.sipaAddress)
-    setNotice(routerNotice ? { text: routerNotice } : undefined)
+    setNotice(routerNotice ? { text: routerNotice, staleOn: routerNoticeStaleOn } : undefined)
     navigate(".", { replace: true, state: null })
-  }, [openWithdrawalId, openDepositAddress, openTxHash, routerNotice, items, navigate])
+  }, [
+    openWithdrawalId,
+    openDepositAddress,
+    openTxHash,
+    routerNotice,
+    routerNoticeStaleOn,
+    items,
+    navigate,
+  ])
   const sipaRecords = useMemo(
     () => items.flatMap((item) => (item.kind === "bridge.sipaDeposit" ? [item.record] : [])),
     [items],
@@ -1009,7 +1021,7 @@ export function useActivityEntries(): ActivityEntriesState {
           <WithdrawalDetailModal
             record={withdrawalDetail}
             amount={withdrawalHeroAmount(withdrawalDetail)}
-            notice={notice?.text}
+            notice={detailNoticeFor(notice, withdrawalDetail)}
             onClose={() => setWithdrawalDetailId(null)}
             onCheckAgain={
               isWithdrawalDelayed(withdrawalDetail) && withdrawalDetail.l2TxHash
@@ -1025,7 +1037,7 @@ export function useActivityEntries(): ActivityEntriesState {
         {groupDetail && (
           <FreshWithdrawalDetailModal
             group={groupDetail}
-            notice={notice?.text}
+            notice={detailNoticeFor(notice, { phase: worstWithdrawalPhase(groupDetail) })}
             onViewLeg={(record) => {
               setNotice(undefined)
               setWithdrawalDetailId(record.localId)

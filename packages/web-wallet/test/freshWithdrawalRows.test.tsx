@@ -1,13 +1,19 @@
 /**
  * A fresh-address withdrawal is two burns sharing a group id: one feed row, one detail sheet, and
- * an offer to send the funds again once the gas leg is on chain without a mined funds leg.
+ * an offer to send the funds again once the gas leg is on chain without a mined funds leg. A bell
+ * alert opens the same sheets, and its failure text shows only while the withdrawal is failed.
  */
 import { act, type ComponentProps } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
-import type { WithdrawalGroupLeg, WithdrawalPhase, WithdrawalRecord } from "@obsidion/front-core"
+import type {
+  AppNotificationEntry,
+  WithdrawalGroupLeg,
+  WithdrawalPhase,
+  WithdrawalRecord,
+} from "@obsidion/front-core"
 
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
@@ -52,11 +58,15 @@ vi.mock("../src/features/onboarding/useRegistrationDepositEntry", () => ({
 vi.mock("../src/features/withdraw/withdrawFunnel", () => ({ reportWithdrawFunnel: () => {} }))
 
 const { useActivityEntries } = await import("../src/ui/screens/useActivityEntries")
+const { notificationRoute } = await import("../src/ui/NotificationsPanel")
 const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
 
 const RECIPIENT = `0x${"aa".repeat(20)}` as const
 const GROUP = `0x${"c1".repeat(16)}` as Hex
+const BURN = `0x${"b0".repeat(32)}` as const
 const withdrawals = getWithdrawalStore()
+/** A leg as a withdrawal of its own. */
+const plain = { groupId: undefined, groupLeg: undefined, swapOutput: undefined }
 
 /** One burn of the group: 5.35 of gas or 100.5 of funds, so the pair sums to 105.85. */
 function leg(
@@ -76,8 +86,7 @@ function leg(
     startTime: which === "gas" ? 1_000 : 2_000,
     // A post-mine leg is delayed by its phase clock; fresh unless a test backdates it.
     phaseEnteredAt: Date.now(),
-    l2TxHash:
-      phase === "submitting" ? undefined : `0x${(which === "gas" ? "b0" : "b1").repeat(32)}`,
+    l2TxHash: phase === "submitting" ? undefined : which === "gas" ? BURN : `0x${"b1".repeat(32)}`,
     groupId: GROUP,
     groupLeg: which,
     ...patch,
@@ -111,11 +120,14 @@ function Feed() {
 
 let container: HTMLDivElement
 let root: Root
+/** The router state the feed mounts with: what a bell entry's tap carries. */
+let opened: object | undefined
 
 beforeEach(() => withdrawals.clearAll())
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
+  opened = undefined
 })
 
 const texts = (sel: string) => [...container.querySelectorAll(sel)].map((e) => e.textContent ?? "")
@@ -131,7 +143,7 @@ async function render(...legs: WithdrawalRecord[]): Promise<string[]> {
   root = createRoot(container)
   await act(async () => {
     root.render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[{ pathname: "/", state: opened }]}>
         <Feed />
       </MemoryRouter>,
     )
@@ -191,8 +203,36 @@ describe("fresh withdrawal rows", () => {
   })
 
   it("still renders an ungrouped withdrawal as the plain row", async () => {
-    const plain = { groupId: undefined, groupLeg: undefined, swapOutput: undefined }
     const rows = await render(leg("gas", "l2_mined", plain))
     expect(rows).toEqual(["Ghost | Withdrawal | -$5.35 | Releasing"])
+  })
+})
+
+describe("a bell alert opened on its withdrawal", () => {
+  const onBridge = { type: "bridge.txDetail", bridgeKind: "withdrawal", sourceId: "w_gas" }
+  const onBurn = { type: "reorg.txDetail", txHash: BURN }
+
+  /** Taps the bell's error entry, and returns the notice its sheet shows. */
+  async function open(title: string, id: string, target: object, record: WithdrawalRecord) {
+    const entry = { id, title, description: "Details", severity: "error", target }
+    opened = notificationRoute(entry as AppNotificationEntry)?.state
+    await render(record)
+    return texts(".ww-txd__notice")
+  }
+
+  it.each([
+    ["a withdrawal", "Withdrawal failed", "bridge:withdrawal:w_gas:failed", onBridge, plain],
+    ["a fresh-address group", "Payment failed", `reorg:failed:${BURN}:0`, onBurn, {}],
+  ])("shows a failure alert on %s only while it is failed", async (_on, title, id, target, as) => {
+    const notice = await open(title, id, target, leg("gas", "failed", as))
+    expect(notice).toEqual([`${title}: Details`])
+    await upsert(leg("gas", "l2_mined", as))
+    expect(texts(".ww-txd__notice")).toEqual([])
+  })
+
+  it("keeps a notice that is not a failure on a withdrawal that is not failed", async () => {
+    const id = `bridge:withdrawal-group:${GROUP}:remaining`
+    const notice = await open("Funds not sent", id, onBridge, leg("gas", "l2_mined"))
+    expect(notice).toEqual(["Funds not sent: Details"])
   })
 })
