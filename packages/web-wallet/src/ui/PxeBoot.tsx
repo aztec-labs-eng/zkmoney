@@ -35,28 +35,58 @@ export function usePxeBoot() {
  */
 let bootPromise: Promise<void> | undefined
 
+/**
+ * Backoff between automatic boot attempts. WebKit releases the previous page's OPFS sync access
+ * handles lazily, so right after a reload Safari can fail to open the store even though the Web
+ * Lock is free — a second attempt moments later succeeds. Other transient failures (a node
+ * hiccup) ride the same loop; only a persistent failure reaches the user.
+ */
+const BOOT_RETRY_DELAYS_MS = [500, 1000, 2000]
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+async function bootAttempt(initializePXE: (opts: InitializePXEOptions) => Promise<unknown>) {
+  let store: Awaited<ReturnType<typeof createPxeStore>> | undefined
+  try {
+    const config = getConfig()
+    // An unreachable node rejects here (after the client's built-in retries) before the OPFS
+    // pool lock is taken.
+    const { rollupAddress } = await createNode(
+      config.nodeUrl,
+      config.nodeApiKey,
+    ).getL1ContractAddresses()
+    store = await createPxeStore(rollupAddress.toString())
+    await initializePXE({ proverEnabled: config.proverEnabled, store })
+  } catch (e) {
+    // Release the OPFS pool lock, or every retry after a post-open failure
+    // collides with our own leaked store.
+    await store?.close().catch(() => {})
+    throw e
+  }
+}
+
 function bootOnce(initializePXE: (opts: InitializePXEOptions) => Promise<unknown>) {
   bootPromise ??= (async () => {
     const elapsed = lapTimer()
-    let store: Awaited<ReturnType<typeof createPxeStore>> | undefined
-    try {
-      const config = getConfig()
-      // An unreachable node rejects here (after the client's built-in retries) and surfaces as a
-      // boot error with a retry, before the OPFS pool lock is taken.
-      const { rollupAddress } = await createNode(
-        config.nodeUrl,
-        config.nodeApiKey,
-      ).getL1ContractAddresses()
-      store = await createPxeStore(rollupAddress.toString())
-      await initializePXE({ proverEnabled: config.proverEnabled, store })
-      fireEvent("pxe_boot_completed", { duration_ms: elapsed() })
-    } catch (e) {
-      // Release the OPFS pool lock, or every retry after a post-open failure
-      // collides with our own leaked store.
-      await store?.close().catch(() => {})
-      bootPromise = undefined
-      fireEvent("pxe_boot_failed", { duration_ms: elapsed(), code: failureCode(e) })
-      throw e
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await bootAttempt(initializePXE)
+        fireEvent("pxe_boot_completed", { duration_ms: elapsed(), attempts: attempt + 1 })
+        return
+      } catch (e) {
+        const delay = BOOT_RETRY_DELAYS_MS[attempt]
+        if (delay === undefined) {
+          bootPromise = undefined
+          fireEvent("pxe_boot_failed", {
+            duration_ms: elapsed(),
+            code: failureCode(e),
+            attempts: attempt + 1,
+          })
+          throw e
+        }
+        console.warn(`PXE boot attempt ${attempt + 1} failed, retrying in ${delay}ms`, e)
+        await sleep(delay)
+      }
     }
   })()
   return bootPromise
