@@ -32,8 +32,8 @@ This document records how the ULT-1144 wallet limits were validated: the publish
 | Install | `CI=1 pnpm install --frozen-lockfile --offline` | exit 0 at 2c8b9983b4 |
 | Browser dependency build | `PATH=/opt/foundry/bin:$PATH pnpm build:web-deps` | exit 0 at 2c8b9983b4 |
 | Package graph | `pnpm graph:check` | passed for 34 workspace packages at 2c8b9983b4 |
-| Web wallet types | `cd packages/web-wallet && pnpm typecheck` | exit 0 at 2c8b9983b4, 3aff0631c7, 084742c597 and a3430c8d03 |
-| Capture fixture tests | `cd packages/web-wallet && pnpm exec vitest run test/captureFixtureControl.test.ts test/captureSipaTerms.test.ts test/flowCaptureFixtures.test.ts` | 15/15 passed at 3aff0631c7 and 084742c597; 16/16 at a3430c8d03 |
+| Web wallet types | `cd packages/web-wallet && pnpm typecheck` | exit 0 at 2c8b9983b4, 3aff0631c7, 084742c597, a3430c8d03, 77e1141e02 and 97b835df5a |
+| Capture fixture tests | `cd packages/web-wallet && pnpm exec vitest run test/captureFixtureControl.test.ts test/captureSipaTerms.test.ts test/flowCaptureFixtures.test.ts` | 15/15 passed at 3aff0631c7 and 084742c597; 16/16 at a3430c8d03; 17/17 at 77e1141e02 and 97b835df5a |
 | Presentation revision tests (ULT-1151) | the affected web-wallet suites, run by ULT-1151 | 44 files, 726 tests passed at 60a7e0fedd; its reviewer ran 39 files, 449 tests at 43438418b0; typecheck exit 0 |
 
 Neither the later ULT-1152 commits nor the ULT-1151 presentation revision change a manifest, a lockfile or any package source outside `packages/web-wallet`, so the install, dependency build and graph results stand.
@@ -116,7 +116,7 @@ Result at ULT-1150 da841b7e0d: 4/4 passed in 61 s. The test, `claimFpcAllowance.
 | Case | Kind | Evidence |
 | --- | --- | --- |
 | Connected browser | Unit, Capture | `fundingCapacity.test.ts`, `depositFromWalletModal.test.tsx`; `deposit` |
-| Desktop hand-off; an approved send with no hash holds new funding | Unit, Capture | [`depositSendUnresolved.test.tsx`](../packages/web-wallet/test/depositSendUnresolved.test.tsx), `unresolvedSend.test.ts`, `desktopBridge.test.ts`; `deposit-desktop-unresolved` at both sizes, `deposit-desktop-unresolved-funded`. The capture gateway saves the hold at the helper's approval (`beforeApprove`), in the real bridge's order, which [`flowCaptureFixtures.test.ts`](../packages/web-wallet/test/flowCaptureFixtures.test.ts) checks |
+| Desktop hand-off; an approved send with no hash holds new funding | Unit, Capture | [`depositSendUnresolved.test.tsx`](../packages/web-wallet/test/depositSendUnresolved.test.tsx), `unresolvedSend.test.ts`, `desktopBridge.test.ts`; `deposit-desktop-unresolved` at both sizes, `deposit-desktop-unresolved-funded`. The capture gateway saves the hold at the helper's approval (`beforeApprove` with the send's submission id), in the real bridge's order, which [`flowCaptureFixtures.test.ts`](../packages/web-wallet/test/flowCaptureFixtures.test.ts) checks |
 | Plain address, QR and one-time warning | Unit, Capture | front-core `addressLimits.test.ts`; web-wallet `depositScreenLimits.test.tsx`, `oneTimeAddressWarning.test.tsx`; `test/browser/qrSheets.browser.mjs` (6 viewports, ULT-1148) |
 | Fixed and open requests; a fixed request is never reduced; embedded address unproven | Unit, Capture | `externalWalletPayLimits.test.tsx`, `requestLandingScreen.test.tsx`; screenshot gallery run `request` (an accountless visitor opens the limit line's info; capacity is unavailable for the embedded address, with no Check again) |
 | Registration funding | Unit, Capture | `registrationDepositDetail.test.tsx`, `registrationDepositPrompt.test.tsx`, `registrationSheetCoverage.test.tsx`, `registrationRefundRestart.test.ts`; `limits-registration-origin`, `registration-earned-blocked` |
@@ -130,6 +130,7 @@ Result at ULT-1150 da841b7e0d: 4/4 passed in 61 s. The test, `claimFpcAllowance.
 | Unknown relayer delay; enough capacity but no sweep | Unit, Capture | `sipaProcessingReason.test.ts`; `deposit-processing-fresh` |
 | Over-cap recovery (no timer), fee-floor top-up, missing recovery details | Unit, Capture | `depositExitSheet.test.tsx`, `processingCopy.test.ts`, `sipaSweep.test.ts`; `limits-keyboard-retry-recover` opens the recovery sheet of a 4,200 DAI deposit ("Waiting won't change this.") |
 | A confirmed capacity blocker offers recovery alone: Recover opens the recover-only sheet, with no sweep | Unit, Capture | `depositExitOffer.test.ts`, `depositExitSheet.test.tsx`; `deposit-processing-blocked` at a3430c8d03 |
+| An open recovery-only sheet offers the sweep once a newer read clears the capacity blocker; a deposit no sweep can move stays recovery-only | Unit, Capture | `depositExitSheet.test.tsx`; `deposit-recovery-reveal` at 2e49c04c29 |
 | Recovery stays available when capacity reads fail; the recovery and sweep race | Unit | `sipaProcessingReason.test.ts` (the manual-sweep gate); recovery eligibility is unchanged |
 | A capacity-blocked sweep is not promised to process by itself | Source, Unit | the pinned Oxide relayer drops an operation after 10 reverted simulations; 1149 processing copy tests. Production relayer settings were not verified. |
 
@@ -275,6 +276,28 @@ These four runs used source a3430c8d03a6a76fadc404030fc4ed6fceb20efa, on the cor
 - **`deposit-desktop-unresolved-funded`:** a regression check that the late transfer still ends the hold.
 - **Earlier receipts:** the rows above keep their recorded heads.
 
+### Runs on the round-two base
+
+These runs used the same runner, fixture time and guard, with no video, on parent 6bcd5c0f9b. Each has `ok: true`, zero external, proxy, socket, redirect, request, page, console and verification errors, and no horizontal overflow. The receipts, image hashes and comparisons are under `/tmp/ult-1144-orchestration-20260925/greptile-20260928-round2/1152-final-evidence/`.
+
+| Plan | Viewport | Steps | Source | Plan sha256 |
+| --- | --- | --- | --- | --- |
+| `deposit-processing-blocked` | 390x844 | 15/15 | 77e1141e02 | `39bcd53dd40dd779d7cacc0cc6af0a98d76a034e58f613f185c9dd0f3e6f0701` |
+| `deposit-desktop-unresolved` | 1440x1000 | 22/22 | 77e1141e02 | `134c875a80d4bdb2facfeda49bec57894242ef1ec58dedf58de6b731a656b09a` |
+| `deposit-desktop-unresolved-funded` | 390x844 | 15/15 | 77e1141e02 | `34dba212602f4271042882f8d93964ab65f80c6fe8dd84070279ff8bed42a424` |
+| `deposit-recovery-reveal` | 390x844 | 17/17 | 2e49c04c29 | `35775443c9b0c97922dfc5badf41737dc4091c13889e98e5070cda5183331ba2` |
+
+- **Later commits:** 97b835df5a and 2e49c04c29 change only the `clears` capacity fixture, its test and the reveal plan. They do not change what the three 77e1141e02 runs render, because none of those runs uses `clears` or presses a capacity Check again.
+- **Recovery and funded runs:** pixel-identical to the 2026-09-26 runs above.
+- **Desktop run:** matches the gallery images apart from the same 16 header-background pixels, which move between runs. No gallery image changes.
+- **`deposit-recovery-reveal`:** new evidence.
+  - Recover opens the recovery-only sheet against an empty bucket.
+  - The reason's Check again reads capacity, and the open sheet then offers Sweep now.
+  - The 4,200 DAI deposit stays recovery-only.
+- **Two earlier reveal attempts failed and are kept with their receipts:**
+  - The first found that the frozen capture clock gave the cleared read the same time as the blocker, which a read must follow to clear it.
+  - The second asserted the wrong copy for the 4,200 DAI sheet.
+
 ## Full web-wallet suite
 
 ```shell
@@ -324,6 +347,8 @@ Result at 3aff0631c7, before the ULT-1151 presentation revision, with no capture
 - In the desktop captures, the fixture chooses the next address and writes the late transfer to the store directly. The production behavior is covered by `depositSendUnresolved.test.tsx` ("resumes with a fresh address only when the user starts a new deposit") and the discovery tests.
 - `originCapacity` changes only reads for the original portal's key. In captures the processing observer and the registration funding panel read a recorded SIPA's terms from one fixture source. [`captureSipaTerms.test.ts`](../packages/web-wallet/test/captureSipaTerms.test.ts) covers only that the panel's read routes to it while a flow fixture is active and falls back to the real read otherwise. It does not exercise the Vite redirect or the observer; `limits-registration-origin` steps 7–10 are the end-to-end check. In production both surfaces read the portal with `readSipaPortalTerms` for the same implementation.
 - The positive-rate race has not run under the parallel CI sandbox configuration. Its margin is 40 DAI, about 6 L2 blocks. If the margin were exceeded, the test fails; it cannot pass falsely.
+- The capture clock is frozen. After a Check again, `capacityFixture=clears` reads capacity one second later, so a cleared read is newer than the blocker it replaces, as real time would make it.
+- Started recoveries and recovery-only registrations are covered by `depositExitSheet.test.tsx`, not by captures.
 - Healthy capacity is quiet: the amount form shows no capacity line, and the capacity details open from the limit line's info button. Tab-order reachability of the info buttons is not captured.
 - The earned-registration captures use the seeded registration's signed fee of 10 DAI, the same value as its saved terms. The credit is 15 − 10 − 0.1 = 4.9 DAI.
 
@@ -342,6 +367,7 @@ Raw logs, reports and screenshots are kept in the ULT-1144 orchestration run dir
 - SDK test typecheck: `tasks/ULT-1152/evidence/sdk-typecheck-test-r1fix.log`.
 - Captures on this head: `/tmp/ult-1144-ui-refresh-20260926/evidence/runs-084742c59/RUNS.txt`, `runs-084742c59-r2/RUNS.txt` (the repeated local runs) and `diagnostic-e275f671c/RUNS.txt`, with each run's `report.json` and plan sha256; `identity.json` and `media-index.json` beside them.
 - Screenshot gallery plans: [`packages/web-wallet/scripts/ui-capture/plans/limits-gallery/`](../packages/web-wallet/scripts/ui-capture/plans/limits-gallery/), byte-identical to the plans the gallery runs used.
+- Runs on the round-two base: `greptile-20260928-round2/1152-final-evidence/capture-manifest.json` in the run directory.
 - Runs after the review corrections: `greptile-20260926/captures/capture-manifest.json` in the run directory, with receipts, plan hashes and the mapping from each earlier gallery image.
 - Captures before the presentation revision: `tasks/ULT-1152/evidence/final-06547f087/RUNS.txt` and `final-3aff0631c/RUNS.txt`.
 - Registration harness: `tasks/ULT-1152/evidence/registration-harness-3aff0631c/{run.log,report.json}`.
