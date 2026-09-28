@@ -348,7 +348,7 @@ Result at 3aff0631c7, before the ULT-1151 presentation revision, with no capture
 - `originCapacity` changes only reads for the original portal's key. In captures the processing observer and the registration funding panel read a recorded SIPA's terms from one fixture source. [`captureSipaTerms.test.ts`](../packages/web-wallet/test/captureSipaTerms.test.ts) covers only that the panel's read routes to it while a flow fixture is active and falls back to the real read otherwise. It does not exercise the Vite redirect or the observer; `limits-registration-origin` steps 7–10 are the end-to-end check. In production both surfaces read the portal with `readSipaPortalTerms` for the same implementation.
 - The positive-rate race has not run under the parallel CI sandbox configuration. Its margin is 40 DAI, about 6 L2 blocks. If the margin were exceeded, the test fails; it cannot pass falsely.
 - The capture clock is frozen. After a Check again, `capacityFixture=clears` reads capacity one second later, so a cleared read is newer than the blocker it replaces, as real time would make it.
-- Started recoveries and recovery-only registrations are covered by `depositExitSheet.test.tsx`, not by captures.
+- Started recoveries are covered by `depositExitSheet.test.tsx`, and registration-backed deposits held the same way by `depositExitOffer.test.ts`, not by captures.
 - Healthy capacity is quiet: the amount form shows no capacity line, and the capacity details open from the limit line's info button. Tab-order reachability of the info buttons is not captured.
 - The earned-registration captures use the seeded registration's signed fee of 10 DAI, the same value as its saved terms. The credit is 15 − 10 − 0.1 = 4.9 DAI.
 
