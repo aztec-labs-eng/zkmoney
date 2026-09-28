@@ -833,7 +833,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
    * Broadcast a slot the screen handed out before the sponsored rail admitted the account. A
    * broadcast an earlier page already sent is left to the chain: included, the slot is marked;
    * still pending, the next tick asks again. The hash is stamped at submit, so a page closed
-   * mid-broadcast asks the chain next time instead of sending a second one.
+   * mid-broadcast asks the chain next time instead of sending a second one. Resolves true while
+   * that broadcast is still pending.
    */
   private async finishSlot(
     wallet: ObsidionWallet,
@@ -841,23 +842,27 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     tuple: OxideEnvTuple,
     slot: { key: string; entry: CachedSipa },
     sponsorFor: () => Promise<ClaimSponsorContext>,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const { key, entry } = slot
     if (entry.broadcastTxHash) {
       const state = await broadcastState(wallet, entry.broadcastTxHash)
-      if (state === "included") return markPublished(key, entry)
-      if (state === "pending") return
+      if (state === "included") {
+        markPublished(key, entry)
+        return false
+      }
+      if (state === "pending") return true
     }
     // Resolve the sponsor first — awaiting it yields, and a user send/withdraw that grabbed the
     // single-flight prover meanwhile makes this publish THROW, not wait. Recheck here, atomic with
     // the publish below, and leave the slot for a later tick when busy.
     const sponsor = await sponsorFor()
-    if (this.publishing.size > 0 || userFlowActive()) return
+    if (this.publishing.size > 0 || userFlowActive()) return false
     await this.publish(wallet, contractService, tuple, entry, key, {
       sponsor,
       operationId: `deposit_slot_${crypto.randomUUID()}`,
       saveHash: true,
     })
+    return false
   }
 
   private refilling = false
@@ -894,7 +899,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       for (const slot of readUnpublishedSlots(this.addressCachePrefix(tuple))) {
         if (this.publishing.size > 0 || userFlowActive()) return
         try {
-          await this.finishSlot(wallet, contractService, tuple, slot, sponsorFor)
+          // Every sponsored tx spends the account's one SubscriptionNote, and the PXE cannot see a
+          // pending spend: any broadcast sent now is a nullifier conflict until this one lands.
+          if (await this.finishSlot(wallet, contractService, tuple, slot, sponsorFor)) return
         } catch (err) {
           if (err instanceof RegistrationPendingError) return
           // One slot that cannot be broadcast must not hold the others, or the pool, behind it.
