@@ -1,8 +1,7 @@
 # How to run a relayer
 
-A relayer is the Ethereum-side worker that moves a deposit from its arrival address into the
-network, and sends the last transaction of a withdrawal. It watches public Oxide state, pays the
-Ethereum gas, and is paid back from the fees described in [Limits](/docs/limits).
+A [relayer](/docs/glossary#oxide-relayer) sends the Ethereum transactions that a deposit and a
+withdrawal need.
 
 No relayer can move your funds, and no privileged admin role exists in the system: a relayer cannot
 send funds anywhere you did not already direct them, and [Trust model](/docs/trust) sets out what it
