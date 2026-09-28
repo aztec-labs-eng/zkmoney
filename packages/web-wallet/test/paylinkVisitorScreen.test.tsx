@@ -523,6 +523,24 @@ describe("PaylinkVisitorScreen", () => {
     expect(testId("bell")).toBeTruthy()
   })
 
+  it("names the amount off the withdrawal once the spent escrow can't say it", () => {
+    // A reload reads the spent note, which no longer carries an amount. The record's `amount` is
+    // net of the fee; the page keeps the link's figure.
+    voucher.uses = 0
+    withdrawal.record = {
+      recipient: `0x${"dd".repeat(20)}`,
+      amount: "24.65",
+      rawAmount: (25n * 10n ** 18n).toString(),
+      phase: "finalizing_l1",
+      l2TxHash: `0x${"0a".repeat(32)}`,
+    }
+    render({ link: link({ status: "claimed", amount: undefined }) })
+
+    expect(container.textContent).toContain("You withdrew")
+    expect(container.textContent).toContain("$25")
+    expect(container.textContent).not.toContain("$24.65")
+  })
+
   it("promises Ethereum's release only once the burn is sent", () => {
     voucher.uses = 0
     withdrawal.record = { recipient: `0x${"dd".repeat(20)}`, phase: "submitting" }
