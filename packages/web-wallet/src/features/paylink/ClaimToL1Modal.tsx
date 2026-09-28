@@ -10,7 +10,7 @@ import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@ob
 import connectIcon from "../../assets/deposit/eth-fill.svg"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { getConfig } from "../../config/env"
-import { showReportableError } from "../../errors/errorModal"
+import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { shortAddr, usdFigure } from "../../ui/format"
@@ -35,7 +35,9 @@ import {
 import { paylinkTuple } from "./paylinkSource"
 import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { claimWindowRevertCopy } from "./claimWindow"
 import type { PaymentLink } from "./types"
+import { closedLinkMessage } from "./claimWindow"
 import { emailL1Caller, obtainEmailL1Proof, type EmailClaimStage } from "./emailClaim"
 import { useBusyLabel } from "../operations/operations"
 import { OperationHandOff } from "../operations/OperationHandOff"
@@ -351,7 +353,9 @@ export function ClaimToL1Modal({
         return
       }
       outcome.finish()
-      showReportableError(e, "paylink:claim-l1")
+      const windowCopy = claimWindowRevertCopy(e)
+      if (windowCopy) showErrorModal({ ...windowCopy, context: "paylink:claim-l1" })
+      else showReportableError(e, "paylink:claim-l1")
       setPhase("confirm")
     } finally {
       submitting.current = false
@@ -634,6 +638,7 @@ export function ClaimToL1Modal({
             </p>
           )}
           {emailError && <p role="alert">{emailError}</p>}
+          {link.status !== "unclaimed" && <p role="alert">{closedLinkMessage(link.status)}</p>}
           {belowDirectFloor && (
             <p role="alert">This link holds too little to cover the withdrawal fee.</p>
           )}

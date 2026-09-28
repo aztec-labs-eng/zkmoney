@@ -1501,6 +1501,7 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
       amount: formatUnits(resolved.note.amount, decimals),
       tokenAddress: resolved.note.tokenAddress.toString(),
       claimableFrom: resolved.note.claimableFrom,
+      claimableUntil: resolved.note.claimableUntil,
       memo: resolved.memo,
       email: resolved.email,
       commitment: resolved.commitment.toString(),

@@ -3,7 +3,8 @@
  *
  * Polls the wallet's own private `Transfer` events from a persisted block cursor and writes a
  * verified row per event: a `receive` when the account is `to`, a `send` when it is `from` (the
- * token delivers every transfer to both parties, so a fresh client rebuilds what it sent too).
+ * token delivers every transfer to both parties, so a fresh client rebuilds what it sent too), and
+ * a paylink claim row when the source verified the event's payout lane.
  * Nothing arrives off-chain: the sender's tag (and memo / request id) ride the event's `meta`, and
  * the tag is display attribution only — it is kept when the name registry resolves it to the
  * on-chain `from`, else the row shows the raw address and no contact is auto-added. Sends keep the
@@ -49,6 +50,7 @@ import type {
 } from "../../../xmtp/receiverTypes"
 import { globalEventEmitter } from "../GlobalEventEmitter"
 import { logger } from "src/utils/logger"
+import { PaylinkActionEnum } from "@obsidion/core/constants"
 
 export type { ScannedTransferEvent, TransferEventSource }
 
@@ -348,6 +350,30 @@ export class TransferEventScanner {
     action: "send" | "receive",
     degraded: boolean,
   ): Promise<void> {
+    // A verified payout lane: the escrow paid this account's claim. No sender to attribute, and no
+    // hash check: the write upgrades a plain receive filed before the lane was read and is a no-op
+    // on any other row, so a claim row is never duplicated.
+    if (
+      action === "receive" &&
+      event.paylinkPayout &&
+      this.opts.transactionStore.addRecoveredPaylinkPayout
+    ) {
+      const timestamp = await this.timestampOf(event)
+      if (!this.running || this.context !== ctx) return
+      const written = await this.opts.transactionStore.addRecoveredPaylinkPayout({
+        action: PaylinkActionEnum.CLAIM,
+        txHash: event.txHash,
+        flavor: event.paylinkPayout.flavor,
+        token: buildTokenInTxService({ ...this.opts.token, rawAmount: event.amount }),
+        timestamp,
+        blockNumber: event.blockNumber,
+        memo: event.memo,
+        networkId: ctx.networkId,
+      })
+      if (written) logger.log(`${LOG_PREFIX} paylink claim ${event.txHash}`)
+      return
+    }
+
     // Any row already carrying this hash, not just a send/receive: the paylink escrow pays the
     // claimant with the same token `transfer`, so a claim or refund arrives here as a `Transfer`
     // to us. Matching only send/receive would file it a second time as a stranger receive. It is
@@ -365,11 +391,7 @@ export class TransferEventScanner {
     if (action === "send") {
       await this.bounded(this.adoptRecipient(event, ctx, degraded), "adoptRecipient")
     }
-    const timestamp =
-      (await this.bounded(
-        Promise.resolve(this.opts.source.blockTimestampMs?.(event.blockNumber)),
-        "blockTimestampMs",
-      )) ?? this.now()
+    const timestamp = await this.timestampOf(event)
     // The awaits above can outlive a stop/restart or network switch; never write under a stale ctx.
     if (!this.running || this.context !== ctx) return
     const { inserted } = await this.opts.transactionStore.addIncomingTokenTransaction({
@@ -387,6 +409,15 @@ export class TransferEventScanner {
       networkId: ctx.networkId,
     })
     if (inserted) logger.log(`${LOG_PREFIX} ${action} ${event.txHash} ${counterparty}`)
+  }
+
+  private async timestampOf(event: ScannedTransferEvent): Promise<number> {
+    return (
+      (await this.bounded(
+        Promise.resolve(this.opts.source.blockTimestampMs?.(event.blockNumber)),
+        "blockTimestampMs",
+      )) ?? this.now()
+    )
   }
 
   /**

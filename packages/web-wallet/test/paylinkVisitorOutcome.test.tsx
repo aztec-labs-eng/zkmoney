@@ -44,6 +44,11 @@ vi.mock("../src/features/paylink/paylinkExit", () => ({
   linkWithdrawalIdentity: () => ({ id: "paylink-id" }),
 }))
 vi.mock("../src/features/paylink/claimStash", () => ({ stashClaimLink: vi.fn() }))
+// An open claim window: the Ethereum claim is withheld until the chain clock says so.
+vi.mock("../src/features/paylink/chainTime", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/paylink/chainTime")>()),
+  usePolledChainSeconds: () => 1_000,
+}))
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
 vi.mock("../src/lib/analytics", () => ({ fireEvent: m.fireEvent, failureCode: () => "unknown" }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: m.error }))
@@ -146,7 +151,7 @@ const outcomes = () =>
     ([name]) => name === "proving_cancelled" || name === "proving_abandoned",
   )
 async function startCashOut() {
-  await act(async () => root.render(<PaylinkVisitorScreen link={link} />))
+  await act(async () => root.render(<PaylinkVisitorScreen link={link} onRetryStatus={vi.fn()} />))
   await click("Claim to an Ethereum wallet")
   const input = container.querySelector('input[placeholder="Paste an address"]')!
   await act(async () => {
@@ -174,7 +179,14 @@ beforeEach(() => {
         rejectCashOut = reject
       }),
   )
-  link = { fragment: "fragment", url: "", amount: "25", status: "unclaimed", flavor: "direct" }
+  link = {
+    fragment: "fragment",
+    url: "",
+    amount: "25",
+    status: "unclaimed",
+    flavor: "direct",
+    claimableFrom: 0,
+  }
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -194,7 +206,7 @@ describe("visitor cash-out outcome tracking", () => {
     // The voucher and link status can also refresh before the cash-out promise settles.
     m.uses = 0
     link = { ...link, status: "claimed" }
-    await act(async () => root.render(<PaylinkVisitorScreen link={link} />))
+    await act(async () => root.render(<PaylinkVisitorScreen link={link} onRetryStatus={vi.fn()} />))
     expect(container.textContent).toContain("Preparing transaction")
     await act(async () => resolveCashOut(record))
     expect(container.textContent).not.toContain("Preparing transaction")

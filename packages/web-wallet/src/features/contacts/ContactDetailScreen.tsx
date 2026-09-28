@@ -168,8 +168,22 @@ export function ContactDetailScreen() {
       .finally(() => {
         if (!cancelled) setLookingUp(false)
       })
+    // The page stays mounted under its Send flow, which can save this person.
+    const unsubscribe = ContactStorage.get().onChange(() => {
+      void ContactStorage.get()
+        .getEntries()
+        .then((entries) => {
+          const found = findContactEntry(entries, idOrTag ?? "")
+          if (found && !cancelled) {
+            setSaved(true)
+            setEntry(found)
+          }
+        })
+        .catch(console.warn)
+    })
     return () => {
       cancelled = true
+      unsubscribe()
     }
   }, [idOrTag])
 
@@ -339,6 +353,8 @@ export function ContactDetailScreen() {
       state: {
         request: { id: row.id, tag: entry?.tag, amount: row.amount, note: row.note },
         from: "detail",
+        contact: entry,
+        saved,
       },
     })
   }
@@ -566,7 +582,11 @@ export function ContactDetailScreen() {
             <PrimaryGradientButton
               title="Send"
               style={{ flex: 1 }}
-              onClick={() => navigate(`/contacts/${idOrTag}/send`, { state: { from: "detail" } })}
+              onClick={() =>
+                navigate(`/contacts/${idOrTag}/send`, {
+                  state: { from: "detail", contact: entry, saved },
+                })
+              }
             />
           </>
         )}
