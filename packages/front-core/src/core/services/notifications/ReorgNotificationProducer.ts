@@ -10,6 +10,7 @@
  * `re-confirmed {hadAlerted:true}` → corrective notice; `exit-required` →
  * freeze notice routing to the withdrawal flow (never retry-framed);
  * `demoted`, `re-confirmed {hadAlerted:false}`, `finalized` → silence.
+ * A withdrawal's `failed` is silent too: the bridge producer reports it.
  */
 
 import type { ConfirmationOutcome } from "../coordination/ReorgMonitor"
@@ -32,6 +33,7 @@ export function reorgNotificationInput(
   const hash = outcome.txHash.toLowerCase()
   const target: ReorgNotificationTarget = { type: "reorg.txDetail", txHash: outcome.txHash }
   const base = { producer: PRODUCER_ID, domain: "reorg", sourceId: hash, timestampMs, target }
+  if (outcome.type === "failed" && outcome.withdrawal) return null
 
   switch (outcome.type) {
     case "failed":
@@ -51,8 +53,10 @@ export function reorgNotificationInput(
       return {
         ...base,
         id: `reorg:reconfirmed:${hash}:${outcome.reorgEpoch ?? 0}`,
-        title: "Payment confirmed",
-        description: "A payment we reported as failed was confirmed after all — no action needed",
+        title: outcome.withdrawal ? "Withdrawal resumed" : "Payment confirmed",
+        description: outcome.withdrawal
+          ? "A withdrawal we reported as failed is on its way again"
+          : "A payment we reported as failed was confirmed after all — no action needed",
         systemIcon: "checkmark.circle",
         severity: "success",
       }

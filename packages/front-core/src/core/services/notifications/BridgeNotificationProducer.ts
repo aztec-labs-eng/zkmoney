@@ -395,7 +395,8 @@ export class BridgeNotificationProducer implements NotificationProducer {
 
   /**
    * A withdrawal that failed and is no longer failed loses its failed entry, so a later failure
-   * reports anew, and its dismissed live row, so the next sync shows it.
+   * reports anew, and its dismissed live row, so the next sync shows it. A reorg failure alert
+   * for its burn goes too.
    */
   private async retireRecovered(withdrawals: WithdrawalRecord[]): Promise<void> {
     await this.notifications.load()
@@ -408,6 +409,18 @@ export class BridgeNotificationProducer implements NotificationProducer {
       await this.notifications.remove(failed)
       const live = this.notifications.get(inflightSourceId(item))
       if (live?.dismissedAt) await this.notifications.remove(live.id)
+    }
+    // Matched by burn: the id holds the failure's epoch, and a revived record's is a later one.
+    const alerts = this.notifications.list().filter((e) => e.id.startsWith("reorg:failed:"))
+    if (!alerts.length) return
+    // A registration burn rides a claim's transaction, and that alert is the claim's.
+    const burns = new Set(
+      withdrawals
+        .filter((r) => r.phase !== "failed" && r.intent !== "registration")
+        .map((r) => r.l2TxHash?.toLowerCase()),
+    )
+    for (const alert of alerts) {
+      if (burns.has(alert.sourceId)) await this.notifications.remove(alert.id)
     }
   }
 

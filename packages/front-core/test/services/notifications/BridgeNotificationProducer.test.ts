@@ -9,6 +9,7 @@ import {
   AppNotificationStore,
   BridgeNotificationProducer,
   NotificationProducerRegistry,
+  reorgNotificationInput,
 } from "../../../src/index.js"
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
 import { resetSingleton } from "../../__test-helpers__/resetSingleton"
@@ -635,6 +636,27 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       await producer.flush()
       expect(notifications.get(LIVE_ID)).toMatchObject({ dismissedAt: 1_050 })
       expect(writes).not.toHaveBeenCalled()
+    })
+
+    it('loses a stored "Payment failed" for its burn; a payment, a claim and a failed withdrawal keep theirs', async () => {
+      const PAYMENT = `0x${"0a".repeat(32)}` as const
+      const FAILED_BURN = `0x${"0b".repeat(32)}` as const
+      // A claim that funds a registration shares its transaction with the registration's burn.
+      const CLAIM = `0x${"0c".repeat(32)}` as const
+      for (const txHash of [L2_HASH, PAYMENT, FAILED_BURN, CLAIM]) {
+        const alert = reorgNotificationInput({ type: "failed", txHash, reorgEpoch: 1 }, 1_000)
+        await notifications.createIfAbsent(alert!)
+      }
+
+      producer.start()
+      feed.emit([
+        live(),
+        withdrawal({ localId: "still-failed", l2TxHash: FAILED_BURN }),
+        withdrawal({ localId: "reg", l2TxHash: CLAIM, intent: "registration", phase: "l2_mined" }),
+      ])
+      await producer.flush()
+      const alerts = notifications.list().filter((e) => e.title === "Payment failed")
+      expect(alerts.map((e) => e.sourceId).sort()).toEqual([PAYMENT, FAILED_BURN, CLAIM])
     })
 
     it("reports a later failure anew", async () => {

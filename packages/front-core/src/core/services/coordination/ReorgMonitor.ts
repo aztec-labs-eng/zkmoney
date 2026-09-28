@@ -26,10 +26,11 @@ import { TxExecutionResult, TxStatus } from "@aztec/stdlib/tx"
 
 // `reorgEpoch` identifies the reorg episode the outcome belongs to (notification identity).
 // `incoming` marks a payment this wallet received, so the alert speaks to the recipient.
+// `withdrawal` marks a withdrawal's burn, so the alert does not call it a payment.
 export type ConfirmationOutcome = { txHash: string } & (
   | { type: "demoted" }
-  | { type: "re-confirmed"; hadAlerted: boolean; reorgEpoch?: number }
-  | { type: "failed"; reorgEpoch?: number; incoming?: true }
+  | { type: "re-confirmed"; hadAlerted: boolean; reorgEpoch?: number; withdrawal?: true }
+  | { type: "failed"; reorgEpoch?: number; incoming?: true; withdrawal?: true }
   | { type: "grace-expired"; reorgEpoch?: number; incoming?: true }
   | { type: "finalized" }
   | { type: "exit-required" }
@@ -454,7 +455,13 @@ export class ReorgMonitor {
       if (!(await store.reviveDroppedBurn(row.localId))) return
       summary.reConfirmed++
       // The failure's epoch, so the corrective pairs with the alert it answers.
-      this.emit({ type: "re-confirmed", txHash, hadAlerted: true, reorgEpoch: row.reorgEpoch })
+      this.emit({
+        type: "re-confirmed",
+        txHash,
+        hadAlerted: true,
+        reorgEpoch: row.reorgEpoch,
+        withdrawal: true,
+      })
       return
     }
 
@@ -473,7 +480,7 @@ export class ReorgMonitor {
       const failed = await store.demote(row.localId, { droppedBurn: true })
       if (failed.phase !== "failed") return
       summary.failed++
-      this.emit({ type: "failed", txHash, reorgEpoch: failed.reorgEpoch })
+      this.emit({ type: "failed", txHash, reorgEpoch: failed.reorgEpoch, withdrawal: true })
     } else if (status === TxStatus.PENDING) {
       const demoted = await store.demote(row.localId)
       if (demoted.reorgEpoch === row.reorgEpoch) return

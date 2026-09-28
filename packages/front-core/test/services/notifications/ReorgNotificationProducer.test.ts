@@ -94,6 +94,20 @@ describe("reorgNotificationInput", () => {
     expect(corrective?.severity).toBe("success")
   })
 
+  it('a dropped withdrawal mints no "Payment failed"', () => {
+    expect(reorgNotificationInput({ type: "failed", txHash: TX, withdrawal: true }, NOW)).toBeNull()
+  })
+
+  it('a recovered withdrawal is announced as "Withdrawal resumed"', () => {
+    const recovered = { type: "re-confirmed", txHash: TX, hadAlerted: true } as const
+    expect(reorgNotificationInput({ ...recovered, withdrawal: true }, NOW)).toMatchObject({
+      id: "reorg:reconfirmed:0xabc1:0",
+      title: "Withdrawal resumed",
+      description: "A withdrawal we reported as failed is on its way again",
+    })
+    expect(reorgNotificationInput(recovered, NOW)?.title).toBe("Payment confirmed")
+  })
+
   it("maps exit-required to a withdrawal-routed notice, never retry-framed", () => {
     const exit = reorgNotificationInput({ type: "exit-required", txHash: TX }, NOW)
     expect(exit?.id).toBe("reorg:exit:0xabc1")

@@ -750,7 +750,7 @@ describe("ReorgMonitor withdrawal burns", () => {
         error: DROPPED_ERROR,
       })
       expect(summary?.failed).toBe(1)
-      expect(outcomes).toEqual([{ type: "failed", txHash: BURN, reorgEpoch: 1 }])
+      expect(outcomes).toEqual([{ type: "failed", txHash: BURN, reorgEpoch: 1, withdrawal: true }])
     },
   )
 
@@ -824,7 +824,7 @@ describe("ReorgMonitor withdrawal burns", () => {
 
     expect(record()).toMatchObject({ phase: "failed", droppedBurn: true, error: DROPPED_ERROR })
     expect(summary?.failed).toBe(1)
-    expect(outcomes).toEqual([{ type: "failed", txHash: BURN, reorgEpoch: 1 }])
+    expect(outcomes).toEqual([{ type: "failed", txHash: BURN, reorgEpoch: 1, withdrawal: true }])
   })
 
   it.each(["proposed", "checkpointed", "proven", "finalized"] as const)(
@@ -846,7 +846,7 @@ describe("ReorgMonitor withdrawal burns", () => {
       expect(summary?.reConfirmed).toBe(1)
       // the corrective carries the failure's epoch, pairing it with the alert it answers
       expect(outcomes).toEqual([
-        { type: "re-confirmed", txHash: BURN, hadAlerted: true, reorgEpoch: 1 },
+        { type: "re-confirmed", txHash: BURN, hadAlerted: true, reorgEpoch: 1, withdrawal: true },
       ])
     },
   )
