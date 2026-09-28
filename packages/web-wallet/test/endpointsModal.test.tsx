@@ -72,7 +72,8 @@ vi.mock("../src/config/endpointOverrides", async (original) => ({
 
 const { EndpointsModal } = await import("../src/ui/EndpointsModal")
 
-const WARNING = "This node shows your balance and incoming payments; only use a node you trust."
+const WARNING =
+  "The node's operator sees your IP address and can tell which transactions your wallet sends and receives, but not what is in them."
 const COST =
   "Switching starts a fresh sync of your history for this node. Your history on the default node is kept."
 const LABELS: Record<Kind, string> = {
