@@ -161,8 +161,20 @@ export async function onboard(
       return isIdentitySettled(page)
     }, CHAIN_POLL)
     .toBe(true)
+  // The settled identity's passkey-name hint lands a moment later, behind the identity map's
+  // lock. A reload before it would ask for the name on the next plain /enter.
+  await expect.poll(() => passkeyNameHint(page), { timeout: 30_000 }).toBe(handle)
   expect(await hasCachedNameClaim(page, address, 120_000)).toBe(true)
   return address
+}
+
+/** The name the identity map remembers for the session's passkey, or null. */
+export async function passkeyNameHint(page: Page): Promise<string | null> {
+  const credentialId = await readWalletKey(page, "webwallet.credentialId")
+  const raw = await readWalletKey(page, "obsidion.obsidion_web_passkey_identity_map")
+  if (!credentialId || !raw) return null
+  const map = JSON.parse(raw) as { entries?: Record<string, { usertag?: string }> }
+  return map.entries?.[credentialId]?.usertag ?? null
 }
 
 /**
