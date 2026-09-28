@@ -48,6 +48,12 @@
     "answer": "No seed phrase, and no separate key to write down. Your account key is derived from your [passkey](/docs/glossary#passkey) when you sign in, and the wallet then keeps it in your browser's storage for that session, so a refresh or a new tab does not ask for your passkey again. Signing out removes it. Backing up your passkey (iCloud Keychain, Google Password Manager or 1Password) is what backs up your account. If you lose a device, signing in with the same passkey on a supported setup restores your funds. If the passkey is gone everywhere, no one can reconstruct it."
   },
   {
+    "id": "browser-cannot-find-passkey",
+    "status": "draft",
+    "question": "Why doesn't this browser find my passkey?",
+    "answer": "A browser can only offer a [passkey](/docs/glossary#passkey) that it can reach. When it cannot reach yours, it usually offers a QR code instead. Scanning it with a nearby phone that holds your passkey, with Bluetooth on and both devices online, can sign you in. If you close that window instead, zk.money may tell you the passkey is not on this device.\n\nA passkey saved in **Google Password Manager** belongs to the Google account it was saved under, often the one on your phone. To use it on a computer, sign Chrome in to that same Google account. If you protect your Google data with a sync passphrase, Chrome needs that passphrase first, and it may ask for your Google Password Manager PIN, or your Android phone's screen lock, the first time you use a passkey there. A passkey you just created can take a few minutes to arrive. Scanning the QR code with your phone may not help here: for a Google Password Manager passkey, it can need a Chrome signed in to that same Google account too.\n\nA passkey saved in **Apple Passwords** (iCloud Keychain) does not depend on Google. Chrome on a Mac can offer it whichever Google account Chrome is signed in to, as long as the passkey is on that Mac and Chrome is allowed to use Apple Passwords.\n\nzk.money Desktop runs its own Chrome, which starts signed out of Google. [How to run the desktop app](/docs/desktop) explains how to reach your passkey there."
+  },
+  {
     "id": "what-is-a-payment-link",
     "status": "published",
     "question": "What is a payment link?",

@@ -47,13 +47,14 @@ the option that matches where yours lives.
 - **iCloud Keychain.** On a Mac it is offered automatically: allow Chrome to use iCloud Keychain the
   first time it asks, then confirm with Touch ID. On any other computer, choose the QR code option
   and scan it with your iPhone.
-- **Google Password Manager**, for a passkey you created in Chrome. Choose the QR code option and
-  scan it with a phone signed in to the same Google account, which syncs the passkey to it.
+- **Google Password Manager.** On a Mac, sign the app's Chrome in to the Google account that holds
+  the passkey, as described under Troubleshooting below. The QR code option may also need the
+  app's Chrome signed in to that account.
 - **Windows Hello.** Offered automatically, but only on the machine where the passkey was created.
 - **A hardware security key.** Plug it in. This works on every platform.
 
 The phone and security-key options work everywhere. On Linux, which has no built-in passkey storage,
-they are the only options.
+use one of them or Google Password Manager.
 
 ## Verifying your download
 
@@ -142,9 +143,12 @@ If the app does not work, one of these is usually the cause:
   Passkeys Access for Web Browsers**. Windows Hello offers only passkeys created on that machine.
   If none of the options appear at all, update Chrome, because the passkey features the wallet
   relies on need a recent version.
-- **A passkey saved in your normal Chrome does not appear.** The app runs its own Chrome profile,
-  and its bare window has no way to sign in to Chrome. Use the QR code option instead, which reaches
-  the same passkey through your phone.
+- **A passkey saved in Google Password Manager does not appear.** The app's Chrome starts signed
+  out of Google, so it cannot see it. On a Mac, sign the app's Chrome in: click the wallet window,
+  choose **Chrome > Settings** in the menu bar, then **You and Google**, and sign in to the account
+  that holds the passkey. Enter your sync passphrase or Google Password Manager PIN if Chrome asks,
+  and allow a few minutes for the passkey to arrive. The QR code option may not help until the
+  app's Chrome is signed in to that account.
 - **Your passkey works, but your accounts do not appear.** Either you used a different passkey than
   the one your wallet was created with, or this copy of the app targets a different network than
   your wallet does. Check that the release you installed matches your wallet and is up to date.

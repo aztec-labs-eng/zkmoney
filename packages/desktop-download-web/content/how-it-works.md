@@ -40,9 +40,10 @@ and your everyday browser are untouched, and the zk.money website is unchanged.
    warning you click through.
 5. **Resolves `zk.money` to that server**, for this Chrome profile alone, so Chrome loads your local
    wallet instead of the website.
-6. **Opens a dedicated Chrome profile**, keeping extensions, cached files, cookies and old service
-   workers out of the way. Your wallet data lives in this profile, separate from your normal
-   browsing.
+6. **Opens a dedicated Chrome profile**, which starts without your extensions, cached files, cookies
+   or old service workers. Signing it in to Google can bring your extensions in; see
+   [How to run the desktop app](/docs/desktop). Your wallet data lives in this profile, separate
+   from your normal browsing.
 7. **Shuts the server down when you close the window.** Nothing keeps running in the background.
 
 ## What reaches the internet
