@@ -114,8 +114,9 @@ export function startRequestFulfillmentReconciler(
           }
         })
     }
-    sweep()
+    // Listening first: a reopen the first sweep writes must trigger the sweep that re-pays it.
     unsubscribeStore = store.subscribe?.(sweep)
+    sweep()
     // A receive the network re-confirms fires no incoming transfer; its row write does.
     globalEventEmitter.onTransactionsUpdated(sweep)
     const offStore = unsubscribeStore

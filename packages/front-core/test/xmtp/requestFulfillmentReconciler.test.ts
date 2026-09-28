@@ -217,6 +217,23 @@ describe("startRequestFulfillmentReconciler reverse join", () => {
     stop()
   })
 
+  it("at start, reopens a request its reverted payment paid and pays it from a stored receive", async () => {
+    const store = new RequestStorage(memoryAdapter())
+    await store.add(pendingRow())
+    await store.applyStatus(REQ, "fulfilled", TX)
+    const reverted = verifiedTx({}, { status: "failed" })
+    const other = verifiedTx({}, { txHash: "0x" + "cd".repeat(32) })
+    const stop = startRequestFulfillmentReconciler(store, {
+      findReceivesByRequestId: async () => [reverted, other],
+    })
+    await settle()
+    await settle()
+    const row = await store.findById(REQ)
+    expect(row?.status).toBe("fulfilled")
+    expect(row?.fulfillmentTxHash).toBe(other.txHash)
+    stop()
+  })
+
   it("flips a request row added after its receive was scanned", async () => {
     const store = new RequestStorage(memoryAdapter())
     const stop = startRequestFulfillmentReconciler(store, receivesWith(verifiedTx()))
