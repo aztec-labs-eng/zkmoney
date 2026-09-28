@@ -1,20 +1,18 @@
 # How to run an enclave
 
-Every send and every withdrawal needs a signature from an Oxide enclave. No operator can move your
-funds, and [Trust model](/docs/trust) sets out what each one can and cannot do — but an operator
-can stop. An enclave can go down, and so can a relayer, and nothing in the system reserves either job
-for zk.money. So you can run the enclave software yourself, and this page tells you how: what to
-start on your own server, how to register it, and how to point your wallet at it. It also lists the
-enclave image of each deployment.
+Every send and withdraw transaction on zk.money needs a signature from an
+[Oxide enclave](/docs/trust). No operator can move your funds, and no privileged admin role exists
+in the system. **However, an operator like an Oxide enclave or a [relayer](/docs/glossary) can go
+offline, so this page tells you how to run the enclave software yourself if need be.**
 
-**This is an advanced operation, and you do not need it to use zk.money.** It is written for
-developers, and it assumes you already know AWS (EC2 and Nitro Enclaves), Ethereum (sending contract
-transactions and paying gas) and Aztec (accounts, fees and L1-to-L2 messages). Running an enclave
-costs you AWS fees, and registering it costs you gas on Ethereum and fees on Aztec.
+**This is an advanced operation, and you do not need to do this to use zk.money on web or on
+desktop.** It is written for developers (or their agents) and assumes you already know something
+about AWS, Ethereum, and the Aztec Network. Running your own enclave enables you to
+[exit zk.money](/docs/exit) in the event that every enclave operator stops running. Running an
+enclave costs you AWS fees, and registering it costs gas on Ethereum and fees on Aztec.
 
-An enclave you run is not yet one the wallet can use. Its signatures count only after you register
-it on the portal contract on Ethereum and on the token contract on Aztec, in steps 5 to 7. This is
-the route [Exiting zk.money](/docs/exit) describes for the day every operator stops.
+An enclave must be registered to the portal contract on Ethereum and the token contract on the Aztec
+Network (steps 5 to 7 below).
 
 ## What you need
 
