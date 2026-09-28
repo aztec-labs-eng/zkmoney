@@ -180,7 +180,7 @@ path is not-found, which keeps the rule that no page exists unlisted. `test/faq.
 USER-GUIDE.md and HOW-IT-WORKS.md, imported here verbatim. They moved because this site was their
 only reader: the installer's `build.files` and `extraResources` never included them, and nothing in
 the app links to them. Keeping them there meant no user-facing copy could be edited without touching
-another package. Those two files are now pointers to the published pages.
+another package.
 
 The download-verification commands in `content/desktop.md` are pinned to `verifyCommand()` in
 `src/platform.ts` and must stay byte-identical; the page is the canonical copy.

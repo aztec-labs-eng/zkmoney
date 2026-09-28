@@ -77,6 +77,10 @@ function stubFetch(available = { value: "available" }): Ping[] {
   return pings
 }
 
+/** The reservation funnel's pings, in order. */
+const funnelPings = (pings: Ping[]) =>
+  pings.filter((p) => p.event.startsWith("campaign_reserve")).map((p) => [p.event, p.props])
+
 const passkeyProps = (pings: Ping[]) =>
   pings.filter((p) => p.event === "passkey_ceremony").map((p) => p.props)
 
@@ -215,6 +219,13 @@ describe("the register screen reports each passkey attempt once", () => {
       browser: "safari",
       browser_major: 17,
     })
+    // The reservation funnel counts both attempts, each ending in the refusal before any prompt.
+    expect(funnelPings(pings)).toEqual([
+      ["campaign_reserve_attempted", { attempt: "1" }],
+      ["campaign_reserve_failed", { code: "passkey_phone_unreachable", attempt: "1" }],
+      ["campaign_reserve_attempted", { attempt: "2+" }],
+      ["campaign_reserve_failed", { code: "passkey_phone_unreachable", attempt: "2+" }],
+    ])
   })
 
   it("cancelling the phone check sends one in-app cancel, and the late probe sends nothing", async () => {
@@ -240,6 +251,10 @@ describe("the register screen reports each passkey attempt once", () => {
     await act(async () => answer({ hybridTransport: true }))
     expect(phoneSteps()).toBeNull()
     expect(passkeyProps(pings)).toHaveLength(1)
+    expect(funnelPings(pings)).toEqual([
+      ["campaign_reserve_attempted", { attempt: "1" }],
+      ["campaign_reserve_failed", { code: "preflight_cancelled", attempt: "1" }],
+    ])
   })
 
   it("backing out of the phone steps sends one in-app cancel", async () => {

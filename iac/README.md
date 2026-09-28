@@ -61,7 +61,9 @@ iac/
                               # Production), applied on its own cadence (see "Account infra")
     dev/                      # dns.tf (dev.zk.money hosted zone); no DNSSEC, no CI roles
     staging/                  # dns.tf (staging.zk.money hosted zone + records) + DNSSEC signing
-                              # (dnssec.tf) + the staging tier's 2 CI OIDC roles (oidc.tf)
+                              # (dnssec.tf) + the staging tier's 2 CI OIDC roles (oidc.tf) +
+                              # the cloud-console repository's roles and state (cloud-console.tf,
+                              # off until var.cloud_console is set)
     prod/                     # dns.tf (zk.money hosted zone + DNSSEC + records) +
                               # deploy-role.tf (github-actions-admin-prod, the prod admin role)
   zkmoney-app/                # THE tier root, both tiers: thin app-tier instantiation,
@@ -97,7 +99,7 @@ today, because they're vocabulary future roots should reach without importing ti
 ## Account infra
 
 `accounts/prod` (one flat root, `dns.tf` + `deploy-role.tf`), `accounts/staging` (`dns.tf` +
-`dnssec.tf` + `oidc.tf`) and `accounts/dev` (`dns.tf`) hold account-level infrastructure that isn't
+`dnssec.tf` + `oidc.tf` + `cloud-console.tf`) and `accounts/dev` (`dns.tf`) hold account-level infrastructure that isn't
 shaped like a deployment tier and doesn't ship on the release-tag cadence — a DNS record change has
 nothing to do with cutting an `rc*`/`v*` tag.
 
@@ -182,6 +184,8 @@ preview runs under the admin role behind the same gate.
 
 The plan role can read `obsidion-tfstate-staging`, which holds seeded SecureString values while the
 staging tier runs `create_secret_parameters = true`.
+
+The staging account also holds three roles for the separate `aztec-labs-eng/cloud-console` repository, in `accounts/staging/cloud-console.tf`. They trust only that repository, and they are created only when `cloud_console` is set. `accounts/staging/README.md` describes them.
 
 CODEOWNERS (`/iac/`, repo root `.github/CODEOWNERS`) requires one of a fixed set of reviewers to
 approve any `iac/**` PR before it can merge to `next` — the human gate that lets staging's apply

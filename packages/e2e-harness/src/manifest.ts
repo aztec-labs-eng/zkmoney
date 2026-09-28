@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs"
  * matrix step loads it with plain node before any install; every TypeScript reader goes through
  * here so the shape is declared once.
  */
-export type SuitePhase = "ordinary" | "expiry" | "isolated" | "preflight" | "external"
+export type SuitePhase = "ordinary" | "expiry" | "isolated" | "preflight"
 
 export type Suite = {
   id: string

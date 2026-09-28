@@ -8,7 +8,6 @@ import {
   readCachedMsk,
   withSessionLock,
 } from "../storage/activeStorage"
-import { sweepExpiredHandoffMaterial } from "../storage/handoffMaterial"
 import { WebPasskeyIdentityMap } from "./WebPasskeyIdentityMap"
 
 /** Run before mounting account consumers, including when there is no cached key. */
@@ -28,5 +27,4 @@ export async function discardIncompatiblePasskeyState(rpId: string): Promise<voi
     }
     await identities.discardOtherRps()
   })
-  await sweepExpiredHandoffMaterial(Date.now(), rpId)
 }

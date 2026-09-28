@@ -8,7 +8,7 @@ name: Deploy Launch Campaign (AWS)
 # is running from a release tag, and every credentialed job sits behind the target's GitHub
 # environment.
 #
-# dry_run applies to whichever layers are ticked: infra plans, backend builds both bundles and
+# dry_run applies to whichever layers are ticked: infra plans, backend builds all three bundles and
 # stops short of update-function-code and the migration, frontend builds and asserts its VITE_*
 # set is baked in but writes nothing. Prod infra still plans under the apply role because prod has
 # no plan role — the same trade iac/README.md records for the app tier.
@@ -52,7 +52,7 @@ on:
         type: boolean
         default: true
       backend:
-        description: "Backend — API, push worker and authorizer, then migrate"
+        description: "Backend — API, push worker, facts worker and authorizer, then migrate"
         required: false
         type: boolean
         default: true

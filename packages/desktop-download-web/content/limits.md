@@ -4,8 +4,8 @@
 
 The portal holds one token: **DAI** on Ethereum.
 
-You can deposit DAI, USDC or USDT. USDC and USDT are swapped to DAI on the way in. The deposit that
-claims your tag is the exception: it must be DAI.
+You can deposit DAI, USDC or USDT, including for the deposit that claims your tag. USDC and USDT
+are swapped to DAI on the way in.
 
 You cannot deposit any other token.
 

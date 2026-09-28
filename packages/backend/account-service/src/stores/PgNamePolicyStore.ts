@@ -37,7 +37,12 @@ export type ReservationOutcome =
   | { kind: "blocked" }
   | { kind: "held-by-other" }
 export type AvailabilityStatus = "available" | "reserved" | "blocked"
-export type AvailabilityResult = { status: AvailabilityStatus; blocked: boolean }
+export type AvailabilityResult = {
+  status: AvailabilityStatus
+  blocked: boolean
+  grantValid?: boolean
+  grantBound?: boolean
+}
 export type TermsSchedule = { fee: bigint; minDeposit: bigint }
 /** `ticket` marks a reduced grant a golden ticket bought; an earned grant leaves it unset. */
 export type TermsGrant = {
@@ -214,11 +219,16 @@ export class PgNamePolicyStore {
   }
 
   /**
-   * Read-only sibling of checkAndReserve for the unauthenticated availability probe
-   * (GET /domain/available): returns both blocklist and live-reservation state without an upsert or
-   * key_id. A reservation counts only while its deadline (chain time) is still ahead of nowSeconds.
+   * Read-only sibling of checkAndReserve for /domain/available. A reservation counts only while
+   * its deadline (chain time) is still ahead of nowSeconds. A grant probe reads the binding without
+   * changing it.
    */
-  async checkAvailability(nameHash: Hex, nowSeconds: number): Promise<AvailabilityResult> {
+  async checkAvailability(
+    nameHash: Hex,
+    nowSeconds: number,
+    grantTokenHash?: Buffer,
+    keyId?: string,
+  ): Promise<AvailabilityResult> {
     // Reservation remains the primary status for grant links. Report the blocklist separately so
     // an ungranted resume cannot mistake a blocked, reserved name for one it may reclaim.
     const reserved = await this.pool.query(
@@ -228,10 +238,29 @@ export class PgNamePolicyStore {
     const blocked = await this.pool.query(`SELECT 1 FROM name_blocklist WHERE name_hash = $1`, [
       hexToBuf(nameHash),
     ])
+    const grant = grantTokenHash
+      ? (
+          await this.pool.query<{ used_at: Date | null; used_by: string | null }>(
+            `SELECT used_at, used_by FROM name_grants
+             WHERE token_hash = $1 AND name_hash = $2 AND revoked_at IS NULL`,
+            [grantTokenHash, hexToBuf(nameHash)],
+          )
+        ).rows[0]
+      : undefined
+    const grantBound = grant?.used_at != null && grant.used_by != null
+    const grantValid = grantTokenHash
+      ? Boolean(
+          grant &&
+            ((grant.used_at === null && grant.used_by === null) ||
+              (grantBound && grant.used_by === keyId)),
+        )
+      : undefined
     const isBlocked = blocked.rows.length > 0
     return {
       status: reserved.rows.length > 0 ? "reserved" : isBlocked ? "blocked" : "available",
       blocked: isBlocked,
+      ...(grantValid === undefined ? {} : { grantValid }),
+      ...(grantTokenHash ? { grantBound: Boolean(grantBound) } : {}),
     }
   }
 

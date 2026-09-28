@@ -6,6 +6,7 @@
  */
 
 import { RelatedOriginPasskeyError } from "../policy/passkeyErrors.js"
+import { encodeUserHandle } from "./userHandle.js"
 import { isRpDomainSuffix } from "../policy/relyingParty.js"
 import { authDataFromAttestation, p256FromAuthData, p256FromSpki } from "./attestation.js"
 import {
@@ -91,6 +92,9 @@ export type PasskeyAssertResult = {
   signatureDer: Uint8Array
   authenticatorData: Uint8Array
   clientDataJSON: Uint8Array
+  /** The user handle the credential was created with (`userHandle.ts`); undefined when the
+   *  authenticator returned none. */
+  userHandle?: Uint8Array
 }
 
 export interface PasskeyCeremony {
@@ -160,6 +164,8 @@ type TabSlot = {
   turn: Promise<void>
   /** The holder, so a waiter can evict it. */
   active?: { controller: AbortController }
+  /** Told when the tab's request goes out and when it ends. */
+  listeners?: Set<(active: boolean) => void>
 }
 
 const TAB_SLOT_KEY = "__zkMoneyWebAuthnTabSlot"
@@ -167,6 +173,38 @@ const globalScope = globalThis as typeof globalThis & { [TAB_SLOT_KEY]?: TabSlot
 
 function tabSlot(): TabSlot {
   return (globalScope[TAB_SLOT_KEY] ??= { turn: Promise.resolve() })
+}
+
+/**
+ * Subscribe to the tab's WebAuthn request: `true` just before it goes to the browser, `false` once
+ * it settles. Called synchronously, so a listener can change the page before the request is seen.
+ */
+export function onPasskeyRequest(listener: (active: boolean) => void): () => void {
+  const listeners = (tabSlot().listeners ??= new Set())
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+/**
+ * An extension (1Password, Bitwarden, …) answers WebAuthn inside the page when it has swapped
+ * `navigator.credentials.get` for its own script. Browser and OS prompts leave it native.
+ */
+export function extensionAnswersPasskeys(): boolean {
+  try {
+    return !Function.prototype.toString.call(navigator.credentials.get).includes("[native code]")
+  } catch {
+    return false
+  }
+}
+
+function announce(slot: TabSlot, active: boolean): void {
+  for (const listener of slot.listeners ?? []) {
+    try {
+      listener(active)
+    } catch {
+      // A listener never fails a ceremony.
+    }
+  }
 }
 
 const PENDING_REQUEST_RE = /request is already pending/i
@@ -371,11 +409,16 @@ async function withTabSlot<T>(
     await awaitDocumentReady(timing.focusWaitMs, controller.signal)
     slot.active = { controller }
     held = true
+    announce(slot, true)
     return await issueWithRetries(request, controller.signal, timing.pendingRetryDelaysMs)
   } finally {
     signal?.removeEventListener("abort", forward)
     if (held) {
-      if (slot.active?.controller === controller) slot.active = undefined
+      // An evicted holder's successor is already out; only the current holder may end the request.
+      if (slot.active?.controller === controller) {
+        slot.active = undefined
+        announce(slot, false)
+      }
       release()
     } else {
       // A waiter that left before its turn hands its place on only when that turn comes, so the
@@ -537,9 +580,10 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
   async create(request: PasskeyCreateRequest): Promise<PasskeyCreateResult> {
     const publicKey: CreationOptionsL3 = {
       rp: { id: request.rpId, name: request.rpName },
-      // Random stable identifier; carries NO secret (the PRF only exists after create).
+      // The name rides in the handle so an assertion anywhere hands it back; no secret (the PRF
+      // only exists after create).
       user: {
-        id: crypto.getRandomValues(new Uint8Array(32)),
+        id: encodeUserHandle(request.userName),
         name: request.userName,
         displayName: request.userName,
       },
@@ -653,6 +697,7 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
       signatureDer: new Uint8Array(response.signature),
       authenticatorData,
       clientDataJSON: new Uint8Array(response.clientDataJSON),
+      ...(response.userHandle ? { userHandle: new Uint8Array(response.userHandle) } : {}),
     }
   }
 }

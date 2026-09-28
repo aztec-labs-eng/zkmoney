@@ -44,6 +44,13 @@ export function registrationFloor(schedule: RegistrationSchedule, fpcFundingCut:
 }
 
 /**
+ * The largest conversion loss a SIPA's stablecoin swap accepts, in basis points. Mirrors oxide's
+ * `ThreePoolLib`: a mainnet USDC/USDT deposit is swapped into DAI before the floor is checked, so
+ * what the chain floors is at least `parity * (1 - this)`.
+ */
+export const SIPA_SWAP_MAX_SLIPPAGE_BPS = 100n
+
+/**
  * The deductions a golden-ticket registration pays beyond its schedule. The link's note is burned
  * to L1 through the registration SIPA, and Oxide takes a portal cut on that withdrawal and a
  * second one on the return deposit; the tips pay the withdrawal's relayer and prover.

@@ -40,6 +40,7 @@ const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const h = vi.hoisted(() => ({
   navigate: vi.fn(),
   reloadIfSessionSwitched: vi.fn(() => false),
+  takeOnboardingResume: vi.fn(() => false),
   prepareRefund: vi.fn(),
   recoverDeposit: vi.fn(),
   fireEvent: vi.fn(),
@@ -51,6 +52,7 @@ const h = vi.hoisted(() => ({
   resolveHandoff: vi.fn(),
   adoptHandoff: vi.fn(),
   buildRetrySignDeps: vi.fn(),
+  routeGrantIsCurrent: vi.fn(async () => true),
   runDetectionTick: vi.fn(),
   buildWebDetectionDeps: vi.fn(),
   createAccount: vi.fn(),
@@ -151,6 +153,7 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 // their tag step independent of the probe's debounce and network response.
 vi.mock("../src/features/onboarding/nameAvailability", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/nameAvailability")>()),
+  routeGrantIsCurrent: h.routeGrantIsCurrent,
   useNameAvailability: () => ({ status: "available" as const, checking: false }),
 }))
 vi.mock("../src/platform/auth/WebPasskeyIdentityMap", async (importOriginal) => ({
@@ -365,6 +368,7 @@ vi.mock("../src/features/onboarding/steps/OnboardingCarousel", () => ({
 }))
 vi.mock("../src/features/onboarding/sessionReload", () => ({
   reloadIfSessionSwitched: h.reloadIfSessionSwitched,
+  takeOnboardingResume: h.takeOnboardingResume,
 }))
 vi.mock("../src/features/onboarding/webRegistration", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/webRegistration")>()),
@@ -459,6 +463,7 @@ const realOxideOnboarding = await vi.importActual<
 const { loadWalletIdentity, saveWalletIdentity } = await import(
   "../src/features/identity/walletIdentity"
 )
+const { clearNameGrant } = await import("../src/features/onboarding/nameGrant")
 const { loadRegistrationTerms, saveRegistrationTerms } = await import(
   "../src/features/onboarding/registrationTerms"
 )
@@ -469,6 +474,10 @@ const { isActivationPromptOpen, resetActivationPrompt } = await import(
 const { CLAIM_STASH_KEY, TICKET_STASH_KEY, stashTicketSignup } = await import(
   "../src/features/paylink/claimStash"
 )
+const { firstWalletEntry } = await import("../src/features/onboarding/walletEntry")
+const { isClaimRunning } = await import("../src/features/paylink/runningClaims")
+const { getOperationStore } = await import("../src/features/operations/operations")
+const { provingProgress } = await import("@obsidion/proving-progress")
 
 const fakeAccount = {
   getAuthProvider: () => ({}),
@@ -646,6 +655,7 @@ beforeEach(async () => {
   vi.clearAllMocks()
   h.getAuthService.mockReset()
   h.reloadIfSessionSwitched.mockReset().mockReturnValue(false)
+  h.takeOnboardingResume.mockReset().mockReturnValue(false)
   // The asked total must come from the constants here, never from a developer's .env.local.
   vi.stubEnv("VITE_REGISTRATION_ASK_DEPOSIT_TOTAL", "")
   ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
@@ -655,6 +665,8 @@ beforeEach(async () => {
   h.l1.account = null
   localStorage.clear()
   sessionStorage.clear()
+  clearNameGrant()
+  h.routeGrantIsCurrent.mockReset().mockResolvedValue(true)
   await getPendingStore().load()
   h.realNavigation = false
   h.hasRootBreadcrumb = true
@@ -1051,6 +1063,123 @@ describe("pending step — escape, custody, and background closes", () => {
   })
 })
 
+describe("pending step — a resumed signup's wallet entry", () => {
+  const entries = () => h.fireEvent.mock.calls.filter(([name]) => name === "wallet_entered")
+  const confirmOnTick = () =>
+    h.runDetectionTick.mockImplementation(async () => {
+      await getPendingStore().close(ACCOUNT, "confirmed")
+      return "confirmed"
+    })
+
+  it("reports the entry once when a reloaded registration confirms", async () => {
+    await seedRecord({ broadcast: false })
+    await render("/claim/taga?src=campaign")
+    confirmOnTick()
+    await click("Retry")
+
+    expect(loadWalletIdentity()).toMatchObject({ handle: "taga", address: L2_ADDRESS })
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+    expect(entries()).toEqual([["wallet_entered", { has_claim_link: true, entry: "campaign" }]])
+  })
+
+  it("a registration entered while pending sends no second entry when it confirms", async () => {
+    vi.useFakeTimers()
+    await seedRecord()
+    await render("/claim/taga")
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, { phase: "funded", fundedAt: Date.now() })
+    })
+    expect(loadWalletIdentity()).toMatchObject({ address: L2_ADDRESS, pending: true })
+    expect(entries()).toEqual([["wallet_entered", { has_claim_link: true, entry: "link" }]])
+
+    h.navigate.mockClear()
+    await act(async () => {
+      await getPendingStore().close(ACCOUNT, "confirmed")
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_600)
+    })
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+    expect(entries()).toHaveLength(1)
+  })
+
+  it("resuming a registration after logging out of it is a return, not a second entry", async () => {
+    await seedRecord({ broadcast: false })
+    waivedTerms()
+    await render("/claim/taga")
+    await click("Enter now, deposit later")
+    expect(loadWalletIdentity()).toMatchObject({ address: L2_ADDRESS, pending: true })
+    expect(entries()).toHaveLength(1)
+
+    // Back on the pending sheet, logging out drops the identity and keeps the registration.
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await render("/claim/taga")
+    await click("Log out")
+    expect(loadWalletIdentity()).toBeNull()
+
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    h.navigate.mockClear()
+    await render("/claim/taga")
+    confirmOnTick()
+    await click("Retry")
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+    expect(entries()).toHaveLength(1)
+  })
+
+  it("another account's entry does not hold back this account's first", async () => {
+    const OTHER_L2 = `0x${"aa".repeat(32)}`
+    saveWalletIdentity({ address: OTHER_L2, claimedAt: 1 })
+    expect(await firstWalletEntry(OTHER_L2)).toBe(true)
+    await seedRecord({ broadcast: false })
+    await render("/claim/taga")
+    confirmOnTick()
+    await click("Retry")
+
+    expect(entries()).toEqual([["wallet_entered", { has_claim_link: true, entry: "link" }]])
+  })
+
+  it("overlapping entries for one account find one first", async () => {
+    expect(await Promise.all([firstWalletEntry(L2_ADDRESS), firstWalletEntry(L2_ADDRESS)])).toEqual(
+      [true, false],
+    )
+  })
+
+  it("a funded registration its deposit admits enters from two effects at once, reporting once", async () => {
+    await seedRecord({ phase: "funded", fundedAt: 1, broadcast: true })
+    const { recordDepositAdmission } = await import("../src/features/identity/admission")
+    expect(recordDepositAdmission(getPendingStore().current()!, 10n ** 20n)).toBe(true)
+    await render("/claim/taga")
+
+    expect(h.navigate.mock.calls.filter(([to]) => to === "/").length).toBeGreaterThan(1)
+    expect(entries()).toEqual([["wallet_entered", { has_claim_link: true, entry: "link" }]])
+  })
+
+  it("adds no consent prompt: the entry goes to the consent-gated sender", async () => {
+    h.asked = false
+    await seedRecord({ broadcast: false })
+    await render("/claim/taga")
+    confirmOnTick()
+    await click("Retry")
+
+    expect(button("Share anonymous data")).toBeUndefined()
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+    expect(entries()).toEqual([["wallet_entered", { has_claim_link: true, entry: "link" }]])
+  })
+
+  it("a registration that must recover its passkey signs in, reporting no entry", async () => {
+    h.hasRootBreadcrumb = false
+    await seedRecord({ broadcast: false })
+    await render("/claim/taga")
+    confirmOnTick()
+    await click("Retry")
+
+    expect(h.navigate).toHaveBeenCalledWith("/enter?handle=taga", { replace: true })
+    expect(entries()).toEqual([])
+  })
+})
+
 describe("pending step — deferred broadcast behind the revealed address", () => {
   const walkDeferred = async (done: Promise<boolean>) => {
     h.claimTag.mockImplementation(async (tag: string) => {
@@ -1332,16 +1461,45 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     })
     await click("Let's go!")
     expect(h.navigate).not.toHaveBeenCalled()
+    const started = () => h.fireEvent.mock.calls.filter(([name]) => name === "onboarding_started")
+    const startsBeforeAnswer = started().length
     await click("Share anonymous data")
     await act(async () => {
       await Promise.resolve()
       await Promise.resolve()
     })
-    expect(h.fireEvent).toHaveBeenCalledWith("onboarding_started", {
+    // The answer comes at the end: the exit is reported as the wallet entry, never as a start.
+    expect(h.fireEvent).toHaveBeenCalledWith("wallet_entered", {
       has_claim_link: true,
       entry: "link",
     })
+    expect(started()).toHaveLength(startsBeforeAnswer)
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+  })
+
+  it("reports the start and the exit of a signup in a browser that answered before it", async () => {
+    h.asked = true
+    h.claimTag.mockResolvedValue({
+      kind: "custody",
+      confirmed: false,
+      oxideAccount: ACCOUNT,
+      claim: CLAIM,
+    })
+    await render("/claim/taga")
+    const started = h.fireEvent.mock.calls.filter(([name]) => name === "onboarding_started")
+    expect(started).toEqual([["onboarding_started", { has_claim_link: true, entry: "link" }]])
+    await click("landing-signin")
+    await clickDeposit()
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1_600))
+    })
+    await click("Let's go!")
+    expect(h.fireEvent.mock.calls.filter(([name]) => name === "wallet_entered")).toEqual([
+      ["wallet_entered", { has_claim_link: true, entry: "link" }],
+    ])
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+    // The exit marks the account, so resuming this registration later is no new entry.
+    expect(await firstWalletEntry(L2_ADDRESS)).toBe(false)
   })
 
   it("an already-claimed handle stays on the invitation page with a log-in lead", async () => {
@@ -3183,6 +3341,23 @@ describe("the intro's wait applies what the hand-off decides after the last tap"
     expect(loadWalletIdentity()).toBeNull()
   })
 
+  it("a session-switch reload resumes in the setup spinner, not the intro it already ran", async () => {
+    // The reload stamped the resume mark; the reloaded wizard enters from the spinner rather than
+    // replaying the slides the user already saw before the switch.
+    h.takeOnboardingResume.mockReturnValueOnce(true)
+    h.resolveHandoff.mockResolvedValue(fakeResolved)
+    const claim = deferredClaim()
+    await render(HANDOFF)
+    expect(container.querySelector('[data-testid="handoff-entering"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="carousel-next"]')).toBeNull()
+    await act(async () => {
+      claim().resolve()
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(loadWalletIdentity()).toMatchObject({ handle: "taga", pending: true })
+    expect(h.navigate).toHaveBeenCalled()
+  })
+
   it("a claim refused after the last tap shows its error, not the terms sheet", async () => {
     const claim = deferredClaim()
     await render(HANDOFF)
@@ -3307,6 +3482,51 @@ describe("the wallet keeps no signup of its own", () => {
       await render("/claim/taga")
       await act(async () => new Promise((r) => setTimeout(r, 0)))
       expect(assign).toHaveBeenCalledWith("https://launch.test.invalid")
+    })
+  })
+
+  it("a name grant stays in the wallet, including after closing the terms sheet", async () => {
+    sessionStorage.setItem("obsidion.name-grant", "grant-token")
+    sessionStorage.setItem("obsidion.name-grant-handle", "taga")
+    await withStubbedAssign(async (assign) => {
+      await render("/claim/taga")
+      await settleReads()
+      expect(assign).not.toHaveBeenCalled()
+      expect(h.routeGrantIsCurrent).toHaveBeenCalledWith("taga", "grant-token")
+      expect(container.querySelector('[data-testid="invite-probe"]')?.textContent).toBe("true")
+
+      await click("landing-signin")
+      const close = container.querySelector<HTMLButtonElement>('button[aria-label="Close"]')
+      expect(close).not.toBeNull()
+      await act(async () => close!.click())
+
+      expect(assign).not.toHaveBeenCalled()
+      expect(h.navigate).toHaveBeenCalledWith("/claim/taga", { replace: true })
+    })
+  })
+
+  it("clears a revoked grant and sends the visitor back to the campaign", async () => {
+    sessionStorage.setItem("obsidion.name-grant", "revoked-token")
+    sessionStorage.setItem("obsidion.name-grant-handle", "taga")
+    h.routeGrantIsCurrent.mockResolvedValue(false)
+    await withStubbedAssign(async (assign) => {
+      await render("/claim/taga")
+      await settleReads()
+      expect(h.routeGrantIsCurrent).toHaveBeenCalledWith("taga", "revoked-token")
+      expect(sessionStorage.getItem("obsidion.name-grant")).toBeNull()
+      expect(assign).toHaveBeenCalledWith("https://launch.test.invalid")
+    })
+  })
+
+  it("keeps the grant when the validation request fails", async () => {
+    sessionStorage.setItem("obsidion.name-grant", "grant-token")
+    sessionStorage.setItem("obsidion.name-grant-handle", "taga")
+    h.routeGrantIsCurrent.mockRejectedValue(new Error("offline"))
+    await withStubbedAssign(async (assign) => {
+      await render("/claim/taga")
+      await settleReads()
+      expect(assign).not.toHaveBeenCalled()
+      expect(sessionStorage.getItem("obsidion.name-grant")).toBe("grant-token")
     })
   })
 
@@ -4662,6 +4882,98 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(container.textContent).toContain("already claimed")
     })
 
+    it("claims from the pending step on the working beat, and enters once it is sent", async () => {
+      screenProps = {}
+      // No burn left in the store by an earlier case: this one's claim is ready.
+      ;(WithdrawalStorage as unknown as { instance: unknown }).instance = null
+      await seedRecord()
+      saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "taga",
+        deadline: Math.floor(Date.now() / 1000) + 7200,
+        fee: (ONE / 2n).toString(),
+        minDeposit: "0",
+        feeWaived: true,
+        paylinkFunded: true,
+        paylinkId: "id:paylink-frag",
+      })
+      ticketStash({ amount: 20n * ONE })
+      const controller = new AbortController()
+      h.gateHook = () => ({
+        gate: async () => ({ signal: controller.signal, reach: "unknown" as const }),
+        state: { kind: "idle" },
+        cancel: () => controller.abort(),
+        dismiss: () => {},
+      })
+      const settle = {} as { resolve: (hash: string) => void }
+      h.claimSponsoredLink.mockImplementation(async () => {
+        await getOperationStore().begin({
+          operationId: "pending-claim-op",
+          flow: "paylink-claim",
+          summary: "$20",
+          scope: null,
+        })
+        return new Promise<string>((resolve) => Object.assign(settle, { resolve }))
+      })
+      await render("/claim")
+      await settleReads()
+      await click("Claim your payment")
+      await settleReads()
+      expect(h.claimSponsoredLink).toHaveBeenCalledOnce()
+      expect(container.textContent).toContain("Don't close this screen")
+      expect(loadWalletIdentity()).toBeNull()
+
+      // The proof runs in this page: the beat holds until it is sent.
+      await act(async () => {
+        provingProgress.emitStageStart("proving", "pending-claim-op")
+        await new Promise((r) => setTimeout(r, 0))
+      })
+      expect(container.textContent).toContain("Proving privately")
+      expect(loadWalletIdentity()).toBeNull()
+
+      await act(async () => {
+        provingProgress.emitTxHashSaved("pending-claim-op", `0x${"cd".repeat(32)}`)
+        await new Promise((r) => setTimeout(r, 0))
+      })
+      expect(loadWalletIdentity()).toMatchObject({ handle: "taga" })
+      expect(container.textContent).not.toContain("Don't close this screen")
+      expect(isClaimRunning("paylink-frag")).toBe(true)
+
+      await act(async () => settle.resolve("0xclaim"))
+      expect(isClaimRunning("paylink-frag")).toBe(false)
+      expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBeNull()
+      getOperationStore().release("pending-claim-op")
+      await getOperationStore().remove("pending-claim-op")
+    })
+
+    it("a status check on the pending step is no claim: the Claim stays, held, with no working beat", async () => {
+      screenProps = {}
+      await seedRecord()
+      saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "taga",
+        deadline: Math.floor(Date.now() / 1000) + 7200,
+        fee: (ONE / 2n).toString(),
+        minDeposit: "0",
+        feeWaived: true,
+        paylinkFunded: true,
+        paylinkId: "id:paylink-frag",
+      })
+      ticketStash({ amount: 20n * ONE })
+      let tick!: () => void
+      h.runDetectionTick.mockImplementation(
+        () => new Promise<string>((resolve) => (tick = () => resolve("pending"))),
+      )
+      await render("/claim")
+      await settleReads()
+      await click("Check again")
+      expect(button("Claim your payment")?.disabled).toBe(true)
+      expect(container.textContent).not.toContain("Don't close this screen")
+      await act(async () => tick())
+      await settleReads()
+      expect(button("Claim your payment")?.disabled).toBe(false)
+    })
+
     /**
      * Expired paylink-funded terms plus a forced tick whose re-sign answers `quote`. A reduced quote
      * runs a stubbed tick (the real machine would go on to broadcast); a paid one runs the real
@@ -5073,7 +5385,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         act(async () => {
           root.render(
             <MemoryRouter initialEntries={["/link"]}>
-              <PaylinkVisitorScreen link={LINK} />
+              <PaylinkVisitorScreen link={LINK} onRetryStatus={vi.fn()} />
             </MemoryRouter>,
           )
         })
@@ -5083,10 +5395,21 @@ describe("deposit terms step — before any passkey prompt", () => {
           if (!target) throw new Error(`no button containing "${label}"`)
           target.click()
         })
-      /** Account → tag → welcome → passkey → the review's Claim, held open with its burn seeded. */
-      const walkToHeldClaim = async () => {
+      /**
+       * Account → tag → welcome → passkey → the review's Claim, held open with its burn seeded;
+       * `asOperation` also begins the claim's operation, as the real claim does.
+       */
+      const walkToHeldClaim = async (asOperation = false) => {
         const settle = {} as { resolve: (hash: string) => void; reject: (err: unknown) => void }
         h.claimSponsoredLink.mockImplementation(async () => {
+          if (asOperation) {
+            await getOperationStore().begin({
+              operationId: "paylink-claim-1",
+              flow: "paylink-claim",
+              summary: "$20",
+              scope: null,
+            })
+          }
           await seedBurn()
           return new Promise<string>((resolve, reject) =>
             Object.assign(settle, { resolve, reject }),
@@ -5152,6 +5475,40 @@ describe("deposit terms step — before any passkey prompt", () => {
         expect(button("Claim")).toBeTruthy()
         expect(loadWalletIdentity()).toBeNull()
         expect(store().list()).toHaveLength(0)
+      })
+
+      it("enters once the claim is sent, with no cancel, and leaves its end to the bell", async () => {
+        const settle = await walkToHeldClaim(true)
+        expect(container.textContent).toContain("Don't close this screen")
+        expect(button("Cancel")).toBeUndefined()
+        expect(loadWalletIdentity()).toBeNull()
+
+        await act(async () => {
+          provingProgress.emitStageStart("proving", "paylink-claim-1")
+          await new Promise((r) => setTimeout(r, 0))
+        })
+        expect(container.textContent).toContain("Proving privately")
+        expect(loadWalletIdentity()).toBeNull()
+        await act(async () => {
+          provingProgress.emitTxHashSaved("paylink-claim-1", BURN_HASH)
+          await new Promise((r) => setTimeout(r, 0))
+        })
+        expect(container.textContent).toContain("all-set")
+        expect(loadWalletIdentity()).toMatchObject({ handle: "taga", pending: true })
+        // Home holds its prompt for the link while the claim spends it.
+        expect(isClaimRunning("paylink-frag")).toBe(true)
+
+        await act(async () => {
+          await store().patch("wdraw_burn", { phase: "failed", error: "Dropped" })
+          settle.reject(new Error("Dropped"))
+        })
+        expect(container.textContent).not.toContain("Dropped")
+        expect(container.textContent).toContain("all-set")
+        // Home offers the link again.
+        expect(isClaimRunning("paylink-frag")).toBe(false)
+        expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe("paylink-frag")
+        getOperationStore().release("paylink-claim-1")
+        await getOperationStore().remove("paylink-claim-1")
       })
 
       it("an ordinary cash-out of the link still shows its withdrawal page", async () => {

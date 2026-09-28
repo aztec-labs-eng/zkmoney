@@ -227,12 +227,6 @@ variable "enable_web_wallet_previews" {
   default     = false
 }
 
-variable "web_wallet_campaign_origin" {
-  description = "Origin of the launch campaign allowed to frame the wallet's /bridge.html (the hand-off key bridge). Must equal the origin of the VITE_CAMPAIGN_URL the wallet build bakes. Null = no bridge behavior."
-  type        = string
-  default     = null
-}
-
 variable "web_wallet_basic_auth_required" {
   description = "Fail closed until the web-wallet KeyValueStore basic-auth key exists. Set false only for a reviewed public launch. Preview hosts stay gated on the preview-basic-auth key regardless."
   type        = bool

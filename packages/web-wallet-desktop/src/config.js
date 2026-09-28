@@ -33,17 +33,31 @@ function validateHostname(hostname) {
   return hostname.toLowerCase()
 }
 
-// User-overridable endpoints, one entry per key: env var > endpoints.json in the
-// user-data dir > nothing (the bundle/config default applies). Kept deliberately
-// narrow — only endpoints that don't define trust anchors belong here: node and
-// L1 RPC are state views, the enclave target is transport (the TEE must still
-// pass attestation). The config-profile and oxide-manifest URLs stay
-// non-editable: the profile is the wallet's address authority, and an editable
-// pointer would swap that authority rather than retarget a state view.
-const ENDPOINT_KEYS = Object.freeze({
-  l1RpcUrl: "OBSIDION_L1_RPC_URL",
-  nodeUrl: "OBSIDION_NODE_URL",
-  enclaveUrl: "OBSIDION_ENCLAVE_TARGET",
+// User-overridable settings, one entry per key: env var > endpoints.json in the
+// user-data dir > nothing (the bundle/config default applies).
+//
+// Most entries retarget something that defines no trust anchor: node and L1 RPC
+// are state views, the enclave target is transport (the TEE must still pass
+// attestation), the node key is a credential for the node the user chose.
+//
+// `configProfileUrl` is the exception, and the dangerous one: the profile names
+// every contract address the wallet talks to, documents carry no signature, and
+// the checks that survive an override (profile id, network, schema, expiry, the
+// wallet's own mainnet policy) are format checks any author can satisfy. A
+// hostile document therefore routes funds to hostile contracts. It is exposed
+// anyway so a user is never stranded by a profile nobody serves, and the UI
+// carries the warning. `bootFromBakedProfile` is the safe way past the same
+// outage: the copy the release shipped with, supplied by nobody.
+//
+// The oxide manifest URL stays non-editable — it rides inside the profile
+// version, where the enclave URL, portal and measurement are bound together.
+const SETTING_KEYS = Object.freeze({
+  l1RpcUrl: { envName: "OBSIDION_L1_RPC_URL", kind: "url" },
+  nodeUrl: { envName: "OBSIDION_NODE_URL", kind: "url" },
+  nodeApiKey: { envName: "OBSIDION_NODE_API_KEY", kind: "secret" },
+  enclaveUrl: { envName: "OBSIDION_ENCLAVE_TARGET", kind: "url" },
+  configProfileUrl: { envName: "OBSIDION_CONFIG_PROFILE_URL", kind: "url" },
+  bootFromBakedProfile: { envName: "OBSIDION_BOOT_FROM_BAKED_PROFILE", kind: "flag" },
 })
 
 // Returns the input verbatim (trimmed by callers) — URL.toString() would append a
@@ -61,43 +75,94 @@ function validateEndpointUrl(key, value) {
   return value
 }
 
-// Returns { endpoints, sources } where sources[key] is "env" | "file" | null —
-// the settings page shows provenance so an incident responder can see which
-// config is actually in force.
+// A header value: printable, no whitespace, bounded.
+function validateSecret(key, value) {
+  if (value.length > 512 || /[^\x21-\x7e]/.test(value)) {
+    throw new Error(`${key} must be a printable string without spaces (at most 512 characters)`)
+  }
+  return value
+}
+
+const FLAG_ON = new Set(["true", "1", "on", "yes"])
+const FLAG_OFF = new Set(["false", "0", "off", "no"])
+
+// A flag is on, explicitly off, or unset. The JSON booleans come from the settings page; the
+// spellings come from the environment or a hand-edited file. Explicit off exists so the environment
+// can win over a saved on, the way it can replace any saved URL.
+function parseFlag(key, raw) {
+  if (raw === true || raw === false) return raw
+  if (typeof raw !== "string") return undefined
+  const value = raw.trim().toLowerCase()
+  if (value.length === 0) return undefined
+  if (FLAG_ON.has(value)) return true
+  if (FLAG_OFF.has(value)) return false
+  throw new Error(`${key} must be one of true/false, 1/0, on/off, yes/no: ${String(raw)}`)
+}
+
+// Returns the value a setting takes from `raw`: undefined when unset; for a flag, false when
+// explicitly off.
+function normalizeSetting(key, raw) {
+  const { kind } = SETTING_KEYS[key]
+  if (kind === "flag") return parseFlag(key, raw)
+  if (typeof raw !== "string") return undefined
+  const value = raw.trim()
+  if (value.length === 0) return undefined
+  return kind === "url" ? validateEndpointUrl(key, value) : validateSecret(key, value)
+}
+
+// Returns { endpoints, sources, problems }. sources[key] is "env" | "file" | null — the settings
+// page shows provenance so an incident responder can see which config is actually in force.
+// A value that fails validation is reported in `problems` ({ key, source, message }; key null for
+// an unreadable file) and skipped, so one typo never discards every other setting.
 function loadEndpoints(endpointsFilePath) {
+  const problems = []
   let fileValues = {}
   if (endpointsFilePath && fs.existsSync(endpointsFilePath)) {
     try {
       fileValues = readJson(endpointsFilePath)
     } catch (error) {
-      throw new Error(`Unreadable endpoints file ${endpointsFilePath}: ${error.message}`)
+      problems.push({
+        key: null,
+        source: "file",
+        message: `Unreadable settings file ${endpointsFilePath}: ${error.message}`,
+      })
+    }
+  }
+  const attempt = (key, source, raw) => {
+    try {
+      return normalizeSetting(key, raw)
+    } catch (error) {
+      problems.push({ key, source, message: error.message })
+      return undefined
     }
   }
   const endpoints = {}
   const sources = {}
-  for (const [key, envName] of Object.entries(ENDPOINT_KEYS)) {
-    if (process.env[envName]) {
-      endpoints[key] = validateEndpointUrl(key, process.env[envName])
+  // The environment wins whenever it says anything, an explicit off included, which is what lets
+  // the settings page warn that a saved value is being overridden.
+  for (const [key, { envName }] of Object.entries(SETTING_KEYS)) {
+    const fromEnv = attempt(key, "env", process.env[envName])
+    const fromFile = fromEnv === undefined ? attempt(key, "file", fileValues[key]) : undefined
+    if (fromEnv !== undefined) {
+      if (fromEnv !== false) endpoints[key] = fromEnv
       sources[key] = "env"
-    } else if (typeof fileValues[key] === "string" && fileValues[key].length > 0) {
-      endpoints[key] = validateEndpointUrl(key, fileValues[key])
+    } else if (fromFile !== undefined && fromFile !== false) {
+      endpoints[key] = fromFile
       sources[key] = "file"
     } else {
       sources[key] = null
     }
   }
-  return { endpoints, sources }
+  return { endpoints, sources, problems }
 }
 
-// Validates and persists user overrides. Unknown keys are dropped; an empty or
-// missing value clears the override (the baked value applies again).
+// Validates and persists user overrides. Unknown keys are dropped; an empty,
+// missing or off value clears the override (the baked value applies again).
 function saveEndpoints(endpointsFilePath, values) {
   const toWrite = {}
-  for (const key of Object.keys(ENDPOINT_KEYS)) {
-    const value = values?.[key]
-    if (typeof value === "string" && value.trim().length > 0) {
-      toWrite[key] = validateEndpointUrl(key, value.trim())
-    }
+  for (const key of Object.keys(SETTING_KEYS)) {
+    const value = normalizeSetting(key, values?.[key])
+    if (value !== undefined && value !== false) toWrite[key] = value
   }
   const tempPath = `${endpointsFilePath}.tmp`
   fs.writeFileSync(tempPath, JSON.stringify(toWrite, null, 2) + "\n", {
@@ -154,7 +219,9 @@ function loadConfig(resourceRoot, metadataPath = path.join(resourceRoot, "build-
   if (fs.existsSync(metadataPath)) {
     const metadata = readJson(metadataPath)
     if (metadata.pageHostname !== config.hostname || metadata.passkeyRpId !== config.passkeyRpId) {
-      throw new Error("Launcher hostname or RP differs from the bundled wallet; rebuild for this environment")
+      throw new Error(
+        "Launcher hostname or RP differs from the bundled wallet; rebuild for this environment",
+      )
     }
   }
   config.startPath = normalizeStartPath(config.startPath)
@@ -188,7 +255,7 @@ function loadConfig(resourceRoot, metadataPath = path.join(resourceRoot, "build-
 }
 
 module.exports = {
-  ENDPOINT_KEYS,
+  SETTING_KEYS,
   loadConfig,
   loadEndpoints,
   normalizeStartPath,

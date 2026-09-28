@@ -79,6 +79,14 @@ Re-run.
 Not tracked. The script is the source of truth. If someone manually drops a role, you find out when
 the service can't connect. Mitigation: read the script before reasoning about who has access.
 
+## cloud-console-reader.sh
+
+Creates the restricted read-only login a console uses to read error reports from one zkmoney-api
+database, and records the database's verified environment. Run it once per database after the
+zkmoney-api migrations.
+[docs/cloud-console-read-contract.md](../../docs/cloud-console-read-contract.md#provisioning-a-reader)
+lists the required administrator privileges, inputs and database-wide effects.
+
 ## kms-eoa-address.mjs
 
 Derives the Ethereum address of a KMS-backed EOA from its `kms-signing-key` ARN. Run after
