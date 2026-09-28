@@ -16,6 +16,9 @@ on:
     paths:
       - ".github/workflows/ci-reorg-e2e.yml"
       - "packages/front-core/test/e2e/**"
+      - "packages/front-core/src/core/services/chain/**"
+      - "packages/front-core/src/core/services/coordination/ReorgMonitor.ts"
+      - "packages/sdk/src/node/rollupObservation.ts"
       - "packages/front-core/vitest.e2e.config.ts"
       - "scripts/reorg-l1.mjs"
 
@@ -148,3 +151,98 @@ jobs:
         run: |
           pkill -f "aztec start" || true
           jobs -p | xargs -r kill || true
+
+  chain-anchor-e2e:
+    name: Chain anchor E2E (in-process network, forced L1 rollbacks)
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name != 'pull_request' || !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
+    # The test launches its own anvil and node; two rollbacks each wait for the node to notice.
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Cache Aztec installation
+        id: cache-aztec
+        uses: actions/cache@v4
+        with:
+          path: ~/.aztec
+          key: aztec-installation-${{ env.AZTEC_VERSION }}
+
+      # The test spawns anvil itself, so Foundry has to land even when the Aztec cache hits.
+      - name: Install Foundry
+        run: .github/scripts/install-foundry.sh
+
+      # Only the contract build (cache misses) needs the Aztec toolchain; the network runs in-process.
+      - name: Install Aztec
+        if: steps.cache-aztec.outputs.cache-hit != 'true'
+        run:
+          VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{
+          env.AZTEC_VERSION }})
+
+      - name: Add Aztec binaries to PATH
+        run: .github/scripts/add-aztec-to-path.sh
+
+      - name: Compute Noir package store key
+        id: store-key
+        run: echo "key=$(node .github/scripts/noir-cache.mjs store-key)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Noir package store
+        uses: actions/cache@v4
+        with:
+          path: .noir-store
+          key: ${{ steps.store-key.outputs.key }}
+          restore-keys: noir-store-v2-
+
+      - name: Restore compiled packages
+        id: noir
+        run: node .github/scripts/noir-cache.mjs restore
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup pnpm store
+        run: .github/scripts/setup-pnpm.sh
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --prod=false
+
+      - name: Build contracts (cache misses only)
+        if: steps.noir.outputs.all-hit != 'true'
+        run: pnpm build-contracts ${{ steps.noir.outputs.exclude-args }}
+
+      - name: Save compiled packages
+        run: node .github/scripts/noir-cache.mjs save
+
+      - name: Build @obsidion dist chain
+        uses: ./.github/actions/build-dist-chain
+        with:
+          scope: sdk
+          oxide-sha: ${{ env.OXIDE_SHA }}
+          aztec-version: ${{ env.AZTEC_VERSION }}
+
+      # The node's discovery stack pulls bcrypto, whose native binding is never built here
+      # (neverBuiltDependencies); its JS backend serves.
+      - name: Run chain anchor e2e
+        env:
+          NODE_BACKEND: js
+        run: cd packages/front-core && pnpm test:e2e:chain-anchor

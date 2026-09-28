@@ -28,6 +28,10 @@ const allowedUnownedRelativeImports = new Map([
     "packages/front-core/test/e2e/reorgSandbox.e2e.ts",
     new Set(["scripts/reorg-l1.mjs"]),
   ],
+  [
+    "packages/front-core/test/e2e/chainAnchorSandbox.e2e.ts",
+    new Set(["scripts/reorg-l1.mjs"]),
+  ],
 ])
 
 const normalizePath = (path) => path.split(sep).join("/")

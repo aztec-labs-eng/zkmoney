@@ -672,6 +672,12 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
+      '@aztec/aztec':
+        specifier: v5.2.0
+        version: 5.2.0(patch_hash=wza5yyre4zk7hluyidh6ka6teu)(@aztec/noir-test-contracts.js@5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10))(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(jest@30.4.2(@types/node@18.19.130)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40)(@types/node@18.19.130)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/noir-contracts.js':
+        specifier: v5.2.0
+        version: 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@eslint/js':
         specifier: ^9.21.0
         version: 9.39.4
