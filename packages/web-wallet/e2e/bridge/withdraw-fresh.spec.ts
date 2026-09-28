@@ -162,9 +162,9 @@ test("fresh address: two sponsored burns land USDC and ETH", async ({ context, p
         `${leg.swapRecoveryCommitment} ${leg.swapRelayerTip} ${leg.swapNonce}`,
       { cwd: SANDBOX_ENV_DIR, stdio: "pipe", timeout: 300_000 },
     ).toString()
-    const escrowDai = out.match(/ESCROW_DAI: (\d+)/)
-    expect(escrowDai, `no ESCROW_DAI in:\n${out.slice(-800)}`).toBeTruthy()
-    expect(BigInt(escrowDai![1]!)).toBeGreaterThan(0n)
+    // An empty escrow means the relayer ran the swap between the record read and this call; the
+    // executed log and the recipient's balances below still hold it to the estimate.
+    expect(out, `no ESCROW_DAI in:\n${out.slice(-800)}`).toMatch(/ESCROW_DAI: \d+/)
   }
 
   // Whoever ran them, the tracker settles each record off its emptied escrow.
