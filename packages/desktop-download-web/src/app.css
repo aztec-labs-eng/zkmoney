@@ -436,3 +436,39 @@ body {
   margin: 0 0 1em;
   padding-left: var(--space-16, 16px);
 }
+
+.dlw-images {
+  overflow-x: auto;
+  margin: 0 0 1em;
+}
+
+.dlw-images table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.dlw-images th,
+.dlw-images td {
+  text-align: left;
+  vertical-align: top;
+  padding: var(--space-8, 8px) var(--space-12, 12px) var(--space-8, 8px) 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.dlw-images th {
+  color: var(--text-primary, #fdfdfd);
+  font-weight: 500;
+}
+
+.dlw-images code {
+  word-break: break-all;
+}
+
+.dlw-images__hash {
+  margin-top: var(--space-4, 4px);
+}
+
+.dlw-images__muted {
+  color: var(--text-tertiary, #8a8a8a);
+}

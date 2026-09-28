@@ -22,7 +22,7 @@ failed deposits" on [Deposit](/docs/deposit) and "Troubleshooting failed withdra
 ## 3. If the zk.money website disappears
 
 Use zk.money Desktop. It runs the wallet from your own computer, and it uses the same passkey. It
-needs Google Chrome. See [Using the desktop app](/docs/desktop).
+needs Google Chrome. See [How to run the desktop app](/docs/desktop).
 
 zk.money Desktop also has an endpoint settings page. You can point the wallet at a different
 Ethereum RPC, a different Aztec node, and a different enclave. It is the local exit you can use
@@ -42,4 +42,6 @@ that measures to the approved version. You must send the registration to Ethereu
 transactions, because the proof check is too large for one transaction, and you pay the gas for all
 of them. Then you point zk.money Desktop at your own enclave.
 
-No command is published here, because none has yet been run against the build you would register.
+No registration command is published here, because none has yet been run against the build you
+would register. For how to start the enclave software on your own server, see
+[How to run an enclave](/docs/run-an-enclave).
