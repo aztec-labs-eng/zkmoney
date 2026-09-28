@@ -19,10 +19,11 @@
 // launch therefore opens the canonical host alone.
 //
 // Link previews: a shared link lands in a chat as /link#… or /request#…, and the crawler behind
-// the card fetches the path alone with no way to answer a challenge. GET and HEAD of exactly
-// /link, /request and the card image /og.png are public on the wallet alias and its previews. The
-// pages are the SPA's index.html, whose scripts stay gated; /claim, everything under the three
-// paths, other methods, the bare CloudFront hostname and unknown aliases keep the gate.
+// the card fetches the path alone with no way to answer a challenge. Wallet apps fetch the
+// WalletConnect icon the same way. GET and HEAD of exactly /link, /request, the card image /og.png
+// and /favicon.png are public on the wallet alias and its previews. The pages are the SPA's
+// index.html, whose scripts stay gated; /claim, everything under the four paths, other methods, the
+// bare CloudFront hostname and unknown aliases keep the gate.
 //
 // Metrics ingestion: only POST /svc/usage/events and /svc/usage/error-reports on the exact wallet
 // alias are public. Campaign and paylink requests omit credentials; campaign previews also send
@@ -77,7 +78,38 @@ async function readBasicAuthCredential(preview) {
 function isLinkPreview(request) {
   const uri = request.uri;
   return (request.method === 'GET' || request.method === 'HEAD') &&
-    (uri === '/og.png' || uri === '/link' || uri === '/request');
+    (uri === '/og.png' || uri === '/favicon.png' || uri === '/link' || uri === '/request');
+}
+
+function isTwitterCardRequest(request, host) {
+  const agent = request.headers['user-agent'];
+  return host === WALLET_HOSTNAME && request.uri === '/' &&
+    (request.method === 'GET' || request.method === 'HEAD') &&
+    !!agent && /Twitterbot/i.test(agent.value);
+}
+
+function twitterCard(request) {
+  const origin = 'https://' + WALLET_HOSTNAME;
+  const body = [
+    '<!doctype html><html lang="en"><head><meta charset="utf-8">',
+    '<title>zk.money</title>',
+    '<meta property="og:site_name" content="zk.money">',
+    '<meta property="og:type" content="website">',
+    '<meta property="og:title" content="zk.money">',
+    '<meta property="og:description" content="zk.money — private payments on Ethereum.">',
+    '<meta property="og:url" content="' + origin + '/">',
+    '<meta property="og:image" content="' + origin + '/og.png">',
+    '<meta name="twitter:card" content="summary_large_image">',
+    '<meta name="twitter:title" content="zk.money">',
+    '<meta name="twitter:description" content="zk.money — private payments on Ethereum.">',
+    '<meta name="twitter:image" content="' + origin + '/og.png">',
+    '</head><body></body></html>',
+  ].join('');
+  return {
+    statusCode: 200,
+    headers: { 'content-type': { value: 'text/html; charset=utf-8' } },
+    body: request.method === 'HEAD' ? '' : body,
+  };
 }
 
 function remembered(request, credential) {
@@ -105,6 +137,7 @@ async function handler(event) {
     if (credential.state === 'present') {
       const auth = request.headers.authorization;
       if (!(auth && auth.value === credential.value) && !remembered(request, credential.value)) {
+        if (isTwitterCardRequest(request, host)) return twitterCard(request);
         return {
           statusCode: 401,
           statusDescription: 'Unauthorized',

@@ -83,7 +83,6 @@ vi.mock("../src/lib/analytics", () => ({
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   upsertSavedL1WalletContact: vi.fn(),
-  patchClaimRowMemo: vi.fn(),
   readPaylinkNote: async () => ({ amount: escrowAmount }),
 }))
 

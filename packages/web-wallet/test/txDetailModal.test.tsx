@@ -191,6 +191,18 @@ describe("TxDetailModal", () => {
     expect(value("Status")).toBe("Failed")
   })
 
+  it("reverted receive: titled by the action, in the feed row's words", async () => {
+    await show(
+      <TxDetailModal
+        row={{ ...plain, status: "failed", statusLabel: "Not received" }}
+        onClose={vi.fn()}
+      />,
+    )
+
+    expect(container.querySelector(".ww-pay__title")?.textContent).toBe("Receive")
+    expect(value("Status")).toBe("Not received")
+  })
+
   it("pending send: -- date and hash, Pending badge, no See all", async () => {
     await show(
       <TxDetailModal

@@ -712,6 +712,17 @@ export class TransactionStorage {
     )
   }
 
+  /** Sets the memo on the row with this hash when it has none: a claim row predates its payout event. */
+  public async backfillMemo(txHash: string, memo: string): Promise<boolean> {
+    const target = normalizeTxHash(txHash)
+    return this.updateTransaction(
+      (tx) => normalizeTxHash(tx.txHash ?? "") === target && !(tx as { memo?: string }).memo,
+      (tx) => {
+        ;(tx as { memo?: string }).memo = memo
+      },
+    )
+  }
+
   /**
    * Look up a `receive` row by the payment-request id its `Transfer.meta` carried. Used by the
    * request-fulfillment reconciler's reverse join when the request row lands after the receive.

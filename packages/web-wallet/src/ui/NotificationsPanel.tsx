@@ -74,7 +74,12 @@ export function notificationRoute(entry: AppNotificationEntry): NotificationRout
           : { openDepositAddress: t.sourceId, notice },
     }
   }
-  return t.txHash ? { to: "/activity", state: { openTxHash: t.txHash, notice } } : null
+  // A reorg failure alert is stale once a re-inclusion confirms its row.
+  const noticeStale: Record<string, string> =
+    t.type === "reorg.txDetail" && entry.severity === "error" ? { noticeStaleOn: "success" } : {}
+  return t.txHash
+    ? { to: "/activity", state: { openTxHash: t.txHash, notice, ...noticeStale } }
+    : null
 }
 
 /** What opening an entry does; null when it has nothing to open here. */

@@ -30,6 +30,8 @@ export type ContactsByL2 = {
 export type TransactionStoreWrites = {
   /** Whether ANY stored row already carries this hash, whatever its action. */
   hasTxHash(txHash: string): Promise<boolean>
+  /** Fills a stored row's missing memo from its event. */
+  backfillMemo?(txHash: string, memo: string): Promise<unknown>
   addIncomingTokenTransaction(
     input: NewIncomingTokenTx,
   ): Promise<{ tx: TokenTransaction; inserted: boolean }>

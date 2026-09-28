@@ -309,6 +309,7 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
     expect(h.enterTiers).toHaveBeenCalledWith(
       config,
       expect.objectContaining({ rollupVersion: "1" }),
+      undefined,
     )
   })
 

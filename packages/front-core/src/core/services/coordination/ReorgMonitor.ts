@@ -5,7 +5,7 @@
 // while started — the receipt is the source of truth, so reorgs need no separate detection channel.
 // Side effects (withdrawal-finalization re-arm, PXE sync kick) run only on demand passes.
 
-import { QueueStatus } from "@obsidion/sdk"
+import { QueueStatus, TokenActionEnum } from "@obsidion/sdk"
 import {
   hasBlockMoved,
   INCLUDED_TIERS,
@@ -25,11 +25,12 @@ import { makeLimiter } from "src/utils/makeLimiter"
 import { TxExecutionResult, TxStatus } from "@aztec/stdlib/tx"
 
 // `reorgEpoch` identifies the reorg episode the outcome belongs to (notification identity).
+// `incoming` marks a payment this wallet received, so the alert speaks to the recipient.
 export type ConfirmationOutcome = { txHash: string } & (
   | { type: "demoted" }
   | { type: "re-confirmed"; hadAlerted: boolean; reorgEpoch?: number }
-  | { type: "failed"; reorgEpoch?: number }
-  | { type: "grace-expired"; reorgEpoch?: number }
+  | { type: "failed"; reorgEpoch?: number; incoming?: true }
+  | { type: "grace-expired"; reorgEpoch?: number; incoming?: true }
   | { type: "finalized" }
   | { type: "exit-required" }
 )
@@ -322,6 +323,8 @@ export class ReorgMonitor {
     const txHash = row.txHash
     const key = txHash.toLowerCase()
     const epoch = row.reorgEpoch
+    const incoming =
+      "action" in row && row.action === TokenActionEnum.RECEIVE ? { incoming: true as const } : {}
     // Demoted by the reorg layer: pending with a bumped epoch. A restart loses the in-memory
     // debounce, so a demoted row found without one gets a fresh window.
     const demoted = row.status === "pending" && (epoch ?? 0) > 0
@@ -370,12 +373,12 @@ export class ReorgMonitor {
           await store.updateByTxHash(txHash, QueueStatus.FAILED, this.now(), epoch)
           summary.failed++
           this.grace.delete(key)
-          this.emit({ type: "failed", txHash, reorgEpoch: epoch })
+          this.emit({ type: "failed", txHash, reorgEpoch: epoch, ...incoming })
         } else {
           const result = await store.demoteByTxHash(txHash, { terminal: "failed" })
           summary.failed++
           this.grace.delete(key)
-          this.emit({ type: "failed", txHash, reorgEpoch: result.reorgEpoch })
+          this.emit({ type: "failed", txHash, reorgEpoch: result.reorgEpoch, ...incoming })
         }
       }
       return
@@ -425,7 +428,7 @@ export class ReorgMonitor {
         const entry = this.grace.get(key)
         if (entry && !entry.alerted && this.now() >= entry.deadline) {
           entry.alerted = true
-          this.emit({ type: "grace-expired", txHash, reorgEpoch: epoch })
+          this.emit({ type: "grace-expired", txHash, reorgEpoch: epoch, ...incoming })
         }
       }
       return
