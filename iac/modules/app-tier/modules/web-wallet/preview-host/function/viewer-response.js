@@ -1,5 +1,5 @@
 // Per-host response headers (a response-headers policy binds to a path, and both apps arrive as "/"):
-// wallet hosts get the canonical wallet's set, /bridge.html frameable by the preview zone; campaign hosts none.
+// wallet hosts get the canonical wallet's set; campaign hosts none.
 //
 // Every host: a request carrying basic-auth credentials is answered with a long-lived cookie holding
 // their hash, because browsers forget the credentials when they quit. No credential is read here.
@@ -8,7 +8,6 @@
 import crypto from 'crypto';
 
 const WALLET_LABEL = /^wallet-pr-\d+$/;
-const BRIDGE_FRAME_ANCESTORS = 'frame-ancestors https://*.${host_zone}';
 // Name and derivation match viewer-request.js.
 const REMEMBER_COOKIE = '__Host-basic-auth';
 const REMEMBER_ATTRIBUTES = 'Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000';
@@ -37,11 +36,6 @@ function handler(event) {
   headers['permissions-policy'] = { value: 'camera=(self), microphone=(), geolocation=(), payment=()' };
   headers['x-content-type-options'] = { value: 'nosniff' };
   headers['referrer-policy'] = { value: 'no-referrer' };
-  if (request.uri === '/previews/' + label + '/bridge.html') {
-    headers['content-security-policy'] = { value: BRIDGE_FRAME_ANCESTORS };
-    delete headers['x-frame-options'];
-  } else {
-    headers['x-frame-options'] = { value: 'DENY' };
-  }
+  headers['x-frame-options'] = { value: 'DENY' };
   return response;
 }

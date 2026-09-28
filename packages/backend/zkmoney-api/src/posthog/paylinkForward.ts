@@ -4,13 +4,21 @@
  * a second pepper re-HMACs the pid (PostHog's id joins to nothing in Postgres), rows wait out a
  * ~24h delay, timestamps are day-truncated on top of the stored hour truncation, and time-to-claim
  * crosses only as server-computed buckets. The k=5 views stay the gated precision path.
+ *
+ * Postgres is authoritative, so delivery is acknowledged: each batch is posted directly (never
+ * through the forwarder's best-effort queue) and the cursor moves only over a batch PostHog
+ * acknowledged. A batch PostHog refuses blocks every row behind it instead of being dropped. Every
+ * row ships under a uuid derived from its id with the export pepper, so a batch resent after a lost
+ * acknowledgement or a failed cursor write carries the same identity and PostHog deduplicates it.
  */
 import { createHmac } from "node:crypto"
 import type { PoolClient } from "pg"
 
+import { structuredLogRecord } from "@obsidion/service-runtime/logging"
+
 import type { Pool } from "../db/pool.js"
 import { forwardedAppVersion } from "../routes/events.js"
-import type { PosthogForwarder } from "./forwarder.js"
+import type { PosthogEvent, PosthogForwarder } from "./forwarder.js"
 
 /**
  * Fail closed like ANALYTICS_PEPPER: a weak second pepper would let anyone who can read PostHog
@@ -46,26 +54,111 @@ interface ForwardableRow {
   app_version: string | null
   ts_hour: Date
   claim_delta_s: string | number | null
+  mature: boolean
 }
 
 export const PAYLINK_FORWARD_INTERVAL_MS = 60 * 60 * 1000
+/** Rows per post, and so the most any run holds in memory at once. */
 export const PAYLINK_FORWARD_BATCH = 500
-// Backstop on batches per run; the real bound is the forwarder's live free room — each batch is
-// sized to it (flushing first when tight), so the cursor never advances over a copy the shared
-// queue had no room to hold. A backlog beyond one run drains across subsequent hourly runs.
+/** A backlog beyond this many posts drains across later hourly runs. */
 const MAX_BATCHES_PER_RUN = 20
 
+const UUID_DOMAIN = "posthog-paylink-uuid:"
+
 /**
- * Ship matured rows (batched, up to MAX_BATCHES_PER_RUN per call) and advance the cursor.
- * Returns rows forwarded. Never throws — a failed run leaves the cursor put and the next tick
- * retries.
- *
- * Concurrency and ordering are handled inside one transaction: an advisory xact lock makes the
- * job single-owner across API replicas (a second replica's tick returns without work instead of
- * duplicating sends or racing the cursor), and rows are processed as a contiguous id prefix —
- * the scan stops at the first row younger than the delay, so a row whose transaction-start
+ * A v4-shaped uuid, the same for the same row on every send, that reveals neither the row id nor
+ * the arrival order without the pepper.
+ */
+export function paylinkEventUuid(pepper: string, id: string | number): string {
+  const bytes = createHmac("sha256", pepper).update(`${UUID_DOMAIN}${id}`).digest().subarray(0, 16)
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  return bytes.toString("hex").replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-")
+}
+
+function toPosthogEvent(row: ForwardableRow, pepper: string): PosthogEvent {
+  // Day truncation: the stored hour never reaches PostHog.
+  const day = new Date(row.ts_hour)
+  day.setUTCHours(0, 0, 0, 0)
+  const delta = row.claim_delta_s === null ? null : Number(row.claim_delta_s)
+  // Same server-owned allowlist as /events: ingest admits arbitrary version strings (hex-address
+  // shapes included); anything outside the allowlist drops entirely.
+  const appVersion = forwardedAppVersion(row.app_version ?? undefined)
+  return {
+    uuid: paylinkEventUuid(pepper, row.id),
+    event: "paylink_funnel",
+    distinctId: createHmac("sha256", pepper).update(row.paylink_pid).digest("hex").slice(0, 32),
+    timestamp: day.toISOString(),
+    properties: {
+      stage: row.stage,
+      flavor: row.flavor,
+      amount_bucket: row.amount_bucket,
+      ...(appVersion ? { app_version: appVersion } : {}),
+      // Claims with no created sibling (creator never consented) carry no bucket.
+      ...(row.stage === "claimed" && delta !== null
+        ? { time_to_claim: timeToClaimBucket(delta) }
+        : {}),
+    },
+  }
+}
+
+function log(posthog: PosthogForwarder, event: string, fields: Record<string, number> = {}): void {
+  console.error(
+    JSON.stringify(
+      structuredLogRecord({
+        level: "error",
+        service: "zkmoney-api",
+        environment: posthog.environment,
+        event,
+        ...fields,
+      }),
+    ),
+  )
+}
+
+/**
+ * The next rows past the cursor, as the cursor read saw it. Rows are taken as a contiguous id
+ * prefix, stopping at the first row still inside the 24h delay, so a row whose transaction-start
  * timestamp lags its id (ids and `now()` are not jointly monotonic under concurrency) is waited
- * for, never skipped. The cursor only ever moves forward.
+ * for, never skipped.
+ */
+async function readBatch(
+  client: PoolClient,
+): Promise<{ cursor: string; rows: ForwardableRow[]; more: boolean }> {
+  const {
+    rows: [{ last_forwarded_id: cursor }],
+  } = (await client.query(`SELECT last_forwarded_id FROM posthog_paylink_cursor`)) as {
+    rows: { last_forwarded_id: string }[]
+  }
+  const { rows } = (await client.query(
+    `SELECT e.id, e.paylink_pid, e.stage, e.flavor, e.amount_bucket, e.app_version, e.ts_hour,
+            e.ts_hour <= now() - interval '24 hours' AS mature,
+            CASE WHEN e.stage = 'claimed' THEN
+              (SELECT extract(epoch FROM (e.ts_hour - min(c.ts_hour)))
+               FROM paylink_events c
+               WHERE c.paylink_pid = e.paylink_pid AND c.stage = 'created')
+            END AS claim_delta_s
+     FROM paylink_events e
+     WHERE e.id > $1
+     ORDER BY e.id
+     LIMIT $2`,
+    [cursor, PAYLINK_FORWARD_BATCH],
+  )) as { rows: ForwardableRow[] }
+  const firstYoung = rows.findIndex((row) => !row.mature)
+  const matured = firstYoung === -1 ? rows : rows.slice(0, firstYoung)
+  return {
+    cursor: String(cursor),
+    rows: matured,
+    more: firstYoung === -1 && rows.length === PAYLINK_FORWARD_BATCH,
+  }
+}
+
+/**
+ * Ship matured rows in acknowledged batches, up to MAX_BATCHES_PER_RUN per call. Returns rows
+ * PostHog acknowledged. Never throws.
+ *
+ * One replica at a time, through a session advisory lock; the cursor moves only from the value the
+ * batch was read under, so a writer that raced it stops the run rather than skipping rows.
  */
 export async function forwardPaylinkEvents(
   pool: Pool,
@@ -73,123 +166,77 @@ export async function forwardPaylinkEvents(
   paylinkPepper: string,
 ): Promise<number> {
   let client: PoolClient | undefined
+  let total = 0
   try {
     client = await pool.connect()
-    await client.query("BEGIN")
     const lock = await client.query(
-      `SELECT pg_try_advisory_xact_lock(hashtext('posthog_paylink_forward')) AS locked`,
+      `SELECT pg_try_advisory_lock(hashtext('posthog_paylink_forward')) AS locked`,
     )
-    if (!lock.rows[0]?.locked) {
-      await client.query("ROLLBACK")
-      return 0
-    }
-
-    let total = 0
-    for (let batch = 0; batch < MAX_BATCHES_PER_RUN; batch++) {
-      // Size the batch to the forwarder's free room (the queue is shared with /events
-      // passthrough traffic); flush first when tight. Without this, capture() would evict the
-      // oldest entries while the cursor advances past the evicted copies.
-      let room = posthog.available()
-      if (room < PAYLINK_FORWARD_BATCH) {
-        await posthog.flush()
-        room = posthog.available()
-      }
-      if (room <= 0) break
-      const limit = Math.min(room, PAYLINK_FORWARD_BATCH)
-      const { rows } = (await client.query(
-        `SELECT e.id, e.paylink_pid, e.stage, e.flavor, e.amount_bucket, e.app_version, e.ts_hour,
-                e.ts_hour <= now() - interval '24 hours' AS mature,
-                CASE WHEN e.stage = 'claimed' THEN
-                  (SELECT extract(epoch FROM (e.ts_hour - min(c.ts_hour)))
-                   FROM paylink_events c
-                   WHERE c.paylink_pid = e.paylink_pid AND c.stage = 'created')
-                END AS claim_delta_s
-         FROM paylink_events e
-         WHERE e.id > (SELECT last_forwarded_id FROM posthog_paylink_cursor)
-         ORDER BY e.id
-         LIMIT $1`,
-        [limit],
-      )) as { rows: (ForwardableRow & { mature: boolean })[] }
-
-      let forwarded = 0
-      for (const row of rows) {
-        if (!row.mature) break
-        // Day truncation: the stored hour never reaches PostHog.
-        const day = new Date(row.ts_hour)
-        day.setUTCHours(0, 0, 0, 0)
-        const delta = row.claim_delta_s === null ? null : Number(row.claim_delta_s)
-        // Same server-owned allowlist as /events: ingest admits arbitrary version strings
-        // (hex-address shapes included); anything outside the allowlist drops entirely.
-        const appVersion = forwardedAppVersion(row.app_version ?? undefined)
-        // Atomic admission: the room pre-check is only a sizing hint (captures from /events can
-        // land mid-query), so the queue's own verdict decides — the cursor advances exactly over
-        // the accepted contiguous prefix.
-        const admitted = posthog.tryCapture({
-          event: "paylink_funnel",
-          distinctId: createHmac("sha256", paylinkPepper)
-            .update(row.paylink_pid)
-            .digest("hex")
-            .slice(0, 32),
-          timestamp: day.toISOString(),
-          properties: {
-            stage: row.stage,
-            flavor: row.flavor,
-            amount_bucket: row.amount_bucket,
-            ...(appVersion ? { app_version: appVersion } : {}),
-            // Claims with no created sibling (creator never consented) carry no bucket.
-            ...(row.stage === "claimed" && delta !== null
-              ? { time_to_claim: timeToClaimBucket(delta) }
-              : {}),
-          },
-        })
-        if (!admitted) break
-        forwarded++
-      }
-
-      if (forwarded > 0) {
-        await client.query(
+    if (!lock.rows[0]?.locked) return 0
+    try {
+      for (let batch = 0; batch < MAX_BATCHES_PER_RUN; batch++) {
+        const { cursor, rows, more } = await readBatch(client)
+        if (rows.length === 0) break
+        const events = rows.map((row) => toPosthogEvent(row, paylinkPepper))
+        if (!(await posthog.sendAcknowledged(events, { historical: true }))) {
+          const {
+            rows: [bumped],
+          } = await client.query(
+            `UPDATE posthog_paylink_cursor SET attempts = attempts + 1, last_error = $1
+             WHERE last_forwarded_id = $2 RETURNING attempts`,
+            ["not_acknowledged", cursor],
+          )
+          log(posthog, "posthog.paylink.batch_blocked", {
+            rows: rows.length,
+            attempts: Number(bumped?.attempts ?? 0),
+          })
+          break
+        }
+        const advanced = await client.query(
           `UPDATE posthog_paylink_cursor
-           SET last_forwarded_id = GREATEST(last_forwarded_id, $1)`,
-          [rows[forwarded - 1].id],
+           SET last_forwarded_id = $1, attempts = 0, last_error = NULL
+           WHERE last_forwarded_id = $2`,
+          [rows[rows.length - 1].id, cursor],
         )
+        if (!advanced.rowCount) {
+          log(posthog, "posthog.paylink.cursor_stale")
+          break
+        }
+        total += rows.length
+        if (!more) break
       }
-      total += forwarded
-      // A short batch means the backlog is drained, the prefix hit an immature row, or the
-      // queue refused admission — all reasons to stop; the next run resumes from the cursor.
-      if (forwarded < limit) break
+    } finally {
+      await client
+        .query(`SELECT pg_advisory_unlock(hashtext('posthog_paylink_forward'))`)
+        .catch(() => {})
     }
-    await client.query("COMMIT")
     return total
   } catch (err) {
-    await client?.query("ROLLBACK").catch(() => {})
     // pg error code only — never row contents.
     console.error("[posthog-paylink] forward failed:", (err as { code?: string }).code ?? "unknown")
-    return 0
+    return total
   } finally {
     client?.release()
   }
 }
 
-/**
- * Hourly job; returns an async stopper. First run is immediate so a restart never re-waits an
- * hour. The stopper settles the in-flight run before resolving, so a shutdown can drain this
- * job's captures into the forwarder BEFORE flushing it — otherwise rows the cursor has already
- * passed could die in the queue.
- */
+/** Hourly, first run immediate, one run at a time; the stopper settles that run. */
 export function startPaylinkForwardJob(
   pool: Pool,
   posthog: PosthogForwarder,
   paylinkPepper: string,
 ): () => Promise<void> {
-  let active: Promise<unknown> = Promise.resolve()
+  let active: Promise<number> | undefined
   const tick = () => {
-    active = forwardPaylinkEvents(pool, posthog, paylinkPepper)
+    active ??= forwardPaylinkEvents(pool, posthog, paylinkPepper).finally(() => {
+      active = undefined
+    })
   }
   tick()
   const timer = setInterval(tick, PAYLINK_FORWARD_INTERVAL_MS)
   timer.unref?.()
   return async () => {
     clearInterval(timer)
-    await active.catch(() => {})
+    await active?.catch(() => {})
   }
 }

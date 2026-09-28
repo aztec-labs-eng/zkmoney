@@ -16,6 +16,7 @@ import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { getConfig } from "../../config/env"
 import { migrationAmounts } from "../../features/migration/migrationFee"
+import { TabLine } from "../../features/operations/TabLine"
 import { waitingNote } from "../../features/withdraw/waitingNote"
 import { withdrawalReceiveAsset } from "../../features/withdraw/withdrawAssets"
 import { l2TxUrl } from "../../lib/explorer"
@@ -41,7 +42,7 @@ const PHASE_BADGE: Record<WithdrawalRecord["phase"], StatusBadgeStyle> = {
 export function withdrawalStatus(
   record: Pick<
     WithdrawalRecord,
-    "phase" | "finalizeTxHash" | "swapExecuteTxHash" | "recoveryTxHash"
+    "phase" | "l2TxHash" | "finalizeTxHash" | "swapExecuteTxHash" | "recoveryTxHash"
   >,
 ): {
   label: string
@@ -50,6 +51,9 @@ export function withdrawalStatus(
   const status = {
     label: WITHDRAWAL_PHASE_COPY[record.phase].status,
     badge: PHASE_BADGE[record.phase],
+  }
+  if (record.phase === "submitting" && !record.l2TxHash) {
+    return { ...status, label: WITHDRAWAL_PHASE_COPY.submitting.proving ?? status.label }
   }
   if (record.phase === "finalizing_l1" && record.finalizeTxHash) {
     return { ...status, label: "Waiting for your finalization" }
@@ -266,6 +270,7 @@ export function WithdrawalDetailModal({
       </div>
 
       {note && <p className="ww-sheet__note">{note}</p>}
+      <TabLine operationId={record.operationId} />
       {onCheckAgain && (
         <PrimaryGradientButton
           title="Check again"

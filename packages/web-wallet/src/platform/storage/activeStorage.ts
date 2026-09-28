@@ -5,12 +5,13 @@
  * master secret, so it is stable across rollup migration (new address). The pointers name the
  * account whose namespace `WebStorageAdapter` writes under and the passkey the session was entered
  * with. The cache holds the master key itself, in the clear (an accepted risk), so a reload or a
- * later tab opens without a passkey ceremony. Global (unprefixed) keys by design. No-ops without
- * `localStorage`.
+ * later tab opens without a passkey ceremony. The keys sit outside the account namespace, inside
+ * the rollup partition. No-ops without `localStorage`.
  *
  * Readers take the pointers per call. The PXE's OPFS store admits one tab per origin, so writes
  * here do not race another tab.
  */
+import { rollupStorage } from "./rollupStorage"
 import { withWebLock } from "./webLock"
 
 const ID_KEY = "webwallet.storageId"
@@ -22,10 +23,8 @@ const DOMAIN = new TextEncoder().encode("zk.money/storage-id")
 /** The whole tuple, for a caller that has to treat the session as one thing. */
 export const SESSION_TUPLE_KEYS: readonly string[] = [ID_KEY, CREDENTIAL_KEY, MSK_KEY]
 
-const store = () => (typeof localStorage === "undefined" ? undefined : localStorage)
-
 export function getActiveStorageId(): string | null {
-  return store()?.getItem(ID_KEY) ?? null
+  return rollupStorage.getItem(ID_KEY)
 }
 
 const scopeListeners = new Set<() => void>()
@@ -41,21 +40,21 @@ const notifyScope = () => {
 }
 
 export function setActiveStorageId(id: string): void {
-  store()?.setItem(ID_KEY, id)
+  rollupStorage.setItem(ID_KEY, id)
   notifyScope()
 }
 
 /** The passkey the active session was entered with — refresh-unlock asserts against it. */
 export function getActiveCredentialId(): string | null {
-  return store()?.getItem(CREDENTIAL_KEY) ?? null
+  return rollupStorage.getItem(CREDENTIAL_KEY)
 }
 
 export function setActiveCredentialId(id: string): void {
-  store()?.setItem(CREDENTIAL_KEY, id)
+  rollupStorage.setItem(CREDENTIAL_KEY, id)
 }
 
 export function clearActiveCredentialId(): void {
-  store()?.removeItem(CREDENTIAL_KEY)
+  rollupStorage.removeItem(CREDENTIAL_KEY)
 }
 
 /** The tuple's writers and its compare-and-remove cleanups take turns across tabs. */
@@ -65,10 +64,15 @@ export function withSessionLock<T>(fn: () => Promise<T>): Promise<T> {
 
 /** "This browser has no session": both pointers and the cached key go together. */
 export function clearActiveStorage(): void {
-  store()?.removeItem(ID_KEY)
-  store()?.removeItem(CREDENTIAL_KEY)
-  store()?.removeItem(MSK_KEY)
+  rollupStorage.removeItem(ID_KEY)
+  rollupStorage.removeItem(CREDENTIAL_KEY)
+  rollupStorage.removeItem(MSK_KEY)
   notifyScope()
+}
+
+/** The tuple out of every other rollup's partition and the top level; this partition is the caller's. */
+export function clearSessionEverywhere(): void {
+  rollupStorage.removeFromEveryPartition(SESSION_TUPLE_KEYS)
 }
 
 export async function storageIdFromSecret(msk: Uint8Array): Promise<string> {
@@ -89,7 +93,7 @@ const isHex32 = (value: unknown): value is string =>
  * race another tab's write to get rid of it.
  */
 export function readCachedMsk(): CachedMsk | null {
-  const raw = store()?.getItem(MSK_KEY)
+  const raw = rollupStorage.getItem(MSK_KEY)
   if (!raw) return null
   try {
     const parsed = JSON.parse(raw) as Partial<CachedMsk>
@@ -113,9 +117,9 @@ export function readCachedMsk(): CachedMsk | null {
 }
 
 export function writeCachedMsk(cache: CachedMsk): void {
-  store()?.setItem(MSK_KEY, JSON.stringify(cache))
+  rollupStorage.setItem(MSK_KEY, JSON.stringify(cache))
 }
 
 export function clearCachedMsk(): void {
-  store()?.removeItem(MSK_KEY)
+  rollupStorage.removeItem(MSK_KEY)
 }

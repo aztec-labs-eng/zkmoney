@@ -33,6 +33,7 @@ import {
   recoverPubkeyFromAssertions,
   runPasskeyAssertion,
   runPasskeyCreation,
+  decodeUserHandle,
 } from "@obsidion/passkey-web"
 import {
   clearActiveCredentialId,
@@ -44,6 +45,7 @@ import {
   setActiveCredentialId,
   setActiveStorageId,
   storageIdFromSecret,
+  withSessionLock,
   writeCachedMsk,
   type CachedMsk,
 } from "../storage/activeStorage"
@@ -422,6 +424,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     pubkey: Uint8Array,
     record: RecoveryMetadata | undefined,
   ): WebRecoverResult {
+    const userHandle = decodeUserHandle(assertion.userHandle)
     return {
       authProvider: this.buildProvider(pubkey, assertion.credentialId),
       credentialId: assertion.credentialId,
@@ -432,6 +435,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       candidateSource: "webauthn",
       expectedAddress: record?.l2Address,
       authenticatorType: record?.authenticatorType ?? "platform",
+      ...(userHandle ? { userHandle } : {}),
       // The device that answered, which the result otherwise drops; a screen reads it to diagnose a
       // miss. On a settled key it names the first assertion, never the salt-free second one.
       observed: this.observationOf(assertion),
@@ -705,54 +709,57 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /** `stillOwns` lets a ceremony that outlived its session (a commit or clear landed while its
-   * prompt was open) write nothing. The writes are synchronous, so one tab needs no lock. */
+   * prompt was open) write nothing. The tuple is written under the session lock, so a sign-out
+   * scanning the origin from another tab sees all of it or none of it. */
   private async commit(input: CommitSecretInput, stillOwns?: () => boolean): Promise<boolean> {
     const storageId = await storageIdFromSecret(new Uint8Array(input.secretKey.toBuffer()))
     const credentialId = this.providerCredential.get(input.authProvider)
-    if (stillOwns && !stillOwns()) return false
-    // The pointers are a few dozen bytes and they belong together: a namespace beside another
-    // session's credential is exactly the drift this guards against. A store that refuses either
-    // one refuses everything, so nothing is installed, what was there is put back, and the caller
-    // hears about it.
-    const held = { storageId: getActiveStorageId(), credentialId: getActiveCredentialId() }
-    // Read before anything is written under the new account, which the sign-in does right after.
-    const leavesStale =
-      held.storageId !== storageId && (held.storageId !== null || holdsAccountRecords(storageId))
-    try {
-      setActiveStorageId(storageId)
-      if (credentialId) setActiveCredentialId(credentialId)
-      else clearActiveCredentialId()
-    } catch (err) {
-      restorePointers(held)
-      throw err
-    }
-
-    if (leavesStale) this.staleRecords = true
-    this.epoch++
-    this.restoreSuppressed = false
-    this.msk = input.secretKey
-    this.authProvider = input.authProvider
-    this.derivedKeys.clear()
-
-    try {
-      if (credentialId) {
-        writeCachedMsk({ v: 1, storageId, credentialId, msk: input.secretKey.toString() })
-      } else {
-        clearCachedMsk()
-      }
-    } catch (err) {
-      // The cache is the large write and the one a full store refuses. Losing it costs a passkey
-      // prompt on the next reload, not the session: the pointers stay, so this account's namespace
-      // and credential are still what the tab reads and writes. An older session's key must not be
-      // left sitting there, though — it belongs to nobody now.
+    return withSessionLock(async () => {
+      if (stillOwns && !stillOwns()) return false
+      // The pointers are a few dozen bytes and they belong together: a namespace beside another
+      // session's credential is exactly the drift this guards against. A store that refuses either
+      // one refuses everything, so nothing is installed, what was there is put back, and the caller
+      // hears about it.
+      const held = { storageId: getActiveStorageId(), credentialId: getActiveCredentialId() }
+      // Read before anything is written under the new account, which the sign-in does right after.
+      const leavesStale =
+        held.storageId !== storageId && (held.storageId !== null || holdsAccountRecords(storageId))
       try {
-        clearCachedMsk()
-      } catch {
-        // A store refusing removals as well leaves the stale blob; the next commit overwrites it.
+        setActiveStorageId(storageId)
+        if (credentialId) setActiveCredentialId(credentialId)
+        else clearActiveCredentialId()
+      } catch (err) {
+        restorePointers(held)
+        throw err
       }
-      console.warn("key not cached; this browser will ask for the passkey on the next load", err)
-    }
-    return true
+
+      if (leavesStale) this.staleRecords = true
+      this.epoch++
+      this.restoreSuppressed = false
+      this.msk = input.secretKey
+      this.authProvider = input.authProvider
+      this.derivedKeys.clear()
+
+      try {
+        if (credentialId) {
+          writeCachedMsk({ v: 1, storageId, credentialId, msk: input.secretKey.toString() })
+        } else {
+          clearCachedMsk()
+        }
+      } catch (err) {
+        // The cache is the large write and the one a full store refuses. Losing it costs a passkey
+        // prompt on the next reload, not the session: the pointers stay, so this account's
+        // namespace and credential are still what the tab reads and writes. An older session's key
+        // must not be left sitting there, though — it belongs to nobody now.
+        try {
+          clearCachedMsk()
+        } catch {
+          // A store refusing removals as well leaves the stale blob; the next commit overwrites it.
+        }
+        console.warn("key not cached; this browser will ask for the passkey on the next load", err)
+      }
+      return true
+    })
   }
 
   isUnlocked(): boolean {
@@ -990,7 +997,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * A recovery result from material the campaign bridge left, with no ceremony: the candidates
+   * A recovery result from material the campaign handed off, with no ceremony: the candidates
    * the campaign evaluated, a provider for its passkey, the creation transports the material
    * carried, and this browser's own record as the first anchor when it has one. A record for the
    * credential that names another key is the rotated-credential refusal, the same as after a

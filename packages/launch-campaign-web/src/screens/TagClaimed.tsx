@@ -9,10 +9,11 @@ import {
   VerifiedHeader,
 } from "../components/Chrome"
 import { ShareCard } from "../components/ShareCard"
+import { SwitchTagLink } from "../components/SwitchTagLink"
 import { displayInviteUrl, tagInviteUrl, useInviteUrl } from "../invites"
 import { pingOncePerVisit } from "../lib/metrics"
 import { FRIENDS_FOR_FREE_TAG } from "../../lib/rewards/constants"
-import { mountWalletBridge, openWalletHandoff } from "../registration/walletBridge"
+import { openWalletHandoff, prepareWalletHandoff } from "../registration/walletHandoff"
 import { depositDollars, registrationKind } from "../registration/registrationFee"
 import { openXCompose } from "../share"
 import { useApp } from "../state/app"
@@ -29,7 +30,7 @@ export function TagClaimed() {
   const { url: linkUrl, ready } = useInviteUrl(INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE, user)
   useEffect(() => {
     pingOncePerVisit("campaign_tag_claimed_seen")
-    mountWalletBridge()
+    void prepareWalletHandoff()
     return () => clearTimeout(revertTimer.current)
   }, [])
   if (!user) return null
@@ -114,6 +115,7 @@ export function TagClaimed() {
             Open wallet
           </GradientButton>
         </div>
+        <SwitchTagLink />
       </main>
     </div>
   )

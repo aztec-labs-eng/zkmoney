@@ -189,11 +189,11 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     await producer.flush()
 
     expect(notifications.list().map((n) => n.description)).toEqual(
-      expect.arrayContaining(["4 DAI sent to L1", "$9.65 arrived"]),
+      expect.arrayContaining(["4 DAI sent to Ethereum", "$9.65 arrived"]),
     )
   })
 
-  it("creates a success notification for a done withdrawal (sent to L1)", async () => {
+  it("creates a success notification for a done withdrawal (sent to Ethereum)", async () => {
     producer.start()
 
     feed.emit([withdrawal({ phase: "done" })])
@@ -203,7 +203,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       expect.objectContaining({
         id: "bridge:withdrawal:withdraw-local-id:done",
         title: "Withdrawal complete",
-        description: "4 DAI sent to L1",
+        description: "4 DAI sent to Ethereum",
         severity: "success",
         target: {
           type: "bridge.txDetail",
@@ -349,13 +349,13 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     feed.emit([sipaDeposit({ phase: "broadcast", endTime: undefined })])
     await producer.flush()
     expect(notifications.list()).toMatchObject([
-      { title: "Deposit in progress", description: "$10 · Deposit detected", pending: true },
+      { title: "Deposit in progress", description: "$10 · Receiving", pending: true },
     ])
 
-    feed.emit([sipaDeposit({ phase: "sweeping", endTime: undefined })])
+    feed.emit([sipaDeposit({ phase: "pendingClaim", endTime: undefined })])
     await producer.flush()
     expect(notifications.list()).toMatchObject([
-      { description: "$10 · Moving into the pool", pending: true },
+      { description: "$10 · Crediting", pending: true },
     ])
 
     feed.emit([sipaDeposit({ phase: "claimed", endTime: Date.now() })])
@@ -379,13 +379,13 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     ])
     await producer.flush()
     expect(notifications.list()).toMatchObject([
-      { description: "$9.65 · Moving into the pool", pending: true },
+      { description: "$9.65 · Receiving", pending: true },
     ])
 
     feed.emit([sipaDeposit({ phase: "sweeping", endTime: undefined, fee: undefined })])
     await producer.flush()
     expect(notifications.list()).toMatchObject([
-      { description: "$10 · Moving into the pool", pending: true },
+      { description: "$10 · Receiving", pending: true },
     ])
   })
 

@@ -19,6 +19,7 @@ export const getSipaDepositGateway: typeof actual.getSipaDepositGateway = () => 
       return address
     },
     pooledDepositAddress: async () => { await pause(300); return address },
+    addressPublished: async () => true,
     deposit: async (params) => {
       params.onStage?.("connecting")
       await operation("deposit")
