@@ -151,6 +151,13 @@ describe("POST /api/eligibility/claim", () => {
     // matching reward action.
     expect(userFlags()).toEqual({ past_zkmoney_user: 1, aztec_token_sale_participant: 0 })
     expect(rewardTypes()).toEqual(["past-zkmoney-user"])
+    // The claim earns the tag, and the milestone is stamped with it.
+    const earned = () =>
+      backend.db.database
+        .prepare('SELECT tag_earned_at AS "at", tag_earned_camp AS "camp" FROM "user"')
+        .get() as { at: string | null; camp: string | null }
+    const firstEarned = earned()
+    expect(firstEarned).toEqual({ at: expect.any(String), camp: "zkmoney" })
 
     // Same proof again: still verifies, awards nothing (nullifier burned for category 1).
     const replay = await postClaim(backend, cookie, claim1)
@@ -170,6 +177,7 @@ describe("POST /api/eligibility/claim", () => {
     expect(await second.json()).toEqual({ awarded: true })
     expect(userFlags()).toEqual({ past_zkmoney_user: 1, aztec_token_sale_participant: 1 })
     expect(rewardTypes()).toEqual(["aztec-token-sale-participant", "past-zkmoney-user"])
+    expect(earned()).toEqual(firstEarned)
 
     const claims = await backend.handler(
       new Request(`${backend.baseURL}/api/eligibility/claims`, { headers: { cookie } }),

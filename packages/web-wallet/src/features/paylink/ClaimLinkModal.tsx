@@ -10,6 +10,7 @@ import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
 import { rowTimestamp, shortAddr } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
+import { BalanceSkeleton, TextSkeleton } from "../../ui/Skeletons"
 import { useUserFlowActive } from "../provingGate"
 import { formatClaimCountdown } from "./claimWindow"
 import type { CreateStage, PaymentLink } from "./types"
@@ -39,6 +40,7 @@ export function ClaimLinkModal({
   link,
   claimableInSec,
   timingPending = false,
+  loading = false,
   onClose,
   onClaim,
   onClaimToL1,
@@ -49,6 +51,8 @@ export function ClaimLinkModal({
   /** The link has a grace window and chain time is not known yet: hold the claim rather than offer
    *  one the chain may still refuse. */
   timingPending?: boolean
+  /** The escrow note (amount, memo) is still being read. */
+  loading?: boolean
   onClose: () => void
   onClaim: () => void
   /** Open the external-wallet claim sheet instead of claiming into the wallet. */
@@ -66,7 +70,11 @@ export function ClaimLinkModal({
             label={claimed ? "Claimed" : "Unclaimed"}
             badgeStyle={claimed ? "paid" : "awaitingClaim"}
           />
-          {link.amount && <span className="ww-claim-modal__amount">${link.amount}</span>}
+          {loading ? (
+            <BalanceSkeleton />
+          ) : (
+            link.amount && <span className="ww-claim-modal__amount">${link.amount}</span>
+          )}
           <div className="ww-claim-modal__copy">
             <span className="ww-claim-modal__title">Claim your payment</span>
             <span className="ww-claim-modal__sub">
@@ -80,7 +88,11 @@ export function ClaimLinkModal({
         </div>
 
         <div className="ww-review-card">
-          {link.memo && <ConfirmationSheetDetailRow label="Note" value={link.memo} />}
+          {/* Always shown: the note arrives after the modal opens, and a row that comes or goes shifts the buttons. */}
+          <ConfirmationSheetDetailRow
+            label="Note"
+            value={loading ? <TextSkeleton /> : link.memo || "—"}
+          />
           <ConfirmationSheetDetailRow label="Date" value={rowTimestamp(Date.now())} />
           {link.txHash && (
             <ConfirmationSheetDetailRow

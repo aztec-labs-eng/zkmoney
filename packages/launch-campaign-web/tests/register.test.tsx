@@ -68,6 +68,7 @@ const join = vi.hoisted(() => vi.fn())
 vi.mock("../src/state/app", () => ({ useApp: () => ({ join }) }))
 
 const { Register } = await import("../src/screens/Register")
+const { resetReserveAttemptsForTests } = await import("../src/lib/reserveAttempts")
 
 let container: HTMLDivElement
 let root: Root
@@ -97,6 +98,7 @@ beforeEach(() => {
     tagEarned: false,
   })
   metrics.ping.mockReset()
+  resetReserveAttemptsForTests()
   join.mockReset()
   handoff.openWalletEnter.mockReset()
   container = document.createElement("div")
@@ -140,6 +142,18 @@ function clickText(text: string) {
 function clickTestId(id: string) {
   container.querySelector<HTMLElement>(`[data-testid="${id}"]`)!.click()
 }
+
+const SIGN_IN = {
+  trigger: "click",
+  account: "existing",
+  screen: "name_sheet",
+  transport: "plain",
+  plain_reason: "sign_in",
+}
+
+/** The funnel pings sent so far, passkey_ceremony aside (its own tests cover it). */
+const campaignPings = () =>
+  metrics.ping.mock.calls.filter(([event]) => event !== "passkey_ceremony")
 
 /** Type a name and click the CTA. On a phone the ceremony runs from this click; a laptop is probed. */
 async function signUp() {
@@ -295,14 +309,19 @@ describe("phone posture", () => {
     })
     expect(container.textContent).toContain("Tag found.")
     await act(async () => clickText("Sign in"))
-    expect(handoff.openWalletEnter).toHaveBeenCalled()
+    // No tag is known on the name sheet: the wallet's plain sign-in.
+    expect(handoff.openWalletEnter.mock.calls).toEqual([[undefined]])
+    expect(metrics.ping).toHaveBeenCalledWith("campaign_wallet_handoff", SIGN_IN)
     expect(account.select).not.toHaveBeenCalled()
   })
 
   it("the sign-in link hands over to the wallet", async () => {
     await render()
     await act(async () => clickText("Sign in"))
-    expect(handoff.openWalletEnter).toHaveBeenCalled()
+    // No tag is known on the name sheet: the wallet's plain sign-in.
+    expect(handoff.openWalletEnter.mock.calls).toEqual([[undefined]])
+    // A sign-in is its own departure, never a reservation attempt.
+    expect(campaignPings()).toEqual([["campaign_wallet_handoff", SIGN_IN]])
     expect(account.select).not.toHaveBeenCalled()
   })
 })
@@ -319,6 +338,7 @@ describe("refusals and cancels", () => {
     expect(container.textContent).toContain("Choose your zk.money")
     expect(metrics.ping).toHaveBeenCalledWith("campaign_reserve_failed", {
       code: "passkey_cancelled",
+      attempt: "1",
     })
   })
 
@@ -383,6 +403,125 @@ describe("refusals and cancels", () => {
     const buttons = [...pane.querySelectorAll("button")].map((b) => b.textContent)
     expect(buttons).not.toContain("Try again")
     expect(buttons).toContain("Back")
+  })
+})
+
+describe("reservation attempt pings", () => {
+  const attempted = (attempt: string) => ["campaign_reserve_attempted", { attempt }]
+  const started = (attempt: string) => ["campaign_reserve_started", { attempt }]
+  const failed = (code: string, attempt = "1") => ["campaign_reserve_failed", { code, attempt }]
+  const reserved = (attempt: string) => ["campaign_reserved", { fee_waived: true, attempt }]
+
+  it("counts a phone attempt from click to reservation, once each under StrictMode", async () => {
+    posture.device = "phone"
+    await render()
+    await signUp()
+    expect(join).toHaveBeenCalled()
+    expect(campaignPings()).toEqual([attempted("1"), started("1"), reserved("1")])
+  })
+
+  it("counts a laptop attempt refused below the browser floor, before any ceremony", async () => {
+    posture.reach = "below-floor"
+    await render()
+    await signUp()
+    expect(container.querySelector('[data-testid="passkey-refused"]')).not.toBeNull()
+    expect(campaignPings()).toEqual([attempted("1"), failed("passkey_phone_unreachable")])
+  })
+
+  it("ends a cancelled probe once, and a probe settling afterwards adds nothing", async () => {
+    const d = defer()
+    posture.deferred = d
+    await render()
+    await signUp()
+    await act(async () => clickText("Cancel"))
+    await act(async () => {
+      d.resolve("ok")
+      await Promise.resolve()
+    })
+    expect(campaignPings()).toEqual([attempted("1"), failed("preflight_cancelled")])
+  })
+
+  it("ends an attempt closed on the phone steps as preflight_cancelled", async () => {
+    await render()
+    await signUp()
+    await act(async () =>
+      container.querySelector<HTMLElement>('button[aria-label="Close"]')!.click(),
+    )
+    await flush()
+    expect(campaignPings()).toEqual([attempted("1"), failed("preflight_cancelled")])
+  })
+
+  it("starts the ceremony only on the route click, then counts its outcome", async () => {
+    await render()
+    await signUp()
+    expect(campaignPings()).toEqual([attempted("1")])
+    await act(async () => clickText("Sign up with passkey"))
+    await flush()
+    await flush()
+    expect(campaignPings()).toEqual([attempted("1"), started("1"), reserved("1")])
+  })
+
+  it("counts a policy refusal as passkey_refused and its Try again as a second attempt", async () => {
+    posture.device = "phone"
+    account.select.mockRejectedValueOnce(new PhoneRequiredError())
+    await render()
+    await signUp()
+    await act(async () => clickText("Try again"))
+    await flush()
+    await flush()
+    expect(campaignPings()).toEqual([
+      attempted("1"),
+      started("1"),
+      failed("passkey_refused"),
+      attempted("2+"),
+      started("2+"),
+      reserved("2+"),
+    ])
+  })
+
+  it("counts a reserve Try again as a new attempt that skips the ceremony", async () => {
+    posture.device = "phone"
+    account.reserve.mockResolvedValueOnce({ kind: "retry" })
+    await render()
+    await signUp()
+    expect(container.textContent).toContain("Give it a moment")
+    await act(async () => clickText("Try again"))
+    await flush()
+    await flush()
+    expect(account.select).toHaveBeenCalledTimes(1)
+    expect(campaignPings()).toEqual([
+      attempted("1"),
+      started("1"),
+      failed("retry"),
+      attempted("2+"),
+      reserved("2+"),
+    ])
+  })
+
+  it("reports a failed completion once after the reservation, and its retry is no new attempt", async () => {
+    posture.device = "phone"
+    account.complete.mockRejectedValueOnce(new Error("session write failed"))
+    await render()
+    await signUp()
+    expect(container.textContent).toContain("Something went wrong")
+    await act(async () => clickText("Try again"))
+    await flush()
+    await flush()
+    expect(join).toHaveBeenCalled()
+    expect(campaignPings()).toEqual([
+      attempted("1"),
+      started("1"),
+      reserved("1"),
+      failed("completion_failed"),
+    ])
+  })
+
+  it("counts a taken name as the attempt's one outcome", async () => {
+    posture.device = "phone"
+    account.reserve.mockResolvedValueOnce({ kind: "taken" })
+    await render()
+    await signUp()
+    expect(campaignPings()).toEqual([attempted("1"), started("1"), failed("taken")])
   })
 })
 

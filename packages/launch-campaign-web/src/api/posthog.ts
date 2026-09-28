@@ -7,6 +7,8 @@
 
 export interface FactEvent {
   event: string
+  /** Stable per fact, so PostHog deduplicates a resent batch (factsForward.ts factUuid). */
+  uuid: string
   /** Day-truncated ISO timestamp — facts never carry finer time than the day. */
   timestamp: string
   properties: Record<string, string | boolean>
@@ -45,6 +47,7 @@ export function createPosthogFactsSender(env = process.env): FactsSender | null 
         api_key: key,
         batch: events.map((e) => ({
           event: e.event,
+          uuid: e.uuid,
           distinct_id: FACTS_DISTINCT_ID,
           timestamp: e.timestamp,
           properties: {
