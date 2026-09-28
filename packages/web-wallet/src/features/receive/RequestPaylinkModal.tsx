@@ -42,8 +42,8 @@ const STAGE_LABEL: Record<DepositStage, string> = {
 }
 
 /**
- * Request-via-paylink modal (ULT-671 flow 1): amount + note form, then a review card whose
- * "Create paylink" mints the link with no proving. The minted link is handed to `onCreated`
+ * Request link modal (ULT-671 flow 1): amount + note form, then a review card whose
+ * "Create request link" mints the link with no proving. The minted link is handed to `onCreated`
  * for the Share step.
  */
 export function RequestPaylinkModal({
@@ -134,7 +134,7 @@ export function RequestPaylinkModal({
       const message =
         cause instanceof RequestLinkMintError
           ? "Enter an amount above $0."
-          : "The paylink wasn't created — try again."
+          : "The request link wasn't created — try again."
       setError(message)
       if (!(cause instanceof RequestLinkMintError)) {
         showReportableError(cause, "request-link:create", { message })
@@ -150,20 +150,20 @@ export function RequestPaylinkModal({
     : otherFlow
     ? "Another transaction in progress…"
     : busy
-    ? STAGE_LABEL[stage ?? "resolving"] ?? "Creating paylink"
+    ? STAGE_LABEL[stage ?? "resolving"] ?? "Creating request link"
     : deps
-    ? "Create paylink"
+    ? "Create request link"
     : "Connecting…"
 
   return (
-    <Modal variant="create" label="Request via paylink" onClose={busy ? undefined : onClose}>
+    <Modal variant="create" label="Request link" onClose={busy ? undefined : onClose}>
       <div className="ww-create-modal__body">
         <div className="ww-create-modal__head">
           <span className="ww-create-modal__badge">
             <Icon name="link" size={32} color="#fff" />
           </span>
           <GradientText size={24} weight={700}>
-            Request via paylink
+            Request link
           </GradientText>
         </div>
 
@@ -204,7 +204,7 @@ export function RequestPaylinkModal({
             {error && <div style={{ color: "var(--accent-pink)", fontSize: 13 }}>{error}</div>}
             {claiming && (
               <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>
-                Paylinks become available once your @tag finishes registering.
+                Request links become available once your @tag finishes registering.
               </div>
             )}
             <PrimaryGradientButton

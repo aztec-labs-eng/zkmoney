@@ -37,6 +37,7 @@ import {
   PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
 } from "./claimWindow"
 import { clearClaimStash } from "./claimStash"
+import { endClaim, isClaimRunning, resetRunningClaims, startClaim } from "./runningClaims"
 import { obtainEmailClaimProof } from "./emailClaim"
 import { GoogleSignInCancelled } from "./googleAuth"
 import { watchLink } from "./linkStatus"
@@ -79,12 +80,9 @@ export interface ClaimLinkFlow {
  * abandoned.
  */
 
-/** Fragments with a claim in flight. Module-level so a claim outlives the mount that started it. */
-const running = new Set<string>()
-
 /** Test seam. */
 export function resetRunningClaimsForTests(): void {
-  running.clear()
+  resetRunningClaims()
 }
 
 /** Resolves to the claim tx hash. */
@@ -129,7 +127,7 @@ async function runClaim(
     }
     throw e
   } finally {
-    running.delete(fragment)
+    endClaim(fragment)
   }
 }
 
@@ -200,7 +198,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       return
     }
     // Already claiming: nothing to prompt for — the notification row owns it.
-    if (running.has(fragment)) {
+    if (isClaimRunning(fragment)) {
       setLink(null)
       onDone()
       return
@@ -244,7 +242,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   }, [statusDeps, fragment])
 
   const claim = () => {
-    if (!fragment || !link || link.status !== "unclaimed" || running.has(fragment)) return
+    if (!fragment || !link || link.status !== "unclaimed" || isClaimRunning(fragment)) return
     if (claimableInSec != null || timingPending) return
     if (continuation) {
       const live = readContinuation()
@@ -265,7 +263,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     // The hand-off means the rest of the claim outlives this mount: its operation's row reports the
     // end, not component state.
     handedOff.current = false
-    running.add(owned)
+    startClaim(owned)
     setClaiming(true)
     setBeat(undefined)
     // Only the Google popup is abortable; once the proof or the claim is running, nothing is.
@@ -315,14 +313,14 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     )
   }
 
-  // Registered in `running` like an ordinary claim, so a remount mid-burn shows nothing instead of
+  // Registered as running like an ordinary claim, so a remount mid-burn shows nothing instead of
   // offering Accept again. The withdrawal record's own live row reports the burn; the stash clears
   // only once it mined.
   const claimToL1 = (
     { recipient, screener, walletName, receiveAsset, quote, zkProof, swap }: ClaimToL1Choice,
     onStage: (stage: WithdrawStage) => void,
   ): Promise<void> => {
-    if (!fragment || !link || running.has(fragment)) return Promise.resolve()
+    if (!fragment || !link || isClaimRunning(fragment)) return Promise.resolve()
     if (link.status !== "unclaimed" || claimableInSec != null || timingPending) {
       return Promise.reject(new Error("This link is not currently claimable"))
     }
@@ -330,7 +328,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       return Promise.reject(new Error("The wallet is still loading — try again in a moment"))
     }
     const owned = fragment
-    running.add(owned)
+    startClaim(owned)
     return claimLinkToL1(
       claimDeps,
       owned,
@@ -344,7 +342,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       swap,
     )
       .then(() => clearClaimStash(owned))
-      .finally(() => running.delete(owned))
+      .finally(() => endClaim(owned))
   }
 
   const dismiss = () => {

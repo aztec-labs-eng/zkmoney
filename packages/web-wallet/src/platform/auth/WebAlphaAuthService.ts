@@ -33,6 +33,7 @@ import {
   recoverPubkeyFromAssertions,
   runPasskeyAssertion,
   runPasskeyCreation,
+  decodeUserHandle,
 } from "@obsidion/passkey-web"
 import {
   clearActiveCredentialId,
@@ -423,6 +424,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     pubkey: Uint8Array,
     record: RecoveryMetadata | undefined,
   ): WebRecoverResult {
+    const userHandle = decodeUserHandle(assertion.userHandle)
     return {
       authProvider: this.buildProvider(pubkey, assertion.credentialId),
       credentialId: assertion.credentialId,
@@ -433,6 +435,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       candidateSource: "webauthn",
       expectedAddress: record?.l2Address,
       authenticatorType: record?.authenticatorType ?? "platform",
+      ...(userHandle ? { userHandle } : {}),
       // The device that answered, which the result otherwise drops; a screen reads it to diagnose a
       // miss. On a settled key it names the first assertion, never the salt-free second one.
       observed: this.observationOf(assertion),
@@ -994,7 +997,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * A recovery result from material the campaign bridge left, with no ceremony: the candidates
+   * A recovery result from material the campaign handed off, with no ceremony: the candidates
    * the campaign evaluated, a provider for its passkey, the creation transports the material
    * carried, and this browser's own record as the first anchor when it has one. A record for the
    * credential that names another key is the rotated-credential refusal, the same as after a

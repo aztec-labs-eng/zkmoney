@@ -26,21 +26,23 @@ zk.money system, inside of the Aztec Network.** See [Privacy](/docs/privacy).
 ## What you need to get started
 
 - A passkey that supports the WebAuthn PRF extension.
-- A first deposit of at least $15 in DAI. Claiming a tag costs $4.90, and an additional $0.10 goes
-  to the fee-paying contract, so $15 leaves you with $10.
+- A first deposit of at least $15 in USDC, USDT or DAI. Claiming a tag costs $4.90, and an
+  additional $0.10 goes to the fee-paying contract, so $15 in DAI leaves you with $10. USDC and
+  USDT are swapped to DAI on the way in, so the opening balance also moves with the swap rate; see
+  [Limits and availability](/docs/limits).
   - Note: the sign-up flow has two ways to waive the $4.90 tag fee. (1) Prove that you own a wallet
     from the prior zk.money system that sunset in 2024. (2) Get three people to claim zk.money tags
-    through your share link. A first deposit of at least $5 in DAI is still required, and you'll pay
-    $0.60 in fees, so $5 leaves you with $4.40.
+    through your share link. A first deposit of at least $5 is still required, and you'll pay
+    $0.60 in fees, so $5 in DAI leaves you with $4.40.
 
 ## How to get started
 
 1. Navigate to the sign-up flow.
 2. You type the tag you want.
 3. You create a passkey. You confirm with your face, your fingerprint, or your key.
-4. You send a first deposit of at least $15 in DAI, and pay the Ethereum gas on it. $5 of it covers
-   the tag and the fees, so $15 leaves you with $10. If your tag fee is waived, zk.money asks for $5
-   instead.
+4. You send a first deposit of at least $15 in USDC, USDT or DAI, and pay the Ethereum gas on it.
+   $5 of it covers the tag and the fees, so $15 leaves you with $10. If your tag fee is waived,
+   zk.money asks for $5 instead.
 5. Your tag becomes active. The claim usually settles in about one minute. zk.money tells you when
    it takes longer.
 

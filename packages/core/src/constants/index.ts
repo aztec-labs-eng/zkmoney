@@ -120,7 +120,6 @@ export const WEB_PASSKEY_RP_IDS = {
 
 export const WEB_PASSKEY_PRODUCTION_ORIGINS = [
   "https://auth.zk.money",
-  "https://recovery.zk.money",
   "https://wallet.zk.money",
   "https://launch.zk.money",
 ] as const

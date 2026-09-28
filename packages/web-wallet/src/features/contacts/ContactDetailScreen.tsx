@@ -1,4 +1,4 @@
-import { decimalInput, parseAmount } from "../../ui/format"
+import { amountError, decimalInput, parseAmount } from "../../ui/format"
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import {
@@ -122,6 +122,13 @@ export function ContactDetailScreen() {
     }
     else if (el) el.scrollTop = el.scrollHeight
   }, [messages, phone])
+
+  // Phones scroll the page, so the request form and its error can open below the fold.
+  const requestAmountError = amountError(requestAmount)
+  const requestAmountInvalid = Boolean(requestAmountError)
+  useEffect(() => {
+    if (phone && requesting) chatFooter.current?.scrollIntoView({ block: "end" })
+  }, [phone, requesting, requestAmountInvalid])
 
   useEffect(() => {
     let cancelled = false
@@ -560,6 +567,7 @@ export function ContactDetailScreen() {
           <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 12 }}>
             <TwoPartyAmountCard
               role="youRequest"
+              className={requestAmountError ? "ww-chat__request-card--error" : undefined}
               person={{ name: handle, handle: `@${handle}`, colors: avatarColors(handle) }}
               amount={
                 <input
@@ -583,6 +591,11 @@ export function ContactDetailScreen() {
                 />
               }
             />
+            {requestAmountError && (
+              <p role="alert" className="zkm-field__error" style={{ margin: 0 }}>
+                {requestAmountError}
+              </p>
+            )}
             <div style={{ display: "flex", gap: 12 }}>
               <button
                 type="button"

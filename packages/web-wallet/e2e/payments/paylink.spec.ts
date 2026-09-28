@@ -77,15 +77,20 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   // siloed per FPC instance, so the broadcast rail's subscribe is minted again on the next one.
   expect(await hasCachedNameClaim(page, address)).toBe(true)
 
-  // ── Grace: the creator's own detail sheet offers Cancel while `from_claimable` is ahead of
+  // ── Grace: the creator's own detail sheet offers Cancel link while `from_claimable` is ahead of
   // chain time. The sheet's status refresh reads the escrow note, so let the PXE catch up first.
-  // Then cancel — a ClaimFPC-sponsored, sender-authorized refund inside the refund window.
+  // Then cancel — a ClaimFPC-sponsored, sender-authorized refund inside the refund window. The
+  // feed row behind the sheet offers the same button, so each click is scoped to its dialog.
   await mineBlocks(PXE_NOTE_LAG_BLOCKS)
-  await page.getByRole("button", { name: "Cancel paylink" }).click({ timeout: 120_000 })
-  await page.getByRole("button", { name: "Cancel link" }).click()
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Cancel link", exact: true })
+    .click({ timeout: 120_000 })
+  const cancelSheet = page.getByRole("dialog", { name: "Cancel link", exact: true })
+  await cancelSheet.getByRole("button", { name: "Cancel link", exact: true }).click()
   // The modal hands the refund to the bell as the passkey ceremony ends; the refund's outcome is
   // the "Paylink recovered" entry there.
-  await expect(page.getByRole("dialog", { name: "Recover payment" })).toBeHidden({
+  await expect(cancelSheet).toBeHidden({
     timeout: 300_000,
   })
   await page.getByRole("button", { name: "Notifications" }).click()
@@ -132,7 +137,7 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   // Claim: sponsored, payout to the recipient's account. The sheet hands off to the notifications
   // panel at the passkey ceremony, so success is the row settling there.
   await recipientModal.getByRole("button", { name: "Accept" }).click({ timeout: 60_000 })
-  await raceErrorModal(recipient, "Received")
+  await raceErrorModal(recipient, "Received via paylink")
   await recipientContext.close()
 
   // ── The link options offer no email lock.

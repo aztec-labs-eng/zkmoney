@@ -21,6 +21,7 @@ vi.mock("../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => state.phone }
 vi.mock("@obsidion/front-core", () => ({
   useBalance: () => ({ walletBalance: 0, balanceKnown: true }),
   isPaylinkWindowRevert: () => false,
+  INTERRUPTED_ERRORS: {},
   useAztecContext: () => ({}),
   useContractServiceContext: () => ({}),
   formatDateLabel: () => "Today",

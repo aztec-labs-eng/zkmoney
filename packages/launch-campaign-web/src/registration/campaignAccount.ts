@@ -14,7 +14,7 @@
  * cannot enter until the campaign gains a Registry anchor.
  *
  * The MSK stays in memory. Storage holds RP-scoped public hints and a session marker.
- * The hand-off bridge (`walletBridge.ts`) posts candidates into the wallet origin's frame.
+ * The hand-off (`walletHandoff.ts`) seals the candidates for the wallet tab.
  */
 
 import { rememberCampaignSession } from "./campaignSession"
@@ -22,6 +22,7 @@ import { PASSKEY_RP_NAME } from "@obsidion/core/constants"
 import {
   AmbiguousPasskeyError,
   BrowserPasskeyCeremony,
+  CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID,
   DEFAULT_CEREMONY_TIMING,
   NoWalletForPasskeyError,
   bytesToHex,
@@ -115,6 +116,20 @@ let ceremony: PasskeyCeremony = passkeyTelemetry.wrap(
 )
 let posture: () => DevicePosture = currentDevicePosture
 let misreportsCrossDevice: () => boolean = currentMisreportsCrossDevice
+/**
+ * Chromium's virtual authenticator, admitted on top of the measured providers by an e2e or staging
+ * preview build so a headless drive can create passkeys. A prod build refuses the flag: it widens
+ * the gate on the key a funded wallet derives.
+ */
+function virtualAuthenticatorsAdmitted(): readonly string[] | undefined {
+  if (import.meta.env.VITE_E2E_VIRTUAL_AUTHENTICATORS !== "true") return undefined
+  if (import.meta.env.VITE_CAMPAIGN_ENV === "prod") {
+    throw new Error(
+      "VITE_E2E_VIRTUAL_AUTHENTICATORS widens the passkey provider allowlist — not valid on prod",
+    )
+  }
+  return [CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID]
+}
 let extraProviders: readonly string[] | undefined
 
 /** The identity this page selected, if it has: a reloaded page has none. */
@@ -176,7 +191,7 @@ async function createIdentity(
     rpName: PASSKEY_RP_NAME,
     // The passkey's display name, as the wallet names its own: the tag it will register.
     userName: handle,
-    extraProviders,
+    extraProviders: extraProviders ?? virtualAuthenticatorsAdmitted(),
     misreportsCrossDevice: misreportsCrossDevice(),
     challengeForChained: freshChallenge,
     observe: ({ phase, result }) => {
@@ -191,7 +206,7 @@ async function createIdentity(
       )
     },
   })
-  // Every slot the ceremony returned rides to the bridge; the route's slot is the account.
+  // Every slot the ceremony returned rides to the wallet; the route's slot is the account.
   const candidates = deriveCandidates(candidatesFrom(creation.chained ?? creation.created))
   candidates[creation.slot] = deriveMskHexFromPrf(creation.prfOutput)
   const transports = creation.created.transports

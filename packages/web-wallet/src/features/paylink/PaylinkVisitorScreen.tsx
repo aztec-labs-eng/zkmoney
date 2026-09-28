@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -6,13 +6,19 @@ import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { currentFpcFundingCut } from "../fees/fpcFundingCut"
 import { fireEvent } from "../../lib/analytics"
 import { shortAddr, usdFigure } from "../../ui/format"
+import type { EntryOpener, NotificationScope } from "../../ui/NotificationsPanel"
+import { NotificationsBell } from "../../ui/NotificationsBell"
 import { withdrawalStatus } from "../../ui/screens/WithdrawalDetailModal"
+import { NotificationsMount } from "../notifications/NotificationsMount"
+import { operationIdOf } from "../operations/operationEntries"
+import { TabLine } from "../operations/TabLine"
+import { releaseNote } from "../withdraw/waitingNote"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
 import { clearTicketSignup, stashClaimLink, stashTicketSignup } from "./claimStash"
 import { useGoldenTicketOffer } from "./goldenTicketOffer"
 import { PaylinkOnboardingScreen } from "./PaylinkOnboardingScreen"
 import { ticketSignupCommitted } from "./ticketContinuation"
-import { ClaimProgressModal } from "./ClaimProgressModal"
+import { ClaimProgressModal, hasClaimReceipt } from "./ClaimProgressModal"
 import { ClaimToL1Modal } from "./ClaimToL1Modal"
 import { cashOutLink, planCashOutSwap } from "./paylinkExit"
 import { useLinkVoucher, useLinkWithdrawal } from "./usePaylinkDeps"
@@ -27,6 +33,9 @@ import type { PaymentLink } from "./types"
  *
  * Both choices stay visible while funding is checked; the external claim enables once the read
  * succeeds and the signer connects. A failed check offers retry instead of silently selecting signup.
+ *
+ * A cash-out is an ordinary operation with the page as its row: status and whether the page may
+ * close, then its receipt, which the bell opens too.
  */
 export function PaylinkVisitorScreen({
   link,
@@ -45,7 +54,7 @@ export function PaylinkVisitorScreen({
   // the wizard must not remount into an ordinary signup under the user while it finishes.
   const [ticketSignup, setTicketSignup] = useState(false)
   const [cashOut, setCashOut] = useState(false)
-  const [progressOpen, setProgressOpen] = useState(true)
+  const [receiptOpen, setReceiptOpen] = useState(false)
   // The network's ticket offer decides what "Receive to zk.money" means: the link paying for the
   // account (the three-step signup), or an ordinary signup with the link claimed on Home after. A
   // read that failed decides neither, so the choice retries it instead.
@@ -80,9 +89,32 @@ export function PaylinkVisitorScreen({
     }
   }, [ticketSignup, link.fragment])
 
+  // A shared browser holds other visitors' cash-outs and other notifications: this page's bell
+  // shows only this link's.
+  const localId = withdrawal?.localId
+  const operationId = withdrawal?.operationId
+  const scope = useMemo<NotificationScope>(
+    () => ({
+      entry: (entry) => {
+        const target = entry.target as { type: string; bridgeKind?: string; sourceId?: string }
+        const own =
+          target.type === "bridge.txDetail" &&
+          target.bridgeKind === "withdrawal" &&
+          localId !== undefined &&
+          target.sourceId === localId
+        return own || (operationId !== undefined && operationIdOf(entry.id) === operationId)
+      },
+      operation: (id) => operationId !== undefined && id === operationId,
+    }),
+    [localId, operationId],
+  )
+  const openEntry: EntryOpener = () =>
+    withdrawal && hasClaimReceipt(withdrawal) ? () => setReceiptOpen(true) : null
+  const bell = <NotificationsBell openEntry={openEntry} place="page" scope={scope} />
+
   const known = uses !== undefined
   const canCashOut = !!uses && uses > 0
-  // The burn seeds its record before it mines; the sheet that started it stays up until it resolves.
+  // The burn seeds its record before it proves; the sheet that started it stays up until it hands off.
   const tracking = withdrawal && !cashOut
   // A link this browser cashed out reads as claimed on chain. Saying so plainly is the difference
   // between "your money is on its way" and "someone else took it".
@@ -135,37 +167,37 @@ export function PaylinkVisitorScreen({
     </>
   )
 
+  let page: ReactNode
   if (tracking) {
-    return (
-      <InvitationChrome>
+    page = (
+      <InvitationChrome actions={bell}>
         <div className="ww-invite__content ww-invite__content--landing">
           {summary}
           <p className="ww-invite-modal-foot">
-            Ethereum releases the funds on its own — there is nothing left for you to do here.
+            <TabLine operationId={withdrawal.operationId} place="page" />
+            {releaseNote(withdrawal)}
           </p>
+          {hasClaimReceipt(withdrawal) && (
+            <button
+              type="button"
+              className="zkm-btn-reset ww-invite__link"
+              onClick={() => setReceiptOpen(true)}
+            >
+              View receipt
+            </button>
+          )}
         </div>
-        {progressOpen && (
-          <ClaimProgressModal
-            record={withdrawal}
-            memo={link.memo}
-            onClose={() => setProgressOpen(false)}
-          />
-        )}
       </InvitationChrome>
     )
-  }
-
-  // A link this browser is cashing out reads as claimed once the burn lands, so that sheet stays up
-  // until it resolves.
-  if (closed && !cashOut) {
-    return (
-      <InvitationChrome>
+  } else if (closed && !cashOut) {
+    // A closed link has nothing to offer: the message is the whole page. A link this browser is
+    // cashing out reads as claimed once the burn lands, so that sheet stays up until it resolves.
+    page = (
+      <InvitationChrome actions={bell}>
         <div className="ww-invite__content ww-invite__content--landing">{summary}</div>
       </InvitationChrome>
     )
-  }
-
-  if (choosing) {
+  } else if (choosing) {
     const externalCaption = error
       ? "Couldn't check availability."
       : !known
@@ -175,8 +207,8 @@ export function PaylinkVisitorScreen({
       : feeDisplay
       ? `Slower and pays a ${feeDisplay} fee. Public onchain payment.`
       : "Slower and pays a network fee. Public onchain payment."
-    return (
-      <InvitationChrome>
+    page = (
+      <InvitationChrome actions={bell}>
         <div className="ww-invite__content ww-invite__content--landing">
           {summary}
           <p className="ww-paylink-summary__caption">Choose how to receive payment</p>
@@ -278,8 +310,8 @@ export function PaylinkVisitorScreen({
             link={link}
             ready={true}
             onClose={() => setCashOut(false)}
-            // No passkey in this flow, so the signing hand-off never fires; the modal closes when
-            // the burn resolves and the progress sheet carries the withdrawal from there.
+            // No passkey in this flow: the modal closes as the proof starts, and the page carries
+            // the withdrawal from there.
             onHandOff={() => setCashOut(false)}
             onConfirm={(choice, onStage) =>
               cashOutLink(
@@ -301,11 +333,26 @@ export function PaylinkVisitorScreen({
         )}
       </InvitationChrome>
     )
+  } else {
+    page = (
+      <InvitationChrome actions={bell}>
+        <PaylinkOnboardingScreen embedded inviteHeader={summary} />
+      </InvitationChrome>
+    )
   }
 
   return (
-    <InvitationChrome>
-      <PaylinkOnboardingScreen embedded inviteHeader={summary} />
-    </InvitationChrome>
+    <>
+      {/* No wallet shell here: the page runs the producers the bell reads. */}
+      <NotificationsMount />
+      {page}
+      {receiptOpen && withdrawal && (
+        <ClaimProgressModal
+          record={withdrawal}
+          memo={link.memo}
+          onClose={() => setReceiptOpen(false)}
+        />
+      )}
+    </>
   )
 }

@@ -23,10 +23,9 @@ export default defineConfig({
   // worker Playwright otherwise runs files alphabetically, and "preflight" sorts after most of them.
   projects: [
     { name: "preflight", testMatch: /preflight\/.*\.spec\.ts/ },
-    // The hand-off bridge has its own config (playwright.bridge.config.ts): two origins, no sandbox.
     {
       name: "wallet",
-      testIgnore: [/preflight\//, /handoff-bridge\//],
+      testIgnore: [/preflight\//],
       dependencies: ["preflight"],
     },
   ],

@@ -247,8 +247,10 @@ Passkeys are created and asserted through `navigator.credentials` by the wrapper
 - `pubKeyCredParams` lists **ES256 (`-7`, P-256) only** — the contract's verifier is
   `ecdsa_secp256r1` (see below), and offering a second algorithm would let an authenticator mint a
   credential the wallet must then refuse, stranding it on the authenticator.
-- The MSK is **not** embedded in the passkey's `user.id` — the user handle is random bytes; the MSK
-  is managed entirely separately.
+- The MSK is **not** embedded in the passkey's `user.id`. The user handle carries the account name the
+  passkey was created under plus a random tail (`passkey-web` `userHandle.ts`), so an assertion on a
+  wiped browser hands the tag back; a sign-in trusts that name only where it hashes to the claim or
+  reservation it found. The MSK is managed entirely separately.
 - The P-256 public key (64 bytes, `x || y`) is read at creation from the browser's `getPublicKey()`
   SPKI accessor, falling back to the attestation object's CBOR where the browser lacks it. In a
   fresh browser that holds no record, it is **recovered from the assertions**: ECDSA recovery yields

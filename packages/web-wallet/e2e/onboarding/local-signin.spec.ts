@@ -33,8 +33,8 @@ const VISIBLE_ROWS = 5
 const home = (page: Page) => page.getByText("Balance", { exact: true })
 
 async function logOut(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Logout" }).click()
-  await page.getByRole("button", { name: "Logout" }).last().click()
+  await page.getByRole("button", { name: "Log out" }).click()
+  await page.getByRole("button", { name: "Log out" }).last().click()
   await expect(page).toHaveURL(/\/claim$/, { timeout: 60_000 })
 }
 
@@ -101,7 +101,7 @@ async function recordedSlot(page: Page): Promise<string | undefined> {
 /**
  * Turn the phone page into a laptop without touching its authenticator: Client Hints say not
  * mobile, the user-agent string says Mac, and the window is a laptop's — at the phone's width the
- * wallet keeps its phone layout, where Logout sits behind the menu instead of in the header. The
+ * wallet keeps its phone layout, where Log out sits behind the menu instead of in the header. The
  * wallet reads posture on each load, so a reload is what makes it take.
  */
 async function becomeLaptop(page: Page, { cdp }: VirtualAuthenticator): Promise<void> {

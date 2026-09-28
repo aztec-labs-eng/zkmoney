@@ -6,6 +6,7 @@
  */
 
 import { RelatedOriginPasskeyError } from "../policy/passkeyErrors.js"
+import { encodeUserHandle } from "./userHandle.js"
 import { isRpDomainSuffix } from "../policy/relyingParty.js"
 import { authDataFromAttestation, p256FromAuthData, p256FromSpki } from "./attestation.js"
 import {
@@ -91,6 +92,9 @@ export type PasskeyAssertResult = {
   signatureDer: Uint8Array
   authenticatorData: Uint8Array
   clientDataJSON: Uint8Array
+  /** The user handle the credential was created with (`userHandle.ts`); undefined when the
+   *  authenticator returned none. */
+  userHandle?: Uint8Array
 }
 
 export interface PasskeyCeremony {
@@ -537,9 +541,10 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
   async create(request: PasskeyCreateRequest): Promise<PasskeyCreateResult> {
     const publicKey: CreationOptionsL3 = {
       rp: { id: request.rpId, name: request.rpName },
-      // Random stable identifier; carries NO secret (the PRF only exists after create).
+      // The name rides in the handle so an assertion anywhere hands it back; no secret (the PRF
+      // only exists after create).
       user: {
-        id: crypto.getRandomValues(new Uint8Array(32)),
+        id: encodeUserHandle(request.userName),
         name: request.userName,
         displayName: request.userName,
       },
@@ -653,6 +658,7 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
       signatureDer: new Uint8Array(response.signature),
       authenticatorData,
       clientDataJSON: new Uint8Array(response.clientDataJSON),
+      ...(response.userHandle ? { userHandle: new Uint8Array(response.userHandle) } : {}),
     }
   }
 }

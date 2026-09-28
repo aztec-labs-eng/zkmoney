@@ -24,15 +24,15 @@ export type ClaimStage = CreateStage | EmailClaimStage
 export type ClaimBeat = EmailClaimStage | "building"
 
 const BEAT_LABEL: Record<ClaimBeat, string> = {
-  "signing-in": "Signing in with Google...",
+  "signing-in": "Signing in with Google…",
   "proving-jwt": "Proving your email — this can take a minute",
-  "building": "Preparing transaction...",
+  "building": "Preparing transaction…",
 }
-const SIGNING_LABEL = "Confirm with passkey..."
+const SIGNING_LABEL = "Confirm with passkey…"
 
 const BADGE_STYLE = {
   unclaimed: "awaitingClaim",
-  claimed: "pending",
+  claimed: "paid",
   expired: "cancelled",
 } as const satisfies Record<LinkStatus, string>
 
@@ -194,10 +194,11 @@ export function ClaimProvingModal({
                 {passkey === "signing"
                   ? SIGNING_LABEL
                   : (beat ?? "building") === "building" && child
-                    ? child
-                    : BEAT_LABEL[beat ?? "building"]}
+                  ? child
+                  : BEAT_LABEL[beat ?? "building"]}
               </span>
             </div>
+            {/* Cancel is offered only while nothing has moved; the warning takes over after. */}
             {onCancel ? (
               <PrimaryGradientButton title="Cancel" buttonStyle="dark" onClick={onCancel} />
             ) : (

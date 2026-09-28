@@ -9,9 +9,14 @@
 import {
   canSelfExecuteSwap,
   canSelfFinalizeWithdrawal,
+  isWithdrawalDelayed,
+  WITHDRAWAL_TERMINAL_PHASES,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { unswappableCopy } from "./unswappableCopy"
+
+const PROVING =
+  "Your device is proving this withdrawal privately. The amount is still in your balance."
 
 const SUBMITTING =
   "Waiting for the Aztec transaction to be mined. The amount is still in your balance until then."
@@ -39,7 +44,7 @@ const AWAITING_OWN_SWAP =
 export function waitingNote(record: WithdrawalRecord): string | undefined {
   switch (record.phase) {
     case "submitting":
-      return SUBMITTING
+      return record.l2TxHash ? SUBMITTING : PROVING
     case "l2_mined":
     case "awaiting_proven":
       return withSwapLeg(RELEASING, record)
@@ -62,6 +67,19 @@ export function waitingNote(record: WithdrawalRecord): string | undefined {
     case "recovered":
       return undefined
   }
+}
+
+const RELEASES_ON_ITS_OWN = "Ethereum releases the funds on its own, usually in about 15 minutes."
+const RELEASE_DELAYED = "This is taking longer than usual."
+
+/** A cash-out visitor's wait once the burn is sent, until it ends; a late release says so. */
+export function releaseNote(
+  record: WithdrawalRecord,
+  now: number = Date.now(),
+): string | undefined {
+  const ended = record.phase === "recoverable" || WITHDRAWAL_TERMINAL_PHASES.has(record.phase)
+  if (!record.l2TxHash || ended) return
+  return isWithdrawalDelayed(record, now) ? RELEASE_DELAYED : RELEASES_ON_ITS_OWN
 }
 
 // The release pays a swap escrow, not the recipient — say so wherever a note promises the release.

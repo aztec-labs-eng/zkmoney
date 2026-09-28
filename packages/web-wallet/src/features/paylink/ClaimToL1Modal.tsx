@@ -408,16 +408,10 @@ export function ClaimToL1Modal({
     amountAtomic !== undefined && directFeeAtomic !== undefined && amountAtomic > directFeeAtomic
       ? amountAtomic - directFeeAtomic
       : 0n
-  const gross = link.amount ? usdFigure(link.amount) : undefined
-  // What the button promises: the direct route's exact payout once its fee is priced, else the link
-  // amount (the swap route's output is an estimate in another asset).
-  const payout =
-    receiveOption.direct && received > 0n ? usdFigure(formatUnits(received, DEFAULT_DECIMALS)) : gross
   const fee = withdrawalFeeDisplay(displayQuote)
   const needsEmailProof = isEmail && !zkProof
-  let confirmTitle = payout ? `Confirm and claim ${payout}` : "Confirm and claim"
-  // The direct route cannot state a figure before the fee is known; a read that failed for
-  // good says so through the fee copy instead of waiting.
+  let confirmTitle = "Confirm and claim"
+  // The direct route waits on its fee; a read that failed for good says so through the fee copy instead of waiting.
   const directFeePending = directFeeUnknown && displayQuote.status !== "unavailable"
   if (!ready || !amountAtomic || directFeePending) confirmTitle = "Connecting…"
   else if (emailStage) confirmTitle = "Verifying email…"
@@ -602,7 +596,7 @@ export function ClaimToL1Modal({
             )}
           </div>
           <PrimaryGradientButton
-            title={payout ? `Claim ${payout}` : "Claim"}
+            title="Claim"
             isDisabled={!valid || !cleared}
             onClick={() => setPhase("confirm")}
             style={{ width: "100%", height: 48 }}

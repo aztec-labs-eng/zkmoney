@@ -7,8 +7,8 @@ import {
 } from "../bridge"
 import { depositAmounts } from "../deposits/depositAmounts"
 import { WITHDRAWAL_PHASE_COPY } from "../bridge/withdrawalCopy"
-import type { SIPADepositPhase } from "@obsidion/core/types"
-import { isUnfundedSipaDeposit, type SIPADepositRecord } from "../deposits/SIPADepositStore"
+import { depositPhaseCopy } from "../deposits/depositCopy"
+import type { SIPADepositRecord } from "../deposits/SIPADepositStore"
 import { AppNotificationStore } from "./AppNotificationStore"
 import type {
   AppNotificationSeverity,
@@ -52,22 +52,11 @@ function terminalPhaseForItem(item: BridgeActivityItem): TerminalBridgePhase | n
 }
 
 /**
- * What the user is waiting on, per non-terminal phase. A phase absent from these maps has nothing in
- * flight — the deposit has not been funded yet (`resolved`), or it is parked waiting on the user
- * (`recoverable`), and a spinner would claim progress that is not happening. Kept short: the row
- * ellipsizes past roughly thirty characters including the amount.
+ * What a deposit's live row says it is waiting on; undefined for one not yet funded, parked, or
+ * settled, where a spinner would claim progress that is not happening.
  */
-const SIPA_INFLIGHT: Partial<Record<SIPADepositPhase, string>> = {
-  funding: "Awaiting transfer",
-  funded: "Transfer received",
-  broadcast: "Deposit detected",
-  sweeping: "Moving into the pool",
-  pendingClaim: "Crediting balance",
-}
-
-/** What a deposit's live row says it is waiting on; undefined for one not yet funded, parked, or settled. */
 export function sipaDepositInflightLabel(record: SIPADepositRecord): string | undefined {
-  return isUnfundedSipaDeposit(record) ? undefined : SIPA_INFLIGHT[record.phase]
+  return depositPhaseCopy(record).live
 }
 
 /**
@@ -83,16 +72,14 @@ function inflightLabel(item: BridgeActivityItem, migration: boolean): string | u
         : "Leaving old network"
     }
     // Funded and on its way in; before that the exit's row says where the funds are.
-    return !isUnfundedSipaDeposit(item.record) && SIPA_INFLIGHT[item.record.phase]
-      ? "Arriving on new network"
-      : undefined
+    return sipaDepositInflightLabel(item.record) ? "Arriving on new network" : undefined
   }
   if (item.kind === "bridge.withdrawal") {
     return item.record.phase === "submitting"
       ? undefined
       : WITHDRAWAL_PHASE_COPY[item.record.phase].live
   }
-  return isUnfundedSipaDeposit(item.record) ? undefined : SIPA_INFLIGHT[item.record.phase]
+  return sipaDepositInflightLabel(item.record)
 }
 
 /**
@@ -231,7 +218,7 @@ function descriptionForItem(
       return `${amountDisplay} returned to your wallet`
     }
     return item.kind === "bridge.withdrawal"
-      ? `${amountDisplay} sent to L1`
+      ? `${amountDisplay} sent to Ethereum`
       : `${amountDisplay} arrived`
   }
   return item.record.error ?? "Tap to view details"
