@@ -195,10 +195,12 @@ export function docNav(hostname: string): NavGroup[] {
     group: page.nav.group,
     label: page.nav.label,
   }))
-  items.push({
+  // First in its group, and only there: the group's position comes from the pages around it.
+  const at = items.findIndex((item) => item.group === DOWNLOAD_NAV_GROUP)
+  items.splice(at < 0 ? items.length : at, 0, {
     path: downloadPageHref(hostname),
     group: DOWNLOAD_NAV_GROUP,
-    label: "Download the zk.money desktop app",
+    label: "Download the desktop app",
     external: true,
   })
   return [...new Set(items.map((item) => item.group))].map((group) => ({

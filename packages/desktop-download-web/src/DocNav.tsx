@@ -13,6 +13,9 @@ export function DocNav({ currentPath }: { currentPath: string }) {
                   className="dlw-doc-nav__link"
                   href={item.path}
                   aria-current={item.path === currentPath ? "page" : undefined}
+                  {...(item.external
+                    ? { target: "_blank", rel: "noopener noreferrer" }
+                    : {})}
                 >
                   {item.label}
                   {item.external ? <span className="dlw-doc-nav__out"> ↗</span> : null}
