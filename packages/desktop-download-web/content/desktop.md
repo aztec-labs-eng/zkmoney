@@ -99,23 +99,33 @@ it again from the official download page.
 
 ## Pointing the wallet at a different service
 
-The wallet talks to a few services on the internet: an Ethereum connection, an Aztec node, and a
-signing service. If one is unavailable, the app has a settings page where you can name a
-replacement, such as an Ethereum endpoint from another provider.
+The wallet talks to a few services on the internet: an Ethereum RPC, an Aztec node, and an
+enclave. If one is unavailable, you can name a replacement, such as an Ethereum RPC from another
+provider.
 
-Open the settings page in one of these ways:
+Change them in the wallet, as on the website: **Settings > Advanced > Endpoints**, or **Endpoints**
+at the top of the page before you sign in. If the wallet cannot start, its error screen offers
+**Change endpoints**. Save, and the wallet reloads on the new addresses. Leaving a field empty keeps
+the built-in address.
 
-- **Automatically.** If the app finds at startup that the Ethereum connection is down, it opens the
-  settings page instead of the wallet, with a message explaining what failed.
+The app also has a settings page with the same fields, plus the contract configuration. Open it in
+one of these ways:
+
+- **Automatically.** If the app finds at startup that it cannot load zk.money's configuration, it
+  opens the settings page instead of the wallet, with a message explaining what failed.
 - **macOS.** While the app is running, right-click the zk.money Desktop icon in the Dock and choose
   **Endpoint Settings**.
 - **Windows and Linux.** While the app is running, click the zk.money icon in the system tray, next
   to the clock. On Windows it may be hidden behind the **^** arrow.
 
-Fill in the replacement address and click **Save & relaunch wallet**. Each field shows the app's
-built-in address as a placeholder, and leaving a field empty keeps the built-in one.
+The menu item is unavailable for a moment while the app starts or relaunches. On the settings page,
+click **Save & relaunch wallet**.
 
-Only use addresses from a source you trust. Never paste one a stranger sent you.
+If you set addresses in an earlier version of the app, enter them again: they are not carried over.
+
+Only use addresses from a source you trust. Never paste one a stranger sent you. Whoever runs an
+Aztec node you use sees your IP address and can tell which transactions your wallet sends and
+receives, but not what is in them.
 
 ## Troubleshooting the desktop app
 
