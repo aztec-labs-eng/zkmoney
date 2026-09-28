@@ -329,37 +329,54 @@ describe("PaylinkVisitorScreen", () => {
     expect(stashClaimLink).toHaveBeenCalledWith("frag")
   })
 
-  it("a ticket signup keeps its page when the voucher read answers none", () => {
+  it("with a ticket on offer, the account option waits for the voucher read; a signup then keeps its page", () => {
     voucher.uses = undefined
     offer.value = { threshold: "1", schedule: { fee: "5", minDeposit: "0" } }
     render({ link: link() })
+    // The ticket's claim is paid by the voucher, so the option promises nothing before the read.
+    expect(button("Receive to zk.money")?.disabled).toBe(true)
+    expect(container.textContent).toContain("Checking what this link pays for")
+    act(() => button("Receive to zk.money")!.click())
+    expect(testId("ticket-signup")).toBeNull()
+
+    voucher.uses = 1
+    render({ link: link() })
+    expect(button("Receive to zk.money")?.disabled).toBe(false)
+    expect(container.textContent).toContain("Instant. Your balance stays private.")
     act(() => button("Receive to zk.money")!.click())
     expect(testId("ticket-signup")).toBeTruthy()
+    expect(stashTicketSignup).toHaveBeenCalledOnce()
 
-    // The escrow holds no voucher: the ticket needs none, so the same wizard goes on.
+    // A read that later answers none does not swap the wizard under the visitor.
     voucher.uses = 0
     render({ link: link() })
     expect(testId("ticket-signup")).toBeTruthy()
     expect(testId("signup")).toBeNull()
-    expect(stashTicketSignup).toHaveBeenCalledOnce()
     expect(clearTicketSignup).not.toHaveBeenCalled()
   })
 
-  it("a voucherless link with a ticket on offer opens the ticket signup, and reports no choice", () => {
+  it("a spent voucher opens the ordinary signup even with a ticket on offer", () => {
     voucher.uses = 0
-    offer.value = undefined
-    render({ link: link() })
-    // The offer decides which signup opens, so the page waits for it.
-    expect(testId("signup")).toBeNull()
-    expect(testId("ticket-signup")).toBeNull()
-    expect(container.textContent).toContain("Checking what this link pays for")
-
     offer.value = { threshold: "1", schedule: { fee: "5", minDeposit: "0" } }
     render({ link: link() })
-    expect(testId("ticket-signup")).toBeTruthy()
-    expect(testId("signup")).toBeNull()
-    expect(stashTicketSignup).toHaveBeenCalledWith(expect.objectContaining({ fragment: "frag" }))
+    expect(testId("signup")).toBeTruthy()
+    expect(testId("ticket-signup")).toBeNull()
+    expect(stashTicketSignup).not.toHaveBeenCalled()
     expect(fireEvent).not.toHaveBeenCalledWith("paylink_visitor_chose", expect.anything())
+  })
+
+  it("a failed voucher read with a ticket on offer retries from the account option", () => {
+    voucher.uses = undefined
+    voucher.error = "Could not check withdrawal availability"
+    offer.value = { threshold: "1", schedule: { fee: "5", minDeposit: "0" } }
+    render({ link: link() })
+    expect(button("Receive to zk.money")?.disabled).toBe(false)
+    expect(container.textContent).toContain("Couldn't check what this link pays for")
+    act(() => button("Receive to zk.money")!.click())
+    expect(voucher.retry).toHaveBeenCalledOnce()
+    expect(testId("signup")).toBeNull()
+    expect(testId("ticket-signup")).toBeNull()
+    expect(stashTicketSignup).not.toHaveBeenCalled()
   })
 
   it("leaving the page before the tag is claimed drops the ticket intent; a bought registration keeps it", () => {

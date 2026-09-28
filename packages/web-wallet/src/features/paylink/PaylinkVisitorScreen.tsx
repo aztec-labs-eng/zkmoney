@@ -115,18 +115,22 @@ export function PaylinkVisitorScreen({
   const canCashOut = !!uses && uses > 0
   // The burn seeds its record before it proves; the sheet that started it stays up until it hands off.
   const tracking = withdrawal && !cashOut
-  // A link with no voucher has one way through, the signup; with a ticket on offer that is the
-  // ticket signup, opened below once the offer is read.
+  // A link with no voucher has one way through, the ordinary signup: the ticket signup's claim
+  // batch is paid by the voucher, so a spent one cannot pay for the account.
   const voucherless = known && !canCashOut && !cashOut
   // A link this browser cashed out reads as claimed on chain. Saying so plainly is the difference
   // between "your money is on its way" and "someone else took it".
-  // The ticket signup keeps this page as the backdrop of its modal steps whatever the voucher read
-  // answers, since the ticket needs no voucher: the wizard is never swapped under the visitor.
-  const choosing = !tracking && (ticketSignup || (!signup && (!voucherless || offer !== null)))
+  // The ticket signup keeps this page as the backdrop of its modal steps whatever the reads say
+  // once it has started: the wizard is never swapped under the visitor.
+  const choosing = !tracking && (ticketSignup || (!signup && !voucherless))
+  // With a ticket on offer the account option promises it only once the voucher read has answered.
+  const ticketUnread = !!offer && !known
 
-  const openSignup = () => {
-    if (offer === undefined) return
-    if (offer) {
+  const startSignup = () => {
+    if (offer === undefined || ticketUnread) return
+    const ticket = !!offer && canCashOut
+    fireEvent("paylink_visitor_chose", { choice: "account", ticket })
+    if (ticket) {
       stashTicketSignup({
         fragment: link.fragment,
         threshold: offer.threshold,
@@ -134,21 +138,10 @@ export function PaylinkVisitorScreen({
         ...(link.memo ? { memo: link.memo } : {}),
       })
     } else clearTicketSignup()
-    setTicketSignup(Boolean(offer))
+    setTicketSignup(ticket)
     setCashOut(false)
     setSignup(true)
   }
-  const startSignup = () => {
-    if (offer === undefined) return
-    fireEvent("paylink_visitor_chose", { choice: "account", ticket: Boolean(offer) })
-    openSignup()
-  }
-  // Not a choice, so none is reported.
-  useEffect(() => {
-    if (tracking || signup || !voucherless || !offer) return
-    openSignup()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- openSignup reads this same state
-  }, [tracking, signup, voucherless, offer])
 
   const summary = (
     <>
@@ -235,8 +228,8 @@ export function PaylinkVisitorScreen({
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod ww-paymethod--best"
-              disabled={signup || (offer === undefined && !offerFailed)}
-              onClick={offerFailed ? retryOffer : startSignup}
+              disabled={signup || (offer === undefined && !offerFailed) || (ticketUnread && !error)}
+              onClick={offerFailed ? retryOffer : ticketUnread ? retry : startSignup}
             >
               {offer !== undefined && (
                 <span className="ww-paymethod__flag">
@@ -249,16 +242,16 @@ export function PaylinkVisitorScreen({
               <span className="ww-deposit__connect-text">
                 <b>Receive to zk.money</b>
                 <span>
-                  {offerFailed
+                  {offerFailed || (ticketUnread && error)
                     ? "Couldn't check what this link pays for. Tap to try again."
-                    : offer === undefined
+                    : offer === undefined || ticketUnread
                     ? "Checking what this link pays for…"
                     : offer === null
                     ? "Create an account to receive it. Your balance stays private."
                     : "Instant. Your balance stays private."}
                 </span>
               </span>
-              {offer === undefined && !offerFailed ? (
+              {(offer === undefined && !offerFailed) || (ticketUnread && !error) ? (
                 <Spinner size={16} />
               ) : (
                 <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
