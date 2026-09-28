@@ -76,7 +76,7 @@ describe("funds seen at the address", () => {
     expect(sipaDepositInflightLabel(deposit())).toBeUndefined()
     await noteRegistrationDepositSeen(SIPA, 15n * DAI)
     expect(deposit()).toMatchObject({ phase: "broadcast", amount: "15" })
-    expect(sipaDepositInflightLabel(deposit())).toBe("Deposit detected")
+    expect(sipaDepositInflightLabel(deposit())).toBe("Receiving")
   })
 
   it("keep an amount the rail already holds, and write nothing for an empty read", async () => {
@@ -119,7 +119,7 @@ describe("the tick's stamps reach the rail", () => {
     const swept = record({ fundedAt: 1, sweptAt: 2, sweepTxHash: HASH, phase: "funded" })
     await syncRegistrationRail([swept])
     expect(deposit()).toMatchObject({ phase: "sweeping", sweepTxHash: HASH })
-    expect(sipaDepositInflightLabel(deposit())).toBe("Moving into the pool")
+    expect(sipaDepositInflightLabel(deposit())).toBe("Receiving")
     const listener = vi.fn()
     rail().onListChanged(listener)
     await syncRegistrationRail([swept])

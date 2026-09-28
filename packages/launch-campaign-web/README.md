@@ -174,16 +174,7 @@ message that logs the browser into this app's own session (Better Auth's `siwe` 
 Sign in with X) — two different signature shapes over the same key, never confused because the siwe
 message and the account-service preimage look nothing alike.
 
-**Signing in with an existing passkey.** "Use your passkey" asserts a discoverable passkey and
-derives a master-key candidate for every PRF slot the provider answered. The campaign account is not
-on the L1 Registry yet (the deposit that registers the name happens in the wallet, after the
-hand-off), so the campaign anchors the choice on its own record of the signup: it asks its admission
-endpoint (`POST /api/admission/verify`, signed with each candidate's bootstrap key) which candidate
-it has seen, and signs in as that one. No candidate known is a refusal, never a fresh identity — a
-wallet-created passkey that never signed up here cannot enter until the campaign gains a Registry
-anchor. The name-confirming write (`update-user`) carries the selected key's address and the server
-refuses it if the shared session cookie has since moved to another key, or if the handle is not
-the one the reserve proxy bound.
+**Signing in with an existing passkey.** Every "Sign in" hands over to the wallet's own sign-in (`openWalletEnter`, `<wallet>/enter`): an account lives in the wallet, and the campaign signs nobody back in. A signed-in campaign user's link names their tag (`?handle=`), so the wallet pins that tag's passkey and asks for nothing. The passkey itself carries the tag too: both fronts create it with the tag in the user handle (`@obsidion/passkey-web` `userHandle.ts`), which every assertion hands back, so a browser whose data was wiped names its claim or picks its reservation back up without typing; the wallet trusts that name only where it hashes to what the chain or the claim server holds, since neither stores the tag itself.
 
 **Reserving a name** (`src/registration/accountServiceClient.ts`) calls the claim server's
 `/domain/sign` (`packages/backend/account-service`) through this app's own
@@ -219,16 +210,8 @@ shared credential is the link.
 
 **Registered tags leave** (`src/registration/registryOwner.ts`). A signed-in user whose tag is already on the L1 Registry belongs in the wallet, so the queue page hands them over on arrival instead of showing the waitlist again. The campaign reads that from the chain itself: `VITE_CONFIG_PROFILE_URL` names the config profile the paired wallet boots from (`@obsidion/config-client`), its live version supplies the L1 RPC and the oxide manifest pin, and the manifest's pinned entry names the Registry (`@obsidion/core/oxide`); `ownerOf(nameHash)` non-zero is registered. The owner must also be the user's own account: `GET /api/registration/owner` answers the session's handle and the OxideAccount predicted for the key it signs in with, since a handle stays on a user after their hold lapses and another key may register the tag. A reserved-but-unregistered tag keeps the queue page, whose invite link and deposit route are still the way forward. The page asks again whenever its tab becomes visible, since the tag usually registers from the wallet in another tab or on another device, and hands over at most once. A tag another account registered, no profile URL, or a failed read also keeps the queue page.
 
-**Bridge** (`src/registration/walletBridge.ts`): the completion screens also mount a hidden frame of
-the wallet's `/bridge.html` while this page still holds the identity it derived, and the hand-off
-click posts the passkey's public key, the derived master-key candidates and, when the creation
-reported them, the passkey's transports into it (`postMessage`, targeted at the wallet origin only)
-before opening the wallet, so the wallet enters without a second passkey prompt and records how the
-passkey is reached before its first signature. The master-key candidates never touch this origin's
-storage or the URL (the public key and transports live on the stored passkey hint, and the public
-key also rides the deep link); a reloaded screen holds no candidates and posts nothing. The wallet accepts the frame only from the campaign origin it was built with
-(`VITE_CAMPAIGN_URL`, web-wallet) and answers with an ack the campaign never waits for, so a wallet
-without the page, or one built for another campaign, degrades to the deep link above. So does every WebKit browser (Safari, all of iOS): WebKit gives a cross-origin frame storage keyed on the top-level origin, so the wallet tab never sees the write. Accepted for now.
+**Sealed material** (`src/registration/walletHandoff.ts`, `@obsidion/passkey-web` `sealed.ts`): the completion screens seal the passkey's public key, the derived master-key candidates and, when the creation reported them, the passkey's transports under a fresh AES-GCM key while this page still holds the identity it derived. The hand-off click puts the ciphertext in the deep link's fragment (never sent to a server) and the key in a `__Secure-zkm_handoff_<id>` cookie unique to that click on the domain the campaign and wallet share (10 minutes), so the wallet enters without a second passkey prompt, on WebKit too. The wallet takes the key only when its referrer is the campaign origin it was built with (`VITE_CAMPAIGN_URL`, web-wallet), and clears only that hand-off’s cookie after validating the decrypted material. A reloaded screen holds no candidates and seals nothing; the deep link above still works, and the wallet asks for the passkey.
+
 
 ## Eligibility
 
@@ -424,7 +407,7 @@ Previews take two workflow runs because the split is a security boundary. `.gith
 
 **Prod-backed previews.** `preview-prod` (never with the staging preview labels) builds in the `preview-prod` environment against the PROD campaign API (`VITE_CAMPAIGN_ENV=prod`, canonical site origin and ENS) and serves at `https://launch-pr-<n>.preview.zk.money` on the staging-hosted prod-preview distribution (`iac/zkmoney-app`; prefix `campaign/previews/launch-pr-<n>/`), always paired with the PR's wallet preview under the shared RP `preview.zk.money`. `/api/*` and `/invite/*` reach `api.launch.zk.money` stamped with the KVS `origin-secret` = `CAMPAIGN_PREVIEW_ORIGIN_SECRET`, which `src/api/authorizer.ts` accepts only for that host shape. Real campaign, real accounts, permanent basic auth. Publish: `publish:frontend prod --preview launch-pr-<n> --prod-backed` under the prod-preview host's role. Set-up and containment: docs/deploy-runbook.md §3.7, iac/docs/staging-deploy-runbook.md.
 
-Only `preview-full` (staging) and `preview-prod` (prod-backed) pair the two front ends: campaign hands off to `https://wallet-pr-<n>.<zone>`, and the wallet accepts the campaign bridge from `https://pr-<n>.launch.staging.zk.money` / `https://launch-pr-<n>.preview.zk.money`. `preview-wallet` and `preview-campaign` stay standalone even when both labels are present: campaign keeps the canonical staging wallet destination, and wallet has no campaign bridge origin. Changing `preview-full` rebuilds both selected apps with the new routing; a publish refuses an artifact built for a different pairing mode. Both previews must finish publishing before the paired handoff can be tested.
+Only `preview-full` (staging) and `preview-prod` (prod-backed) pair the two front ends: campaign hands off to `https://wallet-pr-<n>.<zone>`, and the wallet accepts the hand-off from `https://pr-<n>.launch.staging.zk.money` / `https://launch-pr-<n>.preview.zk.money`. `preview-wallet` and `preview-campaign` stay standalone even when both labels are present: campaign keeps the canonical staging wallet destination, and wallet has no campaign origin to take a hand-off from. Changing `preview-full` rebuilds both selected apps with the new routing; a publish refuses an artifact built for a different pairing mode. Both previews must finish publishing before the paired handoff can be tested.
 
 One-time setup:
 

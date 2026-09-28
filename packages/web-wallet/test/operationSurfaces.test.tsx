@@ -7,9 +7,12 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { rollupKey } from "../src/platform/storage/rollupStorage"
 import { TxStatus } from "@aztec/stdlib/tx"
+import { provingProgress } from "@obsidion/proving-progress"
 import {
   AppNotificationStore,
+  INTERRUPTED_ERRORS,
   OPERATIONS_STORAGE_KEY,
   WithdrawalStorage,
   type OperationRecord,
@@ -91,7 +94,7 @@ describe("the panel", () => {
       txHash: hash,
     }
     localStorage.setItem(
-      `obsidion.${OPERATIONS_STORAGE_KEY}`,
+      rollupKey(`obsidion.${OPERATIONS_STORAGE_KEY}`),
       JSON.stringify({ [ended.operationId]: ended }),
     )
     await renderPanel()
@@ -105,7 +108,13 @@ describe("the panel", () => {
     await renderPanel()
     const running = container.querySelector('.ww-notifications__item[role="status"]')
     expect(running?.textContent).toContain("Receiving")
+    expect(running?.textContent).toContain("Keep this tab open until it's sent")
     expect(running?.querySelector('[role="note"]')).toBeNull()
+    await act(async () => {
+      provingProgress.emitTxHashSaved("op-panel", hash)
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(running?.textContent).toContain("Sent · You can close this tab")
     await act(async () => getOperationStore().settle("op-panel", hash))
     expect(container.querySelector('.ww-notifications__item[role="status"]')).toBeNull()
     expect(itemText("$25 to @alice")?.textContent).toContain("Received")
@@ -121,7 +130,7 @@ describe("the panel", () => {
     await act(async () => store.failInterrupted(2))
     const row = itemText("$3 to @bob")?.textContent
     expect(row).toContain("Send failed")
-    expect(row).toContain("The tab closed before it was sent. The amount is still in your balance.")
+    expect(row).toContain(INTERRUPTED_ERRORS.send)
   })
 
   it("hides an ended operation once dismissed, and marks it read once opened", async () => {
@@ -264,15 +273,35 @@ describe("an ended operation's entry", () => {
     expect(operationEntry(record({ state: "local", endedAt: undefined }))).toBeNull()
   })
 
-  it("carries the flow's message, else the cause worded by flow", () => {
-    const claim = { flow: "paylink-claim", state: "failed" as const }
-    expect(operationEntry(record({ ...claim, error: "Note already spent" }))).toMatchObject({
-      title: "Claim failed",
-      description: "Note already spent",
+  it("words a thrown failure by flow, never with its raw message", () => {
+    const failed = { state: "failed" as const, error: "Assertion failed: Balance too low" }
+    expect(operationEntry(record(failed))).toMatchObject({
+      title: "Send failed",
+      description: "$25 to @alice. It didn't go through. The amount is still in your balance.",
       severity: "error",
     })
-    const lost = record({ ...claim, summary: "$4 paylink", cause: "interrupted" })
-    expect(operationEntry(lost)?.description).toBe("$4 paylink. The tab closed before it was sent.")
+    const claim = record({ ...failed, flow: "paylink-claim", summary: "$4 paylink" })
+    expect(operationEntry(claim)).toMatchObject({
+      title: "Claim failed",
+      description: "$4 paylink. It didn't go through.",
+    })
+    // A thrown failure the store also ended keeps its cause's words.
+    const dropped = record({ ...failed, cause: "dropped" })
+    expect(operationEntry(dropped)?.description).toBe(
+      "$25 to @alice. The network turned it down. The amount is still in your balance.",
+    )
+  })
+
+  it("words the cause by flow, a tab close as the activity row does", () => {
+    const lost = (flow: string) =>
+      operationEntry(record({ flow, state: "failed", summary: "$4 paylink", cause: "interrupted" }))
+    expect(lost("send")?.description).toBe(`$4 paylink. ${INTERRUPTED_ERRORS.send}`)
+    expect(lost("paylink-create")?.description).toBe(
+      `$4 paylink. ${INTERRUPTED_ERRORS.paylinkCreate}`,
+    )
+    expect(lost("paylink-claim")?.description).toBe(
+      `$4 paylink. ${INTERRUPTED_ERRORS.paylinkClaim}`,
+    )
     const dropped = record({ flow: "paylink-reclaim", state: "failed", cause: "dropped" })
     expect(operationEntry(dropped)).toMatchObject({
       title: "Recovery failed",
@@ -310,7 +339,7 @@ describe("an ended operation's entry", () => {
     expect(operationEntry(record({ ...arrival, cause: "dropped" }))).toBeNull()
     expect(operationEntry(record({ ...arrival, error: "node down" }))).toMatchObject({
       title: "Couldn't publish your new address",
-      description: "node down",
+      description: "Nothing moved. You can try again.",
     })
   })
 })

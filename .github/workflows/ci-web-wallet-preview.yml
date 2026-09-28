@@ -202,6 +202,9 @@ jobs:
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_CHAIN }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
           VITE_ADMISSION_GATE: ${{ needs.guard.outputs.admission_gate }}
+          # A headless drive of a staging preview creates passkeys with Chromium's virtual
+          # authenticator; the wallet refuses the flag on mainnet, so prod-preview leaves it unset.
+          VITE_E2E_VIRTUAL_AUTHENTICATORS: ${{ needs.guard.outputs.target == 'staging' && 'true' || '' }}
         run: |
           pnpm --filter @obsidion/web-wallet build
           node scripts/passkeys/assert-target.mjs packages/web-wallet/dist "$VITE_PASSKEY_ENVIRONMENT"

@@ -64,7 +64,7 @@ export const NO_SWAP_STACK_COPY =
   "Swap routes are not available on this network, so this withdrawal cannot be priced here."
 /** Every chip sits under the ETH route's floor: no gas share would leave anything to swap. */
 export const NO_GAS_CHIP_COPY =
-  "No gas share clears the current L1 gas floor. Try again when gas is cheaper."
+  "No gas share clears the current Ethereum gas floor. Try again when gas is cheaper."
 
 const dollars = (atomic?: bigint) =>
   atomic === undefined ? "$--" : usdFigure(formatUnits(atomic, DEFAULT_DECIMALS))

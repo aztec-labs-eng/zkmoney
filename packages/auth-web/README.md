@@ -4,7 +4,7 @@ Static site served at `auth.zk.money` — the production WebAuthn Relying Party 
 
 ## `.well-known/webauthn`
 
-`public/.well-known/webauthn` authorizes exactly four production origins to use `auth.zk.money`: `https://auth.zk.money`, `https://recovery.zk.money`, `https://wallet.zk.money` and `https://launch.zk.money`. The wallet and campaign use related-origin WebAuthn requests. Staging and previews use `staging.zk.money` through the domain-suffix rule and are excluded from this document. The file has no extension, so `vercel.json` pins `Content-Type: application/json`.
+`public/.well-known/webauthn` authorizes exactly three production origins to use `auth.zk.money`: `https://auth.zk.money`, `https://wallet.zk.money` and `https://launch.zk.money`. The wallet and campaign use related-origin WebAuthn requests. Staging and previews use `staging.zk.money` through the domain-suffix rule and are excluded from this document. The file has no extension, so `vercel.json` pins `Content-Type: application/json`.
 
 Publish this document before deploying the production wallet, campaign and desktop RP changes. Verify HTTP 200 and `Content-Type: application/json` over public HTTPS, without redirects or authentication. See the [browser RP runbook](../../docs/account/web-passkey-rps.md) for the coordinated rollout and physical-device checks.
 

@@ -1,5 +1,6 @@
 import { sha256 } from "@noble/hashes/sha2"
 import { isDemoMode } from "../dev/demoFlag"
+import { deviceStorage } from "../platform/storage/rollupStorage"
 
 /** Every event the web wallet emits, grouped by funnel. */
 export type AnalyticsEvent =
@@ -20,6 +21,9 @@ export type AnalyticsEvent =
   | "onboarding_oxide_stage"
   // `named` separates tag-claiming completions from nameless wallets, which skip the tag events.
   | "onboarding_completed"
+  // A finished signup leaving for the wallet with analytics on. Consent is asked at that exit, so for
+  // a first signup this is the first event the device sends; nothing before it is sent after.
+  | "wallet_entered"
   // Screen-action failures, reported by useAsyncAction for any named action.
   | "action_failed"
   // A Predicate verdict blocked a flow (`flow` prop only — never the address).
@@ -80,14 +84,18 @@ export type AnalyticsEvent =
   | "address_resolve_failed"
   | "address_published"
   | "address_publish_failed"
+  // The address was shown before any rail could pay for its broadcast (`reason` is the
+  // registration's pending state); the sync loop sends it later.
+  | "address_publish_deferred"
   | "deposit_funded"
   | "deposit_swept"
   | "deposit_self_swept"
   | "deposit_recovered"
   // ── Campaign crossing + admission gate (ULT-777) ── One emit per admission verify resolution
   // (`outcome`), tagged with the surface that asked (`gate` is the WalletGate bounce, which runs
-  // no verify and reports `unknown`). onboarding_started's `entry` prop is the cohort crossing:
-  // campaign hand-offs carry a constant src=campaign — a label, never a per-user id.
+  // no verify and reports `unknown`). The `entry` prop on onboarding_started and wallet_entered is
+  // the cohort crossing (Entry cohorts reads wallet_entered): campaign hand-offs carry a constant
+  // src=campaign — a label, never a per-user id.
   | "admission_checked"
   // ── Registration deposit (deposit-to-skip, ULT-777) ── The paid admission path between
   // onboarding_account_created and onboarding_tag_claimed. terms → shown → funded → swept, plus
@@ -167,11 +175,11 @@ const baseIdMemory: { id?: string } = {}
  */
 function baseId(): string {
   try {
-    let id = localStorage.getItem(BASE_ID_KEY)
+    let id = deviceStorage.getItem(BASE_ID_KEY)
     if (!id) {
       id = baseIdMemory.id ?? crypto.randomUUID()
-      localStorage.setItem(BASE_ID_KEY, id)
-      for (const key of LEGACY_ID_KEYS) localStorage.removeItem(key)
+      deviceStorage.setItem(BASE_ID_KEY, id)
+      for (const key of LEGACY_ID_KEYS) deviceStorage.removeItem(key)
     }
     return (baseIdMemory.id = id)
   } catch {
@@ -306,7 +314,11 @@ function fireSignupPasskeyEvent(props: AnalyticsProps): void {
 export function fireEvent(event: AnalyticsEvent, props?: AnalyticsProps) {
   try {
     // A passkey result the signup flow opened takes the identifier-free channel instead.
-    if (event === "passkey_ceremony" && typeof props?.flow === "string" && SIGNUP_FLOWS.has(props.flow)) {
+    if (
+      event === "passkey_ceremony" &&
+      typeof props?.flow === "string" &&
+      SIGNUP_FLOWS.has(props.flow)
+    ) {
       return fireSignupPasskeyEvent(props)
     }
     if (!analyticsEnabled()) return
@@ -323,7 +335,7 @@ export function fireEvent(event: AnalyticsEvent, props?: AnalyticsProps) {
 }
 
 /** Ascending ladder; anything at or above the last threshold clamps to ">=1k". */
-const AMOUNT_BUCKETS: [bigint, string][] = [
+const AMOUNT_BUCKETS: [bigint, AmountRange][] = [
   [5n, "<5"],
   [10n, "<10"],
   [50n, "<50"],
@@ -332,8 +344,10 @@ const AMOUNT_BUCKETS: [bigint, string][] = [
   [1000n, "<1k"],
 ]
 
+export type AmountRange = "<5" | "<10" | "<50" | "<100" | "<500" | "<1k" | ">=1k"
+
 /** Compares in atomic units — an exact amount never becomes a float and never leaves the device. */
-export function amountBucket(amount: bigint, decimals: number): string {
+export function amountBucket(amount: bigint, decimals: number): AmountRange {
   const scale = 10n ** BigInt(decimals)
   for (const [threshold, label] of AMOUNT_BUCKETS) if (amount < threshold * scale) return label
   return ">=1k"
@@ -382,11 +396,22 @@ export async function paylinkPh(input: {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("")
 }
 
+/** A range, or `unknown` when this device could not read the amount — never a guessed range. */
+export type PaylinkAmountBucket = AmountRange | "unknown"
+
+export function paylinkAmountBucket(
+  amount: bigint | undefined,
+  decimals: number,
+): PaylinkAmountBucket {
+  return amount === undefined ? "unknown" : amountBucket(amount, decimals)
+}
+
 export interface PaylinkEvent {
-  // `link_opened` is the funnel top: any /link mount by a link holder, claimed or not.
+  // `link_opened` is the funnel top: any /link mount by a link holder, claimed or not. `claimed`
+  // is the escrow spent on L2, into an account or to Ethereum; the L1 payout is not part of it.
   stage: "created" | "link_opened" | "claimed" | "refunded"
   flavor: PaylinkFlavor
-  amount_bucket: string
+  amount_bucket: PaylinkAmountBucket
   paylink_ph: string
 }
 

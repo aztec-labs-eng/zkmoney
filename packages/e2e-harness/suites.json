@@ -153,11 +153,5 @@
     "runner": "playwright",
     "path": "preflight/webauthn.spec.ts",
     "phase": "preflight"
-  },
-  {
-    "id": "handoff-bridge",
-    "runner": "playwright",
-    "path": "handoff-bridge/handoff-bridge.spec.ts",
-    "phase": "external"
   }
 ]

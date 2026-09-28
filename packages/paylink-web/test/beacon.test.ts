@@ -40,6 +40,39 @@ function load(url: string, fetchImpl?: () => unknown) {
   }
 }
 
+/** Runs the page's script against a stand-in location, to see where it sends the visitor. */
+function hop(url: string): string | undefined {
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)![1]
+  const { hostname, pathname, hash } = new URL(url)
+  let target: string | undefined
+  const location = { hostname, pathname, hash, replace: (to: string) => (target = to) }
+  new Function("location", "fetch", script)(location, () => Promise.resolve())
+  return target
+}
+
+describe("paylink landing hop", () => {
+  it("opens the prod wallet only from the prod domain", () => {
+    expect(hop("https://paylink.zk.money/claim#frag")).toBe("https://wallet.zk.money/link#frag")
+    expect(hop("https://paylink.zk.money/request#frag")).toBe(
+      "https://wallet.zk.money/request#frag",
+    )
+  })
+
+  it("opens the staging wallet from every other host, where its metrics go too", () => {
+    for (const host of ["paylink.test.zk.money", "localhost", "preview-abc.vercel.app"]) {
+      expect(hop(`https://${host}/claim#frag`)).toBe("https://wallet.staging.zk.money/link#frag")
+      expect(hop(`https://${host}/request#frag`)).toBe(
+        "https://wallet.staging.zk.money/request#frag",
+      )
+    }
+  })
+
+  it("goes nowhere without a fragment or off the paylink paths", () => {
+    expect(hop("https://paylink.zk.money/claim")).toBeUndefined()
+    expect(hop("https://paylink.zk.money/#frag")).toBeUndefined()
+  })
+})
+
 describe("paylink landing beacon", () => {
   it("reports an identifier-free view: path + static version only, credentials omitted", () => {
     const { fetchCalls, uncaught } = load("https://paylink.zk.money/claim#supersecretfragment")

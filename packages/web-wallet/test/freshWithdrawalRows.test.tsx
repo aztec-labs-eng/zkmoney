@@ -193,6 +193,6 @@ describe("fresh withdrawal rows", () => {
   it("still renders an ungrouped withdrawal as the plain row", async () => {
     const plain = { groupId: undefined, groupLeg: undefined, swapOutput: undefined }
     const rows = await render(leg("gas", "l2_mined", plain))
-    expect(rows).toEqual(["Ghost | Withdrawal | -5.35 DAI | Releasing"])
+    expect(rows).toEqual(["Ghost | Withdrawal | -$5.35 | Releasing"])
   })
 })

@@ -15,6 +15,7 @@ import { Modal } from "./Modal"
 import { usePhoneLayout } from "./usePhoneLayout"
 import { flowCopy } from "../features/operations/operationCopy"
 import { operationEntry, operationIdOf } from "../features/operations/operationEntries"
+import { TabLine, type TabPlace } from "../features/operations/TabLine"
 import {
   getOperationStore,
   useEndedOperations,
@@ -76,6 +77,23 @@ export function notificationRoute(entry: AppNotificationEntry): NotificationRout
   return t.txHash ? { to: "/activity", state: { openTxHash: t.txHash, notice } } : null
 }
 
+/** What opening an entry does; null when it has nothing to open here. */
+export type EntryOpener = (entry: AppNotificationEntry) => (() => void) | null
+
+/** The wallet's opener: every entry's detail is a route. */
+export function useRouteOpener(): EntryOpener {
+  const navigate = useNavigate()
+  return useCallback(
+    (entry: AppNotificationEntry) => {
+      const route = notificationRoute(entry)
+      return route
+        ? () => navigate(route.to, route.state ? { state: route.state } : undefined)
+        : null
+    },
+    [navigate],
+  )
+}
+
 /**
  * Toast identity. A live row and its settled outcome are the same entry id, so the key carries the
  * state too — otherwise a row seen in flight would count as already toasted once it settles.
@@ -93,17 +111,28 @@ export function freshToasts(
 }
 
 /**
+ * What one bell shows, for a page that is not the wallet: the entries and running operations it may
+ * list, count and toast. Everything else in the store is left untouched by that bell.
+ */
+export interface NotificationScope {
+  entry: (entry: AppNotificationEntry) => boolean
+  operation: (operationId: string) => boolean
+}
+
+/**
  * What the bell lists: this scope's running operations, and the notification store's entries and
  * ended operations, read off their records, newest first. Actions route an operation's entry to its
  * record.
  */
-export function useNotificationList() {
+export function useNotificationList(scope?: NotificationScope) {
   const app = useAppNotifications(webStorage)
   const { ended, loaded } = useEndedOperations()
   const { records: withdrawals } = useCachedRecords(getWithdrawalStore())
   // A sent withdrawal is already its own record's live row.
   const running = useOperationsInProgress().filter(
-    (op) => op.state !== "sent" || flowCopy(op.flow).outcome !== "record",
+    (op) =>
+      (!scope || scope.operation(op.operationId)) &&
+      (op.state !== "sent" || flowCopy(op.flow).outcome !== "record"),
   )
   const entries = useMemo(() => {
     // A running leg stands for its group, in place of the live row the bridge producer mints. On a
@@ -116,9 +145,11 @@ export function useNotificationList() {
     return [
       ...app.entries.filter((e) => !stoodFor.includes(e.id)),
       ...ended.map(operationEntry).filter((e) => e !== null),
-    ].sort((a, b) => b.timestampMs - a.timestampMs)
-  }, [app.entries, ended, running, withdrawals])
-  const { dismiss: dismissEntry, dismissAll, markAllRead: markEntriesRead } = app
+    ]
+      .filter((e) => !scope || scope.entry(e))
+      .sort((a, b) => b.timestampMs - a.timestampMs)
+  }, [app.entries, ended, running, withdrawals, scope])
+  const { dismiss: dismissEntry, dismissAll, markAllRead: markEntriesRead, markRead } = app
   const dismiss = useCallback(
     (id: string) => {
       const operationId = operationIdOf(id)
@@ -137,15 +168,26 @@ export function useNotificationList() {
     [dismissEntry],
   )
   const markAllRead = useCallback(() => {
+    if (scope) {
+      const unread = entries.filter((e) => !e.read)
+      for (const e of unread) if (!operationIdOf(e.id)) void markRead(e.id)
+      const ops = unread.map((e) => operationIdOf(e.id)).filter((id) => id !== undefined)
+      if (ops.length) void getOperationStore().markRead(ops).catch(console.warn)
+      return
+    }
     void markEntriesRead()
     const unread = ended.filter((r) => r.readAt === undefined).map((r) => r.operationId)
     if (unread.length) void getOperationStore().markRead(unread).catch(console.warn)
-  }, [markEntriesRead, ended])
+  }, [scope, entries, markRead, markEntriesRead, ended])
   // Running operations and live rows stay: their work has not ended.
   const clearAll = useCallback(() => {
+    if (scope) {
+      for (const e of entries) if (!e.pending) void dismiss(e.id)
+      return
+    }
     void dismissAll({ keepPending: true })
     void getOperationStore().dismissEnded(getActiveStorageId()).catch(console.warn)
-  }, [dismissAll])
+  }, [scope, entries, dismiss, dismissAll])
   return {
     entries,
     running,
@@ -158,10 +200,21 @@ export function useNotificationList() {
   }
 }
 
-export function NotificationsPanel({ onClose }: { onClose: () => void }) {
-  const navigate = useNavigate()
+export function NotificationsPanel({
+  onClose,
+  openEntry,
+  place,
+  scope,
+}: {
+  onClose: () => void
+  openEntry?: EntryOpener
+  place?: TabPlace
+  scope?: NotificationScope
+}) {
+  const byRoute = useRouteOpener()
+  const opener = openEntry ?? byRoute
   const phone = usePhoneLayout()
-  const { entries, running, unreadCount, dismiss, opened, clearAll } = useNotificationList()
+  const { entries, running, unreadCount, dismiss, opened, clearAll } = useNotificationList(scope)
   const rows = [
     ...running.map((op) => ({ key: op.operationId, time: op.startedAt, op, entry: undefined })),
     ...entries.map((entry) => ({ key: entry.id, time: entry.timestampMs, op: undefined, entry })),
@@ -170,8 +223,7 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
   const open = (entry: AppNotificationEntry) => {
     opened(entry)
     onClose()
-    const route = notificationRoute(entry)
-    if (route) navigate(route.to, route.state ? { state: route.state } : undefined)
+    opener(entry)?.()
   }
 
   const content = (
@@ -196,7 +248,7 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
         {rows.length === 0 && <p className="ww-notifications__empty">No notifications yet</p>}
         {rows.map(({ key, op, entry }) =>
           op ? (
-            <OperationRow key={key} operation={op} />
+            <OperationRow key={key} operation={op} place={place} />
           ) : (
             <EntryRow
               key={key}
@@ -262,7 +314,7 @@ function EntryRow({
 }
 
 /** A transaction still in progress, read off its operation. */
-function OperationRow({ operation }: { operation: OperationRecord }) {
+function OperationRow({ operation, place }: { operation: OperationRecord; place?: TabPlace }) {
   const copy = flowCopy(operation.flow)
   return (
     <div className="ww-notifications__item" role="status">
@@ -273,6 +325,7 @@ function OperationRow({ operation }: { operation: OperationRecord }) {
         <span className="ww-notifications__body">
           <span className="ww-notifications__title">{copy.live}</span>
           <span className="ww-notifications__desc">{operation.summary}</span>
+          <TabLine operationId={operation.operationId} place={place} />
         </span>
         <span className="ww-notifications__time">
           <Spinner size={14} />

@@ -95,7 +95,7 @@ Per-service template: `packages/backend/account-service/.env.mainnet.example`.
   localhost
 - **Withdrawal-finalization relayer is oxide-hosted** (not wallet-operated). There is no in-tree
   mainnet relayer; the only wallet-side item is the cutover check below. See
-  `packages/backend/oxide-relayer/.env.mainnet.example` (a note, not config).
+  `packages/tooling/sandbox-env/oxide-relayer/.env.mainnet.example` (a note, not config).
 
 ### 2b. Runtime-fetched / data op — no rebuild
 

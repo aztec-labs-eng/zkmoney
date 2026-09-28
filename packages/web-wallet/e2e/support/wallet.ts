@@ -4,7 +4,7 @@
  */
 import { expect, type Page } from "@playwright/test"
 import { CHAIN_MINE_INTERVAL_MS, CHAIN_POLL, mineBlocks } from "./chain"
-import { readAccountStorage } from "./browser"
+import { readAccountStorage, walletKey } from "./browser"
 import { fundSipaAddress } from "./l1"
 
 // SIPADepositStore key, under the account-scoped namespace.
@@ -136,13 +136,13 @@ export async function waitForDepositPool(page: Page, depth = 1) {
           await mineBlocks(1)
         }
         return page.evaluate(
-          (want) =>
+          ({ want, poolPrefix }) =>
             Object.keys(localStorage)
-              .filter((k) => k.startsWith("webwallet.sipa.address.") && k.endsWith(".pool"))
+              .filter((k) => k.startsWith(poolPrefix) && k.endsWith(".pool"))
               .some(
                 (k) => (JSON.parse(localStorage.getItem(k) ?? "[]") as unknown[]).length >= want,
               ),
-          depth,
+          { want: depth, poolPrefix: await walletKey("webwallet.sipa.address.") },
         )
       },
       { timeout: 300_000, intervals: [1_000] },

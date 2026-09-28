@@ -17,11 +17,20 @@ export function arrivedSignedOut(search = window.location.search): boolean {
   return new URLSearchParams(search).get(SIGNED_OUT_PARAM) === "1"
 }
 
+/** Reflect a pending sign-out in the URL. An in-app sign-out carries no marker of its own, unlike a
+ *  wallet handoff, so a failure sets one and a reload asks the server again. */
+function setSignedOutMarker(present: boolean): void {
+  const url = new URL(window.location.href)
+  if (present) url.searchParams.set(SIGNED_OUT_PARAM, "1")
+  else url.searchParams.delete(SIGNED_OUT_PARAM)
+  window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`)
+}
+
 /**
  * End the campaign session. Local state goes first, the session marker with it, so the shell lands
  * on the landing page and nothing reads a cookie the request may leave standing. Only a 2xx strips
- * the param, so a reload is an ordinary visit; a refusal, a rejected fetch or a timeout keeps it,
- * so a reload asks the server again.
+ * the marker, so a reload is an ordinary visit; a refusal, a rejected fetch or a timeout sets it, so
+ * a reload asks the server again whether the sign-out began at a wallet handoff or in-app.
  */
 export async function completeSignOut(timeoutMs = SIGN_OUT_TIMEOUT_MS): Promise<SignOutOutcome> {
   setJoined(false)
@@ -37,14 +46,16 @@ export async function completeSignOut(timeoutMs = SIGN_OUT_TIMEOUT_MS): Promise<
       body: "{}",
       signal: controller.signal,
     })
-    if (!res.ok) return "failed"
+    if (!res.ok) {
+      setSignedOutMarker(true)
+      return "failed"
+    }
   } catch {
+    setSignedOutMarker(true)
     return "failed"
   } finally {
     clearTimeout(timer)
   }
-  const url = new URL(window.location.href)
-  url.searchParams.delete(SIGNED_OUT_PARAM)
-  window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`)
+  setSignedOutMarker(false)
   return "done"
 }

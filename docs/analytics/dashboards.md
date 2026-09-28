@@ -24,6 +24,20 @@ Degraded paylink rows arrive as `paylink_funnel` with a `stage` property (`creat
 / `claimed` / `refunded`) and `distinct_id` = the peppered link id — deliberately a different id
 space, never joinable to a device.
 
+## What consent lets the dashboards see
+
+Ordinary wallet events and paylink lifecycle events leave the device only from a browser whose `analyticsConsent` is on. It is off by default, and the wallet asks for it once, at the end of signup. Events from before an answer are dropped, not buffered, and are never sent later. Only the identifier-free signup passkey stream, the paylink-web landing beacon and the campaign pings report without it.
+
+So every device panel counts consenting browsers, and a missing step is not drop-off unless the same browser had consented before that step. In particular:
+
+- A first signup is invisible until its end. `onboarding_started`, `onboarding_account_created`, the tag events, `onboarding_completed` and the registration deposit steps are sent only from a browser that answered the prompt before this signup began (a second wallet, or a name registered later). A first signup is first seen at `wallet_entered`, which fires as it leaves for the wallet with consent granted; a signup that declined sends nothing. A signup resumed after a reload sends it when its registration lets it into the wallet. A browser sends it once per account: a registration it already entered, pending or after logging out of it, sends nothing more. The resumed exit asks nothing, so a resumed signup is counted only from a browser that had already consented, and one that finishes through sign-in (`/enter`) is not counted.
+- A first boot is invisible: `pxe_boot_completed` for a new wallet fires before its consent answer, so its first recorded session starts at a later boot.
+- A visitor without an account is never asked. Their link open, route choice and cash-out to Ethereum report only if the browser consented earlier (for example, it holds or held another wallet). A pending cash-out report is kept with the browser's active account data, so one that signs up or in before the burn mines is not reported. A first-time visitor who signs up to receive a link is seen from the Home claim prompt on, after the signup's answer.
+- A golden-ticket signup claims its link during signup, so that claim is not sent.
+- A returning user who signs in on a new browser is never asked; they report only after turning analytics on in Settings.
+
+Nothing here can be recovered by replaying earlier behavior after consent, and the wallet does not try. Measuring first-signup conversion would need an identifier-free stream designed for it, as the signup passkey results already have; no such stream exists for the signup steps.
+
 ## Dashboards
 
 Seven dashboards — one per funnel, the cross-flow activation spine, and passkey results. Panels are
@@ -33,23 +47,25 @@ Trends/Funnel insights over the named events unless a HogQL note says otherwise.
 
 | Panel                             | Insight                                                                                                                                                                                                                                                                                 | Events                                                                                                         |
 | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Onboarding funnel                 | Funnel, per-step drop-off, breakdown by `named` on the last step — the spine is only what EVERY completion emits: the handle check and the tag events are branch steps, since nameless entries skip both and passkey hand-offs skip the handle check (a named hand-off still claims)    | `onboarding_started` → `onboarding_account_created` → `onboarding_completed`                                   |
-| Entry cohorts (campaign crossing) | Trends + the funnel above, breakdown by `entry` (`campaign` \| `link` \| `direct`) — campaign hand-offs vs shared claim links vs direct arrivals; `entry=campaign` comes from the hand-off's constant `src=campaign` label, so the split is cohort-level, never per-user                | `onboarding_started`                                                                                           |
-| Campaign-to-first-payment funnel  | Funnel — the ULT-505 read: campaign entrants through completion to their first send. Per-device via the persistent device id; 30-day window since the first payment can lag onboarding                                                                                                  | `onboarding_started` (filtered `entry = campaign`) → `onboarding_completed` → `send_submitted`                 |
+| Onboarding funnel                 | Funnel, per-step drop-off, breakdown by `named` on the last step — the spine is only what EVERY completion emits: the handle check and the tag events are branch steps, since nameless entries skip both and passkey hand-offs skip the handle check (a named hand-off still claims). Browsers that answered the consent prompt before this signup only; a first signup is not in it | `onboarding_started` → `onboarding_account_created` → `onboarding_completed`                                   |
+| Entry cohorts (campaign crossing) | Trends, breakdown by `entry` (`campaign` \| `link` \| `direct`) — finished signups entering the wallet with consent, by campaign hand-off, shared claim link or direct arrival; `entry=campaign` comes from the hand-off's constant `src=campaign` label, so the split is cohort-level, never per-user | `wallet_entered`                                                                                               |
+| Campaign-to-first-payment funnel  | Funnel — the ULT-505 read: campaign signups entering the wallet with consent, to their first send. Per-device via the persistent device id; 30-day window since the first payment can lag the signup                                                                                     | `wallet_entered` (filtered `entry = campaign`) → `send_submitted`                                              |
 | Admission outcomes                | Trends, breakdown by `outcome` (`granted` \| `queued` \| `unknown` \| `unreachable`), split by `surface` (`gate` \| `enter` \| `onboarding`) — how often a verify admits vs bounces, and where; `gate` rows are the WalletGate bounce, which runs no verify and reports `unknown`       | `admission_checked`                                                                                            |
 | Paid vs free completions          | Trends, breakdown by `fee_waived` on completions — the free-window cohort vs paying users on every onboarding panel                                                                                                                                                                     | `onboarding_completed`                                                                                         |
 | Handle checks                     | Trends, breakdown by `claim_status` (`reserved` vs `claimed`) — the availability check on the invite step; not a spine step because nameless and hand-off entries never run it                                                                                                          | `onboarding_handle_checked`                                                                                    |
-| Tag branch                        | Funnel over the named completions only (`onboarding_completed` filtered `named = true`)                                                                                                                                                                                                 | `onboarding_account_created` → `onboarding_tag_claimed` (or `onboarding_tag_custody`) → `onboarding_completed` |
+| Tag branch                        | Funnel over the named completions only (`onboarding_completed` filtered `named = true`) whose claim confirmed during signup; a claim the bundler still held shows as step-2 drop-off here                                                                                             | `onboarding_account_created` → `onboarding_tag_claimed` → `onboarding_completed`                               |
+| Tag branch (custody path)         | The same funnel through the optimistic path: the claim was with the bundler at completion, and its confirmation arrives later as `onboarding_tag_claimed`                                                                                                                             | `onboarding_account_created` → `onboarding_tag_custody` → `onboarding_completed`                               |
 | Oxide stage laps                  | Trends, avg of `prev_stage_ms` broken down by `stage` (`derive` / `claim` / `broadcast`)                                                                                                                                                                                                | `onboarding_oxide_stage`                                                                                       |
 | Onboarding failures               | Trends, breakdown by `code`, filtered `action` in (`unlock_access`, `claim_tag`, `enter`, `enter_passkey`, `create_account`, `check_pending`, `pending_retry`, `reregister_check`, `identity:unlock`) — the onboarding/entry action names (`enter` is the returning-user passkey entry) | `action_failed`                                                                                                |
 | Tag custody → confirmed lag       | Trends, avg `custody_to_confirmed_ms`                                                                                                                                                                                                                                                   | `onboarding_tag_claimed`                                                                                       |
+| Find my passkey by tag            | Trends, breakdown by `code` — lookups that found the tag's passkey (`resolved`, which carries no code) beside the `enter:by-tag` failures                                                                                                                                             | `passkey_by_tag_lookup_resolved`, `action_failed`                                                              |
 
 ### 1b. Registration deposit (deposit-to-skip)
 
 The campaign's paid admission path, between `onboarding_account_created` and
 `onboarding_tag_claimed`. No event carries an address or an amount (the ask is a fixed figure per
 kind). The shown/funded/swept laps latch per registration, so multiple surfaces and reloads never
-double-count.
+double-count. A first signup answers the consent prompt only at its end, so its terms and deposit steps are not sent (a sweep landing after the answer can be); read these panels as browsers that had opted in before the signup.
 
 | Panel                   | Insight                                                                                                                                                                         | Events                                                                                                                      |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -99,14 +115,22 @@ double-count.
 
 ### 5. Paylink (degraded copy + landing beacon)
 
+Two streams that are never joined. `paylink_funnel` is the delayed copy of `paylink_events`: one event per lifecycle stage under the link's second-HMAC id, exported about 24 hours after the stage, timestamped at UTC midnight of its original day, and carrying no `platform`, so a Today range or a `platform = web` filter hides it. The create and visitor events are ordinary device events. Both need the browser's consent (see [What consent lets the dashboards see](#what-consent-lets-the-dashboards-see)).
+
+Lifecycle stages: `created` (the funding transaction mined), `link_opened` (the /link page or Home's claim prompt showed the link), `claimed` (the escrow was spent on L2 by this browser's claim — into an account, or to an Ethereum address by a signed-in claim or a no-account cash-out; the L1 payout is the withdraw funnel's, on the device stream) and `refunded` (the creator cancelled in the refund window or reclaimed after expiry). An Ethereum claim is saved as its burn starts and sent when the burn's withdrawal record shows it mined; the browser sends it at most once, also after a recovered burn or a reload, and like every wallet event the POST is not acknowledged, so a network failure can still lose it. `amount_bucket` is a range, or `unknown` when the browser could not read the amount: every `link_opened`, a claim whose note read failed, a refund without its create row.
+
 | Panel                       | Insight                                                                                           | Events                                                                                   |
 | --------------------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Lifecycle funnel (degraded) | Funnel over `paylink_funnel` by `stage`: `link_opened` → `claimed`; `created` as a separate trend | `paylink_funnel`                                                                         |
-| Time-to-claim buckets       | Trends, breakdown by `time_to_claim` (`<1h` / `<1d` / `<1w` / `>=1w`)                             | `paylink_funnel` (stage=`claimed`)                                                       |
-| Create per-step funnel      | Funnel (realtime, `/events` side)                                                                 | `paylink_create_opened` → `paylink_create_amount_confirmed` → `paylink_create_submitted` |
-| Landing page views          | Trends, breakdown by `path` (`/claim` vs `/request`)                                              | `paylink_landing_view`                                                                   |
-| Visitor route split         | Trends, breakdown by `choice` (`account` vs `ethereum`)                                           | `paylink_visitor_chose`                                                                  |
-| Claim failures              | Trends, breakdown by `code`, `action` in (`paylink:create`, `paylink:claim`, `paylink:reclaim`)   | `action_failed`                                                                          |
+| Lifecycle funnel (degraded) | Funnel over `paylink_funnel` by `stage`: `link_opened` → `claimed`, per link. A first-time visitor's open and a claim made without consent are missing, not drop-off | `paylink_funnel`                                                                         |
+| Paylinks created (degraded) | Trends, unique links per day at the `created` stage                                                | `paylink_funnel` (stage=`created`)                                                       |
+| Refunded links (degraded)   | Trends, unique links per week at the `refunded` stage                                              | `paylink_funnel` (stage=`refunded`)                                                      |
+| Time-to-claim buckets       | Trends, breakdown by `time_to_claim` (`<1h` / `<1d` / `<1w` / `>=1w` / `out_of_order`) — created → claimed, not opened → claimed, at hour resolution; a claim whose creation was never observed carries no bucket | `paylink_funnel` (stage=`claimed`)                                                       |
+| Create per-step funnel      | Funnel (realtime, `/events` side). It ends at the create click: a created link exists only in `paylink_funnel`, which is never joined to a device | `paylink_create_opened` → `paylink_create_amount_confirmed` → `paylink_create_submitted` |
+| Create clicks vs created links | Trends, weekly: create clicks (retries count again) beside unique created links. A rate across two unjoined streams; the latest days of created links arrive ~24–48h late | `paylink_create_submitted`, `paylink_funnel` (stage=`created`)                           |
+| Visitor route split         | Trends, breakdown by `choice` (`account` vs `ethereum`) and `ticket` (whether the network offered to pay the registration; unset on an Ethereum choice made before that was known) | `paylink_visitor_chose`                                                                  |
+| Ticket signups paused       | Trends, weekly — ticket signups that went on without their ticket because the network paused tickets | `paylink_ticket_paused`                                                                  |
+| Landing page views (request and legacy claim links) | Trends, breakdown by `path`. `/request` is payment requests; `/claim` is only older paylinks shared through paylink-web. Current paylinks open at the wallet's own `/link`, so this is no denominator for paylink opens | `paylink_landing_view`                                                                   |
+| Paylink failures            | Trends, breakdown by `action` and `code`, `action` in (`paylink:create`, `paylink:claim`, `paylink:claim-l1`, `paylink:reclaim`, `paylink:cancel`, `paylink_settle`). A user cancellation is not a failure (it is `proving_cancelled`), and `error_reported` counts reports people submit, not failures | `action_failed`                                                                          |
 
 Precision counterpart: weekly open→claim conversion lives in Postgres
 (`paylink_open_to_claim_weekly`, k=5 floors, `zkmoney_reporting` only). The PostHog panel trends the
@@ -114,16 +138,17 @@ shape; the view carries the number.
 
 ### 6. Activation (cross-flow)
 
-The spine across flows: does a booted device reach funding and a first send, and how fast. Real
+The spine across flows: does a device reach funding and a first send, and how fast. Real
 per-device reads — every step carries the persistent anonymous device id. Week-active devices anchor
 on `pxe_boot_completed` (fires every wallet boot), which keeps the identifier-free campaign/paylink
-streams out of the denominator.
+streams out of the denominator. A new wallet is first seen at `wallet_entered`: its signup and first boot precede its consent answer.
 
 | Panel                       | Insight                                                                                                                                                                                                  | Events                                                    |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| Session funnel              | Funnel, 30-day window — the ULT-719 "started → deposit → payment" sequence; funding and the first send can lag the boot by days                                                                          | `pxe_boot_completed` → `deposit_swept` → `send_submitted` |
+| Session funnel              | Funnel, 30-day window — the ULT-719 "started → deposit → payment" sequence; funding and the first send can lag the boot by days. A new wallet's first session starts at its first boot after consent | `pxe_boot_completed` → `deposit_swept` → `send_submitted` |
+| New wallet activation funnel | Funnel, 30-day window — signups entering the wallet with consent, to a swept deposit and a first send                                                                                                   | `wallet_entered` → `deposit_swept` → `send_submitted`     |
 | First-send share            | HogQL: devices that booted that week whose first-ever send also lands that week / that week's booted devices — the numerator is a subset of the denominator by construction                              | `send_submitted`, `pxe_boot_completed`                    |
-| Time-to-first-funding       | HogQL: per device, first `onboarding_completed` → first `deposit_funded` (p50/p90 hours), with the swept lap alongside — ULT-354's headline metric, reframed onboard→funded since the web has no install | `onboarding_completed`, `deposit_funded`, `deposit_swept` |
+| Time-to-first-funding       | HogQL: per device, first `wallet_entered` → first `deposit_funded` (p50/p90 hours), with the swept lap alongside — ULT-354's headline metric, reframed entry→funded since the web has no install; a device funded before it entered is excluded | `wallet_entered`, `deposit_funded`, `deposit_swept`       |
 | First-receive approximation | HogQL: devices that booted that week whose first-ever `deposit_swept` also lands that week / that week's booted devices — an approximation on purpose: no dedicated first-receive event exists           | `deposit_swept`, `pxe_boot_completed`                     |
 
 ### 7. Passkeys
@@ -291,17 +316,17 @@ SET next_hour = timestamptz '2026-09-16T10:00:00Z' + interval '1 hour',
 | Session funnel: started → deposit → payment          | Activation §6 — Session funnel                                                                                                                                       |
 | Share of devices reaching first Send/Receive         | Activation §6 — First-send share; first receive approximated by First-receive approximation (first `deposit_swept`) — there is no dedicated first-receive event      |
 | Time-to-action                                       | Tx phase durations + per-funnel duration panels                                                                                                                      |
-| Conversion by traffic source (`campaign_id`)         | Entry cohorts panel (`onboarding_started · entry`, ULT-777) for the campaign↔wallet crossing; acquisition-channel splits live campaign-side (the ULT-773 dashboards) |
+| Conversion by traffic source (`campaign_id`)         | Entry cohorts panel (`wallet_entered · entry`, ULT-777; consenting signups only) for the campaign↔wallet crossing; acquisition-channel splits live campaign-side (the ULT-773 dashboards) |
 | Volume counts by path                                | Send volume, Withdraw funnel, Deposit funnel, Paylink lifecycle                                                                                                      |
 | Withdrawal completion rate                           | Withdraw funnel (`withdraw_submitted` → `withdraw_finalized`)                                                                                                        |
-| Paylink landing sessions / conversion                | Landing page views + Lifecycle funnel; precision in `paylink_open_to_claim_weekly`                                                                                   |
+| Paylink landing sessions / conversion                | Lifecycle funnel (consenting browsers); precision in `paylink_open_to_claim_weekly`. Landing page views count request links and older `/claim` links only           |
 | Retention / repeat use                               | Retention panel (persistent anonymous device id)                                                                                                                     |
-| Onboarding step funnel + drop-off                    | Onboarding funnel                                                                                                                                                    |
+| Onboarding step funnel + drop-off                    | Onboarding funnel — **browsers that consented before the signup only**; first-signup conversion is not measurable (see What consent lets the dashboards see)        |
 | Paylink creation funnel per step                     | Create per-step funnel                                                                                                                                               |
 | Contact send funnel                                  | Contact-send funnel                                                                                                                                                  |
 | Pay-a-request funnel + decline rate                  | Pay-a-request funnel + Decline rate                                                                                                                                  |
 | Cancel rate on in-flight transactions                | Proving health (`proving_cancelled` / `proving_abandoned`)                                                                                                           |
-| Receive / claim / withdraw / deposit completion      | Respective funnels                                                                                                                                                   |
+| Receive / claim / withdraw / deposit completion      | Respective funnels; paylink claims include claims to Ethereum (the escrow spent on L2)                                                                              |
 | Proving success/failure, duration, cancel, try-again | Proving health + Tx phase durations                                                                                                                                  |
 | Error/empty-state impressions                        | **Not instrumented** — error _rates_ come from `action_failed` by FailureCode; state-impression counting would need new events (open in ULT-719)                     |
 | Device / breakpoint split                            | Viewport split                                                                                                                                                       |
@@ -312,6 +337,8 @@ Proving outcomes cover an attempt while its initiating screen owns it. `proving_
 
 All in `packages/backend/zkmoney-api/src/db/migrations/` — weekly ISO aggregation, groups under five
 distinct pids suppressed, readable only by `zkmoney_reporting`:
+
+Every view counts links from consenting browsers only, and `amount_bucket` includes `unknown` for an event whose amount the browser could not read.
 
 - `paylink_funnel_weekly` — pids per week × stage × amount bucket. `link_opened` is deliberately
   excluded: an exact opened cell beside an exact claimed cell would reveal a sub-k complement by
@@ -329,9 +356,30 @@ distinct pids suppressed, readable only by `zkmoney_reporting`:
   the open is excluded, and a same-hour claim counts as after — the same ±1h semantics as
   `paylink_time_to_claim_weekly`'s `same_hour` bucket.
 - `paylink_time_to_claim_weekly` — create→claim delta buckets.
-- `paylink_expired_weekly` — created, 30 days old, no claim/refund sibling.
+- `paylink_expired_weekly` — links created more than 30 days ago with no observed claim or refund. 30 days is the longest claim window the wallet offers (1, 7 or 30 days), and the events carry no expiry, so a 1- or 7-day link appears only once 30 days have passed. A claim or refund made without consent is never observed, so its link counts here too: read it as "unsettled as far as we saw", not as expired links.
 - `paylink_orphan_claims_weekly` — claims whose creator never consented.
-- `paylink_conflicts_weekly` — contradictory-row poisoning signal (deliberately un-floored).
+- `paylink_conflicts_weekly` — contradictory-row poisoning signal (deliberately un-floored). `unknown` beside a range is not a contradiction.
+
+### Paylink export delivery and recovery
+
+The hourly export posts each batch (at most 500 rows, 20 batches a run) directly to PostHog's historical capture path and moves `posthog_paylink_cursor.last_forwarded_id` only over a batch PostHog acknowledged (`{"status":1}` or `{"status":"Ok"}`). A refused batch stays unsent, and every later row waits behind it; Postgres keeps them all. Each event carries a uuid derived from its row id with `POSTHOG_PAYLINK_PEPPER`, so a batch resent after a lost acknowledgement or a failed cursor write has the same uuid, event, timestamp and distinct id, and PostHog deduplicates it (eventually, like every PostHog deduplication). One replica runs the job at a time, through a Postgres advisory lock.
+
+Apply migrations `012_paylink_amount_unknown.sql`, `012a_paylink_amount_check_validate.sql` and `013_posthog_paylink_delivery.sql` before deploying the API. Without 012 this build answers every open (and every claim or refund of unknown amount) with a 500 and logs `[paylink-events] insert failed: 23514`, because the old CHECK refuses the row; builds before this change answered 400. Without 013 each run resends its first batch and then fails with `[posthog-paylink] forward failed: 42703`, so the cursor never moves; ingest is unaffected.
+
+| Log | Meaning |
+| --- | --- |
+| `posthog.paylink.batch_blocked` | PostHog did not acknowledge a batch. It is retried every hour; `attempts` counts the tries (also stored on the cursor row with `last_error`). Alert on repeated attempts. |
+| `posthog.paylink.cursor_stale` | Another writer moved the cursor mid-run; the run stops and the next one resumes. |
+| `[posthog-paylink] forward failed: <code>` | A database error; the next run starts again from the cursor. |
+
+To step over a batch PostHog can never accept, move the cursor past it by hand — its rows are then never exported:
+
+```sql
+UPDATE posthog_paylink_cursor
+SET last_forwarded_id = <last id of the batch>, attempts = 0, last_error = 'skipped by operator';
+```
+
+Earlier API builds advanced the cursor before PostHog confirmed anything and dropped a batch after one failed retry, so some rows before the upgrade may never have reached PostHog. They are still in Postgres, but moving the cursor back to resend them also resends rows those builds did deliver, and those copies had no stable uuid, so PostHog cannot deduplicate them. Do not rewind the cursor unless duplicate rows in the degraded copy are acceptable; the k=5 views are unaffected either way. Opens rejected by the route before 012 were never stored and cannot be recovered.
 
 ## Error reports (ULT-827)
 

@@ -7,7 +7,12 @@ import { createPublicClient, erc20Abi, http, parseAbi, type Address } from "viem
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { mineBlocks } from "../support/chain"
 import { depositIntoWallet, navigateTo } from "../support/wallet"
-import { addVirtualAuthenticator, assertionCount, forwardBrowserProblems } from "../support/browser"
+import {
+  addVirtualAuthenticator,
+  assertionCount,
+  forwardBrowserProblems,
+  readAccountStorage,
+} from "../support/browser"
 import { L1_RPC, pinnedDeployment } from "../support/l1"
 import { onboard } from "../support/onboarding"
 
@@ -22,8 +27,12 @@ import { onboard } from "../support/onboarding"
 // after the release is completed through the operator script, the permissionless path the wallet's
 // own "Run swap manually" takes; either way the assertion is the swap, not the release.
 const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 1_200_000)
-const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../backend")
+const SANDBOX_ENV_DIR = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../../tooling/sandbox-env",
+)
 const WALLET_NAME = "Ghost in mempool"
+const WITHDRAWALS_KEY = "@obsidion/withdrawals/records"
 
 const SWAP_ESCROW_FACTORY_ABI = parseAbi([
   "function IMPLEMENTATION() view returns (address)",
@@ -110,12 +119,10 @@ test("fresh address: two sponsored burns land USDC and ETH", async ({ context, p
   // The persisted records are the signal: both legs share a group id, and the tracker moves each
   // past `finalizing_l1` only after the relayer's real L1 release. The proven tip only advances
   // with mined L2 blocks, so drive between checks.
-  const legs = () =>
-    page.evaluate(() => {
-      const key = Object.keys(localStorage).find((k) => k.endsWith("@obsidion/withdrawals/records"))
-      const all: StoredLeg[] = Object.values(JSON.parse(localStorage.getItem(key!) ?? "{}"))
-      return all.filter((r) => r.groupId)
-    })
+  const legs = async () =>
+    Object.values(
+      (await readAccountStorage<Record<string, StoredLeg>>(page, WITHDRAWALS_KEY)) ?? {},
+    ).filter((r) => r.groupId)
   const released = (phase: string) => phase === "swapping" || phase === "done"
 
   // The sheet leaves before a burn has mined; no record yet passes too.
@@ -150,7 +157,7 @@ test("fresh address: two sponsored burns land USDC and ETH", async ({ context, p
     const out = execSync(
       `pnpm exec tsx scripts/executeSandboxSwapEscrow.ts ${leg.swapOutput} ${leg.recipient} ` +
         `${leg.swapRecoveryCommitment} ${leg.swapRelayerTip} ${leg.swapNonce}`,
-      { cwd: BACKEND_DIR, stdio: "pipe", timeout: 300_000 },
+      { cwd: SANDBOX_ENV_DIR, stdio: "pipe", timeout: 300_000 },
     ).toString()
     const escrowDai = out.match(/ESCROW_DAI: (\d+)/)
     expect(escrowDai, `no ESCROW_DAI in:\n${out.slice(-800)}`).toBeTruthy()
