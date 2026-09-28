@@ -186,12 +186,12 @@ describe("capture service boundary contracts", () => {
       amountDisplay: "24",
       onStage: (stage) => calls.push(stage),
       preflight: async () => { calls.push("preflight") },
-      beforeApprove: () => calls.push("approve"),
+      beforeApprove: (submission) => calls.push(`approve:${submission}`),
     }))
     await vi.runAllTimersAsync()
     const { error } = await sent
     expect(error).toBeInstanceOf(DesktopSendUnresolvedError)
-    expect(calls).toEqual(["preflight", "awaiting-browser", "preflight", "approve"])
+    expect(calls).toEqual(["preflight", "awaiting-browser", "preflight", `approve:${"1".repeat(32)}`])
   })
 
   it("requires demo plus an explicit fixture, rejects unknown controls, and clears the latch", async () => {

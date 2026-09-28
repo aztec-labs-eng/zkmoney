@@ -10,6 +10,8 @@ import { DesktopSendUnresolvedError } from "../../../src/platform/desktopBridge"
 export * from "../../../src/features/deposit/sipaGateway"
 
 const address = { address: SIPA, name: "demo.sandbox.oxide" }
+/** The helper's submission id for a send to `target`: 32 hex characters, the same for every approval of that send. */
+const submissionFor = (target: string) => target.slice(2, 34).toLowerCase()
 let gateway: actual.SipaDepositGateway | undefined
 export const getSipaDepositGateway: typeof actual.getSipaDepositGateway = () => {
   const real = actual.getSipaDepositGateway()
@@ -34,7 +36,7 @@ export const getSipaDepositGateway: typeof actual.getSipaDepositGateway = () => 
         await pause()
         // The helper page's recheck, then its approval, in the real bridge's order.
         await params.preflight({ feeDisplay })
-        params.beforeApprove?.()
+        params.beforeApprove?.(submissionFor(params.target.address))
         sendUnresolved(params.target.address)
         throw new DesktopSendUnresolvedError(new Error("Capture: approved without a hash"))
       }

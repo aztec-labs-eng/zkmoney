@@ -11,7 +11,7 @@ import { isDemoMode } from "../../../src/dev/demoFlag"
 import { DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
 import { ORIGIN_PORTAL } from "./processing-origin"
 
-const STATES = ["fits", "low", "short", "empty", "unavailable", "clock-ahead"] as const
+const STATES = ["fits", "low", "short", "empty", "unavailable", "clock-ahead", "clears"] as const
 type CapacityState = (typeof STATES)[number]
 const KEY = "ui-capture.capacity-state"
 const DAI = 10n ** 18n
@@ -26,13 +26,28 @@ function capacityState(): CapacityState {
   return value as CapacityState
 }
 
-const AVAILABLE: Record<Exclude<CapacityState, "unavailable">, bigint> = {
+const AVAILABLE: Record<Exclude<CapacityState, "unavailable" | "clears">, bigint> = {
   "fits": 48_250n * DAI,
   "low": 1_200n * DAI,
   "short": 500n * DAI,
   "empty": 0n,
   "clock-ahead": 48_250n * DAI,
 }
+
+const CHECK_AGAIN = [
+  '[data-testid="deposit-pending-reason"] > button',
+  '[data-testid="about-limits-capacity-retry"]',
+  '[data-testid="funding-capacity-retry"]',
+].join(", ")
+// `clears` reports an empty bucket until the user presses a capacity Check again, then `fits`.
+let checkedAgain = false
+document.addEventListener(
+  "click",
+  (event) => {
+    if ((event.target as Element | null)?.closest?.(CHECK_AGAIN)) checkedAgain = true
+  },
+  true,
+)
 
 /** `?originCapacity=empty|short`: the original portal's amount, below a registration's 4.9 DAI credit; otherwise 700 DAI. */
 function originAvailable(): bigint {
@@ -58,7 +73,14 @@ function read(key: PortalCapacityKey): Promise<PortalCapacitySnapshot> {
     rateAtomicPerSecond: (50_000n * DAI) / 86_400n,
     globalLimitAtomic: 50_000n * DAI,
     // A deposit's original portal (`?originFixture=`) reports its own amount, so it never looks like the active one.
-    availableAtomic: key.portal.toLowerCase() === ORIGIN_PORTAL ? originAvailable() : AVAILABLE[state],
+    availableAtomic:
+      key.portal.toLowerCase() === ORIGIN_PORTAL
+        ? originAvailable()
+        : state === "clears"
+        ? checkedAgain
+          ? AVAILABLE.fits
+          : 0n
+        : AVAILABLE[state],
   })
 }
 
