@@ -9,9 +9,11 @@ export function Hero() {
       </p>
       <p className="dlw-hero__detail zkm-type-section-med">
         zk.money Desktop is the same wallet that you use on the zk.money website, opened with the
-        same passkey you already have. The only difference between zk.money Desktop and the
-        zk.money website is that the Desktop app is served directly from your own computer, rather
-        than from the zk.money web domain.
+        same passkey.
+      </p>
+      <p className="dlw-hero__detail zkm-type-section-med">
+        The only difference between zk.money Desktop and the zk.money website is that the Desktop
+        app is served directly from your own device, rather than from the zk.money web domain.
       </p>
     </header>
   )

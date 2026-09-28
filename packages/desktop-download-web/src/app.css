@@ -133,6 +133,7 @@ body {
 .dlw-facts {
   display: flex;
   flex-direction: column;
+  font-size: 16px;
   gap: var(--space-8, 8px);
   margin: var(--space-8, 8px) 0 0;
   padding: 0;
@@ -227,6 +228,7 @@ body {
 
 .dlw-smallprint {
   text-align: center;
+  font-size: 16px;
   color: var(--text-secondary, #bfc2d7);
 }
 
