@@ -1,14 +1,13 @@
 /**
  * The way to the endpoint editor before sign-in: Settings is behind sign-in, so the invitation frame
- * always offers the editor on web, except while the PXE boots or a screen's work would be cut short
- * by the reload a save makes.
+ * always offers the editor, except while the PXE boots or a screen's work would be cut short by the
+ * reload a save makes.
  */
 import { StrictMode, act, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { endpointsHeld, useHoldEndpoints } from "../src/ui/endpointsHold"
 
-type Source = "default" | "settings" | "desktop"
 const h = vi.hoisted(() => ({
   sources: { node: "default", l1Rpc: "default", enclave: "default" } as Record<string, string>,
   defaults: {} as Record<string, boolean>,
@@ -129,15 +128,14 @@ describe("InvitationChrome endpoints pill", () => {
     expect(pill()!.disabled).toBe(false)
   })
 
-  it.each(["desktop", "default"] as Source[])(
-    "leaves the endpoints to the launcher's page on desktop (%s node)",
-    async (source) => {
-      h.bridge = {}
-      h.sources.node = source
-      await mount()
-      expect(pill()).toBeNull()
-    },
-  )
+  it("shows under the desktop bridge too", async () => {
+    h.bridge = { l1SubmitPath: "/desktop/l1-submit" }
+    h.sources.node = "settings"
+    await mount()
+    expect(pill()!.textContent).toBe("CUSTOM NODE")
+    await act(async () => pill()!.click())
+    expect(modal()).not.toBeNull()
+  })
 
   it("has no pill without a top bar", async () => {
     await mount([], false)

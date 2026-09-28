@@ -66,7 +66,6 @@ const L1 = {
 }
 const DEFAULT: EndpointProvenance = { source: "default", isDefault: true }
 const SETTINGS: EndpointProvenance = { source: "settings", isDefault: false }
-const DESKTOP: EndpointProvenance = { source: "default", isDefault: false }
 const DIGEST = "0123456789abcdef0123456789abcdef"
 
 type NodeAnswer = {
@@ -400,17 +399,14 @@ describe("BootErrorScreen", () => {
     return (await check()).thrown
   }
 
+  // "desktop" is a Settings-saved node under the desktop launcher.
   type Source = "default" | "settings" | "desktop"
   function nodeFrom(source: Source) {
     if (source === "default") return
-    h.config.endpoints = {
-      node: source === "settings" ? SETTINGS : DESKTOP,
-      l1Rpc: DEFAULT,
-      enclave: DEFAULT,
-    }
+    h.config.endpoints = { node: SETTINGS, l1Rpc: DEFAULT, enclave: DEFAULT }
     h.config.nodeEndpointDigest = DIGEST
     if (source === "desktop")
-      vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/l1-submit" })
+      vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/desktop/l1-submit" })
   }
 
   const failures: Failure[] = ["node-mismatch", "wrong-chain", "unreachable", "other"]
@@ -433,11 +429,10 @@ describe("BootErrorScreen", () => {
       expect(panel.textContent).toContain(error.title)
       expect(panel.textContent).toContain(error.message)
       expect(retryButton()).toBeDefined()
-      expect(byTestId("boot-use-default-endpoints") !== null).toBe(source === "settings")
-      // The editor opens whatever is saved; desktop edits endpoints on the launcher's page.
-      expect(byTestId("boot-change-endpoints") !== null).toBe(source !== "desktop")
-      expect(byTestId("boot-desktop-settings") !== null).toBe(source === "desktop")
-      expect(byTestId("boot-contact-operator") !== null).toBe(source !== "desktop")
+      expect(byTestId("boot-use-default-endpoints") !== null).toBe(source !== "default")
+      // The editor opens whatever is saved, on every platform.
+      expect(byTestId("boot-change-endpoints")).not.toBeNull()
+      expect(byTestId("boot-contact-operator")).not.toBeNull()
     },
   )
 
@@ -447,13 +442,12 @@ describe("BootErrorScreen", () => {
     expect(h.retry).toHaveBeenCalledTimes(1)
   })
 
-  it("under the desktop bridge a wrong-chain RPC links to the launcher settings even with every endpoint default", async () => {
-    vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/l1-submit" })
-    await showFailure(await failWith("wrong-chain"))
-    expect(byTestId("boot-desktop-settings")?.getAttribute("href")).toBe("/desktop-settings")
-    expect(byTestId("boot-use-default-endpoints")).toBeNull()
-    expect(byTestId("boot-change-endpoints")).toBeNull()
-    expect(byTestId("boot-contact-operator")).toBeNull()
+  it("under the desktop bridge a dead default node opens the endpoint editor from the error", async () => {
+    vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/desktop/l1-submit" })
+    await showFailure(await failWith("unreachable"))
+    expect(container.querySelector('a[href="/desktop-settings"]')).toBeNull()
+    await act(async () => byTestId("boot-change-endpoints")!.click())
+    expect(container.querySelector('dialog[aria-label="Endpoints"]')).not.toBeNull()
   })
 
   it("a dead default node with nothing saved opens the endpoint editor, without the wallet", async () => {
