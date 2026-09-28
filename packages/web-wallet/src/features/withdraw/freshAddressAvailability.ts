@@ -1,4 +1,5 @@
 import { Network } from "@obsidion/core/constants"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import { getConfig } from "../../config/env"
 import { useOxideTuple } from "./useOxideTuple"
 
@@ -12,15 +13,25 @@ export const networkHasSwapStack = (network: Network) =>
  */
 const SHOWCASE = import.meta.env.VITE_FRESH_ADDRESS_SHOWCASE === "true"
 
+/** The optional manifest fields a fresh-address quote or burn reads. */
+const REQUIRED: readonly (keyof OxideEnvTuple)[] = [
+  "swapEscrowFactory",
+  "operationExecutor",
+  "accountFactory",
+  "l2Broadcaster",
+  "plainWithdrawalExecutor",
+]
+
 /**
  * Whether this deployment can run a fresh-address withdrawal: both legs ride the swap escrow
- * routes, so the network must carry a swap stack and the manifest must name the factory.
- * `undefined` until the manifest answers; one that cannot be read fails closed.
+ * routes, so the network must carry a swap stack and the manifest must name every contract their
+ * quotes and burns read. `undefined` until the manifest answers; one that cannot be read fails
+ * closed.
  */
 export function useFreshAddressAvailable(): boolean | undefined {
   const swapStack = networkHasSwapStack(getConfig().network)
   const tuple = useOxideTuple(!SHOWCASE && swapStack)
   if (SHOWCASE) return true
   if (!swapStack) return false
-  return tuple === undefined ? undefined : tuple?.swapEscrowFactory != null
+  return tuple === undefined ? undefined : REQUIRED.every((field) => !!tuple?.[field]?.trim())
 }

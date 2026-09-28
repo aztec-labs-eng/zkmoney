@@ -6,8 +6,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const env = vi.hoisted(() => ({
   network: "sandbox" as string,
-  tuple: undefined as (() => Promise<{ swapEscrowFactory?: string }>) | undefined,
+  tuple: undefined as (() => Promise<object>) | undefined,
 }))
+/** Every contract a fresh-address quote or burn reads. */
+const STACK = {
+  swapEscrowFactory: "0x11",
+  operationExecutor: "0x12",
+  accountFactory: "0x13",
+  l2Broadcaster: "0x14",
+  plainWithdrawalExecutor: "0x15",
+}
 
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: env.network }) }))
 vi.mock("../src/config/oxideTuple", () => ({
@@ -46,7 +54,7 @@ describe("WithdrawMethodScreen", () => {
 
   beforeEach(() => {
     env.network = Network.SANDBOX
-    env.tuple = () => Promise.resolve({ swapEscrowFactory: "0x11" })
+    env.tuple = () => Promise.resolve(STACK)
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -57,7 +65,7 @@ describe("WithdrawMethodScreen", () => {
     container.remove()
   })
 
-  it("offers both methods, fresh picked, with the how-to when the manifest names a factory", async () => {
+  it("offers both methods, fresh picked, with the how-to when the manifest names the stack", async () => {
     await render()
     expect(picked()).toEqual(["true", "false"])
 
@@ -71,6 +79,11 @@ describe("WithdrawMethodScreen", () => {
 
   it.each([
     ["the manifest has no factory", Network.SANDBOX, () => Promise.resolve({})],
+    [
+      "the manifest has no executor to price the swaps against",
+      Network.SANDBOX,
+      () => Promise.resolve({ ...STACK, operationExecutor: undefined }),
+    ],
     ["the tuple cannot be read", Network.SANDBOX, () => Promise.reject(new Error("down"))],
     ["the network has no swap stack and no manifest", Network.TESTNET, undefined],
   ])("offers the existing address alone, picked, when %s", async (_, network, tuple) => {
