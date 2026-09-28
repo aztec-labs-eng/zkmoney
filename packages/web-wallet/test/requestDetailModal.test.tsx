@@ -1,3 +1,4 @@
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -51,7 +52,7 @@ const pendingRow = {
   id: "req-1",
   contactTag: "cyphergirl",
   amount: 45,
-  asset: "zkUSD",
+  asset: WALLET_TOKEN_SYMBOL,
   direction: "outgoing",
   status: "pending",
   createdAt: 1_700_000_000_000,

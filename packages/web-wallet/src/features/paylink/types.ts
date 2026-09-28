@@ -9,9 +9,9 @@ export interface PaymentLink {
   /** The self-contained reconstruction payload (base64url CBOR, rides the URL fragment). */
   fragment: string
   /**
-   * Display amount, zkUSD, read from the escrow note: absent until that lands and once the note is
-   * spent. The link's own figure is unsigned text and never shown. A creator's copy carries the
-   * amount it was made with.
+   * Display amount in the wallet token, read from the escrow note: absent until that lands and once
+   * the note is spent. The link's own figure is unsigned text and never shown. A creator's copy carries
+   * the amount it was made with.
    */
   amount?: string
   /** Source token read from the escrow note. */

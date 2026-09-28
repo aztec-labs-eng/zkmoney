@@ -1,4 +1,5 @@
 /** The visitor's cash-out receipt: nothing while it runs, then the ended detail with the L1 hash linked out. */
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
@@ -40,7 +41,7 @@ const record = (over: Record<string, unknown> = {}) =>
     rawAmount: "20000000000000000000",
     relayerTip: "100000000000000000",
     fpcFundingCut: "0",
-    tokenSymbol: "zkUSD",
+    tokenSymbol: WALLET_TOKEN_SYMBOL,
     phase: "finalizing_l1",
     startTime: 0,
     ...over,

@@ -462,6 +462,9 @@ export function tokenDecimalsForNetwork(network: Network): number {
 /** Display symbol for the wallet's single asset. Never a `ContractName` — that is `oxideToken`. */
 export const WALLET_TOKEN_SYMBOL = "DAI"
 
+/** What the UI calls the wallet balance; the asset itself stays `WALLET_TOKEN_SYMBOL`. */
+export const WALLET_DISPLAY_CURRENCY = "USD"
+
 /**
  * What every withdrawal offers the relayer that settles it on L1, in the 18-dec token above.
  *
