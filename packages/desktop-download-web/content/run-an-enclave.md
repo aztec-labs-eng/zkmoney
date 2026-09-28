@@ -2,8 +2,9 @@
 
 Every send and withdraw transaction on zk.money needs a signature from an
 [Oxide enclave](/docs/trust). No operator can move your funds, and no privileged admin role exists
-in the system. **However, an operator like an Oxide enclave or a [relayer](/docs/glossary) can go
-offline, so this page tells you how to run the enclave software yourself if need be.**
+in the system. **However, an operator like an Oxide enclave or a
+[relayer](/docs/glossary#oxide-relayer) can go offline, so this page tells you how to run the
+enclave software yourself if need be.**
 
 **This is an advanced operation, and you do not need to do this to use zk.money on web or on
 desktop.** It is written for developers (or their agents) and assumes you already know something

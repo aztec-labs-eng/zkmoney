@@ -4,10 +4,9 @@ A [relayer](/docs/glossary#oxide-relayer) is an operator in the zk.money system 
 deposit into the network and releases a withdrawal back out to Ethereum, paying the Ethereum gas
 for both so that a user does not have to.
 
-No relayer can move your funds, and no privileged admin role exists in the system: a relayer cannot
-send funds anywhere you did not already direct them, and [Trust model](/docs/trust) sets out what it
-can and cannot do. **However, a relayer can go offline, and zk.money does not run one. The job is
-open to anyone, so this page tells you how to take it.**
+No operator can move your funds, and no privileged admin role exists in the system. **However, an
+operator like an [Oxide enclave](/docs/trust) or a relayer can go offline, and zk.money does not run
+relayers, so this page tells you how to run one yourself if need be.**
 
 **This is an advanced operation, and you do not need to do this to use zk.money on web or on
 desktop.** It is written for developers (or their agents) and assumes you already know Docker,
