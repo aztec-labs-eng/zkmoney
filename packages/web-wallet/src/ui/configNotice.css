@@ -1,6 +1,6 @@
 /* The app shell is an isolated stacking context, so any z-index here paints above its sheets and
    drawers; the strip is dismissible for exactly that reason. */
-.ww-baked-notice {
+.ww-config-notice {
   position: fixed;
   left: 0;
   right: 0;
@@ -15,27 +15,30 @@
   border-top: 1px solid var(--border-hairline);
   box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.4);
 }
-.ww-baked-notice__text {
+.ww-config-notice__text {
   flex: 1;
   font-family: var(--font-body);
   font-size: 13px;
   line-height: 1.4;
   color: var(--text-primary);
 }
-.ww-baked-notice__action {
+.ww-config-notice--danger {
+  border-top-color: var(--accent-pink);
+}
+.ww-config-notice__action {
   font-family: var(--font-body);
   font-size: 13px;
   font-weight: 600;
   color: var(--text-secondary);
   white-space: nowrap;
 }
-.ww-baked-notice__action:hover {
+.ww-config-notice__action:hover {
   color: var(--text-primary);
 }
-.ww-baked-notice__dismiss {
+.ww-config-notice__dismiss {
   display: flex;
   color: rgba(255, 255, 255, 0.6);
 }
-.ww-baked-notice__dismiss:hover {
+.ww-config-notice__dismiss:hover {
   color: var(--text-primary);
 }

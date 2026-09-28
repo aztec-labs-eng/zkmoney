@@ -1,7 +1,12 @@
 import { Modal } from "../../ui/Modal"
 import { useRef, useState } from "react"
 import { formatUnits, parseUnits, type Address } from "viem"
-import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import {
+  DEFAULT_DECIMALS,
+  WALLET_DISPLAY_CURRENCY,
+  WALLET_TOKEN_SYMBOL,
+  WITHDRAW_RELAYER_TIP,
+} from "@obsidion/core/constants"
 import {
   upsertSavedL1WalletContact,
   useAccountContext,
@@ -91,7 +96,6 @@ export function WithdrawToWalletModal({
     onDone()
   }
 
-  const symbol = walletAsset?.symbol ?? "zkUSD"
   const parsed = parseAmount(amount)
   const receiveOption = withdrawalReceiveAsset(receiveAsset)
   const tipDisplay = formatUnits(WITHDRAW_RELAYER_TIP, DEFAULT_DECIMALS)
@@ -229,7 +233,7 @@ export function WithdrawToWalletModal({
           </div>
           <div className="ww-deposit__fact">
             <span>Token</span>
-            <b>{symbol}</b>
+            <b>{WALLET_TOKEN_SYMBOL}</b>
           </div>
           <div className="ww-deposit__fact">
             <span>Network</span>
@@ -331,7 +335,7 @@ export function WithdrawToWalletModal({
                 >
                   MAX
                 </button>
-                <span className="ww-deposit__pill">{symbol}</span>
+                <span className="ww-deposit__pill">{WALLET_DISPLAY_CURRENCY}</span>
               </span>
             </label>
             {overspent && <span className="ww-pay__error">Balance not enough</span>}
@@ -342,7 +346,7 @@ export function WithdrawToWalletModal({
                 verdict={verdict}
                 checkingCopy="Checking address…"
                 blockedFallback="This address can't receive withdrawals."
-                errorCopy="Couldn't verify this address."
+                errorCopy="Couldn't verify this address. Check your internet connection or try another address."
                 onRetry={rescreen}
               />
             )}

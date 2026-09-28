@@ -9,7 +9,7 @@
 
 import { ELIGIBLE_ADDRESS_CATEGORY_ID } from "../../lib/eligibility/constants"
 import { FRIENDS_FOR_FREE_TAG } from "../../lib/rewards/constants"
-import { dbGet, type Db } from "./db"
+import { dbGet, dbRun, type Db } from "./db"
 
 /** How a user earned the tag. Both waive the fee; neither waives the deposit floor. */
 export const CAMP = {
@@ -35,6 +35,39 @@ export async function resolveCamp(db: Db, userId: string): Promise<Camp | null> 
   )
   if (claim) return CAMP.ZKMONEY
   return (await creditedReferrals(db, userId)) >= FRIENDS_FOR_FREE_TAG ? CAMP.INVITES : null
+}
+
+/**
+ * Stamps when the campaign first saw `userId` in `camp`: the tag-earned milestone the facts
+ * forwarder exports. A stamp is never moved, so a repeat is a no-op. Metrics must not fail the
+ * request that earned the tag, so an error is logged and dropped.
+ */
+export async function recordTagEarned(db: Db, userId: string, camp: Camp): Promise<void> {
+  try {
+    await dbRun(
+      db,
+      `update "user" set "tag_earned_at" = ?, "tag_earned_camp" = ?
+       where "id" = ? and "tag_earned_at" is null`,
+      [new Date().toISOString(), camp, userId],
+    )
+  } catch (error) {
+    console.error("[campaign] recording the earned tag failed:", error)
+  }
+}
+
+/** Whether `userId`'s earned tag is stamped. True when the read fails, so the caller skips it. */
+export async function tagEarnedRecorded(db: Db, userId: string): Promise<boolean> {
+  try {
+    const row = await dbGet<{ at: unknown }>(
+      db,
+      `select "tag_earned_at" as "at" from "user" where "id" = ?`,
+      [userId],
+    )
+    return row !== null && row.at !== null && row.at !== undefined
+  } catch (error) {
+    console.error("[campaign] reading the earned tag failed:", error)
+    return true
+  }
 }
 
 /** How many people who came through `userId`'s invite links have reserved a tag. */

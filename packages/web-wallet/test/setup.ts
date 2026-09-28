@@ -39,5 +39,6 @@ if (typeof window !== "undefined") {
 // and inert behavior; component tests need only the open/close state to exercise their controls.
 if (typeof HTMLDialogElement !== "undefined") {
   HTMLDialogElement.prototype.showModal ??= function () { this.open = true }
+  HTMLDialogElement.prototype.show ??= function () { this.open = true }
   HTMLDialogElement.prototype.close ??= function () { this.open = false }
 }

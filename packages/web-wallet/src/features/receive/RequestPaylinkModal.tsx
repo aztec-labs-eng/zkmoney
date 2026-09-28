@@ -170,7 +170,7 @@ export function RequestPaylinkModal({
         {step === "form" ? (
           <>
             <TextField
-              label="Amount (optional)"
+              label="Amount"
               placeholder="Any amount"
               inputMode="decimal"
               autoFocus

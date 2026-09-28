@@ -61,6 +61,10 @@ export function notificationRoute(entry: AppNotificationEntry): NotificationRout
     return t.contactId ? { to: `/contacts/${encodeURIComponent(t.contactId)}` } : null
   }
   if (t.type === "migration.residuals") return { to: "/activity" }
+  if (t.type === "registration.pending") {
+    const tag = (entry.target as { tag?: string }).tag
+    return tag ? { to: `/claim/${encodeURIComponent(tag)}` } : null
+  }
   const notice = `${entry.title}: ${entry.description}`
   if (t.type === "bridge.txDetail" && t.sourceId) {
     return {
@@ -71,7 +75,12 @@ export function notificationRoute(entry: AppNotificationEntry): NotificationRout
           : { openDepositAddress: t.sourceId, notice },
     }
   }
-  return t.txHash ? { to: "/activity", state: { openTxHash: t.txHash, notice } } : null
+  // A reorg failure alert is stale once a re-inclusion confirms its row.
+  const noticeStale: Record<string, string> =
+    t.type === "reorg.txDetail" && entry.severity === "error" ? { noticeStaleOn: "success" } : {}
+  return t.txHash
+    ? { to: "/activity", state: { openTxHash: t.txHash, notice, ...noticeStale } }
+    : null
 }
 
 /** What opening an entry does; null when it has nothing to open here. */

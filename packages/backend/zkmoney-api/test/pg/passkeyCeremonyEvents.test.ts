@@ -243,3 +243,129 @@ describe("passkey_ceremony hour precision", () => {
     }
   })
 })
+
+describe("hand-off diagnostics", () => {
+  it("are stored at the UTC hour with no ids and sent with that hour's passkey rows", async () => {
+    const sid = "3b9f2c1a-4d5e-4f60-8a7b-9c0d1e2f3a4b"
+    const fetchFn = vi.fn(
+      async (_url: string, _init: RequestInit) => new Response('{"status":1}', { status: 200 }),
+    )
+    const forwarder = new PosthogForwarder(
+      {
+        environment: "staging",
+        apiKey: "phc_test",
+        host: "https://ph.invalid",
+        flushIntervalMs: 60_000,
+        maxBatch: 100,
+        maxQueue: 100,
+      },
+      fetchFn,
+    )
+    const app = express()
+    app.use(express.json())
+    app.use(
+      "/events",
+      createEventsRouter(pool, forwarder, () => new Date("2026-09-16T10:42:17.123Z")),
+    )
+    let server!: Server
+    await new Promise<void>((resolve) => {
+      server = app.listen(0, () => resolve())
+    })
+    try {
+      const post = (body: Record<string, unknown>) =>
+        fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/events`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "user-agent": "Mozilla/5.0" },
+          body: JSON.stringify(body),
+        })
+      // A wallet envelope with a session id still lands as an anonymous signup-channel row.
+      await post({
+        event: "handoff_received",
+        platform: "web",
+        session_id: sid,
+        props: { receipt: "rejected", rejection: "no_key" },
+      })
+      await post({
+        event: "handoff_adopted",
+        platform: "web-signup",
+        app_version: "dev",
+        props: { key_source: "handoff", material: "accepted" },
+      })
+      await post({
+        event: "passkey_ceremony",
+        platform: "web-signup",
+        props: { ceremony: "create", outcome: "succeeded" },
+      })
+      const { rows } = await pool.query(
+        `SELECT event, session_id, platform, user_agent,
+           to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS at
+         FROM events ORDER BY id`,
+      )
+      expect(rows).toEqual([
+        {
+          event: "handoff_received",
+          session_id: null,
+          platform: null,
+          user_agent: null,
+          at: "2026-09-16 10:00:00",
+        },
+        {
+          event: "handoff_adopted",
+          session_id: null,
+          platform: "web-signup",
+          user_agent: null,
+          at: "2026-09-16 10:00:00",
+        },
+        {
+          event: "passkey_ceremony",
+          session_id: null,
+          platform: "web-signup",
+          user_agent: null,
+          at: "2026-09-16 10:00:00",
+        },
+      ])
+      await forwarder.flush()
+      expect(fetchFn).not.toHaveBeenCalled()
+
+      expect(
+        await forwardPasskeyEvents(pool, forwarder, {
+          now: () => new Date("2026-09-16T11:05:00Z"),
+        }),
+      ).toBe(3)
+      const sent: (SentEvent & { event: string })[] = fetchFn.mock.calls.flatMap(
+        ([, init]) => JSON.parse(init.body as string).batch,
+      )
+      const byEvent = Object.fromEntries(sent.map((event) => [event.event, event]))
+      expect(Object.keys(byEvent).sort()).toEqual([
+        "handoff_adopted",
+        "handoff_received",
+        "passkey_ceremony",
+      ])
+      expect(byEvent.handoff_received).toMatchObject({
+        distinct_id: "anonymous",
+        timestamp: "2026-09-16T10:00:00.000Z",
+        properties: { receipt: "rejected", rejection: "no_key" },
+      })
+      expect(byEvent.handoff_received.properties).not.toHaveProperty("platform")
+      expect(byEvent.handoff_adopted.properties).toMatchObject({
+        key_source: "handoff",
+        material: "accepted",
+        platform: "web-signup",
+      })
+      expect(byEvent.handoff_adopted.properties).not.toHaveProperty("app_version")
+      expect(JSON.stringify(sent)).not.toContain(sid)
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  })
+
+  it("has the index the hourly scan reads", async () => {
+    const { rows } = await pool.query(
+      `SELECT indexdef FROM pg_indexes WHERE indexname = 'events_signup_forward_idx'`,
+    )
+    expect(rows).toHaveLength(1)
+    expect(rows[0].indexdef).toContain("handoff_received")
+    expect(rows[0].indexdef).toContain("handoff_adopted")
+    expect(rows[0].indexdef).toContain("passkey_ceremony")
+  })
+})

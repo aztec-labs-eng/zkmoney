@@ -2,7 +2,7 @@ import { useEffect } from "react"
 import { Backdrop, GradientButton, UserHeader } from "../components/Chrome"
 import { ConfettiBurst } from "../components/ConfettiBurst"
 import { SwitchTagLink } from "../components/SwitchTagLink"
-import { ping, pingOncePerVisit } from "../lib/metrics"
+import { pingOncePerVisit } from "../lib/metrics"
 import { DEV_TOOLS_ENABLED, devKnobs } from "../mocks"
 import { depositAmount, registrationKind } from "../registration/registrationFee"
 import { openWalletHandoff, prepareWalletHandoff } from "../registration/walletHandoff"
@@ -45,13 +45,17 @@ export function Granted() {
         <GradientButton
           className="lcw-granted__launch"
           onClick={() => {
-            ping("campaign_launch_app_clicked")
-            openWalletHandoff(user.handle, tagFree)
+            openWalletHandoff(user.handle, tagFree, {
+              trigger: "click",
+              account: "new",
+              screen: "granted",
+              kind: registrationKind(tagFree),
+            })
           }}
         >
           Launch app
         </GradientButton>
-        <SwitchTagLink />
+        <SwitchTagLink screen="granted" />
       </main>
     </div>
   )

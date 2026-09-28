@@ -62,7 +62,6 @@ import {
   type AddressScreener,
   type WithdrawalRecord,
   readPaylinkNote,
-  patchClaimRowMemo,
   paylinkWindows,
   withdrawalAmounts,
   withdrawalRecipients,
@@ -146,7 +145,6 @@ export interface ViewLinkDeps {
   contractService: ContractService
   /** When present, `sync_note` simulates from this account instead of the placeholder. */
   account?: ObsidionAccount
-  tokenService?: TokenService
 }
 
 interface PendingDeposit {
@@ -808,7 +806,6 @@ async function claimSponsoredLinkFlow(
       throw new TxInFlightError(broadcast, err)
     }
     await burn?.mined(txHash)
-    patchClaimRowMemo(svc, params, queueId)
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
@@ -1469,15 +1466,14 @@ export function emitLinkOpened(rollupAddress: string, fragment: string): void {
 }
 
 /**
- * `PaylinkService` requires an Account/TokenService in its constructor, but
- * `isPaylinkClaimed` only uses wallet.node + contractService. Placeholder keeps
- * the status path runnable before passkey unlock.
+ * `PaylinkService` requires an Account/TokenService in its constructor, but the status and note
+ * reads use neither: the memo comes off the token the escrow note names. Placeholders keep the
+ * status path runnable before passkey unlock.
  */
 function statusService(deps: ViewLinkDeps): PaylinkService {
   const sender =
     deps.account ?? ({ getAddress: () => AztecAddress.ZERO } as unknown as ObsidionAccount)
-  const tokenService = deps.tokenService ?? ({} as TokenService)
-  return new PaylinkService(deps.wallet, sender, tokenService, deps.contractService)
+  return new PaylinkService(deps.wallet, sender, {} as TokenService, deps.contractService)
 }
 
 /**
@@ -1505,6 +1501,7 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
       amount: formatUnits(resolved.note.amount, decimals),
       tokenAddress: resolved.note.tokenAddress.toString(),
       claimableFrom: resolved.note.claimableFrom,
+      claimableUntil: resolved.note.claimableUntil,
       memo: resolved.memo,
       email: resolved.email,
       commitment: resolved.commitment.toString(),

@@ -58,7 +58,10 @@ export interface ActivityRowView {
   timestampMs: number
   /** Signed fiat, e.g. "+$25.00" / "-$25.00". */
   amount: string
-  /** "Pending" / "Failed", or a settled creator paylink row's link status (`paylinkRowView`). */
+  /**
+   * "Pending" / "Failed" / "Not received", or a settled creator paylink row's link status
+   * (`paylinkRowView`).
+   */
   statusLabel?: StatusLabel
   /**
    * The transaction's own state. Carried so the detail modal can re-derive the badge off a
@@ -176,15 +179,17 @@ export function sipaDepositIntentRow(
 }
 
 /**
- * The badge under a row's amount: "Pending" / "Failed" while the transaction is unsettled, else the
- * given link status's label. The feed's paylink rows read theirs from `paylinkRowView`.
+ * The badge under a row's amount: "Pending" / "Failed" ("Not received" for a receive) while the
+ * transaction is unsettled, else the given link status's label. The feed's paylink rows read theirs
+ * from `paylinkRowView`.
  */
 export function activityStatusLabel(
   status: TransactionStatus,
   paylinkStatus: PaylinkStatusKind | undefined,
+  incoming = false,
 ): StatusLabel | undefined {
   if (status === "pending") return "Pending"
-  if (status === "failed") return "Failed"
+  if (status === "failed") return incoming ? "Not received" : "Failed"
   return paylinkStatus && PAYLINK_STATUS_LABEL[paylinkStatus]
 }
 
@@ -330,7 +335,9 @@ export function buildActivityRows(
         timestampMs: tx.timestamp,
         // Scanned rows carry no price; the wallet's assets are USD-pegged, so 1:1.
         amount: formatFiat(tx.token?.amount ?? 0, tx.token?.price || 1, outgoing ? "-" : "+"),
-        statusLabel: linkView ? linkView.statusLabel : activityStatusLabel(tx.status, undefined),
+        statusLabel: linkView
+          ? linkView.statusLabel
+          : activityStatusLabel(tx.status, undefined, tx.action === "receive"),
         status: tx.status,
         error: failureReason(tx),
         txHash: tx.txHash || undefined,

@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   report: vi.fn(),
 }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({
+  isWalletRejection: (e: { code?: number }) => e?.code === 4001,
   useL1Wallet: () => ({
     account: "0x00000000000000000000000000000000000000aa",
     walletName: "Rainbow",
@@ -145,9 +146,10 @@ it("rechecks the same hash after an RPC failure instead of resending", async () 
   expect(h.receipt.mock.calls[1][0].hash).toBe(h.receipt.mock.calls[0][0].hash)
   expect(el.textContent).toContain("Payment sent")
 })
-it("allows retry after a rejected wallet prompt", async () => {
-  h.writeContract.mockRejectedValueOnce(new Error("Rejected"))
+it("allows retry after a rejected wallet prompt, and reports nothing", async () => {
+  h.writeContract.mockRejectedValueOnce(Object.assign(new Error("Rejected"), { code: 4001 }))
   await pay()
+  expect(h.report).not.toHaveBeenCalled()
   expect(button().disabled).toBe(false)
   expect(h.receipt).not.toHaveBeenCalled()
   await pay()
