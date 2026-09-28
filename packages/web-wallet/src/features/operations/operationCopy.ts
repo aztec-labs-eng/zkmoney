@@ -65,7 +65,7 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     live: "Creating",
     settled: "Paylink created",
     failed: "Paylink failed",
-    busy: "Waiting for your paylink to be created",
+    busy: "Waiting for your new paylink to be created",
     icon: "link",
     outcome: "operation",
     ...failures(true, INTERRUPTED_ERRORS.paylinkCreate),
