@@ -137,7 +137,7 @@ describe("a waiting deposit's reason", () => {
       expect(depositRowSubline(state, STUCK, true)).toBe(copy.short)
       expect(sipaReasonShown(state, STUCK)).toBe(true)
       expect(processingCopy(state, "DAI").headline).toBe(copy.headline)
-      expect(await bell(STUCK, state)).toBe(`100 USDC · ${copy.short}`)
+      expect(await bell(STUCK, state)).toBe(`$100 · ${copy.short}`)
     }
   })
 
@@ -145,7 +145,7 @@ describe("a waiting deposit's reason", () => {
     for (const kind of ["capacity", "ceiling", "operation-cap"] as const) {
       expect(depositRowSubline(states[kind], FRESH, false)).toBe(SIPA_PROCESSING_COPY[kind].short)
       expect(sipaReasonShown(states[kind], FRESH)).toBe(true)
-      expect(await bell(FRESH, states[kind])).toBe(`100 USDC · ${SIPA_PROCESSING_COPY[kind].short}`)
+      expect(await bell(FRESH, states[kind])).toBe(`$100 · ${SIPA_PROCESSING_COPY[kind].short}`)
     }
   })
 
@@ -153,7 +153,7 @@ describe("a waiting deposit's reason", () => {
     for (const kind of ["processing", "checking", "unavailable"] as const) {
       expect(depositRowSubline(states[kind], FRESH, false)).toBeUndefined()
       expect(sipaReasonShown(states[kind], FRESH)).toBe(false)
-      expect(await bell(FRESH, states[kind])).toBe("100 USDC · Moving into the pool")
+      expect(await bell(FRESH, states[kind])).toBe("$100 · Receiving")
     }
   })
 

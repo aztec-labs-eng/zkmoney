@@ -418,7 +418,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     feed.emit([waiting(short)])
     await producer.flush()
     const [row] = notifications.list()
-    expect(row).toMatchObject({ description: "10 DAI · Waiting for capacity", pending: true })
+    expect(row).toMatchObject({ description: "$10 · Waiting for capacity", pending: true })
 
     // Past the stuck clock, enough capacity reads as processing: the same live row changes, and
     // nothing announces success.
@@ -428,7 +428,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     ])
     await producer.flush()
     expect(notifications.list()).toMatchObject([
-      { id: row.id, description: "10 DAI · Waiting for processing", pending: true },
+      { id: row.id, description: "$10 · Waiting for processing", pending: true },
     ])
 
     for (const [reason, label] of [
@@ -437,7 +437,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     ] as const) {
       feed.emit([waiting({ reason })])
       await producer.flush()
-      expect(notifications.list()).toMatchObject([{ id: row.id, description: `10 DAI · ${label}` }])
+      expect(notifications.list()).toMatchObject([{ id: row.id, description: `$10 · ${label}` }])
     }
   })
 
@@ -465,7 +465,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       ])
       await producer.flush()
       expect(notifications.list()).toMatchObject([
-        { description: "10 DAI · Moving into the pool", pending: true },
+        { description: "$10 · Receiving", pending: true },
       ])
     }
   })

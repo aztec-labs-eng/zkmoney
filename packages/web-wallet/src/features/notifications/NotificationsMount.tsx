@@ -12,6 +12,7 @@ import {
   PendingRegistrationStore,
   RegistrationNotificationProducer,
   ReorgNotificationProducer,
+  SIPADepositStore,
   TransactionStorage,
   TransferReceiveNotificationProducer,
   createReorgMonitor,
