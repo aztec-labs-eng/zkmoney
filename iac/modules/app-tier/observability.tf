@@ -116,7 +116,7 @@ locals {
   }
 
   # Class-specific connection warnings; the medium threshold leaves headroom below its estimated limit.
-  rds_connections_warning = { "db.t4g.micro" = 70, "db.t4g.small" = 158, "db.t4g.medium" = 300 }[var.db_instance_class]
+  rds_connections_warning = { "db.t4g.micro" = 70, "db.t4g.small" = 158, "db.t4g.medium" = 300, "db.m7g.large" = 640 }[var.db_instance_class]
 
   database_alarms = {
     database-storage-low = {

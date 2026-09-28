@@ -227,6 +227,25 @@ variable "zkmoney_api_image_tag" {
   default     = "latest"
 }
 
+variable "zkmoney_api_cpu" {
+  description = "Fargate CPU units for zkmoney-api."
+  type        = number
+}
+
+variable "zkmoney_api_memory" {
+  description = "Fargate memory in MiB for zkmoney-api."
+  type        = number
+}
+
+variable "zkmoney_api_autoscale" {
+  description = "Replica bounds and CPU target for zkmoney-api."
+  type = object({
+    min        = number
+    max        = number
+    target_cpu = number
+  })
+}
+
 variable "zkmoney_api_track_deployed_image" {
   description = "Reuse the live task-def image (true) or pin zkmoney_api_image_tag (false). Bring up a brand-new family with false, then flip to true so CI roll jobs own the image."
   type        = bool
