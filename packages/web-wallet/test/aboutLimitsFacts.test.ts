@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import {
   deriveAllowanceState,
   depositTokenValuation,
@@ -64,33 +64,23 @@ describe("productLimitFacts", () => {
   })
 })
 
-const allowance = (overrides: Partial<ClaimFpcAllowance> = {}): ClaimFpcAllowance =>
-  ({
-    source: "summary",
-    subscribed: true,
-    uses: 0,
-    nextUses: 0,
-    maxTx: 100,
-    refillPeriod: 86_400,
-    spendable: false,
-    available: 0,
-    renewsAt: 20_000,
-    anchor: { blockNumber: 7, timestamp: 11_000 },
-    ...overrides,
-  } as ClaimFpcAllowance)
+const allowance = (overrides: Partial<ClaimFpcAllowance> = {}): ClaimFpcAllowance => ({
+  subscribed: true,
+  uses: 0,
+  maxTx: 100,
+  refillPeriod: 86_400,
+  ...overrides,
+})
 
-const ready = (read: ClaimFpcAllowance, observedAtMs = 1_000_000): AllowanceSnapshot => ({
+const ready = (read: ClaimFpcAllowance): AllowanceSnapshot => ({
   status: "ready",
   scope: "account|sandbox",
   read: { fpcAddress: "0xfpc", railId: 1, allowance: read },
   state: deriveAllowanceState(read),
-  observedAtMs,
   refreshing: false,
 })
 
 describe("sponsorshipFacts", () => {
-  afterEach(() => vi.useRealTimers())
-
   it("maps a pending or failed read without inventing a state", () => {
     expect(sponsorshipFacts({ status: "signed-out" })).toEqual({ state: "loading" })
     expect(sponsorshipFacts({ status: "loading", scope: "s" })).toEqual({ state: "loading" })
@@ -101,53 +91,38 @@ describe("sponsorshipFacts", () => {
     })
   })
 
-  it("maps each allowance state", () => {
+  it("maps each allowance state, with the rail's configured allowance and renewal period", () => {
     expect(sponsorshipFacts(ready(allowance({ subscribed: false })))).toEqual({
       state: "not-subscribed",
       maxTx: 100,
       renews: true,
       refillPeriodSeconds: 86_400,
     })
-    expect(
-      sponsorshipFacts(ready(allowance({ spendable: true, nextUses: 3, uses: 3, available: 3 }))),
-    ).toEqual({ state: "available", uses: 3, renews: true, refillPeriodSeconds: 86_400 })
-    expect(
-      sponsorshipFacts(ready(allowance({ spendable: true, nextUses: 0, available: 99 }))),
-    ).toEqual({ state: "refill-due", refillPeriodSeconds: 86_400 })
-    expect(sponsorshipFacts(ready(allowance({ renewsAt: undefined, refillPeriod: 0 })))).toEqual({
-      state: "spent",
+    expect(sponsorshipFacts(ready(allowance({ uses: 3 })))).toEqual({
+      state: "available",
+      uses: 3,
+      maxTx: 100,
+      renews: true,
+      refillPeriodSeconds: 86_400,
     })
-    expect(
-      sponsorshipFacts(
-        ready({
-          source: "legacy",
-          subscribed: true,
-          uses: 0,
-          maxTx: 100,
-          refillPeriod: 86_400,
-        } as ClaimFpcAllowance),
-      ),
-    ).toEqual({ state: "exhausted", refillPeriodSeconds: 86_400 })
+    expect(sponsorshipFacts(ready(allowance()))).toEqual({
+      state: "renewal-unknown",
+      maxTx: 100,
+      refillPeriodSeconds: 86_400,
+    })
+    expect(sponsorshipFacts(ready(allowance({ refillPeriod: 0 })))).toEqual({ state: "spent" })
   })
 
-  it("fixes the renewal time at the read, so a later clock does not move it", () => {
-    vi.useFakeTimers()
-    vi.setSystemTime(1_000_000)
-    // The chain says 9,000 s remain after the anchor; the read was observed at 1,000,000 ms.
-    const snapshot = ready(
-      allowance({ renewsAt: 20_000, anchor: { blockNumber: 7, timestamp: 11_000 } }),
+  it("states no renewal time for a stored zero that may renew", () => {
+    const view = aboutLimitsView(
+      { product: {}, sponsorship: sponsorshipFacts(ready(allowance())) },
+      { time: String },
+    ).sponsorship
+    expect(view.status?.text).toBe("Renewal status unknown")
+    expect(view.rows.map((row) => row.label)).not.toContain("Next renewal")
+    expect([...view.rows.map((row) => row.value), ...view.notes].join(" ")).not.toMatch(
+      /\d{1,2}:\d{2}|countdown|in about|midnight reset/i,
     )
-    const first = sponsorshipFacts(snapshot)
-    expect(first).toEqual({ state: "exhausted", renewsAt: 10_000_000, refillPeriodSeconds: 86_400 })
-
-    const format = { time: String, dateTime: (ms: number) => `at ${ms}` }
-    const shown = () =>
-      aboutLimitsView({ product: {}, sponsorship: sponsorshipFacts(snapshot) }, format).sponsorship
-        .rows[0]?.value
-    expect(shown()).toBe("at 10000000")
-    vi.setSystemTime(1_000_000 + 4 * 3_600_000)
-    expect(sponsorshipFacts(snapshot)).toEqual(first)
-    expect(shown()).toBe("at 10000000")
   })
 })
 

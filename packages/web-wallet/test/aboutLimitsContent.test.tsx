@@ -10,7 +10,7 @@ vi.mock("@obsidion/web-ds", () => ({
 const { AboutLimitsContent } = await import("../src/features/limits/AboutLimitsContent")
 
 const E18 = 10n ** 18n
-const format = { time: (ms: number) => `time:${ms}`, dateTime: (ms: number) => `date:${ms}` }
+const format = { time: (ms: number) => `time:${ms}` }
 const observation = {
   available: 500n * E18,
   ceiling: 50_000n * E18,
@@ -26,7 +26,7 @@ const facts = (overrides: Partial<AboutLimitsFacts> = {}): AboutLimitsFacts => (
     valuation: { tokens: ["DAI", "USDC", "USDT"] },
   },
   capacity: { state: "fresh", observation },
-  sponsorship: { state: "exhausted" },
+  sponsorship: { state: "renewal-unknown", maxTx: 100, refillPeriodSeconds: 86_400 },
   ...overrides,
 })
 
@@ -60,9 +60,13 @@ describe("AboutLimitsContent", () => {
     expect(regions).toEqual([
       { name: "Maximum per transaction", testId: "about-limits-operation", state: "known" },
       { name: "Shared deposit capacity", testId: "about-limits-capacity", state: "fresh" },
-      { name: "Sponsored transactions", testId: "about-limits-sponsorship", state: "exhausted" },
+      {
+        name: "Sponsored transactions",
+        testId: "about-limits-sponsorship",
+        state: "renewal-unknown",
+      },
     ])
-    expect(byTestId("about-limits-sponsorship")?.textContent).toContain("Renewal time unavailable")
+    expect(byTestId("about-limits-sponsorship-state")?.textContent).toBe("Renewal status unknown")
   })
 
   it("announces the capacity state without announcing the check time", async () => {

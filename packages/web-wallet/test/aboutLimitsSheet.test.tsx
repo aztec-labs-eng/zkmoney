@@ -154,16 +154,9 @@ describe("WalletAboutLimitsSheet", () => {
       read: {
         fpcAddress: "0xfpc",
         railId: 1,
-        allowance: {
-          source: "legacy",
-          subscribed: false,
-          uses: 0,
-          maxTx: 100,
-          refillPeriod: 86_400,
-        },
+        allowance: { subscribed: false, uses: 0, maxTx: 100, refillPeriod: 86_400 },
       },
       state: { kind: "not-subscribed", maxTx: 100, renews: true },
-      observedAtMs: 0,
       refreshing: false,
     } satisfies AllowanceSnapshot
     await act(async () => root.render(<WalletAboutLimitsSheet onClose={vi.fn()} />))

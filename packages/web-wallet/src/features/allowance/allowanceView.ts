@@ -104,12 +104,8 @@ export function allowanceRowValue(snapshot: AllowanceSnapshot): string {
       return "Not started"
     case "available":
       return `${state.available} left`
-    case "renews-on-next-action":
-      return "Renews next"
-    case "exhausted-renewal-unknown":
-      // Uses are spent, but the next action may still renew them.
-      return "May renew"
-    case "exhausted":
+    case "renewal-unknown":
+      return "Renewal status unknown"
     case "does-not-renew":
       return "0 left"
   }

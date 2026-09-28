@@ -69,7 +69,6 @@ const ready = (state: unknown) => ({
   scope: "s",
   read: { allowance: { refillPeriod: 86_400 } },
   state,
-  observedAtMs: 0,
   refreshing: false,
 })
 
@@ -126,16 +125,15 @@ describe("SettingsScreen Sponsored transactions row", () => {
     expect(allowance.refresh).toHaveBeenCalledTimes(1)
   })
 
-  it("shows the remaining count, and keeps used up apart from unknown", async () => {
+  it("shows the remaining count, and keeps a proven none apart from unknown", async () => {
     await rerender(ready({ kind: "available", available: 42, renews: true }))
     expect(value()).toContain("42 left")
-    await rerender(ready({ kind: "exhausted", renewsAt: 100, anchorTimestamp: 0 }))
-    expect(value()).toContain("0 left")
+    // Only a rail that never renews proves none are left.
     await rerender(ready({ kind: "does-not-renew" }))
     expect(value()).toContain("0 left")
-    // A legacy read cannot tell whether the next action renews, so it is not stated as used up.
-    await rerender(ready({ kind: "exhausted-renewal-unknown" }))
-    expect(value()).toContain("May renew")
+    // A stored zero that may renew is not stated as used up, and names no time.
+    await rerender(ready({ kind: "renewal-unknown", maxTx: 100 }))
+    expect(value()).toContain("Renewal status unknown")
     expect(value()).not.toContain("0 left")
     await rerender(ready({ kind: "not-subscribed", maxTx: 100, renews: true }))
     expect(value()).toContain("Not started")

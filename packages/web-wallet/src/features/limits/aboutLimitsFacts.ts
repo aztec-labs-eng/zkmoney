@@ -48,7 +48,7 @@ export function sponsorshipFacts(snapshot: AllowanceSnapshot): SponsorshipFacts 
     case "unavailable":
       return { state: "unavailable" }
   }
-  const { state, read, observedAtMs } = snapshot
+  const { state, read } = snapshot
   const refillPeriodSeconds =
     read.allowance.refillPeriod > 0 ? read.allowance.refillPeriod : undefined
   switch (state.kind) {
@@ -63,20 +63,12 @@ export function sponsorshipFacts(snapshot: AllowanceSnapshot): SponsorshipFacts 
       return {
         state: "available",
         uses: state.available,
+        maxTx: read.allowance.maxTx,
         renews: state.renews,
         refillPeriodSeconds,
       }
-    case "renews-on-next-action":
-      return { state: "refill-due", refillPeriodSeconds }
-    case "exhausted":
-      // Chain seconds become one wall-clock time, fixed at the read, so the shown time never moves.
-      return {
-        state: "exhausted",
-        renewsAt: observedAtMs + (state.renewsAt - state.anchorTimestamp) * 1000,
-        refillPeriodSeconds,
-      }
-    case "exhausted-renewal-unknown":
-      return { state: "exhausted", refillPeriodSeconds }
+    case "renewal-unknown":
+      return { state: "renewal-unknown", maxTx: state.maxTx, refillPeriodSeconds }
     case "does-not-renew":
       return { state: "spent" }
   }

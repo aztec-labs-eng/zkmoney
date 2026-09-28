@@ -6,9 +6,7 @@ import { field } from "./data"
 const STATES = [
   "available",
   "not-subscribed",
-  "refill-due",
-  "exhausted",
-  "legacy-exhausted",
+  "renewal-unknown",
   "spent",
   "unavailable",
   "retry",
@@ -36,38 +34,23 @@ function allowanceState(): AllowanceState | null {
   return value as AllowanceState
 }
 
-function summary(fields: Partial<ClaimFpcAllowance> & { renewsAt?: number }): ClaimFpcAllowance {
-  const now = Math.floor(Date.now() / 1000)
-  return {
-    source: "summary",
-    subscribed: true,
-    uses: 0,
-    nextUses: 0,
-    maxTx: 100,
-    refillPeriod: DAY,
-    spendable: false,
-    available: 0,
-    renewsAt: now + DAY,
-    anchor: { blockNumber: 1, timestamp: now },
-    ...fields,
-  } as ClaimFpcAllowance
-}
-
+/** The rail's existing reads: `has_subscription`, `get_subscription_uses` and `get_config`. */
 function allowanceFor(state: Exclude<AllowanceState, "unavailable" | "retry">): ClaimFpcAllowance {
-  const now = Math.floor(Date.now() / 1000)
+  const read = (subscribed: boolean, uses: number, refillPeriod: number): ClaimFpcAllowance => ({
+    subscribed,
+    uses,
+    maxTx: 100,
+    refillPeriod,
+  })
   switch (state) {
     case "available":
-      return summary({ uses: 42, nextUses: 42, available: 42, spendable: true })
+      return read(true, 42, DAY)
     case "not-subscribed":
-      return summary({ subscribed: false })
-    case "refill-due":
-      return summary({ spendable: true, available: 99 })
-    case "exhausted":
-      return summary({ renewsAt: now + 12_000 })
-    case "legacy-exhausted":
-      return { source: "legacy", subscribed: true, uses: 0, maxTx: 100, refillPeriod: DAY }
+      return read(false, 0, DAY)
+    case "renewal-unknown":
+      return read(true, 0, DAY)
     case "spent":
-      return summary({ refillPeriod: 0, renewsAt: undefined })
+      return read(true, 0, 0)
   }
 }
 

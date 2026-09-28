@@ -62,21 +62,21 @@ export interface CapacityFacts {
 export type CapacityViewState = CapacityReadState | "general"
 
 /**
- * `refill-due`: no stored uses, but the next eligible action renews the allowance. `exhausted`: a
- * renewing allowance is used up; without `renewsAt` the wallet cannot tell whether it can renew yet.
- * `spent`: a non-renewing allowance is used up.
+ * `maxTx` and `refillPeriodSeconds` are the rail's configured allowance and renewal period.
+ * `renewal-unknown`: none stored on a renewing rail; the read cannot tell whether the next eligible
+ * action starts a new allowance. `spent`: none stored on a rail that never renews.
  */
 export type SponsorshipFacts =
   | { state: "loading" | "unavailable" | "unsupported" | "no-account" }
   | { state: "not-subscribed"; maxTx: number; renews?: boolean; refillPeriodSeconds?: number }
-  | { state: "available"; uses: number; renews?: boolean; refillPeriodSeconds?: number }
-  | { state: "refill-due"; refillPeriodSeconds?: number }
   | {
-      state: "exhausted"
-      /** Wall-clock epoch ms, converted by the caller from chain seconds. */
-      renewsAt?: number
+      state: "available"
+      uses: number
+      maxTx?: number
+      renews?: boolean
       refillPeriodSeconds?: number
     }
+  | { state: "renewal-unknown"; maxTx: number; refillPeriodSeconds?: number }
   | { state: "spent" }
 
 export type SponsorshipState = SponsorshipFacts["state"]
@@ -90,13 +90,10 @@ export interface AboutLimitsFacts {
 export interface AboutLimitsFormat {
   /** Clock time of a capacity read. */
   time: (ms: number) => string
-  /** Date and time of an allowance renewal. */
-  dateTime: (ms: number) => string
 }
 
 const DEFAULT_FORMAT: AboutLimitsFormat = {
   time: (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-  dateTime: (ms) => new Date(ms).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }),
 }
 
 export type LimitsStatusIcon = Extract<
@@ -282,10 +279,7 @@ const NO_RENEWAL_NOTE = "This allowance does not renew."
 
 const status = (text: string, icon: LimitsStatusIcon) => ({ text, icon })
 
-function sponsorshipView(
-  sponsorship: SponsorshipFacts,
-  format: AboutLimitsFormat,
-): AboutLimitsView["sponsorship"] {
+function sponsorshipView(sponsorship: SponsorshipFacts): AboutLimitsView["sponsorship"] {
   const section = (
     text: string,
     icon: LimitsStatusIcon,
@@ -333,47 +327,36 @@ function sponsorshipView(
       )
     }
     case "available": {
-      const { uses, renews, refillPeriodSeconds } = sponsorship
+      const { uses, maxTx, renews, refillPeriodSeconds } = sponsorship
       return section(
-        `${uses} sponsored ${uses === 1 ? "transaction" : "transactions"} available`,
+        `${uses} sponsored ${uses === 1 ? "transaction" : "transactions"} left`,
         "check-circle",
         [
-          { label: "Available", value: String(uses) },
+          ...(maxTx === undefined ? [] : [{ label: "Allowance", value: String(maxTx) }]),
           renewsRow(renews, refillPeriodSeconds, "the last renewal"),
         ],
         renews ? [renewalNote(refillPeriodSeconds)] : renews === false ? [NO_RENEWAL_NOTE] : [],
       )
     }
-    case "refill-due":
+    case "renewal-unknown": {
+      // A stored zero on a renewing rail never holds an action back: the chain decides.
+      const { maxTx, refillPeriodSeconds } = sponsorship
       return section(
-        "Sponsored transactions renew on your next eligible action",
-        "check-circle",
-        [{ label: "Renews", value: "On your next eligible action" }],
-        [renewalNote(sponsorship.refillPeriodSeconds)],
-      )
-    case "exhausted": {
-      const { renewsAt, refillPeriodSeconds } = sponsorship
-      if (renewsAt === undefined) {
-        return section(
-          "Sponsored transactions used up; renewal time unavailable",
-          "clock",
-          [{ label: "Next renewal", value: "Renewal time unavailable" }],
-          [
-            renewalNote(refillPeriodSeconds),
-            "The wallet cannot tell when it renews. Your next eligible action may still be sponsored.",
-          ],
-        )
-      }
-      return section(
-        "Sponsored transactions used up until they renew",
-        "clock",
-        [{ label: "Next renewal", value: format.dateTime(renewsAt) }],
-        [renewalNote(refillPeriodSeconds), "Actions that need sponsorship wait until it renews."],
+        "Renewal status unknown",
+        "info-circle",
+        [
+          { label: "Allowance", value: String(maxTx) },
+          renewsRow(true, refillPeriodSeconds, "the last renewal"),
+        ],
+        [
+          "We can't confirm renewal yet. Your next eligible transaction may start a new allowance.",
+          renewalNote(refillPeriodSeconds),
+        ],
       )
     }
     case "spent":
       return section(
-        "Sponsored transactions used up",
+        "No sponsored transactions left",
         "x-circle",
         [{ label: "Renews", value: "No" }],
         [NO_RENEWAL_NOTE],
@@ -388,7 +371,7 @@ export function aboutLimitsView(
   return {
     operation: operationView(facts.product),
     capacity: capacityView(facts.capacity, format),
-    sponsorship: sponsorshipView(facts.sponsorship, format),
+    sponsorship: sponsorshipView(facts.sponsorship),
   }
 }
 
