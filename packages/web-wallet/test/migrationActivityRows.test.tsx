@@ -43,8 +43,10 @@ vi.mock("@obsidion/web-ds", async (importOriginal) => ({
 }))
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => undefined }))
 vi.mock("../src/features/paylink/chainTime", () => ({ usePolledChainSeconds: () => undefined }))
+/** The tag a SIPA registered for this wallet; none for the migration rows. */
+const registrationTag = vi.hoisted(() => ({ value: undefined as string | undefined }))
 vi.mock("../src/features/onboarding/useRegistrationDepositEntry", () => ({
-  registrationTagForSipa: () => undefined,
+  registrationTagForSipa: () => registrationTag.value,
   useRegistrationDepositEntry: () => null,
 }))
 vi.mock("../src/features/withdraw/withdrawFunnel", () => ({ reportWithdrawFunnel: () => {} }))
@@ -185,5 +187,40 @@ describe("migration activity rows", () => {
     await arrival({ phase: "recoverable", amount: "84.5" })
     const shown = await rows()
     expect(shown).toContainEqual(expect.stringMatching(/^Migration \| Arriving on new network/))
+  })
+})
+
+// The burn a golden ticket's claim sends to the registration's own deposit address is one leg of
+// the registration, whose row (and the bell) reports it; the feed shows the burn on its own only
+// while it needs a hand.
+describe("a registration's funding burn", () => {
+  const fund = (phase: WithdrawalPhase, startTime: number): WithdrawalRecord => ({
+    ...burn(phase),
+    localId: "r1",
+    intent: "registration",
+    recipientAlias: undefined,
+    amount: "0.61",
+    rawAmount: (61n * 10n ** 16n).toString(),
+    startTime,
+  })
+  beforeEach(() => {
+    registrationTag.value = "alice"
+  })
+  afterEach(() => {
+    registrationTag.value = undefined
+  })
+
+  it("leaves the feed to the registration's row while it moves on its own, and once released", async () => {
+    await withdrawals.create(fund("l2_mined", Date.now()))
+    expect(await rows()).toEqual([])
+    await withdrawals.patch("r1", { phase: "done", endTime: Date.now() })
+    expect(await rows()).toEqual([])
+  })
+
+  it("keeps its row while it is stalled or failed", async () => {
+    await withdrawals.create(fund("finalizing_l1", 1_000))
+    expect(await rows()).toEqual([expect.stringMatching(/^@alice \| Registration \| -\$0\.61/)])
+    await withdrawals.patch("r1", { phase: "failed" })
+    expect(await rows()).toEqual([expect.stringMatching(/^@alice \| Registration \| -\$0\.61/)])
   })
 })

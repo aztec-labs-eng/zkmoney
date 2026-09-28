@@ -162,6 +162,15 @@ export function withdrawalExitOffer(
   return { reason, title: reason === "stuck" ? "Run swap manually" : "Recover" }
 }
 
+/** A burn that failed or stalled: its row carries the retry, the check and the manual finalize. */
+function burnNeedsHand(record: WithdrawalRecord): boolean {
+  return (
+    record.phase === "failed" ||
+    isWithdrawalDelayed(record) ||
+    withdrawalExitOffer(record)?.reason === "stuck"
+  )
+}
+
 function WithdrawalRow({
   record,
   onCheckAgain,
@@ -820,6 +829,9 @@ export function useActivityEntries(): ActivityEntriesState {
     })),
     ...items.flatMap((item): ActivityEntry[] => {
       if (item.kind === "bridge.withdrawal") {
+        // A burn that paid for this wallet's tag is one leg of its registration, whose row (and
+        // the bell) speaks for it; the burn shows on its own only while it needs a hand.
+        if (registrationTagForSipa(item.record.recipient) && !burnNeedsHand(item.record)) return []
         return [
           {
             id: item.record.localId,
