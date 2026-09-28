@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from "react"
-import { Outlet, useMatch, useNavigate } from "react-router-dom"
-import { GradientText, Icon, NumberedStepRow, PrimaryGradientButton } from "@obsidion/web-ds"
+import { Outlet, useNavigate } from "react-router-dom"
+import { GradientText, Icon, NumberedStepRow } from "@obsidion/web-ds"
 import walletIcon from "../../assets/deposit/wallet-line.svg"
 import spyIcon from "../../assets/withdraw/spy-line.svg"
 import { useFreshAddressAvailable } from "./freshAddressAvailability"
@@ -33,31 +33,31 @@ const WALLET_GUIDES = [
   },
 ] as const
 
+/** A card that opens its branch; the recommended one is framed. */
 function MethodOption({
   icon,
   title,
   body,
-  selected,
-  onSelect,
+  recommended = false,
+  onOpen,
   children,
 }: {
   icon: ReactNode
   title: string
   body: string
-  selected: boolean
-  onSelect: () => void
+  recommended?: boolean
+  onOpen: () => void
   children?: ReactNode
 }) {
   return (
     <button
       type="button"
-      role="radio"
-      aria-checked={selected}
       className={
-        "zkm-btn-reset zkm-pressable ww-deposit__connect" + (selected ? " ww-paymethod--best" : "")
+        "zkm-btn-reset zkm-pressable ww-deposit__connect" +
+        (recommended ? " ww-paymethod--best" : "")
       }
       style={{ position: "relative" }}
-      onClick={onSelect}
+      onClick={onOpen}
     >
       <span className="ww-deposit__connect-icon" style={{ alignSelf: "flex-start" }}>
         {icon}
@@ -66,6 +66,9 @@ function MethodOption({
         <b>{title}</b>
         <span style={{ lineHeight: 1.4 }}>{body}</span>
         {children}
+      </span>
+      <span style={{ marginLeft: "auto", flexShrink: 0, display: "flex" }}>
+        <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
       </span>
     </button>
   )
@@ -124,15 +127,12 @@ function FreshAddressHowTo() {
 }
 
 /**
- * The method step of `/withdraw`, and the panel the existing-address sheet opens over. A deployment
- * without the swap stack offers the existing address alone.
+ * The method step of `/withdraw`, and the panel the existing-address sheet opens over. Each card
+ * opens its branch. A deployment without the swap stack offers the existing address alone.
  */
 export function WithdrawMethodScreen() {
   const available = useFreshAddressAvailable()
   const navigate = useNavigate()
-  const onExisting = useMatch("/withdraw/existing") != null
-  const [picked, setPicked] = useState<"fresh" | "existing">("fresh")
-  const method = available && !onExisting ? picked : "existing"
 
   return (
     <div className="ww-panel ww-withdraw">
@@ -141,15 +141,15 @@ export function WithdrawMethodScreen() {
       </h2>
       {available !== undefined && (
         <div className="ww-panel__scroll">
-          <div className="ww-paymethods" role="radiogroup" style={{ gap: 24 }}>
+          <div className="ww-paymethods" style={{ gap: 24 }}>
             {available && (
               <div className="ww-contacts__section">
                 <MethodOption
                   icon={<img src={spyIcon} alt="" width={24} height={24} />}
                   title="Withdraw to a fresh address"
                   body="Withdraw to a new address and add gas simultaneously. No onchain history connects it back to you."
-                  selected={method === "fresh"}
-                  onSelect={() => setPicked("fresh")}
+                  recommended
+                  onOpen={() => navigate("/withdraw/fresh")}
                 >
                   <span className="ww-withdraw__tags">
                     <span className="ww-withdraw__tag ww-withdraw__tag--private">
@@ -169,15 +169,9 @@ export function WithdrawMethodScreen() {
               icon={<img src={walletIcon} alt="" width={19} height={17} />}
               title="Withdraw to an existing address"
               body="The destination address may have transaction history on the blockchain."
-              selected={method === "existing"}
-              onSelect={() => setPicked("existing")}
+              onOpen={() => navigate("/withdraw/existing")}
             />
           </div>
-          <PrimaryGradientButton
-            title="Continue"
-            onClick={() => navigate(`/withdraw/${method}`)}
-            style={{ width: "100%", marginTop: "auto" }}
-          />
         </div>
       )}
       <Outlet />

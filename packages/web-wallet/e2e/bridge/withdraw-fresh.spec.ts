@@ -83,10 +83,10 @@ test("fresh address: two sponsored burns land USDC and ETH", async ({ context, p
   // Enough for the funds leg, the gas leg and both routes' fees at sandbox gas prices.
   await depositIntoWallet(page, 200n)
 
-  // Method step: the fresh option is selected by default.
+  // Method step: each card opens its branch.
   await navigateTo(page, "Withdraw")
   await expect(page.getByText("Select withdrawal method")).toBeVisible({ timeout: 60_000 })
-  await page.getByRole("button", { name: "Continue" }).click()
+  await page.getByRole("button", { name: /Withdraw to a fresh address/ }).click()
 
   // Paste screen: the verdict reads the address on L1 and the screener clears it.
   const addressInput = page.getByPlaceholder("0x")

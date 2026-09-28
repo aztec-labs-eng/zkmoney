@@ -31,8 +31,9 @@ describe("WithdrawMethodScreen", () => {
   let root: Root
 
   const text = () => container.textContent ?? ""
-  const options = () => Array.from(container.querySelectorAll<HTMLButtonElement>('[role="radio"]'))
-  const picked = () => options().map((o) => o.getAttribute("aria-checked"))
+  const options = () =>
+    Array.from(container.querySelectorAll<HTMLButtonElement>(".ww-deposit__connect"))
+  const titles = () => options().map((o) => o.querySelector("b")!.textContent)
   const location = () => container.querySelector("[data-location]")?.textContent
   const button = (label: string) =>
     Array.from(container.querySelectorAll("button")).find((b) => b.textContent === label)!
@@ -65,9 +66,10 @@ describe("WithdrawMethodScreen", () => {
     container.remove()
   })
 
-  it("offers both methods, fresh picked, with the how-to when the manifest names the stack", async () => {
+  it("offers both methods, fresh framed, with the how-to when the manifest names the stack", async () => {
     await render()
-    expect(picked()).toEqual(["true", "false"])
+    expect(titles()).toEqual(["Withdraw to a fresh address", "Withdraw to an existing address"])
+    expect(options().map((o) => o.classList.contains("ww-paymethod--best"))).toEqual([true, false])
 
     expect(text()).not.toContain("Open MetaMask")
     await click(button("Need a fresh address? See how to create one."))
@@ -86,19 +88,19 @@ describe("WithdrawMethodScreen", () => {
     ],
     ["the tuple cannot be read", Network.SANDBOX, () => Promise.reject(new Error("down"))],
     ["the network has no swap stack and no manifest", Network.TESTNET, undefined],
-  ])("offers the existing address alone, picked, when %s", async (_, network, tuple) => {
+  ])("offers the existing address alone when %s", async (_, network, tuple) => {
     env.network = network
     env.tuple = tuple
     await render()
-    expect(picked()).toEqual(["true"])
+    expect(titles()).toEqual(["Withdraw to an existing address"])
     expect(container.querySelector("[aria-expanded]")).toBeNull()
-    await click(button("Continue"))
+    await click(options()[0]!)
     expect(location()).toBe("/withdraw/existing")
   })
 
-  it("shows the existing card picked, under the sheet, on /withdraw/existing", async () => {
+  it("keeps the cards under the sheet on /withdraw/existing", async () => {
     await render("/withdraw/existing")
-    expect(picked()).toEqual(["false", "true"])
+    expect(titles()).toHaveLength(2)
     expect(container.querySelector("[data-sheet]")).not.toBeNull()
   })
 
@@ -112,12 +114,9 @@ describe("WithdrawMethodScreen", () => {
   it.each([
     ["fresh address", "/withdraw/fresh"],
     ["existing address", "/withdraw/existing"],
-  ])("continues to the %s branch once that card is picked", async (name, route) => {
+  ])("opens the %s branch from its card", async (name, route) => {
     await render()
     await click(options().find((o) => o.textContent!.includes(name))!)
-    const checked = options().filter((o) => o.getAttribute("aria-checked") === "true")
-    expect(checked.map((o) => o.textContent!.includes(name))).toEqual([true])
-    await click(button("Continue"))
     expect(location()).toBe(route)
   })
 })

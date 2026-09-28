@@ -48,8 +48,7 @@ export async function waitForDepositAddress(page: Page) {
 /** Take the existing-address branch of the withdraw flow and return its address sheet. */
 export async function startExistingWithdrawal(page: Page): Promise<Locator> {
   await expect(page.getByText("Select withdrawal method")).toBeVisible({ timeout: 60_000 })
-  await page.getByRole("radio", { name: /existing address/ }).click()
-  await page.getByRole("button", { name: "Continue", exact: true }).click()
+  await page.getByRole("button", { name: /Withdraw to an existing address/ }).click()
   const sheet = page.getByRole("dialog", { name: "Withdraw", exact: true })
   await expect(sheet).toBeVisible({ timeout: 60_000 })
   return sheet
