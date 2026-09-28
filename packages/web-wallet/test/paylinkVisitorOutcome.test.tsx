@@ -129,10 +129,14 @@ const publish = (records: WithdrawalRecord[]) => {
   m.records = records
   for (const listener of m.listeners) listener(records)
 }
-const button = (label: string) =>
-  [...container.querySelectorAll("button")].find(
-    (b) => b.textContent?.startsWith(label) || b.getAttribute("aria-label") === label,
+// Exact first: "Claim" is also a prefix of the "Claim to an Ethereum wallet" option.
+const button = (label: string) => {
+  const buttons = [...container.querySelectorAll("button")]
+  return (
+    buttons.find((b) => b.textContent === label || b.getAttribute("aria-label") === label) ??
+    buttons.find((b) => b.textContent?.startsWith(label))
   )
+}
 const click = async (label: string) => {
   expect(button(label)).toBeDefined()
   await act(async () => button(label)!.click())
@@ -152,8 +156,8 @@ async function startCashOut() {
     )
     input.dispatchEvent(new Event("input", { bubbles: true }))
   })
-  await click("Claim 24.65")
-  await click("Confirm and claim 24.65")
+  await click("Claim")
+  await click("Confirm and claim")
   expect(m.cashOut).toHaveBeenCalledOnce()
 }
 
@@ -224,7 +228,7 @@ describe("visitor cash-out outcome tracking", () => {
       action: "paylink:claim-l1",
       code: "unknown",
     })
-    expect(button("Confirm and claim 24.65")).toBeDefined()
+    expect(button("Confirm and claim")).toBeDefined()
     await act(async () => root.render(null))
     expect(outcomes()).toEqual([])
   })
