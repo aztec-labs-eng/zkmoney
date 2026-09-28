@@ -169,6 +169,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "withdrawal:swap-recover",
   ),
   amount_bucket: enumOf("<5", "<10", "<50", "<100", "<500", "<1k", ">=1k", "any"),
+  attempts: INT,
   cached: BOOL,
   claim_status: enumOf("reserved", "claimed"),
   code: enumOf(
