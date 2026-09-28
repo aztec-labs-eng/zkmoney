@@ -14,10 +14,11 @@ const { loadConfig, loadEndpoints, saveEndpoints } = require("./config")
 const { createL1SubmitBridge } = require("./l1SubmitBridge")
 const { renderL1SubmitPage, renderL1SubmitGonePage } = require("./l1SubmitPage")
 const { createL1SubmitHttpServer, createLocalHttpsServer, listenOnLoopback } = require("./server")
+const { probeConfigProfile, probeL1Rpc } = require("./probe")
 const { renderSettingsPage } = require("./settingsPage")
 const { loadOrCreateCertificate } = require("./tls")
 
-const PROBE_TIMEOUT_MS = 5_000
+const SETTINGS_PATH = "/desktop-settings"
 
 let localServer = null
 let l1SubmitServer = null
@@ -72,37 +73,22 @@ async function stopEverything() {
   }
 }
 
-function readBuildMeta() {
+function readJsonResource(filePath) {
   try {
-    return JSON.parse(fs.readFileSync(packagedResource("build-meta.json"), "utf8"))
+    return JSON.parse(fs.readFileSync(filePath, "utf8"))
   } catch {
     return null
   }
 }
 
-// True when the effective L1 RPC endpoint is REACHABLE. This is an outage
-// detector, not a health check: any HTTP response counts (a 4xx/5xx proves the
-// server is up), only network errors/timeouts fail — and one retry absorbs a
-// cold network interface or a momentary hiccup at app start. A failed probe
-// boots straight into /desktop-settings — the outage flow needs no user
-// knowledge of the settings page's existence.
-async function probeL1Rpc(url) {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_blockNumber", params: [] }),
-        signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
-      })
-      return true
-    } catch {
-      if (attempt === 0) {
-        await new Promise((resolve) => setTimeout(resolve, 1_500))
-      }
-    }
-  }
-  return false
+// build-meta.json: when the bundle was built and which endpoints it baked.
+// web/build-target.json: the wallet build's own record of the profile it baked.
+function readBuildMeta() {
+  return readJsonResource(packagedResource("build-meta.json"))
+}
+
+function readBuildTarget() {
+  return readJsonResource(path.join(packagedResource("web"), "build-target.json"))
 }
 
 async function start() {
@@ -126,12 +112,12 @@ async function start() {
 
   // User endpoint overrides: env var > endpoints.json (user-data dir) > baked value.
   const endpointsFilePath = path.join(userDataPath, "endpoints.json")
-  let endpointState
-  try {
-    endpointState = loadEndpoints(endpointsFilePath)
-  } catch (error) {
-    await showFatalError("Ignoring invalid endpoint overrides", error)
-    endpointState = { endpoints: {}, sources: {} }
+  let endpointState = loadEndpoints(endpointsFilePath)
+  if (endpointState.problems.length) {
+    await showFatalError(
+      "Ignoring invalid endpoint settings",
+      endpointState.problems.map((problem) => problem.message).join("\n"),
+    )
   }
 
   // Two enclave transports, decided by whether this build proxies one at all.
@@ -150,6 +136,21 @@ async function start() {
   applyEndpointOverrides()
 
   const buildMeta = readBuildMeta()
+  const buildTarget = readBuildTarget()
+  // The shipped-configuration switch wins over a profile URL: it boots without
+  // fetching, so no URL is consulted. Resolved here once, for the injection, the
+  // startup probe and the settings page alike.
+  const profileState = () => {
+    const override = endpointState.endpoints.bootFromBakedProfile
+      ? null
+      : endpointState.endpoints.configProfileUrl ?? null
+    return {
+      url: override ?? buildTarget?.VITE_CONFIG_PROFILE_URL ?? null,
+      overridden: override !== null,
+      baked: buildTarget?.bakedProfile ?? null,
+    }
+  }
+  let profile = profileState()
 
   const tls = loadOrCreateCertificate({
     hostname: config.hostname,
@@ -159,14 +160,18 @@ async function start() {
 
   const settingsToken = crypto.randomBytes(16).toString("hex")
   let localPort = null
-  // { url, source } when the startup probe failed; null otherwise.
+  // { url, source } when the startup L1 probe failed; null otherwise.
   let probeFailure = null
+  // { state, detail, url, overridden } from the startup profile probe; null when no URL is known.
+  let profileProbe = null
 
   const walletOrigin = () =>
     config.hostname === "localhost"
       ? `https://localhost:${localPort}`
       : `https://${config.hostname}`
 
+  // The node key rides along only with a node override: the baked key belongs to
+  // the baked node, and the wallet applies the same rule on its side.
   const injectEndpoints = () => {
     const injected = {}
     const keys = proxiesEnclave ? ["l1RpcUrl", "nodeUrl"] : ["l1RpcUrl", "nodeUrl", "enclaveUrl"]
@@ -174,6 +179,14 @@ async function start() {
       if (endpointState.endpoints[key]) {
         injected[key] = endpointState.endpoints[key]
       }
+    }
+    if (injected.nodeUrl && endpointState.endpoints.nodeApiKey) {
+      injected.nodeApiKey = endpointState.endpoints.nodeApiKey
+    }
+    if (endpointState.endpoints.bootFromBakedProfile) {
+      injected.bootFromBakedProfile = true
+    } else if (endpointState.endpoints.configProfileUrl) {
+      injected.configProfileUrl = endpointState.endpoints.configProfileUrl
     }
     return injected
   }
@@ -185,23 +198,28 @@ async function start() {
         token: settingsToken,
         endpoints: endpointState.endpoints,
         sources: endpointState.sources,
+        problems: endpointState.problems,
         build: buildMeta,
+        profile,
         defaults: {
           l1RpcUrl: buildMeta?.bakedL1RpcUrl,
           nodeUrl: buildMeta?.bakedNodeUrl,
           enclaveUrl: config.proxies["/svc/enclave"],
         },
         probeFailure,
+        profileProbe,
       }),
     save: async (body) => {
       saveEndpoints(endpointsFilePath, body)
       endpointState = loadEndpoints(endpointsFilePath)
       applyEndpointOverrides()
+      profile = profileState()
     },
     relaunch: () => {
       if (chromeProcess && !chromeProcess.killed) {
         pendingRelaunch = true
         probeFailure = null
+        profileProbe = null
         chromeProcess.kill("SIGTERM")
       }
     },
@@ -227,7 +245,7 @@ async function start() {
     spaFallback: config.spaFallback,
     proxies: effectiveProxies,
     injectEndpoints,
-    injectBridge: () => ({ l1SubmitPath: "/desktop/l1-submit" }),
+    injectBridge: () => ({ l1SubmitPath: "/desktop/l1-submit", settingsPath: SETTINGS_PATH }),
     l1Submit: {
       create: (body) => l1Bridge.create(body),
       get: (id) => l1Bridge.get(id),
@@ -256,10 +274,17 @@ async function start() {
 
   localPort = await listenOnLoopback(localServer, config.localPort)
 
+  // Startup probes, in parallel. A failed one boots straight into the settings
+  // page — the outage flow needs no user knowledge of the page's existence.
   // The launcher can only probe an L1 endpoint it knows: a user override, or the
   // baked URL recorded in the build meta at bundle time. Neither known → skip.
   const probeUrl = endpointState.endpoints.l1RpcUrl ?? buildMeta?.bakedL1RpcUrl
-  if (probeUrl && !(await probeL1Rpc(probeUrl))) {
+  const [l1Reachable, profileVerdict] = await Promise.all([
+    probeUrl ? probeL1Rpc(probeUrl) : true,
+    profile.url ? probeConfigProfile(profile.url) : null,
+  ])
+
+  if (!l1Reachable) {
     probeFailure = {
       url: probeUrl,
       source: endpointState.endpoints.l1RpcUrl
@@ -269,6 +294,27 @@ async function start() {
         : "the bundle default",
     }
   }
+  // The automatic fallback runs the shipped copy through the same expiry check as
+  // a served document, so an expired copy is as good as none.
+  const bakedExpired =
+    typeof profile.baked?.expiresAt === "string" &&
+    Date.parse(profile.baked.expiresAt) <= Date.now()
+  if (profileVerdict) {
+    profileProbe = {
+      ...profileVerdict,
+      url: profile.url,
+      overridden: profile.overridden,
+      bakedExpired,
+    }
+  }
+  // The wallet refuses a rejected document, and an unreachable one with no usable
+  // baked copy to fall back on. With the shipped-configuration setting on it boots
+  // regardless, so only the settings page (not the startup route) shows the verdict.
+  const profileBlocksBoot =
+    profileProbe !== null &&
+    !endpointState.endpoints.bootFromBakedProfile &&
+    (profileProbe.state === "rejected" ||
+      (profileProbe.state === "unreachable" && (profile.baked === null || bakedExpired)))
 
   const launchWallet = (startPath) => {
     const chromeArguments = buildChromeArguments({
@@ -312,7 +358,7 @@ async function start() {
         localPort,
         spkiSha256: tls.spkiSha256,
         profilePath,
-        startPath: "/desktop-settings",
+        startPath: SETTINGS_PATH,
         windowMode: "app",
         includeTestTypeFlag: config.includeTestTypeFlag,
       }),
@@ -340,8 +386,14 @@ async function start() {
     console.warn("settings entry point unavailable:", error.message)
   }
 
-  const startAtSettings = probeFailure !== null || process.argv.includes("--settings")
-  launchWallet(startAtSettings ? "/desktop-settings" : config.startPath)
+  // An invalid setting opens the page too: it names the value that was ignored, and a bad saved
+  // file is repaired by saving the page.
+  const startAtSettings =
+    probeFailure !== null ||
+    profileBlocksBoot ||
+    endpointState.problems.length > 0 ||
+    process.argv.includes("--settings")
+  launchWallet(startAtSettings ? SETTINGS_PATH : config.startPath)
 }
 
 // One instance only: the wallet's OPFS store takes an exclusive per-origin lock (one

@@ -28,7 +28,8 @@ export type WebWalletConfig = {
   /**
    * Key for a gateway-fronted node, sent as `x-api-key` on every JSON-RPC request. It ships in
    * the public bundle by design, so the gateway key must be origin-restricted or disposable.
-   * Empty means the node is open, which is what sandbox is.
+   * Empty means the node is open, which is what sandbox is. A host-injected node URL takes the
+   * host's key (or none) — the baked key is for the baked node only.
    */
   nodeApiKey?: string
   /**
@@ -217,16 +218,35 @@ function resolvePredicateConfig(
 }
 
 /**
- * Runtime endpoint overrides injected by a host page: the desktop launcher writes
+ * Runtime overrides injected by a host page: the desktop launcher writes
  * `window.__ZKMONEY_ENDPOINTS__` into index.html ahead of the module scripts, so a
  * packaged desktop bundle can be repointed without a rebuild. Nothing injects the
  * global on the hosted deployment, so every value falls through to the baked env.
  * Only the keys named here are honored — an injected object cannot touch the RP ID
  * or any other config.
  */
-export type RuntimeEndpoints = Partial<Pick<WebWalletConfig, "nodeUrl" | "l1RpcUrl" | "enclaveUrl">>
+export type RuntimeEndpoints = Partial<
+  Pick<WebWalletConfig, "nodeUrl" | "nodeApiKey" | "l1RpcUrl" | "enclaveUrl">
+> & {
+  /**
+   * Where to fetch the config profile, in place of `VITE_CONFIG_PROFILE_URL`. The document decides
+   * every contract address the wallet uses and carries no signature, so this is the one injected
+   * key that can cost a user their funds; the host that injects it owns that warning. The checks
+   * that still run — identity, network, schema, expiry, the mainnet policy — are format checks any
+   * author can satisfy, so they bound mistakes, not malice.
+   */
+  configProfileUrl?: string
+  /** Boot from the profile baked into this build, whatever the live document says. */
+  bootFromBakedProfile?: boolean
+}
 
-const RUNTIME_ENDPOINT_KEYS = ["nodeUrl", "l1RpcUrl", "enclaveUrl"] as const
+const RUNTIME_ENDPOINT_KEYS = [
+  "nodeUrl",
+  "nodeApiKey",
+  "l1RpcUrl",
+  "enclaveUrl",
+  "configProfileUrl",
+] as const
 
 function runtimeEndpoints(): RuntimeEndpoints {
   const raw = (globalThis as { __ZKMONEY_ENDPOINTS__?: unknown }).__ZKMONEY_ENDPOINTS__
@@ -237,6 +257,7 @@ function runtimeEndpoints(): RuntimeEndpoints {
     const value = source[key]
     if (typeof value === "string" && value.length > 0) picked[key] = value
   }
+  if (source.bootFromBakedProfile === true) picked.bootFromBakedProfile = true
   return picked
 }
 
@@ -263,7 +284,7 @@ export function loadConfig(
   return {
     network,
     nodeUrl: runtime.nodeUrl ?? env.VITE_NODE_URL ?? "http://localhost:8080",
-    nodeApiKey: env.VITE_NODE_API_KEY || undefined,
+    nodeApiKey: (runtime.nodeUrl ? runtime.nodeApiKey : env.VITE_NODE_API_KEY) || undefined,
     l1ChainId,
     l1Chain: l1ChainFor(l1ChainId),
     rpId: selectWebPasskeyRpId(env),
@@ -329,13 +350,24 @@ export interface WebBootConfig {
   contractServiceOptions: ContractServiceOptions
   /** The version's zkJWT vkey hash differs from the bundled one. Reported at boot, never gating. */
   zkJwtVkeySkew: boolean
-  /** The config service was unreachable and the build's baked profile booted the wallet. */
+  /** The build's baked profile booted the wallet: the service was unreachable, or the host asked. */
   bootedFromBakedProfile: boolean
-  /** Set on a snapshot boot: what the wallet is running on, and the live failure it stood in for. */
+  /**
+   * The host pointed the wallet at this profile URL and a document from it booted the wallet. Set
+   * only when that document is what the wallet is actually running on — a fallback to the baked
+   * copy reports `bakedProfile` instead.
+   */
+  customProfileUrl?: string
+  /** Set on a snapshot boot: what the wallet is running on and why. */
   bakedProfile?: {
     publishedAt: string
     current: string
-    liveFailure: { code: ConfigProfileErrorCode; message: string }
+    /** The host (the desktop launcher's setting) chose the snapshot; nothing was fetched. */
+    forced: boolean
+    /** The snapshot has passed its `expiresAt` — only a forced boot gets this far. */
+    expired: boolean
+    /** The live failure the snapshot stood in for; absent on a forced boot. */
+    liveFailure?: { code: ConfigProfileErrorCode; message: string }
   }
 }
 
@@ -379,15 +411,19 @@ function accountServiceFrom(boot: WalletProfileBoot, base: BaseWebWalletConfig):
 }
 
 /**
- * The app's one boot path: `VITE_CONFIG_PROFILE_URL` names the profile; a build without it does
- * not boot. Seeds `getConfig()` before returning — consumers read it synchronously.
+ * The app's one boot path: `VITE_CONFIG_PROFILE_URL` names the profile, or a host override replaces
+ * it; a build with neither does not boot. Seeds `getConfig()` before returning — consumers read it
+ * synchronously.
  */
 export async function resolveBootConfig(
   input: ResolveBootConfigInput = {},
 ): Promise<WebBootConfig> {
   const env = input.env ?? import.meta.env
+  const runtime = input.runtime ?? runtimeEndpoints()
 
-  const profileUrl = env.VITE_CONFIG_PROFILE_URL
+  // The expected profile id is NOT overridable alongside the URL: it is what makes an overridden
+  // URL serve this build's profile rather than some other one.
+  const profileUrl = runtime.configProfileUrl || env.VITE_CONFIG_PROFILE_URL
   if (!profileUrl) {
     throw new Error(
       "VITE_CONFIG_PROFILE_URL is not set — the wallet boots from a config profile and has no " +
@@ -407,6 +443,7 @@ export async function resolveBootConfig(
   const boot: WalletProfileBoot = await resolveWalletProfile({
     ...request,
     bakedProfile: input.bakedProfile,
+    forceBakedProfile: runtime.bootFromBakedProfile,
     fetchImpl: input.fetchImpl,
     now: input.now,
   })
@@ -417,23 +454,34 @@ export async function resolveBootConfig(
         `${boot.version.vkeys?.zkJwtVkeyHash}, this build bundles ${ZKJWT_VKEY_HASH}`,
     )
   }
-  const bakedProfile =
-    boot.bootedFromBakedProfile && boot.liveFailure
-      ? {
-          publishedAt: boot.profile.publishedAt,
-          current: boot.versionId,
-          liveFailure: boot.liveFailure,
-        }
-      : undefined
+  const bakedProfile: WebBootConfig["bakedProfile"] = boot.bootedFromBakedProfile
+    ? {
+        publishedAt: boot.profile.publishedAt,
+        current: boot.versionId,
+        forced: !boot.liveFailure,
+        expired: boot.bakedProfileExpired === true,
+        ...(boot.liveFailure ? { liveFailure: boot.liveFailure } : {}),
+      }
+    : undefined
   if (bakedProfile) {
+    const why = bakedProfile.liveFailure
+      ? `config service unreachable (${bakedProfile.liveFailure.message})`
+      : `the host asked for the shipped configuration${bakedProfile.expired ? " (expired)" : ""}`
     console.warn(
-      `[bootConfig] config service unreachable (${bakedProfile.liveFailure.message}); booting on ` +
-        `the baked profile "${boot.profile.profileId}" version ${bakedProfile.current}, published ` +
-        bakedProfile.publishedAt,
+      `[bootConfig] ${why}; booting on the baked profile "${boot.profile.profileId}" version ` +
+        `${bakedProfile.current}, published ${bakedProfile.publishedAt}`,
     )
   }
 
-  const runtime = input.runtime ?? runtimeEndpoints()
+  const customProfileUrl =
+    runtime.configProfileUrl && !boot.bootedFromBakedProfile ? runtime.configProfileUrl : undefined
+  if (customProfileUrl) {
+    console.warn(
+      `[bootConfig] running on the configuration at ${customProfileUrl}, set on this device — not ` +
+        "zk.money's own",
+    )
+  }
+
   const base = loadConfig(env, runtime)
   const merged = mergeProfileConfig(env, base, boot, runtime)
   const resolveClassArtifact = createClassArtifactResolver(
@@ -460,6 +508,7 @@ export async function resolveBootConfig(
     zkJwtVkeySkew: boot.zkJwtVkeySkew,
     bootedFromBakedProfile: boot.bootedFromBakedProfile,
     ...(bakedProfile ? { bakedProfile } : {}),
+    ...(customProfileUrl ? { customProfileUrl } : {}),
   })
 }
 

@@ -134,7 +134,7 @@ test("documentation schedules nothing; bundled product markdown resolves to its 
   assert.deepEqual(enabled(plan(["docs/README.md"]).capabilities), [])
 
   const bundled = classify([
-    "packages/web-wallet-desktop/USER-GUIDE.md",
+    "packages/desktop-download-web/content/desktop.md",
     "packages/desktop-download-web/content/guide.md",
   ])
   assert.deepEqual(bundled.documentationFiles, [])

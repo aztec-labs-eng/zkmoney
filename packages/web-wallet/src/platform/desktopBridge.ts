@@ -12,6 +12,8 @@ import type { Hex } from "viem"
 
 export interface DesktopL1Bridge {
   l1SubmitPath: string
+  /** The launcher's endpoint-settings page, same origin. */
+  settingsPath?: string
 }
 
 interface SubmissionStatus {
@@ -26,8 +28,17 @@ const DEFAULT_TIMEOUT_MS = 5 * 60_000
 export function getDesktopL1Bridge(): DesktopL1Bridge | null {
   const raw = (globalThis as { __ZKMONEY_DESKTOP_BRIDGE__?: unknown }).__ZKMONEY_DESKTOP_BRIDGE__
   if (!raw || typeof raw !== "object") return null
-  const path = (raw as Record<string, unknown>).l1SubmitPath
-  return typeof path === "string" && path.startsWith("/") ? { l1SubmitPath: path } : null
+  const { l1SubmitPath, settingsPath } = raw as Record<string, unknown>
+  if (typeof l1SubmitPath !== "string" || !l1SubmitPath.startsWith("/")) return null
+  return {
+    l1SubmitPath,
+    ...(typeof settingsPath === "string" && settingsPath.startsWith("/") ? { settingsPath } : {}),
+  }
+}
+
+/** Where the desktop launcher's settings page is, or null off the desktop. */
+export function getDesktopSettingsPath(): string | null {
+  return getDesktopL1Bridge()?.settingsPath ?? null
 }
 
 /** True when the desktop bridge is the only L1 signing route (no injected wallet). */
