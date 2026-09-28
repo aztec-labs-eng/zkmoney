@@ -53,7 +53,11 @@ const EXPECTED_NAV = [
   },
   {
     group: "Run zk.money locally",
-    labels: ["Using the desktop app", "How the local app works", "Run an enclave"],
+    labels: [
+      "How to run the desktop app",
+      "How the desktop app works",
+      "How to run an enclave",
+    ],
   },
   { group: "Legal", labels: ["Privacy Policy", "Terms of Use"] },
 ]

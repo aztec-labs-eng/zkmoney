@@ -1,11 +1,11 @@
-# Using the desktop app
+# How to run the desktop app
 
 zk.money Desktop runs the zk.money wallet on your own computer. A Chrome window opens showing the
 wallet, and you sign in with the same passkey you use on zk.money. Your accounts and your funds are
 the same. The only thing that changes is where the website is served from.
 
 For how the app makes your passkey work without the real website, see
-[How the local app works](/docs/how-it-works).
+[How the desktop app works](/docs/how-it-works).
 
 ## What you need
 

@@ -1,4 +1,4 @@
-# Run an enclave
+# How to run an enclave
 
 Every send and every withdrawal needs a signature from an Oxide enclave. You can run the enclave
 software yourself. This page tells you how to start one on your own server, and lists the
@@ -11,8 +11,7 @@ enclave image of each deployment.
 
 An enclave you run is not yet one the wallet can use. Its signatures count only after you register
 it on the portal contract on Ethereum and on the token contract on Aztec, in steps 5 to 7. For why
-this matters, see "Every operator stops, including every enclave" on
-[Exiting zk.money](/docs/exit).
+this matters, see [Exiting zk.money](/docs/exit).
 
 ## What you need
 
@@ -38,9 +37,9 @@ bytes. Every request is sealed to the enclave's own key, so the proxy cannot rea
 
 ## 1. Pick the image
 
-Pick an image from the table in "Enclave images" at the end of this page. For the network the wallet uses now,
-take the row marked **Current**. Download `oxide-tee.eif` and its `measurements.json` onto the
-instance, and check both.
+Pick an image from the table in "Enclave images" at the end of this page. For the network the
+wallet uses now, take the row marked **Current**. Download `oxide-tee.eif` and its
+`measurements.json` onto the instance, and check both.
 
 ```text
 sha256sum oxide-tee.eif                  # must equal the SHA-256 in the table
@@ -171,8 +170,8 @@ The helpers that split the attestation into the values above, `getCertStagingEnt
 
 ## 8. Point zk.money Desktop at it
 
-Open the endpoint settings page of zk.money Desktop, and set **Enclave URL** to the `/rpc` address of
-your proxy. The wallet runs on an HTTPS page, so the address must be HTTPS or a local one. The
+Open the endpoint settings page of zk.money Desktop, and set **Enclave URL** to the `/rpc` address
+of your proxy. The wallet runs on an HTTPS page, so the address must be HTTPS or a local one. The
 simplest way is an SSH tunnel from your computer, which keeps the proxy off the internet:
 
 ```text
