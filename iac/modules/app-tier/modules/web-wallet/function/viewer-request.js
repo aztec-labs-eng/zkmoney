@@ -19,10 +19,11 @@
 // launch therefore opens the canonical host alone.
 //
 // Link previews: a shared link lands in a chat as /link#… or /request#…, and the crawler behind
-// the card fetches the path alone with no way to answer a challenge. GET and HEAD of exactly
-// /link, /request and the card image /og.png are public on the wallet alias and its previews. The
-// pages are the SPA's index.html, whose scripts stay gated; /claim, everything under the three
-// paths, other methods, the bare CloudFront hostname and unknown aliases keep the gate.
+// the card fetches the path alone with no way to answer a challenge. Wallet apps fetch the
+// WalletConnect icon the same way. GET and HEAD of exactly /link, /request, the card image /og.png
+// and /favicon.png are public on the wallet alias and its previews. The pages are the SPA's
+// index.html, whose scripts stay gated; /claim, everything under the four paths, other methods, the
+// bare CloudFront hostname and unknown aliases keep the gate.
 //
 // Metrics ingestion: only POST /svc/usage/events and /svc/usage/error-reports on the exact wallet
 // alias are public. Campaign and paylink requests omit credentials; campaign previews also send
@@ -77,7 +78,7 @@ async function readBasicAuthCredential(preview) {
 function isLinkPreview(request) {
   const uri = request.uri;
   return (request.method === 'GET' || request.method === 'HEAD') &&
-    (uri === '/og.png' || uri === '/link' || uri === '/request');
+    (uri === '/og.png' || uri === '/favicon.png' || uri === '/link' || uri === '/request');
 }
 
 function remembered(request, credential) {
