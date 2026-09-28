@@ -79,7 +79,12 @@ export function wagmiConfig() {
     return cached
   }
   cached = getDefaultConfig({
+    // Shown on the wallet's session-approval sheet. Icons must be absolute public URLs; wallets
+    // drop relative paths and data URIs.
     appName: "zk.money",
+    appDescription: "Private payments on Aztec",
+    appUrl: window.location.origin,
+    appIcon: `${window.location.origin}/favicon.png`,
     projectId,
     // Replaces RainbowKit's stock group, so Popular repeats its contents verbatim. safeWallet
     // reports itself installed only inside a Safe App iframe, and is filtered out everywhere else.
