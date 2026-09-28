@@ -5,6 +5,7 @@ export function flowFixturePlugin(walletDir) {
   const fixtures = path.join(walletDir, "scripts/ui-capture/fixtures")
   const modules = new Map([
     ["dev/seedDemo.ts", "seed.ts"],
+    ["dev/demoDeposit.ts", "demo-deposit.ts"],
     ["features/contacts/contactPay.ts", "contact-pay.ts"],
     ["features/paylink/sponsoredPaylink.ts", "paylinks.ts"],
     ["features/paylink/paylinkExit.ts", "paylink-exit.ts"],
@@ -49,6 +50,10 @@ export function flowFixturePlugin(walletDir) {
         return path.join(fixtures, owner.endsWith("/features/requests/NewRequestLinkScreen.tsx") ? "request-readiness.ts" : "contexts.ts")
       }
       // The request landing reads its rollup through the node App builds.
+      // The registration funding panel reads a recorded SIPA's terms from the processing observer's source.
+      if (source === "@obsidion/sdk" && owner === path.join(walletDir, "src/features/deposit/addressCapacity.ts")) {
+        return path.join(fixtures, "sipa-terms.ts")
+      }
       if (source === "@obsidion/sdk" && owner === path.join(walletDir, "src/App.tsx")) {
         return path.join(fixtures, "request-node.ts")
       }
