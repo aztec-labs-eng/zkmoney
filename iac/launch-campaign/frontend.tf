@@ -146,7 +146,7 @@ resource "aws_cloudfront_function" "frontend_viewer_request" {
   code = templatefile("${path.module}/function/viewer-request.js.tftpl", {
     mode                = "site"
     basic_auth_required = var.basic_auth_required
-    site_host           = ""
+    site_host           = local.site_domain != null ? local.site_domain : ""
     invite_host         = ""
     preview_host_suffix = ""
   })
