@@ -54,7 +54,13 @@ import {
   savePushSubscription,
 } from "./push"
 import { setAccessGranted } from "./access"
-import { creditedReferrals, resolveCamp, subjectAddress } from "./campaignStatus"
+import {
+  creditedReferrals,
+  recordTagEarned,
+  resolveCamp,
+  subjectAddress,
+  tagEarnedRecorded,
+} from "./campaignStatus"
 import { createRateLimiter } from "./rateLimit"
 import { acceptedStamps, originStampMatches, stampsOverlap } from "./originStamp"
 import { admissionState, awardReward, CATEGORY_REWARD_TYPE } from "./rewards"
@@ -260,20 +266,27 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
   }
 
   /**
-   * Tells account-service what this user earned, so it prices their name accordingly. Called
-   * wherever a camp can be reached; idempotent on the far side, so a repeat is a no-op and a
-   * failure costs a retry on the user's next action rather than the tag.
+   * Tells account-service what this user earned, so it prices their name accordingly, and stamps
+   * the tag-earned milestone. Called wherever a camp can be reached; idempotent on the far side,
+   * so a repeat is a no-op and a failure costs a retry on the user's next action rather than the
+   * tag.
    */
   async function syncEntitlement(userId: string): Promise<void> {
-    if (!ctx.entitlementsToken) return
-    const pushed = await dbGet<{ camp: string | null }>(
-      db,
-      `select "entitlement_camp" as "camp" from "user" where "id" = ?`,
-      [userId],
-    )
-    if (pushed?.camp) return
+    const stampDue = !(await tagEarnedRecorded(db, userId))
+    let pushDue = false
+    if (ctx.entitlementsToken) {
+      const pushed = await dbGet<{ camp: string | null }>(
+        db,
+        `select "entitlement_camp" as "camp" from "user" where "id" = ?`,
+        [userId],
+      )
+      pushDue = !pushed?.camp
+    }
+    if (!stampDue && !pushDue) return
     const camp = await resolveCamp(db, userId)
     if (camp === null) return
+    if (stampDue) await recordTagEarned(db, userId, camp)
+    if (!pushDue) return
     const subject = await subjectAddress(db, userId)
     if (!subject) return
     const granted = await grantEntitlement(

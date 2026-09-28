@@ -63,6 +63,14 @@ const committed = { value: false }
 vi.mock("../src/features/paylink/ticketContinuation", () => ({
   ticketSignupCommitted: () => committed.value,
 }))
+/** L2 tip seconds; undefined = the clock has not been read. Links default to an open window. */
+const chain: { now: number | undefined } = { now: 1_000 }
+vi.mock("../src/features/paylink/chainTime", () => ({ usePolledChainSeconds: () => chain.now }))
+const aztec: { obsidionWallet?: { node: unknown } } = {}
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+  useAztecContext: () => aztec,
+}))
 vi.mock("../src/features/fees/fpcFundingCut", () => ({ currentFpcFundingCut: () => cut.read() }))
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
 vi.mock("../src/features/paylink/ClaimProgressModal", () => ({
@@ -152,6 +160,7 @@ const link = (over: Record<string, unknown> = {}) =>
     amount: "25",
     status: "unclaimed",
     flavor: "direct",
+    claimableFrom: 0,
     ...over,
   } as never)
 
@@ -174,6 +183,8 @@ beforeEach(() => {
   withdrawal.record = undefined
   bell.openEntry = undefined
   bell.scope = undefined
+  chain.now = 1_000
+  delete aztec.obsidionWallet
   cut.read = async () => 250_000_000_000_000_000n
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -185,8 +196,9 @@ afterEach(() => {
   container.remove()
 })
 
-const render = (props: Parameters<typeof PaylinkVisitorScreen>[0]) =>
-  act(() => root.render(<PaylinkVisitorScreen {...props} />))
+type Props = Parameters<typeof PaylinkVisitorScreen>[0]
+const render = (props: Omit<Props, "onRetryStatus"> & Partial<Props>) =>
+  act(() => root.render(<PaylinkVisitorScreen onRetryStatus={vi.fn()} {...props} />))
 
 const button = (label: string) =>
   [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(label))
@@ -260,6 +272,63 @@ describe("PaylinkVisitorScreen", () => {
       expect(button("Claim to an Ethereum wallet")).toBeTruthy()
     },
   )
+
+  it("withholds the Ethereum claim until its window is known to be open", () => {
+    voucher.uses = 1
+    chain.now = undefined
+    render({ link: link() })
+    expect(button("Claim to an Ethereum wallet")?.disabled).toBe(true)
+
+    chain.now = 1_000
+    render({ link: link({ claimableFrom: 1_000 }) })
+    expect(button("Claim to an Ethereum wallet")?.disabled).toBe(true)
+    expect(button("Claim to an Ethereum wallet")?.textContent).toContain("Ready to claim in 0:30")
+
+    render({ link: link({ claimableFrom: 970 }) })
+    expect(button("Claim to an Ethereum wallet")?.disabled).toBe(false)
+  })
+
+  it("counts down on the device clock to the block that opens the claim", async () => {
+    vi.useFakeTimers()
+    try {
+      // 72s slots from genesis 0; the device clock reads 1000.
+      vi.setSystemTime(1_000_000)
+      aztec.obsidionWallet = {
+        node: { getL1Constants: async () => ({ l1GenesisTime: 0n, slotDuration: 72 }) },
+      }
+      voucher.uses = 1
+      chain.now = 1_008
+      const at = () => render({ link: link({ claimableFrom: 1_100 }) })
+      const eth = () => button("Claim to an Ethereum wallet")!
+      await act(async () => at())
+      // Opens at 1130: the slot-16 block (1152). How early it lands is not known yet.
+      expect(eth().textContent).toContain("Ready to claim in about 2:32")
+      act(() => vi.advanceTimersByTime(52_000))
+      expect(eth().textContent).toContain("Ready to claim in about 1:40")
+      // The slot-15 block lands 28s before its timestamp: the opening block will too.
+      chain.now = 1_080
+      at()
+      expect(eth().textContent).toContain("Ready to claim in 1:12")
+      expect(eth().textContent).not.toContain("about")
+      act(() => vi.advanceTimersByTime(72_000))
+      expect(eth().textContent).toContain("Ready to claim any moment now")
+      expect(eth().disabled).toBe(true)
+      chain.now = 1_152
+      at()
+      expect(eth().disabled).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("offers a re-read when the status read ended without the claim window", () => {
+    voucher.uses = 1
+    const onRetryStatus = vi.fn()
+    render({ link: link({ claimableFrom: undefined }), onRetryStatus })
+    act(() => button("Claim to an Ethereum wallet")!.click())
+    expect(onRetryStatus).toHaveBeenCalledOnce()
+    expect(testId("cash-out")).toBeNull()
+  })
 
   it("reports the Ethereum choice without a ticket flag while the offer is unknown", () => {
     voucher.uses = 1
@@ -467,11 +536,14 @@ describe("PaylinkVisitorScreen", () => {
     expect(button("Claim to an Ethereum wallet")!.hasAttribute("disabled")).toBe(true)
   })
 
-  it("says a claimed link is spent, and offers nothing to do", () => {
+  it.each([
+    ["claimed", "This link is no longer available"],
+    ["expired", "This link has expired"],
+  ] as const)("says a %s link is closed, and offers nothing to do", (status, title) => {
     voucher.uses = 0
-    render({ link: link({ status: "claimed" }) })
+    render({ link: link({ status }) })
 
-    expect(container.textContent).toContain("This link has been used")
+    expect(container.textContent).toContain(title)
     expect(button("Claim to an Ethereum wallet")).toBeUndefined()
     expect(button("Receive to zk.money")).toBeUndefined()
   })
@@ -542,7 +614,11 @@ describe("PaylinkVisitorScreen", () => {
 
     act(() => button("View receipt")!.click())
     expect(testId("receipt")?.textContent).toBe("w1")
-    act(() => root.render(<PaylinkVisitorScreen link={link({ status: "claimed" })} />))
+    act(() =>
+      root.render(
+        <PaylinkVisitorScreen link={link({ status: "claimed" })} onRetryStatus={() => {}} />,
+      ),
+    )
 
     const own = { target: { type: "bridge.txDetail", bridgeKind: "withdrawal", sourceId: "w1" } }
     expect(bell.openEntry!(own)).toBeTypeOf("function")
@@ -603,7 +679,9 @@ describe("PaylinkVisitorScreen — the external claim's price", () => {
     let landed!: (value: bigint) => void
     cut.read = () => new Promise<bigint>((resolve) => (landed = resolve))
     voucher.uses = 3
-    await act(async () => root.render(<PaylinkVisitorScreen link={link()} />))
+    await act(async () =>
+      root.render(<PaylinkVisitorScreen link={link()} onRetryStatus={vi.fn()} />),
+    )
 
     expect(container.textContent).toContain("Slower and pays a network fee.")
 

@@ -1,9 +1,5 @@
-import {
-  INTERRUPTED_ERRORS,
-  isPaylinkWindowRevert,
-  type OperationFailureCause,
-} from "@obsidion/front-core"
-import { PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "../paylink/claimWindow"
+import { INTERRUPTED_ERRORS, type OperationFailureCause } from "@obsidion/front-core"
+import { claimWindowRevertCopy } from "../paylink/claimWindow"
 import type { OperationFlow } from "./operations"
 
 interface FlowCopy {
@@ -78,8 +74,7 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     icon: "arrow.down.left",
     outcome: "operation",
     ...failures(false, INTERRUPTED_ERRORS.paylinkClaim),
-    describeError: (error) =>
-      isPaylinkWindowRevert(error) ? PAYLINK_NOT_CLAIMABLE_YET_MESSAGE : undefined,
+    describeError: (error) => claimWindowRevertCopy(error)?.message,
   },
   "paylink-claim-l1": {
     live: "Withdrawing",

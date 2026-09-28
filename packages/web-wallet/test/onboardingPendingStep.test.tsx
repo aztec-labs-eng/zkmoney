@@ -5304,7 +5304,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         act(async () => {
           root.render(
             <MemoryRouter initialEntries={["/link"]}>
-              <PaylinkVisitorScreen link={LINK} />
+              <PaylinkVisitorScreen link={LINK} onRetryStatus={vi.fn()} />
             </MemoryRouter>,
           )
         })

@@ -19,8 +19,8 @@ import { openXCompose } from "../share"
 import { useApp } from "../state/app"
 
 /**
- * Tag Claimed: replaces Tag Reserved once the invited friends the free tag asks for have signed
- * up. What is left is activating the account, so Open wallet hands the wallet's onboarding the
+ * Tag Claimed: replaces Tag Reserved once the invited friends the free tag asks for have reserved
+ * a tag. What is left is activating the account, so Open wallet hands the wallet's onboarding the
  * earned route.
  */
 export function TagClaimed() {
@@ -110,12 +110,19 @@ export function TagClaimed() {
           </GlassPill>
           <GradientButton
             className="lcw-verified__open"
-            onClick={() => openWalletHandoff(user.handle, tagEarned)}
+            onClick={() => {
+              openWalletHandoff(user.handle, tagEarned, {
+                trigger: "click",
+                account: "new",
+                screen: "tag_claimed",
+                kind: registrationKind(tagEarned),
+              })
+            }}
           >
             Open wallet
           </GradientButton>
         </div>
-        <SwitchTagLink />
+        <SwitchTagLink screen="tag_claimed" />
       </main>
     </div>
   )

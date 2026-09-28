@@ -93,9 +93,8 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   AccountStorage: { get: () => ({ addWebauthnAccount: h.addWebauthnAccount }) },
 }))
 
-const { adoptHandoff, resolveHandoff, HANDOFF_POLICY_VERSION, CeremonyRequiredError} = await import(
-  "../src/features/onboarding/oxideOnboarding"
-)
+const { adoptHandoff, resolveHandoff, HANDOFF_POLICY_VERSION, CeremonyRequiredError } =
+  await import("../src/features/onboarding/oxideOnboarding")
 const { GateCancelledError, isGateCancelled } = await import(
   "../src/features/identity/ceremonyGate"
 )
@@ -166,6 +165,8 @@ describe("resolveHandoff", () => {
     const resolved = await resolveHandoff(wallet, {} as never, config, hints, gate)
     expect(resolved.msk.toString()).toBe(second.toString())
     expect(resolved.slot).toBe("second")
+    // No material and no held key: the key came from the ceremony.
+    expect(resolved.keySource).toBe("ceremony")
     expect(registry).toHaveBeenCalledTimes(2)
     expect(h.adoptKnownPasskey).toHaveBeenCalledWith(expect.objectContaining(hints))
     // Both candidates are derived under the hinted key, the one the signature confirmed.
@@ -319,6 +320,7 @@ describe("resolveHandoff", () => {
     expect(resolved.slot).toBe("second")
     // The material's result is adopted as it came, creation list included.
     expect(resolved.recovered.transports).toEqual(["usb"])
+    expect(resolved.keySource).toBe("handoff")
     expect(h.takeHandoffMaterial).toHaveBeenCalledWith("cred", "localhost")
     expect(h.recoverFromHandoffMaterial).toHaveBeenCalledWith(material)
     expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
@@ -405,6 +407,8 @@ describe("resolveHandoff", () => {
     ]
     const resolved = await resolveHandoff(wallet, {} as never, config, hints, gate)
     expect(resolved.slot).toBe("first")
+    // Material was taken but not used: the account came from the ceremony after it.
+    expect(resolved.keySource).toBe("ceremony")
     expect(h.takeHandoffMaterial).toHaveBeenCalledTimes(1)
     expect(h.adoptKnownPasskey).toHaveBeenCalledTimes(1)
     expect(h.adoptKnownPasskey).toHaveBeenCalledWith(expect.objectContaining(hints))
@@ -444,6 +448,7 @@ describe("resolveHandoff", () => {
     h.tiers = [tier("registry", registry)]
     const resolved = await resolveHandoff(wallet, {} as never, config, hints, gate)
     expect(resolved.slot).toBe("second")
+    expect(resolved.keySource).toBe("ceremony")
     expect(h.adoptKnownPasskey).toHaveBeenCalledTimes(1)
     expect(registry).not.toHaveBeenCalled()
   })
@@ -453,6 +458,7 @@ describe("resolveHandoff", () => {
     h.tiers = [tier("registry", anchoring(FIRST_ADDR))]
     const resolved = await resolveHandoff(wallet, {} as never, config, hints, gate)
     expect(resolved.slot).toBe("first")
+    expect(resolved.keySource).toBe("cache")
     expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
   })
 
@@ -612,7 +618,10 @@ describe("resolveHandoff", () => {
   })
 
   it("a hint, material or the session's key is settled already and asks no second assertion", async () => {
-    const again = vi.fn(async () => ({ signal: new AbortController().signal, reach: "unknown" as const }))
+    const again = vi.fn(async () => ({
+      signal: new AbortController().signal,
+      reach: "unknown" as const,
+    }))
     h.recoverFromCache.mockResolvedValue(recovered())
     h.tiers = [tier("registry", anchoring(FIRST_ADDR))]
     await resolveHandoff(wallet, {} as never, config, hints, again)
@@ -658,7 +667,12 @@ describe("adoptHandoff", () => {
     getCompleteAddress: () => ({ toString: () => `${SECOND_ADDR}:complete` }),
   }
   const building = { ...(wallet as object), createObsidionAccount: async () => account } as never
-  const resolved = () => ({ recovered: recovered(), msk: second, slot: "second" as const })
+  const resolved = () => ({
+    recovered: recovered(),
+    msk: second,
+    slot: "second" as const,
+    keySource: "handoff" as const,
+  })
 
   it("builds the account and its record, runs the caller's step, then commits and persists", async () => {
     const order: string[] = []

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { useAztecContext } from "@obsidion/front-core"
 import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { currentFpcFundingCut } from "../fees/fpcFundingCut"
 import { fireEvent } from "../../lib/analytics"
@@ -20,8 +21,11 @@ import { PaylinkOnboardingScreen } from "./PaylinkOnboardingScreen"
 import { ticketSignupCommitted } from "./ticketContinuation"
 import { ClaimProgressModal, hasClaimReceipt } from "./ClaimProgressModal"
 import { ClaimToL1Modal } from "./ClaimToL1Modal"
+import { usePolledChainSeconds } from "./chainTime"
+import { claimWaitSeconds, useClaimCountdown } from "./claimWindow"
 import { cashOutLink, planCashOutSwap } from "./paylinkExit"
 import { useLinkVoucher, useLinkWithdrawal } from "./usePaylinkDeps"
+import { CLOSED_LINK_COPY } from "./claimWindow"
 import type { PaymentLink } from "./types"
 
 /**
@@ -39,13 +43,23 @@ import type { PaymentLink } from "./types"
 export function PaylinkVisitorScreen({
   link,
   statusSettled = true,
+  onRetryStatus,
 }: {
   link: PaymentLink
   /** The page's status read is over. The voucher read registers the same escrow, and a PXE
    *  cannot take two registrations of one contract at once; held until the first is done. */
   statusSettled?: boolean
+  /** Reads the link's status again. */
+  onRetryStatus: () => void
 }) {
   const navigate = useNavigate()
+  const { obsidionWallet } = useAztecContext()
+  // A claim is offered only once the window is known to be open; the chain refuses one before.
+  const chainNow = usePolledChainSeconds(obsidionWallet?.node)
+  const claimWait = claimWaitSeconds(link.claimableFrom, chainNow)
+  const countdown = useClaimCountdown(claimWait, chainNow, obsidionWallet?.node)
+  // The status reads stopped without the note, so the window stays unknown until a re-read.
+  const unreadable = statusSettled && link.status === "unclaimed" && link.claimableFrom == null
   const { uses, deps, error, retry } = useLinkVoucher(link, { enabled: statusSettled })
   const withdrawal = useLinkWithdrawal(link)
   const [signup, setSignup] = useState(false)
@@ -143,6 +157,7 @@ export function PaylinkVisitorScreen({
     setSignup(true)
   }
 
+  const closed = link.status === "unclaimed" ? undefined : CLOSED_LINK_COPY[link.status]
   const summary = (
     <>
       <span className="ww-invite-modal-badge">
@@ -150,11 +165,7 @@ export function PaylinkVisitorScreen({
       </span>
       <div className="ww-paylink-summary">
         <span className="ww-paylink-summary__label">
-          {tracking
-            ? "You withdrew"
-            : link.status === "claimed"
-            ? "This link has been used"
-            : "Someone sent you"}
+          {tracking ? "You withdrew" : closed ? closed.title : "Someone sent you"}
         </span>
         {link.amount && <span className="ww-paylink-summary__amount">${link.amount}</span>}
         {link.memo && <span className="ww-paylink-summary__note">{link.memo}</span>}
@@ -164,12 +175,12 @@ export function PaylinkVisitorScreen({
           EMAIL <b>{link.email}</b>
         </span>
       )}
-      {(tracking || link.status === "claimed" || (known && !canCashOut)) && (
+      {(tracking || closed || (known && !canCashOut)) && (
         <p className="ww-paylink-summary__caption">
           {tracking
             ? `${withdrawalStatus(withdrawal).label} — to ${shortAddr(withdrawal.recipient)}`
-            : link.status === "claimed"
-            ? "It was claimed, or the sender cancelled it. Either way it can't be claimed again."
+            : closed
+            ? closed.caption
             : "Log in or sign up to zk.money to receive your payment"}
         </p>
       )}
@@ -198,8 +209,8 @@ export function PaylinkVisitorScreen({
         </div>
       </InvitationChrome>
     )
-  } else if (link.status === "claimed" && !cashOut) {
-    // A spent link has nothing to offer: the message is the whole page. A link this browser is
+  } else if (closed && !cashOut) {
+    // A closed link has nothing to offer: the message is the whole page. A link this browser is
     // cashing out reads as claimed once the burn lands, so that sheet stays up until it resolves.
     page = (
       <InvitationChrome actions={bell}>
@@ -207,10 +218,15 @@ export function PaylinkVisitorScreen({
       </InvitationChrome>
     )
   } else if (choosing) {
+    const checking = !known || (claimWait === undefined && !unreadable)
     const externalCaption = error
       ? "Couldn't check availability."
-      : !known
+      : checking
       ? "Checking availability…"
+      : unreadable
+      ? "Couldn't check when this link can be claimed. Tap to try again."
+      : countdown
+      ? countdown
       : !deps
       ? "Connecting…"
       : feeDisplay
@@ -260,8 +276,11 @@ export function PaylinkVisitorScreen({
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod"
-              disabled={!known || !canCashOut || !deps || signup}
+              disabled={
+                !known || !canCashOut || signup || (!unreadable && (!deps || claimWait !== 0))
+              }
               onClick={() => {
+                if (unreadable) return onRetryStatus()
                 fireEvent("paylink_visitor_chose", {
                   choice: "ethereum",
                   // Whether a free account was on offer; unset while that read is pending or failed.
@@ -277,7 +296,7 @@ export function PaylinkVisitorScreen({
                 <b>Claim to an Ethereum wallet</b>
                 <span>{externalCaption}</span>
               </span>
-              {!known && !error ? (
+              {checking && !error ? (
                 <Spinner size={16} />
               ) : (
                 <Icon name="chevron-right" size={16} color="var(--text-secondary)" />

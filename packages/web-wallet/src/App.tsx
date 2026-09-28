@@ -20,7 +20,15 @@ import {
   useContractServiceContext,
 } from "@obsidion/front-core"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
-import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom"
+import {
+  BrowserRouter,
+  Navigate,
+  Outlet,
+  Route,
+  Routes,
+  useLocation,
+  useOutlet,
+} from "react-router-dom"
 import { ScanNavigationProvider } from "./features/scan/ScanNavigation"
 import { getConfig, type WebBootConfig } from "./config/env"
 import { isDemoMode } from "./dev/demoFlag"
@@ -53,7 +61,7 @@ import { ReceiveScreen } from "./features/receive/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen"
 import { SendScreen } from "./features/contacts/SendScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen"
-import { ContactPayScreen } from "./features/contacts/ContactPayScreen"
+import { ContactPayScreen, type ContactPayOutlet } from "./features/contacts/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
 import { stashInboundNameGrant } from "./features/onboarding/oxideOnboarding"
@@ -331,15 +339,42 @@ export function NameGate() {
  * than hiding the action up front or letting the flow fail at the fee.
  */
 export function SponsoredRailGate() {
-  const registrationPending = useSponsoredRailPending()
-  // Demo mode never creates the wallet services needed to check registration.
-  if (!isDemoMode()) {
-    // Not yet known: the services are booting or the first L1 read is in flight. A registered
-    // account spends a few seconds here on every cold load, so it reads as loading, not pending.
-    if (registrationPending === undefined) return <BootSplash inShell />
-    if (registrationPending) return <NameRequiredScreen pending />
-  }
+  const gate = useSponsoredRailGate()
+  // A registered account spends a few seconds checking on every cold load, so it reads as loading.
+  if (gate === "checking") return <BootSplash inShell />
+  if (gate !== "open") return <NameRequiredScreen pending={gate === "pending"} />
   return <Outlet />
+}
+
+function useSponsoredRailGate(): "open" | "checking" | "pending" | "required" {
+  const identity = loadWalletIdentity()
+  const registrationPending = useSponsoredRailPending()
+  if (identity && !identity.handle) return "required"
+  // Demo mode never creates the wallet services needed to check registration.
+  if (isDemoMode()) return "open"
+  // Not yet known: the services are booting or the first L1 read is in flight.
+  if (registrationPending === undefined) return "checking"
+  return registrationPending ? "pending" : "open"
+}
+
+/**
+ * A contact's page with its Send flow as a child route, so opening Send keeps the page mounted.
+ * Send is gated like the SponsoredRailGate routes. The check starts with the page and never holds the
+ * modal: the flow keeps Confirm disabled until it answers.
+ */
+function ContactRoute() {
+  const from = (useLocation().state as { from?: string } | null)?.from
+  const gate = useSponsoredRailGate()
+  const pay = useOutlet({ railReady: gate === "open" } satisfies ContactPayOutlet)
+  if (pay && (gate === "pending" || gate === "required")) {
+    return <NameRequiredScreen pending={gate === "pending"} />
+  }
+  return (
+    <>
+      {pay && from !== "detail" ? <SendScreen /> : <ContactDetailScreen />}
+      {pay}
+    </>
+  )
 }
 
 export function App({ boot }: { boot: WebBootConfig }) {
@@ -461,10 +496,12 @@ export function App({ boot }: { boot: WebBootConfig }) {
                                     <Route path="receive" element={<ReceiveScreen />} />
                                     <Route path="contacts" element={<ContactsScreen />} />
                                     <Route path="connect" element={<ConnectReceiveScreen />} />
-                                    <Route
-                                      path="contacts/:idOrTag"
-                                      element={<ContactDetailScreen />}
-                                    />
+                                    <Route path="contacts/:idOrTag" element={<ContactRoute />}>
+                                      <Route
+                                        path="send"
+                                        element={<ContactPayScreen mode="send" />}
+                                      />
+                                    </Route>
                                     <Route element={<NameGate />}>
                                       <Route path="deposit" element={<DepositScreen />} />
                                       <Route element={<SponsoredRailGate />}>
@@ -474,10 +511,6 @@ export function App({ boot }: { boot: WebBootConfig }) {
                                           element={<NewRequestLinkScreen />}
                                         />
                                         <Route path="send" element={<SendScreen />} />
-                                        <Route
-                                          path="contacts/:idOrTag/send"
-                                          element={<ContactPayScreen mode="send" />}
-                                        />
                                         <Route path="withdraw" element={<WithdrawScreen />} />
                                       </Route>
                                     </Route>

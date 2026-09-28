@@ -17,6 +17,7 @@ vi.mock("@obsidion/web-ds", () => ({
     </div>
   ),
   GradientSpinner: () => <i data-icon="spinner" />,
+  Shimmer: ({ children }: { children: React.ReactNode }) => <div data-skeleton>{children}</div>,
   Icon: ({ name }: { name: string }) => <i data-icon={name} />,
   PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
     <button onClick={onClick}>{title}</button>
@@ -65,6 +66,7 @@ vi.mock("@obsidion/front-core", async () => {
       }
     },
     isPaylinkWindowRevert: (e: unknown) => isWindowRevert(e),
+    isPaylinkWindowNotOpenRevert: (e: unknown) => isWindowRevert(e),
     INTERRUPTED_ERRORS: {},
     useAztecContext: () => aztec,
     useContractServiceContext: () => contracts,
@@ -228,6 +230,8 @@ const directLink = {
   status: "unclaimed",
   flavor: "direct",
   txHash: "0x0093c3aabbccddee",
+  // Read with the escrow note; an open window unless a test says otherwise.
+  claimableFrom: 0,
 }
 const emailLink = { ...directLink, flavor: "email", email: "satoshi@gmail.com", commitment: "0x2a" }
 const emailLock = {
@@ -255,7 +259,7 @@ describe("useClaimLinkFlow", () => {
     delete contracts.contractService
     claimSponsoredLink.mockImplementation(async () => "0xclaimtx")
     paylinkDeps = undefined
-    chainNowRef.now = undefined
+    chainNowRef.now = 1_000
     isWindowRevert.mockReturnValue(false)
     continuation.value = null
     fireEvent.mockClear()
@@ -270,6 +274,9 @@ describe("useClaimLinkFlow", () => {
 
   const button = (title: string) =>
     [...container.querySelectorAll("button")].find((b) => b.textContent === title)
+  // The value cell of the ConfirmationSheetDetailRow mock.
+  const detail = (label: string) =>
+    [...container.querySelectorAll("span")].find((s) => s.textContent === label)?.nextElementSibling
 
   async function render(fragment: string | null = "frag") {
     await act(async () => {
@@ -291,17 +298,37 @@ describe("useClaimLinkFlow", () => {
   })
 
   // The fragment's amount is unsigned text; only the escrow note's figure is ever shown.
-  it("shows no amount until the escrow note is read", async () => {
-    decodeLink.mockReturnValue({ ...directLink, amount: undefined })
+  it("holds the amount, note and Accept until the escrow note is read", async () => {
+    decodeLink.mockReturnValue({ ...directLink, amount: undefined, claimableFrom: undefined })
     let resolveView: (v: unknown) => void = () => {}
     viewLink.mockReturnValue(new Promise((r) => (resolveView = r)))
     aztec.obsidionWallet = {}
     contracts.contractService = {}
     await render()
     expect(container.textContent).not.toContain("$")
-    expect(button("Accept")).toBeDefined()
+    expect(detail("Note")?.querySelector("[data-skeleton]")).not.toBeNull()
+    // The note carries the claim window, so nothing is claimable until it is read.
+    expect(button("Accept")).toBeUndefined()
+    await act(async () => button("Checking…")?.click())
+    expect(claimSponsoredLink).not.toHaveBeenCalled()
     await act(async () => resolveView({ ...directLink, amount: "5" }))
+    expect(button("Accept")).toBeDefined()
     expect(container.textContent).toContain("$5")
+    expect(container.querySelector("[data-skeleton]")).toBeNull()
+    expect(detail("Note")?.textContent).toBe("—")
+  })
+
+  it("offers a re-read, never Accept, when the read ends without the claim window", async () => {
+    decodeLink.mockReturnValue({ ...directLink, amount: undefined, claimableFrom: undefined })
+    viewLink.mockRejectedValueOnce(new Error("node down"))
+    aztec.obsidionWallet = {}
+    contracts.contractService = {}
+    await render()
+    expect(button("Accept")).toBeUndefined()
+    viewLink.mockResolvedValueOnce({ ...directLink, amount: "5" })
+    await act(async () => button("Try again")?.click())
+    expect(viewLink).toHaveBeenCalledTimes(2)
+    expect(button("Accept")).toBeDefined()
   })
 
   it("shows a countdown instead of Accept while the grace window is open", async () => {
@@ -682,10 +709,11 @@ describe("useClaimLinkFlow", () => {
     it("waits for the escrow read and the claim window before its one try", async () => {
       let resolveView: (v: unknown) => void = () => {}
       entered()
+      // `decodeLink` knows no window: nothing is tried on that alone.
+      decodeLink.mockReturnValue({ ...directLink, claimableFrom: undefined })
       viewLink.mockReturnValue(new Promise((r) => (resolveView = r)))
       chainNowRef.now = 1_800_000_000
       await render()
-      // `decodeLink` knows no window: nothing is tried on that alone.
       expect(claimSponsoredLink).not.toHaveBeenCalled()
       expect(review()).toBeNull()
 
@@ -766,6 +794,22 @@ describe("useClaimLinkFlow", () => {
       expect(onDone).not.toHaveBeenCalled()
     })
 
+    it("shows the review with a re-read while the claim window is unread, then claims by itself once read", async () => {
+      entered()
+      decodeLink.mockReturnValue({ ...directLink, claimableFrom: undefined })
+      viewLink.mockRejectedValueOnce(new Error("node down"))
+      await render()
+      expect(claimSponsoredLink).not.toHaveBeenCalled()
+      expect(button("Claim")!.disabled).toBe(true)
+      expect(container.textContent).toContain("Couldn't check when this link can be claimed.")
+      viewLink.mockResolvedValueOnce(directLink)
+      await act(async () => button("Try again")!.click())
+      expect(viewLink).toHaveBeenCalledTimes(2)
+      // The window read open, Home's own claim starts with no tap.
+      expect(claimSponsoredLink).toHaveBeenCalledOnce()
+      expect(onDone).toHaveBeenCalledOnce()
+    })
+
     it("Close keeps the link stashed: the signup's funding waits for its claim", async () => {
       entered({ ...emailLink, claimableFrom: 0 })
       decodeLink.mockReturnValue(emailLink)
@@ -842,10 +886,13 @@ describe("useClaimLinkFlow", () => {
     expect(onDone).toHaveBeenCalled()
   })
 
-  it("an already-claimed link offers no claim actions", async () => {
-    decodeLink.mockReturnValue({ ...directLink, status: "claimed" })
+  it.each([
+    ["claimed", "This link is no longer available"],
+    ["expired", "This link has expired"],
+  ] as const)("a %s link offers no claim actions", async (status, title) => {
+    decodeLink.mockReturnValue({ ...directLink, status })
     await render()
-    expect(container.textContent).toContain("This link has been used")
+    expect(container.textContent).toContain(title)
     expect(button("Accept")).toBeUndefined()
     expect(button("Go to wallet")).toBeDefined()
   })
