@@ -202,9 +202,7 @@ function WithdrawalRow({
           : "Withdrawal"
       }
       timestamp={delayed ? STUCK_SUBLINE : rowTimestamp(record.endTime ?? record.startTime)}
-      amount={
-        migration ? `-${usdFigure(record.amount)}` : `-${record.amount} ${record.tokenSymbol}`
-      }
+      amount={`-${usdFigure(record.amount)}`}
       statusLabel={WITHDRAWAL_PHASE_LABEL[record.phase]}
       avatarIcon="wallet"
       onClick={onOpen}

@@ -67,17 +67,9 @@ export function withdrawalStatus(
   return status
 }
 
-/**
- * Detail-sheet hero. A swap withdrawal leads with the dollar figure — its Token row names the
- * output asset. A migration moves the wallet's dollars between versions, so it reads in dollars
- * like its rows.
- */
-export function withdrawalHeroAmount(
-  record: Pick<WithdrawalRecord, "amount" | "tokenSymbol" | "swapOutput" | "intent">,
-): string {
-  return record.swapOutput || record.intent === "migration"
-    ? `-${usdFigure(record.amount)}`
-    : `-${record.amount} ${record.tokenSymbol}`
+/** Detail-sheet hero: the burn in dollars, the unit the balance and the Sent/Fee rows are in. */
+export function withdrawalHeroAmount(record: Pick<WithdrawalRecord, "amount">): string {
+  return `-${usdFigure(record.amount)}`
 }
 
 export function WithdrawalDetailModal({
@@ -248,7 +240,9 @@ export function WithdrawalDetailModal({
           <>
             <hr className="ww-divider" />
             <DepositFact label="Recipient receives">
-              <b>{usdFigure(amounts.netDisplay)}</b>
+              <b>
+                {tokenAmount(amounts.netDisplay)} {record.tokenSymbol}
+              </b>
             </DepositFact>
           </>
         )}
