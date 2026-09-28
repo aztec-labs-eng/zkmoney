@@ -474,12 +474,12 @@ const PAYLINK_FAILURE_ACTIONS = [
 export const ERROR_REPORT_DASHBOARD: DashboardSpec = {
   name: "Error reports",
   description:
-    "Team diagnostics from submitted reports. Filter by date, platform, app_version or context. Raw free text is omitted. Refresh to see new deliveries; target freshness is two minutes without backlog.",
+    "Error reports people submit from the app. Filter by date, platform, app_version or context. Raw free text is left out. Refresh to see new reports; they should appear within two minutes when there is no backlog.",
   insights: [
     {
       name: "Latest error reports",
       description:
-        "Newest first, up to 200 reports. Open this insight to read title, message and diagnostic_detail in the table. Narrow the date or property filters to find older reports. report_id identifies one submission; it is not a person or analytics identity.",
+        "The 200 newest reports. Open the insight to read the title, message and diagnostic_detail columns. To find older reports, narrow the date or property filters. report_id identifies one report, not a person or an analytics user.",
       query: {
         kind: "DataTableNode",
         full: true,
@@ -498,7 +498,7 @@ order by timestamp desc, report_id desc limit 200`,
     {
       name: "Error reports per day",
       description:
-        "Unique submitted reports per day. Counts remain stable while PostHog merges delivery retries. Dashboard date and property filters apply.",
+        "Reports per day. A report delivered more than once counts once. Dashboard date and property filters apply.",
       query: {
         display: "ActionsLineGraph",
         chartSettings: { xAxis: { column: "day" }, yAxis: [{ column: "reports" }] },
@@ -513,7 +513,7 @@ group by day order by day`,
     {
       name: "Common reported error categories",
       description:
-        "Unique reports grouped by sanitized category and error type. Unknown means the export policy did not recognize the diagnostic content.",
+        "Reports by category and error type. unknown means the export did not recognize the error.",
       query: {
         kind: "DataTableNode",
         source: {
@@ -534,75 +534,98 @@ export const DASHBOARDS: DashboardSpec[] = [
   {
     name: "Onboarding",
     description:
-      "Wallet onboarding funnel and its branches (docs/analytics/dashboards.md §1). Real per-device funnels: distinct_id is the wallet's persistent anonymous device id. Consent is asked at the end of signup and earlier events are never sent, so the step panels cover only browsers that had opted in before that signup; a first signup is seen from wallet_entered on.",
+      "Wallet signup steps (docs/analytics/dashboards.md §1). Funnels follow each device through the wallet's anonymous device id. The wallet asks for analytics consent at the end of signup and never sends earlier events, so the step panels only see signups from browsers that had already agreed. A first signup is first seen at wallet_entered.",
     insights: [
       {
         name: "Onboarding funnel",
         description:
-          "Browsers that had opted in before this signup only: a first signup is asked at its end, so none of its steps are sent and it is not drop-off here. The spine is what every completion emits (nameless entries skip the handle check and tag events). `named` splits tag-claiming completions from nameless wallets.",
+          "Only signups from browsers that had already agreed to analytics. A first signup is asked at its end, so its steps are never sent and do not count as drop-off. The steps are the ones every signup sends: signups without a tag skip the handle check and tag events. named splits signups that claimed a tag from those that did not.",
         query: funnel(
-          [ev("onboarding_started"), ev("onboarding_account_created"), ev("onboarding_completed")],
+          [
+            ev("onboarding_started", { label: "Onboarding started" }),
+            ev("onboarding_account_created", { label: "Account created" }),
+            ev("onboarding_completed", { label: "Onboarding completed" }),
+          ],
           { breakdown: "named" },
         ),
       },
       {
-        name: "Entry cohorts (campaign crossing)",
+        name: "Wallet entries by source",
         description:
-          "Finished signups entering the wallet with analytics on (wallet_entered), by campaign hand-off, shared claim link or direct arrival. entry=campaign comes from the hand-off's constant src=campaign label — a cohort split, never per-user. Signups that declined consent are not counted.",
+          "Signups that entered the wallet with analytics on (wallet_entered), by where they came from: the campaign, a shared claim link or direct. entry=campaign comes from a fixed src=campaign value on the campaign link, so it splits groups, not users. Signups that declined analytics are not counted.",
         query: trends([ev("wallet_entered")], { breakdown: ["entry"] }),
       },
       {
         name: "Campaign-to-first-payment funnel",
         description:
-          "Campaign signups entering the wallet with analytics on (wallet_entered, entry=campaign) to their first send. Per-device via the persistent device id; 30-day window since the first payment can lag the signup.",
+          "Per device, from a campaign signup entering the wallet with analytics on (entry=campaign) to its first send. The window is 30 days because the first send can come days after signup.",
         query: funnel(
-          [ev("wallet_entered", { filters: [where("entry", "campaign")] }), ev("send_submitted")],
+          [
+            ev("wallet_entered", {
+              label: "Entered from campaign",
+              filters: [where("entry", "campaign")],
+            }),
+            ev("send_submitted", { label: "Sent funds" }),
+          ],
           { windowDays: 30 },
         ),
       },
       {
         name: "Admission outcomes",
         description:
-          "How often a verify admits vs bounces, and where. `gate` rows are the WalletGate bounce, which runs no verify and reports outcome=unknown.",
+          "Admission checks by outcome and by where they ran (surface). surface=gate is the wallet gate turning a user away; it runs no check, so its outcome is unknown.",
         query: trends([ev("admission_checked")], { breakdown: ["outcome", "surface"] }),
       },
       {
         name: "Paid vs free completions",
         description:
-          "The free-window cohort vs paying users, on completions. Browsers that had opted in before this signup only; a first signup's completion precedes its consent answer and is never sent.",
+          "Completed signups, free (fee waived) vs paid. Only browsers that had already agreed to analytics: a first signup completes before it is asked, so its completion is never sent.",
         query: trends([ev("onboarding_completed")], { breakdown: ["fee_waived"] }),
       },
       {
         name: "Handle checks",
         description:
-          "Availability check on the invite step (reserved vs claimed). Not a spine step: nameless and hand-off entries never run it.",
+          "Handle availability checks on the invite step, by result (reserved or claimed). Not a step of the main funnel: signups without a tag and campaign hand-offs skip it.",
         query: trends([ev("onboarding_handle_checked")], { breakdown: ["claim_status"] }),
       },
       {
         name: "Tag branch",
         description:
-          "Named completions whose claim was confirmed during signup. A claim the bundler still held completes through onboarding_tag_custody instead, so it shows as step-2 drop-off here and as a completion in the custody path panel. Browsers that had opted in before this signup only.",
+          "Signups with a tag whose claim was confirmed during signup. If the bundler still held the claim when signup ended, the signup goes through onboarding_tag_custody instead: it is step 2 drop-off here and completes in the custody path panel. Only browsers that had already agreed to analytics.",
         query: funnel([
-          ev("onboarding_account_created"),
-          ev("onboarding_tag_claimed"),
-          ev("onboarding_completed", { filters: [where("named", true)] }),
+          ev("onboarding_account_created", { label: "Account created" }),
+          ev("onboarding_tag_claimed", { label: "Tag claimed" }),
+          ev("onboarding_completed", {
+            label: "Completed with a tag",
+            filters: [where("named", true)],
+          }),
         ]),
       },
       {
         name: "Tag branch (custody path)",
         description:
-          "Named completions whose claim was still with the bundler: the optimistic path the Tag branch funnel cannot hold in its middle step. The confirmation lands later as onboarding_tag_claimed. Browsers that had opted in before this signup only.",
+          "Signups with a tag whose claim the bundler still held when signup ended. The confirmation arrives later as onboarding_tag_claimed. Only browsers that had already agreed to analytics.",
         query: funnel([
-          ev("onboarding_account_created"),
-          ev("onboarding_tag_custody"),
-          ev("onboarding_completed", { filters: [where("named", true)] }),
+          ev("onboarding_account_created", { label: "Account created" }),
+          ev("onboarding_tag_custody", { label: "Tag claim pending" }),
+          ev("onboarding_completed", {
+            label: "Completed with a tag",
+            filters: [where("named", true)],
+          }),
         ]),
       },
       {
-        name: "Oxide stage laps",
-        description: "Average lap per oxide stage (derive / claim / broadcast).",
+        name: "Oxide stage times",
+        description:
+          "Average time of each Oxide stage (derive, claim, broadcast), measured from the previous stage.",
         query: trends(
-          [ev("onboarding_oxide_stage", { math: "avg", mathProperty: "prev_stage_ms" })],
+          [
+            ev("onboarding_oxide_stage", {
+              math: "avg",
+              mathProperty: "prev_stage_ms",
+              label: "Average ms",
+            }),
+          ],
           {
             breakdown: ["stage"],
           },
@@ -611,27 +634,31 @@ export const DASHBOARDS: DashboardSpec[] = [
       {
         name: "Onboarding failures",
         description:
-          "action_failed filtered to the onboarding/entry action names (`enter` is the returning-user passkey entry).",
+          "Failed onboarding and sign-in actions, by failure code. enter is a returning user signing in with a passkey.",
         query: trends(
           [ev("action_failed", { filters: [where("action", ...ONBOARDING_FAILURE_ACTIONS)] })],
           { breakdown: ["code"] },
         ),
       },
       {
-        name: "Tag custody → confirmed lag",
-        description: "Average custody_to_confirmed_ms on claims.",
+        name: "Tag confirmation delay",
+        description: "Average time from a tag claim held by the bundler to its confirmation.",
         query: trends([
-          ev("onboarding_tag_claimed", { math: "avg", mathProperty: "custody_to_confirmed_ms" }),
+          ev("onboarding_tag_claimed", {
+            math: "avg",
+            mathProperty: "custody_to_confirmed_ms",
+            label: "Average ms",
+          }),
         ]),
       },
       {
         name: "Find my passkey by tag",
         description:
-          "Lookups that found the tag's passkey (resolved) beside the ones that did not, by failure code. Sign-in happens on the enter screen, so only browsers that already opted in report.",
+          "Tag lookups that found the passkey, next to failed lookups by failure code. Lookups run on the sign-in screen, so only browsers that already agreed to analytics report.",
         query: trends(
           [
-            ev("passkey_by_tag_lookup_resolved", { label: "resolved" }),
-            ev("action_failed", { filters: [where("action", "enter:by-tag")], label: "failed" }),
+            ev("passkey_by_tag_lookup_resolved", { label: "Found" }),
+            ev("action_failed", { filters: [where("action", "enter:by-tag")], label: "Failed" }),
           ],
           { breakdown: ["code"] },
         ),
@@ -639,45 +666,56 @@ export const DASHBOARDS: DashboardSpec[] = [
     ],
   },
   {
-    name: "Registration deposit (deposit-to-skip)",
+    name: "Registration deposit",
     description:
-      "The campaign's paid admission path, between onboarding_account_created and onboarding_tag_claimed (docs/analytics/dashboards.md §1b). No event carries an address or amount; the shown/funded/swept laps latch per registration. Consent is asked at the end of signup, so a first signup's terms and deposit are not sent (a sweep landing after the answer can be): read the funnel as browsers that had opted in before it.",
+      "The campaign's paid admission, between onboarding_account_created and onboarding_tag_claimed (docs/analytics/dashboards.md §1b). No event carries an address or amount. Shown, funded and swept are each sent once per registration. A first signup is asked for consent at its end, so its terms and deposit are not sent, though a later sweep can be. Read the panels as browsers that had already agreed.",
     insights: [
       {
         name: "Deposit-to-skip funnel",
         description:
-          "Terms decision through the sweep; shown→funded is the drop-off that decides deposit-to-skip revenue.",
+          "From accepting the terms to the swept deposit. The drop from shown to funded decides deposit revenue.",
         query: funnel([
-          ev("registration_terms_accepted"),
-          ev("registration_deposit_shown"),
-          ev("registration_deposit_funded"),
-          ev("registration_deposit_swept"),
+          ev("registration_terms_accepted", { label: "Terms accepted" }),
+          ev("registration_deposit_shown", { label: "Deposit address shown" }),
+          ev("registration_deposit_funded", { label: "Deposit funded" }),
+          ev("registration_deposit_swept", { label: "Deposit swept" }),
         ]),
       },
       {
         name: "Deposit intent at terms",
-        description: "Who chooses the deposit at the fork; fee_waived is the hand-off hint.",
+        description:
+          "Accepted terms, by whether the user chose to pay the deposit (deposit_intent) and by fee_waived, the hint passed from the campaign.",
         query: trends([ev("registration_terms_accepted")], {
           breakdown: ["deposit_intent", "fee_waived"],
         }),
       },
       {
-        name: "Funding lap",
+        name: "Deposit funding time",
         description:
-          "duration_ms on funded = shown→funded; on swept = funded→swept (the relayer-latency ops lap).",
+          "Average time from address shown to funded, and from funded to swept. Funded to swept is the relayer's delay.",
         query: trends([
-          ev("registration_deposit_funded", { math: "avg", mathProperty: "duration_ms" }),
-          ev("registration_deposit_swept", { math: "avg", mathProperty: "duration_ms" }),
+          ev("registration_deposit_funded", {
+            math: "avg",
+            mathProperty: "duration_ms",
+            label: "Shown to funded, average ms",
+          }),
+          ev("registration_deposit_swept", {
+            math: "avg",
+            mathProperty: "duration_ms",
+            label: "Funded to swept, average ms",
+          }),
         ]),
       },
       {
         name: "Lapsed reservations",
-        description: "Reservations that hit their deadline unfunded, by how far they got.",
+        description:
+          "Reservations that reached their deadline without funding, by the last step reached.",
         query: trends([ev("registration_lapsed")], { breakdown: ["phase"] }),
       },
       {
         name: "Registration failures",
-        description: "Includes reservation_lapsed, deposit_below_minimum, admission_unreachable.",
+        description:
+          "Failed deposit and admission-check actions by failure code, such as reservation_lapsed, deposit_below_minimum and admission_unreachable.",
         query: trends(
           [
             ev("action_failed", {
@@ -692,45 +730,61 @@ export const DASHBOARDS: DashboardSpec[] = [
   {
     name: "Send",
     description:
-      "Contact send + pay-a-request (docs/analytics/dashboards.md §2). request_created fires on the requester's device while open/pay/decline fire on the payer's, so cross-device joins are rates, not funnels.",
+      "Sending to a contact and paying a request (docs/analytics/dashboards.md §2). request_created comes from the requester's device; open, pay and decline come from the payer's. Panels that combine them are rates, not funnels.",
     insights: [
       {
         name: "Contact-send funnel",
         description:
-          "send_submitted filtered fulfills_request=false — fulfilling sends enter via request_opened and never emit steps 1–2.",
+          "From picking a contact to submitting the send. Payments of a request are left out: they start at request_opened and skip steps 1 and 2.",
         query: funnel([
-          ev("send_contact_selected"),
-          ev("send_amount_confirmed"),
-          ev("send_submitted", { filters: [where("fulfills_request", false)] }),
+          ev("send_contact_selected", { label: "Contact selected" }),
+          ev("send_amount_confirmed", { label: "Amount confirmed" }),
+          ev("send_submitted", {
+            label: "Send submitted",
+            filters: [where("fulfills_request", false)],
+          }),
         ]),
       },
       {
         name: "Send duration",
-        description: "confirm→mine duration; all sends, fulfilling included.",
+        description:
+          "Time from confirming a send to it being mined, for all sends including request payments.",
         query: trends([
-          ev("send_submitted", { math: "median", mathProperty: "duration_ms" }),
-          ev("send_submitted", { math: "p90", mathProperty: "duration_ms" }),
+          ev("send_submitted", { math: "median", mathProperty: "duration_ms", label: "Median ms" }),
+          ev("send_submitted", {
+            math: "p90",
+            mathProperty: "duration_ms",
+            label: "90th percentile ms",
+          }),
         ]),
       },
       {
         name: "Send volume by bucket",
-        description: "Sends by amount bucket (ranges only — exact amounts never leave the device).",
+        description: "Sends by amount range. Exact amounts never leave the device.",
         query: trends([ev("send_submitted")], { breakdown: ["amount_bucket"] }),
       },
       {
         name: "Request creation",
         description:
-          "Separate panel: created fires requester-side, so a distinct_id funnel cannot join it to pays.",
+          "Requests created, by source. This event comes from the requester's device, so a funnel cannot join it to payments.",
         query: trends([ev("request_created")], { breakdown: ["source"] }),
       },
       {
         name: "Pay-a-request funnel (payer side)",
-        description: "Contact requests vs request links.",
-        query: funnel([ev("request_opened"), ev("request_paid")], { breakdown: "source" }),
+        description:
+          "On the payer's device, from opening a request to paying it, split into contact requests and request links.",
+        query: funnel(
+          [
+            ev("request_opened", { label: "Request opened" }),
+            ev("request_paid", { label: "Request paid" }),
+          ],
+          { breakdown: "source" },
+        ),
       },
       {
         name: "Decline rate",
-        description: "declined / (paid + declined) per week.",
+        description:
+          "Share of answered requests that were declined, per week: declined / (paid + declined).",
         query: hogql(`
 select toStartOfWeek(timestamp) as week,
   countIf(event = 'request_declined') as declined,
@@ -742,7 +796,8 @@ group by week order by week desc`),
       },
       {
         name: "Created→paid rate",
-        description: "Weekly paid / created — a cross-device rate, not a per-request join.",
+        description:
+          "Paid requests / created requests, per week. They come from different devices, so this is not matched per request.",
         query: hogql(`
 select toStartOfWeek(timestamp) as week,
   countIf(event = 'request_created') as created,
@@ -754,7 +809,7 @@ group by week order by week desc`),
       },
       {
         name: "Send failures",
-        description: "action_failed for contact:send / contact:request.",
+        description: "Failed contact sends and requests, by failure code.",
         query: trends(
           [ev("action_failed", { filters: [where("action", "contact:send", "contact:request")] })],
           { breakdown: ["code"] },
@@ -764,38 +819,54 @@ group by week order by week desc`),
   },
   {
     name: "Withdraw",
-    description: "Atlatl withdrawal funnel (docs/analytics/dashboards.md §3).",
+    description: "Withdrawals to Ethereum through Atlatl (docs/analytics/dashboards.md §3).",
     insights: [
       {
         name: "Withdraw funnel",
-        description: "Open through L1 finalization.",
+        description: "From opening a withdrawal to its finalization on Ethereum.",
         query: funnel([
-          ev("withdraw_opened"),
-          ev("withdraw_confirmed"),
-          ev("withdraw_submitted"),
-          ev("withdraw_finalization_ready"),
-          ev("withdraw_finalized"),
+          ev("withdraw_opened", { label: "Withdraw opened" }),
+          ev("withdraw_confirmed", { label: "Withdraw confirmed" }),
+          ev("withdraw_submitted", { label: "Withdraw submitted" }),
+          ev("withdraw_finalization_ready", { label: "Ready to finalize" }),
+          ev("withdraw_finalized", { label: "Finalized" }),
         ]),
       },
       {
-        name: "Ready lag",
-        description: "L2 confirm → L1 leg finalizable.",
+        name: "Time until ready to finalize",
+        description: "Time from the L2 confirmation until the Ethereum side can be finalized.",
         query: trends([
-          ev("withdraw_finalization_ready", { math: "median", mathProperty: "since_confirm_ms" }),
-          ev("withdraw_finalization_ready", { math: "p90", mathProperty: "since_confirm_ms" }),
+          ev("withdraw_finalization_ready", {
+            math: "median",
+            mathProperty: "since_confirm_ms",
+            label: "Median ms",
+          }),
+          ev("withdraw_finalization_ready", {
+            math: "p90",
+            mathProperty: "since_confirm_ms",
+            label: "90th percentile ms",
+          }),
         ]),
       },
       {
         name: "L1 wait distribution",
-        description: "Wait on the L1 leg.",
+        description: "Time spent waiting on the Ethereum side.",
         query: trends([
-          ev("withdraw_finalized", { math: "median", mathProperty: "l1_wait_ms" }),
-          ev("withdraw_finalized", { math: "p90", mathProperty: "l1_wait_ms" }),
+          ev("withdraw_finalized", {
+            math: "median",
+            mathProperty: "l1_wait_ms",
+            label: "Median ms",
+          }),
+          ev("withdraw_finalized", {
+            math: "p90",
+            mathProperty: "l1_wait_ms",
+            label: "90th percentile ms",
+          }),
         ]),
       },
       {
         name: "Self-finalize share",
-        description: "Self-finalized / finalized per week.",
+        description: "Share of finalized withdrawals that the user finalized themselves, per week.",
         query: hogql(`
 select toStartOfWeek(timestamp) as week,
   countIf(event = 'withdrawal_self_finalized') as self_finalized,
@@ -808,7 +879,7 @@ group by week order by week desc`),
       },
       {
         name: "Withdraw failures",
-        description: "action_failed for withdraw:submit.",
+        description: "Failed withdrawal submissions, by failure code.",
         query: trends([ev("action_failed", { filters: [where("action", "withdraw:submit")] })], {
           breakdown: ["code"],
         }),
@@ -816,14 +887,21 @@ group by week order by week desc`),
       {
         name: "Swap exit outcome",
         description:
-          "A swap-on-withdraw whose route stalled, by how it ended: the user ran the swap (executed) or took the funds back as DAI (recovered). reason: unswappable = the route can never fill, stuck = it still could.",
-        query: trends([ev("withdrawal_swap_executed"), ev("withdrawal_swap_recovered")], {
-          breakdown: ["reason"],
-        }),
+          "Withdrawals whose swap stalled, by how they ended: the user ran the swap (executed) or took the funds as DAI (recovered). reason unswappable means the swap can never fill; stuck means it still could.",
+        query: trends(
+          [
+            ev("withdrawal_swap_executed", { label: "Swap executed" }),
+            ev("withdrawal_swap_recovered", { label: "Taken as DAI" }),
+          ],
+          {
+            breakdown: ["reason"],
+          },
+        ),
       },
       {
         name: "Swap exit failures",
-        description: "action_failed for the two swap exits.",
+        description:
+          "Failed attempts to run a stalled swap or take the funds as DAI, by failure code.",
         query: trends(
           [
             ev("action_failed", {
@@ -838,44 +916,51 @@ group by week order by week desc`),
   {
     name: "Deposit (SIPA)",
     description:
-      "SIPA deposit funnel (docs/analytics/dashboards.md §4). The spine is agnostic to where the address came from; resolve/publish events time only the Generate fallback.",
+      "Deposits to a SIPA address (docs/analytics/dashboards.md §4). The main funnel counts every deposit, wherever its address came from. The resolve and publish events only time the Generate fallback, used when the address pool is empty.",
     insights: [
       {
         name: "Deposit funnel",
-        description: "Display → funded → swept.",
+        description: "From opening the deposit sheet to the swept deposit.",
         query: funnel([
-          ev("deposit_sheet_opened"),
-          ev("deposit_address_shown"),
-          ev("deposit_funded"),
-          ev("deposit_swept"),
+          ev("deposit_sheet_opened", { label: "Deposit sheet opened" }),
+          ev("deposit_address_shown", { label: "Address shown" }),
+          ev("deposit_funded", { label: "Deposit funded" }),
+          ev("deposit_swept", { label: "Deposit swept" }),
         ]),
       },
       {
         name: "Address source — pool vs generate",
-        description: "pooled on deposit_address_shown: pool hit vs the Generate fallback.",
+        description:
+          "Addresses shown, by whether they came from the pool or from the Generate fallback (pooled).",
         query: trends([ev("deposit_address_shown")], { breakdown: ["pooled"] }),
       },
       {
         name: "Address source — funding path",
         description:
-          "funding on deposit_funded: connected-wallet send vs external transfer caught by the funding poll.",
+          "Funded deposits, by how the funds arrived: a send from a connected wallet, or an outside transfer found by polling.",
         query: trends([ev("deposit_funded")], { breakdown: ["funding"] }),
       },
       {
         name: "Generate fallback",
         description:
-          "The empty-pool path only — a Generate click, or the connected-wallet CTA when no address exists yet.",
+          "Used only when the pool is empty: the user clicks Generate, or uses the connected-wallet button before an address exists.",
         query: funnel([
-          ev("address_resolve_started"),
-          ev("address_resolve_succeeded"),
-          ev("address_published"),
+          ev("address_resolve_started", { label: "Resolve started" }),
+          ev("address_resolve_succeeded", { label: "Address resolved" }),
+          ev("address_published", { label: "Address published" }),
         ]),
       },
       {
-        name: "Resolve stage laps",
-        description: "Average lap per resolve stage.",
+        name: "Resolve stage times",
+        description: "Average time of each resolve stage, measured from the previous stage.",
         query: trends(
-          [ev("deposit_resolve_stage", { math: "avg", mathProperty: "prev_stage_ms" })],
+          [
+            ev("deposit_resolve_stage", {
+              math: "avg",
+              mathProperty: "prev_stage_ms",
+              label: "Average ms",
+            }),
+          ],
           {
             breakdown: ["stage"],
           },
@@ -883,36 +968,53 @@ group by week order by week desc`),
       },
       {
         name: "Publish latency",
-        description: "Address publish duration.",
+        description: "Time to publish a generated address.",
         query: trends([
-          ev("address_published", { math: "median", mathProperty: "duration_ms" }),
-          ev("address_published", { math: "p90", mathProperty: "duration_ms" }),
+          ev("address_published", {
+            math: "median",
+            mathProperty: "duration_ms",
+            label: "Median ms",
+          }),
+          ev("address_published", {
+            math: "p90",
+            mathProperty: "duration_ms",
+            label: "90th percentile ms",
+          }),
         ]),
       },
       {
         name: "Resolve/publish failures",
-        description: "Failures on the Generate fallback path.",
-        query: trends([ev("address_resolve_failed"), ev("address_publish_failed")]),
+        description: "Failed resolves and publishes on the Generate fallback.",
+        query: trends([
+          ev("address_resolve_failed", { label: "Resolve failed" }),
+          ev("address_publish_failed", { label: "Publish failed" }),
+        ]),
       },
       {
-        name: "Recovery + self-sweep",
+        name: "Recovered and self-swept deposits",
         description:
-          "reason: registration = manual registration sweep, stuck = plain deposit, unsweepable = relayer can never sweep it.",
-        query: trends([ev("deposit_recovered"), ev("deposit_self_swept")], {
-          breakdown: ["reason"],
-        }),
+          "Deposits the user recovered or swept themselves, by reason: registration is a manual sweep of a registration deposit, stuck is an ordinary deposit, unsweepable is one the relayer can never sweep.",
+        query: trends(
+          [
+            ev("deposit_recovered", { label: "Recovered" }),
+            ev("deposit_self_swept", { label: "Self-swept" }),
+          ],
+          {
+            breakdown: ["reason"],
+          },
+        ),
       },
     ],
   },
   {
     name: "Paylink",
     description:
-      "Two streams never joined (docs/analytics/dashboards.md §5): paylink_funnel, the ~24h-delayed copy under an HMAC'd link id, dated to its UTC day and carrying no platform (a Today or platform=web filter hides it), and the realtime device events. Both need the browser's analytics consent. Precision numbers live in the Postgres k=5 views.",
+      "Two data sources that are never joined (docs/analytics/dashboards.md §5). paylink_funnel has one event per link stage, sent ~24h late under a hashed link id, dated to its UTC day and with no platform, so a Today or platform=web filter hides it. The device events are live. Both need analytics consent. Exact numbers are in the Postgres k=5 views.",
     insights: [
       {
         name: "Lifecycle funnel (degraded)",
         description:
-          "Per link: opened → claimed (the escrow spent on L2 by a wallet claim or a claim to Ethereum). Each step is sent only by a browser that had opted in, so a first-time visitor's open, and a claim made without consent, are missing, not drop-off. Day-truncated timestamps, so the window is wide.",
+          "Per link, from opened to claimed (into an account or to Ethereum). Only browsers that agreed to analytics send a step, so a first-time visitor's open or a claim without consent is missing, not drop-off. Times are rounded down to the day, so the window is 30 days.",
         query: funnel(
           [
             ev("paylink_funnel", {
@@ -930,47 +1032,50 @@ group by week order by week desc`),
       {
         name: "Paylinks created (degraded)",
         description:
-          "Links created per day, counted once per link, from creators who opted in. Creation precedes the open → claim funnel.",
-        query: trends([paylinkStage("created")]),
+          "Links created per day, from creators who agreed to analytics. Each link counts once.",
+        query: trends([paylinkStage("created", "Created links")]),
       },
       {
         name: "Claimed paylinks (degraded)",
         description:
-          "Links claimed per day, counted once per link, whether or not the open was seen. Only browsers that opted in send the claim, so this is fewer than the on-chain claims; each arrives ~24h late, dated to its UTC day.",
+          "Links claimed per day, whether or not the open was seen. Each link counts once. Only browsers that agreed to analytics send the claim, so this is lower than the on-chain count. Each claim arrives ~24h late, dated to its UTC day.",
         query: trends([paylinkStage("claimed", "Claimed links")]),
       },
       {
         name: "Refunded links (degraded)",
         description:
-          "Links the creator took back, cancelled in the refund window or reclaimed after expiry, counted once per link per week.",
-        query: trends([paylinkStage("refunded")], { interval: "week", dateFrom: "-90d" }),
+          "Links the creator took back per week, by cancelling in the refund window or reclaiming after expiry. Each link counts once per week.",
+        query: trends([paylinkStage("refunded", "Refunded links")], {
+          interval: "week",
+          dateFrom: "-90d",
+        }),
       },
       {
         name: "Time-to-claim buckets",
         description:
-          "Created → claimed, not opened → claimed, from server-computed hour-resolution deltas. A claim whose creation was never observed carries no bucket; out_of_order marks negative deltas.",
+          "Claims by time from creation to claim (not from open), computed on the server to the hour. A claim whose creation was not seen has no bucket. out_of_order means the claim was dated before its creation.",
         query: trends([ev("paylink_funnel", { filters: [where("stage", "claimed")] })], {
           breakdown: ["time_to_claim"],
         }),
       },
       {
-        name: "Create per-step funnel",
+        name: "Paylink create funnel",
         description:
-          "Realtime device events. Ends at the create click, not a created link: the link exists only in the separate paylink_funnel stream, which is never joined to a device.",
+          "Live device events, from opening the create screen to the create click. It stops at the click because the created link exists only in paylink_funnel, which is never tied to a device.",
         query: funnel([
-          ev("paylink_create_opened"),
-          ev("paylink_create_amount_confirmed"),
-          ev("paylink_create_submitted"),
+          ev("paylink_create_opened", { label: "Create opened" }),
+          ev("paylink_create_amount_confirmed", { label: "Amount confirmed" }),
+          ev("paylink_create_submitted", { label: "Create clicked" }),
         ]),
       },
       {
         name: "Create clicks vs created links",
         description:
-          "Weekly counts from the two unjoined streams: create clicks (retries count again) beside created links. A rate, not a per-link join; the latest days of created links arrive ~24–48h late.",
+          "Weekly create clicks (a retry counts again) next to created links, from the two separate sources. Compare totals only; they are not matched per link. Created links for the latest days arrive ~24–48h late.",
         query: trends(
           [
-            ev("paylink_create_submitted", { label: "create clicks" }),
-            paylinkStage("created", "created links"),
+            ev("paylink_create_submitted", { label: "Create clicks" }),
+            paylinkStage("created", "Created links"),
           ],
           { interval: "week", dateFrom: "-90d" },
         ),
@@ -978,25 +1083,25 @@ group by week order by week desc`),
       {
         name: "Visitor route split",
         description:
-          "A visitor without an account on a link with a cash-out voucher: receive to zk.money (account) or claim to Ethereum. ticket: whether the network offered to pay their registration (unset while that was still unknown). The visitor has not been asked for consent, so only browsers that opted in earlier report.",
+          "What a visitor without an account chooses on a link with a cash-out voucher: receive in zk.money (account) or claim to Ethereum. ticket says whether the network offered to pay their registration; it is unset if that was not yet known. The visitor is not asked for consent, so only browsers that agreed earlier report.",
         query: trends([ev("paylink_visitor_chose")], { breakdown: ["choice", "ticket"] }),
       },
       {
         name: "Ticket signups paused",
         description:
-          "Signups that started on a link's ticket and went on without it because the network paused tickets; the link stays for an ordinary claim. Only browsers that opted in before signup report.",
+          "Signups that started with a link's ticket but continued without it because tickets were paused. The link can still be claimed normally. Only browsers that agreed to analytics before signup report.",
         query: trends([ev("paylink_ticket_paused")], { interval: "week", dateFrom: "-90d" }),
       },
       {
         name: "Landing page views (request and legacy claim links)",
         description:
-          "paylink-web's identifier-free beacon. /request is payment requests; /claim is only older paylinks shared through the landing page. Current paylinks open at the wallet's /link and never pass here, so this is no denominator for paylink opens.",
+          "Views of the paylink-web landing page; they carry no identifier. /request is payment requests; /claim is older paylinks shared through the landing page. Current paylinks open at the wallet's /link and never reach this page, so do not use it to count paylink opens.",
         query: trends([ev("paylink_landing_view")], { breakdown: ["path"] }),
       },
       {
         name: "Paylink failures",
         description:
-          "Operational failures per paylink action: create, claim, claim to Ethereum, reclaim, cancel and ticket settlement. A user cancellation is not a failure (see Proving health); error_reported counts reports people submit, not failures.",
+          "Failed paylink actions, by action and failure code: create, claim, claim to Ethereum, reclaim, cancel and ticket settlement. A user cancelling is not a failure (see Proving health). Submitted error reports are not counted here.",
         query: trends(
           [
             ev("action_failed", {
@@ -1011,28 +1116,42 @@ group by week order by week desc`),
   {
     name: "Activation",
     description:
-      "Cross-flow activation spine (docs/analytics/dashboards.md §6): does a device reach funding and a first send, and how fast. Real per-device reads over the persistent anonymous device id, from browsers that opted in. A new wallet is first seen at wallet_entered, when its signup ends with consent; its signup and first boot were never sent.",
+      "Whether a device gets to a deposit and a first send, and how fast (docs/analytics/dashboards.md §6). Per device, using the wallet's anonymous device id, from browsers that agreed to analytics. A new wallet is first seen at wallet_entered, when signup ends with consent; its signup and first boot are never sent.",
     insights: [
       {
         name: "Session funnel",
         description:
-          "Boot → deposit → payment per device. 30-day window — funding and the first send can lag the boot by days. A new wallet's first boot precedes its consent, so its first session starts at a later boot; the New wallet activation funnel follows new wallets from their entry.",
-        query: funnel([ev("pxe_boot_completed"), ev("deposit_swept"), ev("send_submitted")], {
-          windowDays: 30,
-        }),
+          "Per device, from a wallet boot to a swept deposit to a send, within 30 days. A new wallet's first boot comes before consent, so it is seen from a later boot. The New wallet activation funnel follows new wallets from their first entry.",
+        query: funnel(
+          [
+            ev("pxe_boot_completed", { label: "Wallet booted" }),
+            ev("deposit_swept", { label: "Deposit swept" }),
+            ev("send_submitted", { label: "Sent funds" }),
+          ],
+          {
+            windowDays: 30,
+          },
+        ),
       },
       {
         name: "New wallet activation funnel",
         description:
-          "Signups entering the wallet with analytics on (wallet_entered) → a swept deposit → a first send, per device, 30-day window. Nothing from before the entry was sent.",
-        query: funnel([ev("wallet_entered"), ev("deposit_swept"), ev("send_submitted")], {
-          windowDays: 30,
-        }),
+          "Per device, from a new wallet's first entry with analytics on (wallet_entered) to a swept deposit to a send, within 30 days. Nothing before the entry is sent.",
+        query: funnel(
+          [
+            ev("wallet_entered", { label: "Entered wallet" }),
+            ev("deposit_swept", { label: "Deposit swept" }),
+            ev("send_submitted", { label: "Sent funds" }),
+          ],
+          {
+            windowDays: 30,
+          },
+        ),
       },
       {
         name: "First-send share",
         description:
-          "Devices that booted that week whose first-ever send also lands that week, as a share of that week's booted devices. Numerator is a subset of the denominator by construction.",
+          "Share of devices that booted in a week and made their first-ever send in that same week.",
         query: hogql(`
 select b.week as week,
   uniq(b.distinct_id) as active_devices,
@@ -1055,7 +1174,7 @@ order by week desc`),
       {
         name: "Time-to-first-funding",
         description:
-          "Per device, first wallet_entered (a signup ending with consent; web has no install) to first deposit_funded, with the swept lap alongside. Hours; a device funded before it entered is excluded, since its signup-time funding was never sent.",
+          "Hours from a device's first wallet_entered to its first funded deposit, and to its first swept deposit, by week. A device funded before it entered is left out, since that funding was never sent.",
         query: hogql(`
 select toStartOfWeek(f.at) as week,
   count() as newly_funded_devices,
@@ -1082,7 +1201,7 @@ order by week desc`),
       {
         name: "First-receive approximation",
         description:
-          "Devices that booted that week whose first-ever deposit_swept also lands that week, as a share of that week's booted devices. An approximation on purpose: no dedicated first-receive event exists, and incoming payments are invisible on the recipient device by design.",
+          "Share of devices that booted in a week and had their first swept deposit in that same week. It stands in for a first receive: there is no first-receive event, and the recipient's device does not report incoming payments.",
         query: hogql(`
 select b.week as week,
   uniq(b.distinct_id) as active_devices,
@@ -1105,20 +1224,20 @@ order by week desc`),
     ],
   },
   {
-    name: "Cross-cutting",
+    name: "Health",
     description:
-      "Health panels spanning every flow (docs/analytics/dashboards.md, cross-cutting) — pin these to the flow dashboards.",
+      "Health panels for every flow (docs/analytics/dashboards.md, Health). Pin them to the flow dashboards.",
     insights: [
       {
         name: "Proving health",
         description:
-          "Cancellation or page exit before background handoff, and leave prompts over a running proof; stage is coarse and can include signing. Success baseline from tx_timing status.",
+          "Proofs cancelled, proofs abandoned by leaving the page before they move to the background, leave-page prompts during a proof, and retry clicks, by flow and stage. stage is approximate and can include signing. For the success baseline, see tx_timing status.",
         query: trends(
           [
-            ev("proving_cancelled"),
-            ev("proving_abandoned"),
-            ev("proving_leave_prompted"),
-            ev("retry_clicked"),
+            ev("proving_cancelled", { label: "Cancelled" }),
+            ev("proving_abandoned", { label: "Abandoned" }),
+            ev("proving_leave_prompted", { label: "Leave prompt shown" }),
+            ev("retry_clicked", { label: "Retry clicked" }),
           ],
           {
             breakdown: ["flow", "stage"],
@@ -1127,56 +1246,71 @@ order by week desc`),
       },
       {
         name: "Tx phase durations",
-        description: "Median per phase, broken down by flow.",
+        description: "Median time of each transaction phase, by flow.",
         query: trends(
           [
-            ev("tx_timing", { math: "median", mathProperty: "sync_ms" }),
-            ev("tx_timing", { math: "median", mathProperty: "simulation_ms" }),
-            ev("tx_timing", { math: "median", mathProperty: "enclave_ms" }),
-            ev("tx_timing", { math: "median", mathProperty: "user_witgen_ms" }),
-            ev("tx_timing", { math: "median", mathProperty: "kernel_witgen_ms" }),
-            ev("tx_timing", { math: "median", mathProperty: "proving_ms" }),
+            ev("tx_timing", { math: "median", mathProperty: "sync_ms", label: "Sync ms" }),
+            ev("tx_timing", {
+              math: "median",
+              mathProperty: "simulation_ms",
+              label: "Simulation ms",
+            }),
+            ev("tx_timing", { math: "median", mathProperty: "enclave_ms", label: "Enclave ms" }),
+            ev("tx_timing", {
+              math: "median",
+              mathProperty: "user_witgen_ms",
+              label: "User witness generation ms",
+            }),
+            ev("tx_timing", {
+              math: "median",
+              mathProperty: "kernel_witgen_ms",
+              label: "Kernel witness generation ms",
+            }),
+            ev("tx_timing", { math: "median", mathProperty: "proving_ms", label: "Proving ms" }),
           ],
           { breakdown: ["flow"] },
         ),
       },
       {
-        name: "Error rate by FailureCode",
-        description: "All action_failed by closed failure code.",
+        name: "Failures by code",
+        description: "All failed actions, by failure code.",
         query: trends([ev("action_failed")], { breakdown: ["code"] }),
       },
       {
         name: "Screening blocks",
-        description: "screening_blocked by flow.",
+        description: "Actions blocked by screening, by flow.",
         query: trends([ev("screening_blocked")], { breakdown: ["flow"] }),
       },
       {
-        name: "Retention / repeat use",
+        name: "Repeat use",
         description:
-          "Recurring retention on pxe_boot_completed (fires every wallet boot); the persistent device id makes D1/D7/D30 computable.",
+          "Devices that boot the wallet again on later days (pxe_boot_completed is sent on every boot). The device id makes day 1, 7 and 30 retention possible.",
         query: retention("pxe_boot_completed"),
       },
       {
         name: "Viewport split",
-        description: "Coarse viewport bucket carried on every wallet event.",
-        query: trends([ev(null)], { breakdown: ["viewport"] }),
+        description: "All wallet events by screen size bucket.",
+        query: trends([ev(null, { label: "Wallet events" })], { breakdown: ["viewport"] }),
       },
       {
         name: "PXE boot health",
-        description: "Boots completed vs failed.",
-        query: trends([ev("pxe_boot_completed"), ev("pxe_boot_failed")]),
+        description: "Wallet boots completed vs failed.",
+        query: trends([
+          ev("pxe_boot_completed", { label: "Boot completed" }),
+          ev("pxe_boot_failed", { label: "Boot failed" }),
+        ]),
       },
     ],
   },
   {
     name: "Campaign — waitlist funnel",
     description:
-      "Client pings from launch-campaign-web (identifier-free by construction — every ping forwards under one shared distinct_id, so panels read counts and rates, never per-user paths). Companion doc: docs/analytics/campaign-dashboards.md §6.",
+      "Browser events from the launch campaign site. They carry no identifier and share one distinct_id, so panels show counts and rates, not individual users. See docs/analytics/campaign-dashboards.md §6.",
     insights: [
       {
         name: "Waitlist funnel",
         description:
-          "Day-level step counts, not a person funnel (pings share one id on purpose). Reserve conversion: pass ≥ 70%, review < 50% — the passkey ceremony is losing users.",
+          "Daily count of each step: counts, not people. Reserve conversion (reserved / reserve started): 70% or more is healthy; under 50% means the passkey step is losing users.",
         query: hogql(`
 select toStartOfDay(timestamp) as day,
   countIf(event = 'campaign_landing_view') as landing,
@@ -1191,28 +1325,28 @@ group by day order by day desc`),
       },
       {
         name: "Landing views by channel",
-        description: "Acquisition mix at the top of the funnel; page splits landing vs invite.",
+        description: "Landing page views by source and by page (landing or invite).",
         query: trends([ev("campaign_landing_view")], { breakdown: ["source", "page"] }),
       },
       {
         name: "Reserve failures",
-        description: "Which wall reserve hits (taken | blocked | passkey_cancelled | retry).",
+        description: "Why a reservation failed: taken, blocked, passkey_cancelled or retry.",
         query: trends([ev("campaign_reserve_failed")], { breakdown: ["code"] }),
       },
       {
         name: "Name-check verdicts",
-        description: "How often the first pick is already taken/blocked.",
+        description: "Name checks by result, such as how often a name is already taken or blocked.",
         query: trends([ev("campaign_name_checked")], { breakdown: ["status"] }),
       },
       {
         name: "Free-window share",
-        description: "Reserved under the waiver vs paying.",
+        description: "Reservations with the fee waived vs paid.",
         query: trends([ev("campaign_reserved")], { breakdown: ["fee_waived"] }),
       },
       {
         name: "Queue → granted → launch",
         description:
-          "The post-reserve wait resolving into a wallet entry; compare with the wallet's Entry cohorts panel (wallet_entered · entry=campaign, consenting signups only) for the cross-app read. Granted→launch: pass ≥ 50% within 7 days, review < 30%.",
+          "Daily views of the queue screen and the access-granted screen, and launch-app clicks. Compare with the wallet's Wallet entries by source panel (entry=campaign, consenting signups only). Granted to launch: 50% or more within 7 days is healthy; under 30% needs review.",
         query: hogql(`
 select toStartOfDay(timestamp) as day,
   countIf(event = 'campaign_queue_viewed') as queue_viewed,
@@ -1227,30 +1361,33 @@ group by day order by day desc`),
       {
         name: "Earned entries seen",
         description:
-          "How often a visit reaches the past-user verified screen or the three-friends Tag Claimed screen; each fires once per page load.",
-        query: trends([ev("campaign_verified_seen"), ev("campaign_tag_claimed_seen")]),
+          "Views of the verified past-user screen and of the Tag Claimed screen for three friends. Each counts once per page load.",
+        query: trends([
+          ev("campaign_verified_seen", { label: "Verified screen" }),
+          ev("campaign_tag_claimed_seen", { label: "Tag Claimed screen" }),
+        ]),
       },
     ],
   },
   {
     name: "Campaign — queue mechanics",
     description:
-      "Forwarded facts from campaign Postgres (day-truncated, constant distinct_id, closed props — counts, not people; per-user questions belong in Postgres). Companion doc: docs/analytics/campaign-dashboards.md §7.",
+      "Daily facts copied from the campaign database. They are dated to the day, share one distinct_id and have a fixed set of properties, so they show counts, not people. Ask per-user questions in Postgres. See docs/analytics/campaign-dashboards.md §7.",
     insights: [
       {
         name: "Signups/day vs targets",
         description:
-          "Target ~20,000 by campaign end; review if cumulative pace stays under the 7,804 floor for 3 consecutive days.",
+          "Target: about 20,000 by the end of the campaign. Review if the running total stays under the 7,804 floor for 3 days in a row.",
         query: trends([ev("campaign_signup")], { breakdown: ["source"], dateFrom: "-60d" }),
       },
       {
         name: "Referred share",
-        description: "Invite-attributed vs organic signups.",
+        description: "Signups from an invite vs without one.",
         query: trends([ev("campaign_signup")], { breakdown: ["referred"], dateFrom: "-60d" }),
       },
       {
         name: "Referral conversion",
-        description: "Visit → signup conversion of invite links, per day.",
+        description: "Invite link visits that became signups, per day.",
         query: hogql(`
 select toStartOfDay(timestamp) as day,
   countIf(event = 'campaign_invite_visited') as visited,
@@ -1264,7 +1401,7 @@ group by day order by day desc`),
       {
         name: "Referral credit",
         description:
-          "Invited signups that went on to reserve a tag (the inviter's credit), per day. Reserve dates lag signup dates.",
+          "Invited signups, and those that went on to reserve a tag (which credits the inviter), per day. A reservation comes after its signup, so the two dates differ.",
         query: hogql(`
 select toStartOfDay(timestamp) as day,
   countIf(event = 'campaign_invite_converted') as signed_up,
@@ -1276,8 +1413,7 @@ group by day order by day desc`),
       },
       {
         name: "K-factor",
-        description:
-          "Invited signups generated per signup, per week (exact attribution: Postgres).",
+        description: "Invited signups per signup, per week. For exact attribution, query Postgres.",
         query: hogql(`
 select toStartOfWeek(timestamp) as week,
   countIf(event = 'campaign_invite_converted') as invited_signups,
@@ -1291,13 +1427,13 @@ group by week order by week desc`),
       {
         name: "Admits by lane",
         description:
-          "Operator batches vs queue-front promotions vs paid entries. Rows granted before lane stamping (or by the wallet's deposit path, which writes nothing back yet) carry no lane.",
+          "Access grants by lane: operator batch, front of the queue, or paid. Grants through the wallet's deposit path, and grants made before lanes were recorded, have no lane.",
         query: trends([ev("campaign_access_granted")], { breakdown: ["lane"], dateFrom: "-60d" }),
       },
       {
         name: "Verification split",
         description:
-          'past-zk-user vs aztec-sale, split by awarded; "both" needs the per-user Postgres query.',
+          "Eligibility claims by category (past-zk-user or aztec-sale) and by whether a reward was given. Counting users in both needs the per-user Postgres query.",
         query: trends([ev("campaign_eligibility_claimed")], {
           breakdown: ["category", "awarded"],
           dateFrom: "-60d",
@@ -1306,13 +1442,13 @@ group by week order by week desc`),
       {
         name: "Reward mix",
         description:
-          "share-tag-on-x is client-asserted (soft) — self-reported until real share verification lands.",
+          "Rewards given, by type. share-tag-on-x is reported by the user's browser and is not verified.",
         query: trends([ev("campaign_reward_awarded")], { breakdown: ["type"], dateFrom: "-60d" }),
       },
       {
         name: "Push funnel",
         description:
-          "CTR per broadcast day. Delivered counts are self-reported by service workers: a missing delivery means unknown, not failed.",
+          "Push notifications delivered and clicked per day, with the click rate. The browser reports delivery, so a missing delivery is unknown, not failed.",
         query: hogql(`
 select toStartOfDay(timestamp) as day,
   countIf(event = 'campaign_push_delivered') as delivered,
@@ -1326,7 +1462,7 @@ group by day order by day desc`),
       {
         name: "Reserve → granted → launch",
         description:
-          "Counts joined by date, not by person — no shared id exists, on purpose. reserved and launch_clicked are pings; access_granted is a day-truncated fact.",
+          "Daily counts, matched by date and not by person, because there is no shared id. reserved and launch_clicked are browser events; access_granted comes from the database and is dated to the day.",
         query: hogql(`
 select toStartOfDay(timestamp) as day,
   countIf(event = 'campaign_reserved') as reserved,
@@ -1342,12 +1478,12 @@ group by day order by day desc`),
   {
     name: "Passkeys",
     description:
-      "Passkey results from the launch campaign and the web wallet (passkey_ceremony), plus error reports by device (docs/analytics/dashboards.md §7). Counts are attempts, not people, and they sit on two different footings. campaign-web and web-signup carry no identifier and hour precision, and arrive in hourly batches once their hour has closed — web-signup is the wallet reporting a step its signup flow opened, whoever the person is and whatever they answered about analytics. web rows are everything else the wallet does and come only from browsers that opted in, carrying a per-browser id. Filter platform to separate the three. Rate panels hide groups under 5 events; that floor is display-only.",
+      "Passkey results from the launch campaign and the web wallet (passkey_ceremony), plus error reports by device (docs/analytics/dashboards.md §7). Counts are attempts, not people. Filter platform to split the three sources. campaign-web and web-signup carry no identifier, are dated to the hour and arrive in hourly batches; web-signup covers the wallet's signup steps, whatever the user answered about analytics. web covers every other wallet action, only from browsers that agreed to analytics, with a per-browser id. Rate panels hide groups under 5 events.",
     insights: [
       {
         name: "Passkey attempts, last 7 days",
         description:
-          "Headline. passkey_ceremony events whose action showed at least one passkey request, both fronts.",
+          "Headline. Actions that showed at least one passkey request, from the campaign and the wallet.",
         query: hogql(
           `
 select count() as attempts
@@ -1360,7 +1496,7 @@ where event = 'passkey_ceremony' and properties.prompts in ('1', '2+') and {filt
       {
         name: "Passkey success rate, last 7 days",
         description:
-          "Headline. Succeeded / actions that showed a passkey request, excluding abandoned (the page closed mid-action). Hidden under 5 actions. A cancel with reason prompt_closed covers a dismissal, a timeout and no eligible passkey alike.",
+          "Headline. Succeeded / actions that showed a passkey request, leaving out abandoned ones (the page closed mid-action). Hidden under 5 actions. A cancel with reason prompt_closed can be a dismissal, a timeout or no matching passkey.",
         query: hogql(
           `
 select success_rate
@@ -1380,7 +1516,7 @@ where attempts >= 5`,
       {
         name: "First passkey attempt success, last 7 days",
         description:
-          "Headline and launch loss. Success share of attempt = 1: the first action in a page load that showed a passkey request. A reload counts again from 1. Hidden under 5 first attempts; the weekly line is below.",
+          "Headline and launch loss. Success share of the first action in a page load that showed a passkey request (attempt = 1). A reload starts again from 1. Hidden under 5 first attempts; the weekly line is further down.",
         query: hogql(
           `
 select success_rate
@@ -1399,7 +1535,7 @@ where first_attempts >= 5`,
       {
         name: "Credentials created, last 7 days",
         description:
-          "Headline. Actions whose passkey creation request was answered (credential_created = yes), whatever the action's final outcome. Both fronts. A creation made during signup reports on either front without a consent answer; a creation made anywhere else in the wallet reports only from a browser that agreed to analytics.",
+          "Headline. Actions where a passkey was created (credential_created = yes), whatever the final outcome, from the campaign and the wallet. Creations during signup report without a consent answer; other wallet creations report only from browsers that agreed to analytics.",
         query: hogql(
           `
 select count() as credentials_created
@@ -1412,19 +1548,19 @@ where event = 'passkey_ceremony' and properties.credential_created = 'yes' and {
       {
         name: "Campaign creation share by provider, weekly",
         description:
-          "Provider policy. Weekly share of campaign credentials created (credential_created = yes, any final outcome) by provider: the top four, other (the remaining named providers), not_reported and unknown. not_reported is an all-zero AAGUID that names no provider, so any reading of it is a hypothesis. Weeks under 5 creations are hidden; the complete table has both fronts.",
+          "Provider policy. Weekly share of passkeys created on the campaign (credential_created = yes, any outcome) by provider: the top four, other (the remaining named providers), not_reported and unknown. not_reported is an all-zero AAGUID, which names no provider, so any reading of it is a guess. Weeks under 5 creations are hidden; the complete table covers both fronts.",
         query: creationShareWeekly("campaign-web"),
       },
       {
         name: "Wallet signup creation share by provider, weekly",
         description:
-          "Provider policy. Weekly share of wallet signup credentials created (credential_created = yes) by provider: the wallet's own top four, other (the remaining named providers), not_reported and unknown. These rows carry no identifier and land at one whole UTC hour, so this counts creations, never people or sessions. Weeks under 5 creations are hidden; the complete table has both fronts.",
+          "Provider policy. Weekly share of passkeys created in wallet signup (credential_created = yes) by provider: the wallet's own top four, other (the remaining named providers), not_reported and unknown. These rows carry no identifier and are dated to the hour, so this counts creations, not people or sessions. Weeks under 5 creations are hidden; the complete table covers both fronts.",
         query: creationShareWeekly("web-signup"),
       },
       {
         name: "Creation share by provider, complete",
         description:
-          "Provider policy. Every provider's creations per week and front, including not_reported and unknown. Share is within that week and that front, so one front's volume never sets the other's denominator. A front's week under 5 creations is hidden — that hides one front's rows, not the week.",
+          "Provider policy. Every provider's creations per week and front (platform), including not_reported and unknown. Share is within one week and one front, so one front's volume never changes another's share. A front's week under 5 creations is hidden; other fronts' rows for that week stay.",
         query: hogql(
           `
 select week, front, provider, creations, week_front_creations,
@@ -1450,7 +1586,7 @@ order by week desc, front, creations desc`,
       {
         name: "Refusals by reason and provider",
         description:
-          "Provider policy. Refused passkey actions by reason (rows) and provider (columns), both fronts. Provider is reported only on creation, so sign-in, unlock and approval refusals count under unknown.",
+          "Provider policy. Refused passkey actions by reason (rows) and provider (columns), campaign and wallet. Provider is only known on creation, so sign-in, unlock and approval refusals count as unknown.",
         query: hogql(
           `
 select properties.reason as reason,
@@ -1480,7 +1616,7 @@ order by refusals desc`,
       {
         name: "Phone-reach refusals by browser version",
         description:
-          "Browser floors. phone_unreachable refusals as a share of laptop create and sign-in actions, per OS, browser and browser major, both fronts. A refusal before any request is sent once per page load. Browser families are as detected: Brave counts are incomplete and Brave majors are Chromium's. Groups under 5 actions are hidden.",
+          "Browser floors. phone_unreachable refusals as a share of laptop create and sign-in actions, per OS, browser and browser major version, campaign and wallet. A refusal before any request is sent once per page load. Browser names are as detected: Brave counts are incomplete and Brave versions are Chromium's. Groups under 5 actions are hidden.",
         query: hogql(
           `
 select properties.os as os, properties.browser as browser, properties.browser_major as browser_major,
@@ -1500,7 +1636,7 @@ order by phone_unreachable_rate desc, laptop_attempts desc`,
       {
         name: "Laptop route share by browser",
         description:
-          "Laptop routes. Share of laptop actions that showed a passkey request, by the route of the first answered request, per browser; each bar is 100%. Both fronts. unknown means no request was answered or the route evidence conflicted. Browsers under 5 actions are hidden.",
+          "Laptop routes. Per browser, the share of laptop actions that showed a passkey request, by the route of the first answered request; each bar is 100%. Campaign and wallet. unknown means no request was answered or the route could not be told. Browsers under 5 actions are hidden.",
         query: hogql(
           `
 select properties.browser as browser,
@@ -1527,7 +1663,7 @@ order by attempts desc`,
       {
         name: "Laptop outcome by browser and route",
         description:
-          "Laptop routes. Success, cancel, refusal and failure rates with counts per browser and route, over laptop actions that showed a passkey request (abandoned actions count in the denominator). Both fronts. Only in_app_cancel is certainly the user's choice: prompt_closed also covers a timeout and no eligible passkey. Groups under 5 actions are hidden.",
+          "Laptop routes. Success, cancel, refusal and failure rates with counts, per browser and route, over laptop actions that showed a passkey request (abandoned actions count in the total). Campaign and wallet. Only in_app_cancel is surely the user's choice: prompt_closed can also be a timeout or no matching passkey. Groups under 5 actions are hidden.",
         query: hogql(
           `
 select properties.browser as browser, properties.route as route,
@@ -1554,7 +1690,7 @@ order by browser, attempts desc`,
       {
         name: "Success rate by OS and browser, weekly",
         description:
-          "Breakage detection. Weekly success rate for the seven OS and browser pairs with the most actions: succeeded / actions that showed a passkey request, excluding abandoned. Both fronts. Families are as detected (Brave counts are incomplete). A pair's week under 5 actions is hidden; every pair is in the current-week table.",
+          "Breakage detection. Weekly success rate for the seven OS and browser pairs with the most actions: succeeded / actions that showed a passkey request, leaving out abandoned. Campaign and wallet. Browser names are as detected (Brave counts are incomplete). A pair's week under 5 actions is hidden; the current-week table lists every pair.",
         query: hogql(
           `
 select s.week as week, s.os_browser as os_browser, s.succeeded as succeeded, s.attempts as attempts,
@@ -1593,7 +1729,7 @@ order by week, os_browser`,
       {
         name: "Success rate by OS and browser, current week",
         description:
-          "Breakage detection. This week's success rate for every OS and browser pair, with counts; the same definition as the weekly line. Pairs under 5 actions are hidden.",
+          "Breakage detection. This week's success rate for every OS and browser pair, with counts, defined as in the weekly line. Pairs under 5 actions are hidden.",
         query: hogql(
           `
 select properties.os as os, properties.browser as browser,
@@ -1613,7 +1749,7 @@ order by attempts desc`,
       {
         name: "Campaign passkey step outcome split",
         description:
-          "Launch loss. Campaign passkey actions per day by final outcome, including those that ended before any request (phone unreachable, cancelled while checking the phone). The campaign creates passkeys and no longer signs anyone in — it sends them to the wallet — so recent days are creations, and the sign-in filter is kept only for days before that change. Days under 5 actions are hidden.",
+          "Launch loss. Campaign passkey actions per day by final outcome, including those that ended before any request (phone unreachable, or cancelled while checking the phone). The campaign creates passkeys and sends sign-ins to the wallet, so recent days are creations; sign-ins appear only on older days. Days under 5 actions are hidden.",
         query: hogql(
           `
 select toStartOfDay(timestamp) as day,
@@ -1640,7 +1776,7 @@ order by day`,
       {
         name: "First passkey attempt success, weekly",
         description:
-          "Launch loss. Weekly success share of attempt = 1, the first action in a page load that showed a passkey request; a reload counts again from 1. Both fronts. Weeks under 5 first attempts are hidden.",
+          "Launch loss. Weekly success share of the first action in a page load that showed a passkey request (attempt = 1); a reload starts again from 1. Campaign and wallet. Weeks under 5 first attempts are hidden.",
         query: hogql(
           `
 select toStartOfWeek(timestamp) as week,
@@ -1659,7 +1795,7 @@ order by week`,
       {
         name: "Sign-in second-request rate",
         description:
-          "Launch loss. Share of sign-ins that showed two or more passkey requests, over sign-ins that showed at least one. Sign-ins belong to the wallet now — the campaign sends people there — so this reads the wallet's, on both its footings, plus campaign sign-ins from before that change. Weeks under 5 sign-ins are hidden.",
+          "Launch loss. Share of sign-ins that showed two or more passkey requests, out of sign-ins that showed at least one. Sign-ins happen in the wallet (web and web-signup), plus campaign sign-ins from before the campaign sent people to the wallet. Weeks under 5 sign-ins are hidden.",
         query: hogql(
           `
 select toStartOfWeek(timestamp) as week,
@@ -1679,7 +1815,7 @@ order by week`,
       {
         name: "Last request duration by route",
         description:
-          "Breakage detection. Actions with exactly one passkey request, per route and outcome, stacked by how long that request took. Limited to one request because route describes the first answered request and duration the last. Both fronts. Groups under 5 actions are hidden.",
+          "Breakage detection. Actions with exactly one passkey request, per route and outcome, stacked by how long that request took. Only one-request actions count, because route describes the first answered request and duration the last. Campaign and wallet. Groups under 5 actions are hidden.",
         query: hogql(
           `
 select concat(properties.route, ' · ', properties.outcome) as route_outcome,
@@ -1704,7 +1840,7 @@ order by route_outcome`,
       {
         name: "Wallet approve_tx outcomes by flow",
         description:
-          "Breakage detection. Wallet transaction approvals per flow, stacked by outcome. Only browsers that opted in to analytics report. Flows under 5 approvals are hidden.",
+          "Breakage detection. Wallet transaction approvals per flow, stacked by outcome. Only browsers that agreed to analytics report. Flows under 5 approvals are hidden.",
         query: hogql(
           `
 select properties.flow as flow,
@@ -1731,7 +1867,7 @@ order by approvals desc`,
       {
         name: "Error reports by provider and browser",
         description:
-          "Error-report triage. Unique reports per passkey provider and browser, from reports exported with device fields (export_version 2). Provider belongs to the credential the latest passkey request targeted, unknown when that is not known; browser families are as detected.",
+          "Error-report triage. Reports per passkey provider and browser, from reports that include device fields (export_version 2). Provider is that of the passkey the latest request targeted, or unknown when not known. Browser names are as detected.",
         query: hogql(
           `
 select properties.provider as provider, properties.browser as browser,
