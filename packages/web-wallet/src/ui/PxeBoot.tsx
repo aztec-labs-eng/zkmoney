@@ -50,31 +50,29 @@ function bootOnce(
   bootPromise ??= (async () => {
     const elapsed = lapTimer()
     let attempts = 0
+    let store: Awaited<ReturnType<typeof createPxeStore>> | undefined
     try {
-      await retry(
-        async () => {
+      const config = getConfig()
+      // An unreachable node rejects here (after the client's built-in retries) and surfaces as a
+      // boot error with a retry, before the OPFS pool lock is taken.
+      const { rollupAddress } = await node.getL1ContractAddresses()
+      store = await retry(
+        () => {
           attempts++
-          let store: Awaited<ReturnType<typeof createPxeStore>> | undefined
-          try {
-            const config = getConfig()
-            // An unreachable node rejects here (after the client's built-in retries) before the
-            // OPFS pool lock is taken.
-            const { rollupAddress } = await node.getL1ContractAddresses()
-            store = await createPxeStore(rollupAddress.toString())
-            // The same client the pre-boot read used, so the wallet does not build a second one.
-            await initializePXE({ node, proverEnabled: config.proverEnabled, store })
-          } catch (e) {
-            // Release the OPFS pool lock, or every retry after a post-open failure
-            // collides with our own leaked store.
-            await store?.close().catch(() => {})
+          return createPxeStore(rollupAddress.toString()).catch((e: unknown) => {
             throw isPoolBusy(e) ? new NoRetryError(e.message, { cause: e }) : e
-          }
+          })
         },
-        "pxe boot",
+        "pxe store open",
         makeBackoff(BOOT_BACKOFF_S),
       )
+      // The same client the pre-boot read used, so the wallet does not build a second one.
+      await initializePXE({ node, proverEnabled: config.proverEnabled, store })
       fireEvent("pxe_boot_completed", { duration_ms: elapsed(), attempts })
     } catch (e) {
+      // Release the OPFS pool lock, or every retry after a post-open failure
+      // collides with our own leaked store.
+      await store?.close().catch(() => {})
       bootPromise = undefined
       fireEvent("pxe_boot_failed", { duration_ms: elapsed(), code: failureCode(e), attempts })
       throw e
