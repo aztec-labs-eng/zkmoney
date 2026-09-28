@@ -38,7 +38,7 @@ vi.mock("../src/state/app", () => ({
   AppProvider: ({ children }: { children: ReactNode }) => children,
 }))
 const bridge = vi.hoisted(() => ({ open: vi.fn() }))
-vi.mock("../src/registration/walletBridge", () => ({
+vi.mock("../src/registration/walletHandoff", () => ({
   openWalletHandoff: bridge.open,
   mountWalletBridge: vi.fn(),
 }))

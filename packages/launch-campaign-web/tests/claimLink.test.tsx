@@ -76,7 +76,9 @@ const { __setCeremonyForTests, __setPostureForTests, rpId, selectCampaignIdentit
 const { discardIncompatibleCampaignSession, rememberCampaignSession } = await import(
   "../src/registration/campaignSession"
 )
-const { __resetWalletBridgeForTests } = await import("../src/registration/walletBridge")
+const { __resetWalletHandoffForTests, openWalletHandoff, prepareWalletHandoff } = await import(
+  "../src/registration/walletHandoff"
+)
 
 const USER: WaitlistUser = {
   handle: "alice",
@@ -105,6 +107,8 @@ let root: Root
 let order: string[]
 const assign = vi.fn((url: string) => order.push(`open ${url}`))
 const realLocation = window.location
+/** Location members a test replaces, e.g. a campaign host sharing a cookie domain with WALLET. */
+let locationOverrides: Record<string, string> = {}
 
 /** One page load at `url`: the pre-render capture main.tsx runs, then the shell. */
 async function arrive(url: string) {
@@ -128,7 +132,8 @@ const pings = () => order.filter((o) => o.startsWith("ping ")).map((o) => o.slic
 beforeEach(() => {
   resetAllPersistence()
   localStorage.clear()
-  __resetWalletBridgeForTests()
+  __resetWalletHandoffForTests()
+  locationOverrides = {}
   h.fetchSession.mockReset()
   h.claimedRoles.mockClear()
   h.prefetchLinks.mockClear()
@@ -150,6 +155,7 @@ beforeEach(() => {
     value: new Proxy({} as Location, {
       get: (_, key) => {
         if (key === "assign") return assign
+        if (typeof key === "string" && key in locationOverrides) return locationOverrides[key]
         const value = Reflect.get(realLocation, key, realLocation)
         return typeof value === "function" ? value.bind(realLocation) : value
       },
@@ -162,7 +168,6 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
-  document.querySelectorAll("iframe").forEach((frame) => frame.remove())
   Object.defineProperty(window, "location", { configurable: true, value: realLocation })
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
@@ -275,21 +280,31 @@ describe("a reminder email's claim link", () => {
     ])
   })
 
-  it("a passkey this page selected does not ride the link, and nothing is posted", async () => {
+  it("a passkey this page selected does not ride the link, nor do its sealed keys", async () => {
+    locationOverrides = { protocol: "https:", hostname: "launch.zk.money" }
     __setCeremonyForTests(new FakePasskeyCeremony({ manager: "gpm", route: "local" }))
     __setPostureForTests("phone")
+    const cookie = vi.spyOn(document, "cookie", "set")
+    const handoffKeysWritten = () =>
+      cookie.mock.calls.filter(([value]) => /^(__Secure-)?zkm_handoff_/.test(value))
     try {
       const bob = await selectCampaignIdentity("create", "bob")
-      expect(new URL(walletHandoffUrl("bob")).searchParams.get("cred")).toBe(
-        bob.passkey.credentialId,
-      )
+      await prepareWalletHandoff()
+      // Bob's own hand-off names his passkey and seals his keys into the fragment.
+      const own: string[] = []
+      openWalletHandoff("bob", false, (url) => void own.push(url))
+      expect(own[0].startsWith(`${walletHandoffUrl("bob")}#h=`)).toBe(true)
+      expect(new URL(own[0]).searchParams.get("cred")).toBe(bob.passkey.credentialId)
+      expect(handoffKeysWritten()).toHaveLength(1)
+      cookie.mockClear()
+
       h.fetchSession.mockResolvedValue(BOB)
       await arrive(claimCtaUrl("https://launch.zk.money", "alice"))
 
       expect(assign.mock.calls).toEqual([[CLAIM_HANDOFF]])
-      // No bridge frame: its material is the selected passkey's keys.
-      expect(document.querySelector("iframe")).toBeNull()
+      expect(handoffKeysWritten()).toEqual([])
     } finally {
+      cookie.mockRestore()
       __setCeremonyForTests(new FakePasskeyCeremony())
       __setPostureForTests(undefined)
     }

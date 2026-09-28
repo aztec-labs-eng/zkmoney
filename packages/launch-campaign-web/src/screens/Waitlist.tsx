@@ -5,11 +5,12 @@ import { ActionRow, walletLineIcon, xLineIcon } from "../components/ActionRow"
 import { Backdrop, GradientButton, LandingHeader } from "../components/Chrome"
 import { ConfettiBurst } from "../components/ConfettiBurst"
 import { TagCard } from "../components/TagCard"
+import { SwitchTagLink } from "../components/SwitchTagLink"
 import { pingOncePerVisit } from "../lib/metrics"
 import { FREE_TAG_WINDOW_MS, freeTagWindowEndsAt } from "../registration/handoff"
 import { buyTagHelper, registrationKind } from "../registration/registrationFee"
+import { openWalletHandoff, prepareWalletHandoff } from "../registration/walletHandoff"
 import { takeRemindersIntent } from "../reminders"
-import { mountWalletBridge, openWalletHandoff } from "../registration/walletBridge"
 import { useApp } from "../state/app"
 
 /** "Sep 9, 10:47" — the deadline format the CLAIM UNTIL pill and the invite progress line share. */
@@ -31,7 +32,7 @@ export function Waitlist() {
   const [tipSuppressed, setTipSuppressed] = useState(false)
   useEffect(() => {
     pingOncePerVisit("campaign_queue_viewed")
-    mountWalletBridge()
+    void prepareWalletHandoff()
   }, [])
   // The unsubscribe page's "turn them on now" opens the reminder options once the reservation shows.
   const signedIn = user !== null
@@ -130,6 +131,7 @@ export function Waitlist() {
           </GradientButton>
           {helper && <p className="lcw-waitlist__buy-helper">{helper}</p>}
         </div>
+        <SwitchTagLink />
       </main>
     </div>
   )

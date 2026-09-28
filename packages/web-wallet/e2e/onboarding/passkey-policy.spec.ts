@@ -4,6 +4,7 @@ import {
   addVirtualAuthenticator,
   continuePastPhoneSteps,
   forwardBrowserProblems,
+  walletKey,
 } from "../support/browser"
 
 /**
@@ -27,11 +28,11 @@ type IdentityMap = {
   entries: Record<string, { prfSlot?: string; isMskRoot?: boolean; authenticatorType?: string }>
 }
 
-const readIdentityMap = (page: Page) =>
+const readIdentityMap = async (page: Page) =>
   page.evaluate((key) => {
     const raw = localStorage.getItem(key)
     return raw ? (JSON.parse(raw) as IdentityMap) : null
-  }, IDENTITY_MAP_KEY)
+  }, await walletKey(IDENTITY_MAP_KEY))
 
 /** Drive the claim wizard to the passkey ceremony; a laptop browser stops at the phone steps first. */
 async function startCreation(page: Page, browser: "laptop" | "phone", caseId: string) {

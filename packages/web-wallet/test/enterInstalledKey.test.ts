@@ -19,12 +19,14 @@ const h = vi.hoisted(() => ({
   readAuthKeys: vi.fn(),
   /** The hand-off's anchor tiers; the entry tests pass theirs explicitly. */
   tiers: [] as AnchorTier[],
+  /** The published generations a test wants read instead of the unnamed default. */
+  generations: undefined as unknown,
 }))
 
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => h.service }))
 vi.mock("../src/platform/storage/handoffMaterial", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/platform/storage/handoffMaterial")>()),
-  awaitHandoffMaterial: async () => null,
+  takeHandoffMaterial: () => null,
 }))
 vi.mock("../src/features/onboarding/recoveryProbes", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/recoveryProbes")>()),
@@ -63,7 +65,7 @@ const unnamedGenerations = {
   ],
 }
 vi.mock("../src/features/onboarding/oxideGenerations", () => ({
-  loadOxideGenerations: async () => unnamedGenerations,
+  loadOxideGenerations: async () => h.generations ?? unnamedGenerations,
   generationFactories: () => [`0x${"11".repeat(20)}`],
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
@@ -145,6 +147,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   store.clear()
   h.tiers = []
+  h.generations = undefined
   vi.stubGlobal("localStorage", {
     getItem: (k: string) => store.get(k) ?? null,
     setItem: (k: string, v: string) => void store.set(k, v),
@@ -191,6 +194,50 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       `${ADDR}:complete`,
       expect.objectContaining({ credentialId: created.credentialId, pubkey: created.pubkey }),
     )
+  })
+
+  it("a record-present discoverable sign-in still carries the passkey's name on the unclaimed result", async () => {
+    const { created, wallet } = await freshBrowserWithPasskey()
+    // A device record for the credential (as adoptHandoff/storeAccount writes on the campaign
+    // hand-off), so the returning discoverable sign-in takes beginRecovery's record branch instead
+    // of the unsettled one. The name the passkey carries must survive that branch.
+    await (h.service as WebAlphaAuthService).recordRecoveryMetadata({
+      credentialId: created.credentialId,
+      l2Address: ADDR,
+      pubkey: created.pubkey,
+      isMskRoot: true,
+    })
+    const { gate } = gateFor()
+    const result = await enterWithPasskey(wallet as never, config, undefined, {
+      contractService: {} as never,
+      gate,
+      tiers: masterKeyOnly(created.secretKey),
+      chooser: true,
+    })
+    expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
+    expect((result as { userHandle?: string }).userHandle).toBe("@alice")
+  })
+
+  it("the name the passkey carries names a registered claim, with nothing typed", async () => {
+    const { composeWireNameHash } = await import("@obsidion/front-core")
+    const { created, wallet } = await freshBrowserWithPasskey()
+    // The account holds "alice" on the Registry and its record names this account.
+    h.generations = {
+      ...unnamedGenerations,
+      reader: {
+        ...unnamedGenerations.reader,
+        readNameOf: async () => composeWireNameHash("alice", "zkmoney.eth"),
+        readUserRecord: async () => ({ l2Address: ADDR, rollupVersion: 1n }),
+      },
+    }
+    const { gate } = gateFor()
+    const result = await enterWithPasskey(wallet as never, config, undefined, {
+      contractService: {} as never,
+      gate,
+      tiers: masterKeyOnly(created.secretKey),
+      chooser: true,
+    })
+    expect(result).toMatchObject({ entered: true, handle: "alice", address: ADDR })
   })
 
   it("with no installed key the second assertion recovers the same key", async () => {

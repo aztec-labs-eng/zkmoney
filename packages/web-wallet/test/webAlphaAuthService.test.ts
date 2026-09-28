@@ -3,6 +3,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { StoredAddressMismatchError, selectRecoveredMsk } from "@obsidion/front-core"
 import { deriveMskFromPrfOutput } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
+import { rollupKey } from "../src/platform/storage/rollupStorage"
 import {
   type DevicePosture,
   NoPrfError,
@@ -1710,7 +1711,7 @@ describe("WebAlphaAuthService cached key restore", () => {
   it("commit writes the cache next to the pointers", async () => {
     const { restore, created } = await committed()
     try {
-      const cache = JSON.parse(localStorage.getItem("webwallet.msk")!)
+      const cache = JSON.parse(localStorage.getItem(rollupKey("webwallet.msk"))!)
       expect(cache).toEqual({
         v: 1,
         storageId: getActiveStorageId(),
@@ -1749,7 +1750,7 @@ describe("WebAlphaAuthService cached key restore", () => {
         derive: async (_msk, pubkeyHex) => (pubkeyHex === "ff".repeat(64) ? ADDR : "0xother"),
       })
       expect(await fresh.getSecretKey()).toBeUndefined()
-      expect(localStorage.getItem("webwallet.msk")).toBeNull()
+      expect(localStorage.getItem(rollupKey("webwallet.msk"))).toBeNull()
     } finally {
       restore()
     }
@@ -1800,7 +1801,7 @@ describe("WebAlphaAuthService cached key restore", () => {
     const { restore, fresh } = await committed()
     try {
       expect(await fresh.getSecretKey()).toBeUndefined()
-      expect(localStorage.getItem("webwallet.msk")).not.toBeNull()
+      expect(localStorage.getItem(rollupKey("webwallet.msk"))).not.toBeNull()
     } finally {
       restore()
     }
@@ -1818,7 +1819,7 @@ describe("WebAlphaAuthService cached key restore", () => {
         const session = { storageId: getActiveStorageId()!, credentialId: getActiveCredentialId() }
         inject()
         expect(await fresh.getSecretKey()).toBeUndefined()
-        expect(localStorage.getItem("webwallet.msk")).toBeNull()
+        expect(localStorage.getItem(rollupKey("webwallet.msk"))).toBeNull()
         expect(getActiveStorageId()).toBe(session.storageId)
         expect(getActiveCredentialId()).toBe(session.credentialId)
       } finally {
@@ -1860,7 +1861,7 @@ describe("WebAlphaAuthService cached key restore", () => {
         }
         inject()
         expect(await fresh.getSecretKey()).toBeUndefined()
-        expect(localStorage.getItem("webwallet.msk")).toBeNull()
+        expect(localStorage.getItem(rollupKey("webwallet.msk"))).toBeNull()
       } finally {
         restore()
       }
@@ -1870,12 +1871,12 @@ describe("WebAlphaAuthService cached key restore", () => {
   it("a key that does not re-derive the storage id is dropped", async () => {
     const { restore, fresh, inject } = await committed()
     try {
-      const cache = JSON.parse(localStorage.getItem("webwallet.msk")!)
+      const cache = JSON.parse(localStorage.getItem(rollupKey("webwallet.msk"))!)
       cache.msk = Fr.random().toString()
-      localStorage.setItem("webwallet.msk", JSON.stringify(cache))
+      localStorage.setItem(rollupKey("webwallet.msk"), JSON.stringify(cache))
       inject()
       expect(await fresh.getSecretKey()).toBeUndefined()
-      expect(localStorage.getItem("webwallet.msk")).toBeNull()
+      expect(localStorage.getItem(rollupKey("webwallet.msk"))).toBeNull()
     } finally {
       restore()
     }
@@ -1893,7 +1894,7 @@ describe("WebAlphaAuthService cached key restore", () => {
       inject({ read: async () => twist(snapshot) as never })
       expect(await fresh.getSecretKey()).toBeUndefined()
       expect(fresh.isUnlocked()).toBe(false)
-      expect(localStorage.getItem("webwallet.msk")).toBeNull()
+      expect(localStorage.getItem(rollupKey("webwallet.msk"))).toBeNull()
       expect(getActiveStorageId()).toBeNull()
     } finally {
       restore()
@@ -1905,7 +1906,7 @@ describe("WebAlphaAuthService cached key restore", () => {
     try {
       inject({ derive: async () => `0x${"dd".repeat(32)}` })
       expect(await fresh.getSecretKey()).toBeUndefined()
-      expect(localStorage.getItem("webwallet.msk")).toBeNull()
+      expect(localStorage.getItem(rollupKey("webwallet.msk"))).toBeNull()
     } finally {
       restore()
     }
@@ -1920,7 +1921,7 @@ describe("WebAlphaAuthService cached key restore", () => {
         },
       })
       expect(await fresh.getSecretKey()).toBeUndefined()
-      expect(localStorage.getItem("webwallet.msk")).not.toBeNull()
+      expect(localStorage.getItem(rollupKey("webwallet.msk"))).not.toBeNull()
       expect(getActiveStorageId()).not.toBeNull()
     } finally {
       restore()
@@ -1952,7 +1953,7 @@ describe("WebAlphaAuthService cached key restore", () => {
       })
       hung.release()
       expect((await pending)?.toString()).toBe(newer.secretKey.toString())
-      expect(JSON.parse(localStorage.getItem("webwallet.msk")!).msk).toBe(
+      expect(JSON.parse(localStorage.getItem(rollupKey("webwallet.msk"))!).msk).toBe(
         newer.secretKey.toString(),
       )
     } finally {
@@ -1972,7 +1973,7 @@ describe("WebAlphaAuthService cached key restore", () => {
       hung.release()
       expect(await pending).toBeUndefined()
       expect(fresh.isUnlocked()).toBe(false)
-      expect(localStorage.getItem("webwallet.msk")).toBeNull()
+      expect(localStorage.getItem(rollupKey("webwallet.msk"))).toBeNull()
     } finally {
       restore()
     }
@@ -2095,7 +2096,7 @@ describe("WebAlphaAuthService cached key restore", () => {
       // The namespace write lands, the credential write does not: the pair must not be left split
       // across two accounts, which would run this key against the other one's records.
       const second = await service.createPasskey("@bob")
-      refused = ["webwallet.credentialId"]
+      refused = [rollupKey("webwallet.credentialId")]
       await expect(
         service.commitSecret({
           secretKey: second.secretKey,
@@ -2119,7 +2120,7 @@ describe("WebAlphaAuthService cached key restore", () => {
     vi.stubGlobal("localStorage", {
       getItem: (k: string) => map.get(k) ?? null,
       setItem: (k: string, v: string) => {
-        if (k === "webwallet.msk") throw new Error("QuotaExceededError")
+        if (k === rollupKey("webwallet.msk")) throw new Error("QuotaExceededError")
         map.set(k, v)
       },
       removeItem: (k: string) => void map.delete(k),
@@ -2149,7 +2150,7 @@ describe("WebAlphaAuthService cached key restore", () => {
     vi.stubGlobal("localStorage", {
       getItem: (k: string) => map.get(k) ?? null,
       setItem: (k: string, v: string) => {
-        if (refuse && k === "webwallet.msk") throw new Error("QuotaExceededError")
+        if (refuse && k === rollupKey("webwallet.msk")) throw new Error("QuotaExceededError")
         map.set(k, v)
       },
       removeItem: (k: string) => void map.delete(k),
@@ -2180,13 +2181,13 @@ describe("WebAlphaAuthService cached key restore", () => {
         secretKey: created.secretKey,
         authProvider: created.authProvider,
       })
-      expect(localStorage.getItem("webwallet.msk")).not.toBeNull()
+      expect(localStorage.getItem(rollupKey("webwallet.msk"))).not.toBeNull()
       await service.commitSecret({
         secretKey: Fr.random(),
         authProvider: new EcdsaK256AlphaAuthProvider(Buffer.alloc(32, 7)),
       })
       expect(service.isUnlocked()).toBe(true)
-      expect(localStorage.getItem("webwallet.msk")).toBeNull()
+      expect(localStorage.getItem(rollupKey("webwallet.msk"))).toBeNull()
       expect(getActiveStorageId()).not.toBeNull()
       expect(getActiveCredentialId()).toBeNull()
     } finally {
@@ -2202,7 +2203,7 @@ describe("WebAlphaAuthService stale page records", () => {
   /** Leaves a record under `created`'s account, as an earlier session on this browser would. */
   const holdRecords = async (created: Created) => {
     const id = await storageIdFromSecret(new Uint8Array(created.secretKey.toBuffer()))
-    localStorage.setItem(`obsidion.${id}.obsidion_account`, "{}")
+    localStorage.setItem(rollupKey(`obsidion.${id}.obsidion_account`), "{}")
   }
 
   it("a first sign-in on a browser that never held the account leaves them fresh", async () => {
@@ -2272,8 +2273,8 @@ describe("WebAlphaAuthService stale page records", () => {
     const restore = stubLocalStorage()
     try {
       const { service } = laptop()
-      localStorage.setItem("obsidion.obsidion_web_passkey_identity_map", "{}")
-      localStorage.setItem("obsidion.obsidion_withdrawals", "{}")
+      localStorage.setItem(rollupKey("obsidion.obsidion_web_passkey_identity_map"), "{}")
+      localStorage.setItem(rollupKey("obsidion.obsidion_withdrawals"), "{}")
       await commit(service, await service.createPasskey("@alice"))
       expect(service.recordsStale()).toBe(false)
     } finally {
@@ -2288,7 +2289,7 @@ describe("WebAlphaAuthService stale page records", () => {
       const { service } = laptop()
       await commit(service, await service.createPasskey("@alice"))
       const second = await service.createPasskey("@bob")
-      refused = ["webwallet.credentialId"]
+      refused = [rollupKey("webwallet.credentialId")]
       await expect(commit(service, second)).rejects.toThrow()
       expect(service.recordsStale()).toBe(false)
     } finally {

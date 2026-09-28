@@ -347,7 +347,7 @@ what, if anything, it opens; the device's own answer is still refused. That same
 sign-in, unlock and signature that sees it keeps USB, NFC and smart card as the credential's
 transports and, where this browser's record for it carries no list from creation, writes them
 beside the record as a best-effort hint. Never `ble`: Chrome reads it as the phone route and opens
-its own chooser again. When adopted bridge material from a campaign hand-off includes the creation
+its own chooser again. When adopted material from a campaign hand-off includes the creation
 transports and this browser's record holds no creation list yet, the browser records that list as
 the credential's own, as it is, and needs no inference; a list already recorded stays. A signature
 sends a hardware key's transports so the browser's sheet opens on the key instead of asking where
@@ -438,7 +438,7 @@ neither, or a browser that already holds its own record for the passkey, leaves 
 narrowed pass that anchors nothing is retried over both candidates. The hint orders and narrows; it
 never anchors on its own.
 
-A reminder email's claim link hands off with `choose=1` instead of `cred` and `pk`: the link names a tag, not a passkey, and the passkey the campaign last saw may be another account's. The wallet then asks as `/enter?choose=1` does: a discoverable prompt that names no credential, with no answer from the session's key, this browser's recorded root or bridge material. The anchors decide which account the picked passkey opens, and the claim server decides whether that account may claim the tag.
+A reminder email's claim link hands off with `choose=1` instead of `cred`, `pk` and the sealed fragment: the link names a tag, not a passkey, and the passkey the campaign last saw may be another account's. The wallet then asks as `/enter?choose=1` does: a discoverable prompt that names no credential, with no answer from the session's key, this browser's recorded root or hand-off material. The anchors decide which account the picked passkey opens, and the claim server decides whether that account may claim the tag.
 
 "Find my passkey by tag" (`/enter`) is the same contract with a public hint. A sign-in prompt that
 closed without a passkey, or a passkey no anchor names, offers the tag; the wallet reads the tag's
@@ -702,7 +702,9 @@ compares complete addresses, which tells them apart.
 ## Where the MSK lives at rest
 
 The PRF output is the **source of truth**. The web wallet caches the derived MSK **in the clear** in
-the wallet origin's `localStorage` (`webwallet.msk`, beside the session pointers), an accepted risk:
+the wallet origin's `localStorage` (`webwallet.msk`, beside the session pointers, all inside the
+booted rollup's partition; logout removes the cache and the pointers from every partition), an
+accepted risk:
 re-deriving costs a ceremony — a Touch ID prompt on a laptop that holds a working synced copy, a QR
 scan or a security key otherwise — and a refresh, a later tab, or a pasted payment link would
 otherwise pay it each time (the PXE's storage lock admits one tab at a time, so tabs open in turn).

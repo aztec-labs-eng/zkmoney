@@ -77,14 +77,13 @@ test("the gate never disarms on either app: missing, canonical-only or unreadabl
   }
 })
 
-test("wallet hosts: preview credential required except on /bridge.html; campaign paths do not exist", async () => {
+test("wallet hosts: preview credential required; campaign paths do not exist", async () => {
   const handler = load(KEYS)
-  for (const u of ["/", "/svc/usage", "/settings"]) {
+  for (const u of ["/", "/svc/usage", "/settings", "/bridge.html"]) {
     const out = await handler(request(WALLET, u))
     assert.equal(out.statusCode, 401, u)
     assert.equal(out.headers["www-authenticate"].value, 'Basic realm="zk.money wallet"')
   }
-  assert.equal(await uri(handler, WALLET, "/bridge.html"), "/previews/wallet-pr-812/bridge.html")
   assert.equal(await uri(handler, WALLET, "/activity", CREDENTIAL), "/previews/wallet-pr-812/index.html")
   assert.equal(await uri(handler, WALLET, "/assets/nope", CREDENTIAL), "/previews/wallet-pr-812/assets/nope")
   assert.equal(await uri(handler, WALLET, "/svc/usage/events", CREDENTIAL), "/svc/usage/events")

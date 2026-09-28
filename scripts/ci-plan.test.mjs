@@ -46,9 +46,14 @@ const graph = [
     scripts: { build: "tsc -b", test: "vitest run" },
     deps: ["@obsidion/contracts", "@obsidion/oxide-build"],
   }),
-  pkg("@obsidion/backend", "packages/backend", {
+  pkg("@obsidion/backend", "packages/backend"),
+  pkg("@obsidion/l2-contracts-deployer", "packages/tooling/l2-contracts-deployer", {
     scripts: { build: "tsc --noEmit", typecheck: "tsc --noEmit", test: "vitest run" },
     deps: ["@x/sdk"],
+  }),
+  pkg("@obsidion/sandbox-env", "packages/tooling/sandbox-env", {
+    scripts: { build: "tsc --noEmit", test: "vitest run" },
+    deps: ["@obsidion/l2-contracts-deployer"],
   }),
   pkg("@x/account-service", "packages/backend/account-service", {
     scripts: { build: "tsc --noEmit", test: "vitest run" },
@@ -66,11 +71,11 @@ const graph = [
     deps: ["@x/front-core"],
   }),
   pkg("@obsidion/ci-sandbox-e2e", "packages/ci/sandbox-e2e", {
-    deps: ["@x/front-core", "@obsidion/backend"],
+    deps: ["@x/front-core", "@obsidion/sandbox-env"],
   }),
   pkg("@obsidion/ci-sandbox-sdk", "packages/ci/sandbox-sdk", { deps: ["@x/sdk"] }),
   pkg("@obsidion/ci-sandbox-fpc", "packages/ci/sandbox-fpc", {
-    deps: ["@obsidion/backend", "@x/sdk"],
+    deps: ["@obsidion/l2-contracts-deployer", "@x/sdk"],
   }),
   pkg("@obsidion/ci-launch-campaign", "packages/ci/launch-campaign"),
 ]
@@ -118,12 +123,12 @@ const enabled = (capabilities) =>
 test("a file belongs to the most specific package containing it", () => {
   const result = classify([
     "packages/backend/account-service/src/app.ts",
-    "packages/backend/src/deploy.ts",
+    "packages/tooling/l2-contracts-deployer/src/deploy.ts",
   ])
-  assert.deepEqual(result.directPackages, ["@obsidion/backend", "@x/account-service"])
+  assert.deepEqual(result.directPackages, ["@obsidion/l2-contracts-deployer", "@x/account-service"])
   assert.deepEqual(
     result.packageFiles.map((f) => f.package),
-    ["@x/account-service", "@obsidion/backend"],
+    ["@x/account-service", "@obsidion/l2-contracts-deployer"],
   )
 })
 
@@ -238,7 +243,7 @@ test("a package change selects dependents, then the closure needed to build thei
   const p = plan(["packages/core/src/index.ts"])
   assert.deepEqual(p.directPackages, ["@x/core"])
   assert.ok(p.affectedPackages.includes("@x/sdk"))
-  assert.ok(p.affectedPackages.includes("@obsidion/backend"))
+  assert.ok(p.affectedPackages.includes("@obsidion/l2-contracts-deployer"))
   assert.ok(p.affectedPackages.includes("@obsidion/ci-postgres"))
   assert.ok(!p.affectedPackages.includes("@obsidion/desktop-download-web"))
   assert.ok(p.buildPackages.includes("@obsidion/oxide-build"), "build closure reaches the adapter")
@@ -256,7 +261,7 @@ test("only declared scripts become tasks and a duplicate typecheck is dropped", 
   assert.ok(names("test").includes("@x/core"))
   assert.ok(!names("test").includes("@obsidion/oxide-build"))
   assert.ok(names("typecheck").includes("@x/core"))
-  assert.ok(!names("typecheck").includes("@obsidion/backend"), "byte-identical to build")
+  assert.ok(!names("typecheck").includes("@obsidion/l2-contracts-deployer"), "byte-identical to build")
   assert.deepEqual(packageTasks([graph[0]], "missing"), [])
 })
 

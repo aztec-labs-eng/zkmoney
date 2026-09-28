@@ -34,9 +34,9 @@ vi.mock("../src/state/useAdmission", () => ({
   useInvalidateAdmission: () => vi.fn(),
 }))
 vi.mock("../src/lib/metrics", () => ({ ping: vi.fn(), pingOncePerVisit: vi.fn() }))
-vi.mock("../src/registration/walletBridge", () => ({
+vi.mock("../src/registration/walletHandoff", () => ({
   openWalletHandoff: vi.fn(),
-  mountWalletBridge: vi.fn(),
+  prepareWalletHandoff: vi.fn(async () => {}),
 }))
 vi.mock("../src/components/ConfettiBurst", () => ({ ConfettiBurst: () => null }))
 vi.mock("../src/dev/DevPanel", () => ({ DevPanel: () => null }))

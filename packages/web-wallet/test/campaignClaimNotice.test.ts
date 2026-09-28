@@ -44,6 +44,7 @@ vi.mock("../src/features/onboarding/oxideOnboarding", () => ({ buildRetrySignDep
 
 import { runDetectionTick, type WebDetectionDeps } from "../src/features/onboarding/webRegistration"
 import { WebStorageAdapter } from "../src/platform/storage/WebStorageAdapter"
+import { rollupKey } from "../src/platform/storage/rollupStorage"
 import { loadWalletIdentity, saveWalletIdentity } from "../src/features/identity/walletIdentity"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Address
@@ -137,7 +138,9 @@ async function reload() {
 }
 
 const owed = () =>
-  JSON.parse(localStorage.getItem(`obsidion.${CAMPAIGN_CLAIM_NOTICE_STORAGE_KEY}`) ?? "{}")
+  JSON.parse(
+    localStorage.getItem(rollupKey(`obsidion.${CAMPAIGN_CLAIM_NOTICE_STORAGE_KEY}`)) ?? "{}",
+  )
 const settle = () => vi.advanceTimersByTimeAsync(0)
 
 beforeEach(() => {

@@ -1,4 +1,4 @@
-import { GradientInitialAvatar, Icon, Toast, ZkMoneyRoot } from "@obsidion/web-ds"
+import { GradientInitialAvatar, Icon, ZkMoneyRoot } from "@obsidion/web-ds"
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { ShareTagModal } from "../features/contacts/ShareTagModal"
@@ -24,21 +24,9 @@ import { LogoutModal } from "./LogoutModal"
 import { MobileMenu } from "./MobileMenu"
 import { PhoneIcon, type PhoneIconName } from "./PhoneIcon"
 import { usePhoneLayout } from "./usePhoneLayout"
-import {
-  NotificationsPanel,
-  freshToasts,
-  notificationRoute,
-  toastKey,
-  useNotificationList,
-  useNotificationsPanelOpen,
-} from "./NotificationsPanel"
-import { useOperationsInProgress, useTabBoundOperation } from "../features/operations/operations"
-import {
-  ContactStorage,
-  useAccountContext,
-  useAztecContext,
-  type AppNotificationEntry,
-} from "@obsidion/front-core"
+import { useNotificationsPanelOpen } from "./NotificationsPanel"
+import { NotificationsBell } from "./NotificationsBell"
+import { ContactStorage, useAccountContext, useAztecContext } from "@obsidion/front-core"
 import { isDemoMode } from "../dev/demoFlag"
 import { createContext, useContext, useMemo } from "react"
 import "./shell.css"
@@ -289,7 +277,7 @@ export function SidebarLayout({
         }}
       >
         {phone ? <PhoneIcon name="logout" /> : <Icon name="logout" size={24} />}
-        <span>Logout</span>
+        <span>Log out</span>
       </button>
     </nav>
   )
@@ -299,11 +287,11 @@ export function SidebarLayout({
       type="button"
       className="zkm-btn-reset ww-account"
       aria-label={
-        identity.handle
-          ? `Account settings, @${identity.handle}.zk.money`
-          : `Account settings, ${identity.address.slice(0, 8)}… no name yet`
+        (phone ? "Home, " : "Account settings, ") +
+        (identity.handle ? `@${identity.handle}.zk.money` : `${identity.address.slice(0, 8)}… no name yet`)
       }
-      onClick={() => navigate("/settings")}
+      // Phone: the pill is the one-tap way home; Settings stays in the menu.
+      onClick={() => navigate(phone ? "/" : "/settings")}
     >
       <GradientInitialAvatar
         name={identity.handle ?? identity.address}
@@ -417,106 +405,5 @@ export function SidebarLayout({
         )}
       </div>
     </ShellActionsContext.Provider>
-  )
-}
-
-/** Bell + dropdown. Closing by any route marks everything read. */
-function NotificationsBell() {
-  const phone = usePhoneLayout()
-  const navigate = useNavigate()
-  const [open, setOpen] = useNotificationsPanelOpen()
-  const anchorRef = useRef<HTMLDivElement>(null)
-  const { entries, hydrated, unreadCount, opened, markAllRead } = useNotificationList()
-  // Every unfinished operation, including a sent one this page no longer runs.
-  const running = useOperationsInProgress().length > 0
-  const tabBound = !!useTabBoundOperation()
-  const wasOpen = useRef(open)
-  useEffect(() => {
-    if (wasOpen.current && !open) void markAllRead()
-    wasOpen.current = open
-  }, [open, markAllRead])
-  const close = useCallback(() => setOpen(false), [setOpen])
-
-  // Entries minted after hydration pop a toast, one at a time; the stored backlog stays behind the
-  // bell. An id leaves the queue once its toast has shown.
-  const seen = useRef<Set<string> | null>(null)
-  const [queue, setQueue] = useState<AppNotificationEntry[]>([])
-  const toast = queue[0] ?? null
-  useEffect(() => {
-    if (!hydrated) return
-    if (!seen.current) {
-      seen.current = new Set(entries.map(toastKey))
-      return
-    }
-    const fresh = freshToasts(entries, seen.current)
-    fresh.forEach((e) => seen.current!.add(toastKey(e)))
-    if (fresh.length) setQueue((q) => [...q, ...fresh])
-  }, [entries, hydrated])
-  const dropToast = useCallback(() => setQueue((q) => q.slice(1)), [])
-  useEffect(() => {
-    if (!toast) return
-    const t = setTimeout(dropToast, 8000)
-    return () => clearTimeout(t)
-  }, [toast, dropToast])
-  // Opening the panel shows the same entries; a toast for a dismissed entry has nothing to open.
-  useEffect(() => {
-    if (open) setQueue([])
-  }, [open])
-  useEffect(() => {
-    if (toast && !entries.some((e) => e.id === toast.id)) dropToast()
-  }, [entries, toast, dropToast])
-  const openToast = () => {
-    if (!toast) return
-    opened(toast)
-    dropToast()
-    const route = notificationRoute(toast)
-    if (route) navigate(route.to, route.state ? { state: route.state } : undefined)
-  }
-
-  useEffect(() => {
-    if (!open) return
-    const onDown = (e: MouseEvent) => {
-      if (!anchorRef.current?.contains(e.target as Node)) close()
-    }
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close()
-    document.addEventListener("mousedown", onDown)
-    document.addEventListener("keydown", onKey)
-    return () => {
-      document.removeEventListener("mousedown", onDown)
-      document.removeEventListener("keydown", onKey)
-    }
-  }, [open, close])
-
-  return (
-    <div className="ww-notifications__anchor" ref={anchorRef}>
-      <button
-        type="button"
-        className="zkm-btn-reset ww-iconbtn ww-iconbtn--lg"
-        aria-label={
-          running
-            ? `Notifications, ${tabBound ? "keep this tab open" : "a transaction is finishing"}`
-            : "Notifications"
-        }
-        aria-expanded={open}
-        onClick={() => (open ? close() : setOpen(true))}
-      >
-        {running && (
-          <span className={`ww-notifications__bell-ring ${tabBound ? "is-tab-bound" : "is-safe"}`} />
-        )}
-        {phone ? <PhoneIcon name="bell" color="#fff" /> : <Icon name="bell" size={24} />}
-        {unreadCount > 0 && <span className="ww-notifications__bell-dot" />}
-      </button>
-      {open && <NotificationsPanel onClose={close} />}
-      {toast && !open && (
-        <Toast
-          className="ww-notifications__toast"
-          kind={toast.severity === "error" ? "error" : "success"}
-          message={`${toast.title}: ${toast.description}`}
-          actionLabel={notificationRoute(toast) ? "Open" : undefined}
-          onAction={openToast}
-          onDismiss={dropToast}
-        />
-      )}
-    </div>
   )
 }

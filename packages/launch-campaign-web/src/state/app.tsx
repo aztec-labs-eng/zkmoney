@@ -33,6 +33,7 @@ import {
   type RoleId,
   type WaitlistUser,
 } from "../mocks"
+import { completeSignOut } from "../signedOut"
 import { useAdmission } from "./useAdmission"
 
 /** "verified" is the one-time full-page success after a past-user verification. */
@@ -73,6 +74,9 @@ interface AppState {
   /** Re-reads the session, so server-side changes (an awarded claim, a friend's sign-up) show
    * without a reload. A gone or unreachable session leaves the state as it is. */
   refreshUser: () => Promise<void>
+  /** Ends this account's session here, to sign up under another tag: the landing page paints at
+   * once, whatever the sign-out request ends as. */
+  signOut: () => Promise<void>
   setAdmissionStatus: (status: AdmissionStatus) => void
   toggleDevWindow: () => void
   /** Dev-tools-only: rewrites the joined user's handle and derived tag. */
@@ -272,6 +276,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [devScreen])
 
+  // Leaving on purpose. This page's state goes first, so nothing of the account paints again
+  // while the request runs; the local marker and the cookie follow.
+  const signOut = useCallback(async () => {
+    sessionHandle.current = null
+    setFlow(null)
+    setJustJoined(false)
+    setUser(null)
+    setVerified([])
+    setShared(false)
+    setScreen("landing")
+    resetInviteLinks()
+    void queryClient.resetQueries({ queryKey: ADMISSION_QUERY_KEY })
+    await completeSignOut()
+  }, [queryClient])
+
   // Invite sign-ups land while the tab sits in the background, so returning to it re-reads the
   // session instead of polling for the change.
   useEffect(() => {
@@ -329,6 +348,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       markRolesVerified,
       markTagShared,
       refreshUser,
+      signOut,
       setAdmissionStatus,
       toggleDevWindow,
       devSetHandle,
@@ -355,6 +375,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       markRolesVerified,
       markTagShared,
       refreshUser,
+      signOut,
       toggleDevWindow,
       devSetHandle,
       devSetInviteCounts,
