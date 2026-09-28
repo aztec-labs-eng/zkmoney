@@ -67,12 +67,6 @@ describe("checkBasicAuth", () => {
 
 // Mirrors the CDN's viewer-request exemptions (iac/modules/app-tier/modules/web-wallet).
 describe("isPublicPath — what the local gate serves without a credential", () => {
-  it("the bridge frame, whatever the method", () => {
-    for (const method of ["GET", "HEAD", "POST", undefined]) {
-      expect(isPublicPath(method, "/bridge.html")).toBe(true)
-    }
-  })
-
   it("GET and HEAD of a shared link's page and card image", () => {
     for (const path of ["/og.png", "/link", "/request"]) {
       expect(isPublicPath("GET", path)).toBe(true)

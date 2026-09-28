@@ -12,6 +12,7 @@ import {
   forwardBrowserProblems,
   raceErrorModal,
   readAccountStorage,
+  walletKey,
 } from "../support/browser"
 import { CHAIN_READ_POLL, pacedMiner } from "../support/chain"
 import { fundSipaAddress, fundWalletBalance } from "../support/l1"
@@ -46,8 +47,8 @@ import {
 const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)
 const MIGRATE_TIMEOUT = 1_800_000
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
-const BACKEND_DIR = resolve(REPO_ROOT, "packages/backend")
-const RELAYER_DIR = resolve(BACKEND_DIR, "oxide-relayer")
+const SANDBOX_ENV_DIR = resolve(REPO_ROOT, "packages/tooling/sandbox-env")
+const RELAYER_DIR = resolve(SANDBOX_ENV_DIR, "oxide-relayer")
 const LOG_DIR = resolve(REPO_ROOT, "packages/web-wallet/test-results/migration-relayers")
 const FUND_AMOUNT = 100n * 10n ** 18n
 const REGISTRY_URL = "http://localhost:8083"
@@ -192,10 +193,10 @@ test("portal roll A → B → C: residuals on A pop the modal, Move funds moves 
     await fundSipaAddress(sipa, 300_000_000_000n * 10n ** 18n)
     // Drop the wallet's own record so the probe's rediscovery runs from the `SIPA` event + L1
     // alone.
-    await page.evaluate(() => {
-      const id = localStorage.getItem("webwallet.storageId")
-      if (id) localStorage.removeItem(`obsidion.${id}.@obsidion/sipa-deposits/records`)
-    })
+    await page.evaluate((prefix) => {
+      const id = localStorage.getItem(`${prefix}webwallet.storageId`)
+      if (id) localStorage.removeItem(`${prefix}obsidion.${id}.@obsidion/sipa-deposits/records`)
+    }, await walletKey(""))
     const manifestB = await rollPortal(page, "a-to-b")
     const portalB = manifestB.deployments.at(-1).portal as string
     relayers.push(
@@ -332,7 +333,7 @@ async function rollPortal(page: import("@playwright/test").Page, name: string) {
   const log = openSync(path, "w")
   try {
     execSync("pnpm oxide:sandbox:roll-portal --no-relayers", {
-      cwd: BACKEND_DIR,
+      cwd: SANDBOX_ENV_DIR,
       stdio: ["ignore", log, log],
       env: { ...process.env, LOG_LEVEL: "info" },
       timeout: 600_000,

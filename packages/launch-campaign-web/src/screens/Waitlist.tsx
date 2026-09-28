@@ -5,10 +5,11 @@ import { ActionRow, walletLineIcon, xLineIcon } from "../components/ActionRow"
 import { Backdrop, GradientButton, LandingHeader } from "../components/Chrome"
 import { ConfettiBurst } from "../components/ConfettiBurst"
 import { TagCard } from "../components/TagCard"
+import { SwitchTagLink } from "../components/SwitchTagLink"
 import { pingOncePerVisit } from "../lib/metrics"
 import { FREE_TAG_WINDOW_MS, freeTagWindowEndsAt } from "../registration/handoff"
 import { buyTagHelper, registrationKind } from "../registration/registrationFee"
-import { mountWalletBridge, openWalletHandoff } from "../registration/walletBridge"
+import { openWalletHandoff, prepareWalletHandoff } from "../registration/walletHandoff"
 import { useApp } from "../state/app"
 
 /** "Sep 9, 10:47" — the deadline format the CLAIM UNTIL pill and the invite progress line share. */
@@ -30,7 +31,7 @@ export function Waitlist() {
   const [tipSuppressed, setTipSuppressed] = useState(false)
   useEffect(() => {
     pingOncePerVisit("campaign_queue_viewed")
-    mountWalletBridge()
+    void prepareWalletHandoff()
   }, [])
   // Escape hides the tooltip even when the pill is only hovered, not focused.
   useEffect(() => {
@@ -124,6 +125,7 @@ export function Waitlist() {
           </GradientButton>
           {helper && <p className="lcw-waitlist__buy-helper">{helper}</p>}
         </div>
+        <SwitchTagLink />
       </main>
     </div>
   )

@@ -347,7 +347,7 @@ what, if anything, it opens; the device's own answer is still refused. That same
 sign-in, unlock and signature that sees it keeps USB, NFC and smart card as the credential's
 transports and, where this browser's record for it carries no list from creation, writes them
 beside the record as a best-effort hint. Never `ble`: Chrome reads it as the phone route and opens
-its own chooser again. When adopted bridge material from a campaign hand-off includes the creation
+its own chooser again. When adopted material from a campaign hand-off includes the creation
 transports and this browser's record holds no creation list yet, the browser records that list as
 the credential's own, as it is, and needs no inference; a list already recorded stays. A signature
 sends a hardware key's transports so the browser's sheet opens on the key instead of asking where
@@ -700,7 +700,9 @@ compares complete addresses, which tells them apart.
 ## Where the MSK lives at rest
 
 The PRF output is the **source of truth**. The web wallet caches the derived MSK **in the clear** in
-the wallet origin's `localStorage` (`webwallet.msk`, beside the session pointers), an accepted risk:
+the wallet origin's `localStorage` (`webwallet.msk`, beside the session pointers, all inside the
+booted rollup's partition; logout removes the cache and the pointers from every partition), an
+accepted risk:
 re-deriving costs a ceremony — a Touch ID prompt on a laptop that holds a working synced copy, a QR
 scan or a security key otherwise — and a refresh, a later tab, or a pasted payment link would
 otherwise pay it each time (the PXE's storage lock admits one tab at a time, so tabs open in turn).

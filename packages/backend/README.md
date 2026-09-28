@@ -7,7 +7,7 @@ Start each service in a separate terminal:
 ### OIDC JWK cron
 
 Hourly sync of Google/Apple JWKS into the on-chain `OidcKeyRegistry`. No-op on sandbox
-(deploy.ts seeds the registry there).
+(the contract deploy seeds the registry there).
 
 ```bash
 cd packages/backend/oidc-jwk-cron
@@ -17,7 +17,7 @@ NETWORK=testnet pnpm start
 | Env Var | Default | Description |
 |---------|---------|-------------|
 | `NETWORK` | `sandbox` | `sandbox` or `testnet` |
-| `ADMIN_SECRET_KEY` | *(from `../.env`)* | Registry operator key — the cron refuses to start without it |
+| `ADMIN_SECRET_KEY` | *(from `oidc-jwk-cron/.env`)* | Registry operator key — the cron refuses to start without it |
 | `AZTEC_NODE_URL` | Auto per network | Aztec node RPC |
 
 ## Admin Scripts (OidcKeyRegistry)
@@ -31,32 +31,13 @@ pnpm script:remove-aud      # Remove audience
 pnpm script:remove-jwk      # Remove specific JWK key
 ```
 
-## Contract Deployment (Testnet)
+## Images
 
-```bash
-cd packages/backend
+`Dockerfile.service` builds any service in `images.json` (entry point, kind, migrations and size ceiling per service); the deploy workflows read that file for their build and roll matrices.
 
-# Deploy the whole contract graph (--version defaults to the slot clients read)
-pnpm exec tsx scripts/deploy.ts --network testnet
-```
+## Contract deployment and the local sandbox
 
-There is no per-contract scoping and no force flag: the run always walks the whole graph, and
-addresses are deterministic in (artifact, config, slot), so re-runs no-op and artifact/config
-changes redeploy exactly the contracts they touch.
-
-Required env vars (`packages/backend/.env`) — see `.env.example` for the full contract:
-```
-ADMIN_SECRET_KEY=0x...                                          # required; deployer refuses to start without it
-L1_PRIVATE_KEY=...                                              # required for testnet/mainnet
-GOOGLE_CLIENT_ID=...                                            # OidcKeyRegistry auds
-FPC_PASSWORD=...                                                # PasswordFPC (testnet/mainnet)
-CLAIM_FPC_PASSWORD=...                                          # ClaimFPC configure (testnet/mainnet)
-L1_RPC_URL_TESTNET=https://eth-sepolia.g.alchemy.com/v2/<key>   # optional; falls back to public Sepolia
-```
-
-> **Secrets policy.** The deployer refuses to use hardcoded RPC URLs or the Anvil test mnemonic
-> for non-sandbox networks. In CI / staging, secrets are fetched from AWS Secrets Manager via the
-> GitHub Actions OIDC role; never commit a real key to `.env` or any tracked file.
+Contract deployment lives in [`packages/tooling/l2-contracts-deployer`](../tooling/l2-contracts-deployer/README.md); the sandbox bring-up, its Oxide stack and the sandbox-only stand-in services live in [`packages/tooling/sandbox-env`](../tooling/sandbox-env/README.md).
 
 ## Server Operations
 

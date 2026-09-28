@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { WebStorageAdapter } from "../src/platform/storage/WebStorageAdapter"
+import { rollupKey } from "../src/platform/storage/rollupStorage"
 
 const fire = (key: string | null) =>
   window.dispatchEvent(new StorageEvent("storage", { key: key as string | undefined }))
@@ -10,10 +11,11 @@ describe("WebStorageAdapter.subscribe", () => {
     let calls = 0
     const unsubscribe = adapter.subscribe("obsidion_contacts", () => calls++)
 
-    fire("obsidion.obsidion_contacts")
+    fire(rollupKey("obsidion.obsidion_contacts"))
     expect(calls).toBe(1)
 
-    fire("obsidion.some_other_key")
+    fire(rollupKey("obsidion.some_other_key"))
+    fire("obsidion.obsidion_contacts") // no rollup prefix — not this adapter's key
     fire("obsidion_contacts") // unprefixed — not this adapter's key
     expect(calls).toBe(1)
 
@@ -22,7 +24,7 @@ describe("WebStorageAdapter.subscribe", () => {
     expect(calls).toBe(2)
 
     unsubscribe()
-    fire("obsidion.obsidion_contacts")
+    fire(rollupKey("obsidion.obsidion_contacts"))
     expect(calls).toBe(2)
   })
 })

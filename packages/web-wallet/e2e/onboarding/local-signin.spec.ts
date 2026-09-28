@@ -7,6 +7,7 @@ import {
   FLOW_TIMEOUT,
   forwardBrowserProblems,
   type VirtualAuthenticator,
+  walletKey,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
 
@@ -32,8 +33,8 @@ const VISIBLE_ROWS = 5
 const home = (page: Page) => page.getByText("Balance", { exact: true })
 
 async function logOut(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Logout" }).click()
-  await page.getByRole("button", { name: "Logout" }).last().click()
+  await page.getByRole("button", { name: "Log out" }).click()
+  await page.getByRole("button", { name: "Log out" }).last().click()
   await expect(page).toHaveURL(/\/claim$/, { timeout: 60_000 })
 }
 
@@ -60,7 +61,7 @@ async function rememberManyNewer(page: Page, handle: string): Promise<void> {
       }
       localStorage.setItem(mapKey, JSON.stringify(map))
     },
-    { mapKey: IDENTITY_MAP_KEY, tag: handle },
+    { mapKey: await walletKey(IDENTITY_MAP_KEY), tag: handle },
   )
 }
 
@@ -76,25 +77,31 @@ async function forgetRow(page: Page, handle: string): Promise<void> {
       delete real.usertag
       localStorage.setItem(mapKey, JSON.stringify(map))
     },
-    { mapKey: IDENTITY_MAP_KEY, tag: handle },
+    { mapKey: await walletKey(IDENTITY_MAP_KEY), tag: handle },
   )
 }
 
 /** The slot this browser's record binds the active passkey to. */
 async function recordedSlot(page: Page): Promise<string | undefined> {
-  return page.evaluate((mapKey) => {
-    const raw = localStorage.getItem(mapKey)
-    if (!raw) return undefined
-    const map = JSON.parse(raw) as { entries: Record<string, { prfSlot?: string }> }
-    const credentialId = localStorage.getItem("webwallet.credentialId")
-    return credentialId ? map.entries[credentialId]?.prfSlot : undefined
-  }, IDENTITY_MAP_KEY)
+  return page.evaluate(
+    ({ mapKey, credentialKey }) => {
+      const raw = localStorage.getItem(mapKey)
+      if (!raw) return undefined
+      const map = JSON.parse(raw) as { entries: Record<string, { prfSlot?: string }> }
+      const credentialId = localStorage.getItem(credentialKey)
+      return credentialId ? map.entries[credentialId]?.prfSlot : undefined
+    },
+    {
+      mapKey: await walletKey(IDENTITY_MAP_KEY),
+      credentialKey: await walletKey("webwallet.credentialId"),
+    },
+  )
 }
 
 /**
  * Turn the phone page into a laptop without touching its authenticator: Client Hints say not
  * mobile, the user-agent string says Mac, and the window is a laptop's — at the phone's width the
- * wallet keeps its phone layout, where Logout sits behind the menu instead of in the header. The
+ * wallet keeps its phone layout, where Log out sits behind the menu instead of in the header. The
  * wallet reads posture on each load, so a reload is what makes it take.
  */
 async function becomeLaptop(page: Page, { cdp }: VirtualAuthenticator): Promise<void> {
@@ -190,7 +197,7 @@ test.describe("local route", () => {
 
     // Drop the cached key: a reload lands on the unlock pane, and this computer's copy unlocks in one
     // prompt.
-    await page.evaluate(() => localStorage.removeItem("webwallet.msk"))
+    await page.evaluate((key) => localStorage.removeItem(key), await walletKey("webwallet.msk"))
     const beforeUnlock = await assertionCount(authenticator)
     await page.reload()
     await expect(page.getByRole("button", { name: "Unlock with passkey" })).toBeVisible({

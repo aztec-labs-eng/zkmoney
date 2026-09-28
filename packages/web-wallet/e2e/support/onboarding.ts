@@ -4,7 +4,7 @@
  */
 import { expect, type Page } from "@playwright/test"
 import { CHAIN_POLL, mineBlocks } from "./chain"
-import { continuePastPhoneSteps, readAccountStorage } from "./browser"
+import { continuePastPhoneSteps, readAccountStorage, walletKey } from "./browser"
 import { fundRegistrationDeposit } from "./l1"
 
 // registrationTerms.ts: one key per `account:tag`, all under this prefix (the legacy single key
@@ -22,10 +22,11 @@ export async function storedRegistrationTerms(
   page: Page,
   timeoutMs = 30_000,
 ): Promise<{ fee: string; minDeposit: string; feeWaived: boolean }> {
+  const prefix = await walletKey(TERMS_KEY)
   await expect
-    .poll(() => page.evaluate(termsSnapshot, TERMS_KEY), { timeout: timeoutMs })
+    .poll(() => page.evaluate(termsSnapshot, prefix), { timeout: timeoutMs })
     .not.toBeNull()
-  return JSON.parse((await page.evaluate(termsSnapshot, TERMS_KEY))!) as never
+  return JSON.parse((await page.evaluate(termsSnapshot, prefix))!) as never
 }
 
 // PendingRegistrationStore key; WebStorageAdapter scopes it as `obsidion.<storageId>.<key>`.
@@ -153,7 +154,8 @@ export async function onboard(
     .click()
   await expect(page.getByText("Balance", { exact: true })).toBeVisible({ timeout: flowTimeout })
   const address = await page.evaluate(
-    () => JSON.parse(localStorage.getItem("webwallet.identity")!).address as string,
+    (key) => JSON.parse(localStorage.getItem(key)!).address as string,
+    await walletKey("webwallet.identity"),
   )
   expect(address).toMatch(/^0x/)
   // Settlement rides the relayer's sweep plus the L1→L2 credit, whose message ripens only in a
@@ -175,11 +177,11 @@ export async function onboard(
  * Registry resolves the name to the account, so this is where the e2e proves the sweep landed. A
  * retracted identity (the name race was lost) reads as unsettled.
  */
-export function isIdentitySettled(page: Page): Promise<boolean> {
-  return page.evaluate(() => {
-    const raw = localStorage.getItem("webwallet.identity")
+export async function isIdentitySettled(page: Page): Promise<boolean> {
+  return page.evaluate((key) => {
+    const raw = localStorage.getItem(key)
     return raw ? (JSON.parse(raw) as { pending?: boolean }).pending !== true : false
-  })
+  }, await walletKey("webwallet.identity"))
 }
 
 /** {@link isIdentitySettled}, polled — for callers that mine their own blocks. */

@@ -17,7 +17,7 @@
 import { execFileSync } from "node:child_process"
 import { createRequire } from "node:module"
 
-const require = createRequire(new URL("../../packages/backend/package.json", import.meta.url))
+const require = createRequire(new URL("../../packages/backend/account-service/package.json", import.meta.url))
 const { keccak256, toHex } = require("viem")
 
 const keyId = process.argv[2]

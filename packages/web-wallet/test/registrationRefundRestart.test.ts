@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { rollupKey } from "../src/platform/storage/rollupStorage"
 import {
   encodeAbiParameters,
   encodeEventTopics,
@@ -134,6 +135,13 @@ const TOKEN = `0x${"44".repeat(20)}` as Address
 const L2 = `0x${"55".repeat(32)}` as Hex
 const HASH = `0x${"66".repeat(32)}` as Hex
 const DAI = 10n ** 18n
+/** Answers the recovery's holding read: `balance` of the first token asked for. */
+const held =
+  (balance: bigint) =>
+  async (_sipa: Address, tokens: { address: Address; symbol: string; decimals: number }[]) => ({
+    token: tokens[0],
+    status: { balance, scaledBalance: balance, fee: 0n, fpcFundingCut: 0n, sweepable: false },
+  })
 const ENV = {
   registry: OWNER,
   factory: OWNER,
@@ -379,8 +387,8 @@ describe("refund then restart the earned registration", () => {
       recoverSipaDeposit(rail.get(OLD)!, {
         channel: { target: OWNER, sendTransaction: h.send, waitForReceipt: h.wait },
         chainId: 11155111,
-        token: TOKEN,
-        readBalance: async () => DAI / 5n,
+        tokens: [{ address: TOKEN, symbol: "DAI", decimals: 18 }],
+        readHolding: held(DAI / 5n),
         readReceipt: (hash) => h.receipt({ hash }),
         deployment: {} as never,
         store: rail,
@@ -422,8 +430,8 @@ describe("refund then restart the earned registration", () => {
       recoverSipaDeposit(rail.get(OLD)!, {
         channel: { target: OWNER, sendTransaction: h.send, waitForReceipt: h.wait },
         chainId: 11155111,
-        token: TOKEN,
-        readBalance: async () => DAI / 5n,
+        tokens: [{ address: TOKEN, symbol: "DAI", decimals: 18 }],
+        readHolding: held(DAI / 5n),
         readReceipt: (hash) => h.receipt({ hash }),
         deployment: {} as never,
         store: rail,
@@ -464,8 +472,8 @@ describe("refund then restart the earned registration", () => {
       recoverSipaDeposit(rail.get(OLD)!, {
         channel: { target: OWNER, sendTransaction: h.send, waitForReceipt: h.wait },
         chainId: 11155111,
-        token: TOKEN,
-        readBalance: async () => DAI / 5n,
+        tokens: [{ address: TOKEN, symbol: "DAI", decimals: 18 }],
+        readHolding: held(DAI / 5n),
         readReceipt: (hash) => h.receipt({ hash }),
         deployment: {} as never,
         store: rail,
@@ -484,9 +492,14 @@ describe("refund then restart the earned registration", () => {
     expect(hasWalletEntry()).toBe(true)
     h.receipt.mockResolvedValue(refundOf(15n * DAI))
     await reconcileRegistrationRefund(getPendingStore().get(OWNER)!, h.config)
+    // The 0.2 DAI sized while the stamp stood pools with the 15 DAI that bought entry.
     expect(getPendingStore().get(OWNER)).toMatchObject({
       phase: "awaiting_deposit",
-      refundedEntry: { sipaAddress: OLD, recoveryTxHash: HASH, amount: String(15n * DAI) },
+      refundedEntry: {
+        sipaAddress: OLD,
+        recoveryTxHash: HASH,
+        amount: String((152n * DAI) / 10n),
+      },
     })
     signOutNow()
     await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 5 })
@@ -661,7 +674,7 @@ describe("refund then restart the earned registration", () => {
     // The receipt vouched for the refunded deposit: the resumed registration must ask for a new one.
     expect(hasDepositAdmission(getPendingStore().get(OWNER)!)).toBe(false)
     expect(registrationRecordForSipa(OLD)?.phase).toBe("awaiting_deposit")
-    expect(localStorage.getItem("webwallet.registration.replaced")).toBe("[]")
+    expect(localStorage.getItem(rollupKey("webwallet.registration.replaced"))).toBe("[]")
     expect(loadRegistrationTerms(OWNER, "demo")).toMatchObject({
       fee: String(DAI / 2n),
       minDeposit: String((45n * DAI) / 10n),
@@ -692,7 +705,7 @@ describe("refund then restart the earned registration", () => {
       claimTag("demo", keys, h.config, {} as never, undefined, true, undefined, old),
     ).rejects.toThrow("rpc down")
     expect(getPendingStore().get(OWNER)?.sipaAddress).toBe(OLD)
-    expect(JSON.parse(localStorage.getItem("webwallet.registration.replaced")!)).toMatchObject([
+    expect(JSON.parse(localStorage.getItem(rollupKey("webwallet.registration.replaced"))!)).toMatchObject([
       { sipaAddress: OLD, phase: "failed_terminal" },
     ])
   })
@@ -861,6 +874,30 @@ describe("refund then restart the earned registration", () => {
     h.cut.mockRejectedValue(new Error("rpc down"))
     await expect(manualRegistrationSweep(replacement, { keys })).rejects.toThrow("Try again")
     expect(h.send).not.toHaveBeenCalled()
+  })
+  // The SIPA swaps a stable into DAI at up to 1% loss before the controller floors it, so a stable
+  // that only meets the floor at parity is held; one that clears it after the loss sweeps.
+  it("sweeps the stable a mainnet deposit holds once it clears the floor after the swap", async () => {
+    const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
+    if (result.kind !== "pending") throw new Error("expected new deposit")
+    await result.broadcastDone
+    const replacement = getPendingStore().get(OWNER)!
+    h.config = { ...h.config, network: "mainnet" } as WebWalletConfig
+    const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+    let usdc = 5_000_000n
+    h.balance.mockImplementation(async ({ address }: { address: Address }) =>
+      address === USDC ? usdc : 0n,
+    )
+    await expect(manualRegistrationSweep(replacement, { keys })).rejects.toThrow(
+      "does not yet cover",
+    )
+    expect(h.send).not.toHaveBeenCalled()
+    usdc = 5_060_000n
+    await expect(manualRegistrationSweep(replacement, { keys })).resolves.toBe(HASH)
+    expect(h.buildSweep).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ manifest: expect.objectContaining({ token: USDC }) }),
+    )
   })
   it("refuses the restart while the portal's cut is unread, rather than losing the refund's entry", async () => {
     h.cut.mockRejectedValue(new Error("rpc down"))

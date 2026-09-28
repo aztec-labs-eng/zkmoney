@@ -67,7 +67,7 @@ cd packages/backend/oidc-jwk-cron && pnpm start      # OidcKeyRegistry JWK sync 
 ## Testnet Deployment
 
 ```shell
-cd packages/backend
+cd packages/tooling/l2-contracts-deployer
 pnpm run:deploy:testnet
 ```
 
