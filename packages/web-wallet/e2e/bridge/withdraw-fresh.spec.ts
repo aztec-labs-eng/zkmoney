@@ -100,11 +100,14 @@ test("fresh address: two sponsored burns land USDC and ETH", async ({ context, p
   await expect(proceed).toBeEnabled({ timeout: 60_000 })
   await proceed.click()
 
-  // Amount sheet: the typed USDC amount plus the default $5 gas chip; both routes price live.
+  // Amount sheet: USDC picked over the DAI default, the typed amount plus the default $5 gas chip;
+  // both routes price live.
   const sheet = page.getByRole("dialog", { name: "Withdraw", exact: true })
   const amountInput = sheet.getByRole("textbox", { name: "Amount" })
   await expect(amountInput).toBeVisible({ timeout: 30_000 })
   await amountInput.fill("50")
+  await sheet.getByRole("button", { name: "Receive as" }).click()
+  await sheet.getByRole("option", { name: /USDC/ }).click()
   const review = sheet.getByRole("button", { name: "Review" })
   await expect(review).toBeEnabled({ timeout: 300_000 })
   await review.click()

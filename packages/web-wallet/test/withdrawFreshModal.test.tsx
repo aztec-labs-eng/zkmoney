@@ -161,12 +161,14 @@ describe("WithdrawFreshModal", () => {
   })
 
   it("prices each burn with its own floor on top", async () => {
+    await pick("USDC")
     await type("20")
     expect(routes.USDC.amounts.at(-1)).toBe(parseUnits("20.35", 18))
     expect(routes.ETH.amounts.at(-1)).toBe(parseUnits("5.45", 18))
   })
 
   it("MAX leaves room for the gas and both fees, and follows them until the amount is edited", async () => {
+    await pick("USDC")
     await click("MAX")
     expect(input().value).toBe("94.2")
     expect(button("Review").disabled).toBe(false)
@@ -192,6 +194,7 @@ describe("WithdrawFreshModal", () => {
   ])("closes Review and says why when a route cannot be priced on %s", async (network, copy) => {
     cfg.network = network
     routes.USDC.status = "unavailable"
+    await pick("USDC")
     await type("20")
     expect(row("Withdrawal fee")).toBe("$--")
     expect(button("Review").disabled).toBe(true)
@@ -199,8 +202,8 @@ describe("WithdrawFreshModal", () => {
   })
 
   it("reviews the picked asset's figures, then hands the gateway both quotes", async () => {
-    expect(picker().textContent).toBe("USDC")
-    expect(row("Withdrawal fee")).toBe("$0.80")
+    expect(picker().textContent).toBe("DAI")
+    expect(row("Withdrawal fee")).toBe("$0.55")
     await pick("USDT")
     await type("20")
     expect(routes.USDT.amounts.at(-1)).toBe(parseUnits("20.3", 18))

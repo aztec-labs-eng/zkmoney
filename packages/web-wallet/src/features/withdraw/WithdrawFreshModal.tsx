@@ -117,7 +117,7 @@ export function WithdrawFreshModal({
   const [amount, setAmount] = useState(resume?.fundsDisplay ?? "")
   // MAX sticks: the amount follows the chip, the asset and the priced fee until it is edited.
   const [maxed, setMaxed] = useState(false)
-  const [fundsAsset, setFundsAsset] = useState(resume?.fundsAsset ?? "USDC")
+  const [fundsAsset, setFundsAsset] = useState(resume?.fundsAsset ?? "DAI")
   const [gasChoice, setGasChoice] = useState(DEFAULT_GAS)
   const [failedOnce, setFailedOnce] = useState(false)
   // The floor each route charges, as last learned from its own quote; the burns carry it on top.
