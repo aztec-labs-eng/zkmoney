@@ -10,7 +10,7 @@ import { createRoot, type Root } from "react-dom/client"
 import type { Hex } from "viem"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 
-const h = vi.hoisted(() => ({ selfFinalize: vi.fn() }))
+const h = vi.hoisted(() => ({ selfFinalize: vi.fn(), showReportableError: vi.fn() }))
 
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
@@ -22,7 +22,10 @@ vi.mock("../src/lib/analytics", () => ({
   failureCode: () => "x",
   lapTimer: () => () => 0,
 }))
-vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
+vi.mock("../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
+vi.mock("../src/features/deposit/l1Wallet", () => ({
+  isWalletRejection: (e: { code?: number }) => e?.code === 4001,
+}))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAztecContext: () => ({ obsidionWallet: { node: {} } }),
@@ -108,6 +111,13 @@ describe("WithdrawalExitModal", () => {
     await act(async () => button("Finalize this withdrawal")!.click())
     expect(h.selfFinalize).toHaveBeenCalledOnce()
     expect(container.textContent).toContain("Withdrawal released")
+  })
+
+  it("returns to the form quietly when the wallet rejects the transaction", async () => {
+    h.selfFinalize.mockRejectedValueOnce(Object.assign(new Error("rejected"), { code: 4001 }))
+    await act(async () => button("Finalize this withdrawal")!.click())
+    expect(h.showReportableError).not.toHaveBeenCalled()
+    expect(button("Finalize this withdrawal")).toBeTruthy()
   })
 
   // A swap burn paid a counterfactual escrow, so this transaction releases DAI there and the
