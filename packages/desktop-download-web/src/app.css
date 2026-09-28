@@ -77,16 +77,19 @@ body {
   margin: 0;
 }
 
+/* The hero's prose keeps the heading size and drops its weight: three 18px mediums under a 50px
+   title read as a stack of subheads rather than a paragraph. */
 .dlw-hero__pitch {
   margin: var(--space-16, 16px) auto 0;
   max-width: 34em;
+  font-weight: 400;
   color: var(--text-primary, #fdfdfd);
 }
 
-/* The second paragraph is the first one's twin: only the line between them separates the two. */
 .dlw-hero__detail {
   margin: var(--space-16, 16px) auto 0;
   max-width: 34em;
+  font-weight: 400;
   color: var(--text-primary, #fdfdfd);
 }
 
