@@ -345,8 +345,8 @@ describe("refund then restart the earned registration", () => {
       expect(h.send).not.toHaveBeenCalled()
     })
 
-    /** The production observer over the rail store, against a portal with 1 DAI left. */
-    const exhausted = () => {
+    /** The production observer over the rail store, against a portal with 1 DAI left by default. */
+    const exhausted = (availableAtomic = DAI) => {
       const readTerms = vi.fn(async () => ({
         portal: PORTAL,
         token: TOKEN,
@@ -360,7 +360,7 @@ describe("refund then restart the earned registration", () => {
         blockTimestamp: BigInt(Math.floor(Date.now() / 1000)),
         rateAtomicPerSecond: 0n,
         globalLimitAtomic: 2_583n * DAI,
-        availableAtomic: DAI,
+        availableAtomic,
       }))
       const registry = createPortalCapacityRegistry({
         read,
@@ -390,6 +390,42 @@ describe("refund then restart the earned registration", () => {
       expect(h.buildSweep).not.toHaveBeenCalled()
       expect(h.send).not.toHaveBeenCalled()
     }
+
+    describe("a stable deposit on mainnet", () => {
+      const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" as Address
+      /** 5.06 USDC, which clears the 4.5 DAI floor after the swap's allowed loss. */
+      const stable = async () => {
+        const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
+        if (result.kind !== "pending") throw new Error("expected new deposit")
+        await result.broadcastDone
+        h.config = { ...h.config, network: "mainnet" } as WebWalletConfig
+        h.balance.mockImplementation(async ({ address }: { address: Address }) =>
+          address === USDC ? 5_060_000n : 0n,
+        )
+        return getPendingStore().get(OWNER)!
+      }
+
+      it("checks capacity for the USDC the address holds, in USDC units", async () => {
+        const refreshForSweep = vi.fn(async () => undefined)
+        h.observer.current = { refreshForSweep }
+        await expect(manualRegistrationSweep(await stable(), { keys })).resolves.toBe(HASH)
+        expect(refreshForSweep).toHaveBeenCalledWith(
+          NEW,
+          expect.objectContaining({ amount: "5.06", tokenAddress: USDC, tokenDecimals: 6 }),
+        )
+      })
+
+      it("lets the converted deposit through while any capacity is left", async () => {
+        // Converted credit is unknown, so 1 DAI of room is not read as too little.
+        exhausted()
+        await expect(manualRegistrationSweep(await stable(), { keys })).resolves.toBe(HASH)
+      })
+
+      it("refuses the converted deposit before signing at zero capacity", async () => {
+        const record = await stable()
+        await refusedBeforeSigning(record, exhausted(0n))
+      })
+    })
 
     it("reads its own portal without a rail record and refuses before signing", async () => {
       const record = await replacement()
