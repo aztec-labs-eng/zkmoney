@@ -13,8 +13,6 @@ function repair(tier, apply) {
   ]).Parameters
   if (!meta)
     throw new Error(`${name} does not exist; seed it with iac/scripts/seed-secrets.sh ${tier}`)
-  // The write below does not restate policies, so refuse rather than risk dropping them.
-  if (meta.Policies?.length) throw new Error(`${name} has parameter policies; update it by hand`)
   const current = aws(tier, ["ssm", "get-parameter", "--name", name, "--with-decryption"]).Parameter
   const { value, added } = addUsageProxyPaths(tier, current.Value)
   if (added.length === 0) {

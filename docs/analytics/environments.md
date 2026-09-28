@@ -63,7 +63,7 @@ Verify any EventBridge facts-forwarding schedules invoke their own `launch-campa
 
 The `web-wallet/PROXY_ROUTES` default in `iac/secrets/manifest.json` is only the prompt default for `iac/scripts/seed-secrets.sh`. Changing it does not change a tier's stored value. The proxy answers any path missing from the stored `usage.paths` with `404 {"error":"unknown path"}` before the request reaches the API. For example, the settings feedback and bug-report sheets both fail when `/feedback` is missing. The deployment gate and `pnpm metrics:check` report `Usage proxy is missing <path>`.
 
-`packages/metrics-policy/repair-routes.mjs` appends the missing wallet paths to the stored value. It keeps every other route, upstream, header mapping, and field. When it writes, it restates the parameter's type, KMS key, tier, data type, and description. It refuses a parameter that has expiration policies. It prints the parameter name, versions, and missing paths, never the value. Without `--apply` it only reports. It uses the `pnpm metrics:check` AWS profile convention and needs permission to describe, read, and write the parameter and to use its KMS key.
+`packages/metrics-policy/repair-routes.mjs` appends the missing wallet paths to the stored value. It keeps every other route, upstream, header mapping, and field. When it writes, it restates the parameter's type, KMS key, tier, data type, description, and allowed pattern; SSM keeps its tags and policies. It prints the parameter name, versions, and missing paths, never the value. Without `--apply` it only reports. It uses the `pnpm metrics:check` AWS profile convention and needs permission to describe, read, and write the parameter and to use its KMS key.
 
 Staging repair:
 
@@ -80,7 +80,7 @@ AWS_PROFILE="$METRICS_AWS_PROFILE_STAGING" TIER=staging iac/scripts/validate-sec
 
 No deploy is needed. The proxy reloads its SSM values within five minutes. The previous version stays in the parameter history if the change must be undone. Production uses the same commands with `prod`; while a path is missing there, the production deployment gate fails.
 
-After five minutes, check the route with an authenticated request that has an invalid body. The API rejects the body before it calls Mailgun, so the check sends no email and stores nothing. The feedback route allows five requests per minute from one IP address.
+After five minutes, check the route with an authenticated request that has an invalid body. The API rejects the body before it calls Mailgun, so the check sends no email and stores nothing. The API rate-limits this route, so do not repeat the check in a loop.
 
 ```sh
 # curl prompts for the wallet's basic-auth password.
@@ -95,8 +95,9 @@ curl -sS -u <basic-auth user> -X POST https://wallet.staging.zk.money/svc/usage/
 | `503 {"error":"feedback relay not configured"}` | The route works, but the API lacks `MAILGUN_API_KEY`, `MAILGUN_DOMAIN`, or `FEEDBACK_EMAIL_TO`. |
 | `401 {"error":"unauthorized"}` | The proxy's ingest key does not match the API's `METRICS_KEY`. |
 | `401` with `WWW-Authenticate` | The wallet edge rejected the basic-auth credentials. |
+| `429` | The route and the ingest key work, but the API rate limit stopped the request before the Mailgun check. Wait a minute and retry. |
 
-A `400` does not prove email delivery. Only a real submission shows that Mailgun accepts and delivers the message; a rejected or timed-out send returns `502 {"error":"relay failed"}`.
+A `400` does not prove email delivery. A real submission returns `204` when Mailgun accepts the message; confirm delivery in the recipient inbox or the Mailgun logs. A send that Mailgun rejects returns `502 {"error":"relay failed"}`. A send slower than the proxy's eight-second upstream timeout returns a 502 without that body, and the email may still be sent.
 
 ## Campaign delivery diagnostic
 

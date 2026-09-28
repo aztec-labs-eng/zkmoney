@@ -59,7 +59,8 @@ function usageRoute(environment, value) {
 
 /**
  * Appends the missing usage proxy paths to a live PROXY_ROUTES value and leaves every other route
- * and field as it was. Returns the input string unchanged when nothing is missing.
+ * and field as it was. Returns `{ value, added }`; `value` is the input string when nothing is
+ * missing.
  */
 export function addUsageProxyPaths(tier, value) {
   const { routes, usage } = usageRoute(metricsEnvironment(tier), value)

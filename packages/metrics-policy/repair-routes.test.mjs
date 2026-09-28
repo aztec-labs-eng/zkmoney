@@ -47,8 +47,21 @@ const preload = `
 `
 
 function repair(fixture, ...argv) {
-  const env = { ...process.env, REPAIR_FIXTURE: JSON.stringify({ meta, version: 7, ...fixture }) }
-  delete env.METRICS_AWS_PROFILE_STAGING
+  // Without AWS configuration, a call that escapes the stub fails instead of reaching SSM.
+  const env = {
+    ...process.env,
+    AWS_CONFIG_FILE: "/nonexistent",
+    AWS_SHARED_CREDENTIALS_FILE: "/nonexistent",
+    REPAIR_FIXTURE: JSON.stringify({ meta, version: 7, ...fixture }),
+  }
+  for (const name of [
+    "METRICS_AWS_PROFILE_STAGING",
+    "AWS_PROFILE",
+    "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY",
+    "AWS_SESSION_TOKEN",
+  ])
+    delete env[name]
   const result = spawnSync(
     process.execPath,
     ["--import", `data:text/javascript,${encodeURIComponent(preload)}`, cli, ...argv],
@@ -101,15 +114,10 @@ test("--apply adds the path, keeps every route, and restates the parameter setti
   assert.equal(again.put, undefined)
 })
 
-test("the repair fails on a concurrent write, parameter policies, or a missing parameter", () => {
+test("the repair fails on a concurrent write or a missing parameter", () => {
   const raced = repair({ value: stale, written: 9 }, "staging", "--apply")
   assert.equal(raced.status, 1)
   assert.match(raced.stderr, /changed during the repair: read version 7, wrote 9/)
-
-  const policies = repair({ value: stale, meta: { ...meta, Policies: [{}] } }, "staging", "--apply")
-  assert.equal(policies.status, 1)
-  assert.match(policies.stderr, /policies/)
-  assert.equal(policies.put, undefined)
 
   const missing = repair({ value: stale, meta: null }, "staging", "--apply")
   assert.equal(missing.status, 1)
