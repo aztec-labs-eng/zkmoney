@@ -30,7 +30,7 @@ const FIELDS: Field[] = [
     short: "node",
     configKey: "nodeUrl",
     hints: [
-      "This node shows your balance and incoming payments; only use a node you trust.",
+      "The node's operator sees your IP address and can tell which transactions your wallet sends and receives, but not what is in them.",
       "Switching starts a fresh sync of your history for this node. Your history on the default node is kept.",
     ],
   },
