@@ -24,6 +24,7 @@ vi.mock("../src/features/onboarding/RegistrationDepositPrompt", () => ({
   useAwaitingDepositRecord: () => null,
 }))
 vi.mock("@obsidion/front-core", () => ({
+  INTERRUPTED_ERRORS: {},
   useAccountContext: () => ({ obsidionAccount: state.unlocked ? {} : undefined }),
   useAztecContext: () => ({ obsidionWallet: undefined }),
   useAppNotifications: () => ({

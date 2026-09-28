@@ -5,6 +5,7 @@ import {
   type ContactRow,
   type SIPADepositRecord,
   type Transaction,
+  INTERRUPTED_ERRORS,
   INTERRUPTED_SEND_ERROR,
   withRefundInFlight,
 } from "@obsidion/front-core"
@@ -218,18 +219,40 @@ describe("buildActivityRows — row projection", () => {
     expect(failed.statusLabel).toBe("Failed")
   })
 
-  it("carries a reason only for the interruption sweep's own message", () => {
+  it("carries a failed row's reason in words, never its raw throw", () => {
     const [interrupted] = buildActivityRows(
+      [send(L2_ADDR, { status: "failed", error: INTERRUPTED_ERRORS.send })],
+      directory([]),
+    )
+    expect(interrupted.error).toBe(INTERRUPTED_ERRORS.send)
+    // A row an older sweep failed keeps its reason, in the current words.
+    const [legacy] = buildActivityRows(
       [send(L2_ADDR, { status: "failed", error: INTERRUPTED_SEND_ERROR })],
       directory([]),
     )
-    expect(interrupted.error).toBe(INTERRUPTED_SEND_ERROR)
-    // A raw throw stays off the screen, as does any error on a row that did not fail.
+    expect(legacy.error).toBe(INTERRUPTED_ERRORS.send)
+    const legacyLinks = buildActivityRows(
+      [PaylinkActionEnum.PAY, PaylinkActionEnum.CLAIM].map((action) =>
+        send(L2_ADDR, {
+          action,
+          emailPaymentAction: action,
+          timestamp: action === PaylinkActionEnum.PAY ? 2 : 1,
+          status: "failed",
+          error: INTERRUPTED_SEND_ERROR,
+        } as never),
+      ),
+      directory([]),
+    )
+    expect(legacyLinks.map((row) => row.error)).toEqual([
+      INTERRUPTED_ERRORS.paylinkCreate,
+      INTERRUPTED_ERRORS.paylinkClaim,
+    ])
+    // A raw throw reads as a plain line; any error on a row that did not fail stays off the screen.
     const [raw] = buildActivityRows(
       [send(L2_ADDR, { status: "failed", error: "Assertion failed: Balance too low" })],
       directory([]),
     )
-    expect(raw.error).toBeUndefined()
+    expect(raw.error).toBe("It didn't go through. The amount is still in your balance.")
     const [succeeded] = buildActivityRows(
       [send(L2_ADDR, { status: "success", error: INTERRUPTED_SEND_ERROR })],
       directory([]),
