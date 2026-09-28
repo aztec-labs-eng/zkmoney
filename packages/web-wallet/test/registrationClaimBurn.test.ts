@@ -10,6 +10,7 @@ import { provingProgress, ProvingStage } from "@obsidion/proving-progress"
 import { TxStatus } from "@aztec/stdlib/tx"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
 import { saveRegistrationTerms } from "../src/features/onboarding/registrationTerms"
+import { testWalletDbs } from "./support/fakeWalletDb"
 
 const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
 const CUT = dai(0.1)
@@ -264,17 +265,15 @@ describe("a registration-funding claim's burn record", () => {
   })
 
   it("keeps the claim tab-bound when the burn's hash stamp did not persist", async () => {
-    const setItem = Storage.prototype.setItem
-    const failing = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
-      this: Storage,
-      key: string,
-      value: string,
-    ) {
-      if (key.includes("@obsidion/withdrawals/records") && value.includes(HASH)) {
+    testWalletDbs().onApply = (_version, ops) => {
+      if (
+        ops.some(
+          ([key, value]) => key.includes("@obsidion/withdrawals/records") && value?.includes(HASH),
+        )
+      ) {
         throw new Error("quota")
       }
-      return setItem.call(this, key, value)
-    })
+    }
     h.claimSdk.mockImplementation(async (_params, _sponsor, options) => {
       const { operationId } = options as { operationId: string }
       provingProgress.emitStageStart(ProvingStage.Mining, operationId, HASH)
@@ -282,11 +281,7 @@ describe("a registration-funding claim's burn record", () => {
       expect(getOperationStore().get(operationId)?.state).toBe("local")
       return HASH
     })
-    try {
-      expect(await fund()).toBe(HASH)
-    } finally {
-      failing.mockRestore()
-    }
+    expect(await fund()).toBe(HASH)
   })
 
   /**

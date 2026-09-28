@@ -21,6 +21,8 @@ export type ErrorModalPayload = {
   context?: string
   /** Device and passkey provider when the modal was raised; a report sends it. */
   env?: PasskeyReportEnv
+  /** A way to try the failed step again, offered as a button that closes the modal first. */
+  retry?: { label: string; run: () => void }
 }
 
 let listener: ((payload: ErrorModalPayload) => void) | null = null
@@ -48,7 +50,7 @@ function reportEnv(): PasskeyReportEnv | undefined {
 export function showReportableError(
   raw: unknown,
   context: string,
-  options: { title?: string; message?: string } = {},
+  options: { title?: string; message?: string; retry?: ErrorModalPayload["retry"] } = {},
 ): void {
   const error = raw instanceof Error ? raw : new Error(String(raw))
   showErrorModal({
@@ -57,6 +59,7 @@ export function showReportableError(
     detail: error.stack,
     showReport: true,
     context,
+    ...(options.retry ? { retry: options.retry } : {}),
   })
 }
 

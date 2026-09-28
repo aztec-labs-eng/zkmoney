@@ -7,7 +7,7 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { rollupKey } from "../src/platform/storage/rollupStorage"
+import { walletStorage } from "../src/platform/storage/walletStorage"
 import { TxStatus } from "@aztec/stdlib/tx"
 import { provingProgress } from "@obsidion/proving-progress"
 import {
@@ -84,8 +84,8 @@ describe("the panel", () => {
       endedAt: 2,
       txHash: hash,
     }
-    localStorage.setItem(
-      rollupKey(`obsidion.${OPERATIONS_STORAGE_KEY}`),
+    walletStorage.setItem(
+      `obsidion.${OPERATIONS_STORAGE_KEY}`,
       JSON.stringify({ [ended.operationId]: ended }),
     )
     await renderPanel()

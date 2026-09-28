@@ -3,7 +3,7 @@ import rateLimit from "express-rate-limit"
 import { z } from "zod"
 
 import type { Pool } from "../db/pool.js"
-import { metricsEnvironment } from "../posthog/environment.js"
+import { metricsEnvironment } from "../environment.js"
 import { ReportEnvSchema } from "../posthog/errorReportExport.js"
 import { ipKey } from "./events.js"
 
