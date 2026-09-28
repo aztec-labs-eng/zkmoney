@@ -1,0 +1,229 @@
+import { describe, expect, it, vi } from "vitest"
+import type { L1RollupConstants } from "@aztec/stdlib/epoch-helpers"
+import type { PublicClient } from "viem"
+
+import {
+  DEFAULT_PROOF_LATENCY,
+  WithdrawalSpeedupEstimator,
+  estimateWithdrawalSpeedup,
+  type ProofCalibration,
+  type WithdrawalSpeedupNode,
+} from "../../../src/core/services/bridge/withdrawalSpeedup"
+
+const GENESIS = 1_000_000
+const SLOT = 72
+const EPOCH_SLOTS = 32
+const EPOCH = SLOT * EPOCH_SLOTS
+
+const constants: L1RollupConstants = {
+  l1StartBlock: 0n,
+  l1GenesisTime: BigInt(GENESIS),
+  slotDuration: SLOT,
+  epochDuration: EPOCH_SLOTS,
+  ethereumSlotDuration: 12,
+  proofSubmissionEpochs: 1,
+  targetCommitteeSize: 48,
+  rollupManaLimit: 1e9,
+}
+
+const start = (epoch: number) => GENESIS + epoch * EPOCH
+const fallback: ProofCalibration = { ...DEFAULT_PROOF_LATENCY, confidence: "fallback" }
+
+describe("estimateWithdrawalSpeedup", () => {
+  it("bounds an early-epoch tip by the unproven predecessor's projected proof", () => {
+    const now = start(10) + SLOT
+    const estimate = estimateWithdrawalSpeedup({
+      constants,
+      now,
+      landsInSeconds: 60,
+      calibration: fallback,
+    })
+    expect(estimate.epoch).toBe(10)
+    expect(now + estimate.standardEtaSeconds).toBe(start(11) + 900)
+    expect(now + estimate.tippedEtaSeconds).toBe(start(10) + 900)
+    expect(estimate.speedupSeconds).toBe(EPOCH)
+    expect(estimate.confidence).toBe("fallback")
+  })
+
+  it("proves an early-epoch prefix right away once the predecessor is proven", () => {
+    const now = start(10) + SLOT
+    const estimate = estimateWithdrawalSpeedup({
+      constants,
+      now,
+      landsInSeconds: 60,
+      predecessorProvenAt: now,
+      calibration: fallback,
+    })
+    // Lands in the epoch's second slot: 120 + 900 × 2/32 after landing.
+    expect(now + estimate.tippedEtaSeconds).toBe(start(10) + 132 + 176.25)
+    expect(estimate.speedupSeconds).toBe(start(11) + 900 - (start(10) + 308.25))
+  })
+
+  it("gains nothing for a burn in the epoch's last slot", () => {
+    const now = start(10) + EPOCH - 30
+    const estimate = estimateWithdrawalSpeedup({
+      constants,
+      now,
+      landsInSeconds: 20,
+      predecessorProvenAt: now,
+      calibration: fallback,
+    })
+    expect(estimate.epoch).toBe(10)
+    expect(estimate.speedupSeconds).toBe(0)
+    expect(estimate.tippedEtaSeconds).toBe(estimate.standardEtaSeconds)
+  })
+
+  it("treats a burn landing after the epoch ends as early in the next one", () => {
+    const now = start(10) + EPOCH - 30
+    const estimate = estimateWithdrawalSpeedup({
+      constants,
+      now,
+      landsInSeconds: 120,
+      calibration: fallback,
+    })
+    expect(estimate.epoch).toBe(11)
+    expect(now + estimate.standardEtaSeconds).toBe(start(12) + 900)
+    // Bound by epoch 10's full proof.
+    expect(now + estimate.tippedEtaSeconds).toBe(start(11) + 900)
+    expect(estimate.speedupSeconds).toBe(EPOCH)
+  })
+})
+
+/** One checkpoint per slot: checkpoint c sits in slot c and lands 60 s into it. */
+const landed = (c: number) => GENESIS + c * SLOT + 60
+const lastOf = (epoch: number) => epoch * EPOCH_SLOTS + EPOCH_SLOTS - 1
+
+function mockNode(chainTip: number, proven: number) {
+  const checkpoint = (c: number) => ({
+    checkpointNumber: c,
+    header: { slotNumber: c },
+    l1: { timestamp: BigInt(landed(c)) },
+  })
+  const node = {
+    getL1Constants: vi.fn(async () => constants),
+    getL1ContractAddresses: vi.fn(async () => ({
+      rollupAddress: { toString: () => "0x00000000000000000000000000000000000000aa" },
+    })),
+    getCheckpointNumber: vi.fn(async () => proven),
+    getCheckpointsData: vi.fn(async (query: { from: number; limit: number }) => {
+      const out = []
+      for (let c = query.from; c < query.from + query.limit && c <= chainTip; c++)
+        out.push(checkpoint(c))
+      return out
+    }),
+  }
+  return node as typeof node & WithdrawalSpeedupNode
+}
+
+function mockClient(proofs: { checkpoint: number; at: number }[], latest = 0) {
+  const logs = proofs.map((p, i) => ({
+    args: { checkpointNumber: BigInt(p.checkpoint) },
+    blockNumber: BigInt(9_000 + i),
+  }))
+  const client = {
+    getBlockNumber: vi.fn(async () => 10_000n),
+    getContractEvents: vi.fn(async () => logs),
+    getBlock: vi.fn(async ({ blockNumber }: { blockNumber?: bigint; blockTag?: "latest" }) => ({
+      timestamp: BigInt(
+        blockNumber === undefined ? latest : proofs[Number(blockNumber) - 9_000].at,
+      ),
+    })),
+  }
+  return client as typeof client & PublicClient
+}
+
+const FULL_PROOFS = [
+  { checkpoint: lastOf(3), at: start(4) + 800 },
+  { checkpoint: lastOf(4), at: start(5) + 900 },
+  { checkpoint: lastOf(5), at: start(6) + 1300 },
+]
+const PROOFS = [
+  ...FULL_PROOFS,
+  // Waits on epoch 5's proof: 350 s after it, at index 4.
+  { checkpoint: 6 * EPOCH_SLOTS + 3, at: start(6) + 1300 + 350 },
+  // Same epoch, so latency runs from landing: 550 s at index 25.
+  { checkpoint: 6 * EPOCH_SLOTS + 24, at: landed(6 * EPOCH_SLOTS + 24) + 550 },
+  { checkpoint: lastOf(6), at: start(7) + 1000 },
+  // Waits on epoch 6's proof: 330 s at index 1.
+  { checkpoint: 7 * EPOCH_SLOTS, at: start(7) + 1000 + 330 },
+]
+
+describe("WithdrawalSpeedupEstimator", () => {
+  it("calibrates both latencies from recent L1 proofs", async () => {
+    const node = mockNode(7 * EPOCH_SLOTS + 10, lastOf(6))
+    const publicClient = mockClient(PROOFS)
+    const estimator = new WithdrawalSpeedupEstimator(
+      { node, publicClient },
+      { now: () => start(7) + 2000 },
+    )
+
+    expect(await estimator.calibrate()).toEqual({
+      fullProofSeconds: 950,
+      // Median of 350 − 950 × 4/32, 550 − 950 × 25/32 and 330 − 950 × 1/32.
+      partialProofBaseSeconds: 231.25,
+      confidence: "measured",
+    })
+    expect(publicClient.getContractEvents).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventName: "L2ProofVerified",
+        fromBlock: 10_000n - 6n * 192n,
+        toBlock: 10_000n,
+      }),
+    )
+  })
+
+  it("falls back when there are too few partial-proof samples", async () => {
+    const node = mockNode(6 * EPOCH_SLOTS + 10, lastOf(5))
+    const estimator = new WithdrawalSpeedupEstimator({
+      node,
+      publicClient: mockClient(FULL_PROOFS),
+    })
+    expect(await estimator.calibrate()).toEqual({
+      ...DEFAULT_PROOF_LATENCY,
+      fullProofSeconds: 900,
+      confidence: "fallback",
+    })
+  })
+
+  it("caches calibration and never caches a failed read", async () => {
+    let now = start(7)
+    const node = mockNode(7 * EPOCH_SLOTS + 10, lastOf(6))
+    const publicClient = mockClient(PROOFS)
+    publicClient.getContractEvents.mockRejectedValueOnce(new Error("rpc down"))
+    const estimator = new WithdrawalSpeedupEstimator({ node, publicClient }, { now: () => now })
+
+    expect(await estimator.calibrate()).toEqual(fallback)
+    expect((await estimator.calibrate()).confidence).toBe("measured")
+    now += 299
+    await estimator.calibrate()
+    expect(publicClient.getContractEvents).toHaveBeenCalledTimes(2)
+    now += 1
+    await estimator.calibrate()
+    expect(publicClient.getContractEvents).toHaveBeenCalledTimes(3)
+  })
+
+  it("reads whether the predecessor epoch is proven, on the chain's clock", async () => {
+    const now = start(7) + SLOT
+    // The device clock is far off; the latest L1 block says where the chain is.
+    const clientWithoutProofs = mockClient([], now)
+
+    const proven = new WithdrawalSpeedupEstimator(
+      { node: mockNode(7 * EPOCH_SLOTS + 1, lastOf(6)), publicClient: clientWithoutProofs },
+      { now: () => 0 },
+    )
+    const provenEstimate = await proven.estimate(60)
+    expect(provenEstimate.epoch).toBe(7)
+    expect(now + provenEstimate.tippedEtaSeconds).toBe(start(7) + 132 + 176.25)
+
+    const unproven = new WithdrawalSpeedupEstimator(
+      {
+        node: mockNode(7 * EPOCH_SLOTS + 1, 6 * EPOCH_SLOTS + 5),
+        publicClient: clientWithoutProofs,
+      },
+      { now: () => 0 },
+    )
+    const unprovenEstimate = await unproven.estimate(60)
+    expect(now + unprovenEstimate.tippedEtaSeconds).toBe(start(7) + 900)
+    expect(unprovenEstimate.confidence).toBe("fallback")
+  })
+})

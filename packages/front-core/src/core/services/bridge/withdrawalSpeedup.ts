@@ -1,0 +1,331 @@
+/**
+ * How much a prover tip speeds up a withdrawal. A burn is finalizable on L1 once the proven checkpoint covers it.
+ * Without a tip that is the full proof of its epoch N; a tip buys a partial proof of N's prefix up to the burn. Every
+ * proof of N builds on the proven tip, so a partial proof cannot land before epoch N−1 is proven:
+ *
+ *   standard ≈ epochEnd(N) + fullProof
+ *   tipped   ≈ max(landedAt + partialProof(k), provenAt(N−1))      k = the burn's checkpoint index in N
+ *
+ * Epoch end is the start of the next epoch throughout.
+ */
+
+import { CheckpointNumber, EpochNumber } from "@aztec/foundation/branded-types"
+import { RollupAbi } from "@aztec/l1-artifacts/RollupAbi"
+import {
+  getEpochAtSlot,
+  getSlotAtTimestamp,
+  getSlotRangeForEpoch,
+  getStartTimestampForEpoch,
+  type L1RollupConstants,
+} from "@aztec/stdlib/epoch-helpers"
+import { MAX_RPC_CHECKPOINTS_DATA_LEN } from "@aztec/stdlib/interfaces/api-limit"
+import type { AztecNode } from "@aztec/stdlib/interfaces/client"
+import type { Address, PublicClient } from "viem"
+
+import { logger } from "src/utils/logger"
+
+export type SpeedupRollupConstants = Pick<
+  L1RollupConstants,
+  "l1GenesisTime" | "slotDuration" | "epochDuration"
+>
+
+/** Proof latencies in seconds. */
+export interface ProofLatency {
+  /** Epoch end → full epoch proof on L1. */
+  fullProofSeconds: number
+  /**
+   * A partial proof of a k-checkpoint prefix lands `base + fullProof × k / epochDuration` after it is requested:
+   * proving scales with the prefix, so a whole-epoch prefix takes about as long as the full proof.
+   */
+  partialProofBaseSeconds: number
+}
+
+/** `measured` when both latencies come from recent L1 proofs. */
+export type SpeedupConfidence = "measured" | "fallback"
+
+export interface ProofCalibration extends ProofLatency {
+  confidence: SpeedupConfidence
+}
+
+export const DEFAULT_PROOF_LATENCY: ProofLatency = {
+  fullProofSeconds: 900,
+  partialProofBaseSeconds: 120,
+}
+
+export interface WithdrawalSpeedupInput {
+  constants: SpeedupRollupConstants
+  /** Unix seconds. */
+  now: number
+  /** Expected seconds until the burn's checkpoint lands on L1. */
+  landsInSeconds: number
+  /** Unix seconds epoch N−1 was proven at (any time ≤ now works); undefined while unproven. */
+  predecessorProvenAt?: number
+  calibration: ProofCalibration
+}
+
+export interface WithdrawalSpeedupEstimate {
+  /** The burn's epoch. */
+  epoch: EpochNumber
+  /** Seconds from now until the burn is finalizable without a tip. */
+  standardEtaSeconds: number
+  /** Seconds from now until the burn is finalizable with a tip. */
+  tippedEtaSeconds: number
+  speedupSeconds: number
+  confidence: SpeedupConfidence
+}
+
+function epochEnd(epoch: number, constants: SpeedupRollupConstants): number {
+  return Number(getStartTimestampForEpoch(EpochNumber(epoch + 1), constants))
+}
+
+/** The epoch a checkpoint landing at `landsAt` belongs to, and its 1-based slot index in that epoch. */
+export function burnPosition(
+  constants: SpeedupRollupConstants,
+  landsAt: number,
+): { epoch: EpochNumber; checkpointIndex: number } {
+  const slot = getSlotAtTimestamp(BigInt(Math.floor(landsAt)), constants)
+  const epoch = getEpochAtSlot(slot, constants)
+  const [firstSlot] = getSlotRangeForEpoch(epoch, constants)
+  return { epoch, checkpointIndex: slot - firstSlot + 1 }
+}
+
+export function estimateWithdrawalSpeedup(
+  input: WithdrawalSpeedupInput,
+): WithdrawalSpeedupEstimate {
+  const { constants, now, calibration } = input
+  const landsAt = now + Math.max(0, input.landsInSeconds)
+  const { epoch, checkpointIndex } = burnPosition(constants, landsAt)
+  const predecessorProvenAt =
+    input.predecessorProvenAt ??
+    Math.max(now, epochEnd(epoch - 1, constants) + calibration.fullProofSeconds)
+  const standard = Math.max(
+    epochEnd(epoch, constants) + calibration.fullProofSeconds,
+    predecessorProvenAt,
+  )
+  const partial =
+    landsAt +
+    calibration.partialProofBaseSeconds +
+    (calibration.fullProofSeconds * checkpointIndex) / constants.epochDuration
+  const tipped = Math.min(standard, Math.max(partial, predecessorProvenAt))
+  return {
+    epoch,
+    standardEtaSeconds: standard - now,
+    tippedEtaSeconds: tipped - now,
+    speedupSeconds: standard - tipped,
+    confidence: calibration.confidence,
+  }
+}
+
+export type WithdrawalSpeedupNode = Pick<
+  AztecNode,
+  "getL1Constants" | "getL1ContractAddresses" | "getCheckpointNumber" | "getCheckpointsData"
+>
+
+export interface WithdrawalSpeedupEstimatorOptions {
+  /** Latencies used where recent L1 proofs give too few samples. */
+  fallback?: ProofLatency
+  /** How many epochs of L1 history calibration reads. */
+  calibrationEpochs?: number
+  /** Samples a latency needs before it counts as measured. */
+  minSamples?: number
+  cacheTtlSeconds?: number
+  /** Unix seconds; paces the calibration cache. */
+  now?: () => number
+}
+
+const MAX_CALIBRATION_BLOCKS = 10_000n
+
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b)
+  const mid = sorted.length >> 1
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+}
+
+/**
+ * Estimates the tip speedup from node RPC and the rollup's `L2ProofVerified` logs. Latencies are calibrated from
+ * recent proofs: a proof ending on its epoch's last checkpoint samples the full latency (from epoch end); one ending
+ * mid-epoch samples the partial latency (from the later of the checkpoint landing and the predecessor epoch's proof).
+ */
+export class WithdrawalSpeedupEstimator {
+  private readonly fallback: ProofLatency
+  private readonly calibrationEpochs: number
+  private readonly minSamples: number
+  private readonly cacheTtlSeconds: number
+  private readonly now: () => number
+  private constants?: Promise<L1RollupConstants>
+  private cached?: { at: number; value: ProofCalibration }
+  private inflight?: Promise<ProofCalibration>
+
+  constructor(
+    private readonly deps: { node: WithdrawalSpeedupNode; publicClient: PublicClient },
+    options: WithdrawalSpeedupEstimatorOptions = {},
+  ) {
+    this.fallback = options.fallback ?? DEFAULT_PROOF_LATENCY
+    this.calibrationEpochs = options.calibrationEpochs ?? 6
+    this.minSamples = options.minSamples ?? 3
+    this.cacheTtlSeconds = options.cacheTtlSeconds ?? 300
+    this.now = options.now ?? (() => Math.floor(Date.now() / 1000))
+  }
+
+  async estimate(landsInSeconds: number): Promise<WithdrawalSpeedupEstimate> {
+    // The chain's clock, not the device's: epochs are laid out on L1 time.
+    const [constants, head] = await Promise.all([
+      this.l1Constants(),
+      this.deps.publicClient.getBlock({ blockTag: "latest" }),
+    ])
+    const now = Number(head.timestamp)
+    const { epoch } = burnPosition(constants, now + Math.max(0, landsInSeconds))
+    const [predecessorProven, calibration] = await Promise.all([
+      this.isProvenBefore(epoch, constants, now),
+      this.calibrate(),
+    ])
+    return estimateWithdrawalSpeedup({
+      constants,
+      now,
+      landsInSeconds,
+      predecessorProvenAt: predecessorProven ? now : undefined,
+      calibration,
+    })
+  }
+
+  /** Cached calibration; a failed read yields the fallback and is not cached. */
+  calibrate(): Promise<ProofCalibration> {
+    if (this.cached && this.now() - this.cached.at < this.cacheTtlSeconds)
+      return Promise.resolve(this.cached.value)
+    this.inflight ??= this.measure()
+      .then(
+        (value) => {
+          this.cached = { at: this.now(), value }
+          return value
+        },
+        (err) => {
+          logger.warn(
+            "[WithdrawalSpeedupEstimator] calibration failed, using fallback latencies",
+            err,
+          )
+          return { ...this.fallback, confidence: "fallback" as const }
+        },
+      )
+      .finally(() => {
+        this.inflight = undefined
+      })
+    return this.inflight
+  }
+
+  private l1Constants(): Promise<L1RollupConstants> {
+    this.constants ??= this.deps.node.getL1Constants().catch((err) => {
+      this.constants = undefined
+      throw err
+    })
+    return this.constants
+  }
+
+  /** Whether every checkpoint before `epoch` is proven. */
+  private async isProvenBefore(
+    epoch: number,
+    constants: L1RollupConstants,
+    now: number,
+  ): Promise<boolean> {
+    const proven = await this.deps.node.getCheckpointNumber("proven")
+    const [next] = await this.deps.node.getCheckpointsData({
+      from: CheckpointNumber(proven + 1),
+      limit: 1,
+    })
+    if (next) return getEpochAtSlot(next.header.slotNumber, constants) >= epoch
+    return now >= epochEnd(epoch - 1, constants)
+  }
+
+  private async measure(): Promise<ProofCalibration> {
+    const { node, publicClient } = this.deps
+    const constants = await this.l1Constants()
+    const { rollupAddress } = await node.getL1ContractAddresses()
+    const head = await publicClient.getBlockNumber()
+    const epochBlocks = BigInt(
+      Math.ceil(
+        (constants.epochDuration * constants.slotDuration) / constants.ethereumSlotDuration,
+      ),
+    )
+    const span = epochBlocks * BigInt(this.calibrationEpochs)
+    const window = span < MAX_CALIBRATION_BLOCKS ? span : MAX_CALIBRATION_BLOCKS
+    const fromBlock =
+      head - window > constants.l1StartBlock ? head - window : constants.l1StartBlock
+    const logs = await publicClient.getContractEvents({
+      address: rollupAddress.toString() as Address,
+      abi: RollupAbi,
+      eventName: "L2ProofVerified",
+      fromBlock,
+      toBlock: head,
+    })
+    const proofs = logs.flatMap((log) =>
+      log.args.checkpointNumber === undefined || log.blockNumber === null
+        ? []
+        : [{ checkpoint: Number(log.args.checkpointNumber), block: log.blockNumber }],
+    )
+    if (proofs.length === 0) return this.fromSamples([], [], constants)
+
+    const provenAt = new Map<bigint, number>()
+    await Promise.all(
+      [...new Set(proofs.map((p) => p.block))].map(async (blockNumber) => {
+        provenAt.set(blockNumber, Number((await publicClient.getBlock({ blockNumber })).timestamp))
+      }),
+    )
+    const first = Math.min(...proofs.map((p) => p.checkpoint))
+    const last = Math.max(...proofs.map((p) => p.checkpoint))
+    const checkpoints = await node.getCheckpointsData({
+      from: CheckpointNumber(first),
+      limit: Math.min(MAX_RPC_CHECKPOINTS_DATA_LEN, last - first + 2),
+    })
+    const byNumber = new Map(checkpoints.map((c) => [Number(c.checkpointNumber), c]))
+
+    const full: number[] = []
+    const partial: { latency: number; index: number }[] = []
+    let predecessor: { epoch: number; provenAt: number } | undefined
+    for (const proof of proofs) {
+      const checkpoint = byNumber.get(proof.checkpoint)
+      const at = provenAt.get(proof.block)
+      if (!checkpoint || at === undefined) continue
+      const epoch = getEpochAtSlot(checkpoint.header.slotNumber, constants)
+      const end = epochEnd(epoch, constants)
+      const next = byNumber.get(proof.checkpoint + 1)
+      const isFull = next ? getEpochAtSlot(next.header.slotNumber, constants) > epoch : at >= end
+      if (isFull) {
+        if (at > end) full.push(at - end)
+      } else {
+        const gate = predecessor && predecessor.epoch < epoch ? predecessor.provenAt : 0
+        const latency = at - Math.max(Number(checkpoint.l1.timestamp), gate)
+        const [firstSlot] = getSlotRangeForEpoch(epoch, constants)
+        const index = checkpoint.header.slotNumber - firstSlot + 1
+        if (latency > 0) partial.push({ latency, index })
+      }
+      predecessor = { epoch, provenAt: at }
+    }
+    return this.fromSamples(full, partial, constants)
+  }
+
+  private fromSamples(
+    full: number[],
+    partial: { latency: number; index: number }[],
+    constants: SpeedupRollupConstants,
+  ): ProofCalibration {
+    const measuredFull = full.length >= this.minSamples ? median(full) : undefined
+    const fullProofSeconds = measuredFull ?? this.fallback.fullProofSeconds
+    const measuredBase =
+      partial.length >= this.minSamples
+        ? Math.max(
+            0,
+            median(
+              partial.map(
+                ({ latency, index }) =>
+                  latency - (fullProofSeconds * index) / constants.epochDuration,
+              ),
+            ),
+          )
+        : undefined
+    return {
+      fullProofSeconds,
+      partialProofBaseSeconds: measuredBase ?? this.fallback.partialProofBaseSeconds,
+      confidence:
+        measuredFull !== undefined && measuredBase !== undefined ? "measured" : "fallback",
+    }
+  }
+}

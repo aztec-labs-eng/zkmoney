@@ -600,6 +600,9 @@ importers:
       '@aztec/kv-store':
         specifier: v5.2.0
         version: 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/l1-artifacts':
+        specifier: v5.2.0
+        version: 5.2.0
       '@aztec/pxe':
         specifier: v5.2.0
         version: 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
