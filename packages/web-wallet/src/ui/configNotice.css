@@ -1,21 +1,33 @@
 /* The app shell is an isolated stacking context, so any z-index here paints above its sheets and
-   drawers; the strip is dismissible for exactly that reason. */
-.ww-config-notice {
+   drawers; the configuration strips are dismissible for exactly that reason. The stack holds every
+   persistent strip so two of them sit one above the other rather than on top of each other, and
+   NoticeStack reserves its height at the bottom of the scrolling layout. */
+.ww-notice-stack {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
   z-index: 60;
   display: flex;
+  flex-direction: column;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  background: var(--surface-sheet);
+}
+.ww-notice-stack:empty {
+  display: none;
+}
+.ww-config-notice,
+.ww-node-lag-notice {
+  display: flex;
   align-items: center;
   gap: var(--space-12);
   padding: var(--space-12) var(--space-16);
-  padding-bottom: calc(var(--space-12) + env(safe-area-inset-bottom, 0px));
   background: var(--surface-sheet);
   border-top: 1px solid var(--border-hairline);
   box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.4);
 }
-.ww-config-notice__text {
+.ww-config-notice__text,
+.ww-node-lag-notice__text {
   flex: 1;
   font-family: var(--font-body);
   font-size: 13px;

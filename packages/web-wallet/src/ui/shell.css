@@ -116,7 +116,8 @@
   display: flex;
   flex-direction: column;
   gap: 24px;
-  padding: 40px;
+  /* The fixed notice strips reserve their height here too: the sidebar scrolls on its own. */
+  padding: 40px 40px calc(40px + var(--ww-notice-height, 0px));
   background: rgba(255, 255, 255, 0.05);
   border-right: 1px solid rgba(255, 255, 255, 0.1);
   position: sticky;
@@ -232,6 +233,8 @@
   height: 100dvh;
   overflow-y: auto;
   box-sizing: border-box;
+  /* The fixed notice strips reserve their height here, so a page's last controls scroll clear of them. */
+  padding-bottom: var(--ww-notice-height, 0px);
 }
 
 .ww-content {
@@ -1128,7 +1131,7 @@
 @media (min-width: 641px) and (max-width: 960px) {
   .ww-sidebar {
     width: 200px;
-    padding: 24px 12px;
+    padding: 24px 12px calc(24px + var(--ww-notice-height, 0px));
   }
   .ww-content {
     padding: 24px 20px 48px;
@@ -4420,7 +4423,8 @@
   left: 0;
   z-index: 20;
   width: var(--ww-notifications-width);
-  max-height: 420px;
+  /* Capped to what fits below the top bar (two rows at mid widths, plus the gap) and above the fixed notice strips. */
+  max-height: min(420px, calc(100dvh - 160px - var(--ww-notice-height, 0px)));
   display: flex;
   flex-direction: column;
   border-radius: 20px;

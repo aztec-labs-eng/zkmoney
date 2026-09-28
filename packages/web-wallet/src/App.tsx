@@ -81,6 +81,8 @@ import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/AppShell"
 import { BakedProfileNotice, CustomProfileNotice } from "./ui/ConfigNotice"
 import { EndpointsModal } from "./ui/EndpointsModal"
+import { NodeLagNotice } from "./ui/NodeLagNotice"
+import { NoticeStack } from "./ui/NoticeStack"
 import { OnboardingLayout } from "./ui/OnboardingLayout"
 import { BootSplash, PxeBootProvider, usePxeBoot, type BootErrorKind } from "./ui/PxeBoot"
 import { WagmiProvider } from "wagmi"
@@ -107,6 +109,7 @@ import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
 import { SettingsScreen } from "./ui/screens/SettingsScreen"
 import { LeaveGuardMount } from "./features/operations/LeaveGuardMount"
 import { OperationsMount } from "./features/operations/OperationsMount"
+import { NodeChainMount } from "./features/chain/NodeChainMount"
 
 /**
  * Everything the provider tree needs, created on the App's first render (not
@@ -505,6 +508,7 @@ export function App({ boot }: { boot: WebBootConfig }) {
                 )}
                 <PxeBootProvider node={services.node}>
                   <OperationsMount node={services.node} />
+                  <NodeChainMount />
                   <BrowserRouter>
                     {/* L1 address screening (withdraw recipient, deposit EOA, registration payer) on every route. */}
                     <ScanNavigationProvider>
@@ -519,19 +523,22 @@ export function App({ boot }: { boot: WebBootConfig }) {
                             element={
                               <AppShell
                                 notice={
-                                  boot.bootedFromBakedProfile && boot.bakedProfile ? (
-                                    <BakedProfileNotice
-                                      publishedAt={boot.bakedProfile.publishedAt}
-                                      forced={boot.bakedProfile.forced}
-                                      expired={boot.bakedProfile.expired}
-                                      settingsPath={getDesktopSettingsPath() ?? undefined}
-                                    />
-                                  ) : boot.customProfileUrl ? (
-                                    <CustomProfileNotice
-                                      url={boot.customProfileUrl}
-                                      settingsPath={getDesktopSettingsPath() ?? undefined}
-                                    />
-                                  ) : undefined
+                                  <NoticeStack>
+                                    {boot.bootedFromBakedProfile && boot.bakedProfile ? (
+                                      <BakedProfileNotice
+                                        publishedAt={boot.bakedProfile.publishedAt}
+                                        forced={boot.bakedProfile.forced}
+                                        expired={boot.bakedProfile.expired}
+                                        settingsPath={getDesktopSettingsPath() ?? undefined}
+                                      />
+                                    ) : boot.customProfileUrl ? (
+                                      <CustomProfileNotice
+                                        url={boot.customProfileUrl}
+                                        settingsPath={getDesktopSettingsPath() ?? undefined}
+                                      />
+                                    ) : null}
+                                    <NodeLagNotice />
+                                  </NoticeStack>
                                 }
                               />
                             }
