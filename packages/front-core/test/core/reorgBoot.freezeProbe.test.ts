@@ -78,3 +78,21 @@ describe("createReorgMonitor freeze probe", () => {
     expect(setFrozen).toHaveBeenCalledWith(true)
   })
 })
+
+describe("createReorgMonitor binding scope", () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it("reaches the monitor with and without the chain gate", () => {
+    const storage = setup()
+    const { options } = wallet(CANONICAL_VERSION, CANONICAL_VERSION)
+    const deps = (monitor: unknown) =>
+      (monitor as { deps: { bindingScope?: string; chainAnchor?: unknown } }).deps
+    const ungated = createReorgMonitor({ wallet: options, storage, bindingScope: "mine" })
+    expect(deps(ungated).bindingScope).toBe("mine")
+    expect(deps(ungated).chainAnchor).toBeUndefined()
+    const chain = { monitor: { runPass: vi.fn(), snapshot: vi.fn(), finalityObservation: vi.fn() } }
+    const gated = createReorgMonitor({ wallet: options, storage, bindingScope: "mine", chain })
+    expect(deps(gated).bindingScope).toBe("mine")
+    expect(deps(gated).chainAnchor).toBeDefined()
+  })
+})

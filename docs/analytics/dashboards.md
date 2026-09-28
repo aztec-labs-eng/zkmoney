@@ -312,6 +312,7 @@ SET next_hour = timestamptz '2026-09-16T10:00:00Z' + interval '1 hour',
 | PXE boot health           | Trends: `pxe_boot_completed` vs `pxe_boot_failed`                                                                                                                                                                                           | both                           |
 | Boot identity checks      | Trends: `node_identity_unverified` (L1 gave no identity; the default node taken at its word) vs `profile_rollup_skew` (boot refused: profile and pinned rollup version disagree)                                                           | both                           |
 | Node vs L1 checks         | Trends: `node_chain_check` by `check_outcome` — `behind` (notice shown), `ahead` / `archive_mismatch` (first readings), `refused` (confirmed by a second reading), `l1_unavailable`, `node_unreachable`; first readings against `refused` is the unconfirmed-reading rate | `node_chain_check`             |
+| Reorg prune checks        | Trends: `node_chain_check` by `check_outcome` — `prune_vetoed` (L1 still holds the archive), `evidence_lost` (the wallet can no longer prove the block; grace window opened), `prune_unknown` (an L1 read failed; held)                          | `node_chain_check`             |
 
 ## ULT-719 requirement mapping
 

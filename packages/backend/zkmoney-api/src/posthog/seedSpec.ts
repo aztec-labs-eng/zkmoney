@@ -1477,6 +1477,16 @@ order by week desc`,
           ),
         ),
       },
+      {
+        name: "Reorg prune checks",
+        description:
+          "A node's claim that a confirmed payment was reorged, decided against L1: vetoed (the archive is intact), evidence lost (the wallet can no longer prove the block, grace window opened), unknown (an L1 read failed, held).",
+        query: trends(
+          ["prune_vetoed", "evidence_lost", "prune_unknown"].map((outcome) =>
+            ev("node_chain_check", { filters: [where("check_outcome", outcome)], label: outcome }),
+          ),
+        ),
+      },
     ],
   },
   {

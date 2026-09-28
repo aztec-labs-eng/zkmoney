@@ -56,6 +56,15 @@ export type BaseTransaction = {
   tier?: TxStatus
   /** Incremented on each reorg demote; stale forward writes carry an older epoch. */
   reorgEpoch?: number
+  /**
+   * The block proven a leaf of L1's archive for checkpoint `number`, with that archive root. `node`
+   * names the node the proof came through; a binding is evidence only under the same node.
+   */
+  checkpoint?: { number: number; archive: string; node?: string }
+  /** The record was invalidated and the block could not be re-proven: the grace window's persisted deadline. */
+  lostEvidence?: { deadline: number }
+  /** Retired by the wallet from L1's finalized state; leaves the reorg walk for good. */
+  finalizedByWallet?: boolean
 }
 
 // Token-related transaction.

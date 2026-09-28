@@ -659,3 +659,76 @@ describe("ReorgMonitor.runPass", () => {
     expect(summary.demoted).toBe(1) // SIPA
   })
 })
+
+describe("ReorgMonitor.dispose", () => {
+  beforeEach(() => resetSingletons())
+  afterEach(() => vi.restoreAllMocks())
+
+  it("lets the in-flight walk finish without writing, skips the side effects and drops the queued trailing pass", async () => {
+    const { chain, deps } = setup()
+    await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    chain.node.getTxReceipt = async () => {
+      await gate
+      return { status: "proposed", blockNumber: 42, blockHash: "0xb42" } as never
+    }
+    const rerunWithdrawalFinalization = vi.fn(async () => {})
+    const kickPxeSync = vi.fn(async () => {})
+    const monitor = new ReorgMonitor({ ...deps, rerunWithdrawalFinalization, kickPxeSync })
+    monitor.requestPass({ sideEffects: true })
+    monitor.requestPass({ sideEffects: true }) // queued behind the running pass
+    let disposed = false
+    const disposing = monitor.dispose().then(() => {
+      disposed = true
+    })
+    await Promise.resolve()
+    expect(disposed).toBe(false)
+    release()
+    await disposing
+    expect(rerunWithdrawalFinalization).not.toHaveBeenCalled()
+    expect(kickPxeSync).not.toHaveBeenCalled()
+    // The receipt landed after the disposal: nothing was written from it.
+    expect((await rowByHash(TX)).tier).toBeUndefined()
+    expect(await monitor.runPass()).toBeNull()
+  })
+
+  it("resolves at once with nothing in flight and refuses later passes", async () => {
+    const { chain, deps } = setup()
+    const monitor = new ReorgMonitor(deps)
+    await monitor.dispose()
+    monitor.requestPass()
+    expect(await monitor.runPass()).toBeNull()
+    expect(chain.calls).toEqual([])
+  })
+
+  it("start after dispose arms nothing", async () => {
+    vi.useFakeTimers()
+    try {
+      const { deps } = setup()
+      const monitor = new ReorgMonitor({ ...deps, pollIntervalMs: 10 })
+      const requestPass = vi.spyOn(monitor, "requestPass")
+      await monitor.dispose()
+      monitor.start()
+      await vi.advanceTimersByTimeAsync(50)
+      expect(requestPass).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("a side effect still running at disposal does not kick the PXE after it", async () => {
+    const { deps } = setup()
+    let release!: () => void
+    const rerunWithdrawalFinalization = vi.fn(() => new Promise<void>((r) => (release = r)))
+    const kickPxeSync = vi.fn(async () => {})
+    const monitor = new ReorgMonitor({ ...deps, rerunWithdrawalFinalization, kickPxeSync })
+    const pass = monitor.runPass({ sideEffects: true })
+    await vi.waitFor(() => expect(rerunWithdrawalFinalization).toHaveBeenCalledTimes(1))
+    const disposing = monitor.dispose()
+    release()
+    await pass
+    await disposing
+    expect(kickPxeSync).not.toHaveBeenCalled()
+  })
+})

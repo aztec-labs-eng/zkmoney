@@ -191,7 +191,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // node_identity_unverified: the L1 read that yielded no identity (sdk PortalIdentityCall).
   call: enumOf("eth_chainId", "ROLLUP_VERSION", "ROLLUP", "INBOX"),
   // node_chain_check: which pass judged the node, and what it found (front-core NodeChainMonitor).
-  check_phase: enumOf("boot", "periodic"),
+  check_phase: enumOf("boot", "periodic", "reorg"),
   check_outcome: enumOf(
     "behind",
     "ahead",
@@ -199,6 +199,9 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "refused",
     "l1_unavailable",
     "node_unreachable",
+    "prune_vetoed",
+    "evidence_lost",
+    "prune_unknown",
   ),
   claim_status: enumOf("reserved", "claimed"),
   code: enumOf(

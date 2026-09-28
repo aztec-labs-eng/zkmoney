@@ -9,7 +9,9 @@
  * Alert semantics: `failed` / `grace-expired` → payment-failed alert;
  * `re-confirmed {hadAlerted:true}` → corrective notice; `exit-required` →
  * freeze notice routing to the withdrawal flow (never retry-framed);
- * `demoted`, `re-confirmed {hadAlerted:false}`, `finalized` → silence.
+ * `demoted`, `re-confirmed {hadAlerted:false}`, `finalized` and the chain
+ * gate's `vetoed`, `held`, `evidence-lost` → silence (the wallet reports a
+ * lost evidence as the demotion it is).
  */
 
 import type { ConfirmationOutcome } from "../coordination/ReorgMonitor"

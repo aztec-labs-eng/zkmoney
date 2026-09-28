@@ -121,9 +121,10 @@ receipt walk as any reorg, exercised here at prune-like depth.
   (re-confirm, no alert) or failed (alert). Anchors (`blockNumber`/`blockHash`/`tier`) rewrite on
   re-confirm at the new block.
 - **Monitor outcome events** (`ConfirmationOutcome` union): `demoted`, `re-confirmed` (carries
-  `hadAlerted` for the corrective notice), `failed`, `grace-expired`, `finalized`. The notification
-  producer consumes these; entries dedupe via `createIfAbsent`, so re-running a scenario must not
-  duplicate alerts.
+  `hadAlerted` for the corrective notice), `failed`, `grace-expired`, `finalized`, `exit-required`,
+  and with a chain anchor wired the gate's verdicts `vetoed`, `held` (with its reason) and
+  `evidence-lost`. The notification producer consumes these; entries dedupe via `createIfAbsent`,
+  so re-running a scenario must not duplicate alerts.
 - **Notification center**: alert only on `failed` / `grace-expired`; corrective notice after a
   re-confirm that had alerted; freeze routes to the exit flow instead of a retry alert.
 - **Logs**: the happy path is silent by design — the services log via `console.warn` on error paths

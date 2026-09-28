@@ -440,11 +440,13 @@ export class TransactionStorage {
    * Reorg demote by txHash. Bumps `reorgEpoch`, reverses the row to `pending`
    * (clearing terminal `detailedStatus`/`endTime`), and preserves block anchors.
    * `terminal: "failed"` (generation freeze) lands `failed` immediately instead
-   * — no re-inclusion expected.
+   * — no re-inclusion expected. The L1 binding is cleared either way: a re-included
+   * row is proven again at its new block. `lostEvidence` marks a demotion the
+   * wallet could not disprove, with the grace deadline that survives reloads.
    */
   public async demoteByTxHash(
     txHash: string,
-    opts: { terminal?: "failed" } = {},
+    opts: { terminal?: "failed"; lostEvidence?: { deadline: number } } = {},
   ): Promise<{ matched: boolean; reorgEpoch?: number }> {
     if (txHash === "") return { matched: false }
     const target = txHash.toLowerCase()
@@ -455,9 +457,11 @@ export class TransactionStorage {
 
         const tx = transactions[idx]
         const nextEpoch = (tx.reorgEpoch ?? 0) + 1
+        const unbound = { checkpoint: undefined, finalizedByWallet: undefined }
         if (opts.terminal === "failed") {
           transactions[idx] = {
             ...tx,
+            ...unbound,
             status: "failed",
             detailedStatus: QueueStatus.FAILED,
             progress: TRANSACTION_PROGRESS.COMPLETE,
@@ -468,10 +472,12 @@ export class TransactionStorage {
         } else {
           transactions[idx] = {
             ...tx,
+            ...unbound,
             status: "pending",
             detailedStatus: QueueStatus.PENDING,
             endTime: undefined,
             reorgEpoch: nextEpoch,
+            ...(opts.lostEvidence ? { lostEvidence: opts.lostEvidence } : {}),
           }
         }
         return { matched: true, save: true, reorgEpoch: nextEpoch }
@@ -528,6 +534,8 @@ export class TransactionStorage {
           progress: TRANSACTION_PROGRESS.COMPLETE,
           queueId: undefined,
         }
+        // A re-confirmed row is evidence again; its lost-evidence window closes.
+        if (status === QueueStatus.SUCCESS) updated.lostEvidence = undefined
         // Scrub paylink-specific fields on CANCELLED (mirror of
         // `updateTransactionCompletion`; see the rationale there).
         if (status === QueueStatus.CANCELLED) {

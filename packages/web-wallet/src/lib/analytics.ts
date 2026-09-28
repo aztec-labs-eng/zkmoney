@@ -13,9 +13,9 @@ export type AnalyticsEvent =
   // Neither carries a URL or a raw error.
   | "node_identity_unverified"
   | "profile_rollup_skew"
-  // The node's chain checked against L1 (`check_phase`: boot, periodic; `check_outcome`: behind,
-  // ahead, archive_mismatch, refused, l1_unavailable, node_unreachable). No URL, no hash, no raw
-  // error.
+  // The node's chain checked against L1 (`check_phase`: boot, periodic, reorg; `check_outcome`:
+  // behind, ahead, archive_mismatch, refused, l1_unavailable, node_unreachable, prune_vetoed,
+  // evidence_lost, prune_unknown). No URL, no hash, no raw error.
   | "node_chain_check"
   // Per-tx phase timings (sync/sim/enclave/witgen/proving), from the sdk benchmark registry.
   | "tx_timing"

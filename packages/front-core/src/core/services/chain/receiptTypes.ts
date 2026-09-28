@@ -2,6 +2,7 @@
 // real node client to ReorgNodeLike.
 
 import { TxExecutionResult, TxStatus } from "@aztec/stdlib/tx"
+import type { ChainPass, FinalityObservation } from "./NodeChainMonitor"
 
 /** Tx receipt as reorg code consumes it. `status` may carry unknown future values. */
 export interface ReorgTxReceiptLike {
@@ -54,4 +55,14 @@ export function hasBlockMoved(
 /** Minimal node surface for receipt lookups. */
 export interface ReorgNodeLike {
   getTxReceipt(txHash: string): Promise<ReorgTxReceiptLike>
+}
+
+/** The chain evidence the reorg gate decides on; absent, the walk keeps today's receipt rules. */
+export interface ChainAnchorLike {
+  /** The last verified pass if fresh, else a fresh one: for ordinary binding. */
+  currentPass(): Promise<ChainPass | undefined>
+  /** Always a fresh pass: for regression decisions. */
+  takePass(): Promise<ChainPass | undefined>
+  /** L1's finalized state, rate-limited: for retirement. */
+  finality(): Promise<FinalityObservation | undefined>
 }
