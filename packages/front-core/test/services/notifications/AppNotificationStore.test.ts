@@ -241,7 +241,7 @@ describe("AppNotificationStore", () => {
     ])
   })
 
-  it("shows a dismissed entry again once its producer asserts it, same text or not", async () => {
+  it("shows a dismissed live entry again once its producer asserts it, same text or not", async () => {
     await store.upsert(notification({ description: "Sweeping", pending: true }))
     await store.dismiss(BASE_NOTIFICATION.id)
     expect(store.list()[0].dismissedAt).toBeDefined()
@@ -252,6 +252,17 @@ describe("AppNotificationStore", () => {
 
     await store.dismiss(BASE_NOTIFICATION.id)
     await store.upsert(notification({ description: "Crediting your balance", pending: true }))
+    expect(store.list()[0].dismissedAt).toBeUndefined()
+  })
+
+  it("leaves a dismissed settled entry hidden until its text changes", async () => {
+    await store.upsert(notification({ description: "2 deposits in transit" }))
+    await store.dismiss(BASE_NOTIFICATION.id)
+
+    await store.upsert(notification({ description: "2 deposits in transit" }))
+    expect(store.list()[0].dismissedAt).toBeDefined()
+
+    await store.upsert(notification({ description: "3 deposits in transit" }))
     expect(store.list()[0].dismissedAt).toBeUndefined()
   })
 
