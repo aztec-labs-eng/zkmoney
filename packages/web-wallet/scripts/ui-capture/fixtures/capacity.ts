@@ -84,6 +84,12 @@ function read(key: PortalCapacityKey): Promise<PortalCapacitySnapshot> {
   })
 }
 
+/**
+ * The capture clock is frozen, and a read clears a confirmed blocker only when it is newer than the one that set it.
+ * After a Check again, `clears` reads one second later; every other state reads the page clock unchanged.
+ */
+const storeNow = () => Date.now() + (checkedAgain && capacityState() === "clears" ? 1_000 : 0)
+
 const stores = new Map<string, PortalCapacityStore>()
 
 export const depositCapacityStore: typeof actual.depositCapacityStore = (key) => {
@@ -91,7 +97,7 @@ export const depositCapacityStore: typeof actual.depositCapacityStore = (key) =>
   const id = `${key.chainId}|${key.portal.toLowerCase()}|${key.token.toLowerCase()}`
   let store = stores.get(id)
   if (!store) {
-    store = createPortalCapacityStore(key, { read })
+    store = createPortalCapacityStore(key, { read, now: storeNow })
     stores.set(id, store)
   }
   return store
