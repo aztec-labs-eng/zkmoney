@@ -311,6 +311,24 @@ describe("PxeBootProvider gate", () => {
     expect(consoleError).toHaveBeenCalledWith(expect.any(String), cause)
   })
 
+  it("a node that accepts the connection but never answers is unreachable once the deadline passes", async () => {
+    vi.useFakeTimers()
+    try {
+      const { verifiedIdentity } = await import("../src/ui/PxeBoot")
+      h.getNodeInfo.mockReturnValue(new Promise(() => {}))
+      const outcome = verifiedIdentity(h.config as never, node).then(
+        () => "resolved",
+        (e: Error) => e.name,
+      )
+      await vi.advanceTimersByTimeAsync(29_000)
+      expect(h.createPxeStore).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(await outcome).toBe("NodeUnreachableError")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("a node that does not answer beside a wrong-chain RPC reports the mismatch", async () => {
     h.getNodeInfo.mockRejectedValue(new TypeError("Failed to fetch"))
     h.readPortal.mockRejectedValue(await wrongChain())
