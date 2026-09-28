@@ -4,6 +4,7 @@ import { closeDb, createDb, type Db } from "../db"
 import { loadDbEnv, type DbEnv } from "../env"
 import { forwardFacts, parseFactsArgs, type ForwardSummary } from "../factsForward"
 import { createConfiguredPosthogFactsSender } from "../posthog"
+import { readDeployedFactsKey } from "./factsKey"
 
 type FactsEvent = { lcwTask: "lcw.facts-forward"; argv: string[] }
 type FactsEnvironment = "staging" | "production"
@@ -73,6 +74,7 @@ export async function handler(event: unknown): Promise<{
   durationMs: number
   dry: boolean
   sent: ForwardSummary["sent"]
+  keyBinding: ForwardSummary["keyBinding"]
 }> {
   const started = Date.now()
   let stage = "event-validation"
@@ -85,18 +87,21 @@ export async function handler(event: unknown): Promise<{
     durationMs: number
     dry: boolean
     sent: ForwardSummary["sent"]
+    keyBinding: ForwardSummary["keyBinding"]
   } | undefined
   try {
     if (!isFactsEvent(event)) throw new Error("invalid facts event")
     const options = parseFactsArgs(event.argv)
     stage = "posthog-config"
     const config = await loadFactsPosthogConfig()
+    stage = "facts-key"
+    const key = await readDeployedFactsKey()
     stage = "database-config"
     const dbEnv = await loadFactsDbEnv()
     stage = "database-connect"
     db = await createDb(dbEnv)
     stage = "forward"
-    const summary = await forwardFacts(db, createConfiguredPosthogFactsSender(config), options)
+    const summary = await forwardFacts(db, createConfiguredPosthogFactsSender(config), key, options)
     result = {
       job: "lcw.facts-forward",
       environment: config.environment,
@@ -104,6 +109,7 @@ export async function handler(event: unknown): Promise<{
       durationMs: 0,
       dry: summary.dry,
       sent: summary.sent,
+      keyBinding: summary.keyBinding,
     }
   } catch {
     failedStage = stage

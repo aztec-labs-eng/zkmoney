@@ -5,9 +5,14 @@ import { Backdrop, GlassPill, GradientButton, VerifiedHeader } from "../componen
 import { ShareCard } from "../components/ShareCard"
 import { tagInviteUrl, useInviteUrl } from "../invites"
 import { pingOncePerVisit } from "../lib/metrics"
-import { openWalletHandoff, prepareWalletHandoff } from "../registration/walletHandoff"
+import {
+  openWalletHandoff,
+  openWalletSignIn,
+  prepareWalletHandoff,
+} from "../registration/walletHandoff"
 import { openXCompose } from "../share"
 import { useApp } from "../state/app"
+import { registrationKind } from "../registration/registrationFee"
 
 /**
  * Full-page success after a past-user verification: the tag is claimed, the share card doubles as
@@ -25,7 +30,7 @@ export function Verified() {
   return (
     <div className="lcw-screen lcw-verified">
       <Backdrop dim />
-      <VerifiedHeader user={user} signIn />
+      <VerifiedHeader user={user} onSignIn={() => openWalletSignIn("verified", user.handle)} />
       <main className="lcw-verified__content">
         <h1 className="lcw-verified__headline">
           Welcome back
@@ -33,10 +38,7 @@ export function Verified() {
           zk.money friend!
         </h1>
         <p className="lcw-verified__subhead">@{user.handle}.zk.money is now your payment tag.</p>
-        <ShareCard
-          handle={user.handle}
-          label="I claimed my zk.money tag"
-        />
+        <ShareCard handle={user.handle} label="I claimed my zk.money tag" />
         <div className="lcw-verified__ctas">
           <GlassPill
             className="lcw-verified__share"
@@ -47,7 +49,14 @@ export function Verified() {
           </GlassPill>
           <GradientButton
             className="lcw-verified__open"
-            onClick={() => openWalletHandoff(user.handle, tagEarned)}
+            onClick={() => {
+              openWalletHandoff(user.handle, tagEarned, {
+                trigger: "click",
+                account: "new",
+                screen: "verified",
+                kind: registrationKind(tagEarned),
+              })
+            }}
           >
             Open wallet
           </GradientButton>

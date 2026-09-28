@@ -11,6 +11,7 @@
 import { useState } from "react"
 import { isAddress, type Address, type Hex } from "viem"
 import { truncateMiddle, type WithdrawalRecord } from "@obsidion/front-core"
+import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
   ConfirmationSheetDetailRow,
   DoubleCheckIcon,
@@ -28,7 +29,7 @@ import { HashRow, l1TxUrl, whenLabel } from "../../ui/detailRows"
 import { useCopy } from "../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { waitedLabel } from "../deposit/DepositExitModal"
-import { useL1Wallet } from "../deposit/l1Wallet"
+import { isWalletRejection, useL1Wallet } from "../deposit/l1Wallet"
 import type { L1ExitStage } from "../deposit/sipaRecovery"
 import { executeSwapWithdrawal, recoverSwapWithdrawal, type SwapExitReason } from "./swapRecovery"
 import { unswappableCopy } from "./unswappableCopy"
@@ -114,6 +115,7 @@ export function SwapExitModal({
       })
     } catch (e) {
       setPhase("form")
+      if (isPasskeyCancelled(e) || isWalletRejection(e)) return
       const scope = next === "execute" ? "withdrawal:swap-execute" : "withdrawal:swap-recover"
       fireEvent("action_failed", { action: scope, code: failureCode(e) })
       showReportableError(e, next === "execute" ? "withdrawal:swap" : "withdrawal:recovery", {
@@ -222,7 +224,7 @@ export function SwapExitModal({
                 verdict={verdict}
                 checkingCopy="Checking address…"
                 blockedFallback="This address can't be used here. Use a different one."
-                errorCopy="Couldn't verify this address."
+                errorCopy="Couldn't verify this address. Check your internet connection or try another address."
                 onRetry={rescreen}
               />
             )}

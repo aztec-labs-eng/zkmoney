@@ -65,6 +65,7 @@ export function PaylinkClaimMount(): null {
           wallet: obsidionWallet,
           tokenAddress: token.address,
           accountAddress,
+          contractService,
         }),
         accountAddress,
         masterSecret,

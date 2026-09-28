@@ -58,6 +58,11 @@ resource "aws_iam_role_policy" "facts_lambda" {
       },
       {
         Effect   = "Allow"
+        Action   = "ssm:GetParameter"
+        Resource = local.facts_key_parameter_arn
+      },
+      {
+        Effect   = "Allow"
         Action   = "sqs:SendMessage"
         Resource = aws_sqs_queue.facts_failure[0].arn
       },

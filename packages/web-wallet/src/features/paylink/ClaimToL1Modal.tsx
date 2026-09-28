@@ -10,7 +10,7 @@ import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@ob
 import connectIcon from "../../assets/deposit/eth-fill.svg"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { getConfig } from "../../config/env"
-import { showReportableError } from "../../errors/errorModal"
+import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { shortAddr, usdFigure } from "../../ui/format"
@@ -35,6 +35,7 @@ import {
 import { paylinkTuple } from "./paylinkSource"
 import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { claimWindowRevertCopy } from "./claimWindow"
 import type { PaymentLink } from "./types"
 import { emailL1Caller, obtainEmailL1Proof, type EmailClaimStage } from "./emailClaim"
 import { useBusyLabel } from "../operations/operations"
@@ -351,7 +352,9 @@ export function ClaimToL1Modal({
         return
       }
       outcome.finish()
-      showReportableError(e, "paylink:claim-l1")
+      const windowCopy = claimWindowRevertCopy(e)
+      if (windowCopy) showErrorModal({ ...windowCopy, context: "paylink:claim-l1" })
+      else showReportableError(e, "paylink:claim-l1")
       setPhase("confirm")
     } finally {
       submitting.current = false
@@ -589,7 +592,7 @@ export function ClaimToL1Modal({
                 verdict={verdict}
                 checkingCopy="Checking address…"
                 blockedFallback="This address can't receive withdrawals."
-                errorCopy="Couldn't verify this address."
+                errorCopy="Couldn't verify this address. Check your internet connection or try another address."
                 onRetry={rescreen}
               />
             )}

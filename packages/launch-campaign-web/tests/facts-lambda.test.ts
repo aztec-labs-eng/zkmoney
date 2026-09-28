@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   createDb: vi.fn(),
   closeDb: vi.fn(),
   forwardFacts: vi.fn(),
+  readDeployedFactsKey: vi.fn(),
 }))
 
 vi.mock("@aws-sdk/client-ssm", () => ({
@@ -18,6 +19,7 @@ vi.mock("@aws-sdk/client-ssm", () => ({
   },
 }))
 vi.mock("../src/api/aws/secrets", () => ({ readSecretKeys: mocks.readSecretKeys }))
+vi.mock("../src/api/aws/factsKey", () => ({ readDeployedFactsKey: mocks.readDeployedFactsKey }))
 vi.mock("../src/api/db", () => ({
   createDb: mocks.createDb, closeDb: mocks.closeDb,
   dbAll: vi.fn(), dbRun: vi.fn(), dbTransaction: vi.fn(),
@@ -37,7 +39,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocks.createDb.mockResolvedValue({ kind: "postgres", pool: {} })
   mocks.closeDb.mockResolvedValue(undefined)
-  mocks.forwardFacts.mockResolvedValue({ sent: { signup: 1, invite_reserved: 0 }, dry: false })
+  mocks.readDeployedFactsKey.mockResolvedValue("facts-key")
+  mocks.forwardFacts.mockResolvedValue({ sent: { signup: 1, invite_reserved: 0 }, dry: false, keyBinding: "matched" })
   vi.spyOn(console, "log").mockImplementation(() => {})
   vi.spyOn(console, "error").mockImplementation(() => {})
 })
@@ -96,7 +99,7 @@ describe("facts Lambda handler", () => {
     hostedEnv()
     parameters({ "/obsidion/staging/zkmoney-api/POSTHOG_STAGING_API_KEY": "key-one" })
     const event = { lcwTask: "lcw.facts-forward", argv: [] }
-    expect(await handler(event)).toMatchObject({ environment: "staging", sent: { signup: 1 } })
+    expect(await handler(event)).toMatchObject({ environment: "staging", sent: { signup: 1 }, keyBinding: "matched" })
     expect(mocks.createDb.mock.calls[0][0].rdsProxy.host).toBe("proxy.example.com")
     expect(mocks.readSecretKeys).not.toHaveBeenCalled()
     expect(mocks.closeDb).toHaveBeenCalledTimes(1)
@@ -104,6 +107,7 @@ describe("facts Lambda handler", () => {
     await handler(event)
     expect(mocks.ssmSend).toHaveBeenCalledTimes(2)
     expect(mocks.closeDb).toHaveBeenCalledTimes(2)
+    expect(mocks.readDeployedFactsKey).toHaveBeenCalledTimes(2)
     vi.clearAllMocks()
     await expect(handler({ lcwTask: "lcw.facts-forward", argv: [17] })).rejects.toThrow("facts worker failed: event-validation")
     expect(mocks.ssmSend).not.toHaveBeenCalled()
@@ -127,13 +131,23 @@ describe("facts Lambda handler", () => {
     expect(console.error).toHaveBeenCalledWith(expect.not.stringContaining("password"))
   })
 
+  it("requires the facts key before opening the database", async () => {
+    hostedEnv()
+    parameters({ "/obsidion/staging/zkmoney-api/POSTHOG_STAGING_API_KEY": "key" })
+    mocks.readDeployedFactsKey.mockRejectedValue(new Error("secret-value"))
+    await expect(handler({ lcwTask: "lcw.facts-forward", argv: [] })).rejects.toThrow("facts worker failed: facts-key")
+    expect(mocks.createDb).not.toHaveBeenCalled()
+    expect(console.error).toHaveBeenCalledWith(expect.not.stringContaining("secret-value"))
+  })
+
   it("passes manual dry, reset, and limit flags to the existing forwarder", async () => {
     hostedEnv()
     parameters({ "/obsidion/staging/zkmoney-api/POSTHOG_STAGING_API_KEY": "key" })
-    mocks.forwardFacts.mockResolvedValue({ sent: { signup: 2 }, dry: true })
+    mocks.forwardFacts.mockResolvedValue({ sent: { signup: 2 }, dry: true, keyBinding: "would bind" })
     const result = await handler({ lcwTask: "lcw.facts-forward", argv: ["--dry", "--reset", "--limit", "2"] })
-    expect(mocks.forwardFacts).toHaveBeenCalledWith(expect.anything(), expect.any(Function), { dry: true, reset: true, limit: 2 })
+    expect(mocks.forwardFacts).toHaveBeenCalledWith(expect.anything(), expect.any(Function), "facts-key", { dry: true, reset: true, limit: 2 })
     expect(result.dry).toBe(true)
+    expect(result.keyBinding).toBe("would bind")
   })
 })
 
