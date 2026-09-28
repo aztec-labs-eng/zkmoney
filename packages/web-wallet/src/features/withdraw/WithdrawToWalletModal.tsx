@@ -28,6 +28,7 @@ import { useProvingOutcome } from "../../ui/hooks"
 import { useUserFlowActive } from "../provingGate"
 import { useBusyLabel } from "../operations/operations"
 import { OperationHandOff } from "../operations/OperationHandOff"
+import { SponsoredActionNotice, useSponsoredActionBlock } from "../allowance/SponsoredActionNotice"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
@@ -182,6 +183,7 @@ export function WithdrawToWalletModal({
   const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
+  const unsponsored = useSponsoredActionBlock(phase === "confirm")
   const destination = walletName ? `${walletName} · ${shortAddr(recipient)}` : shortAddr(recipient)
 
   const run = async () => {
@@ -413,9 +415,10 @@ export function WithdrawToWalletModal({
             {/* Reachable when the balance lands after continue — the CTA is dead without this. */}
             {overspent && <span className="ww-pay__error">Balance not enough</span>}
           </div>
+          <SponsoredActionNotice reason={unsponsored} />
           <PrimaryGradientButton
             title={busy ? busyLabel : ready ? "Confirm withdrawal" : "Connecting…"}
-            isDisabled={!ready || !valid || overspent || !confirmable || busy}
+            isDisabled={!ready || !valid || overspent || !confirmable || busy || !!unsponsored}
             onClick={run}
             style={{ width: "100%", height: 48 }}
           />

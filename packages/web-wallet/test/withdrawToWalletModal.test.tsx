@@ -59,6 +59,12 @@ vi.mock("../src/lib/analytics", () => ({
   amountBucket: () => "under_50",
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
+const allowanceGate = vi.hoisted(() => ({ reason: undefined as string | undefined }))
+vi.mock("../src/features/allowance/SponsoredActionNotice", () => ({
+  useSponsoredActionBlock: (enabled: boolean) => (enabled ? allowanceGate.reason : undefined),
+  SponsoredActionNotice: ({ reason }: { reason?: string }) =>
+    reason ? <p data-testid="sponsored-action-blocked">{reason}</p> : null,
+}))
 vi.mock("@obsidion/web-ds", () => ({
   GradientSpinner: () => null,
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
@@ -175,8 +181,22 @@ describe("WithdrawToWalletModal", () => {
   })
 
   afterEach(async () => {
+    allowanceGate.reason = undefined
     await act(async () => root.unmount())
     container.remove()
+  })
+
+  it("holds the withdrawal, with the reason beside it, when the allowance proves it cannot be paid for", async () => {
+    allowanceGate.reason = "No sponsored transactions left. This allowance does not renew."
+    await type("2")
+    expect(container.querySelector('[data-testid="sponsored-action-blocked"]')).toBeNull()
+    await click("Withdraw funds")
+    expect(button("Confirm withdrawal").disabled).toBe(true)
+    expect(container.querySelector('[data-testid="sponsored-action-blocked"]')?.textContent).toBe(
+      allowanceGate.reason,
+    )
+    await click("Confirm withdrawal")
+    expect(submit).not.toHaveBeenCalled()
   })
 
   it("burns the typed amount and carries the wallet name", async () => {

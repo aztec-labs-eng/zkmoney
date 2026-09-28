@@ -308,6 +308,19 @@ account call is bound to nothing else. See
 [the rail spec](../../packages/tooling/l2-contracts-deployer/src/claimFpcConfig.ts#L130), and the voucher cases in
 [`claimFpc/voucher.sandbox.test.ts`](../../packages/sdk/test/fpc/claimFpc/voucher.sandbox.test.ts).
 
+### 1.11 Allowance display
+
+The web wallet shows the registered-rail allowance under Settings > Sponsored transactions. It reads only the existing utilities, on the ClaimFPC instance and rail the account's batches use: `has_subscription`, `get_subscription_uses`, and the rail's `max_tx` and `refill_period` from `get_config` ([`readClaimFpcAllowance`](../../packages/sdk/src/services/claimFpcAllowance.ts)). Those reads cannot see `refilled_at`, so the wallet shows:
+- the stored uses when there are any;
+- "Renewal status unknown" for a stored zero on a rail that refills;
+- "No sponsored transactions left" only for a stored zero on a rail that never refills.
+
+It states the configured allowance and refill period, but never a renewal date or countdown ([`sponsorship`](../../packages/front-core/src/core/sponsorship), [`features/allowance`](../../packages/web-wallet/src/features/allowance)).
+
+The contract stays the only enforcement. A stored zero on a refilling rail blocks nothing, because the next `sponsor` may refill it. The send, payment-link and withdrawal confirmations are disabled only for a fresh stored zero on a rail that never refills.
+
+A batch the ClaimFPC refuses with `allowance exhausted` gets a specific message in those three flows and when publishing a deposit address, including a request link's. The voucher and registration-broadcast rails refuse with the same assertion, but their one-use allowance is not the account's, so their flows keep their own error reports. A payment-link voucher needs two stored uses, or a create that subscribes; a stored zero never counts. The allowance counts sponsored transactions. It does not limit the value of a deposit or a transfer.
+
 ## 2. Other sponsorship mechanisms
 
 Email paylinks use the same voucher and registered rails for L1 withdrawal. Their `claim_to_l1` carries the zkJWT proof for the Ethereum destination and enqueues the registry's public `assert_valid` view. Its per-call budget is the direct exit's side effects plus the registry view's public surcharge, whose execution gas is read off the measured email claim; coverage is checked against separately recorded voucher and registered email exits. Email creation plus `gift_voucher` is also recorded by `test/fpc/claimFpcPaylinkExit.sandbox.test.ts`.
