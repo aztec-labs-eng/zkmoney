@@ -297,17 +297,18 @@ export class ReorgMonitor {
       }
 
       // The address's broadcast is what tells the relayer to sweep it. Nothing on chain replaces a
-      // dropped one, so the owner is told to send it again. Only FINALIZED is safe to forget: a
-      // reorged tx back in the mempool reads PENDING and may land again.
+      // dropped or reverted one, so the owner is told to send it again. Only a successful FINALIZED
+      // is safe to forget: a reorged tx back in the mempool reads PENDING and may land again.
       for (const row of sipaStore.list()) {
         if (!row.broadcastTx || !isActiveNetwork(row.networkId)) continue
         const { txHash } = row.broadcastTx
         push(async () => {
           const receipt = await fetchReceipt(txHash)
-          if (receipt?.status === TxStatus.FINALIZED) {
-            await sipaStore.clearBroadcastTx(row.sipaAddress, txHash)
-          } else if (receipt && isFailedSubmission(receipt)) {
+          if (!receipt) return
+          if (isFailedSubmission(receipt)) {
             this.emit({ type: "broadcast-dropped", txHash, sipaAddress: row.sipaAddress })
+          } else if (receipt.status === TxStatus.FINALIZED) {
+            await sipaStore.clearBroadcastTx(row.sipaAddress, txHash)
           }
         })
       }

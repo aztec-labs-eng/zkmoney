@@ -659,7 +659,7 @@ describe("ReorgMonitor.runPass", () => {
     expect(summary.demoted).toBe(1) // SIPA
   })
 
-  it("SIPA broadcasts: dropped asks for a re-send, finalized stops the watch, pending waits", async () => {
+  it("SIPA broadcasts: dropped or reverted asks for a re-send, finalized stops the watch, pending waits", async () => {
     const { chain, deps, outcomes } = setup()
     const sipa = SIPADepositStore.get(new InMemoryStorageAdapter())
     const address = (n: string) => ("0x" + n.repeat(20)) as `0x${string}`
@@ -681,6 +681,8 @@ describe("ReorgMonitor.runPass", () => {
     await seed("31", TX)
     await seed("32", TX2)
     await seed("33", TX3)
+    const TX4 = "0x" + "12".repeat(32)
+    await seed("34", TX4)
     chain.script(TX, { status: "dropped" })
     chain.script(TX2, {
       status: "finalized",
@@ -689,12 +691,15 @@ describe("ReorgMonitor.runPass", () => {
       executionResult: "success",
     })
     chain.script(TX3, { status: "pending" })
+    chain.script(TX4, { status: "finalized", blockNumber: 6, executionResult: "reverted" })
 
     await runPass({ ...deps, sipaDepositStore: sipa })
 
     expect(outcomes).toEqual([
       { type: "broadcast-dropped", txHash: TX, sipaAddress: address("31") },
+      { type: "broadcast-dropped", txHash: TX4, sipaAddress: address("34") },
     ])
+    expect(sipa.get(address("34"))?.broadcastTx?.txHash).toBe(TX4)
     expect(sipa.get(address("31"))?.broadcastTx?.txHash).toBe(TX)
     expect(sipa.get(address("32"))?.broadcastTx).toBeUndefined()
     expect(sipa.get(address("33"))?.broadcastTx?.txHash).toBe(TX3)
