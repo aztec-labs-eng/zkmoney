@@ -173,7 +173,7 @@ describe("InvitationStep availability", () => {
     await type("admin")
     await settle()
 
-    expect(container.textContent).toContain("isn't available")
+    expect(container.textContent).toContain("is reserved")
     expect(cta().disabled).toBe(true)
   })
 
@@ -183,7 +183,7 @@ describe("InvitationStep availability", () => {
     await type("admin")
     await settle()
 
-    expect(container.textContent).toContain("isn't available")
+    expect(container.textContent).toContain("is reserved")
     expect(container.textContent).not.toContain("Continue with your passkey")
     expect(cta().disabled).toBe(true)
   })
@@ -194,7 +194,7 @@ describe("InvitationStep availability", () => {
     await type("admin")
     await settle()
 
-    expect(container.textContent).toContain("isn't available")
+    expect(container.textContent).toContain("is reserved")
     expect(cta().disabled).toBe(true)
   })
 
@@ -207,7 +207,7 @@ describe("InvitationStep availability", () => {
     await type("admin")
     await settle()
 
-    expect(container.textContent).not.toContain("isn't available")
+    expect(container.textContent).not.toContain("is reserved")
     expect(cta().disabled).toBe(false)
   })
 
@@ -427,7 +427,7 @@ describe("InvitationStep availability", () => {
       )
     })
     await settle()
-    expect(container.textContent).toContain("isn't available")
+    expect(container.textContent).toContain("is reserved")
     expect(cta().disabled).toBe(true)
   })
 })
