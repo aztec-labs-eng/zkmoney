@@ -94,6 +94,10 @@ describe("WithdrawalExitModal", () => {
 
   const button = (title: string) =>
     Array.from(container.querySelectorAll("button")).find((b) => b.textContent === title)
+  const walletRow = () =>
+    Array.from(container.querySelectorAll("button")).find((b) =>
+      b.className.includes("ww-deposit__connect"),
+    )!
 
   beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -154,6 +158,25 @@ describe("WithdrawalExitModal", () => {
     await act(async () => root.render(<WithdrawalExitModal record={record} onClose={vi.fn()} />))
     expect(container.textContent).toContain("Connect your wallet")
     expect(button("Finalize this withdrawal")!.disabled).toBe(true)
+  })
+
+  it("offers a network switch on the wrong chain, and finalizes only once it lands", async () => {
+    l1.wrongChain = true
+    await act(async () => root.render(<WithdrawalExitModal record={record} onClose={vi.fn()} />))
+    expect(walletRow().textContent).toContain("Switch to Sepolia")
+    expect(button("Finalize this withdrawal")!.disabled).toBe(true)
+    await act(async () => walletRow().click())
+    expect(l1.switchNetwork).toHaveBeenCalledOnce()
+    l1.wrongChain = false
+    await act(async () => root.render(<WithdrawalExitModal record={record} onClose={vi.fn()} />))
+    expect(button("Finalize this withdrawal")!.disabled).toBe(false)
+  })
+
+  // A paylink recovery must be signed by the link's recipient, which the connected account may not be.
+  it("keeps the connected row open to change accounts", async () => {
+    await act(async () => walletRow().click())
+    expect(l1.connect).toHaveBeenCalledOnce()
+    expect(l1.switchNetwork).not.toHaveBeenCalled()
   })
 
   // A swap burn paid a counterfactual escrow, so this transaction releases DAI there and the

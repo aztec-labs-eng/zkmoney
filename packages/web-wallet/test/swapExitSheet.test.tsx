@@ -55,6 +55,7 @@ vi.mock("@obsidion/web-ds", () => ({
     </div>
   ),
   DoubleCheckIcon: () => null,
+  Icon: () => null,
   PrimaryGradientButton: ({
     title,
     onClick,

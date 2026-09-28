@@ -1,6 +1,7 @@
 /**
  * The wallet a manual withdrawal exit sends from: connect, switch network, or name the connected
- * account, so the user sees who submits (and, on a paylink recovery, who must sign) before they press.
+ * account, so the user sees who submits (and, on a paylink recovery, who must sign) before they
+ * press. The connected row opens the account modal, the way to a different account.
  */
 import { Icon } from "@obsidion/web-ds"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
@@ -13,13 +14,12 @@ type ExitWallet = Pick<
 >
 
 export function ExitWalletRow({ l1, chainName }: { l1: ExitWallet; chainName: string }) {
-  const actionable = !l1.account || l1.wrongChain
   return (
     <button
       type="button"
       className="zkm-btn-reset zkm-pressable ww-deposit__connect"
-      disabled={l1.connecting || !actionable}
-      onClick={() => void (l1.account ? l1.switchNetwork() : l1.connect())}
+      disabled={l1.connecting}
+      onClick={() => void (l1.account && l1.wrongChain ? l1.switchNetwork() : l1.connect())}
     >
       <span className="ww-deposit__connect-icon">
         <img src={connectIcon} alt="" width={24} height={24} />
@@ -38,7 +38,7 @@ export function ExitWalletRow({ l1, chainName }: { l1: ExitWallet; chainName: st
             : "Use WalletConnect, Rainbow, or MetaMask"}
         </span>
       </span>
-      {actionable && <Icon name="chevron-right" size={16} color="var(--text-secondary)" />}
+      <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
     </button>
   )
 }
