@@ -6,7 +6,7 @@
  * where the wiring must open a real commitment.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { Address, Hex } from "viem"
+import { pad, toHex, type Address, type Hex } from "viem"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
@@ -20,6 +20,7 @@ const HASH = `0x${"ab".repeat(32)}` as Hex
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const NONCE = `0x${"77".repeat(32)}` as Hex
 const RELAYER_TIP = 5n * 10n ** 18n
+const CHAIN_NOW = 1_700_000_000n
 const SECRET = { toString: () => `0x${"11".repeat(32)}` }
 const PASSKEY_KEY = { qx: `0x${"01".repeat(32)}` as Hex, qy: `0x${"02".repeat(32)}` as Hex }
 const AUTH = {
@@ -87,7 +88,7 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   getOxideTuple: async () => ({ token: TOKEN }),
   l1PublicClient: () => ({
     kind: "public-client",
-    getBlock: async () => ({ timestamp: 1_700_000_000n }),
+    getBlock: async () => ({ timestamp: CHAIN_NOW }),
   }),
 }))
 vi.mock("../src/features/withdraw/withdrawGateway", () => ({
@@ -98,9 +99,8 @@ vi.mock("../src/features/withdraw/withdrawGateway", () => ({
 const { executeSwapWithdrawal, recoverSwapWithdrawal, swapExitReasonFor } = await import(
   "../src/features/withdraw/swapRecovery"
 )
-const { SWAP_STUCK_THRESHOLD_MS, deriveSwapEscrowRecoverySalt } = await import(
-  "@obsidion/front-core"
-)
+const { SWAP_ESCROW_RECOVERY_DEADLINE_S, SWAP_STUCK_THRESHOLD_MS, deriveSwapEscrowRecoverySalt } =
+  await import("@obsidion/front-core")
 const { runSwapEscrowRecovery: runRecoveryForReal } = await vi.importActual<
   typeof import("@obsidion/front-core")
 >("@obsidion/front-core")
@@ -262,6 +262,8 @@ describe("recoverSwapWithdrawal", () => {
     expect(h.readAuthKeys).toHaveBeenCalledWith(ACCOUNT, 64)
     expect(h.sign).toHaveBeenCalledOnce()
     expect(h.sendTransaction).toHaveBeenCalledWith(PLAN.escrow, expect.stringMatching(/^0x/))
+    const deadline = pad(toHex(CHAIN_NOW + SWAP_ESCROW_RECOVERY_DEADLINE_S)).slice(2)
+    expect(h.sendTransaction.mock.calls[0]![1]).toContain(deadline)
     expect(h.store.patch).toHaveBeenCalledWith(
       L2_TX,
       expect.objectContaining({ phase: "recovered", recoveryTarget: RECIPIENT }),
