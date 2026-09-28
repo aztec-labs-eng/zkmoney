@@ -2420,6 +2420,7 @@ export function OnboardingScreen({
       )}
     </>
   )
+  const gateHeld = termsBusy && gateState.kind === "awaiting-action"
   const termsActions =
     termsBusy && gateState.kind === "awaiting-action" ? (
       <GateStep state={gateState} onCancel={cancelModalOp} handle={handle} />
@@ -2501,6 +2502,7 @@ export function OnboardingScreen({
           <WelcomeStep
             tag={handle}
             resuming={resumingTicket}
+            gated={gateHeld}
             onClose={termsDismissible ? closeToInvite : undefined}
             notices={termsNotices}
             actions={termsActions}
