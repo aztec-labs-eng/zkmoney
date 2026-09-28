@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom"
 import { useAztecContext } from "@obsidion/front-core"
 import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { fireEvent } from "../../lib/analytics"
-import { shortAddr } from "../../ui/format"
+import { shortAddr, usdFigure } from "../../ui/format"
 import type { EntryOpener, NotificationScope } from "../../ui/NotificationsPanel"
 import { NotificationsBell } from "../../ui/NotificationsBell"
 import { withdrawalStatus } from "../../ui/screens/WithdrawalDetailModal"
@@ -142,7 +142,12 @@ export function PaylinkVisitorScreen({
         <span className="ww-paylink-summary__label">
           {tracking ? "You withdrew" : closed ? closed.title : "Someone sent you"}
         </span>
-        {link.amount && <span className="ww-paylink-summary__amount">${link.amount}</span>}
+        {/* A cash-out spends the escrow note the link's amount is read from; the record keeps it. */}
+        {tracking ? (
+          <span className="ww-paylink-summary__amount">{usdFigure(withdrawal.amount)}</span>
+        ) : (
+          link.amount && <span className="ww-paylink-summary__amount">${link.amount}</span>
+        )}
         {link.memo && <span className="ww-paylink-summary__note">{link.memo}</span>}
       </div>
       {link.flavor === "email" && link.email && !tracking && (
