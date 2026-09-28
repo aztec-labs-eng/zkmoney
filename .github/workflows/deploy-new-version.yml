@@ -224,7 +224,9 @@ jobs:
     needs: guard
     # Every layer but infra consumes the compiled artifacts.
     if: (inputs.contracts || inputs.backend || inputs.web_wallet)
-    runs-on: gantry-aztec-8cpu
+    runs-on: >-
+      ${{ inputs.target == 'prod' && fromJSON('["self-hosted","linux","x64","gantry-aztec-8cpu-ondemand"]')
+          || 'gantry-aztec-8cpu' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -301,7 +303,10 @@ jobs:
     name: Build images (${{ inputs.target }})
     needs: [prepare, toolchain]
     if: inputs.backend
-    runs-on: gantry-x64-8cpu
+    # The On-Demand Aztec class also has Docker and the 100 GB disk needed for image builds.
+    runs-on: >-
+      ${{ inputs.target == 'prod' && fromJSON('["self-hosted","linux","x64","gantry-aztec-8cpu-ondemand"]')
+          || 'gantry-x64-8cpu' }}
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 60
     steps:

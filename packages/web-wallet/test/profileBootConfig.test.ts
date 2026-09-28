@@ -275,6 +275,72 @@ describe("a deployed bundle's empty-string env", () => {
 })
 
 /**
+ * A host (the desktop launcher's settings page) may point the wallet at a different profile URL.
+ * The document still has to be this build's profile, and the wallet reports what it ran on.
+ */
+describe("a host-supplied profile URL", () => {
+  const ELSEWHERE = "https://elsewhere.example/profile.json"
+
+  it("fetches from it instead of the baked URL, and says what it ran on", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const fetchImpl = serve(sandboxProfile())
+    const result = await resolveBootConfig({
+      env: PROFILE_ENV,
+      fetchImpl,
+      runtime: { configProfileUrl: ELSEWHERE },
+    })
+
+    expect(fetchImpl).toHaveBeenCalledWith(ELSEWHERE, expect.anything())
+    expect(result.config.nodeUrl).toBe("http://profile-node.test")
+    expect(result.customProfileUrl).toBe(ELSEWHERE)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(ELSEWHERE))
+  })
+
+  it("still refuses a document that is not this build's profile", async () => {
+    const wrong = sandboxProfile()
+    wrong.profileId = "somebody-elses"
+    await expect(
+      resolveBootConfig({
+        env: PROFILE_ENV,
+        fetchImpl: serve(wrong),
+        runtime: { configProfileUrl: ELSEWHERE },
+      }),
+    ).rejects.toThrow(/identifies as "somebody-elses"/)
+  })
+
+  it("reports the baked copy, not the URL, when the URL is unreachable", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const unreachable = vi.fn(async () => {
+      throw new TypeError("fetch failed")
+    }) as unknown as typeof fetch
+    const result = await resolveBootConfig({
+      env: PROFILE_ENV,
+      fetchImpl: unreachable,
+      bakedProfile: sandboxProfile(),
+      runtime: { configProfileUrl: ELSEWHERE },
+    })
+    expect(result.bootedFromBakedProfile).toBe(true)
+    expect(result.customProfileUrl).toBeUndefined()
+  })
+
+  it("is not consulted while the shipped-configuration setting is on", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const refuse = vi.fn(async () => {
+      throw new Error("fetch must not be called")
+    }) as unknown as typeof fetch
+    const result = await resolveBootConfig({
+      env: PROFILE_ENV,
+      fetchImpl: refuse,
+      bakedProfile: sandboxProfile(),
+      runtime: { configProfileUrl: ELSEWHERE, bootFromBakedProfile: true },
+    })
+    expect(refuse).not.toHaveBeenCalled()
+    expect(result.bakedProfile?.forced).toBe(true)
+    expect(result.customProfileUrl).toBeUndefined()
+  })
+})
+
+/**
  * The document baked into the bundle answers exactly one failure: the config service never
  * answered. Everything the server says — a 404 above all — stays fatal.
  */
@@ -315,6 +381,8 @@ describe("the baked profile", () => {
     expect(result.bakedProfile).toEqual({
       publishedAt: "2026-08-01T00:00:00.000Z",
       current: "0.0.1",
+      forced: false,
+      expired: false,
       liveFailure: { code: "UNREACHABLE", message: expect.stringContaining("fetch failed") },
     })
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("fetch failed"))
@@ -330,6 +398,43 @@ describe("the baked profile", () => {
       runtime: { nodeUrl: "http://desktop-node.test" },
     })
     expect(result.config.nodeUrl).toBe("http://desktop-node.test")
+  })
+
+  describe("the host's shipped-configuration setting", () => {
+    const refuse = vi.fn(async () => {
+      throw new Error("fetch must not be called")
+    }) as unknown as typeof fetch
+
+    it("boots the snapshot without fetching, past a 404 and past its expiry", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {})
+      const stale = bakedDoc()
+      stale.expiresAt = "2026-08-15T00:00:00.000Z"
+      const result = await resolveBootConfig({
+        env: PROFILE_ENV,
+        fetchImpl: refuse,
+        now: () => new Date("2026-09-01T00:00:00Z"),
+        bakedProfile: stale,
+        runtime: { bootFromBakedProfile: true },
+      })
+      expect(refuse).not.toHaveBeenCalled()
+      expect(result.config.nodeUrl).toBe("http://baked-node.test")
+      expect(result.bakedProfile).toEqual({
+        publishedAt: "2026-08-01T00:00:00.000Z",
+        current: "0.0.1",
+        forced: true,
+        expired: true,
+      })
+    })
+
+    it("is fatal when the build baked nothing", async () => {
+      await expect(
+        resolveBootConfig({
+          env: PROFILE_ENV,
+          fetchImpl: refuse,
+          runtime: { bootFromBakedProfile: true },
+        }),
+      ).rejects.toThrow(/baked no profile/)
+    })
   })
 
   it("a 404 stays fatal — the server answered", async () => {

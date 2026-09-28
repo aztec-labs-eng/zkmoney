@@ -183,6 +183,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   amount_bucket: enumOf("<5", "<10", "<50", "<100", "<500", "<1k", ">=1k", "any"),
   // The campaign reservation attempt lifecycle: the page load's first attempt or a later one.
   attempt: enumOf("1", "2+"),
+  attempts: INT,
   cached: BOOL,
   claim_status: enumOf("reserved", "claimed"),
   code: enumOf(
