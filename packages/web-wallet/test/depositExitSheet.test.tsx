@@ -606,16 +606,76 @@ describe("DepositExitModal — opened from Recover", () => {
     vi.clearAllMocks()
   })
 
-  const render = async () => {
+  const render = async (sweepable?: boolean) => {
     await act(async () => {
       root.render(
         <ScreeningProvider screener={passThroughScreener}>
-          <DepositExitModal record={stuck} reason="stuck" canSweep={false} onClose={vi.fn()} />
+          <DepositExitModal
+            record={stuck}
+            reason="stuck"
+            canSweep={false}
+            sweepable={sweepable}
+            onClose={vi.fn()}
+          />
         </ScreeningProvider>,
       )
     })
     await act(() => new Promise((r) => setTimeout(r, 1)))
   }
+
+  const held = {
+    reason: {
+      kind: "capacity" as const,
+      requiredAtomic: 17n * 10n ** 18n,
+      availableAtomic: 5n * 10n ** 18n,
+      refill: { status: "unknown" as const },
+      decimals: 18,
+      observedAt: STARTED_AT,
+    },
+    blocker: { kind: "capacity" as const, observedAt: STARTED_AT },
+  }
+  const cleared = {
+    reason: {
+      kind: "processing" as const,
+      availableAtomic: 50n * 10n ** 18n,
+      decimals: 18,
+      observedAt: STARTED_AT + 1,
+    },
+  }
+
+  it("offers the sweep once a read clears the blocker, and keeps recovery", async () => {
+    h.processing.current = held
+    await render(true)
+    expect(button("Sweep now")).toBeUndefined()
+    h.processing.current = cleared
+    await render(true)
+    expect(button("Sweep now")!.disabled).toBe(false)
+    expect(button("Recover to an Ethereum address")!.disabled).toBe(false)
+  })
+
+  it("never offers the sweep on a sheet opened as recovery only", async () => {
+    h.processing.current = cleared
+    await render()
+    expect(button("Sweep now")).toBeUndefined()
+  })
+
+  it("never offers the sweep without a live state, as for a settled deposit", async () => {
+    await render(true)
+    expect(button("Sweep now")).toBeUndefined()
+  })
+
+  it("keeps a recovery the user started from turning into a sweep", async () => {
+    const { recoverDeposit } = await import("../src/features/deposit/sipaRecovery")
+    vi.mocked(recoverDeposit).mockRejectedValueOnce(new Error("wallet unreachable"))
+    h.processing.current = held
+    await render(true)
+    await act(async () => button("Recover to 0x0000…00aa")!.click())
+    expect(recoverDeposit).toHaveBeenCalledOnce()
+    h.processing.current = cleared
+    await render(true)
+    expect(button("Sweep now")).toBeUndefined()
+    expect(button("Recover to 0x0000…00aa")).toBeDefined()
+  })
 
   it("leads with recovery and states the capacity reason, with no sweep to wait on", async () => {
     h.processing.current = {

@@ -125,6 +125,8 @@ export function depositExitOffer(
 ): {
   reason: RecoveryReason | null
   canSweep: boolean
+  /** A sweep could land but for capacity: an open sheet offers it once a read clears that. */
+  sweepable: boolean
   waiting: boolean
   title: string
 } | null {
@@ -138,7 +140,7 @@ export function depositExitOffer(
   const canSweep = sweepable && sipaSweepAllowed(processing)
   if (!reason && !canSweep) return null
   const waiting = reason === "stuck" || sweepable
-  return { reason, canSweep, waiting, title: canSweep ? "Sweep manually" : "Recover" }
+  return { reason, canSweep, sweepable, waiting, title: canSweep ? "Sweep manually" : "Recover" }
 }
 
 /**
@@ -157,7 +159,7 @@ function depositDetailOffer(
   const registration = registrationRecordForSipa(record.sipaAddress)
   if (registration && !canManualRegistrationSweep(registration)) return null
   if (!sipaSweepAllowed(processing)) return null
-  return { reason: null, canSweep: true, waiting: true, title: "Sweep manually" }
+  return { reason: null, canSweep: true, sweepable: true, waiting: true, title: "Sweep manually" }
 }
 
 /**
@@ -336,6 +338,7 @@ type BridgeExit =
       record: SIPADepositRecord
       reason: RecoveryReason | null
       canSweep: boolean
+      sweepable: boolean
     }
   | { kind: "withdrawal"; record: WithdrawalRecord }
   | { kind: "swap"; record: WithdrawalRecord; reason: SwapExitReason }
@@ -673,7 +676,13 @@ export function useActivityEntries(): ActivityEntriesState {
     const offer = depositDetailOffer(record, processing)
     if (!offer) return
     setDepositDetailId(null)
-    setExit({ kind: "deposit", record, reason: offer.reason, canSweep: offer.canSweep })
+    setExit({
+      kind: "deposit",
+      record,
+      reason: offer.reason,
+      canSweep: offer.canSweep,
+      sweepable: offer.sweepable,
+    })
   }
 
   // Straight from the row to the confirm sheet, like the bridge exits: the row's own status is what
@@ -987,6 +996,7 @@ export function useActivityEntries(): ActivityEntriesState {
             record={exit.record}
             reason={exit.reason}
             canSweep={exit.canSweep}
+            sweepable={exit.sweepable}
             onClose={() => setExit(null)}
           />
         )}

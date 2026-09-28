@@ -98,13 +98,17 @@ export function waitedLabel(ms: number): string {
 export function DepositExitModal({
   record,
   reason,
-  canSweep,
+  canSweep: offered,
+  sweepable = false,
   onClose,
 }: {
   record: SIPADepositRecord
   /** The recovery exit's grounds, or null when only the sweep is on offer. */
   reason: RecoveryReason | null
+  /** Whether the sheet opens with the sweep on offer. */
   canSweep: boolean
+  /** A sweep could land but for capacity: a recovery sheet offers it once a read clears that. */
+  sweepable?: boolean
   onClose: () => void
 }) {
   const config = getConfig()
@@ -131,7 +135,7 @@ export function DepositExitModal({
     [cancelGate],
   )
   const [refusal, setRefusal] = useState<RefusalState>()
-  const [action, setAction] = useState<ExitAction>(canSweep ? "sweep" : "recover")
+  const [action, setAction] = useState<ExitAction>(offered ? "sweep" : "recover")
   const [stage, setStage] = useState<L1ExitStage>()
   const [submitUrl, setSubmitUrl] = useState<string>()
   const [notice, setNotice] = useState<string>()
@@ -140,6 +144,14 @@ export function DepositExitModal({
   const { state: processingState, shown: processing } = useSipaProcessing(record.sipaAddress)
   // Capacity gates the sweep live; recovery never waits on it.
   const sweepBlocked = !sipaSweepAllowed(processingState)
+  // Only a live state with no blocker counts; a swept or settled deposit has no state at all.
+  const sweepCleared = sweepable && processingState !== undefined && !sweepBlocked
+  const recoveryStarted = useRef(false)
+  const [revealed, setRevealed] = useState(false)
+  useEffect(() => {
+    if (sweepCleared && phase === "form" && !recoveryStarted.current) setRevealed(true)
+  }, [sweepCleared, phase])
+  const canSweep = offered || revealed
 
   const typedValid = isAddress(destination)
   const target = bridgeMode ? (typedValid ? (destination as Address) : null) : l1.account
@@ -159,6 +171,7 @@ export function DepositExitModal({
 
   const submit = async (next: ExitAction) => {
     if (!ready) return
+    if (next === "recover") recoveryStarted.current = true
     setAction(next)
     setRefusal(undefined)
     setRefused(undefined)

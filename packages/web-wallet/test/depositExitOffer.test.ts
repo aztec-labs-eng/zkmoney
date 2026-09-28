@@ -51,6 +51,7 @@ describe("depositExitOffer", () => {
     expect(depositExitOffer(stuck, blocked)).toEqual({
       reason: "stuck",
       canSweep: false,
+      sweepable: true,
       waiting: true,
       title: "Recover",
     })
@@ -60,6 +61,7 @@ describe("depositExitOffer", () => {
     expect(depositExitOffer(stuck, cleared)).toEqual({
       reason: "stuck",
       canSweep: true,
+      sweepable: true,
       waiting: true,
       title: "Sweep manually",
     })
