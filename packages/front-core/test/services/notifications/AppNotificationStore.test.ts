@@ -215,6 +215,22 @@ describe("AppNotificationStore", () => {
     expect(entry.target).toEqual(BASE_NOTIFICATION.target)
   })
 
+  it("setTarget rewrites where an entry opens and nothing else", async () => {
+    await store.createIfAbsent(notification({ read: true, readAt: 5 }))
+    await store.dismiss(BASE_NOTIFICATION.id, 7)
+    const target = { type: "registration.pending", tag: "alice" }
+
+    expect((await store.setTarget(BASE_NOTIFICATION.id, target))?.target).toEqual(target)
+    expect(store.list()[0]).toMatchObject({
+      title: "Deposit complete",
+      target,
+      read: true,
+      readAt: 5,
+      dismissedAt: 7,
+    })
+    expect(await store.setTarget("missing", target)).toBeNull()
+  })
+
   it("upserts a live entry in place, keeping read state", async () => {
     await store.upsert(notification({ description: "Sweeping", pending: true }))
     await store.markRead(BASE_NOTIFICATION.id)

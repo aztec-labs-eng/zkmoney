@@ -207,6 +207,18 @@ export class AppNotificationStore {
     })
   }
 
+  /** Rewrites where an entry opens; what it shows and its read and dismissed state stay put. */
+  setTarget(id: string, target: AppNotificationTarget): Promise<AppNotificationEntry | null> {
+    return this.serialized(async () => {
+      await this.load()
+      const existing = this.store.getByKey(id)
+      if (!existing) return null
+      const next: AppNotificationEntry = { ...existing, target }
+      await this.store.setRecord(id, next)
+      return next
+    })
+  }
+
   markRead(id: string, readAt: number = Date.now()): Promise<AppNotificationEntry | null> {
     return this.serialized(async () => {
       await this.load()
