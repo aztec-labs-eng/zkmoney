@@ -282,14 +282,18 @@ describe("NodeChainMonitor passes", () => {
     expect(undecodable.wait).not.toHaveBeenCalled()
   })
 
-  it("the slot duration is read inside the pass: a throw is a node failure, a huge value is clamped, a fraction is a node failure with no observation", async () => {
+  it("the slot duration is read once per monitor, again after a failure: a throw is a node failure, a huge value is clamped, a fraction is a node failure with no observation", async () => {
     const throwing = harness({ slot: new Error("rpc down") })
     expect(await throwing.run()).toMatchObject({ kind: "unknown", source: "node" })
     expect(throwing.events).toEqual(["boot:node_unreachable"])
+    await throwing.run()
+    expect(throwing.calls.filter((c) => c === "constants")).toHaveLength(2)
 
     const huge = harness({ slot: 1_000_000 })
     expect((await huge.run()).kind).toBe("ok")
     expect(huge.calls.find((c) => c.startsWith("observation"))).toBe("observation:3:60:101")
+    await huge.run()
+    expect(huge.calls.filter((c) => c === "constants")).toHaveLength(1)
 
     for (const slot of [1.5, NaN, Infinity]) {
       const h = harness({ slot })

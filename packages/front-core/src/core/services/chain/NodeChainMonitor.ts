@@ -163,6 +163,8 @@ export class NodeChainMonitor {
   private finalityInFlight: Promise<FinalityObservation | undefined> | undefined
   private finalityFailedAt: number | undefined
   private anchorCache: { key: string; anchor: ChainAnchor } | undefined
+  /** The node's L1 slot duration, clamped; a constant, so read once. */
+  private slotSeconds: number | undefined
 
   constructor(deps: NodeChainMonitorDeps) {
     this.deps = deps
@@ -347,22 +349,23 @@ export class NodeChainMonitor {
     return { kind: attempt.kind, pass }
   }
 
+  private async readSlotSeconds(): Promise<number> {
+    if (this.slotSeconds !== undefined) return this.slotSeconds
+    const slot = (await this.deps.node.getL1Constants()).ethereumSlotDuration
+    if (!Number.isInteger(slot)) {
+      throw new Error(`ethereumSlotDuration ${String(slot)} is not an integer`)
+    }
+    this.slotSeconds = Math.min(Math.max(slot, 1), SLOT_SECONDS_MAX)
+    return this.slotSeconds
+  }
+
   private async observe(): Promise<Attempt> {
-    const nodeReads = Promise.all([this.deps.node.getChainTips(), this.deps.node.getL1Constants()])
+    const nodeReads = Promise.all([this.deps.node.getChainTips(), this.readSlotSeconds()])
     const blockRead = this.deps.readL1Block("latest")
     const [nodeResult, blockResult] = await Promise.allSettled([nodeReads, blockRead])
     if (nodeResult.status === "rejected")
       return { kind: "unknown", source: "node", cause: nodeResult.reason }
-    const [tips, constants] = nodeResult.value
-    const slot = constants.ethereumSlotDuration
-    if (!Number.isInteger(slot)) {
-      return {
-        kind: "unknown",
-        source: "node",
-        cause: new Error(`ethereumSlotDuration ${String(slot)} is not an integer`),
-      }
-    }
-    const slotSeconds = Math.min(Math.max(slot, 1), SLOT_SECONDS_MAX)
+    const [tips, slotSeconds] = nodeResult.value
     if (blockResult.status === "rejected")
       return { kind: "unknown", source: "l1", cause: blockResult.reason }
 

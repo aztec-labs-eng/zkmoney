@@ -1463,7 +1463,7 @@ order by week desc`,
       {
         name: "Node vs L1 checks",
         description:
-          "The node's chain judged against L1 at boot and every minute: behind (notice shown), ahead and archive_mismatch (first readings), refused (a second reading confirmed it), and the two read failures. ahead + archive_mismatch against refused is how often a first reading is not confirmed.",
+          "The node's chain judged against L1 at boot and every five minutes: behind (notice shown), ahead and archive_mismatch (first readings), refused (a second reading confirmed it), and the two read failures. ahead + archive_mismatch against refused is how often a first reading is not confirmed.",
         query: trends(
           [
             "behind",

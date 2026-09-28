@@ -1,5 +1,5 @@
 /**
- * The periodic chain check for a booted session: once a minute while the tab is visible, the node's
+ * The periodic chain check for a booted session: every five minutes while the tab is visible, the node's
  * tips and archive are judged against L1 again. Behind raises the lag notice; a confirmed
  * disagreement is logged, and the next boot refuses the node.
  */

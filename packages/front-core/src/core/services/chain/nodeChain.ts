@@ -5,7 +5,8 @@ import type { RollupObservation } from "@obsidion/sdk"
 
 /** A node this many checkpoints behind L1's effective pending checkpoint is reported as behind. */
 export const NODE_LAG_CHECKPOINTS = 3
-export const NODE_CHAIN_POLL_MS = 60_000
+/** How often a booted session judges the node's chain again; each pass costs a few node and L1 reads. */
+export const NODE_CHAIN_POLL_MS = 300_000
 /** A disagreement is confirmed by a second pass this long after the first. */
 export const CHAIN_AHEAD_CONFIRM_MS = 20_000
 /** The node-supplied L1 slot duration is clamped to this before it reaches the prune prediction. */
