@@ -6,7 +6,7 @@ import {
   registrationStage,
   type IStorageAdapter,
   type PendingRegistrationRecord,
-  type SIPADepositPhase,
+  type SIPADepositRecord,
 } from "../../../src/index.js"
 
 class InMemoryStorage implements IStorageAdapter {
@@ -28,12 +28,13 @@ class InMemoryStorage implements IStorageAdapter {
 const L2 = `0x${"cd".repeat(32)}` as const
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const SIPA = "0x00000000000000000000000000000000000000c3"
+const NAME_HASH = `0x${"77".repeat(32)}` as const
 
 function record(over: Partial<PendingRegistrationRecord> = {}): PendingRegistrationRecord {
   return {
     account: ACCOUNT,
     tag: "alice",
-    nameHash: `0x${"77".repeat(32)}`,
+    nameHash: NAME_HASH,
     l2Address: L2,
     l1ChainId: 11155111,
     sipaAddress: SIPA,
@@ -46,10 +47,14 @@ function record(over: Partial<PendingRegistrationRecord> = {}): PendingRegistrat
   }
 }
 
+/** A rail deposit; funded (nonzero amount) unless overridden. */
+const dep = (over: Partial<SIPADepositRecord>): SIPADepositRecord =>
+  ({ phase: "broadcast", amount: "5", ...over }) as SIPADepositRecord
+
 function harness() {
   const notificationStore = new AppNotificationStore(new InMemoryStorage())
   let records: PendingRegistrationRecord[] = []
-  let sipaPhase: SIPADepositPhase | undefined
+  let deposit: SIPADepositRecord | null = null
   const listeners: Array<() => void> = []
   const producer = RegistrationNotificationProducer.getOrCreate({
     notificationStore,
@@ -61,7 +66,7 @@ function harness() {
       },
     } as never,
     sipaStore: {
-      get: () => (sipaPhase ? ({ phase: sipaPhase } as never) : null),
+      get: () => deposit,
       onListChanged: (fn: () => void) => {
         listeners.push(fn)
         return () => {}
@@ -69,9 +74,9 @@ function harness() {
     } as never,
     currentAccount: () => L2,
   })
-  const set = async (r: PendingRegistrationRecord | null, phase?: SIPADepositPhase) => {
+  const set = async (r: PendingRegistrationRecord | null, over?: Partial<SIPADepositRecord>) => {
     records = r ? [r] : []
-    sipaPhase = phase
+    deposit = over ? dep(over) : null
     for (const fn of listeners) fn()
     await producer.flush()
   }
@@ -81,13 +86,22 @@ function harness() {
 describe("registrationStage", () => {
   it("stays silent until funds are seen", () => {
     expect(registrationStage(record())).toBeNull()
-    expect(registrationStage(record(), "broadcast")).toBeNull()
+    expect(registrationStage(record(), dep({ phase: "broadcast", amount: "0" }))).toBeNull()
   })
-  it("reads the furthest stage the record and rail phase show", () => {
+  it("reads funds from the rail before the record's own detection stamps them", () => {
+    expect(registrationStage(record(), dep({ phase: "funded" }))).toBe("received")
+    // A registration rail can still read "broadcast" with a nonzero amount — still received.
+    expect(registrationStage(record(), dep({ phase: "broadcast", amount: "5" }))).toBe("received")
+  })
+  it("reads the furthest stage the record and rail show", () => {
     expect(registrationStage(record({ fundedAt: 1 }))).toBe("received")
-    expect(registrationStage(record({ fundedAt: 1 }), "sweeping")).toBe("sweeping")
-    expect(registrationStage(record({ fundedAt: 1, sweptAt: 2 }), "sweeping")).toBe("claiming")
-    expect(registrationStage(record({ fundedAt: 1, sweptAt: 2 }), "pendingClaim")).toBe("crediting")
+    expect(registrationStage(record({ fundedAt: 1 }), dep({ phase: "sweeping" }))).toBe("sweeping")
+    expect(registrationStage(record({ fundedAt: 1, sweptAt: 2 }), dep({ phase: "sweeping" }))).toBe(
+      "claiming",
+    )
+    expect(
+      registrationStage(record({ fundedAt: 1, sweptAt: 2 }), dep({ phase: "pendingClaim" })),
+    ).toBe("crediting")
     expect(registrationStage(record({ phase: "confirmed" }))).toBe("registered")
     expect(registrationStage(record({ phase: "failed_taken" }))).toBe("failed")
   })
@@ -106,6 +120,16 @@ describe("RegistrationNotificationProducer", () => {
     expect(h.notificationStore.list()).toHaveLength(0)
   })
 
+  it("shows the live row from the rail before the record's own detection catches up", async () => {
+    const h = harness()
+    h.producer.start()
+    await h.set(record(), { phase: "funded" })
+    const live = h.notificationStore.list()
+    expect(live).toHaveLength(1)
+    expect(live[0].title).toBe("Deposit received")
+    expect(live[0].pending).toBe(true)
+  })
+
   it("carries one live row through the in-flight stages, then settles at registered", async () => {
     const h = harness()
     h.producer.start()
@@ -113,11 +137,11 @@ describe("RegistrationNotificationProducer", () => {
     await h.set(record({ fundedAt: 1 }))
     let live = h.notificationStore.list()
     expect(live).toHaveLength(1)
-    expect(live[0].id).toBe(`registration:${ACCOUNT}:live`)
+    expect(live[0].id).toBe(`registration:${ACCOUNT}:${NAME_HASH}:live`)
     expect(live[0].title).toBe("Deposit received")
     expect(live[0].pending).toBe(true)
 
-    await h.set(record({ fundedAt: 1, sweptAt: 2 }), "pendingClaim")
+    await h.set(record({ fundedAt: 1, sweptAt: 2 }), { phase: "pendingClaim" })
     live = h.notificationStore.list()
     // Same row, updated in place — no second entry minted.
     expect(live).toHaveLength(1)
@@ -126,14 +150,34 @@ describe("RegistrationNotificationProducer", () => {
 
     await h.set(record({ fundedAt: 1, sweptAt: 2, phase: "confirmed", endTime: 3 }))
     const entries = h.notificationStore.list()
-    const registered = entries.find((e) => e.id === `registration:${ACCOUNT}`)
+    const registered = entries.find((e) => e.id === `registration:${ACCOUNT}:${NAME_HASH}`)
     expect(registered).toBeDefined()
     expect(registered!.title).toBe("@alice is registered")
     expect(registered!.severity).toBe("success")
     expect(registered!.pending).toBeFalsy()
     // The live row is retired, so the bell shows only the settled outcome.
-    expect(entries.some((e) => e.id === `registration:${ACCOUNT}:live` && !e.dismissedAt)).toBe(
-      false,
+    expect(
+      entries.some((e) => e.id === `registration:${ACCOUNT}:${NAME_HASH}:live` && !e.dismissedAt),
+    ).toBe(false)
+  })
+
+  it("gives a second name on the same account its own terminal, not the first's", async () => {
+    const h = harness()
+    h.producer.start()
+    // The first name loses the race and settles failed.
+    await h.set(record({ phase: "failed_taken", endTime: 1 }))
+    // A retry on a different name (same predicted account) registers.
+    const bobHash = `0x${"88".repeat(32)}` as const
+    await h.set(
+      record({ tag: "bob", nameHash: bobHash, fundedAt: 1, sweptAt: 2, phase: "confirmed", endTime: 3 }),
+    )
+    const entries = h.notificationStore.list()
+    const success = entries.find((e) => e.id === `registration:${ACCOUNT}:${bobHash}`)
+    expect(success?.title).toBe("@bob is registered")
+    expect(success?.severity).toBe("success")
+    // The earlier failure kept its own row rather than being adopted by the success.
+    expect(entries.find((e) => e.id === `registration:${ACCOUNT}:${NAME_HASH}`)?.severity).toBe(
+      "error",
     )
   })
 

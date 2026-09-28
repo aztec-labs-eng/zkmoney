@@ -280,9 +280,11 @@ export function OnboardingScreen({
   const handoffRpMatches = params.get("rp") === getConfig().rpId
   const passkeyEntry = params.get("entry") === "passkey" && Boolean(routeHandle) && handoffRpMatches
   // A session-switch reload landed back on the wizard. The intro already ran before the switch, so
-  // this run shows its setup spinner and enters, rather than replaying the slides. Read once.
+  // a passkey-entry run shows its setup spinner and enters, rather than replaying the slides. The
+  // mark is consumed here on any wizard mount (a non-passkey reload takes it too) so it never
+  // lingers to mislead a later hand-off in the same tab. Read once.
   const resumedRef = useRef<boolean | undefined>(undefined)
-  if (resumedRef.current === undefined) resumedRef.current = passkeyEntry && takeOnboardingResume()
+  if (resumedRef.current === undefined) resumedRef.current = takeOnboardingResume() && passkeyEntry
   const resumed = resumedRef.current ?? false
   // Only a resume onto a NEW account enters from the spinner: the onboarded identity, if any, names
   // a different tag. A resume onto the account this browser already holds takes the fast path below.

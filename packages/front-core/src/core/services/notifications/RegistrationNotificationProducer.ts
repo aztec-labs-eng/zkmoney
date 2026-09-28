@@ -18,10 +18,10 @@
  * it toasts fresh even if the live row was already read.
  */
 import type { Address } from "viem"
-import type { SIPADepositPhase } from "@obsidion/core/types"
 import type { PendingRegistrationRecord } from "../registration/PendingRegistrationStore"
 import { PendingRegistrationStore } from "../registration/PendingRegistrationStore"
-import { SIPADepositStore } from "../deposits/SIPADepositStore"
+import { SIPADepositStore, isUnfundedSipaDeposit } from "../deposits/SIPADepositStore"
+import type { SIPADepositRecord } from "../deposits/SIPADepositStore"
 import type { AppNotificationStore, CreateAppNotificationInput } from "./AppNotificationStore"
 import type { NotificationProducer } from "./NotificationProducer"
 import { logger } from "src/utils/logger"
@@ -37,20 +37,24 @@ export type RegistrationStage =
   | "failed"
 
 /**
- * The furthest stage the record and its SIPA rail phase show, or null while the deposit is still
+ * The furthest stage the record and its SIPA rail deposit show, or null while the deposit is still
  * owed (stage 1 — the hero asks for it, the bell stays quiet). The sweep tx is what registers the
  * name, so a swept record reads as claiming until the L1→L2 credit settles.
  */
 export function registrationStage(
   record: PendingRegistrationRecord,
-  sipaPhase?: SIPADepositPhase,
+  deposit?: SIPADepositRecord | null,
 ): RegistrationStage | null {
+  const phase = deposit?.phase
   if (record.phase === "confirmed") return "registered"
   if (record.phase === "failed_taken" || record.phase === "failed_terminal") return "failed"
-  if (sipaPhase === "pendingClaim" || sipaPhase === "claimed") return "crediting"
+  if (phase === "pendingClaim" || phase === "claimed") return "crediting"
   if (record.sweptAt !== undefined || record.sweepTxHash !== undefined) return "claiming"
-  if (sipaPhase === "sweeping") return "sweeping"
-  if (record.fundedAt !== undefined) return "received"
+  if (phase === "sweeping") return "sweeping"
+  // The rail can carry the funds before the record's own detection tick stamps `fundedAt`, so read
+  // it here too: a detected deposit is never left silent while the record catches up.
+  if (record.fundedAt !== undefined || (deposit != null && !isUnfundedSipaDeposit(deposit)))
+    return "received"
   return null
 }
 
@@ -70,10 +74,13 @@ function inflightCopy(
   }
 }
 
+// Keyed by the name, not just the account: a wallet whose account registers a second name (a retry
+// on a different tag after a failure) gets its own live and terminal rows, so a later outcome never
+// adopts the earlier one's id.
 const liveId = (record: PendingRegistrationRecord) =>
-  `registration:${record.account.toLowerCase()}:live`
+  `registration:${record.account.toLowerCase()}:${record.nameHash.toLowerCase()}:live`
 const terminalId = (record: PendingRegistrationRecord) =>
-  `registration:${record.account.toLowerCase()}`
+  `registration:${record.account.toLowerCase()}:${record.nameHash.toLowerCase()}`
 
 const registrationTarget = (tag: string) => ({ type: "registration.pending", tag })
 
@@ -184,8 +191,8 @@ export class RegistrationNotificationProducer implements NotificationProducer {
       .list()
       .find((r) => r.l2Address.toLowerCase() === address.toLowerCase())
     if (!record) return
-    const sipaPhase = this.opts.sipaStore.get(record.sipaAddress as Address)?.phase
-    const stage = registrationStage(record, sipaPhase)
+    const deposit = this.opts.sipaStore.get(record.sipaAddress as Address)
+    const stage = registrationStage(record, deposit)
     if (stage === null) return
     try {
       if (stage === "registered" || stage === "failed") {
