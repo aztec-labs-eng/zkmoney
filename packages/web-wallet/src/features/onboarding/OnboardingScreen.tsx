@@ -76,7 +76,7 @@ import {
   restartTicketSignupAccount,
   saveTicketSignupAccount,
 } from "../paylink/ticketSignupAccount"
-import { reloadIfSessionSwitched } from "./sessionReload"
+import { reloadIfSessionSwitched, takeOnboardingResume } from "./sessionReload"
 import {
   boundTicketSignup,
   ticketActivation,
@@ -284,6 +284,16 @@ export function OnboardingScreen({
   // as the lead instead of asking them to "unlock access" and create.
   const handoffRpMatches = params.get("rp") === getConfig().rpId
   const passkeyEntry = params.get("entry") === "passkey" && Boolean(routeHandle) && handoffRpMatches
+  // A session-switch reload landed back on the wizard. The intro already ran before the switch, so
+  // a passkey-entry run shows its setup spinner and enters, rather than replaying the slides. The
+  // mark is consumed here on any wizard mount (a non-passkey reload takes it too) so it never
+  // lingers to mislead a later hand-off in the same tab. Read once.
+  const resumedRef = useRef<boolean | undefined>(undefined)
+  if (resumedRef.current === undefined) resumedRef.current = takeOnboardingResume() && passkeyEntry
+  const resumed = resumedRef.current ?? false
+  // Only a resume onto a NEW account enters from the spinner: the onboarded identity, if any, names
+  // a different tag. A resume onto the account this browser already holds takes the fast path below.
+  const resumeNewAccount = resumed && loadOnboardedIdentity()?.handle !== routeHandle
   // `?resume=1`: arrived from a signup already begun (the queue card's exit), so the tag they are
   // about to type may be their own reservation. It proves nothing on its own — the claim server
   // still decides — it only stops the anonymous availability probe from refusing them first.
@@ -420,10 +430,10 @@ export function OnboardingScreen({
   )
   const [inviteBusy, setInviteBusy] = useState(false)
   const [inviteNotice, setInviteNotice] = useState<InviteNotice>()
-  const [modalBusy, setModalBusy] = useState(mock?.busy ?? false)
-  const [createBusyPhase, setCreateBusyPhase] = useState<"passkey" | "claim" | "broadcast">(
-    "passkey",
-  )
+  const [modalBusy, setModalBusy] = useState(mock?.busy ?? resumeNewAccount)
+  const [createBusyPhase, setCreateBusyPhase] = useState<
+    "passkey" | "claim" | "broadcast" | "paylink"
+  >("passkey")
   // A hand-off past its point of no return: the account is being adopted and storage is about to
   // switch, so Cancel is withdrawn until it lands. The ref is what the handlers read.
   const [adopting, setAdopting] = useState(false)
@@ -1171,8 +1181,11 @@ export function OnboardingScreen({
    * or to the refusal or claim error the work itself asked for while the wait was up. A wait that
    * gives up on work still running keeps `enterWhenReady`: that work's completion enters late.
    */
-  const enterWhenReady = useRef(false)
-  const [awaitingEntry, setAwaitingEntry] = useState(false)
+  // A hand-off resume onto a new account enters from the setup spinner (started below), not the
+  // intro slides it already ran before the switch. modalBusy is seeded to match, so the entry
+  // effect waits for that work rather than falling to the terms sheet on the first tick.
+  const enterWhenReady = useRef(resumeNewAccount)
+  const [awaitingEntry, setAwaitingEntry] = useState(resumeNewAccount)
   const [holdExpired, setHoldExpired] = useState(false)
   /**
    * Everything the intro waits on: work in flight, a tap still owed, or a wallet that has not
