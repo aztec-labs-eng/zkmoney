@@ -6,8 +6,8 @@
  * 2. A start-time and request-store-change sweep joins pending rows against already stored receives.
  *
  * A contact request additionally requires the verified sender attribution to be that contact; a
- * link row (`contactTag: ""`) accepts any payer. A receive the network reversed pays nothing. All
- * paths are idempotent (`applyStatus` guards).
+ * link row (`contactTag: ""`) accepts any payer. A receive the network reverted pays nothing, and
+ * a request it had already paid reopens. All paths are idempotent (`applyStatus` / `reopen` guard).
  */
 
 import { globalEventEmitter } from "../core/services/GlobalEventEmitter.js"
@@ -17,7 +17,7 @@ import type { TokenTransaction } from "../types/transactions.js"
 import { fulfillmentSatisfiesRequest } from "./RequestReceiver.js"
 
 type RequestStore = Pick<RequestStorage, "list" | "applyStatus"> &
-  Partial<Pick<RequestStorage, "subscribe">>
+  Partial<Pick<RequestStorage, "subscribe" | "reopen">>
 
 /** Receives lookup for the reverse join. */
 export type ReceivesByRequestId = {
@@ -42,20 +42,33 @@ export async function reconcileRequestFulfillments(
   }
 }
 
-/** Reverse join: for each pending outgoing row, look for an already-stored fulfilling receive. */
-async function sweepPendingRequests(
-  store: RequestStore,
-  receives: ReceivesByRequestId,
-): Promise<void> {
-  const all = await store.list()
-  const pending = all.filter((row) => row.direction === "outgoing" && row.status === "pending")
-  if (pending.length === 0) return
+/**
+ * Reverse join: reopen each paid outgoing row whose paying receive the network reverted, then look
+ * for an already-stored fulfilling receive for each pending one.
+ */
+async function sweepRequests(store: RequestStore, receives: ReceivesByRequestId): Promise<void> {
+  const outgoing = (await store.list()).filter((row) => row.direction === "outgoing")
+  const pending = outgoing.filter((row) => row.status === "pending")
+  const paid = store.reopen
+    ? outgoing.filter((row) => row.status === "fulfilled" && !!row.fulfillmentTxHash)
+    : []
+  if (pending.length === 0 && paid.length === 0) return
 
-  const batched = await receives.findReceivesByRequestIds?.(pending.map((row) => row.id))
+  const batched = await receives.findReceivesByRequestIds?.(
+    [...pending, ...paid].map((row) => row.id),
+  )
+  const receivesFor = async (id: string) =>
+    batched?.get(id.toLowerCase()) ?? (batched ? [] : await receives.findReceivesByRequestId(id))
+
+  for (const row of paid) {
+    const hash = row.fulfillmentTxHash!.toLowerCase()
+    const payment = (await receivesFor(row.id)).find((tx) => tx.txHash?.toLowerCase() === hash)
+    // The store change it writes runs the sweep again, which may pay the row from another receive.
+    if (payment?.status === "failed") await store.reopen!(row.id, hash)
+  }
+
   for (const row of pending) {
-    const candidates =
-      batched?.get(row.id.toLowerCase()) ??
-      (batched ? [] : await receives.findReceivesByRequestId(row.id))
+    const candidates = await receivesFor(row.id)
     for (const tx of candidates) {
       if (!tx.txHash || tx.status === "failed") continue
       if (row.contactTag && row.contactTag.toLowerCase() !== (tx.from ?? "").toLowerCase()) continue
@@ -91,7 +104,7 @@ export function startRequestFulfillmentReconciler(
         return
       }
       sweeping = true
-      void sweepPendingRequests(store, receives)
+      void sweepRequests(store, receives)
         .catch((err) => console.warn("[requestFulfillmentReconciler] sweep failed:", err))
         .finally(() => {
           sweeping = false

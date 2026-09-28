@@ -80,7 +80,7 @@ describe("reconcileRequestFulfillments", () => {
     expect(row?.fulfillmentTxHash).toBe(TX)
   })
 
-  it("leaves the row pending when the network reversed the transfer", async () => {
+  it("leaves the row pending when the network reverted the transfer", async () => {
     const store = new RequestStorage(memoryAdapter())
     await store.add(pendingRow())
     await reconcileRequestFulfillments(store, verifiedTx({}, { status: "failed" }))
@@ -160,7 +160,7 @@ describe("startRequestFulfillmentReconciler reverse join", () => {
     stop()
   })
 
-  it("skips a stored receive the network reversed on the reverse join", async () => {
+  it("skips a stored receive the network reverted on the reverse join", async () => {
     const store = new RequestStorage(memoryAdapter())
     await store.add(pendingRow())
     const stop = startRequestFulfillmentReconciler(
@@ -172,7 +172,7 @@ describe("startRequestFulfillmentReconciler reverse join", () => {
     stop()
   })
 
-  it("flips the row once the network re-confirms a receive it had reversed", async () => {
+  it("flips the row once the network re-confirms a receive it had reverted", async () => {
     const store = new RequestStorage(memoryAdapter())
     await store.add(pendingRow())
     const receive = verifiedTx({}, { status: "failed" })
@@ -184,6 +184,36 @@ describe("startRequestFulfillmentReconciler reverse join", () => {
     globalEventEmitter.emitTransactionsUpdated()
     await settle()
     expect((await store.findById(REQ))?.status).toBe("fulfilled")
+    stop()
+  })
+
+  it("reopens a paid request when the network reverts its payment, and pays it from another", async () => {
+    const store = new RequestStorage(memoryAdapter())
+    await store.add(pendingRow())
+    const first = verifiedTx()
+    const second = verifiedTx({}, { txHash: "0x" + "cd".repeat(32), status: "failed" })
+    const stop = startRequestFulfillmentReconciler(store, {
+      findReceivesByRequestId: async () => [first, second],
+    })
+    await settle()
+    expect((await store.findById(REQ))?.fulfillmentTxHash).toBe(TX)
+
+    // A reverted receive that did not pay the request leaves it paid.
+    globalEventEmitter.emitTransactionsUpdated()
+    await settle()
+    expect((await store.findById(REQ))?.status).toBe("fulfilled")
+
+    first.status = "failed"
+    globalEventEmitter.emitTransactionsUpdated()
+    await settle()
+    expect((await store.findById(REQ))?.status).toBe("pending")
+
+    second.status = "success"
+    globalEventEmitter.emitTransactionsUpdated()
+    await settle()
+    const row = await store.findById(REQ)
+    expect(row?.status).toBe("fulfilled")
+    expect(row?.fulfillmentTxHash).toBe(second.txHash)
     stop()
   })
 
