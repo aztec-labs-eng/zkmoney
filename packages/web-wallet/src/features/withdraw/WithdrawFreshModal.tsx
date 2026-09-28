@@ -178,9 +178,17 @@ export function WithdrawFreshModal({
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
   const overspent = assetsLoaded && valid && totalAtomic !== undefined && totalAtomic > balance
   // The gas and the fees ride on top, so MAX leaves room for them; a fee not yet priced takes
-  // nothing until it lands.
+  // nothing until it lands. Under the $1 minimum there is nothing to send, and the sheet says why.
   const room = balance - gasAtomic - (feeAtomic ?? 0n)
-  const maxAmount = walletAsset ? floorToCents(room > 0n ? room : 0n, DEFAULT_DECIMALS) : undefined
+  const minimum = parseUnits("1", DEFAULT_DECIMALS)
+  const short =
+    assetsLoaded && feeAtomic !== undefined && walletAsset !== null && room < minimum
+      ? `Your balance can't cover the gas share and fees (${dollars(
+          gasAtomic + feeAtomic,
+        )}) plus the $1 minimum.`
+      : undefined
+  const maxAmount =
+    walletAsset && room >= minimum ? floorToCents(room, DEFAULT_DECIMALS) : undefined
   if (maxed && maxAmount !== undefined && maxAmount !== amount) setAmount(maxAmount)
   const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const busy = useUserFlowActive()
@@ -330,7 +338,11 @@ export function WithdrawFreshModal({
                 </button>
               </span>
             </label>
-            {overspent && <span className="ww-pay__error">Balance not enough</span>}
+            {short ? (
+              <span className="ww-pay__error">{short}</span>
+            ) : (
+              overspent && <span className="ww-pay__error">Balance not enough</span>
+            )}
             {amountError(amount) && <span className="ww-pay__error">{amountError(amount)}</span>}
             {!resuming && (
               <div className="ww-sheet__facts">

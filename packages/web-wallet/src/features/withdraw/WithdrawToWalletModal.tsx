@@ -136,10 +136,16 @@ export function WithdrawToWalletModal({
     valid &&
     chargedAtomic !== undefined &&
     chargedAtomic > (walletAsset?.balanceAtomic ?? 0n)
-  // The fee comes out of what is typed, so the whole balance can be withdrawn.
+  // The fee comes out of what is typed, so the whole balance can be withdrawn. A balance the fee
+  // would eat pays the recipient nothing, and the sheet says why.
   const maxAmount = walletAsset
     ? floorToCents(walletAsset.balanceAtomic, DEFAULT_DECIMALS)
     : undefined
+  const floorFigure = usdFigure(formatUnits(floorAtomic, DEFAULT_DECIMALS))
+  const short =
+    assetsLoaded && walletAsset && quote.fee !== undefined && walletAsset.balanceAtomic <= floorAtomic
+      ? `Your balance can't cover the withdrawal fee (${floorFigure}).`
+      : undefined
   const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
@@ -266,7 +272,11 @@ export function WithdrawToWalletModal({
                 <WithdrawalAssetPicker inline value={receiveAsset} onChange={setReceiveAsset} />
               </span>
             </label>
-            {overspent && <span className="ww-pay__error">Balance not enough</span>}
+            {short ? (
+              <span className="ww-pay__error">{short}</span>
+            ) : (
+              overspent && <span className="ww-pay__error">Balance not enough</span>
+            )}
             {amountError(amount) && <span className="ww-pay__error">{amountError(amount)}</span>}
             <div className="ww-deposit__input ww-sheet__fact">
               <span>Withdrawal fee</span>

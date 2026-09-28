@@ -167,6 +167,20 @@ describe("WithdrawFreshModal", () => {
     expect(routes.ETH.amounts.at(-1)).toBe(parseUnits("5.45", 18))
   })
 
+  it("says when the balance cannot cover the gas share, the fees and the minimum", async () => {
+    walletAsset.balanceAtomic = parseUnits("6", 18)
+    try {
+      await click("MAX")
+      expect(input().value).toBe("")
+      expect(container.textContent).toContain(
+        "Your balance can't cover the gas share and fees ($5.55) plus the $1 minimum.",
+      )
+      expect(button("Review").disabled).toBe(true)
+    } finally {
+      walletAsset.balanceAtomic = parseUnits("100", 18)
+    }
+  })
+
   it("MAX leaves room for the gas and both fees, and follows them until the amount is edited", async () => {
     await pick("USDC")
     await click("MAX")

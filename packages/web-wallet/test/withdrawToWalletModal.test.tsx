@@ -266,6 +266,13 @@ describe("WithdrawToWalletModal", () => {
     expect(button("Review").disabled).toBe(false)
   })
 
+  it("says when the fee would eat the whole balance", async () => {
+    balance.walletAsset = { balance: 0.3, balanceAtomic: parseUnits("0.3", 18) }
+    await click("MAX")
+    expect(container.textContent).toContain("Your balance can't cover the withdrawal fee ($0.35).")
+    expect(button("Review").disabled).toBe(true)
+  })
+
   it("blocks a burn above the balance by one atomic unit", async () => {
     balance.walletAsset = { balance: 4.11, balanceAtomic: parseUnits("4.11", 18) - 1n }
     await type("4.11")
