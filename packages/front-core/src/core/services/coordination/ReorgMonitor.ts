@@ -21,7 +21,7 @@ import type { WithdrawalStorage } from "../bridge/WithdrawalStorage"
 import type { SIPADepositStore } from "../deposits/SIPADepositStore"
 import type { Transaction } from "src/types"
 import { makeLimiter } from "src/utils/makeLimiter"
-import { broadcastWatchAction } from "../transactions/trackSubmission"
+import { isFailedSubmission } from "../transactions/trackSubmission"
 import { TxExecutionResult, TxStatus } from "@aztec/stdlib/tx"
 
 // `reorgEpoch` identifies the reorg episode the outcome belongs to (notification identity).
@@ -297,18 +297,16 @@ export class ReorgMonitor {
       }
 
       // The address's broadcast is what tells the relayer to sweep it. Nothing on chain replaces a
-      // dropped one, so the owner is told to send it again.
-      const broadcasts = sipaStore
-        .list()
-        .filter((r) => !!r.broadcastTx && isActiveNetwork(r.networkId))
-      for (const row of broadcasts) {
-        const txHash = row.broadcastTx!.txHash
+      // dropped one, so the owner is told to send it again. Only FINALIZED is safe to forget: a
+      // reorged tx back in the mempool reads PENDING and may land again.
+      for (const row of sipaStore.list()) {
+        if (!row.broadcastTx || !isActiveNetwork(row.networkId)) continue
+        const { txHash } = row.broadcastTx
         push(async () => {
           const receipt = await fetchReceipt(txHash)
-          if (!receipt) return
-          const action = broadcastWatchAction(receipt)
-          if (action === "done") await sipaStore.clearBroadcastTx(row.sipaAddress, txHash)
-          if (action === "rebroadcast") {
+          if (receipt?.status === TxStatus.FINALIZED) {
+            await sipaStore.clearBroadcastTx(row.sipaAddress, txHash)
+          } else if (receipt && isFailedSubmission(receipt)) {
             this.emit({ type: "broadcast-dropped", txHash, sipaAddress: row.sipaAddress })
           }
         })

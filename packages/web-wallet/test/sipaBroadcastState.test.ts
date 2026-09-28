@@ -13,7 +13,7 @@ import {
 
 const hash = `0x${"11".repeat(32)}`
 const wallet = (receipt: () => Promise<unknown>) =>
-  ({ node: { getTxReceipt: receipt } } as unknown as Parameters<typeof broadcastState>[0])
+  ({ node: { getTxReceipt: receipt } }) as unknown as Parameters<typeof broadcastState>[0]
 
 describe("broadcastState", () => {
   it("reads an included broadcast as included", async () => {
@@ -31,12 +31,9 @@ describe("broadcastState", () => {
   })
 
   it("reads a dropped or reverted broadcast as dropped", async () => {
-    expect(
-      await broadcastState(
-        wallet(async () => ({ status: TxStatus.DROPPED })),
-        hash,
-      ),
-    ).toBe("dropped")
+    expect(await broadcastState(wallet(async () => ({ status: TxStatus.DROPPED })), hash)).toBe(
+      "dropped",
+    )
     const reverted = wallet(async () => ({
       status: TxStatus.PROVEN,
       executionResult: TxExecutionResult.REVERTED,
