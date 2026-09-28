@@ -6,7 +6,8 @@
  * 2. A start-time and request-store-change sweep joins pending rows against already stored receives.
  *
  * A contact request additionally requires the verified sender attribution to be that contact; a
- * link row (`contactTag: ""`) accepts any payer. All paths are idempotent (`applyStatus` guards).
+ * link row (`contactTag: ""`) accepts any payer. A receive the network reversed pays nothing. All
+ * paths are idempotent (`applyStatus` guards).
  */
 
 import { globalEventEmitter } from "../core/services/GlobalEventEmitter.js"
@@ -30,7 +31,7 @@ export async function reconcileRequestFulfillments(
   tx: TokenTransaction,
 ): Promise<void> {
   const requestId = tx.requestId?.toLowerCase()
-  if (!requestId || !tx.txHash) return
+  if (!requestId || !tx.txHash || tx.status === "failed") return
   const all = await store.list()
   for (const row of all) {
     if (row.direction !== "outgoing" || row.status !== "pending") continue
@@ -56,7 +57,7 @@ async function sweepPendingRequests(
       batched?.get(row.id.toLowerCase()) ??
       (batched ? [] : await receives.findReceivesByRequestId(row.id))
     for (const tx of candidates) {
-      if (!tx.txHash) continue
+      if (!tx.txHash || tx.status === "failed") continue
       if (row.contactTag && row.contactTag.toLowerCase() !== (tx.from ?? "").toLowerCase()) continue
       if (!fulfillmentSatisfiesRequest(row, tx)) continue
       await store.applyStatus(row.id, "fulfilled", tx.txHash)

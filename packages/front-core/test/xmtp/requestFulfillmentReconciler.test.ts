@@ -79,6 +79,13 @@ describe("reconcileRequestFulfillments", () => {
     expect(row?.fulfillmentTxHash).toBe(TX)
   })
 
+  it("leaves the row pending when the network reversed the transfer", async () => {
+    const store = new RequestStorage(memoryAdapter())
+    await store.add(pendingRow())
+    await reconcileRequestFulfillments(store, verifiedTx({}, { status: "failed" }))
+    expect((await store.findById(REQ))?.status).toBe("pending")
+  })
+
   it("matches the request id case-insensitively", async () => {
     const store = new RequestStorage(memoryAdapter())
     await store.add(pendingRow())
@@ -149,6 +156,18 @@ describe("startRequestFulfillmentReconciler reverse join", () => {
     const row = await store.findById(REQ)
     expect(row?.status).toBe("fulfilled")
     expect(row?.fulfillmentTxHash).toBe(TX)
+    stop()
+  })
+
+  it("skips a stored receive the network reversed on the reverse join", async () => {
+    const store = new RequestStorage(memoryAdapter())
+    await store.add(pendingRow())
+    const stop = startRequestFulfillmentReconciler(
+      store,
+      receivesWith(verifiedTx({}, { status: "failed" })),
+    )
+    await settle()
+    expect((await store.findById(REQ))?.status).toBe("pending")
     stop()
   })
 
