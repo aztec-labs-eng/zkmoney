@@ -79,6 +79,7 @@ import {
 import { reloadIfSessionSwitched, takeOnboardingResume } from "./sessionReload"
 import {
   boundTicketSignup,
+  pendingTicketRegistration,
   ticketActivation,
   ticketSignupRegistration,
   ticketHoldNotice,
@@ -147,7 +148,6 @@ import { canManualRegistrationSweep } from "./registrationSweep"
 import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
 import { AllSetModal, ClaimTagModal } from "./steps/ClaimTagModal"
 import { ChooseTagStep } from "./steps/ChooseTagStep"
-import { ClaimReviewStep } from "./steps/ClaimReviewStep"
 import { WelcomeStep } from "./steps/WelcomeStep"
 import { OnboardingCarousel } from "./steps/OnboardingCarousel"
 import { useDepositWatch } from "./useDepositWatch"
@@ -182,16 +182,7 @@ import {
   reportRegistrationDepositSwept,
 } from "./registrationFunnel"
 
-type Step =
-  | "invite"
-  | "tag"
-  | "terms"
-  | "create"
-  | "claim"
-  | "review"
-  | "allset"
-  | "carousel"
-  | "pending"
+type Step = "invite" | "tag" | "terms" | "create" | "claim" | "allset" | "carousel" | "pending"
 
 // Age past which a funded-but-unconfirmed claim warrants the retry lead and the urgency copy.
 // Presentation only; the machine guards the claim budget. A record still waiting for its deposit
@@ -338,7 +329,8 @@ export function OnboardingScreen({
   // A leftover inbound stash still claims on Home, unless a signup's own claim is spending it.
   /**
    * The wallet first, the proof behind it: Home paints, a name still owed its deposit raises the
-   * activation sheet on arrival, and only then does a deferred broadcast start proving.
+   * activation sheet on arrival, and only then does a deferred broadcast start proving. A name a
+   * payment link funds raises nothing: Home claims the link itself and the hero carries it.
    */
   const intoWallet = () => {
     go(peekClaimStash() ? "/" : next ?? "/")
@@ -346,7 +338,8 @@ export function OnboardingScreen({
     if (
       rec &&
       (rec.phase === "awaiting_deposit" || rec.phase === "funded") &&
-      !activationPromptDismissed(rec)
+      !activationPromptDismissed(rec) &&
+      !pendingTicketRegistration()
     ) {
       openActivationPrompt()
     }
@@ -424,9 +417,7 @@ export function OnboardingScreen({
   const [inviteBusy, setInviteBusy] = useState(false)
   const [inviteNotice, setInviteNotice] = useState<InviteNotice>()
   const [modalBusy, setModalBusy] = useState(mock?.busy ?? resumeNewAccount)
-  const [createBusyPhase, setCreateBusyPhase] = useState<
-    "passkey" | "claim" | "broadcast" | "paylink"
-  >("passkey")
+  const [createBusyPhase, setCreateBusyPhase] = useState<"passkey" | "claim" | "paylink">("passkey")
   // A hand-off past its point of no return: the account is being adopted and storage is about to
   // switch, so Cancel is withdrawn until it lands. The ref is what the handlers read.
   const [adopting, setAdopting] = useState(false)
@@ -1306,11 +1297,11 @@ export function OnboardingScreen({
    * already took the name — and the activation sheet on Home asks for a deposit still owed. Only a
    * signup that chose the deposit up front waits on the wizard's own pending step.
    *
-   * A ticket-funded signup waits for the SIPA broadcast (the burn must target an address the
-   * relayer can see), then reviews the payment split before the one batch that claims the link and
-   * funds the registration. Every other reduced (earned) signup keeps its deferred broadcast and
-   * enters the wallet at once when the user chose to deposit later, reminded to deposit the signed
-   * total before the claim deadline.
+   * A ticket-funded signup enters at once too: Home claims the link and funds the registration in
+   * one batch once the deferred broadcast has published the SIPA, and the bell carries the claim.
+   * Every other reduced (earned) signup keeps its deferred broadcast and enters the wallet at once
+   * when the user chose to deposit later, reminded to deposit the signed total before the claim
+   * deadline.
    */
   const applyClaimOutcome = async (outcome: ClaimTagOutcome) => {
     oxideAccountRef.current = outcome.oxideAccount
@@ -1343,66 +1334,18 @@ export function OnboardingScreen({
       ...(ticket ? { paylinkFunded: true, paylinkId: linkIdentity(ticket.fragment) } : {}),
     })
     setFreshClaim(outcome.claim)
-    if (ticket) {
-      if (outcome.broadcastDone) {
-        setCreateBusyPhase("broadcast")
-        void outcome.startBroadcast?.()
-        const published = await outcome.broadcastDone
-        if (!published) {
-          setStep("pending")
-          if (keysRef.current && !autoRebroadcastRef.current) {
-            autoRebroadcastRef.current = true
-            void retryClaim()
-          }
-          return
-        }
-      }
-      setStep("review")
-      return
-    }
     watchDeferredBroadcast(outcome.broadcastDone, outcome.startBroadcast)
-    if (passkeyEntry || (outcome.claim.terms?.reduced === true && !depositIntentRef.current)) {
+    if (
+      ticket ||
+      passkeyEntry ||
+      (outcome.claim.terms?.reduced === true && !depositIntentRef.current)
+    ) {
       await finishSignup(handle)
       return
     }
     // The pending step shows the address and reports its publishing, so the proof runs now.
     startDeferredBroadcast()
     setStep("pending")
-  }
-
-  /**
-   * The review step's Claim: the one batch that claims the link into this account and burns the
-   * registration slice to the SIPA, then wallet entry once it is sent. Keys are still in memory
-   * from the ceremony.
-   */
-  const claimReviewedPaylink = () => {
-    const ticket = peekTicketSignup()
-    if (!ticket || paylinkSettleRef.current) return
-    paylinkSettleRef.current = true
-    setModalError(undefined)
-    setModalBusy(true)
-    beginClaim()
-    const gen = ++opGen.current
-    void (async () => {
-      try {
-        await consumeStashedPaylink(ticket.fragment, keysRef.current?.account)
-        await enterPastClaim(handle)
-      } catch (err) {
-        paylinkSettleRef.current = false
-        fireEvent("action_failed", { action: "paylink_settle", code: failureCode(err) })
-        if (claimHandedOff.current) return
-        if (gen !== opGen.current) return
-        setModalError(claimErrorMessage(err, { tag: handle, until: untilHint }))
-      } finally {
-        if (gen === opGen.current) setModalBusy(false)
-      }
-    })()
-  }
-
-  /** The review step's Close: enter with the payment unclaimed; Home leads back to the claim. */
-  const closeReview = () => {
-    if (modalBusy) return
-    void finishSignup(handle)
   }
 
   /**
@@ -2453,8 +2396,6 @@ export function OnboardingScreen({
         label={
           adopting
             ? "Finishing sign-in…"
-            : createBusyPhase === "broadcast"
-            ? "Publishing your deposit address…"
             : createBusyPhase === "claim"
             ? fromPaylink
               ? "Using your paylink…"
@@ -2572,19 +2513,6 @@ export function OnboardingScreen({
           onLogIn={logIn}
           onCancel={cancelUnlock}
           onClose={() => onExit?.()}
-        />
-      )}
-      {step === "review" && (
-        <ClaimReviewStep
-          quote={paylinkQuote}
-          tokenSymbol={WALLET_TOKEN_SYMBOL}
-          tokenDecimals={tokenDecimalsForNetwork(config.network)}
-          memo={ticketStash?.memo}
-          busy={modalBusy}
-          onHandOff={() => void enterPastClaim(handle)}
-          error={modalError}
-          onClaim={claimReviewedPaylink}
-          onClose={closeReview}
         />
       )}
       {step === "claim" && (

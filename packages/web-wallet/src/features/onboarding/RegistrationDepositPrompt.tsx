@@ -62,8 +62,8 @@ export function RegistrationDepositPrompt() {
   const record = useAwaitingDepositRecord()
   const open = useActivationPromptOpen()
   // Asked once per tab and record: the moment the name is waiting, unless this tab already said
-  // later. A ticket-funded name whose bound link is on this tab is left to Home's claim review,
-  // which owns that claim; raising this sheet beside it would be a second prompt for one action.
+  // later. A ticket-funded name on Home is left to Home, which claims its link itself and reports
+  // the rest in the hero; raising this sheet beside it would be a second prompt for one action.
   useEffect(() => {
     if (!record || activationPromptDismissed(record)) return
     const ticket = ticketActivation(
@@ -71,7 +71,7 @@ export function RegistrationDepositPrompt() {
       loadRegistrationTerms(record.account, record.tag),
       getWithdrawalStore().list(),
     )
-    if (ticket?.state === "ready" && pathname === "/") return
+    if (ticket && pathname === "/") return
     openActivationPrompt()
   }, [record?.account])
   const onClose = () => closeActivationPrompt(record)
@@ -185,7 +185,9 @@ export function RegistrationDepositPrompt() {
         : ticket.state === "renew"
         ? `The reservation for @${record.tag} needs a fresh quote before the payment can fund it.`
         : ticket.state === "unpublished"
-        ? "Your deposit address was not published, so the payment cannot fund it yet. Check on the registration to try again."
+        ? publishStalled
+          ? "Your deposit address was not published, so the payment cannot fund it yet. Check on the registration to try again."
+          : "Publishing your deposit address. The payment funds it once that lands."
         : ticket.state === "missing_link"
         ? "The payment link that funds this name is not open here. Open the link you were sent again to claim it."
         : undefined

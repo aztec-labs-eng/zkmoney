@@ -48,7 +48,11 @@ import {
   type SponsoredPaylinkDeps,
   type ViewLinkDeps,
 } from "./sponsoredPaylink"
-import { ticketHoldNotice, ticketSignupContinuation } from "./ticketContinuation"
+import {
+  onTicketRegistrationsChanged,
+  ticketHoldNotice,
+  ticketSignupContinuation,
+} from "./ticketContinuation"
 import type { PaymentLink } from "./types"
 import { usePaylinkDeps } from "./usePaylinkDeps"
 
@@ -68,18 +72,25 @@ export interface ClaimLinkFlow {
  * Either flavor can instead burn to Ethereum: that runs as a withdrawal, whose stored record
  * carries its own live row.
  *
- * A link that paid for this account's signup and was left unclaimed at the review step prompts
- * with that review again: the same split, and a claim that burns the registration slice in the
- * batch. Closing it keeps the link stashed — the signup's funding waits for its claim. A signup
+ * A link that paid for this account's signup is claimed by Home itself, with the registration
+ * slice burned in the batch: the signup entered the wallet as soon as its name was reserved, so
+ * the claim starts once the address is published and hands off to the bell at once, with no
+ * review. That happens once per page and link; a claim that failed or was cancelled shows the
+ * review with its Claim for the retry, as does an email-locked link, whose sign-in needs the tap.
+ * Closing the review keeps the link stashed — the signup's funding waits for its claim. A signup
  * whose renewed quote the link can no longer pay, whose reservation lapsed, whose address is not
- * published or whose burn already went out shows the review with the reason and no claim: the
- * link is still that signup's, never an ordinary claim, until the signup is renewed, published or
- * abandoned.
+ * published or whose burn already went out claims nothing and shows nothing here: the hero on Home
+ * says why, and the link is still that signup's, never an ordinary claim, until the signup is
+ * renewed, published or abandoned.
  */
+
+/** Links Home has tried to claim on its own in this page. */
+const autoClaimed = new Set<string>()
 
 /** Test seam. */
 export function resetRunningClaimsForTests(): void {
   resetRunningClaims()
+  autoClaimed.clear()
 }
 
 /** Resolves to the claim tx hash. */
@@ -158,6 +169,16 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       : null
   const continuation = readContinuation()
   const [, rerender] = useReducer((n: number) => n + 1, 0)
+  // The signup moves under Home: its address publishes, or its burn goes out from another surface.
+  useEffect(() => {
+    if (!fragment) return
+    const offRegistrations = onTicketRegistrationsChanged(rerender)
+    const offBurns = getWithdrawalStore().onListChanged(rerender)
+    return () => {
+      offRegistrations()
+      offBurns()
+    }
+  }, [fragment])
   const navigate = useNavigate()
   const config = getConfig()
   const deductions = useSweepDeductions(config, undefined, continuation !== null)
@@ -171,6 +192,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   // reports the claim, so a failure landing in that gap cannot reopen the prompt.
   const handedOff = useRef(false)
   const handOff = () => {
+    if (handedOff.current) return
     handedOff.current = true
     onDone()
   }
@@ -237,14 +259,15 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     )
   }, [statusDeps, fragment])
 
-  const claim = () => {
+  /** Starts the claim; false when nothing could start. */
+  const claim = (): boolean => {
     if (!fragment || !link || isClaimRunning(fragment) || claimableInSec != null || timingPending)
-      return
+      return false
     if (continuation) {
       const live = readContinuation()
       if (live?.activation.state !== "ready") {
         rerender()
-        return
+        return false
       }
     }
     if (!claimDeps) {
@@ -252,7 +275,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         new Error("The wallet is still loading — try again in a moment"),
         "paylink:claim",
       )
-      return
+      return false
     }
     const owned = fragment
     const live = () => shown.current === owned && !handedOff.current
@@ -307,7 +330,29 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         }
       },
     )
+    return true
   }
+
+  // The signup's own claim, started by Home: the address is published and the link is a direct
+  // one, so nothing needs the user before the passkey. The hand-off is immediate; the row and the
+  // hero report from here, and a failure leaves the link stashed for the review's Claim.
+  const autoClaim =
+    fragment !== null &&
+    continuation?.activation.state === "ready" &&
+    link?.flavor === "direct" &&
+    link.status === "unclaimed" &&
+    !!claimDeps &&
+    !claiming &&
+    claimableInSec == null &&
+    !timingPending &&
+    !isClaimRunning(fragment) &&
+    !autoClaimed.has(fragment)
+  useEffect(() => {
+    if (!autoClaim || !fragment) return
+    autoClaimed.add(fragment)
+    if (claim()) handOff()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the flag folds every input in
+  }, [autoClaim, fragment])
 
   // Registered as running like an ordinary claim, so a remount mid-burn shows nothing instead of
   // offering Accept again. The withdrawal record's own live row reports the burn; the stash clears
@@ -361,6 +406,11 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     onDone()
     navigate(`/claim/${continuation.record.tag}`)
   }
+  // A direct link's signup shows its review only once Home's own claim has been tried; until then
+  // the hero reports the wait and the claim starts by itself.
+  const reviewing =
+    continuation !== null &&
+    (link?.flavor === "email" || (fragment !== null && autoClaimed.has(fragment)))
 
   const modal =
     !fragment || !link ? null : l1Open ? (
@@ -382,7 +432,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         onCancel={beat === "signing-in" ? () => signInAbort.current?.abort() : undefined}
         onLeave={handOff}
       />
-    ) : continuation ? (
+    ) : continuation && !reviewing ? null : continuation ? (
       <ClaimReviewStep
         quote={
           deductions === undefined

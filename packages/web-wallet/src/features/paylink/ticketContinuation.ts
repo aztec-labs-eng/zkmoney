@@ -51,6 +51,11 @@ export function boundTicketSignup(
   return markerFor(terms, fragment)
 }
 
+/** Fires as the open registrations change, when what a ticket-funded signup may do is read again. */
+export function onTicketRegistrationsChanged(listener: () => void): () => void {
+  return PendingRegistrationStore.get(webStorage).onListChanged(listener)
+}
+
 /** The open reservation on this browser is one a payment link funds: its pending step claims that link. */
 export function pendingTicketRegistration(): boolean {
   const record = PendingRegistrationStore.get(webStorage).current()

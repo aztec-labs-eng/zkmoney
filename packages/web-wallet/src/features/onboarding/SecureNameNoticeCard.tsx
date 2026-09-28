@@ -12,6 +12,8 @@ import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import { getConfig } from "../../config/env"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
+import { peekClaimStash } from "../paylink/claimStash"
+import { useClaimRunning } from "../paylink/runningClaims"
 import { ticketActivation } from "../paylink/ticketContinuation"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import { useDepositAdmission } from "../identity/admission"
@@ -101,6 +103,8 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
   const depositAdmitted = useDepositAdmission(record)
   const refunded = useRegistrationRefunded(record)
   const publishStalled = useRegistrationPublishStalled(record)
+  // Whether this page is claiming the stashed link, for a ticket-funded name.
+  const claimRunning = useClaimRunning(peekClaimStash())
   const terms = useRegistrationTerms(record?.account, record?.tag)
   const unsignedFallback = signedWithoutSchedule(terms)
   const [readAttempt, setReadAttempt] = useState(0)
@@ -157,18 +161,26 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
 
   if (!record) return null
   // A paylink-funded registration is never asked for an L1 deposit: its link's claim funds the
-  // SIPA. What it needs is decided before any price: progress while the burn is on its way,
-  // the claim while the bound link is on this tab, else the way back to the link or the renewal.
+  // SIPA. What it needs is decided before any price: progress while the address publishes, this
+  // page claims or the burn is on its way; the claim while the bound link is on this tab; else the
+  // way back to the link or the renewal.
   const ticket = ticketActivation(record, terms, getWithdrawalStore().list(), nowMs)
   if (ticket) {
     const reservedUntil =
       terms?.deadline && terms.deadline > 0
         ? ` until ${formatDateLabel(terms.deadline * 1000)}`
         : ""
-    const submitted = ticket.state === "submitted"
+    // The burn's record is written before its batch signs, so `submitted` alone would read as sent
+    // too early: the page's own claim covers proving, the passkey and the send.
+    const claimingLink = claimRunning && (ticket.state === "ready" || ticket.state === "submitted")
+    // An address still on its way to the relayer, as opposed to one nothing re-sends.
+    const publishing = ticket.state === "unpublished" && !publishStalled
+    const submitted = claimingLink || publishing || ticket.state === "submitted"
     const title =
-      ticket.state === "submitted"
-        ? "Registration pending"
+      claimingLink || ticket.state === "submitted"
+        ? `Claiming @${record.tag}`
+        : publishing
+        ? `Setting up @${record.tag}`
         : ticket.state === "ready"
         ? "Claim your payment"
         : ticket.state === "blocked"
@@ -178,18 +190,23 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
         : ticket.state === "unpublished"
         ? "Activate account"
         : "Open your payment link"
-    const body =
-      ticket.state === "submitted"
-        ? `Payment claimed. @${record.tag} registers once the network sweeps the deposit. Nothing to send.`
-        : ticket.state === "ready"
-        ? `@${record.tag} is reserved${reservedUntil}. The payment you were sent funds it — claim it to finish.`
-        : ticket.state === "blocked"
-        ? "The renewed price is not one the payment covers. Check on the registration."
-        : ticket.state === "renew"
-        ? `The reservation for @${record.tag} needs a fresh quote. Open it to renew.`
-        : ticket.state === "unpublished"
-        ? "Your deposit address was not published. Check on it to try again."
-        : `@${record.tag} is reserved${reservedUntil}. Open the payment link you were sent again to claim it and fund the tag.`
+    const body = claimingLink
+      ? "Claiming your payment. Approve with your passkey when asked."
+      : ticket.state === "submitted"
+      ? stage
+        ? `${stage}. This only takes a moment.`
+        : `Payment claimed. @${record.tag} registers once the network sweeps the deposit. Nothing to send.`
+      : publishing
+      ? "Publishing your deposit address. The payment you were sent funds it next."
+      : ticket.state === "ready"
+      ? `@${record.tag} is reserved${reservedUntil}. The payment you were sent funds it. Claim it to finish.`
+      : ticket.state === "blocked"
+      ? "The renewed price is not one the payment covers. Check on the registration."
+      : ticket.state === "renew"
+      ? `The reservation for @${record.tag} needs a fresh quote. Open it to renew.`
+      : ticket.state === "unpublished"
+      ? "Your deposit address was not published. Check on it to try again."
+      : `@${record.tag} is reserved${reservedUntil}. Open the payment link you were sent again to claim it and fund the tag.`
     return (
       <button
         type="button"
