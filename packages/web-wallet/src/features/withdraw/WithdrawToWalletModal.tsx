@@ -225,6 +225,7 @@ export function WithdrawToWalletModal({
         walletName,
         receiveAsset,
         swapCommit,
+        quote.fee?.proverTip,
       )
       outcome.finish()
       // The sponsored send resolves only after the L2 receipt, so submitted == L2 mined here;

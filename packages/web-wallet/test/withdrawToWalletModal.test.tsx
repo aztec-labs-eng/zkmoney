@@ -86,14 +86,16 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 // Records what the modal hands the simulation while leaving the real hook and estimate in place.
+// `proverTip` stands in for a priced tip the modal does not set itself.
 const quotedAmounts: (bigint | undefined)[] = []
+const quoteTip = vi.hoisted(() => ({ proverTip: undefined as bigint | undefined }))
 vi.mock("../src/features/withdraw/withdrawQuote", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/features/withdraw/withdrawQuote")>()
   return {
     ...actual,
     useSwapSimulation: (args: Parameters<typeof actual.useSwapSimulation>[0]) => {
       quotedAmounts.push(args.amountAtomic)
-      return actual.useSwapSimulation(args)
+      return actual.useSwapSimulation({ ...args, proverTip: quoteTip.proverTip ?? args.proverTip })
     },
   }
 })
@@ -163,6 +165,7 @@ describe("WithdrawToWalletModal", () => {
     portalControl.address = DEFAULT_PORTAL
     portalControl.cut = CUT
     portalControl.fail = false
+    quoteTip.proverTip = undefined
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -231,6 +234,36 @@ describe("WithdrawToWalletModal", () => {
 
   // A swap escrow's simulation nets the relayer tip off its own input, so it is handed the burn.
   // Simulate the typed amount instead and the tip comes off twice, under-stating every estimate.
+  it("charges a quoted prover tip in the fee and hands it to the burn", async () => {
+    portalControl.address = `0x${"74".repeat(20)}`
+    quoteTip.proverTip = parseUnits("0.5", 18)
+    await type("1.5")
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50))
+    })
+    const row = (label: string) =>
+      Array.from(container.querySelectorAll(".ww-deposit__fact"))
+        .find((f) => f.querySelector("span")?.textContent === label)
+        ?.querySelector("b")?.textContent
+    expect(row("Fee")).toBe("-$0.85")
+    await type("2")
+    await click("Withdraw funds")
+    expect(row("You receive")).toBe("$1.15")
+    await click("Confirm withdrawal")
+    expect(submit.mock.calls[0]![7]).toBe(parseUnits("0.5", 18))
+  })
+
+  it("raises the direct route's minimum above a prover tip that would leave nothing", async () => {
+    portalControl.address = `0x${"75".repeat(20)}`
+    quoteTip.proverTip = parseUnits("2", 18)
+    await type("1.5")
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50))
+    })
+    expect(input().placeholder).toBe("Minimum $2.35")
+    expect(button("Withdraw funds").disabled).toBe(true)
+  })
+
   it("simulates the amount that is burned", async () => {
     await renderSwapRoute()
     quotedAmounts.length = 0

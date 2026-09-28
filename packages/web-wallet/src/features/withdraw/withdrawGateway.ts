@@ -220,6 +220,7 @@ export function submitSponsoredWithdrawal(
   recipientAlias?: string,
   receiveAsset: WithdrawalReceiveAsset = "DAI",
   swap?: SwapCommit,
+  proverTip = 0n,
 ): Promise<WithdrawalRecord> {
   const summary = `$${amountDisplay} to ${recipientAlias?.trim() || "Ethereum"}`
   return runOperation(
@@ -234,6 +235,7 @@ export function submitSponsoredWithdrawal(
         recipientAlias,
         receiveAsset,
         swap,
+        proverTip,
       ),
   )
 }
@@ -355,6 +357,8 @@ export async function planSwapLeg(
   commit?: SwapCommit,
   recoverer?: SwapRecoverer,
   source?: OxideEnvTuple,
+  /** Must match the burn's, which the escrow's funding is net of. */
+  proverTip = 0n,
 ): Promise<SwapLeg | undefined> {
   if (receiveAsset === "DAI") return undefined
   if (!commit) throw new Error("Swap fee unavailable. Withdraw DAI instead.")
@@ -370,7 +374,7 @@ export async function planSwapLeg(
     l1Recipient: recipient,
     amount,
     withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
-    proverTip: 0n,
+    proverTip,
     fpcFundingCut: cut,
     relayerTip: commit.relayerTip,
     recovery: { account, salt: deriveSwapEscrowRecoverySalt(secret, nonce) },
@@ -434,6 +438,8 @@ async function submitSponsoredWithdrawalFlow(
    * the relayer.
    */
   swapCommit?: SwapCommit,
+  /** Paid to the first prover of the burn's checkpoint, out of the burn. */
+  proverTip = 0n,
 ): Promise<WithdrawalRecord> {
   onStage("building")
   const ctx = await burnContext(deps, recipient)
@@ -446,8 +452,9 @@ async function submitSponsoredWithdrawalFlow(
     swapCommit,
     undefined,
     ctx.tuple,
+    proverTip,
   )
-  const burn = { recipient, recipientAlias, amount, swap, swapCommit }
+  const burn = { recipient, recipientAlias, amount, swap, swapCommit, proverTip }
   return (await runSponsoredBurn(op, deps, ctx, burn, onStage)).record
 }
 
@@ -487,6 +494,8 @@ export interface SponsoredBurnInput {
   authorization?: SponsoredExitAuthorization
   /** The exit that signature covered; absent, the burn reads its own. */
   exit?: Awaited<ReturnType<typeof sponsoredExit>>
+  /** Paid to the first prover of the burn's checkpoint, out of the burn. */
+  proverTip?: bigint
 }
 
 /**
@@ -500,6 +509,7 @@ export async function sponsoredExit(tuple: OxideEnvTuple, input: SponsoredBurnIn
     l1Recipient: EthAddress.fromString(withdrawalRecipients(seed).release),
     amount: seed.rawAmount ?? amount.toString(),
     withdrawal: { ...(await withdrawalOptions(tuple, swap)), ...input.options },
+    proverTip: input.proverTip,
   }
 }
 
@@ -528,6 +538,7 @@ export async function runSponsoredBurn(
       amount: formatUnits(amount, DEFAULT_DECIMALS),
       rawAmount: amount.toString(),
       relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+      ...(exit.proverTip ? { proverTip: exit.proverTip.toString() } : {}),
       fpcFundingCut: fpcFundingCut.toString(),
       tokenSymbol,
       phase: "submitting",
@@ -544,6 +555,7 @@ export async function runSponsoredBurn(
         useRawAmount: true,
         withdrawal: exit.withdrawal,
         authorization: input.authorization,
+        proverTip: exit.proverTip,
       })
     },
     minedFigures: async (burned) => ({

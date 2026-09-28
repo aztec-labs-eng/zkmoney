@@ -29,6 +29,8 @@ export interface WithdrawalFee {
   swapGas?: SwapGas
   /** `OxidePortal.FPC_FUNDING_CUT`. */
   fpcFundingCut: bigint
+  /** What the portal pays the first prover of the burn's checkpoint. */
+  proverTip: bigint
   /** Every component summed: the whole fee, and the atomic floor an amount has to clear. */
   floorAtomic: bigint
 }
@@ -67,6 +69,7 @@ export type SimulateSwap = (args: {
   recipient?: Address
   /** The tip the previous simulation produced, so the gas estimate runs with it committed. */
   previousTip?: bigint
+  proverTip?: bigint
 }) => Promise<SwapQuote>
 
 /** How often a priced route is re-simulated: the relayer's own re-quote cadence. */
@@ -99,6 +102,18 @@ function swapSimulator(client: PublicClient, tuple: OxideEnvTuple): SwapOnWithdr
   return simulatorCache.simulator
 }
 
+function routeFee(cut: bigint, proverTip: bigint, tip?: RelayerTipEstimate): WithdrawalFee {
+  const swapRelayerTip = tip?.relayerTip ?? 0n
+  return {
+    withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
+    swapRelayerTip,
+    ...(tip ? { swapGas: { baseFee: tip.baseFee, priorityFee: tip.priorityFee } } : {}),
+    fpcFundingCut: cut,
+    proverTip,
+    floorAtomic: WITHDRAW_RELAYER_TIP + cut + proverTip + swapRelayerTip,
+  }
+}
+
 /**
  * Simulate the swap oxide's relayer will run for this withdrawal and price its tip off that. The fee
  * is always answered: an amount the fee leaves nothing of gets its floor back without an estimate, and
@@ -115,23 +130,18 @@ export async function simulateSwapForTuple(
   const client = l1PublicClient(config)
   const cut = await fpcFundingCut(client, requireTupleField(tuple, "portal") as Address)
   const simulator = swapSimulator(client, tuple)
-  const fee = (tip: RelayerTipEstimate): WithdrawalFee => ({
-    withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
-    swapRelayerTip: tip.relayerTip,
-    swapGas: { baseFee: tip.baseFee, priorityFee: tip.priorityFee },
-    fpcFundingCut: cut,
-    floorAtomic: WITHDRAW_RELAYER_TIP + cut + tip.relayerTip,
-  })
+  const proverTip = args.proverTip ?? 0n
+  const fee = (tip: RelayerTipEstimate): WithdrawalFee => routeFee(cut, proverTip, tip)
   // An amount the portal's own deductions consume cannot be simulated; price the route instead.
   const exact =
-    args.amountAtomic !== undefined && args.amountAtomic > WITHDRAW_RELAYER_TIP + cut
+    args.amountAtomic !== undefined && args.amountAtomic > WITHDRAW_RELAYER_TIP + cut + proverTip
       ? args.amountAtomic
       : undefined
   try {
     const simulation = await simulator.simulate({
       output: args.output,
       amount: exact ?? REFERENCE_AMOUNT,
-      deductions: { withdrawalRelayerTip: WITHDRAW_RELAYER_TIP, proverTip: 0n, fpcFundingCut: cut },
+      deductions: { withdrawalRelayerTip: WITHDRAW_RELAYER_TIP, proverTip, fpcFundingCut: cut },
       recipient: args.recipient ?? REFERENCE_RECIPIENT,
       previousTip: args.previousTip,
     })
@@ -163,6 +173,7 @@ export function useSwapSimulation({
   sourceKey = "active",
   simulate = simulateSwap,
   readCut = currentFpcFundingCut,
+  proverTip = 0n,
   debounceMs = 300,
   refreshMs = SWAP_QUOTE_REFRESH_MS,
 }: {
@@ -173,13 +184,21 @@ export function useSwapSimulation({
   network: Network
   sourceKey?: string
   simulate?: SimulateSwap
-  /** The direct route's whole pricing input. */
+  /** The direct route's one live pricing input. */
   readCut?: () => Promise<bigint>
+  /** Offered on the burn; every route's fee includes it. */
+  proverTip?: bigint
   debounceMs?: number
   refreshMs?: number
 }): WithdrawalQuoteState {
   const scope = JSON.stringify([network, sourceKey])
-  const requestKey = JSON.stringify([receiveAsset, amountAtomic?.toString(), recipient, scope])
+  const requestKey = JSON.stringify([
+    receiveAsset,
+    amountAtomic?.toString(),
+    recipient,
+    proverTip.toString(),
+    scope,
+  ])
   // A fee and a tip belong to the asset that priced them: another asset's route never inherits
   // them, so a swap's relayer tip cannot be charged on the direct route while its cut is read.
   const [snapshot, setSnapshot] = useState<{
@@ -216,16 +235,7 @@ export function useSwapSimulation({
       void readCut().then(
         (cut) => {
           if (!live) return
-          setState({
-            status: "ready",
-            fee: {
-              withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
-              fpcFundingCut: cut,
-              swapRelayerTip: 0n,
-              floorAtomic: WITHDRAW_RELAYER_TIP + cut,
-            },
-            estimate,
-          })
+          setState({ status: "ready", fee: routeFee(cut, proverTip), estimate })
         },
         () => {
           if (live) setState({ status: "unavailable", estimate })
@@ -257,6 +267,7 @@ export function useSwapSimulation({
           output: receiveAsset,
           amountAtomic: amount,
           recipient,
+          proverTip,
           previousTip:
             lastTip.current?.scope === scope && lastTip.current.asset === receiveAsset
               ? lastTip.current.tip
@@ -282,6 +293,7 @@ export function useSwapSimulation({
     amountAtomic,
     debounceMs,
     network,
+    proverTip,
     readCut,
     receiveAsset,
     recipient,
@@ -303,8 +315,8 @@ export function useSwapSimulation({
 }
 
 /**
- * The atomic floor an amount has to clear to leave anything behind: the withdrawal relayer tip and
- * the portal's cut on any route, plus the relayer tip a swap commits to, so `planSwapOnWithdraw`
+ * The atomic floor an amount has to clear to leave anything behind: the withdrawal relayer tip, the
+ * prover tip and the portal's cut on any route, plus the relayer tip a swap commits to, so `planSwapOnWithdraw`
  * has something left to swap. Zero until the route is priced — the form then only applies its own
  * minimum, and a too-small swap would still be caught at plan time.
  */
