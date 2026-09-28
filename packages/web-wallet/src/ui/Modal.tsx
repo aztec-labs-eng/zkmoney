@@ -49,7 +49,9 @@ if (typeof window !== "undefined") {
   })
 }
 
+/** Opens a sheet in the current mode; `aria-modal` follows, since a non-modal sheet leaves the page reachable. */
 function present(dialog: HTMLDialogElement) {
+  dialog.setAttribute("aria-modal", String(!nonModal))
   if (nonModal) dialog.show()
   else dialog.showModal()
 }

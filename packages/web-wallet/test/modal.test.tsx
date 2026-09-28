@@ -276,8 +276,10 @@ describe("Modal", () => {
       let settle!: (credential: null) => void
       let reopenedBeforeRequest = false
       // A script function, as an extension installs over the native one.
+      let ariaModalDuringRequest: string | null = null
       const get = vi.fn(() => {
         reopenedBeforeRequest = show.mock.calls.length === 1
+        ariaModalDuringRequest = dialog().getAttribute("aria-modal")
         return new Promise<null>((resolve) => (settle = resolve))
       })
       Object.defineProperty(navigator, "credentials", { value: { get, create: vi.fn() }, configurable: true })
@@ -289,12 +291,14 @@ describe("Modal", () => {
       const request = assert()
       await vi.waitFor(() => expect(get).toHaveBeenCalledOnce())
       expect(reopenedBeforeRequest).toBe(true)
+      expect(ariaModalDuringRequest).toBe("false")
       await act(async () => {
         settle(null)
         await request
       })
       expect(showModal).toHaveBeenCalledTimes(2)
       expect(show).toHaveBeenCalledTimes(1)
+      expect(dialog().getAttribute("aria-modal")).toBe("true")
 
       // The closes the two reopenings queue are not dismissals.
       const frame = dialog() as HTMLDialogElement
