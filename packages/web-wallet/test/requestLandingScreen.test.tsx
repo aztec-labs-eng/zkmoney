@@ -51,7 +51,8 @@ vi.mock("../src/config/oxideTuple", () => ({
   getOxideTuple: async () => ({ token: L1_TOKEN, l2Token: L2_TOKEN }),
   requireTupleField: (tuple: Record<string, unknown>, key: string) => tuple[key],
 }))
-vi.mock("../src/features/requests/accountlessRequest", () => ({
+vi.mock("../src/features/requests/accountlessRequest", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/requests/accountlessRequest")>()),
   resolveAccountlessRequest: resolve,
 }))
 // The sheet pulls wagmi/RainbowKit; the landing is what these cover.
@@ -127,6 +128,16 @@ describe("RequestLandingScreen accountless landing", () => {
     })
   }
 
+  it("refuses a link whose declared decimals the token does not have", async () => {
+    const { RequestDecimalsMismatchError } = await import(
+      "../src/features/requests/accountlessRequest"
+    )
+    resolve.mockRejectedValue(new RequestDecimalsMismatchError(6, 18))
+    await render(fragmentFor())
+    expect(container.textContent).toContain("for a token this wallet doesn't support")
+    expect(container.textContent).not.toContain("Try again")
+  })
+
   it("holds the external-wallet row until the address and fee resolve", async () => {
     resolve.mockReturnValue(new Promise(() => {}))
     await render(fragmentFor())
@@ -142,6 +153,7 @@ describe("RequestLandingScreen accountless landing", () => {
   it("quotes amount plus fee and opens the pay sheet once resolved", async () => {
     resolve.mockResolvedValue({
       sipaAddress: SIPA,
+      decimals: 6,
       feeAtomic: 500_000n,
       grossAtomic: 1_500_000n,
       paymentUri: `ethereum:${L1_TOKEN}@${CHAIN_ID}/transfer?address=${SIPA}&uint256=1500000`,
@@ -165,6 +177,7 @@ describe("RequestLandingScreen accountless landing", () => {
     await act(async () =>
       finish({
         sipaAddress: SIPA,
+        decimals: 6,
         feeAtomic: 500_000n,
         grossAtomic: 1_500_000n,
         paymentUri: `ethereum:${L1_TOKEN}@${CHAIN_ID}/transfer?address=${SIPA}&uint256=1500000`,
@@ -192,6 +205,7 @@ describe("RequestLandingScreen accountless landing", () => {
     await act(async () =>
       finish({
         sipaAddress: SIPA,
+        decimals: 6,
         feeAtomic: 500_000n,
         grossAtomic: 1_500_000n,
         paymentUri: "ethereum:capture",
@@ -215,6 +229,7 @@ describe("RequestLandingScreen accountless landing", () => {
       )
       resolve.mockResolvedValueOnce({
         sipaAddress: SIPA,
+        decimals: 6,
         feeAtomic: 500_000n,
         grossAtomic: 2_500_000n,
         paymentUri: "ethereum:new",
@@ -232,6 +247,7 @@ describe("RequestLandingScreen accountless landing", () => {
         else
           finishOld({
             sipaAddress: SIPA,
+            decimals: 6,
             feeAtomic: 500_000n,
             grossAtomic: 1_500_000n,
             paymentUri: "ethereum:old",
@@ -246,6 +262,7 @@ describe("RequestLandingScreen accountless landing", () => {
   it("does not reopen a previous packet's payment sheet after the fragment changes", async () => {
     resolve.mockResolvedValue({
       sipaAddress: SIPA,
+      decimals: 6,
       feeAtomic: 500_000n,
       grossAtomic: 1_500_000n,
       paymentUri: "ethereum:capture",
@@ -274,6 +291,7 @@ describe("RequestLandingScreen accountless landing", () => {
     await act(async () =>
       finish({
         sipaAddress: SIPA,
+        decimals: 6,
         feeAtomic: 500_000n,
         grossAtomic: 1_500_000n,
         paymentUri: "ethereum:capture",

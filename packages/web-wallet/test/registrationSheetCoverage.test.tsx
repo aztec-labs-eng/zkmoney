@@ -19,18 +19,35 @@ vi.mock("@obsidion/web-ds", () => ({
 vi.mock("../src/features/onboarding/OnboardingCard", () => ({
   OnboardingCard: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }))
-vi.mock("../src/features/onboarding/steps/DepositAddress", () => ({
-  DepositAddressRow: () => null,
-  DepositPayBlock: ({ total, note }: { total: bigint; note?: React.ReactNode }) => (
-    <div data-testid="pay-block" data-total={String(total)}>
+vi.mock("../src/features/onboarding/steps/DepositAddress", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/onboarding/steps/DepositAddress")>()),
+  DepositAddressRow: ({ overLimit }: { overLimit?: string }) => (
+    <div data-testid="address-row" data-over-limit={overLimit ?? ""} />
+  ),
+  DepositPayBlock: ({
+    total,
+    note,
+    overLimit,
+  }: {
+    total: bigint
+    note?: React.ReactNode
+    overLimit?: string
+  }) => (
+    <div data-testid="pay-block" data-total={String(total)} data-over-limit={overLimit ?? ""}>
       {note}
     </div>
   ),
 }))
 
 const { RegistrationSheet } = await import("../src/features/onboarding/RegistrationSheet")
-const { DEPOSIT_TERMS_PENDING, formatDepositAmount, formatDepositDue, formatDepositSeen } =
-  await import("../src/features/onboarding/steps/DepositTermsRows")
+const {
+  DEPOSIT_TERMS_PENDING,
+  formatDepositAmount,
+  formatDepositDue,
+  formatDepositSeen,
+  swapAssetsLabel,
+} = await import("../src/features/onboarding/steps/DepositTermsRows")
+const { Network } = await import("@obsidion/core/types")
 
 const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
 /** Figures are built from the formatters the sheet prices with, never from its sentences. */
@@ -65,7 +82,11 @@ const summary = () =>
   container.querySelector('[data-testid="registration-sheet-summary"]')?.textContent ?? ""
 
 const render = (
-  over: Partial<typeof payment> & { received?: bigint; scheduleUnavailable?: boolean },
+  over: Partial<typeof payment> & {
+    received?: bigint
+    scheduleUnavailable?: boolean
+    swapAssets?: string
+  },
 ) =>
   act(() => {
     root.render(
@@ -255,5 +276,58 @@ describe("the sheet asks the quoted deposit and settles on the floor", () => {
     await render({ tokenSymbol: "USDC" })
     expect(notes()).toBe(2)
     expect(container.textContent).toContain("USDC")
+  })
+})
+
+describe("the sheet's per-deposit limit", () => {
+  const overLimit = (id: string) =>
+    container.querySelector(`[data-testid="${id}"]`)?.getAttribute("data-over-limit")
+
+  it("states the maximum and the valuation it is checked with", async () => {
+    await render({})
+    expect(termsValue("maximum")).toBe("$2,500 sent, including fees")
+    expect(container.textContent).toContain("The limit counts 1 DAI, USDC or USDT as $1.")
+  })
+
+  it("states the maximum before the address exists", async () => {
+    await render({ address: undefined, token: undefined, chainId: undefined })
+    expect(termsValue("maximum")).toBe("$2,500 sent, including fees")
+  })
+
+  it("offers an ask of exactly $2,500", async () => {
+    await render({ total: dai(2500) })
+    expect(overLimit("address-row")).toBe("")
+    expect(overLimit("pay-block")).toBe("")
+  })
+
+  it("holds copy and payment for an ask over $2,500, the whole ask counted", async () => {
+    // Part has arrived, so the pay block asks only the rest; the limit still counts the whole ask.
+    await render({ total: dai(2500) + 1n, floor: dai(2500), received: dai(1000) })
+    expect(overLimit("address-row")).toBe("public")
+    expect(overLimit("pay-block")).toBe("public")
+    expect(payBlock()?.getAttribute("data-total")).toBe(String(dai(1500) + 1n))
+  })
+})
+
+describe("an opening balance for a deposit that may be swapped", () => {
+  const note = () =>
+    container.querySelector('[data-testid="deposit-terms-swap-note"]')?.textContent ?? undefined
+
+  it("names the swapped tokens on mainnet and none elsewhere", () => {
+    expect(swapAssetsLabel(Network.MAINNET)).toBe("USDC or USDT")
+    expect(swapAssetsLabel(Network.TESTNET)).toBeUndefined()
+  })
+
+  it("states the balance only for the settlement token, never 1:1 for a swapped one", async () => {
+    await render({ swapAssets: "USDC or USDT" })
+    expect(note()).toBe(
+      "The opening balance assumes you send DAI. USDC or USDT is swapped to DAI at the market rate, so the balance can differ.",
+    )
+    expect(termsValue("opening-balance")).toBe(usd(dai(9.75)))
+  })
+
+  it("adds nothing where no token is swapped", async () => {
+    await render({})
+    expect(note()).toBeUndefined()
   })
 })

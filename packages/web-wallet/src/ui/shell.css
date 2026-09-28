@@ -3536,6 +3536,42 @@
 .ww-pending-reason p {
   margin: 0;
 }
+/* An address that cannot be copied stays readable but no longer reads as a copy action. */
+.zkm-btn-reset.ww-send-to__copy:disabled,
+.zkm-btn-reset.ww-deposit__addr:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+/* In a centered sheet the limits keep the deposit screen's left-aligned rows and never shrink. */
+.ww-deposit-warning .ww-address-limits,
+.ww-deposit-warning .ww-capacity {
+  flex: none;
+  width: 100%;
+  box-sizing: border-box;
+  text-align: left;
+}
+/* Said before an address is shared while capacity is zero or unconfirmed; never hidden. */
+.ww-deposit-warning__capacity {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 176, 32, 0.35);
+  background: rgba(255, 176, 32, 0.08);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+}
+.ww-deposit-warning__capacity p {
+  margin: 0;
+}
+.ww-deposit-warning__capacity p:first-child {
+  color: var(--text-primary);
+}
 .ww-fund__amount {
   height: 56px;
   gap: 12px;

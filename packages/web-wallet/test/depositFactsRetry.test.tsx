@@ -16,6 +16,11 @@ const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb"
 const loadDepositDisplayFacts = vi.hoisted(() => vi.fn())
 const showReportableError = vi.hoisted(() => vi.fn())
 
+// Plenty of shared capacity, read from a fake bucket instead of the network.
+const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
+vi.mock("../src/features/deposit/capacityStore", async () =>
+  (await import("./fakeCapacity")).fakeCapacityStore(capacity),
+)
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => vi.fn(),

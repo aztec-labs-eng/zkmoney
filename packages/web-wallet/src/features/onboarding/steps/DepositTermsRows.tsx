@@ -4,6 +4,11 @@ import type { Network, RegistrationKind } from "@obsidion/core/types"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
 import { depositTokensFor } from "../../deposit/loadDepositFacts"
 import { usdBalance } from "../../../ui/format"
+import {
+  DEPOSIT_LIMIT_BASIS,
+  formatPublicLimit,
+  nominalValuationNote,
+} from "../../limits/publicLimit"
 
 /** Amount in the token's display units, trimmed. */
 export function formatTokenAmount(amount: bigint, decimals: number, symbol: string): string {
@@ -49,6 +54,16 @@ export function fundingAssetsLabel(network: Network): string {
   return `${assets.slice(0, -1).join(", ")} or ${assets[assets.length - 1]}`
 }
 
+/** The tokens a registration may be funded with that are swapped into the settlement token first. */
+export function swapAssetsLabel(network: Network): string | undefined {
+  const swapped = depositTokensFor(network)
+    .slice(1)
+    .map((token) => token.symbol)
+  if (swapped.length === 0) return undefined
+  if (swapped.length === 1) return swapped[0]
+  return `${swapped.slice(0, -1).join(", ")} or ${swapped[swapped.length - 1]}`
+}
+
 /** Stands in for a figure whose inputs are still being read. */
 export const DEPOSIT_TERMS_PENDING = "Checking…"
 
@@ -69,6 +84,10 @@ export interface DepositTerms {
   /** No schedule is being read for this registration: the rows it prices are left out rather than
    *  held open for a figure that is not coming. The total and the waiver stand on their own. */
   scheduleUnavailable?: boolean
+  /** What the deposit may be sent in, e.g. "DAI, USDC or USDT"; names the valuation the limit uses. */
+  fundingAssets?: string
+  /** Tokens swapped into the settlement token before crediting, e.g. "USDC or USDT". */
+  swapAssets?: string
 }
 
 /** Every figure carries its own test id, so a check reads the figure, not the sentence around it. */
@@ -78,6 +97,20 @@ function TermsRow({ id, label, value }: { id: string; label: string; value: Reac
       label={label}
       value={<span data-testid={`deposit-terms-${id}`}>{value}</span>}
     />
+  )
+}
+
+/** The per-deposit maximum and the valuation it is checked with. `assets` names what may be sent. */
+export function DepositLimitRows({ assets }: { assets: string }) {
+  return (
+    <>
+      <TermsRow
+        id="maximum"
+        label="Maximum per deposit"
+        value={`${formatPublicLimit()} ${DEPOSIT_LIMIT_BASIS}`}
+      />
+      <p className="ww-limits__note">{nominalValuationNote(assets)}</p>
+    </>
   )
 }
 
@@ -94,6 +127,7 @@ export function DepositTermsRows({
   networkLabel?: string
 }) {
   const { total, fee, sweepFee, tokenDecimals, kind, fpcCut, scheduleUnavailable } = terms
+  const { tokenSymbol, fundingAssets, swapAssets } = terms
   const amount = (v: bigint) => formatDepositAmount(v, tokenDecimals)
   const spent = fee === undefined || fpcCut === undefined ? undefined : fee + fpcCut
   const opening =
@@ -147,7 +181,14 @@ export function DepositTermsRows({
           value={opening === undefined ? DEPOSIT_TERMS_PENDING : amount(opening)}
         />
       )}
+      {priced && swapAssets && (
+        <p className="ww-limits__note" data-testid="deposit-terms-swap-note">
+          The opening balance assumes you send {tokenSymbol}. {swapAssets} is swapped to{" "}
+          {tokenSymbol} at the market rate, so the balance can differ.
+        </p>
+      )}
       {networkLabel && <TermsRow id="network" label="Network" value={networkLabel} />}
+      <DepositLimitRows assets={fundingAssets ?? tokenSymbol} />
     </div>
   )
 }
