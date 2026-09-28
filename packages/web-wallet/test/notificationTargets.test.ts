@@ -13,7 +13,7 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { notificationRoute } = await import("../src/ui/NotificationsPanel")
-const { findBridgeItem } = await import("../src/ui/screens/useActivityEntries")
+const { detailNoticeFor, findBridgeItem } = await import("../src/ui/screens/useActivityEntries")
 
 const SIPA = "0xAbCdEf0000000000000000000000000000000001"
 
@@ -54,6 +54,28 @@ describe("notification target -> activity detail", () => {
       to: "/activity",
       state: { openTxHash: "0xt" },
     })
+  })
+
+  it("outdates a reorg failure notice once its row confirms; a confirmation notice never", () => {
+    const reorg = { type: "reorg.txDetail", txHash: "0xt" }
+    expect(notificationRoute({ ...entry(reorg), severity: "error" })?.state).toMatchObject({
+      openTxHash: "0xt",
+      noticeStaleOn: "success",
+    })
+    expect(notificationRoute({ ...entry(reorg), severity: "success" })?.state).not.toHaveProperty(
+      "noticeStaleOn",
+    )
+  })
+
+  it("keeps a failure notice while the row is failed or demoted, drops it once confirmed", () => {
+    const failed = { text: "Payment failed: …", staleOn: "success" as const }
+    expect(detailNoticeFor(failed, { status: "failed" })).toBe("Payment failed: …")
+    // A grace-expired alert fires while the demoted row is still pending.
+    expect(detailNoticeFor(failed, { status: "pending" })).toBe("Payment failed: …")
+    expect(detailNoticeFor(failed, { status: "success" })).toBeUndefined()
+    expect(detailNoticeFor({ text: "Transfer received" }, { status: "success" })).toBe(
+      "Transfer received",
+    )
   })
 
   it("opens a mutual-add notice on the contact page", () => {
