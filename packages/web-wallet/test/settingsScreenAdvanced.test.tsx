@@ -151,15 +151,12 @@ describe("SettingsScreen Advanced section", () => {
     expect(container.querySelector('[data-testid="endpoints"]')).toBeNull()
   })
 
-  it("omits the Endpoints row under the desktop launcher", async () => {
-    vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/l1-submit" })
-    state.endpoints = {
-      node: { source: "desktop", isDefault: false },
-      l1Rpc: DEFAULT,
-      enclave: DEFAULT,
-    }
+  it("offers the Endpoints row under the desktop launcher too", async () => {
+    vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/desktop/l1-submit" })
+    state.endpoints = { node: CUSTOM, l1Rpc: DEFAULT, enclave: DEFAULT }
     await mount()
-    expect(row("Endpoints")).toBeUndefined()
-    expect(row("Contract addresses")).not.toBeUndefined()
+    expect(row("Endpoints")?.textContent).toBe("EndpointsCustom node")
+    await act(async () => row("Endpoints")!.click())
+    expect(container.querySelector('[data-testid="endpoints"]')).not.toBeNull()
   })
 })

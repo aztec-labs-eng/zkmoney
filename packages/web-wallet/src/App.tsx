@@ -68,7 +68,6 @@ import { hasConnectStash, stashInboundConnect } from "./features/contacts/connec
 import { stashInboundNameGrant } from "./features/onboarding/oxideOnboarding"
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
-import { getDesktopL1Bridge } from "./platform/desktopBridge"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount"
 import { NotificationsMount } from "./features/notifications/NotificationsMount"
@@ -253,15 +252,13 @@ export function AccountGate() {
 
 /**
  * The ways out of a boot the endpoints may have caused, since Settings is behind the boot: clear the
- * saved overrides, or open the editor (even with nothing saved, for a dead default node). On desktop
- * the launcher's page owns every endpoint (it may have changed the L1 RPC alone, so the link shows
- * whatever the sources say). Another tab holding the store is no endpoint's doing.
+ * saved overrides, or open the editor (even with nothing saved, for a dead default node). Another
+ * tab holding the store is no endpoint's doing.
  */
 function BootRecovery({ kind }: { kind?: BootErrorKind }) {
   const [clearError, setClearError] = useState<string>()
   const [editing, setEditing] = useState(false)
   const endpointsAtFault = kind !== "pool-busy"
-  const desktop = getDesktopL1Bridge() !== null
   const { endpoints } = getConfig()
   // The boot reads only the node and the RPC, so clearing a custom enclave cannot fix it.
   const fromSettings =
@@ -285,7 +282,7 @@ function BootRecovery({ kind }: { kind?: BootErrorKind }) {
           onClick={useDefaults}
         />
       )}
-      {endpointsAtFault && !desktop && (
+      {endpointsAtFault && (
         <PrimaryGradientButton
           title="Change endpoints"
           buttonStyle="dark"
@@ -303,24 +300,13 @@ function BootRecovery({ kind }: { kind?: BootErrorKind }) {
           {clearError}
         </span>
       )}
-      {desktop ? (
-        <a
-          href="/desktop-settings"
-          className="zkm-type-body"
-          style={{ color: "var(--text-secondary)" }}
-          data-testid="boot-desktop-settings"
-        >
-          Change the endpoints in the launcher settings
-        </a>
-      ) : (
-        <span
-          className="zkm-type-body-sm"
-          style={{ color: "var(--text-secondary)" }}
-          data-testid="boot-contact-operator"
-        >
-          If this keeps happening, contact the operator of this wallet.
-        </span>
-      )}
+      <span
+        className="zkm-type-body-sm"
+        style={{ color: "var(--text-secondary)" }}
+        data-testid="boot-contact-operator"
+      >
+        If this keeps happening, contact the operator of this wallet.
+      </span>
     </>
   )
 }
