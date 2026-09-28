@@ -584,6 +584,10 @@ describe("AccountGate boot error", () => {
       expect(byTestId("boot-use-default-endpoints") !== null).toBe(
         source === "settings" && failure !== "pool-busy",
       )
+      // The editor opens whatever is saved; desktop edits endpoints on the launcher's page.
+      expect(byTestId("boot-change-endpoints") !== null).toBe(
+        source !== "desktop" && failure !== "pool-busy",
+      )
       expect(byTestId("boot-desktop-settings") !== null).toBe(source === "desktop")
       expect(byTestId("boot-contact-operator") !== null).toBe(source !== "desktop")
       // Retry and the reportable modal keep their roles.
@@ -606,7 +610,18 @@ describe("AccountGate boot error", () => {
     await mountGate()
     expect(byTestId("boot-desktop-settings")?.getAttribute("href")).toBe("/desktop-settings")
     expect(byTestId("boot-use-default-endpoints")).toBeNull()
+    expect(byTestId("boot-change-endpoints")).toBeNull()
     expect(byTestId("boot-contact-operator")).toBeNull()
+  })
+
+  it("a dead default node with nothing saved opens the endpoint editor from the error", async () => {
+    await failWith("unreachable")
+    await mountGate()
+    expect(byTestId("boot-use-default-endpoints")).toBeNull()
+    expect(container.querySelector('dialog[aria-label="Endpoints"]')).toBeNull()
+    await act(async () => byTestId("boot-change-endpoints")!.click())
+    expect(container.querySelector('dialog[aria-label="Endpoints"]')).not.toBeNull()
+    expect(h.reload).not.toHaveBeenCalled()
   })
 
   it("a Settings-set L1 RPC beside the default node offers the default endpoints on a wrong chain", async () => {

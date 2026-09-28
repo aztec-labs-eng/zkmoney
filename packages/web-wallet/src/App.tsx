@@ -73,6 +73,7 @@ import { webStorage } from "./platform/storage/WebStorageAdapter"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/AppShell"
 import { BakedProfileNotice, CustomProfileNotice } from "./ui/ConfigNotice"
+import { EndpointsModal } from "./ui/EndpointsModal"
 import { OnboardingLayout } from "./ui/OnboardingLayout"
 import { BootSplash, PxeBootProvider, usePxeBoot, type BootErrorKind } from "./ui/PxeBoot"
 import { WagmiProvider } from "wagmi"
@@ -238,16 +239,18 @@ export function AccountGate() {
 }
 
 /**
- * The way back from a boot the endpoints caused. Settings is behind the boot, so overrides saved
- * there clear from here; on desktop the launcher's page owns every endpoint (it may have changed the
- * L1 RPC alone, so the link shows whatever the sources say); anyone else has only the operator.
- * Another tab holding the store is no endpoint's doing, so that failure clears nothing.
+ * The ways out of a boot the endpoints may have caused, since Settings is behind the boot: clear the
+ * saved overrides, or open the editor (even with nothing saved, for a dead default node). On desktop
+ * the launcher's page owns every endpoint (it may have changed the L1 RPC alone, so the link shows
+ * whatever the sources say). Another tab holding the store is no endpoint's doing.
  */
 function BootRecovery({ kind }: { kind?: BootErrorKind }) {
   const [clearError, setClearError] = useState<string>()
+  const [editing, setEditing] = useState(false)
+  const endpointsAtFault = kind !== "pool-busy"
+  const desktop = getDesktopL1Bridge() !== null
   const fromSettings =
-    kind !== "pool-busy" &&
-    Object.values(getConfig().endpoints).some((e) => e.source === "settings")
+    endpointsAtFault && Object.values(getConfig().endpoints).some((e) => e.source === "settings")
   const useDefaults = () => {
     const { ok } = clearAllEndpointOverrides()
     if (ok) window.location.reload()
@@ -266,6 +269,15 @@ function BootRecovery({ kind }: { kind?: BootErrorKind }) {
           onClick={useDefaults}
         />
       )}
+      {endpointsAtFault && !desktop && (
+        <PrimaryGradientButton
+          title="Change endpoints"
+          buttonStyle="dark"
+          testId="boot-change-endpoints"
+          onClick={() => setEditing(true)}
+        />
+      )}
+      {editing && <EndpointsModal onClose={() => setEditing(false)} />}
       {clearError && (
         <span
           className="zkm-type-body-sm"
@@ -275,7 +287,7 @@ function BootRecovery({ kind }: { kind?: BootErrorKind }) {
           {clearError}
         </span>
       )}
-      {getDesktopL1Bridge() ? (
+      {desktop ? (
         <a
           href="/desktop-settings"
           className="zkm-type-body"
