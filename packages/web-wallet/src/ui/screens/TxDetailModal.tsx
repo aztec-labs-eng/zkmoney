@@ -225,7 +225,7 @@ export function TxDetailModal({
   ) : pending ? (
     <StatusBadge label="Pending" badgeStyle="pending" />
   ) : row.status === "failed" ? (
-    <StatusBadge label={outgoing ? "Failed" : "Not received"} badgeStyle="failed" />
+    <StatusBadge label={row.statusLabel ?? "Failed"} badgeStyle="failed" />
   ) : (
     <StatusBadge label="Completed" badgeStyle="paid" />
   )

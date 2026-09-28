@@ -71,11 +71,11 @@ export function notificationRoute(entry: AppNotificationEntry): NotificationRout
           : { openDepositAddress: t.sourceId, notice },
     }
   }
-  // A reorg failure alert holds only while its row stays failed: a re-inclusion confirms the row.
-  const noticeWhile: Record<string, string> =
-    t.type === "reorg.txDetail" && entry.severity === "error" ? { noticeWhile: "failed" } : {}
+  // A reorg failure alert is stale once a re-inclusion confirms its row.
+  const noticeStale: Record<string, string> =
+    t.type === "reorg.txDetail" && entry.severity === "error" ? { noticeStaleOn: "success" } : {}
   return t.txHash
-    ? { to: "/activity", state: { openTxHash: t.txHash, notice, ...noticeWhile } }
+    ? { to: "/activity", state: { openTxHash: t.txHash, notice, ...noticeStale } }
     : null
 }
 

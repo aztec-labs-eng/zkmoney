@@ -337,7 +337,7 @@ export function buildActivityRows(
         amount: formatFiat(tx.token?.amount ?? 0, tx.token?.price || 1, outgoing ? "-" : "+"),
         statusLabel: linkView
           ? linkView.statusLabel
-          : activityStatusLabel(tx.status, undefined, !outgoing),
+          : activityStatusLabel(tx.status, undefined, tx.action === "receive"),
         status: tx.status,
         error: failureReason(tx),
         txHash: tx.txHash || undefined,

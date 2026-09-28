@@ -103,6 +103,13 @@ export function startRequestFulfillmentReconciler(
     }
     sweep()
     unsubscribeStore = store.subscribe?.(sweep)
+    // A receive the network re-confirms fires no incoming transfer; its row write does.
+    globalEventEmitter.onTransactionsUpdated(sweep)
+    const offStore = unsubscribeStore
+    unsubscribeStore = () => {
+      offStore?.()
+      globalEventEmitter.offTransactionsUpdated(sweep)
+    }
   }
 
   return () => {

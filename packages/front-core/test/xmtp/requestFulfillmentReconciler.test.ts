@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest"
 import type { IStorageAdapter } from "../../src/core/storages/adapter"
 import { RequestStorage, type PaymentRequest } from "../../src/core/storages/RequestStorage"
 import type { TokenTransaction } from "../../src/types/transactions"
+import { globalEventEmitter } from "../../src/core/services/GlobalEventEmitter"
 import {
   reconcileRequestFulfillments,
   startRequestFulfillmentReconciler,
@@ -168,6 +169,21 @@ describe("startRequestFulfillmentReconciler reverse join", () => {
     )
     await settle()
     expect((await store.findById(REQ))?.status).toBe("pending")
+    stop()
+  })
+
+  it("flips the row once the network re-confirms a receive it had reversed", async () => {
+    const store = new RequestStorage(memoryAdapter())
+    await store.add(pendingRow())
+    const receive = verifiedTx({}, { status: "failed" })
+    const stop = startRequestFulfillmentReconciler(store, receivesWith(receive))
+    await settle()
+    expect((await store.findById(REQ))?.status).toBe("pending")
+    // The reorg monitor writes the row back to success; only the transactions event says so.
+    receive.status = "success"
+    globalEventEmitter.emitTransactionsUpdated()
+    await settle()
+    expect((await store.findById(REQ))?.status).toBe("fulfilled")
     stop()
   })
 

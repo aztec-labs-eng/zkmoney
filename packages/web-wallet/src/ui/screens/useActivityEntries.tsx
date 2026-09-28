@@ -424,14 +424,14 @@ export interface ActivityEntriesState {
  * outgoing link is omitted — the paid-link row is the canonical incoming entry; the detail modal's
  * Paid by row comes from `payerForPaidLink`.
  */
-/** The notification text a detail opened with; one tied to a row status hides once the row leaves it. */
-export type DetailNotice = { text: string; while?: "failed" }
+/** The notification text a detail opened with; `staleOn` is the row status that outdates it. */
+export type DetailNotice = { text: string; staleOn?: "success" }
 
 export function detailNoticeFor(
   notice: DetailNotice | undefined,
   row: Pick<ActivityRowView, "status">,
 ): string | undefined {
-  return notice?.while && row.status !== notice.while ? undefined : notice?.text
+  return notice?.staleOn && row.status === notice.staleOn ? undefined : notice?.text
 }
 
 /**
@@ -505,11 +505,11 @@ export function useActivityEntries(): ActivityEntriesState {
     openDepositAddress?: string
     /** Full text of the notification that opened the detail. */
     notice?: string
-    /** The row status the notice describes; it hides once the row leaves it. */
-    noticeWhile?: "failed"
+    /** The row status that makes the notice stale. */
+    noticeStaleOn?: "success"
   } | null
   const routerNotice = routerState?.notice
-  const routerNoticeWhile = routerState?.noticeWhile
+  const routerNoticeStaleOn = routerState?.noticeStaleOn
   // Set only when a notification opens a detail; every row tap clears it.
   const [notice, setNotice] = useState<DetailNotice>()
   // Desktop has no useful native share sheet, so a sent link's row copies instead; the id keeps the
@@ -600,9 +600,9 @@ export function useActivityEntries(): ActivityEntriesState {
     )
     if (!row) return
     setDetail(row)
-    setNotice(routerNotice ? { text: routerNotice, while: routerNoticeWhile } : undefined)
+    setNotice(routerNotice ? { text: routerNotice, staleOn: routerNoticeStaleOn } : undefined)
     navigate(".", { replace: true, state: null })
-  }, [openTxHash, openPaylink, routerNotice, routerNoticeWhile, rows, navigate])
+  }, [openTxHash, openPaylink, routerNotice, routerNoticeStaleOn, rows, navigate])
   // The open sheet follows its row, so a pending create settles or fails under it. A row's id
   // moves from queue id to tx hash when it lands, and a creator paylink row's URL gains the tx;
   // the link's secret is what stays put.

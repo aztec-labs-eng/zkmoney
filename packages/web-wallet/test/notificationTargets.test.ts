@@ -56,20 +56,22 @@ describe("notification target -> activity detail", () => {
     })
   })
 
-  it("ties a reorg failure notice to the row staying failed; a confirmation holds regardless", () => {
+  it("outdates a reorg failure notice once its row confirms; a confirmation notice never", () => {
     const reorg = { type: "reorg.txDetail", txHash: "0xt" }
     expect(notificationRoute({ ...entry(reorg), severity: "error" })?.state).toMatchObject({
       openTxHash: "0xt",
-      noticeWhile: "failed",
+      noticeStaleOn: "success",
     })
     expect(notificationRoute({ ...entry(reorg), severity: "success" })?.state).not.toHaveProperty(
-      "noticeWhile",
+      "noticeStaleOn",
     )
   })
 
-  it("shows a status-tied notice only while its row holds that status", () => {
-    const failed = { text: "Payment failed: …", while: "failed" as const }
+  it("keeps a failure notice while the row is failed or demoted, drops it once confirmed", () => {
+    const failed = { text: "Payment failed: …", staleOn: "success" as const }
     expect(detailNoticeFor(failed, { status: "failed" })).toBe("Payment failed: …")
+    // A grace-expired alert fires while the demoted row is still pending.
+    expect(detailNoticeFor(failed, { status: "pending" })).toBe("Payment failed: …")
     expect(detailNoticeFor(failed, { status: "success" })).toBeUndefined()
     expect(detailNoticeFor({ text: "Transfer received" }, { status: "success" })).toBe(
       "Transfer received",
