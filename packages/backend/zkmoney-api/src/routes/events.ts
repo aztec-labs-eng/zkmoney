@@ -29,6 +29,7 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "pxe_boot_failed",
   "node_identity_unverified",
   "profile_rollup_skew",
+  "node_chain_check",
   "tx_timing",
   "onboarding_started",
   "onboarding_handle_checked",
@@ -189,6 +190,16 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   cached: BOOL,
   // node_identity_unverified: the L1 read that yielded no identity (sdk PortalIdentityCall).
   call: enumOf("eth_chainId", "ROLLUP_VERSION", "ROLLUP", "INBOX"),
+  // node_chain_check: which pass judged the node, and what it found (front-core NodeChainMonitor).
+  check_phase: enumOf("boot", "periodic"),
+  check_outcome: enumOf(
+    "behind",
+    "ahead",
+    "archive_mismatch",
+    "refused",
+    "l1_unavailable",
+    "node_unreachable",
+  ),
   claim_status: enumOf("reserved", "claimed"),
   code: enumOf(
     "tag_taken",
@@ -251,6 +262,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "profile-skew",
     "l1-unavailable",
     "unreachable",
+    "chain-mismatch",
     "pool-busy",
     "other",
   ),

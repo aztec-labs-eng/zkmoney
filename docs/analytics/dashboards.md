@@ -311,6 +311,7 @@ SET next_hour = timestamptz '2026-09-16T10:00:00Z' + interval '1 hour',
 | Wallet events by viewport | Trends, breakdown by `viewport` (`sm` / `md` / `lg`), filtered to those values so only wallet events count. Event counts, not devices                                                                                                     | all `/events` events           |
 | PXE boot health           | Trends: `pxe_boot_completed` vs `pxe_boot_failed`                                                                                                                                                                                           | both                           |
 | Boot identity checks      | Trends: `node_identity_unverified` (L1 gave no identity; the default node taken at its word) vs `profile_rollup_skew` (boot refused: profile and pinned rollup version disagree)                                                           | both                           |
+| Node vs L1 checks         | Trends: `node_chain_check` by `check_outcome` — `behind` (notice shown), `ahead` / `archive_mismatch` (first readings), `refused` (confirmed by a second reading), `l1_unavailable`, `node_unreachable`; first readings against `refused` is the unconfirmed-reading rate | `node_chain_check`             |
 
 ## ULT-719 requirement mapping
 

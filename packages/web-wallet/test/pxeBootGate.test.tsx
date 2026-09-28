@@ -8,7 +8,7 @@ import { createRoot, type Root } from "react-dom/client"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import type { PortalIdentityCall } from "@obsidion/sdk"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import type { BootError, BootErrorKind } from "../src/ui/PxeBoot"
+import type { BootErrorKind } from "../src/ui/PxeBoot"
 import type { EndpointProvenance } from "../src/config/env"
 
 vi.setConfig({ testTimeout: 30_000 })
@@ -20,6 +20,13 @@ const h = vi.hoisted(() => ({
   close: vi.fn(async () => {}),
   readPortal: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   getNodeInfo: vi.fn<() => Promise<unknown>>(),
+  getChainTips: vi.fn<() => Promise<unknown>>(),
+  getL1Constants: vi.fn<() => Promise<unknown>>(),
+  verifyAnchor: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+  readL1Block: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+  readObservation: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+  readStatus: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+  readArchiveAt: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   fireEvent: vi.fn(),
   showErrorModal: vi.fn(),
   showReportableError: vi.fn(),
@@ -32,9 +39,19 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useAztecContext: () => ({ currentNetwork: h.network, initializePXE: h.initializePXE }),
   useContractServiceContext: () => ({ contractService: undefined }),
 }))
+// The archive proof hashes with bb.js, which jsdom's Uint8Array breaks; its verdict is scripted here and
+// the proof is tested in front-core.
+vi.mock("../../front-core/dist/core/services/chain/chainAnchor", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  verifyChainAnchor: (...args: unknown[]) => h.verifyAnchor(...args),
+}))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readPortalChainIdentity: (...args: unknown[]) => h.readPortal(...args),
+  readL1Block: (...args: unknown[]) => h.readL1Block(...args),
+  readRollupObservation: (...args: unknown[]) => h.readObservation(...args),
+  readRollupStatus: (...args: unknown[]) => h.readStatus(...args),
+  readArchiveAt: (...args: unknown[]) => h.readArchiveAt(...args),
 }))
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
@@ -112,14 +129,72 @@ const customNode = () => {
   h.config.nodeEndpointDigest = DIGEST
 }
 
-const node = { getNodeInfo: () => h.getNodeInfo() } as unknown as AztecNode
+const node = {
+  getNodeInfo: () => h.getNodeInfo(),
+  getChainTips: () => h.getChainTips(),
+  getL1Constants: () => h.getL1Constants(),
+  getCheckpoint: async () => undefined,
+  getBlockData: async () => undefined,
+} as unknown as AztecNode
+
+const GENESIS = "0x" + "9".repeat(64)
+const L1_BLOCK = { number: 100, hash: "0x" + "1".repeat(64), timestamp: 1_700_000_000 }
+/** The node's tips: `Cc` is its checkpointed checkpoint. */
+const tipsAt = (Cc: number, Lc = Cc) => {
+  const id = (block: number, checkpoint: number) => ({
+    block: { number: block, hash: "0x" + String(block).padStart(64, "0") },
+    checkpoint: { number: checkpoint, hash: "0x" + String(checkpoint).padStart(64, "0") },
+  })
+  return {
+    proposed: id(Lc, Cc).block,
+    checkpointed: id(Lc, Cc),
+    proven: id(Lc, Cc),
+    finalized: id(0, 0),
+  }
+}
+/** L1's observation for a chain whose pending and proven checkpoints are `pending` and `proven`. */
+const observationAt = (pending = 0, proven = pending, over: Record<string, unknown> = {}) => ({
+  l1Block: L1_BLOCK,
+  provenCheckpoint: proven,
+  provenArchive: GENESIS,
+  pendingCheckpoint: pending,
+  pendingArchive: GENESIS,
+  archiveOfCheckpoint: GENESIS,
+  prunable: false,
+  effectivePendingCheckpoint: pending,
+  ...over,
+})
+type VerifyArgs = { tips: ReturnType<typeof tipsAt>; observation: ReturnType<typeof observationAt> }
+/** The archive check's verdict for a node level with L1. */
+const verified = async ({ tips, observation }: VerifyArgs) => ({
+  kind: "verified",
+  anchor: {
+    checkpoint: tips.checkpointed.checkpoint.number,
+    lastLeaf: tips.checkpointed.block.number,
+    hash: tips.checkpointed.block.hash,
+    root: observation.archiveOfCheckpoint,
+    atPendingTip: tips.checkpointed.checkpoint.number === observation.pendingCheckpoint,
+    provenBlock: tips.checkpointed.block.number,
+  },
+})
+const archiveMismatch = {
+  kind: "mismatch",
+  what: "checkpointed",
+  expected: GENESIS,
+  got: "0x" + "1".padStart(64, "0"),
+}
+const chainEvents = () =>
+  h.fireEvent.mock.calls
+    .filter(([event]) => event === "node_chain_check")
+    .map(([, props]) => `${props.check_phase}:${props.check_outcome}`)
 const store = { close: h.close }
 
-type BootState = { bootStatus: string; bootError?: BootError; retryBoot: () => void }
+type BootState = ReturnType<typeof import("../src/ui/PxeBoot").usePxeBoot>
 
 let container: HTMLDivElement
 let root: Root
 let latest: BootState | undefined
+const current = () => latest as BootState | undefined
 let consoleError: ReturnType<typeof vi.spyOn>
 
 const flush = () => act(async () => new Promise((r) => setTimeout(r, 0)))
@@ -144,6 +219,13 @@ beforeEach(() => {
   h.close.mockClear()
   h.readPortal.mockReset().mockResolvedValue(L1)
   h.getNodeInfo.mockReset().mockResolvedValue(nodeAnswer())
+  h.getChainTips.mockReset().mockResolvedValue(tipsAt(0))
+  h.getL1Constants.mockReset().mockResolvedValue({ ethereumSlotDuration: 12 })
+  h.verifyAnchor.mockReset().mockImplementation((args) => verified(args as VerifyArgs))
+  h.readL1Block.mockReset().mockResolvedValue(L1_BLOCK)
+  h.readObservation.mockReset().mockResolvedValue(observationAt())
+  h.readStatus.mockReset().mockResolvedValue(observationAt())
+  h.readArchiveAt.mockReset().mockResolvedValue(undefined)
   h.fireEvent.mockClear()
   h.showErrorModal.mockClear()
   h.showReportableError.mockClear()
@@ -161,6 +243,7 @@ afterEach(() => {
   container.remove()
   consoleError.mockRestore()
   vi.unstubAllGlobals()
+  vi.useRealTimers()
 })
 
 async function mountBoot(strict = false) {
@@ -474,6 +557,202 @@ describe("PxeBootProvider gate", () => {
   })
 })
 
+/** The chain check after the identity check: tips against L1's checkpoints, the archive under L1's root. */
+describe("PxeBootProvider chain check", () => {
+  beforeEach(() => vi.resetModules())
+
+  const pinRefused = async () => {
+    const { RollupReadError } = await import("@obsidion/sdk")
+    return new RollupReadError({
+      call: "status",
+      cause: new Error("unknown block"),
+      pinRefused: true,
+    })
+  }
+
+  it("a node level with L1 boots, and the context carries the identity and the monitor", async () => {
+    await mountBoot()
+    expect(latest?.bootStatus).toBe("ready")
+    expect(latest?.identity).toEqual(L1)
+    expect(latest?.monitor).toBeDefined()
+    expect(latest?.nodeLag).toBeUndefined()
+    expect(h.readObservation).toHaveBeenCalledWith("l1-client", L1.rollupAddress, {
+      l1Block: L1_BLOCK,
+      checkpoint: 0,
+      slotSeconds: 12,
+    })
+    expect(chainEvents()).toEqual([])
+  })
+
+  it("a node behind L1 boots with the lag on the context and one behind event", async () => {
+    h.readObservation.mockResolvedValue(observationAt(5))
+    await mountBoot()
+    expect(latest?.bootStatus).toBe("ready")
+    expect(latest?.nodeLag).toEqual({ checkpoints: 5 })
+    expect(chainEvents()).toEqual(["boot:behind"])
+  })
+
+  it("a node ahead of L1 on two readings is refused before any store opens, the second reading after the confirm delay", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    h.getChainTips.mockResolvedValue(tipsAt(1))
+    const { PxeBootProvider, usePxeBoot } = await import("../src/ui/PxeBoot")
+    function Probe() {
+      latest = usePxeBoot()
+      return null
+    }
+    await act(async () => {
+      root.render(
+        <PxeBootProvider node={node}>
+          <Probe />
+        </PxeBootProvider>,
+      )
+    })
+    await untilSettled(() => h.readObservation.mock.calls.length >= 1)
+    await flush()
+    expect(h.readObservation).toHaveBeenCalledTimes(1)
+    expect(latest?.bootStatus).toBe("booting")
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000)
+    })
+    await untilSettled(() => latest?.bootStatus !== "booting")
+    expect(h.readObservation).toHaveBeenCalledTimes(2)
+    expect(latest?.bootStatus).toBe("error")
+    expect(latest?.bootError).toMatchObject({ kind: "chain-mismatch", field: "checkpointed" })
+    expect(latest?.bootError?.title).toContain(NODE_URL)
+    expect(latest?.bootError?.message).toContain("checkpoint 1")
+    expect(h.createPxeStore).not.toHaveBeenCalled()
+    expect(bootFailedCode()).toBe("chain-mismatch")
+    expect(chainEvents()).toEqual(["boot:ahead", "boot:refused"])
+  })
+
+  it("a node ahead on the first reading and level on the second boots", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    h.getChainTips.mockResolvedValueOnce(tipsAt(1))
+    const mounted = mountBoot()
+    await untilSettled(() => h.readObservation.mock.calls.length >= 1)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000)
+    })
+    await mounted
+    expect(latest?.bootStatus).toBe("ready")
+    expect(chainEvents()).toEqual(["boot:ahead"])
+  })
+
+  it("a node off L1's archive on two readings is refused on the archive", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    h.getChainTips.mockResolvedValue(tipsAt(1))
+    h.readObservation.mockResolvedValue(observationAt(1))
+    h.verifyAnchor.mockResolvedValue(archiveMismatch)
+    const mounted = mountBoot()
+    await untilSettled(() => h.readObservation.mock.calls.length >= 1)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000)
+    })
+    await mounted
+    expect(latest?.bootError).toMatchObject({ kind: "chain-mismatch", field: "archive" })
+    expect(latest?.bootError?.message).toContain("archive")
+    expect(chainEvents()).toEqual(["boot:archive_mismatch", "boot:refused"])
+  })
+
+  it("an archive mismatch on the first reading alone does not refuse", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    h.getChainTips.mockResolvedValue(tipsAt(1))
+    h.readObservation.mockResolvedValue(observationAt(1))
+    h.verifyAnchor.mockResolvedValueOnce(archiveMismatch)
+    const mounted = mountBoot()
+    await untilSettled(() => h.readObservation.mock.calls.length >= 1)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000)
+    })
+    await mounted
+    expect(latest?.bootStatus).toBe("ready")
+    expect(chainEvents()).toEqual(["boot:archive_mismatch"])
+  })
+
+  it.each([
+    ["getChainTips", () => h.getChainTips.mockRejectedValue(new TypeError("Failed to fetch"))],
+    ["getL1Constants", () => h.getL1Constants.mockRejectedValue(new TypeError("Failed to fetch"))],
+    ["archive check", () => h.verifyAnchor.mockRejectedValue(new Error("world state gone"))],
+  ])(
+    "a node whose %s throws is unreachable for the default and the custom node alike",
+    async (_call, script) => {
+      for (const custom of [false, true]) {
+        vi.resetModules()
+        h.config = baseConfig()
+        if (custom) customNode()
+        h.fireEvent.mockClear()
+        h.createPxeStore.mockClear()
+        script()
+        latest = undefined
+        await mountBoot()
+        expect(current()?.bootStatus).toBe("error")
+        expect(current()?.bootError?.kind).toBe("unreachable")
+        expect(h.createPxeStore).not.toHaveBeenCalled()
+        expect(chainEvents()).toEqual(["boot:node_unreachable"])
+        act(() => root.unmount())
+        root = createRoot(container)
+      }
+    },
+  )
+
+  it("a fractional slot duration is a node failure even for the default node, and no observation is requested", async () => {
+    h.getL1Constants.mockResolvedValue({ ethereumSlotDuration: 1.5 })
+    await mountBoot()
+    expect(latest?.bootError?.kind).toBe("unreachable")
+    expect(h.readObservation).not.toHaveBeenCalled()
+    expect(chainEvents()).toEqual(["boot:node_unreachable"])
+  })
+
+  it("an unverified identity (L1 silent, default node) skips the chain check entirely", async () => {
+    h.readPortal.mockRejectedValue(await l1Unavailable("ROLLUP", new TypeError("Failed to fetch")))
+    await mountBoot()
+    expect(latest?.bootStatus).toBe("ready")
+    expect(latest?.monitor).toBeUndefined()
+    expect(h.getChainTips).not.toHaveBeenCalled()
+    expect(h.readObservation).not.toHaveBeenCalled()
+  })
+
+  it("an observation that fails after its retries lets the default node boot and refuses a custom node", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const refused = await pinRefused()
+    h.readObservation.mockRejectedValue(refused)
+    let mounted = mountBoot()
+    for (let i = 0; i < 2; i++) {
+      await untilSettled(() => h.readObservation.mock.calls.length >= i + 1)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_000)
+      })
+    }
+    await mounted
+    expect(h.readObservation).toHaveBeenCalledTimes(3)
+    expect(latest?.bootStatus).toBe("ready")
+    expect(latest?.monitor).toBeDefined()
+    expect(chainEvents()).toEqual(["boot:l1_unavailable"])
+
+    act(() => root.unmount())
+    root = createRoot(container)
+    vi.resetModules()
+    h.config = baseConfig()
+    customNode()
+    h.fireEvent.mockClear()
+    h.readObservation.mockClear()
+    latest = undefined
+    mounted = mountBoot()
+    for (let i = 0; i < 2; i++) {
+      await untilSettled(() => h.readObservation.mock.calls.length >= i + 1)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_000)
+      })
+    }
+    await mounted
+    expect(current()?.bootStatus).toBe("error")
+    expect(current()?.bootError?.kind).toBe("l1-unavailable")
+    expect(current()?.bootError?.message).toContain("status")
+    expect(current()?.bootError?.message).toContain(NODE_URL)
+    expect(bootFailedCode()).toBe("l1-unavailable")
+  })
+})
+
 /** Every case here fails the boot, which clears the shared promise, so one module serves them all. */
 describe("AccountGate boot error", () => {
   const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
@@ -513,6 +792,13 @@ describe("AccountGate boot error", () => {
       )
     })
     await untilSettled(() => byTestId("boot-error") !== null)
+    if (byTestId("boot-error") === null) {
+      // The chain refusal waits out the confirm delay on fake timers.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20_000)
+      })
+      await untilSettled(() => byTestId("boot-error") !== null)
+    }
     return byTestId("boot-error")!
   }
 
@@ -521,6 +807,7 @@ describe("AccountGate boot error", () => {
     | "wrong-chain"
     | "l1-unavailable"
     | "unreachable"
+    | "chain-mismatch"
     | "pool-busy"
     | "other"
   const KIND: Record<Failure, BootErrorKind> = {
@@ -528,6 +815,7 @@ describe("AccountGate boot error", () => {
     "wrong-chain": "mismatch",
     "l1-unavailable": "l1-unavailable",
     "unreachable": "unreachable",
+    "chain-mismatch": "chain-mismatch",
     "pool-busy": "pool-busy",
     "other": "other",
   }
@@ -536,6 +824,7 @@ describe("AccountGate boot error", () => {
     "wrong-chain": RPC_HOST,
     "l1-unavailable": RPC_HOST,
     "unreachable": NODE_URL,
+    "chain-mismatch": NODE_URL,
     "pool-busy": "already open",
     "other": "PXE failed to start",
   }
@@ -553,6 +842,10 @@ describe("AccountGate boot error", () => {
         break
       case "unreachable":
         h.getNodeInfo.mockRejectedValue(new TypeError("Failed to fetch"))
+        break
+      case "chain-mismatch":
+        vi.useFakeTimers({ shouldAdvanceTime: true })
+        h.getChainTips.mockResolvedValue(tipsAt(1))
         break
       case "pool-busy":
         h.createPxeStore.mockRejectedValue(poolBusy())
@@ -573,7 +866,14 @@ describe("AccountGate boot error", () => {
       vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/desktop/l1-submit" })
   }
 
-  const failures: Failure[] = ["node-mismatch", "wrong-chain", "unreachable", "pool-busy", "other"]
+  const failures: Failure[] = [
+    "node-mismatch",
+    "wrong-chain",
+    "unreachable",
+    "chain-mismatch",
+    "pool-busy",
+    "other",
+  ]
   const matrix: [Source, Failure][] = [
     ...(["default", "settings", "desktop"] as Source[]).flatMap((s) =>
       failures.map((f) => [s, f] as [Source, Failure]),

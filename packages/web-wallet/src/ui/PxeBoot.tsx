@@ -1,15 +1,26 @@
 import {
+  ChainMismatchError,
   L1IdentityUnavailableError,
+  NodeChainMonitor,
   NodeIdentityMismatchError,
   PortalIdentityMismatchError,
   profileRollupSkew,
   useAztecContext,
   verifyNodeIdentity,
+  type ChainMismatchField,
   type InitializePXEOptions,
   type NodeIdentityField,
   type NodeIdentityInfo,
 } from "@obsidion/front-core"
-import { readPortalChainIdentity } from "@obsidion/sdk"
+import {
+  RollupReadError,
+  readArchiveAt,
+  readL1Block,
+  readPortalChainIdentity,
+  readRollupObservation,
+  readRollupStatus,
+  type RollupReadCall,
+} from "@obsidion/sdk"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { Spinner } from "@obsidion/web-ds"
 import type { ReactNode } from "react"
@@ -32,28 +43,41 @@ export type BootErrorKind =
   | "profile-skew"
   | "l1-unavailable"
   | "unreachable"
+  | "chain-mismatch"
   | "pool-busy"
   | "other"
 
 /** Why the boot stopped, worded for the persistent error screen. */
 export interface BootError {
   kind: BootErrorKind
-  /** The disagreeing field on a mismatch: a node field, or `l1RpcChainId` for a wrong-chain RPC. */
-  field?: NodeIdentityField | "l1RpcChainId"
+  /** The disagreeing field on a mismatch: a node field, `l1RpcChainId` for a wrong-chain RPC, or a chain field. */
+  field?: NodeIdentityField | "l1RpcChainId" | ChainMismatchField
   title: string
   message: string
+}
+
+/** The node is this many checkpoints behind L1's pending checkpoint. */
+export interface NodeLag {
+  checkpoints: number
 }
 
 interface PxeBootState {
   bootStatus: BootStatus
   bootError?: BootError
+  /** The pinned identity, once the boot verified it. */
+  identity?: ChainIdentity
+  /** The chain monitor the boot pass built; absent when the identity was not verified against L1. */
+  monitor?: NodeChainMonitor
+  nodeLag?: NodeLag
   /** Re-attempt a failed boot (e.g. the node was unreachable). */
   retryBoot: () => void
+  setNodeLag: (lag: NodeLag | undefined) => void
 }
 
 const PxeBootContext = createContext<PxeBootState>({
   bootStatus: "booting",
   retryBoot: () => {},
+  setNodeLag: () => {},
 })
 
 export function usePxeBoot() {
@@ -82,11 +106,22 @@ function assertProfileAgrees(config: WebWalletConfig, identity: ChainIdentity): 
   throw new ProfileRollupSkewError(skew.profile, skew.l1)
 }
 
-/** The node did not answer `getNodeInfo()`; the transport error rides as `cause`. */
+/** The node did not answer a boot read; the transport error rides as `cause`. */
 class NodeUnreachableError extends Error {
-  constructor(cause: unknown) {
-    super("node did not answer getNodeInfo", { cause })
+  constructor(cause: unknown, call = "getNodeInfo") {
+    super(`node did not answer ${call}`, { cause })
     this.name = "NodeUnreachableError"
+  }
+}
+
+/** L1 yielded no chain state after the identity read succeeded. */
+class L1ChainUnavailableError extends Error {
+  readonly call: RollupReadCall | "unknown"
+
+  constructor(cause: unknown) {
+    super("L1 chain state read failed", { cause })
+    this.name = "L1ChainUnavailableError"
+    this.call = cause instanceof RollupReadError ? cause.call : "unknown"
   }
 }
 
@@ -162,7 +197,7 @@ function withinDeadline<T>(read: Promise<T>, what: string): Promise<T> {
 export async function verifiedIdentity(
   config: WebWalletConfig,
   node: AztecNode,
-): Promise<ChainIdentity> {
+): Promise<{ identity: ChainIdentity; fromL1: boolean }> {
   const [l1, info] = await Promise.allSettled([
     readPortalChainIdentity(
       l1PublicClient(config),
@@ -176,7 +211,7 @@ export async function verifiedIdentity(
   if (info.status === "rejected") throw new NodeUnreachableError(info.reason)
   if (l1.status === "fulfilled") {
     verifyNodeIdentity({ nodeInfo: info.value, expected: l1.value })
-    return assertProfileAgrees(config, l1.value)
+    return { identity: assertProfileAgrees(config, l1.value), fromL1: true }
   }
   const failure: unknown = l1.reason
   if (!(failure instanceof L1IdentityUnavailableError) || !config.endpoints.node.isDefault) {
@@ -192,7 +227,49 @@ export async function verifiedIdentity(
   }
   console.error("L1 identity read failed; the default node boots on its own answers", failure.cause)
   fireEvent("node_identity_unverified", { call: failure.call })
-  return assertProfileAgrees(config, identityFromNode(info.value))
+  return { identity: assertProfileAgrees(config, identityFromNode(info.value)), fromL1: false }
+}
+
+/**
+ * The chain check after the identity check: the node's tips against L1's checkpoints and its
+ * archive under L1's root, refusing a node ahead of L1 or off its archive after a confirming
+ * reading. The monitor lives on for the periodic pass and the reorg gate. Skipped when the identity
+ * came from the node: the rollup address to check against was its word.
+ */
+async function verifiedChain(
+  config: WebWalletConfig,
+  node: AztecNode,
+  identity: ChainIdentity,
+  fromL1: boolean,
+): Promise<{ monitor?: NodeChainMonitor; lag?: NodeLag }> {
+  if (!fromL1) return {}
+  const client = l1PublicClient(config)
+  const rollup = identity.rollupAddress as Hex
+  const monitor = new NodeChainMonitor({
+    node,
+    readL1Block: (tag) => readL1Block(client, tag),
+    readObservation: (args) => readRollupObservation(client, rollup, args),
+    readStatus: (args) => readRollupStatus(client, rollup, args),
+    readArchiveAt: (checkpoint, args) => readArchiveAt(client, rollup, checkpoint, args),
+    onEvent: (phase, outcome) =>
+      fireEvent("node_chain_check", { check_phase: phase, check_outcome: outcome }),
+  })
+  const result = await withinDeadline(monitor.runPass({ phase: "boot" }), "the chain check").catch(
+    (cause: unknown) => {
+      throw new NodeUnreachableError(cause, "its chain reads")
+    },
+  )
+  if (result.kind === "disagrees") throw result.reason
+  if (result.kind === "unknown") {
+    if (result.source === "node") throw new NodeUnreachableError(result.cause, "its chain reads")
+    if (!config.endpoints.node.isDefault) throw new L1ChainUnavailableError(result.cause)
+    console.error("L1 chain state read failed; the default node's chain is unchecked", result.cause)
+    return { monitor }
+  }
+  return {
+    monitor,
+    lag: result.kind === "behind" ? { checkpoints: result.pass.behindBy } : undefined,
+  }
 }
 
 /**
@@ -201,7 +278,13 @@ export async function verifiedIdentity(
  * double-mounted effects — the in-flight promise is shared; a FAILED boot
  * clears it so nothing later inherits the failure.
  */
-let bootPromise: Promise<void> | undefined
+interface BootResult {
+  identity: ChainIdentity
+  monitor?: NodeChainMonitor
+  lag?: NodeLag
+}
+
+let bootPromise: Promise<BootResult> | undefined
 
 /**
  * WebKit releases the previous page's OPFS sync access handles lazily, so right after a reload
@@ -220,10 +303,11 @@ function bootOnce(
     let store: Awaited<ReturnType<typeof createPxeStore>> | undefined
     try {
       const config = getConfig()
-      // Both reads settle before the OPFS pool lock is taken, so a refused or unreachable node
+      // Every read settles before the OPFS pool lock is taken, so a refused or unreachable node
       // surfaces as a boot error with a retry and never opens a store. The wallet database is named
       // after the profile's rollup: a node on another rollup fails the profile check here.
-      const identity = await verifiedIdentity(config, node)
+      const { identity, fromL1 } = await verifiedIdentity(config, node)
+      const { monitor, lag } = await verifiedChain(config, node, identity, fromL1)
       if (!(await holdWalletLock())) throw new WalletOpenElsewhereError()
       store = await retry(
         () => {
@@ -244,6 +328,7 @@ function bootOnce(
         chainIdentity: identity,
       })
       fireEvent("pxe_boot_completed", { duration_ms: elapsed(), attempts })
+      return { identity, monitor, lag }
     } catch (e) {
       // Release the OPFS pool lock, or every retry after a post-open failure
       // collides with our own leaked store.
@@ -282,7 +367,7 @@ function shownL1Rpc(config: WebWalletConfig): string {
 }
 
 /** Titles name the endpoint at fault — the node, or the L1 RPC — so the user knows which to change. */
-function describeBootError(e: unknown): BootError {
+export function describeBootError(e: unknown): BootError {
   if (e instanceof NodeIdentityMismatchError) {
     // The chain id is the network's constant, which L1 need not have answered.
     const expected =
@@ -326,6 +411,28 @@ function describeBootError(e: unknown): BootError {
       message: `Its ${e.call} read failed, so the node at ${config.nodeUrl} could not be checked against L1. A custom node only boots once L1 confirms it.`,
     }
   }
+  if (e instanceof L1ChainUnavailableError) {
+    const config = getConfig()
+    return {
+      kind: "l1-unavailable",
+      title: `The Ethereum RPC at ${shownL1Rpc(config)} gave no chain state`,
+      message: `Its ${e.call} read failed, so the node at ${config.nodeUrl} could not be checked against L1's chain. A custom node only boots once L1 confirms it.`,
+    }
+  }
+  if (e instanceof ChainMismatchError) {
+    const detail =
+      e.field === "checkpointed"
+        ? `It reports checkpoint ${e.got}; L1's pending checkpoint is ${e.expected}.`
+        : e.field === "proven"
+        ? `It reports proven checkpoint ${e.got}; L1's proven checkpoint is ${e.expected}.`
+        : "Its blocks do not match the archive L1 recorded."
+    return {
+      kind: "chain-mismatch",
+      field: e.field,
+      title: `The node at ${getConfig().nodeUrl} is not on the chain L1 has`,
+      message: `${detail} The wallet does not use a node that disagrees with L1.`,
+    }
+  }
   if (e instanceof NodeUnreachableError) {
     return {
       kind: "unreachable",
@@ -356,7 +463,8 @@ function describeBootError(e: unknown): BootError {
  */
 export function PxeBootProvider({ node, children }: { node: AztecNode; children: ReactNode }) {
   const { currentNetwork, initializePXE } = useAztecContext()
-  const [state, setState] = useState<Omit<PxeBootState, "retryBoot">>({ bootStatus: "booting" })
+  type Inner = Omit<PxeBootState, "retryBoot" | "setNodeLag">
+  const [state, setState] = useState<Inner>({ bootStatus: "booting" })
 
   useEffect(() => {
     // Demo mode has no node to boot against — its fixtures are already in storage.
@@ -370,7 +478,10 @@ export function PxeBootProvider({ node, children }: { node: AztecNode; children:
     let cancelled = false
     setState({ bootStatus: "booting" })
     bootOnce(initializePXE, node)
-      .then(() => !cancelled && setState({ bootStatus: "ready" }))
+      .then(
+        ({ identity, monitor, lag }) =>
+          !cancelled && setState({ bootStatus: "ready", identity, monitor, nodeLag: lag }),
+      )
       .catch((e: unknown) => {
         if (cancelled) return
         const bootError = describeBootError(e)
@@ -397,9 +508,16 @@ export function PxeBootProvider({ node, children }: { node: AztecNode; children:
   // A reload, not a re-run: the node client memoizes `getNodeInfo` for minutes, so a corrected
   // node would still be judged on its old answer.
   const retryBoot = useCallback(() => void reloadPage(), [])
+  const setNodeLag = useCallback(
+    (nodeLag: NodeLag | undefined) =>
+      setState((s) => (s.nodeLag?.checkpoints === nodeLag?.checkpoints ? s : { ...s, nodeLag })),
+    [],
+  )
 
   return (
-    <PxeBootContext.Provider value={{ ...state, retryBoot }}>{children}</PxeBootContext.Provider>
+    <PxeBootContext.Provider value={{ ...state, retryBoot, setNodeLag }}>
+      {children}
+    </PxeBootContext.Provider>
   )
 }
 

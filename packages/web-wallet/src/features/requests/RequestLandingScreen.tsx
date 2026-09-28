@@ -46,7 +46,7 @@ const PROBLEM_COPY: Record<RequestLinkProblem, string> = {
  * the boot would: L1's, with the default node standing in when L1 gives no answer.
  */
 async function fetchRollupAddress(node: AztecNode): Promise<string> {
-  return (await verifiedIdentity(getConfig(), node)).rollupAddress
+  return (await verifiedIdentity(getConfig(), node)).identity.rollupAddress
 }
 
 export function RequestLandingScreen({ node }: { node: AztecNode }) {
