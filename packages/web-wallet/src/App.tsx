@@ -275,12 +275,10 @@ function BootRecovery({ kind }: { kind?: BootErrorKind }) {
   const endpointsAtFault = kind !== "pool-busy"
   const desktop = getDesktopL1Bridge() !== null
   const { endpoints } = getConfig()
-  // A profile mismatch is only ever a custom node's or RPC's doing; clearing an enclave cannot fix it.
+  // The boot reads only the node and the RPC, so clearing a custom enclave cannot fix it.
   const fromSettings =
     endpointsAtFault &&
-    (kind === "profile-skew"
-      ? [endpoints.node, endpoints.l1Rpc].some((e) => e.source === "settings" && !e.isDefault)
-      : Object.values(endpoints).some((e) => e.source === "settings"))
+    [endpoints.node, endpoints.l1Rpc].some((e) => e.source === "settings" && !e.isDefault)
   const useDefaults = () => {
     const { ok } = clearAllEndpointOverrides()
     if (ok) window.location.reload()
