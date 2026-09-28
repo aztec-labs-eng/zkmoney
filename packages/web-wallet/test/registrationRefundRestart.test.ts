@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { walletStorage } from "../src/platform/storage/walletStorage"
 import {
   encodeAbiParameters,
@@ -7,6 +7,7 @@ import {
   zeroAddress,
   type Address,
   type Hex,
+  toFunctionSelector,
 } from "viem"
 import { Fr } from "@aztec/aztec.js/fields"
 import {
@@ -14,7 +15,12 @@ import {
   PendingRegistrationStore,
   SIPADepositStore,
   composeWireNameHash,
+  createPortalCapacityRegistry,
+  createSipaProcessingObserver,
   type PendingRegistrationRecord,
+  type PortalCapacityKey,
+  type SipaProcessingObserver,
+  type SipaProcessingState,
 } from "@obsidion/front-core"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
 import type { WebWalletConfig } from "../src/config/env"
@@ -54,6 +60,8 @@ const h = vi.hoisted(() => ({
   /** The controller's immutable schedule, counted: the sweep reads it exactly once. */
   schedule: vi.fn(async () => ({ fee: 10n * DAI, min: 5n * DAI })),
   config: {} as WebWalletConfig,
+  /** The pending-deposit observer; absent unless a test drives the capacity gate. */
+  observer: { current: undefined as Pick<SipaProcessingObserver, "refreshForSweep"> | undefined },
 }))
 vi.mock("@obsidion/front-core", async (original) => ({
   ...(await original<object>()),
@@ -119,6 +127,10 @@ vi.mock("../src/features/deposit/sipaRecovery", async (original) => ({
     waitForReceipt: h.wait,
   }),
 }))
+vi.mock("../src/features/deposit/sipaProcessing", async (original) => ({
+  ...(await original<object>()),
+  sipaProcessingObserver: () => h.observer.current,
+}))
 vi.mock("../src/features/deposit/sipaSweep", async (original) => ({
   ...(await original<object>()),
   readSipaDeployed: async () => false,
@@ -128,10 +140,13 @@ const { manualRegistrationSweep, SWEEP_PRICE_COMMITTED, SWEEP_QUOTE_UNUSABLE } =
   "../src/features/onboarding/registrationSweep"
 )
 const { claimTag } = await import("../src/features/onboarding/oxideOnboarding")
+const { SweepRefusedError } = await import("../src/features/deposit/sipaSweep")
 const OWNER = `0x${"11".repeat(20)}` as Address
 const OLD = `0x${"22".repeat(20)}` as Address
 const NEW = `0x${"33".repeat(20)}` as Address
 const TOKEN = `0x${"44".repeat(20)}` as Address
+const IMPL = `0x${"77".repeat(20)}` as Address
+const PORTAL = `0x${"88".repeat(20)}` as Address
 const L2 = `0x${"55".repeat(32)}` as Hex
 const HASH = `0x${"66".repeat(32)}` as Hex
 const DAI = 10n ** 18n
@@ -250,6 +265,15 @@ beforeEach(async () => {
     registrationData: "0x1234",
     sharedSecretSalt: HASH,
     stealthScalar: 1n,
+    origin: {
+      protocol: "legacy-eoa",
+      sipaFactory: OWNER,
+      implementation: IMPL,
+      intentHash: HASH,
+      rollupVersion: "1",
+      resweepable: false,
+      recoveryAddress: OWNER,
+    },
   })
   h.broadcast.mockRejectedValue(new Error("one-use registration broadcast already spent"))
   h.buildSweep.mockReturnValue({ to: OWNER, data: "0x1234" })
@@ -286,6 +310,211 @@ describe("refund then restart the earned registration", () => {
     expect(h.send).toHaveBeenCalledWith(OWNER, "0x1234")
     expect(getPendingStore().get(OWNER)?.sweepTxHash).toBe(HASH)
   })
+  describe("the capacity gate", () => {
+    const blocked: SipaProcessingState = {
+      reason: {
+        kind: "capacity",
+        requiredAtomic: 4n * DAI,
+        availableAtomic: DAI,
+        refill: { status: "unknown" },
+        decimals: 18,
+        observedAt: 1,
+      },
+      blocker: { kind: "capacity", observedAt: 1 },
+    }
+    const replacement = async () => {
+      await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
+      h.balance.mockResolvedValue(5n * DAI)
+      return getPendingStore().get(OWNER)!
+    }
+    afterEach(() => {
+      h.observer.current = undefined
+    })
+
+    it("re-reads the deposit's capacity and signs nothing while a blocker is confirmed", async () => {
+      const refreshForSweep = vi.fn(async () => blocked)
+      h.observer.current = { refreshForSweep }
+      const record = await replacement()
+      const sweep = manualRegistrationSweep(record, { keys })
+      await expect(sweep).rejects.toBeInstanceOf(SweepRefusedError)
+      await expect(sweep).rejects.toThrow(/stopped before signing/)
+      expect(refreshForSweep).toHaveBeenCalledWith(
+        NEW,
+        expect.objectContaining({ intent: "registration", registrationFee: String(DAI / 2n) }),
+      )
+      expect(h.send).not.toHaveBeenCalled()
+    })
+
+    /** The production observer over the rail store, against a portal with 1 DAI left by default. */
+    const exhausted = (availableAtomic = DAI) => {
+      const readTerms = vi.fn(async () => ({
+        portal: PORTAL,
+        token: TOKEN,
+        depositFee: DAI / 10n,
+        fpcFundingCut: 0n,
+      }))
+      const read = vi.fn(async (key: PortalCapacityKey) => ({
+        ...key,
+        decimals: 18,
+        blockNumber: 1n,
+        blockTimestamp: BigInt(Math.floor(Date.now() / 1000)),
+        rateAtomicPerSecond: 0n,
+        globalLimitAtomic: 2_583n * DAI,
+        availableAtomic,
+      }))
+      const registry = createPortalCapacityRegistry({
+        read,
+        visibility: { isVisible: () => true, onResume: () => () => {} },
+        policy: { maxHeadAgeMs: Infinity },
+      })
+      h.observer.current = createSipaProcessingObserver({
+        deposits: SIPADepositStore.get(webStorage),
+        capacity: (key) => registry.store(key),
+        readTerms,
+        l1ChainId: 11155111,
+      })
+      return { readTerms, read }
+    }
+
+    const refusedBeforeSigning = async (
+      record: PendingRegistrationRecord,
+      { readTerms, read }: ReturnType<typeof exhausted>,
+    ) => {
+      const sweep = manualRegistrationSweep(record, { keys })
+      await expect(sweep).rejects.toBeInstanceOf(SweepRefusedError)
+      await expect(sweep).rejects.toThrow(/stopped before signing/)
+      expect(readTerms).toHaveBeenCalledWith(IMPL)
+      expect(read).toHaveBeenCalledWith(
+        expect.objectContaining({ chainId: 11155111, portal: PORTAL, token: TOKEN }),
+      )
+      expect(h.buildSweep).not.toHaveBeenCalled()
+      expect(h.send).not.toHaveBeenCalled()
+    }
+
+    describe("a stable deposit on mainnet", () => {
+      const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" as Address
+      /** 5.06 USDC, which clears the 4.5 DAI floor after the swap's allowed loss. */
+      const stable = async () => {
+        const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
+        if (result.kind !== "pending") throw new Error("expected new deposit")
+        await result.broadcastDone
+        h.config = { ...h.config, network: "mainnet" } as WebWalletConfig
+        h.balance.mockImplementation(async ({ address }: { address: Address }) =>
+          address === USDC ? 5_060_000n : 0n,
+        )
+        return getPendingStore().get(OWNER)!
+      }
+
+      it("checks capacity for the USDC the address holds, in USDC units", async () => {
+        const refreshForSweep = vi.fn(async () => undefined)
+        h.observer.current = { refreshForSweep }
+        await expect(manualRegistrationSweep(await stable(), { keys })).resolves.toBe(HASH)
+        expect(refreshForSweep).toHaveBeenCalledWith(
+          NEW,
+          expect.objectContaining({ amount: "5.06", tokenAddress: USDC, tokenDecimals: 6 }),
+        )
+      })
+
+      it("lets the converted deposit through while any capacity is left", async () => {
+        // Converted credit is unknown, so 1 DAI of room is not read as too little.
+        exhausted()
+        await expect(manualRegistrationSweep(await stable(), { keys })).resolves.toBe(HASH)
+      })
+
+      it("refuses the converted deposit before signing at zero capacity", async () => {
+        const record = await stable()
+        await refusedBeforeSigning(record, exhausted(0n))
+      })
+    })
+
+    it("reads its own portal without a rail record and refuses before signing", async () => {
+      const record = await replacement()
+      expect(SIPADepositStore.get(webStorage).get(NEW)).toBeNull()
+      await refusedBeforeSigning(record, exhausted())
+    })
+
+    /** The rail record the registration seeder writes, with `patch` over it. */
+    const seedRail = (patch: { phase: "broadcast" | "resolved"; amount: string }) =>
+      SIPADepositStore.get(webStorage).upsert(
+        NEW,
+        { phase: patch.phase, registrationFee: String(DAI / 2n) },
+        {
+          recipientL2Address: L2,
+          messageSecret: HASH,
+          recipientHash: HASH,
+          recoveryAddress: OWNER,
+          origin: {
+            protocol: "legacy-eoa",
+            sipaFactory: OWNER,
+            implementation: IMPL,
+            intentHash: HASH,
+            rollupVersion: "1",
+            resweepable: false,
+            recoveryAddress: OWNER,
+          },
+          l1ChainId: 11155111,
+          amount: patch.amount,
+          tokenSymbol: "DAI",
+          startTime: Date.now(),
+          tokenAddress: TOKEN,
+          tokenDecimals: 18,
+          intent: "registration",
+        },
+      )
+
+    it("reads its own portal while the rail record is still the unfunded placeholder", async () => {
+      const record = await replacement()
+      await seedRail({ phase: "broadcast", amount: "0" })
+      await refusedBeforeSigning(record, exhausted())
+      // The check reads live funding without writing it.
+      expect(SIPADepositStore.get(webStorage).get(NEW)).toMatchObject({
+        phase: "broadcast",
+        amount: "0",
+      })
+    })
+
+    it("reads its own portal for a resolved placeholder", async () => {
+      const record = await replacement()
+      await seedRail({ phase: "resolved", amount: "0" })
+      await refusedBeforeSigning(record, exhausted())
+      expect(SIPADepositStore.get(webStorage).get(NEW)?.phase).toBe("resolved")
+    })
+
+    it("measures a topped-up deposit at the balance it just read, not the smaller stored amount", async () => {
+      const record = await replacement()
+      // 1 DAI stored would fit the 1 DAI left after the 0.5 fee; the 5 DAI on chain does not.
+      await seedRail({ phase: "broadcast", amount: "1" })
+      await refusedBeforeSigning(record, exhausted())
+      expect(SIPADepositStore.get(webStorage).get(NEW)?.amount).toBe("1")
+    })
+
+    it("names a capacity refusal decoded from the estimate", async () => {
+      h.observer.current = { refreshForSweep: vi.fn(async () => undefined) }
+      h.send.mockRejectedValueOnce(
+        Object.assign(new Error("execution reverted"), {
+          cause: { data: toFunctionSelector("Caps__GlobalLimitSurpassed()") },
+        }),
+      )
+      const sweep = manualRegistrationSweep(await replacement(), { keys })
+      await expect(sweep).rejects.toBeInstanceOf(SweepRefusedError)
+      await expect(sweep).rejects.toThrow(
+        /insufficient for this deposit, so the sweep did not go through/,
+      )
+    })
+
+    it("after a reverted receipt, states a current blocker without calling it the cause", async () => {
+      h.observer.current = {
+        refreshForSweep: vi.fn().mockResolvedValueOnce(undefined).mockResolvedValueOnce(blocked),
+      }
+      h.wait.mockResolvedValueOnce(false)
+      const sweep = manualRegistrationSweep(await replacement(), { keys })
+      await expect(sweep).rejects.toThrow(
+        /could not determine why\. A relayer may have swept this deposit first, or the deposit is below the registration total\. Network capacity is currently insufficient for this deposit\.$/,
+      )
+      await expect(sweep).rejects.not.toBeInstanceOf(SweepRefusedError)
+    })
+  })
+
   it("restarts after a sign-out cleared the admission receipt and the refunded address holds nothing", async () => {
     await signOut()
     expect(hasDepositAdmission(old)).toBe(false)

@@ -28,6 +28,9 @@ These captures show the production components, route guards, navigation, packet 
 | `feedback.json` | Bug report form, submitting, failure, retry, success, dismissal and Settings return. |
 | `conversations.json` | L2 history and incoming and outgoing request details, cancel confirmation, reachable Send/Request actions, L1 history/actions and withdrawal prefill. |
 | `panels.json` | Send, receive, withdrawal entry, conversation, Settings, feedback and registration panel geometry. |
+| `deposit-processing-blocked.json` | Pending deposits against an empty capacity bucket: the activity rows, the detail sheet's reason block, and Recover opening the recovery-only sheet with no sweep offered. |
+| `deposit-processing-fresh.json` | A fresh USDC deposit with enough capacity: its row, detail sheet and bell live row keep their phase wording, with no delay reason. |
+| `registration-earned-blocked.json` | An earned registration whose broadcast is spent, funded and held by capacity: the manual sweep action states its reason and Check again. |
 
 ## Layout decisions
 
@@ -64,6 +67,8 @@ The capture server installs `flow-fixtures.mjs`; normal Vite development and pro
 `registrationFixture=awaiting|free|expired|wrong-network|retry|short|passkey-mismatch|passkey-unavailable` seeds a typed `PendingRegistrationRecord` and registration terms through the existing stores. Use it on `/claim?demo=onboarding&flowFixture=success` without `mock`. `Check again` invokes the real page handler against a simulated detection service. Retry notice plans invoke the real retry handler against a simulated passkey failure. Existing `mock=creating|claiming|funded|carousel` states remain explicitly seeded previews.
 
 `quoteFixture=ready|loading|unavailable` injects the existing withdrawal quote request callback. The production debounce, stale-response handling, and estimate display still run. Ready quotes use illustrative fixed exchange rates. `networkFixture=unavailable` makes the request landing’s node lookup fail. These controls require an active `flowFixture` and demo mode.
+
+`processingFixture=conversion|earned-sweep` adds pending deposits the demo scenarios lack: a USDC deposit funded half a minute ago, or an earned registration whose broadcast was spent, funded and waiting for its manual sweep. The capture replaces `features/deposit/sipaProcessingObserver.ts` with the production `createSipaProcessingObserver` over the capture's capacity stores (`capacityFixture`) and the demo portal. It reads the seeded demo deposits as deposits on the demo portal and chain, and never writes them. The scenario reseeds on every load, so a plan keeps `processingFixture` on each path it opens. These controls require an active `flowFixture` and demo mode, and they are not protocol evidence.
 
 Each faked flow runs inside a real operation (`inOperation`), so the hand-off, the bell and the panel rows are production code. The operation adapter uses the public `provingProgress.emitSigningStart(operationId)` and `emitSigningEnd(operationId, failed)` methods, then `emitStageStart` and `emitTxHashSaved` where a real flow starts proving and saves its hash. Its preparation callback runs after the cancellation boundary and before signing. Creation persists its prepared URL before calling `onLink`, then advances that row to the settled URL and synthetic funding hash. Claim returns a distinct synthetic claim hash and stores that exact hash on its claim row. Failed attempts keep separate row identities; these hashes do not identify real chain transactions.
 

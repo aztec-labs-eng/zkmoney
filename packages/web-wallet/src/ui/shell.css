@@ -3599,6 +3599,27 @@
   text-align: center;
   color: var(--text-secondary);
 }
+/* Why a funded deposit is still waiting; neutral, since a wait is not a failure. */
+.ww-pending-reason {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: left;
+}
+.ww-pending-reason b {
+  color: var(--text-primary);
+  font-size: 13px;
+}
+.ww-pending-reason p {
+  margin: 0;
+}
 .ww-fund__amount {
   height: 56px;
   gap: 12px;
