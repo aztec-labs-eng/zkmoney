@@ -53,7 +53,7 @@ describe("facts Lambda configuration", () => {
   it.each([
     ["staging", "STAGING", "staging"],
     ["prod", "PRODUCTION", "production"],
-  ] as const)("loads %s from the three canonical eu-west-2 parameters", async (tier, selected, environment) => {
+  ] as const)("loads %s from the canonical eu-west-2 parameters", async (tier, selected, environment) => {
     const prefix = `/obsidion/${tier}/zkmoney-api/`
     parameters({
       [`${prefix}POSTHOG_${selected}_API_KEY`]: "capture-token",
@@ -65,8 +65,21 @@ describe("facts Lambda configuration", () => {
     })
     expect(mocks.ssmRegion).toHaveBeenCalledWith("eu-west-2")
     expect(mocks.ssmSend).toHaveBeenCalledWith({
-      Names: [`${prefix}POSTHOG_${selected}_API_KEY`, `${prefix}POSTHOG_${selected}_PROJECT_ID`, `${prefix}POSTHOG_HOST`],
+      Names: [`${prefix}POSTHOG_${selected}_API_KEY`, `${prefix}POSTHOG_${selected}_PROJECT_ID`, `${prefix}POSTHOG_${selected}_HOST`, `${prefix}POSTHOG_HOST`],
       WithDecryption: true,
+    })
+  })
+
+  it("prefers the selected tier-specific host over the shared host", async () => {
+    const prefix = "/obsidion/prod/zkmoney-api/"
+    parameters({
+      [`${prefix}POSTHOG_PRODUCTION_API_KEY`]: "capture-token",
+      [`${prefix}POSTHOG_PRODUCTION_HOST`]: "https://eu.i.posthog.com",
+      [`${prefix}POSTHOG_HOST`]: "https://us.i.posthog.com",
+    })
+    expect(await loadFactsPosthogConfig({ CAMPAIGN_ENV: "prod", FACTS_SSM_REGION: "eu-west-2" })).toMatchObject({
+      host: "https://eu.i.posthog.com",
+      environment: "production",
     })
   })
 
