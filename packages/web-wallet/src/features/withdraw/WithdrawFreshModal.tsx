@@ -384,7 +384,7 @@ export function WithdrawFreshModal({
                 verdict={verdict}
                 checkingCopy="Checking address…"
                 blockedFallback="This address can't receive withdrawals."
-                errorCopy="Couldn't verify this address."
+                errorCopy="Couldn't verify this address. Check your internet connection or try another address."
                 onRetry={rescreen}
               />
             )}
