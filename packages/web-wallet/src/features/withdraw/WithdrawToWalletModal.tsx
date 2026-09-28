@@ -1,7 +1,11 @@
 import { Modal } from "../../ui/Modal"
 import { useRef, useState } from "react"
 import { formatUnits, parseUnits, type Address } from "viem"
-import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import {
+  DEFAULT_DECIMALS,
+  WALLET_DISPLAY_CURRENCY,
+  WITHDRAW_RELAYER_TIP,
+} from "@obsidion/core/constants"
 import {
   upsertSavedL1WalletContact,
   useAccountContext,
@@ -91,7 +95,7 @@ export function WithdrawToWalletModal({
     onDone()
   }
 
-  const symbol = walletAsset?.symbol ?? "zkUSD"
+  const symbol = WALLET_DISPLAY_CURRENCY
   const parsed = parseAmount(amount)
   const receiveOption = withdrawalReceiveAsset(receiveAsset)
   const tipDisplay = formatUnits(WITHDRAW_RELAYER_TIP, DEFAULT_DECIMALS)

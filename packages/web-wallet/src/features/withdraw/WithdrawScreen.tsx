@@ -1,7 +1,8 @@
+import { WALLET_DISPLAY_CURRENCY } from "@obsidion/core/constants"
 import { useEffect, useState } from "react"
 import { useLocation } from "react-router-dom"
 import { getAddress, isAddress, type Address } from "viem"
-import { ContactStorage, L1_PLACEHOLDER_NAME, useBalance } from "@obsidion/front-core"
+import { ContactStorage, L1_PLACEHOLDER_NAME } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
@@ -70,7 +71,6 @@ export function WithdrawScreen() {
   const [receiveAsset, setReceiveAsset] = useState<WithdrawalReceiveAsset>("DAI")
   const [amountOpen, setAmountOpen] = useState(false)
 
-  const { walletAsset } = useBalance()
   const saved = useSavedL1Wallets()
   // Connected-wallet pick — withdrawing back to the wallet you funded from is the common case,
   // and the injected provider already knows it.
@@ -220,7 +220,7 @@ export function WithdrawScreen() {
               <b>
                 {feeDisplay === undefined
                   ? "--"
-                  : `${tokenAmount(feeDisplay)} ${walletAsset?.symbol ?? "zkUSD"}`}
+                  : `${tokenAmount(feeDisplay)} ${WALLET_DISPLAY_CURRENCY}`}
               </b>
             </div>
             {receiveAsset === "DAI" ? (
