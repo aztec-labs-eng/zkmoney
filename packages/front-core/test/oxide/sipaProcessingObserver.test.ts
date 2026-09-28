@@ -378,6 +378,22 @@ describe("createSipaProcessingObserver", () => {
     stop()
   })
 
+  it("keeps the largest live balance when a lagging smaller read arrives later", async () => {
+    const { observer, capacity, upsert } = setup()
+    capacity.set(OLD_PORTAL, 150n * E18)
+    await upsert({ amount: "100" })
+    const held = await observer.refreshForSweep(SIPA, { ...described(), amount: "200" })
+    expect(held?.reason).toMatchObject({ kind: "capacity", requiredAtomic: 199n * E18 })
+
+    await vi.advanceTimersByTimeAsync(1_000)
+    const lagging = await observer.refreshForSweep(SIPA, { ...described(), amount: "100" })
+    expect(sipaSweepAllowed(lagging)).toBe(false)
+    await vi.advanceTimersByTimeAsync(1_000)
+    await observer.retry(SIPA)
+    expect(observer.stateFor(SIPA)?.reason).toMatchObject({ requiredAtomic: 199n * E18 })
+    expect(sipaSweepAllowed(observer.stateFor(SIPA))).toBe(false)
+  })
+
   it("measures a later stored top-up above the live read", async () => {
     const { observer, upsert } = setup()
     await upsert({ amount: "40" })

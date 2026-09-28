@@ -170,7 +170,7 @@ export function createSipaProcessingObserver(
   const operationCap = options.operationCap ?? SOURCE_OPERATION_CAP
   const terms = new Map<string, TermsEntry>()
   const blockers = new Map<string, SipaSweepBlocker>()
-  /** The latest funding a manual sweep read, per deposit, kept in memory while it can be newer than the store. */
+  /** The largest funding a manual sweep read, per deposit, kept in memory while it can be newer than the store. */
   const liveFunding = new Map<string, LiveFunding>()
   const listeners = new Set<() => void>()
   const buckets = new Map<string, () => void>()
@@ -307,7 +307,12 @@ export function createSipaProcessingObserver(
     read: (store: PortalCapacityStore) => Promise<PortalCapacityState>,
     live?: LiveFunding,
   ): Promise<SipaProcessingState | undefined> => {
-    if (live) liveFunding.set(sipaAddress.toLowerCase(), live)
+    if (live) {
+      // A read from a lagging RPC can arrive after a larger one; funds only arrive before a sweep.
+      const id = sipaAddress.toLowerCase()
+      const kept = liveFunding.get(id)
+      if (!kept || !holdsAtLeast(kept, live)) liveFunding.set(id, live)
+    }
     const record = subjectOf(sipaAddress, true)
     if (!record) return undefined
     // The portal lookup serves the key of any recorded deposit, so a failed one is repeated first.
