@@ -125,11 +125,12 @@ export interface DesktopL1SubmitParams {
    */
   recheck?: () => Promise<void>
   /**
-   * Runs synchronously at the moment a check is approved, after `recheck` passed in time and just
-   * before the approval is posted, so a caller can durably record that a send may follow. It gets
-   * the submission id, the same for every approval of this transfer. Throwing refuses that send.
+   * Runs once `recheck` passed in time, inside the same budget, so a caller can durably record that
+   * a send may follow; the approval is posted only after it resolves. It gets the submission id, the
+   * same for every approval of this transfer. Rejecting refuses that send. A send refused after it
+   * started, because the budget or the clock ran out, keeps whatever it recorded.
    */
-  beforeApprove?: (submission: string) => void
+  beforeApprove?: (submission: string) => Promise<void>
 }
 
 /**
@@ -191,10 +192,8 @@ export async function submitViaDesktopBridge(params: DesktopL1SubmitParams): Pro
           status.check,
           params.recheck,
           deadline,
-          () => {
-            params.beforeApprove?.(id)
-            approved = true
-          },
+          async () => params.beforeApprove?.(id),
+          () => (approved = true),
         )
         if (!answer.ok) throw answer.error
         continue
@@ -245,15 +244,17 @@ async function byDeadline<T>(
 type CheckAnswer = { ok: true } | { ok: false; error: unknown }
 
 /**
- * Answers one helper check. The approval needs `APPROVAL_MIN_WATCH_MS` left on the clock when it is
- * posted, checked then rather than trusted to the budget timer, which a hidden tab can delay;
- * otherwise the send is refused. A refusal is posted so the helper stops too.
+ * Answers one helper check. `record` runs after `recheck` within the same budget, and only while
+ * `APPROVAL_MIN_WATCH_MS` is left. That time must still be left when the approval is posted, checked
+ * then rather than trusted to the budget timer, which a hidden tab can delay; otherwise the send is
+ * refused. A refusal is posted so the helper stops too.
  */
 async function answerCheck(
   url: string,
   check: number,
   recheck: () => Promise<void>,
   deadline: number,
+  record: () => Promise<void>,
   onApprove: () => void,
 ): Promise<CheckAnswer> {
   const post = (body: object) =>
@@ -272,34 +273,36 @@ async function answerCheck(
       Math.min(RECHECK_BUDGET_MS, deadline - Date.now() - APPROVAL_MIN_WATCH_MS),
     )
   })
+  let answered = false
   const answer = await Promise.race([
     Promise.resolve()
       .then(recheck)
+      .then(() => {
+        // Never recorded for a late answer.
+        if (answered || deadline - Date.now() < APPROVAL_MIN_WATCH_MS) {
+          throw new DesktopRecheckTimeoutError()
+        }
+        return record()
+      })
       .then(
         (): CheckAnswer => ({ ok: true }),
         (error: unknown): CheckAnswer => ({ ok: false, error }),
       ),
     budget,
   ])
+  answered = true
   clearTimeout(timer)
-  let outcome: CheckAnswer =
+  const outcome: CheckAnswer =
     answer.ok && deadline - Date.now() < APPROVAL_MIN_WATCH_MS
       ? { ok: false, error: new DesktopRecheckTimeoutError() }
       : answer
-  // The only approval point, so the hook never runs for a late answer.
-  if (outcome.ok) {
-    try {
-      onApprove()
-    } catch (error) {
-      outcome = { ok: false, error }
-    }
-  }
   if (!outcome.ok) {
     const { error } = outcome
     const message = error instanceof Error && error.message ? error.message : "Check failed"
     await post({ ok: false, message: message.slice(0, REFUSAL_MESSAGE_MAX) })
     return outcome
   }
+  onApprove()
   await post({ ok: true })
   return outcome
 }

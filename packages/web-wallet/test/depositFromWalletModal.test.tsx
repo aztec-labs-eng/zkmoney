@@ -27,7 +27,7 @@ type DepositParams = {
   token?: { address: Hex; decimals: number }
   onSubmitted?: (h: Hex) => void
   preflight: (fresh: { feeDisplay: string }) => Promise<void>
-  beforeApprove?: (submission: string) => void
+  beforeApprove?: (submission: string) => Promise<void>
 }
 const deposit = vi.fn(async (_params: DepositParams) => ({
   txHash: "0x01",
@@ -472,7 +472,7 @@ describe("DepositFromWalletModal shared capacity", () => {
     deposit.mockImplementationOnce(async (params) => {
       await params.preflight({ feeDisplay })
       // The desktop bridge records the approval only once the recheck passed in time.
-      if (approval) params.beforeApprove?.("submission-1")
+      if (approval) await params.beforeApprove?.("submission-1")
       transfer(params.amountDisplay)
       params.onSubmitted?.("0xabc")
       return { txHash: "0xabc", address: "0xdeadbeef", name: "alice" }
@@ -570,7 +570,7 @@ describe("DepositFromWalletModal shared capacity", () => {
     "approves nothing when the hold %s, and returns to the form",
     async (_case, name, note) => {
       const errors = await import("../src/features/deposit/unresolvedSend")
-      onApproving.mockImplementation(() => {
+      onApproving.mockImplementation(async () => {
         throw new errors[name]()
       })
       await render("0.5")
