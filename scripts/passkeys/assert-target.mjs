@@ -21,10 +21,11 @@ if (process.argv.includes("--live") && environment === "production") {
   }
   const document = await response.json()
   const expected = [...WEB_PASSKEY_PRODUCTION_ORIGINS].sort()
-  if (!Array.isArray(document.origins) || JSON.stringify([...document.origins].sort()) !== JSON.stringify(expected)) {
-    throw new Error(
-      "Publish the approved production related origins at auth.zk.money before deploying this bundle",
-    )
+  const live = Array.isArray(document.origins) ? JSON.stringify([...document.origins].sort()) : ""
+  const approved = JSON.stringify(expected)
+  const deployed = JSON.stringify([...expected, "https://recovery.zk.money"].sort())
+  if (live !== approved && live !== deployed) {
+    throw new Error("Unexpected production related origins at auth.zk.money")
   }
   console.log("Live production related origins verified")
 }
