@@ -92,7 +92,8 @@ describe("checkFreshAddress", () => {
     ["every read down, record", "withdrew-before", deps(allDown(), [rec()])],
     ["every read down, attested contact", "linked-deposit", deps(allDown(), [], [att()])],
     ["getCode down, nonce 2", "history", deps({ ...cl(2), getCode: down() })],
-    ["stores throw", "fresh", deps(cl(), LOCKED, LOCKED)],
+    ["a store throws, nothing else", "unknown", deps(cl(), [], LOCKED)],
+    ["records throw, attested contact", "linked-deposit", deps(cl(), LOCKED, [att()])],
     // local filters
     ["tombstoned contact", "fresh", deps(cl(), [], [att({ deletedAt: 10 })])],
     ["revived contact", "linked-deposit", deps(cl(), [], [att({ deletedAt: 10, lastUsedAt: 20 })])],

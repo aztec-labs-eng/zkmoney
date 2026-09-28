@@ -21,7 +21,7 @@ export type FreshAddressVerdict =
   | { kind: "contract" } // code present: the ETH leg pays with a plain call, so a contract that rejects ETH strands the swap
   | { kind: "withdrew-before" } // a withdrawal record already names it, or a saved-recipient L1 contact
   | { kind: "linked-deposit" } // a deposit-attested L1 contact: this address funded the account
-  | { kind: "unknown" } // the L1 RPC did not answer
+  | { kind: "unknown" } // a read did not answer
 
 export interface FreshAddressCheckDeps {
   client: Pick<PublicClient, "getTransactionCount" | "getBalance" | "getCode">
@@ -66,7 +66,7 @@ export const FRESH_ADDRESS_VERDICT_COPY: Record<
   },
   "unknown": {
     title: "Couldn't check this address",
-    body: "The Ethereum node did not answer. You can still continue.",
+    body: "The check did not finish. You can still continue.",
     tone: "warning",
   },
 }
@@ -103,9 +103,9 @@ export function localVerdict(
 }
 
 /**
- * Precedence: contract, linked-deposit, withdrew-before, history, fresh. A read the RPC refused
- * cannot rule anything out, so `fresh` needs all three L1 reads and `unknown` covers a failed read
- * with nothing else to say.
+ * Precedence: contract, linked-deposit, withdrew-before, history, fresh. A read that failed cannot
+ * rule anything out, so `fresh` needs all five reads, the wallet's own two included, and `unknown`
+ * covers a failed read with nothing else to say. What the other reads found still counts.
  */
 export async function checkFreshAddress(
   address: Address,
@@ -127,7 +127,9 @@ export async function checkFreshAddress(
     (nonce.status === "fulfilled" && nonce.value > 0) ||
     (balance.status === "fulfilled" && balance.value > 0n)
   if (activity) return { kind: "history" }
-  const answered = [nonce, balance, code].every((r) => r.status === "fulfilled")
+  const answered = [nonce, balance, code, withdrawals, contacts].every(
+    (r) => r.status === "fulfilled",
+  )
   return { kind: answered ? "fresh" : "unknown" }
 }
 
