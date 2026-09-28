@@ -67,7 +67,10 @@ vi.mock("../src/features/paylink/ticketContinuation", () => ({
 const chain: { now: number | undefined } = { now: 1_000 }
 vi.mock("../src/features/paylink/chainTime", () => ({ usePolledChainSeconds: () => chain.now }))
 const aztec: { obsidionWallet?: { node: unknown } } = {}
-vi.mock("@obsidion/front-core", () => ({ useAztecContext: () => aztec }))
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+  useAztecContext: () => aztec,
+}))
 vi.mock("../src/features/fees/fpcFundingCut", () => ({ currentFpcFundingCut: () => cut.read() }))
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
 vi.mock("../src/features/paylink/ClaimProgressModal", () => ({
@@ -556,7 +559,11 @@ describe("PaylinkVisitorScreen", () => {
 
     act(() => button("View receipt")!.click())
     expect(testId("receipt")?.textContent).toBe("w1")
-    act(() => root.render(<PaylinkVisitorScreen link={link({ status: "claimed" })} />))
+    act(() =>
+      root.render(
+        <PaylinkVisitorScreen link={link({ status: "claimed" })} onRetryStatus={() => {}} />,
+      ),
+    )
 
     const own = { target: { type: "bridge.txDetail", bridgeKind: "withdrawal", sourceId: "w1" } }
     expect(bell.openEntry!(own)).toBeTypeOf("function")
