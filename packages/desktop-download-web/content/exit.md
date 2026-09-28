@@ -23,9 +23,9 @@ failed deposits" on [Deposit](/docs/deposit) and "Troubleshooting failed withdra
 Use zk.money Desktop. It runs the wallet from your own computer, and it uses the same passkey. It
 needs Google Chrome. See [Using the desktop app](/docs/desktop).
 
-zk.money Desktop also has an endpoint settings page. You can point the wallet at a different
-Ethereum RPC, a different Aztec node, and a different enclave. It is the local exit you can use
-today.
+In zk.money Desktop you can point the wallet at a different Ethereum RPC, a different Aztec node,
+and a different enclave, from the wallet's settings or the app's own settings page. It is the local
+exit you can use today.
 
 ## 4. Every operator stops, including every enclave
 
