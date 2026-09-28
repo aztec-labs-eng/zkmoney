@@ -41,7 +41,7 @@ describe("loadConfig", () => {
   })
 
   it("takes no endpoint from the page URL", () => {
-    // Settings storage, the desktop global and the build are the only sources; a link can name none.
+    // Settings storage and the build are the only sources; a link can name none.
     const evil = "https://evil.example"
     vi.stubGlobal("location", {
       search: `?node=${evil}&nodeUrl=${evil}&l1=${evil}&l1RpcUrl=${evil}&enclave=${evil}&enclaveUrl=${evil}`,
@@ -72,16 +72,17 @@ describe("loadConfig", () => {
       )
     })
 
-    it("takes an injected endpoint ahead of the baked value", () => {
-      // The desktop launcher retargets a packaged build this way when it proxies no enclave.
-      expect(
-        loadConfig(
-          { ...testnetEnv, VITE_ENCLAVE_URL: "/svc/enclave" },
-          {
-            enclaveUrl: "https://enclave.example/rpc",
-          },
-        ).enclaveUrl,
-      ).toBe("https://enclave.example/rpc")
+    it("takes nothing from the desktop launcher's global", () => {
+      vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/desktop/l1-submit" })
+      vi.stubGlobal("__ZKMONEY_ENDPOINTS__", {
+        nodeUrl: "https://my-node.example",
+        l1RpcUrl: "https://my-l1.example",
+        enclaveUrl: "https://enclave.example/rpc",
+      })
+      const config = loadConfig({ ...testnetEnv, VITE_DESKTOP_BUILD: "true" })
+      expect(config.nodeUrl).toBe("http://localhost:8080")
+      expect(config.l1RpcUrl).toBe("http://localhost:8545")
+      expect(config.enclaveUrl).toBe("")
     })
   })
 
@@ -91,18 +92,6 @@ describe("loadConfig", () => {
     it("sends the baked key to the baked node", () => {
       expect(loadConfig(keyed).nodeApiKey).toBe("baked-key")
       expect(loadConfig(testnetEnv).nodeApiKey).toBeUndefined()
-    })
-
-    it("never sends the baked key to an injected node", () => {
-      // The desktop user's own node takes the desktop user's key, or none.
-      expect(loadConfig(keyed, { nodeUrl: "https://my-node.example" }).nodeApiKey).toBeUndefined()
-      expect(
-        loadConfig(keyed, { nodeUrl: "https://my-node.example", nodeApiKey: "my-key" }).nodeApiKey,
-      ).toBe("my-key")
-    })
-
-    it("ignores an injected key without an injected node", () => {
-      expect(loadConfig(keyed, { nodeApiKey: "my-key" }).nodeApiKey).toBe("baked-key")
     })
   })
 

@@ -67,7 +67,7 @@ const L1 = {
 }
 const DEFAULT: EndpointProvenance = { source: "default", isDefault: true }
 const SETTINGS: EndpointProvenance = { source: "settings", isDefault: false }
-const DESKTOP: EndpointProvenance = { source: "desktop", isDefault: false }
+const DESKTOP: EndpointProvenance = { source: "default", isDefault: false }
 const DIGEST = "0123456789abcdef0123456789abcdef"
 
 type NodeAnswer = {
