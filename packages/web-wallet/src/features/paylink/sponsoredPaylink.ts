@@ -62,7 +62,6 @@ import {
   type AddressScreener,
   type WithdrawalRecord,
   readPaylinkNote,
-  patchClaimRowMemo,
   paylinkWindows,
   withdrawalAmounts,
   withdrawalRecipients,
@@ -808,7 +807,6 @@ async function claimSponsoredLinkFlow(
       throw new TxInFlightError(broadcast, err)
     }
     await burn?.mined(txHash)
-    patchClaimRowMemo(svc, params, queueId)
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
