@@ -437,6 +437,32 @@ body {
   padding-left: var(--space-16, 16px);
 }
 
+/* A docs table reads like the enclave images table below it: left-aligned, one hairline a row. */
+.dlw-doc table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: var(--space-16, 16px) 0 var(--space-32, 32px);
+  font-size: 13px;
+}
+
+.dlw-doc th,
+.dlw-doc td {
+  text-align: left;
+  vertical-align: top;
+  padding: var(--space-8, 8px) var(--space-16, 16px) var(--space-8, 8px) 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.dlw-doc th {
+  color: var(--text-primary, #fdfdfd);
+  font-weight: 500;
+}
+
+/* A flag or a mode is one token: it wraps the cell, never itself. */
+.dlw-doc td code {
+  white-space: nowrap;
+}
+
 .dlw-images {
   overflow-x: auto;
   margin: 0 0 1em;

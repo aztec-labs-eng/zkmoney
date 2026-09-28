@@ -38,21 +38,26 @@ A relayer runs one or more **modes**. Enable them with `--modes`, comma-separate
 | `fpc-funding` | Converts the fees the portal collects into fee juice for the contract that pays network fees inside zk.money. | A bounty in DAI. | Everyone. |
 | `epoch-proofs` | Asks your Aztec prover node to prove withdrawals early, then claims the prover tips. | Prover tips and the prover subsidy, in DAI. | Operators who run an Aztec prover node. Needs extra prover setup; see below. |
 
-**How `l1-operations` works.** A user's action on the Aztec Network publishes an L1 operation: an
-Ethereum call, a payout token, and a condition such as "after the epoch of this withdrawal is
-proven". When the condition holds, the relayer screens the addresses, simulates the call, and
-executes it through the `OperationExecutor` contract. That contract reverts if the payout does not
-cover the gas. To release a withdrawal, the relayer also gets a signature from the deployment's
-enclave.
+### How `l1-operations` works
 
-**How `fpc-funding` works.** Every deposit and withdrawal pays a small fee into the `FPCFunder`
-contract. The relayer calls it to swap those fees into fee juice and bridge them to the fee-paying
-contract on the Aztec Network. The bounty rises from 0.01% to 10% over the 24 hours after the last
-call. Only one call per Ethereum block succeeds.
+A user's action on the Aztec Network publishes an L1 operation: an Ethereum call, a payout token,
+and a condition such as "after the epoch of this withdrawal is proven". When the condition holds,
+the relayer screens the addresses, simulates the call, and executes it through the
+`OperationExecutor` contract. That contract reverts if the payout does not cover the gas. To release
+a withdrawal, the relayer also gets a signature from the deployment's enclave.
 
-**How `epoch-proofs` works.** When the prover tips and subsidy pay for an early proof, the relayer
-asks your prover node to prove the epoch up to the latest checkpoint, then claims the tips. The
-portal pays only if your prover node is set up for it:
+### How `fpc-funding` works
+
+Every deposit and withdrawal pays a small fee into the `FPCFunder` contract. The relayer calls it to
+swap those fees into fee juice and bridge them to the fee-paying contract on the Aztec Network. The
+bounty rises from 0.01% to 10% over the 24 hours after the last call. Only one call per Ethereum
+block succeeds.
+
+### How `epoch-proofs` works
+
+When the prover tips and subsidy pay for an early proof, the relayer asks your prover node to prove
+the epoch up to the latest checkpoint, then claims the tips. The portal pays only if your prover
+node is set up for it:
 
 - Set `PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS` to the `firstProverProofSubmitter` address in
   the manifest.
@@ -77,7 +82,7 @@ Staging is Sepolia plus Aztec v5. The current deployment is `v12`, selected by i
 docker pull azteclabs/oxide-relayer:1.0.0
 
 docker run --rm -it \
-  --name oxide-relayer \
+  --name oxide-relayer-staging \
   -v relayer-data:/data \
   -e L1_PRIVATE_KEY=0x<64-hex-character-private-key> \
   -e READ_L1_RPC_URL=https://<your-sepolia-rpc> \
@@ -150,7 +155,7 @@ docker run --rm \
 ```
 
 Never pass a secret as a command-line flag: other processes on the host can read the command line.
-Use environment variables or mounted files.
+Use a mounted file, or `--env-file`, which keeps the value out of the `docker run` line too.
 
 For production, pin the image. `azteclabs/oxide-relayer:1.0.0` is the current release; to fix the
 exact artifact, pin by digest.
