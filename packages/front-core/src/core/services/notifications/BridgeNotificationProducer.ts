@@ -355,7 +355,13 @@ export class BridgeNotificationProducer implements NotificationProducer {
   }
 
   private async process(items: ActivityItem[], baseline: number): Promise<void> {
-    const bridgeItems = items.filter(isBridgeActivityItem)
+    const bridgeItems = items
+      .filter(isBridgeActivityItem)
+      // A registration deposit is carried by RegistrationNotificationProducer as its own claim
+      // story; excluding it here is what stops the two minting a duplicate row for the same deposit.
+      .filter(
+        (item) => !(item.kind === "bridge.sipaDeposit" && item.record.intent === "registration"),
+      )
     const isMigration = migrationMatcher(bridgeItems)
     if (this.liveRows) await this.syncLiveRows(bridgeItems, isMigration)
 

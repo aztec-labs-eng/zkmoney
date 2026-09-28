@@ -1,0 +1,201 @@
+/**
+ * RegistrationNotificationProducer — carries a tag registration through the notification bell.
+ *
+ * The registration deposit is its own story: a name is being bought, not funds arriving, so it gets
+ * one live row that tracks the claim rather than the generic bridge-deposit row (which is excluded
+ * for `intent: "registration"` deposits so the two never both show). The row updates in place
+ * through the in-flight stages and settles once the name is registered:
+ *
+ *   1. awaiting the deposit — silent, no row (the activation hero already asks for it)
+ *   2. deposit received
+ *   3. sweeping the deposit
+ *   4. claiming the tag
+ *   5. crediting the balance on L2
+ *   → registered (settles; the one stage that toasts)
+ *
+ * The stage is read from the pending-registration record plus its SIPA deposit's rail phase, so the
+ * row advances as either store changes. `upsert` keeps it one row; the terminal is a separate id so
+ * it toasts fresh even if the live row was already read.
+ */
+import type { Address } from "viem"
+import type { SIPADepositPhase } from "@obsidion/core/types"
+import type { PendingRegistrationRecord } from "../registration/PendingRegistrationStore"
+import { PendingRegistrationStore } from "../registration/PendingRegistrationStore"
+import { SIPADepositStore } from "../deposits/SIPADepositStore"
+import type { AppNotificationStore, CreateAppNotificationInput } from "./AppNotificationStore"
+import type { NotificationProducer } from "./NotificationProducer"
+import { logger } from "src/utils/logger"
+
+const PRODUCER_ID = "registration"
+
+export type RegistrationStage =
+  | "received"
+  | "sweeping"
+  | "claiming"
+  | "crediting"
+  | "registered"
+  | "failed"
+
+/**
+ * The furthest stage the record and its SIPA rail phase show, or null while the deposit is still
+ * owed (stage 1 — the hero asks for it, the bell stays quiet). The sweep tx is what registers the
+ * name, so a swept record reads as claiming until the L1→L2 credit settles.
+ */
+export function registrationStage(
+  record: PendingRegistrationRecord,
+  sipaPhase?: SIPADepositPhase,
+): RegistrationStage | null {
+  if (record.phase === "confirmed") return "registered"
+  if (record.phase === "failed_taken" || record.phase === "failed_terminal") return "failed"
+  if (sipaPhase === "pendingClaim" || sipaPhase === "claimed") return "crediting"
+  if (record.sweptAt !== undefined || record.sweepTxHash !== undefined) return "claiming"
+  if (sipaPhase === "sweeping") return "sweeping"
+  if (record.fundedAt !== undefined) return "received"
+  return null
+}
+
+function inflightCopy(
+  stage: Exclude<RegistrationStage, "registered" | "failed">,
+  tag: string,
+): { title: string; description: string } {
+  switch (stage) {
+    case "received":
+      return { title: "Deposit received", description: `Securing @${tag}` }
+    case "sweeping":
+      return { title: "Sweeping deposit", description: "Moving your funds into the pool" }
+    case "claiming":
+      return { title: `Claiming @${tag}`, description: "Registering your tag" }
+    case "crediting":
+      return { title: "Crediting your balance", description: "Adding your funds on Aztec" }
+  }
+}
+
+const liveId = (record: PendingRegistrationRecord) =>
+  `registration:${record.account.toLowerCase()}:live`
+const terminalId = (record: PendingRegistrationRecord) =>
+  `registration:${record.account.toLowerCase()}`
+
+const registrationTarget = (tag: string) => ({ type: "registration.pending", tag })
+
+function liveInput(
+  record: PendingRegistrationRecord,
+  stage: Exclude<RegistrationStage, "registered" | "failed">,
+): CreateAppNotificationInput {
+  const { title, description } = inflightCopy(stage, record.tag)
+  return {
+    id: liveId(record),
+    producer: PRODUCER_ID,
+    domain: "registration",
+    sourceId: record.sipaAddress.toLowerCase(),
+    title,
+    description,
+    timestampMs: record.fundedAt ?? record.startTime,
+    systemIcon: "arrow.down.left",
+    severity: "info",
+    pending: true,
+    target: registrationTarget(record.tag),
+  }
+}
+
+function terminalInput(
+  record: PendingRegistrationRecord,
+  stage: "registered" | "failed",
+  nowMs: number,
+): CreateAppNotificationInput {
+  const registered = stage === "registered"
+  return {
+    id: terminalId(record),
+    producer: PRODUCER_ID,
+    domain: "registration",
+    sourceId: record.sipaAddress.toLowerCase(),
+    title: registered ? `@${record.tag} is registered` : "Registration needs attention",
+    description: registered ? "Your tag is ready to use" : `Check on @${record.tag}`,
+    timestampMs: record.endTime ?? nowMs,
+    systemIcon: registered ? "checkmark.circle" : "exclamationmark.triangle",
+    severity: registered ? "success" : "error",
+    target: registrationTarget(record.tag),
+  }
+}
+
+export interface RegistrationNotificationProducerOptions {
+  notificationStore: Pick<AppNotificationStore, "upsert" | "createIfAbsent" | "dismiss">
+  pendingStore: Pick<PendingRegistrationStore, "list" | "onListChanged">
+  sipaStore: Pick<SIPADepositStore, "get" | "onListChanged">
+  /** The active wallet's L2 address; the record whose `l2Address` matches is the one carried. */
+  currentAccount: () => string | null
+  /** Test seam; defaults to `Date.now`. */
+  now?: () => number
+}
+
+export class RegistrationNotificationProducer implements NotificationProducer {
+  readonly id = PRODUCER_ID
+
+  private static instance: RegistrationNotificationProducer | null = null
+
+  static getOrCreate(
+    opts: RegistrationNotificationProducerOptions,
+  ): RegistrationNotificationProducer {
+    if (!RegistrationNotificationProducer.instance) {
+      RegistrationNotificationProducer.instance = new RegistrationNotificationProducer(opts)
+    }
+    return RegistrationNotificationProducer.instance
+  }
+
+  static resetForTests(): void {
+    RegistrationNotificationProducer.instance?.stop()
+    RegistrationNotificationProducer.instance = null
+  }
+
+  private readonly opts: RegistrationNotificationProducerOptions
+  private readonly now: () => number
+  private unsubscribes: Array<() => void> = []
+  private processChain: Promise<void> = Promise.resolve()
+
+  constructor(opts: RegistrationNotificationProducerOptions) {
+    this.opts = opts
+    this.now = opts.now ?? Date.now
+  }
+
+  start(): void {
+    if (this.unsubscribes.length) return
+    const react = () => this.enqueue()
+    this.unsubscribes.push(this.opts.pendingStore.onListChanged(react))
+    this.unsubscribes.push(this.opts.sipaStore.onListChanged(react))
+    this.enqueue()
+  }
+
+  stop(): void {
+    for (const off of this.unsubscribes) off()
+    this.unsubscribes = []
+  }
+
+  async flush(): Promise<void> {
+    await this.processChain
+  }
+
+  private enqueue(): void {
+    this.processChain = this.processChain.catch(() => undefined).then(() => this.process())
+  }
+
+  private async process(): Promise<void> {
+    const address = this.opts.currentAccount()
+    if (!address) return
+    const record = this.opts.pendingStore
+      .list()
+      .find((r) => r.l2Address.toLowerCase() === address.toLowerCase())
+    if (!record) return
+    const sipaPhase = this.opts.sipaStore.get(record.sipaAddress as Address)?.phase
+    const stage = registrationStage(record, sipaPhase)
+    if (stage === null) return
+    try {
+      if (stage === "registered" || stage === "failed") {
+        await this.opts.notificationStore.dismiss(liveId(record))
+        await this.opts.notificationStore.createIfAbsent(terminalInput(record, stage, this.now()))
+        return
+      }
+      await this.opts.notificationStore.upsert(liveInput(record, stage))
+    } catch (err) {
+      logger.warn("[RegistrationNotificationProducer] failed to write notification:", err)
+    }
+  }
+}
