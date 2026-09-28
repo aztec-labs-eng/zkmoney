@@ -40,18 +40,21 @@ const STAGE_LABEL: Record<L1ExitStage, string> = {
   "confirming": "Waiting for Ethereum confirmation",
 }
 
+const WALLET_LEAD = "This withdrawal has already been deducted from your Aztec balance. "
+const PAYLINK_LEAD = "The link's funds have already left Aztec. "
+
 const EXPLAINER =
-  "This withdrawal has already been deducted from your Aztec balance. All that's left is one Ethereum transaction that sends the funds to the recipient, and you can send it yourself. You pay the gas, the tip this withdrawal set aside for whoever sends it comes back to your wallet, and the funds go to the address the withdrawal already named, so nobody can redirect them. If a relayer gets there first, your transaction fails without moving anything and the withdrawal still finishes."
+  "All that's left is one Ethereum transaction that sends the funds to the recipient, and you can send it yourself. You pay the gas, the tip this withdrawal set aside for whoever sends it comes back to your wallet, and the funds go to the address the withdrawal already named, so nobody can redirect them. If a relayer gets there first, your transaction fails without moving anything and the withdrawal still finishes."
 
 // The desktop helper page picks its account after the calldata is built, so the tip goes to the recipient.
 const DESKTOP_EXPLAINER =
-  "This withdrawal has already been deducted from your Aztec balance. All that's left is one Ethereum transaction that sends the funds to the recipient, and you can send it yourself. You pay the gas; the funds, and the tip this withdrawal set aside for whoever sends it, go to the address the withdrawal already named, so nobody can redirect them. If a relayer gets there first, your transaction fails without moving anything and the withdrawal still finishes."
+  "All that's left is one Ethereum transaction that sends the funds to the recipient, and you can send it yourself. You pay the gas; the funds, and the tip this withdrawal set aside for whoever sends it, go to the address the withdrawal already named, so nobody can redirect them. If a relayer gets there first, your transaction fails without moving anything and the withdrawal still finishes."
 
 // A swap withdrawal burned to a counterfactual escrow, so this transaction releases DAI THERE, not
 // to the recipient and not in the asset they chose. A separate L1 operation deploys the escrow and
 // runs the swap; finalizing here does not do it.
 const SWAP_EXPLAINER =
-  "This withdrawal has already been deducted from your Aztec balance. All that's left is one Ethereum transaction, and you can send it yourself. It releases the DAI to the swap escrow this withdrawal committed to — not to your recipient directly. The swap into your chosen asset is a separate step a relayer runs once the escrow is funded, so the recipient is paid after that, not by this transaction."
+  "All that's left is one Ethereum transaction, and you can send it yourself. It releases the DAI to the swap escrow this withdrawal committed to — not to your recipient directly. The swap into your chosen asset is a separate step a relayer runs once the escrow is funded, so the recipient is paid after that, not by this transaction."
 
 export function WithdrawalExitModal({
   record,
@@ -128,6 +131,7 @@ export function WithdrawalExitModal({
       {phase === "form" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
+            {record.source === "paylink" ? PAYLINK_LEAD : WALLET_LEAD}
             {swap ? SWAP_EXPLAINER : bridgeMode ? DESKTOP_EXPLAINER : EXPLAINER}
           </p>
           <div>

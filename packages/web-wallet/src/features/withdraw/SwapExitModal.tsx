@@ -61,10 +61,13 @@ const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
 export function SwapExitModal({
   record,
   reason,
+  linkFragment,
   onClose,
 }: {
   record: WithdrawalRecord
   reason: SwapExitReason
+  /** A paylink visitor's cash-out: the recipient's wallet signs the recovery. */
+  linkFragment?: string
   onClose: () => void
 }) {
   const config = getConfig()
@@ -99,6 +102,7 @@ export function SwapExitModal({
     const opts = {
       destination: target ?? undefined,
       from: l1.account ?? undefined,
+      linkFragment,
       onHelperOpened: setSubmitUrl,
       onStage: setStage,
     }

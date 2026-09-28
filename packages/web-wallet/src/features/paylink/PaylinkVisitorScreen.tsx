@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
-import { useAztecContext, withdrawalAmounts } from "@obsidion/front-core"
+import { canSelfFinalizeWithdrawal, useAztecContext, withdrawalAmounts } from "@obsidion/front-core"
 import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { fireEvent } from "../../lib/analytics"
 import { shortAddr, usdFigure } from "../../ui/format"
@@ -11,6 +11,9 @@ import { NotificationsMount } from "../notifications/NotificationsMount"
 import { operationIdOf } from "../operations/operationEntries"
 import { TabLine } from "../operations/TabLine"
 import { releaseNote } from "../withdraw/waitingNote"
+import { SwapExitModal } from "../withdraw/SwapExitModal"
+import { swapExitReasonFor, type SwapExitReason } from "../withdraw/swapRecovery"
+import { WithdrawalExitModal } from "../withdraw/WithdrawalExitModal"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
 import { clearTicketSignup, stashClaimLink, stashTicketSignup } from "./claimStash"
 import { useGoldenTicketOffer } from "./goldenTicketOffer"
@@ -65,6 +68,15 @@ export function PaylinkVisitorScreen({
   const [ticketSignup, setTicketSignup] = useState(false)
   const [cashOut, setCashOut] = useState(false)
   const [receiptOpen, setReceiptOpen] = useState(false)
+  const [exit, setExit] = useState<"finalize" | SwapExitReason | null>(null)
+  // The manual exits open on elapsed time, not on a record write, so the page re-reads the clock.
+  const [now, setNow] = useState(Date.now)
+  const burned = !!withdrawal?.l2TxHash
+  useEffect(() => {
+    if (!burned) return
+    const id = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(id)
+  }, [burned])
   // The network's ticket offer decides what "Receive to zk.money" means: the link paying for the
   // account (the three-step signup), or an ordinary signup with the link claimed on Home after. A
   // read that failed decides neither, so the choice retries it instead.
@@ -111,6 +123,9 @@ export function PaylinkVisitorScreen({
   const canCashOut = !!uses && uses > 0
   // The burn seeds its record before it proves; the sheet that started it stays up until it hands off.
   const tracking = withdrawal && !cashOut
+  // The same manual exits a wallet's activity row offers once no relayer has moved the withdrawal.
+  const canFinalize = !!withdrawal && canSelfFinalizeWithdrawal(withdrawal, now)
+  const swapExit = withdrawal ? swapExitReasonFor(withdrawal, now) : null
   // A link this browser cashed out reads as claimed on chain. Saying so plainly is the difference
   // between "your money is on its way" and "someone else took it".
   // The ticket signup keeps this page as the backdrop of its modal steps.
@@ -178,8 +193,20 @@ export function PaylinkVisitorScreen({
           {summary}
           <p className="ww-invite-modal-foot">
             <TabLine operationId={withdrawal.operationId} place="page" />
-            {releaseNote(withdrawal)}
+            {releaseNote(withdrawal, now)}
           </p>
+          {canFinalize && (
+            <PrimaryGradientButton
+              title="Finalize it yourself"
+              onClick={() => setExit("finalize")}
+            />
+          )}
+          {swapExit && (
+            <PrimaryGradientButton
+              title={swapExit === "stuck" ? "Run swap manually" : "Recover"}
+              onClick={() => setExit(swapExit)}
+            />
+          )}
           {hasClaimReceipt(withdrawal) && (
             <button
               type="button"
@@ -355,6 +382,17 @@ export function PaylinkVisitorScreen({
       {/* No wallet shell here: the page runs the producers the bell reads. */}
       <NotificationsMount />
       {page}
+      {exit === "finalize" && withdrawal && (
+        <WithdrawalExitModal record={withdrawal} onClose={() => setExit(null)} />
+      )}
+      {exit && exit !== "finalize" && withdrawal && (
+        <SwapExitModal
+          record={withdrawal}
+          reason={exit}
+          linkFragment={link.fragment}
+          onClose={() => setExit(null)}
+        />
+      )}
       {receiptOpen && withdrawal && (
         <ClaimProgressModal
           record={withdrawal}
