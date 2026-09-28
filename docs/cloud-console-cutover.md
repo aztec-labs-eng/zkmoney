@@ -182,10 +182,10 @@ Retire them in each project after that environment's cutover:
    pnpm posthog:seed --env production --dry --prune
    ```
 
-   The dry run lists every seeded insight that the specification no longer defines, which can include unrelated insights. It never lists dashboards, because the seeder does not delete dashboards.
+   The dry run lists every seeded insight that the specification no longer defines, which can include unrelated insights. The orphan list contains insights only; record the dashboard separately.
 
 2. For each object in the table, find and record its project ID, object ID, URL and `seeded` tag.
-3. Delete exactly those objects by ID in PostHog. Keep the Passkeys dashboard and its other insights. Do not run a mutating `--prune`: it deletes every seeded insight that the specification no longer defines, not only these four insights.
+3. Delete exactly those objects by ID in PostHog. Keep the Passkeys dashboard and its other insights. Do not run a mutating `--prune`: it deletes every seeded insight that the specification no longer defines, not only these four insights. Do not use `--reset`: it deletes every dashboard in the project and all seeded insights, including unrelated objects.
 4. Confirm that the usage, Passkeys and paylink dashboards and their remaining insights are unchanged.
 
 Retiring these objects does not delete historical events.

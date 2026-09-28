@@ -6,8 +6,8 @@
  * its k-anonymous views. /feedback (the settings feedback + bug-report sheets) is email-only: it
  * relays to company@obsidion.xyz via Mailgun and stores nothing; unconfigured Mailgun answers 503. With a key for its metrics environment, the service dual-writes to PostHog server-side:
  * /events rows pass through near-realtime, except passkey results not from the wallet, which ship
- * hourly once their hour has closed; paylink rows ship only as a delayed, further-coarsened copy
- * (src/posthog/). Error reports stay in Postgres and are not exported.
+ * hourly once their hour has closed; paylink rows ship only as a delayed, further-coarsened copy,
+ * in acknowledged batches (src/posthog/). Error reports stay in Postgres and are not exported.
  * Postgres stays authoritative.
  *
  * Factory + guarded-main shape (mirrors account-service): createApp never calls listen; main()
@@ -36,7 +36,7 @@ import { createEventsRouter } from "./src/routes/events.js"
 import { createFeedbackRouter } from "./src/routes/feedback.js"
 import { createPaylinkEventsRouter } from "./src/routes/paylinkEvents.js"
 
-dotenv.config({ path: [".env", "../.env"] })
+dotenv.config()
 
 export async function createApp(): Promise<{ app: Express; shutdown: () => Promise<void> }> {
   // Throws before anything is served: pids must never be derived from a weak or absent pepper,
@@ -97,8 +97,7 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
   return {
     app,
     shutdown: async () => {
-      // Order matters: the paylink job's in-flight run must land its captures in the forwarder
-      // BEFORE the final flush — the cursor may already sit past those rows.
+      // The jobs settle their in-flight runs before the forwarder's final flush and the pool closes.
       await stopPasskeyForward?.()
       await stopPaylinkForward?.()
       await posthog?.stop()

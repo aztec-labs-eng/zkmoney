@@ -5,6 +5,9 @@
 
 : "${REPO_ROOT:=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 BACKEND_DIR="$REPO_ROOT/packages/backend"
+SANDBOX_ENV_DIR="$REPO_ROOT/packages/tooling/sandbox-env"
+# The deployer's sandbox resume state and the contracts envelope the sandbox profile is built from.
+SANDBOX_DEPLOY_STATE="$REPO_ROOT/packages/tooling/l2-contracts-deployer/.deploy-state/sandbox"
 
 say() { echo ">>> $*"; }
 

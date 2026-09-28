@@ -252,6 +252,8 @@ export const RESUME_TRANSIENT_RETRY_MS = 30_000
 const RESUME_DETECT_POLL_MS = 5_000
 /** After the deposit is funded, how long to wait for the sweep before re-broadcasting. */
 export const AWAITING_SWEEP_WINDOW_MS = 3 * 60_000
+/** How long a started broadcast is the proving session's alone before a tick may broadcast again. */
+export const BROADCAST_IN_FLIGHT_MS = 10 * 60_000
 
 export const signedTermsStruct = (terms?: SignedTermsResponse): SignedTermsArg =>
   terms
@@ -512,8 +514,12 @@ export type OxideSessionResult =
       claim: NameClaimResponse
       terms?: SignedTermsResponse
       payload: RegistrationBroadcastPayload
-      /** Deferred-broadcast sessions only: resolves true when the broadcast lands, false if it failed. */
+      /** Deferred-broadcast sessions only: resolves true when the started broadcast lands, false if
+       *  it failed. Settles nothing until `startBroadcast` is called. */
       broadcastDone?: Promise<boolean>
+      /** Deferred-broadcast sessions only: proves and sends the broadcast, once; every call returns
+       *  the same landing. The deposit address is good before it, so the caller picks the moment. */
+      startBroadcast?: () => Promise<boolean>
     }
   | { status: "taken"; reason: NameTakenReason }
   /** The account already holds a different name on-chain — the chain wins. `name` is set only when a
@@ -701,14 +707,16 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   // counterfactual address), and a later tick re-broadcasts. Never fails the session.
   // A deferred broadcast can land after the account moved to another address: the rail's one use
   // then went to this address, which the current one records instead of claiming the broadcast.
-  const runBroadcast = () =>
-    deps.broadcast(payload).then(
+  const runBroadcast = async () => {
+    await pendingStore.upsert(oxideAccount, { broadcastStartedAt: Date.now() }).catch(() => {})
+    return deps.broadcast(payload).then(
       async () => {
         const current = pendingStore.get(oxideAccount)
         const patch: Partial<PendingRegistrationRecord> =
           !current || eqAddr(current.sipaAddress, derivation.sipaAddress)
-            ? { broadcast: true, lastBroadcastAt: Date.now() }
+            ? { broadcast: true, lastBroadcastAt: Date.now(), broadcastStartedAt: undefined }
             : {
+                broadcastStartedAt: undefined,
                 replaced: {
                   sipaAddress: current.replaced?.sipaAddress ?? derivation.sipaAddress,
                   refunded: current.replaced?.refunded ?? false,
@@ -718,15 +726,30 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
         await pendingStore.upsert(oxideAccount, patch).catch(() => {})
         return true
       },
-      (err) => {
+      async (err) => {
         logger.warn("[oxideRegistration] broadcast failed; deposit address still valid:", err)
+        await pendingStore.upsert(oxideAccount, { broadcastStartedAt: undefined }).catch(() => {})
         return false
       },
     )
+  }
   // A predecessor that spent the account's one-shot rail leaves nothing to broadcast.
   const spent = deps.replaced?.broadcastSpent === true
-  const broadcastDone = deps.deferBroadcast && !spent ? runBroadcast() : undefined
-  if (!broadcastDone && !spent) await runBroadcast()
+  // Deferred: the proof waits for `startBroadcast`, so the caller picks the moment it costs the
+  // page; `broadcastDone` reports that started broadcast's landing and nothing before it.
+  const deferred = deps.deferBroadcast === true && !spent
+  let started: Promise<boolean> | undefined
+  let signalStart!: () => void
+  const startSignal = new Promise<void>((resolve) => (signalStart = resolve))
+  const startBroadcast = deferred
+    ? () => {
+        started ??= runBroadcast()
+        signalStart()
+        return started
+      }
+    : undefined
+  const broadcastDone = deferred ? startSignal.then(() => started!) : undefined
+  if (!deferred && !spent) await runBroadcast()
 
   logger.info(
     "[oxideRegistration] awaiting deposit at",
@@ -743,6 +766,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     terms: claim.terms,
     payload,
     broadcastDone,
+    startBroadcast,
   }
 }
 
@@ -903,6 +927,11 @@ async function resumeTickBody(
       ? !(await deps.broadcastSeen(record).catch(() => true))
       : funded ?? (balance !== undefined && balance > 0n)
   }
+  // A broadcast a session is still proving is not missing: inside its window the tick leaves it.
+  const inFlight =
+    record.broadcastStartedAt !== undefined &&
+    now() - record.broadcastStartedAt < BROADCAST_IN_FLIGHT_MS
+  if (needsBroadcast && inFlight && !opts.force) return backoff(RESUME_DETECT_POLL_MS)
   // A tick that learned nothing and could not read the deposit asks for the transient window: the
   // detect cadence would only hammer an RPC that just failed to answer.
   if (!needsBroadcast)
@@ -965,11 +994,12 @@ async function resumeTickBody(
     // Those flags are written by deposit detection, which only ever polls the record's CURRENT
     // SIPA — so a deposit sent to the address this record is about to be dropped for leaves no
     // trace on it, and the record reads as clean. Ask the chain before discarding: money at the
-    // old address makes the record custodial no matter what the flags say.
+    // old address makes the record custodial no matter what the flags say. An unread balance is
+    // no proof the address is empty, so the record holds for a tick that can read it.
     const held = await deposits
       .readBalance(record.sipaAddress as Address, env.feeToken as Address)
-      .catch(() => 0n)
-    if (held > 0n) return backoff(RESUME_TRANSIENT_RETRY_MS)
+      .catch(() => undefined)
+    if (held === undefined || held > 0n) return backoff(RESUME_TRANSIENT_RETRY_MS)
     await pendingStore.remove(account).catch(() => {})
     return "failed"
   }
@@ -1032,12 +1062,16 @@ async function resumeTickBody(
       signDeps.r1Key,
       signDeps.credentialId,
     )
+    await pendingStore.upsert(account, { broadcastStartedAt: now() }).catch(() => {})
     await signDeps.broadcast(
       assemblePayload(derivation, claim, consentSig, r1Install, bootstrap.address),
     )
     await signDeps.persistStealthScalar?.(derivation.stealthScalar)
-    await pendingStore.upsert(account, { broadcast: true, lastBroadcastAt: now() }).catch(() => {})
+    await pendingStore
+      .upsert(account, { broadcast: true, lastBroadcastAt: now(), broadcastStartedAt: undefined })
+      .catch(() => {})
   } catch (err) {
+    await pendingStore.upsert(account, { broadcastStartedAt: undefined }).catch(() => {})
     return backoff(retryDelayMs(err, RESUME_TRANSIENT_RETRY_MS))
   }
   return backoff(RESUME_DETECT_POLL_MS)

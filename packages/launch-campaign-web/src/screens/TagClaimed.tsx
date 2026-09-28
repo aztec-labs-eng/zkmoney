@@ -1,19 +1,26 @@
 import { useEffect, useRef, useState } from "react"
 import { INVITE_LINK_SOURCE_TYPE } from "../../lib/invite/constants"
 import iconX from "../assets/icon-x.svg"
-import { Backdrop, ConfettiBackdrop, GlassPill, GradientButton, VerifiedHeader } from "../components/Chrome"
+import {
+  Backdrop,
+  ConfettiBackdrop,
+  GlassPill,
+  GradientButton,
+  VerifiedHeader,
+} from "../components/Chrome"
 import { ShareCard } from "../components/ShareCard"
+import { SwitchTagLink } from "../components/SwitchTagLink"
 import { displayInviteUrl, tagInviteUrl, useInviteUrl } from "../invites"
 import { pingOncePerVisit } from "../lib/metrics"
 import { FRIENDS_FOR_FREE_TAG } from "../../lib/rewards/constants"
-import { mountWalletBridge, openWalletHandoff } from "../registration/walletBridge"
+import { openWalletHandoff, prepareWalletHandoff } from "../registration/walletHandoff"
 import { depositDollars, registrationKind } from "../registration/registrationFee"
 import { openXCompose } from "../share"
 import { useApp } from "../state/app"
 
 /**
- * Tag Claimed — 3 of 3 friends joined: replaces Tag Reserved once the third invited friend signs
- * up. What is left is activating the account, so Open wallet hands the wallet's onboarding the
+ * Tag Claimed: replaces Tag Reserved once the invited friends the free tag asks for have reserved
+ * a tag. What is left is activating the account, so Open wallet hands the wallet's onboarding the
  * earned route.
  */
 export function TagClaimed() {
@@ -23,7 +30,7 @@ export function TagClaimed() {
   const { url: linkUrl, ready } = useInviteUrl(INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE, user)
   useEffect(() => {
     pingOncePerVisit("campaign_tag_claimed_seen")
-    mountWalletBridge()
+    void prepareWalletHandoff()
     return () => clearTimeout(revertTimer.current)
   }, [])
   if (!user) return null
@@ -49,7 +56,9 @@ export function TagClaimed() {
       <ConfettiBackdrop />
       <VerifiedHeader user={user} />
       <main className="lcw-verified__content">
-        <p className="lcw-claimed__status">✓ {FRIENDS_FOR_FREE_TAG} friends joined</p>
+        <p className="lcw-claimed__status">
+          ✓ {FRIENDS_FOR_FREE_TAG} {FRIENDS_FOR_FREE_TAG === 1 ? "friend" : "friends"} joined
+        </p>
         <h1 className="lcw-verified__headline">You&rsquo;re in</h1>
         <p className="lcw-verified__subhead">
           @{user.handle}.zk.money is yours.
@@ -60,10 +69,7 @@ export function TagClaimed() {
             </>
           )}
         </p>
-        <ShareCard
-          handle={user.handle}
-          label="I claimed my zk.money tag"
-        />
+        <ShareCard handle={user.handle} label="I claimed my zk.money tag" />
         <div className="lcw-claimed__link">
           <div className="lcw-referral">
             <span className="lcw-referral__label">Your invite link</span>
@@ -104,11 +110,19 @@ export function TagClaimed() {
           </GlassPill>
           <GradientButton
             className="lcw-verified__open"
-            onClick={() => openWalletHandoff(user.handle, tagEarned)}
+            onClick={() => {
+              openWalletHandoff(user.handle, tagEarned, {
+                trigger: "click",
+                account: "new",
+                screen: "tag_claimed",
+                kind: registrationKind(tagEarned),
+              })
+            }}
           >
             Open wallet
           </GradientButton>
         </div>
+        <SwitchTagLink screen="tag_claimed" />
       </main>
     </div>
   )

@@ -20,7 +20,15 @@ import {
   useContractServiceContext,
 } from "@obsidion/front-core"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
-import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom"
+import {
+  BrowserRouter,
+  Navigate,
+  Outlet,
+  Route,
+  Routes,
+  useLocation,
+  useOutlet,
+} from "react-router-dom"
 import { ScanNavigationProvider } from "./features/scan/ScanNavigation"
 import { getConfig, type WebBootConfig } from "./config/env"
 import { isDemoMode } from "./dev/demoFlag"
@@ -35,6 +43,7 @@ import {
   runBootDetection,
   startDetectionLoop,
   syncPendingStoreAcrossTabs,
+  watchRegistrationRail,
 } from "./features/onboarding/webRegistration"
 import { walletResumeExtras } from "./features/onboarding/registrationResume"
 import { useSponsoredRailPending } from "./features/onboarding/sponsoredRailReadiness"
@@ -52,7 +61,7 @@ import { ReceiveScreen } from "./features/receive/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen"
 import { SendScreen } from "./features/contacts/SendScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen"
-import { ContactPayScreen } from "./features/contacts/ContactPayScreen"
+import { ContactPayScreen, type ContactPayOutlet } from "./features/contacts/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
 import { stashInboundNameGrant } from "./features/onboarding/oxideOnboarding"
@@ -67,8 +76,9 @@ import { useSipaDeposits } from "./features/deposit/useSipaDeposits"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
 import { contactsWriteLock, requestsWriteLock } from "./platform/storage/contactsLock"
 import { webStorage } from "./platform/storage/WebStorageAdapter"
+import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/AppShell"
-import { BakedProfileNotice } from "./ui/BakedProfileNotice"
+import { BakedProfileNotice, CustomProfileNotice } from "./ui/ConfigNotice"
 import { OnboardingLayout } from "./ui/OnboardingLayout"
 import { BootSplash, PxeBootProvider, usePxeBoot } from "./ui/PxeBoot"
 import { WagmiProvider } from "wagmi"
@@ -171,6 +181,7 @@ function RegistrationDetectionMount() {
     void runBootDetection(getConfig()).catch(() => {})
   }, [])
   useEffect(() => syncPendingStoreAcrossTabs(), [])
+  useEffect(() => watchRegistrationRail(), [])
   useEffect(() => {
     const config = getConfig()
     return startDetectionLoop(
@@ -263,12 +274,26 @@ function SipaDepositsMount() {
  * passkey re-assert when there is none. Visitors failing the first two go to
  * /claim, whose steps (invite, pending-deposit) are the right surface for both.
  */
+/**
+ * A visitor with no identity reached a wallet route directly — the campaign hand-off lands on
+ * /claim and a returning sign-in on /enter, so neither passes through here. Send them to the
+ * campaign to sign up, rather than the wallet's own "you're in" invite. With no campaign URL
+ * configured (local dev) it falls back to the invite so onboarding still works.
+ */
+function CampaignBounce() {
+  const url = getConfig().campaignUrl
+  useEffect(() => {
+    if (url) window.location.assign(url)
+  }, [url])
+  return url ? <BootSplash inShell /> : <Navigate to="/claim" replace />
+}
+
 function WalletGate() {
   const location = useLocation()
-  if (!loadOnboardedIdentity() || !hasWalletEntry()) {
-    // An onboarded identity refused entry is the queued-user bounce ULT-777 counts; a visitor
-    // with no identity is just not signed up yet.
-    if (loadOnboardedIdentity()) reportGateBounce()
+  if (!loadOnboardedIdentity()) return <CampaignBounce />
+  // An onboarded identity refused entry is the queued-user bounce ULT-777 counts.
+  if (!hasWalletEntry()) {
+    reportGateBounce()
     return <Navigate to="/claim" replace />
   }
   // A stashed inbound connect replays once the gates pass — e.g. after onboarding routed
@@ -296,23 +321,60 @@ function WalletGate() {
 }
 
 /**
- * Routes whose only rail is ClaimFPC-sponsored. That rail admits an account the L1 registry
- * registered, so a nameless account cannot pay for any of them, and a just-registered one cannot
- * until the NamePortal's L1->L2 message reaches the rollup. Both blocks land here, on the attempt,
- * and say why — rather than hiding the action up front or letting the flow fail at the fee.
+ * Routes that act in the account's name. A nameless account is sent to register one, on the
+ * attempt and with the reason. The deposit screen sits here and NOT behind {@link SponsoredRailGate}:
+ * its address derives from the account alone, and the sponsored broadcast behind it waits in the
+ * background until the registration lands.
  */
 export function NameGate() {
   const identity = loadWalletIdentity()
-  const registrationPending = useSponsoredRailPending()
   if (identity && !identity.handle) return <NameRequiredScreen />
-  // Demo mode never creates the wallet services needed to check registration.
-  if (!isDemoMode()) {
-    // Not yet known: the services are booting or the first L1 read is in flight. A registered
-    // account spends a few seconds here on every cold load, so it reads as loading, not pending.
-    if (registrationPending === undefined) return <BootSplash />
-    if (registrationPending) return <NameRequiredScreen pending />
-  }
   return <Outlet />
+}
+
+/**
+ * Routes whose only rail is ClaimFPC-sponsored. That rail admits an account the L1 registry
+ * registered, so a just-registered account cannot pay for any of them until the NamePortal's
+ * L1->L2 message reaches the rollup. The block lands here, on the attempt, and says why — rather
+ * than hiding the action up front or letting the flow fail at the fee.
+ */
+export function SponsoredRailGate() {
+  const gate = useSponsoredRailGate()
+  // A registered account spends a few seconds checking on every cold load, so it reads as loading.
+  if (gate === "checking") return <BootSplash inShell />
+  if (gate !== "open") return <NameRequiredScreen pending={gate === "pending"} />
+  return <Outlet />
+}
+
+function useSponsoredRailGate(): "open" | "checking" | "pending" | "required" {
+  const identity = loadWalletIdentity()
+  const registrationPending = useSponsoredRailPending()
+  if (identity && !identity.handle) return "required"
+  // Demo mode never creates the wallet services needed to check registration.
+  if (isDemoMode()) return "open"
+  // Not yet known: the services are booting or the first L1 read is in flight.
+  if (registrationPending === undefined) return "checking"
+  return registrationPending ? "pending" : "open"
+}
+
+/**
+ * A contact's page with its Send flow as a child route, so opening Send keeps the page mounted.
+ * Send is gated like the SponsoredRailGate routes. The check starts with the page and never holds the
+ * modal: the flow keeps Confirm disabled until it answers.
+ */
+function ContactRoute() {
+  const from = (useLocation().state as { from?: string } | null)?.from
+  const gate = useSponsoredRailGate()
+  const pay = useOutlet({ railReady: gate === "open" } satisfies ContactPayOutlet)
+  if (pay && (gate === "pending" || gate === "required")) {
+    return <NameRequiredScreen pending={gate === "pending"} />
+  }
+  return (
+    <>
+      {pay && from !== "detail" ? <SendScreen /> : <ContactDetailScreen />}
+      {pay}
+    </>
+  )
 }
 
 export function App({ boot }: { boot: WebBootConfig }) {
@@ -380,6 +442,14 @@ export function App({ boot }: { boot: WebBootConfig }) {
                                   boot.bootedFromBakedProfile && boot.bakedProfile ? (
                                     <BakedProfileNotice
                                       publishedAt={boot.bakedProfile.publishedAt}
+                                      forced={boot.bakedProfile.forced}
+                                      expired={boot.bakedProfile.expired}
+                                      settingsPath={getDesktopSettingsPath() ?? undefined}
+                                    />
+                                  ) : boot.customProfileUrl ? (
+                                    <CustomProfileNotice
+                                      url={boot.customProfileUrl}
+                                      settingsPath={getDesktopSettingsPath() ?? undefined}
                                     />
                                   ) : undefined
                                 }
@@ -426,23 +496,23 @@ export function App({ boot }: { boot: WebBootConfig }) {
                                     <Route path="receive" element={<ReceiveScreen />} />
                                     <Route path="contacts" element={<ContactsScreen />} />
                                     <Route path="connect" element={<ConnectReceiveScreen />} />
-                                    <Route
-                                      path="contacts/:idOrTag"
-                                      element={<ContactDetailScreen />}
-                                    />
-                                    <Route element={<NameGate />}>
-                                      <Route path="links/new" element={<NewLinkScreen />} />
+                                    <Route path="contacts/:idOrTag" element={<ContactRoute />}>
                                       <Route
-                                        path="requests/new"
-                                        element={<NewRequestLinkScreen />}
-                                      />
-                                      <Route path="deposit" element={<DepositScreen />} />
-                                      <Route path="send" element={<SendScreen />} />
-                                      <Route
-                                        path="contacts/:idOrTag/send"
+                                        path="send"
                                         element={<ContactPayScreen mode="send" />}
                                       />
-                                      <Route path="withdraw" element={<WithdrawScreen />} />
+                                    </Route>
+                                    <Route element={<NameGate />}>
+                                      <Route path="deposit" element={<DepositScreen />} />
+                                      <Route element={<SponsoredRailGate />}>
+                                        <Route path="links/new" element={<NewLinkScreen />} />
+                                        <Route
+                                          path="requests/new"
+                                          element={<NewRequestLinkScreen />}
+                                        />
+                                        <Route path="send" element={<SendScreen />} />
+                                        <Route path="withdraw" element={<WithdrawScreen />} />
+                                      </Route>
                                     </Route>
                                   </Route>
                                 </Route>

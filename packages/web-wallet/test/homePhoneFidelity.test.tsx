@@ -21,6 +21,7 @@ vi.mock("../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => state.phone }
 vi.mock("@obsidion/front-core", () => ({
   useBalance: () => ({ walletBalance: 0, balanceKnown: true }),
   isPaylinkWindowRevert: () => false,
+  INTERRUPTED_ERRORS: {},
   useAztecContext: () => ({}),
   useContractServiceContext: () => ({}),
   formatDateLabel: () => "Today",
@@ -86,6 +87,7 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
     amount: "100",
     status: "unclaimed",
     flavor: "direct",
+    claimableFrom: 0,
   }),
   claimSponsoredLink: (...args: Parameters<typeof claimSponsoredLink>) =>
     asOperation(claimSponsoredLink, "paylink-claim")(...args),
@@ -93,7 +95,7 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
   usePaylinkDeps: () => ({ account: { getAddress: () => "0xme" } }),
 }))
-vi.mock("../src/features/paylink/chainTime", () => ({ usePolledChainSeconds: () => undefined }))
+vi.mock("../src/features/paylink/chainTime", () => ({ usePolledChainSeconds: () => 1_000 }))
 // The ticket signup's review continuation is out of scope here: Home's phone layout is the subject.
 vi.mock("../src/features/paylink/ticketContinuation", () => ({
   ticketSignupContinuation: () => null,

@@ -2,6 +2,7 @@ import { useAztecContext, type InitializePXEOptions } from "@obsidion/front-core
 import { Spinner } from "@obsidion/web-ds"
 import type { ReactNode } from "react"
 import type { AztecNode } from "@aztec/aztec.js/node"
+import { NoRetryError, makeBackoff, retry } from "@aztec/foundation/retry"
 import { createContext, useCallback, useContext, useEffect, useState } from "react"
 import { getConfig } from "../config/env"
 import { isDemoMode } from "../dev/demoFlag"
@@ -35,28 +36,45 @@ export function usePxeBoot() {
  */
 let bootPromise: Promise<void> | undefined
 
+/**
+ * WebKit releases the previous page's OPFS sync access handles lazily, so right after a reload
+ * Safari can fail to open the store even though the Web Lock is free — a second attempt moments
+ * later succeeds. Seconds between attempts; a busy pool lock (another tab) is never retried.
+ */
+const BOOT_BACKOFF_S = [1, 1, 2]
+
 function bootOnce(
   initializePXE: (opts: InitializePXEOptions) => Promise<unknown>,
   node: AztecNode,
 ) {
   bootPromise ??= (async () => {
     const elapsed = lapTimer()
+    let attempts = 0
     let store: Awaited<ReturnType<typeof createPxeStore>> | undefined
     try {
       const config = getConfig()
       // An unreachable node rejects here (after the client's built-in retries) and surfaces as a
       // boot error with a retry, before the OPFS pool lock is taken.
       const { rollupAddress } = await node.getL1ContractAddresses()
-      store = await createPxeStore(rollupAddress.toString())
+      store = await retry(
+        () => {
+          attempts++
+          return createPxeStore(rollupAddress.toString()).catch((e: unknown) => {
+            throw isPoolBusy(e) ? new NoRetryError(e.message, { cause: e }) : e
+          })
+        },
+        "pxe store open",
+        makeBackoff(BOOT_BACKOFF_S),
+      )
       // The same client the pre-boot read used, so the wallet does not build a second one.
       await initializePXE({ node, proverEnabled: config.proverEnabled, store })
-      fireEvent("pxe_boot_completed", { duration_ms: elapsed() })
+      fireEvent("pxe_boot_completed", { duration_ms: elapsed(), attempts })
     } catch (e) {
       // Release the OPFS pool lock, or every retry after a post-open failure
       // collides with our own leaked store.
       await store?.close().catch(() => {})
       bootPromise = undefined
-      fireEvent("pxe_boot_failed", { duration_ms: elapsed(), code: failureCode(e) })
+      fireEvent("pxe_boot_failed", { duration_ms: elapsed(), code: failureCode(e), attempts })
       throw e
     }
   })()
@@ -68,8 +86,8 @@ function bootOnce(
  * open in another tab. Name check instead of instanceof — the bundle may
  * carry more than one @aztec/kv-store instance.
  */
-function isPoolBusy(e: unknown): boolean {
-  return e instanceof Error && e.name === "SqlitePoolBusyError"
+function isPoolBusy(e: unknown): e is Error {
+  return e instanceof Error && (e.name === "SqlitePoolBusyError" || isPoolBusy(e.cause))
 }
 
 /**
@@ -127,20 +145,20 @@ export function PxeBootProvider({ node, children }: { node: AztecNode; children:
  * The wait before any screen exists. Several gates can show it in turn on one cold load, so it
  * owns its surface and fills the viewport itself: identical in each, on the same background the
  * document already paints, which is what makes the hand-offs read as one spinner rather than
- * several on moving ground.
+ * several on moving ground. `inShell` is the same wait inside a mounted shell, whose canvas is
+ * already on screen: it fills the content column and paints no surface of its own.
  */
-export function BootSplash() {
+export function BootSplash({ inShell = false }: { inShell?: boolean }) {
   return (
     <div
       style={{
         flex: 1,
-        minHeight: "100dvh",
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
         justifyContent: "center",
         gap: 16,
-        background: "var(--surface-dark)",
+        ...(inShell ? {} : { minHeight: "100dvh", background: "var(--surface-dark)" }),
       }}
     >
       <Spinner size={28} />

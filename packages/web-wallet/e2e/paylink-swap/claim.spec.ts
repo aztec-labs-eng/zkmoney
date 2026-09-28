@@ -8,6 +8,7 @@ import {
   forwardBrowserProblems,
   raceErrorModal,
   FLOW_TIMEOUT,
+  walletKey,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
 import { fundWalletBalance } from "../support/l1"
@@ -63,26 +64,29 @@ test("account holder withdraws a direct paylink as USDC through the relayer", as
     await expect(recipient.locator('[data-quote-state="ready"]')).toContainText("USDC", {
       timeout: 60_000,
     })
-    await recipient.getByRole("button", { name: /^Claim \$/ }).click()
+    await recipient.getByRole("button", { name: "Claim", exact: true }).click()
     await recipient.getByRole("button", { name: /^Confirm and claim/ }).click({ timeout: 180_000 })
 
-    const readSwap = () =>
-      recipient.evaluate((address) => {
-        const key = Object.keys(localStorage).find((k) =>
-          k.endsWith("@obsidion/withdrawals/records"),
-        )
-        const records = Object.values(
-          JSON.parse(key ? localStorage.getItem(key) ?? "{}" : "{}"),
-        ) as {
-          recipient: string
-          phase: string
-          swapOutput?: string
-          swapEscrow?: string
-          swapEstimatedOut?: string
-          txHash?: string
-        }[]
-        return records.find((r) => r.recipient.toLowerCase() === address.toLowerCase()) ?? null
-      }, payout)
+    const readSwap = async () =>
+      recipient.evaluate(
+        ({ address, prefix }) => {
+          const key = Object.keys(localStorage).find(
+            (k) => k.startsWith(prefix) && k.endsWith("@obsidion/withdrawals/records"),
+          )
+          const records = Object.values(
+            JSON.parse(key ? localStorage.getItem(key) ?? "{}" : "{}"),
+          ) as {
+            recipient: string
+            phase: string
+            swapOutput?: string
+            swapEscrow?: string
+            swapEstimatedOut?: string
+            txHash?: string
+          }[]
+          return records.find((r) => r.recipient.toLowerCase() === address.toLowerCase()) ?? null
+        },
+        { address: payout, prefix: await walletKey("") },
+      )
     await expect.poll(readSwap, { timeout: 180_000 }).toMatchObject({ swapOutput: "USDC" })
     const swap = (await readSwap())!
     expect(swap.swapEscrow).toMatch(/^0x[0-9a-fA-F]{40}$/)

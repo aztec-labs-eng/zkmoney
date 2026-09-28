@@ -77,6 +77,20 @@ describe("OperationHandOff", () => {
     expect(onLeave).toHaveBeenCalledOnce()
   })
 
+  it("with until=sent, holds the beat through the ceremony and the proof, and leaves once sent", async () => {
+    await begin("op-held")
+    await act(async () => root.render(<OperationHandOff onLeave={onLeave} until="sent" />))
+    await act(async () => provingProgress.emitSigningStart())
+    await act(async () => provingProgress.emitSigningEnd())
+    expect(onLeave).not.toHaveBeenCalled()
+    expect(container.textContent).toContain("Proving privately")
+    await act(async () => provingProgress.emitStageStart("proving", "op-held"))
+    expect(onLeave).not.toHaveBeenCalled()
+    expect(container.textContent).toContain("Don't close this screen")
+    await act(async () => store().markSent("op-held", hash))
+    expect(onLeave).toHaveBeenCalledOnce()
+  })
+
   it("stays for a flow that failed, so its screen can say why", async () => {
     await begin("op-fail")
     await render()

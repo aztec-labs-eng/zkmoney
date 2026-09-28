@@ -152,6 +152,21 @@ output "api_lambda_name" {
   value       = aws_lambda_function.api.function_name
 }
 
+output "facts_lambda_name" {
+  description = "Dedicated hosted facts Lambda; null on dev."
+  value       = one(aws_lambda_function.facts[*].function_name)
+}
+
+output "facts_schedule_name" {
+  description = "Hourly Scheduler schedule; null on dev."
+  value       = one(aws_scheduler_schedule.facts[*].name)
+}
+
+output "facts_failure_queue_url" {
+  description = "Queue for Scheduler delivery and Lambda handler failures; null on dev."
+  value       = one(aws_sqs_queue.facts_failure[*].url)
+}
+
 output "observability_alert_topic_arn" {
   description = "Encrypted SNS topic receiving campaign alarms; null on dev."
   value       = one(module.campaign_observability[*].alert_topic_arn)

@@ -1166,9 +1166,13 @@ describe("syncSipaDeposits self-initiated records", () => {
 
     await syncSipaDeposits(deps)
 
+    expect(mocks.readDepositFee).toHaveBeenCalledWith(
+      deps.publicClient,
+      REGISTRATION_IMPLEMENTATION,
+    )
     expect(mocks.readSipaFundingStatus).toHaveBeenCalledWith(
       deps.publicClient,
-      expect.objectContaining({ sipa: SIPA_C, implementation: REGISTRATION_IMPLEMENTATION }),
+      expect.objectContaining({ sipa: SIPA_C }),
     )
     expect(store.records.get(SIPA_C)).toMatchObject({ intent: "registration" })
   })
@@ -1189,10 +1193,6 @@ describe("syncSipaDeposits self-initiated records", () => {
     expect(mocks.readDepositFee).toHaveBeenCalledWith(
       deps.publicClient,
       REGISTRATION_IMPLEMENTATION,
-    )
-    expect(mocks.readSipaFundingStatus).toHaveBeenCalledWith(
-      deps.publicClient,
-      expect.objectContaining({ implementation: REGISTRATION_IMPLEMENTATION }),
     )
   })
 

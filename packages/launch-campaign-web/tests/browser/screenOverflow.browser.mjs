@@ -37,7 +37,7 @@ after(async () => {
 })
 
 // Dev screen jumps render the placeholder identity with no session; the API answers here are
-// canned, and every other origin (metrics, the wallet bridge frame) gets an empty reply.
+// canned, and every other origin (metrics) gets an empty reply.
 async function isolate(context, report) {
   context.on("page", (page) => {
     page.on("pageerror", (error) => report.pageErrors.push(error.message))

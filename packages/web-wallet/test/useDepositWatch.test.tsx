@@ -2,6 +2,7 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { expect, it, vi } from "vitest"
 import type { Address } from "viem"
+import { Network } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../src/config/env"
 const { readContract } = vi.hoisted(() => ({ readContract: vi.fn() }))
 vi.mock("../src/config/oxideTuple", () => ({ l1PublicClient: () => ({ readContract }) }))
@@ -27,6 +28,27 @@ it("does not grant a new address the previously observed balance while its read 
     expect(el.textContent).toBe("0")
     await act(async () => root.render(<View />))
     expect(el.textContent).toBe("0")
+  } finally {
+    await act(async () => root.unmount())
+  }
+})
+
+it("reads a USDC-funded address in the manifest token's units", async () => {
+  const el = document.createElement("div")
+  const root = createRoot(el)
+  const config = { network: Network.MAINNET } as WebWalletConfig
+  const token = "0x0000000000000000000000000000000000000001" as Address
+  const address = "0x0000000000000000000000000000000000000002" as Address
+  function View() {
+    return <span>{String(useDepositWatch(config, { token, address }))}</span>
+  }
+  try {
+    readContract.mockReset()
+    readContract.mockImplementation(async ({ address: erc20 }: { address: Address }) =>
+      erc20.toLowerCase() === "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" ? 15_000_000n : 0n,
+    )
+    await act(async () => root.render(<View />))
+    expect(el.textContent).toBe("15000000000000000000")
   } finally {
     await act(async () => root.unmount())
   }

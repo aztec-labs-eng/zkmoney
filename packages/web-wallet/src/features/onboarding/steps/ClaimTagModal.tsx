@@ -27,7 +27,7 @@ export function ClaimTagModal({
         className="ww-modal--create"
         banner={`People pay to '${handle}.zk.money', instead of a complex 0x hex address.`}
       >
-        <OnboardingSpinnerBody label="Claiming your tag..." onCancel={onCancel} />
+        <OnboardingSpinnerBody label="Claiming your tag…" onCancel={onCancel} />
       </OnboardingCard>
     )
   }

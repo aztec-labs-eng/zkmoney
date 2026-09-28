@@ -54,9 +54,7 @@ resource "aws_cloudfront_function" "viewer_response" {
   name    = "${var.bucket_name}-viewer-response"
   runtime = "cloudfront-js-2.0"
   publish = true
-  code = templatefile("${path.module}/function/viewer-response.js", {
-    host_zone = trimprefix(var.wildcard_alias, "*.")
-  })
+  code    = file("${path.module}/function/viewer-response.js")
 }
 
 data "aws_cloudfront_cache_policy" "optimized" {

@@ -54,7 +54,13 @@ import {
   savePushSubscription,
 } from "./push"
 import { setAccessGranted } from "./access"
-import { creditedReferrals, resolveCamp, subjectAddress } from "./campaignStatus"
+import {
+  creditedReferrals,
+  recordTagEarned,
+  resolveCamp,
+  subjectAddress,
+  tagEarnedRecorded,
+} from "./campaignStatus"
 import { createRateLimiter } from "./rateLimit"
 import { acceptedStamps, originStampMatches, stampsOverlap } from "./originStamp"
 import { admissionState, awardReward, CATEGORY_REWARD_TYPE } from "./rewards"
@@ -248,6 +254,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
   app.use("/api/invite-visit/:code", limiter.limit("invite-visit", { limit: 30, windowMs: MINUTE }))
   app.use("/api/invites/mine", limiter.limit("invites", { limit: 10, windowMs: MINUTE }))
   app.use("/api/admission", limiter.limit("admission", { limit: 10, windowMs: MINUTE }))
+  app.use("/api/registration/owner", limiter.limit("owner", { limit: 10, windowMs: MINUTE }))
   app.use("/api/eligibility/root", limiter.limit("root", { limit: 20, windowMs: MINUTE }))
   app.use("/api/og-images/*", limiter.limit("og-images", { limit: 60, windowMs: MINUTE }))
 
@@ -259,20 +266,27 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
   }
 
   /**
-   * Tells account-service what this user earned, so it prices their name accordingly. Called
-   * wherever a camp can be reached; idempotent on the far side, so a repeat is a no-op and a
-   * failure costs a retry on the user's next action rather than the tag.
+   * Tells account-service what this user earned, so it prices their name accordingly, and stamps
+   * the tag-earned milestone. Called wherever a camp can be reached; idempotent on the far side,
+   * so a repeat is a no-op and a failure costs a retry on the user's next action rather than the
+   * tag.
    */
   async function syncEntitlement(userId: string): Promise<void> {
-    if (!ctx.entitlementsToken) return
-    const pushed = await dbGet<{ camp: string | null }>(
-      db,
-      `select "entitlement_camp" as "camp" from "user" where "id" = ?`,
-      [userId],
-    )
-    if (pushed?.camp) return
+    const stampDue = !(await tagEarnedRecorded(db, userId))
+    let pushDue = false
+    if (ctx.entitlementsToken) {
+      const pushed = await dbGet<{ camp: string | null }>(
+        db,
+        `select "entitlement_camp" as "camp" from "user" where "id" = ?`,
+        [userId],
+      )
+      pushDue = !pushed?.camp
+    }
+    if (!stampDue && !pushDue) return
     const camp = await resolveCamp(db, userId)
     if (camp === null) return
+    if (stampDue) await recordTagEarned(db, userId, camp)
+    if (!pushDue) return
     const subject = await subjectAddress(db, userId)
     if (!subject) return
     const granted = await grantEntitlement(
@@ -444,6 +458,27 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
       { bootstrap: c.req.query("bootstrap") ?? "" },
     )
     return c.json(result.body as object, result.status as ContentfulStatusCode)
+  })
+
+  /**
+   * The session user's handle and the account their tag registers to: the OxideAccount predicted
+   * for the key they sign in with. The queue page matches it against the Registry's owner before
+   * it hands a registered tag to the wallet.
+   */
+  app.get("/api/registration/owner", async (c) => {
+    const userId = await requireUserId(c)
+    const handle = await reservedHandle(db, userId)
+    const bootstrap = await subjectAddress(db, userId)
+    if (!handle || !bootstrap) throw apiError(404, "No reserved tag for this session")
+    const result = await proxyPredictAccount(
+      { accountServiceUrl: ctx.accountServiceUrl },
+      { bootstrap },
+    )
+    if (result.status !== 200) {
+      return c.json(result.body as object, result.status as ContentfulStatusCode)
+    }
+    const account = (result.body as { account?: unknown } | null)?.account ?? null
+    return c.json({ handle, account })
   })
 
   /** Proactive availability of a bare tag (registration-fee.md; src/api/registration.ts). No

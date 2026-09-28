@@ -398,7 +398,7 @@ describe("DomainService — availability probe (unauthenticated, read-only)", ()
       checkAvailability: { status: "reserved", blocked: false },
     })
     await service.checkAvailability(NAME_HASH)
-    expect(checkAvailability).toHaveBeenCalledWith(NAME_HASH, chainNow)
+    expect(checkAvailability).toHaveBeenCalledWith(NAME_HASH, chainNow, undefined, undefined)
   })
 
   it("maps a name-policy store failure to a retryable 503", async () => {

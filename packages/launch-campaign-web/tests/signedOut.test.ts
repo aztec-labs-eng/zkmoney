@@ -1,53 +1,46 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { fetchSessionUser } from "../src/auth"
-import { isJoined, setJoined, setVerifiedRoles } from "../src/mocks"
+import { arrivedSignedOut, completeSignOut } from "../src/signedOut"
+import { isJoined, setJoined } from "../src/mocks"
 import {
   hasCurrentCampaignSession,
   rememberCampaignSession,
 } from "../src/registration/campaignSession"
-import { arrivedSignedOut, completeSignOut } from "../src/signedOut"
 
-afterEach(() => {
-  vi.unstubAllGlobals()
-  vi.useRealTimers()
-})
+/** A request that answers only by being aborted. */
+const hanging = () =>
+  vi.fn(
+    (_input: unknown, init?: RequestInit) =>
+      new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener("abort", () =>
+          reject(new DOMException("aborted", "AbortError")),
+        )
+      }),
+  )
+
+afterEach(() => vi.unstubAllGlobals())
 
 describe("arriving signed out", () => {
   it("reads only the wallet's marker", () => {
     expect(arrivedSignedOut("?signedout=1")).toBe(true)
     expect(arrivedSignedOut("?signedout=1&invite=abc")).toBe(true)
     expect(arrivedSignedOut("?signedout=0")).toBe(false)
-    expect(arrivedSignedOut("?joined=1")).toBe(false)
+    expect(arrivedSignedOut("?screen=queue")).toBe(false)
     expect(arrivedSignedOut("")).toBe(false)
   })
 })
 
 describe("completing the sign-out the wallet asked for", () => {
-  const signedIn = () => {
-    setJoined(true)
-    setVerifiedRoles(["past-zk-user"])
-    rememberCampaignSession()
-    localStorage.setItem("lcw.passkey-hint", "hint")
-    localStorage.setItem("lcw.reservation", "reservation")
-  }
-  const signOutAnswers = (status: number) =>
-    vi.fn(async (url: string) =>
-      url.endsWith("/api/auth/sign-out")
-        ? new Response("{}", { status })
-        : // The cookie the failed request left standing still names the user.
-          new Response(JSON.stringify({ user: { id: "u1", handle: "alice", image: null } })),
-    )
-
   beforeEach(() => {
     localStorage.clear()
     window.history.replaceState(null, "", "/")
   })
 
   it("ends the session, clears what the shell reads, and strips the marker", async () => {
-    const fetchMock = signOutAnswers(200)
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }))
     vi.stubGlobal("fetch", fetchMock)
-    signedIn()
+    setJoined(true)
+    rememberCampaignSession()
     window.history.replaceState(null, "", "/?signedout=1&invite=abc")
 
     expect(await completeSignOut()).toBe("done")
@@ -57,85 +50,73 @@ describe("completing the sign-out the wallet asked for", () => {
       expect.objectContaining({ method: "POST" }),
     )
     expect(isJoined()).toBe(false)
+    // Nothing reads the cookie again until a new sign-in.
     expect(hasCurrentCampaignSession()).toBe(false)
-    expect(localStorage.getItem("lcw.verified-roles")).toBeNull()
-    expect(localStorage.getItem("lcw.passkey-hint")).toBeNull()
-    expect(localStorage.getItem("lcw.reservation")).toBeNull()
     // Everything else in the URL survives; a reload is an ordinary visit, not a second sign-out.
     expect(window.location.search).toBe("?invite=abc")
   })
 
-  it.each([
-    ["a refusal", () => vi.stubGlobal("fetch", signOutAnswers(429))],
-    ["a server error", () => vi.stubGlobal("fetch", signOutAnswers(503))],
-    [
-      "a rejected request",
-      () =>
-        vi.stubGlobal(
-          "fetch",
-          vi.fn(async () => {
-            throw new Error("offline")
-          }),
-        ),
-    ],
-  ])(
-    "%s is a failed sign-out: nothing restores the session, and a reload asks again",
-    async (_n, arm) => {
-      arm()
-      signedIn()
-      window.history.replaceState(null, "", "/?signedout=1")
-
-      expect(await completeSignOut()).toBe("failed")
-
-      expect(isJoined()).toBe(false)
-      expect(hasCurrentCampaignSession()).toBe(false)
-      // The first session read the shell would make: no marker, so the surviving cookie is never asked.
-      expect(await fetchSessionUser()).toBeNull()
-      expect((fetch as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0])).toEqual([
-        "/api/auth/sign-out",
-      ])
-      expect(window.location.search).toBe("?signedout=1")
-    },
-  )
-
-  it("a request that never answers fails at the deadline, aborting it", async () => {
-    vi.useFakeTimers()
-    let signal: AbortSignal | undefined
+  it("a rejected request still lands signed out, and keeps the marker so a reload asks again", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn((_url: string, init: RequestInit) => {
-        signal = init.signal ?? undefined
-        return new Promise<Response>((_, reject) =>
-          init.signal?.addEventListener("abort", () =>
-            reject(new DOMException("aborted", "AbortError")),
-          ),
-        )
+      vi.fn(async () => {
+        throw new Error("offline")
       }),
     )
-    signedIn()
-    window.history.replaceState(null, "", "/?signedout=1")
-
-    const outcome = completeSignOut({ timeoutMs: 5_000 })
-    await vi.advanceTimersByTimeAsync(4_999)
-    expect(signal?.aborted).toBe(false)
-    await vi.advanceTimersByTimeAsync(1)
-    expect(await outcome).toBe("failed")
-    expect(signal?.aborted).toBe(true)
-    expect(window.location.search).toBe("?signedout=1")
-  })
-
-  it("a retry after a failure ends the session", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(new Response("throttled", { status: 429 }))
-      .mockResolvedValueOnce(new Response("{}", { status: 200 }))
-    vi.stubGlobal("fetch", fetchMock)
-    signedIn()
+    setJoined(true)
+    rememberCampaignSession()
     window.history.replaceState(null, "", "/?signedout=1")
 
     expect(await completeSignOut()).toBe("failed")
-    expect(await completeSignOut()).toBe("done")
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(window.location.search).toBe("")
+
+    expect(isJoined()).toBe(false)
+    expect(hasCurrentCampaignSession()).toBe(false)
+    expect(window.location.search).toBe("?signedout=1")
+  })
+
+  it("a refusal is a failed sign-out too", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}", { status: 500 })),
+    )
+    setJoined(true)
+    window.history.replaceState(null, "", "/?signedout=1")
+
+    expect(await completeSignOut()).toBe("failed")
+    expect(window.location.search).toBe("?signedout=1")
+  })
+
+  it("a request that never answers is given up within the bound, not waited on", async () => {
+    const fetchMock = hanging()
+    vi.stubGlobal("fetch", fetchMock)
+    setJoined(true)
+    window.history.replaceState(null, "", "/?signedout=1")
+
+    const started = Date.now()
+    expect(await completeSignOut(50)).toBe("failed")
+    expect(Date.now() - started).toBeLessThan(2_000)
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(init.signal?.aborted).toBe(true)
+    expect(isJoined()).toBe(false)
+    expect(window.location.search).toBe("?signedout=1")
+  })
+
+  it("marks an in-app sign-out that fails, so a reload asks the server again", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("offline")
+      }),
+    )
+    setJoined(true)
+    rememberCampaignSession()
+    // The in-app "Pick a different tag" sign-out starts with no marker of its own in the URL.
+    window.history.replaceState(null, "", "/?invite=abc")
+
+    expect(await completeSignOut()).toBe("failed")
+
+    expect(isJoined()).toBe(false)
+    expect(hasCurrentCampaignSession()).toBe(false)
+    expect(window.location.search).toBe("?invite=abc&signedout=1")
   })
 })

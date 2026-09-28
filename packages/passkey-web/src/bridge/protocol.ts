@@ -1,11 +1,12 @@
 /**
- * The hand-off bridge's wire contract (`v: 1`): what a web campaign posts into the wallet origin's
- * frame and what the wallet frame answers. Both web fronts consume this one contract.
+ * The hand-off material's contract (`v: 1`): what a web campaign seals for the wallet (`sealed.ts`).
+ * Both web fronts consume this one contract.
  */
+
+import type { PrfSlot } from "@obsidion/core/types"
 
 export const BRIDGE_VERSION = 1
 export const MATERIAL_TYPE = "handoff-material"
-export const ACK_TYPE = "handoff-ack"
 
 /** Every PRF candidate the campaign evaluated, as `0x` + 64 hex, each below the scalar field order. */
 export type BridgeCandidates = { first?: string; second?: string }
@@ -13,30 +14,24 @@ export type BridgeCandidates = { first?: string; second?: string }
 export type BridgeMessage = {
   v: typeof BRIDGE_VERSION
   type: typeof MATERIAL_TYPE
-  /** Short opaque token the ack echoes, so the campaign can match the answer to its post. */
+  /** Short opaque token naming this hand-off. */
   nonce: string
   /** The campaign's own ceremony time, epoch ms; the wallet bounds its age at the attempt. */
   derivedAt: number
-  /** The passkey's relying party; the frame refuses another wallet's. */
+  /** The passkey's relying party; the wallet refuses another wallet's. */
   rpId: string
   /** base64url credential id. */
   credentialId: string
   /** Raw 64-byte `x||y` public key, 128 hex, no `0x`. */
   pubkeyHex: string
   candidates: BridgeCandidates
+  /** The slot the campaign's own account is derived from, one of the candidates above. */
+  slot?: PrfSlot
   /**
    * The transports the creation response reported, when the campaign has them: the wallet's
    * record of how the authenticator is reached, never filtered here.
    */
   transports?: readonly string[]
-}
-
-export type BridgeAck = { v: typeof BRIDGE_VERSION; type: typeof ACK_TYPE; nonce: string }
-
-export function isBridgeAck(input: unknown): input is BridgeAck {
-  if (typeof input !== "object" || input === null) return false
-  const record = input as Record<string, unknown>
-  return record.v === BRIDGE_VERSION && record.type === ACK_TYPE && typeof record.nonce === "string"
 }
 
 /** BN254's scalar field order: the master key is an `Fr`, so a candidate at or above it is no key. */
@@ -55,6 +50,7 @@ export type BridgeRejection =
   | "candidates"
   | "candidate-hex"
   | "candidate-order"
+  | "slot"
   | "transports"
 
 export type BridgeVerdict =
@@ -117,6 +113,10 @@ export function validateBridgeMessage(input: unknown, expected: { rpId: string }
     candidates[slot] = value
   }
   if (!candidates.first && !candidates.second) return { ok: false, reason: "candidates" }
+  const slot = input.slot
+  if (slot !== undefined && ((slot !== "first" && slot !== "second") || !candidates[slot])) {
+    return { ok: false, reason: "slot" }
+  }
   if (input.transports !== undefined && !isTransportList(input.transports)) {
     return { ok: false, reason: "transports" }
   }
@@ -131,6 +131,7 @@ export function validateBridgeMessage(input: unknown, expected: { rpId: string }
       credentialId: input.credentialId,
       pubkeyHex: input.pubkeyHex,
       candidates,
+      ...(slot ? { slot } : {}),
       ...(input.transports ? { transports: [...input.transports] } : {}),
     },
   }

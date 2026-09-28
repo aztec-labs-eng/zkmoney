@@ -7,6 +7,8 @@
 
 export interface FactEvent {
   event: string
+  /** Stable per fact, so PostHog deduplicates a resent batch (factsForward.ts factUuid). */
+  uuid: string
   /** Day-truncated ISO timestamp — facts never carry finer time than the day. */
   timestamp: string
   properties: Record<string, string | boolean>
@@ -15,6 +17,40 @@ export interface FactEvent {
 export type FactsSender = (events: FactEvent[]) => Promise<void>
 
 export const FACTS_DISTINCT_ID = "campaign"
+
+export function createConfiguredPosthogFactsSender(config: {
+  key: string
+  host: string
+  environment: "staging" | "production"
+}): FactsSender {
+  const { key, environment } = config
+  const host = config.host.replace(/\/$/, "")
+  return async (events) => {
+    if (events.length === 0) return
+    const res = await fetch(`${host}/batch/`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        api_key: key,
+        batch: events.map((e) => ({
+          event: e.event,
+          uuid: e.uuid,
+          distinct_id: FACTS_DISTINCT_ID,
+          timestamp: e.timestamp,
+          properties: {
+            ...e.properties,
+            metrics_environment: environment,
+            $process_person_profile: false,
+            $process_person_profiles: false,
+            $geoip_disable: true,
+          },
+        })),
+      }),
+      signal: AbortSignal.timeout(10_000),
+    })
+    if (!res.ok) throw new Error(`posthog batch failed: ${res.status}`)
+  }
+}
 
 export function createPosthogFactsSender(env = process.env): FactsSender | null {
   // Terraform sets CAMPAIGN_ENV on the Lambda; local runs default to staging metrics.
@@ -36,29 +72,5 @@ export function createPosthogFactsSender(env = process.env): FactsSender | null 
     env.POSTHOG_HOST?.trim() ||
     "https://us.i.posthog.com"
   ).replace(/\/$/, "")
-  const send: FactsSender = async (events) => {
-    if (events.length === 0) return
-    const res = await fetch(`${host}/batch/`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        api_key: key,
-        batch: events.map((e) => ({
-          event: e.event,
-          distinct_id: FACTS_DISTINCT_ID,
-          timestamp: e.timestamp,
-          properties: {
-            ...e.properties,
-            metrics_environment: environment,
-            $process_person_profile: false,
-            $process_person_profiles: false,
-            $geoip_disable: true,
-          },
-        })),
-      }),
-      signal: AbortSignal.timeout(10_000),
-    })
-    if (!res.ok) throw new Error(`posthog batch failed: ${res.status}`)
-  }
-  return send
+  return createConfiguredPosthogFactsSender({ key, host, environment })
 }

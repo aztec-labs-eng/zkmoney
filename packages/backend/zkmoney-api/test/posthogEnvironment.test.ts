@@ -42,9 +42,7 @@ describe("PostHog environments", () => {
     const forwarder = new PosthogForwarder(config, fetchFn)
     const timestamp = "2020-01-01T00:00:00.000Z"
     forwarder.capture({ event: "pxe_boot_completed", distinctId: "device", timestamp })
-    expect(forwarder.tryCapture({ event: "paylink_funnel", distinctId: "link", timestamp })).toBe(
-      true,
-    )
+    forwarder.capture({ event: "paylink_funnel", distinctId: "link", timestamp })
     await forwarder.flush()
     const body = JSON.parse(String(fetchFn.mock.calls[0][1].body))
     expect(body.api_key).toBe("production")
@@ -104,7 +102,9 @@ describe("dashboard target selection", () => {
       environment: "production",
       dry: true,
       prune: false,
+      reset: false,
     })
+    expect(parseSeedArgs(["--env", "staging", "--reset"]).reset).toBe(true)
   })
 
   it("requires the selected environment’s project ID", () => {

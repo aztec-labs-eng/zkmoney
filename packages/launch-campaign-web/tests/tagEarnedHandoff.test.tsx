@@ -45,6 +45,7 @@ const { depositDollars } = await import("../src/registration/registrationFee")
 let container: HTMLDivElement
 let root: Root
 let opened: string[]
+const realLocation = window.location
 beforeEach(() => {
   state.user = {
     handle: "alice",
@@ -57,10 +58,11 @@ beforeEach(() => {
   state.verifiedRoles = []
   state.friendsReserved = 0
   opened = []
-  vi.stubGlobal(
-    "open",
-    vi.fn((url: string) => void opened.push(url)),
-  )
+  // The hand-off leaves in this tab; jsdom implements no navigation, so the assign is recorded.
+  Object.defineProperty(window, "location", {
+    configurable: true,
+    value: { ...realLocation, assign: (url: string) => void opened.push(url) },
+  })
   localStorage.clear()
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -69,6 +71,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  Object.defineProperty(window, "location", { configurable: true, value: realLocation })
   vi.unstubAllGlobals()
 })
 
@@ -84,7 +87,7 @@ const render = async (screen: React.ReactElement) => {
 }
 
 const openWallet = () =>
-  act(() => {
+  act(async () => {
     container.querySelector<HTMLButtonElement>(".lcw-verified__open")!.click()
   })
 

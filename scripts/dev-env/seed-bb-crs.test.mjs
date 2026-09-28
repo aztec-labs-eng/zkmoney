@@ -21,7 +21,7 @@ const manifest = [
   ["bn254_g2.dat", "g2.dat", 128],
   ["grumpkin_g1_v2.flat.dat", "grumpkin_g1_v2.dat", 128],
 ]
-const backendDir = fileURLToPath(new URL("../../packages/backend/", import.meta.url))
+const sandboxEnvDir = fileURLToPath(new URL("../../packages/tooling/sandbox-env/", import.meta.url))
 const bbCrsDecisions = (crsDir) =>
   new Promise((resolve) => {
     const child = spawn(
@@ -34,7 +34,7 @@ const bbCrsDecisions = (crsDir) =>
          await Crs.new(2, process.env.CRS_DIR, log)
          await GrumpkinCrs.new(2, process.env.CRS_DIR, log)`,
       ],
-      { cwd: backendDir, env: { ...process.env, CRS_DIR: crsDir } },
+      { cwd: sandboxEnvDir, env: { ...process.env, CRS_DIR: crsDir } },
     )
     let output = ""
     child.stdout.on("data", (chunk) => (output += chunk))

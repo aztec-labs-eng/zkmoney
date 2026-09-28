@@ -5,6 +5,7 @@
  * trustworthy at all, and whether two derivations can be mistaken for one another.
  */
 import { beforeEach, describe, expect, it } from "vitest"
+import { rollupKey } from "../src/platform/storage/rollupStorage"
 import type { Address } from "viem"
 import {
   appendToSipaPool,
@@ -13,6 +14,7 @@ import {
   publishKey,
   readCachedSipa,
   readSipaPool,
+  readUnpublishedSlots,
   takeFromSipaPool,
   writeCachedSipa,
 } from "../src/features/deposit/sipaGateway"
@@ -68,29 +70,29 @@ describe("readCachedSipa", () => {
   it("rejects an entry with no nonce", () => {
     // The nonce regenerates the message secret. Without it the publish step derives a DIFFERENT
     // address than the one already displayed, and marks the displayed one published anyway.
-    localStorage.setItem(KEY, JSON.stringify({ address: ADDR, day: DAY, published: false }))
+    localStorage.setItem(rollupKey(KEY), JSON.stringify({ address: ADDR, day: DAY, published: false }))
     expect(readCachedSipa(KEY)).toBeNull()
   })
 
   it("rejects a non-integer nonce or day", () => {
-    localStorage.setItem(KEY, JSON.stringify(entry({ nonce: 1.5 })))
+    localStorage.setItem(rollupKey(KEY), JSON.stringify(entry({ nonce: 1.5 })))
     expect(readCachedSipa(KEY)).toBeNull()
-    localStorage.setItem(KEY, JSON.stringify(entry({ day: "20662" as unknown as number })))
+    localStorage.setItem(rollupKey(KEY), JSON.stringify(entry({ day: "20662" as unknown as number })))
     expect(readCachedSipa(KEY)).toBeNull()
   })
 
   it("rejects a non-boolean published flag", () => {
-    localStorage.setItem(KEY, JSON.stringify(entry({ published: 1 as unknown as boolean })))
+    localStorage.setItem(rollupKey(KEY), JSON.stringify(entry({ published: 1 as unknown as boolean })))
     expect(readCachedSipa(KEY)).toBeNull()
   })
 
   it("rejects a missing address", () => {
-    localStorage.setItem(KEY, JSON.stringify({ day: DAY, nonce: 4242, published: true }))
+    localStorage.setItem(rollupKey(KEY), JSON.stringify({ day: DAY, nonce: 4242, published: true }))
     expect(readCachedSipa(KEY)).toBeNull()
   })
 
   it("fails soft on corrupt JSON", () => {
-    localStorage.setItem(KEY, "{not json")
+    localStorage.setItem(rollupKey(KEY), "{not json")
     expect(readCachedSipa(KEY)).toBeNull()
   })
 })
@@ -109,7 +111,7 @@ describe("sipa pool", () => {
     // Pool membership means broadcast: an unpublished entry is not sweepable, and handing one out
     // as if it were invites a deposit nobody sweeps. A malformed one routes funds wrong.
     localStorage.setItem(
-      `${KEY}.pool`,
+      rollupKey(`${KEY}.pool`),
       JSON.stringify([
         entry({ nonce: 1, published: true }),
         entry({ nonce: 2, published: false }),
@@ -117,7 +119,7 @@ describe("sipa pool", () => {
       ]),
     )
     expect(readSipaPool(KEY).map((e) => e.nonce)).toEqual([1])
-    localStorage.setItem(`${KEY}.pool`, "{not json")
+    localStorage.setItem(rollupKey(`${KEY}.pool`), "{not json")
     expect(readSipaPool(KEY)).toEqual([])
   })
 
@@ -164,14 +166,43 @@ describe("nextSelfSipaNonce", () => {
   })
 
   it("restarts at slot 0 on a corrupt entry", () => {
-    localStorage.setItem("scope.slot", "{nope")
+    localStorage.setItem(rollupKey("scope.slot"), "{nope")
     expect(nextSelfSipaNonce("scope", DAY)).toBe(999_999)
   })
 
   it("takes the chain floor when it is ahead of the local counter, and vice versa", () => {
     expect(nextSelfSipaNonce("scope", DAY, 3)).toBe(999_996)
     expect(nextSelfSipaNonce("scope", DAY, 1)).toBe(999_995)
-    localStorage.setItem("scope.slot", "{nope")
+    localStorage.setItem(rollupKey("scope.slot"), "{nope")
     expect(nextSelfSipaNonce("scope", DAY, 2)).toBe(999_997)
+  })
+})
+
+describe("readUnpublishedSlots", () => {
+  const PREFIX = "webwallet.sipa.address.sandbox.0xpool.0xacct."
+  beforeEach(() => localStorage.clear())
+
+  it("finds every tag's unpublished slot under the prefix and nothing else", () => {
+    writeCachedSipa(`${PREFIX}alice`, entry())
+    writeCachedSipa(`${PREFIX}bob`, entry({ nonce: 7 }))
+    // A tag literally named "pool" is a slot; only the `.pool` suffix marks a pool.
+    writeCachedSipa(`${PREFIX}pool`, entry({ nonce: 3 }))
+    writeCachedSipa(`${PREFIX}carol`, entry({ published: true }))
+    appendToSipaPool(`${PREFIX}alice`, entry({ published: true, nonce: 9 }))
+    writeCachedSipa("webwallet.sipa.address.sandbox.0xpool.0xother.alice", entry())
+    localStorage.setItem(`${PREFIX}mallory`, "{not json")
+
+    const slots = readUnpublishedSlots(PREFIX).sort((a, b) => a.key.localeCompare(b.key))
+    expect(slots.map((s) => s.key)).toEqual([`${PREFIX}alice`, `${PREFIX}bob`, `${PREFIX}pool`])
+    expect(slots.map((s) => s.entry.nonce)).toEqual([4242, 7, 3])
+  })
+
+  it("keeps a slot whose broadcast was sent but never marked", () => {
+    writeCachedSipa(`${PREFIX}alice`, entry({ broadcastTxHash: "0xtx" }))
+    expect(readUnpublishedSlots(PREFIX)).toHaveLength(1)
+  })
+
+  it("reads empty with nothing stored", () => {
+    expect(readUnpublishedSlots(PREFIX)).toEqual([])
   })
 })

@@ -17,6 +17,7 @@ vi.mock("@obsidion/web-ds", () => ({
     </div>
   ),
   GradientSpinner: () => <i data-icon="spinner" />,
+  Shimmer: ({ children }: { children: React.ReactNode }) => <div data-skeleton>{children}</div>,
   Icon: ({ name }: { name: string }) => <i data-icon={name} />,
   PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
     <button onClick={onClick}>{title}</button>
@@ -65,6 +66,8 @@ vi.mock("@obsidion/front-core", async () => {
       }
     },
     isPaylinkWindowRevert: (e: unknown) => isWindowRevert(e),
+    isPaylinkWindowNotOpenRevert: (e: unknown) => isWindowRevert(e),
+    INTERRUPTED_ERRORS: {},
     useAztecContext: () => aztec,
     useContractServiceContext: () => contracts,
     formatDateLabel: () => "Today",
@@ -194,7 +197,11 @@ vi.mock("../src/errors/errorModal", () => ({
   showErrorModal: (...a: unknown[]) => showErrorModal(...a),
   showReportableError: (...a: unknown[]) => showReportableError(...a),
 }))
-vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
+const fireEvent = vi.fn()
+vi.mock("../src/lib/analytics", () => ({
+  fireEvent: (...a: unknown[]) => fireEvent(...a),
+  failureCode: () => "x",
+}))
 
 const { useClaimLinkFlow, resetRunningClaimsForTests } = await import(
   "../src/features/paylink/useClaimLinkFlow"
@@ -216,6 +223,8 @@ const directLink = {
   status: "unclaimed",
   flavor: "direct",
   txHash: "0x0093c3aabbccddee",
+  // Read with the escrow note; an open window unless a test says otherwise.
+  claimableFrom: 0,
 }
 const emailLink = { ...directLink, flavor: "email", email: "satoshi@gmail.com", commitment: "0x2a" }
 const emailLock = {
@@ -243,9 +252,10 @@ describe("useClaimLinkFlow", () => {
     delete contracts.contractService
     claimSponsoredLink.mockImplementation(async () => "0xclaimtx")
     paylinkDeps = undefined
-    chainNowRef.now = undefined
+    chainNowRef.now = 1_000
     isWindowRevert.mockReturnValue(false)
     continuation.value = null
+    fireEvent.mockClear()
     resetRunningClaimsForTests()
   })
 
@@ -257,6 +267,9 @@ describe("useClaimLinkFlow", () => {
 
   const button = (title: string) =>
     [...container.querySelectorAll("button")].find((b) => b.textContent === title)
+  // The value cell of the ConfirmationSheetDetailRow mock.
+  const detail = (label: string) =>
+    [...container.querySelectorAll("span")].find((s) => s.textContent === label)?.nextElementSibling
 
   async function render(fragment: string | null = "frag") {
     await act(async () => {
@@ -278,17 +291,37 @@ describe("useClaimLinkFlow", () => {
   })
 
   // The fragment's amount is unsigned text; only the escrow note's figure is ever shown.
-  it("shows no amount until the escrow note is read", async () => {
-    decodeLink.mockReturnValue({ ...directLink, amount: undefined })
+  it("holds the amount, note and Accept until the escrow note is read", async () => {
+    decodeLink.mockReturnValue({ ...directLink, amount: undefined, claimableFrom: undefined })
     let resolveView: (v: unknown) => void = () => {}
     viewLink.mockReturnValue(new Promise((r) => (resolveView = r)))
     aztec.obsidionWallet = {}
     contracts.contractService = {}
     await render()
     expect(container.textContent).not.toContain("$")
-    expect(button("Accept")).toBeDefined()
+    expect(detail("Note")?.querySelector("[data-skeleton]")).not.toBeNull()
+    // The note carries the claim window, so nothing is claimable until it is read.
+    expect(button("Accept")).toBeUndefined()
+    await act(async () => button("Checking…")?.click())
+    expect(claimSponsoredLink).not.toHaveBeenCalled()
     await act(async () => resolveView({ ...directLink, amount: "5" }))
+    expect(button("Accept")).toBeDefined()
     expect(container.textContent).toContain("$5")
+    expect(container.querySelector("[data-skeleton]")).toBeNull()
+    expect(detail("Note")?.textContent).toBe("—")
+  })
+
+  it("offers a re-read, never Accept, when the read ends without the claim window", async () => {
+    decodeLink.mockReturnValue({ ...directLink, amount: undefined, claimableFrom: undefined })
+    viewLink.mockRejectedValueOnce(new Error("node down"))
+    aztec.obsidionWallet = {}
+    contracts.contractService = {}
+    await render()
+    expect(button("Accept")).toBeUndefined()
+    viewLink.mockResolvedValueOnce({ ...directLink, amount: "5" })
+    await act(async () => button("Try again")?.click())
+    expect(viewLink).toHaveBeenCalledTimes(2)
+    expect(button("Accept")).toBeDefined()
   })
 
   it("shows a countdown instead of Accept while the grace window is open", async () => {
@@ -364,7 +397,7 @@ describe("useClaimLinkFlow", () => {
     await act(async () => button("Accept")?.click())
     // The sheet holds the user through the beats that need them (never the proof); the row
     // mirrors each stage.
-    expect(container.textContent).toContain("Preparing transaction...")
+    expect(container.textContent).toContain("Preparing transaction…")
     expect(container.textContent).not.toContain("Proving")
     expect(container.textContent).toContain("Don't close this screen")
     expect(container.textContent).not.toContain("Claim your payment")
@@ -423,7 +456,7 @@ describe("useClaimLinkFlow", () => {
     await render()
     await act(async () => button("Accept")?.click())
     await act(async () => advance("building"))
-    expect(container.textContent).toContain("Preparing transaction...")
+    expect(container.textContent).toContain("Preparing transaction…")
 
     // Leave Home and come back while the stash still holds the fragment.
     await act(async () => root.unmount())
@@ -454,7 +487,7 @@ describe("useClaimLinkFlow", () => {
     )
     await render("fragA")
     await act(async () => button("Accept")?.click())
-    expect(container.textContent).toContain("Preparing transaction...")
+    expect(container.textContent).toContain("Preparing transaction…")
 
     // The user lands on another link while A is still proving.
     decodeLink.mockReturnValue({ ...directLink, fragment: "fragB", amount: "7" })
@@ -485,6 +518,7 @@ describe("useClaimLinkFlow", () => {
     expect(button("Accept")).toBeDefined()
     expect(clearClaimStash).not.toHaveBeenCalled()
     expect(onDone).not.toHaveBeenCalled()
+    expect(fireEvent).toHaveBeenCalledWith("action_failed", { action: "paylink:claim", code: "x" })
   })
 
   it("a cached email proof that fails at the claim stage explains itself, and the prompt retries", async () => {
@@ -572,6 +606,8 @@ describe("useClaimLinkFlow", () => {
     expect(showErrorModal).not.toHaveBeenCalled()
     expect(button("Accept")).toBeDefined()
     expect(onDone).not.toHaveBeenCalled()
+    // The user's choice, not a failure.
+    expect(fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
   })
 
   it("an email mismatch keeps its own sheet", async () => {
@@ -651,6 +687,22 @@ describe("useClaimLinkFlow", () => {
       expect(clearClaimStash).toHaveBeenCalledWith("frag")
     })
 
+    it("holds Claim while the claim window is unread, and offers a re-read once the reads stop", async () => {
+      left()
+      decodeLink.mockReturnValue({ ...directLink, claimableFrom: undefined })
+      viewLink.mockRejectedValueOnce(new Error("node down"))
+      aztec.obsidionWallet = {}
+      contracts.contractService = {}
+      await render()
+      expect(button("Claim")!.disabled).toBe(true)
+      expect(container.textContent).toContain("Couldn't check when this link can be claimed.")
+      viewLink.mockResolvedValueOnce(directLink)
+      await act(async () => button("Try again")!.click())
+      expect(viewLink).toHaveBeenCalledTimes(2)
+      expect(button("Claim")!.disabled).toBe(false)
+      expect(button("Try again")).toBeUndefined()
+    })
+
     it("Close keeps the link stashed: the signup's funding waits for its claim", async () => {
       left()
       await render()
@@ -699,6 +751,12 @@ describe("useClaimLinkFlow", () => {
       expect(button("Claim")?.disabled).toBe(true)
       expect(button("Check registration")).toBeUndefined()
       expect(claimSponsoredLink).not.toHaveBeenCalled()
+
+      // The chain reads that burn as a spent link; the sweep notice still says what happens next.
+      decodeLink.mockReturnValue({ ...directLink, status: "claimed" })
+      await render()
+      expect(container.querySelector('[role="alert"]')?.textContent).toMatch(/already claimed/)
+      expect(container.textContent).not.toContain("no longer available")
     })
 
     it("re-reads the signup at the click: terms that lapsed after the render claim nothing", async () => {
@@ -750,10 +808,13 @@ describe("useClaimLinkFlow", () => {
     expect(onDone).toHaveBeenCalled()
   })
 
-  it("an already-claimed link offers no claim actions", async () => {
-    decodeLink.mockReturnValue({ ...directLink, status: "claimed" })
+  it.each([
+    ["claimed", "This link is no longer available"],
+    ["expired", "This link has expired"],
+  ] as const)("a %s link offers no claim actions", async (status, title) => {
+    decodeLink.mockReturnValue({ ...directLink, status })
     await render()
-    expect(container.textContent).toContain("This link has been used")
+    expect(container.textContent).toContain(title)
     expect(button("Accept")).toBeUndefined()
     expect(button("Go to wallet")).toBeDefined()
   })
@@ -765,5 +826,22 @@ describe("useClaimLinkFlow", () => {
     await render()
     expect(onDone).toHaveBeenCalled()
     expect(clearClaimStash).toHaveBeenCalled()
+  })
+})
+
+describe("ClaimProvingModal", () => {
+  it("offers Cancel with no warning while nothing has moved, then the warning", async () => {
+    const { ClaimProvingModal } = await import("../src/features/paylink/ClaimLinkModal")
+    const container = document.createElement("div")
+    const root = createRoot(container)
+    await act(async () =>
+      root.render(<ClaimProvingModal beat="signing-in" onCancel={vi.fn()} onLeave={vi.fn()} />),
+    )
+    expect(container.textContent).toContain("Signing in with Google")
+    expect(container.textContent).toContain("Cancel")
+    expect(container.textContent).not.toContain("Don't close this screen")
+    await act(async () => root.render(<ClaimProvingModal beat="proving-jwt" onLeave={vi.fn()} />))
+    expect(container.textContent).toContain("Don't close this screen")
+    act(() => root.unmount())
   })
 })

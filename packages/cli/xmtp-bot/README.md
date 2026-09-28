@@ -19,7 +19,7 @@ Plan: `docs/plans/2026-07-30-001-feat-xmtp-bot-web-counterparty-plan.md`. The or
 - The sandbox stack up (`cd packages/web-wallet && pnpm sandbox:up`)
 - Node `>= 20.10.0`
 - Funding: send the bot tokens from any wallet (they arrive spendable), or via the portal rail:
-  `cd packages/backend && pnpm sandbox:fund-oxide <botL2> <amountWei>` then paste its
+  `cd packages/tooling/sandbox-env && pnpm sandbox:fund-oxide <botL2> <amountWei>` then paste its
   DEPOSIT_PARAMS into `pnpm start claim-deposit <leafIndex> <amount> <messageSecret>`
   (amounts are atomic — check the token's decimals with `pnpm start balance`)
 
@@ -177,8 +177,7 @@ by:
 1. **Our deployed `sponsorFPC`** (preferred) — taken from the profile snapshot via
    `ContractService`, registered on the PXE, used via `ObsidionFeeJuicePaymentMethod`. Same FPC the
    wallet itself uses.
-2. **Aztec Labs' default `SponsoredFPC`** — fallback only when the document has no entry. Mirrors
-   the `setupFeePaymentMethod` behavior in `packages/backend/src/deploy.ts`.
+2. **Aztec Labs' default `SponsoredFPC`** — fallback only when the document has no entry.
 
 The PXE data directory is `pxe-{rollupAddress}` in the CWD (matches the relayer). After a sandbox
 restart the rollup address changes, so a fresh PXE dir is created — no manual cleanup.

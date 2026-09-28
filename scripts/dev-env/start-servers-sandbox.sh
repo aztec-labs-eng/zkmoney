@@ -13,6 +13,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/lib.sh"
 BACKEND_DIR="$(cd "$(dirname "$0")/../../packages/backend" && pwd)"
 REPO_ROOT="$(cd "$BACKEND_DIR/../.." && pwd)"
+SANDBOX_ENV_DIR="$REPO_ROOT/packages/tooling/sandbox-env"
+SANDBOX_DEPLOY_STATE="$REPO_ROOT/packages/tooling/l2-contracts-deployer/.deploy-state/sandbox"
 NETWORK="sandbox"
 
 WITH_ENCLAVE=0
@@ -74,7 +76,7 @@ resolve_pnpm() {
 resolve_node
 resolve_pnpm
 
-: "${CONTRACT_VERSION:=$(cd "$BACKEND_DIR" && node -e "import('@obsidion/core/constants').then(m => console.log(m.CONTRACT_SERVICE_VERSION))")}"
+: "${CONTRACT_VERSION:=$(cd "$SANDBOX_ENV_DIR" && node -e "import('@obsidion/core/constants').then(m => console.log(m.CONTRACT_SERVICE_VERSION))")}"
 
 echo "Starting backend services for $NETWORK..."
 echo "Backend dir: $BACKEND_DIR"
@@ -116,7 +118,7 @@ fi
 if [ "$WITH_ENCLAVE" = "1" ] && [ "${SANDBOX_UP_SERIAL:-0}" != "1" ]; then
   echo "Starting mock TEE/enclave (registers once the chain is ready)..."
   clear_enclave_ports
-  (cd "$BACKEND_DIR/mock-oxide-tee" && ./run.sh) &
+  (cd "$SANDBOX_ENV_DIR/mock-oxide-tee" && ./run.sh) &
   PID_ENCLAVE=$!
 fi
 
@@ -169,7 +171,7 @@ fi
 
 if [ "$NEEDS_DEPLOY" = "1" ]; then
   echo "Deploying sandbox oxide stack..."
-  (cd "$BACKEND_DIR" && "${PNPM[@]}" run oxide:sandbox:deploy)
+  (cd "$SANDBOX_ENV_DIR" && "${PNPM[@]}" run oxide:sandbox:deploy)
   echo ""
   # A fresh oxide deploy means a fresh (or reset) chain — run the Obsidion deploy too; its
   # on-chain inventory sees the empty chain and redeploys everything.
@@ -177,15 +179,15 @@ if [ "$NEEDS_DEPLOY" = "1" ]; then
 fi
 
 # 0c. Bootstrap the Obsidion L2 contract set (FPCs, oidcKeyRegistry, ClaimFPC) on top
-# of the oxide stack — deploy.ts requires that order (oxide first: ClaimFPC's config binds the oxide
-# manifest). One run:deploy covers the whole graph, funding included; it is idempotent against the
+# of the oxide stack — the deployer requires that order (oxide first: ClaimFPC's config binds the oxide
+# manifest). One deploy covers the whole graph, funding included; it is idempotent against the
 # CHAIN (deterministic addresses + on-chain inventory), so a rerun self-heals partial deploys and a
 # fresh chain redeploys everything without any force flag. The gate is the deploy's persisted
 # envelope: its slot must match this checkout's version, carry a deployed sponsorFPC, and spell its
 # account entry the way this checkout's profile generator reads it — an envelope written before a
 # contract-key rename would otherwise skip the deploy and fail the generator instead.
 OBSIDION_VERSION="${OBSIDION_CONTRACTS_VERSION:-$CONTRACT_VERSION}"
-ENVELOPE_PATH="$BACKEND_DIR/.deploy-state/sandbox/manifest-slice.json"
+ENVELOPE_PATH="$SANDBOX_DEPLOY_STATE/manifest-slice.json"
 NEEDS_OBSIDION="$NEEDS_DEPLOY"
 if [ "$FORCE_DEPLOY" = "1" ] || [ ! -f "$ENVELOPE_PATH" ]; then
   NEEDS_OBSIDION=1
@@ -195,25 +197,17 @@ elif [ "$NEEDS_OBSIDION" = "0" ] && \
 fi
 if [ "$NEEDS_OBSIDION" = "1" ]; then
   echo "Deploying Obsidion contracts (version $OBSIDION_VERSION)..."
-  (cd "$BACKEND_DIR" && \
-    export GOOGLE_CLIENT_ID_SANDBOX="${GOOGLE_CLIENT_ID_SANDBOX:-local-sandbox-google-client-id}" && \
-    export MANIFEST_SLICE_PATH="$BACKEND_DIR/.deploy-state/sandbox/manifest-slice.json" && \
-    export DEPLOY_SOURCE_COMMIT="$(git rev-parse HEAD)" && \
-    pnpm run:deploy -n sandbox --version "$OBSIDION_VERSION")
+  (cd "$SANDBOX_ENV_DIR" && \
+    MANIFEST_SLICE_PATH="$ENVELOPE_PATH" "${PNPM[@]}" deploy:contracts --version "$OBSIDION_VERSION")
   echo ""
 fi
 
-# 1. Start the shared datastores (postgres for account-service, redis for the resolver's
-# fleet-wide rate limit — it refuses to boot without one).
+# 1. Start the datastores: account-service's postgres, and redis for the resolver's fleet-wide rate
+# limit (it refuses to boot without one).
 echo "Starting PostgreSQL + Redis..."
-(cd "$BACKEND_DIR" && docker compose up -d 2>/dev/null) || echo "  Docker not available or already running"
+(cd "$BACKEND_DIR/account-service" && docker compose up -d 2>/dev/null) || echo "  Docker not available or already running"
+(cd "$SANDBOX_ENV_DIR/resolver-service" && docker compose up -d 2>/dev/null) || echo "  Docker not available or already running"
 sleep 2
-
-# 2. Create the account-service database (App-Attest counters + claim ledgers) on the shared
-# root-compose Postgres (:5432). CREATE DATABASE covers volumes predating
-# POSTGRES_DB=account_service. The tables themselves are the migration step below.
-(docker exec -i ens-gateway-db psql -U postgres -c "CREATE DATABASE account_service" 2>/dev/null) \
-  || echo "  account_service DB already exists"
 
 # Per-generation port offset (frozen/non-canonical uses +100; canonical/base uses 0). Must match
 # GENERATIONS[<gen>].services (@obsidion/core) — the URLs the app routes each generation to.
@@ -225,7 +219,7 @@ CONFIG_PORT=8083
 RESOLVER_PORT=$((5070 + PORT_OFFSET))
 
 # account-service tenant DB (domain_claims / app_attest_keys) —
-# its postgres came up with packages/backend/docker-compose.yml above. Apply migrations
+# its postgres came up with account-service/docker-compose.yml above. Apply migrations
 # (idempotent); retry while postgres is not yet accepting connections, then give up. Without the
 # tables the domain signer's /sign 503s "name policy store unavailable" and onboarding never
 # lands a claim, so the wallet never reveals a deposit address.
@@ -242,11 +236,11 @@ for _ in $(seq 1 "$(( ${ACCOUNT_DB_WAIT_SECS:-300} / 2 ))"); do
 done
 # account-service's /health does not read postgres, so the endpoint summary calls the stack up
 # either way and the break only shows as an e2e timeout twenty minutes downstream. Stop here.
-# `docker exec ens-gateway-db` reaching postgres while :5432 refuses means the container is
+# `docker compose exec postgres` reaching postgres while :5432 refuses means the container is
 # running without its host port published.
 if [ "$ACCOUNT_DB_MIGRATED" != 1 ]; then
   echo "account-service migrations failed — postgres never accepted a connection on :5432 within ${ACCOUNT_DB_WAIT_SECS:-300}s." >&2
-  echo "  docker compose -f $BACKEND_DIR/docker-compose.yml ps" >&2
+  echo "  docker compose -f $BACKEND_DIR/account-service/docker-compose.yml ps" >&2
   exit 1
 fi
 
@@ -273,7 +267,7 @@ sleep 1
 CONFIG_DIR="$BACKEND_DIR/config-service"
 PROFILE_DIR="$CONFIG_DIR/generated"
 echo "Generating sandbox config profile..."
-(cd "$CONFIG_DIR" && "${PNPM[@]}" generate:sandbox)
+(cd "$CONFIG_DIR" && "${PNPM[@]}" generate:sandbox --envelope "$ENVELOPE_PATH")
 (cd "$CONFIG_DIR" && \
   PORT=$CONFIG_PORT \
   CONFIG_SERVICE_PROFILES_DIR="$PROFILE_DIR" \
@@ -313,7 +307,7 @@ fi
   "${PNPM[@]}" exec tsx app.ts) &
 PID_ACCOUNT=$!
 
-(cd "$BACKEND_DIR/resolver-service" && ./run.sh) &
+(cd "$SANDBOX_ENV_DIR/resolver-service" && ./run.sh) &
 PID_RESOLVER=$!
 
 # 5. Mock TEE/enclave (--with-enclave only) — must be up + registered before the relayer runs
@@ -346,7 +340,7 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
   if [ -z "$PID_ENCLAVE" ]; then
     echo "Starting mock TEE/enclave..."
     clear_enclave_ports
-    (cd "$BACKEND_DIR/mock-oxide-tee" && ./run.sh) &
+    (cd "$SANDBOX_ENV_DIR/mock-oxide-tee" && ./run.sh) &
     PID_ENCLAVE=$!
   fi
   wait_enclave || {
@@ -355,20 +349,20 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
   }
 
   echo "Registering enclave..."
-  if ! (cd "$BACKEND_DIR" && "${PNPM[@]}" exec tsx scripts/registerSandboxEnclave.ts); then
+  if ! (cd "$SANDBOX_ENV_DIR" && "${PNPM[@]}" exec tsx scripts/registerSandboxEnclave.ts); then
     # Registration does not retry against the same enclave process: a mid-registration crash can
     # leave a binding on L1 with no L2 consume, and re-registering the same (still-live) keys
     # reverts AlreadyRegistered. Restart the enclave (fresh keys) before one retry.
     echo "Registration failed — restarting the enclave (fresh keys) before one retry..."
     kill "$PID_ENCLAVE" 2>/dev/null || true
     clear_enclave_ports
-    (cd "$BACKEND_DIR/mock-oxide-tee" && ./run.sh) &
+    (cd "$SANDBOX_ENV_DIR/mock-oxide-tee" && ./run.sh) &
     PID_ENCLAVE=$!
     wait_enclave || {
       kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
       exit 1
     }
-    if ! (cd "$BACKEND_DIR" && "${PNPM[@]}" exec tsx scripts/registerSandboxEnclave.ts); then
+    if ! (cd "$SANDBOX_ENV_DIR" && "${PNPM[@]}" exec tsx scripts/registerSandboxEnclave.ts); then
       echo "Registration failed twice — exiting. Re-run the launcher to try again."
       kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
       exit 1
@@ -386,21 +380,21 @@ stop_services() {
 # Pin the deposit poll rather than inheriting the upstream default: the e2e sizes its sweep waits
 # against this number, and a wait tuned to a value nobody set silently changes on a vendor bump.
 (
-  cd "$BACKEND_DIR/oxide-relayer" || exit 1
+  cd "$SANDBOX_ENV_DIR/oxide-relayer" || exit 1
   # Shared E2E reserves the deployment owner for coordinated fixture minting.
   if [ -n "${SANDBOX_RELAYER_PRIVATE_KEY:-}" ]; then
     export L1_PRIVATE_KEY="$SANDBOX_RELAYER_PRIVATE_KEY"
   fi
   NETWORK=sandbox OXIDE_RELAYER_MODES="$RELAYER_MODES" \
   OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS="${OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS:-5000}" \
-  "$BACKEND_DIR/oxide-relayer/run.sh") &
+  "$SANDBOX_ENV_DIR/oxide-relayer/run.sh") &
 PID_RELAYER=$!
 
 # run.sh builds its runtime copy before the relayer process exists — minutes on a cold checkout.
 # Steady state does not include it: nothing needs a sweeper until a deposit is funded, and the
 # caller reaches that long after this returns (the e2e blocks on the sweeper in its own global
 # setup). A short probe still catches a runner that dies on the spot.
-RELAYER_BIN="$BACKEND_DIR/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js"
+RELAYER_BIN="$SANDBOX_ENV_DIR/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js"
 echo "Oxide relayer starting in the background..."
 for _ in $(seq 1 6); do
   pgrep -f "$RELAYER_BIN" > /dev/null 2>&1 && break
