@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
-import { useAztecContext } from "@obsidion/front-core"
+import { useAztecContext, withdrawalAmounts } from "@obsidion/front-core"
 import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { fireEvent } from "../../lib/analytics"
 import { shortAddr, usdFigure } from "../../ui/format"
@@ -142,9 +142,12 @@ export function PaylinkVisitorScreen({
         <span className="ww-paylink-summary__label">
           {tracking ? "You withdrew" : closed ? closed.title : "Someone sent you"}
         </span>
-        {/* A cash-out spends the escrow note the link's amount is read from; the record keeps it. */}
+        {/* A cash-out spends the escrow note the link's amount is read from; the record keeps it,
+            gross of the fee the receipt itemizes. */}
         {tracking ? (
-          <span className="ww-paylink-summary__amount">{usdFigure(withdrawal.amount)}</span>
+          <span className="ww-paylink-summary__amount">
+            {usdFigure(withdrawalAmounts(withdrawal).grossDisplay)}
+          </span>
         ) : (
           link.amount && <span className="ww-paylink-summary__amount">${link.amount}</span>
         )}
