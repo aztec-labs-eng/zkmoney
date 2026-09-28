@@ -63,6 +63,7 @@ module "core" {
 
   single_nat_gateway       = var.single_nat_gateway
   db_multi_az              = var.db_multi_az
+  db_apply_immediately     = var.db_apply_immediately
   db_instance_class        = var.db_instance_class
   db_skip_final_snapshot   = false
   db_deletion_protection   = true

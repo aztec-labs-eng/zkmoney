@@ -237,7 +237,10 @@ resource "aws_db_instance" "campaign" {
   db_subnet_group_name   = aws_db_subnet_group.campaign[0].name
   vpc_security_group_ids = [aws_security_group.rds[0].id]
   publicly_accessible    = false
-  multi_az               = false
+  # Prod keeps a synchronous standby so a failure or resize is a failover, not an outage.
+  multi_az = var.environment == "prod"
+  # Prod applies are run by an operator, so an instance change lands then, not in a later window.
+  apply_immediately = var.environment == "prod"
 
   backup_retention_period    = 7
   copy_tags_to_snapshot      = true
