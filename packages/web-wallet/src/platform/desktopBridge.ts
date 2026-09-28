@@ -125,11 +125,12 @@ export interface DesktopL1SubmitParams {
    */
   recheck?: () => Promise<void>
   /**
-   * Runs synchronously at the moment a check is approved, after `recheck` passed in time and just
-   * before the approval is posted, so a caller can durably record that a send may follow. It gets
-   * the submission id, the same for every approval of this transfer. Throwing refuses that send.
+   * Runs at the moment a check is approved, after `recheck` passed in time and just before the
+   * approval is posted, so a caller can durably record that a send may follow; the approval waits
+   * on it. It gets the submission id, the same for every approval of this transfer. Throwing
+   * refuses that send.
    */
-  beforeApprove?: (submission: string) => void
+  beforeApprove?: (submission: string) => void | Promise<void>
 }
 
 /**
@@ -191,8 +192,8 @@ export async function submitViaDesktopBridge(params: DesktopL1SubmitParams): Pro
           status.check,
           params.recheck,
           deadline,
-          () => {
-            params.beforeApprove?.(id)
+          async () => {
+            await params.beforeApprove?.(id)
             approved = true
           },
         )
@@ -254,7 +255,7 @@ async function answerCheck(
   check: number,
   recheck: () => Promise<void>,
   deadline: number,
-  onApprove: () => void,
+  onApprove: () => void | Promise<void>,
 ): Promise<CheckAnswer> {
   const post = (body: object) =>
     byDeadline(deadline, (signal) =>
@@ -289,7 +290,7 @@ async function answerCheck(
   // The only approval point, so the hook never runs for a late answer.
   if (outcome.ok) {
     try {
-      onApprove()
+      await onApprove()
     } catch (error) {
       outcome = { ok: false, error }
     }
