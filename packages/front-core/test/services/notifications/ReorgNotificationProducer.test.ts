@@ -53,10 +53,10 @@ describe("reorgNotificationInput", () => {
   it("tells the recipient of a failed payment it was a payment to them", () => {
     for (const type of ["failed", "grace-expired"] as const) {
       expect(reorgNotificationInput({ type, txHash: TX, incoming: true }, NOW)?.description).toBe(
-        "This payment to you was reversed by the network and did not complete",
+        "This payment to you was reverted by the network and did not complete",
       )
       expect(reorgNotificationInput({ type, txHash: TX }, NOW)?.description).toBe(
-        "Your transaction was reversed by the network and did not complete",
+        "Your transaction was reverted by the network and did not complete",
       )
     }
   })

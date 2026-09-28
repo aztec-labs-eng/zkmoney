@@ -39,7 +39,7 @@ export const STATUS_STYLE = {
   "Deposit failed": "failed",
   "Expired": "failed",
   "Needs recovery": "failed",
-  // A received payment the network reversed.
+  // A received payment the network reverted.
   "Not received": "failed",
   "Cancelled": "cancelled",
   "Recovered": "cancelled",

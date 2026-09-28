@@ -191,7 +191,7 @@ describe("TxDetailModal", () => {
     expect(value("Status")).toBe("Failed")
   })
 
-  it("reversed receive: titled by the action, in the feed row's words", async () => {
+  it("reverted receive: titled by the action, in the feed row's words", async () => {
     await show(
       <TxDetailModal
         row={{ ...plain, status: "failed", statusLabel: "Not received" }}
