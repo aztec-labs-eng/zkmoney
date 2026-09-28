@@ -25,8 +25,6 @@ import { SnapshotNotificationProducer } from "./NotificationProducer"
 import type { NotificationFeed, NotificationProducer } from "./NotificationProducer"
 import { dollars } from "./TransferReceiveNotificationProducer"
 import { logger } from "src/utils/logger"
-import { AMOUNT_MAX_DECIMALS } from "src/utils/validate"
-import { formatUnits, parseUnits } from "viem"
 
 export type BridgeNotificationFeed = NotificationFeed<ActivityItem>
 
@@ -165,7 +163,7 @@ function inflightInput(
         ? "Paylink withdrawal in progress"
         : "Withdrawal in progress"
       : "Deposit in progress",
-    description: `${amountLabel(item, migration)} · ${label}`,
+    description: `${amountLabel(item)} · ${label}`,
     timestampMs: item.record.startTime,
     systemIcon: withdrawal ? "arrow.up.right" : "arrow.down.left",
     severity: "info",
@@ -193,16 +191,12 @@ function notificationTimestamp(item: BridgeActivityItem): number | undefined {
 }
 
 /**
- * The figure the push names. A withdrawal names the burn in the token that lands on L1; a deposit
- * names what credits the balance once the fee has come off, in the dollars the balance is in. A
- * migration moves the wallet's dollars between versions, so it reads in dollars too.
+ * The figure the push names, in the dollars the balance is in: a withdrawal names its burn, a
+ * deposit what credits the balance once the fee has come off.
  */
-function amountLabel(item: BridgeActivityItem, migration: boolean): string {
+function amountLabel(item: BridgeActivityItem): string {
   const amount = item.kind === "bridge.withdrawal" ? item.record.amount : depositFigure(item.record)
-  if (migration || item.kind !== "bridge.withdrawal") return dollars(Number(amount))
-  // At cents like the activity row; a sweep is stamped at the deposit token's full precision.
-  const cents = formatUnits(parseUnits(amount, AMOUNT_MAX_DECIMALS), AMOUNT_MAX_DECIMALS)
-  return `${cents} ${item.record.tokenSymbol}`
+  return dollars(Number(amount))
 }
 
 /**
@@ -252,7 +246,7 @@ function descriptionForItem(
   migration: boolean,
 ): string {
   if (phase === "done") {
-    const amountDisplay = amountLabel(item, migration)
+    const amountDisplay = amountLabel(item)
     if (item.record.phase === "recovered") {
       return `${amountDisplay} returned to your wallet`
     }

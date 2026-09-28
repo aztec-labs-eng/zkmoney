@@ -192,7 +192,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     await producer.flush()
 
     expect(notifications.list().map((n) => n.description)).toEqual(
-      expect.arrayContaining(["4 DAI sent to Ethereum", "$9.65 arrived"]),
+      expect.arrayContaining(["$4 sent to Ethereum", "$9.65 arrived"]),
     )
   })
 
@@ -206,7 +206,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       expect.objectContaining({
         id: "bridge:withdrawal:withdraw-local-id:done",
         title: "Withdrawal complete",
-        description: "4 DAI sent to Ethereum",
+        description: "$4 sent to Ethereum",
         severity: "success",
         target: {
           type: "bridge.txDetail",
@@ -245,7 +245,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     expect(notifications.list()).toMatchObject([
       {
         title: "Withdrawal in progress",
-        description: "4 DAI · Releasing to Ethereum",
+        description: "$4 · Releasing to Ethereum",
         pending: true,
       },
     ])
@@ -376,7 +376,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       expect(notifications.list()).toEqual([
         expect.objectContaining({
           id: `bridge:withdrawal-group:${GROUP_ID}:inflight`,
-          description: "7.5 DAI · Releasing to Ethereum",
+          description: "$7.50 · Releasing to Ethereum",
           pending: true,
           target: expect.objectContaining({ sourceId: "wdraw_funds" }),
         }),
@@ -385,7 +385,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       feed.emit([leg("gas", "swapping"), leg("funds", "l2_mined")])
       await producer.flush()
       expect(notifications.list()).toMatchObject([
-        { description: "7.5 DAI · Releasing to Ethereum" },
+        { description: "$7.50 · Releasing to Ethereum" },
       ])
 
       feed.emit([leg("gas", "done", { endTime: 1_200 }), leg("funds", "done", { endTime: 1_100 })])
@@ -393,7 +393,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       expect(notifications.list().filter((e) => !e.dismissedAt)).toEqual([
         expect.objectContaining({
           id: `bridge:withdrawal-group:${GROUP_ID}:done`,
-          description: "7.5 DAI sent to Ethereum",
+          description: "$7.50 sent to Ethereum",
           timestampMs: 1_200,
           target: expect.objectContaining({ sourceId: "wdraw_funds" }),
         }),
@@ -429,7 +429,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
         {
           id: `bridge:withdrawal-group:${GROUP_ID}:done`,
           title: "Withdrawal recovered",
-          description: "2.5 DAI returned to your wallet",
+          description: "$2.50 returned to your wallet",
         },
       ])
     })
@@ -604,7 +604,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       await notifications.upsert({
         ...notifications.get(LIVE_ID)!,
         dismissedAt: undefined,
-        description: "4 DAI · Swapping",
+        description: "$4 · Swapping",
       })
       const removed = vi.spyOn(notifications, "remove")
 
