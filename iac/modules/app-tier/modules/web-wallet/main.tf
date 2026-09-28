@@ -71,9 +71,7 @@ resource "aws_cloudfront_key_value_store" "auth" {
 }
 
 # Rendered with the wallet alias (the one host besides *.cloudfront.net that serves the bucket
-# root, accepts public metrics POSTs and serves the link-preview paths without a credential) and
-# the canonical hostname for the bridge exemption.
-# With no campaign origin, the bridge hostname is empty and bridge requests remain gated.
+# root, accepts public metrics POSTs and serves the link-preview paths without a credential).
 # function/viewer-request.test.mjs exercises the rendered function.
 resource "aws_cloudfront_function" "viewer_request" {
   name    = "${var.bucket_name}-viewer-request"
@@ -81,17 +79,9 @@ resource "aws_cloudfront_function" "viewer_request" {
   publish = true
   code = templatefile("${path.module}/function/viewer-request.js", {
     wallet_hostname     = length(var.aliases) > 0 ? var.aliases[0] : ""
-    canonical_hostname  = local.canonical_hostname
     basic_auth_required = var.basic_auth_required
   })
   key_value_store_associations = [aws_cloudfront_key_value_store.auth.arn]
-
-  lifecycle {
-    precondition {
-      condition     = var.campaign_origin == null || length(var.aliases) == 1
-      error_message = "campaign_origin needs exactly one alias: the basic-auth exemption for /bridge.html is keyed on the canonical hostname."
-    }
-  }
 }
 
 # Issues the cookie that remembers a basic-auth login (function/viewer-response.js). Pages load
@@ -153,9 +143,7 @@ resource "aws_lambda_permission" "svc_proxy_url" {
 # ─── Response headers ────────────────────────────────────────────────────────
 
 # COOP+COEP enable SharedArrayBuffer → threaded bb.js proving; they must be on EVERY response,
-# including the SPA fallback. Deliberately no CSP — a strict one bricks wasm proving. The one
-# exception is the bridge policy below: /bridge.html carries `frame-ancestors <campaign origin>`
-# in place of DENY, and nothing else.
+# including the SPA fallback. Deliberately no CSP — a strict one bricks wasm proving.
 locals {
   isolation_headers = {
     "Cross-Origin-Opener-Policy"   = "same-origin"
@@ -177,42 +165,6 @@ resource "aws_cloudfront_response_headers_policy" "security" {
     referrer_policy {
       referrer_policy = "no-referrer"
       override        = true
-    }
-  }
-
-  custom_headers_config {
-    dynamic "items" {
-      for_each = local.isolation_headers
-      content {
-        header   = items.key
-        value    = items.value
-        override = true
-      }
-    }
-  }
-}
-
-# The bridge page the launch campaign frames: the same headers as `security` minus DENY, plus the
-# single CSP directive that names who may frame it — the campaign, and the campaign's own PR
-# previews, which serve under that host's wildcard (iac/launch-campaign dns.tf) and frame a paired
-# wallet preview the same way. The directive only stops the embed being refused; the page it
-# guards still accepts messages from the one origin its own build names. Created only with a
-# campaign origin, and attached only to the /bridge.html behavior.
-resource "aws_cloudfront_response_headers_policy" "bridge" {
-  count = var.campaign_origin == null ? 0 : 1
-
-  name    = "${var.bucket_name}-bridge-headers"
-  comment = "frame-ancestors for the campaign hand-off bridge on ${var.bucket_name}"
-
-  security_headers_config {
-    content_type_options { override = true }
-    referrer_policy {
-      referrer_policy = "no-referrer"
-      override        = true
-    }
-    content_security_policy {
-      content_security_policy = "frame-ancestors ${var.campaign_origin} https://*.${trimprefix(var.campaign_origin, "https://")}"
-      override                = true
     }
   }
 
@@ -250,8 +202,6 @@ locals {
   proxy_origin_id = "svc-proxy"
   # https://<id>.lambda-url.<region>.on.aws/ -> hostname
   proxy_domain = replace(replace(aws_lambda_function_url.svc_proxy.function_url, "https://", ""), "/", "")
-  # The one host /bridge.html is served ungated on; empty when there is no campaign to frame it.
-  canonical_hostname = var.campaign_origin == null || length(var.aliases) != 1 ? "" : var.aliases[0]
 }
 
 resource "aws_cloudfront_distribution" "this" {
@@ -330,29 +280,6 @@ resource "aws_cloudfront_distribution" "this" {
     function_association {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.viewer_request.arn
-    }
-  }
-
-  # The campaign hand-off bridge: the same S3 object serving as everything else, with the framing
-  # policy in place of DENY. The viewer-request function still runs, so a preview host is still
-  # prefixed and every other host still gated. Absent without a campaign origin.
-  dynamic "ordered_cache_behavior" {
-    for_each = var.campaign_origin == null ? [] : ["/bridge.html"]
-    content {
-      path_pattern           = ordered_cache_behavior.value
-      allowed_methods        = ["GET", "HEAD", "OPTIONS"]
-      cached_methods         = ["GET", "HEAD"]
-      target_origin_id       = local.s3_origin_id
-      viewer_protocol_policy = "redirect-to-https"
-      compress               = true
-
-      cache_policy_id            = data.aws_cloudfront_cache_policy.optimized.id
-      response_headers_policy_id = aws_cloudfront_response_headers_policy.bridge[0].id
-
-      function_association {
-        event_type   = "viewer-request"
-        function_arn = aws_cloudfront_function.viewer_request.arn
-      }
     }
   }
 
@@ -445,30 +372,6 @@ resource "aws_cloudfront_distribution" "previews" {
     }
   }
 
-  # The hand-off bridge on a preview host. The wildcard alias resolves here, not to the canonical
-  # distribution, so the bridge policy has to be attached on this one too: the default behavior
-  # above serves `security`, whose DENY makes the page unframeable and the hand-off fall back to a
-  # second passkey prompt. Same page, same viewer-request function — which is what routes the
-  # request into the host's own previews/ prefix, so each preview frames its own bridge.
-  dynamic "ordered_cache_behavior" {
-    for_each = var.campaign_origin == null ? [] : ["/bridge.html"]
-    content {
-      path_pattern           = ordered_cache_behavior.value
-      allowed_methods        = ["GET", "HEAD", "OPTIONS"]
-      cached_methods         = ["GET", "HEAD"]
-      target_origin_id       = local.s3_origin_id
-      viewer_protocol_policy = "redirect-to-https"
-      compress               = true
-
-      cache_policy_id            = data.aws_cloudfront_cache_policy.optimized.id
-      response_headers_policy_id = aws_cloudfront_response_headers_policy.bridge[0].id
-
-      function_association {
-        event_type   = "viewer-request"
-        function_arn = aws_cloudfront_function.viewer_request.arn
-      }
-    }
-  }
 
   restrictions {
     geo_restriction { restriction_type = "none" }

@@ -64,7 +64,7 @@ test("account holder withdraws a direct paylink as USDC through the relayer", as
     await expect(recipient.locator('[data-quote-state="ready"]')).toContainText("USDC", {
       timeout: 60_000,
     })
-    await recipient.getByRole("button", { name: /^Claim \$/ }).click()
+    await recipient.getByRole("button", { name: "Claim", exact: true }).click()
     await recipient.getByRole("button", { name: /^Confirm and claim/ }).click({ timeout: 180_000 })
 
     const readSwap = async () =>

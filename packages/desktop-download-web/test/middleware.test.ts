@@ -12,7 +12,7 @@ const PATHS = [
   "/docs/desktop",
   "/assets/index-Bjl6K9NG.js",
   "/assets/index-Bjl6K9NG.css",
-  "/favicon.svg",
+  "/favicon.png",
   "/anything-else",
 ]
 

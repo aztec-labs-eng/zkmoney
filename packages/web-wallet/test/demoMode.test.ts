@@ -701,9 +701,9 @@ describe("fake L1", () => {
   })
 
   /**
-   * What makes the exits' "Waiting for L1 confirmation" stage visible. viem re-reads a receipt only
-   * on a block number it has not seen, so the demo head has to advance too — a still head leaves
-   * the flow polling forever.
+   * What makes the exits' "Waiting for Ethereum confirmation" stage visible. viem re-reads a
+   * receipt only on a block number it has not seen, so the demo head has to advance too — a still
+   * head leaves the flow polling forever.
    */
   it("holds a submitted transaction pending until viem polls it up", async () => {
     await seed("recovery")

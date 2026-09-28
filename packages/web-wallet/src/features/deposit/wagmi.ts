@@ -80,6 +80,9 @@ export function wagmiConfig() {
   }
   cached = getDefaultConfig({
     appName: "zk.money",
+    appDescription: "Private payments on Ethereum",
+    appUrl: window.location.origin,
+    appIcon: `${window.location.origin}/favicon.png`,
     projectId,
     // Replaces RainbowKit's stock group, so Popular repeats its contents verbatim. safeWallet
     // reports itself installed only inside a Safe App iframe, and is filtered out everywhere else.

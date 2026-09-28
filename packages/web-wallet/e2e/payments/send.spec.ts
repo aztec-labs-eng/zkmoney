@@ -113,12 +113,11 @@ test("send: a tag resolved from the registry is paid over the sponsored rail", a
     if (msg.text().includes("installed passkey key:")) installedKeyWarnings.push(msg.text())
   }
   page.on("console", onConsole)
-  // The confirm step's field: the sign-in screen that precedes the prompt has one by the same name.
-  const accountFound = page.getByTestId("confirm-tag").getByRole("textbox", { name: "Your tag" })
+  const home = page.getByText("Balance", { exact: true })
   try {
     await page.goto("/enter")
     await continueSignIn(page, 180_000)
-    await afterApprovingAgain(page, accountFound, 180_000)
+    await afterApprovingAgain(page, home, 180_000)
   } finally {
     page.off("console", onConsole)
     await hidden.restore()
@@ -129,9 +128,6 @@ test("send: a tag resolved from the registry is paid over the sponsored rail", a
   )
   expect(installedKeyWarnings).toEqual([])
   expect((await assertionCount(authenticator)) - signedBefore).toBe(2)
-  await accountFound.fill(senderTag)
-  await page.getByRole("button", { name: "Login" }).click()
-  await expect(page.getByText("Balance", { exact: true })).toBeVisible({ timeout: 180_000 })
   // The wiped PXE finds the notes again after the balance first reads as known; wait for them.
   await pollBalance(page).toBeGreaterThan(senderBefore - SEND_AMOUNT - 1)
   const recoveredBefore = await walletBalance(page)

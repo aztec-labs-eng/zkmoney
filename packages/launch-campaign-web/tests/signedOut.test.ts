@@ -100,4 +100,23 @@ describe("completing the sign-out the wallet asked for", () => {
     expect(isJoined()).toBe(false)
     expect(window.location.search).toBe("?signedout=1")
   })
+
+  it("marks an in-app sign-out that fails, so a reload asks the server again", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("offline")
+      }),
+    )
+    setJoined(true)
+    rememberCampaignSession()
+    // The in-app "Pick a different tag" sign-out starts with no marker of its own in the URL.
+    window.history.replaceState(null, "", "/?invite=abc")
+
+    expect(await completeSignOut()).toBe("failed")
+
+    expect(isJoined()).toBe(false)
+    expect(hasCurrentCampaignSession()).toBe(false)
+    expect(window.location.search).toBe("?invite=abc&signedout=1")
+  })
 })

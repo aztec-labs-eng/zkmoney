@@ -32,7 +32,7 @@ Run `pnpm ui:capture --plan scripts/ui-capture/plans/shell.json --preset all` an
 
 The product remains dark under light and dark browser preferences. Headless captures establish rendering, navigation and automated focus checks. Physical iOS Safari and Android Chrome keyboard, toolbar and safe-area behavior, along with design approval, remain separate acceptance checks.
 
-Stable control names are `Open search`, `Close search`, `Search @tag`, `Open menu`, `Close menu`, `Wallet menu` (dialog), `Primary navigation` (navigation), `Notifications`, and `Share @tag`. The account button includes its visible identity in its name: `Account settings, @handle.zk.money`.
+Stable control names are `Open search`, `Close search`, `Search @tag`, `Open menu`, `Close menu`, `Wallet menu` (dialog), `Primary navigation` (navigation), `Notifications`, and `Share @tag`. The account button goes Home and includes its visible identity in its name: `Home, @handle.zk.money`.
 
 ## Web Figma phone fidelity
 

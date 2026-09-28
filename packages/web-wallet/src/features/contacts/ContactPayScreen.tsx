@@ -275,11 +275,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
         variant="bare"
         label={title}
         className="ww-pay"
-        onClose={
-          phase === "working" || phase === "sent"
-            ? undefined
-            : () => (phase === "confirm" && !request ? setPhase("amount") : back())
-        }
+        onClose={phase === "working" || phase === "sent" ? undefined : back}
       >
         {phase === "sent" ? (
           <div className="ww-pay__working">
@@ -298,14 +294,15 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
             }
           />
         ) : phase === "working" ? (
-          <PayWorking beat="preparing" />
+          <PayWorking beat="preparing" label="Sending request…" warn={false} />
         ) : (
           <>
             <PayModalChrome
               title={title}
               subtitle={`@${handle}.zk.money`}
               name={handle}
-              onClose={() => (phase === "confirm" && !request ? setPhase("amount") : back())}
+              onClose={back}
+              onBack={phase === "confirm" && !request ? () => setPhase("amount") : undefined}
             />
             {/* Requests hard-fail without a live XMTP leader; surface the state before submit. */}
             {!isSend && <MessagingBanner />}

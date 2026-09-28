@@ -7,8 +7,8 @@ import {
 } from "../bridge"
 import { depositAmounts } from "../deposits/depositAmounts"
 import { WITHDRAWAL_PHASE_COPY } from "../bridge/withdrawalCopy"
-import type { SIPADepositPhase } from "@obsidion/core/types"
-import { isUnfundedSipaDeposit, type SIPADepositRecord } from "../deposits/SIPADepositStore"
+import { depositPhaseCopy } from "../deposits/depositCopy"
+import type { SIPADepositRecord } from "../deposits/SIPADepositStore"
 import { AppNotificationStore } from "./AppNotificationStore"
 import type {
   AppNotificationSeverity,
@@ -52,22 +52,11 @@ function terminalPhaseForItem(item: BridgeActivityItem): TerminalBridgePhase | n
 }
 
 /**
- * What the user is waiting on, per non-terminal phase. A phase absent from these maps has nothing in
- * flight — the deposit has not been funded yet (`resolved`), or it is parked waiting on the user
- * (`recoverable`), and a spinner would claim progress that is not happening. Kept short: the row
- * ellipsizes past roughly thirty characters including the amount.
+ * What a deposit's live row says it is waiting on; undefined for one not yet funded, parked, or
+ * settled, where a spinner would claim progress that is not happening.
  */
-const SIPA_INFLIGHT: Partial<Record<SIPADepositPhase, string>> = {
-  funding: "Awaiting transfer",
-  funded: "Transfer received",
-  broadcast: "Deposit detected",
-  sweeping: "Moving into the pool",
-  pendingClaim: "Crediting balance",
-}
-
-/** What a deposit's live row says it is waiting on; undefined for one not yet funded, parked, or settled. */
 export function sipaDepositInflightLabel(record: SIPADepositRecord): string | undefined {
-  return isUnfundedSipaDeposit(record) ? undefined : SIPA_INFLIGHT[record.phase]
+  return depositPhaseCopy(record).live
 }
 
 /**
@@ -83,16 +72,14 @@ function inflightLabel(item: BridgeActivityItem, migration: boolean): string | u
         : "Leaving old network"
     }
     // Funded and on its way in; before that the exit's row says where the funds are.
-    return !isUnfundedSipaDeposit(item.record) && SIPA_INFLIGHT[item.record.phase]
-      ? "Arriving on new network"
-      : undefined
+    return sipaDepositInflightLabel(item.record) ? "Arriving on new network" : undefined
   }
   if (item.kind === "bridge.withdrawal") {
     return item.record.phase === "submitting"
       ? undefined
       : WITHDRAWAL_PHASE_COPY[item.record.phase].live
   }
-  return isUnfundedSipaDeposit(item.record) ? undefined : SIPA_INFLIGHT[item.record.phase]
+  return sipaDepositInflightLabel(item.record)
 }
 
 /**
@@ -167,13 +154,13 @@ function notificationTimestamp(item: BridgeActivityItem): number | undefined {
 }
 
 /**
- * The figure the push names. A withdrawal names the burn, the same figure its activity row carries;
- * a deposit names what credits the balance once the fee has come off. A migration moves the
- * wallet's dollars between versions, so it reads in dollars like its rows.
+ * The figure the push names. A withdrawal names the burn in the token that lands on L1; a deposit
+ * names what credits the balance once the fee has come off, in the dollars the balance is in. A
+ * migration moves the wallet's dollars between versions, so it reads in dollars too.
  */
 function amountLabel(item: BridgeActivityItem, migration: boolean): string {
   const amount = item.kind === "bridge.withdrawal" ? item.record.amount : depositFigure(item.record)
-  if (migration) return dollars(Number(amount))
+  if (migration || item.kind !== "bridge.withdrawal") return dollars(Number(amount))
   // At cents like the activity row; a sweep is stamped at the deposit token's full precision.
   const cents = formatUnits(parseUnits(amount, AMOUNT_MAX_DECIMALS), AMOUNT_MAX_DECIMALS)
   return `${cents} ${item.record.tokenSymbol}`
@@ -231,7 +218,7 @@ function descriptionForItem(
       return `${amountDisplay} returned to your wallet`
     }
     return item.kind === "bridge.withdrawal"
-      ? `${amountDisplay} sent to L1`
+      ? `${amountDisplay} sent to Ethereum`
       : `${amountDisplay} arrived`
   }
   return item.record.error ?? "Tap to view details"
@@ -343,9 +330,8 @@ export class BridgeNotificationProducer implements NotificationProducer {
     items: BridgeActivityItem[],
     isMigration: (item: BridgeActivityItem) => boolean,
   ): Promise<void> {
-    // Preserve restored rows during initial loading. Once records have appeared, an empty
-    // snapshot means the last record was removed (for example, a cancelled withdrawal).
-    if (items.length) this.hasSeenBridgeItems = true
+    // Preserve restored rows until the feed has loaded; from then on an empty snapshot means the
+    // last record was removed (a cancelled withdrawal) or is another producer's to carry.
     if (!this.hasSeenBridgeItems) return
     await this.notifications.load()
     const stillFlying = new Set<string>()
@@ -368,7 +354,15 @@ export class BridgeNotificationProducer implements NotificationProducer {
   }
 
   private async process(items: ActivityItem[], baseline: number): Promise<void> {
-    const bridgeItems = items.filter(isBridgeActivityItem)
+    const allBridgeItems = items.filter(isBridgeActivityItem)
+    // Readiness is read off every bridge record, before the exclusion below: a wallet whose only
+    // bridge activity is its registration deposit still retires the stored live row for it.
+    if (allBridgeItems.length) this.hasSeenBridgeItems = true
+    // A registration deposit is carried by RegistrationNotificationProducer as its own claim
+    // story; excluding it here is what stops the two minting a duplicate row for the same deposit.
+    const bridgeItems = allBridgeItems.filter(
+      (item) => !(item.kind === "bridge.sipaDeposit" && item.record.intent === "registration"),
+    )
     const isMigration = migrationMatcher(bridgeItems)
     if (this.liveRows) await this.syncLiveRows(bridgeItems, isMigration)
 

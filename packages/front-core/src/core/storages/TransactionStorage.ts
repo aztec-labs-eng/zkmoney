@@ -112,8 +112,46 @@ function projectTransaction(tx: Transaction): Transaction {
 /** Longest a pre-submit row may sit without a hash before it counts as interrupted; proving takes minutes. */
 export const SEND_SUBMIT_TIMEOUT_MS = 10 * 60 * 1000
 
+/** Why a pre-submit row failed when its tab closed, per action: the row's Reason and the bell both say it. */
+export const INTERRUPTED_ERRORS = {
+  send: "The tab closed before it was sent. The amount is still in your balance.",
+  paylinkCreate: "The tab closed before the link was funded. The amount is still in your balance.",
+  paylinkClaim: "The tab closed before your claim was sent. The link can still be claimed.",
+  other: "The tab closed before it was sent.",
+} as const
+
+/** The one text rows failed by an older sweep carry, whatever their action. */
 export const INTERRUPTED_SEND_ERROR =
   "This payment was interrupted before it was sent. The amount is still in your balance."
+
+function interruptedErrorFor(tx: Transaction): string {
+  if (tx.action === "send") return INTERRUPTED_ERRORS.send
+  if (tx.action === PaylinkActionEnum.PAY) return INTERRUPTED_ERRORS.paylinkCreate
+  if (tx.action === PaylinkActionEnum.CLAIM) return INTERRUPTED_ERRORS.paylinkClaim
+  return INTERRUPTED_ERRORS.other
+}
+
+const INTERRUPTED_TEXTS = new Set<string>([
+  INTERRUPTED_SEND_ERROR,
+  ...Object.values(INTERRUPTED_ERRORS),
+])
+
+/** Why one of the user's own rows failed, when its stored error is a raw throw not fit to show. */
+const FAILED_ERRORS: Partial<Record<string, string>> = {
+  send: "It didn't go through. The amount is still in your balance.",
+  [PaylinkActionEnum.PAY]: "It didn't go through. The amount is still in your balance.",
+  [PaylinkActionEnum.CLAIM]: "It didn't go through.",
+}
+
+/**
+ * A failed row's reason in its action's words: the tab-close text, else a plain line for the user's
+ * own send, link or claim. Undefined for anything else, such as a receive the network took back.
+ */
+export function failureReason(tx: Transaction): string | undefined {
+  if (tx.status !== TRANSACTION_STATUS.FAILED) return
+  if (INTERRUPTED_TEXTS.has(tx.error ?? "")) return interruptedErrorFor(tx)
+  return FAILED_ERRORS[tx.action]
+}
 
 export class TransactionStorage {
   private static instance: TransactionStorage | null = null
@@ -371,7 +409,7 @@ export class TransactionStorage {
         (tx) => {
           tx.status = TRANSACTION_STATUS.FAILED as TransactionStatus
           tx.detailedStatus = QueueStatus.FAILED
-          tx.error = INTERRUPTED_SEND_ERROR
+          tx.error = interruptedErrorFor(tx)
         },
       )
       failed.push(row)
@@ -674,6 +712,17 @@ export class TransactionStorage {
     )
   }
 
+  /** Sets the memo on the row with this hash when it has none: a claim row predates its payout event. */
+  public async backfillMemo(txHash: string, memo: string): Promise<boolean> {
+    const target = normalizeTxHash(txHash)
+    return this.updateTransaction(
+      (tx) => normalizeTxHash(tx.txHash ?? "") === target && !(tx as { memo?: string }).memo,
+      (tx) => {
+        ;(tx as { memo?: string }).memo = memo
+      },
+    )
+  }
+
   /**
    * Look up a `receive` row by the payment-request id its `Transfer.meta` carried. Used by the
    * request-fulfillment reconciler's reverse join when the request row lands after the receive.
@@ -759,9 +808,9 @@ export class TransactionStorage {
       inserted: boolean
     }>(
       (transactions) => {
-        const existing = transactions.find(
-          (tx) => normalizeTxHash(tx.txHash ?? "") === txHash,
-        ) as TokenTransaction | undefined
+        const existing = transactions.find((tx) => normalizeTxHash(tx.txHash ?? "") === txHash) as
+          | TokenTransaction
+          | undefined
         if (existing) {
           return { tx: existing, inserted: false }
         }
