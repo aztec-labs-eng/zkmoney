@@ -21,6 +21,8 @@ import { depositTokensFor } from "../../features/deposit/loadDepositFacts"
 import { getConfig } from "../../config/env"
 import { Modal } from "../Modal"
 import { unsweepableCopy } from "../../features/deposit/unsweepableCopy"
+import { DepositProcessingNotice } from "../../features/deposit/DepositProcessingNotice"
+import { useSipaProcessing } from "../../features/deposit/sipaProcessing"
 import { l2TxUrl } from "../../lib/explorer"
 import { l1AddressUrl, l1TxUrl, whenLabel } from "../detailRows"
 import { shortAddr, usdFigure } from "../format"
@@ -84,6 +86,7 @@ export function DepositDetailModal({
   const sipaUrl = l1AddressUrl(record.sipaAddress)
   const depositTokens = depositTokensFor(config.network)
   const tokenIcon = depositTokens.find((t) => t.symbol === record.tokenSymbol)?.icon
+  const { shown: processing } = useSipaProcessing(record.sipaAddress)
 
   return (
     <Modal
@@ -103,6 +106,13 @@ export function DepositDetailModal({
       </div>
 
       {notice && <p className="ww-txd__notice">{notice}</p>}
+      {processing && (
+        <DepositProcessingNotice
+          sipaAddress={record.sipaAddress}
+          state={processing}
+          symbol={depositTokens[0]?.symbol ?? record.tokenSymbol}
+        />
+      )}
 
       <div className="ww-sheet__facts">
         <DepositFact label="Status">
@@ -187,7 +197,7 @@ export function DepositDetailModal({
       </div>
 
       {record.phase === "recoverable" && (
-        <p className="ww-sheet__note">{unsweepableCopy(record, depositTokens[0]?.symbol)}</p>
+        <p className="ww-sheet__note">{unsweepableCopy(record)}</p>
       )}
       {exit && <PrimaryGradientButton title={exit.title} onClick={exit.onStart} />}
     </Modal>

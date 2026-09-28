@@ -10,6 +10,8 @@ export * from "./oxide/swapOnWithdrawSimulator.js"
 export * from "./oxide/swapOnWithdraw.js"
 export * from "./oxide/swapEscrowReader.js"
 export * from "./oxide/portalCapacity.js"
+export * from "./oxide/portalCapError.js"
+export * from "./oxide/sipaPortalTerms.js"
 export {
   readPortalWithdrawalState,
   type PortalWithdrawalState,

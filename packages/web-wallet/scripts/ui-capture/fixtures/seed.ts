@@ -7,6 +7,7 @@ import { installFakeEthereum } from "../../../src/dev/fakeEthereum"
 import { installL1RpcStub } from "../../../src/dev/fakeL1Rpc"
 import { fixtureState } from "./control"
 import { seedRegistration } from "./registration-seed"
+import { seedProcessing } from "./processing-seed"
 import { entryPath, TOKEN, SIPA } from "./data"
 export * from "../../../src/dev/seedDemo"
 export const seedDemo: typeof actual = async (scenario) => {
@@ -18,6 +19,8 @@ export const seedDemo: typeof actual = async (scenario) => {
   const query = new URLSearchParams(location.search)
   const registration = query.get("registrationFixture")
   if (registration) await seedRegistration(registration)
+  const processing = query.get("processingFixture")
+  if (processing) await seedProcessing(processing)
   const entry = query.get("flowEntry")
   if (entry) {
     const destination = new URL(entryPath(entry), location.origin)

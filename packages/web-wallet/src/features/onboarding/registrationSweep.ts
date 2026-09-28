@@ -12,7 +12,7 @@ import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
  * the plain deposit's self-sweep.
  */
 
-import { createPublicClient, type Address, type Hex, type PublicClient } from "viem"
+import { createPublicClient, formatUnits, type Address, type Hex, type PublicClient } from "viem"
 import { registrationFloor } from "@obsidion/core/constants"
 import { EMPTY_SIGNED_TERMS, type SignedTermsArg } from "@obsidion/sdk"
 import {
@@ -29,11 +29,19 @@ import {
   type AddressScreener,
   type PendingRegistrationRecord,
   type SipaFundingToken,
+  type SipaSweepSubject,
 } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getConfig, l1Transport } from "../../config/env"
 import { oxideEnvFor } from "../../config/oxideTuple"
-import { readSipaDeployed, sweepManifestFrom } from "../deposit/sipaSweep"
+import {
+  assertSweepCapacity,
+  readSipaDeployed,
+  revertedSweepMessage,
+  submitSweep,
+  sweepManifestFrom,
+} from "../deposit/sipaSweep"
+import { sipaProcessingObserver } from "../deposit/sipaProcessing"
 import { sipaFundingTokens } from "../deposit/loadDepositFacts"
 import {
   desktopBridgeChannel,
@@ -183,6 +191,22 @@ export async function manualRegistrationSweep(
   if (!covers(status.scaledBalance, token)) {
     throw new Error("The deposit does not yet cover this registration's fee and opening balance.")
   }
+  // The rail can lag this balance or lack the record; the re-derived address pins its origin. The
+  // amount is in the token the SIPA holds, which may not be the fee token.
+  const live: Omit<SipaSweepSubject, "sipaAddress"> = {
+    l1ChainId: record.l1ChainId,
+    origin: derivation.origin,
+    phase: "funded",
+    amount: formatUnits(status.balance, token.decimals),
+    tokenAddress: token.address,
+    tokenDecimals: token.decimals,
+    intent: "registration",
+    registrationFee: record.fee,
+  }
+  const checkCapacity = () =>
+    sipaProcessingObserver()?.refreshForSweep(record.sipaAddress, live) ??
+    Promise.resolve(undefined)
+  await assertSweepCapacity(checkCapacity)
 
   // The controller resolves the metadata registry off the NameRegistry at sweep time, and checks
   // the committed SIPA against its own caller, so both are read the same way the sweep will.
@@ -253,10 +277,15 @@ export async function manualRegistrationSweep(
     },
   )
 
-  const hash = await channel.sendTransaction(call.to, call.data)
+  const hash = await submitSweep(channel, call.to, call.data)
   if (!(await channel.waitForReceipt(hash))) {
+    const state = await checkCapacity().catch(() => undefined)
     throw new Error(
-      `Sweep transaction ${hash} failed. A relayer may have swept this deposit first, or the deposit is below the registration total. Check the amounts and try again.`,
+      revertedSweepMessage(
+        hash,
+        state,
+        "A relayer may have swept this deposit first, or the deposit is below the registration total.",
+      ),
     )
   }
   // The receipt is authoritative: the detection tick and the rail's sync loop reconcile from the

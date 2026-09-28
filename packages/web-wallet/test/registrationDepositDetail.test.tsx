@@ -24,6 +24,7 @@ const h = vi.hoisted(() => ({
   l1: { account: null as string | null, walletName: null as string | null, connect: vi.fn() },
   writeContract: vi.fn(async () => "0xtx"),
   getL1Clients: vi.fn(),
+  processing: { current: undefined as unknown },
 }))
 h.getL1Clients.mockImplementation(async () => ({
   walletClient: { writeContract: h.writeContract },
@@ -71,6 +72,20 @@ vi.mock("../src/ui/hooks", () => ({
 vi.mock("../src/features/onboarding/oxideOnboarding", () => ({
   reusePasskeyAccount: h.reusePasskeyAccount,
 }))
+// The registration's rail record is not seeded here, so the real rule states a blocker only.
+vi.mock("../src/features/deposit/sipaProcessing", async () => {
+  const { sipaReasonShown } = await vi.importActual<typeof import("@obsidion/front-core")>(
+    "@obsidion/front-core",
+  )
+  return {
+    useSipaProcessing: () => {
+      const state = h.processing.current as Parameters<typeof sipaReasonShown>[0]
+      const shown = sipaReasonShown(state, { phase: "funded", startTime: Date.now() })
+      return { state, shown: shown ? state : undefined }
+    },
+    sipaProcessingObserver: () => undefined,
+  }
+})
 vi.mock("../src/features/onboarding/registrationSweep", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/registrationSweep")>()),
   manualRegistrationSweep: h.manualRegistrationSweep,
@@ -109,7 +124,7 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-const { RegistrationDepositDetailModal } = await import(
+const { RegistrationDepositDetailModal, ManualSweepAction } = await import(
   "../src/features/onboarding/RegistrationDepositDetailModal"
 )
 const { DepositAddressRow } = await import("../src/features/onboarding/steps/DepositAddress")
@@ -150,6 +165,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  h.processing.current = undefined
 })
 
 const render = (node: React.ReactElement) =>
@@ -373,6 +389,67 @@ describe("RegistrationDepositDetailModal", () => {
         return then()
       },
     )
+
+  it("says why the deposit waits and holds the manual sweep while capacity is short", async () => {
+    h.processing.current = {
+      reason: {
+        kind: "capacity",
+        availableAtomic: 0n,
+        refill: { status: "none" },
+        decimals: 18,
+        observedAt: Date.now(),
+      },
+      blocker: { kind: "capacity", observedAt: Date.now(), zeroCapacity: true },
+    }
+    await render(<RegistrationDepositDetailModal record={record()} {...base} />)
+    const reason = byTestId("deposit-pending-reason")
+    expect(reason?.textContent).toContain("Waiting for network capacity")
+    expect(reason?.textContent).toContain("No network capacity is available now.")
+    expect(reason?.textContent).toContain("No automatic refill is configured.")
+    expect((byTestId("manual-sweep") as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it("labels no fresh deposit delayed, and leaves the manual sweep to its own rules, when capacity cannot be read", async () => {
+    h.processing.current = { reason: { kind: "unavailable", cause: "capacity-unread" } }
+    await render(<RegistrationDepositDetailModal record={record()} {...base} />)
+    expect(byTestId("deposit-pending-reason")).toBeNull()
+    expect((byTestId("manual-sweep") as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it("states the reason once in the sheet, not again beside the held action", async () => {
+    h.processing.current = {
+      reason: {
+        kind: "capacity",
+        availableAtomic: 0n,
+        refill: { status: "unknown" },
+        decimals: 18,
+        observedAt: Date.now(),
+      },
+      blocker: { kind: "capacity", observedAt: Date.now(), zeroCapacity: true },
+    }
+    await render(<RegistrationDepositDetailModal record={record()} {...base} />)
+    expect(container.querySelectorAll("[data-testid='deposit-pending-reason']")).toHaveLength(1)
+  })
+
+  it("gives the earned-registration action its own reason and retry where no sheet states one", async () => {
+    h.processing.current = {
+      reason: {
+        kind: "capacity",
+        requiredAtomic: 9n * 10n ** 18n,
+        availableAtomic: 2n * 10n ** 18n,
+        refill: { status: "unknown" },
+        decimals: 18,
+        observedAt: Date.now(),
+      },
+      blocker: { kind: "capacity", observedAt: Date.now() },
+    }
+    const attempt = { current: undefined }
+    await render(<ManualSweepAction record={record()} attempt={attempt} />)
+    const reason = byTestId("deposit-pending-reason")
+    expect(reason?.textContent).toContain("Waiting for network capacity")
+    expect(buttons().some((b) => b.textContent === "Check again")).toBe(true)
+    expect((byTestId("manual-sweep") as HTMLButtonElement).disabled).toBe(true)
+  })
 
   it("closing the modal past the prompt ends the sign-in, so nothing sweeps", async () => {
     let attempt: AbortSignal | undefined

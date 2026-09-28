@@ -56,6 +56,7 @@ export type {
   ActivityItem,
   BridgeActivityItem,
   BridgeItem,
+  SipaProcessingSource,
   TransferActivityItem,
 } from "./BridgeActivityFeed"
 

@@ -11,7 +11,12 @@ import { Modal } from "../../ui/Modal"
  */
 import { useEffect, useRef, useState } from "react"
 import { isAddress, type Address, type Hex } from "viem"
-import { depositAmounts, useAztecContext, type SIPADepositRecord } from "@obsidion/front-core"
+import {
+  depositAmounts,
+  sipaSweepAllowed,
+  useAztecContext,
+  type SIPADepositRecord,
+} from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
   DoubleCheckIcon,
@@ -43,10 +48,12 @@ import {
   registrationRecordForSipa,
 } from "../onboarding/registrationSweep"
 import { isWalletRejection, useL1Wallet } from "./l1Wallet"
-import { depositTokensFor } from "./loadDepositFacts"
 import { recoverDeposit, type L1ExitStage, type RecoveryReason } from "./sipaRecovery"
-import { selfSweep } from "./sipaSweep"
+import { selfSweep, SweepRefusedError } from "./sipaSweep"
 import { unsweepableCopy } from "./unsweepableCopy"
+import { DepositProcessingNotice } from "./DepositProcessingNotice"
+import { useSipaProcessing } from "./sipaProcessing"
+import { depositTokensFor } from "./loadDepositFacts"
 
 /** Which exit the user is running. */
 type ExitAction = "sweep" | "recover"
@@ -67,13 +74,17 @@ const STAGE_LABEL: Record<ExitAction, Record<L1ExitStage, string>> = {
 const STUCK_COPY =
   "This deposit still looks sweepable, so a relayer may yet land it in your balance. Recovering races that sweep. If the sweep wins, the recovery stops before signing and nothing is lost."
 
-const SWEEP_COPY =
-  "No relayer has picked this deposit up. You can finish it yourself: the funds continue into your private balance, the network tip comes back to your wallet, and you pay only the gas. If a relayer sweeps first this transaction fails harmlessly."
+const SWEEP_SHARED =
+  "You pay its Ethereum network fee in ETH; your wallet shows the amount before you approve. It draws on the same shared network capacity as any other deposit, so it can't go through while capacity is insufficient. If a relayer sweeps first, your transaction fails and the deposit is unaffected."
 
-const REGISTRATION_SWEEP_COPY =
-  "No relayer has picked this deposit up. You can finish it yourself: the sweep registers your name, what is left after the fee continues into your private balance, and the network tip comes back to your wallet. If a relayer sweeps first this transaction fails harmlessly."
+const SWEEP_COPY = `No relayer has picked this deposit up. Sweep now sends it on from your Ethereum wallet, the same transaction a relayer would send: the funds continue into your private balance and the deposit fee comes back to your wallet as the network tip. ${SWEEP_SHARED}`
+
+const REGISTRATION_SWEEP_COPY = `No relayer has picked this deposit up. Sweep now sends it on from your Ethereum wallet: it registers your name, what is left after the fee continues into your private balance, and the network tip comes back to your wallet. ${SWEEP_SHARED}`
 
 const RECOVER_SECONDARY_COPY = "Or send the funds back out to an Ethereum address instead."
+
+const UNSWEEPABLE_RECOVER_COPY =
+  "Recovery sends the funds back out to an Ethereum address. It requires ETH for gas."
 
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
 
@@ -87,13 +98,17 @@ export function waitedLabel(ms: number): string {
 export function DepositExitModal({
   record,
   reason,
-  canSweep,
+  canSweep: offered,
+  sweepable = false,
   onClose,
 }: {
   record: SIPADepositRecord
   /** The recovery exit's grounds, or null when only the sweep is on offer. */
   reason: RecoveryReason | null
+  /** Whether the sheet opens with the sweep on offer. */
   canSweep: boolean
+  /** A sweep could land but for capacity: a recovery sheet offers it once a read clears that. */
+  sweepable?: boolean
   onClose: () => void
 }) {
   const config = getConfig()
@@ -120,11 +135,23 @@ export function DepositExitModal({
     [cancelGate],
   )
   const [refusal, setRefusal] = useState<RefusalState>()
-  const [action, setAction] = useState<ExitAction>(canSweep ? "sweep" : "recover")
+  const [action, setAction] = useState<ExitAction>(offered ? "sweep" : "recover")
   const [stage, setStage] = useState<L1ExitStage>()
   const [submitUrl, setSubmitUrl] = useState<string>()
   const [notice, setNotice] = useState<string>()
   const [txHash, setTxHash] = useState<Hex>()
+  const [refused, setRefused] = useState<string>()
+  const { state: processingState, shown: processing } = useSipaProcessing(record.sipaAddress)
+  // Capacity gates the sweep live; recovery never waits on it.
+  const sweepBlocked = !sipaSweepAllowed(processingState)
+  // Only a live state with no blocker counts; a swept or settled deposit has no state at all.
+  const sweepCleared = sweepable && processingState !== undefined && !sweepBlocked
+  const recoveryStarted = useRef(false)
+  const [revealed, setRevealed] = useState(false)
+  useEffect(() => {
+    if (sweepCleared && phase === "form" && !recoveryStarted.current) setRevealed(true)
+  }, [sweepCleared, phase])
+  const canSweep = offered || revealed
 
   const typedValid = isAddress(destination)
   const target = bridgeMode ? (typedValid ? (destination as Address) : null) : l1.account
@@ -137,11 +164,17 @@ export function DepositExitModal({
   const paidLabel = canSweep ? "Network tip to" : "Recovered to"
   // A deposit a sweep can still land on is waiting; an unsweepable one is in a permanent state.
   const waiting = canSweep || reason === "stuck"
+  // The notice says no sweep can move it; the stuck copy says one may yet land.
+  const permanent =
+    processingState?.blocker?.kind === "ceiling" ||
+    processingState?.blocker?.kind === "operation-cap"
 
   const submit = async (next: ExitAction) => {
     if (!ready) return
+    if (next === "recover") recoveryStarted.current = true
     setAction(next)
     setRefusal(undefined)
+    setRefused(undefined)
     setPhase("working")
     setStage(undefined)
     setNotice(undefined)
@@ -199,6 +232,10 @@ export function DepositExitModal({
         setRefusal({ name: e.name, message: e.message })
         return
       }
+      if (e instanceof SweepRefusedError) {
+        setRefused(e.message)
+        return
+      }
       showReportableError(
         e,
         next === "sweep"
@@ -252,6 +289,13 @@ export function DepositExitModal({
               retryTestId="deposit-retry"
             />
           )}
+          {processing && (
+            <DepositProcessingNotice
+              sipaAddress={record.sipaAddress}
+              state={processing}
+              symbol={depositTokensFor(config.network)[0]?.symbol ?? record.tokenSymbol}
+            />
+          )}
           <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
             {canSweep
               ? registration
@@ -260,7 +304,9 @@ export function DepositExitModal({
               : reason === "registration-quote"
               ? "This address uses the old registration price. Recover this deposit to your connected Ethereum wallet, then request a new address at the earned price. Recovery requires ETH for gas. Your zk.money wallet stays open."
               : reason === "unsweepable"
-              ? unsweepableCopy(record, depositTokensFor(config.network)[0]?.symbol)
+              ? unsweepableCopy(record)
+              : permanent
+              ? UNSWEEPABLE_RECOVER_COPY
               : STUCK_COPY}
           </p>
 
@@ -328,10 +374,15 @@ export function DepositExitModal({
             <ConfirmationSheetDetailRow label="Network" value={l1ChainFor(config.l1ChainId).name} />
           </div>
 
+          {refused && (
+            <p role="alert" className="ww-sheet__note" data-testid="deposit-sweep-refused">
+              {refused}
+            </p>
+          )}
           {canSweep && !refusal && (
             <PrimaryGradientButton
               title="Sweep now"
-              isDisabled={!ready}
+              isDisabled={!ready || sweepBlocked}
               onClick={() => void submit("sweep")}
             />
           )}
