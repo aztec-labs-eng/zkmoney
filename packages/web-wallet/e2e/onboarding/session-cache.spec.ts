@@ -69,8 +69,8 @@ test("a committed session reopens without a prompt, logs back in after a logout,
   // This tab holds the virtual authenticator.
   const storageIdKey = await walletKey("webwallet.storageId")
   const storageId = await page.evaluate((key) => localStorage.getItem(key), storageIdKey)
-  await page.getByRole("button", { name: "Logout" }).click()
-  await page.getByRole("button", { name: "Logout" }).last().click()
+  await page.getByRole("button", { name: "Log out" }).click()
+  await page.getByRole("button", { name: "Log out" }).last().click()
   await expect(page).toHaveURL(/\/claim$/, { timeout: 60_000 })
   await page.evaluate(() => Object.assign(window, { signedOutPage: true }))
   await page.getByRole("button", { name: "Log in", exact: true }).click()
@@ -91,8 +91,8 @@ test("a committed session reopens without a prompt, logs back in after a logout,
   // Logging out removes the whole session tuple, so nothing is left for another tab to reopen
   // from. A tab already open keeps its key in memory: the store admits one tab per origin, and
   // nothing watches the pointers on behalf of the others — the session is single-tab by design.
-  await other.getByRole("button", { name: "Logout" }).click()
-  await other.getByRole("button", { name: "Logout" }).last().click()
+  await other.getByRole("button", { name: "Log out" }).click()
+  await other.getByRole("button", { name: "Log out" }).last().click()
   await expect(other).toHaveURL(/\/claim$/, { timeout: 60_000 })
   expect(
     await other.evaluate(

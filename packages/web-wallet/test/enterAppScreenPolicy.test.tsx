@@ -888,12 +888,14 @@ describe("EnterAppScreen reservation", () => {
   })
 
   it.each([{ status: "granted" }, { status: "queued", queuePosition: 3 }])(
-    "a campaign that knows the key keeps its card and asks account-service nothing (%o)",
+    "a campaign that knows the key still checks the reservation, and keeps its card when the passkey names none (%o)",
     async (body) => {
       h.enterWithPasskey.mockResolvedValueOnce(nameless())
       answers(body)
       await render()
-      expect(h.reservedNameHashes).not.toHaveBeenCalled()
+      // The lookup runs so a passkey that already holds a reservation resumes in place; with none
+      // named the campaign's verdict stands and never asks the user to type.
+      expect(h.reservedNameHashes).toHaveBeenCalledTimes(1)
       expect(refused()?.dataset.reason).toMatch(/GrantedRegistrationError|QueuedRegistrationError/)
     },
   )
@@ -907,7 +909,7 @@ describe("EnterAppScreen reservation", () => {
     expect(confirmStep()).not.toBeNull()
   })
 
-  it("account-service test mode asks nothing and keeps today's outcome", async () => {
+  it("account-service test mode checks the reservation but never confirms, keeping today's outcome", async () => {
     h.getConfig.mockReturnValue({
       rpId: "localhost",
       campaignUrl: "",
@@ -917,7 +919,9 @@ describe("EnterAppScreen reservation", () => {
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
     h.reservedNameHashes.mockRejectedValue(new Error("unreachable"))
     await render()
-    expect(h.reservedNameHashes).not.toHaveBeenCalled()
+    // Test mode files every claim under one shared keyId, so it names no one and never confirms a
+    // typed tag; a lookup it cannot answer yields to today's outcome rather than a network card.
+    expect(h.reservedNameHashes).toHaveBeenCalledTimes(1)
     expect(refused()?.dataset.reason).toBe("GrantedRegistrationError")
   })
 

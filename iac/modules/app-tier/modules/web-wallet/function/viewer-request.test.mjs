@@ -13,9 +13,7 @@ const CREDENTIAL = "Basic dGVzdDpwYXNz"
 /** Renders the function as Terraform would and returns its handler bound to a KVS with `keys`. */
 function load(keys, canonical = CANONICAL, basicAuthRequired = true, readError = null) {
   const source = readFileSync(new URL("./viewer-request.js", import.meta.url), "utf8")
-    // The wallet alias is the canonical hostname; a tier with no campaign origin still has one.
-    .replace("${wallet_hostname}", canonical || CANONICAL)
-    .replace("${canonical_hostname}", canonical)
+    .replace("${wallet_hostname}", canonical)
     .replace("${basic_auth_required}", String(basicAuthRequired))
     .replace("import cf from 'cloudfront';", "")
     .replace("import crypto from 'crypto';", "")
@@ -106,35 +104,8 @@ test("gate on: pages and other service paths challenge without the credential", 
   }
 })
 
-test("gate on: /bridge.html passes without the credential on any host serving a wallet", async () => {
-  const handler = load({ "basic-auth": CREDENTIAL })
-  const canonical = await handler(request(CANONICAL, "/bridge.html"))
-  assert.equal(canonical.uri, "/bridge.html")
-  // A preview is framed by its own campaign preview and needs the same exemption, still routed
-  // into its own prefix.
-  const preview = await handler(request("wallet-pr-12.staging.zk.money", "/bridge.html"))
-  assert.equal(preview.uri, "/previews/wallet-pr-12/bridge.html")
-  // Nothing else: a host that serves no wallet has no bridge to exempt.
-  for (const host of ["d123.cloudfront.net", "typo.staging.zk.money"]) {
-    assert.equal((await handler(request(host, "/bridge.html"))).statusCode, 401, host)
-  }
-  // The exemption is the path, not the host: everything else on a preview still needs the credential.
-  assert.equal((await handler(request("wallet-pr-12.staging.zk.money", "/"))).statusCode, 401)
-})
-
-test("no campaign origin: the bridge remains gated", async () => {
-  const handler = load({ "basic-auth": CREDENTIAL }, "")
-  assert.equal((await handler(request(CANONICAL, "/bridge.html"))).statusCode, 401)
-  // Previews are exempt because a campaign frames them, so no campaign means no exemption there.
-  assert.equal(
-    (await handler(request("wallet-pr-12.staging.zk.money", "/bridge.html"))).statusCode,
-    401,
-  )
-})
-
 test("explicit public mode: an absent credential passes on the canonical host only", async () => {
   const handler = load({}, CANONICAL, false)
-  assert.equal((await handler(request(CANONICAL, "/bridge.html"))).uri, "/bridge.html")
   assert.equal((await handler(request(CANONICAL, "/"))).uri, "/index.html")
   assert.equal((await handler(request("d123.cloudfront.net", "/"))).uri, "/index.html")
   // Previews have no disarm path: with neither key present they fail closed, /svc/* included.
@@ -230,11 +201,10 @@ test("link previews: GET and HEAD of /og.png, /link and /request pass without th
     ["/link", "/index.html"],
     ["/request", "/index.html"],
   ]
-  // Gated, gated with no campaign origin, key missing, key unreadable: the exemption never reads
+  // Gated, key missing, key unreadable: the exemption never reads
   // the credential, so the preview paths serve while every protected path still fails closed.
   for (const [condition, handler] of [
     ["armed", load({ "basic-auth": CREDENTIAL })],
-    ["no campaign origin", load({ "basic-auth": CREDENTIAL }, "")],
     ["key missing", load({})],
     ["key unreadable", load({ "basic-auth": CREDENTIAL }, CANONICAL, true, new Error("KVS unavailable"))],
   ]) {
@@ -291,7 +261,7 @@ test("link previews: GET and HEAD of /og.png, /link and /request pass without th
     "/OG.png",
     "/assets/og.png",
     "/assets/app.js",
-    "/bridge.html.bak",
+    "/bridge.html",
     "/svc/usage",
     "/%6Cink",
   ]) {
@@ -311,7 +281,6 @@ test("link previews: GET and HEAD of /og.png, /link and /request pass without th
 test("metrics: only the two exact POST paths on the wallet alias bypass basic auth", async () => {
   for (const handler of [
     load({ "basic-auth": CREDENTIAL }),
-    load({ "basic-auth": CREDENTIAL }, ""),
     load({}),
     load({ "basic-auth": CREDENTIAL }, CANONICAL, true, new Error("KVS unavailable")),
   ]) {

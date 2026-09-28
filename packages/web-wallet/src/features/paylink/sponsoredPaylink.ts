@@ -19,6 +19,7 @@ import {
   trackSubmission,
   trackWithdrawalSubmission,
   TxInFlightError,
+  type PaylinkRecovery,
   type SubmissionTracker,
 } from "@obsidion/front-core"
 import {
@@ -67,6 +68,7 @@ import {
   withdrawalRecipients,
   PendingRegistrationStore,
   goldenTicketCoverage,
+  withRefundInFlight,
 } from "@obsidion/front-core"
 import {
   loadRegistrationTerms,
@@ -80,7 +82,12 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { rollupStorage } from "../../platform/storage/rollupStorage"
 import { withTimeout } from "../../lib/withTimeout"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { amountBucket, firePaylinkEvent, paylinkPh, type PaylinkEvent } from "../../lib/analytics"
+import {
+  firePaylinkEvent,
+  paylinkAmountBucket,
+  paylinkPh,
+  type PaylinkEvent,
+} from "../../lib/analytics"
 import { holdSigningFlow } from "../../lib/passkeyTelemetry"
 import { getConfig } from "../../config/env"
 import { emailLockedLinksEnabled } from "../../config/features"
@@ -93,6 +100,7 @@ import {
   noteSubscribed,
 } from "../onboarding/claimSponsorship"
 import { latestChainSeconds } from "./chainTime"
+import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { canCancelAt } from "./claimWindow"
 import { RAIL_REGISTERED, RAIL_VOUCHER } from "../onboarding/rails"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
@@ -351,6 +359,7 @@ export async function markCreateRowRefunded(
   flavor: LinkFlavor,
   account: string,
   refundTxHash?: string,
+  refundKind?: PaylinkRecovery,
 ): Promise<void> {
   try {
     await TransactionStorage.get(webStorage).updateTransaction(
@@ -360,6 +369,7 @@ export async function markCreateRowRefunded(
         ptx.isRefunded = true
         ptx.paylink = undefined
         if (refundTxHash) ptx.refundTxHash = refundTxHash
+        if (refundKind) ptx.refundKind = refundKind
       },
     )
   } catch (e) {
@@ -373,11 +383,14 @@ export async function markCreateRowRefundSubmitted(
   flavor: LinkFlavor,
   account: string,
   refundTxHash: string,
+  refundKind: PaylinkRecovery,
 ): Promise<void> {
   await TransactionStorage.get(webStorage).updateTransaction(
     createRowMatcher(secret, flavor, account),
     (tx) => {
-      ;(tx as PaylinkTransaction).refundTxHash = refundTxHash
+      const ptx = tx as PaylinkTransaction
+      ptx.refundTxHash = refundTxHash
+      ptx.refundKind = refundKind
     },
   )
 }
@@ -418,7 +431,7 @@ function emitPaylinkStage(
       firePaylinkEvent({
         stage,
         flavor,
-        amount_bucket: amount === undefined ? "unknown" : amountBucket(amount, decimals),
+        amount_bucket: paylinkAmountBucket(amount, decimals),
         paylink_ph: ph,
       }),
     )
@@ -1193,6 +1206,14 @@ async function claimLinkToL1Flow(
   const token = await deps.tokenService.fetchTokenInformation()
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
+  const paylinkId = paylinkIdentity(params)
+  await owePaylinkClaim(webStorage, paylinkId, {
+    rollupAddress: deps.rollupAddress,
+    secret: params.secret,
+    flavor,
+    amount,
+    decimals,
+  })
   const { record, result } = await runBurn({
     op,
     wallet: deps.wallet,
@@ -1201,7 +1222,7 @@ async function claimLinkToL1Flow(
       recipientProvenance: "saved-recipient",
       recipientAlias: recipientAlias?.trim() || undefined,
       source: "paylink",
-      paylinkId: paylinkIdentity(params),
+      paylinkId,
       amount: formatUnits(amount - fee, decimals),
       rawAmount: amount.toString(),
       relayerTip: WITHDRAW_RELAYER_TIP.toString(),
@@ -1234,6 +1255,8 @@ async function claimLinkToL1Flow(
       )
     },
   })
+  // A burn left to the chain reports once the tracker marks its record mined.
+  void reportPaylinkClaims(getWithdrawalStore().list(), webStorage)
   if (!result) return record
   // Mined and irreversible: none of this may fail the record.
   onStage("submitting")
@@ -1254,7 +1277,6 @@ async function claimLinkToL1Flow(
       deps.account.getAddress().toString(),
     )
     void upsertSavedL1WalletContact({ address: recipient, name: recipientAlias })
-    emitPaylinkStage("claimed", flavor, deps, params.secret, amount, decimals)
   } catch (e) {
     console.warn("paylink claim_to_l1 mined; post-mine bookkeeping failed", e)
   }
@@ -1281,7 +1303,11 @@ export function recoverSponsoredLink(
       flow: "paylink-reclaim",
       summary: linkSummary(null),
     },
-    (op) => recoverSponsoredLinkFlow(op, deps, fragment, onStage),
+    // The link reads as refunding from here: its row learns the refund's hash only at submit.
+    (op) =>
+      withRefundInFlight(decodePaylinkInline(fragment).secret.toString(), () =>
+        recoverSponsoredLinkFlow(op, deps, fragment, onStage),
+      ),
     (txHash) => txHash,
   )
 }
@@ -1330,6 +1356,7 @@ async function recoverSponsoredLinkFlow(
   const svc = service(deps)
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED, { tuple })
   const expired = row?.untilClaimable != null && now > row.untilClaimable
+  const refundKind: PaylinkRecovery = expired ? "reclaim" : "cancel"
   if (!expired && row?.refundableUntil != null && !canCancelAt(row.refundableUntil, now)) {
     throw new PaylinkWindowClosedError()
   }
@@ -1352,7 +1379,7 @@ async function recoverSponsoredLinkFlow(
   // otherwise read the spent note as a recipient's claim.
   const submission = trackSubmission(operationId, async (txHash) => {
     await saveRowTxHash(queueId)(txHash)
-    await markCreateRowRefundSubmitted(secret, flavor, account, txHash)
+    await markCreateRowRefundSubmitted(secret, flavor, account, txHash, refundKind)
   })
   let txHash: string
   try {
@@ -1363,7 +1390,7 @@ async function recoverSponsoredLinkFlow(
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
     await finishPaylinkRow(queueId, txHash)
-    await markCreateRowRefunded(secret, flavor, account, txHash)
+    await markCreateRowRefunded(secret, flavor, account, txHash, refundKind)
   } catch (e) {
     throw await paylinkFailure(queueId, e, submission, deps.wallet.node)
   } finally {

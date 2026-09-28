@@ -16,7 +16,7 @@ import { TagClaimed } from "./screens/TagClaimed"
 import { Verified } from "./screens/Verified"
 import { Waitlist } from "./screens/Waitlist"
 import { readTagRegistration } from "./registration/registryOwner"
-import { openWalletHandoff } from "./registration/walletBridge"
+import { openWalletHandoff } from "./registration/walletHandoff"
 import { AppProvider, useApp } from "./state/app"
 
 /** Boot fallback for a restored session (this SPA's stand-in for a Suspense fallback): shown

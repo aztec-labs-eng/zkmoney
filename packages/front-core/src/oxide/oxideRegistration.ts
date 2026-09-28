@@ -994,11 +994,12 @@ async function resumeTickBody(
     // Those flags are written by deposit detection, which only ever polls the record's CURRENT
     // SIPA — so a deposit sent to the address this record is about to be dropped for leaves no
     // trace on it, and the record reads as clean. Ask the chain before discarding: money at the
-    // old address makes the record custodial no matter what the flags say.
+    // old address makes the record custodial no matter what the flags say. An unread balance is
+    // no proof the address is empty, so the record holds for a tick that can read it.
     const held = await deposits
       .readBalance(record.sipaAddress as Address, env.feeToken as Address)
-      .catch(() => 0n)
-    if (held > 0n) return backoff(RESUME_TRANSIENT_RETRY_MS)
+      .catch(() => undefined)
+    if (held === undefined || held > 0n) return backoff(RESUME_TRANSIENT_RETRY_MS)
     await pendingStore.remove(account).catch(() => {})
     return "failed"
   }

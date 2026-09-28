@@ -35,9 +35,9 @@ test("onboarding: passkey → deposit-funded claim → home", async ({ context, 
   // two master-key candidates and the signature's two candidate public keys; the L1
   // account registration deployed names which key it installed, and only then are the
   // candidates' addresses derived and the claim reverse-looked-up on the L1 Registry
-  // from the predicted account. With no local session to name it, the recovered account
-  // lands on the "Confirm by typing your @tag" modal, which names the claim (the chain
-  // stores only its hash).
+  // from the predicted account. With no local session to name it, the tag the passkey's
+  // user handle carries names the claim (the chain stores only its hash), so the sign-in
+  // lands home with nothing typed.
   await wipeBrowserData(context, page)
   // The identity is gone, so the wallet route bounces to /claim — a redirect the guard only reaches
   // once the PXE is up, which is why the wipe above has to leave a clean store behind it.
@@ -51,13 +51,8 @@ test("onboarding: passkey → deposit-funded claim → home", async ({ context, 
   // /enter holds at the phone steps once the PXE is up, then fires the prompt itself; the wipe
   // left a clean store behind it, so the recovered account resolves first time. A "Retry" here is a regression, not weather.
   await continueSignIn(page, 180_000)
-  // The confirm step's field: the sign-in screen that precedes the prompt has one by the same name.
-  const accountFound = page.getByTestId("confirm-tag").getByRole("textbox", { name: "Your tag" })
-  await afterOnePrompt(page, accountFound, 180_000)
+  await afterOnePrompt(page, page.getByText("Balance", { exact: true }), 180_000)
   // A registered account costs the passkey exactly one signature to sign in.
   expect((await assertionCount(authenticator)) - signedBefore).toBe(1)
-  await accountFound.fill(handle)
-  await page.getByRole("button", { name: "Login" }).click()
-  await expect(page.getByText("Balance", { exact: true })).toBeVisible({ timeout: 180_000 })
   await expect(page.getByText(`@${handle}`).first()).toBeVisible()
 })

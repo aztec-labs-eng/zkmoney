@@ -2,7 +2,7 @@ import coins from "../assets/phone/deposit-coins.webp"
 import deposit from "../assets/phone/deposit-token.svg"
 
 /** Decorative illustration from web Home node 10881:33995. */
-export function PhoneDepositArt() {
+export function DepositArt() {
   return (
     <div className="ww-home__deposit-art" aria-hidden>
       <div className="ww-home__deposit-coins">

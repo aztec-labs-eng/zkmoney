@@ -59,14 +59,20 @@ let container: HTMLDivElement
 let root: Root
 const realLocation = window.location
 beforeEach(() => {
-  // jsdom implements no navigation, so the departure is recorded: its path and the fee hint.
+  // jsdom implements no navigation, so the departure is recorded: its path, the fee hint and the
+  // tag a sign-in names.
   Object.defineProperty(window, "location", {
     configurable: true,
     value: {
       ...realLocation,
       assign: (href: string) => {
         const url = new URL(href)
-        log.push(["navigate", url.pathname, url.searchParams.get("fee")])
+        log.push([
+          "navigate",
+          url.pathname,
+          url.searchParams.get("fee"),
+          url.searchParams.get("handle"),
+        ])
       },
     },
   })
@@ -104,7 +110,7 @@ describe("claim hand-offs report the screen and the route before leaving", () =>
   it("Buy your tag on Tag Reserved, standard route", async () => {
     await render(<Waitlist />)
     await click(".lcw-waitlist__instant")
-    expect(log).toEqual([claim("tag_reserved", "standard"), ["navigate", "/claim/alice", null]])
+    expect(log).toEqual([claim("tag_reserved", "standard"), ["navigate", "/claim/alice", null, null]])
   })
 
   it("Buy your tag on Tag Reserved, earned route", async () => {
@@ -113,7 +119,7 @@ describe("claim hand-offs report the screen and the route before leaving", () =>
     await click(".lcw-waitlist__instant")
     expect(log).toEqual([
       claim("tag_reserved", "earned_tag"),
-      ["navigate", "/claim/alice", "waived"],
+      ["navigate", "/claim/alice", "waived", null],
     ])
   })
 
@@ -121,7 +127,7 @@ describe("claim hand-offs report the screen and the route before leaving", () =>
     state.tagEarned = true
     await render(<Verified />)
     await click(".lcw-verified__open")
-    expect(log).toEqual([claim("verified", "earned_tag"), ["navigate", "/claim/alice", "waived"]])
+    expect(log).toEqual([claim("verified", "earned_tag"), ["navigate", "/claim/alice", "waived", null]])
   })
 
   it("Open wallet on Tag Claimed", async () => {
@@ -131,14 +137,14 @@ describe("claim hand-offs report the screen and the route before leaving", () =>
     await click(".lcw-verified__open")
     expect(log).toEqual([
       claim("tag_claimed", "earned_tag"),
-      ["navigate", "/claim/alice", "waived"],
+      ["navigate", "/claim/alice", "waived", null],
     ])
   })
 
   it("Launch app on Granted, with no legacy launch event", async () => {
     await render(<Granted />)
     await click(".lcw-granted__launch")
-    expect(log).toEqual([claim("granted", "standard"), ["navigate", "/claim/alice", null]])
+    expect(log).toEqual([claim("granted", "standard"), ["navigate", "/claim/alice", null, null]])
   })
 
   it("each click counts once", async () => {
@@ -156,16 +162,17 @@ describe("sign-ins report an existing account, never a claim", () => {
     await click(".lcw-landing__signin")
     expect(log).toEqual([
       signIn("landing"),
-      ["navigate", "/enter", null],
+      ["navigate", "/enter", null, null],
       signIn("landing"),
-      ["navigate", "/enter", null],
+      ["navigate", "/enter", null, null],
     ])
   })
 
   it("the Verified header", async () => {
     await render(<Verified />)
     await click(".lcw-header__signin")
-    expect(log).toEqual([signIn("verified"), ["navigate", "/enter", null]])
+    // The signed-in user's tag rides along, so the wallet asks for nothing.
+    expect(log).toEqual([signIn("verified"), ["navigate", "/enter", null, "alice"]])
   })
 
   it("no header on Tag Reserved or Tag Claimed offers a sign-in", async () => {

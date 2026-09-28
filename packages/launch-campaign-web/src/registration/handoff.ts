@@ -47,11 +47,13 @@ export function walletOriginFrom(url: string): string {
  * hands over, and every "Sign in" on this site hands over too rather than rebuilding a session it
  * has no use for.
  */
-export function openWalletEnter(): void {
-  window.location.assign(`${walletBaseUrl()}/enter`)
+/** The wallet's sign-in. A tag the caller knows rides along, so the wallet asks for nothing. */
+export function openWalletEnter(handle?: string): void {
+  const query = handle ? `?handle=${encodeURIComponent(handle)}` : ""
+  window.location.assign(`${walletBaseUrl()}/enter${query}`)
 }
 
-/** The wallet's origin: where the bridge frame loads from and the only target it is posted to. */
+/** The wallet's origin: the host the hand-off key cookie is shared with. */
 export function walletOrigin(): string {
   return walletOriginFrom(walletBaseUrl())
 }
