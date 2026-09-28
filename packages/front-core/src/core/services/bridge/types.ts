@@ -84,11 +84,16 @@ export interface WithdrawalRecord {
   reorgEpoch?: number
 
   /**
-   * The burn was broadcast but the pool definitively evicted it after a reorg — its effect is
-   * not on chain and cannot return, so a fresh re-burn is safe (worst case one of the two
-   * reverts on the shared nullifier). Gates the retry flow's re-burn path.
+   * The record failed because its burn read as dropped or reverted. The reorg monitor returns it
+   * to tracking if the burn is later seen included.
    */
   droppedBurn?: boolean
+
+  /**
+   * When the burn first read as dropped, while it has read dropped on every look since. Persisted
+   * so the settle window spans page loads.
+   */
+  burnDroppedAt?: number
 
   /**
    * Destination L1 address (checksummed). For a swap-on-withdraw this is where the SWAP OUTPUT
