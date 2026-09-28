@@ -71,6 +71,16 @@ async function reconcileHashes(pageLoadedAt: number): Promise<void> {
 
 let swept = false
 
+/** The resolver's state for the session shutdown: once disposed, no pass starts and a receipt still in flight writes nothing. */
+let resolverDisposed = false
+let resolverPass: Promise<void> | undefined
+
+/** Stop the resolver and resolve once no pass is in flight. */
+export async function disposeOperationsResolver(): Promise<void> {
+  resolverDisposed = true
+  await resolverPass
+}
+
 export function OperationsMount({ node }: { node: AztecNode }): null {
   const { obsidionWallet } = useAztecContext()
   // A tab that did not get the wallet runs none of this: the operations are the other tab's.
@@ -83,9 +93,17 @@ export function OperationsMount({ node }: { node: AztecNode }): null {
   }, [ready])
 
   useEffect(() => {
-    if (!ready) return
+    if (!ready || resolverDisposed) return
     const store = getOperationStore()
-    const pass = () => void store.resolveSent(node).catch(() => {})
+    const pass = () => {
+      if (resolverDisposed || resolverPass) return
+      resolverPass = store
+        .resolveSent(node, Date.now(), { abandoned: () => resolverDisposed })
+        .catch(() => {})
+        .finally(() => {
+          resolverPass = undefined
+        })
+    }
     const scheduler = slowWhenHidden(Infinity)
     pass()
     const handle = scheduler.setInterval(pass, RESOLVE_SENT_MS)

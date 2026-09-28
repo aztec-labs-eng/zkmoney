@@ -26,6 +26,7 @@ import { loadWalletIdentity } from "../identity/walletIdentity"
 import { whenVisibilityChanges } from "../../platform/visibilityScheduler"
 import { usePxeBoot } from "../../ui/PxeBoot"
 import { bridgeActivityFeed, sipaProcessingObserver } from "../deposit/sipaProcessing"
+import { registerReorgMonitor, retireReorgMonitor } from "./reorgMonitorHandle"
 
 export function NotificationsMount(): null {
   const { obsidionWallet } = useAztecContext()
@@ -92,6 +93,7 @@ export function NotificationsMount(): null {
         producer.handleOutcome(outcome)
       },
     })
+    registerReorgMonitor(reorg)
     // A pass costs a receipt read per watched payment, and nothing reads the result until the tab
     // is looked at again; returning to it runs a side-effect pass before the loop resumes.
     const unwatch = whenVisibilityChanges({
@@ -104,7 +106,7 @@ export function NotificationsMount(): null {
     // Disposed, not stopped: a pass still walking must not outlive the mount unreachable.
     return () => {
       unwatch()
-      void reorg.dispose()
+      retireReorgMonitor(reorg)
     }
   }, [obsidionWallet, monitor])
 

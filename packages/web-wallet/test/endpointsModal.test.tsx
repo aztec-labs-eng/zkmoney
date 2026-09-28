@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   overrides: {} as Partial<Record<"node" | "l1Rpc" | "enclave" | "nodeApiKey", string>>,
   isDefault: { node: true, l1Rpc: true, enclave: true },
   losesTransaction: false,
+  boot: { bootStatus: "ready", refused: false },
   write:
     vi.fn<
       (
@@ -64,6 +65,7 @@ vi.mock("../src/config/env", () => ({
 vi.mock("../src/features/operations/operations", () => ({
   useLeavingLosesTransaction: () => h.losesTransaction,
 }))
+vi.mock("../src/ui/PxeBoot", () => ({ usePxeBoot: () => h.boot }))
 vi.mock("../src/config/endpointOverrides", async (original) => ({
   ...(await original<typeof import("../src/config/endpointOverrides")>()),
   readEndpointOverrides: () => h.overrides,
@@ -118,6 +120,7 @@ beforeEach(() => {
   h.overrides = {}
   h.isDefault = { node: true, l1Rpc: true, enclave: true }
   h.losesTransaction = false
+  h.boot = { bootStatus: "ready", refused: false }
   // The fake writes through to the reader's store, so a read-back after a save sees the write.
   h.write.mockImplementation((next) => {
     h.overrides = {}
@@ -297,6 +300,18 @@ describe("EndpointsModal", () => {
     await save()
     expect(h.write).not.toHaveBeenCalled()
     expect(reload).not.toHaveBeenCalled()
+  })
+
+  it("on the error screen of a refused session, a transaction the shutdown stopped waiting for no longer blocks the save", async () => {
+    h.losesTransaction = true
+    h.boot = { bootStatus: "error", refused: true }
+    await mount()
+    fill("node", "https://node.example")
+    expect(container.querySelector('[data-testid="endpoints-busy"]')).toBeNull()
+    expect(button("Save & reload")!.disabled).toBe(false)
+    await save()
+    expect(h.write).toHaveBeenCalledOnce()
+    expect(reload).toHaveBeenCalledOnce()
   })
 
   it("offers Use default only where an override exists", async () => {

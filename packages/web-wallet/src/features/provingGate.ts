@@ -13,6 +13,7 @@
  * block that calls `trackBackgroundProve` — no interleaving can slip between the two.
  */
 import { useSyncExternalStore } from "react"
+import { withAdmission } from "@obsidion/front-core"
 import { createExternalState } from "../lib/externalState"
 
 const userFlows = createExternalState(0)
@@ -44,7 +45,9 @@ export async function runUserFlow<T>(flow: () => Promise<T>): Promise<T> {
  * belongs to the caller — a failed background proof must never fail a user flow.
  */
 export function trackBackgroundProve(start: () => Promise<void>): Promise<void> {
-  const run = start()
+  // Admitted before the first await so a refused session's shutdown waits for the send; once
+  // refused, nothing starts and the caller is told, so it records no publish.
+  const run = withAdmission(start)
   backgroundProve = run.catch(() => {})
   return run
 }

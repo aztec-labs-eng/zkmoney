@@ -6,6 +6,7 @@ import type { EndpointKind } from "../config/endpointOverrides"
 import { reloadPage } from "../platform/storage/walletStorage"
 import { EndpointFields, defaultHost, useEndpointEditor } from "./endpointsEditor"
 import { Modal } from "./Modal"
+import { usePxeBoot } from "./PxeBoot"
 
 export { customEndpointsLabel } from "./endpointsEditor"
 
@@ -33,8 +34,11 @@ export function EndpointsModal({
   const [saveError, setSaveError] = useState<string>()
   const [saving, setSaving] = useState(false)
   const editor = useEndpointEditor({ onEdit: () => setSaveError(undefined) })
-  // Read live: the block lifts by itself once the transaction settles.
-  const losesTransaction = useLeavingLosesTransaction()
+  // Read live: the block lifts by itself once the transaction settles. A refused session that has
+  // reached the error screen stopped waiting for its transaction, whose send the node client
+  // rejects anyway: the reload that changes endpoints is the way out.
+  const { bootStatus, refused } = usePxeBoot()
+  const losesTransaction = useLeavingLosesTransaction() && !(refused && bootStatus === "error")
   const canSave = editor.dirty && editor.valid && !losesTransaction
 
   // A custom URL hides the default it replaced.

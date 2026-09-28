@@ -69,14 +69,22 @@ interface PxeBootState {
   /** The chain monitor the boot pass built; absent when the identity was not verified against L1. */
   monitor?: NodeChainMonitor
   nodeLag?: NodeLag
+  /** The session was refused after boot; the shutdown is under way. */
+  refused: boolean
   /** Re-attempt a failed boot (e.g. the node was unreachable). */
   retryBoot: () => void
+  /** End a ready session on the error screen, after the shutdown. */
+  failBoot: (error: BootError) => void
+  markRefused: () => void
   setNodeLag: (lag: NodeLag | undefined) => void
 }
 
 const PxeBootContext = createContext<PxeBootState>({
   bootStatus: "booting",
+  refused: false,
   retryBoot: () => {},
+  failBoot: () => {},
+  markRefused: () => {},
   setNodeLag: () => {},
 })
 
@@ -461,24 +469,25 @@ export function describeBootError(e: unknown): BootError {
  */
 export function PxeBootProvider({ node, children }: { node: AztecNode; children: ReactNode }) {
   const { currentNetwork, initializePXE } = useAztecContext()
-  type Inner = Omit<PxeBootState, "retryBoot" | "setNodeLag">
-  const [state, setState] = useState<Inner>({ bootStatus: "booting" })
+  type Inner = Omit<PxeBootState, "retryBoot" | "failBoot" | "markRefused" | "setNodeLag">
+  const [state, setState] = useState<Inner>({ bootStatus: "booting", refused: false })
 
   useEffect(() => {
     // Demo mode has no node to boot against — its fixtures are already in storage.
     if (isDemoMode()) {
-      setState({ bootStatus: "ready" })
+      setState({ bootStatus: "ready", refused: false })
       return
     }
     // initializePXE silently no-ops until AztecProvider has loaded the network
     // from storage — wait for it or the boot "succeeds" with no wallet.
     if (!currentNetwork) return
     let cancelled = false
-    setState({ bootStatus: "booting" })
+    setState({ bootStatus: "booting", refused: false })
     bootOnce(initializePXE, node)
       .then(
         ({ identity, monitor, lag }) =>
-          !cancelled && setState({ bootStatus: "ready", identity, monitor, nodeLag: lag }),
+          !cancelled &&
+          setState({ bootStatus: "ready", identity, monitor, nodeLag: lag, refused: false }),
       )
       .catch((e: unknown) => {
         if (cancelled) return
@@ -495,7 +504,7 @@ export function PxeBootProvider({ node, children }: { node: AztecNode; children:
         } else if (bootError.kind === "other") {
           showReportableError(e, "pxe:boot", { title: "PXE failed to start" })
         }
-        setState({ bootStatus: "error", bootError })
+        setState({ bootStatus: "error", bootError, refused: false })
       })
     return () => {
       cancelled = true
@@ -506,6 +515,15 @@ export function PxeBootProvider({ node, children }: { node: AztecNode; children:
   // A reload, not a re-run: the node client memoizes `getNodeInfo` for minutes, so a corrected
   // node would still be judged on its old answer.
   const retryBoot = useCallback(() => void reloadPage(), [])
+  const failBoot = useCallback(
+    (bootError: BootError) =>
+      setState((s) => (s.bootStatus === "error" ? s : { ...s, bootStatus: "error", bootError })),
+    [],
+  )
+  const markRefused = useCallback(
+    () => setState((s) => (s.refused ? s : { ...s, refused: true })),
+    [],
+  )
   const setNodeLag = useCallback(
     (nodeLag: NodeLag | undefined) =>
       setState((s) => (s.nodeLag?.checkpoints === nodeLag?.checkpoints ? s : { ...s, nodeLag })),
@@ -513,7 +531,7 @@ export function PxeBootProvider({ node, children }: { node: AztecNode; children:
   )
 
   return (
-    <PxeBootContext.Provider value={{ ...state, retryBoot, setNodeLag }}>
+    <PxeBootContext.Provider value={{ ...state, retryBoot, failBoot, markRefused, setNodeLag }}>
       {children}
     </PxeBootContext.Provider>
   )

@@ -54,6 +54,7 @@ import {
 import { getConfig, l1Transport } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { isRefused } from "@obsidion/front-core"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
@@ -75,6 +76,8 @@ export function getWithdrawalStore(): WithdrawalStorage {
 }
 
 let trackerBoot: Promise<WithdrawalTrackingService | null> | undefined
+/** The instance the boot built, reachable by the shutdown before the boot has finished. */
+let trackerInstance: WithdrawalTrackingService | undefined
 
 function l1Client() {
   const config = getConfig()
@@ -122,6 +125,7 @@ export async function publishedBurn(
 export function ensureWithdrawalTracker(
   wallet: ObsidionWallet,
 ): Promise<WithdrawalTrackingService | null> {
+  if (isRefused()) return Promise.resolve(null)
   if (!trackerBoot) {
     const boot = (async () => {
       const config = getConfig()
@@ -133,7 +137,7 @@ export function ensureWithdrawalTracker(
       >[0]
       const readerFor = (d: { portal: Hex }) =>
         new L1WithdrawalFinalizationReader(publicClient, { portal: d.portal })
-      const tracker = WithdrawalTrackingService.get({
+      const tracker = (trackerInstance = WithdrawalTrackingService.get({
         // Slowed rather than stopped behind a hidden tab: an exit already burned on L2 has to keep
         // advancing through its phases, or it sits unfinalized until someone looks at the wallet.
         scheduler: slowWhenHidden(3),
@@ -147,7 +151,12 @@ export function ensureWithdrawalTracker(
         swapEscrowReader: new L1SwapEscrowReader(publicClient, {
           dai: requireTupleField(tuple, "token") as Address,
         }),
-      })
+      }))
+      // A refusal while the boot waited on the tuple: the instance is disposed before it arms.
+      if (isRefused()) {
+        await tracker.dispose()
+        return null
+      }
       await tracker.resumeAll()
       return tracker
     })()
@@ -157,6 +166,17 @@ export function ensureWithdrawalTracker(
     })
   }
   return trackerBoot
+}
+
+/** The session shutdown: disposes the singleton for good, whether or not its boot has finished. */
+export async function disposeWithdrawalTracker(): Promise<void> {
+  await trackerInstance?.dispose()
+}
+
+/** Test seam: forget the boot and the instance. */
+export function resetWithdrawalTrackerForTests(): void {
+  trackerBoot = undefined
+  trackerInstance = undefined
 }
 
 let rescan: Promise<WithdrawalRecord[]> | undefined
@@ -170,11 +190,15 @@ export function rescanWithdrawals(
   wallet: ObsidionWallet,
   tokenService: Pick<TokenService, "fetchTokenInformation">,
 ): Promise<WithdrawalRecord[]> {
+  if (isRefused()) return Promise.resolve([])
   if (!rescan) {
     const pass = (async () => {
       const identity = loadWalletIdentity()
       if (!identity) return []
       const token = await tokenService.fetchTokenInformation()
+      const deployment = await currentDeployment()
+      // A refusal landing during the reads: nothing is rebuilt from the refused node.
+      if (isRefused()) return []
       const rebuilt = await rebuildWithdrawals({
         source: createWithdrawEventSource({
           wallet,
@@ -183,9 +207,10 @@ export function rescanWithdrawals(
         }),
         store: getWithdrawalStore(),
         tokenSymbol: token.symbol,
-        deployment: await currentDeployment(),
+        deployment,
+        abandoned: isRefused,
       })
-      if (rebuilt.length === 0) return rebuilt
+      if (rebuilt.length === 0 || isRefused()) return rebuilt
       const tracker = await ensureWithdrawalTracker(wallet)
       for (const record of rebuilt) await tracker?.watch(record)
       return rebuilt

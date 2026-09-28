@@ -1,26 +1,59 @@
 /**
  * The periodic chain check: passes on the scheduler's cadence, the lag pushed into the boot
- * context, and a confirmed disagreement logged.
+ * context, and, on a confirmed disagreement, the ordered shutdown before the error screen.
  */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { ChainMismatchError, NODE_CHAIN_POLL_MS, type NodeChainState } from "@obsidion/front-core"
+import {
+  ChainMismatchError,
+  NODE_CHAIN_POLL_MS,
+  admit,
+  isRefused,
+  resetSessionAdmission,
+  type NodeChainState,
+} from "@obsidion/front-core"
 
 const h = vi.hoisted(() => ({
+  order: [] as string[],
   boot: {
     bootStatus: "ready" as "booting" | "ready" | "error",
     monitor: undefined as unknown,
     setNodeLag: vi.fn(),
+    markRefused: vi.fn(),
+    failBoot: vi.fn(),
   },
+  disposeResolver: vi.fn(async () => {}),
+  disposeReorg: vi.fn(async () => {}),
+  disposeTracker: vi.fn(async () => {}),
 }))
 
 vi.mock("../src/ui/PxeBoot", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/ui/PxeBoot")>()),
   usePxeBoot: () => h.boot,
 }))
+vi.mock("../src/config/env", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/config/env")>()),
+  getConfig: () => ({
+    nodeUrl: "https://node.test",
+    endpoints: {
+      node: { source: "settings", isDefault: false },
+      l1Rpc: { source: "default", isDefault: true },
+    },
+    l1RpcUrl: "https://rpc.test",
+  }),
+}))
+vi.mock("../src/features/operations/OperationsMount", () => ({
+  disposeOperationsResolver: () => h.disposeResolver(),
+}))
+vi.mock("../src/features/notifications/reorgMonitorHandle", () => ({
+  disposeReorgMonitor: () => h.disposeReorg(),
+}))
+vi.mock("../src/features/withdraw/withdrawGateway", () => ({
+  disposeWithdrawalTracker: () => h.disposeTracker(),
+}))
 
-import { NodeChainMount } from "../src/features/chain/NodeChainMount"
+import { NodeChainMount, SHUTDOWN_DEADLINE_MS } from "../src/features/chain/NodeChainMount"
 
 /** A monitor whose state the test pushes; passes are counted. */
 function fakeMonitor() {
@@ -28,6 +61,10 @@ function fakeMonitor() {
   let state: NodeChainState = { status: "ok", disposed: false }
   return {
     runPass: vi.fn(async () => ({ kind: "ok" })),
+    dispose: vi.fn(() => {
+      h.order.push("monitor.dispose")
+      state = { ...state, disposed: true }
+    }),
     getState: () => state,
     subscribe: (listener: (s: NodeChainState) => void) => {
       listeners.add(listener)
@@ -52,9 +89,22 @@ beforeEach(() => {
   vi.useFakeTimers()
   visibility = "visible"
   vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility)
+  resetSessionAdmission()
+  h.order = []
   h.boot.bootStatus = "ready"
   h.boot.monitor = fakeMonitor()
   h.boot.setNodeLag.mockClear()
+  h.boot.markRefused.mockReset().mockImplementation(() => h.order.push("markRefused"))
+  h.boot.failBoot.mockReset().mockImplementation(() => h.order.push("failBoot"))
+  h.disposeResolver.mockReset().mockImplementation(async () => {
+    h.order.push("resolver.dispose")
+  })
+  h.disposeReorg.mockReset().mockImplementation(async () => {
+    h.order.push("reorg.dispose")
+  })
+  h.disposeTracker.mockReset().mockImplementation(async () => {
+    h.order.push("tracker.dispose")
+  })
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -69,6 +119,7 @@ afterEach(async () => {
 
 const monitor = () => h.boot.monitor as ReturnType<typeof fakeMonitor>
 const mount = () => act(async () => root.render(<NodeChainMount />))
+const settle = () => act(async () => vi.advanceTimersByTimeAsync(0))
 
 describe("NodeChainMount", () => {
   it("runs the first periodic pass one poll interval after boot, none on mount", async () => {
@@ -104,14 +155,104 @@ describe("NodeChainMount", () => {
     expect(h.boot.setNodeLag).not.toHaveBeenCalled()
   })
 
-  it("a confirmed disagreement clears the lag and is logged; the session keeps running", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+  it("a confirmed disagreement with nothing admitted shuts the session down in order, once", async () => {
     await mount()
-    await act(async () => monitor().emit({ status: "behind", behindBy: 2 }))
     const reason = new ChainMismatchError({ field: "checkpointed", expected: 10, got: 11 })
-    await act(async () => monitor().emit({ status: "disagrees", behindBy: undefined, reason }))
-    expect(h.boot.setNodeLag).toHaveBeenLastCalledWith(undefined)
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("disagrees with L1"), reason)
-    expect(h.boot).not.toHaveProperty("failBoot")
+    await act(async () => monitor().emit({ status: "disagrees", reason }))
+    await settle()
+    expect(isRefused()).toBe(true)
+    expect(h.order).toEqual([
+      "markRefused",
+      "resolver.dispose",
+      "reorg.dispose",
+      "monitor.dispose",
+      "tracker.dispose",
+      "failBoot",
+    ])
+    expect(h.boot.failBoot).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "chain-mismatch", field: "checkpointed" }),
+    )
+    expect(h.boot.failBoot.mock.calls[0]![0].title).toContain("https://node.test")
+    await act(async () => monitor().emit({ status: "disagrees", reason }))
+    await settle()
+    expect(h.boot.failBoot).toHaveBeenCalledTimes(1)
+  })
+
+  it("stops every loop at once, then waits for admitted work before the error screen", async () => {
+    await mount()
+    const release = admit()
+    const reason = new ChainMismatchError({ field: "archive" })
+    await act(async () => monitor().emit({ status: "disagrees", reason }))
+    await settle()
+    expect(isRefused()).toBe(true)
+    expect(h.order).toEqual([
+      "markRefused",
+      "resolver.dispose",
+      "reorg.dispose",
+      "monitor.dispose",
+      "tracker.dispose",
+    ])
+    expect(h.boot.failBoot).not.toHaveBeenCalled()
+    await act(async () => release())
+    await settle()
+    expect(h.order.slice(5)).toEqual(["failBoot"])
+    expect(h.boot.failBoot).toHaveBeenCalledWith(expect.objectContaining({ field: "archive" }))
+  })
+
+  it("shows the error screen at the shutdown deadline when admitted work never ends", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    await mount()
+    admit()
+    await act(async () =>
+      monitor().emit({ status: "disagrees", reason: new ChainMismatchError({ field: "archive" }) }),
+    )
+    await act(async () => vi.advanceTimersByTimeAsync(SHUTDOWN_DEADLINE_MS - 1))
+    expect(h.boot.failBoot).not.toHaveBeenCalled()
+    await act(async () => vi.advanceTimersByTimeAsync(1))
+    await settle()
+    expect(h.order).toEqual([
+      "markRefused",
+      "resolver.dispose",
+      "reorg.dispose",
+      "monitor.dispose",
+      "tracker.dispose",
+      "failBoot",
+    ])
+  })
+
+  it("stops the other loops at once although the resolver's disposal never ends, and shows the screen at the deadline", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    h.disposeResolver.mockImplementation(() => {
+      h.order.push("resolver.dispose")
+      return new Promise<void>(() => {})
+    })
+    await mount()
+    await act(async () =>
+      monitor().emit({ status: "disagrees", reason: new ChainMismatchError({ field: "archive" }) }),
+    )
+    await settle()
+    expect(h.order).toEqual([
+      "markRefused",
+      "resolver.dispose",
+      "reorg.dispose",
+      "monitor.dispose",
+      "tracker.dispose",
+    ])
+    expect(h.boot.failBoot).not.toHaveBeenCalled()
+    await act(async () => vi.advanceTimersByTimeAsync(SHUTDOWN_DEADLINE_MS))
+    await settle()
+    expect(h.order.slice(5)).toEqual(["failBoot"])
+  })
+
+  it("still ends on the error screen when a disposal throws", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    h.disposeReorg.mockRejectedValue(new Error("boom"))
+    await mount()
+    await act(async () =>
+      monitor().emit({ status: "disagrees", reason: new ChainMismatchError({ field: "proven" }) }),
+    )
+    await settle()
+    expect(h.disposeTracker).toHaveBeenCalledTimes(1)
+    expect(h.boot.failBoot).toHaveBeenCalledTimes(1)
   })
 })

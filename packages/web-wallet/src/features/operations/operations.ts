@@ -3,7 +3,12 @@
  * {@link runOperation}, and everything that says whether the tab may close reads the store.
  */
 import { useCallback, useSyncExternalStore } from "react"
-import { OperationStore, TxInFlightError, type OperationRecord } from "@obsidion/front-core"
+import {
+  OperationStore,
+  TxInFlightError,
+  withAdmission,
+  type OperationRecord,
+} from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getActiveStorageId, onActiveStorageIdChange } from "../../platform/storage/activeStorage"
@@ -63,47 +68,51 @@ export function runOperation<T>(
   run: (op: OperationHandle) => Promise<T>,
   txHashOf?: (result: T) => string | undefined,
 ): Promise<T> {
-  return runUserFlow(async () => {
-    const store = getOperationStore()
-    const { operationId } = input
-    await store.begin({ ...input, scope: getActiveStorageId() })
-    // On chain but unsettled. A hash the flow's record failed to save still takes it to `sent`.
-    const toChain = async (txHash: string | undefined) => {
-      if (txHash && store.get(operationId)?.state === "local")
-        await store.markSent(operationId, txHash).catch(console.warn)
-    }
-    let inFlight: { txHash: string | undefined } | undefined
-    try {
-      const result = await run({
-        operationId,
-        describe: (summary) => void store.describe(operationId, summary).catch(console.warn),
-        leaveToChain: (txHash) => void (inFlight = { txHash }),
-      })
-      if (inFlight) await toChain(inFlight.txHash)
-      else await store.settle(operationId, txHashOf?.(result)).catch(console.warn)
-      return result
-    } catch (err) {
-      const record = store.get(operationId)
-      const message = err instanceof Error ? err.message : String(err)
-      if (err instanceof TxInFlightError) {
-        await toChain(err.txHash)
-      } else if (record?.state === "sent") {
-        // The flow saw the chain turn it down: its message is the specific one.
-        await store.fail(operationId, message).catch(console.warn)
-      } else if (record?.state === "local") {
-        // Nothing was lost before the proof began (a closed passkey prompt, a failed read): the
-        // flow's screen reports it, and the record goes.
-        if (isFlowCancelled(err) || record.provingStartedAt === undefined) {
-          await store.remove(operationId).catch(console.warn)
-        } else {
-          await store.fail(operationId, message).catch(console.warn)
-        }
+  // Admitted before the first await (the wait for a background proof included), released once the
+  // record is persisted, so a refused session's shutdown waits for this operation.
+  return withAdmission(() =>
+    runUserFlow(async () => {
+      const store = getOperationStore()
+      const { operationId } = input
+      await store.begin({ ...input, scope: getActiveStorageId() })
+      // On chain but unsettled. A hash the flow's record failed to save still takes it to `sent`.
+      const toChain = async (txHash: string | undefined) => {
+        if (txHash && store.get(operationId)?.state === "local")
+          await store.markSent(operationId, txHash).catch(console.warn)
       }
-      throw err
-    } finally {
-      store.release(operationId)
-    }
-  })
+      let inFlight: { txHash: string | undefined } | undefined
+      try {
+        const result = await run({
+          operationId,
+          describe: (summary) => void store.describe(operationId, summary).catch(console.warn),
+          leaveToChain: (txHash) => void (inFlight = { txHash }),
+        })
+        if (inFlight) await toChain(inFlight.txHash)
+        else await store.settle(operationId, txHashOf?.(result)).catch(console.warn)
+        return result
+      } catch (err) {
+        const record = store.get(operationId)
+        const message = err instanceof Error ? err.message : String(err)
+        if (err instanceof TxInFlightError) {
+          await toChain(err.txHash)
+        } else if (record?.state === "sent") {
+          // The flow saw the chain turn it down: its message is the specific one.
+          await store.fail(operationId, message).catch(console.warn)
+        } else if (record?.state === "local") {
+          // Nothing was lost before the proof began (a closed passkey prompt, a failed read): the
+          // flow's screen reports it, and the record goes.
+          if (isFlowCancelled(err) || record.provingStartedAt === undefined) {
+            await store.remove(operationId).catch(console.warn)
+          } else {
+            await store.fail(operationId, message).catch(console.warn)
+          }
+        }
+        throw err
+      } finally {
+        store.release(operationId)
+      }
+    }),
+  )
 }
 
 /** This scope's operations that have not ended, newest first. */

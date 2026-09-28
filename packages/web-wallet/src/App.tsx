@@ -15,6 +15,7 @@ import {
   PredicateScreeningService,
   ScreeningProvider,
   createOxideTeeSignerSource,
+  isRefused,
   passThroughScreener,
   useAztecContext,
   useContractServiceContext,
@@ -68,6 +69,7 @@ import { hasConnectStash, stashInboundConnect } from "./features/contacts/connec
 import { stashInboundNameGrant } from "./features/onboarding/oxideOnboarding"
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
+import { guardNode } from "./platform/guardedNode"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount"
 import { NotificationsMount } from "./features/notifications/NotificationsMount"
@@ -120,7 +122,8 @@ import { NodeChainMount } from "./features/chain/NodeChainMount"
 function createAppServices() {
   const config = getConfig()
   const storageAdapter = webStorage
-  const node = createNode(config.nodeUrl, config.nodeApiKey)
+  // Guarded: a refused session rejects every send at the client, whatever helper reached it.
+  const node = guardNode(createNode(config.nodeUrl, config.nodeApiKey), isRefused)
   // Construct the ContactStorage singleton first so it carries the cross-tab write lock and the
   // storage-event invalidation seam; ObsidionCoreProvider's later get() reuses this instance.
   ContactStorage.get(storageAdapter, contactsWriteLock)
@@ -180,13 +183,17 @@ function createAppServices() {
  * Once the wallet is up, the loop also carries the unlocked session's sign deps, so a broadcast
  * that never mined is re-sent in the background instead of waiting on a user gesture.
  */
-function RegistrationDetectionMount() {
+export function RegistrationDetectionMount() {
   const { obsidionWallet } = useAztecContext()
+  const { bootStatus, refused } = usePxeBoot()
   useEffect(() => {
     void runBootDetection(getConfig()).catch(() => {})
   }, [])
   useEffect(() => watchRegistrationRail(), [])
   useEffect(() => {
+    // A refused or failed session runs no loop: the broadcast it could re-send goes to a node the
+    // wallet no longer trusts.
+    if (refused || bootStatus === "error") return
     const config = getConfig()
     return startDetectionLoop(
       config,
@@ -197,7 +204,7 @@ function RegistrationDetectionMount() {
           }
         : {},
     )
-  }, [obsidionWallet])
+  }, [obsidionWallet, bootStatus, refused])
   return null
 }
 
@@ -499,7 +506,6 @@ export function App({ boot }: { boot: WebBootConfig }) {
                 contractServiceStorage={services.contractServiceStorage}
                 contractServiceOptions={boot.contractServiceOptions}
               >
-                <RegistrationDetectionMount />
                 <LeaveGuardMount />
                 {ProfilePanel && (
                   <Suspense fallback={null}>
@@ -507,6 +513,7 @@ export function App({ boot }: { boot: WebBootConfig }) {
                   </Suspense>
                 )}
                 <PxeBootProvider node={services.node}>
+                  <RegistrationDetectionMount />
                   <OperationsMount node={services.node} />
                   <NodeChainMount />
                   <BrowserRouter>

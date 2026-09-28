@@ -12,6 +12,7 @@ import {
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import { withAdmission } from "@obsidion/front-core"
 import { getConfig, l1ChainFor, l1Transport } from "../../config/env"
 
 let service: FpcRefuelService | undefined
@@ -34,14 +35,18 @@ export function maybeRefuelFpc(deps: {
 }): void {
   try {
     const config = getConfig()
-    service ??= new FpcRefuelService(
+    const refuel = (service ??= new FpcRefuelService(
       deps.wallet,
       deps.wallet.node,
       () => resolveFpc(deps.contractService),
       createPublicClient({ chain: l1ChainFor(config.l1ChainId), transport: l1Transport(config) }),
       { threshold: config.fpcRefuelThreshold },
+    ))
+    // Admitted for the life of the detached job: a refused session launches nothing, and the
+    // shutdown waits for a refuel already proving.
+    withAdmission(() => refuel.maybeRefuel(deps.fpc)).catch((error) =>
+      console.warn("[fpcRefuel] skipped:", error),
     )
-    void service.maybeRefuel(deps.fpc)
   } catch (error) {
     console.warn("[fpcRefuel] skipped:", error)
   }
