@@ -127,7 +127,8 @@ export async function recoverSwapWithdrawal(
   const { account, secret } = await ownSwapRecoverer(await getOxideTuple(config))
   const provider = await getAuthService().getAuthProvider()
   const passkey = provider ? await oxideAccountPasskey(provider) : undefined
-  const l1Reader = createOxideL1Reader(l1PublicClient(config))
+  const l1 = l1PublicClient(config)
+  const l1Reader = createOxideL1Reader(l1)
   const { reader, dai } = await escrowReader()
   const channel = await swapExitChannel(
     record,
@@ -152,5 +153,6 @@ export async function recoverSwapWithdrawal(
     target,
     dai,
     chainId: config.l1ChainId,
+    chainNow: async () => (await l1.getBlock()).timestamp,
   })
 }

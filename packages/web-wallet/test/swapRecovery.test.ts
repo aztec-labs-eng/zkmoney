@@ -85,7 +85,10 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
   getOxideTuple: async () => ({ token: TOKEN }),
-  l1PublicClient: () => ({ kind: "public-client" }),
+  l1PublicClient: () => ({
+    kind: "public-client",
+    getBlock: async () => ({ timestamp: 1_700_000_000n }),
+  }),
 }))
 vi.mock("../src/features/withdraw/withdrawGateway", () => ({
   getWithdrawalStore: () => h.store,
