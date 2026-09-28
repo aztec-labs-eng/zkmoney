@@ -28,12 +28,13 @@ This document records how the ULT-1144 wallet limits were validated: the publish
 
 | Check | Command | Result |
 | --- | --- | --- |
-| ClaimFPC artifacts (earlier revision, superseded) | Compared the handoff source identities with the tree, then copied the 39 files after sha256 verification | Contracts tree 87f651315e, `claim_fpc` tree 4a608dee9a, `ClaimFPC.ts` 0d3e464e5f, circuits tree 08913507ff, Oxide gitlink edf0c71d54 and its token and broadcaster trees, and the three build scripts match. Compiler: aztec 5.2.0, nargo 1.0.0-beta.25 (noirc 75061fab). `scripts/build_contracts.sh` is unchanged and does not call the trunk's new contract package scripts.. This row belongs to the summary-utility revision; the stack no longer changes any Noir contract. |
+| ClaimFPC artifacts (earlier revision, superseded) | Compared the handoff source identities with the tree, then copied the 39 files after sha256 verification | Contracts tree 87f651315e, `claim_fpc` tree 4a608dee9a, `ClaimFPC.ts` 0d3e464e5f, circuits tree 08913507ff, Oxide gitlink edf0c71d54 and its token and broadcaster trees, and the three build scripts match. Compiler: aztec 5.2.0, nargo 1.0.0-beta.25 (noirc 75061fab). `scripts/build_contracts.sh` is unchanged and does not call the trunk's new contract package scripts. This row belongs to the summary-utility revision; the stack no longer changes any Noir contract. |
+| ClaimFPC artifacts (current) | Replaced the three stale `claim_fpc` runtime artifacts from the verified baseline `artifacts/baseline-4e4a2fdd096a`, checking each file's hash before and after | `claim_fpc-ClaimFPC.json` dadb07bc81a4, `claim_fpc-ClaimFPC.json.bak` d0a1dcd767aa, `codegenCache.json` 57d10ede60ae. The stack changes no Noir contract. |
 | Install | `CI=1 pnpm install --frozen-lockfile --offline` | exit 0 at 2c8b9983b4 |
-| Browser dependency build | `PATH=/opt/foundry/bin:$PATH pnpm build:web-deps` | exit 0 at 2c8b9983b4 |
+| Browser dependency build | `PATH=/opt/foundry/bin:$PATH pnpm build:web-deps` | exit 0 at 2c8b9983b4 and f7fc9bc111 |
 | Package graph | `pnpm graph:check` | passed for 34 workspace packages at 2c8b9983b4 |
-| Web wallet types | `cd packages/web-wallet && pnpm typecheck` | exit 0 at 2c8b9983b4, 3aff0631c7, 084742c597, a3430c8d03, 77e1141e02 and 97b835df5a |
-| Capture fixture tests | `cd packages/web-wallet && pnpm exec vitest run test/captureFixtureControl.test.ts test/captureSipaTerms.test.ts test/flowCaptureFixtures.test.ts` | 15/15 passed at 3aff0631c7 and 084742c597; 16/16 at a3430c8d03; 17/17 at 77e1141e02 and 97b835df5a |
+| Web wallet types | `cd packages/web-wallet && pnpm typecheck` | exit 0 at 2c8b9983b4, 3aff0631c7, 084742c597, a3430c8d03, 77e1141e02, 97b835df5a and f7fc9bc111 |
+| Capture fixture tests | `cd packages/web-wallet && pnpm exec vitest run test/captureFixtureControl.test.ts test/captureSipaTerms.test.ts test/flowCaptureFixtures.test.ts` | 15/15 passed at 3aff0631c7 and 084742c597; 16/16 at a3430c8d03; 17/17 at 77e1141e02, 97b835df5a and f7fc9bc111 |
 | Presentation revision tests (ULT-1151) | the affected web-wallet suites, run by ULT-1151 | 44 files, 726 tests passed at 60a7e0fedd; its reviewer ran 39 files, 449 tests at 43438418b0; typecheck exit 0 |
 
 Neither the later ULT-1152 commits nor the ULT-1151 presentation revision change a manifest, a lockfile or any package source outside `packages/web-wallet`, so the install, dependency build and graph results stand.
@@ -140,10 +141,10 @@ Result at ULT-1150 da841b7e0d: 4/4 passed in 61 s. The test, `claimFpcAllowance.
 
 | Case | Kind | Evidence |
 | --- | --- | --- |
-| Earlier revision (summary utility, superseded): No subscription, uses left, zero before and after the eligibility time, a rail that never refills, a gift, an older deployment without a summary | Unit, Sandbox | ClaimFPC Noir tests (36); sdk `test/services/claimFpcAllowance.test.ts`; front-core `test/sponsorship`; sponsorship protocol run |
+| The allowance comes from the existing ClaimFPC reads `has_subscription`, `get_subscription_uses` and `get_config`: not started, uses left, renewal status unknown (no stored uses on a renewing rail), a rail that never renews with none left, and a failed read. No renewal date or countdown is shown, and only a never-renewing rail with none left refuses a sponsored action | Unit, Capture | sdk [`claimFpcAllowance.test.ts`](../packages/sdk/test/services/claimFpcAllowance.test.ts); front-core `test/sponsorship`; web-wallet `sponsoredAllowanceView.test.ts`, `sponsoredActionGate.test.tsx`, `useSponsoredAllowance.test.tsx`, `readSponsoredAllowance.test.ts`, `aboutLimitsFacts.test.ts`; screenshot gallery run `sponsorship` at f7fc9bc111 |
+| Settings shows the allowance as "42 left", "Not started", "Unknown", "0 left" or "Unavailable". The row opens the shared sheet on sponsorship, whose status reads "42 sponsored transactions left", "Renewal status unknown" or "No sponsored transactions left", and Check again recovers a failed read | Unit, Capture | [`settingsLimitsRow.test.tsx`](../packages/web-wallet/test/settingsLimitsRow.test.tsx), `aboutLimitsSheet.test.tsx`; screenshot gallery runs `sponsorship` and `limits` (four sizes) at f7fc9bc111 |
 | Account change clears the allowance state | Unit | front-core sponsorship tests |
 | Help and sheet states, settled and scrolled | Unit, Capture | `aboutLimitsView.test.ts`, `aboutLimitsContent.test.tsx`, `aboutLimitsCapacity.test.tsx`, `aboutLimitsSheet.test.tsx`; screenshot gallery runs `limits` (four sizes) and `sponsorship` |
-| Earlier revision (summary utility, superseded): Settings shows the allowance as "42 left", "0 left" (used up), "May renew" (older contract) or "Unavailable"; the row opens the shared sheet on sponsorship, where Check again recovers a failed read | Unit, Capture | `settingsLimitsRow.test.tsx`; screenshot gallery run `sponsorship` |
 
 ### Accessible behavior
 
@@ -304,6 +305,24 @@ These runs used the same runner, fixture time and guard, with no video, on paren
   - The first found that the frozen capture clock gave the cleared read the same time as the blocker, which a read must follow to clear it.
   - The second asserted the wrong copy for the 4,200 DAI sheet.
 
+### Runs on the no-Noir base
+
+The sponsorship revision reads the allowance only from existing ClaimFPC utilities and changes no Noir contract. These runs used source f7fc9bc111fb4103d262719e72dc6c3e26fadeca, on parent 5168963664, with the same runner, fixture time and guard, and no video. Each has `ok: true`, zero external, proxy, socket, redirect, request, page, console and verification errors, and no horizontal overflow. The receipts, the image mapping and the inspection verdicts are under `/tmp/ult-1144-orchestration-20260925/no-noir-sponsorship-20260928/`.
+
+| Plan | Viewport | Steps | Plan sha256 |
+| --- | --- | --- | --- |
+| `limits` | 390x667 | 55/55 | `acff5bd9b2a906ebbed67b99c60cf9a3e36bd89d4d5bd7dba22b636b919a92f8` |
+| `sponsorship` | 390x844 | 43/43 | `36641f14bc96786d2cddf5ce0300c6254367dba9edd2f23fd8df8dc264b66dfe` |
+| `limits` | 390x844 | 55/55 | `acff5bd9b2a906ebbed67b99c60cf9a3e36bd89d4d5bd7dba22b636b919a92f8` |
+| `limits` | 402x879 | 55/55 | `acff5bd9b2a906ebbed67b99c60cf9a3e36bd89d4d5bd7dba22b636b919a92f8` |
+| `limits` | 1440x1000 | 55/55 | `acff5bd9b2a906ebbed67b99c60cf9a3e36bd89d4d5bd7dba22b636b919a92f8` |
+| `limits-keyboard-retry-recover` | 390x844 | 13/13 | `c66e1bb6c6244e96247edaee99c2f6bd7a59781cfbd11343303b50da95de6388` |
+| `limits-registration-origin` | 390x844 | 17/17 | `6ec5bc8bc7fe848d1fb3d0ad10a4d35fffc0c9d9581f3d6c75c0c2ccebb689b3` |
+
+- **Mapping:** 33 gallery placements get a new image (29 unique PNGs, including two new never-renewing frames), and 18 are byte-identical to their published image.
+- **Consolidation:** the former used-up and older-contract examples become the single renewal-unknown state.
+- **Not recaptured:** frames with no sponsorship status, row value or renewal wording.
+
 ## Full web-wallet suite
 
 ```shell
@@ -355,6 +374,7 @@ Result at 3aff0631c7, before the ULT-1151 presentation revision, with no capture
 - The positive-rate race has not run under the parallel CI sandbox configuration. Its margin is 40 DAI, about 6 L2 blocks. If the margin were exceeded, the test fails; it cannot pass falsely.
 - The capture clock is frozen. After a Check again, `capacityFixture=clears` reads capacity one second later, so a cleared read is newer than the blocker it replaces, as real time would make it.
 - Started recoveries are covered by `depositExitSheet.test.tsx`, and registration-backed deposits held the same way by `depositExitOffer.test.ts`, not by captures.
+- The existing ClaimFPC reads have unit evidence only: the tests mock the three utilities, and no sandbox run exercised them. The captures use the fixture's fixed values: an allowance of 100 and a 24-hour renewal period.
 - Healthy capacity is quiet: the amount form shows no capacity line, and the capacity details open from the limit line's info button. Tab-order reachability of the info buttons is not captured.
 - The earned-registration captures use the seeded registration's signed fee of 10 DAI, the same value as its saved terms. The credit is 15 − 10 − 0.1 = 4.9 DAI.
 
@@ -371,6 +391,7 @@ Raw logs, reports and screenshots are kept in the ULT-1144 orchestration run dir
 - SDK test typecheck: `tasks/ULT-1152/evidence/sdk-typecheck-test-r1fix.log`.
 - Captures on this head: `/tmp/ult-1144-ui-refresh-20260926/evidence/runs-084742c59/RUNS.txt`, `runs-084742c59-r2/RUNS.txt` (the repeated local runs) and `diagnostic-e275f671c/RUNS.txt`, with each run's `report.json` and plan sha256; `identity.json` and `media-index.json` beside them.
 - Screenshot gallery plans: the current files are in [`packages/web-wallet/scripts/ui-capture/plans/limits-gallery/`](../packages/web-wallet/scripts/ui-capture/plans/limits-gallery/); the plans the gallery runs used are the files at f8a9ea3f4b2a20bb5bab169720f551b49c28165c.
+- Runs on the no-Noir base: `no-noir-sponsorship-20260928/captures/RUNS.txt`, `mapping.json`, `inspection.json` and `review-inspection.json` in the run directory; checks in `no-noir-sponsorship-20260928/1152-evidence/`.
 - Runs on the round-two base: `greptile-20260928-round2/1152-final-evidence/capture-manifest.json` in the run directory.
 - Runs after the review corrections: `greptile-20260926/captures/capture-manifest.json` in the run directory, with receipts, plan hashes and the mapping from each earlier gallery image.
 - Captures before the presentation revision: `tasks/ULT-1152/evidence/final-06547f087/RUNS.txt` and `final-3aff0631c/RUNS.txt`.
