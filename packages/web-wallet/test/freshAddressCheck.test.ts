@@ -145,13 +145,13 @@ describe("useFreshAddressVerdict", () => {
   let root: Root
   let seen: FreshAddressVerdict | undefined
 
-  const Probe = ({ address }: { address: Address | null }) => {
-    seen = useFreshAddressVerdict(address)
+  const Probe = ({ address, waitMs }: { address: Address | null; waitMs?: number }) => {
+    seen = useFreshAddressVerdict(address, waitMs)
     return null
   }
-  const render = (address: Address | null) =>
+  const render = (address: Address | null, waitMs?: number) =>
     act(async () => {
-      root.render(createElement(Probe, { address }))
+      root.render(createElement(Probe, { address, waitMs }))
     })
   const elapse = (ms: number) =>
     act(async () => {
@@ -225,5 +225,23 @@ describe("useFreshAddressVerdict", () => {
       await vi.advanceTimersByTimeAsync(0)
     })
     expect(seen).toEqual({ kind: "history" })
+  })
+
+  it("reads unknown from the end of the wait to the answer, and leaves a verdict alone", async () => {
+    await render(OTHER, 5000)
+    await elapse(5000)
+    expect(seen).toEqual({ kind: "fresh" })
+    let release!: (code: string) => void
+    h.client.getCode.mockReturnValue(new Promise<string>((resolve) => (release = resolve)))
+    await render(TARGET, 5000)
+    await elapse(4999)
+    expect(seen).toEqual({ kind: "checking" })
+    await elapse(1)
+    expect(seen).toEqual({ kind: "unknown" })
+    await act(async () => {
+      release("0x6000")
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(seen).toEqual({ kind: "contract" })
   })
 })

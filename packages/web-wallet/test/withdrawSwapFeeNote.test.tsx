@@ -115,13 +115,21 @@ describe("WithdrawToWalletModal — swap fee note", () => {
     await settle()
   }
 
-  const mount = async () => {
+  const row = (label: string) =>
+    Array.from(container.querySelectorAll(".ww-sheet__fact"))
+      .find((f) => f.querySelector("span")?.textContent === label)
+      ?.querySelector("b")?.textContent
+
+  const mount = async (
+    props: { receiveAsset?: "USDC" | "ETH"; recipientIsContract?: boolean } = {},
+  ) => {
     await act(async () => {
       root.render(
         <ScreeningProvider screener={passThroughScreener}>
           <WithdrawToWalletModal
             recipient={RECIPIENT}
             receiveAsset="USDC"
+            {...props}
             onClose={vi.fn()}
             onDone={vi.fn()}
           />
@@ -153,7 +161,7 @@ describe("WithdrawToWalletModal — swap fee note", () => {
     // 3 DAI tip on a 12 DAI burn: 25%.
     await type("12")
     expect(container.textContent).toMatch(HIGH_TIP_WARNING)
-    expect(button("Withdraw funds")?.disabled).toBe(false)
+    expect(button("Review")?.disabled).toBe(false)
 
     await type("50")
     expect(container.textContent).not.toMatch(HIGH_TIP_WARNING)
@@ -165,18 +173,18 @@ describe("WithdrawToWalletModal — swap fee note", () => {
     await type("50")
     expect(container.textContent).toContain(SWAP_UNAVAILABLE_COPY)
     expect(container.textContent).toContain("Estimate unavailable")
-    const fee = Array.from(container.querySelectorAll(".ww-deposit__fact")).find(
-      (f) => f.querySelector("span")?.textContent === "Fee",
-    )
-    expect(fee?.querySelector("b")?.textContent).toBe("$--")
-    expect(button("Withdraw funds")?.disabled).toBe(true)
+    expect(row("Withdrawal fee")).toBe("$--")
+    expect(button("Review")?.disabled).toBe(true)
   })
 
   it("commits the simulated tip and estimate the confirm step showed", async () => {
     await mount()
     await type("50")
     expect(container.textContent).toContain(`Includes ${formatUnits(3n * 10n ** 18n, 18)} DAI`)
-    await act(async () => button("Withdraw funds")!.click())
+    await act(async () => button("Review")!.click())
+    // 50 less the 3.35 fee, and what the fake pays for it.
+    expect(row("Send")).toBe("$46.65 ≈ 46.1835 USDC")
+    expect(row("Token")).toBe("USDC")
     await act(async () => button("Confirm withdrawal")!.click())
 
     expect(submit).toHaveBeenCalledTimes(1)
@@ -192,5 +200,28 @@ describe("WithdrawToWalletModal — swap fee note", () => {
       amountOut: (swapInput * 99n) / 100n / 10n ** 12n,
       decimals: 6,
     })
+  })
+
+  it("burns to the asset picked in the amount box", async () => {
+    await mount()
+    const press = (selector: string) =>
+      act(async () => container.querySelector<HTMLElement>(selector)!.click())
+    await press('button[aria-label="Receive as"]')
+    await press('[role="option"]:last-child')
+    await type("50")
+    await act(async () => button("Review")!.click())
+    await act(async () => button("Confirm withdrawal")!.click())
+    expect(submit.mock.calls[0]![5]).toBe("ETH")
+  })
+
+  it.each([
+    { receiveAsset: "ETH" as const, recipientIsContract: true, warnings: 1 },
+    { receiveAsset: "USDC" as const, recipientIsContract: true, warnings: 0 },
+    { receiveAsset: "ETH" as const, recipientIsContract: false, warnings: 0 },
+  ])("warns of a contract recipient on the ETH route only: %o", async ({ warnings, ...props }) => {
+    await mount(props)
+    await type("50")
+    expect(container.querySelectorAll(".ww-withdraw__warning")).toHaveLength(warnings)
+    expect(button("Review")?.disabled).toBe(false)
   })
 })

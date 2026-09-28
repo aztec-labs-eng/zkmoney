@@ -152,14 +152,14 @@ describe("WithdrawToWalletModal — swap floor", () => {
 
   it("refuses an amount at or below the floor the escrow needs", async () => {
     await type(BELOW_FLOOR)
-    expect(button("Withdraw funds")?.disabled).toBe(true)
+    expect(button("Review")?.disabled).toBe(true)
     await type(AT_FLOOR)
-    expect(button("Withdraw funds")?.disabled).toBe(true)
+    expect(button("Review")?.disabled).toBe(true)
   })
 
   it("accepts an amount that leaves the escrow something to swap", async () => {
     await type(ABOVE_FLOOR)
-    expect(button("Withdraw funds")?.disabled).toBe(false)
+    expect(button("Review")?.disabled).toBe(false)
   })
 
   it("simulates the burned amount for the typed recipient", async () => {
@@ -176,12 +176,12 @@ describe("WithdrawToWalletModal — swap floor", () => {
   })
 
   // The floor doubles as the swap route's all-in fee; the row must show it whole, not the
-  // portal's deductions alone, as a deduction from the burn, and say what the relayer's share is.
+  // portal's deductions alone, and say what the relayer's share is.
   it("shows the all-in swap fee and the relayer tip inside it", async () => {
-    const fee = Array.from(container.querySelectorAll(".ww-deposit__fact")).find(
-      (f) => f.querySelector("span")?.textContent === "Fee",
+    const fee = Array.from(container.querySelectorAll(".ww-sheet__fact")).find(
+      (f) => f.querySelector("span")?.textContent === "Withdrawal fee",
     )
-    expect(fee?.querySelector("b")?.textContent).toBe(`-${usdFigure(formatUnits(FLOOR, 18))}`)
+    expect(fee?.querySelector("b")?.textContent).toBe(usdFigure(formatUnits(FLOOR, 18)))
     expect(container.textContent).toContain("Includes 3 DAI for L1 gas")
   })
 })

@@ -458,8 +458,10 @@ export function App({ boot }: { boot: WebBootConfig }) {
                                           element={<ContactPayScreen mode="send" />}
                                         />
                                         <Route path="withdraw">
-                                          <Route index element={<WithdrawMethodScreen />} />
-                                          <Route path="existing" element={<WithdrawScreen />} />
+                                          <Route element={<WithdrawMethodScreen />}>
+                                            <Route index element={null} />
+                                            <Route path="existing" element={<WithdrawScreen />} />
+                                          </Route>
                                           <Route path="fresh" element={<WithdrawFreshScreen />} />
                                         </Route>
                                       </Route>

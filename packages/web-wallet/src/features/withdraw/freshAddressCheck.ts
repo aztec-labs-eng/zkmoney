@@ -85,11 +85,11 @@ const isLiveL1Contact = (contact: Contact): boolean => {
 }
 
 /** What this wallet already did with the address; the deposit link outranks a prior withdrawal. */
-function localVerdict(
+export function localVerdict(
   target: string,
   withdrawals: WithdrawalRecord[],
   contacts: Contact[],
-): FreshAddressVerdict | null {
+): { kind: "linked-deposit" | "withdrew-before" } | null {
   const provenance = contacts
     .filter((c) => c.address.toLowerCase() === target && isLiveL1Contact(c))
     .map((c) => c.l1Wallet!.provenance)
@@ -146,9 +146,13 @@ function liveDeps(): FreshAddressCheckDeps {
 /**
  * The verdict for the checksummed address in the paste field: `idle` while there is none,
  * `checking` from a new address through the debounce and the reads, and a result only for the
- * address still in the field.
+ * address still in the field. With `waitMs`, a check still running by then reads `unknown` until
+ * its answer lands.
  */
-export function useFreshAddressVerdict(address: Address | null): FreshAddressVerdict {
+export function useFreshAddressVerdict(
+  address: Address | null,
+  waitMs?: number,
+): FreshAddressVerdict {
   const [verdict, setVerdict] = useState<FreshAddressVerdict>({ kind: "idle" })
 
   useEffect(() => {
@@ -165,11 +169,15 @@ export function useFreshAddressVerdict(address: Address | null): FreshAddressVer
           if (active) setVerdict(result)
         })
     }, DEBOUNCE_MS)
+    const cap =
+      waitMs &&
+      setTimeout(() => setVerdict((v) => (v.kind === "checking" ? { kind: "unknown" } : v)), waitMs)
     return () => {
       active = false
       clearTimeout(timer)
+      clearTimeout(cap)
     }
-  }, [address])
+  }, [address, waitMs])
 
   return verdict
 }

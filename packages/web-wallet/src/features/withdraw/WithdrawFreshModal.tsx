@@ -27,7 +27,6 @@ import {
   floorToCents,
   parseAmount,
   shortAddr,
-  tokenAmount,
   usdFigure,
 } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
@@ -49,8 +48,8 @@ import {
   type FreshWithdrawStage,
 } from "./freshAddressGateway"
 import { AssetPicker } from "./WithdrawalAssetPicker"
+import { estimateText, WithdrawReview } from "./WithdrawReview"
 import { FRESH_FUNDS_ASSETS, type FreshFundsAsset } from "./withdrawAssets"
-import ethIcon from "../../assets/deposit/ethereum.webp"
 
 /** Dollars of the wallet asset that land as ETH, on top of the funds. */
 const GAS_CHIPS = [1, 5, 10, 15]
@@ -74,9 +73,6 @@ const legQuote = ({ status, fee, estimate }: WithdrawalQuoteState): FreshLegQuot
   status === "ready" && fee && estimate
     ? { ...estimate, relayerTip: fee.swapRelayerTip, floorAtomic: fee.floorAtomic }
     : undefined
-
-const estimateText = (quote: FreshLegQuote | undefined, symbol: string) =>
-  quote ? `${tokenAmount(formatUnits(quote.amountOut, quote.decimals))} ${symbol}` : "…"
 
 /**
  * Amount entry → review → two sponsored burns to a fresh L1 address: the gas leg (ETH) first, the
@@ -405,43 +401,19 @@ export function WithdrawFreshModal({
       {phase === "confirm" && (
         <>
           <div className="ww-fund__fields">
-            <div className="ww-deposit__facts">
-              <div className="ww-sheet__fact ww-fresh__fact--tall">
-                <span>To</span>
-                <b className="ww-fresh__to">
-                  {walletName && <span>{walletName}</span>}
-                  <small>{recipient}</small>
-                </b>
-              </div>
-              <DepositFact label="Token">
-                <b>{fundsAsset}</b>
-              </DepositFact>
-              <DepositFact label="Send">
-                <b>
-                  {dollars(fundsAtomic)} ≈ {estimateText(quotes.funds, fundsAsset)}
-                </b>
-              </DepositFact>
-              {!resuming && (
-                <DepositFact label="Arrives as gas">
-                  <b>
-                    {usdFigure(String(gas))} ≈ {estimateText(quotes.gas, "ETH")}
-                  </b>
-                </DepositFact>
-              )}
-              <DepositFact label="Withdrawal fee">
-                <b>{dollars(feeAtomic)}</b>
-              </DepositFact>
-              <hr className="ww-divider" />
-              <DepositFact label="Sending total">
-                <b>{dollars(totalAtomic)}</b>
-              </DepositFact>
-              <DepositFact label="Network">
-                <b>
-                  <img src={ethIcon} alt="" width={16} height={16} />
-                  Ethereum · {resuming ? "1 withdrawal" : "2 withdrawals"}
-                </b>
-              </DepositFact>
-            </div>
+            <WithdrawReview
+              recipient={recipient}
+              walletName={walletName}
+              asset={fundsAsset}
+              send={`${dollars(fundsAtomic)} ≈ ${estimateText(quotes.funds, fundsAsset)}`}
+              gas={
+                resuming
+                  ? undefined
+                  : `${usdFigure(String(gas))} ≈ ${estimateText(quotes.gas, "ETH")}`
+              }
+              fee={dollars(feeAtomic)}
+              total={dollars(totalAtomic)}
+            />
             {/* Reachable when the balance lands after review — the CTA is dead without this. */}
             {overspent && <span className="ww-pay__error">Balance not enough</span>}
           </div>

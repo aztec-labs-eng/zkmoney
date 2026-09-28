@@ -11,7 +11,8 @@ import { erc20Balance, L1_RECIPIENT } from "../support/l1"
 import { onboard } from "../support/onboarding"
 import {
   depositIntoWallet,
-  dismissWithdrawDisclaimer,
+  continueToAmount,
+  startExistingWithdrawal,
   navigateTo,
   pollBalance,
   walletBalance,
@@ -50,17 +51,15 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
   const l1Before = await erc20Balance(L1_RECIPIENT)
 
   await navigateTo(page, "Withdraw")
-  await dismissWithdrawDisclaimer(page)
-  await page.getByPlaceholder("e.g. Rainbow").fill(WALLET_NAME)
-  await page.getByPlaceholder("Enter or paste address").fill(L1_RECIPIENT)
-  // Continue stays disabled until the recipient both parses and clears screening.
-  const proceed = page.getByRole("button", { name: "Continue" })
-  await expect(proceed).toBeEnabled({ timeout: 60_000 })
-  await proceed.click()
+  const sheet = await startExistingWithdrawal(page)
+  await sheet.getByPlaceholder("Search or paste an address").fill(L1_RECIPIENT)
+  await sheet.getByRole("button", { name: "New address" }).click()
+  await sheet.getByPlaceholder("e.g. Rainbow").fill(WALLET_NAME)
+  await continueToAmount(page, sheet)
 
   // Amount sheet: the typed figure is what lands, and the relayer tip is charged on top.
-  await page.getByPlaceholder(/^Minimum/).fill(WITHDRAW_AMOUNT)
-  await page.getByRole("button", { name: "Withdraw funds" }).click()
+  await page.getByRole("textbox", { name: "Amount" }).fill(WITHDRAW_AMOUNT)
+  await page.getByRole("button", { name: "Review" }).click()
   await expect(page.getByText("To", { exact: true })).toBeVisible()
   const confirm = page.getByRole("button", { name: "Confirm withdrawal" })
   await expect(confirm).toBeEnabled({ timeout: 120_000 })

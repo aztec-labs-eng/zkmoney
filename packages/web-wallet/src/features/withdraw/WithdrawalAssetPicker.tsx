@@ -14,14 +14,16 @@ export function AssetPicker<A extends WithdrawalReceiveAsset>({
   options,
   onChange,
   label = "Receive as",
+  inline,
 }: {
   value: A
   options: readonly (WithdrawalReceiveAssetOption & { id: A })[]
   onChange: (asset: A) => void
   label?: string
+  /** Sits inside another field: the label names the button without showing. */
+  inline?: boolean
 }) {
   const [open, setOpen] = useState(false)
-  const labelId = useId()
   const listboxId = useId()
   const selected = withdrawalReceiveAsset(value)
   const anchorRef = useRef<HTMLDivElement>(null)
@@ -29,30 +31,35 @@ export function AssetPicker<A extends WithdrawalReceiveAsset>({
 
   useEffect(() => {
     if (!open) return
+    // A sheet that scrolls clips the list. jsdom has no scrollIntoView.
+    anchorRef.current?.lastElementChild?.scrollIntoView?.({ block: "nearest" })
     const onDown = (event: MouseEvent) => {
       if (!anchorRef.current?.contains(event.target as Node)) setOpen(false)
     }
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return
+      event.preventDefault()
+      event.stopPropagation()
       setOpen(false)
       triggerRef.current?.focus()
     }
-    document.addEventListener("mousedown", onDown)
-    document.addEventListener("keydown", onKey)
+    // Capture: a sheet around the picker stops presses and closes on Escape.
+    document.addEventListener("mousedown", onDown, true)
+    document.addEventListener("keydown", onKey, true)
     return () => {
-      document.removeEventListener("mousedown", onDown)
-      document.removeEventListener("keydown", onKey)
+      document.removeEventListener("mousedown", onDown, true)
+      document.removeEventListener("keydown", onKey, true)
     }
   }, [open])
 
   return (
     <div className="ww-deposit__fact" ref={anchorRef}>
-      <span id={labelId}>{label}</span>
+      {!inline && <span>{label}</span>}
       <button
         ref={triggerRef}
         type="button"
         className="zkm-btn-reset ww-deposit__pill"
-        aria-labelledby={labelId}
+        aria-label={label}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={listboxId}
@@ -63,7 +70,14 @@ export function AssetPicker<A extends WithdrawalReceiveAsset>({
         <Icon name={open ? "chevron-up" : "chevron-down"} size={16} />
       </button>
       {open && (
-        <div id={listboxId} className="ww-deposit__picker" role="listbox" aria-labelledby={labelId}>
+        <div
+          id={listboxId}
+          className="ww-deposit__picker"
+          role="listbox"
+          aria-label={label}
+          // A label around the picker would send a press on the padding to its input.
+          onClick={(event) => event.preventDefault()}
+        >
           {options.map((option) => (
             <button
               key={option.id}
@@ -95,6 +109,7 @@ export function WithdrawalAssetPicker(props: {
   value: WithdrawalReceiveAsset
   onChange: (asset: WithdrawalReceiveAsset) => void
   label?: string
+  inline?: boolean
 }) {
   return <AssetPicker {...props} options={withdrawalReceiveAssets(useOxideTuple() ?? {})} />
 }

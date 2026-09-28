@@ -1,9 +1,9 @@
 import { useId, useState, type ReactNode } from "react"
-import { useNavigate } from "react-router-dom"
+import { Outlet, useMatch, useNavigate } from "react-router-dom"
 import { GradientText, Icon, NumberedStepRow, PrimaryGradientButton } from "@obsidion/web-ds"
+import walletIcon from "../../assets/deposit/wallet-line.svg"
+import spyIcon from "../../assets/withdraw/spy-line.svg"
 import { useFreshAddressAvailable } from "./freshAddressAvailability"
-import { WithdrawHead } from "./WithdrawHead"
-import { WithdrawScreen } from "./WithdrawScreen"
 
 /** How to add a history-free account in the wallets users most often already hold. */
 const WALLET_GUIDES = [
@@ -41,7 +41,7 @@ function MethodOption({
   onSelect,
   children,
 }: {
-  icon: "shield-check" | "wallet"
+  icon: ReactNode
   title: string
   body: string
   selected: boolean
@@ -60,14 +60,13 @@ function MethodOption({
       onClick={onSelect}
     >
       <span className="ww-deposit__connect-icon" style={{ alignSelf: "flex-start" }}>
-        <Icon name={icon} size={24} color="#fff" />
+        {icon}
       </span>
       <span className="ww-deposit__connect-text">
         <b>{title}</b>
         <span style={{ lineHeight: 1.4 }}>{body}</span>
         {children}
       </span>
-      <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
     </button>
   )
 }
@@ -125,34 +124,32 @@ function FreshAddressHowTo() {
 }
 
 /**
- * First step of `/withdraw`: pick the fresh-address branch or the existing-address form. A
- * deployment without the swap stack has only the form, so it renders here with no step in front
- * of it.
+ * The method step of `/withdraw`, and the panel the existing-address sheet opens over. A deployment
+ * without the swap stack offers the existing address alone.
  */
 export function WithdrawMethodScreen() {
   const available = useFreshAddressAvailable()
   const navigate = useNavigate()
-  const [method, setMethod] = useState<"fresh" | "existing">("fresh")
-
-  if (available === false) return <WithdrawScreen backTo="/" />
+  const onExisting = useMatch("/withdraw/existing") != null
+  const [picked, setPicked] = useState<"fresh" | "existing">("fresh")
+  const method = available && !onExisting ? picked : "existing"
 
   return (
-    <div className="ww-panel ww-deposit ww-withdraw">
-      <div className="ww-deposit__stealth">
-        <WithdrawHead backTo="/" />
-        <div className="ww-deposit__fields">
-          <h2 className="ww-invite-modal-title">
-            <GradientText weight={700}>Select withdrawal method</GradientText>
-          </h2>
-          {available && (
-            <>
-              <div className="ww-paymethods" role="radiogroup">
+    <div className="ww-panel ww-withdraw">
+      <h2 className="ww-chat__head ww-invite-modal-title">
+        <GradientText weight={700}>Select withdrawal method</GradientText>
+      </h2>
+      {available !== undefined && (
+        <div className="ww-panel__scroll">
+          <div className="ww-paymethods" role="radiogroup" style={{ gap: 24 }}>
+            {available && (
+              <div className="ww-contacts__section">
                 <MethodOption
-                  icon="shield-check"
+                  icon={<img src={spyIcon} alt="" width={24} height={24} />}
                   title="Withdraw to a fresh address"
-                  body="Withdraw to a new address and add gas at the same time. No onchain history connects it back to you."
+                  body="Withdraw to a new address and add gas simultaneously. No onchain history connects it back to you."
                   selected={method === "fresh"}
-                  onSelect={() => setMethod("fresh")}
+                  onSelect={() => setPicked("fresh")}
                 >
                   <span className="ww-withdraw__tags">
                     <span className="ww-withdraw__tag ww-withdraw__tag--private">
@@ -166,23 +163,24 @@ export function WithdrawMethodScreen() {
                   </span>
                 </MethodOption>
                 <FreshAddressHowTo />
-                <MethodOption
-                  icon="wallet"
-                  title="Withdraw to an existing address"
-                  body="The destination address may have transaction history on the blockchain."
-                  selected={method === "existing"}
-                  onSelect={() => setMethod("existing")}
-                />
               </div>
-              <PrimaryGradientButton
-                title="Continue"
-                onClick={() => navigate(`/withdraw/${method}`)}
-                style={{ width: "100%", height: 48 }}
-              />
-            </>
-          )}
+            )}
+            <MethodOption
+              icon={<img src={walletIcon} alt="" width={19} height={17} />}
+              title="Withdraw to an existing address"
+              body="The destination address may have transaction history on the blockchain."
+              selected={method === "existing"}
+              onSelect={() => setPicked("existing")}
+            />
+          </div>
+          <PrimaryGradientButton
+            title="Continue"
+            onClick={() => navigate(`/withdraw/${method}`)}
+            style={{ width: "100%", marginTop: "auto" }}
+          />
         </div>
-      </div>
+      )}
+      <Outlet />
     </div>
   )
 }
