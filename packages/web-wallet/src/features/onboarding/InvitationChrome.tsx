@@ -1,7 +1,10 @@
 import { useState, type ReactNode } from "react"
 import { BrandLockup } from "../../ui/BrandLockup"
 import { EndpointsModal, customEndpointsLabel } from "../../ui/EndpointsModal"
+import { useEndpointsHeld } from "../../ui/endpointsHold"
+import { usePxeBoot } from "../../ui/PxeBoot"
 import { getConfig } from "../../config/env"
+import { getDesktopL1Bridge } from "../../platform/desktopBridge"
 import inviteGradient from "../../assets/onboarding/invite-gradient.svg"
 
 /**
@@ -27,7 +30,7 @@ export function InvitationChrome({
         <header className="ww-invite__topbar">
           <BrandLockup />
           <span className="ww-invite__topbar-end">
-            <SavedEndpointsPill />
+            {getDesktopL1Bridge() === null && <EndpointsPill />}
             <span className="ww-invite__pill" data-testid="early-access-pill">
               EARLY ACCESS
               <span className="ww-invite__pill-open">OPEN</span>
@@ -42,21 +45,24 @@ export function InvitationChrome({
 }
 
 /**
- * Settings sits behind sign-in, and sign-in reads L1 through the saved RPC, so a saved endpoint
- * that stops working would otherwise leave no way back before signing in. Desktop launcher values
- * are the launcher page's to change.
+ * The way to the endpoint editor before sign-in, where Settings is out of reach. Saving reloads the
+ * page, so it is disabled while the PXE boots or a screen holds it; and while another tab has the
+ * wallet open, since a save would change that tab's endpoints rather than fix this one. The desktop
+ * launcher's page owns endpoints there.
  */
-function SavedEndpointsPill() {
+function EndpointsPill() {
   const [open, setOpen] = useState(false)
-  const endpoints = getConfig().endpoints
-  if (!Object.values(endpoints).some((e) => e.source === "settings")) return null
-  const label = customEndpointsLabel(endpoints)
+  const held = useEndpointsHeld()
+  const { bootStatus, bootError } = usePxeBoot()
+  const blocked = bootStatus === "booting" || bootError?.kind === "pool-busy"
+  const label = customEndpointsLabel(getConfig().endpoints)
   return (
     <>
       <button
         type="button"
         className="zkm-btn-reset ww-invite__pill"
         data-testid="invite-endpoints"
+        disabled={held || blocked}
         onClick={() => setOpen(true)}
       >
         {(label ?? "Endpoints").toUpperCase()}

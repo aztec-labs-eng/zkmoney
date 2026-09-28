@@ -51,7 +51,11 @@ vi.mock("../src/config/env", async () => {
       l1ChainId: CHAIN_ID,
       l1Chain: foundry,
       oxideProfile: { portal: PORTAL },
-      endpoints: { node: { isDefault: nodeIsDefault.value } },
+      endpoints: {
+        node: { isDefault: nodeIsDefault.value },
+        l1Rpc: { isDefault: true },
+        enclave: { isDefault: true },
+      },
     }),
     l1Transport: () => http("http://127.0.0.1:8545"),
   }

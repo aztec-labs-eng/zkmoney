@@ -1,14 +1,20 @@
 /**
- * The way back to the default endpoints before sign-in: Settings is behind sign-in, and sign-in
- * reads L1 through a saved RPC, so the invitation frame offers the editor whenever one is saved.
+ * The way to the endpoint editor before sign-in: Settings is behind sign-in, so the invitation frame
+ * always offers the editor on web, except while the PXE boots or a screen's work would be cut short
+ * by the reload a save makes.
  */
-import { act } from "react"
+import { StrictMode, act, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { endpointsHeld, useHoldEndpoints } from "../src/ui/endpointsHold"
 
 type Source = "default" | "settings" | "desktop"
 const h = vi.hoisted(() => ({
   sources: { node: "default", l1Rpc: "default", enclave: "default" } as Record<string, string>,
+  defaults: {} as Record<string, boolean>,
+  bootStatus: "ready" as "booting" | "ready" | "error",
+  bootErrorKind: undefined as string | undefined,
+  bridge: null as unknown,
 }))
 
 vi.mock("../src/config/env", () => ({
@@ -16,7 +22,7 @@ vi.mock("../src/config/env", () => ({
     endpoints: Object.fromEntries(
       Object.entries(h.sources).map(([kind, source]) => [
         kind,
-        { source, isDefault: source === "default" },
+        { source, isDefault: h.defaults[kind] ?? source === "default" },
       ]),
     ),
   }),
@@ -30,6 +36,13 @@ vi.mock("../src/ui/EndpointsModal", async (original) => ({
   ),
 }))
 vi.mock("../src/ui/BrandLockup", () => ({ BrandLockup: () => null }))
+vi.mock("../src/ui/PxeBoot", () => ({
+  usePxeBoot: () => ({
+    bootStatus: h.bootStatus,
+    bootError: h.bootErrorKind ? { kind: h.bootErrorKind } : undefined,
+  }),
+}))
+vi.mock("../src/platform/desktopBridge", () => ({ getDesktopL1Bridge: () => h.bridge }))
 
 const { InvitationChrome } = await import("../src/features/onboarding/InvitationChrome")
 
@@ -38,6 +51,10 @@ let container: HTMLDivElement
 
 beforeEach(() => {
   h.sources = { node: "default", l1Rpc: "default", enclave: "default" }
+  h.defaults = {}
+  h.bootStatus = "ready"
+  h.bootErrorKind = undefined
+  h.bridge = null
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -48,13 +65,32 @@ afterEach(async () => {
   container.remove()
 })
 
-const mount = () => act(async () => root.render(<InvitationChrome>content</InvitationChrome>))
+function Holder({ active = true }: { active?: boolean }) {
+  useHoldEndpoints(active)
+  return null
+}
+
+const mount = (holders: boolean[] = [], topBar = true) =>
+  act(async () =>
+    root.render(
+      <>
+        {holders.map((active, i) => (
+          <Holder key={i} active={active} />
+        ))}
+        <InvitationChrome topBar={topBar}>content</InvitationChrome>
+      </>,
+    ),
+  )
 const pill = () => container.querySelector<HTMLButtonElement>('[data-testid="invite-endpoints"]')
+const modal = () => container.querySelector('[data-testid="endpoints-modal"]')
 
 describe("InvitationChrome endpoints pill", () => {
-  it("shows nothing while every endpoint is the default", async () => {
+  it("shows with every endpoint the default and opens the editor", async () => {
     await mount()
-    expect(pill()).toBeNull()
+    expect(pill()!.textContent).toBe("ENDPOINTS")
+    expect(pill()!.disabled).toBe(false)
+    await act(async () => pill()!.click())
+    expect(modal()).not.toBeNull()
   })
 
   it("names the saved endpoints and opens the editor", async () => {
@@ -62,12 +98,89 @@ describe("InvitationChrome endpoints pill", () => {
     await mount()
     expect(pill()!.textContent).toBe("CUSTOM RPC")
     await act(async () => pill()!.click())
-    expect(container.querySelector('[data-testid="endpoints-modal"]')).not.toBeNull()
+    expect(modal()).not.toBeNull()
   })
 
-  it.each(["desktop"] as Source[])("leaves %s endpoints to the launcher's page", async (source) => {
-    h.sources.node = source
+  it("reads ENDPOINTS for a saved value equal to the default", async () => {
+    h.sources.node = "settings"
+    h.defaults.node = true
     await mount()
+    expect(pill()!.textContent).toBe("ENDPOINTS")
+  })
+
+  it("is disabled while the PXE boots, and enabled once the boot has failed", async () => {
+    h.bootStatus = "booting"
+    await mount()
+    expect(pill()!.disabled).toBe(true)
+    h.bootStatus = "error"
+    h.bootErrorKind = "unreachable"
+    await mount()
+    expect(pill()!.disabled).toBe(false)
+  })
+
+  it("is disabled while another tab has the wallet open", async () => {
+    h.bootStatus = "error"
+    h.bootErrorKind = "pool-busy"
+    await mount()
+    expect(pill()!.disabled).toBe(true)
+  })
+
+  it("is disabled while a screen holds it, and not again once the holder is gone", async () => {
+    await mount([true])
+    expect(pill()!.disabled).toBe(true)
+    await act(async () => pill()!.click())
+    expect(modal()).toBeNull()
+    await mount()
+    expect(pill()!.disabled).toBe(false)
+  })
+
+  it("stays disabled until the last of two holders lets go", async () => {
+    await mount([true, true])
+    await mount([true, false])
+    expect(pill()!.disabled).toBe(true)
+    await mount([false, false])
+    expect(pill()!.disabled).toBe(false)
+  })
+
+  it.each(["desktop", "default"] as Source[])(
+    "leaves the endpoints to the launcher's page on desktop (%s node)",
+    async (source) => {
+      h.bridge = {}
+      h.sources.node = source
+      await mount()
+      expect(pill()).toBeNull()
+    },
+  )
+
+  it("has no pill without a top bar", async () => {
+    await mount([], false)
     expect(pill()).toBeNull()
+  })
+})
+
+describe("the endpoints hold", () => {
+  const render = (node: ReactNode) => act(async () => root.render(node))
+
+  it("counts one hold under StrictMode's double effects, and none after unmount", async () => {
+    await render(
+      <StrictMode>
+        <Holder />
+      </StrictMode>,
+    )
+    expect(endpointsHeld()).toBe(true)
+    await render(<StrictMode />)
+    expect(endpointsHeld()).toBe(false)
+  })
+
+  it("keeps one hold across re-renders, and holds again after a release", async () => {
+    await render(<Holder active />)
+    await render(<Holder active />)
+    expect(endpointsHeld()).toBe(true)
+    await render(<Holder active={false} />)
+    expect(endpointsHeld()).toBe(false)
+    await render(<Holder active />)
+    expect(endpointsHeld()).toBe(true)
+    await render(null)
+    expect(endpointsHeld()).toBe(false)
   })
 })
