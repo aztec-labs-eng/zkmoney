@@ -75,7 +75,8 @@ function bootOnce(initializePXE: (opts: InitializePXEOptions) => Promise<unknown
         return
       } catch (e) {
         const delay = BOOT_RETRY_DELAYS_MS[attempt]
-        if (delay === undefined) {
+        // Another tab holding the pool lock is not transient: surface it at once.
+        if (delay === undefined || isPoolBusy(e)) {
           bootPromise = undefined
           fireEvent("pxe_boot_failed", {
             duration_ms: elapsed(),
