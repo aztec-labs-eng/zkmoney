@@ -2,12 +2,17 @@
 
 A relayer is the Ethereum-side worker that moves a deposit from its arrival address into the
 network, and sends the last transaction of a withdrawal. It watches public Oxide state, pays the
-Ethereum gas, and is paid back from the fees described in [Limits](/docs/limits). Anyone can run
-one. A relayer has no privileged role: it cannot move funds anywhere the user did not already
-direct them. See [Trust model](/docs/trust).
+Ethereum gas, and is paid back from the fees described in [Limits](/docs/limits).
 
-zk.money runs relayers by default. Running your own adds capacity, and earns you the fees on the
-work you do first.
+No relayer can move your funds, and no privileged admin role exists in the system: a relayer cannot
+send funds anywhere you did not already direct them, and [Trust model](/docs/trust) sets out what it
+can and cannot do. **However, a relayer can go offline, and zk.money does not run one. The job is
+open to anyone, so this page tells you how to take it.**
+
+**This is an advanced operation, and you do not need to do this to use zk.money on web or on
+desktop.** It is written for developers (or their agents) and assumes you already know Docker,
+Ethereum, and the Aztec Network. A relayer pays the Ethereum gas on every transaction it sends,
+out of an account you fund and control, and earns the fees on the work it does first.
 
 ## What you need
 
