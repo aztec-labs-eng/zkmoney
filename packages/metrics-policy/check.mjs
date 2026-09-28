@@ -1,5 +1,5 @@
+import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
-import { aws } from "./aws.mjs"
 import {
   metricsEnvironment,
   validateWalletConfig,
@@ -15,6 +15,23 @@ function bundles(parameters, tier) {
         .map((p) => [p.Name.split("/").at(-1), p.Value]),
     )
   return { api: { ...read("common"), ...read("zkmoney-api") }, proxy: read("web-wallet") }
+}
+
+function aws(tier, args, region = process.env.AWS_REGION || "eu-west-2") {
+  const profile = process.env[`METRICS_AWS_PROFILE_${tier.toUpperCase()}`] || `zkmoney-${tier}`
+  try {
+    return JSON.parse(
+      execFileSync("aws", ["--profile", profile, "--region", region, ...args, "--output", "json"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+        maxBuffer: 8 * 1024 * 1024,
+      }),
+    )
+  } catch {
+    throw new Error(
+      `AWS read failed for ${tier}; check profile ${profile} and its read permissions`,
+    )
+  }
 }
 
 function readWallet(tier) {

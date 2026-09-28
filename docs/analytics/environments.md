@@ -55,49 +55,9 @@ pnpm metrics:check --require-forwarding
 
 The command uses AWS profiles `zkmoney-dev`, `zkmoney-staging`, and `zkmoney-prod`. Wallet SSM reads use `AWS_REGION` (default `eu-west-2`). Campaign reads use `us-east-1` for staging/production and `eu-west-2` for dev; `METRICS_CAMPAIGN_AWS_REGION` overrides the campaign region. Override individual profiles with `METRICS_AWS_PROFILE_DEV`, `METRICS_AWS_PROFILE_STAGING`, and `METRICS_AWS_PROFILE_PROD`. It reads SSM, Secrets Manager, and Lambda configuration without printing secret values. Campaign database checks use the Lambda's selected RDS Proxy destination when enabled, otherwise `DATABASE_URL`. `--require-forwarding` requires both wallet and campaign forwarding in staging and production; intentionally disabled dev forwarding is allowed. A successful check compares configured tokens and project IDs; it does not authenticate those tokens against PostHog. Confirm ingestion in the intended projects during the smoke check.
 
-The existing `validate-secrets.sh` deployment gate also validates each tier's usage proxy, ingest-key mirror, and PostHog configuration. During initial provisioning it defers a missing database URL and an absent optional `web-wallet/PROXY_ROUTES` value. A configured proxy must still pass all route and key checks, including every path the wallet posts: `/events`, `/paylink-events`, `/error-reports`, and `/feedback`. The cross-environment command above requires configured database destinations and wallet proxies.
+The existing `validate-secrets.sh` deployment gate also validates each tier's usage proxy, ingest-key mirror, and PostHog configuration. During initial provisioning it defers a missing database URL and an absent optional `web-wallet/PROXY_ROUTES` value. A configured proxy must still pass all route and key checks. The cross-environment command above requires configured database destinations and wallet proxies.
 
 Verify any EventBridge facts-forwarding schedules invoke their own `launch-campaign-api-<env>` with `{"lcwTask":"lcw.facts-forward","argv":[]}`. A successful dry run lists eligible facts without sending or moving cursors. The paylink export runs hourly in the API and retains its approximately 24-hour delay.
-
-## Usage proxy routes
-
-The `web-wallet/PROXY_ROUTES` default in `iac/secrets/manifest.json` is only the prompt default for `iac/scripts/seed-secrets.sh`. Changing it does not change a tier's stored value. The proxy answers any path missing from the stored `usage.paths` with `404 {"error":"unknown path"}` before the request reaches the API. For example, the settings feedback and bug-report sheets both fail when `/feedback` is missing. The deployment gate and `pnpm metrics:check` report `Usage proxy is missing <path>`.
-
-`packages/metrics-policy/repair-routes.mjs` appends the missing wallet paths to the stored value. It keeps every other route, upstream, header mapping, and field. When it writes, it restates the parameter's type, KMS key, tier, data type, description, and allowed pattern; SSM keeps its tags and policies. It prints the parameter name, versions, and missing paths, never the value. Without `--apply` it only reports. It uses the `pnpm metrics:check` AWS profile convention and needs permission to describe, read, and write the parameter and to use its KMS key.
-
-Staging repair:
-
-```sh
-export METRICS_AWS_PROFILE_STAGING=<staging operator profile>
-# Reports the missing paths and writes nothing.
-node packages/metrics-policy/repair-routes.mjs staging
-# Writes the next version and prints the previous version number.
-node packages/metrics-policy/repair-routes.mjs staging --apply
-# A second run reports that every wallet usage path is present.
-node packages/metrics-policy/repair-routes.mjs staging
-AWS_PROFILE="$METRICS_AWS_PROFILE_STAGING" TIER=staging iac/scripts/validate-secrets.sh
-```
-
-No deploy is needed. The proxy reloads its SSM values within five minutes. The previous version stays in the parameter history if the change must be undone. Production uses the same commands with `prod`; while a path is missing there, the production deployment gate fails.
-
-After five minutes, check the route with an authenticated request that has an invalid body. The API rejects the body before it calls Mailgun, so the check sends no email and stores nothing. The API rate-limits this route, so do not repeat the check in a loop.
-
-```sh
-# curl prompts for the wallet's basic-auth password.
-curl -sS -u <basic-auth user> -X POST https://wallet.staging.zk.money/svc/usage/feedback \
-  -H 'content-type: application/json' -d '{}' -w '\nHTTP %{http_code}\n'
-```
-
-| Response | Meaning |
-| --- | --- |
-| `400 {"error":"invalid submission"}` | The proxy route, the ingest key, and the API's Mailgun settings are present. |
-| `404 {"error":"unknown path"}` | The proxy has no route: the stored value lacks `/feedback`, or the proxy has not reloaded its SSM values since the write. |
-| `503 {"error":"feedback relay not configured"}` | The route works, but the API lacks `MAILGUN_API_KEY`, `MAILGUN_DOMAIN`, or `FEEDBACK_EMAIL_TO`. |
-| `401 {"error":"unauthorized"}` | The proxy's ingest key does not match the API's `METRICS_KEY`. |
-| `401` with `WWW-Authenticate` | The wallet edge rejected the basic-auth credentials. |
-| `429` | The route and the ingest key work, but the API rate limit stopped the request before the Mailgun check. Wait a minute and retry. |
-
-A `400` does not prove email delivery. A real submission returns `204` when Mailgun accepts the message; confirm delivery in the recipient inbox or the Mailgun logs. A send that Mailgun rejects returns `502 {"error":"relay failed"}`. A send slower than the proxy's eight-second upstream timeout returns a 502 without that body, and the email may still be sent.
 
 ## Campaign delivery diagnostic
 
