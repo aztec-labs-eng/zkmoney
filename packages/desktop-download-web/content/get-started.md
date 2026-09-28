@@ -17,11 +17,25 @@ no escrow and no reset. Read [Trust model](/docs/trust) before you put funds int
 ## Your tag
 
 Your tag is the name people pay you by, like `bob.zk.money`. You can pick any name that is not
-already taken; a small number of well-known names are reserved, and zk.money refuses those.
+already taken. A small number of names are reserved; see below.
 
 Claiming a tag records it alongside your account address as a public pair on Ethereum, **although
 no one can see the transfers, amounts, or participants in the transactions that occur on the
 zk.money system, inside of the Aztec Network.** See [Privacy](/docs/privacy).
+
+## Reserved names
+
+A small number of names are reserved by the zk.money team, and the sign-up flow will not issue
+them. If you type one, zk.money tells you it is reserved.
+
+A reserved name can be claimed only by messaging the zk.money account on X,
+[@zk_money](https://x.com/zk_money), from the X account whose handle exactly matches the reserved
+tag. A message from any other account does not release the name. If the handle matches, you are
+sent a claim link for that tag.
+
+Reserved names are the only exception. Every other tag is first come, first served, and once a tag
+is claimed nobody, including zk.money, can take it away or reassign it; see
+[Trust model](/docs/trust).
 
 ## What you need to get started
 
@@ -51,7 +65,9 @@ zk.money system, inside of the Aztec Network.** See [Privacy](/docs/privacy).
 If a sign-up does not finish, one of these is usually the cause:
 
 - **You canceled the sign-in, or about an hour passed.** The claim expires. Start again.
-- **The tag is taken or reserved.** zk.money will not issue it. Choose another.
+- **The tag is taken.** Someone claimed it first. Choose another.
+- **The tag is reserved.** zk.money will not issue it in sign-up. If it matches your X handle, see
+  Reserved names above; otherwise choose another.
 - **You used a different passkey than the one that started the claim.** The claim is bound to the
   passkey that opened it, so zk.money refuses the new one. Start again with the original passkey.
 - **Your claim is still in flight.** Deposit addresses become available once it settles.
