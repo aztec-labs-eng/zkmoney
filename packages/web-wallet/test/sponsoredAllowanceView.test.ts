@@ -22,7 +22,6 @@ const ready = (over: Partial<ClaimFpcAllowance>): Ready => {
     scope: "alice|sandbox",
     read: { fpcAddress: "0xf9c", railId: 1, allowance },
     state: deriveAllowanceState(allowance),
-    observedAtMs: 0,
     refreshing: false,
   }
 }

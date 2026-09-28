@@ -40,7 +40,6 @@ const snapshotOf = (read: ClaimFpcAllowance): AllowanceSnapshot => ({
   scope: "alice|sandbox",
   read: { fpcAddress: "0xf9c", railId: 1, allowance: read },
   state: deriveAllowanceState(read),
-  observedAtMs: Date.now(),
   refreshing: false,
 })
 

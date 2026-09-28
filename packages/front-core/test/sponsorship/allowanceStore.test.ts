@@ -4,13 +4,7 @@
  */
 import { describe, expect, it, vi } from "vitest"
 import type { ClaimFpcAllowance } from "@obsidion/sdk"
-import {
-  SponsoredAllowanceStore,
-  type AllowanceRead,
-  type AllowanceStoreClock,
-} from "../../src/core/sponsorship"
-
-const clock: AllowanceStoreClock = { now: () => 0 }
+import { SponsoredAllowanceStore, type AllowanceRead } from "../../src/core/sponsorship"
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -32,7 +26,7 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe("SponsoredAllowanceStore", () => {
   it("starts signed out and loads when an account scope arrives", async () => {
-    const store = new SponsoredAllowanceStore(clock)
+    const store = new SponsoredAllowanceStore()
     expect(store.getSnapshot()).toEqual({ status: "signed-out" })
     store.setScope({ key: "alice|v1", read: async () => read({ uses: 5 }) })
     expect(store.getSnapshot()).toEqual({ status: "loading", scope: "alice|v1" })
@@ -45,7 +39,7 @@ describe("SponsoredAllowanceStore", () => {
   })
 
   it("clears on an account change and drops the old account's late answer", async () => {
-    const store = new SponsoredAllowanceStore(clock)
+    const store = new SponsoredAllowanceStore()
     const alice = deferred<AllowanceRead>()
     store.setScope({ key: "alice|v1", read: () => alice.promise })
     store.setScope({
@@ -63,7 +57,7 @@ describe("SponsoredAllowanceStore", () => {
   })
 
   it("clears on a deployment change", async () => {
-    const store = new SponsoredAllowanceStore(clock)
+    const store = new SponsoredAllowanceStore()
     store.setScope({ key: "alice|v1", read: async () => read({ uses: 9 }) })
     await flush()
     store.setScope({ key: "alice|v2", read: () => new Promise(() => {}) })
@@ -71,7 +65,7 @@ describe("SponsoredAllowanceStore", () => {
   })
 
   it("forgets the account on sign-out", async () => {
-    const store = new SponsoredAllowanceStore(clock)
+    const store = new SponsoredAllowanceStore()
     store.setScope({ key: "alice|v1", read: async () => read({ uses: 9 }) })
     await flush()
     store.setScope(undefined)
@@ -79,7 +73,7 @@ describe("SponsoredAllowanceStore", () => {
   })
 
   it("does not notify when a signed-out store is told it is signed out", () => {
-    const store = new SponsoredAllowanceStore(clock)
+    const store = new SponsoredAllowanceStore()
     const listener = vi.fn()
     store.subscribe(listener)
     store.setScope(undefined)
@@ -87,7 +81,7 @@ describe("SponsoredAllowanceStore", () => {
   })
 
   it("keeps the read when the same scope re-renders with a new reader", async () => {
-    const store = new SponsoredAllowanceStore(clock)
+    const store = new SponsoredAllowanceStore()
     const first = vi.fn(async () => read({ uses: 9 }))
     store.setScope({ key: "alice|v1", read: first })
     await flush()
@@ -100,7 +94,7 @@ describe("SponsoredAllowanceStore", () => {
   })
 
   it("reports a failed read as unavailable rather than as zero", async () => {
-    const store = new SponsoredAllowanceStore(clock)
+    const store = new SponsoredAllowanceStore()
     store.setScope({
       key: "alice|v1",
       read: async () => {
@@ -112,7 +106,7 @@ describe("SponsoredAllowanceStore", () => {
   })
 
   it("shares one read between concurrent refreshes", async () => {
-    const store = new SponsoredAllowanceStore(clock)
+    const store = new SponsoredAllowanceStore()
     const reader = vi.fn(async () => read({ uses: 2 }))
     store.setScope({ key: "alice|v1", read: reader })
     await Promise.all([store.refresh(), store.refresh()])
@@ -120,7 +114,7 @@ describe("SponsoredAllowanceStore", () => {
   })
 
   it("forgets the account when the last subscriber leaves", async () => {
-    const store = new SponsoredAllowanceStore(clock)
+    const store = new SponsoredAllowanceStore()
     const first = store.subscribe(() => {})
     const second = store.subscribe(() => {})
     store.setScope({ key: "alice|v1", read: async () => read({ uses: 3 }) })
@@ -132,7 +126,7 @@ describe("SponsoredAllowanceStore", () => {
   })
 
   it("marks a ready read as refreshing while a new read runs, and clears the mark when it lands", async () => {
-    const store = new SponsoredAllowanceStore(clock)
+    const store = new SponsoredAllowanceStore()
     const next = deferred<AllowanceRead>()
     const reads = [async () => read({ refillPeriod: 0 }), () => next.promise]
     store.setScope({ key: "alice|v1", read: () => reads.shift()!() })
@@ -149,7 +143,7 @@ describe("SponsoredAllowanceStore", () => {
   })
 
   it("drops an obsolete read after the scope goes A → B → A, whether it lands before or after the new one", async () => {
-    const store = new SponsoredAllowanceStore(clock)
+    const store = new SponsoredAllowanceStore()
     const oldA = deferred<AllowanceRead>()
     const newA = deferred<AllowanceRead>()
     store.setScope({ key: "alice|v1", read: () => oldA.promise })
@@ -166,7 +160,7 @@ describe("SponsoredAllowanceStore", () => {
   })
 
   it("drops an obsolete read that lands after the new activation's read", async () => {
-    const store = new SponsoredAllowanceStore(clock)
+    const store = new SponsoredAllowanceStore()
     const oldA = deferred<AllowanceRead>()
     store.setScope({ key: "alice|v1", read: () => oldA.promise })
     store.setScope({ key: "bob|v1", read: () => new Promise(() => {}) })
@@ -178,7 +172,7 @@ describe("SponsoredAllowanceStore", () => {
   })
 
   it("drops an obsolete failure after the scope goes A → B → A", async () => {
-    const store = new SponsoredAllowanceStore(clock)
+    const store = new SponsoredAllowanceStore()
     const oldA = deferred<AllowanceRead>()
     store.setScope({ key: "alice|v1", read: () => oldA.promise })
     store.setScope({ key: "bob|v1", read: () => new Promise(() => {}) })
@@ -190,7 +184,7 @@ describe("SponsoredAllowanceStore", () => {
   })
 
   it("drops a read from before the last subscriber left when the same account comes back", async () => {
-    const store = new SponsoredAllowanceStore(clock)
+    const store = new SponsoredAllowanceStore()
     const before = deferred<AllowanceRead>()
     const after = deferred<AllowanceRead>()
     const leave = store.subscribe(() => {})
@@ -208,7 +202,7 @@ describe("SponsoredAllowanceStore", () => {
   })
 
   it("keeps a pending read when the same scope only swaps its reader", async () => {
-    const store = new SponsoredAllowanceStore(clock)
+    const store = new SponsoredAllowanceStore()
     const pending = deferred<AllowanceRead>()
     store.setScope({ key: "alice|v1", read: () => pending.promise })
     store.setScope({ key: "alice|v1", read: async () => read({ uses: 1 }) })

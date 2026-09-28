@@ -25,16 +25,9 @@ export type AllowanceSnapshot =
       scope: string
       read: AllowanceRead
       state: SponsoredAllowanceState
-      observedAtMs: number
       refreshing: boolean
     }
   | { status: "unavailable"; scope: string; error: unknown }
-
-export interface AllowanceStoreClock {
-  now(): number
-}
-
-const systemClock: AllowanceStoreClock = { now: () => Date.now() }
 
 /**
  * The signed-in account's sponsored-transaction allowance. A scope change clears the previous
@@ -48,8 +41,6 @@ export class SponsoredAllowanceStore {
   private inFlight: Promise<void> | undefined
   private activation = 0
   private readonly listeners = new Set<() => void>()
-
-  constructor(private readonly clock: AllowanceStoreClock = systemClock) {}
 
   getSnapshot = (): AllowanceSnapshot => this.snapshot
 
@@ -87,13 +78,11 @@ export class SponsoredAllowanceStore {
         (read) => {
           if (activation !== this.activation) return
           const state = deriveAllowanceState(read.allowance)
-          const observedAtMs = this.clock.now()
           this.publish({
             status: "ready",
             scope: scope.key,
             read,
             state,
-            observedAtMs,
             refreshing: false,
           })
         },
