@@ -522,23 +522,31 @@ export async function reloadPage(): Promise<void> {
   location.reload()
 }
 
-/** A database that stops answering must not trap the user on the page: past this, the exit goes ahead. */
-const EXIT_FLUSH_MS = 5_000
+/**
+ * A database that stops answering must not trap the user on the page: an exit gives up once no
+ * write has been saved for this long. A queue that keeps saving is waited out however long it is.
+ */
+const EXIT_STALL_MS = 5_000
 
 async function flushForExit(): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined
-  const expiry = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error(`still saving after ${EXIT_FLUSH_MS}ms`)),
-      EXIT_FLUSH_MS,
-    )
+  let stall!: () => void
+  const stalled = new Promise<never>((_, reject) => {
+    stall = () => reject(new Error(`no write saved for ${EXIT_STALL_MS}ms`))
   })
+  const arm = () => {
+    clearTimeout(timer)
+    timer = setTimeout(stall, EXIT_STALL_MS)
+  }
+  const off = walletStorage.onCommit(arm)
+  arm()
   try {
-    await Promise.race([walletStorage.flush(), expiry])
+    await Promise.race([walletStorage.flush(), stalled])
   } catch (e) {
     console.error("[walletStorage] leaving with a lost write:", e)
   } finally {
     clearTimeout(timer)
+    off()
   }
 }
 

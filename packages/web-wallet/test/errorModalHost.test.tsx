@@ -122,6 +122,22 @@ describe("ErrorModalHost", () => {
     expect(container.textContent).toBe("")
   })
 
+  it("offers a caller's retry, which closes the modal and runs once tapped", () => {
+    const run = vi.fn()
+    act(() =>
+      showErrorModal({
+        title: "Could not save",
+        message: "disk",
+        context: "test:retry",
+        retry: { label: "Retry entering wallet", run },
+      }),
+    )
+    expect(container.textContent).toContain("Could not save")
+    act(() => button("Retry entering wallet")!.click())
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(container.textContent).toBe("")
+  })
+
   it("auto-surfaces an uncaught flow rejection — no showErrorModal call at the site", async () => {
     // A flow with no try/catch and no .catch — e.g. paylink creation kicked off fire-and-forget.
     const createPaylink = async () => {

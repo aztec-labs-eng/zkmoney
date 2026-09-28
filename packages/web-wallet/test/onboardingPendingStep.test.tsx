@@ -1468,6 +1468,36 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
+  it("a custody completion whose identity save fails offers a retry that finishes the signup", async () => {
+    h.claimTag.mockResolvedValue({
+      kind: "custody",
+      confirmed: false,
+      oxideAccount: ACCOUNT,
+      claim: CLAIM,
+    })
+    let refuse = true
+    testWalletDbs().onApply = (_version, ops) => {
+      if (refuse && ops.some(([key]) => key === "webwallet.identity")) throw new Error("disk")
+    }
+    await render("/claim/taga")
+    await click("landing-signin")
+    await clickDeposit()
+    expect(loadWalletIdentity()).toBeNull()
+    expect(container.textContent).not.toContain("all-set")
+    // The create step has no sheet button for it, so the error itself carries the retry.
+    const reported = h.showReportableError.mock.calls.find(
+      ([, context]) => context === "onboarding:identity",
+    )
+    const options = reported?.[2] as { retry?: { label: string; run: () => void } } | undefined
+    const retry = options?.retry
+    expect(retry?.label).toBe("Retry entering wallet")
+
+    refuse = false
+    await act(async () => retry!.run())
+    expect(loadWalletIdentity()).toMatchObject({ handle: "taga", address: L2_ADDRESS })
+    expect(container.textContent).toContain("all-set")
+  })
+
   it("Let's go! asks for analytics consent before entering the wallet", async () => {
     h.asked = false
     h.claimTag.mockResolvedValue({

@@ -1105,8 +1105,11 @@ export function OnboardingScreen({
       })
     } catch (e) {
       entryRetryRef.current = true
-      setIdentityRetry(() => () => completeSignup(effectiveHandle))
-      showReportableError(e, "onboarding:identity")
+      const retry = () => completeSignup(effectiveHandle)
+      setIdentityRetry(() => retry)
+      showReportableError(e, "onboarding:identity", {
+        retry: { label: "Retry entering wallet", run: () => void retry() },
+      })
       return
     }
     setIdentityRetry(undefined)
@@ -1549,8 +1552,11 @@ export function OnboardingScreen({
       })
     } catch (e) {
       entryRetryRef.current = true
-      setIdentityRetry(() => () => enterWithRecordIdentity(rec))
-      showReportableError(e, "onboarding:identity")
+      const retry = () => enterWithRecordIdentity(rec)
+      setIdentityRetry(() => retry)
+      showReportableError(e, "onboarding:identity", {
+        retry: { label: "Retry entering wallet", run: () => void retry() },
+      })
       return
     }
     setIdentityRetry(undefined)

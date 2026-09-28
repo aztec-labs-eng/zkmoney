@@ -256,7 +256,32 @@ describe("leavePage", () => {
     }
   })
 
-  it("still leaves when a write has not been answered within the exit bound", async () => {
+  it("waits out a slow queue as long as writes keep being saved", async () => {
+    await reopen()
+    vi.useFakeTimers()
+    const assign = vi.fn()
+    vi.stubGlobal("location", { assign })
+    dbs.onApply = () => new Promise<void>((resolve) => setTimeout(resolve, 3_000))
+    try {
+      walletStorage.setItem("a", "1")
+      walletStorage.setItem("b", "2")
+      walletStorage.setItem("c", "3")
+      const leaving = leavePage("/claim")
+      // Nine seconds of saving, never five without one.
+      await vi.advanceTimersByTimeAsync(8_000)
+      expect(assign).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1_000)
+      await leaving
+      expect(assign).toHaveBeenCalledWith("/claim")
+      expect(dbs.db(ROLLUP).state.get("c")).toBe("3")
+    } finally {
+      dbs.onApply = undefined
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
+  })
+
+  it("still leaves when no write has been saved within the stall bound", async () => {
     await reopen()
     vi.useFakeTimers()
     const assign = vi.fn()
