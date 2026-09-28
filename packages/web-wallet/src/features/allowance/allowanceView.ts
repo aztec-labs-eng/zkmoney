@@ -105,7 +105,7 @@ export function allowanceRowValue(snapshot: AllowanceSnapshot): string {
     case "available":
       return `${state.available} left`
     case "renewal-unknown":
-      return "Renewal status unknown"
+      return "Unknown"
     case "does-not-renew":
       return "0 left"
   }

@@ -131,9 +131,9 @@ describe("SettingsScreen Sponsored transactions row", () => {
     // Only a rail that never renews proves none are left.
     await rerender(ready({ kind: "does-not-renew" }))
     expect(value()).toContain("0 left")
-    // A stored zero that may renew is not stated as used up, and names no time.
+    // A stored zero that may renew is not stated as used up, and names no time; the sheet explains.
     await rerender(ready({ kind: "renewal-unknown", maxTx: 100 }))
-    expect(value()).toContain("Renewal status unknown")
+    expect(value()).toContain("Unknown")
     expect(value()).not.toContain("0 left")
     await rerender(ready({ kind: "not-subscribed", maxTx: 100, renews: true }))
     expect(value()).toContain("Not started")
