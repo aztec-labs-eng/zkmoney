@@ -59,7 +59,7 @@ body {
 
 .dlw-main {
   position: relative;
-  max-width: 640px;
+  max-width: 780px;
   margin: 0 auto;
   padding: 96px var(--space-24, 24px) 64px;
   display: flex;
@@ -80,6 +80,12 @@ body {
 .dlw-hero__pitch {
   margin: var(--space-16, 16px) auto 0;
   max-width: 34em;
+  color: var(--text-primary, #fdfdfd);
+}
+
+.dlw-hero__detail {
+  margin: var(--space-12, 12px) auto 0;
+  max-width: 42em;
   color: var(--text-secondary, #bfc2d7);
 }
 
@@ -96,15 +102,6 @@ body {
   display: flex;
   flex-direction: column;
   gap: var(--space-12, 12px);
-  width: 100%;
-  max-width: 380px;
-}
-
-.dlw-primary-group {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-8, 8px);
   width: 100%;
   max-width: 380px;
 }
@@ -131,36 +128,26 @@ body {
   transform: scale(0.98);
 }
 
-/* Sits under the button now, so it takes the secondary colour rather than the button's own. */
-.dlw-primary__meta {
-  margin: 0;
+/* One left-aligned column, centered as a block: every line below the button reads the same way. */
+.dlw-facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8, 8px);
+  margin: var(--space-8, 8px) 0 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
   color: var(--text-secondary, #bfc2d7);
 }
 
-.dlw-others {
+.dlw-facts li {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--space-8, 8px) var(--space-24, 24px);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.dlw-others li {
-  display: flex;
-  align-items: baseline;
   gap: var(--space-8, 8px);
 }
 
-.dlw-others__link {
-  color: var(--text-primary, #fdfdfd);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.dlw-others__meta {
-  color: var(--text-secondary, #bfc2d7);
+.dlw-facts li::before {
+  content: "-";
+  opacity: 0.5;
 }
 
 /* ---- Cards (loading / unavailable) ------------------------------------- */
@@ -243,7 +230,12 @@ body {
 }
 
 .dlw-smallprint p {
-  margin: 0 0 var(--space-8, 8px);
+  margin: 0;
+}
+
+/* The guide link reads as one thing: it drops whole to the next line rather than breaking. */
+.dlw-smallprint .dlw-link {
+  white-space: nowrap;
 }
 
 .dlw-link {
@@ -443,9 +435,4 @@ body {
   border-left: 3px solid rgba(255, 255, 255, 0.2);
   margin: 0 0 1em;
   padding-left: var(--space-16, 16px);
-}
-
-.dlw-releases-link {
-  margin: var(--space-8, 8px) 0 0;
-  color: var(--text-secondary, #bfc2d7);
 }
