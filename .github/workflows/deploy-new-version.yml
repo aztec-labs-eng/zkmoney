@@ -30,6 +30,9 @@
 
 name: Deploy zkMoney
 
+# Dispatches are staging only; the prod caller (deploy-prod-release) names its own run.
+run-name: Deploy zkMoney ${{ inputs.target }} @ ${{ github.sha }}
+
 on:
   workflow_call:
     inputs:
