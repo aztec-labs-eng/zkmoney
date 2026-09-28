@@ -14,6 +14,7 @@ import {
   type BridgeMessage,
 } from "@obsidion/passkey-web"
 import { campaignOriginFrom } from "../config/campaignOrigin"
+import type { HandoffReceipt, HandoffRejection } from "../lib/analytics"
 import { holdHandoffMaterial, type HandoffMaterial } from "../platform/storage/handoffMaterial"
 
 export function takeHandoffFragment(
@@ -24,6 +25,16 @@ export function takeHandoffFragment(
   if (!sealed) return null
   history.replaceState(history.state, "", `${loc.pathname}${loc.search}`)
   return sealed
+}
+
+/** A campaign claim hand-off (launch-campaign-web `walletHandoffUrl`), sealed or plain. */
+export function isCampaignClaimArrival(loc: Pick<Location, "pathname" | "search">): boolean {
+  const params = new URLSearchParams(loc.search)
+  return (
+    loc.pathname.startsWith("/claim/") &&
+    params.get("src") === "campaign" &&
+    params.get("entry") === "passkey"
+  )
 }
 
 const originOf = (url: string) => {
@@ -49,28 +60,39 @@ function materialFrom(m: BridgeMessage): HandoffMaterial {
 
 export type FragmentEnv = { campaignUrl: string | undefined; rpId: string }
 
+const rejected = (rejection: HandoffRejection): HandoffReceipt => ({
+  receipt: "rejected",
+  rejection,
+})
+
 /**
  * Any host on the shared domain can write the cookie, so a tab counts only when the campaign opened
  * it: the referrer stands in for the sender check. Only a validated hand-off consumes its own
- * cookie; rejected fragments leave pending hand-offs untouched until their cookies expire.
+ * cookie; rejected fragments leave pending hand-offs untouched until their cookies expire. The
+ * receipt says which check refused it, in closed words.
  */
 export async function receiveHandoffFragment(
   fragment: string,
   env: FragmentEnv,
   doc: Document = document,
   hold: (material: HandoffMaterial) => void = holdHandoffMaterial,
-): Promise<boolean> {
+): Promise<HandoffReceipt> {
   const campaignOrigin = campaignOriginFrom(env.campaignUrl)
-  if (!campaignOrigin || originOf(doc.referrer) !== campaignOrigin) return false
+  if (!campaignOrigin || originOf(doc.referrer) !== campaignOrigin) {
+    return rejected("not_from_campaign")
+  }
   const [id, sealed, extra] = fragment.split(".")
-  if (!id || !isHandoffId(id) || !sealed || extra !== undefined) return false
+  if (!id || !isHandoffId(id) || !sealed || extra !== undefined) return rejected("malformed")
   const secure = doc.location.protocol === "https:"
-  const key = readHandoffCookie(doc.cookie, secure, id)
   const domain = sharedCookieDomain(doc.location.hostname, new URL(campaignOrigin).hostname)
-  if (!key || domain === null) return false
-  const verdict = validateBridgeMessage(await openHandoff(key, sealed), { rpId: env.rpId })
-  if (!verdict.ok) return false
+  if (domain === null) return rejected("no_shared_domain")
+  const key = readHandoffCookie(doc.cookie, secure, id)
+  if (!key) return rejected("no_key")
+  const opened = await openHandoff(key, sealed)
+  if (opened === null) return rejected("unreadable")
+  const verdict = validateBridgeMessage(opened, { rpId: env.rpId })
+  if (!verdict.ok) return rejected("invalid")
   doc.cookie = handoffCookie("", domain, secure, id, 0)
   hold(materialFrom(verdict.message))
-  return true
+  return { receipt: "accepted" }
 }

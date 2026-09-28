@@ -5,7 +5,11 @@
  */
 import { describe, expect, it, vi } from "vitest"
 import { sealHandoff } from "@obsidion/passkey-web"
-import { receiveHandoffFragment, takeHandoffFragment } from "../src/bridge/fragment"
+import {
+  isCampaignClaimArrival,
+  receiveHandoffFragment,
+  takeHandoffFragment,
+} from "../src/bridge/fragment"
 
 const CAMPAIGN = "https://launch.zk.money"
 const ID = "0f8e1c2a-3b4d-4e5f-8a9b-0c1d2e3f4a5b"
@@ -54,7 +58,9 @@ describe("receiveHandoffFragment", () => {
     const { key, sealed } = await sealHandoff(message)
     const { doc, written } = walletDoc(key)
     const hold = vi.fn()
-    expect(await receiveHandoffFragment(`${ID}.${sealed}`, env, doc, hold)).toBe(true)
+    expect(await receiveHandoffFragment(`${ID}.${sealed}`, env, doc, hold)).toEqual({
+      receipt: "accepted",
+    })
     expect(written).toEqual([
       `__Secure-zkm_handoff_${ID}=; Path=/; Max-Age=0; SameSite=Strict; Domain=zk.money; Secure`,
     ])
@@ -73,7 +79,10 @@ describe("receiveHandoffFragment", () => {
     for (const referrer of ["https://evil.zk.money/", ""]) {
       const { doc, written } = walletDoc(key, referrer)
       const hold = vi.fn()
-      expect(await receiveHandoffFragment(`${ID}.${sealed}`, env, doc, hold), referrer).toBe(false)
+      expect(await receiveHandoffFragment(`${ID}.${sealed}`, env, doc, hold), referrer).toEqual({
+        receipt: "rejected",
+        rejection: "not_from_campaign",
+      })
       expect(written).toEqual([])
       expect(hold).not.toHaveBeenCalled()
     }
@@ -84,22 +93,44 @@ describe("receiveHandoffFragment", () => {
     const other = await sealHandoff({ ...message, rpId: "wallet.example" })
     const wrongKey = (await sealHandoff(message)).key
     const hold = vi.fn()
+    // Each refusal names the check that stopped it, in closed words.
     const refused = [
-      [`${ID}.${sealed}`, env, walletDoc(null)],
-      [`${ID}.${sealed}`, env, walletDoc(key, undefined, OTHER)],
-      [`${ID}.${sealed}`, env, walletDoc(wrongKey)],
-      [sealed, env, walletDoc(key)],
-      [`not-an-id.${sealed}`, env, walletDoc(key)],
-      [`${ID}.${sealed}.extra`, env, walletDoc(key)],
-      [`${ID}.${other.sealed}`, env, walletDoc(other.key)],
-      [`${ID}.${sealed}`, { ...env, campaignUrl: "" }, walletDoc(key)],
+      [`${ID}.${sealed}`, env, walletDoc(null), "no_key"],
+      [`${ID}.${sealed}`, env, walletDoc(key, undefined, OTHER), "no_key"],
+      [`${ID}.${sealed}`, env, walletDoc(wrongKey), "unreadable"],
+      [sealed, env, walletDoc(key), "malformed"],
+      [`not-an-id.${sealed}`, env, walletDoc(key), "malformed"],
+      [`${ID}.${sealed}.extra`, env, walletDoc(key), "malformed"],
+      [`${ID}.${other.sealed}`, env, walletDoc(other.key), "invalid"],
+      [`${ID}.${sealed}`, { ...env, campaignUrl: "" }, walletDoc(key), "not_from_campaign"],
+      [
+        `${ID}.${sealed}`,
+        { ...env, campaignUrl: "https://launch.example" },
+        walletDoc(key, "https://launch.example/"),
+        "no_shared_domain",
+      ],
     ] as const
-    for (const [fragment, e, { doc, written }] of refused) {
-      expect(await receiveHandoffFragment(fragment, e, doc, hold), fragment.slice(0, 40)).toBe(
-        false,
-      )
+    for (const [fragment, e, { doc, written }, rejection] of refused) {
+      expect(
+        await receiveHandoffFragment(fragment, e, doc, hold),
+        `${fragment.slice(0, 40)} ${rejection}`,
+      ).toEqual({ receipt: "rejected", rejection })
       expect(written).toEqual([])
     }
     expect(hold).not.toHaveBeenCalled()
+  })
+})
+
+describe("isCampaignClaimArrival", () => {
+  it("is the campaign's claim link, sealed or plain, and nothing else", () => {
+    const arrival = (url: string) => {
+      const { pathname, search } = new URL(url, "https://wallet.zk.money")
+      return isCampaignClaimArrival({ pathname, search })
+    }
+    expect(arrival("/claim/alice?entry=passkey&src=campaign&rp=zk.money")).toBe(true)
+    expect(arrival("/claim/alice?entry=passkey")).toBe(false)
+    expect(arrival("/claim/alice?src=campaign")).toBe(false)
+    expect(arrival("/enter?handle=alice&src=campaign&entry=passkey")).toBe(false)
+    expect(arrival("/")).toBe(false)
   })
 })

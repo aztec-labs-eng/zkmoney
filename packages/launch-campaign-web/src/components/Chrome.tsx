@@ -4,7 +4,6 @@ import iconKey from "../assets/icon-key.svg"
 import logoMark from "../assets/logo-mark.svg"
 import bgGradient from "../assets/bg-gradient.svg"
 import { DEV_TOOLS_ENABLED, type WaitlistUser } from "../mocks"
-import { openWalletEnter } from "../registration/handoff"
 import { useApp } from "../state/app"
 import { DOCS_URL } from "../links"
 
@@ -40,8 +39,8 @@ export function StatusBadge() {
   )
 }
 
-/** Landing header: zk.money app-icon logo + wordmark; `signIn` adds the wallet sign-in pill. */
-export function LandingHeader({ signIn = false }: { signIn?: boolean }) {
+/** Landing header: zk.money app-icon logo + wordmark. */
+export function LandingHeader({ onSignIn }: { onSignIn?: () => void }) {
   return (
     <header className="lcw-header">
       <div className="lcw-logo-group">
@@ -54,8 +53,8 @@ export function LandingHeader({ signIn = false }: { signIn?: boolean }) {
       </div>
       <div className="lcw-header__actions">
         <DocsLink />
-        {signIn && (
-          <GlassPill className="lcw-header__signin" onClick={() => openWalletEnter()}>
+        {onSignIn && (
+          <GlassPill className="lcw-header__signin" onClick={() => onSignIn()}>
             Sign in
             <img src={iconKey} alt="" width={16} height={16} />
           </GlassPill>
@@ -66,7 +65,7 @@ export function LandingHeader({ signIn = false }: { signIn?: boolean }) {
 }
 
 /** Verified header: gradient letter avatar + @handle over .zk.money, docs link, Sign in pill. */
-export function VerifiedHeader({ user, signIn = false }: { user: WaitlistUser; signIn?: boolean }) {
+export function VerifiedHeader({ user, onSignIn }: { user: WaitlistUser; onSignIn?: () => void }) {
   const { toggleDevWindow } = useApp()
   return (
     <header className="lcw-header">
@@ -85,8 +84,8 @@ export function VerifiedHeader({ user, signIn = false }: { user: WaitlistUser; s
       </div>
       <div className="lcw-header__actions">
         <DocsLink />
-        {signIn && (
-          <GlassPill className="lcw-header__signin" onClick={() => openWalletEnter(user.handle)}>
+        {onSignIn && (
+          <GlassPill className="lcw-header__signin" onClick={() => onSignIn()}>
             Sign in
             <img src={iconKey} alt="" width={16} height={16} />
           </GlassPill>

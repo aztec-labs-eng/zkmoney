@@ -30,6 +30,7 @@ import { getConfig } from "../../config/env"
 import { mockOnboarding } from "../../dev/mockOnboarding"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
+import { reportHandoffAdopted } from "../../lib/handoffHealth"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import {
@@ -1020,6 +1021,16 @@ export function OnboardingScreen({
           }
         })
         setObsidionAccount(keys.account)
+        // Counted only for the attempt still current once the adoption lands, and only for a
+        // campaign hand-off: another `entry=passkey` link is not one.
+        if (
+          gen === opGen.current &&
+          !signal.aborted &&
+          passkeyEntry &&
+          entryCohort === "campaign"
+        ) {
+          reportHandoffAdopted(resolved.keySource)
+        }
         return keys
       } finally {
         markAdopting(false)
