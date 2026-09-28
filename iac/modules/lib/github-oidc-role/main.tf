@@ -1,13 +1,6 @@
 # GitHub Actions OIDC role, one per env. The trust policy restricts to a repo subject prefix + ref patterns;
 # permissions are passed in so callers tailor scope per env.
 
-# Matches the roots; also pins the provider the module's own test suite initializes.
-terraform {
-  required_providers {
-    aws = { source = "hashicorp/aws", version = "~> 6.0" }
-  }
-}
-
 data "aws_caller_identity" "current" {}
 
 # The GitHub OIDC provider is account-wide; create it once per AWS account.
