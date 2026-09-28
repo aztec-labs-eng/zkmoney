@@ -354,6 +354,47 @@ describe("createSipaProcessingObserver", () => {
     expect(sipaSweepAllowed(failed)).toBe(false)
   })
 
+  it("checks a topped-up record at the balance a sweep read, and keeps it for later reads", async () => {
+    const { observer, capacity, upsert } = setup()
+    await upsert({ amount: "40" })
+    const stop = observer.subscribe(() => {})
+    await vi.advanceTimersByTimeAsync(0)
+    expect(observer.stateFor(SIPA)?.reason.kind).toBe("processing")
+
+    const held = await observer.refreshForSweep(SIPA, described())
+    expect(held?.reason).toMatchObject({ kind: "capacity", requiredAtomic: 100n * E18 })
+    expect(sipaSweepAllowed(held)).toBe(false)
+
+    // Later fresh reads of the same bucket still measure the live balance, not the stored 40.
+    await vi.advanceTimersByTimeAsync(120_000)
+    await observer.retry(SIPA)
+    expect(observer.stateFor(SIPA)?.reason).toMatchObject({ requiredAtomic: 100n * E18 })
+    expect(sipaSweepAllowed(observer.stateFor(SIPA))).toBe(false)
+
+    capacity.set(OLD_PORTAL, 150n * E18)
+    await vi.advanceTimersByTimeAsync(1_000)
+    await observer.retry(SIPA)
+    expect(sipaSweepAllowed(observer.stateFor(SIPA))).toBe(true)
+    stop()
+  })
+
+  it("measures a later stored top-up above the live read", async () => {
+    const { observer, upsert } = setup()
+    await upsert({ amount: "40" })
+    await observer.refreshForSweep(SIPA, described())
+    await upsert({ amount: "201" })
+    expect(observer.stateFor(SIPA)?.reason).toMatchObject({ requiredAtomic: 200n * E18 })
+  })
+
+  it("checks a resolved placeholder the live read found funded", async () => {
+    const { observer, read, upsert } = setup()
+    await upsert({ amount: "0" }, "resolved")
+    const state = await observer.refreshForSweep(SIPA, described())
+    expect(read).toHaveBeenCalledWith(expect.objectContaining({ portal: OLD_PORTAL }))
+    expect(state?.reason).toMatchObject({ kind: "capacity", requiredAtomic: 100n * E18 })
+    expect(sipaSweepAllowed(state)).toBe(false)
+  })
+
   it("leaves a record past its sweep as stored, whatever the live read says", async () => {
     const { observer, read, upsert } = setup()
     await upsert({ sweepTxHash: `0x${"5e".repeat(32)}` as Hex })

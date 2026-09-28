@@ -397,12 +397,11 @@ describe("refund then restart the earned registration", () => {
       await refusedBeforeSigning(record, exhausted())
     })
 
-    it("reads its own portal while the rail record is still the unfunded placeholder", async () => {
-      const record = await replacement()
-      // What the registration seeder writes once the address is derived, before funds are seen.
-      await SIPADepositStore.get(webStorage).upsert(
+    /** The rail record the registration seeder writes, with `patch` over it. */
+    const seedRail = (patch: { phase: "broadcast" | "resolved"; amount: string }) =>
+      SIPADepositStore.get(webStorage).upsert(
         NEW,
-        { phase: "broadcast", registrationFee: String(DAI / 2n) },
+        { phase: patch.phase, registrationFee: String(DAI / 2n) },
         {
           recipientL2Address: L2,
           messageSecret: HASH,
@@ -418,18 +417,39 @@ describe("refund then restart the earned registration", () => {
             recoveryAddress: OWNER,
           },
           l1ChainId: 11155111,
-          amount: "0",
+          amount: patch.amount,
           tokenSymbol: "DAI",
           startTime: Date.now(),
           tokenAddress: TOKEN,
+          tokenDecimals: 18,
           intent: "registration",
         },
       )
+
+    it("reads its own portal while the rail record is still the unfunded placeholder", async () => {
+      const record = await replacement()
+      await seedRail({ phase: "broadcast", amount: "0" })
       await refusedBeforeSigning(record, exhausted())
+      // The check reads live funding without writing it.
       expect(SIPADepositStore.get(webStorage).get(NEW)).toMatchObject({
         phase: "broadcast",
         amount: "0",
       })
+    })
+
+    it("reads its own portal for a resolved placeholder", async () => {
+      const record = await replacement()
+      await seedRail({ phase: "resolved", amount: "0" })
+      await refusedBeforeSigning(record, exhausted())
+      expect(SIPADepositStore.get(webStorage).get(NEW)?.phase).toBe("resolved")
+    })
+
+    it("measures a topped-up deposit at the balance it just read, not the smaller stored amount", async () => {
+      const record = await replacement()
+      // 1 DAI stored would fit the 1 DAI left after the 0.5 fee; the 5 DAI on chain does not.
+      await seedRail({ phase: "broadcast", amount: "1" })
+      await refusedBeforeSigning(record, exhausted())
+      expect(SIPADepositStore.get(webStorage).get(NEW)?.amount).toBe("1")
     })
 
     it("names a capacity refusal decoded from the estimate", async () => {

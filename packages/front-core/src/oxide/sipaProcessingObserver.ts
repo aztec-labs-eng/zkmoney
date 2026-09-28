@@ -7,7 +7,7 @@
  * It also remembers, per deposit, the last confirmed reason a manual sweep cannot land (`SipaSweepBlocker`), and keeps
  * it until a later read shows it is gone. The memory lives for the session.
  */
-import type { Address } from "viem"
+import { parseUnits, type Address } from "viem"
 import { SOURCE_OPERATION_CAP, type OperationCapFact, type SipaPortalTerms } from "@obsidion/sdk"
 import {
   isUnfundedSipaDeposit,
@@ -88,8 +88,8 @@ export interface SipaProcessingObserver {
   retry(sipaAddress: string): Promise<SipaProcessingState | undefined>
   /**
    * Before a manual sweep: a read that starts after this call. `live` is the caller's own read of the deposit: it
-   * stands in for a record the store lacks, and funds a stored record written before its funds were seen. A stored
-   * origin and a record past that point stay as stored. Never rejects.
+   * stands in for a record the store lacks, and a record still before its sweep is checked at the larger of its stored
+   * and live funding, from then on. A stored origin and a record past its sweep stay as stored. Never rejects.
    */
   refreshForSweep(
     sipaAddress: string,
@@ -101,6 +101,60 @@ type TermsEntry =
   | { status: "pending"; promise: Promise<void> }
   | { status: "ready"; terms: SipaPortalTerms }
   | { status: "failed"; at: number }
+
+type LiveFunding = Omit<SipaSweepSubject, "sipaAddress">
+
+/** No sweep, claim or credit is recorded, and the phase comes before one. */
+function beforeSweep(record: SIPADepositRecord): boolean {
+  return (
+    ["resolved", "funding", "funded", "broadcast", "sweeping"].includes(record.phase) &&
+    !record.sweepTxHash &&
+    !record.inboxIndex &&
+    record.netAmount == null
+  )
+}
+
+/** Whether `a` holds at least `b`'s funding. Undecidable across tokens or without decimals. */
+function holdsAtLeast(
+  a: Pick<SipaSweepSubject, "amount" | "tokenAddress" | "tokenDecimals">,
+  b: Pick<SipaSweepSubject, "amount" | "tokenAddress" | "tokenDecimals">,
+): boolean {
+  if (a.tokenDecimals === undefined || b.tokenDecimals === undefined) return false
+  if (a.tokenAddress?.toLowerCase() !== b.tokenAddress?.toLowerCase()) return false
+  try {
+    return parseUnits(a.amount, a.tokenDecimals) >= parseUnits(b.amount, b.tokenDecimals)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * A record before its sweep, funded by what a manual sweep read on chain. Funds only arrive before a sweep, so the
+ * larger amount is the current one. A self-initiated record can still say `resolved` or `funding` then; for this check
+ * it is funded.
+ */
+function withLiveFunding(stored: SIPADepositRecord, live: LiveFunding): SipaSweepSubject {
+  const read = {
+    amount: live.amount,
+    tokenAddress: live.tokenAddress ?? stored.tokenAddress,
+    tokenDecimals: live.tokenDecimals ?? stored.tokenDecimals,
+  }
+  const funding = holdsAtLeast(stored, read)
+    ? {
+        amount: stored.amount,
+        tokenAddress: stored.tokenAddress,
+        tokenDecimals: stored.tokenDecimals,
+      }
+    : read
+  return {
+    ...stored,
+    ...funding,
+    phase: stored.phase === "resolved" || stored.phase === "funding" ? "funded" : stored.phase,
+    intent: stored.intent ?? live.intent,
+    registrationFee: stored.registrationFee ?? live.registrationFee,
+    origin: stored.origin ?? live.origin,
+  }
+}
 
 /** `failed`: the lookup failed and may succeed again. `unresolved`: no origin, or another L1 chain. */
 type Portal =
@@ -116,6 +170,8 @@ export function createSipaProcessingObserver(
   const operationCap = options.operationCap ?? SOURCE_OPERATION_CAP
   const terms = new Map<string, TermsEntry>()
   const blockers = new Map<string, SipaSweepBlocker>()
+  /** The latest funding a manual sweep read, per deposit, kept in memory while it can be newer than the store. */
+  const liveFunding = new Map<string, LiveFunding>()
   const listeners = new Set<() => void>()
   const buckets = new Map<string, () => void>()
   let stopDeposits: (() => void) | undefined
@@ -169,7 +225,10 @@ export function createSipaProcessingObserver(
     const id = record.sipaAddress.toLowerCase()
     if (!isAwaitingSweep(record)) {
       // An unfunded record keeps what a sweep's live read confirmed.
-      if (!isUnfundedSipaDeposit(record as SIPADepositRecord)) blockers.delete(id)
+      if (!isUnfundedSipaDeposit(record as SIPADepositRecord)) {
+        blockers.delete(id)
+        liveFunding.delete(id)
+      }
       return undefined
     }
     const portal = portalOf(record)
@@ -202,7 +261,9 @@ export function createSipaProcessingObserver(
   function update(notify = true) {
     const states: [string, SipaProcessingState][] = []
     const keys = new Map<string, PortalCapacityKey>()
-    for (const record of options.deposits.list()) {
+    for (const stored of options.deposits.list()) {
+      const record = subjectOf(stored.sipaAddress)
+      if (!record) continue
       const computed = compute(record)
       if (!computed) continue
       states.push([record.sipaAddress.toLowerCase(), computed.state])
@@ -231,32 +292,23 @@ export function createSipaProcessingObserver(
 
   const recordOf = (sipaAddress: string) => options.deposits.get(sipaAddress as Address)
 
-  const subjectOf = (
-    sipaAddress: string,
-    live?: Omit<SipaSweepSubject, "sipaAddress">,
-  ): SipaSweepSubject | undefined => {
+  /** The stored record with any live funding. `standIn` lets live funding stand for a record the store lacks. */
+  const subjectOf = (sipaAddress: string, standIn = false): SipaSweepSubject | undefined => {
     const stored = recordOf(sipaAddress)
-    if (!live) return stored ?? undefined
-    if (!stored) return { ...live, sipaAddress: sipaAddress as Address }
-    if (!isUnfundedSipaDeposit(stored)) return stored
-    return {
-      ...stored,
-      amount: live.amount,
-      tokenAddress: live.tokenAddress ?? stored.tokenAddress,
-      tokenDecimals: live.tokenDecimals ?? stored.tokenDecimals,
-      intent: stored.intent ?? live.intent,
-      registrationFee: stored.registrationFee ?? live.registrationFee,
-      origin: stored.origin ?? live.origin,
-    }
+    const live = liveFunding.get(sipaAddress.toLowerCase())
+    if (!stored)
+      return standIn && live ? { ...live, sipaAddress: sipaAddress as Address } : undefined
+    return live && beforeSweep(stored) ? withLiveFunding(stored, live) : stored
   }
 
   /** Waits for the deposit's portal, then runs `read` on its store. */
   const reread = async (
     sipaAddress: string,
     read: (store: PortalCapacityStore) => Promise<PortalCapacityState>,
-    live?: Omit<SipaSweepSubject, "sipaAddress">,
+    live?: LiveFunding,
   ): Promise<SipaProcessingState | undefined> => {
-    const record = subjectOf(sipaAddress, live)
+    if (live) liveFunding.set(sipaAddress.toLowerCase(), live)
+    const record = subjectOf(sipaAddress, true)
     if (!record) return undefined
     // The portal lookup serves the key of any recorded deposit, so a failed one is repeated first.
     if (record.origin && record.l1ChainId === options.l1ChainId) {
@@ -268,12 +320,12 @@ export function createSipaProcessingObserver(
       }
     }
     update()
-    const current = subjectOf(sipaAddress, live)
+    const current = subjectOf(sipaAddress, true)
     return current && compute(current)?.state
   }
 
   function stateFor(sipaAddress: string): SipaProcessingState | undefined {
-    const record = recordOf(sipaAddress)
+    const record = subjectOf(sipaAddress)
     return record ? compute(record)?.state : undefined
   }
 

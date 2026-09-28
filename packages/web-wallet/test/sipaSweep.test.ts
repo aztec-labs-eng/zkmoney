@@ -464,21 +464,8 @@ describe("selfSweepDeposit", () => {
       })
     })
 
-    it("reads capacity for a funded deposit the rail still records as unfunded", async () => {
-      const placeholder = record({
-        phase: "broadcast",
-        amount: "0",
-        startTime: 0,
-        origin: {
-          protocol: "legacy-eoa",
-          sipaFactory: SIPA_FACTORY,
-          implementation: IMPL,
-          intentHash: HASH,
-          rollupVersion: "4127419662",
-          resweepable: true,
-          recoveryAddress: RECOVERY_ADDRESS,
-        },
-      })
+    /** Sweeps `stored` through the production observer against a portal with 100 atomic left. */
+    const sweepAgainstObserver = async (stored: SIPADepositRecord) => {
       const read = vi.fn(async (key: PortalCapacityKey) => ({
         ...key,
         decimals: 18,
@@ -495,8 +482,8 @@ describe("selfSweepDeposit", () => {
       })
       const observer = createSipaProcessingObserver({
         deposits: {
-          get: () => placeholder,
-          list: () => [placeholder],
+          get: () => stored,
+          list: () => [stored],
           onListChanged: () => () => {},
         } as never,
         capacity: (key) => registry.store(key),
@@ -508,8 +495,8 @@ describe("selfSweepDeposit", () => {
         }),
         l1ChainId: 11155111,
       })
-      const sweep = selfSweepDeposit(placeholder, {
-        ...deps(),
+      const sweep = selfSweepDeposit(stored, {
+        ...deps({ balance: 1_000n }),
         checkCapacity: (live) => observer.refreshForSweep(SIPA, live),
       })
       await expect(sweep).rejects.toBeInstanceOf(SweepRefusedError)
@@ -517,6 +504,31 @@ describe("selfSweepDeposit", () => {
         expect.objectContaining({ portal: PORTAL, token: TUPLE_TOKEN }),
       )
       expect(channel.sendTransaction).not.toHaveBeenCalled()
+    }
+    const origin = {
+      protocol: "legacy-eoa" as const,
+      sipaFactory: SIPA_FACTORY,
+      implementation: IMPL,
+      intentHash: HASH,
+      rollupVersion: "4127419662",
+      resweepable: true,
+      recoveryAddress: RECOVERY_ADDRESS,
+    }
+
+    it("reads capacity for a funded deposit the rail still records as unfunded", async () => {
+      await sweepAgainstObserver(record({ phase: "broadcast", amount: "0", startTime: 0, origin }))
+    })
+
+    it("measures a topped-up deposit at the balance it just read, not the smaller stored amount", async () => {
+      // 100 atomic stored would fit the 100 left; the 1,000 on chain does not.
+      await sweepAgainstObserver(
+        record({
+          amount: formatUnits(100n, 18),
+          tokenAddress: TUPLE_TOKEN,
+          tokenDecimals: 18,
+          origin,
+        }),
+      )
     })
 
     it("after a reverted receipt, states a current blocker without calling it the cause", async () => {
