@@ -218,6 +218,8 @@ interface PayTarget {
   /** The ask is over a per-deposit limit, so no new payment starts. */
   overLimit?: OverLimit
   funding: RegistrationFunding
+  /** A top-up is paid in the token already at the address: the sweep reads each token on its own. */
+  heldToken?: Address
 }
 
 /** The network warning, then the deposit screen's connect row. */
@@ -271,7 +273,15 @@ function setPayment(key: string, payment?: Payment) {
  * the screened account, in whichever accepted token the user picks (the sweep swaps it into the
  * fee token). The sheet's own check spots the deposit landing.
  */
-function ConnectedWalletPay({ address, token, chainId, total, overLimit, funding }: PayTarget) {
+function ConnectedWalletPay({
+  address,
+  token,
+  chainId,
+  total,
+  overLimit,
+  funding,
+  heldToken,
+}: PayTarget) {
   const l1 = useL1Wallet({ expectedChainId: chainId })
   const { verdict, cleared, rescreen } = useScreenedAddress(l1.account, "deposit")
   const key = `${chainId}:${token.toLowerCase()}:${address.toLowerCase()}`
@@ -281,8 +291,12 @@ function ConnectedWalletPay({ address, token, chainId, total, overLimit, funding
   const [refusal, setRefusal] = useState<string>()
   // First entry is the fee token; a non-mainnet network lists only it.
   const tokens = depositTokensFor(getConfig().network)
-  const [pick, setPick] = useState<DepositTokenOption>(tokens[0])
+  const [picked, setPicked] = useState<DepositTokenOption>(tokens[0])
   const [pickerOpen, setPickerOpen] = useState(false)
+  const held = heldToken
+    ? tokens.find((t) => (t.address ?? token).toLowerCase() === heldToken.toLowerCase())
+    : undefined
+  const pick = held ?? picked
   const amount = pickedAmount(total, tokens[0].decimals, pick)
 
   const pay = async () => {
@@ -381,13 +395,15 @@ function ConnectedWalletPay({ address, token, chainId, total, overLimit, funding
           onRetry={rescreen}
         />
       )}
-      {l1.account && cleared && tokens.length > 1 && state === "idle" && (
+      {l1.account && cleared && tokens.length > 1 && !held && state === "idle" && (
         <div className="ww-deposit__fact">
-          <span>Pay with</span>
+          <span id="registration-pay-with">Pay with</span>
           <button
             type="button"
             className="zkm-btn-reset ww-deposit__pill"
+            aria-haspopup="listbox"
             aria-expanded={pickerOpen}
+            aria-labelledby="registration-pay-with"
             onClick={() => setPickerOpen((o) => !o)}
           >
             <img src={pick.icon} alt="" width={16} height={16} />
@@ -395,15 +411,20 @@ function ConnectedWalletPay({ address, token, chainId, total, overLimit, funding
             <Icon name={pickerOpen ? "chevron-up" : "chevron-down"} size={16} />
           </button>
           {pickerOpen && (
-            <div className="ww-deposit__picker">
+            <div
+              className="ww-deposit__picker"
+              role="listbox"
+              aria-labelledby="registration-pay-with"
+            >
               {tokens.map((t) => (
                 <button
                   key={t.symbol}
                   type="button"
+                  role="option"
                   className="zkm-btn-reset ww-deposit__picker-row"
                   aria-selected={t === pick}
                   onClick={() => {
-                    setPick(t)
+                    setPicked(t)
                     setPickerOpen(false)
                   }}
                 >

@@ -2218,7 +2218,7 @@ export function OnboardingScreen({
       : null,
   )
   // The preview seeds what the address holds, so its panel, celebration and title agree.
-  const depositSeen = mock ? mock.received ?? 0n : watchedDeposit
+  const depositSeen = mock ? mock.received ?? 0n : watchedDeposit.balance
   // Seen here first: the rail carries it from now on.
   useEffect(() => {
     if (!mock && record && depositSeen > 0n) {
@@ -2737,6 +2737,7 @@ export function OnboardingScreen({
                   swapAssets: swapAssetsLabel(config.network),
                   tokenDecimals: tokenDecimalsForNetwork(config.network),
                   received: depositSeenAny ? depositSeen : undefined,
+                  receivedToken: depositSeenAny ? watchedDeposit.token : undefined,
                   funded: record.phase === "funded",
                   checkNote,
                 }

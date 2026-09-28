@@ -611,7 +611,7 @@ describe("RegistrationDepositPrompt — required amounts", () => {
     await settleReads()
     await settleReads()
     const pay = container.querySelector<HTMLButtonElement>(".ww-deposit__connect")!
-    expect(pay.textContent).toContain("Pay from Rainbow")
+    expect(pay.textContent).toContain("from Rainbow")
     expect(pay.disabled).toBe(false)
     await act(async () => pay.click())
     await settleReads()

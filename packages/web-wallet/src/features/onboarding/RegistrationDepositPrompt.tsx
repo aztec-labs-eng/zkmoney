@@ -85,7 +85,7 @@ export function RegistrationDepositPrompt() {
     record !== null && open,
     readAttempt,
   )
-  const received = useDepositWatch(
+  const { balance: received, token: receivedToken } = useDepositWatch(
     config,
     record && open
       ? { token: record.depositToken as Address, address: record.sipaAddress as Address }
@@ -289,6 +289,7 @@ export function RegistrationDepositPrompt() {
               swapAssets: swapAssetsLabel(config.network),
               tokenDecimals: tokenDecimalsForNetwork(config.network),
               received,
+              receivedToken,
               // The machine holds the deposit, at the address or already swept: the address it
               // was sent to is not offered again, whatever its balance reads now.
               funded: record.fundedAt !== undefined || swept,

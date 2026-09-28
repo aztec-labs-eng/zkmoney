@@ -60,6 +60,8 @@ export interface RegistrationSheetProps {
     chainId?: number
     /** Already at the address, in base units; drives the shortfall line. */
     received?: bigint
+    /** The token already at the address: a top-up stays in it, since balances are not summed. */
+    receivedToken?: Address
     /** The machine has the deposit: report rather than ask. */
     funded?: boolean
     /** "Checked just now · Check again · Retry", under the address. */
@@ -143,6 +145,7 @@ function RegistrationSheetPayment({
   chainLabel,
   fundingAssets,
   received,
+  receivedToken,
   funded,
   checkNote,
   floor,
@@ -279,6 +282,7 @@ function RegistrationSheetPayment({
             token={token}
             chainId={chainId}
             total={remaining ?? total}
+            heldToken={remaining !== undefined ? receivedToken : undefined}
             overLimit={overLimit}
             funding={registration.funding}
             note={warning}
