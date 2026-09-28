@@ -81,6 +81,45 @@ function isLinkPreview(request) {
     (uri === '/og.png' || uri === '/favicon.png' || uri === '/link' || uri === '/request');
 }
 
+function isTwitterCardRequest(request, host) {
+  const agent = request.headers['user-agent'];
+  return host === WALLET_HOSTNAME && request.uri === '/' &&
+    (request.method === 'GET' || request.method === 'HEAD') &&
+    !!agent && /Twitterbot/i.test(agent.value);
+}
+
+function twitterCard(request) {
+  const origin = 'https://' + WALLET_HOSTNAME;
+  const body = [
+    '<!doctype html><html lang="en"><head><meta charset="utf-8">',
+    '<title>zk.money</title>',
+    '<meta property="og:site_name" content="zk.money">',
+    '<meta property="og:type" content="website">',
+    '<meta property="og:title" content="zk.money">',
+    '<meta property="og:description" content="zk.money — private payments on Ethereum.">',
+    '<meta property="og:url" content="' + origin + '/">',
+    '<meta property="og:image" content="' + origin + '/og.png">',
+    '<meta name="twitter:card" content="summary_large_image">',
+    '<meta name="twitter:title" content="zk.money">',
+    '<meta name="twitter:description" content="zk.money — private payments on Ethereum.">',
+    '<meta name="twitter:image" content="' + origin + '/og.png">',
+    '</head><body></body></html>',
+  ].join('');
+  return {
+    statusCode: 200,
+    headers: { 'content-type': { value: 'text/html; charset=utf-8' } },
+    body: request.method === 'HEAD' ? '' : body,
+  };
+}
+
+function robotsTxt(request) {
+  return {
+    statusCode: 200,
+    headers: { 'content-type': { value: 'text/plain; charset=utf-8' } },
+    body: request.method === 'HEAD' ? '' : 'User-agent: *\nAllow: /\n',
+  };
+}
+
 function remembered(request, credential) {
   const cookie = request.cookies[REMEMBER_COOKIE];
   if (!cookie) return false;
@@ -95,6 +134,11 @@ async function handler(event) {
   const uri = request.uri;
   const preview = PREVIEW_LABEL.test(label);
 
+  if (host === WALLET_HOSTNAME && uri === '/robots.txt' &&
+    (request.method === 'GET' || request.method === 'HEAD')) {
+    return robotsTxt(request);
+  }
+
   const publicMetrics = !!WALLET_HOSTNAME && host === WALLET_HOSTNAME && request.method === 'POST' &&
     (uri === '/svc/usage/events' || uri === '/svc/usage/error-reports');
   const servesWallet = (!!WALLET_HOSTNAME && host === WALLET_HOSTNAME) || preview;
@@ -106,6 +150,7 @@ async function handler(event) {
     if (credential.state === 'present') {
       const auth = request.headers.authorization;
       if (!(auth && auth.value === credential.value) && !remembered(request, credential.value)) {
+        if (isTwitterCardRequest(request, host)) return twitterCard(request);
         return {
           statusCode: 401,
           statusDescription: 'Unauthorized',

@@ -266,12 +266,26 @@ function SipaDepositsMount() {
  * passkey re-assert when there is none. Visitors failing the first two go to
  * /claim, whose steps (invite, pending-deposit) are the right surface for both.
  */
+/**
+ * A visitor with no identity reached a wallet route directly — the campaign hand-off lands on
+ * /claim and a returning sign-in on /enter, so neither passes through here. Send them to the
+ * campaign to sign up, rather than the wallet's own "you're in" invite. With no campaign URL
+ * configured (local dev) it falls back to the invite so onboarding still works.
+ */
+function CampaignBounce() {
+  const url = getConfig().campaignUrl
+  useEffect(() => {
+    if (url) window.location.assign(url)
+  }, [url])
+  return url ? <BootSplash inShell /> : <Navigate to="/claim" replace />
+}
+
 function WalletGate() {
   const location = useLocation()
-  if (!loadOnboardedIdentity() || !hasWalletEntry()) {
-    // An onboarded identity refused entry is the queued-user bounce ULT-777 counts; a visitor
-    // with no identity is just not signed up yet.
-    if (loadOnboardedIdentity()) reportGateBounce()
+  if (!loadOnboardedIdentity()) return <CampaignBounce />
+  // An onboarded identity refused entry is the queued-user bounce ULT-777 counts.
+  if (!hasWalletEntry()) {
+    reportGateBounce()
     return <Navigate to="/claim" replace />
   }
   // A stashed inbound connect replays once the gates pass — e.g. after onboarding routed

@@ -26,7 +26,7 @@ space, never joinable to a device.
 
 ## What consent lets the dashboards see
 
-Ordinary wallet events and paylink lifecycle events leave the device only from a browser whose `analyticsConsent` is on. It is off by default, and the wallet asks for it once, at the end of signup. Events from before an answer are dropped, not buffered, and are never sent later. Only the identifier-free signup passkey stream, the paylink-web landing beacon and the campaign pings report without it.
+Ordinary wallet events and paylink lifecycle events leave the device only from a browser whose `analyticsConsent` is on. It is off by default, and the wallet asks for it once, at the end of signup. Events from before an answer are dropped, not buffered, and are never sent later. Only the identifier-free signup stream (signup passkey results and the campaign hand-off diagnostics), the paylink-web landing beacon and the campaign pings report without it.
 
 So every device panel counts consenting browsers, and a missing step is not drop-off unless the same browser had consented before that step. In particular:
 
@@ -35,6 +35,8 @@ So every device panel counts consenting browsers, and a missing step is not drop
 - A visitor without an account is never asked. Their link open, route choice and cash-out to Ethereum report only if the browser consented earlier (for example, it holds or held another wallet). A pending cash-out report is kept with the browser's active account data, so one that signs up or in before the burn mines is not reported. A first-time visitor who signs up to receive a link is seen from the Home claim prompt on, after the signup's answer.
 - A golden-ticket signup claims its link during signup, so that claim is not sent.
 - A returning user who signs in on a new browser is never asked; they report only after turning analytics on in Settings.
+
+The campaign hand-off diagnostics, `handoff_received` and `handoff_adopted`, go on that same identifier-free signup stream whatever the answer: closed props, no session id, no cookie, stored at the hour. They count hand-off receipts and key sources in aggregate and are never a signup ([Campaign dashboards](./campaign-dashboards.md), Hand-off health).
 
 Nothing here can be recovered by replaying earlier behavior after consent, and the wallet does not try. Measuring first-signup conversion would need an identifier-free stream designed for it, as the signup passkey results already have; no such stream exists for the signup steps.
 
@@ -212,8 +214,9 @@ Caveats:
   visit, which matters most in a sparse hour. Campaign panels do not include the current hour. A
   ping sent again after an unacknowledged delivery keeps its event id, hour, event name and distinct
   id; PostHog treats such copies as duplicates but merges them only eventually, so a count can
-  include both for a while. Wallet signup rows (`web-signup`) ride those same batches; only the
-  consent-gated `web` rows arrive in real time.
+  include both for a while. Wallet signup rows (`web-signup`) ride those same batches, and so do
+  the wallet's hand-off diagnostics (`handoff_received`, `handoff_adopted`); only the consent-gated
+  `web` rows arrive in real time.
 - **Only `in_app_cancel` is certainly the user's choice.** `prompt_closed` is the browser's
   `NotAllowedError`, which covers a user dismissal, a timeout and "no eligible passkey" alike.
 - **Provider is reported only on creation.** Assertions carry no AAGUID, so sign-in, unlock and
@@ -272,9 +275,9 @@ filter, then open the seeded dashboard and compare the rendered values with the 
 including series count, percentage formatting, axis assignment, and the values after a date-filter
 change. Campaign fixtures reach PostHog only after their hour has closed; wait for them first.
 
-Apply migration `010_posthog_passkey_cursor.sql` before deploying the API. It adds the cursor and
-index the hourly campaign send reads; without them the send logs `[posthog-passkey] forward failed`
-every run and sends nothing, while ingest is unaffected.
+Apply migrations `010_posthog_passkey_cursor.sql` and `014_signup_forward_index.sql` before
+deploying the API. They add the cursor and the index the hourly send reads; without them the send
+logs `[posthog-passkey] forward failed` every run and sends nothing, while ingest is unaffected.
 
 Recovery (campaign send): the job keeps its state in the single `posthog_passkey_cursor` row —
 `next_hour`, the oldest hour not yet sent, plus `attempts` and `last_error`. Its structured logs

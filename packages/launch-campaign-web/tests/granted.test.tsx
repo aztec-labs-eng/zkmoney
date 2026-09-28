@@ -35,6 +35,8 @@ vi.mock("../src/registration/walletHandoff", () => ({
   prepareWalletHandoff: bridge.mount,
 }))
 vi.mock("../src/lib/metrics", () => ({ ping: vi.fn(), pingOncePerVisit: vi.fn() }))
+/** The departure Launch app reports: a claim hand-off from Granted on `kind`'s route. */
+const launch_ = (kind: string) => ({ trigger: "click", account: "new", screen: "granted", kind })
 // Canvas confetti has no bearing on the price and jsdom has no 2d context.
 vi.mock("../src/components/ConfettiBurst", () => ({ ConfettiBurst: () => null }))
 
@@ -87,7 +89,7 @@ describe("Granted", () => {
     await render()
     expect(container.textContent).toContain(depositAmount("standard"))
     await launch()
-    expect(bridge.open).toHaveBeenCalledWith("alice", false)
+    expect(bridge.open).toHaveBeenCalledWith("alice", false, launch_("standard"))
   })
 
   it("quotes the earned deposit once the session says the tag is earned", async () => {
@@ -96,7 +98,7 @@ describe("Granted", () => {
     expect(container.textContent).toContain(depositAmount("earned_tag"))
     expect(container.textContent).not.toContain(depositAmount("standard"))
     await launch()
-    expect(bridge.open).toHaveBeenCalledWith("alice", true)
+    expect(bridge.open).toHaveBeenCalledWith("alice", true, launch_("earned_tag"))
   })
 
   it("quotes the earned deposit off a verified past zk.money role alone", async () => {
@@ -104,7 +106,7 @@ describe("Granted", () => {
     await render()
     expect(container.textContent).toContain(depositAmount("earned_tag"))
     await launch()
-    expect(bridge.open).toHaveBeenCalledWith("alice", true)
+    expect(bridge.open).toHaveBeenCalledWith("alice", true, launch_("earned_tag"))
   })
 
   it("quotes the earned deposit off the polled friends count alone", async () => {
@@ -112,7 +114,7 @@ describe("Granted", () => {
     await render()
     expect(container.textContent).toContain(depositAmount("earned_tag"))
     await launch()
-    expect(bridge.open).toHaveBeenCalledWith("alice", true)
+    expect(bridge.open).toHaveBeenCalledWith("alice", true, launch_("earned_tag"))
   })
 
   it("stays standard one friend short of the threshold", async () => {
@@ -120,6 +122,6 @@ describe("Granted", () => {
     await render()
     expect(container.textContent).toContain(depositAmount("standard"))
     await launch()
-    expect(bridge.open).toHaveBeenCalledWith("alice", false)
+    expect(bridge.open).toHaveBeenCalledWith("alice", false, launch_("standard"))
   })
 })
