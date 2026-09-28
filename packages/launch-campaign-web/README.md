@@ -77,7 +77,7 @@ Routes:
 - `POST /api/registration/reserve` — reserves a name through the claim server
   (`packages/backend/account-service`), proxied so the browser never dials its port-5060 origin
   directly (`src/api/registration.ts`).
-- `GET /api/invites/mine`, `GET /invite/:code` — invite links (see "Invite links" below).
+- `GET /api/invites/mine`, `GET /invite/:code` — invite links (see "Invite links" below). `POST /api/invites/verify` serves the same payload to the wallet, signed with the bootstrap key like `/api/admission/verify` and CORS-open, so the wallet home shares the campaign's links without a campaign session.
 - `GET /api/admission` (the admission state: queue position, or granted), `POST /api/actions/:action` — reward actions (see "Reward actions" below). The signed-in client fetches admission immediately, refreshes when a visible tab regains focus after at least one minute, and uses a jittered 5–10 minute fallback while visible; polling stops once access is granted.
 
 Every JSON response carries only the fields the web app consumes; `get-session` in particular is
@@ -468,9 +468,9 @@ completed actions that nothing tracks. Until the real services land
 
 Basic auth is an edge-only pre-launch curtain: Vercel reads `BASIC_AUTH_USER`/`BASIC_AUTH_PASS`, and CloudFront reads its KVS `basic-auth` key. Vercel credential changes require redeployment. Separately, API Gateway and the app require the edge origin stamp; direct API calls without it are rejected. Better Auth sessions still protect user operations. Local `pnpm dev` runs without the edge curtain and may omit the origin secret.
 
-Two things stay reachable without credentials while the gate is on. The wallet's admission check,
-`POST /api/admission/verify` (every method, so the CORS preflight passes): the wallet calls it
-cross-origin on each campaign hand-off and cannot answer a 401, and the route is cookie-free and
+Two things stay reachable without credentials while the gate is on. The wallet's signed routes,
+`POST /api/admission/verify` and `POST /api/invites/verify` (every method, so the CORS preflight
+passes): the wallet calls them cross-origin and cannot answer a 401, and both are cookie-free and
 signature-authenticated. And shared invite links
 (`isPublicInvitePath` in `lib/basicAuth.ts`): the invite landing page (`/invite/:code`, the legacy
 `/api/invite-visit/:code`, and the dedicated invite domain's `/<code>` flavor) plus the OG card

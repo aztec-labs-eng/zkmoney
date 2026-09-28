@@ -62,6 +62,11 @@ vi.mock("../src/features/onboarding/SecureNameNoticeCard", () => ({
   RegisterNameCard: () => <div>Register name</div>,
 }))
 vi.mock("../src/features/contacts/ShareTagModal", () => ({ ShareTagModal: () => null }))
+vi.mock("../src/features/identity/campaignInvites", () => ({
+  useInviteUrl: () => ({ state: "ready", url: "https://invite.zk.money/k7mv2xq" }),
+  displayInviteUrl: (url: string) => url.replace(/^https?:\/\//, ""),
+  campaignInviteMessage: (url: string) => url,
+}))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ network: "sandbox", nodeUrl: "http://node" }),
 }))
@@ -110,7 +115,10 @@ vi.mock("../src/features/notifications/txProgress", () => ({
   trackClaimProgress: (summary: string) => trackClaimProgress(summary),
 }))
 vi.mock("../src/ui/prefs", () => ({ useHideBalances: () => [false, vi.fn()] }))
-vi.mock("../src/ui/hooks", () => ({ writeClipboard: vi.fn() }))
+vi.mock("../src/ui/hooks", () => ({
+  writeClipboard: vi.fn(),
+  useCopy: () => ({ copied: false, copy: vi.fn() }),
+}))
 vi.mock("../src/ui/screens/useActivityEntries", () => ({
   useActivityEntries: () => ({
     entries: [

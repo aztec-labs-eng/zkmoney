@@ -852,6 +852,10 @@
   line-height: 24px;
   cursor: pointer;
 }
+.ww-shell .ww-invite-card__buttons button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 
 @media (max-width: 1180px) {
   .ww-home__rail {

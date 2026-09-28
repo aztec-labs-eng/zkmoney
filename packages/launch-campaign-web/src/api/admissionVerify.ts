@@ -1,9 +1,9 @@
-// Admission lookup by key: the wallet holds the campaign bootstrap key but not the campaign session
+// Key-possession lookups: the wallet holds the campaign bootstrap key but not the campaign session
 // cookie (HTTP-only, campaign-origin), and the campaign's own "Use your passkey" holds candidate
 // keys before it has a session. The bootstrap EOA is the join key: the campaign signs users in with
 // it over SIWE, and both fronts derive it from the passkey PRF the same way. A personal-sign over a
-// namespaced, timestamped preimage proves key possession; no session, no cookies, so the route can
-// be CORS-open.
+// namespaced, timestamped preimage proves key possession; no session, no cookies, so the routes
+// (admission, invite links) can be CORS-open.
 
 import { recoverMessageAddress } from "viem"
 import { admissionVerifyPreimage } from "../../lib/admissionPreimage"
@@ -39,11 +39,17 @@ export function parseAdmissionVerifyRequest(body: unknown): AdmissionVerifyReque
   return { address, timestamp, signature }
 }
 
-export async function verifyAdmissionByAddress(
+export type KeyOwnerResult =
+  | { kind: "ok"; userId: string }
+  | { kind: "unknown-address" }
+  | { kind: "unauthorized"; reason: "stale-timestamp" | "bad-signature" }
+
+/** The user a signed request's key belongs to. */
+export async function resolveKeyOwner(
   db: Db,
   req: AdmissionVerifyRequest,
   nowSeconds = Math.floor(Date.now() / 1000),
-): Promise<AdmissionVerifyResult> {
+): Promise<KeyOwnerResult> {
   if (Math.abs(nowSeconds - req.timestamp) > ADMISSION_VERIFY_MAX_SKEW_SECONDS) {
     return { kind: "unauthorized", reason: "stale-timestamp" }
   }
@@ -62,9 +68,17 @@ export async function verifyAdmissionByAddress(
      where lower("address") = ? order by "is_primary" desc, "created_at" asc limit 1`,
     [req.address.toLowerCase()],
   )
-  if (!row) return { kind: "unknown-address" }
+  return row ? { kind: "ok", userId: row.userId } : { kind: "unknown-address" }
+}
 
-  const state = await admissionState(db, row.userId)
+export async function verifyAdmissionByAddress(
+  db: Db,
+  req: AdmissionVerifyRequest,
+  nowSeconds = Math.floor(Date.now() / 1000),
+): Promise<AdmissionVerifyResult> {
+  const owner = await resolveKeyOwner(db, req, nowSeconds)
+  if (owner.kind !== "ok") return owner
+  const state = await admissionState(db, owner.userId)
   if (!state) return { kind: "unknown-address" }
   return { kind: "ok", state }
 }

@@ -1,14 +1,11 @@
 // Share/compose helpers. Each takes the full invite URL to share (from src/invites.ts); the
 // invite link's OG card is what platforms render as the preview image.
+import { CAMPAIGN_INVITE_SHARE_TEXT } from "@obsidion/core/constants"
 import { SHARE_POST_DRAFT } from "./mocks"
 
-/** Message used for invite shares (WhatsApp reference copy from ULT-566). */
+/** Message used for invite shares; the wallet home sends the same one. */
 export function inviteMessage(inviteUrl: string): string {
-  return (
-    "No one should see what I spend my money on. Now, no one can. " +
-    "Public tags... private everything else.\n\n" +
-    `Join the waitlist for private payments: ${inviteUrl}`
-  )
+  return CAMPAIGN_INVITE_SHARE_TEXT + inviteUrl
 }
 
 /** Opens X's native compose flow pre-filled with the share-tag draft + invite link. */

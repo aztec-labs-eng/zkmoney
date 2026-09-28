@@ -170,6 +170,12 @@ export const PROXY_TOKEN_HEADER = "x-obsidion-proxy-token"
  */
 export const CAMPAIGN_ADMISSION_PREIMAGE_PREFIX = "OBSIDION_CAMPAIGN_AUTH_V1:ADMISSION:"
 
+/** Body of an invite share (WhatsApp reference copy from ULT-566); the invite URL follows it. */
+export const CAMPAIGN_INVITE_SHARE_TEXT =
+  "No one should see what I spend my money on. Now, no one can. " +
+  "Public tags... private everything else.\n\n" +
+  "Join the waitlist for private payments: "
+
 // ── Cross-cutting transaction/UI enums ───────────────────────────────
 
 export enum TokenActionEnum {

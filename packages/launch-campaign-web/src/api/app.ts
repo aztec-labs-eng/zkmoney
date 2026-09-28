@@ -29,7 +29,11 @@ import {
 } from "../../lib/invite/constants"
 import { EDGE_VIEWER_IP_HEADER, ORIGIN_VERIFY_HEADER } from "../../lib/originTrust"
 import { CLIENT_ASSERTED_ACTIONS, type RewardActionTypeId } from "../../lib/rewards/constants"
-import { parseAdmissionVerifyRequest, verifyAdmissionByAddress } from "./admissionVerify"
+import {
+  parseAdmissionVerifyRequest,
+  resolveKeyOwner,
+  verifyAdmissionByAddress,
+} from "./admissionVerify"
 import type { Auth, CampaignContext } from "./auth"
 import { dbGet, dbRun, dbTransaction, type Db } from "./db"
 import {
@@ -221,6 +225,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
   app.use("/invite/:code", limiter.limit("invite-visit", { limit: 30, windowMs: MINUTE }))
   app.use("/api/invite-visit/:code", limiter.limit("invite-visit", { limit: 30, windowMs: MINUTE }))
   app.use("/api/invites/mine", limiter.limit("invites", { limit: 10, windowMs: MINUTE }))
+  app.use("/api/invites/verify", limiter.limit("invites-verify", { limit: 10, windowMs: MINUTE }))
   app.use("/api/admission", limiter.limit("admission", { limit: 10, windowMs: MINUTE }))
   app.use("/api/eligibility/root", limiter.limit("root", { limit: 20, windowMs: MINUTE }))
   app.use("/api/og-images/*", limiter.limit("og-images", { limit: 60, windowMs: MINUTE }))
@@ -459,17 +464,14 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     return c.json({ awarded })
   })
 
-  /** The signed-in user's invite links (one per source type), created on demand for accounts
-   * that predate the feature; sign-up normally made them already. */
-  app.get("/api/invites/mine", async (c) => {
-    const session = await auth.api.getSession({ headers: c.req.raw.headers })
-    if (!session) throw apiError(401, "Unauthorized")
-    const links = await ensureInviteLinks(db, session.user.id)
-    await syncEntitlement(session.user.id)
-    const handle = (session.user as { handle?: string | null }).handle ?? null
+  /** A user's invite links (one per source type), created on demand for accounts that predate
+   * the feature; sign-up normally made them already. */
+  async function inviteLinksPayload(userId: string, handle: string | null) {
+    const links = await ensureInviteLinks(db, userId)
+    await syncEntitlement(userId)
     if (links.some((link) => !link.ogImageKey)) {
       // Card generation failed at sign-up (or predates configuration); retry off-request.
-      await ctx.background.ensureOgImage({ id: session.user.id, handle })
+      await ctx.background.ensureOgImage({ id: userId, handle })
     }
     // The key is derived from the handle, so the card's address is known before it exists. Serving
     // it either way lets the client watch the image store itself rather than re-asking this route;
@@ -478,7 +480,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
       const resolved = key ?? (handle ? ogImageKey(handle) : null)
       return resolved && ctx.og ? ctx.og.publicUrl(resolved) : null
     }
-    return c.json({
+    return {
       links: links.map((link) => ({
         sourceType: link.sourceType,
         url: `${ctx.inviteBaseUrl}/${link.code}`,
@@ -487,7 +489,33 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
       // Whether a card may still arrive; false with OG generation unconfigured, so the client
       // never waits on one.
       ogImagePending: ctx.og !== null && links.some((link) => !link.ogImageKey),
-    })
+    }
+  }
+
+  app.get("/api/invites/mine", async (c) => {
+    const session = await auth.api.getSession({ headers: c.req.raw.headers })
+    if (!session) throw apiError(401, "Unauthorized")
+    const handle = (session.user as { handle?: string | null }).handle ?? null
+    return c.json(await inviteLinksPayload(session.user.id, handle))
+  })
+
+  /** The wallet's copy of /api/invites/mine: the same payload for the key that signed the request
+   * (the admission verify's scheme), so the wallet home can share the campaign's links without a
+   * campaign session. CORS-open for the wallet origin. */
+  app.use("/api/invites/verify", cors())
+  app.post("/api/invites/verify", async (c) => {
+    const req = parseAdmissionVerifyRequest(await c.req.json().catch(() => null))
+    if (!req) throw apiError(400, "Invalid invites verify payload")
+    const owner = await resolveKeyOwner(db, req)
+    if (owner.kind === "unauthorized") throw apiError(401, "Unauthorized")
+    if (owner.kind === "unknown-address") throw apiError(404, "Unknown address")
+    const row = await dbGet<{ handle: string | null }>(
+      db,
+      `select "handle" from "user" where "id" = ?`,
+      [owner.userId],
+    )
+    c.header("Cache-Control", "private, no-store")
+    return c.json(await inviteLinksPayload(owner.userId, row?.handle ?? null))
   })
 
   /** The signed-in user's admission state (src/api/rewards.ts). */

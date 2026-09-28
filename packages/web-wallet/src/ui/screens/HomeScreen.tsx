@@ -10,7 +10,11 @@ import gift from "../../assets/home/gift.webp"
 import iosApp from "../../assets/home/ios-app.webp"
 import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import shareTag from "../../assets/home/share-tag.webp"
-import { loadWalletIdentity } from "../../features/identity/walletIdentity"
+import {
+  campaignInviteMessage,
+  displayInviteUrl,
+  useInviteUrl,
+} from "../../features/identity/campaignInvites"
 import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegistrationNoticeCard"
 import { ShareTagModal } from "../../features/contacts/ShareTagModal"
 import {
@@ -23,7 +27,7 @@ import { peekClaimStash } from "../../features/paylink/claimStash"
 import { useClaimLinkFlow } from "../../features/paylink/useClaimLinkFlow"
 import { usdBalance } from "../format"
 import { useHideBalances } from "../prefs"
-import { writeClipboard } from "../hooks"
+import { useCopy } from "../hooks"
 import { ActivityListSkeleton, BalanceSkeleton } from "../Skeletons"
 import { useActivityEntries, type ActivityEntry } from "./useActivityEntries"
 
@@ -90,9 +94,6 @@ export function HomeScreen() {
 
   const navigate = useNavigate()
   const phone = usePhoneLayout()
-  const identity = loadWalletIdentity()
-  // Until the boot detection settles a pending registration, the tag renders as
-  // claiming-in-progress — never as settled ownership of a name that may be lost.
   const { walletBalance, balanceKnown } = useBalance()
   const [hideBal, setHideBal] = useHideBalances()
   const balanceText = hideBal ? "$••••••" : usdBalance(walletBalance)
@@ -105,8 +106,23 @@ export function HomeScreen() {
   const requestEntries = entries.filter((entry) => entry.incomingRequest)
   const feedEntries = entries.filter((entry) => !entry.incomingRequest)
 
-  // ponytail: placeholder until the referral programme ships its real link format
-  const inviteLink = `invite.zk.money/?${identity?.handle ?? ""}`
+  const invite = useInviteUrl()
+  const inviteReady = invite.state === "ready"
+  const { copied: inviteCopied, copy: copyInvite } = useCopy()
+  // The OS share sheet gets the campaign's message; without one (desktop), the message is copied.
+  const shareInvite = async () => {
+    if (!inviteReady) return
+    const text = campaignInviteMessage(invite.url)
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({ text })
+        return
+      } catch (cause) {
+        if (cause instanceof DOMException && cause.name === "AbortError") return
+      }
+    }
+    await copyInvite(text)
+  }
 
   return (
     <>
@@ -230,7 +246,7 @@ export function HomeScreen() {
               </span>
             </button>
 
-            {inviteOpen && (
+            {inviteOpen && invite.state !== "none" && (
               <div className="ww-invite-card">
                 <span className="ww-invite-card__title">Invite friends</span>
                 <button
@@ -244,21 +260,23 @@ export function HomeScreen() {
                 <img className="ww-invite-card__art" src={gift} alt="" />
                 <div className="ww-invite-card__field">
                   <span>Referral link</span>
-                  <code>{inviteLink}</code>
-                  <Icon name="copy" size={16} />
+                  <code>{inviteReady ? displayInviteUrl(invite.url) : "preparing your link…"}</code>
+                  <Icon name={inviteCopied ? "check" : "copy"} size={16} />
                 </div>
                 <div className="ww-invite-card__buttons">
                   <button
                     type="button"
                     className="zkm-btn-reset"
-                    onClick={() => void writeClipboard(`https://${inviteLink}`)}
+                    disabled={!inviteReady}
+                    onClick={() => void copyInvite(invite.url)}
                   >
-                    Copy link
+                    {inviteCopied ? "Copied!" : "Copy link"}
                   </button>
                   <button
                     type="button"
                     className="zkm-btn-reset"
-                    onClick={() => void navigator.share?.({ url: `https://${inviteLink}` })}
+                    disabled={!inviteReady}
+                    onClick={() => void shareInvite()}
                   >
                     Share
                     <Icon name="share-box" size={20} color="#fff" />
