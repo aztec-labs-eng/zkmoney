@@ -39,7 +39,7 @@ import { bindAnalyticsConsent } from "./lib/analytics"
 import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
 import { hasWalletEntry, reportGateBounce } from "./features/identity/admission"
 import { loadOnboardedIdentity, loadWalletIdentity } from "./features/identity/walletIdentity"
-import { leavePage } from "./platform/storage/walletStorage"
+import { leavePage, reloadPage } from "./platform/storage/walletStorage"
 import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
 import {
   buildWebDetectionDeps,
@@ -281,7 +281,7 @@ function BootRecovery({ kind }: { kind?: BootErrorKind }) {
     [endpoints.node, endpoints.l1Rpc].some((e) => e.source === "settings" && !e.isDefault)
   const useDefaults = () => {
     const { ok } = clearAllEndpointOverrides()
-    if (ok) window.location.reload()
+    if (ok) void reloadPage()
     else
       setClearError(
         "The saved endpoints could not be cleared. Clear this site's data in your browser, then reload.",
