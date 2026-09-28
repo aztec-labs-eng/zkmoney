@@ -79,8 +79,6 @@ export function wagmiConfig() {
     return cached
   }
   cached = getDefaultConfig({
-    // Shown on the wallet's session-approval sheet. Icons must be absolute public URLs; wallets
-    // drop relative paths and data URIs.
     appName: "zk.money",
     appDescription: "Private payments on Aztec",
     appUrl: window.location.origin,
