@@ -830,10 +830,26 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   }
 
   /**
-   * Broadcast a slot the screen handed out before the sponsored rail admitted the account. A
-   * broadcast an earlier page already sent is left to the chain: included, the slot is marked;
-   * still pending, the next tick asks again. The hash is stamped at submit, so a page closed
-   * mid-broadcast asks the chain next time instead of sending a second one.
+   * Ask the chain about every slot whose broadcast an earlier page sent (the hash is stamped at
+   * submit): included, the slot is marked. Resolves true while any is still pending.
+   */
+  private async settleSentSlots(
+    wallet: ObsidionWallet,
+    slots: Array<{ key: string; entry: CachedSipa }>,
+  ): Promise<boolean> {
+    let pending = false
+    for (const { key, entry } of slots) {
+      if (!entry.broadcastTxHash) continue
+      const state = await broadcastState(wallet, entry.broadcastTxHash)
+      if (state === "included") markPublished(key, entry)
+      if (state === "pending") pending = true
+    }
+    return pending
+  }
+
+  /**
+   * Broadcast a slot the screen handed out before the sponsored rail admitted the account, or one
+   * whose earlier broadcast the chain dropped.
    */
   private async finishSlot(
     wallet: ObsidionWallet,
@@ -843,11 +859,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     sponsorFor: () => Promise<ClaimSponsorContext>,
   ): Promise<void> {
     const { key, entry } = slot
-    if (entry.broadcastTxHash) {
-      const state = await broadcastState(wallet, entry.broadcastTxHash)
-      if (state === "included") return markPublished(key, entry)
-      if (state === "pending") return
-    }
     // Resolve the sponsor first — awaiting it yields, and a user send/withdraw that grabbed the
     // single-flight prover meanwhile makes this publish THROW, not wait. Recheck here, atomic with
     // the publish below, and leave the slot for a later tick when busy.
@@ -889,9 +900,13 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       // first subscribe consumes the gate witness it carries.
       const sponsorFor = () =>
         claimSponsorContext({ wallet, account: keys.account, contractService }, RAIL_REGISTERED)
+      const prefix = this.addressCachePrefix(tuple)
+      // Every sponsored tx spends the account's one SubscriptionNote, and the PXE cannot see a
+      // pending spend: any broadcast sent while one is pending is a nullifier conflict.
+      if (await this.settleSentSlots(wallet, readUnpublishedSlots(prefix))) return
       // An address shown while the registration was still landing went out unbroadcast; the
       // relayer learns of it here, ahead of any pool fill.
-      for (const slot of readUnpublishedSlots(this.addressCachePrefix(tuple))) {
+      for (const slot of readUnpublishedSlots(prefix)) {
         if (this.publishing.size > 0 || userFlowActive()) return
         try {
           await this.finishSlot(wallet, contractService, tuple, slot, sponsorFor)
