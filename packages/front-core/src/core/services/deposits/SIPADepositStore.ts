@@ -63,7 +63,7 @@ export interface SIPADepositRecord {
   tokenSymbol: string
   /** Current phase. */
   phase: SIPADepositPhase
-  /** ms epoch when the record was created. */
+  /** ms epoch of the L1 funding transfer's block; the record's creation until that is read. */
   startTime: number
   /**
    * Created from a discovered SIPA event with no local record: history replayed onto this device rather
