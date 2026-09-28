@@ -32,22 +32,24 @@ data exists:
 
 | Metric                | Panel                                                   | Pass                                    | Review trigger                                                   |
 | --------------------- | ------------------------------------------------------- | --------------------------------------- | ---------------------------------------------------------------- |
-| Total signups         | `campaign_signup` cumulative                            | on pace for **~20,000** by campaign end | cumulative pace under the **7,804 floor** for 3 consecutive days |
-| Signups/day by source | `campaign_signup` by `source`                           | any channel trending up week-over-week  | every channel flat or falling for 7 days                         |
-| Ceremony conversion   | Waitlist funnel `ceremony_success`                      | ≥ 70%                                   | < 50% (passkey ceremony is losing users)                         |
+| Total signups         | Campaign signups, running total                         | on pace for **~20,000** by campaign end | cumulative pace under the **7,804 floor** for 3 consecutive days |
+| Signups/day by source | Daily campaign signups by source                        | any channel trending up week-over-week  | every channel flat or falling for 7 days                         |
+| Ceremony success      | Waitlist funnel `ceremony_success`                      | ≥ 70%                                   | < 50% (check Reserve failures and abandoned attempts)            |
+
+Campaign signups, running total does not plot the ~20,000 target or the 7,804 floor. Compare its total with them by hand.
 
 `ceremony_success` is `campaign_reserved` / `campaign_reserve_started` on the same day. The funnel's `attempt_success` also counts the device-check losses the ceremony never saw; it has no threshold until a week of data exists. Every rate here is a same-day ratio of event counts, not a per-person conversion within a window: the pings carry no identifier to join on.
 
 ## Dashboards
 
 Same conventions as dashboards.md: Trends/Funnel insights over the named events unless a HogQL note
-says otherwise.
+says otherwise. HogQL panels follow the dashboard date and property filters.
 
 ### 6. Campaign — waitlist funnel (client pings)
 
 | Panel | Insight | Events |
 | --- | --- | --- |
-| Waitlist funnel | HogQL, day counts: landing → first name check → attempts (and first attempts of a page load) → ceremonies → reserved. `attempt_success` = reserved / attempts; `ceremony_success` = reserved / ceremonies | `campaign_landing_view`, `campaign_name_checked`, `campaign_reserve_attempted`, `campaign_reserve_started`, `campaign_reserved` |
+| Waitlist funnel | HogQL, day counts: landing → first name check → attempts (and first attempts of a page load) → ceremonies → reserved. `attempt_success` = reserved / attempts; `ceremony_success` = reserved / ceremonies. Both are same-day ratios; a reserve-only retry reserves without a ceremony, so `ceremony_success` can exceed 100% | `campaign_landing_view`, `campaign_name_checked`, `campaign_reserve_attempted`, `campaign_reserve_started`, `campaign_reserved` |
 | Landing views by channel | Trends, breakdown `source`, split by `page` (landing vs invite) — acquisition mix at the top of the funnel | `campaign_landing_view` |
 | Reserve failures | Trends, breakdown `code` — how attempts end without a reservation | `campaign_reserve_failed` |
 | Name-check verdicts | Trends, breakdown `status` — how often the first pick is already taken/blocked | `campaign_name_checked` |
@@ -63,7 +65,7 @@ says otherwise.
 
 **Reservation attempts.** An attempt starts with a Continue click, or a Try again that runs the entry or the reserve again (`src/lib/reserveAttempts.ts`). It sends `campaign_reserve_attempted` and at most one outcome: `campaign_reserved`, or `campaign_reserve_failed` with `taken`, `blocked`, `passkey_cancelled`, `passkey_refused` (a passkey policy refused the ceremony), `passkey_phone_unreachable` (the laptop phone check refused before any prompt), `preflight_cancelled` (the user left the phone check or the phone steps) or `retry`. `campaign_reserve_started` marks an attempt that passed the device checks and began the ceremony; a reserve-only Try again has none. Attempts minus outcomes are attempts still running or left when the page closed. `completion_failed` follows a `campaign_reserved` when the campaign could not record the reserved tag; it is not an attempt outcome. Every attempt ping carries `attempt` (`1` for the first of a page load, `2+` after), so first attempts approximate page loads that tried, and retries are visible. Pings are sent from event handlers and each attempt ends once, so a re-render sends nothing and a callback that resolves after a cancel reports nothing. The Passkeys dashboard's `passkey_ceremony` stays the per-ceremony view; it deduplicates a repeated refusal that showed no prompt within a page load, while this funnel counts each attempt.
 
-**Wallet hand-offs.** `campaign_wallet_handoff` records every departure to the wallet with a closed vocabulary. `trigger`: `click`, or `auto` for the departure of a tag already registered to the user's account, which nobody clicked. `account`: `new` for a claim hand-off of an unregistered tag to the wallet's claim wizard; `existing` for a Sign in click or an `auto` departure. `screen`: `tag_reserved`, `verified`, `tag_claimed` or `granted` for claim hand-offs and automatic departures; `landing`, `verified` or `name_sheet` (the tag picker) for Sign in. `kind` (`standard` or `earned_tag`) is sent only on claim hand-offs. `transport` says how the link carries the passkey material: `sealed` (ciphertext in the fragment, key in a cookie for that click) or `plain`, with `plain_reason`: `sign_in` (a Sign in link carries none by design), `no_material` (this page load made no passkey: a reload, a restored session), `seal_pending` (the click came before the seal was ready), `seal_failed` (no WebCrypto), `no_shared_domain`, or `error` (sealing threw at the click). The hand-off picks the transport once, writes the cookie only when it seals, reports, then leaves, all inside the click. `transport` is the selection, not the receipt. Each click counts, so a double click counts twice; an automatic departure counts once per page load. For the cross-app read, compare these counts with the wallet's Entry cohorts panel (`wallet_entered` · `entry=campaign`, [Wallet dashboards](./dashboards.md); consenting signups only). The two are compared as totals and never joined per person.
+**Wallet hand-offs.** `campaign_wallet_handoff` records every departure to the wallet with a closed vocabulary. `trigger`: `click`, or `auto` for the departure of a tag already registered to the user's account, which nobody clicked. `account`: `new` for a claim hand-off of an unregistered tag to the wallet's claim wizard; `existing` for a Sign in click or an `auto` departure. `screen`: `tag_reserved`, `verified`, `tag_claimed` or `granted` for claim hand-offs and automatic departures; `landing`, `verified` or `name_sheet` (the tag picker) for Sign in. `kind` (`standard` or `earned_tag`) is sent only on claim hand-offs. `transport` says how the link carries the passkey material: `sealed` (ciphertext in the fragment, key in a cookie for that click) or `plain`, with `plain_reason`: `sign_in` (a Sign in link carries none by design), `no_material` (this page load made no passkey: a reload, a restored session), `seal_pending` (the click came before the seal was ready), `seal_failed` (no WebCrypto), `no_shared_domain`, or `error` (sealing threw at the click). The hand-off picks the transport once, writes the cookie only when it seals, reports, then leaves, all inside the click. `transport` is the selection, not the receipt. Each click counts, so a double click counts twice; an automatic departure counts once per page load. For the cross-app read, compare these counts with the wallet's Wallet entries by source panel (`wallet_entered` · `entry=campaign`, [Wallet dashboards](./dashboards.md); consenting signups only). The two are compared as totals and never joined per person.
 
 **Hand-off health.** Three separate aggregate stages, each counted where it happens:
 
@@ -86,16 +88,17 @@ None of the three is a signup. The completed signup stays `wallet_entered` (`ent
 
 | Panel | Insight | Events |
 | --- | --- | --- |
-| Signups/day vs targets | Trends, breakdown `source` — campaign accounts created, before the tag is reserved | `campaign_signup` |
-| Referred share | Trends, breakdown `referred` — invite-attributed vs organic account creations | `campaign_signup` |
-| Referral conversion | HogQL — invite link visits (requests, not people) beside the account creations credited to them, per day, with `visit_to_signup` | `campaign_invite_visited`, `campaign_invite_converted` |
+| Daily campaign signups by source | Trends, breakdown `source` — campaign accounts created per day, before the tag is reserved; the targets are running totals | `campaign_signup` |
+| Campaign signups, running total | Trends, cumulative from the first account creation; the 7,804 floor and the ~20k target are not plotted, so compare the total with them by hand; a dashboard date filter restarts the total at its first day | `campaign_signup` |
+| Signups by referral status | Trends, breakdown `referred` — invite-attributed vs organic account creations; counts, no share | `campaign_signup` |
+| Invite visits and signups by day | HogQL — invite link visits (requests, not people) beside the account creations credited to them, per day, with `signups_per_visit`; each event is dated to its own day, so this is not the conversion of a group of visitors and can exceed 100% | `campaign_invite_visited`, `campaign_invite_converted` |
 | Referral credit | HogQL — invited account creations beside the credits they became (the friend's first reservation); credit dates lag creation dates, so compare cumulatively | `campaign_invite_converted`, `campaign_invite_reserved` |
-| K-factor | Trends formula `A / B`, weekly — invite-attributed account creations per account creation; both series are `campaign_signup`, so a source filter applies to both. A same-week aggregate, not an inviter cohort | `campaign_signup` |
+| Referred signup ratio, weekly | Trends formula `A / B`, weekly — invite-attributed account creations per account creation; both series are `campaign_signup`, so a source filter applies to both. A same-week aggregate, not an inviter cohort, and not a K-factor: it does not count the new signups each signup brings in | `campaign_signup` |
 | Tags earned by route | Trends, breakdown `camp` (`zkmoney` = past-user proof, `invites` = credited referrals) — by the day the campaign first saw the tag earned | `campaign_tag_earned` |
 | Operator grants by lane | Trends, breakdown `lane` (`grant` = operator batch, `queue` = queue-front promotion) — operator access only; grants made before lanes were stamped carry no `lane` | `campaign_access_granted` |
 | Verification split | Trends, breakdown `category` (`past-zk-user \| aztec-sale`), split by `awarded` — "both" needs the per-user Postgres query below; the campaign offers only the past-user proof now | `campaign_eligibility_claimed` |
 | Reward mix | Trends, breakdown `type` — **label `share-tag-on-x` "client-asserted (soft)"** in the panel description: it stays self-reported until real share verification lands (ULT-453 scope) | `campaign_reward_awarded` |
-| Push funnel | HogQL — `campaign_push_clicked / campaign_push_delivered` per receipt day (CTR); delivered counts are self-reported by service workers, so a missing delivery means unknown, not failed | `campaign_push_delivered`, `campaign_push_clicked` |
+| Push deliveries and clicks by day | HogQL — deliveries and clicks per day, each dated to its own event, with `clicks_per_delivery`: not a per-broadcast CTR, and it can exceed 100%; delivered counts are self-reported by service workers, so a missing delivery means unknown, not failed | `campaign_push_delivered`, `campaign_push_clicked` |
 | Entry routes per day | HogQL, counts only — reservations beside tags earned by each route, claim hand-off clicks by route, and operator grants. Two unjoined streams by date, never a per-person conversion | `campaign_reserved`, `campaign_tag_earned`, `campaign_wallet_handoff`, `campaign_access_granted` |
 
 ### Filters, windows and ratios
@@ -171,11 +174,11 @@ select date_trunc('week', u."reserved_at") as week,
 from "user" u where u."reserved_at" is not null group by 1 order by 1;
 ```
 
-K-factor over exact attribution:
+Referred signup ratio over exact attribution:
 
 ```sql
 select date_trunc('week', u."created_at") as week,
-  count(*) filter (where u."referred_by_invite_code" is not null)::float / count(*) as k_factor
+  count(*) filter (where u."referred_by_invite_code" is not null)::float / count(*) as referred_signup_ratio
 from "user" u group by 1 order by 1;
 ```
 
@@ -188,7 +191,7 @@ from "user" u group by 1 order by 1;
   - *New database:* seed the parameter, deploy, run `--dry` (`key: would bind`), then live (`key: bound`).
   - *Backups and restores:* restore `posthog_facts_binding` with the facts cursors. The restored binding must match the SSM key. A database that has sent identified facts (a cursor with a floor) but has no binding fails every run. A new, empty database binds to its tier's key on its first run; its row ids are new random UUIDs, so it shares no fact UUID with the database it replaces.
   - *Rotation:* not supported. A changed parameter fails every run. A new key would give every fact sent after it a new UUID, so a resend of an earlier fact would not deduplicate; a deliberate change needs new floors at the current cursors before the new binding, which no command does today. A leaked key lets someone who also has a row id from the database find that row's events in PostHog; it reveals nothing else.
-- **Reset and recovery:** facts forwarded before the UUIDs carried none, and nothing deduplicates against them. The first run of the identified forwarder records each existing cursor as its stream's floor (`floor_ts`, `floor_id`, migration 0021); a stream with no cursor then has an empty floor. `--reset` rewinds each stream to its floor, so it resends only identified facts, which deduplicate against their earlier copies; it never resends a fact first sent without a UUID. `--reset --include-legacy` also clears the floors and resends everything; use it only for a project that holds none of this database's earlier copies (a new project, or after those events were deleted), since it duplicates every legacy fact in any other project. Run either with `--dry` first. Until PostHog merges the copies of a resent fact, the Trends facts panels (Signups/day vs targets, Referred share, K-factor, Tags earned by route, Operator grants by lane, Verification split, Reward mix) count both; the HogQL facts panels count each UUID once. A legacy run that failed after an earlier stream's batch was accepted also sent facts past its cursor without UUIDs; the identified forwarder sends those again once, and that duplication cannot be undone from here.
+- **Reset and recovery:** facts forwarded before the UUIDs carried none, and nothing deduplicates against them. The first run of the identified forwarder records each existing cursor as its stream's floor (`floor_ts`, `floor_id`, migration 0021); a stream with no cursor then has an empty floor. `--reset` rewinds each stream to its floor, so it resends only identified facts, which deduplicate against their earlier copies; it never resends a fact first sent without a UUID. `--reset --include-legacy` also clears the floors and resends everything; use it only for a project that holds none of this database's earlier copies (a new project, or after those events were deleted), since it duplicates every legacy fact in any other project. Run either with `--dry` first. Until PostHog merges the copies of a resent fact, the Trends facts panels (Daily campaign signups by source; Campaign signups, running total; Signups by referral status; Referred signup ratio, weekly; Tags earned by route; Operator grants by lane; Verification split; Reward mix) count both; the HogQL facts panels count each UUID once. A legacy run that failed after an earlier stream's batch was accepted also sent facts past its cursor without UUIDs; the identified forwarder sends those again once, and that duplication cannot be undone from here.
 
 ## Rollout and verification
 
@@ -200,7 +203,7 @@ Ship in this order, so no producer sends a name or prop the export drops:
 4. Deploy the campaign backend. The deploy updates the Lambda code, then runs migrations 0020 (tag-earned milestone and backfill) and 0021 (forwarder floors and key binding). Until 0021 runs, a facts run fails without moving a cursor; the next run after it recovers. Until 0020 runs, the entitlement sync skips the stamp and the backfill covers what it missed.
 5. Run the forwarder once with `--dry` (`key: would bind`), then live. The first live run binds the key, adopts the existing cursors as floors and sends the `tag_earned` backfill.
 6. Publish the campaign frontend.
-7. Seed the dashboards: `pnpm posthog:seed --env staging --dry --prune`, read the plan, then `pnpm posthog:seed --env staging --prune` ([Metrics environments](./environments.md#dashboards)). The seeder matches insights by name: without `--prune`, Free-window share, Queue → granted → launch, Earned entries seen, Admits by lane and Reserve → granted → launch stay published beside Fee quote at reservation, the route panels, Operator grants by lane and Entry routes per day.
+7. Seed the dashboards: `pnpm posthog:seed --env staging --dry --prune`, read the plan, then `pnpm posthog:seed --env staging --prune` ([Metrics environments](./environments.md#dashboards)). The seeder matches insights by name, and renames a seeded insight in place, keeping its ID and placements, when the spec lists its old name in `formerNames`: Free-window share becomes Fee quote at reservation, Admits by lane becomes Operator grants by lane, and the renamed §7 panels keep their IDs. Queue → granted → launch, Earned entries seen and Reserve → granted → launch were replaced, not renamed: the plan reports them as orphans, and without `--prune` they stay published beside Tag screens seen, the hand-off panels and Entry routes per day.
 
 Live acceptance, once deployed (not verifiable from a checkout):
 

@@ -249,8 +249,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   deposit_intent: BOOL,
   email_locked: BOOL,
   enclave_ms: INT,
-  // onboarding_started and wallet_entered cohort crossing (Entry cohorts reads wallet_entered):
-  // the campaign hand-off's constant src=campaign label.
+  // onboarding_started and wallet_entered cohort crossing (Wallet entries by source reads
+  // wallet_entered): the campaign hand-off's constant src=campaign label.
   entry: enumOf("campaign", "link", "direct"),
   fee_waived: BOOL,
   flavor: enumOf("direct", "email", "zk"),
@@ -313,7 +313,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // campaign_wallet_handoff: the campaign screen the user left from.
   screen: enumOf("tag_reserved", "granted", "verified", "tag_claimed", "landing", "name_sheet"),
   simulation_ms: INT,
-  // Time from a withdrawal's L2 confirm to its L1 leg becoming finalizable (withdrawFunnel).
+  // Time from a withdrawal's start, before its proof, to its L1 leg becoming finalizable
+  // (withdrawFunnel).
   since_confirm_ms: INT,
   // request events (contact|link) + the campaign acquisition-channel taxonomy (ULT-775;
   // launch-campaign-web lib/traffic-source/constants.ts is the minting rule).
