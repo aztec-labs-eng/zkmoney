@@ -35,7 +35,7 @@ export function Landing() {
             <GradientButton onClick={() => setPicking(true)}>Choose your tag</GradientButton>
             <p className="lcw-landing__microcopy">
               Already have an account?{" "}
-              <button className="lcw-landing__signin" onClick={openWalletEnter}>
+              <button className="lcw-landing__signin" onClick={() => openWalletEnter()}>
                 Sign in
               </button>
             </p>

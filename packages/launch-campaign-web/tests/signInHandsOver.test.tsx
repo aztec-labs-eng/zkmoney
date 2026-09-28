@@ -28,4 +28,12 @@ describe("openWalletEnter", () => {
       expect(assign).toHaveBeenCalledWith("https://wallet.staging.zk.money/enter")
     })
   })
+
+  it("names the tag it knows, so the wallet asks for nothing", () => {
+    vi.stubEnv("VITE_WALLET_URL", "https://wallet.staging.zk.money")
+    withStubbedAssign((assign) => {
+      openWalletEnter("alice")
+      expect(assign).toHaveBeenCalledWith("https://wallet.staging.zk.money/enter?handle=alice")
+    })
+  })
 })

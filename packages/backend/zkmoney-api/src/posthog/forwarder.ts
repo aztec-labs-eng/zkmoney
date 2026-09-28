@@ -58,9 +58,6 @@ export interface PosthogSendOptions {
 interface Queued {
   event: PosthogEvent
   retried: boolean
-  /** Cursor-tracked (admitted via tryCapture): a durable cursor has already moved past this
-   *  entry, so eviction may never reclaim its slot. */
-  pinned: boolean
 }
 
 export type PosthogDropReason = "queue_full" | "retry_exhausted" | "shutdown_send_failed"
@@ -89,7 +86,7 @@ export class PosthogForwarder {
   private activeFlush?: Promise<void>
   private stopping = false
   /** Entries spliced out for an in-flight send — still occupying capacity until it settles,
-   *  because a failed batch is re-queued. Counting them keeps available() from over-reporting. */
+   *  because a failed batch is re-queued. */
   private inFlight = 0
   /** Events lost to a full queue, failed retry, or shutdown send — surfaced in logs, never an error. */
   dropped = 0
@@ -107,33 +104,19 @@ export class PosthogForwarder {
   }
 
   /**
-   * Enqueue; at capacity, evicts the oldest UNPINNED entry — pinned (cursor-tracked) entries are
-   * never reclaimed, and with only pinned entries queued the new event is dropped instead.
-   * Never throws.
+   * Enqueue; at capacity, evicts the oldest queued entry. Never throws. With nothing queued (the
+   * whole capacity is an in-flight send) the new event is dropped instead.
    */
   capture(event: PosthogEvent): void {
     if (this.queue.length + this.inFlight >= this.config.maxQueue) {
-      const evictable = this.queue.findIndex((q) => !q.pinned)
       this.recordDrop(1, "queue_full")
-      if (evictable === -1) return // all pinned: drop the new event, not an admitted one
-      this.queue.splice(evictable, 1)
+      if (this.queue.length === 0) return
+      this.queue.shift()
     }
-    this.queue.push({ event, retried: false, pinned: false })
+    this.queue.push({ event, retried: false })
   }
 
-  /**
-   * Atomic admission for cursor-tracked producers (the paylink job): enqueue only when capacity
-   * exists, evicting nothing, and report the verdict — the caller advances its cursor only over
-   * accepted entries. Unlike capture(), a full queue rejects the NEW event, and an admitted entry
-   * is pinned so later capture() overflow can never evict it either.
-   */
-  tryCapture(event: PosthogEvent): boolean {
-    if (this.queue.length + this.inFlight >= this.config.maxQueue) return false
-    this.queue.push({ event, retried: false, pinned: true })
-    return true
-  }
-
-  /** Free queue slots (in-flight sends included). Bulk producers size their work to this. */
+  /** Free queue slots, in-flight sends included. */
   available(): number {
     return Math.max(0, this.config.maxQueue - this.queue.length - this.inFlight)
   }

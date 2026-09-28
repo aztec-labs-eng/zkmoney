@@ -9,6 +9,7 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { rollupKey } from "../src/platform/storage/rollupStorage"
 import {
   type HeldRequest,
   pageHide,
@@ -127,7 +128,7 @@ async function seedRecord(credentialId = "cred") {
   setActiveStorageId("aaa")
   setActiveCredentialId(credentialId)
   localStorage.setItem(
-    "obsidion.obsidion_web_passkey_identity_map",
+    rollupKey("obsidion.obsidion_web_passkey_identity_map"),
     JSON.stringify({
       version: 1,
       entries: { cred: { credentialId: "cred", rpId: "localhost", l2Address: "0xabc" } },
@@ -305,7 +306,7 @@ describe("UnlockGate", () => {
   })
 
   it("no record for the active passkey goes straight to /enter", async () => {
-    localStorage.removeItem("obsidion.obsidion_web_passkey_identity_map")
+    localStorage.removeItem(rollupKey("obsidion.obsidion_web_passkey_identity_map"))
     h.wallet = new FakeWallet()
     await render()
     expect(container.textContent).toContain("enter route")

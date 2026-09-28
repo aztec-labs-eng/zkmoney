@@ -22,14 +22,12 @@ export function validateSuites(entries = suites) {
       throw new Error(`Invalid/duplicate suite ID ${suite.id}`)
     if (!files.includes(key) || seen.has(key))
       throw new Error(`Unknown/duplicate suite path ${key}`)
-    if (!["ordinary", "expiry", "isolated", "preflight", "external"].includes(suite.phase))
+    if (!["ordinary", "expiry", "isolated", "preflight"].includes(suite.phase))
       throw new Error(`Invalid phase ${suite.phase}`)
     const expected = suite.path.startsWith("migration/")
       ? "isolated"
       : suite.path.startsWith("preflight/")
       ? "preflight"
-      : suite.path.startsWith("handoff-bridge/")
-      ? "external"
       : null
     if (expected ? suite.phase !== expected : !["ordinary", "expiry"].includes(suite.phase))
       throw new Error(`Wrong phase for ${key}`)

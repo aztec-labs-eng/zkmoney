@@ -818,6 +818,22 @@ describe("resumeOxideRegistration", () => {
     expect(store.get(OWNER)!.fundedAt).toBeUndefined()
   })
 
+  // A clean record whose derivation moved is dropped only once the chain confirms the old address
+  // is empty: an unread balance holds it.
+  it("holds a record whose derivation moved while its old address cannot be read", async () => {
+    const moved = "0x00000000000000000000000000000000000000b9" as Address
+    const { deps, store, deposits } = resumeDeps(
+      { broadcast: false, sipaAddress: moved },
+      { getSignDeps: signDepsWith(vi.fn(async () => {})) },
+    )
+    ;(deposits.readBalance as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("rpc"))
+    expect(await resumeOxideRegistration(deps)).toBe("pending")
+    expect(store.get(OWNER)).not.toBeNull()
+    ;(deposits.readBalance as ReturnType<typeof vi.fn>).mockResolvedValue(0n)
+    expect(await resumeOxideRegistration(deps, { force: true })).toBe("failed")
+    expect(store.get(OWNER)).toBeNull()
+  })
+
   // The stamp is submission, not inclusion: past the window the mined note decides.
   it("re-broadcasts a stamped record whose note never appeared, funded or not", async () => {
     const broadcast = vi.fn(async () => {})

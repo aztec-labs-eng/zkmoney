@@ -1,6 +1,13 @@
 // Vitest setup (vitest.config.ts `setupFiles`): the React 19 act() environment flag,
 // previously re-declared per test file.
+import { setActiveRollup } from "../src/platform/storage/rollupStorage"
+import { sandboxProfile } from "./fixtures/sandboxProfile"
+
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+// The storage partition a booted wallet would have, so suites that never boot a profile can use
+// storage, and one that boots the sandbox fixture later lands on the same partition.
+setActiveRollup(sandboxProfile().shared.rollupVersion)
 
 // jsdom ships no WebAuthn and no Web Locks, so the onboarding capability check would read every
 // jsdom test as an unsupported browser and disable the flow. Suites that opt into the node
@@ -32,5 +39,6 @@ if (typeof window !== "undefined") {
 // and inert behavior; component tests need only the open/close state to exercise their controls.
 if (typeof HTMLDialogElement !== "undefined") {
   HTMLDialogElement.prototype.showModal ??= function () { this.open = true }
+  HTMLDialogElement.prototype.show ??= function () { this.open = true }
   HTMLDialogElement.prototype.close ??= function () { this.open = false }
 }

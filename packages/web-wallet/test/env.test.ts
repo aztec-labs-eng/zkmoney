@@ -63,6 +63,27 @@ describe("loadConfig", () => {
     })
   })
 
+  describe("nodeApiKey", () => {
+    const keyed = { ...testnetEnv, VITE_NODE_API_KEY: "baked-key" }
+
+    it("sends the baked key to the baked node", () => {
+      expect(loadConfig(keyed).nodeApiKey).toBe("baked-key")
+      expect(loadConfig(testnetEnv).nodeApiKey).toBeUndefined()
+    })
+
+    it("never sends the baked key to an injected node", () => {
+      // The desktop user's own node takes the desktop user's key, or none.
+      expect(loadConfig(keyed, { nodeUrl: "https://my-node.example" }).nodeApiKey).toBeUndefined()
+      expect(
+        loadConfig(keyed, { nodeUrl: "https://my-node.example", nodeApiKey: "my-key" }).nodeApiKey,
+      ).toBe("my-key")
+    })
+
+    it("ignores an injected key without an injected node", () => {
+      expect(loadConfig(keyed, { nodeApiKey: "my-key" }).nodeApiKey).toBe("baked-key")
+    })
+  })
+
   describe("the campaign and its admission gate", () => {
     it("no campaign: gate off", () => {
       const config = loadConfig(testnetEnv)

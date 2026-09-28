@@ -9,7 +9,6 @@ const ZONE = "preview.zk.money"
 
 function load() {
   const source = readFileSync(new URL("./viewer-response.js", import.meta.url), "utf8")
-    .replace("${host_zone}", ZONE)
     .replace("import crypto from 'crypto';", "")
   const context = { crypto }
   vm.createContext(context)
@@ -28,7 +27,7 @@ const headers = (host, uri, response = {}) =>
   )
 
 test("wallet hosts get the canonical wallet's isolation headers and DENY", () => {
-  for (const uri of ["/previews/wallet-pr-7/index.html", "/svc/usage"]) {
+  for (const uri of ["/previews/wallet-pr-7/index.html", "/previews/wallet-pr-7/bridge.html", "/svc/usage"]) {
     assert.deepEqual(headers(`wallet-pr-7.${ZONE}`, uri, { "content-type": "text/html" }), {
       "content-type": "text/html",
       "cross-origin-opener-policy": "same-origin",
@@ -39,14 +38,6 @@ test("wallet hosts get the canonical wallet's isolation headers and DENY", () =>
       "x-frame-options": "DENY",
     }, uri)
   }
-})
-
-test("the wallet bridge page is frameable by the preview zone only", () => {
-  const bridge = headers(`wallet-pr-7.${ZONE}`, "/previews/wallet-pr-7/bridge.html", { "x-frame-options": "DENY" })
-  assert.equal(bridge["content-security-policy"], "frame-ancestors https://*.preview.zk.money")
-  assert.equal(bridge["x-frame-options"], undefined)
-  assert.equal(bridge["cross-origin-embedder-policy"], "require-corp")
-  assert.equal(headers(`wallet-pr-7.${ZONE}`, "/previews/wallet-pr-8/bridge.html")["x-frame-options"], "DENY")
 })
 
 test("campaign and unknown hosts pass through untouched", () => {

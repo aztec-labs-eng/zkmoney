@@ -212,19 +212,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Each group's files share no on-chain state and run side by side against the one sandbox,
-        # each with its own PXE; the backend task runs beside them. A group lasts about as long as
-        # its longest file: claimFpcOxideTee is 330s run alone.
+        # Independent SDK files run side by side against one sandbox, each with its own PXE.
+        # The benchmark runs alone: concurrent activity coincided with it losing its anchor block
+        # during token deployment. SIPA and deployer helpers run together afterwards.
         group:
           - name: claim
             sdk: "fpc/claimFpc/"
-            backend: ""
+            deployer: ""
           - name: tee + refuel
             sdk: "fpc/claimFpcOxideTee fpc/claimFpcRefuel fpc/claimFpcOneTxFirstSend fpc/transferBench"
-            backend: ""
+            deployer: ""
           - name: helpers + bench
-            sdk: "fpc/claimFpcBench fpc/claimFpcSipaBroadcast"
-            backend: "test:fpc"
+            benchmark: "fpc/claimFpcBench"
+            sdk: "fpc/claimFpcSipaBroadcast"
+            deployer: "test:fpc"
 
     steps:
       - uses: actions/checkout@v4
@@ -269,7 +270,7 @@ jobs:
       - name: Wait for sandbox readiness
         run: .github/scripts/wait-for-sandbox.sh 120
 
-      # The backend FPC helper task imports these leaves from dist; only its matrix group needs them.
+      # The deployer's FPC helper task imports these leaves from dist; only its matrix group needs them.
       - name: Build @obsidion/config-client
         if: matrix.group.name == 'helpers + bench'
         run: pnpm --filter @obsidion/config-client build
@@ -278,30 +279,36 @@ jobs:
         if: matrix.group.name == 'helpers + bench'
         run: pnpm --filter @obsidion/service-runtime build
 
-      # Here rather than in the sdk-tests matrix: same sandbox and sdk build. The backend helper
-      # task runs beside the sdk files; its log is printed once both finish.
+      # Here rather than in the sdk-tests matrix: same sandbox and sdk build. Keep the benchmark
+      # alone, then run the SIPA SDK file beside the deployer helpers on separate PXE stores.
       - name: Run FPC tests
         env:
           CI: true
-          BACKEND_TASK: ${{ matrix.group.backend }}
+          BENCHMARK: ${{ matrix.group.benchmark }}
+          DEPLOYER_TASK: ${{ matrix.group.deployer }}
         run: |
-          if [ -n "$BACKEND_TASK" ]; then
-            (cd packages/backend && pnpm "$BACKEND_TASK") > /tmp/backend-fpc.log 2>&1 &
-            backend=$!
+          benchmark=0
+          if [ -n "$BENCHMARK" ]; then
+            (cd packages/sdk && pnpm test:sandbox:parallel "$BENCHMARK") || benchmark=$?
+          fi
+          if [ -n "$DEPLOYER_TASK" ]; then
+            (cd packages/tooling/l2-contracts-deployer && pnpm "$DEPLOYER_TASK") > /tmp/deployer-fpc.log 2>&1 &
+            deployer=$!
           fi
           sdk=0
           (cd packages/sdk && pnpm test:sandbox:parallel ${{ matrix.group.sdk }}) || sdk=$?
-          if [ -n "$BACKEND_TASK" ]; then
+          if [ -n "$DEPLOYER_TASK" ]; then
             status=0
-            wait "$backend" || status=$?
-            echo "::group::backend $BACKEND_TASK (exit $status)"
-            cat /tmp/backend-fpc.log
+            wait "$deployer" || status=$?
+            echo "::group::deployer $DEPLOYER_TASK (exit $status)"
+            cat /tmp/deployer-fpc.log
             echo "::endgroup::"
             [ "$status" = 0 ] || exit "$status"
           fi
+          [ "$benchmark" = 0 ] || exit "$benchmark"
           exit "$sdk"
 
-      # claimFpcBench.sandbox.test.ts (part of the fpc/ run above) writes gates + metered gas +
+      # claimFpcBench.sandbox.test.ts (in helpers + bench) writes gates + metered gas +
       # mined fee per batch shape; render its table in the job summary and keep the raw
       # results for diffing against the committed baseline.
       - name: Report ClaimFPC benchmark
@@ -509,7 +516,7 @@ jobs:
         id: oxide-runtime-cache
         uses: actions/cache@v4
         with:
-          path: packages/backend/oxide-relayer/runtime
+          path: packages/tooling/sandbox-env/oxide-relayer/runtime
           # v3: the archive gained the resolver's runtime. Both are self-contained copies of the
           # vendored yarn-project, built from the same pin, and each run.sh rebuilds when its own
           # .vendor-sha disagrees — so a restore is validated the way a warm local run is. Neither
@@ -523,7 +530,7 @@ jobs:
       - name: Cache the resolver runtime
         uses: actions/cache@v4
         with:
-          path: packages/backend/resolver-service/runtime
+          path: packages/tooling/sandbox-env/resolver-service/runtime
           key: resolver-runtime-v1-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}
 
       # sandbox-up's @oxide/noir-contracts.js materialization (~85s) compiles three vendored L2
@@ -547,7 +554,7 @@ jobs:
 
       - name: Drop cached relayer state databases
         if: steps.oxide-runtime-cache.outputs.cache-hit == 'true'
-        run: rm -f packages/backend/oxide-relayer/runtime/*.sqlite3*
+        run: rm -f packages/tooling/sandbox-env/oxide-relayer/runtime/*.sqlite3*
 
       - name: Setup pnpm + install workspace
         uses: ./.github/actions/setup-pnpm

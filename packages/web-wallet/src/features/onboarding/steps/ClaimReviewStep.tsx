@@ -1,7 +1,8 @@
 import type { ReactNode } from "react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import type { PaylinkSignupQuote } from "../../paylink/paylinkSignupQuote"
-import { OnboardingCard, OnboardingSpinnerBody } from "../OnboardingCard"
+import { OperationHandOff } from "../../operations/OperationHandOff"
+import { OnboardingCard } from "../OnboardingCard"
 import { formatTokenAmount } from "./DepositTermsRows"
 import { PaylinkSignupRows } from "./PaylinkSignupRows"
 import { SignupStepper } from "./SignupStepper"
@@ -18,7 +19,7 @@ export function ClaimReviewStep({
   tokenDecimals,
   memo,
   busy,
-  busyLabel,
+  onHandOff,
   error,
   notices,
   claimable = true,
@@ -30,8 +31,9 @@ export function ClaimReviewStep({
   tokenSymbol: string
   tokenDecimals: number
   memo?: string
+  /** The claim runs: its working beat, until it is sent. */
   busy: boolean
-  busyLabel?: string
+  onHandOff?: () => void
   error?: string
   notices?: ReactNode
   /** False while the claim is refused for a reason `error` gives; Close is the only way out. */
@@ -80,7 +82,7 @@ export function ClaimReviewStep({
       )}
       {notices}
       {busy ? (
-        <OnboardingSpinnerBody label={busyLabel ?? "Claiming your payment..."} />
+        <OperationHandOff onLeave={onHandOff ?? (() => {})} until="sent" />
       ) : (
         <div className="ww-claim-review__actions">
           <button

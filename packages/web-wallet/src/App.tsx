@@ -68,8 +68,9 @@ import { useSipaDeposits } from "./features/deposit/useSipaDeposits"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
 import { contactsWriteLock, requestsWriteLock } from "./platform/storage/contactsLock"
 import { webStorage } from "./platform/storage/WebStorageAdapter"
+import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/AppShell"
-import { BakedProfileNotice } from "./ui/BakedProfileNotice"
+import { BakedProfileNotice, CustomProfileNotice } from "./ui/ConfigNotice"
 import { OnboardingLayout } from "./ui/OnboardingLayout"
 import { BootSplash, PxeBootProvider, usePxeBoot } from "./ui/PxeBoot"
 import { WagmiProvider } from "wagmi"
@@ -298,15 +299,25 @@ function WalletGate() {
 }
 
 /**
- * Routes whose only rail is ClaimFPC-sponsored. That rail admits an account the L1 registry
- * registered, so a nameless account cannot pay for any of them, and a just-registered one cannot
- * until the NamePortal's L1->L2 message reaches the rollup. Both blocks land here, on the attempt,
- * and say why — rather than hiding the action up front or letting the flow fail at the fee.
+ * Routes that act in the account's name. A nameless account is sent to register one, on the
+ * attempt and with the reason. The deposit screen sits here and NOT behind {@link SponsoredRailGate}:
+ * its address derives from the account alone, and the sponsored broadcast behind it waits in the
+ * background until the registration lands.
  */
 export function NameGate() {
   const identity = loadWalletIdentity()
-  const registrationPending = useSponsoredRailPending()
   if (identity && !identity.handle) return <NameRequiredScreen />
+  return <Outlet />
+}
+
+/**
+ * Routes whose only rail is ClaimFPC-sponsored. That rail admits an account the L1 registry
+ * registered, so a just-registered account cannot pay for any of them until the NamePortal's
+ * L1->L2 message reaches the rollup. The block lands here, on the attempt, and says why — rather
+ * than hiding the action up front or letting the flow fail at the fee.
+ */
+export function SponsoredRailGate() {
+  const registrationPending = useSponsoredRailPending()
   // Demo mode never creates the wallet services needed to check registration.
   if (!isDemoMode()) {
     // Not yet known: the services are booting or the first L1 read is in flight. A registered
@@ -382,6 +393,14 @@ export function App({ boot }: { boot: WebBootConfig }) {
                                   boot.bootedFromBakedProfile && boot.bakedProfile ? (
                                     <BakedProfileNotice
                                       publishedAt={boot.bakedProfile.publishedAt}
+                                      forced={boot.bakedProfile.forced}
+                                      expired={boot.bakedProfile.expired}
+                                      settingsPath={getDesktopSettingsPath() ?? undefined}
+                                    />
+                                  ) : boot.customProfileUrl ? (
+                                    <CustomProfileNotice
+                                      url={boot.customProfileUrl}
+                                      settingsPath={getDesktopSettingsPath() ?? undefined}
                                     />
                                   ) : undefined
                                 }
@@ -433,18 +452,20 @@ export function App({ boot }: { boot: WebBootConfig }) {
                                       element={<ContactDetailScreen />}
                                     />
                                     <Route element={<NameGate />}>
-                                      <Route path="links/new" element={<NewLinkScreen />} />
-                                      <Route
-                                        path="requests/new"
-                                        element={<NewRequestLinkScreen />}
-                                      />
                                       <Route path="deposit" element={<DepositScreen />} />
-                                      <Route path="send" element={<SendScreen />} />
-                                      <Route
-                                        path="contacts/:idOrTag/send"
-                                        element={<ContactPayScreen mode="send" />}
-                                      />
-                                      <Route path="withdraw" element={<WithdrawScreen />} />
+                                      <Route element={<SponsoredRailGate />}>
+                                        <Route path="links/new" element={<NewLinkScreen />} />
+                                        <Route
+                                          path="requests/new"
+                                          element={<NewRequestLinkScreen />}
+                                        />
+                                        <Route path="send" element={<SendScreen />} />
+                                        <Route
+                                          path="contacts/:idOrTag/send"
+                                          element={<ContactPayScreen mode="send" />}
+                                        />
+                                        <Route path="withdraw" element={<WithdrawScreen />} />
+                                      </Route>
                                     </Route>
                                   </Route>
                                 </Route>

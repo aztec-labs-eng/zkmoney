@@ -7,7 +7,7 @@ import { fixtureRequest, sharedStack } from "@obsidion/e2e-harness/suite-client"
 
 const RELAYER_BIN = resolve(
   dirname(fileURLToPath(import.meta.url)),
-  "../../../backend/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js",
+  "../../../tooling/sandbox-env/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js",
 )
 
 const pgrepMatches = (pattern: string): boolean => {

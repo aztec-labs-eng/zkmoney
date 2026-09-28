@@ -1,5 +1,6 @@
 import { getConfig } from "../../config/env"
 import { getActiveCredentialId } from "../../platform/storage/activeStorage"
+import { rollupStorage } from "../../platform/storage/rollupStorage"
 import { hasMskRootBreadcrumb, rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"
 import { clearAdmission } from "./admission"
 import { clearNameGrant } from "../onboarding/nameGrant"
@@ -23,7 +24,7 @@ const STORAGE_KEY = "webwallet.identity"
  */
 export function loadWalletIdentity(): WalletIdentity | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = rollupStorage.getItem(STORAGE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as WalletIdentity
     if (typeof parsed.address !== "string") return null
@@ -45,14 +46,14 @@ export function saveWalletIdentity(
   identity: WalletIdentity,
   stillOwns?: () => boolean,
 ): Promise<void> {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(identity))
+  rollupStorage.setItem(STORAGE_KEY, JSON.stringify(identity))
   const credentialId = getActiveCredentialId()
   if (identity.pending || !identity.handle || !credentialId) return Promise.resolve()
   return rememberUsertag(getConfig().rpId, credentialId, identity.handle, stillOwns).catch(() => {})
 }
 
 export function clearWalletIdentity(): void {
-  localStorage.removeItem(STORAGE_KEY)
+  rollupStorage.removeItem(STORAGE_KEY)
   // The cached grant was proved for this identity; a successor proves its own.
   clearAdmission()
 }

@@ -55,7 +55,7 @@ export function LandingHeader({ signIn = false }: { signIn?: boolean }) {
       <div className="lcw-header__actions">
         <DocsLink />
         {signIn && (
-          <GlassPill className="lcw-header__signin" onClick={openWalletEnter}>
+          <GlassPill className="lcw-header__signin" onClick={() => openWalletEnter()}>
             Sign in
             <img src={iconKey} alt="" width={16} height={16} />
           </GlassPill>
@@ -86,7 +86,7 @@ export function VerifiedHeader({ user, signIn = false }: { user: WaitlistUser; s
       <div className="lcw-header__actions">
         <DocsLink />
         {signIn && (
-          <GlassPill className="lcw-header__signin" onClick={openWalletEnter}>
+          <GlassPill className="lcw-header__signin" onClick={() => openWalletEnter(user.handle)}>
             Sign in
             <img src={iconKey} alt="" width={16} height={16} />
           </GlassPill>

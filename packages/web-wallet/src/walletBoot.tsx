@@ -3,11 +3,15 @@ import bakedProfile from "virtual:baked-config-profile"
 import { resolveBootConfig, type WebBootConfig } from "./config/env"
 import { demoScenario } from "./dev/demoFlag"
 import { discardIncompatiblePasskeyState } from "./platform/auth/discardIncompatiblePasskeyState"
+import { receiveHandoffFragment, takeHandoffFragment } from "./bridge/fragment"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the
 // component imports to source too). After the wallet's imports, so they win ties with its CSS.
 import "../../design-system/src/styles/styles.css"
 import "../../design-system/src/styles/cards-modals.css"
+
+// Before anything reads the URL.
+const handoffFragment = takeHandoffFragment()
 
 /**
  * Profile first, fixtures last: `seedDemo` reads `getConfig()`, which exists only once
@@ -23,6 +27,13 @@ async function resolveAndSeed(): Promise<WebBootConfig> {
     ? await resolveBootConfig((await import("./dev/demoProfile")).demoBootInput())
     : await resolveBootConfig({ bakedProfile })
   await discardIncompatiblePasskeyState(resolved.config.rpId)
+  if (handoffFragment) {
+    // Best-effort: without it the onboarding falls back to the ceremony.
+    await receiveHandoffFragment(handoffFragment, {
+      campaignUrl: import.meta.env.VITE_CAMPAIGN_URL,
+      rpId: resolved.config.rpId,
+    }).catch(() => false)
+  }
   if (!scenario) return resolved
   const { seedDemo } = await import("./dev/seedDemo")
   // A refusal (this origin holds a real wallet) boots the real app from the real profile.
