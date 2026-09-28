@@ -263,7 +263,7 @@ export function HomeScreen() {
                 <div className="ww-invite-card__buttons">
                   <button
                     type="button"
-                    className="zkm-btn-reset"
+                    className="zkm-btn-reset zkm-pressable"
                     disabled={!inviteReady}
                     onClick={() => void copyInvite(invite.url)}
                   >
@@ -271,7 +271,7 @@ export function HomeScreen() {
                   </button>
                   <button
                     type="button"
-                    className="zkm-btn-reset"
+                    className="zkm-btn-reset zkm-pressable"
                     disabled={!inviteReady}
                     onClick={() => openXCompose(invite.url)}
                   >
