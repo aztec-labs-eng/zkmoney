@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { HomeQuickActionsRow, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { useBalance } from "@obsidion/front-core"
 import { useNavigate } from "react-router-dom"
@@ -7,7 +7,8 @@ import { PhoneIcon, type PhoneIconName } from "../PhoneIcon"
 import { usePhoneLayout } from "../usePhoneLayout"
 import gift from "../../assets/home/gift.webp"
 import iosApp from "../../assets/home/ios-app.webp"
-import paylinkCoins from "../../assets/home/paylink-coins.webp"
+import quickFresh from "../../assets/home/quick-fresh.webp"
+import quickPaylink from "../../assets/home/quick-paylink.webp"
 import shareTag from "../../assets/home/share-tag.webp"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegistrationNoticeCard"
@@ -23,6 +24,7 @@ import { healRegistrationDeposits } from "../../features/onboarding/registration
 import { peekClaimStash } from "../../features/paylink/claimStash"
 import { takeClaimPromptRequest, useClaimPromptRequest } from "../../features/paylink/claimPrompt"
 import { useClaimLinkFlow } from "../../features/paylink/useClaimLinkFlow"
+import { useFreshAddressAvailable } from "../../features/withdraw/freshAddressAvailability"
 import { usdBalance } from "../format"
 import { useHideBalances } from "../prefs"
 import { writeClipboard } from "../hooks"
@@ -75,6 +77,89 @@ function HomeTransactions({
         {hydrated && visible.length === 0 && (
           <span className="ww-home-txns__empty">Nothing pending.</span>
         )}
+      </div>
+    </div>
+  )
+}
+
+const QUICK_SLIDES = [
+  {
+    id: "fresh",
+    label: "Withdraw to a fresh address",
+    title: "Exit money to a fresh address",
+    body: "Withdraw to a new address and add gas simultaneously. Full onchain privacy.",
+    art: quickFresh,
+    path: "/withdraw/fresh",
+  },
+  {
+    id: "paylink",
+    label: "Create payment link",
+    title: "Send money to anyone via paylink",
+    body: "Generate a shareable paylink. You can pay anyone, no account needed.",
+    art: quickPaylink,
+    path: "/links/new",
+  },
+]
+
+/** The rail's promo slides, one per view. The row scrolls natively; the arrows only move it. */
+function QuickActions() {
+  const navigate = useNavigate()
+  const row = useRef<HTMLDivElement>(null)
+  const fresh = useFreshAddressAvailable() === true
+  const slides = QUICK_SLIDES.filter((slide) => slide.id !== "fresh" || fresh)
+  const paged = slides.length > 1
+  const scrollRow = (views: number) =>
+    row.current?.scrollBy({ left: views * row.current.clientWidth, behavior: "smooth" })
+
+  return (
+    <div className="ww-quick">
+      <div className="ww-quick__head">
+        <span>Quick actions</span>
+        {paged && (
+          <span className="ww-quick__arrows">
+            <button
+              type="button"
+              className="zkm-btn-reset"
+              aria-label="Scroll back"
+              onClick={() => scrollRow(-1)}
+            >
+              <Icon name="chevron-right" size={8.5} color="#fff" />
+            </button>
+            <button
+              type="button"
+              className="zkm-btn-reset"
+              aria-label="Scroll forward"
+              onClick={() => scrollRow(1)}
+            >
+              <Icon name="chevron-right" size={8.5} color="#fff" />
+            </button>
+          </span>
+        )}
+      </div>
+      <div className="ww-quick__slides" ref={row}>
+        {slides.map((slide, i) => (
+          <button
+            key={slide.id}
+            type="button"
+            className={`zkm-btn-reset ww-banner ww-quick__slide ww-quick__slide--${slide.id}`}
+            aria-label={slide.label}
+            onClick={() => navigate(slide.path)}
+          >
+            <span className="ww-banner__text">
+              <span className="ww-banner__title">{slide.title}</span>
+              <span className="ww-banner__body">{slide.body}</span>
+            </span>
+            {paged && (
+              <span className="ww-quick__stepper">
+                <span className="ww-quick__track">
+                  <span style={{ width: `${(100 * (i + 1)) / slides.length}%` }} />
+                </span>
+                {i + 1}/{slides.length}
+              </span>
+            )}
+            <img src={slide.art} alt="" />
+          </button>
+        ))}
       </div>
     </div>
   )
@@ -211,20 +296,7 @@ export function HomeScreen() {
 
         {!phone && (
           <aside className="ww-home__rail">
-            <button
-              type="button"
-              className="zkm-btn-reset ww-banner ww-banner--paylink"
-              aria-label="Create payment link"
-              onClick={() => navigate("/links/new")}
-            >
-              <span className="ww-banner__text">
-                <span className="ww-banner__title">Send funds via paylink</span>
-                <span className="ww-banner__body">
-                  Generate a shareable paylink. You can pay anyone, no account needed.
-                </span>
-              </span>
-              <img src={paylinkCoins} alt="" />
-            </button>
+            <QuickActions />
 
             <button
               type="button"

@@ -190,5 +190,8 @@ test("fresh address: two sponsored burns land USDC and ETH", async ({ context, p
   // The feed shows the pair as one withdrawal to the named address.
   await navigateTo(page, "Home")
   await expect(page.getByText(WALLET_NAME).first()).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByText("Fresh address").first()).toBeVisible()
+  // Scoped to the feed and exact: the Home hero's fresh-address slide holds the same words.
+  await expect(
+    page.locator(".ww-home__wallet").getByText("Fresh address", { exact: true }).first(),
+  ).toBeVisible()
 })

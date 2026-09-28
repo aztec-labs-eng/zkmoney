@@ -6,6 +6,7 @@ import { provingProgress } from "@obsidion/proving-progress"
 
 const state = vi.hoisted(() => ({
   phone: true,
+  fresh: false as boolean | undefined,
   navigate: vi.fn(),
   claimFragment: null as string | null,
   clearClaimStash: vi.fn(),
@@ -100,6 +101,9 @@ vi.mock("../src/features/paylink/ticketContinuation", () => ({
   ticketSignupContinuation: () => null,
   ticketHoldNotice: () => undefined,
 }))
+vi.mock("../src/features/withdraw/freshAddressAvailability", () => ({
+  useFreshAddressAvailable: () => state.fresh,
+}))
 vi.mock("../src/features/withdraw/withdrawGateway", () => ({
   getWithdrawalStore: () => ({ list: () => [] }),
 }))
@@ -143,6 +147,7 @@ beforeEach(() => {
   root = createRoot(host)
   vi.clearAllMocks()
   state.claimFragment = null
+  state.fresh = false
   claimSponsoredLink.mockImplementation(async () => "0xclaimtx")
   resetRunningClaimsForTests()
 })
@@ -152,6 +157,8 @@ afterEach(() => {
 })
 const click = (label: string) =>
   act(() => [...host.querySelectorAll("button")].find((b) => b.textContent === label)!.click())
+const labeled = (label: string) =>
+  host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
 const renderHome = async (phone: boolean) => {
   state.phone = phone
   await act(async () =>
@@ -194,7 +201,8 @@ describe("phone Home rail alternatives", () => {
       for (const text of [
         "Invite friends",
         "iOS app release",
-        "Send funds via paylink",
+        "Quick actions",
+        "Send money to anyone via paylink",
         "Share your @tag",
       ]) {
         expect(host.textContent!.includes(text)).toBe(!phone)
@@ -267,4 +275,57 @@ describe("phone Home rail alternatives", () => {
       expectNoLegacyClaim()
     },
   )
+})
+
+describe("Home quick actions", () => {
+  const FRESH = "Withdraw to a fresh address"
+  const PAYLINK = "Create payment link"
+
+  it.each([false, undefined])(
+    "shows the paylink slide alone, unpaged, with fresh=%s",
+    async (fresh) => {
+      state.fresh = fresh
+      await renderHome(false)
+      expect(labeled(FRESH)).toBeNull()
+      expect(labeled("Scroll back")).toBeNull()
+      expect(labeled("Scroll forward")).toBeNull()
+      expect(labeled(PAYLINK)!.textContent).not.toContain("1/1")
+      act(() => labeled(PAYLINK)!.click())
+      expect(state.navigate).toHaveBeenLastCalledWith("/links/new")
+    },
+  )
+
+  it("leads with the fresh-address slide when the deployment offers it", async () => {
+    state.fresh = true
+    await renderHome(false)
+    const labels = [...host.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))
+    expect(labels.filter((l) => l === FRESH || l === PAYLINK)).toEqual([FRESH, PAYLINK])
+    expect(labeled("Scroll back")).not.toBeNull()
+    expect(labeled("Scroll forward")).not.toBeNull()
+    expect(labeled(FRESH)!.textContent).toContain("1/2")
+    expect(labeled(PAYLINK)!.textContent).toContain("2/2")
+
+    act(() => labeled(FRESH)!.click())
+    expect(state.navigate).toHaveBeenLastCalledWith("/withdraw/fresh")
+    act(() => labeled(PAYLINK)!.click())
+    expect(state.navigate).toHaveBeenLastCalledWith("/links/new")
+  })
+
+  it("moves the row one slide per arrow click", async () => {
+    // jsdom has no scrollBy and no layout.
+    const proto = HTMLElement.prototype as { scrollBy?: unknown; clientWidth?: number }
+    const scrollBy = vi.fn()
+    proto.scrollBy = scrollBy
+    Object.defineProperty(proto, "clientWidth", { configurable: true, get: () => 346 })
+    try {
+      state.fresh = true
+      await renderHome(false)
+      act(() => labeled("Scroll forward")!.click())
+      act(() => labeled("Scroll back")!.click())
+      expect(scrollBy.mock.calls.map(([to]) => to.left)).toEqual([346, -346])
+    } finally {
+      delete proto.scrollBy
+      delete proto.clientWidth
+    }
+  })
 })
