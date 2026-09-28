@@ -88,6 +88,11 @@ describe("registrationStage", () => {
     expect(registrationStage(record())).toBeNull()
     expect(registrationStage(record(), dep({ phase: "broadcast", amount: "0" }))).toBeNull()
   })
+  it("does not read a refunded or failed deposit as received", () => {
+    // The funds have left the address; the bell must not suggest the claim is progressing.
+    expect(registrationStage(record(), dep({ phase: "recovered" }))).toBeNull()
+    expect(registrationStage(record(), dep({ phase: "failed" }))).toBeNull()
+  })
   it("reads funds from the rail before the record's own detection stamps them", () => {
     expect(registrationStage(record(), dep({ phase: "funded" }))).toBe("received")
     // A registration rail can still read "broadcast" with a nonzero amount — still received.

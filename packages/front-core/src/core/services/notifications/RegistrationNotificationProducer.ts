@@ -20,8 +20,9 @@
 import type { Address } from "viem"
 import type { PendingRegistrationRecord } from "../registration/PendingRegistrationStore"
 import { PendingRegistrationStore } from "../registration/PendingRegistrationStore"
-import { SIPADepositStore, isUnfundedSipaDeposit } from "../deposits/SIPADepositStore"
+import { SIPADepositStore } from "../deposits/SIPADepositStore"
 import type { SIPADepositRecord } from "../deposits/SIPADepositStore"
+import { sipaDepositInflightLabel } from "./BridgeNotificationProducer"
 import type { AppNotificationStore, CreateAppNotificationInput } from "./AppNotificationStore"
 import type { NotificationProducer } from "./NotificationProducer"
 import { logger } from "src/utils/logger"
@@ -52,8 +53,10 @@ export function registrationStage(
   if (record.sweptAt !== undefined || record.sweepTxHash !== undefined) return "claiming"
   if (phase === "sweeping") return "sweeping"
   // The rail can carry the funds before the record's own detection tick stamps `fundedAt`, so read
-  // it here too: a detected deposit is never left silent while the record catches up.
-  if (record.fundedAt !== undefined || (deposit != null && !isUnfundedSipaDeposit(deposit)))
+  // it here too. The inflight label is set only while funds are actually at the address — not once
+  // they are swept away, refunded (`recovered`), or the attempt failed — so a refunded deposit no
+  // longer reads as received.
+  if (record.fundedAt !== undefined || (deposit != null && sipaDepositInflightLabel(deposit) !== undefined))
     return "received"
   return null
 }
