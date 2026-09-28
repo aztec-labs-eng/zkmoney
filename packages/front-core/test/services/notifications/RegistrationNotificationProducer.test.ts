@@ -221,6 +221,37 @@ describe("RegistrationNotificationProducer", () => {
     ).toBe(false)
   })
 
+  it("retargets a stored registered row that still leads to the claim, keeping its state", async () => {
+    const h = harness()
+    const id = `registration:${ACCOUNT}:${NAME_HASH}`
+    // A success row written when the terminal still pointed at the claim wizard.
+    await h.notificationStore.createIfAbsent({
+      id,
+      producer: "registration",
+      domain: "registration",
+      sourceId: SIPA,
+      title: "@alice is registered",
+      description: "Your tag is ready to use",
+      timestampMs: 3,
+      systemIcon: "checkmark.circle",
+      severity: "success",
+      target: { type: "registration.pending", tag: "alice" },
+      read: true,
+      readAt: 5,
+    })
+    await h.notificationStore.dismiss(id, 7)
+    h.producer.start()
+    await h.set(record({ fundedAt: 1, sweptAt: 2, phase: "confirmed", endTime: 3 }))
+    const rows = h.notificationStore.list().filter((e) => e.id === id)
+    expect(rows).toHaveLength(1)
+    expect(rows[0].target).toEqual({
+      type: "bridge.txDetail",
+      bridgeKind: "deposit",
+      sourceId: SIPA,
+    })
+    expect(rows[0]).toMatchObject({ read: true, readAt: 5, dismissedAt: 7 })
+  })
+
   it("gives a second name on the same account its own terminal, not the first's", async () => {
     const h = harness()
     h.producer.start()

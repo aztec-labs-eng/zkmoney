@@ -164,7 +164,10 @@ function terminalInput(
 }
 
 export interface RegistrationNotificationProducerOptions {
-  notificationStore: Pick<AppNotificationStore, "upsert" | "createIfAbsent" | "dismiss">
+  notificationStore: Pick<
+    AppNotificationStore,
+    "upsert" | "createIfAbsent" | "dismiss" | "setTarget"
+  >
   pendingStore: Pick<PendingRegistrationStore, "list" | "onListChanged">
   sipaStore: Pick<SIPADepositStore, "get" | "onListChanged">
   /** The burns this wallet sends; one to the registration's address is the funding stage. */
@@ -247,7 +250,14 @@ export class RegistrationNotificationProducer implements NotificationProducer {
       }
       if (stage === "registered" || stage === "failed") {
         await this.opts.notificationStore.dismiss(liveId(record))
-        await this.opts.notificationStore.createIfAbsent(terminalInput(record, stage, this.now()))
+        const { entry, created } = await this.opts.notificationStore.createIfAbsent(
+          terminalInput(record, stage, this.now()),
+        )
+        // A registered row stored with the claim target still leads to the wizard, which has nothing
+        // left to show for it. It is retargeted where it stands: same id, so it does not toast again.
+        if (!created && stage === "registered" && entry.target.type === "registration.pending") {
+          await this.opts.notificationStore.setTarget(entry.id, registeredTarget(record))
+        }
         return
       }
       await this.opts.notificationStore.upsert(liveInput(record, stage))
