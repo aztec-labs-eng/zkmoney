@@ -188,7 +188,7 @@ function ConnectedWalletPay({ address, token, chainId, total }: PayTarget) {
           verdict={verdict}
           checkingCopy="Checking your wallet…"
           blockedFallback="This wallet can't be used to pay. Connect a different one."
-          errorCopy="Couldn't verify your wallet."
+          errorCopy="Couldn't verify your wallet. Check your internet connection or try another wallet."
           onRetry={rescreen}
         />
       )}

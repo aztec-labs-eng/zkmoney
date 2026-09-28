@@ -222,7 +222,7 @@ export function SwapExitModal({
                 verdict={verdict}
                 checkingCopy="Checking address…"
                 blockedFallback="This address can't be used here. Use a different one."
-                errorCopy="Couldn't verify this address."
+                errorCopy="Couldn't verify this address. Check your internet connection or try another address."
                 onRetry={rescreen}
               />
             )}
