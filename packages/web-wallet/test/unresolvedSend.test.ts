@@ -1,15 +1,17 @@
 /**
- * The unresolved-send marker is wallet state: kept in the active rollup's partition, one per account, never a device
- * key, and read back by a reloaded or newly opened tab. A hold is only reported as kept once it reads back, and a
- * failed read or removal is reported as such, never as "no hold".
+ * The unresolved-send marker is wallet state: kept in the active rollup's wallet database, one per account, never
+ * in `localStorage`, and read back by a reloaded or newly opened tab. A hold is reported as kept once it is
+ * written; a read or removal the store cannot take is reported as such, never as "no hold".
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import {
-  DEVICE_KEYS,
-  __resetActiveRollupForTests,
-  setActiveRollup,
-} from "../src/platform/storage/rollupStorage"
+  closeWalletStore,
+  openWalletStore,
+  walletStorage,
+} from "../src/platform/storage/walletStorage"
+import { sandboxProfile } from "./fixtures/sandboxProfile"
+import { testWalletDbs } from "./support/fakeWalletDb"
 import {
   UnresolvedSendHeldError,
   UnresolvedSendStorageError,
@@ -22,26 +24,28 @@ const ALICE = `0x${"aa".repeat(32)}`
 const BOB = `0x${"bb".repeat(32)}`
 const SIPA = `0x${"51".repeat(20)}` as Address
 const send = { address: SIPA, at: 1_700_000_000_000 }
-const PHYSICAL = `rollup.1821665230.webwallet.deposit.unresolved-send.testnet.${ALICE}`
-const domError = (name: string) => Object.assign(new Error(name), { name })
+const KEY = `webwallet.deposit.unresolved-send.testnet.${ALICE}`
+const ROLLUP = sandboxProfile().shared.rollupVersion
 
-beforeEach(() => {
+/** The wallet database of `version`, kept across opens as the real one is. */
+const reopen = async (version: string) => {
+  await closeWalletStore()
+  await openWalletStore(version, { persistent: true })
+}
+
+beforeEach(async () => {
   localStorage.clear()
-  __resetActiveRollupForTests()
-  setActiveRollup("1821665230")
+  await reopen(ROLLUP)
 })
-afterEach(() => {
-  vi.restoreAllMocks()
-  vi.unstubAllGlobals()
-  __resetActiveRollupForTests()
+afterEach(async () => {
+  await closeWalletStore()
 })
 
 describe("unresolved send marker", () => {
-  it("is kept inside the active rollup partition, not as a device key", () => {
+  it("is kept in the wallet database, never in localStorage", () => {
     holdUnresolvedSend("testnet", ALICE, send)
-    const physical = Object.keys(localStorage)
-    expect(physical).toEqual([PHYSICAL])
-    expect([...DEVICE_KEYS].some((key) => physical[0]!.endsWith(key))).toBe(false)
+    expect(walletStorage.keys()).toEqual([KEY])
+    expect(Object.keys(localStorage).filter((key) => key.includes("unresolved-send"))).toEqual([])
   })
 
   it("belongs to one account", () => {
@@ -56,56 +60,46 @@ describe("unresolved send marker", () => {
     expect(readUnresolvedSend("testnet", ALICE).status).toBe("held")
   })
 
-  it("belongs to one rollup: another partition starts without it and keeps its own", () => {
+  it("belongs to one rollup: another database starts without it and keeps its own", async () => {
     holdUnresolvedSend("testnet", ALICE, send)
-    __resetActiveRollupForTests()
-    setActiveRollup("999")
+    await reopen("999")
     expect(readUnresolvedSend("testnet", ALICE)).toEqual({ status: "none" })
     clearUnresolvedSend("testnet", ALICE)
-    __resetActiveRollupForTests()
-    setActiveRollup("1821665230")
+    await reopen(ROLLUP)
     expect(readUnresolvedSend("testnet", ALICE).status).toBe("held")
   })
 
-  it("is read back by a fresh page on the same rollup, and cleared for it too", () => {
+  it("is read back by a fresh page on the same rollup, and cleared for it too", async () => {
     holdUnresolvedSend("testnet", ALICE, send)
-    __resetActiveRollupForTests()
-    setActiveRollup("1821665230")
+    await reopen(ROLLUP)
     expect(readUnresolvedSend("testnet", ALICE)).toEqual({ status: "held", send })
     clearUnresolvedSend("testnet", ALICE)
-    expect(Object.keys(localStorage)).toEqual([])
+    await reopen(ROLLUP)
+    expect(readUnresolvedSend("testnet", ALICE)).toEqual({ status: "none" })
+    expect(walletStorage.keys()).toEqual([])
   })
 
-  it.each([["QuotaExceededError"], ["SecurityError"]])(
-    "refuses to report a hold the browser rejects (%s), and keeps nothing",
-    (name) => {
-      vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-        throw domError(name)
-      })
-      expect(() => holdUnresolvedSend("testnet", ALICE, send)).toThrow(UnresolvedSendStorageError)
-      expect(readUnresolvedSend("testnet", ALICE)).toEqual({ status: "none" })
-    },
-  )
-
-  it("refuses to report a hold that does not read back", () => {
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {})
-    expect(() => holdUnresolvedSend("testnet", ALICE, send)).toThrow(UnresolvedSendStorageError)
-  })
-
-  it("refuses to report a hold with no storage at all", () => {
-    vi.stubGlobal("localStorage", undefined)
-    expect(() => holdUnresolvedSend("testnet", ALICE, send)).toThrow(UnresolvedSendStorageError)
+  it("a write the database refuses is dropped: the hold ends once the write settles", async () => {
+    testWalletDbs().onApply = () => {
+      throw new DOMException("full", "QuotaExceededError")
+    }
+    holdUnresolvedSend("testnet", ALICE, send)
+    expect(readUnresolvedSend("testnet", ALICE)).toEqual({ status: "held", send })
+    await expect(walletStorage.flush()).rejects.toThrow("full")
     expect(readUnresolvedSend("testnet", ALICE)).toEqual({ status: "none" })
   })
 
+  it("with no open wallet database, nothing is held or cleared, and a read says so", async () => {
+    await closeWalletStore()
+    expect(readUnresolvedSend("testnet", ALICE)).toEqual({ status: "unreadable" })
+    expect(() => holdUnresolvedSend("testnet", ALICE, send)).toThrow(UnresolvedSendHeldError)
+    expect(() => clearUnresolvedSend("testnet", ALICE)).toThrow(UnresolvedSendStorageError)
+  })
+
   it("reports an unreadable or foreign entry as unreadable, not as no hold", () => {
-    localStorage.setItem(PHYSICAL, JSON.stringify({ address: 7 }))
+    walletStorage.setItem(KEY, JSON.stringify({ address: 7 }))
     expect(readUnresolvedSend("testnet", ALICE)).toEqual({ status: "unreadable" })
-    localStorage.setItem(PHYSICAL, "{not json")
-    expect(readUnresolvedSend("testnet", ALICE)).toEqual({ status: "unreadable" })
-    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-      throw domError("SecurityError")
-    })
+    walletStorage.setItem(KEY, "{not json")
     expect(readUnresolvedSend("testnet", ALICE)).toEqual({ status: "unreadable" })
   })
 
@@ -126,21 +120,10 @@ describe("unresolved send marker", () => {
   })
 
   it("never replaces a marker it cannot read", () => {
-    localStorage.setItem(PHYSICAL, "{not json")
+    walletStorage.setItem(KEY, "{not json")
     expect(() => holdUnresolvedSend("testnet", ALICE, { ...send, submission: "s1" })).toThrow(
       UnresolvedSendHeldError,
     )
-    expect(localStorage.getItem(PHYSICAL)).toBe("{not json")
-  })
-
-  it("reports a removal that did not happen", () => {
-    holdUnresolvedSend("testnet", ALICE, send)
-    const remove = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
-      throw domError("SecurityError")
-    })
-    expect(() => clearUnresolvedSend("testnet", ALICE)).toThrow(UnresolvedSendStorageError)
-    remove.mockImplementation(() => {})
-    expect(() => clearUnresolvedSend("testnet", ALICE)).toThrow(UnresolvedSendStorageError)
-    expect(readUnresolvedSend("testnet", ALICE).status).toBe("held")
+    expect(walletStorage.getItem(KEY)).toBe("{not json")
   })
 })
