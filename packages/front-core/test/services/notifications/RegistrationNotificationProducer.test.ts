@@ -146,7 +146,7 @@ describe("RegistrationNotificationProducer", () => {
     const live = h.notificationStore.list()
     expect(live).toHaveLength(1)
     expect(live[0].producer).toBe("registration")
-    expect(live[0].title).toBe("Funding @alice")
+    expect(live[0].title).toBe("Claiming your tag")
     expect(live[0].pending).toBe(true)
   })
 
@@ -155,7 +155,7 @@ describe("RegistrationNotificationProducer", () => {
     h.producer.start()
     const open = () => h.notificationStore.list().filter((n) => !n.dismissedAt)
     await h.set(record(), undefined, [burn("submitting")])
-    expect(open().map((n) => n.title)).toEqual(["Funding @alice"])
+    expect(open().map((n) => n.title)).toEqual(["Claiming your tag"])
 
     // A cancelled passkey removes the burn's record.
     await h.set(record(), undefined, [])
@@ -163,7 +163,7 @@ describe("RegistrationNotificationProducer", () => {
 
     // A refused batch fails it.
     await h.set(record(), undefined, [burn("submitting")])
-    expect(open().map((n) => n.title)).toEqual(["Funding @alice"])
+    expect(open().map((n) => n.title)).toEqual(["Claiming your tag"])
     await h.set(record(), undefined, [burn("failed")])
     expect(open()).toHaveLength(0)
   })
@@ -186,7 +186,7 @@ describe("RegistrationNotificationProducer", () => {
     let live = h.notificationStore.list()
     expect(live).toHaveLength(1)
     expect(live[0].id).toBe(`registration:${ACCOUNT}:${NAME_HASH}:live`)
-    expect(live[0].title).toBe("Funding @alice")
+    expect(live[0].title).toBe("Claiming your tag")
 
     await h.set(record({ fundedAt: 1 }), undefined, [burn("done")])
     live = h.notificationStore.list()

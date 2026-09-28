@@ -91,10 +91,7 @@ function inflightCopy(
 ): { title: string; description: string } {
   switch (stage) {
     case "funding":
-      return {
-        title: `Funding @${tag}`,
-        description: "The link's payment is on its way to your deposit",
-      }
+      return { title: "Claiming your tag", description: `Securing @${tag}` }
     case "received":
       return { title: "Deposit received", description: `Securing @${tag}` }
     case "sweeping":
