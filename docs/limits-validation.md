@@ -28,7 +28,7 @@ This document records how the ULT-1144 wallet limits were validated: the publish
 
 | Check | Command | Result |
 | --- | --- | --- |
-| ClaimFPC artifacts | Compared the handoff source identities with the tree, then copied the 39 files after sha256 verification | Contracts tree 87f651315e, `claim_fpc` tree 4a608dee9a, `ClaimFPC.ts` 0d3e464e5f, circuits tree 08913507ff, Oxide gitlink edf0c71d54 and its token and broadcaster trees, and the three build scripts match. Compiler: aztec 5.2.0, nargo 1.0.0-beta.25 (noirc 75061fab). `scripts/build_contracts.sh` is unchanged and does not call the trunk's new contract package scripts. |
+| ClaimFPC artifacts (earlier revision, superseded) | Compared the handoff source identities with the tree, then copied the 39 files after sha256 verification | Contracts tree 87f651315e, `claim_fpc` tree 4a608dee9a, `ClaimFPC.ts` 0d3e464e5f, circuits tree 08913507ff, Oxide gitlink edf0c71d54 and its token and broadcaster trees, and the three build scripts match. Compiler: aztec 5.2.0, nargo 1.0.0-beta.25 (noirc 75061fab). `scripts/build_contracts.sh` is unchanged and does not call the trunk's new contract package scripts.. This row belongs to the summary-utility revision; the stack no longer changes any Noir contract. |
 | Install | `CI=1 pnpm install --frozen-lockfile --offline` | exit 0 at 2c8b9983b4 |
 | Browser dependency build | `PATH=/opt/foundry/bin:$PATH pnpm build:web-deps` | exit 0 at 2c8b9983b4 |
 | Package graph | `pnpm graph:check` | passed for 34 workspace packages at 2c8b9983b4 |
@@ -62,9 +62,11 @@ Result at af2d741390, on the earlier base 00cde688f (the same test file is 57c4c
 | A full bucket refuses the ceiling plus one atomic unit | positive rate |
 | A deposit that fit when funded is blocked by competing usage and keeps its funds; after chain progress refills the bucket, the same sweep succeeds and the credit is observed on L2 | positive rate |
 
-### Sponsorship summary against a real ClaimFPC
+### Sponsorship summary against a real ClaimFPC (superseded)
 
-[`packages/sdk/test/fpc/claimFpc/allowanceSummary.sandbox.test.ts`](../packages/sdk/test/fpc/claimFpc/allowanceSummary.sandbox.test.ts) ran on the same private sandbox, with its own fixtures and no clock warp or reset:
+Superseded historical evidence. This run exercised a ClaimFPC summary utility that the stack no longer adds: the stack changes no Noir contract, and the allowance comes from the existing `has_subscription`, `get_subscription_uses` and `get_config` reads. The receipt keeps its identity below.
+
+[`packages/sdk/test/fpc/claimFpc/allowanceSummary.sandbox.test.ts`](https://github.com/aztec-labs-eng/obsidion-wallet/blob/248e663c331af6a4aca0d1a68993f6fe7a44c1ab/packages/sdk/test/fpc/claimFpc/allowanceSummary.sandbox.test.ts) (at 248e663c33) ran on the same private sandbox, with its own fixtures and no clock warp or reset:
 
 ```shell
 cd packages/sdk
@@ -138,10 +140,10 @@ Result at ULT-1150 da841b7e0d: 4/4 passed in 61 s. The test, `claimFpcAllowance.
 
 | Case | Kind | Evidence |
 | --- | --- | --- |
-| No subscription, uses left, zero before and after the eligibility time, a rail that never refills, a gift, an older deployment without a summary | Unit, Sandbox | ClaimFPC Noir tests (36); sdk `test/services/claimFpcAllowance.test.ts`; front-core `test/sponsorship`; sponsorship protocol run |
+| Earlier revision (summary utility, superseded): No subscription, uses left, zero before and after the eligibility time, a rail that never refills, a gift, an older deployment without a summary | Unit, Sandbox | ClaimFPC Noir tests (36); sdk `test/services/claimFpcAllowance.test.ts`; front-core `test/sponsorship`; sponsorship protocol run |
 | Account change clears the allowance state | Unit | front-core sponsorship tests |
 | Help and sheet states, settled and scrolled | Unit, Capture | `aboutLimitsView.test.ts`, `aboutLimitsContent.test.tsx`, `aboutLimitsCapacity.test.tsx`, `aboutLimitsSheet.test.tsx`; screenshot gallery runs `limits` (four sizes) and `sponsorship` |
-| Settings shows the allowance as "42 left", "0 left" (used up), "May renew" (older contract) or "Unavailable"; the row opens the shared sheet on sponsorship, where Check again recovers a failed read | Unit, Capture | `settingsLimitsRow.test.tsx`; screenshot gallery run `sponsorship` |
+| Earlier revision (summary utility, superseded): Settings shows the allowance as "42 left", "0 left" (used up), "May renew" (older contract) or "Unavailable"; the row opens the shared sheet on sponsorship, where Check again recovers a failed read | Unit, Capture | `settingsLimitsRow.test.tsx`; screenshot gallery run `sponsorship` |
 
 ### Accessible behavior
 
@@ -195,15 +197,15 @@ Every run below exited 0 with `ok: true`, a clean tree and no verification error
 | `deposit-processing-blocked` | 390x844 14/14 (084742c597) |
 | `deposit-processing-fresh` | 390x844 9/9 (084742c597) |
 
-The review galleries were refreshed with the same runner and guard at 084742c59757e27c9c9fcfcbf40cba9051faf72f. Their five plans are in [`packages/web-wallet/scripts/ui-capture/plans/limits-gallery/`](../packages/web-wallet/scripts/ui-capture/plans/limits-gallery/). Each file is byte-identical to the plan its runs used: its full sha256 below equals the hash in each run's receipt, and each receipt's recorded steps equal the file's steps. The plans were committed after the captures, so 084742c597 does not contain them, and they were not run again from the committed copies.
+The review galleries were refreshed with the same runner and guard at 084742c59757e27c9c9fcfcbf40cba9051faf72f. The runs used the five plans as first committed at f8a9ea3f4b2a20bb5bab169720f551b49c28165c; each link below opens that exact file, and its full sha256 equals the hash in each run's receipt, whose recorded steps equal the file's steps. The plans were committed after the captures, so 084742c597 does not contain them, and they were not run again from the committed copies. The current files in [`packages/web-wallet/scripts/ui-capture/plans/limits-gallery/`](../packages/web-wallet/scripts/ui-capture/plans/limits-gallery/) were later updated in place: `limits.json` and `sponsorship.json` use the current sponsorship states.
 
 | Plan | sha256 | Scenario and bootstrap | Routes and fixture queries |
 | --- | --- | --- | --- |
-| [`limits.json`](../packages/web-wallet/scripts/ui-capture/plans/limits-gallery/limits.json) | `2db58767c3c843a5fa351cb04b221e23ddb39cc1a11d09de75b950726623502f` | activity, `/?demo=activity` | `/settings?flowFixture=success&capacityFixture=fits&allowanceFixture=available`; `/settings?flowFixture=success&capacityFixture=low&allowanceFixture=exhausted`; `/settings?flowFixture=success&capacityFixture=unavailable&allowanceFixture=unavailable`; `/settings?flowFixture=success&capacityFixture=fits&allowanceFixture=retry`; `/deposit?flowFixture=success&capacityFixture=fits&allowanceFixture=available` |
-| [`request.json`](../packages/web-wallet/scripts/ui-capture/plans/limits-gallery/request.json) | `ff0bc6e2cdc395db31f9e811766b4afbe5b33cc4de31f6bbe63903b27a0d1b80` | onboarding, `/request?demo=onboarding&flowFixture=success&flowEntry=request` | none; the bootstrap is the page |
-| [`sponsorship.json`](../packages/web-wallet/scripts/ui-capture/plans/limits-gallery/sponsorship.json) | `54b2bee31ac12681bcd401dc663aba31fe9daac144a24cb984a94db9dde1281a` | activity, `/?demo=activity` | `/settings?flowFixture=success&capacityFixture=fits&allowanceFixture=available`; `/settings?flowFixture=success&capacityFixture=fits&allowanceFixture=exhausted`; `/settings?flowFixture=success&capacityFixture=fits&allowanceFixture=legacy-exhausted`; `/settings?flowFixture=success&capacityFixture=fits&allowanceFixture=retry` |
-| [`qr-scroll.json`](../packages/web-wallet/scripts/ui-capture/plans/limits-gallery/qr-scroll.json) | `3a0d2a582ad0b0e6fa3017280dc41095159e936438fd2aa56226ad699613f4d0` | activity, `/?demo=activity` | `/deposit?flowFixture=success` |
-| [`compact.json`](../packages/web-wallet/scripts/ui-capture/plans/limits-gallery/compact.json) | `3f8cb9479e17060da493678dfacab4cd85ec036daf0d35bc019ee0e66b6ed70b` | activity, `/?demo=activity` | `/deposit?flowFixture=success&capacityFixture=fits&allowanceFixture=available`; `/withdraw?flowFixture=success&balanceFixture=5000&allowanceFixture=available` |
+| [`limits.json` at f8a9ea3f4b](https://github.com/aztec-labs-eng/obsidion-wallet/blob/f8a9ea3f4b2a20bb5bab169720f551b49c28165c/packages/web-wallet/scripts/ui-capture/plans/limits-gallery/limits.json) | `2db58767c3c843a5fa351cb04b221e23ddb39cc1a11d09de75b950726623502f` | activity, `/?demo=activity` | `/settings?flowFixture=success&capacityFixture=fits&allowanceFixture=available`; `/settings?flowFixture=success&capacityFixture=low&allowanceFixture=exhausted`; `/settings?flowFixture=success&capacityFixture=unavailable&allowanceFixture=unavailable`; `/settings?flowFixture=success&capacityFixture=fits&allowanceFixture=retry`; `/deposit?flowFixture=success&capacityFixture=fits&allowanceFixture=available` |
+| [`request.json` at f8a9ea3f4b](https://github.com/aztec-labs-eng/obsidion-wallet/blob/f8a9ea3f4b2a20bb5bab169720f551b49c28165c/packages/web-wallet/scripts/ui-capture/plans/limits-gallery/request.json) | `ff0bc6e2cdc395db31f9e811766b4afbe5b33cc4de31f6bbe63903b27a0d1b80` | onboarding, `/request?demo=onboarding&flowFixture=success&flowEntry=request` | none; the bootstrap is the page |
+| [`sponsorship.json` at f8a9ea3f4b](https://github.com/aztec-labs-eng/obsidion-wallet/blob/f8a9ea3f4b2a20bb5bab169720f551b49c28165c/packages/web-wallet/scripts/ui-capture/plans/limits-gallery/sponsorship.json) | `54b2bee31ac12681bcd401dc663aba31fe9daac144a24cb984a94db9dde1281a` | activity, `/?demo=activity` | `/settings?flowFixture=success&capacityFixture=fits&allowanceFixture=available`; `/settings?flowFixture=success&capacityFixture=fits&allowanceFixture=exhausted`; `/settings?flowFixture=success&capacityFixture=fits&allowanceFixture=legacy-exhausted`; `/settings?flowFixture=success&capacityFixture=fits&allowanceFixture=retry` |
+| [`qr-scroll.json` at f8a9ea3f4b](https://github.com/aztec-labs-eng/obsidion-wallet/blob/f8a9ea3f4b2a20bb5bab169720f551b49c28165c/packages/web-wallet/scripts/ui-capture/plans/limits-gallery/qr-scroll.json) | `3a0d2a582ad0b0e6fa3017280dc41095159e936438fd2aa56226ad699613f4d0` | activity, `/?demo=activity` | `/deposit?flowFixture=success` |
+| [`compact.json` at f8a9ea3f4b](https://github.com/aztec-labs-eng/obsidion-wallet/blob/f8a9ea3f4b2a20bb5bab169720f551b49c28165c/packages/web-wallet/scripts/ui-capture/plans/limits-gallery/compact.json) | `3f8cb9479e17060da493678dfacab4cd85ec036daf0d35bc019ee0e66b6ed70b` | activity, `/?demo=activity` | `/deposit?flowFixture=success&capacityFixture=fits&allowanceFixture=available`; `/withdraw?flowFixture=success&balanceFixture=5000&allowanceFixture=available` |
 
 Every run used the runner defaults: dark color scheme, fixture time 2026-09-01T12:00:00.000Z, no safe-area override and external traffic blocked. Each ran on port 4680 with a new output directory. The receipts are under `/tmp/ult-1144-ui-refresh-20260926/evidence/`. Runs under `runs-084742c59-r2` repeated an earlier attempt after the plans were changed to scroll the Settings row into view and to wait for the settled allowance; the earlier attempts are kept and not cited.
 
@@ -240,17 +242,21 @@ Every run used the runner defaults: dark color scheme, fixture time 2026-09-01T1
 | `packages/contracts` | `cfb02096c2a5d9a6fad9e8f6f51dcf44d0b9ef74` |
 | `pnpm-lock.yaml` | `f6b2236ed91b00c9b9a6827980c8a47499be9e4a` |
 
-On a checkout whose objects all match, the committed plans run with the same wallet source, fixtures and runner (from `packages/web-wallet`):
+To rerun these captures, take the plans from f8a9ea3f4b and pass them by absolute path (from the repository root). On a checkout whose objects all match the table above, they run with the same wallet source, fixtures and runner:
 
 ```shell
+mkdir -p /tmp/limits-gallery
+for p in limits request sponsorship qr-scroll compact; do
+  git show f8a9ea3f4b2a20bb5bab169720f551b49c28165c:packages/web-wallet/scripts/ui-capture/plans/limits-gallery/$p.json > /tmp/limits-gallery/$p.json
+done
+cd packages/web-wallet
 PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright pnpm ui:capture \
-  --plan scripts/ui-capture/plans/limits-gallery/<plan>.json --port 4680 --viewport <size> --output-dir <new directory>
+  --plan /tmp/limits-gallery/<plan>.json --port 4680 --viewport <size> --output-dir <new directory>
 ```
 
-Use each row's plan and viewport. Where 084742c597 itself is available, check it out and pass the plans by absolute path, because that commit does not contain them. Prepare that checkout like any other, including the contract artifacts (see Build and environment):
+Use each row's plan and viewport. Where 084742c597 itself is available, the same plan files run on a checkout of it; prepare that checkout like any other, including the contract artifacts (see Build and environment):
 
 ```shell
-mkdir -p /tmp/limits-gallery && cp packages/web-wallet/scripts/ui-capture/plans/limits-gallery/*.json /tmp/limits-gallery/
 git worktree add ../wallet-084742c597 084742c59757e27c9c9fcfcbf40cba9051faf72f
 cd ../wallet-084742c597/packages/web-wallet
 PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright pnpm ui:capture \
@@ -355,8 +361,6 @@ Result at 3aff0631c7, before the ULT-1151 presentation revision, with no capture
 ## External gates
 
 - **Oxide PR 947** adds the operation-cap metadata and the refill helper. It is a draft awaiting the decision to land it. Until it lands and the pin is updated, the operation cap is the vendored value marked unverified, and refill estimates are unsupported.
-- **ClaimFPC roll.** The new `get_subscription_summary` utility changes the ClaimFPC class. Merging or deploying it needs a ClaimFPC roll coordinated with Oxide (a new `fpcBeneficiary` pin and funding); until then `assertClaimFpcPin` fails every non-sandbox deploy.
-- **Artifact publication.** Each tier's artifact manifest must publish every ClaimFPC class its profile names, current and retired, before a bundle with the new artifact ships. Older deployments show "Renewal time unavailable".
 - **Live values.** No live deployment value was read. The sandbox portals use small test buckets. The 50,000 bucket and the refill figures in examples are source defaults only.
 
 ## Run records
@@ -366,7 +370,7 @@ Raw logs, reports and screenshots are kept in the ULT-1144 orchestration run dir
 - SDK sandbox runs: `tasks/ULT-1152/evidence/sandbox-depositCapacity-af2d74139-run3.log` (7/7) and `tasks/ULT-1150/evidence/sandbox-allowanceSummary.log` (4/4).
 - SDK test typecheck: `tasks/ULT-1152/evidence/sdk-typecheck-test-r1fix.log`.
 - Captures on this head: `/tmp/ult-1144-ui-refresh-20260926/evidence/runs-084742c59/RUNS.txt`, `runs-084742c59-r2/RUNS.txt` (the repeated local runs) and `diagnostic-e275f671c/RUNS.txt`, with each run's `report.json` and plan sha256; `identity.json` and `media-index.json` beside them.
-- Screenshot gallery plans: [`packages/web-wallet/scripts/ui-capture/plans/limits-gallery/`](../packages/web-wallet/scripts/ui-capture/plans/limits-gallery/), byte-identical to the plans the gallery runs used.
+- Screenshot gallery plans: the current files are in [`packages/web-wallet/scripts/ui-capture/plans/limits-gallery/`](../packages/web-wallet/scripts/ui-capture/plans/limits-gallery/); the plans the gallery runs used are the files at f8a9ea3f4b2a20bb5bab169720f551b49c28165c.
 - Runs on the round-two base: `greptile-20260928-round2/1152-final-evidence/capture-manifest.json` in the run directory.
 - Runs after the review corrections: `greptile-20260926/captures/capture-manifest.json` in the run directory, with receipts, plan hashes and the mapping from each earlier gallery image.
 - Captures before the presentation revision: `tasks/ULT-1152/evidence/final-06547f087/RUNS.txt` and `final-3aff0631c/RUNS.txt`.

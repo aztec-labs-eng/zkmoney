@@ -10,7 +10,13 @@
   "steps": [
     {
       "action": "waitFor",
-      "text": "42 left"
+      "role": "button",
+      "name": "Sponsored transactions",
+      "exact": false
+    },
+    {
+      "action": "waitFor",
+      "selector": "button:has-text(\"Sponsored transactions\"):has-text(\"42 left\")"
     },
     {
       "action": "reachable",
@@ -21,7 +27,7 @@
     {
       "action": "screenshot",
       "file": "06-settings-available.png",
-      "state": "Settings scrolled to the Sponsored transactions row: Sponsored transactions 42 left"
+      "state": "Settings scrolled to the Sponsored transactions row: 42 left"
     },
     {
       "action": "click",
@@ -36,7 +42,7 @@
     {
       "action": "screenshot",
       "file": "01-available.png",
-      "state": "The shared sheet on sponsorship: 42 sponsored transactions left"
+      "state": "The shared sheet on sponsorship: allowance available"
     },
     {
       "action": "press",
@@ -50,7 +56,7 @@
     },
     {
       "action": "goto",
-      "path": "/settings?flowFixture=success&capacityFixture=fits&allowanceFixture=exhausted"
+      "path": "/settings?flowFixture=success&capacityFixture=fits&allowanceFixture=renewal-unknown"
     },
     {
       "action": "waitFor",
@@ -60,7 +66,7 @@
     },
     {
       "action": "waitFor",
-      "selector": "button:has-text(\"Sponsored transactions\"):has-text(\"Renews next\"), button:has-text(\"Sponsored transactions\"):has-text(\"0 left\")"
+      "selector": "button:has-text(\"Sponsored transactions\"):has-text(\"Renewal status unknown\")"
     },
     {
       "action": "reachable",
@@ -70,8 +76,8 @@
     },
     {
       "action": "screenshot",
-      "file": "07-settings-exhausted.png",
-      "state": "Settings scrolled to the Sponsored transactions row for a used-up allowance"
+      "file": "07-settings-renewal-unknown.png",
+      "state": "Settings row: Renewal status unknown"
     },
     {
       "action": "click",
@@ -81,12 +87,12 @@
     },
     {
       "action": "waitFor",
-      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-sponsorship\"][data-state=\"exhausted\"]"
+      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-sponsorship\"][data-state=\"renewal-unknown\"][data-expanded=\"true\"]"
     },
     {
       "action": "screenshot",
-      "file": "02-exhausted.png",
-      "state": "Allowance used up, with its renewal time"
+      "file": "02-renewal-unknown.png",
+      "state": "The shared sheet on sponsorship: renewal status unknown"
     },
     {
       "action": "press",
@@ -100,11 +106,17 @@
     },
     {
       "action": "goto",
-      "path": "/settings?flowFixture=success&capacityFixture=fits&allowanceFixture=legacy-exhausted"
+      "path": "/settings?flowFixture=success&capacityFixture=fits&allowanceFixture=spent"
     },
     {
       "action": "waitFor",
-      "text": "May renew"
+      "role": "button",
+      "name": "Sponsored transactions",
+      "exact": false
+    },
+    {
+      "action": "waitFor",
+      "selector": "button:has-text(\"Sponsored transactions\"):has-text(\"0 left\")"
     },
     {
       "action": "reachable",
@@ -114,8 +126,8 @@
     },
     {
       "action": "screenshot",
-      "file": "08-settings-legacy.png",
-      "state": "Settings scrolled to the Sponsored transactions row for an older contract: May renew, not 0 left"
+      "file": "08-settings-spent.png",
+      "state": "Settings row for a rail that never renews, with no uses left: 0 left"
     },
     {
       "action": "click",
@@ -125,12 +137,12 @@
     },
     {
       "action": "waitFor",
-      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-sponsorship\"][data-expanded=\"true\"]"
+      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-sponsorship\"][data-state=\"spent\"][data-expanded=\"true\"]"
     },
     {
       "action": "screenshot",
-      "file": "03-legacy-exhausted.png",
-      "state": "Older contract: renewal time unknown"
+      "file": "03-spent.png",
+      "state": "The shared sheet on sponsorship: a rail that never renews, with no uses left"
     },
     {
       "action": "press",
@@ -148,7 +160,13 @@
     },
     {
       "action": "waitFor",
-      "text": "Unavailable"
+      "role": "button",
+      "name": "Sponsored transactions",
+      "exact": false
+    },
+    {
+      "action": "waitFor",
+      "selector": "button:has-text(\"Sponsored transactions\"):has-text(\"Unavailable\")"
     },
     {
       "action": "reachable",
@@ -159,7 +177,7 @@
     {
       "action": "screenshot",
       "file": "09-settings-unavailable.png",
-      "state": "Settings scrolled to the Sponsored transactions row while the allowance read fails: Unavailable"
+      "state": "Settings row while the allowance read fails: Unavailable"
     },
     {
       "action": "click",
@@ -191,7 +209,7 @@
     {
       "action": "screenshot",
       "file": "05-retry-success.png",
-      "state": "Check again refreshes the allowance: 42 left"
+      "state": "Check again refreshes the allowance"
     },
     {
       "action": "press",

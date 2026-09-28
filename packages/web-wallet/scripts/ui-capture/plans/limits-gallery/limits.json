@@ -69,7 +69,7 @@
     },
     {
       "action": "goto",
-      "path": "/settings?flowFixture=success&capacityFixture=low&allowanceFixture=exhausted"
+      "path": "/settings?flowFixture=success&capacityFixture=low&allowanceFixture=renewal-unknown"
     },
     {
       "action": "click",
@@ -83,7 +83,7 @@
     },
     {
       "action": "waitFor",
-      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-sponsorship\"][data-state=\"exhausted\"]"
+      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-sponsorship\"][data-state=\"renewal-unknown\"]"
     },
     {
       "action": "hover",
@@ -91,7 +91,7 @@
     },
     {
       "action": "screenshot",
-      "file": "03-low-exhausted-capacity.png",
+      "file": "03-low-capacity.png",
       "state": "Low capacity, scrolled to the capacity section"
     },
     {
@@ -100,8 +100,8 @@
     },
     {
       "action": "screenshot",
-      "file": "04-low-exhausted-sponsorship.png",
-      "state": "Used-up allowance with a fixed renewal time"
+      "file": "04-renewal-unknown-sponsorship.png",
+      "state": "Low capacity with the sponsorship renewal status unknown"
     },
     {
       "action": "press",
