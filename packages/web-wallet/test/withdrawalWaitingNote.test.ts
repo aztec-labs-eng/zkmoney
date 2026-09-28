@@ -171,4 +171,14 @@ describe("releaseNote", () => {
       ),
     ).toBe("This is taking longer than usual.")
   })
+
+  it("says the release pays the swap escrow, not the recipient, on a swap cash-out", () => {
+    const swap = { l2TxHash: L2_TX, swapOutput: "USDC" as const }
+    expect(
+      releaseNote(record({ phase: "awaiting_proven", phaseEnteredAt: Date.now(), ...swap })),
+    ).toMatch(/swapped to USDC before they reach the recipient/)
+    expect(releaseNote(delayed({ phase: "finalizing_l1", ...swap }))).toMatch(
+      /send the Ethereum transaction.*swapped to USDC/,
+    )
+  })
 })

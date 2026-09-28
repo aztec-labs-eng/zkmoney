@@ -74,7 +74,8 @@ export function SwapExitModal({
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const { copied, copy } = useCopy()
-  const canExecute = reason === "stuck"
+  // The tracker may park the escrow `recoverable` while the sheet is open; a swap sent then reverts.
+  const canExecute = reason === "stuck" && record.phase === "swapping"
 
   const [destination, setDestination] = useState<string>(record.recipient)
   const [phase, setPhase] = useState<"form" | "working" | "done">("form")

@@ -85,9 +85,10 @@ export function releaseNote(
 ): string | undefined {
   if (record.phase === "recoverable") return unswappableCopy(record)
   if (!record.l2TxHash || WITHDRAWAL_TERMINAL_PHASES.has(record.phase)) return
-  if (canSelfFinalizeWithdrawal(record, now)) return RELEASE_IT_YOURSELF
+  if (canSelfFinalizeWithdrawal(record, now)) return withSwapLeg(RELEASE_IT_YOURSELF, record)
   if (canSelfExecuteSwap(record, now)) return SWAP_IT_YOURSELF
-  return isWithdrawalDelayed(record, now) ? RELEASE_DELAYED : RELEASES_ON_ITS_OWN
+  if (isWithdrawalDelayed(record, now)) return RELEASE_DELAYED
+  return withSwapLeg(RELEASES_ON_ITS_OWN, record)
 }
 
 // The release pays a swap escrow, not the recipient — say so wherever a note promises the release.
