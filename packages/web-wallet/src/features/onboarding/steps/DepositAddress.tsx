@@ -463,6 +463,11 @@ function ConnectedWalletPay({
           {reason}
         </p>
       )}
+      {!reason && !disabled && pick !== tokens[0] && (
+        <p className="ww-capacity__reason" data-testid="registration-pay-conversion">
+          Includes up to 1% for conversion to {tokens[0].symbol}.
+        </p>
+      )}
       {l1.account && state !== "sending" && (
         <button
           type="button"
