@@ -319,7 +319,8 @@ A wallet release = dispatch a publish (or `--web` on the unified flow). The scri
 svc-proxy Lambda code, syncs assets in the load-bearing order (hashed immutable → unhashed pair →
 `index.html` last), and invalidates the mutable paths. Rotations without deploys: Predicate key =
 `aws ssm put-parameter` (Lambda cache TTL 5 min); basic auth = KVS write; routes =
-`web-wallet/PROXY_ROUTES` put.
+`web-wallet/PROXY_ROUTES` put. A missing wallet usage path has a repair command: see
+[Usage proxy routes](analytics/environments.md#usage-proxy-routes).
 
 Rollback: S3 versioning — restore the previous `index.html` (it pins the previous hashed assets,
 which the publish never deletes) + invalidate; or re-dispatch at the prior green SHA. CDN/origin

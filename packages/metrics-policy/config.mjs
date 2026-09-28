@@ -3,6 +3,9 @@ const usageUrls = {
   production: "https://api.zk.money/v1/usage",
 }
 
+/** Paths the wallet posts through the usage proxy; the proxy answers 404 for any it lacks. */
+export const usageProxyPaths = ["/events", "/paylink-events", "/error-reports", "/feedback"]
+
 export function metricsEnvironment(tier) {
   if (!["dev", "staging", "prod", "production"].includes(tier))
     throw new Error("Unknown metrics tier")
@@ -41,6 +44,32 @@ function databaseIdentity(value, label, allowMissing) {
   }
 }
 
+function usageRoute(environment, value) {
+  let routes
+  try {
+    routes = JSON.parse(value)
+  } catch {
+    throw new Error("Invalid web-wallet/PROXY_ROUTES")
+  }
+  const usage = routes?.usage
+  if (usage?.upstream?.replace(/\/$/, "") !== usageUrls[environment])
+    throw new Error(`Usage proxy must target ${environment} Postgres ingest`)
+  return { routes, usage }
+}
+
+/**
+ * Appends the missing usage proxy paths to a live PROXY_ROUTES value and leaves every other route
+ * and field as it was. Returns the input string unchanged when nothing is missing.
+ */
+export function addUsageProxyPaths(tier, value) {
+  const { routes, usage } = usageRoute(metricsEnvironment(tier), value)
+  if (!Array.isArray(usage.paths)) throw new Error("Usage proxy paths must be an array")
+  const added = usageProxyPaths.filter((path) => !usage.paths.includes(path))
+  if (added.length === 0) return { value, added }
+  usage.paths.push(...added)
+  return { value: JSON.stringify(routes), added }
+}
+
 /** Validate only known fields; callers never log the secret bundles. */
 export function validateWalletConfig(
   tier,
@@ -61,15 +90,7 @@ export function validateWalletConfig(
       ingestKey: api.METRICS_KEY,
     }
   }
-  let routes
-  try {
-    routes = JSON.parse(proxy.PROXY_ROUTES)
-  } catch {
-    throw new Error("Invalid web-wallet/PROXY_ROUTES")
-  }
-  const usage = routes.usage
-  if (usage?.upstream?.replace(/\/$/, "") !== usageUrls[environment])
-    throw new Error(`Usage proxy must target ${environment} Postgres ingest`)
+  const { usage } = usageRoute(environment, proxy.PROXY_ROUTES)
   if (
     usage.headers?.["x-metrics-key"] !== "ZKMONEY_METRICS_KEY" ||
     !api.METRICS_KEY ||
@@ -78,8 +99,12 @@ export function validateWalletConfig(
   ) {
     throw new Error("Usage proxy and API ingest keys must match")
   }
-  for (const path of ["/events", "/paylink-events", "/error-reports"]) {
-    if (!usage.paths?.includes(path)) throw new Error(`Usage proxy is missing ${path}`)
+  for (const path of usageProxyPaths) {
+    if (!usage.paths?.includes(path))
+      throw new Error(
+        `Usage proxy is missing ${path}; ` +
+          `add it with node packages/metrics-policy/repair-routes.mjs ${tier}`,
+      )
   }
   return {
     environment,

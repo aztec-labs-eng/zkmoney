@@ -18,7 +18,7 @@ function check(tier, values) {
 const routes = JSON.stringify({
   usage: {
     upstream: "https://api.staging.zk.money/v1/usage",
-    paths: ["/events", "/paylink-events", "/error-reports"],
+    paths: ["/events", "/paylink-events", "/error-reports", "/feedback"],
     headers: { "x-metrics-key": "ZKMONEY_METRICS_KEY" },
   },
 })
@@ -47,6 +47,19 @@ test("SSM service values override common values while configured proxies remain 
   assert.equal(invalid.status, 1)
   assert.match(invalid.stderr, /keys must match/)
   assert.doesNotMatch(valid.stdout + invalid.stderr, new RegExp(key))
+})
+
+test("the SSM gate rejects a configured proxy without /feedback", () => {
+  const stale = JSON.parse(routes)
+  stale.usage.paths = stale.usage.paths.filter((path) => path !== "/feedback")
+  const result = check("staging", {
+    "zkmoney-api/METRICS_KEY": key,
+    "web-wallet/ZKMONEY_METRICS_KEY": key,
+    "web-wallet/PROXY_ROUTES": JSON.stringify(stale),
+  })
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /Usage proxy is missing \/feedback/)
+  assert.doesNotMatch(result.stdout + result.stderr, new RegExp(key))
 })
 
 test("SSM production provisioning accepts its environment key without a release date", () => {
@@ -81,7 +94,7 @@ for (const campaignRegion of [undefined, "us-west-2"]) {
             "web-wallet/ZKMONEY_METRICS_KEY": key,
             "web-wallet/PROXY_ROUTES": JSON.stringify({usage: {
               upstream: "https://api." + (tier === "prod" ? "" : "staging.") + "zk.money/v1/usage",
-              paths: ["/events", "/paylink-events", "/error-reports"],
+              paths: ["/events", "/paylink-events", "/error-reports", "/feedback"],
               headers: {"x-metrics-key": "ZKMONEY_METRICS_KEY"},
             }}),
           }

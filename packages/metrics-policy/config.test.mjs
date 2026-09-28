@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert"
 import { test } from "node:test"
 import {
+  addUsageProxyPaths,
   posthogConfig,
   validateWalletConfig,
   validateCampaignConfig,
@@ -24,7 +25,7 @@ function fixture(tier) {
       PROXY_ROUTES: JSON.stringify({
         usage: {
           upstream: `https://api.${tier === "prod" ? "" : "staging."}zk.money/v1/usage`,
-          paths: ["/events", "/paylink-events", "/error-reports"],
+          paths: ["/events", "/paylink-events", "/error-reports", "/feedback"],
           headers: { "x-metrics-key": "ZKMONEY_METRICS_KEY" },
         },
       }),
@@ -142,5 +143,60 @@ test("campaign audit checks the active RDS Proxy and rejects incomplete configur
     { DATABASE_CONNECTION_MODE: "unknown" },
   ]) {
     assert.throws(() => validateCampaignConfig("staging", { ...campaign, ...change }, wallet))
+  }
+})
+
+// A route table seeded before the wallet posted feedback.
+const staleRoutes = {
+  predicate: {
+    upstream: "https://api.predicate.io",
+    paths: ["/v2/attestation"],
+    headers: { "x-api-key": "PREDICATE_API_KEY" },
+  },
+  usage: {
+    upstream: "https://api.staging.zk.money/v1/usage",
+    paths: ["/events", "/paylink-events", "/error-reports"],
+    headers: { "x-metrics-key": "ZKMONEY_METRICS_KEY" },
+  },
+}
+
+test("a proxy without /feedback fails validation and names the repair", () => {
+  const f = fixture("staging")
+  f.proxy.PROXY_ROUTES = JSON.stringify(staleRoutes)
+  assert.throws(
+    () => read("staging", f),
+    /missing \/feedback; add it with .*repair-routes\.mjs staging/,
+  )
+})
+
+test("the route repair appends only missing usage paths and keeps every other field", () => {
+  const live = {
+    ...staleRoutes,
+    usage: { ...staleRoutes.usage, paths: ["/custom", "/events", "/error-reports"], note: "kept" },
+    other: { upstream: "https://other.example", paths: ["/x"] },
+  }
+  const { value, added } = addUsageProxyPaths("staging", JSON.stringify(live))
+  assert.deepEqual(added, ["/paylink-events", "/feedback"])
+  assert.deepEqual(JSON.parse(value), {
+    ...live,
+    usage: { ...live.usage, paths: [...live.usage.paths, "/paylink-events", "/feedback"] },
+  })
+  const f = fixture("staging")
+  f.proxy.PROXY_ROUTES = value
+  assert.doesNotThrow(() => read("staging", f))
+  assert.deepEqual(addUsageProxyPaths("staging", value), { value, added: [] })
+})
+
+test("the route repair refuses a table it cannot extend safely", () => {
+  const usage = staleRoutes.usage
+  for (const value of [
+    "",
+    "invalid json",
+    "null",
+    "{}",
+    JSON.stringify({ usage: { ...usage, upstream: "https://api.zk.money/v1/usage" } }),
+    JSON.stringify({ usage: { ...usage, paths: "/events" } }),
+  ]) {
+    assert.throws(() => addUsageProxyPaths("staging", value))
   }
 })
