@@ -288,7 +288,23 @@ export function publishKey(cacheKey: string, entry: CachedSipa): string {
  * operation is on-chain and the relayer watches it with no listen timeout — so pooled entries are
  * good until popped. Each fill burns one sponsored-broadcast slot of the daily quota.
  */
-export const SIPA_POOL_TARGET = 1
+export const SIPA_POOL_TARGET = 2
+
+/**
+ * A wallet entered this recently does not fill its pool: the first session already has the PXE
+ * catching up, and a background proof on top of that is what the user feels. Slots handed out
+ * unbroadcast are still finished inside the window — someone was shown that address.
+ */
+export const SIPA_POOL_WARMUP_MS = 10 * 60_000
+/** E2e-only override, in ms. */
+const POOL_WARMUP_OVERRIDE = import.meta.env.VITE_E2E_SIPA_POOL_WARMUP_MS as string | undefined
+
+export function poolWarmupOver(now = Date.now()): boolean {
+  const claimedAt = loadWalletIdentity()?.claimedAt ?? 0
+  const warmup =
+    POOL_WARMUP_OVERRIDE === undefined ? SIPA_POOL_WARMUP_MS : Number(POOL_WARMUP_OVERRIDE)
+  return now - claimedAt >= warmup
+}
 
 const poolStorageKey = (cacheKey: string) => `${cacheKey}.pool`
 
@@ -916,6 +932,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
           console.warn("[sipaGateway] could not finish the slot", slot.key, err)
         }
       }
+      if (!poolWarmupOver()) return
       while (this.publishing.size === 0 && !userFlowActive()) {
         if (readSipaPool(cacheKey).length >= SIPA_POOL_TARGET) return
         const sponsor = await sponsorFor()

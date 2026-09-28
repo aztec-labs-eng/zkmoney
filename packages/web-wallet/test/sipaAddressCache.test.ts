@@ -11,6 +11,7 @@ import {
   appendToSipaPool,
   decideSipaCache,
   nextSelfSipaNonce,
+  poolWarmupOver,
   publishKey,
   readCachedSipa,
   readSipaPool,
@@ -70,19 +71,28 @@ describe("readCachedSipa", () => {
   it("rejects an entry with no nonce", () => {
     // The nonce regenerates the message secret. Without it the publish step derives a DIFFERENT
     // address than the one already displayed, and marks the displayed one published anyway.
-    localStorage.setItem(rollupKey(KEY), JSON.stringify({ address: ADDR, day: DAY, published: false }))
+    localStorage.setItem(
+      rollupKey(KEY),
+      JSON.stringify({ address: ADDR, day: DAY, published: false }),
+    )
     expect(readCachedSipa(KEY)).toBeNull()
   })
 
   it("rejects a non-integer nonce or day", () => {
     localStorage.setItem(rollupKey(KEY), JSON.stringify(entry({ nonce: 1.5 })))
     expect(readCachedSipa(KEY)).toBeNull()
-    localStorage.setItem(rollupKey(KEY), JSON.stringify(entry({ day: "20662" as unknown as number })))
+    localStorage.setItem(
+      rollupKey(KEY),
+      JSON.stringify(entry({ day: "20662" as unknown as number })),
+    )
     expect(readCachedSipa(KEY)).toBeNull()
   })
 
   it("rejects a non-boolean published flag", () => {
-    localStorage.setItem(rollupKey(KEY), JSON.stringify(entry({ published: 1 as unknown as boolean })))
+    localStorage.setItem(
+      rollupKey(KEY),
+      JSON.stringify(entry({ published: 1 as unknown as boolean })),
+    )
     expect(readCachedSipa(KEY)).toBeNull()
   })
 
@@ -204,5 +214,24 @@ describe("readUnpublishedSlots", () => {
 
   it("reads empty with nothing stored", () => {
     expect(readUnpublishedSlots(PREFIX)).toEqual([])
+  })
+})
+
+describe("poolWarmupOver", () => {
+  beforeEach(() => localStorage.clear())
+  const identity = (claimedAt: number) =>
+    localStorage.setItem(
+      rollupKey("webwallet.identity"),
+      JSON.stringify({ address: "0x1", claimedAt }),
+    )
+
+  it("holds the fill for a freshly entered wallet and releases it after the window", () => {
+    identity(1_000)
+    expect(poolWarmupOver(1_000 + 60_000)).toBe(false)
+    expect(poolWarmupOver(1_000 + 10 * 60_000)).toBe(true)
+  })
+
+  it("fills straight away with no identity record", () => {
+    expect(poolWarmupOver()).toBe(true)
   })
 })

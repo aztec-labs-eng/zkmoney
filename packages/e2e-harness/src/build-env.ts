@@ -20,6 +20,8 @@ export const e2eBuildEnv = {
   VITE_ZKMONEY_API_URL: "http://analytics.e2e.invalid",
   VITE_E2E_VIRTUAL_AUTHENTICATORS: "true",
   VITE_E2E_PAYLINK_GRACE_SECONDS: "600",
+  // Specs pop a pooled address straight off onboarding; production waits out the first session.
+  VITE_E2E_SIPA_POOL_WARMUP_MS: "0",
   // The sandbox launcher pins account-service to 5060; the proxy default is 8060.
   ACCOUNT_SERVICE_TARGET: process.env.ACCOUNT_SERVICE_TARGET ?? "http://localhost:5060",
 }
