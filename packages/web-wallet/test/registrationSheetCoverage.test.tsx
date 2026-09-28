@@ -39,6 +39,26 @@ vi.mock("../src/features/onboarding/steps/DepositAddress", async (importOriginal
   ),
 }))
 
+// The sheet's own content is covered elsewhere; this suite checks which context the terms open it in.
+vi.mock("../src/features/limits/AboutLimitsSheet", () => ({
+  WalletAboutLimitsSheet: ({
+    topic,
+    account = true,
+    capacity,
+  }: {
+    topic?: string
+    account?: boolean
+    capacity?: { kind: string }
+  }) => (
+    <div
+      data-testid="about-limits-sheet"
+      data-topic={topic}
+      data-account={String(account)}
+      data-capacity={capacity?.kind}
+    />
+  ),
+}))
+
 const { RegistrationSheet } = await import("../src/features/onboarding/RegistrationSheet")
 const {
   DEPOSIT_TERMS_PENDING,
@@ -283,15 +303,40 @@ describe("the sheet's per-deposit limit", () => {
   const overLimit = (id: string) =>
     container.querySelector(`[data-testid="${id}"]`)?.getAttribute("data-over-limit")
 
-  it("states the maximum and the valuation it is checked with", async () => {
+  it("states the limit on one line, with its details a tap away", async () => {
     await render({})
-    expect(termsValue("maximum")).toBe("$2,500 sent, including fees")
-    expect(container.textContent).toContain("The limit counts 1 DAI, USDC or USDT as $1.")
+    const line = container.querySelector('[data-testid="deposit-terms-maximum"]')!
+    expect(line.textContent).toBe("Deposit limit: $2,500 incl. fees")
+    const info = line.querySelector('[data-testid="about-limits-link"]')!
+    expect(info.getAttribute("aria-label")).toBe("About the deposit limit")
   })
 
-  it("states the maximum before the address exists", async () => {
+  const openLimit = () =>
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>(
+          '[data-testid="deposit-terms-maximum"] [data-testid="about-limits-link"]',
+        )!
+        .click(),
+    )
+  const sheet = () => container.querySelector<HTMLElement>('[data-testid="about-limits-sheet"]')
+
+  it("states the limit before the address exists, and explains it without an account", async () => {
     await render({ address: undefined, token: undefined, chainId: undefined })
-    expect(termsValue("maximum")).toBe("$2,500 sent, including fees")
+    expect(container.querySelector('[data-testid="deposit-terms-maximum"]')?.textContent).toBe(
+      "Deposit limit: $2,500 incl. fees",
+    )
+    await openLimit()
+    // No claim yet: no account to read an allowance for, and the address will come from the active
+    // deployment.
+    expect(sheet()?.dataset).toMatchObject({ topic: "limit", account: "false", capacity: "active" })
+  })
+
+  it("explains the limit on the address's own bucket once the address exists", async () => {
+    await render({})
+    await openLimit()
+    expect(sheet()?.dataset.account).toBe("true")
+    expect(sheet()?.dataset.capacity).not.toBe("active")
   })
 
   it("offers an ask of exactly $2,500", async () => {

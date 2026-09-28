@@ -1,7 +1,8 @@
 /**
- * The deposit screen shows the per-deposit limits beside the address, whatever the one-time
- * warning's "don't show again" setting, and repeats them in the QR sheet. The fee block still
- * holds copy and scan while the fee is unread.
+ * The deposit screen shows the per-deposit limit beside the address, whatever the one-time
+ * warning's "don't show again" setting, and repeats it under the QR code. The route's maximum send
+ * and credit are in the limit's details. The fee block still holds copy and scan while the fee is
+ * unread.
  */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -69,6 +70,13 @@ vi.mock("../src/features/deposit/l1Wallet", () => ({
     disconnect: vi.fn(),
   }),
 }))
+vi.mock("../src/features/allowance/useSponsoredAllowance", () => ({
+  useSponsoredAllowance: () => ({ snapshot: { status: "signed-out" }, refresh: () => {} }),
+}))
+vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
+  getOxideTuple: async () => ({ token: MANIFEST_TOKEN }),
+}))
 vi.mock("uqr", () => ({ renderSVG: (value: string) => `<svg data-uri="${value}"></svg>` }))
 vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
@@ -106,9 +114,22 @@ describe("DepositScreen — limits beside the address", () => {
     [...document.querySelectorAll("button")].find((b) => b.textContent?.trim().startsWith(text))
   const limits = (scope: ParentNode = container) =>
     scope.querySelector("[data-testid='address-limits']")
-  const maxSend = (scope: ParentNode = container) =>
+  const aboutLimits = () => document.querySelector("dialog[aria-label='About limits']")
+  /** Opens the limit's details from `scope` and returns them. */
+  const openLimit = async (scope: ParentNode = container) => {
+    await act(async () =>
+      limits(scope)!.querySelector<HTMLButtonElement>("[data-testid='about-limits-link']")!.click(),
+    )
+    for (let i = 0; i < 3; i++) await act(async () => {})
+    return aboutLimits()!
+  }
+  const closeLimit = () =>
+    act(async () => {
+      aboutLimits()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+    })
+  const maxSend = (scope: ParentNode) =>
     scope.querySelector("[data-testid='address-limits-max-send']")?.textContent
-  const maxCredit = (scope: ParentNode = container) =>
+  const maxCredit = (scope: ParentNode) =>
     scope.querySelector("[data-testid='address-limits-max-credit']")?.textContent
 
   const render = () =>
@@ -149,13 +170,17 @@ describe("DepositScreen — limits beside the address", () => {
     loadDepositDisplayFacts.mockResolvedValue(FACTS)
     await render()
 
-    expect(limits()?.textContent).toContain("Maximum per deposit")
-    expect(limits()?.textContent).toContain("$2,500")
-    expect(limits()?.textContent).toContain("sent, including fees")
-    expect(limits()?.textContent).toContain("counts 1 TEST as $1")
-    expect(maxSend()).toBe("2,500 TEST")
+    expect(limits()?.textContent).toBe("Deposit limit: $2,500 incl. fees")
+    // The address comes first, then its limit.
+    const address = container.querySelector("[data-testid='deposit-address']")!
+    expect(
+      address.compareDocumentPosition(limits()!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    const details = await openLimit()
+    expect(details.textContent).toContain("counts 1 TEST as $1")
+    expect(maxSend(details)).toBe("2,500 TEST")
     // Net of the current fee: 0.25 sweep fee + 0.1 funding cut.
-    expect(maxCredit()).toBe("2,499.65 TEST")
+    expect(maxCredit(details)).toBe("2,499.65 TEST")
   })
 
   it("repeats the limits in the QR sheet", async () => {
@@ -165,8 +190,22 @@ describe("DepositScreen — limits beside the address", () => {
 
     await act(async () => buttonNamed("Show")!.click())
     const sheet = document.querySelector("dialog[aria-label='Deposit address']")!
-    expect(limits(sheet)).not.toBeNull()
-    expect(maxSend(sheet)).toBe("2,500 TEST")
+    expect(limits(sheet)?.textContent).toBe("Deposit limit: $2,500 incl. fees")
+    // The code comes first; the limit sits right under it.
+    const code = sheet.querySelector("[aria-label='Deposit address QR code']")!
+    expect(
+      code.compareDocumentPosition(limits(sheet)!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    // The details open over the QR sheet and hand focus back to it.
+    const info = limits(sheet)!.querySelector<HTMLButtonElement>(
+      "[data-testid='about-limits-link']",
+    )!
+    info.focus()
+    const details = await openLimit(sheet)
+    expect(maxSend(details)).toBe("2,500 TEST")
+    await closeLimit()
+    expect(aboutLimits()).toBeNull()
+    expect(document.activeElement).toBe(info)
   })
 
   it("reads as checking while the fee is out", async () => {
@@ -174,18 +213,19 @@ describe("DepositScreen — limits beside the address", () => {
     await render()
 
     expect(limits()).not.toBeNull()
-    expect(maxSend()).toBe(QUOTE_PENDING)
+    expect(maxSend(await openLimit())).toBe(QUOTE_PENDING)
   })
 
   it("names no maximum and holds copy and scan while the fee is unavailable", async () => {
     loadDepositDisplayFacts.mockRejectedValue(new Error("rpc down"))
     await render()
 
-    expect(maxSend()).toBe(MAX_SEND_UNAVAILABLE)
-    expect(maxCredit()).toBe(MAX_SEND_UNAVAILABLE)
     expect(container.textContent).toContain("$2,500")
     expect(buttonNamed("Copy")?.disabled).toBe(true)
     expect(buttonNamed("Show")?.disabled).toBe(true)
+    const details = await openLimit()
+    expect(maxSend(details)).toBe(MAX_SEND_UNAVAILABLE)
+    expect(maxCredit(details)).toBe(MAX_SEND_UNAVAILABLE)
   })
 
   it("names the swap for a token the portal does not settle in", async () => {
@@ -199,11 +239,11 @@ describe("DepositScreen — limits beside the address", () => {
     ) as HTMLButtonElement
     await act(async () => usdc.click())
 
-    expect(maxSend()).toBe("2,500 USDC")
+    const details = await openLimit()
+    expect(maxSend(details)).toBe("2,500 USDC")
     // The swap sets the DAI credited, so no credit is stated.
-    expect(maxCredit()).toBe(MAX_SEND_UNAVAILABLE)
-    expect(limits()?.textContent).toContain("counts 1 USDC as $1")
-    expect(limits()?.textContent).toContain("USDC is swapped to DAI at the market rate")
+    expect(maxCredit(details)).toBe(MAX_SEND_UNAVAILABLE)
+    expect(details.textContent).toContain("USDC is swapped to DAI at the market rate")
   })
 
   describe("shared capacity", () => {
@@ -222,16 +262,37 @@ describe("DepositScreen — limits beside the address", () => {
     const hidePrivacy = () =>
       localStorage.setItem("webwallet.hide-one-time-address-warning", "true")
 
-    it("shows current capacity beside the address and in the QR sheet", async () => {
+    it("keeps healthy capacity quiet beside the address and in the QR sheet, with its details one tap away", async () => {
       hidePrivacy()
       loadDepositDisplayFacts.mockResolvedValue(FACTS)
       await render()
-      expect(panel()?.textContent).toContain("40,000 TEST")
-      expect(panel()?.textContent).toContain("A saved address or QR code doesn't keep this")
+      expect(panel()?.className).toContain("ww-capacity--quiet")
+      expect(panel()?.textContent).toBe("")
       await act(async () => buttonNamed("Show")!.click())
       const sheet = document.querySelector("dialog[aria-label='Deposit address']")!
-      expect(panel(sheet)?.textContent).toContain("40,000 TEST")
+      expect(panel(sheet)?.className).toContain("ww-capacity--quiet")
       expect(warning()).toBeNull()
+      const details = await openLimit(sheet)
+      const capacitySection = details.querySelector<HTMLElement>(
+        "[data-testid='about-limits-capacity']",
+      )!
+      expect(capacitySection.textContent).toContain("40,000 TEST")
+      expect(capacitySection.textContent).toContain("A saved address or QR code doesn't keep this")
+    })
+
+    it("shows a zero-capacity reason beside the address, with Check again and its details", async () => {
+      hidePrivacy()
+      capacity.availableAtomic = 0n
+      loadDepositFacts()
+      await render()
+      expect(panel()?.textContent).toContain("No network capacity is available right now.")
+      expect(panel()?.querySelector("[data-testid='funding-capacity-retry']")).not.toBeNull()
+      const info = panel()!.querySelector<HTMLButtonElement>("[data-testid='about-limits-link']")!
+      expect(info.getAttribute("aria-label")).toBe("About network capacity")
+      await act(async () => info.click())
+      for (let i = 0; i < 3; i++) await act(async () => {})
+      const toggle = aboutLimits()!.querySelector("[data-testid='about-limits-capacity-toggle']")!
+      expect(toggle.getAttribute("aria-expanded")).toBe("true")
     })
 
     it("names the most that fits current capacity, net of the fee", async () => {
@@ -328,7 +389,10 @@ describe("DepositScreen — limits beside the address", () => {
         row.textContent?.includes("USDC"),
       ) as HTMLButtonElement
       await act(async () => usdc.click())
-      expect(container.querySelector("[data-testid='address-capacity-detail']")?.textContent).toBe(
+      // No figure fits a swap; the reason is in the capacity details, not on the screen.
+      expect(container.querySelector("[data-testid='address-capacity-detail']")).toBeNull()
+      const details = await openLimit()
+      expect(details.querySelector("[data-testid='address-capacity-swap']")?.textContent).toBe(
         "Maximum send amount for current capacity unavailable: the DAI credited from USDC is set by the swap.",
       )
     })

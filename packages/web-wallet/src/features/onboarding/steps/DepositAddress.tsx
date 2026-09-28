@@ -20,14 +20,13 @@ import { getL1Clients, isWalletRejection, useL1Wallet } from "../../deposit/l1Wa
 import {
   capacityHold,
   registrationRequiredCredit,
-  targetCapacityView,
   targetEligibility,
   useTargetCapacity,
   type CapacityHold,
   type TargetCapacity,
 } from "../../deposit/addressCapacity"
 import { capacityShareWarning } from "../../deposit/AddressCapacity"
-import type { FundingCapacityView } from "../../deposit/fundingCapacity"
+import { fundingCapacityView, type FundingCapacityView } from "../../deposit/fundingCapacity"
 import { FundingPreflightError, runFundingPreflight } from "../../deposit/fundingPreflight"
 import { OneTimeAddressWarning } from "../../deposit/OneTimeAddressWarning"
 import { formatPublicLimit } from "../../limits/publicLimit"
@@ -42,10 +41,10 @@ function shorten(address: Address): string {
 type OverLimit = "public" | "protocol"
 
 const OVER_LIMIT_COPY: Record<OverLimit | CapacityHold, string> = {
-  public: `This deposit is over the ${formatPublicLimit()} maximum per deposit, which counts the amount sent, including fees.`,
+  public: `This deposit is over the ${formatPublicLimit()} limit.`,
   protocol: "This deposit is over the network's maximum per deposit.",
-  capacity:
-    "This deposit doesn't fit the network's current capacity, so its address isn't offered to copy. Check again later.",
+  // The capacity line says why; this says what it holds.
+  capacity: "Copy is paused until this deposit fits current capacity.",
   ceiling: "This deposit can't fit the network's deposit capacity, even when it is full.",
 }
 
@@ -85,7 +84,7 @@ export function useRegistrationFunding(input: {
   )
   const required = registrationRequiredCredit(capacity, input.askAtomic, input.decimals)
   const eligibility = targetEligibility(capacity, required)
-  const view = targetCapacityView(capacity, {
+  const view = fundingCapacityView({
     eligibility,
     mode: "fixed",
     symbol: input.tokenSymbol,
@@ -189,7 +188,7 @@ export function DepositAddressRow({
       </div>
       {note != null && <div className="ww-send-to__note">{note}</div>}
       {held && (
-        <p className="ww-limits__notice" role="alert" data-testid="registration-over-limit">
+        <p className="ww-limit-reason" role="alert" data-testid="registration-over-limit">
           {OVER_LIMIT_COPY[held]}
         </p>
       )}

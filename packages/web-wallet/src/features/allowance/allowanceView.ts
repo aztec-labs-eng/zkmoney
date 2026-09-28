@@ -4,8 +4,6 @@ import {
   type SponsoredAllowanceState,
 } from "@obsidion/front-core"
 
-export const ALLOWANCE_TITLE = "Sponsored transactions available"
-
 export const ALLOWANCE_SCOPE =
   "zk.money pays the network fee for sends, payment links, deposits and withdrawals. They share " +
   "this allowance. It counts transactions, not their value. Deposit and withdrawal limits are " +
@@ -94,6 +92,23 @@ export function sponsoredActionBlock(snapshot: AllowanceSnapshot): string | unde
   )
     return undefined
   return "No sponsored transactions left. This allowance does not renew."
+}
+
+/** The Settings row's value: "42 left", or what stands in for a count. */
+export function allowanceRowValue(snapshot: AllowanceSnapshot): string {
+  if (snapshot.status === "unavailable") return "Unavailable"
+  if (snapshot.status !== "ready") return "Checking…"
+  const { state } = snapshot
+  switch (state.kind) {
+    case "not-subscribed":
+      return "Not started"
+    case "available":
+      return `${state.available} left`
+    case "renewal-unknown":
+      return "Unknown"
+    case "does-not-renew":
+      return "0 left"
+  }
 }
 
 function view(state: AllowanceViewState, headline: string, detail: string): AllowanceView {

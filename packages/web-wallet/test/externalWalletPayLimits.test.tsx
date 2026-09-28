@@ -27,6 +27,12 @@ vi.mock("../src/config/env", () => ({
   getConfig: () => ({ network: "sandbox", l1ChainId: 31337 }),
 }))
 vi.mock("uqr", () => ({ renderSVG: (value: string) => `<svg data-uri="${value}"></svg>` }))
+// About limits reads the manifest for its policy section. The allowance hook is NOT mocked: the request page has no
+// AccountProvider, so the sheet must not reach useSponsoredAllowance here.
+vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
+  getOxideTuple: async () => ({ token: L1_TOKEN }),
+}))
 vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
@@ -116,6 +122,15 @@ const gotIt = () =>
   )!
 const capacityWarning = () => document.querySelector("[data-testid='address-capacity-warning']")
 const panel = () => document.querySelector("[data-testid='funding-capacity-panel']")
+const aboutLimits = () => document.querySelector("dialog[aria-label='About limits']")
+/** Opens the limit's details from `scope` and returns them. */
+const openLimit = async (scope: ParentNode = document) => {
+  await click(
+    scope.querySelector("[data-testid='address-limits'] [data-testid='about-limits-link']")!,
+  )
+  for (let i = 0; i < 3; i++) await act(async () => {})
+  return aboutLimits()!
+}
 const maxSend = (scope: ParentNode) =>
   scope.querySelector("[data-testid='address-limits-max-send']")?.textContent
 const maxCredit = (scope: ParentNode) =>
@@ -123,20 +138,28 @@ const maxCredit = (scope: ParentNode) =>
 
 describe("ExternalWalletPayModal limits", () => {
   it("shows the limits beside the address and in the QR sheet of a fixed request", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
     await render(packet("100"))
-    expect(document.querySelector("[data-testid='address-limits']")?.textContent).toContain(
-      "$2,500",
+    expect(document.querySelector("[data-testid='address-limits']")?.textContent).toBe(
+      "Deposit limit: $2,500 incl. fees",
     )
-    expect(maxSend(document)).toBe("2,500 TEST")
+    const details = await openLimit()
+    expect(maxSend(details)).toBe("2,500 TEST")
     // The credit at the maximum send, net of the current deposit fee.
-    expect(maxCredit(document)).toBe("2,499.65 TEST")
-    expect(document.body.textContent).toContain("counts 1 TEST as $1")
+    expect(maxCredit(details)).toBe("2,499.65 TEST")
+    expect(details.textContent).toContain("counts 1 TEST as $1")
+    await act(async () => {
+      details.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+    })
     await click(buttonNamed("Show")!)
     // The link's address has no proven portal, so its capacity is unconfirmed.
     await click(gotIt())
     const qr = document.querySelector("dialog[aria-label='Payment address']")!
-    expect(qr.querySelector("[data-testid='address-limits']")).not.toBeNull()
-    expect(maxSend(qr)).toBe("2,500 TEST")
+    expect(qr.querySelector("[data-testid='address-limits']")?.textContent).toBe(
+      "Deposit limit: $2,500 incl. fees",
+    )
+    expect(maxSend(await openLimit(qr))).toBe("2,500 TEST")
+    vi.restoreAllMocks()
   })
 
   it("offers a request whose send is exactly $2,500, fee included", async () => {
@@ -155,7 +178,7 @@ describe("ExternalWalletPayModal limits", () => {
     expect(buttonNamed("Show")?.disabled).toBe(true)
     expect(buttonNamed("Copy")?.disabled).toBe(true)
     const notice = document.querySelector("[data-testid='request-over-limit']")?.textContent ?? ""
-    expect(notice).toContain("over the $2,500 maximum per deposit")
+    expect(notice).toContain("Over the $2,500 limit")
     expect(notice).toContain("Ask the requester for a new request")
     expect(notice).not.toMatch(
       /send (it )?again|separate|another transfer|one transfer|split|more than one/i,
@@ -166,9 +189,14 @@ describe("ExternalWalletPayModal limits", () => {
   })
 
   it("shows the limits for an open request and leaves sharing to the payer", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
     await render(packet("0"))
     expect(document.body.textContent).toContain("Any amount")
-    expect(maxSend(document)).toBe("2,500 TEST")
+    expect(maxSend(await openLimit())).toBe("2,500 TEST")
+    await act(async () => {
+      aboutLimits()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+    })
+    vi.restoreAllMocks()
     expect(buttonNamed("Copy")?.disabled).toBe(false)
     expect(buttonNamed("Show")?.disabled).toBe(false)
   })
@@ -177,8 +205,8 @@ describe("ExternalWalletPayModal limits", () => {
     it("never takes the active bucket for a link's own address", async () => {
       await render(packet("100"))
       expect(panel()?.textContent).toContain("Capacity can't be checked for this deposit.")
-      expect(panel()?.textContent).toContain("Unavailable")
       expect(panel()?.textContent).not.toContain("Checking capacity")
+      expect(panel()?.querySelector("[data-testid='funding-capacity-retry']")).toBeNull()
       expect(capacity.keys).toEqual([])
       // Unconfirmed capacity warns on every copy, and never holds the payment.
       // The Copy button reads "Copied" for a moment after a copy.
@@ -192,10 +220,43 @@ describe("ExternalWalletPayModal limits", () => {
       expect(document.querySelector("[data-testid='request-over-limit']")).toBeNull()
     })
 
+    it("opens About limits as unavailable for a link's own address, with no active read or Retry", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {})
+      await render(packet("100"))
+      await click(panel()!.querySelector("[data-testid='about-limits-link']")!)
+      const sheet = document.querySelector("dialog[aria-label='About limits']")!
+      expect(
+        sheet
+          .querySelector("[data-testid='about-limits-capacity-toggle']")!
+          .getAttribute("aria-expanded"),
+      ).toBe("true")
+      const section = sheet.querySelector<HTMLElement>("[data-testid='about-limits-capacity']")!
+      expect(section.dataset.state).toBe("unavailable")
+      expect(sheet.querySelector("[data-testid='about-limits-capacity-retry']")).toBeNull()
+      expect(capacity.keys).toEqual([])
+      // No account context on the request page: the allowance section says so instead of reading one.
+      const sponsorship = sheet.querySelector<HTMLElement>(
+        "[data-testid='about-limits-sponsorship']",
+      )!
+      expect(sponsorship.dataset.state).toBe("no-account")
+      vi.restoreAllMocks()
+    })
+
+    it("opens About limits on the active bucket for an address resolved just now", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {})
+      await render(packet("100", false))
+      const sheet = await openLimit()
+      const section = sheet.querySelector<HTMLElement>("[data-testid='about-limits-capacity']")!
+      expect(section.dataset.state).toBe("fresh")
+      expect(section.textContent).toContain("40,000 TEST")
+      vi.restoreAllMocks()
+    })
+
     it("checks an address resolved from the active deployment against its bucket", async () => {
       await render(packet("100", false))
       expect(capacity.keys.length).toBeGreaterThan(0)
-      expect(panel()?.textContent).toContain("Fits the current capacity.")
+      // A fitting payment adds nothing; a fit is not a promise.
+      expect(panel()?.className).toContain("ww-capacity--quiet")
       await click(buttonNamed("Copy")!)
       expect(capacityWarning()).toBeNull()
       expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1)
@@ -210,8 +271,9 @@ describe("ExternalWalletPayModal limits", () => {
       expect(panel()?.textContent).toContain(
         "This payment needs 100 TEST; 50 TEST is available now.",
       )
-      expect(document.querySelector("[data-testid='request-over-limit']")?.textContent).toContain(
-        "doesn't fit the network's current capacity",
+      // The capacity line says why; the hold says what it pauses, without repeating it.
+      expect(document.querySelector("[data-testid='request-over-limit']")?.textContent).toBe(
+        "Copy and scan are paused until this payment fits current capacity.",
       )
       expect(document.body.textContent).toContain("$100.00")
     })
@@ -278,8 +340,12 @@ describe("ExternalWalletPayModal limits", () => {
       capacity.globalLimitAtomic = 50n * 10n ** 18n
       capacity.availableAtomic = 50n * 10n ** 18n
       await render(packet("100", false))
+      expect(panel()?.textContent).toContain(
+        "can't fit the network's deposit capacity, even when it is full",
+      )
+      expect(panel()?.querySelector("[data-testid='funding-capacity-retry']")).toBeNull()
       const notice = document.querySelector("[data-testid='request-over-limit']")?.textContent
-      expect(notice).toContain("can't fit the network's deposit capacity, even when it is full")
+      expect(notice).toBe("Ask the requester for a new request with a smaller amount.")
       expect(notice).not.toContain("Check again later")
       expect(buttonNamed("Copy")?.disabled).toBe(true)
     })

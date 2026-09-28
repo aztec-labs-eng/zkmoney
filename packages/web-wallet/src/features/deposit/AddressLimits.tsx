@@ -1,5 +1,7 @@
 import { formatUnits } from "viem"
-import { DEPOSIT_LIMIT_BASIS, formatPublicLimit, nominalValuationNote } from "../limits/publicLimit"
+import { InfoButton } from "../limits/InfoButton"
+import { LimitsRows } from "../limits/AboutLimitsContent"
+import { LimitLine } from "../limits/publicLimit"
 
 /** Shown where a route cannot establish a maximum. */
 export const MAX_SEND_UNAVAILABLE = "Unavailable"
@@ -12,10 +14,21 @@ export function tokenAmountLabel(atomic: bigint, decimals: number, symbol: strin
 }
 
 /**
- * The limits for an address or QR payment. It stays on screen, apart from any dismissible warning,
- * so a payer sees them every time the address is shown.
+ * The limit for an address or QR payment. It stays on screen, apart from any dismissible warning, so a
+ * payer sees it every time the address is shown. `onInfo` opens the details.
  */
-export function AddressLimits({
+export function AddressLimits({ onInfo }: { onInfo?: () => void }) {
+  return (
+    <LimitLine
+      kind="address"
+      testId="address-limits"
+      info={onInfo && <InfoButton label="About the deposit limit" onClick={onInfo} />}
+    />
+  )
+}
+
+/** The route's maximum send and what it credits, for the About limits details. */
+export function AddressLimitsDetail({
   symbol,
   decimals,
   maxSendAtomic,
@@ -42,24 +55,27 @@ export function AddressLimits({
       ? MAX_SEND_UNAVAILABLE
       : tokenAmountLabel(atomic, decimals, symbol)
   return (
-    <div className="ww-deposit__facts ww-address-limits" data-testid="address-limits">
-      <div className="ww-deposit__fact">
-        <span>Maximum per deposit</span>
-        <b>{formatPublicLimit()}</b>
-      </div>
-      <div className="ww-deposit__fact">
-        <span>Maximum send amount</span>
-        <b data-testid="address-limits-max-send">{label(maxSendAtomic)}</b>
-      </div>
-      <div className="ww-deposit__fact">
-        <span>Maximum received</span>
-        <b data-testid="address-limits-max-credit">{label(maxCreditAtomic)}</b>
-      </div>
-      <p className="ww-limits__note">
-        Maximum is the amount {DEPOSIT_LIMIT_BASIS}. {nominalValuationNote(symbol)}
-        {swapInto &&
-          ` ${symbol} is swapped to ${swapInto} at the market rate, so the ${swapInto} credited can differ.`}
-      </p>
-    </div>
+    <>
+      <LimitsRows
+        rows={[
+          {
+            label: "Maximum send amount",
+            value: label(maxSendAtomic),
+            testId: "address-limits-max-send",
+          },
+          {
+            label: "Maximum received",
+            value: label(maxCreditAtomic),
+            testId: "address-limits-max-credit",
+          },
+        ]}
+      />
+      {swapInto && (
+        <p className="ww-about-limits__note">
+          {symbol} is swapped to {swapInto} at the market rate, so the {swapInto} credited can
+          differ.
+        </p>
+      )}
+    </>
   )
 }

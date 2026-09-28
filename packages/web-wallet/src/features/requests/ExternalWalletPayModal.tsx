@@ -32,15 +32,22 @@ import {
   oneTimeAddressPoints,
   OneTimeAddressWarning,
 } from "../deposit/OneTimeAddressWarning"
-import { AddressLimits, tokenAmountLabel } from "../deposit/AddressLimits"
-import { AddressCapacityPanel, capacityShareWarning } from "../deposit/AddressCapacity"
+import { AddressLimits, AddressLimitsDetail, tokenAmountLabel } from "../deposit/AddressLimits"
+import {
+  ADDRESS_RECHECK_NOTE,
+  AddressCapacityPanel,
+  capacityShareWarning,
+} from "../deposit/AddressCapacity"
+import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
+import { sourceFromTarget } from "../limits/capacitySources"
+import type { LimitsTopic } from "../limits/aboutLimitsView"
 import {
   capacityHold,
-  targetCapacityView,
   targetEligibility,
   useTargetCapacity,
   type CapacityTarget,
 } from "../deposit/addressCapacity"
+import { fundingCapacityView } from "../deposit/fundingCapacity"
 import { formatPublicLimit } from "../limits/publicLimit"
 import type { AccountlessResolveResult } from "./accountlessRequest"
 import { requestAmountDisplay } from "./requestLink"
@@ -48,13 +55,12 @@ import ethIcon from "../../assets/deposit/ethereum.webp"
 
 /** Why a fixed request cannot be paid. It never suggests more transfers to the same address. */
 const OVER_LIMIT_COPY = {
-  public: `This request is over the ${formatPublicLimit()} maximum per deposit, which counts the amount sent, including fees. Ask the requester for a new request with a smaller amount.`,
+  public: `Over the ${formatPublicLimit()} limit. Ask the requester for a new request with a smaller amount.`,
   protocol:
-    "This request is over the network's maximum per deposit. Ask the requester for a new request with a smaller amount.",
-  capacity:
-    "This payment doesn't fit the network's current capacity, so it isn't offered to copy or scan. The requested amount stays as asked. Check again later.",
-  ceiling:
-    "This payment can't fit the network's deposit capacity, even when it is full. Ask the requester for a new request with a smaller amount.",
+    "Over the network's maximum per deposit. Ask the requester for a new request with a smaller amount.",
+  // The capacity line says why; this says what it holds.
+  capacity: "Copy and scan are paused until this payment fits current capacity.",
+  ceiling: "Ask the requester for a new request with a smaller amount.",
 }
 
 export function ExternalWalletPayModal({
@@ -69,6 +75,7 @@ export function ExternalWalletPayModal({
   const config = getConfig()
   const { copied, copy } = useCopy()
   const [qr, setQr] = useState(false)
+  const [aboutLimits, setAboutLimits] = useState<LimitsTopic>()
   // Copy or Show QR waiting on the capacity warning.
   const [warning, setWarning] = useState<"copy" | "qr">()
 
@@ -111,7 +118,7 @@ export function ExternalWalletPayModal({
         }
       : { status: "unknown" }
   const eligibility = targetEligibility(capacity, required)
-  const capacityView = targetCapacityView(capacity, {
+  const capacityView = fundingCapacityView({
     eligibility,
     mode: fixed ? "fixed" : "address",
     symbol: token.symbol,
@@ -132,22 +139,28 @@ export function ExternalWalletPayModal({
   // The address stays on screen, but nothing offers to pay an amount the limits or known capacity
   // refuse. The amount is never changed to fit.
   const over = fixedAmountLimits(route, valuation)?.over ?? capacityHold(eligibility)
-  const limits = (compact: boolean) => (
+  const limits = (
     <>
-      <AddressLimits
+      <AddressLimits onInfo={() => setAboutLimits("limit")} />
+      <AddressCapacityPanel
+        view={capacityView}
+        onRetry={capacity.retry}
+        detail={capacityDetail}
+        onAboutLimits={() => setAboutLimits("capacity")}
+      />
+    </>
+  )
+  const limitsDetails = {
+    limit: (
+      <AddressLimitsDetail
         symbol={token.symbol}
         decimals={decimals}
         maxSendAtomic={maxSend}
         maxCreditAtomic={maximumCreditAtomic(route, valuation)}
       />
-      <AddressCapacityPanel
-        view={capacityView}
-        onRetry={capacity.retry}
-        detail={capacityDetail}
-        compact={compact}
-      />
-    </>
-  )
+    ),
+    capacity: <p className="ww-about-limits__note">{ADDRESS_RECHECK_NOTE}</p>,
+  }
   // Every share is checked when it happens: a reading can change while a sheet or warning is open.
   const copyAddress = () => {
     if (over) return
@@ -229,7 +242,7 @@ export function ExternalWalletPayModal({
                 <Icon name={copied ? "check" : "copy"} size={16} />
               </button>
             </div>
-            {limits(false)}
+            {limits}
           </div>
 
           <div className="ww-deposit__actions">
@@ -252,7 +265,7 @@ export function ExternalWalletPayModal({
           </div>
 
           {over ? (
-            <p className="ww-limits__notice" role="alert" data-testid="request-over-limit">
+            <p className="ww-limit-reason" role="alert" data-testid="request-over-limit">
               {OVER_LIMIT_COPY[over]}
             </p>
           ) : (
@@ -285,7 +298,7 @@ export function ExternalWalletPayModal({
           address={result.sipaAddress}
           paymentUri={result.paymentUri}
           copied={copied}
-          limits={limits(true)}
+          limits={limits}
           onCopy={copyAddress}
           onClose={() => setQr(false)}
         />
@@ -303,6 +316,16 @@ export function ExternalWalletPayModal({
             if (warning === "qr") setQr(true)
             else void copy(result.sipaAddress)
           }}
+        />
+      )}
+      {aboutLimits && (
+        <WalletAboutLimitsSheet
+          topic={aboutLimits}
+          details={limitsDetails}
+          capacity={sourceFromTarget(capacity)}
+          // The request page sits outside the account context; a visitor may have no account.
+          account={false}
+          onClose={() => setAboutLimits(undefined)}
         />
       )}
     </>
