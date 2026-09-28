@@ -54,14 +54,24 @@ function claimingRecord(): PendingRegistrationRecord | null {
  * by the shared `sipaReasonShown` rule.
  */
 function railStage(): string | null {
-  const open = getPendingStore().current()
-  if (!open) return null
-  const deposit = SIPADepositStore.get(webStorage).get(open.sipaAddress as never)
+  const { deposit, shown } = railReason()
   if (!deposit) return null
-  const processing = sipaProcessingObserver()?.stateFor(deposit.sipaAddress)
-  return sipaReasonShown(processing, deposit)
-    ? SIPA_PROCESSING_COPY[processing.reason.kind].short
+  return shown
+    ? SIPA_PROCESSING_COPY[shown.reason.kind].short
     : sipaDepositInflightLabel(deposit) ?? null
+}
+
+/** The stage is a blocker no short wait ends, so the hero promises none. */
+function railBlocked(): boolean {
+  return railReason().shown?.blocker !== undefined
+}
+
+function railReason() {
+  const open = getPendingStore().current()
+  const deposit = open ? SIPADepositStore.get(webStorage).get(open.sipaAddress as never) : null
+  if (!deposit) return { deposit: null, shown: undefined }
+  const processing = sipaProcessingObserver()?.stateFor(deposit.sipaAddress)
+  return { deposit, shown: sipaReasonShown(processing, deposit) ? processing : undefined }
 }
 
 function subscribeRailStage(onChange: () => void): () => void {
@@ -110,6 +120,9 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
     awaitingDepositKey,
   )
   const stage = useSyncExternalStore(subscribeRailStage, railStage)
+  const moment = useSyncExternalStore(subscribeRailStage, railBlocked)
+    ? ""
+    : " This only takes a moment."
   const account = key === null ? null : awaitingDepositRecord()?.account ?? null
   const record = account === null ? null : awaitingDepositRecord()
   const depositAdmitted = useDepositAdmission(record)
@@ -158,7 +171,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
           <span className="ww-banner__body">
             {escalated
               ? "This is taking longer than expected. Check on it."
-              : `${stage ?? "Securing your tag"}. This only takes a moment.`}
+              : `${stage ?? "Securing your tag"}.${moment}`}
           </span>
         </span>
         <img src={paylinkCoins} alt="" />
@@ -336,7 +349,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
               heldLine ? `${heldLine} ` : ""
             }Your deposit address was not published. Check on it to try again.`
           ) : detected ? (
-            `${stage ?? "Deposit received"}. This only takes a moment.`
+            `${stage ?? "Deposit received"}.${moment}`
           ) : (
             <>
               {heldLine !== undefined && (
