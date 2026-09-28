@@ -226,12 +226,19 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   // read "Failed" with no reason.
   const timingPending = link?.claimableFrom != null && chainNow === undefined
 
+  const [readSettled, setReadSettled] = useState(false)
   useEffect(() => {
+    setReadSettled(false)
     if (!statusDeps || !fragment) return
-    return watchLink(statusDeps, fragment, setLink, (e) =>
-      showReportableError(e, "paylink:status", {
-        message: `Could not check the link's status: ${e instanceof Error ? e.message : String(e)}`,
-      }),
+    return watchLink(
+      statusDeps,
+      fragment,
+      setLink,
+      (e) =>
+        showReportableError(e, "paylink:status", {
+          message: `Could not check the link's status: ${e instanceof Error ? e.message : String(e)}`,
+        }),
+      () => setReadSettled(true),
     )
   }, [statusDeps, fragment])
 
@@ -424,6 +431,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         link={link}
         claimableInSec={claimableInSec}
         timingPending={timingPending}
+        loading={!readSettled && link.status === "unclaimed" && link.amount === undefined}
         onClose={dismiss}
         onClaim={claim}
         onClaimToL1={() => setL1Open(true)}
