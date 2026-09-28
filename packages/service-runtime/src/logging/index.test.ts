@@ -65,7 +65,7 @@ describe("logging confidentiality", () => {
   it("removes a bare hex secret echoed by a parse error", () => {
     const secret = "9f3c1d7a2b8e4f6015c93a7d2e8b4f61a0d5c8e37b92f4a61d8c05e7b3a9f42c"
     const detail = safeErrorDetail(new Error(`Tried to create a Fr from an invalid string: ${secret}`))
-    expect(detail).not.toContain(secret.slice(0, 16))
+    expect(detail).toBe("Tried to create a Fr from an invalid string: [identifier]")
   })
 })
 
