@@ -150,9 +150,7 @@ describe("releaseNote", () => {
       l2TxHash: "0xabc" as Hex,
       phaseEnteredAt: Date.now(),
     })
-    expect(releaseNote(fresh)).toBe(
-      "Ethereum releases the funds on its own, usually in about 15 minutes.",
-    )
+    expect(releaseNote(fresh)).toMatch(/on its own/)
     const late = record({
       phase: "awaiting_proven",
       l2TxHash: "0xabc" as Hex,
@@ -160,5 +158,27 @@ describe("releaseNote", () => {
     })
     expect(releaseNote(late)).toBe("This is taking longer than usual.")
     expect(releaseNote(record({ phase: "done", l2TxHash: "0xabc" as Hex }))).toBeUndefined()
+  })
+
+  it("names the exit the visitor page offers once no relayer has moved it", () => {
+    expect(releaseNote(delayed({ phase: "finalizing_l1", l2TxHash: L2_TX }))).toMatch(
+      /send the Ethereum transaction/,
+    )
+    // One already in flight waits on itself.
+    expect(
+      releaseNote(
+        delayed({ phase: "finalizing_l1", l2TxHash: L2_TX, finalizeTxHash: FINALIZE_TX }),
+      ),
+    ).toBe("This is taking longer than usual.")
+  })
+
+  it("says the release pays the swap escrow, not the recipient, on a swap cash-out", () => {
+    const swap = { l2TxHash: L2_TX, swapOutput: "USDC" as const }
+    expect(
+      releaseNote(record({ phase: "awaiting_proven", phaseEnteredAt: Date.now(), ...swap })),
+    ).toMatch(/swapped to USDC before they reach the recipient/)
+    expect(releaseNote(delayed({ phase: "finalizing_l1", ...swap }))).toMatch(
+      /send the Ethereum transaction.*swapped to USDC/,
+    )
   })
 })

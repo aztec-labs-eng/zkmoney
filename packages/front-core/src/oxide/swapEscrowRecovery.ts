@@ -29,8 +29,8 @@ import { swapEscrowTarget } from "../core/services/bridge/swapEscrowArgs"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
 import type { WithdrawalStorage } from "../core/services/bridge/WithdrawalStorage"
 
-/** How long a recovery signature stays valid after signing. */
-export const SWAP_ESCROW_RECOVERY_DEADLINE_MS = 60 * 60 * 1000
+/** How long a recovery signature stays valid after signing, in chain seconds. */
+export const SWAP_ESCROW_RECOVERY_DEADLINE_S = 60n * 60n
 
 /** Who the transaction pays and how it reaches L1. */
 export interface SwapEscrowExitChannel {
@@ -58,8 +58,8 @@ export interface SwapEscrowRecoveryDeps extends SwapEscrowExitDeps {
   chainId: number
   /** Injectable for tests; defaults to crypto.getRandomValues. */
   makeNonce?: () => Uint8Array
-  /** Injectable for tests; defaults to Date.now. */
-  now?: () => number
+  /** Latest L1 block timestamp in seconds: the escrow checks the deadline against `block.timestamp`. */
+  chainNow: () => Promise<bigint>
 }
 
 /** The record's escrow, or a user-facing error when the record cannot rebuild it. */
@@ -127,9 +127,7 @@ export async function runSwapEscrowRecovery(deps: SwapEscrowRecoveryDeps): Promi
 
   const nonceBytes = deps.makeNonce?.() ?? crypto.getRandomValues(new Uint8Array(32))
   const nonce = `0x${Buffer.from(nonceBytes).toString("hex")}` as Hex
-  const deadline = BigInt(
-    Math.floor(((deps.now?.() ?? Date.now()) + SWAP_ESCROW_RECOVERY_DEADLINE_MS) / 1000),
-  )
+  const deadline = (await deps.chainNow()) + SWAP_ESCROW_RECOVERY_DEADLINE_S
   const digest = swapEscrowERC20RecoveryDigest(
     target.escrow,
     BigInt(deps.chainId),

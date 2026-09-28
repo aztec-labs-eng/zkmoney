@@ -55,6 +55,7 @@ vi.mock("@obsidion/web-ds", () => ({
     </div>
   ),
   DoubleCheckIcon: () => null,
+  Icon: () => null,
   PrimaryGradientButton: ({
     title,
     onClick,
@@ -172,6 +173,14 @@ describe("SwapExitModal", () => {
       expect(h.executeSwapWithdrawal).toHaveBeenCalledWith(record, expect.anything())
       expect(container.textContent).toContain("Swap complete")
       expect(container.textContent).toMatch(/Swapped to USDC and sent to/)
+    })
+
+    it("withdraws the swap once the tracker parks the escrow as unfillable", async () => {
+      expect(button(/^Run the swap now$/)).toBeTruthy()
+      await render("stuck", { ...record, phase: "recoverable" })
+      expect(button(/^Run the swap now$/)).toBeUndefined()
+      expect(container.textContent).toContain("Recover withdrawal")
+      expect(button(/^Recover DAI to/)).toBeTruthy()
     })
 
     it("starts the recovery destination at the withdrawal's recipient and lets it be changed", async () => {

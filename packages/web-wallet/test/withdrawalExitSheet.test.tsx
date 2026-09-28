@@ -11,10 +11,19 @@ import type { Hex } from "viem"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 
 const h = vi.hoisted(() => ({ selfFinalize: vi.fn(), showReportableError: vi.fn() }))
+const CONNECTED = `0x${"cc".repeat(20)}`
+const l1 = vi.hoisted(() => ({
+  account: null as string | null,
+  walletName: "MetaMask",
+  connecting: false,
+  wrongChain: false,
+  connect: vi.fn(),
+  switchNetwork: vi.fn(),
+}))
 
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
-  getConfig: () => ({ l1ChainId: 11155111 }),
+  getConfig: () => ({ l1ChainId: 11155111, l1Chain: { name: "Sepolia" } }),
 }))
 vi.mock("../src/features/withdraw/selfFinalize", () => ({ selfFinalize: h.selfFinalize }))
 vi.mock("../src/lib/analytics", () => ({
@@ -25,6 +34,7 @@ vi.mock("../src/lib/analytics", () => ({
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({
   isWalletRejection: (e: { code?: number }) => e?.code === 4001,
+  useL1Wallet: () => l1,
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
@@ -40,8 +50,19 @@ vi.mock("@obsidion/web-ds", () => ({
     </div>
   ),
   DoubleCheckIcon: () => null,
-  PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
-    <button onClick={onClick}>{title}</button>
+  Icon: () => null,
+  PrimaryGradientButton: ({
+    title,
+    onClick,
+    isDisabled,
+  }: {
+    title: string
+    onClick?: () => void
+    isDisabled?: boolean
+  }) => (
+    <button onClick={onClick} disabled={isDisabled}>
+      {title}
+    </button>
   ),
   Spinner: () => null,
   TopNavIconButton: () => null,
@@ -73,10 +94,16 @@ describe("WithdrawalExitModal", () => {
 
   const button = (title: string) =>
     Array.from(container.querySelectorAll("button")).find((b) => b.textContent === title)
+  const walletRow = () =>
+    Array.from(container.querySelectorAll("button")).find((b) =>
+      b.className.includes("ww-deposit__connect"),
+    )!
 
   beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     h.selfFinalize.mockResolvedValue(L1_TX)
+    l1.account = CONNECTED
+    l1.wrongChain = false
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -118,6 +145,38 @@ describe("WithdrawalExitModal", () => {
     await act(async () => button("Finalize this withdrawal")!.click())
     expect(h.showReportableError).not.toHaveBeenCalled()
     expect(button("Finalize this withdrawal")).toBeTruthy()
+  })
+
+  it("submits from the connected wallet, so the tip goes where the user can see it", async () => {
+    expect(container.textContent).toContain("MetaMask")
+    await act(async () => button("Finalize this withdrawal")!.click())
+    expect(h.selfFinalize.mock.calls[0][2]).toMatchObject({ from: CONNECTED })
+  })
+
+  it("asks for a wallet before it can finalize", async () => {
+    l1.account = null
+    await act(async () => root.render(<WithdrawalExitModal record={record} onClose={vi.fn()} />))
+    expect(container.textContent).toContain("Connect your wallet")
+    expect(button("Finalize this withdrawal")!.disabled).toBe(true)
+  })
+
+  it("offers a network switch on the wrong chain, and finalizes only once it lands", async () => {
+    l1.wrongChain = true
+    await act(async () => root.render(<WithdrawalExitModal record={record} onClose={vi.fn()} />))
+    expect(walletRow().textContent).toContain("Switch to Sepolia")
+    expect(button("Finalize this withdrawal")!.disabled).toBe(true)
+    await act(async () => walletRow().click())
+    expect(l1.switchNetwork).toHaveBeenCalledOnce()
+    l1.wrongChain = false
+    await act(async () => root.render(<WithdrawalExitModal record={record} onClose={vi.fn()} />))
+    expect(button("Finalize this withdrawal")!.disabled).toBe(false)
+  })
+
+  // A paylink recovery must be signed by the link's recipient, which the connected account may not be.
+  it("keeps the connected row open to change accounts", async () => {
+    await act(async () => walletRow().click())
+    expect(l1.connect).toHaveBeenCalledOnce()
+    expect(l1.switchNetwork).not.toHaveBeenCalled()
   })
 
   // A swap burn paid a counterfactual escrow, so this transaction releases DAI there and the

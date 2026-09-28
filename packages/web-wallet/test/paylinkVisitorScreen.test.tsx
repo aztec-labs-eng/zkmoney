@@ -24,8 +24,6 @@ const bell: {
 } = {}
 const stashClaimLink = vi.fn()
 const fireEvent = vi.fn()
-/** The portal's cut, answered on demand so the caption can be read before and after it lands. */
-const cut = vi.hoisted(() => ({ read: async () => 250_000_000_000_000_000n }))
 
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
   useLinkVoucher: () => voucher,
@@ -71,7 +69,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAztecContext: () => aztec,
 }))
-vi.mock("../src/features/fees/fpcFundingCut", () => ({ currentFpcFundingCut: () => cut.read() }))
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
 vi.mock("../src/features/paylink/ClaimProgressModal", () => ({
   ClaimProgressModal: ({ record }: { record: { localId: string } }) => (
@@ -185,7 +182,6 @@ beforeEach(() => {
   bell.scope = undefined
   chain.now = 1_000
   delete aztec.obsidionWallet
-  cut.read = async () => 250_000_000_000_000_000n
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -534,6 +530,15 @@ describe("PaylinkVisitorScreen", () => {
     render({ link: link() })
 
     expect(button("Claim to an Ethereum wallet")!.hasAttribute("disabled")).toBe(true)
+    expect(container.textContent).toContain("Connecting…")
+  })
+
+  it("captions the Ethereum claim without quoting a fee", () => {
+    voucher.uses = 1
+    render({ link: link() })
+
+    expect(container.textContent).toContain("Slower. Public onchain payment.")
+    expect(container.textContent).not.toMatch(/fee/i)
   })
 
   it.each([
@@ -568,6 +573,24 @@ describe("PaylinkVisitorScreen", () => {
     expect(testId("receipt")).toBeNull()
     expect(button("View receipt")).toBeUndefined()
     expect(testId("bell")).toBeTruthy()
+  })
+
+  it("names the amount off the withdrawal once the spent escrow can't say it", () => {
+    // A reload reads the spent note, which no longer carries an amount. The record's `amount` is
+    // net of the fee; the page keeps the link's figure.
+    voucher.uses = 0
+    withdrawal.record = {
+      recipient: `0x${"dd".repeat(20)}`,
+      amount: "24.65",
+      rawAmount: (25n * 10n ** 18n).toString(),
+      phase: "finalizing_l1",
+      l2TxHash: `0x${"0a".repeat(32)}`,
+    }
+    render({ link: link({ status: "claimed", amount: undefined }) })
+
+    expect(container.textContent).toContain("You withdrew")
+    expect(container.textContent).toContain("$25")
+    expect(container.textContent).not.toContain("$24.65")
   })
 
   it("promises Ethereum's release only once the burn is sent", () => {
@@ -671,22 +694,5 @@ describe("PaylinkVisitorScreen", () => {
     ).toBe(false)
     expect(scope.operation("op-any")).toBe(false)
     expect(bell.openEntry!({ target: { type: "transfer.pending" } })).toBeNull()
-  })
-})
-
-describe("PaylinkVisitorScreen — the external claim's price", () => {
-  it("names no figure until the portal's cut lands, then the whole fee", async () => {
-    let landed!: (value: bigint) => void
-    cut.read = () => new Promise<bigint>((resolve) => (landed = resolve))
-    voucher.uses = 3
-    await act(async () =>
-      root.render(<PaylinkVisitorScreen link={link()} onRetryStatus={vi.fn()} />),
-    )
-
-    expect(container.textContent).toContain("Slower and pays a network fee.")
-
-    await act(async () => landed(250_000_000_000_000_000n))
-    // The relayer tip (0.1) plus the cut (0.25) — what the claim actually costs.
-    expect(container.textContent).toContain("Slower and pays a $0.35 fee.")
   })
 })
