@@ -32,6 +32,8 @@ vi.mock("../src/ui/screens/DepositStatusValue", () => ({
 }))
 
 const { ClaimProgressModal } = await import("../src/features/paylink/ClaimProgressModal")
+const { getOperationStore } = await import("../src/features/operations/operations")
+const { provingProgress } = await import("@obsidion/proving-progress")
 
 const record = (over: Record<string, unknown> = {}) =>
   ({
@@ -73,6 +75,33 @@ describe("ClaimProgressModal", () => {
     expect(container.textContent).toContain("Releasing on Ethereum")
     expect(container.querySelector('[data-testid="spinner"]')).toBeTruthy()
     expect(container.textContent).not.toContain("View on Etherscan")
+  })
+
+  it("says whether the page may close, and that Ethereum takes it only once it is sent", async () => {
+    const store = getOperationStore()
+    await store.begin({
+      operationId: "op-visit",
+      flow: "paylink-claim-l1",
+      summary: "$5",
+      scope: null,
+    })
+    const proving = record({ phase: "submitting", operationId: "op-visit" })
+    act(() => root.render(<ClaimProgressModal record={proving} onClose={onClose} />))
+    expect(container.textContent).toContain("Keep this page open until it's sent")
+    expect(container.textContent).not.toContain("Ethereum releases")
+
+    const l2TxHash = `0x${"cd".repeat(32)}`
+    await act(async () => {
+      provingProgress.emitTxHashSaved("op-visit", l2TxHash)
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    const sent = record({ phase: "submitting", operationId: "op-visit", l2TxHash })
+    act(() => root.render(<ClaimProgressModal record={sent} onClose={onClose} />))
+    expect(container.textContent).toContain("Sent · You can close this page")
+    expect(container.textContent).toContain(
+      "Ethereum releases the funds on its own, usually in about 15 minutes.",
+    )
+    store.release("op-visit")
   })
 
   it("names the held DAI, not a receipt, while a swap awaits recovery", () => {

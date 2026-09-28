@@ -776,3 +776,20 @@ describe("useClaimLinkFlow", () => {
     expect(clearClaimStash).toHaveBeenCalled()
   })
 })
+
+describe("ClaimProvingModal", () => {
+  it("offers Cancel with no warning while nothing has moved, then the warning", async () => {
+    const { ClaimProvingModal } = await import("../src/features/paylink/ClaimLinkModal")
+    const container = document.createElement("div")
+    const root = createRoot(container)
+    await act(async () =>
+      root.render(<ClaimProvingModal beat="signing-in" onCancel={vi.fn()} onLeave={vi.fn()} />),
+    )
+    expect(container.textContent).toContain("Signing in with Google")
+    expect(container.textContent).toContain("Cancel")
+    expect(container.textContent).not.toContain("Don't close this screen")
+    await act(async () => root.render(<ClaimProvingModal beat="proving-jwt" onLeave={vi.fn()} />))
+    expect(container.textContent).toContain("Don't close this screen")
+    act(() => root.unmount())
+  })
+})

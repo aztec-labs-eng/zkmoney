@@ -45,7 +45,7 @@ vi.mock("@obsidion/web-ds", () => ({
       {title}
     </button>
   ),
-  Spinner: () => null,
+  GradientSpinner: () => null,
   TopNavIconButton: () => null,
   Icon: () => null,
 }))
@@ -138,6 +138,7 @@ describe("LinkRecoverModal", () => {
       )
     })
     await act(async () => button("Reclaim funds")!.click())
+    expect(container.textContent).toContain("Don't close this screen")
     await endSigningAndHandOff()
     expect(onClose).toHaveBeenCalledOnce()
 

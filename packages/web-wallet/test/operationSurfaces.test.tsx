@@ -9,6 +9,7 @@ import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { rollupKey } from "../src/platform/storage/rollupStorage"
 import { TxStatus } from "@aztec/stdlib/tx"
+import { provingProgress } from "@obsidion/proving-progress"
 import {
   INTERRUPTED_ERRORS,
   OPERATIONS_STORAGE_KEY,
@@ -98,7 +99,13 @@ describe("the panel", () => {
     await renderPanel()
     const running = container.querySelector('.ww-notifications__item[role="status"]')
     expect(running?.textContent).toContain("Receiving")
+    expect(running?.textContent).toContain("Keep this tab open until it's sent")
     expect(running?.querySelector('[role="note"]')).toBeNull()
+    await act(async () => {
+      provingProgress.emitTxHashSaved("op-panel", hash)
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(running?.textContent).toContain("Sent · You can close this tab")
     await act(async () => getOperationStore().settle("op-panel", hash))
     expect(container.querySelector('.ww-notifications__item[role="status"]')).toBeNull()
     expect(itemText("$25 to @alice")?.textContent).toContain("Received")

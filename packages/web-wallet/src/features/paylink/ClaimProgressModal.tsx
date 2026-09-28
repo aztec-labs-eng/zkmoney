@@ -12,6 +12,8 @@ import { shortAddr, tokenAmount, usdFigure } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { DepositStatusValue } from "../../ui/screens/DepositStatusValue"
 import { withdrawalStatus } from "../../ui/screens/WithdrawalDetailModal"
+import { TabLine } from "../operations/TabLine"
+import { releaseNote } from "../withdraw/waitingNote"
 import { withdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 
 const SETTLED_TITLE: Partial<Record<WithdrawalRecord["phase"], string>> = {
@@ -22,8 +24,8 @@ const SETTLED_TITLE: Partial<Record<WithdrawalRecord["phase"], string>> = {
 }
 
 /**
- * A visitor's cash-out after the burn mined: the Ethereum legs as one waiting sheet, then the
- * claimed detail. Driven by the live withdrawal record, so it advances on its own.
+ * A visitor's cash-out from the start of its proof: the wait as one sheet, then the claimed detail.
+ * Driven by the live withdrawal record, so it advances on its own.
  */
 export function ClaimProgressModal({
   record,
@@ -146,7 +148,9 @@ export function ClaimProgressModal({
             Claiming payment…
           </GradientText>
           <p className="ww-claim-progress__sub" role="status">
-            {status.label}. Usually takes about 15 minutes.
+            {status.label}.
+            <TabLine operationId={record.operationId} place="page" />
+            {releaseNote(record)}
           </p>
         </div>
       )}

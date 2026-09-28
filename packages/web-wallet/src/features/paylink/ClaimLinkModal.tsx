@@ -188,10 +188,11 @@ export function ClaimProvingModal({
                 {passkey === "signing"
                   ? SIGNING_LABEL
                   : (beat ?? "building") === "building" && child
-                    ? child
-                    : BEAT_LABEL[beat ?? "building"]}
+                  ? child
+                  : BEAT_LABEL[beat ?? "building"]}
               </span>
             </div>
+            {/* Cancel is offered only while nothing has moved; the warning takes over after. */}
             {onCancel ? (
               <PrimaryGradientButton title="Cancel" buttonStyle="dark" onClick={onCancel} />
             ) : (

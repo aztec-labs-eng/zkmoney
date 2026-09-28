@@ -247,6 +247,23 @@ describe("detail sheet hero badge", () => {
     )
   })
 
+  it("says the proof runs on the device until the burn has a hash", async () => {
+    await act(async () => {
+      root.render(
+        <WithdrawalDetailModal
+          record={{ ...withdrawal("submitting"), l2TxHash: undefined }}
+          amount="-120 DAI"
+          onClose={vi.fn()}
+        />,
+      )
+    })
+    const status = Array.from(container.querySelectorAll(".ww-sheet__fact"))
+      .find((row) => row.querySelector("span")?.textContent === "Status")
+      ?.querySelector("b")
+      ?.textContent?.trim()
+    expect(status).toBe("Proving privately")
+  })
+
   it("names the user's own finalization once its tx is in flight", async () => {
     await act(async () => {
       root.render(

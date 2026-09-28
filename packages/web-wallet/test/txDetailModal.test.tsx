@@ -11,6 +11,7 @@ import {
   markRefundInFlight,
   type PaylinkTransaction,
 } from "@obsidion/front-core"
+import { provingProgress } from "@obsidion/proving-progress"
 import type { ActivityRowView } from "../src/ui/screens/activityView"
 
 const h = vi.hoisted(() => ({
@@ -55,6 +56,7 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { TxDetailModal } = await import("../src/ui/screens/TxDetailModal")
+const { getOperationStore } = await import("../src/features/operations/operations")
 
 declare global {
   // eslint-disable-next-line no-var
@@ -230,21 +232,41 @@ describe("TxDetailModal", () => {
     } as PaylinkTransaction,
   })
 
-  it("pending creator paylink: the link is copyable and the sheet says the proof still runs here", async () => {
-    const pendingLink = linkRow("pending")
+  it("pending creator paylink: the banner follows the link's operation, not the row", async () => {
+    const store = getOperationStore()
+    await store.begin({
+      operationId: "op-link",
+      flow: "paylink-create",
+      summary: "$25",
+      scope: null,
+    })
+    const pendingLink = linkRow("pending", { operationId: "op-link" })
     await show(<TxDetailModal row={pendingLink} onClose={vi.fn()} />)
 
-    const live = container.querySelector(".ww-txd__notice--live")
-    expect(live?.textContent).toContain("Keep the tab open")
+    const keep = () => container.querySelector(".ww-txd__notice--live")
+    const safe = () => container.querySelector(".ww-txd__notice--safe")
+    expect(keep()?.textContent).toContain("Keep this tab open until it's finished creation")
+    expect(keep()?.querySelector('[data-icon="spinner"]')).not.toBeNull()
+    expect(safe()).toBeNull()
     expect(container.textContent).toContain("Copy paylink")
     expect(container.querySelector(".ww-pay__title")?.textContent).toBe("Paylink")
     expect(value("Status")).toBe("Pending")
 
-    // Landed: the notice leaves with the pending state.
-    await show(
-      <TxDetailModal row={{ ...pendingLink, status: "success", txHash: HASH }} onClose={vi.fn()} />,
-    )
-    expect(container.querySelector(".ww-txd__notice--live")).toBeNull()
+    await act(async () => {
+      provingProgress.emitTxHashSaved("op-link", HASH)
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(keep()).toBeNull()
+    expect(safe()?.textContent).toContain("Sent. You can close this tab.")
+    expect(safe()?.querySelector('[data-icon="spinner"]')).toBeNull()
+
+    // Settled: the banner leaves with the operation, whatever the row still says.
+    await act(async () => {
+      store.release("op-link")
+      await store.settle("op-link", HASH)
+    })
+    expect(keep()).toBeNull()
+    expect(safe()).toBeNull()
   })
 
   it("failed creator paylink: no Share or Copy, no expiry, and its reason", async () => {
