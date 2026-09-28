@@ -384,7 +384,7 @@ export function WithdrawToWalletModal({
             <OperationLimits
               operation="withdrawal"
               minimum={usdFigureGrouped(String(minimum))}
-              symbol={symbol}
+              symbol={WALLET_TOKEN_SYMBOL}
             />
             {breakdown}
             {!cleared && (

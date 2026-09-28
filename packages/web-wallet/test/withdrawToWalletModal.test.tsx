@@ -290,7 +290,7 @@ describe("WithdrawToWalletModal", () => {
     const limits = container.querySelector('[data-testid="operation-limits"]')!.textContent
     expect(limits).toContain("Maximum per withdrawal$2,500")
     expect(limits).toContain("taken from your balance, including fees")
-    expect(limits).toContain("as $1. This is a fixed rate, not a market price.")
+    expect(limits).toContain("counts 1 DAI as $1. This is a fixed rate, not a market price.")
     expect(limits).not.toMatch(/daily|per day|balance limit/i)
   })
 
