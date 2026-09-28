@@ -188,10 +188,3 @@ One row for each deployment on this network, with the published image its portal
 **Current** marks the deployment the wallet uses now.
 
 <div data-enclave-images></div>
-
-<!-- TODO: the mainnet image list at cdn.oxide.zk.money is not live yet. Remove this comment after
-oxide's production CDN apply. -->
-<!-- TODO: run these steps end to end against a zk.money Desktop build before publishing, as the
-note on /docs/exit asks. -->
-<!-- TODO: zkmoney-public is not public yet. Check the proxy source link and the clone command after
-it opens. -->
