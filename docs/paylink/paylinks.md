@@ -44,6 +44,8 @@ The contracts, the SDK and front-core support the email flavor. The web wallet t
 
 Email links and email-funded signups left by builds before launch are not supported. The wallet has no migration, recovery or dedicated notice for them. The email flows described elsewhere in this document, including "Web withdrawals to Ethereum" below, run in the web wallet only with the switch on; their code and unit tests stay for later use.
 
+Before turning the switch on, move the Google sign-in hand-off in `googleAuth.tsx` off storage. Its callback popup is a second document on the wallet's origin, and the wallet database admits one document per rollup, so the popup would stop at the "zk.money is already open" screen. Render the callback before boot and pass the result back over a `BroadcastChannel`.
+
 ## 2. Lifecycle
 
 ### Web withdrawals to Ethereum

@@ -4,7 +4,7 @@ import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
  * The sponsored create/claim/view orchestration lives in the
  * shared `PaylinkService`; this module only supplies
  * the web-specific inputs: the ClaimFPC sponsor context (via
- * `claimSponsorContext`), the localStorage-parked
+ * `claimSponsorContext`), the parked
  * funding-deposit redemption, and the amount/link formatting. Screens build
  * `PaylinkService` from the shared front-core contexts and call these helpers.
  */
@@ -78,7 +78,7 @@ import {
 import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { rollupStorage } from "../../platform/storage/rollupStorage"
+import { walletStorage } from "../../platform/storage/walletStorage"
 import { withTimeout } from "../../lib/withTimeout"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import {
@@ -168,7 +168,7 @@ function service(deps: SponsoredPaylinkDeps): PaylinkService {
 /** Parked funding deposits, or [] when the key is absent or unparseable. */
 function readPendingDeposits(): PendingDeposit[] {
   try {
-    const parsed = JSON.parse(rollupStorage.getItem(PENDING_DEPOSITS_KEY) ?? "[]")
+    const parsed = JSON.parse(walletStorage.getItem(PENDING_DEPOSITS_KEY) ?? "[]")
     return Array.isArray(parsed) ? parsed : []
   } catch {
     return []
@@ -186,7 +186,7 @@ export function hasPendingDeposits(): boolean {
 }
 
 /**
- * Redeem funding deposits parked in localStorage by `pnpm sandbox:fund-oxide`
+ * Redeem funding deposits parked in wallet storage by the e2e funding helper
  * (STORE PARAMS): `store_deposit` is a free utility sim in this PXE;
  * the create tx then claims the deposit lazily.
  */
@@ -209,7 +209,7 @@ async function redeemPendingDeposits(deps: SponsoredPaylinkDeps): Promise<void> 
       if (!/already|dedup/i.test(msg)) remaining.push(dep)
     }
   }
-  rollupStorage.setItem(PENDING_DEPOSITS_KEY, JSON.stringify(remaining))
+  walletStorage.setItem(PENDING_DEPOSITS_KEY, JSON.stringify(remaining))
 }
 
 /**

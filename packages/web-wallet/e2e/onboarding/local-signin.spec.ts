@@ -6,8 +6,9 @@ import {
   continueSignIn,
   FLOW_TIMEOUT,
   forwardBrowserProblems,
+  readWalletKey,
   type VirtualAuthenticator,
-  walletKey,
+  writeWalletKey,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
 
@@ -42,60 +43,46 @@ async function logOut(page: Page): Promise<void> {
  * A hundred remembered accounts newer than the real one, so its row sits well beyond the fifth:
  * copies of the real record under fresh ids and tags, which the screen lists but no passkey holds.
  */
+type RememberedEntry = { credentialId: string; usertag?: string; createdAt: number }
+
+async function readIdentityMap(page: Page) {
+  return JSON.parse((await readWalletKey(page, IDENTITY_MAP_KEY))!) as {
+    entries: Record<string, RememberedEntry>
+  }
+}
+
 async function rememberManyNewer(page: Page, handle: string): Promise<void> {
-  await page.evaluate(
-    ({ mapKey, tag }) => {
-      const map = JSON.parse(localStorage.getItem(mapKey)!) as {
-        entries: Record<string, { credentialId: string; usertag?: string; createdAt: number }>
-      }
-      const real = Object.values(map.entries).find((entry) => entry.usertag === tag)
-      if (!real) throw new Error(`no remembered account for @${tag}`)
-      for (let i = 1; i <= 100; i++) {
-        const credentialId = `seed-${i}`
-        map.entries[credentialId] = {
-          ...real,
-          credentialId,
-          usertag: `seed${i}`,
-          createdAt: real.createdAt + i,
-        }
-      }
-      localStorage.setItem(mapKey, JSON.stringify(map))
-    },
-    { mapKey: await walletKey(IDENTITY_MAP_KEY), tag: handle },
-  )
+  const map = await readIdentityMap(page)
+  const real = Object.values(map.entries).find((entry) => entry.usertag === handle)
+  if (!real) throw new Error(`no remembered account for @${handle}`)
+  for (let i = 1; i <= 100; i++) {
+    const credentialId = `seed-${i}`
+    map.entries[credentialId] = {
+      ...real,
+      credentialId,
+      usertag: `seed${i}`,
+      createdAt: real.createdAt + i,
+    }
+  }
+  await writeWalletKey(page, IDENTITY_MAP_KEY, JSON.stringify(map))
 }
 
 /** Drop the real record's tag, so the screen no longer lists it and a typed tag has to be read. */
 async function forgetRow(page: Page, handle: string): Promise<void> {
-  await page.evaluate(
-    ({ mapKey, tag }) => {
-      const map = JSON.parse(localStorage.getItem(mapKey)!) as {
-        entries: Record<string, { usertag?: string }>
-      }
-      const real = Object.values(map.entries).find((entry) => entry.usertag === tag)
-      if (!real) throw new Error(`no remembered account for @${tag}`)
-      delete real.usertag
-      localStorage.setItem(mapKey, JSON.stringify(map))
-    },
-    { mapKey: await walletKey(IDENTITY_MAP_KEY), tag: handle },
-  )
+  const map = await readIdentityMap(page)
+  const real = Object.values(map.entries).find((entry) => entry.usertag === handle)
+  if (!real) throw new Error(`no remembered account for @${handle}`)
+  delete real.usertag
+  await writeWalletKey(page, IDENTITY_MAP_KEY, JSON.stringify(map))
 }
 
 /** The slot this browser's record binds the active passkey to. */
 async function recordedSlot(page: Page): Promise<string | undefined> {
-  return page.evaluate(
-    ({ mapKey, credentialKey }) => {
-      const raw = localStorage.getItem(mapKey)
-      if (!raw) return undefined
-      const map = JSON.parse(raw) as { entries: Record<string, { prfSlot?: string }> }
-      const credentialId = localStorage.getItem(credentialKey)
-      return credentialId ? map.entries[credentialId]?.prfSlot : undefined
-    },
-    {
-      mapKey: await walletKey(IDENTITY_MAP_KEY),
-      credentialKey: await walletKey("webwallet.credentialId"),
-    },
-  )
+  const raw = await readWalletKey(page, IDENTITY_MAP_KEY)
+  if (!raw) return undefined
+  const map = JSON.parse(raw) as { entries: Record<string, { prfSlot?: string }> }
+  const credentialId = await readWalletKey(page, "webwallet.credentialId")
+  return credentialId ? map.entries[credentialId]?.prfSlot : undefined
 }
 
 /**
@@ -197,7 +184,7 @@ test.describe("local route", () => {
 
     // Drop the cached key: a reload lands on the unlock pane, and this computer's copy unlocks in one
     // prompt.
-    await page.evaluate((key) => localStorage.removeItem(key), await walletKey("webwallet.msk"))
+    await writeWalletKey(page, "webwallet.msk", null)
     const beforeUnlock = await assertionCount(authenticator)
     await page.reload()
     await expect(page.getByRole("button", { name: "Unlock with passkey" })).toBeVisible({

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { rollupKey } from "../src/platform/storage/rollupStorage"
+import { walletStorage } from "../src/platform/storage/walletStorage"
 import { zeroAddress, type Address, type Hex } from "viem"
 import {
   ESCALATION_MAX_AGE_MS,
@@ -43,12 +43,11 @@ import {
   registrationTermsAreInUse,
   runDetectionTick,
   startDetectionLoop,
-  syncPendingStoreAcrossTabs,
   type WebDetectionDeps,
 } from "../src/features/onboarding/webRegistration"
 import { saveRegistrationTerms } from "../src/features/onboarding/registrationTerms"
 import type { WebWalletConfig } from "../src/config/env"
-import { WEB_STORAGE_PREFIX, WebStorageAdapter } from "../src/platform/storage/WebStorageAdapter"
+import { WebStorageAdapter } from "../src/platform/storage/WebStorageAdapter"
 import {
   clearWalletIdentity,
   confirmWalletIdentity,
@@ -72,7 +71,7 @@ const LOG_ENTRY = {
 function resetStore(): PendingRegistrationStore {
   ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
   NameClaimStore.resetForTests()
-  localStorage.clear()
+  for (const key of walletStorage.keys()) walletStorage.removeItem(key)
   NameClaimStore.get(new WebStorageAdapter())
   return getPendingStore()
 }
@@ -295,30 +294,6 @@ describe("logout gate", () => {
     expect(isLogoutBlockedByRegistration()).toBe(true)
     await store.close(ACCOUNT, "confirmed")
     expect(isLogoutBlockedByRegistration()).toBe(false)
-  })
-
-  it("sees a claim another tab started once that tab's write lands", async () => {
-    const off = syncPendingStoreAcrossTabs()
-    try {
-      await getPendingStore().load()
-      saveWalletIdentity(identity)
-      expect(isLogoutBlockedByRegistration()).toBe(false)
-
-      // Another tab's write reaches localStorage without touching this store's memory; the
-      // browser then fires `storage` here.
-      const scopedKey = rollupKey(`${WEB_STORAGE_PREFIX}@obsidion/pending-registration/records`)
-      const written = { ...record({ startTime: Date.now() }), account: ACCOUNT }
-      localStorage.setItem(scopedKey, JSON.stringify({ [ACCOUNT.toLowerCase()]: written }))
-      expect(isLogoutBlockedByRegistration()).toBe(false)
-      window.dispatchEvent(new StorageEvent("storage", { key: scopedKey }))
-      await vi.waitFor(() => expect(isLogoutBlockedByRegistration()).toBe(true))
-
-      localStorage.removeItem(scopedKey)
-      window.dispatchEvent(new StorageEvent("storage", { key: scopedKey }))
-      await vi.waitFor(() => expect(isLogoutBlockedByRegistration()).toBe(false))
-    } finally {
-      off()
-    }
   })
 })
 
@@ -601,8 +576,8 @@ describe("registrationScheduleForSipa", () => {
     expect(registrationScheduleForSipa(SIPA)).toBe("unsweepable")
   })
 
-  it("gives up on an archived registration the earned quote replaced", () => {
-    archiveReplacedRegistration({ account: ACCOUNT, ...record({ fee: "1" }) })
+  it("gives up on an archived registration the earned quote replaced", async () => {
+    await archiveReplacedRegistration({ account: ACCOUNT, ...record({ fee: "1" }) })
     // The replacement overwrote the terms for this account:tag, so they never price it again.
     priced("2", "5")
     expect(registrationScheduleForSipa(SIPA)).toBe("unsweepable")
@@ -1020,6 +995,7 @@ describe("the chooser exit and a pending registration", () => {
     const store = resetStore()
     setActiveStorageId("aaa")
     setActiveCredentialId("cred")
+    await walletStorage.flush()
     await store.upsert(ACCOUNT, {}, record())
 
     await signOut()
@@ -1031,6 +1007,7 @@ describe("the chooser exit and a pending registration", () => {
     // A recovery of the same account moves the pointer back; the record is still on disk under it.
     // The watcher's reattachment on that move is the reload after login, not this store's.
     setActiveStorageId("aaa")
+    await walletStorage.flush()
     expect((await reopen()).get(ACCOUNT)?.tag).toBe("alice")
   })
 })

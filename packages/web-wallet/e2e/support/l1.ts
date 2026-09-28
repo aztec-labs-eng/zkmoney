@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url"
 import type { Page } from "@playwright/test"
 import { REGISTRATION_ASK_DEPOSIT_TOTAL, registrationFloor } from "@obsidion/core/constants"
 import { fixtureRequest, sharedStack } from "@obsidion/e2e-harness/suite-client"
-import { walletKey } from "./browser"
+import { writeWalletKey } from "./browser"
 
 const MANIFEST_URL = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
 export const L1_RPC = process.env.E2E_L1_RPC ?? "http://localhost:8545"
@@ -189,7 +189,7 @@ export async function fundSipaAddress(depositAddress: string, amount: bigint): P
 
 /**
  * Give an onboarded account a spendable L2 balance over the bridge's stored-unclaimed-deposit rail:
- * an L1 portal deposit addressed to the account, whose STORE PARAMS go into `localStorage`, where
+ * an L1 portal deposit addressed to the account, whose STORE PARAMS go into wallet storage, where
  * the gateway redeems them (a free utility sim) and the next spend claims them lazily in-tx.
  *
  * The SIPA rail (`fundSipaAddress` against a deposit address the wallet generated) is the other way
@@ -199,10 +199,7 @@ export async function fundSipaAddress(depositAddress: string, amount: bigint): P
 export async function fundWalletBalance(page: Page, l2Address: string, amount: bigint) {
   if (sharedStack()) {
     const params = await fixtureRequest("deposit", { to: l2Address, amount: amount.toString() })
-    await page.evaluate(
-      ({ key, p }) => localStorage.setItem(key, JSON.stringify([p])),
-      { key: await walletKey("webwallet.pendingDeposits"), p: params },
-    )
+    await writeWalletKey(page, "webwallet.pendingDeposits", JSON.stringify([params]))
     return
   }
   const out = execSync(`pnpm exec tsx scripts/fundSandboxOxideDeposit.ts ${l2Address} ${amount}`, {
@@ -212,8 +209,5 @@ export async function fundWalletBalance(page: Page, l2Address: string, amount: b
   }).toString()
   const params = out.match(/DEPOSIT_PARAMS: (\{.*\})/)
   if (!params) throw new Error(`funding script produced no DEPOSIT_PARAMS:\n${out.slice(-800)}`)
-  await page.evaluate(
-    ({ key, p }) => localStorage.setItem(key, JSON.stringify([p])),
-    { key: await walletKey("webwallet.pendingDeposits"), p: JSON.parse(params[1]!) },
-  )
+  await writeWalletKey(page, "webwallet.pendingDeposits", JSON.stringify([JSON.parse(params[1]!)]))
 }

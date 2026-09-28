@@ -20,6 +20,7 @@ const { noteRegistrationDepositSeen, syncRegistrationRail, sweptPhase } = await 
 )
 const { saveRegistrationTerms } = await import("../src/features/onboarding/registrationTerms")
 const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
+const { walletStorage } = await import("../src/platform/storage/walletStorage")
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const SIPA = "0x00000000000000000000000000000000000000c3"
@@ -64,7 +65,7 @@ async function seedRail(over: Record<string, unknown> = {}) {
 }
 
 function resetRail() {
-  localStorage.clear()
+  for (const key of walletStorage.keys()) walletStorage.removeItem(key)
   ;(SIPADepositStore as unknown as { instance: unknown }).instance = null
 }
 

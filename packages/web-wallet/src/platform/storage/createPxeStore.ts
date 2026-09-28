@@ -5,7 +5,7 @@ import { createLogger } from "@aztec/foundation/log"
  * Safari Private Browsing rejects `navigator.storage.getDirectory()` (an ephemeral WebKit session
  * has no storage directory), so the OPFS SAH pool cannot open there. Fails closed.
  */
-async function opfsAvailable(): Promise<boolean> {
+export async function opfsAvailable(): Promise<boolean> {
   if (typeof navigator.storage?.getDirectory !== "function") return false
   if (typeof navigator.locks?.request !== "function") return false
   try {

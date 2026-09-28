@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { rollupKey } from "../src/platform/storage/rollupStorage"
+import { walletStorage } from "../src/platform/storage/walletStorage"
 import {
   encodeAbiParameters,
   encodeEventTopics,
@@ -34,7 +34,7 @@ import {
   hasDepositAdmission,
 } from "../src/features/identity/admission"
 import { saveWalletIdentity } from "../src/features/identity/walletIdentity"
-import { signOutNow } from "../src/features/identity/signOut"
+import { signOut } from "../src/features/identity/signOut"
 import { ticketSignupRegistration } from "../src/features/paylink/ticketContinuation"
 
 const h = vi.hoisted(() => ({
@@ -287,7 +287,7 @@ describe("refund then restart the earned registration", () => {
     expect(getPendingStore().get(OWNER)?.sweepTxHash).toBe(HASH)
   })
   it("restarts after a sign-out cleared the admission receipt and the refunded address holds nothing", async () => {
-    signOutNow()
+    await signOut()
     expect(hasDepositAdmission(old)).toBe(false)
     expect(hasWalletEntry()).toBe(false)
     await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 2 })
@@ -304,7 +304,7 @@ describe("refund then restart the earned registration", () => {
       recoveryTxHash: HASH,
       amount: String(5n * DAI),
     })
-    signOutNow()
+    await signOut()
     expect(hasWalletEntry()).toBe(false)
     await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 3 })
     expect(hasWalletEntry()).toBe(true)
@@ -313,7 +313,7 @@ describe("refund then restart the earned registration", () => {
   it("restarts from a refund whose receipt wait was interrupted before it confirmed", async () => {
     const rail = SIPADepositStore.get(webStorage)
     await rail.upsert(OLD, { phase: "recoverable", recoveryTxHash: HASH })
-    signOutNow()
+    await signOut()
     await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 2 })
     const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
     expect(result.kind).toBe("pending")
@@ -333,7 +333,7 @@ describe("refund then restart the earned registration", () => {
       recoveryTxHash: HASH,
       amount: String(5n * DAI),
     })
-    signOutNow()
+    await signOut()
     await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 2 })
     expect(hasWalletEntry()).toBe(true)
     // The record no longer names the refunded address, so the plain earned claim resumes it.
@@ -357,7 +357,7 @@ describe("refund then restart the earned registration", () => {
   })
   it("keeps wallet entry when a funded registration is recovered from the activity list", async () => {
     const { recoverSipaDeposit } = await import("../src/features/deposit/sipaRecovery")
-    signOutNow()
+    await signOut()
     await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 2 })
     await getPendingStore().upsert(OWNER, { phase: "funded", fundedAt: 5, fundingTxHash: HASH })
     expect(hasDepositAdmission(old)).toBe(false)
@@ -403,7 +403,7 @@ describe("refund then restart the earned registration", () => {
     })
     expect(getPendingStore().get(OWNER)?.fundedAt).toBeUndefined()
     expect(hasWalletEntry()).toBe(true)
-    signOutNow()
+    await signOut()
     await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 3 })
     expect(hasWalletEntry()).toBe(true)
     const refunded = getPendingStore().get(OWNER)!
@@ -420,7 +420,7 @@ describe("refund then restart the earned registration", () => {
     const { reconcileRegistrationRefund } = await import(
       "../src/features/onboarding/registrationQuoteRecovery"
     )
-    signOutNow()
+    await signOut()
     await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 2 })
     await getPendingStore().upsert(OWNER, { phase: "funded", fundedAt: 5, fundingTxHash: HASH })
     const rail = SIPADepositStore.get(webStorage)
@@ -444,7 +444,7 @@ describe("refund then restart the earned registration", () => {
     ).resolves.toBe(HASH)
     expect(getPendingStore().get(OWNER)).toMatchObject({ phase: "funded", fundedAt: 5 })
     expect(hasWalletEntry()).toBe(true)
-    signOutNow()
+    await signOut()
     await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 3 })
     expect(hasWalletEntry()).toBe(true)
     // 0.2 DAI comes back and is recovered with a readable receipt while the 15 DAI one is not.
@@ -487,7 +487,7 @@ describe("refund then restart the earned registration", () => {
     expect(getPendingStore().get(OWNER)).toMatchObject({ phase: "funded", fundedAt: 5 })
     await reconcileRegistrationRefund(getPendingStore().get(OWNER)!, h.config)
     expect(getPendingStore().get(OWNER)).toMatchObject({ phase: "funded", fundedAt: 5 })
-    signOutNow()
+    await signOut()
     await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 4 })
     expect(hasWalletEntry()).toBe(true)
     h.receipt.mockResolvedValue(refundOf(15n * DAI))
@@ -501,7 +501,7 @@ describe("refund then restart the earned registration", () => {
         amount: String((152n * DAI) / 10n),
       },
     })
-    signOutNow()
+    await signOut()
     await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 5 })
     expect(hasWalletEntry()).toBe(true)
   })
@@ -563,12 +563,12 @@ describe("refund then restart the earned registration", () => {
       sipaAddress: NEW,
       refundedEntry: { sipaAddress: OLD, recoveryTxHash: HASH, amount: String(5n * DAI) },
     })
-    signOutNow()
+    await signOut()
     await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 2 })
     expect(hasWalletEntry()).toBe(true)
   })
   it("restarts on a refund below the earned total without buying wallet entry", async () => {
-    signOutNow()
+    await signOut()
     await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 2 })
     h.receipt.mockResolvedValue({
       status: "success",
@@ -674,7 +674,7 @@ describe("refund then restart the earned registration", () => {
     // The receipt vouched for the refunded deposit: the resumed registration must ask for a new one.
     expect(hasDepositAdmission(getPendingStore().get(OWNER)!)).toBe(false)
     expect(registrationRecordForSipa(OLD)?.phase).toBe("awaiting_deposit")
-    expect(localStorage.getItem(rollupKey("webwallet.registration.replaced"))).toBe("[]")
+    expect(walletStorage.getItem("webwallet.registration.replaced")).toBe("[]")
     expect(loadRegistrationTerms(OWNER, "demo")).toMatchObject({
       fee: String(DAI / 2n),
       minDeposit: String((45n * DAI) / 10n),
@@ -705,7 +705,7 @@ describe("refund then restart the earned registration", () => {
       claimTag("demo", keys, h.config, {} as never, undefined, true, undefined, old),
     ).rejects.toThrow("rpc down")
     expect(getPendingStore().get(OWNER)?.sipaAddress).toBe(OLD)
-    expect(JSON.parse(localStorage.getItem(rollupKey("webwallet.registration.replaced"))!)).toMatchObject([
+    expect(JSON.parse(walletStorage.getItem("webwallet.registration.replaced")!)).toMatchObject([
       { sipaAddress: OLD, phase: "failed_terminal" },
     ])
   })
