@@ -206,6 +206,7 @@ describe("WithdrawToWalletModal", () => {
     expect(row("Withdrawal fee")).toBe(`$${FEE}`)
     expect(row("Sending total")).toBe("$2")
     expect(row("Network")).toBe("Ethereum · 1 withdrawal")
+    expect(container.textContent).toContain("up to 40 minutes")
   })
 
   // A swap escrow's simulation nets the relayer tip off its own input, so it is handed the burn.

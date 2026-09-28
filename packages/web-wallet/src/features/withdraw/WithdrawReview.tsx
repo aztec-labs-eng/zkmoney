@@ -68,6 +68,10 @@ export function WithdrawReview({
           Ethereum · {gas ? "2 withdrawals" : "1 withdrawal"}
         </b>
       </div>
+      <p className="ww-sheet__note">
+        Releasing to Ethereum can take up to 40 minutes. Once signed, the withdrawal runs in the
+        background and the bell tracks it.
+      </p>
     </>
   )
 }

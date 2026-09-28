@@ -216,6 +216,7 @@ describe("fresh withdrawal rows", () => {
     await render(paidGas, leg("funds", "swapping", { ...escrowed, phaseEnteredAt: 0 }))
     await click("[data-testid=row-text]")
     expect(texts("dialog button")).toEqual(["Gas-$5.35 Paid", "Funds-$100.50 Swapping"])
+    expect(texts("dialog .ww-sheet__note")).toEqual([expect.stringContaining("swap escrow")])
     await click("[data-leg=funds]")
     expect(texts("dialog button")).toContain("Run swap manually")
   })

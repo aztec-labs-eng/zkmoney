@@ -229,6 +229,7 @@ describe("WithdrawFreshModal", () => {
     expect(row("Withdrawal fee")).toBe("$0.75")
     expect(row("Sending total")).toBe("$25.75")
     expect(row("Network")).toBe("Ethereum · 2 withdrawals")
+    expect(container.textContent).toContain("up to 40 minutes")
 
     await click("Back")
     expect(input().value).toBe("20")

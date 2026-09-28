@@ -22,6 +22,7 @@ import { Modal } from "../Modal"
 import { DepositFact } from "./DepositFact"
 import { DepositStatusValue } from "./DepositStatusValue"
 import { withdrawalHeroAmount, withdrawalStatus } from "./WithdrawalDetailModal"
+import { waitingNote } from "../../features/withdraw/waitingNote"
 
 export function FreshWithdrawalDetailModal({
   group,
@@ -42,6 +43,9 @@ export function FreshWithdrawalDetailModal({
   const head = group.legs.gas ?? group.records[0]
   const recipientUrl = l1AddressUrl(head.recipient)
   const legs = [group.legs.gas, group.legs.funds].flatMap((record) => record ?? [])
+  // The wait the group is in is the leg that sets its status.
+  const worst = worstWithdrawalPhase(group)
+  const note = waitingNote(legs.find((record) => record.phase === worst) ?? legs[0]!)
 
   return (
     <Modal
@@ -127,6 +131,7 @@ export function FreshWithdrawalDetailModal({
         </div>
       )}
 
+      {note && <p className="ww-sheet__note">{note}</p>}
       {onSendRemaining && (
         <PrimaryGradientButton title="Send remaining funds" onClick={onSendRemaining} />
       )}

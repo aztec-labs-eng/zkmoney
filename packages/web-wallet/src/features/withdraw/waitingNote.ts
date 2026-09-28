@@ -22,7 +22,7 @@ const SUBMITTING =
   "Waiting for the Aztec transaction to be mined. The amount is still in your balance until then."
 
 const RELEASING =
-  "The amount has been deducted from your balance. This withdrawal is being released to Ethereum. Once Ethereum accepts it, a relayer sends the funds to the recipient."
+  "The amount has been deducted from your balance. This withdrawal is being released to Ethereum, which can take up to 40 minutes. Once Ethereum accepts it, a relayer sends the funds to the recipient."
 
 const AWAITING_RELAYER =
   "The amount has been deducted from your balance and Ethereum has accepted this withdrawal. Waiting for a relayer to send the transaction that pays the recipient."
