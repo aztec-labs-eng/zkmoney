@@ -3,15 +3,10 @@
 An Electron launcher that lets a user run the zk.money web wallet entirely on their own machine,
 with the passkeys they registered on the hosted wallet still working.
 
-This README is for developers building and releasing the app. For the other audiences:
-
-- [USER-GUIDE.md](./USER-GUIDE.md) — pointer; the guide lives in `desktop-download-web/content/desktop.md`.
-- [HOW-IT-WORKS.md](./HOW-IT-WORKS.md) — pointer; the explanation of the origin trick lives in
-  `desktop-download-web/content/how-it-works.md`.
-
-Both docs are also published on the download page (`packages/desktop-download-web` bundles them at
-build time and serves them at `download.zk.money/guide` and `/how-it-works`) — edits here go live on
-the next page deploy, which the deploy workflow triggers automatically when either file changes.
+This README is for developers building and releasing the app. The user-facing docs live with the
+download site, in `packages/desktop-download-web/content/`: `desktop.md` is the user guide
+(published at `download.zk.money/docs/desktop`) and `how-it-works.md` explains the origin trick
+(published at `/docs/how-it-works`). Edits there go live on the next page deploy.
 
 ## How it works
 
@@ -69,10 +64,12 @@ VITE_NETWORK=testnet VITE_NODE_URL=https://… VITE_L1_RPC_URL=https://… \
 
 npm start                                     # dev run (electron .)
 npm test                                      # headless smoke test (server/proxy/tls/chrome args)
-npm run dist:mac|dist:win|dist:linux          # installers (signing: see Security notes)
+npm run dist:mac|dist:win|dist:linux          # installers (preflight + signing: see below)
 ```
 
-`scripts/build-web.sh` builds the wallet, validates its page hostname and RP, writes both to `build-meta.json`, and composes `config/generated.json` from that metadata and the committed `config/default.json`. Each build reads the committed defaults; local proxy customizations belong in that file. Hosted builds replace the sandbox proxies with `/svc/predicate` pointing to the matching public wallet CDN. Production releases also take the environment's Predicate configuration, as the hosted wallet does. The default environment and hostname are local; a hosted build sets both explicitly.
+`scripts/build-web.sh` builds the wallet, validates its page hostname and RP, writes both to `build-meta.json`, and composes `config/generated.json` from that metadata and the committed `config/default.json`. Each build reads the committed defaults; local proxy customizations belong in that file. Hosted builds replace the sandbox proxies with `/svc/predicate` pointing to the matching public wallet CDN. Production releases also take the environment's Predicate configuration, as the hosted wallet does. The default environment and hostname are local; a hosted build sets both explicitly. It compiles the Noir contracts first when the artifact set is incomplete or was built from other sources: complete means every artifact `packages/contracts/src/artifacts/lazy/*.ts` imports is on disk, which a bare glob cannot tell (a set carrying another `vendor/oxide` pin's contract names passes one and fails the `@obsidion/contracts` typecheck); current means `target/.noir-store-key`, stamped by a complete `build-contracts`, still matches the sources' content key. An unstamped set rebuilds once.
+
+`web/`, `build-meta.json` and `config/generated.json` are gitignored build outputs, so a fresh clone or a partial copy packages an app that installs and then fails on first launch. `scripts/preflight-package.js` runs as electron-builder's `beforePack` hook — guarding a direct `npx electron-builder`, which is what CI runs, and not only `npm run dist:*` — and refuses to pack unless all three are present, `build-meta.json` carries a usable `pageHostname`/`passkeyRpId` pair matching `config/generated.json` (the pairing the launcher checks at startup), and the bundle beside it actually contains the `bakedNodeUrl` that metadata claims. Regenerate rather than hand-write: a hand-written `build-meta.json` next to a stale `web/` is the one mismatch a hostname comparison alone would miss.
 
 ## Configuration
 
@@ -93,7 +90,7 @@ real hostname gets the MAP rule so the production origin resolves to the local s
 disappears behind `:443`, so `localPort: 0` = any free port is fine); on testnet the enclave proxy
 target is the oxide TEE ELB — the same literal as web-wallet's `vercel.json` rewrite.
 
-Runtime env overrides: `OBSIDION_LOCAL_START_PATH`, `OBSIDION_LOCAL_TEST_TYPE=0`, `OBSIDION_ENCLAVE_TARGET`, `OBSIDION_L1_RPC_URL`, `OBSIDION_NODE_URL`, `CHROME_PATH`. Set the page hostname with `DESKTOP_PAGE_HOSTNAME` at build time; startup rejects a hostname that differs from the bundle metadata.
+Runtime env overrides: `OBSIDION_LOCAL_START_PATH`, `OBSIDION_LOCAL_TEST_TYPE=0`, `OBSIDION_ENCLAVE_TARGET`, `OBSIDION_L1_RPC_URL`, `OBSIDION_NODE_URL`, `OBSIDION_NODE_API_KEY`, `OBSIDION_CONFIG_PROFILE_URL`, `OBSIDION_BOOT_FROM_BAKED_PROFILE=1`, `CHROME_PATH`. Set the page hostname with `DESKTOP_PAGE_HOSTNAME` at build time; startup rejects a hostname that differs from the bundle metadata.
 
 Branding: `build/icon.png` (the wallet logo, from front-core's `obsidionLogos`) is the
 electron-builder app-icon source — auto-converted to icns/ico/png per platform at package time.
@@ -109,24 +106,31 @@ sync by hand — the page is standalone HTML).
 The app is meant to keep working when zk.money's hosting is down, so the endpoints it depends on
 degrade in two ways:
 
-- **L1 RPC, Aztec node, and enclave URLs — user-overridable at runtime.** Precedence per key: env
-  var (`OBSIDION_L1_RPC_URL` / `OBSIDION_NODE_URL` / `OBSIDION_ENCLAVE_TARGET`) > `endpoints.json`
-  in the app's user-data dir > the baked/config default. The L1 and node values are injected into
-  the served `index.html` as `window.__ZKMONEY_ENDPOINTS__`, which web-wallet's `env.ts` reads ahead
-  of the baked env — so a packaged app retargets with no rebuild. The enclave value takes whichever
+- **L1 RPC, Aztec node (plus its API key), and enclave URLs — user-overridable at runtime.**
+  Precedence per key: env var (`OBSIDION_L1_RPC_URL` / `OBSIDION_NODE_URL` / `OBSIDION_NODE_API_KEY`
+  / `OBSIDION_ENCLAVE_TARGET`) > `endpoints.json` in the app's user-data dir > the baked/config
+  default. The L1 and node values are injected into the served `index.html` as
+  `window.__ZKMONEY_ENDPOINTS__`, which web-wallet's `env.ts` reads ahead of the baked env — so a
+  packaged app retargets with no rebuild. The node key rides along only when the node URL is
+  overridden, and the wallet then sends that key (or none) instead of the baked one: the baked
+  `VITE_NODE_API_KEY` is a credential for the baked node, not for whatever node the user picked. The
+  enclave value takes whichever
   transport the build uses: it rewrites the `/svc/enclave` proxy target live where one is configured
   (sandbox), and otherwise rides `__ZKMONEY_ENDPOINTS__` as a direct dial. Either way it is
-  transport only — the TEE must still pass attestation. Only non-trust-anchor endpoints are exposed:
-  the config-profile and oxide-manifest URLs stay non-editable — the profile is the wallet's address
-  authority, and an editable pointer would swap that authority rather than retarget a transport. A
-  "Reset all to defaults" button clears every override. Users edit them on the **settings page** at
+  transport only — the TEE must still pass attestation. None of these define a trust anchor. The
+  oxide-manifest URL stays non-editable because it rides inside the profile version, which binds the
+  enclave URL, portal and measurement together; the config-profile URL is editable and is the one
+  dangerous setting (next bullet but one). A "Reset all to defaults" button clears every override. Users edit them on the **settings page** at
   `/desktop-settings`: served by the local server (part of this package, not the wallet bundle, so
   it works even when the wallet can't boot). Reachable four ways — the app opens it automatically
   when the startup probe finds the effective L1 RPC unresponsive, via the platform entry point
   ("Endpoint Settings…" on the macOS Dock menu; a tray icon in the Windows/Linux notification area —
   either opens a second Chrome window, safe alongside the wallet since the page never touches the
   PXE lock), via the `--settings` CLI flag (`open -a "zk.money Desktop" --args --settings`), or by
-  navigating there. Mutations are gated by a per-boot token so wallet-origin scripts can't rewrite
+  navigating there. An invalid value, from the environment or a hand-edited `endpoints.json`, is
+  reported in a startup dialog and on the page, and is skipped on its own — the other settings still
+  apply, and the page opens automatically so the bad one can be seen (an env value) or replaced by
+  saving (a file value). Mutations are gated by a per-boot token so wallet-origin scripts can't rewrite
   endpoints. Endpoints are read at wallet launch, so "Save & relaunch wallet" restarts the Chrome
   window to apply them; "Reset all to defaults" only clears the form fields — nothing changes until
   Save & relaunch.
@@ -137,11 +141,55 @@ degrade in two ways:
   boots from that copy only when the config service cannot be reached at all — network failure,
   timeout, or a 5xx — showing a persistent notice that the configuration may be outdated. A document
   the server *answers* with but the wallet cannot accept — a 404, an expired document, the wrong
-  profile or network — is still a fatal, retryable boot error: serving a stale copy there would boot
-  the wallet against addresses the deployment has deliberately moved off. So the app survives a
+  profile or network — is a fatal, retryable boot error: serving a stale copy there would boot the
+  wallet against addresses the deployment has deliberately moved off. So the app survives a
   zk.money hosting outage and a config-CDN outage, on the configuration of its release.
-  `web/build-target.json` records what was baked; `build-meta.json` records when the bundle was
-  built and which endpoints it baked, and the settings page displays it.
+  `web/build-target.json` records what was baked (URL, version, publish and expiry dates);
+  `build-meta.json` records when the bundle was built and which endpoints it baked, and the settings
+  page displays both.
+- **Shipped configuration — the user's way past a profile nobody serves anymore.** A torn-down
+  profile (4xx) or one past its `expiresAt` — which the baked copy reaches too, eventually — leaves
+  the fallback above with nothing acceptable to boot from. (No published profile sets `expiresAt`
+  today, so in practice the trigger is a torn-down profile: zk.money moved on and this app is out
+  of date, or zk.money is gone.) The settings page's **Shipped
+  configuration** switch (`bootFromBakedProfile` in `endpoints.json`, or
+  `OBSIDION_BOOT_FROM_BAKED_PROFILE=1`, where `=0` forces it off over a saved on) rides
+  `__ZKMONEY_ENDPOINTS__` into the wallet, which then
+  boots from the baked copy without fetching and past its expiry; identity, network and version
+  checks still run, and the wallet shows a persistent notice naming the setting and the publish date.
+  It needs no address from anyone, so it is the answer to reach for first, and it is what the
+  settings page and the user guide point at. The switch is disabled on a build that baked no profile.
+- **Config-profile URL — editable, and the one setting that can cost a user their funds.** The
+  settings page's **Configuration URL** field (`configProfileUrl` in `endpoints.json`, or
+  `OBSIDION_CONFIG_PROFILE_URL`) rides `__ZKMONEY_ENDPOINTS__` into the wallet and replaces
+  `VITE_CONFIG_PROFILE_URL`. This deliberately breaks the rule the other overrides keep: the profile
+  IS the wallet's address authority, documents carry no signature, and the checks that survive an
+  override — profile id, network, schema, expiry, `assertProfilePolicy` — are format checks any
+  author can satisfy. A hostile document therefore routes funds to hostile contracts. It is exposed
+  anyway because a user whose profile nobody serves has no other way to name a replacement, and
+  because refusing it does not stop a determined user (the bundle is on their disk). What
+  containment there is, is by design and must stay: the expected profile id is **not** overridable
+  alongside the URL, so an overridden URL must still serve *this build's* profile for *this build's*
+  network; the shipped-configuration switch wins over it (the launcher does not inject the URL while
+  that switch is on); a `file:` or other non-http(s) URL is refused; and the wallet shows a
+  persistent pink notice naming the address for as long as it runs on it (`CustomProfileNotice`).
+  The settings page carries the fund-loss warning next to the field, and points at the switch above
+  it as the safe alternative. When the URL is set but unreachable, the wallet falls back to the
+  baked copy as usual — so that case shows the baked notice, not the custom one.
+- **Startup probes route to the settings page.** Besides the L1 RPC reachability probe, the
+  launcher fetches the effective profile URL — the user's override, else the one in
+  `web/build-target.json` — and classifies the answer the way
+  the wallet will: a 4xx, an expired document or a non-profile body is *rejected*; no answer, a 5xx
+  or a cut-off body is *unreachable*. The app opens the settings page instead of the wallet when the
+  wallet would refuse to boot — a rejected document, or an unreachable one on a build whose baked
+  copy is missing or has itself expired — unless the shipped-configuration switch is already on.
+  The probes run again on a relaunch from the settings page, so a saved value that is still bad
+  lands back on the page with the verdict instead of on the wallet's boot error. A cut-short
+  response body counts as unreachable, as the wallet counts it, never as a verdict on the document.
+  The verdict is shown on the page in
+  every case, including "the service answered normally" while the switch is on, so the user knows
+  to turn it off. The wallet's own boot-error page links to the settings page too, via the
+  `settingsPath` the launcher adds to `__ZKMONEY_DESKTOP_BRIDGE__`.
 
 Account-service has deliberately no override: it only gates onboarding (X sign-in, sponsored
 claims), which is single-origin by design — when zk.money is down, existing accounts keep working
@@ -189,9 +237,12 @@ User-facing caveats (single window, per-profile state, per-platform passkey avai
 
 `.github/workflows/release-web-wallet-desktop.yml` builds the bundle once on Linux (same
 `WEB_WALLET_*` vars/secrets and caches as `deploy-web-wallet.yml`), packages installers on a
-macos/windows/ubuntu matrix (composing `config/default.json` from the bundle metadata, with page hostname independent of RP and no enclave proxy), and attaches them — plus a `SHA256SUMS` file and
-electron-updater's `latest*.yml` metadata — to a draft GitHub release. Trigger: push a `desktop-v*`
-tag (the suffix becomes the installer version), or `workflow_dispatch` for artifacts without a release. Stable tags select the `production` GitHub environment; prerelease tags select `staging`. Manual runs select `prod` or `staging`. **Currently disabled**: it no-ops until the repo variable
+macos/windows/ubuntu matrix (composing `config/default.json` from the bundle metadata, with page hostname independent of RP and no enclave proxy), and attaches them — plus a `SHA256SUMS` file,
+electron-updater's `latest*.yml` metadata, and the docs site's own `content/desktop.md` and
+`content/how-it-works.md` — to a draft GitHub release. The notes link each guide's source on GitHub,
+pinned to the release's tag. The attached copies are the offline fallback, since the hosted pages go
+down with the rest of zk.money.
+Trigger: push a `desktop-v*` tag (the suffix becomes the installer version), or `workflow_dispatch` for artifacts without a release. Stable tags select the `production` GitHub environment; prerelease tags select `staging`. Manual runs select `prod` or `staging`. **Currently disabled**: it no-ops until the repo variable
 `WEB_WALLET_DESKTOP_RELEASE_ENABLED` is set to `true`.
 
 **GitHub releases are the distribution channel** — there is no self-hosted CDN. Users download

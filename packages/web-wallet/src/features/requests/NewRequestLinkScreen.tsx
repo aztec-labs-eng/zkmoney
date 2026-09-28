@@ -203,7 +203,7 @@ export function NewRequestLinkScreen() {
 
           <div style={{ marginTop: 20, display: "flex", flexDirection: "column", gap: 16 }}>
             <TextField
-              label="Amount (optional)"
+              label="Amount"
               placeholder="Any amount"
               inputMode="decimal"
               autoFocus

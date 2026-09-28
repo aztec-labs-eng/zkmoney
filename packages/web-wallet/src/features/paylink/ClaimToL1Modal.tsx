@@ -10,7 +10,8 @@ import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@ob
 import connectIcon from "../../assets/deposit/eth-fill.svg"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { getConfig } from "../../config/env"
-import { showReportableError } from "../../errors/errorModal"
+import { showErrorModal, showReportableError } from "../../errors/errorModal"
+import { failureCode, fireEvent } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { shortAddr, usdFigure } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
@@ -34,7 +35,9 @@ import {
 import { paylinkTuple } from "./paylinkSource"
 import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { claimWindowRevertCopy } from "./claimWindow"
 import type { PaymentLink } from "./types"
+import { closedLinkMessage } from "./claimWindow"
 import { emailL1Caller, obtainEmailL1Proof, type EmailClaimStage } from "./emailClaim"
 import { useBusyLabel } from "../operations/operations"
 import { OperationHandOff } from "../operations/OperationHandOff"
@@ -339,15 +342,20 @@ export function ClaimToL1Modal({
       // A confirm that ran no operation (the claim was already running) has nothing to hand off.
       if (!left.current) onClose()
     } catch (e) {
+      const userCancelled = e === cancellation || isPasskeyCancelled(e)
+      if (!userCancelled)
+        fireEvent("action_failed", { action: "paylink:claim-l1", code: failureCode(e) })
       // Past the hand-off the caller's own surface reports the failure.
       if (left.current) return
-      if (e === cancellation || isPasskeyCancelled(e)) {
+      if (userCancelled) {
         outcome.cancel()
         setPhase("confirm")
         return
       }
       outcome.finish()
-      showReportableError(e, "paylink:claim-l1")
+      const windowCopy = claimWindowRevertCopy(e)
+      if (windowCopy) showErrorModal({ ...windowCopy, context: "paylink:claim-l1" })
+      else showReportableError(e, "paylink:claim-l1")
       setPhase("confirm")
     } finally {
       submitting.current = false
@@ -403,16 +411,10 @@ export function ClaimToL1Modal({
     amountAtomic !== undefined && directFeeAtomic !== undefined && amountAtomic > directFeeAtomic
       ? amountAtomic - directFeeAtomic
       : 0n
-  const gross = link.amount ? usdFigure(link.amount) : undefined
-  // What the button promises: the direct route's exact payout once its fee is priced, else the link
-  // amount (the swap route's output is an estimate in another asset).
-  const payout =
-    receiveOption.direct && received > 0n ? usdFigure(formatUnits(received, DEFAULT_DECIMALS)) : gross
   const fee = withdrawalFeeDisplay(displayQuote)
   const needsEmailProof = isEmail && !zkProof
-  let confirmTitle = payout ? `Confirm and claim ${payout}` : "Confirm and claim"
-  // The direct route cannot state a figure before the fee is known; a read that failed for
-  // good says so through the fee copy instead of waiting.
+  let confirmTitle = "Confirm and claim"
+  // The direct route waits on its fee; a read that failed for good says so through the fee copy instead of waiting.
   const directFeePending = directFeeUnknown && displayQuote.status !== "unavailable"
   if (!ready || !amountAtomic || directFeePending) confirmTitle = "Connecting…"
   else if (emailStage) confirmTitle = "Verifying email…"
@@ -591,13 +593,13 @@ export function ClaimToL1Modal({
                 verdict={verdict}
                 checkingCopy="Checking address…"
                 blockedFallback="This address can't receive withdrawals."
-                errorCopy="Couldn't verify this address."
+                errorCopy="Couldn't verify this address. Check your internet connection or try another address."
                 onRetry={rescreen}
               />
             )}
           </div>
           <PrimaryGradientButton
-            title={payout ? `Claim ${payout}` : "Claim"}
+            title="Claim"
             isDisabled={!valid || !cleared}
             onClick={() => setPhase("confirm")}
             style={{ width: "100%", height: 48 }}
@@ -636,6 +638,7 @@ export function ClaimToL1Modal({
             </p>
           )}
           {emailError && <p role="alert">{emailError}</p>}
+          {link.status !== "unclaimed" && <p role="alert">{closedLinkMessage(link.status)}</p>}
           {belowDirectFloor && (
             <p role="alert">This link holds too little to cover the withdrawal fee.</p>
           )}

@@ -82,12 +82,14 @@ describe("resolveBootConfig", () => {
 describe("resolveBootConfig — golden ticket", () => {
   const PINNED_DIRECT_CLASS_ID = `0x${"1".repeat(64)}`
   const PINNED_EMAIL_CLASS_ID = `0x${"2".repeat(64)}`
+  const PINNED_PORTAL = "0x7777777777777777777777777777777777777777"
+  const PINNED_L2_TOKEN = `0x${"3".repeat(64)}`
   const TICKET_ENV = {
     ACCOUNT_FREE_WAIVER_MAX: "500",
     ACCOUNT_GOLDEN_TICKET_THRESHOLD: "3000000000000000000",
-    ACCOUNT_GOLDEN_TICKET_TOKEN: `0x${"ab".repeat(32)}`,
-    ACCOUNT_AZTEC_NODE_URL: "http://localhost:8080",
-    // A parameter an older deployment left in SSM; the loader still puts it in the env.
+    // Parameters an older deployment left in SSM; the loader still puts them in the env.
+    ACCOUNT_GOLDEN_TICKET_TOKEN: `0x${"cd".repeat(32)}`,
+    ACCOUNT_AZTEC_NODE_URL: "http://stale-node.example:8080",
     ACCOUNT_GOLDEN_TICKET_CLASS_IDS: `0x${"33".repeat(32)},0x${"44".repeat(32)}`,
   }
   const bootEnv = (overrides: Record<string, string> = {}) => ({
@@ -103,36 +105,72 @@ describe("resolveBootConfig — golden ticket", () => {
   })
   afterEach(() => {
     for (const key of Object.keys(TICKET_ENV)) delete process.env[key]
+    delete process.env.AZTEC_NODE_API_KEY
   })
 
-  it("verifies against the paylink classes of the version CONFIG_VERSION pins", async () => {
+  it("takes the token, node and paylink classes of the version CONFIG_VERSION pins", async () => {
     const profile = configProfile()
     const current = profile.versions["0.0.2"]
     profile.versions["0.0.1"] = {
       ...current,
+      nodeUrl: "https://pinned-node.staging.example",
+      oxide: { ...current.oxide, portal: PINNED_PORTAL },
       contracts: {
         ...current.contracts,
         paylinkDirect: { classId: PINNED_DIRECT_CLASS_ID },
         paylinkEmail: { classId: PINNED_EMAIL_CLASS_ID },
       },
     } as typeof current
+    const manifest = oxideManifest()
+    manifest.deployments.push({
+      ...MANIFEST_ENTRY,
+      label: "v5-pinned",
+      portal: PINNED_PORTAL,
+      l2Token: PINNED_L2_TOKEN,
+    })
 
     const { config, provenance } = await resolveBootConfig(bootEnv({ CONFIG_VERSION: "0.0.1" }), {
-      fetchImpl: routedFetch({ "config.example": profile, "manifest.example": oxideManifest() }),
+      fetchImpl: routedFetch({ "config.example": profile, "manifest.example": manifest }),
     })
 
     expect(provenance.versionId).toBe("0.0.1")
+    expect(config.goldenTicket?.token).toBe(PINNED_L2_TOKEN)
+    expect(config.goldenTicket?.nodeUrl).toBe("https://pinned-node.staging.example")
     expect(config.goldenTicket?.classIds).toEqual([PINNED_DIRECT_CLASS_ID, PINNED_EMAIL_CLASS_ID])
-    expect(configResolvedEvent(config, provenance).goldenTicketClassIds).toEqual([
-      PINNED_DIRECT_CLASS_ID,
-      PINNED_EMAIL_CLASS_ID,
-    ])
+    const event = configResolvedEvent(config, provenance)
+    expect(event.goldenTicketToken).toBe(PINNED_L2_TOKEN)
+    expect(event.goldenTicketNode).toMatch(/^pinned-node\.staging\.example \([0-9a-f]{8}\)$/)
+    expect(event.goldenTicketClassIds).toEqual([PINNED_DIRECT_CLASS_ID, PINNED_EMAIL_CLASS_ID])
   })
 
-  it("takes the current version's paylink classes without a pin", async () => {
+  it("takes the current version's node and its deployment's token without a pin", async () => {
     const { config } = await resolveBootConfig(bootEnv(), { fetchImpl: bothDocuments() })
 
+    expect(config.goldenTicket?.token).toBe(MANIFEST_ENTRY.l2Token)
+    expect(config.goldenTicket?.nodeUrl).toBe("https://node.staging.example")
     expect(config.goldenTicket?.classIds).toEqual([PAYLINK_DIRECT_CLASS_ID, PAYLINK_EMAIL_CLASS_ID])
+  })
+
+  it("stays off without a threshold, whatever stale token and node values say", async () => {
+    delete process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD
+
+    const { config, provenance } = await resolveBootConfig(bootEnv(), {
+      fetchImpl: bothDocuments(),
+    })
+
+    expect(config.goldenTicket).toBeUndefined()
+    expect(configResolvedEvent(config, provenance).goldenTicketToken).toBeUndefined()
+  })
+
+  it("sends the node API key only as a credential, never into the boot event", async () => {
+    process.env.AZTEC_NODE_API_KEY = "ticket-node-key"
+
+    const { config, provenance } = await resolveBootConfig(bootEnv(), {
+      fetchImpl: bothDocuments(),
+    })
+
+    expect(config.goldenTicket?.nodeApiKey).toBe("ticket-node-key")
+    expect(JSON.stringify(configResolvedEvent(config, provenance))).not.toContain("ticket-node-key")
   })
 
   it("refuses to boot when the selected version states no paylink classes", async () => {
@@ -145,6 +183,16 @@ describe("resolveBootConfig — golden ticket", () => {
         fetchImpl: routedFetch({ "config.example": profile, "manifest.example": oxideManifest() }),
       }),
     ).rejects.toThrow(/paylinkDirect and paylinkEmail in the selected config profile version/)
+  })
+
+  it("refuses to boot when the selected deployment's l2Token is oxide's zero placeholder", async () => {
+    const manifest = oxideManifest({ entry: { l2Token: `0x${"0".repeat(64)}` } })
+
+    await expect(
+      resolveBootConfig(bootEnv(), {
+        fetchImpl: routedFetch({ "config.example": configProfile(), "manifest.example": manifest }),
+      }),
+    ).rejects.toThrow(/non-zero 0x 32-byte l2Token in the selected oxide deployment/)
   })
 })
 

@@ -1,13 +1,38 @@
 // @vitest-environment jsdom
+import { APPLE_ICLOUD_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { hexToBytes } from "../src/ceremony/bytes.js"
 import {
   BrowserPasskeyCeremony,
   type CeremonyTiming,
   DEFAULT_CEREMONY_TIMING,
+  type PasskeyAssertRequest,
+  type PasskeyRequestHook,
+  type PasskeyRequestSignal,
   decodePrfSlot,
+  isEvictedRequestError,
+  isNoCredentialError,
+  isUnsupportedAlgorithmError,
+  extensionAnswersPasskeys,
+  isWedgedTabError,
+  onPasskeyRequest,
   passkeysSupported,
 } from "../src/ceremony/passkeyCeremony.js"
+import { decodeUserHandle, encodeUserHandle } from "../src/ceremony/userHandle.js"
+import { providerSlugFor } from "../src/policy/passkeyProviders.js"
+import { FakePasskeyCeremony } from "./support/fakePasskeyCeremony.js"
+
+/** A hook that records every signal, and the signals it heard. */
+function listener() {
+  const heard: PasskeyRequestSignal[] = []
+  const hook: PasskeyRequestHook = (signal) => {
+    heard.push(signal)
+  }
+  return { heard, hook, phases: () => heard.map((s) => s.phase) }
+}
+
+/** Evidence may name only these; never an id, a key, a signature or PRF output. */
+const EVIDENCE_KEYS = ["aaguid", "authenticatorAttachment", "backupEligible", "transports"]
 
 function fakeAssertionCredential(id = "cred-1") {
   return {
@@ -49,6 +74,26 @@ describe("passkeysSupported", () => {
   })
 })
 
+describe("extensionAnswersPasskeys", () => {
+  const install = (get: unknown) =>
+    Object.defineProperty(navigator, "credentials", { value: { get }, configurable: true })
+
+  it("reads a native get as the browser's own prompt", () => {
+    install(Promise.resolve.bind(Promise))
+    expect(extensionAnswersPasskeys()).toBe(false)
+  })
+
+  it("reads a script get as an extension's", () => {
+    install(async () => null)
+    expect(extensionAnswersPasskeys()).toBe(true)
+  })
+
+  it("reads no WebAuthn as no extension", () => {
+    install(undefined)
+    expect(extensionAnswersPasskeys()).toBe(false)
+  })
+})
+
 describe("BrowserPasskeyCeremony tab slot", () => {
   const get = vi.fn()
 
@@ -81,6 +126,20 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     expect(publicKey!.allowCredentials![0]).not.toHaveProperty("transports")
   })
 
+  it("hands back the user handle the credential carries, and nothing when it carries none", async () => {
+    const credential = fakeAssertionCredential()
+    get.mockResolvedValueOnce({
+      ...credential,
+      response: { ...credential.response, userHandle: encodeUserHandle("alice").buffer },
+    })
+    const named = await new BrowserPasskeyCeremony(timing).assert(request)
+    expect(decodeUserHandle(named.userHandle)).toBe("alice")
+
+    get.mockResolvedValueOnce(fakeAssertionCredential())
+    const nameless = await new BrowserPasskeyCeremony(timing).assert(request)
+    expect(nameless.userHandle).toBeUndefined()
+  })
+
   it("queues behind a live ceremony instead of aborting it", async () => {
     let settleFirst!: (credential: unknown) => void
     get.mockImplementationOnce(() => new Promise((resolve) => (settleFirst = resolve)))
@@ -97,6 +156,43 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     settleFirst(fakeAssertionCredential("cred-1"))
     expect((await first).credentialId).toBe("cred-1")
     expect((await second).credentialId).toBe("cred-2")
+  })
+
+  it("announces the request as it goes out and as it settles, failed or not", async () => {
+    const heard: boolean[] = []
+    const off = onPasskeyRequest((active) => heard.push(active))
+    get.mockImplementationOnce(async () => {
+      heard.push(get.mock.calls.length > 0)
+      return fakeAssertionCredential()
+    })
+    get.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
+    const ceremony = new BrowserPasskeyCeremony(timing)
+    await ceremony.assert(request)
+    await expect(ceremony.assert(request)).rejects.toThrow("closed")
+    off()
+    // Announced before the browser saw the request.
+    expect(heard).toEqual([true, true, false, true, false])
+  })
+
+  it("a holder that outlives its eviction leaves its successor's request announced", async () => {
+    const heard: boolean[] = []
+    const off = onPasskeyRequest((active) => heard.push(active))
+    let settleStuck!: (credential: unknown) => void
+    let settleNext!: (credential: unknown) => void
+    // Ignores its abort, so it is still out when the successor takes the tab.
+    get.mockImplementationOnce(() => new Promise((resolve) => (settleStuck = resolve)))
+    get.mockImplementationOnce(() => new Promise((resolve) => (settleNext = resolve)))
+    const ceremony = new BrowserPasskeyCeremony(timing)
+    const stuck = ceremony.assert(request)
+    const next = ceremony.assert(request)
+    await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+    settleStuck(fakeAssertionCredential())
+    await stuck
+    expect(heard).toEqual([true, true])
+    settleNext(fakeAssertionCredential())
+    await next
+    off()
+    expect(heard).toEqual([true, true, false])
   })
 
   it("evicts a wedged holder so the next ceremony can run", async () => {
@@ -248,6 +344,161 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     window.dispatchEvent(new Event("focus"))
     expect((await pending).credentialId).toBe("cred-1")
   })
+
+  describe("request hook", () => {
+    it("signals the call's own request as it goes to the browser, and the answer after", async () => {
+      const { heard, phases } = listener()
+      const callsAtSignal: number[] = []
+      get.mockResolvedValueOnce(fakeAssertionCredential())
+      const asked: PasskeyAssertRequest = { ...request, credentialIds: ["Y3JlZC0x"] }
+
+      await new BrowserPasskeyCeremony(timing, (signal) => {
+        callsAtSignal.push(get.mock.calls.length)
+        heard.push(signal)
+      }).assert(asked)
+
+      expect(phases()).toEqual(["issued", "answered"])
+      expect(callsAtSignal).toEqual([0, 1])
+      expect(heard.every((s) => s.kind === "assert" && s.request === asked)).toBe(true)
+      const answered = heard[1] as Extract<PasskeyRequestSignal, { phase: "answered" }>
+      expect(answered.evidence).toEqual({
+        authenticatorAttachment: "platform",
+        backupEligible: false,
+      })
+    })
+
+    it("signals every re-issue behind a pending request, and one answer", async () => {
+      const { heard, hook, phases } = listener()
+      get.mockRejectedValueOnce(pendingError())
+      get.mockRejectedValueOnce(pendingError())
+      get.mockResolvedValueOnce(fakeAssertionCredential())
+
+      await new BrowserPasskeyCeremony(timing, hook).assert(request)
+      expect(phases()).toEqual(["issued", "issued", "issued", "answered"])
+      expect(heard.every((s) => s.request === request)).toBe(true)
+    })
+
+    it("signals nothing for a call cancelled while it waits its turn", async () => {
+      const { heard, hook } = listener()
+      let settleFirst!: (credential: unknown) => void
+      get.mockImplementationOnce(() => new Promise((resolve) => (settleFirst = resolve)))
+
+      const ceremony = new BrowserPasskeyCeremony(timing, hook)
+      const first = ceremony.assert(request)
+      const cancel = new AbortController()
+      const queued: PasskeyAssertRequest = { ...request, signal: cancel.signal }
+      const second = ceremony.assert(queued)
+      await new Promise((r) => setTimeout(r, 2))
+      cancel.abort(new DOMException("the user cancelled", "AbortError"))
+      await expect(second).rejects.toThrow(/the user cancelled/)
+
+      settleFirst(fakeAssertionCredential())
+      await first
+      expect(heard.filter((s) => s.request === queued)).toEqual([])
+      expect(heard.map((s) => s.phase)).toEqual(["issued", "answered"])
+    })
+
+    it("never answers a request the browser rejected or resolved empty", async () => {
+      const rejected = listener()
+      get.mockRejectedValueOnce(new DOMException("Dismissed", "NotAllowedError"))
+      await expect(
+        new BrowserPasskeyCeremony(timing, rejected.hook).assert(request),
+      ).rejects.toThrow(/Dismissed/)
+      expect(rejected.phases()).toEqual(["issued"])
+
+      const empty = listener()
+      get.mockResolvedValueOnce(null)
+      const error = await new BrowserPasskeyCeremony(timing, empty.hook)
+        .assert(request)
+        .catch((e: unknown) => e)
+      expect(empty.phases()).toEqual(["issued"])
+      expect(isNoCredentialError(error)).toBe(true)
+    })
+
+    it("answers with what could be read, then fails as it would have without the hook", async () => {
+      const { heard, hook, phases } = listener()
+      get.mockResolvedValueOnce({
+        ...fakeAssertionCredential(),
+        get response(): never {
+          throw new Error("response gone")
+        },
+      })
+
+      await expect(new BrowserPasskeyCeremony(timing, hook).assert(request)).rejects.toThrow(
+        "response gone",
+      )
+      expect(phases()).toEqual(["issued", "answered"])
+      const answered = heard[1] as Extract<PasskeyRequestSignal, { phase: "answered" }>
+      expect(answered.evidence).toEqual({
+        authenticatorAttachment: "platform",
+        backupEligible: undefined,
+      })
+    })
+
+    it("a hook that throws or rejects changes nothing", async () => {
+      get.mockResolvedValueOnce(fakeAssertionCredential())
+      const throwing = await new BrowserPasskeyCeremony(timing, () => {
+        throw new Error("telemetry down")
+      }).assert(request)
+      expect(throwing.credentialId).toBe("cred-1")
+
+      get.mockResolvedValueOnce(fakeAssertionCredential("cred-2"))
+      const rejecting = await new BrowserPasskeyCeremony(timing, (() =>
+        Promise.reject(new Error("telemetry down"))) as PasskeyRequestHook).assert(request)
+      expect(rejecting.credentialId).toBe("cred-2")
+
+      get.mockRejectedValueOnce(new DOMException("Dismissed", "NotAllowedError"))
+      await expect(
+        new BrowserPasskeyCeremony(timing, () => {
+          throw new Error("telemetry down")
+        }).assert(request),
+      ).rejects.toThrow(/Dismissed/)
+    })
+  })
+
+  describe("error predicates", () => {
+    it("names the tab that never let go of an earlier request", async () => {
+      get.mockRejectedValue(pendingError())
+      const error = await new BrowserPasskeyCeremony(timing)
+        .assert(request)
+        .catch((e: unknown) => e)
+      expect(isWedgedTabError(error)).toBe(true)
+      expect(isEvictedRequestError(error)).toBe(false)
+    })
+
+    it("names the request a later ceremony evicted", async () => {
+      get.mockImplementationOnce(wedged())
+      get.mockResolvedValueOnce(fakeAssertionCredential())
+      const ceremony = new BrowserPasskeyCeremony(timing)
+      const stuck = ceremony.assert(request).catch((e: unknown) => e)
+      await ceremony.assert(request)
+      const error = await stuck
+      expect(isEvictedRequestError(error)).toBe(true)
+      expect(isWedgedTabError(error)).toBe(false)
+    })
+
+    it("matches none of the ceremony's own failures on anything else", () => {
+      for (const value of [
+        new DOMException("the user cancelled", "AbortError"),
+        new DOMException("Dismissed", "NotAllowedError"),
+        new TypeError("x"),
+        "Passkey assertion returned no credential",
+        null,
+        undefined,
+        42,
+        {
+          get message(): never {
+            throw new Error("no")
+          },
+        },
+      ]) {
+        expect(isWedgedTabError(value)).toBe(false)
+        expect(isEvictedRequestError(value)).toBe(false)
+        expect(isNoCredentialError(value)).toBe(false)
+        expect(isUnsupportedAlgorithmError(value)).toBe(false)
+      }
+    })
+  })
 })
 
 describe("decodePrfSlot", () => {
@@ -309,6 +560,7 @@ describe("BrowserPasskeyCeremony create", () => {
     response: Record<string, unknown> = {},
     request: Record<string, unknown> = {},
     getClientExtensionResults: () => Record<string, unknown> = () => ({}),
+    authenticator: { aaguidHex?: string; flags?: number; onRequest?: PasskeyRequestHook } = {},
   ) {
     const { p256 } = await import("@noble/curves/p256")
     const raw = p256.getPublicKey(p256.utils.randomPrivateKey(), false)
@@ -319,8 +571,9 @@ describe("BrowserPasskeyCeremony create", () => {
     // rpIdHash(32) + flags(1) + counter(4) + AAGUID(16) + id length(2) + id(1) + COSE key.
     const cose = coseP256(raw.slice(1, 33), raw.slice(33, 65))
     const authData = new Uint8Array(37 + 16 + 2 + 1 + cose.length)
-    authData[32] = 0x40 | 0x08 // attested credential data present, backup eligible
-    authData.set(hexToBytes("fbfc3007154e4ecc8c0b6e020557d7bd"), 37)
+    // By default attested credential data present, backup eligible, and the iCloud id.
+    authData[32] = authenticator.flags ?? 0x40 | 0x08
+    authData.set(hexToBytes(authenticator.aaguidHex ?? "fbfc3007154e4ecc8c0b6e020557d7bd"), 37)
     authData[54] = 1 // one-byte credential id
     authData[55] = 0xaa
     authData.set(cose, 56)
@@ -337,7 +590,7 @@ describe("BrowserPasskeyCeremony create", () => {
       },
     })
     lastPoint = raw.slice(1)
-    return new BrowserPasskeyCeremony(timing).create({
+    return new BrowserPasskeyCeremony(timing, authenticator.onRequest).create({
       rpId: "localhost",
       rpName: "zk.money",
       userName: "@alice",
@@ -455,6 +708,207 @@ describe("BrowserPasskeyCeremony create", () => {
       },
     })
     expect(threw.transports).toBeUndefined()
+  })
+
+  describe("request hook", () => {
+    const answeredEvidence = (heard: PasskeyRequestSignal[]) =>
+      (
+        heard.find((s) => s.phase === "answered") as Extract<
+          PasskeyRequestSignal,
+          { phase: "answered" }
+        >
+      ).evidence
+
+    it("signals the call's own request, then coarse evidence of the answer", async () => {
+      await stubCreate({ getTransports: () => ["usb", "nfc"] })
+      const { heard, hook, phases } = listener()
+      const asked = {
+        rpId: "localhost",
+        rpName: "zk.money",
+        userName: "@alice",
+        prfFirstSalt: new Uint8Array(32),
+      }
+      await new BrowserPasskeyCeremony(timing, hook).create(asked)
+
+      expect(phases()).toEqual(["issued", "answered"])
+      expect(heard.every((s) => s.kind === "create" && s.request === asked)).toBe(true)
+      const evidence = answeredEvidence(heard)
+      expect(evidence).toEqual({
+        authenticatorAttachment: "cross-platform",
+        backupEligible: true,
+        aaguid: APPLE_ICLOUD_AAGUID,
+        transports: ["usb", "nfc"],
+      })
+      for (const key of Object.keys(evidence)) expect(EVIDENCE_KEYS).toContain(key)
+    })
+
+    it("keeps an all-zero id as not reported, while the result still carries none", async () => {
+      const { heard, hook } = listener()
+      const result = await stubCreate({}, {}, undefined, {
+        aaguidHex: "0".repeat(32),
+        onRequest: hook,
+      })
+      expect(result.aaguid).toBeUndefined()
+      expect(answeredEvidence(heard).aaguid).toBe(ZERO_AAGUID)
+      expect(providerSlugFor(answeredEvidence(heard).aaguid)).toBe("not_reported")
+    })
+
+    it("has no id to report when the response carries no attested data", async () => {
+      const { heard, hook } = listener()
+      const result = await stubCreate({}, {}, undefined, { flags: 0x08, onRequest: hook })
+      expect(result.aaguid).toBeUndefined()
+      expect(answeredEvidence(heard).aaguid).toBeUndefined()
+      expect(providerSlugFor(answeredEvidence(heard).aaguid)).toBe("unknown")
+    })
+
+    it("answers from the raw attestation when an accessor throws, then throws that error", async () => {
+      const { heard, hook, phases } = listener()
+      const accessorError = new Error("authenticator data unavailable")
+      const failing = stubCreate(
+        {
+          getAuthenticatorData: () => {
+            throw accessorError
+          },
+        },
+        {},
+        undefined,
+        { onRequest: hook },
+      )
+      await expect(failing).rejects.toBe(accessorError)
+      expect(phases()).toEqual(["issued", "answered"])
+      expect(answeredEvidence(heard)).toMatchObject({
+        backupEligible: true,
+        aaguid: APPLE_ICLOUD_AAGUID,
+      })
+    })
+
+    it("answers before extension results are read, then throws what they threw", async () => {
+      const { heard, hook, phases } = listener()
+      const extensionError = new Error("extensions unavailable")
+      const failing = stubCreate(
+        {},
+        {},
+        () => {
+          throw extensionError
+        },
+        { onRequest: hook },
+      )
+      await expect(failing).rejects.toBe(extensionError)
+      expect(phases()).toEqual(["issued", "answered"])
+      expect(providerSlugFor(answeredEvidence(heard).aaguid)).toBe("icloud_keychain")
+    })
+
+    it("answers a key that is not P-256 with its provider, then refuses it as before", async () => {
+      const { heard, hook, phases } = listener()
+      const bad = new Uint8Array([0xa4, 0x01, 0x02, 0x03, 0x26, 0x20, 0x02, 0x21, 0x40])
+      const notP256 = new Uint8Array(37 + 16 + 2 + 1 + bad.length)
+      notP256[32] = 0x40 | 0x08
+      notP256.set(hexToBytes("fbfc3007154e4ecc8c0b6e020557d7bd"), 37)
+      notP256[54] = 1
+      notP256[55] = 0xaa
+      notP256.set(bad, 56)
+
+      const error = await stubCreate(
+        {
+          attestationObject: attestationOf(notP256).buffer,
+          getPublicKeyAlgorithm: () => -257,
+          getPublicKey: () => null,
+          getAuthenticatorData: () => notP256.buffer,
+        },
+        {},
+        undefined,
+        { onRequest: hook },
+      ).catch((e: unknown) => e)
+
+      expect(String(error)).toMatch(
+        /algorithm -257 by fbfc3007-154e-4ecc-8c0b-6e020557d7bd, not ES256/,
+      )
+      expect(isUnsupportedAlgorithmError(error)).toBe(true)
+      expect(phases()).toEqual(["issued", "answered"])
+      expect(providerSlugFor(answeredEvidence(heard).aaguid)).toBe("icloud_keychain")
+    })
+
+    it("names an unreported algorithm from an unknown provider as the same failure", async () => {
+      const error = await stubCreate({
+        attestationObject: attestationOf(new Uint8Array(37)).buffer,
+        getPublicKeyAlgorithm: undefined,
+        getPublicKey: undefined,
+        getAuthenticatorData: undefined,
+      }).catch((e: unknown) => e)
+      expect(isUnsupportedAlgorithmError(error)).toBe(true)
+    })
+
+    it("never answers a creation the browser resolved empty", async () => {
+      create.mockResolvedValue(null)
+      const { hook, phases } = listener()
+      const error = await new BrowserPasskeyCeremony(timing, hook)
+        .create({
+          rpId: "localhost",
+          rpName: "zk.money",
+          userName: "@a",
+          prfFirstSalt: new Uint8Array(32),
+        })
+        .catch((e: unknown) => e)
+      expect(phases()).toEqual(["issued"])
+      expect(isNoCredentialError(error)).toBe(true)
+    })
+  })
+})
+
+describe("FakePasskeyCeremony request hook", () => {
+  it("signals a call and its answer the way the browser ceremony does", async () => {
+    const { heard, hook, phases } = listener()
+    const fake = new FakePasskeyCeremony({
+      onRequest: hook,
+      aaguid: ZERO_AAGUID,
+      route: "cross-device",
+      transports: ["hybrid", "internal"],
+    })
+    const asked = {
+      rpId: "localhost",
+      rpName: "zk.money",
+      userName: "@alice",
+      prfFirstSalt: new Uint8Array(32),
+    }
+    const created = await fake.create(asked)
+    await fake.assert({ rpId: "localhost", challenge: new Uint8Array(32) })
+
+    expect(phases()).toEqual(["issued", "answered", "issued", "answered"])
+    expect(heard[0]!.request).toBe(asked)
+    expect(heard[1]).toMatchObject({
+      phase: "answered",
+      kind: "create",
+      request: asked,
+      evidence: {
+        authenticatorAttachment: "cross-platform",
+        backupEligible: true,
+        aaguid: ZERO_AAGUID,
+        transports: ["hybrid", "internal"],
+      },
+    })
+    expect(heard[3]).toMatchObject({
+      kind: "assert",
+      evidence: { authenticatorAttachment: "cross-platform", backupEligible: true },
+    })
+    expect(created.credentialId).toBeTruthy()
+  })
+
+  it("signals only the issue when the call rejects", async () => {
+    const { hook, phases } = listener()
+    const fake = new FakePasskeyCeremony({ onRequest: hook })
+    await fake.create({
+      rpId: "localhost",
+      rpName: "zk.money",
+      userName: "@a",
+      prfFirstSalt: new Uint8Array(32),
+    })
+    fake.opts.assertOverride = () => {
+      throw new DOMException("Dismissed", "NotAllowedError")
+    }
+    await expect(fake.assert({ rpId: "localhost", challenge: new Uint8Array(32) })).rejects.toThrow(
+      /Dismissed/,
+    )
+    expect(phases()).toEqual(["issued", "answered", "issued"])
   })
 })
 

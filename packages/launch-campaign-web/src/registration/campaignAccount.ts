@@ -14,7 +14,7 @@
  * cannot enter until the campaign gains a Registry anchor.
  *
  * The MSK stays in memory. Storage holds RP-scoped public hints and a session marker.
- * The hand-off bridge (`walletBridge.ts`) posts candidates into the wallet origin's frame.
+ * The hand-off (`walletHandoff.ts`) seals the candidates for the wallet tab.
  */
 
 import { rememberCampaignSession } from "./campaignSession"
@@ -22,6 +22,8 @@ import { PASSKEY_RP_NAME } from "@obsidion/core/constants"
 import {
   AmbiguousPasskeyError,
   BrowserPasskeyCeremony,
+  CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID,
+  DEFAULT_CEREMONY_TIMING,
   NoWalletForPasskeyError,
   bytesToHex,
   candidatesFrom,
@@ -36,10 +38,13 @@ import {
   type PasskeyCeremony,
   // The WebAuthn UI hint, not this app's hand-off hint below.
   type PasskeyHint as WebAuthnHint,
+  type PasskeyRequestScope,
   type PrfSlot,
 } from "@obsidion/passkey-web"
 import type { Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
+import { PASSKEY_ENVIRONMENT_KEY } from "../lib/passkeyEnvironmentKey"
+import { passkeyTelemetry } from "../lib/passkeyTelemetry"
 import { lookupAdmission } from "./admissionLookup"
 import { composeWireNameHash, deriveCampaignBootstrapKey } from "./campaignKeys"
 import type { PasskeyHint } from "./handoff"
@@ -58,9 +63,6 @@ import {
 /** Public material of the passkey this origin last used; a hand-off hint, never a create/assert
  * decision (see `IdentityEntry`). */
 const PASSKEY_HINT_KEY = "lcw.passkey-hint"
-
-/** Where the last ceremony's environment record lands (`recordPasskeyEnvironment`). */
-export const PASSKEY_ENVIRONMENT_KEY = "lcw.passkeyEnv"
 
 export function rpId(): string {
   return selectWebPasskeyRpId(import.meta.env)
@@ -109,9 +111,25 @@ export function passkeyHandoffHint(): PasskeyHint | null {
 }
 
 let cached: CampaignIdentity | undefined
-let ceremony: PasskeyCeremony = new BrowserPasskeyCeremony()
+let ceremony: PasskeyCeremony = passkeyTelemetry.wrap(
+  new BrowserPasskeyCeremony(DEFAULT_CEREMONY_TIMING, passkeyTelemetry.requestHook),
+)
 let posture: () => DevicePosture = currentDevicePosture
 let misreportsCrossDevice: () => boolean = currentMisreportsCrossDevice
+/**
+ * Chromium's virtual authenticator, admitted on top of the measured providers by an e2e or staging
+ * preview build so a headless drive can create passkeys. A prod build refuses the flag: it widens
+ * the gate on the key a funded wallet derives.
+ */
+function virtualAuthenticatorsAdmitted(): readonly string[] | undefined {
+  if (import.meta.env.VITE_E2E_VIRTUAL_AUTHENTICATORS !== "true") return undefined
+  if (import.meta.env.VITE_CAMPAIGN_ENV === "prod") {
+    throw new Error(
+      "VITE_E2E_VIRTUAL_AUTHENTICATORS widens the passkey provider allowlist — not valid on prod",
+    )
+  }
+  return [CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID]
+}
 let extraProviders: readonly string[] | undefined
 
 /** The identity this page selected, if it has: a reloaded page has none. */
@@ -119,11 +137,11 @@ export function currentCampaignIdentity(): CampaignIdentity | undefined {
   return cached
 }
 
-/** Test-only seams: a fake ceremony instead of `navigator.credentials`, a fixed posture and a
- * fixed answer on the browser's labeling instead of the user agent's, and provider ids admitted
- * on top of the measured set. */
+/** Test-only seams: a fake ceremony instead of `navigator.credentials`, wrapped by the tracker like
+ * the real one, a fixed posture and a fixed answer on the browser's labeling instead of the user
+ * agent's, and provider ids admitted on top of the measured set. */
 export function __setCeremonyForTests(fake: PasskeyCeremony): void {
-  ceremony = fake
+  ceremony = passkeyTelemetry.wrap(fake)
   cached = undefined
 }
 
@@ -163,16 +181,17 @@ function identityFrom(
 async function createIdentity(
   handle: string,
   device: DevicePosture,
+  asking: PasskeyCeremony,
   laptopHints?: readonly WebAuthnHint[],
 ): Promise<CampaignIdentity> {
-  const creation = await runPasskeyCreation(ceremony, {
+  const creation = await runPasskeyCreation(asking, {
     posture: device,
     laptopHints,
     rpId: rpId(),
     rpName: PASSKEY_RP_NAME,
     // The passkey's display name, as the wallet names its own: the tag it will register.
     userName: handle,
-    extraProviders,
+    extraProviders: extraProviders ?? virtualAuthenticatorsAdmitted(),
     misreportsCrossDevice: misreportsCrossDevice(),
     challengeForChained: freshChallenge,
     observe: ({ phase, result }) => {
@@ -187,7 +206,7 @@ async function createIdentity(
       )
     },
   })
-  // Every slot the ceremony returned rides to the bridge; the route's slot is the account.
+  // Every slot the ceremony returned rides to the wallet; the route's slot is the account.
   const candidates = deriveCandidates(candidatesFrom(creation.chained ?? creation.created))
   candidates[creation.slot] = deriveMskHexFromPrf(creation.prfOutput)
   const transports = creation.created.transports
@@ -204,8 +223,11 @@ async function createIdentity(
  * computer's copy, which a password manager's extension answers for, a phone over QR, a security
  * key — so a laptop admits its local copy and a `platform` answer passes the route check.
  */
-async function assertIdentity(device: DevicePosture): Promise<CampaignIdentity> {
-  const assertion = await runPasskeyAssertion(ceremony, {
+async function assertIdentity(
+  device: DevicePosture,
+  asking: PasskeyCeremony,
+): Promise<CampaignIdentity> {
+  const assertion = await runPasskeyAssertion(asking, {
     posture: device,
     localAllowed: device === "laptop",
     misreportsCrossDevice: misreportsCrossDevice(),
@@ -249,13 +271,16 @@ export async function selectCampaignIdentity(
   /** The route a laptop sign-up picked on the steps sheet; it opens the browser's sheet on that
    *  device. A sign-in takes none. */
   laptopHints?: readonly WebAuthnHint[],
+  /** The attempt this runs as, so its requests are reported as that attempt's. */
+  own?: PasskeyRequestScope,
 ): Promise<CampaignIdentity> {
   cached = undefined
   const device = posture()
+  const asking = own ? own(ceremony) : ceremony
   const identity =
     entry === "create"
-      ? await createIdentity(handle, device, laptopHints)
-      : await assertIdentity(device)
+      ? await createIdentity(handle, device, asking, laptopHints)
+      : await assertIdentity(device, asking)
   storePasskeyHint(identity.passkey)
   cached = identity
   return identity

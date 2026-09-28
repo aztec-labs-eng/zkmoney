@@ -6,9 +6,9 @@
  * run directly. This is what makes it testable by the local-anvil harness.
  *
  * One sub-service: the domain signer, gated by the bootstrap-key credential (registration-fee.md).
- * Chain-bound config (chain id, Registry, RegistrationController, L1 RPC fallback, paylink class
- * ids) comes from the config profile named by CONFIG_PROFILE_URL (src/profileBoot.ts); the rest is
- * env.
+ * Chain-bound config (chain id, Registry, RegistrationController, L1 RPC fallback, and the golden
+ * ticket's token, Aztec node and paylink class ids) comes from the config profile named by
+ * CONFIG_PROFILE_URL (src/profileBoot.ts); the rest is env.
  */
 
 import express, { type Express, type NextFunction, type Request, type Response } from "express"
@@ -47,7 +47,7 @@ import { createLimiters } from "./src/gating/rateLimiting.js"
 import { createL1PublicClient, createTermsConsumedReader } from "./src/clients.js"
 import { freezeGate } from "./src/gating/freeze.js"
 
-dotenv.config({ path: [".env", "../.env"] })
+dotenv.config()
 
 const RETENTION_SWEEP_INTERVAL_MS = 600_000
 
@@ -304,6 +304,8 @@ export function configResolvedEvent(
     l1RpcSource: config.l1RpcSource,
     registry: config.registry,
     registrationController: config.registrationController,
+    goldenTicketToken: config.goldenTicket?.token,
+    goldenTicketNode: config.goldenTicket && fingerprintUrl(config.goldenTicket.nodeUrl),
     goldenTicketClassIds: config.goldenTicket?.classIds,
   }
 }

@@ -231,12 +231,7 @@ jobs:
           WEB_WALLET_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
           WEB_WALLET_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
           WEB_WALLET_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
-        run: |
-          .github/scripts/assert-bundle-baked.sh packages/web-wallet/dist
-          # The bridge page is its own file, so its origin is asserted there, normalised as the
-          # page bakes it.
-          origin="$(node -e 'console.log(new URL(process.argv[1]).origin)' "$WEB_WALLET_CAMPAIGN_URL")"
-          grep -qF "$origin" packages/web-wallet/dist/bridge.html || { echo "::error::campaign origin missing from bridge.html"; exit 1; }
+        run: .github/scripts/assert-bundle-baked.sh packages/web-wallet/dist
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:

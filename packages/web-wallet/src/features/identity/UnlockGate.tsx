@@ -4,7 +4,12 @@ import { useAccountContext, useAztecContext } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
 import { failureCode, fireEvent } from "../../lib/analytics"
-import { isPasskeyCancelled, isPasskeyPolicyError } from "@obsidion/passkey-web"
+import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
+import {
+  isPasskeyCancelled,
+  isPasskeyPolicyError,
+  type PasskeyAttemptHandle,
+} from "@obsidion/passkey-web"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { mismatchVerdictOf } from "../../platform/auth/WebAlphaAuthService"
@@ -33,9 +38,16 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   // The key was recovered but front-core could not install the account; its reason is shown.
   const [installFailed, setInstallFailed] = useState(false)
   const attempt = useRef<AbortController | undefined>(undefined)
+  const attemptRef = useRef<PasskeyAttemptHandle | undefined>(undefined)
 
   // Leaving the screen ends the attempt behind its prompt: nothing commits for a pane that is gone.
-  useEffect(() => () => attempt.current?.abort(), [])
+  useEffect(
+    () => () => {
+      attemptRef.current?.unmounted()
+      attempt.current?.abort()
+    },
+    [],
+  )
 
   // Demo mode holds the master key in memory but builds no account contract — there is no PXE.
   if (obsidionAccount || isDemoMode()) return <>{children}</>
@@ -44,7 +56,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   if (accountExists && (!credentialId || !hasRecordFor(getConfig().rpId, credentialId))) {
     return <Navigate to="/enter" replace />
   }
-  if (!unlockError || !obsidionWallet) return <BootSplash />
+  if (!unlockError || !obsidionWallet) return <BootSplash inShell />
 
   const unlock = () => {
     setRefusal(undefined)
@@ -52,16 +64,21 @@ export function UnlockGate({ children }: { children: ReactNode }) {
     // A newer tap supersedes the attempt behind any open prompt: its abort tears that prompt down
     // and lets the service start a fresh flight rather than a second, competing one.
     attempt.current?.abort()
+    attemptRef.current?.superseded()
     const controller = new AbortController()
     attempt.current = controller
+    const tracked = passkeyTelemetry.begin({ ceremony: "unlock", flow: "unlock" })
+    attemptRef.current = tracked
     void run(async () => {
       try {
-        await getAuthService().unlock(
-          (msk, pubkeyHex) =>
-            obsidionWallet
-              .deriveAccountAddress(msk, pubkeyHex)
-              .then((address) => address.toString()),
-          { signal: controller.signal },
+        await tracked.run((own) =>
+          getAuthService().unlock(
+            (msk, pubkeyHex) =>
+              obsidionWallet
+                .deriveAccountAddress(msk, pubkeyHex)
+                .then((address) => address.toString()),
+            { signal: controller.signal, own },
+          ),
         )
       } catch (e) {
         // A superseded attempt's late answer belongs to nobody: the newer tap owns the pane.
@@ -102,6 +119,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
    */
   const chooseAnotherPasskey = (avoid?: string) => {
     attempt.current?.abort()
+    attemptRef.current?.userCancelled()
     void run(async () => {
       await signOut()
       location.assign(

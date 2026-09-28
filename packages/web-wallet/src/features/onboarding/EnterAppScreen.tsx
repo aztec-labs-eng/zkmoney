@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom"
 import type { Hex } from "viem"
 import {
   StoredAddressMismatchError,
+  composeWireNameHash,
   normalizeTag,
   useAccountContext,
   useAztecContext,
@@ -13,21 +14,20 @@ import type { ObsidionAccount } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { getOxideTuple } from "../../config/oxideTuple"
 import { failureCode, fireEvent } from "../../lib/analytics"
+import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import {
   NoWalletForPasskeyError,
   currentDevicePosture,
   isPasskeyCancelled,
   isPasskeyPolicyError,
+  type PasskeyAttemptHandle,
+  type PasskeyClassification,
 } from "@obsidion/passkey-web"
 import { peekAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { checkAdmission, type AdmissionCheck } from "../identity/admission"
-import {
-  campaignSignInState,
-  campaignSignedInUrl,
-  campaignSignedOutUrl,
-} from "../identity/campaignReturn"
+import { campaignSignedOutUrl } from "../identity/campaignReturn"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
 import {
@@ -70,14 +70,20 @@ import {
 } from "./findPasskeyByTag"
 import {
   PasskeyMismatchError,
+  checkpointRegistrationTerms,
+  claimTag,
+  collectOnboardingKeys,
   confirmTag,
   enterWithPasskey,
   isCommittedFailure,
+  nameGrantToken,
   reservedTagMatch,
   type EnteredClaim,
   type EnterResult,
 } from "./oxideOnboarding"
-import { reservedNameHashes } from "./recoveryProbes"
+import { openActivationPrompt } from "./activationPrompt"
+import { boundNameGrantOwner, reservedNameHashes } from "./recoveryProbes"
+import { saveRegistrationTerms } from "./registrationTerms"
 import { InvitationChrome } from "./InvitationChrome"
 import { OnboardingSpinnerBody } from "./OnboardingCard"
 import { ConfirmTagModal, type ByTagNotice } from "./steps/ConfirmTagModal"
@@ -113,6 +119,7 @@ type LastAction =
   | { kind: "probe" }
   | { kind: "enter" }
   | ({ kind: "pinned" } & Found)
+  | { kind: "bound-grant"; result: Unclaimed; entry: Omit<Entry, "op"> }
   | { kind: "nameless"; result: Unclaimed; entry: Omit<Entry, "op">; check: CampaignAnswer }
 
 /**
@@ -175,8 +182,15 @@ function missDiagnosisCard(diagnosis: MissDiagnosis, tag: string): Refusal | und
   }
 }
 
-/** A nameless account's claims as account-service holds them, and the tag the attempt carried. */
-type Reserved = { nameHashes: Hex[]; ensDomain: string; tag: string }
+/** A nameless account's claims as account-service holds them, the tag the attempt carried, and the
+ *  attempt itself, so the tag the user confirms picks the signup up in place. */
+type Reserved = {
+  nameHashes: Hex[]
+  ensDomain: string
+  tag: string
+  result: Unclaimed
+  action: Entry["action"]
+}
 
 /** The refusal row (by error name) each reading of a pinned `unknown` shows. */
 const DIAGNOSIS_ROWS: Record<Exclude<UnknownDiagnosis, "LOCAL_COPY_WRONG_KEY">, string> = {
@@ -192,6 +206,20 @@ const reservedCard = (tag: string): Refusal => ({
   message: `@${tag} is reserved for this passkey, but the signup that claims it never finished, so there is no wallet to open yet. Pick it back up to finish.`,
   resumeTag: tag,
 })
+
+/**
+ * What a sign-in result means for its passkey attempt. `unknown` found no wallet, or, pinned to a
+ * tag's account, is read the way the refusal card reads it. Every other result succeeded.
+ */
+const enterOutcome =
+  (pinnedTo?: string) =>
+  (result: EnterResult): PasskeyClassification | undefined => {
+    if (result.entered || result.reason !== "unknown") return undefined
+    if (pinnedTo === undefined) return { outcome: "refused", reason: "no_wallet_for_passkey" }
+    return diagnoseUnknown(result, pinnedTo) === "REGISTRY_UNANCHORED"
+      ? { outcome: "failed", reason: "registry_unconfirmed" }
+      : { outcome: "refused", reason: "passkey_mismatch" }
+  }
 
 /**
  * `raw` as a path inside this wallet, or undefined: parsed the way the browser will, so `//host`,
@@ -238,11 +266,9 @@ export function EnterAppScreen() {
   // inside the wallet counts: as a URL the destination is anyone's to write.
   const next = walletPath(useNextRoute() ?? params.get("next") ?? undefined)
   const handle = normalizeTag(params.get("handle") ?? "") ?? ""
+  const boundGrantToken = handle && params.get("bound") === "1" ? nameGrantToken(handle) : undefined
   // `strict=1`: a by-tag entry reloaded after switching accounts; only the URL's tag names the claim.
   const strict = params.get("strict") === "1"
-  // `?campaign=<state>`: the campaign opened this sign-in. A nameless account goes back there
-  // signed in, where its reservation lives; a named one enters the wallet as ever.
-  const campaignState = campaignSignInState(params)
   // `?choose=1`: the user asked for a different passkey, so no cached key answers and Show passkeys
   // leads the screen; `avoid` names a credential whose row the screen hides (it just failed).
   const chooser = params.get("choose") === "1"
@@ -293,7 +319,11 @@ export function EnterAppScreen() {
   // The running action. Starting another aborts it; so do the user's cancel and unmount. Every
   // continuation checks the controller it captured, so a late result changes nothing.
   const opRef = useRef<AbortController | undefined>(undefined)
-  const startOp = () => {
+  // The running action's passkey attempt, marked with why it ends before the action is aborted.
+  const attemptRef = useRef<PasskeyAttemptHandle | undefined>(undefined)
+  const startOp = (attempt?: PasskeyAttemptHandle) => {
+    attemptRef.current?.superseded()
+    attemptRef.current = attempt
     opRef.current?.abort()
     const op = new AbortController()
     opRef.current = op
@@ -313,6 +343,7 @@ export function EnterAppScreen() {
   // ceremony and every write behind it run under.
   useEffect(
     () => () => {
+      attemptRef.current?.unmounted()
       abortOp()
       cancelGate()
       dropResolve()
@@ -329,8 +360,13 @@ export function EnterAppScreen() {
   const failByTag = (outcome: keyof typeof BY_TAG_FAILURE_CODES) =>
     fireEvent("action_failed", { action: "enter:by-tag", code: BY_TAG_FAILURE_CODES[outcome] })
 
-  const claimRoute = (search: string) =>
-    navigate(`/claim${search}`, { replace: true, ...(next ? { state: { next } } : {}) })
+  const claimRoute = (search: string, boundGrantOwner?: string) =>
+    navigate(`/claim${search}`, {
+      replace: true,
+      ...(next || boundGrantOwner
+        ? { state: { ...(next ? { next } : {}), ...(boundGrantOwner ? { boundGrantOwner } : {}) } }
+        : {}),
+    })
   // Zero-argument on purpose: it is handed straight to click handlers, which would otherwise pass
   // the event as the search string.
   const toClaim = () => claimRoute("")
@@ -409,20 +445,64 @@ export function EnterAppScreen() {
   const chooserRef = useRef(chooser)
 
   /**
+   * The signup a reservation names, picked back up where the sign-in landed: the claim server
+   * replays the claim and re-signs the same terms, so the record derives the address any deposit
+   * already went to, and the wallet opens on its activation sheet the way the signup would have. A
+   * claim that cannot be replayed leaves the card whose way on is the signup itself.
+   */
+  const resumeClaim = async (result: Unclaimed, tag: string, entry: Entry) => {
+    const live = () => !entry.op.signal.aborted
+    const address = result.account.getAddress().toString()
+    let outcome: Awaited<ReturnType<typeof claimTag>>
+    try {
+      const keys = await collectOnboardingKeys(result.account)
+      outcome = await claimTag(tag, keys, config, obsidionWallet!)
+    } catch (e) {
+      if (!live()) return
+      fireEvent("action_failed", { action: entry.action, code: failureCode(e) })
+      setRefusal(reservedCard(tag))
+      return
+    }
+    if (outcome.kind === "custody") {
+      await finish(result.account, { handle: tag, address }, live)
+      return
+    }
+    saveRegistrationTerms(
+      checkpointRegistrationTerms(outcome.oxideAccount, tag, outcome.claim, {
+        earnedExpected: false,
+        ticket: null,
+      }),
+    )
+    // The address is valid before its broadcast lands: the proof runs behind the wallet, and a
+    // detection tick re-broadcasts one that never mined.
+    void outcome.startBroadcast?.()
+    if (!live()) return
+    setObsidionAccount(result.account)
+    await saveWalletIdentity({ handle: tag, address, claimedAt: Date.now(), pending: true }, live)
+    if (!live()) return
+    openActivationPrompt()
+    navigate(peekClaimStash() ? "/" : next ?? "/", { replace: true })
+  }
+
+  /**
    * Account-service's claims for a nameless account: any claim continues that signup under the tag
-   * naming it — the attempt's own, or the one the user confirms. False when it holds none, for the
-   * caller's usual outcome.
+   * naming it — the attempt's own, the name the passkey carries, or the one the user confirms.
+   * False when it holds none, for the caller's usual outcome.
    */
   const resumeReservation = async (
     result: Unclaimed,
     entry: Entry,
     check: CampaignAnswer,
+    mayConfirm: boolean,
   ): Promise<boolean> => {
     let nameHashes: Hex[]
     try {
       nameHashes = await reservedNameHashes(result.bootstrap)
     } catch (e) {
       if (entry.op.signal.aborted) return true
+      // Ungated, the lookup is the way in, so its failure is the committed error with a retry.
+      // Gated, the campaign's verdict stands, so a lookup that cannot answer yields to it.
+      if (!mayConfirm) return false
       const { tag, action, l2Address } = entry
       lastAction.current = { kind: "nameless", result, entry: { tag, action, l2Address }, check }
       setRefusal({ name: "error", message: NETWORK_MESSAGE, committed: true })
@@ -430,27 +510,42 @@ export function EnterAppScreen() {
     }
     if (entry.op.signal.aborted) return true
     if (nameHashes.length === 0) return false
-    const matched = entry.tag ? reservedTagMatch(nameHashes, result.ensDomain, entry.tag) : null
+    // The attempt's own tag, then the name the passkey carries: each names the reservation only
+    // where it hashes to one the ledger holds, so an attempt tag that hashes to none still yields
+    // to the passkey's own name rather than burying it.
+    const matched =
+      (entry.tag && reservedTagMatch(nameHashes, result.ensDomain, entry.tag)) ||
+      (result.userHandle && reservedTagMatch(nameHashes, result.ensDomain, result.userHandle)) ||
+      null
     if (matched) {
-      setRefusal(reservedCard(matched))
+      await resumeClaim(result, matched, entry)
       return true
     }
+    // A held reservation nothing named: only the ungated path asks the user to type it, where the
+    // lookup names exactly one account. Elsewhere the caller's verdict stands.
+    if (!mayConfirm) return false
     claimRef.current = undefined
     accountRef.current = undefined
-    setReserved({ nameHashes, ensDomain: result.ensDomain, tag: entry.tag })
+    setReserved({
+      nameHashes,
+      ensDomain: result.ensDomain,
+      tag: entry.tag,
+      result,
+      action: entry.action,
+    })
     setConfirming(true)
     return true
   }
 
   /** A nameless account's way on, once the campaign has answered. */
   const settleNameless = async (result: Unclaimed, entry: Entry, check: CampaignAnswer) => {
-    // A campaign that knows the key decides. Otherwise — a key it never saw, or the gate off, where
-    // "granted" is not its answer — account-service may hold the signup's claim. Test mode files
-    // every claim under one shared keyId, so there it names no one.
+    // A reservation the passkey's own name (or the attempt's tag) hashes to is this user's own
+    // signup: reopen the wallet on it, whatever the campaign or test mode would say. Only the
+    // typed-tag fallback stays gated to the ungated path, where the lookup names one account; a key
+    // the campaign or test mode admits has its own way on for a reservation nothing named.
     const campaignDecides = config.admissionGate && check.status !== "unknown"
-    if (!campaignDecides && !config.accountServiceTestMode) {
-      if (await resumeReservation(result, entry, check)) return
-    }
+    const mayConfirm = !campaignDecides && !config.accountServiceTestMode
+    if (await resumeReservation(result, entry, check, mayConfirm)) return
     if (check.status === "unknown") {
       // A key the waitlist has never seen: an ordinary signup, not a resumption.
       toClaim()
@@ -608,7 +703,14 @@ export function EnterAppScreen() {
 
   /** The branches every sign-in result takes, whichever prompt produced it. */
   const settle = async (result: EnterResult, entry: Entry) => {
-    if (reloadIfSwitched(entry)) return
+    // A reserved recovery commits and reloads to shed record stores this document already read
+    // stale; the passkey's own name rides that reload as the tag, so the re-entry (recovered from
+    // the cache, which carries no name) still names the held reservation.
+    const reloadEntry =
+      !result.entered && result.reason === "unclaimed" && !entry.tag && result.userHandle
+        ? { ...entry, tag: result.userHandle }
+        : entry
+    if (reloadIfSwitched(reloadEntry)) return
     const live = () => !entry.op.signal.aborted
     // An entry is committed by the time it is reported; the identity save and the move into the
     // wallet are still the attempt's, and stop at its cancel.
@@ -661,16 +763,33 @@ export function EnterAppScreen() {
       setReserved(undefined)
       setConfirming(true)
     } else {
-      // The campaign asked for this sign-in: its reservation screens are the way on for a nameless
-      // account, and only its origin can open the session they need, so the proof goes back with
-      // the user. A build with no campaign settles the account here as ever.
-      if (campaignState) {
-        const back = await campaignSignedInUrl(result.bootstrap, campaignState)
-        if (!live()) return
-        if (back) {
-          window.location.assign(back)
+      // A bound grant resumes only with the passkey that first used it.
+      if (boundGrantToken && !config.accountServiceTestMode) {
+        const nameHash = composeWireNameHash(entry.tag, result.ensDomain)
+        let owner: boolean
+        try {
+          owner = await boundNameGrantOwner(nameHash, boundGrantToken, result.bootstrap, config)
+        } catch (e) {
+          if (!live()) return
+          lastAction.current = {
+            kind: "bound-grant",
+            result,
+            entry: { tag: entry.tag, action: entry.action },
+          }
+          fireEvent("action_failed", { action: entry.action, code: failureCode(e) })
+          setRefusal({ name: "error", message: NETWORK_MESSAGE })
           return
         }
+        if (!live()) return
+        if (owner) {
+          claimRoute(`/${entry.tag}?resume=1`, entry.tag)
+          return
+        }
+        setRefusal({
+          name: DIFFERENT_PASSKEY,
+          message: `This passkey cannot continue @${entry.tag}'s grant. Go back and choose the passkey used to begin signup.`,
+        })
+        return
       }
       // A recovered account with no name has nothing to open — every route that moves money sits
       // behind a registered name — so the way on is always the signup. The waitlist is asked to
@@ -694,20 +813,28 @@ export function EnterAppScreen() {
    * that failed after a commit shows a card whose retry re-probes, and only a read that failed
    * before anything was asked or written shows the screen, which then prepares itself.
    */
-  const probe = (): AbortController => {
-    const op = startOp()
+  const probe = () => {
+    // No prompt can come of this, so the attempt speaks only for a refusal the cached key earns.
+    const attempt = passkeyTelemetry.begin({ ceremony: "sign_in", flow: "enter" })
+    const op = startOp(attempt)
     lastAction.current = { kind: "probe" }
     setRefusal(undefined)
     void run(async () => {
       let result: EnterResult
       try {
-        result = await enterWithPasskey(obsidionWallet!, config, handle || undefined, {
-          contractService: contractService!,
-          gate,
-          strictTag: strict,
-          signal: op.signal,
-          cacheOnly: true,
-        })
+        result = await attempt.run(
+          (own) =>
+            enterWithPasskey(obsidionWallet!, config, handle || undefined, {
+              contractService: contractService!,
+              ...(boundGrantToken ? { grantToken: boundGrantToken } : {}),
+              gate,
+              strictTag: strict,
+              signal: op.signal,
+              cacheOnly: true,
+              own,
+            }),
+          enterOutcome(),
+        )
       } catch (e) {
         if (reloadIfSwitched({ tag: handle, action: "enter" })) return
         if (op.signal.aborted || isGateCancelled(e)) return
@@ -734,12 +861,13 @@ export function EnterAppScreen() {
       }
       await settle(result, { op, tag: handle, action: "enter" })
     }, "enter")
-    return op
+    return { op, attempt }
   }
 
   /** The open sign-in: the browser's own chooser. Runs on a tap, so it restores no cache. */
-  const enter = (): AbortController => {
-    const op = startOp()
+  const enter = () => {
+    const attempt = passkeyTelemetry.begin({ ceremony: "sign_in", flow: "enter" })
+    const op = startOp(attempt)
     const tag = selectedTag
     lastAction.current = { kind: "enter" }
     setRefusal(undefined)
@@ -747,14 +875,20 @@ export function EnterAppScreen() {
     void run(async () => {
       let result: EnterResult
       try {
-        result = await enterWithPasskey(obsidionWallet!, config, tag || undefined, {
-          contractService: contractService!,
-          gate,
-          chooser: chooserRef.current,
-          strictTag: strict,
-          signal: op.signal,
-          restoreCache: false,
-        })
+        result = await attempt.run(
+          (own) =>
+            enterWithPasskey(obsidionWallet!, config, tag || undefined, {
+              contractService: contractService!,
+              ...(boundGrantToken ? { grantToken: boundGrantToken } : {}),
+              gate,
+              chooser: chooserRef.current,
+              strictTag: strict,
+              signal: op.signal,
+              restoreCache: false,
+              own,
+            }),
+          enterOutcome(),
+        )
       } catch (e) {
         // A commit that switched accounts stands even when what followed was cancelled or failed;
         // the document with the old stores must go before anything else is shown.
@@ -792,12 +926,13 @@ export function EnterAppScreen() {
       }
       await settle(result, { op, tag, action: "enter" })
     }, "enter")
-    return op
+    return { op, attempt }
   }
 
   /** The pinned sign-in for what a row or the field named; opens on that tap, restoring no cache. */
   const pinned = (target: Found) => {
-    const op = startOp()
+    const attempt = passkeyTelemetry.begin({ ceremony: "sign_in", flow: "enter" })
+    const op = startOp(attempt)
     lastAction.current = { kind: "pinned", ...target }
     setSelectedTag(target.tag)
     setRefusal(undefined)
@@ -806,13 +941,19 @@ export function EnterAppScreen() {
       async () => {
         let result: EnterResult
         try {
-          result = await enterWithPasskey(obsidionWallet!, config, target.tag, {
-            contractService: contractService!,
-            gate,
-            hints: target.candidate,
-            signal: op.signal,
-            restoreCache: false,
-          })
+          result = await attempt.run(
+            (own) =>
+              enterWithPasskey(obsidionWallet!, config, target.tag, {
+                contractService: contractService!,
+                ...(boundGrantToken ? { grantToken: boundGrantToken } : {}),
+                gate,
+                hints: target.candidate,
+                signal: op.signal,
+                restoreCache: false,
+                own,
+              }),
+            enterOutcome(target.l2Address),
+          )
         } catch (e) {
           if (reloadIfSwitched({ tag: target.tag, action: "enter:by-tag" })) return
           if (op.signal.aborted || isGateCancelled(e)) return
@@ -868,10 +1009,17 @@ export function EnterAppScreen() {
     )
   }
 
+  const retryBoundGrant = (last: Extract<LastAction, { kind: "bound-grant" }>) => {
+    const op = startOp()
+    setRefusal(undefined)
+    void run(() => settle(last.result, { ...last.entry, op }), last.entry.action, "enter")
+  }
+
   const rerun = () => {
     const last = lastAction.current
     if (last.kind === "probe") probe()
     else if (last.kind === "enter") enter()
+    else if (last.kind === "bound-grant") retryBoundGrant(last)
     else if (last.kind === "nameless") settleNamelessAgain(last)
     else pinned(last)
   }
@@ -910,8 +1058,11 @@ export function EnterAppScreen() {
         seeded.current = false
       }
     }
-    const op = probe()
-    return () => op.abort()
+    const { op, attempt } = probe()
+    return () => {
+      attempt.unmounted()
+      op.abort()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [walletReady])
 
@@ -919,13 +1070,15 @@ export function EnterAppScreen() {
     setError(undefined)
     if (reserved) {
       const matched = reservedTagMatch(reserved.nameHashes, reserved.ensDomain, typedTag)
-      if (matched) {
-        setReserved(undefined)
-        setConfirming(false)
-        setRefusal(reservedCard(matched))
-      } else {
+      if (!matched) {
         setError(`Couldn't match that tag — @${typedTag} is not the tag this passkey reserved.`)
+        return
       }
+      const { result, action } = reserved
+      setReserved(undefined)
+      setConfirming(false)
+      const op = opRef.current ?? startOp()
+      void run(() => resumeClaim(result, matched, { op, tag: matched, action }), action, "enter")
       return
     }
     let entered: ReturnType<typeof confirmTag>
@@ -944,6 +1097,7 @@ export function EnterAppScreen() {
   // The user's cancel ends the attempt wherever it is — on the screen, past its prompt, or in the
   // writes that follow.
   const cancelSignIn = () => {
+    attemptRef.current?.userCancelled()
     abortOp()
     cancelGate()
     dropResolve()
@@ -959,6 +1113,7 @@ export function EnterAppScreen() {
   }
   // The same for a committed account whose signup may hold a tag, where the signup picks it back up.
   const continueSignup = () => {
+    attemptRef.current?.userCancelled()
     abortOp()
     cancelGate()
     claimRoute("?resume=1")
@@ -966,6 +1121,7 @@ export function EnterAppScreen() {
   // Back to the screen with a blank field, naming the URL's tag again; whatever was running ends
   // first. A screen that has not shown yet still takes the arrival seed.
   const back = () => {
+    attemptRef.current?.superseded()
     abortOp()
     cancelGate()
     dropResolve()
@@ -1110,7 +1266,7 @@ export function EnterAppScreen() {
               </p>
             )}
             <OnboardingSpinnerBody
-              label="Signing in with passkey..."
+              label="Signing in with passkey…"
               cancelLabel="Cancel sign-in"
               onCancel={cancelSignIn}
             />

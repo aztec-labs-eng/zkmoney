@@ -27,7 +27,7 @@ const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
   "minting": "Minting test tokens",
   "sending": "Approve the transfer in your wallet",
   "awaiting-browser": "Approve the transfer in your browser",
-  "confirming": "Waiting for L1 confirmation",
+  "confirming": "Waiting for Ethereum confirmation",
   "done": "Done",
 }
 
@@ -273,7 +273,7 @@ export function DepositFromWalletModal({
                 verdict={verdict}
                 checkingCopy="Checking your wallet…"
                 blockedFallback="This wallet can't be used to deposit. Connect a different one."
-                errorCopy="Couldn't verify your wallet."
+                errorCopy="Couldn't verify your wallet. Check your internet connection or try another wallet."
                 onRetry={rescreen}
               />
             )}

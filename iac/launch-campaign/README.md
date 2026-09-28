@@ -65,6 +65,8 @@ Or run `pnpm secrets:push <env>` in `packages/launch-campaign-web`: it reads `.e
 
 Terraform sets `DATABASE_CONNECTION_MODE`, proxy details, OG-image infrastructure, and certificates directly on the function; function env wins over same-named secret keys. The secret keeps `DATABASE_URL` for direct operation and rollback. Other keys (see `packages/launch-campaign-web/.env.example`): `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `TRUSTED_ORIGINS`, `X_CLIENT_ID`, `X_CLIENT_SECRET`, `INVITE_LINK_BASE_URL`, `INVITE_COOKIE_DOMAIN`, `XAI_API_KEY`, `XAI_IMAGE_MODEL`, `VAPID_PUBLIC_KEY`, and `VAPID_PRIVATE_KEY`.
 
+The facts key is not in this document. The API role reads the SSM SecureString `/obsidion/<env>/launch-campaign-facts/FACTS_UUID_KEY` in `eu-west-2` when the `lcw.facts-forward` task runs; see [Facts key](../../docs/analytics/campaign-dashboards.md#operating-the-forwarder).
+
 ## The database (staging/prod: RDS; dev: Neon)
 
 Staging and prod run a dedicated private Postgres (`rds.tf`): a small VPC (two AZs, one NAT gateway), `db.t4g.micro` gp3 RDS with encryption, 7-day backups and deletion protection, and the API/worker Lambdas joined to the VPC; the origin authorizer remains outside it. RDS Proxy (`db-proxy.tf`) absorbs Lambda connection bursts with IAM-authenticated, TLS-only clients. Staging defaults to the proxy; prod remains direct until its explicit rollout. Dev has none of this and keeps Neon.

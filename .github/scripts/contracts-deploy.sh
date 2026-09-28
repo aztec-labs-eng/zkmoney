@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploy a target's contracts into a deployment slot: resolve the slot, load the deploy secrets
 # from SSM straight into the process environment (never printed), restore the bridge-claim resume
-# state from S3, run the backend deploy CLI (declarative, idempotent — the on-chain inventory
+# state from S3, run the l2-contracts-deployer CLI (declarative, idempotent — the on-chain inventory
 # decides what deploys), then persist the resume state. The profile publish is a separate
 # publish-manifest.sh step composing the envelope this deploy emits.
 #
@@ -101,7 +101,7 @@ rm -f "${env_file}"
 # bridging paths: the framework's graph funding (state.json) and the PasswordFPC bootstrap
 # (passwordFpcBootstrap.json), which holds either a pre-send marker or, once the deposit has mined,
 # the claim record carrying the secret.
-STATE_DIR="packages/backend/.deploy-state/${NETWORK}"
+STATE_DIR="packages/tooling/l2-contracts-deployer/.deploy-state/${NETWORK}"
 STATE_FILES=(state.json passwordFpcBootstrap.json)
 STATE_PREFIX="${NETWORK}"
 if [ "${dry_run}" != true ]; then
@@ -129,7 +129,7 @@ args=(--network "${NETWORK}" --version "${SLOT}")
 [ "${dry_run}" != true ] || args+=(--dryRun)
 
 status=0
-(cd packages/backend && pnpm exec tsx scripts/deploy.ts "${args[@]}") || status=$?
+(cd packages/tooling/l2-contracts-deployer && pnpm exec tsx scripts/deploy.ts "${args[@]}") || status=$?
 
 if [ "${dry_run}" = true ]; then
   exit "${status}"

@@ -3,7 +3,7 @@
  * batch signs, mined after it, failed or dropped when the batch does not go out, and armed on the
  * chain watcher. An ordinary claim keeps none.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { PendingRegistrationStore, WithdrawalStorage } from "@obsidion/front-core"
 import { GOLDEN_TICKET_PROVER_TIP, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { provingProgress, ProvingStage } from "@obsidion/proving-progress"
@@ -48,7 +48,6 @@ vi.mock("../src/config/oxideTuple", async (original) => ({
 vi.mock("@obsidion/front-core", async (original) => ({
   ...(await original<typeof import("@obsidion/front-core")>()),
   readPaylinkNote: async () => ({ amount: 3n * 10n ** 18n }),
-  patchClaimRowMemo: () => {},
   TxLifecycleService: {
     getInstance: () => ({
       startTrackingTx: async () => "claim-row",
@@ -77,6 +76,10 @@ vi.mock("../src/features/withdraw/withdrawGateway", async (original) => ({
   publishedBurn: async () => undefined,
   ensureWithdrawalTracker: async () => ({ watch: h.watch }),
 }))
+/** Read once at module load, so it is set before anything imports the analytics module. */
+const API = "http://api.test"
+vi.stubEnv("VITE_ZKMONEY_API_URL", API)
+
 const { claimSponsoredLink, RegistrationFundingError } = await import(
   "../src/features/paylink/sponsoredPaylink"
 )
@@ -284,6 +287,79 @@ describe("a registration-funding claim's burn record", () => {
     } finally {
       failing.mockRestore()
     }
+  })
+
+  /**
+   * The batch that spends the link is signed with the passkey the signup just made, so it counts
+   * as signup rather than as an ordinary approval. The signature happens inside the SDK claim,
+   * which is where this drives it from.
+   */
+  describe("the flow its signature is reported under", () => {
+    let fetchSpy: MockInstance<typeof fetch>
+    let signInsideClaim: () => Promise<void>
+
+    beforeEach(async () => {
+      fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
+      const { passkeyTelemetry } = await import("../src/lib/passkeyTelemetry")
+      const { bindAnalyticsConsent } = await import("../src/lib/analytics")
+      const { makeWebauthnSignFn } = await import("../src/platform/auth/webauthnSigning")
+      const { FakePasskeyCeremony } = await import("./support/fakePasskeyCeremony")
+      // Consent is on, so anything that lands on the consent-gated path is visible rather than dropped.
+      bindAnalyticsConsent(() => true)
+      const inner = new FakePasskeyCeremony({ onRequest: passkeyTelemetry.requestHook })
+      const created = await inner.create({
+        rpId: "localhost",
+        rpName: "test",
+        userName: "@alice",
+        prfFirstSalt: new Uint8Array(32),
+      })
+      const sign = makeWebauthnSignFn(
+        passkeyTelemetry.wrap(inner),
+        "localhost",
+        created.credentialId,
+        created.pubkey,
+      )
+      signInsideClaim = async () => void (await sign(Buffer.alloc(32, 7)))
+    })
+
+    afterEach(() => {
+      fetchSpy.mockRestore()
+    })
+
+    /** Every passkey result posted so far, as [platform, flow]. */
+    const reported = () =>
+      fetchSpy.mock.calls
+        .map(([, init]) => JSON.parse(String(init?.body)))
+        .filter((body) => body.event === "passkey_ceremony")
+        .map((body) => [body.platform, body.props.flow])
+
+    it("is signup for a registration-funding claim, and the default for an ordinary one", async () => {
+      h.claimSdk.mockImplementation(async () => {
+        await signInsideClaim()
+        return HASH
+      })
+      await fund()
+      await claimSponsoredLink(deps, "fixture")
+
+      expect(reported()).toEqual([
+        ["web-signup", "onboarding"],
+        ["web", "other"],
+      ])
+    })
+
+    it("is let go when the claim throws, so a later signature is not still signup", async () => {
+      h.claimSdk.mockImplementationOnce(async () => {
+        await signInsideClaim()
+        throw new Error("Node rejected the batch")
+      })
+      await expect(fund()).rejects.toThrow("Node rejected the batch")
+      await signInsideClaim()
+
+      expect(reported()).toEqual([
+        ["web-signup", "onboarding"],
+        ["web", "other"],
+      ])
+    })
   })
 
   it("fails the record when the node reports the broadcast dropped", async () => {

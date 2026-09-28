@@ -41,15 +41,10 @@ const repositoryOnlyFiles = new Set([
 ])
 
 const bundledDocumentationPrefixes = ["packages/desktop-download-web/content/"]
-const bundledDocumentationFiles = new Set([
-  "packages/web-wallet-desktop/HOW-IT-WORKS.md",
-  "packages/web-wallet-desktop/USER-GUIDE.md",
-])
 const documentationPrefixes = ["docs/"]
 
 const isDocumentation = (path) =>
   !bundledDocumentationPrefixes.some((prefix) => path.startsWith(prefix)) &&
-  !bundledDocumentationFiles.has(path) &&
   (path.endsWith(".md") ||
     path.endsWith(".mdx") ||
     documentationPrefixes.some((prefix) => path.startsWith(prefix)))
@@ -80,14 +75,6 @@ const externalPackageInputs = [
   { path: "scripts/build_contracts.sh", package: "@obsidion/contracts" },
   { path: "scripts/codegen.sh", package: "@obsidion/contracts" },
   { path: "scripts/transform-artifact.js", package: "@obsidion/contracts" },
-  {
-    path: "packages/web-wallet-desktop/HOW-IT-WORKS.md",
-    package: "@obsidion/desktop-download-web",
-  },
-  {
-    path: "packages/web-wallet-desktop/USER-GUIDE.md",
-    package: "@obsidion/desktop-download-web",
-  },
   { path: "scripts/dev-env", prefix: "scripts/dev-env/", package: "@obsidion/ci-sandbox-e2e" },
   { path: "scripts/build-oxide-resolver-circuit.sh", package: "@obsidion/ci-sandbox-e2e" },
 ]

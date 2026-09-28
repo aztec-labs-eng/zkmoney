@@ -19,7 +19,7 @@ export type {
 } from "./AppNotificationStore"
 export { NotificationProducerRegistry, SnapshotNotificationProducer } from "./NotificationProducer"
 export type { NotificationFeed, NotificationProducer } from "./NotificationProducer"
-export { BridgeNotificationProducer } from "./BridgeNotificationProducer"
+export { BridgeNotificationProducer, sipaDepositInflightLabel } from "./BridgeNotificationProducer"
 export type {
   BridgeNotificationFeed,
   BridgeNotificationOptions,
@@ -38,6 +38,14 @@ export {
 export type { PaylinkClaimedNotificationProducerOptions } from "./PaylinkClaimedNotificationProducer"
 export { ReorgNotificationProducer, reorgNotificationInput } from "./ReorgNotificationProducer"
 export type { ReorgNotificationProducerOptions } from "./ReorgNotificationProducer"
+export {
+  RegistrationNotificationProducer,
+  registrationStage,
+} from "./RegistrationNotificationProducer"
+export type {
+  RegistrationNotificationProducerOptions,
+  RegistrationStage,
+} from "./RegistrationNotificationProducer"
 export {
   CONTACT_ADDED_PRODUCER_ID,
   contactAddedNotificationInput,

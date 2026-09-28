@@ -4,10 +4,18 @@
  * prompt, with no probe. A refusal renders in place with its exits; a browser without a record for
  * the active passkey, or an unlock with no session, goes to /enter.
  */
+import type { PasskeyRequestScope } from "@obsidion/passkey-web"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { rollupKey } from "../src/platform/storage/rollupStorage"
+import {
+  type HeldRequest,
+  pageHide,
+  passkeyEvents,
+  passkeyTelemetryHarness,
+} from "./support/passkeyTelemetryHarness"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -27,7 +35,9 @@ class FakeWallet {
 type Derive = (msk: { toString(): string }, pubkeyHex: string) => Promise<string>
 
 const h = vi.hoisted(() => ({
-  unlock: vi.fn(async (_derive: Derive, _opts?: unknown) => {}),
+  unlock: vi.fn(
+    async (_derive: Derive, _opts?: { signal?: AbortSignal; own?: PasskeyRequestScope }) => {},
+  ),
   probePhoneReach: vi.fn(async () => "unknown"),
   suggestedRoute: vi.fn(async (_credentialId?: string) => "this-device"),
   clear: vi.fn(),
@@ -35,6 +45,7 @@ const h = vi.hoisted(() => ({
   unlockError: "locked",
   wallet: undefined as unknown,
   assign: vi.fn(),
+  fireEvent: vi.fn(),
 }))
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
@@ -64,7 +75,7 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 vi.mock("../src/dev/demoFlag", () => ({ isDemoMode: () => false }))
 vi.mock("../src/ui/PxeBoot", () => ({ BootSplash: () => <div>boot splash</div> }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
-vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "err" }))
+vi.mock("../src/lib/analytics", () => ({ fireEvent: h.fireEvent, failureCode: () => "err" }))
 vi.mock("@obsidion/web-ds", () => ({
   PrimaryGradientButton: ({
     title,
@@ -117,7 +128,7 @@ async function seedRecord(credentialId = "cred") {
   setActiveStorageId("aaa")
   setActiveCredentialId(credentialId)
   localStorage.setItem(
-    "obsidion.obsidion_web_passkey_identity_map",
+    rollupKey("obsidion.obsidion_web_passkey_identity_map"),
     JSON.stringify({
       version: 1,
       entries: { cred: { credentialId: "cred", rpId: "localhost", l2Address: "0xabc" } },
@@ -145,6 +156,7 @@ beforeEach(async () => {
   h.retryUnlock.mockClear()
   h.unlockError = "locked"
   h.assign.mockClear()
+  h.fireEvent.mockClear()
   h.wallet = undefined
   Object.defineProperty(window, "location", { value: { assign: h.assign }, writable: true })
   await seedRecord()
@@ -294,7 +306,7 @@ describe("UnlockGate", () => {
   })
 
   it("no record for the active passkey goes straight to /enter", async () => {
-    localStorage.removeItem("obsidion.obsidion_web_passkey_identity_map")
+    localStorage.removeItem(rollupKey("obsidion.obsidion_web_passkey_identity_map"))
     h.wallet = new FakeWallet()
     await render()
     expect(container.textContent).toContain("enter route")
@@ -362,5 +374,134 @@ describe("UnlockGate", () => {
     } finally {
       Object.defineProperty(navigator, "userAgent", ua)
     }
+  })
+})
+
+/** One `passkey_ceremony` per unlock tap, classified from what the auth service threw. */
+describe("UnlockGate passkey telemetry", () => {
+  let harness: Awaited<ReturnType<typeof passkeyTelemetryHarness>>
+  const events = () => passkeyEvents(h.fireEvent)
+  const chooseAnother = () => byTestId("unlock-choose-passkey")!.click()
+
+  beforeEach(async () => {
+    harness = await passkeyTelemetryHarness()
+    // An attempt an earlier test left open ends here, before this test counts anything.
+    pageHide()
+    h.fireEvent.mockClear()
+    h.wallet = new FakeWallet()
+  })
+
+  it("an unlock that asked and succeeded is reported once", async () => {
+    h.unlock.mockImplementationOnce(async (_derive, opts) => {
+      await harness.answered("assert", opts?.own)
+    })
+    await render()
+    await tapUnlock()
+    expect(events()).toEqual([
+      expect.objectContaining({
+        ceremony: "unlock",
+        flow: "unlock",
+        outcome: "succeeded",
+        prompts: "1",
+        attempt: "1",
+      }),
+    ])
+  })
+
+  it("an unlock whose stored account no longer reproduces reads as a passkey mismatch", async () => {
+    const { StoredAddressMismatchError } = await import("@obsidion/front-core")
+    h.unlock.mockImplementationOnce(async (_derive, opts) => {
+      await harness.answered("assert", opts?.own)
+      throw new StoredAddressMismatchError()
+    })
+    await render()
+    await tapUnlock()
+    expect(events()).toEqual([
+      expect.objectContaining({ outcome: "refused", reason: "passkey_mismatch", prompts: "1" }),
+    ])
+  })
+
+  it("Use a different passkey after a refusal adds nothing to the one event it sent", async () => {
+    const { StoredAddressMismatchError } = await import("@obsidion/front-core")
+    h.unlock.mockImplementationOnce(async (_derive, opts) => {
+      await harness.answered("assert", opts?.own)
+      throw new StoredAddressMismatchError()
+    })
+    await render()
+    await tapUnlock()
+    // The pane's exits are disabled while an unlock runs, so this lands on a finished attempt.
+    await act(async () => chooseAnother())
+    act(() => pageHide())
+    await flush()
+    expect(events()).toEqual([
+      expect.objectContaining({ outcome: "refused", reason: "passkey_mismatch", prompts: "1" }),
+    ])
+  })
+
+  it("leaving the screen during the request sends nothing, then or when the page goes", async () => {
+    const held: { request?: HeldRequest } = {}
+    h.unlock.mockImplementationOnce(async (_derive, opts) => {
+      held.request = harness.request("assert", opts?.signal, opts?.own)
+      await held.request.settled
+    })
+    await render()
+    await tapUnlock()
+    expect(held.request).toBeDefined()
+    act(() => {
+      root.unmount()
+      pageHide()
+    })
+    root = createRoot(container)
+    await flush()
+    expect(events()).toEqual([])
+  })
+
+  it("a second tap while the first is still asking sends nothing for the first", async () => {
+    const first: { request?: HeldRequest } = {}
+    h.unlock
+      .mockImplementationOnce(async (_derive, opts) => {
+        first.request = harness.request("assert", opts?.signal, opts?.own)
+        await first.request.settled
+      })
+      .mockImplementationOnce(async (_derive, opts) => {
+        await harness.answered("assert", opts?.own)
+      })
+    await render()
+    await tapUnlock()
+    expect(first.request).toBeDefined()
+    await tapUnlock()
+    await flush()
+    expect(h.unlock).toHaveBeenCalledTimes(2)
+    expect(events()).toEqual([
+      expect.objectContaining({ ceremony: "unlock", outcome: "succeeded", attempt: "2" }),
+    ])
+  })
+
+  it("keeps a replaced unlock's own request out of the unlock that replaced it", async () => {
+    let askLate!: () => void
+    const late = new Promise<void>((resolve) => (askLate = resolve))
+    const second: { request?: HeldRequest } = {}
+    h.unlock
+      .mockImplementationOnce(async (_derive, opts) => {
+        await late
+        await harness.answered("assert", opts?.own)
+      })
+      .mockImplementationOnce(async (_derive, opts) => {
+        second.request = harness.request("assert", undefined, opts?.own)
+        await second.request.settled
+      })
+    await render()
+    await tapUnlock()
+    await tapUnlock()
+    expect(second.request).toBeDefined()
+    // The replaced unlock asks the browser after its successor did, and owns that request.
+    askLate()
+    await flush()
+    await act(async () => second.request!.answer())
+    await flush()
+    expect(events()).toEqual([
+      expect.objectContaining({ ceremony: "unlock", outcome: "succeeded", prompts: "1" }),
+      expect.objectContaining({ ceremony: "unlock", outcome: "succeeded", prompts: "1" }),
+    ])
   })
 })

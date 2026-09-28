@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { rollupKey } from "../src/platform/storage/rollupStorage"
 import { zeroAddress, type Address, type Hex } from "viem"
 import {
   ESCALATION_MAX_AGE_MS,
@@ -159,12 +160,16 @@ function settleSpy() {
 
 describe("walletIdentity — phase helpers", () => {
   it("round-trips the pending marker and confirms it away", () => {
+    sessionStorage.setItem("obsidion.name-grant", "grant-token")
+    sessionStorage.setItem("obsidion.name-grant-handle", "alice")
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
     expect(loadWalletIdentity()?.pending).toBe(true)
+    expect(sessionStorage.getItem("obsidion.name-grant")).toBe("grant-token")
     confirmWalletIdentity()
     const settled = loadWalletIdentity()
     expect(settled?.handle).toBe("alice")
     expect(settled?.pending).toBeUndefined()
+    expect(sessionStorage.getItem("obsidion.name-grant")).toBeNull()
   })
 
   it("retracts only a pending identity — a settled one is never cleared", () => {
@@ -301,7 +306,7 @@ describe("logout gate", () => {
 
       // Another tab's write reaches localStorage without touching this store's memory; the
       // browser then fires `storage` here.
-      const scopedKey = `${WEB_STORAGE_PREFIX}@obsidion/pending-registration/records`
+      const scopedKey = rollupKey(`${WEB_STORAGE_PREFIX}@obsidion/pending-registration/records`)
       const written = { ...record({ startTime: Date.now() }), account: ACCOUNT }
       localStorage.setItem(scopedKey, JSON.stringify({ [ACCOUNT.toLowerCase()]: written }))
       expect(isLogoutBlockedByRegistration()).toBe(false)

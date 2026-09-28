@@ -1,4 +1,6 @@
+import type { PasskeyAttachment } from "../ceremony/passkeyCeremony.js"
 import type { DevicePosture } from "./devicePosture.js"
+import { PASSKEY_MANAGER_AAGUIDS } from "./passkeyProviders.js"
 import {
   type UserAgentInfo,
   UNKNOWN,
@@ -85,6 +87,57 @@ export function safariMislabelsCrossDevice(ua: UserAgentInfo): boolean {
 export function currentMisreportsCrossDevice(): boolean {
   if (typeof navigator === "undefined") return false
   return safariMislabelsCrossDevice(parseUserAgent({ userAgent: navigator.userAgent ?? "" }))
+}
+
+/** The parts of a create answer the gate below reads. */
+type CreatedClass = {
+  authenticatorAttachment?: PasskeyAttachment
+  aaguid?: string
+  transports?: readonly string[]
+}
+
+/**
+ * Whether a laptop's create answer is a phone answer the browser labelled as the laptop's own.
+ * Only Apple's own stack is known to, only when the request asked for another device, and only
+ * for a phone provider measured over QR, so the slot it binds is the cell a Chrome-initiated read
+ * reproduces. The transports say what the credential can be reached over, not which route
+ * answered: `hybrid` marks a syncable passkey and keeps a security key out. The provider id is the
+ * only route evidence and it is self-reported, so a manager answering from its local copy under a
+ * measured id would pass; that is the accepted limit of this gate. In practice the laptop creation
+ * hints keep 1Password's own extension out of the ceremony.
+ */
+export function mislabelledCreation(input: {
+  reported: CreatedClass
+  requested: PasskeyAttachment | undefined
+  misreportsCrossDevice: boolean | undefined
+}): boolean {
+  const { reported } = input
+  return (
+    Boolean(input.misreportsCrossDevice) &&
+    input.requested === "cross-platform" &&
+    reported.aaguid !== undefined &&
+    PASSKEY_MANAGER_AAGUIDS.has(reported.aaguid.toLowerCase()) &&
+    reported.transports?.includes("hybrid") === true &&
+    reported.authenticatorAttachment !== "cross-platform"
+  )
+}
+
+/**
+ * Whether a laptop's assertion answer must be read as another device's. An assertion names no
+ * provider and no transports, so inside the window every answer the browser did not already call
+ * another device's is read that way — this device's own copy among them, since an assertion cannot
+ * say which answered.
+ */
+export function mislabelledAssertion(input: {
+  reportedAttachment: PasskeyAttachment | undefined
+  posture: DevicePosture
+  misreportsCrossDevice: boolean | undefined
+}): boolean {
+  return (
+    Boolean(input.misreportsCrossDevice) &&
+    input.posture === "laptop" &&
+    input.reportedAttachment !== "cross-platform"
+  )
 }
 
 type CapabilitiesStatic = { getClientCapabilities?: () => Promise<Record<string, boolean>> }

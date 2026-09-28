@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 import { formatUnits, type Address } from "viem"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { SIPADepositStore, type PendingRegistrationRecord } from "@obsidion/front-core"
+import {
+  SIPADepositStore,
+  isUnfundedSipaDeposit,
+  type PendingRegistrationRecord,
+} from "@obsidion/front-core"
 import { ActivityListRow } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { RegistrationDepositDetailModal } from "./RegistrationDepositDetailModal"
@@ -25,6 +29,7 @@ import {
   useRegistrationSchedule,
   useRegistrationTerms,
 } from "./registrationTerms"
+import { noteRegistrationDepositSeen } from "./registrationRailSync"
 import { registrationRecordForSipa } from "./registrationSweep"
 import {
   reportRegistrationDepositFunded,
@@ -53,8 +58,8 @@ export function registrationTagForSipa(sipaAddress: string): string | undefined 
 
 /**
  * The active wallet's registration the feed should still speak for: the open one, else the latest
- * confirmed one — unless the SIPA rail has taken the deposit over (its record has advanced past
- * `broadcast`; from `sweeping` on, the rail's own deposit row shows instead of a duplicate).
+ * confirmed one — unless the SIPA rail has taken the deposit over (its record holds the funds; from
+ * there the rail's own deposit row and detail show, as for any deposit, instead of a duplicate).
  */
 export function registrationForFeed(): PendingRegistrationRecord | null {
   const identity = loadWalletIdentity()
@@ -68,7 +73,7 @@ export function registrationForFeed(): PendingRegistrationRecord | null {
     null
   if (!speaking) return null
   const deposit = SIPADepositStore.get(webStorage).get(speaking.sipaAddress as never)
-  return !deposit || deposit.phase === "broadcast" ? speaking : null
+  return !deposit || isUnfundedSipaDeposit(deposit) ? speaking : null
 }
 
 export interface RegistrationDepositEntry {
@@ -136,9 +141,11 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
       ? { token: record.depositToken as never, address: record.sipaAddress as never }
       : null,
   )
-  // Stamp the live gross; the sweep empties the address.
+  // Stamp the live gross, here and on the rail; the sweep empties the address.
   useEffect(() => {
-    if (record && live > 0n) recordRegistrationDeposit(record.account, record.tag, live)
+    if (!record || live <= 0n) return
+    recordRegistrationDeposit(record.account, record.tag, live)
+    void noteRegistrationDepositSeen(record.sipaAddress, live)
   }, [record, live])
   const funding = useFundingTransfer(record, readAttempt)
   const deductions = useSweepDeductions(config, record?.depositToken, undefined, readAttempt)
@@ -154,7 +161,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   if (!record) return null
   const gross = registrationDepositGross(
     live,
-    funding === undefined ? undefined : funding?.amount ?? 0n,
+    funding === undefined ? undefined : funding?.normalized ?? 0n,
     terms?.depositAmount ? BigInt(terms.depositAmount) : 0n,
   )
   const seen =
@@ -246,7 +253,9 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
         deductions={deductions}
         amount={amountLabel || "Deposit"}
         deposited={
-          gross !== undefined && gross > 0n
+          funding
+            ? formatTokenAmount(funding.amount, funding.token.decimals, funding.token.symbol)
+            : gross !== undefined && gross > 0n
             ? formatTokenAmount(gross, decimals, WALLET_TOKEN_SYMBOL)
             : undefined
         }

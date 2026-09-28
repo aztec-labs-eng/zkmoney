@@ -24,6 +24,7 @@ describe("LogoutBlockedModal", () => {
   let host: HTMLDivElement
   let root: Root
   const onClose = vi.fn()
+  const onConfirm = vi.fn()
 
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -38,10 +39,11 @@ describe("LogoutBlockedModal", () => {
       this.open = false
     })
     onClose.mockClear()
+    onConfirm.mockClear()
     host = document.createElement("div")
     document.body.appendChild(host)
     root = createRoot(host)
-    act(() => root.render(<LogoutBlockedModal onClose={onClose} />))
+    act(() => root.render(<LogoutBlockedModal onClose={onClose} onConfirm={onConfirm} />))
   })
 
   afterEach(() => {
@@ -50,7 +52,16 @@ describe("LogoutBlockedModal", () => {
     vi.restoreAllMocks()
   })
 
-  it("says the tag is not registered yet and offers only a dismissal", () => {
+  it("logs out anyway from the small link under OK", () => {
+    const anyway = host.querySelector<HTMLButtonElement>(".ww-logout__anyway")!
+    expect(anyway.textContent).toBe("Log out anyway")
+    expect(host.querySelector(".ww-logout__actions .ww-logout__anyway")).toBeNull()
+    act(() => anyway.click())
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it("says the tag is not registered yet and offers OK as the one action", () => {
     expect(host.querySelector("dialog")?.getAttribute("aria-label")).toBe(
       "Registration in progress",
     )

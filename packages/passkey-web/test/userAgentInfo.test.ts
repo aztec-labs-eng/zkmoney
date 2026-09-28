@@ -130,9 +130,70 @@ describe("parseUserAgent", () => {
     ).toEqual({
       osFamily: "macos",
       osVersionReported: "14.5.0",
+      osVersionFromHints: true,
       browserFamily: "chrome",
       browserVersionReported: "126",
     })
+  })
+
+  it("says the OS version came from Client Hints only when it did", () => {
+    const chromeMac =
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+    expect(parseUserAgent({ userAgent: chromeMac }).osVersionFromHints).toBeUndefined()
+    expect(
+      parseUserAgent({ userAgent: chromeMac, userAgentData: { platform: "macOS" } })
+        .osVersionFromHints,
+    ).toBeUndefined()
+    const iphone =
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1"
+    expect(
+      parseUserAgent({ userAgent: iphone, userAgentData: { platformVersion: "18.6.0" } }),
+    ).toMatchObject({ osVersionReported: "18.6" })
+    expect(
+      parseUserAgent({ userAgent: iphone, userAgentData: { platformVersion: "18.6.0" } })
+        .osVersionFromHints,
+    ).toBeUndefined()
+  })
+})
+
+describe("parseUserAgent brands", () => {
+  const chromiumUa =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+  const brave = { brand: "Brave", version: "140" }
+  const chromium = { brand: "Chromium", version: "140" }
+  const filler = { brand: "Not-A.Brand", version: "24" }
+
+  it("reads Brave from its brand, in any order, with its Chromium-numbered version", () => {
+    for (const brands of [
+      [chromium, brave, filler],
+      [brave, filler, chromium],
+      [filler, chromium, brave],
+    ]) {
+      expect(parseUserAgent({ userAgent: chromiumUa, userAgentData: { brands } })).toMatchObject({
+        browserFamily: "brave",
+        browserVersionReported: "140",
+      })
+    }
+  })
+
+  it("puts Brave ahead of a Chrome brand whatever order they come in", () => {
+    const googleChrome = { brand: "Google Chrome", version: "140" }
+    expect(
+      parseUserAgent({ userAgent: chromiumUa, userAgentData: { brands: [googleChrome, brave] } })
+        .browserFamily,
+    ).toBe("brave")
+  })
+
+  it("reads Chrome from its brand, and Brave without a brand as the Chrome it claims to be", () => {
+    const googleChrome = { brand: "Google Chrome", version: "140" }
+    expect(
+      parseUserAgent({ userAgent: chromiumUa, userAgentData: { brands: [chromium, googleChrome] } })
+        .browserFamily,
+    ).toBe("chrome")
+    expect(parseUserAgent({ userAgent: chromiumUa }).browserFamily).toBe("chrome")
+    expect(parseUserAgent({ userAgent: chromiumUa, userAgentData: {} }).browserFamily).toBe(
+      "chrome",
+    )
   })
 })
 

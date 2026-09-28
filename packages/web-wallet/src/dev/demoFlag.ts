@@ -1,7 +1,7 @@
 /**
  * Dev-only demo mode: `?demo=<scenario>` seeds fixture data so the whole UI can be viewed and
  * navigated with no Aztec node, no L1 chain and no passkey. Everything heavy lives in the rest of
- * `src/dev/`, reached only through a dynamic import in `main.tsx`; this module is a leaf so the
+ * `src/dev/`, reached only through a dynamic import in `walletBoot.tsx`; this module is a leaf so the
  * handful of production gates can import it without pulling fixtures into the bundle.
  *
  * `import.meta.env.DEV` is a build-time literal, so a production build compiles every branch

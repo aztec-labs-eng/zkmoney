@@ -19,7 +19,7 @@ export interface ClaimDepositOptions {
 /**
  * Record a portal deposit into the bot's PXE (`store_deposit` sim —
  * free, no tx). Pairs with `pnpm sandbox:fund-oxide <botL2> <amountWei>` in
- * packages/backend: paste that script's DEPOSIT_PARAMS here; the bot's next
+ * packages/tooling/sandbox-env: paste that script's DEPOSIT_PARAMS here; the bot's next
  * transfer claims the deposit lazily in-tx.
  */
 export async function runClaimDeposit(opts: ClaimDepositOptions): Promise<void> {

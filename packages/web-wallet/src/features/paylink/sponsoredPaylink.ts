@@ -19,6 +19,7 @@ import {
   trackSubmission,
   trackWithdrawalSubmission,
   TxInFlightError,
+  type PaylinkRecovery,
   type SubmissionTracker,
 } from "@obsidion/front-core"
 import {
@@ -61,12 +62,12 @@ import {
   type AddressScreener,
   type WithdrawalRecord,
   readPaylinkNote,
-  patchClaimRowMemo,
   paylinkWindows,
   withdrawalAmounts,
   withdrawalRecipients,
   PendingRegistrationStore,
   goldenTicketCoverage,
+  withRefundInFlight,
 } from "@obsidion/front-core"
 import {
   loadRegistrationTerms,
@@ -77,10 +78,18 @@ import {
 import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { rollupStorage } from "../../platform/storage/rollupStorage"
 import { withTimeout } from "../../lib/withTimeout"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { amountBucket, firePaylinkEvent, paylinkPh, type PaylinkEvent } from "../../lib/analytics"
+import {
+  firePaylinkEvent,
+  paylinkAmountBucket,
+  paylinkPh,
+  type PaylinkEvent,
+} from "../../lib/analytics"
+import { holdSigningFlow } from "../../lib/passkeyTelemetry"
 import { getConfig } from "../../config/env"
+import { emailLockedLinksEnabled } from "../../config/features"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
@@ -90,6 +99,7 @@ import {
   noteSubscribed,
 } from "../onboarding/claimSponsorship"
 import { latestChainSeconds } from "./chainTime"
+import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { canCancelAt } from "./claimWindow"
 import { RAIL_REGISTERED, RAIL_VOUCHER } from "../onboarding/rails"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
@@ -111,11 +121,6 @@ import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 
 /** How long a fresh link stays claimable when the creator picks no expiry. */
 export const DEFAULT_CLAIM_WINDOW_DAYS = 30
-/** E2e-only: shortens EMAIL links' claim window so the post-expiry reclaim is testable
- * without waiting out the real window. Production builds leave it unset. */
-const EMAIL_CLAIM_WINDOW_OVERRIDE = import.meta.env.VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS as
-  | string
-  | undefined
 /** E2e-only: opens a `from_claimable` grace window (seconds after chain now). Unset = {@link PAYLINK_GRACE_PERIOD_SECONDS}. */
 const GRACE_PERIOD_OVERRIDE = import.meta.env.VITE_E2E_PAYLINK_GRACE_SECONDS as string | undefined
 const PENDING_DEPOSITS_KEY = "webwallet.pendingDeposits"
@@ -140,7 +145,6 @@ export interface ViewLinkDeps {
   contractService: ContractService
   /** When present, `sync_note` simulates from this account instead of the placeholder. */
   account?: ObsidionAccount
-  tokenService?: TokenService
 }
 
 interface PendingDeposit {
@@ -164,7 +168,7 @@ function service(deps: SponsoredPaylinkDeps): PaylinkService {
 /** Parked funding deposits, or [] when the key is absent or unparseable. */
 function readPendingDeposits(): PendingDeposit[] {
   try {
-    const parsed = JSON.parse(localStorage.getItem(PENDING_DEPOSITS_KEY) ?? "[]")
+    const parsed = JSON.parse(rollupStorage.getItem(PENDING_DEPOSITS_KEY) ?? "[]")
     return Array.isArray(parsed) ? parsed : []
   } catch {
     return []
@@ -205,7 +209,7 @@ async function redeemPendingDeposits(deps: SponsoredPaylinkDeps): Promise<void> 
       if (!/already|dedup/i.test(msg)) remaining.push(dep)
     }
   }
-  localStorage.setItem(PENDING_DEPOSITS_KEY, JSON.stringify(remaining))
+  rollupStorage.setItem(PENDING_DEPOSITS_KEY, JSON.stringify(remaining))
 }
 
 /**
@@ -353,6 +357,7 @@ export async function markCreateRowRefunded(
   flavor: LinkFlavor,
   account: string,
   refundTxHash?: string,
+  refundKind?: PaylinkRecovery,
 ): Promise<void> {
   try {
     await TransactionStorage.get(webStorage).updateTransaction(
@@ -362,6 +367,7 @@ export async function markCreateRowRefunded(
         ptx.isRefunded = true
         ptx.paylink = undefined
         if (refundTxHash) ptx.refundTxHash = refundTxHash
+        if (refundKind) ptx.refundKind = refundKind
       },
     )
   } catch (e) {
@@ -375,11 +381,14 @@ export async function markCreateRowRefundSubmitted(
   flavor: LinkFlavor,
   account: string,
   refundTxHash: string,
+  refundKind: PaylinkRecovery,
 ): Promise<void> {
   await TransactionStorage.get(webStorage).updateTransaction(
     createRowMatcher(secret, flavor, account),
     (tx) => {
-      ;(tx as PaylinkTransaction).refundTxHash = refundTxHash
+      const ptx = tx as PaylinkTransaction
+      ptx.refundTxHash = refundTxHash
+      ptx.refundKind = refundKind
     },
   )
 }
@@ -420,7 +429,7 @@ function emitPaylinkStage(
       firePaylinkEvent({
         stage,
         flavor,
-        amount_bucket: amount === undefined ? "unknown" : amountBucket(amount, decimals),
+        amount_bucket: paylinkAmountBucket(amount, decimals),
         paylink_ph: ph,
       }),
     )
@@ -534,10 +543,19 @@ export async function voucherAvailable(deps: SponsoredPaylinkDeps): Promise<bool
   }
 }
 
+/** An email-locked link, or an email lock at creation, while `emailLockedLinksEnabled` is off. */
+export class EmailPaylinkUnsupportedError extends Error {
+  constructor() {
+    super("Email-locked payment links aren't supported in this wallet.")
+    this.name = "EmailPaylinkUnsupportedError"
+  }
+}
+
 /**
  * Create a ClaimFPC-sponsored paylink (direct, or email-locked when `email` is
  * set); resolves once the funding tx lands. `voucher` gifts the link one sponsored transaction
- * out of the creator's allowance (`voucherAvailable` says whether it can).
+ * out of the creator's allowance (`voucherAvailable` says whether it can). An email lock is
+ * refused, never dropped, while email-locked links are off.
  */
 export function createSponsoredLink(
   deps: SponsoredPaylinkDeps,
@@ -545,6 +563,9 @@ export function createSponsoredLink(
   onStage?: (stage: CreateStage) => void,
   opts: CreateLinkOptions = {},
 ): Promise<CreatedLink> {
+  if (opts.email && !emailLockedLinksEnabled) {
+    return Promise.reject(new EmailPaylinkUnsupportedError())
+  }
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const summary = linkSummary(parseEscrowAmount(amountDisplay, decimals).human)
   return runOperation(
@@ -599,10 +620,7 @@ async function createSponsoredLinkFlow(
   const chainNow = BigInt(await latestChainSeconds(deps.wallet.node))
   // The escrow address derives from the `(day, n, flavor)` nonce, not the deposit params, so a
   // block-quantised claim window is collision-free.
-  const windowSeconds =
-    email && EMAIL_CLAIM_WINDOW_OVERRIDE
-      ? BigInt(EMAIL_CLAIM_WINDOW_OVERRIDE)
-      : BigInt(expiryDays) * SECONDS_IN_A_DAY
+  const windowSeconds = BigInt(expiryDays) * SECONDS_IN_A_DAY
   const graceSeconds = GRACE_PERIOD_OVERRIDE
     ? BigInt(GRACE_PERIOD_OVERRIDE)
     : PAYLINK_GRACE_PERIOD_SECONDS
@@ -690,22 +708,30 @@ async function createSponsoredLinkFlow(
  * `zkProof` (a claimer-bound zkJWT proof — see `emailClaim.ts`); the claim enqueues a public
  * `assert_valid` view on the OidcKeyRegistry, so that contract is registered in the PXE first.
  */
-export function claimSponsoredLink(
+export async function claimSponsoredLink(
   deps: SponsoredPaylinkDeps,
   fragment: string,
   onStage?: (stage: CreateStage) => void,
   zkProof?: { vkey: string[]; proof: string[]; public_inputs: string[] },
   opts?: ClaimSponsoredLinkOptions,
 ): Promise<string> {
-  return runOperation(
-    {
-      operationId: nextOperationId("paylink-claim"),
-      flow: "paylink-claim",
-      summary: linkSummary(null),
-    },
-    (op) => claimSponsoredLinkFlow(op, deps, fragment, onStage, zkProof, opts),
-    (txHash) => txHash,
-  )
+  // A claim that pays for a registration is the last step of a signup, signed with the passkey
+  // just made, so its signature is reported as signup rather than as an ordinary approval. Three
+  // screens can start it, which is why the flow is named here and not on any one of them.
+  const release = opts?.fundRegistration ? holdSigningFlow("onboarding") : undefined
+  try {
+    return await runOperation(
+      {
+        operationId: nextOperationId("paylink-claim"),
+        flow: "paylink-claim",
+        summary: linkSummary(null),
+      },
+      (op) => claimSponsoredLinkFlow(op, deps, fragment, onStage, zkProof, opts),
+      (txHash) => txHash,
+    )
+  } finally {
+    release?.()
+  }
 }
 
 export interface ClaimSponsoredLinkOptions {
@@ -780,7 +806,6 @@ async function claimSponsoredLinkFlow(
       throw new TxInFlightError(broadcast, err)
     }
     await burn?.mined(txHash)
-    patchClaimRowMemo(svc, params, queueId)
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
@@ -1178,6 +1203,14 @@ async function claimLinkToL1Flow(
   const token = await deps.tokenService.fetchTokenInformation()
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
+  const paylinkId = paylinkIdentity(params)
+  await owePaylinkClaim(webStorage, paylinkId, {
+    rollupAddress: deps.rollupAddress,
+    secret: params.secret,
+    flavor,
+    amount,
+    decimals,
+  })
   const { record, result } = await runBurn({
     op,
     wallet: deps.wallet,
@@ -1186,7 +1219,7 @@ async function claimLinkToL1Flow(
       recipientProvenance: "saved-recipient",
       recipientAlias: recipientAlias?.trim() || undefined,
       source: "paylink",
-      paylinkId: paylinkIdentity(params),
+      paylinkId,
       amount: formatUnits(amount - fee, decimals),
       rawAmount: amount.toString(),
       relayerTip: WITHDRAW_RELAYER_TIP.toString(),
@@ -1219,6 +1252,8 @@ async function claimLinkToL1Flow(
       )
     },
   })
+  // A burn left to the chain reports once the tracker marks its record mined.
+  void reportPaylinkClaims(getWithdrawalStore().list(), webStorage)
   if (!result) return record
   // Mined and irreversible: none of this may fail the record.
   onStage("submitting")
@@ -1239,7 +1274,6 @@ async function claimLinkToL1Flow(
       deps.account.getAddress().toString(),
     )
     void upsertSavedL1WalletContact({ address: recipient, name: recipientAlias })
-    emitPaylinkStage("claimed", flavor, deps, params.secret, amount, decimals)
   } catch (e) {
     console.warn("paylink claim_to_l1 mined; post-mine bookkeeping failed", e)
   }
@@ -1266,7 +1300,11 @@ export function recoverSponsoredLink(
       flow: "paylink-reclaim",
       summary: linkSummary(null),
     },
-    (op) => recoverSponsoredLinkFlow(op, deps, fragment, onStage),
+    // The link reads as refunding from here: its row learns the refund's hash only at submit.
+    (op) =>
+      withRefundInFlight(decodePaylinkInline(fragment).secret.toString(), () =>
+        recoverSponsoredLinkFlow(op, deps, fragment, onStage),
+      ),
     (txHash) => txHash,
   )
 }
@@ -1315,6 +1353,7 @@ async function recoverSponsoredLinkFlow(
   const svc = service(deps)
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED, { tuple })
   const expired = row?.untilClaimable != null && now > row.untilClaimable
+  const refundKind: PaylinkRecovery = expired ? "reclaim" : "cancel"
   if (!expired && row?.refundableUntil != null && !canCancelAt(row.refundableUntil, now)) {
     throw new PaylinkWindowClosedError()
   }
@@ -1337,7 +1376,7 @@ async function recoverSponsoredLinkFlow(
   // otherwise read the spent note as a recipient's claim.
   const submission = trackSubmission(operationId, async (txHash) => {
     await saveRowTxHash(queueId)(txHash)
-    await markCreateRowRefundSubmitted(secret, flavor, account, txHash)
+    await markCreateRowRefundSubmitted(secret, flavor, account, txHash, refundKind)
   })
   let txHash: string
   try {
@@ -1348,7 +1387,7 @@ async function recoverSponsoredLinkFlow(
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
     await finishPaylinkRow(queueId, txHash)
-    await markCreateRowRefunded(secret, flavor, account, txHash)
+    await markCreateRowRefunded(secret, flavor, account, txHash, refundKind)
   } catch (e) {
     throw await paylinkFailure(queueId, e, submission, deps.wallet.node)
   } finally {
@@ -1388,15 +1427,16 @@ function linkShape(
  * Decode a link fragment into its display shape — no wallet needed. The fragment names the flavor
  * and nothing else to show: amount, email, memo and funding tx wait for `viewLink` to read the
  * escrow. Status starts unclaimed until `viewLink` reads the nullifier.
+ *
+ * Every inbound link decodes here (`/link`, Home's stash, `viewLink`), so an email link is refused
+ * while email-locked links are off, before any signup, Google sign-in or transaction.
  */
 export function decodeLink(fragment: string): PaymentLink {
   const params = decodePaylinkInline(fragment)
-  return linkShape(
-    fragment,
-    undefined,
-    tokenDecimalsForNetwork(getConfig().network),
-    params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct",
-  )
+  const flavor: LinkFlavor =
+    params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
+  if (flavor === "email" && !emailLockedLinksEnabled) throw new EmailPaylinkUnsupportedError()
+  return linkShape(fragment, undefined, tokenDecimalsForNetwork(getConfig().network), flavor)
 }
 
 /**
@@ -1426,15 +1466,14 @@ export function emitLinkOpened(rollupAddress: string, fragment: string): void {
 }
 
 /**
- * `PaylinkService` requires an Account/TokenService in its constructor, but
- * `isPaylinkClaimed` only uses wallet.node + contractService. Placeholder keeps
- * the status path runnable before passkey unlock.
+ * `PaylinkService` requires an Account/TokenService in its constructor, but the status and note
+ * reads use neither: the memo comes off the token the escrow note names. Placeholders keep the
+ * status path runnable before passkey unlock.
  */
 function statusService(deps: ViewLinkDeps): PaylinkService {
   const sender =
     deps.account ?? ({ getAddress: () => AztecAddress.ZERO } as unknown as ObsidionAccount)
-  const tokenService = deps.tokenService ?? ({} as TokenService)
-  return new PaylinkService(deps.wallet, sender, tokenService, deps.contractService)
+  return new PaylinkService(deps.wallet, sender, {} as TokenService, deps.contractService)
 }
 
 /**
@@ -1462,6 +1501,7 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
       amount: formatUnits(resolved.note.amount, decimals),
       tokenAddress: resolved.note.tokenAddress.toString(),
       claimableFrom: resolved.note.claimableFrom,
+      claimableUntil: resolved.note.claimableUntil,
       memo: resolved.memo,
       email: resolved.email,
       commitment: resolved.commitment.toString(),

@@ -1,5 +1,6 @@
 import { p256 } from "@noble/curves/p256"
 import { hmac } from "@noble/hashes/hmac"
+import { encodeUserHandle } from "../../src/ceremony/userHandle.js"
 import { sha256 as nobleSha256 } from "@noble/hashes/sha256"
 import { MSK_PRF_SALT } from "@obsidion/core/constants"
 import { bytesToBase64Url } from "../../src/ceremony/bytes.js"
@@ -10,6 +11,8 @@ import type {
   PasskeyCeremony,
   PasskeyCreateRequest,
   PasskeyCreateResult,
+  PasskeyRequestHook,
+  PasskeyRequestSignal,
 } from "../../src/ceremony/passkeyCeremony.js"
 
 export async function sha256(data: Uint8Array): Promise<Uint8Array> {
@@ -96,6 +99,11 @@ export type FakeCeremonyOptions = {
   /** Append them to every assertion, salts or not — an authenticator no witness format can carry. */
   extensionsAlways?: boolean
   /**
+   * Hears each call as the browser ceremony's hook would: `issued`, then `answered` with evidence
+   * from the result, or `issued` alone when the call rejects.
+   */
+  onRequest?: PasskeyRequestHook
+  /**
    * Fixed authenticator data with a zero counter. With deterministic ECDSA, signing the same message
    * twice then yields the identical signature — what a zero-counter authenticator can do.
    */
@@ -110,7 +118,7 @@ export type FakeCeremonyOptions = {
 
 /** Deterministic authenticator: real P-256 signatures, PRF from a per-credential secret. */
 export class FakePasskeyCeremony implements PasskeyCeremony {
-  creds = new Map<string, { priv: Uint8Array; secret: Uint8Array }>()
+  creds = new Map<string, { priv: Uint8Array; secret: Uint8Array; handle: Uint8Array }>()
   creates: PasskeyCreateRequest[] = []
   assertRequests: PasskeyAssertRequest[] = []
   /** Every assertion's `credentialIds`, in order: what the browser would show a picker for. */
@@ -192,12 +200,26 @@ export class FakePasskeyCeremony implements PasskeyCeremony {
     return buf
   }
 
+  /** A hook that throws is ignored, as the browser ceremony ignores it. */
+  private notify(signal: PasskeyRequestSignal): void {
+    try {
+      this.opts.onRequest?.(signal)
+    } catch {
+      // Ignored.
+    }
+  }
+
   async create(request: PasskeyCreateRequest): Promise<PasskeyCreateResult> {
     this.creates.push(request)
+    this.notify({ phase: "issued", kind: "create", request })
     const priv = p256.utils.randomPrivateKey()
     const credentialId = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(16)))
-    this.creds.set(credentialId, { priv, secret: crypto.getRandomValues(new Uint8Array(32)) })
-    return {
+    this.creds.set(credentialId, {
+      priv,
+      secret: crypto.getRandomValues(new Uint8Array(32)),
+      handle: encodeUserHandle(request.userName),
+    })
+    const result: PasskeyCreateResult = {
       credentialId,
       pubkey: p256.getPublicKey(priv, false).slice(1),
       ...(this.opts.prfAtCreate ?? true ? this.prfOutputs(credentialId, request, this.route) : {}),
@@ -206,12 +228,25 @@ export class FakePasskeyCeremony implements PasskeyCeremony {
       ...(this.opts.aaguid ? { aaguid: this.opts.aaguid } : {}),
       transports: this.opts.transports,
     }
+    this.notify({
+      phase: "answered",
+      kind: "create",
+      request,
+      evidence: {
+        authenticatorAttachment: result.authenticatorAttachment,
+        backupEligible: result.backupEligible,
+        aaguid: result.aaguid,
+        transports: result.transports,
+      },
+    })
+    return result
   }
 
   async assert(request: PasskeyAssertRequest): Promise<PasskeyAssertResult> {
     request.signal?.throwIfAborted()
     this.asserts.push(request.credentialIds)
     this.assertRequests.push(request)
+    this.notify({ phase: "issued", kind: "assert", request })
     const override = this.opts.assertOverride
     this.opts.assertOverride = undefined
     const credentialId = override
@@ -231,7 +266,7 @@ export class FakePasskeyCeremony implements PasskeyCeremony {
     payload.set(authenticatorData, 0)
     payload.set(cdjHash, authenticatorData.length)
     const signature = p256.sign(await sha256(payload), cred.priv)
-    return {
+    const result: PasskeyAssertResult = {
       credentialId,
       ...(this.opts.prfAtAssert ?? true ? this.prfOutputs(credentialId, request, route) : {}),
       authenticatorAttachment: this.attachment(true, route),
@@ -239,6 +274,17 @@ export class FakePasskeyCeremony implements PasskeyCeremony {
       signatureDer: signature.toDERRawBytes(),
       authenticatorData,
       clientDataJSON,
+      userHandle: cred.handle,
     }
+    this.notify({
+      phase: "answered",
+      kind: "assert",
+      request,
+      evidence: {
+        authenticatorAttachment: result.authenticatorAttachment,
+        backupEligible: result.backupEligible,
+      },
+    })
+    return result
   }
 }

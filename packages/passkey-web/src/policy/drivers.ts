@@ -9,18 +9,14 @@ import type {
 import { prfSalts } from "./derivation.js"
 import type { DevicePosture } from "./devicePosture.js"
 import { type Evidence, evidenceOf, isComplete, prfOutputFor } from "./evidence.js"
+import { mislabelledAssertion, mislabelledCreation } from "./passkeyCapabilities.js"
 import {
   IncompleteCreationError,
   NoPrfError,
   SecurityKeyNoPrfError,
   UnsupportedProviderError,
 } from "./passkeyErrors.js"
-import {
-  PASSKEY_MANAGER_AAGUIDS,
-  providerAllowed,
-  providerNameFor,
-  refusalKindFor,
-} from "./passkeyProviders.js"
+import { providerAllowed, providerNameFor, refusalKindFor } from "./passkeyProviders.js"
 import {
   checkAssertionRoute,
   checkCreationRoute,
@@ -77,31 +73,6 @@ export type PasskeyCreation = {
   securityKey: boolean
 }
 
-/**
- * Whether a laptop's create response is a phone answer the browser labelled as the laptop's own.
- * Only Apple's own stack is known to, only when the request asked for another device, and only
- * for a phone provider measured over QR, so the slot it binds is the cell a Chrome-initiated read
- * reproduces. The transports say what the credential can be reached over, not which route
- * answered: `hybrid` marks a syncable passkey and keeps a security key out. The provider id is the
- * only route evidence and it is self-reported, so a manager answering from its local copy under a
- * measured id would pass; that is the accepted limit of this gate. In practice the laptop creation
- * hints keep 1Password's own extension out of the ceremony.
- */
-function mislabelled(
-  reported: PasskeyCreateResult,
-  requested: PasskeyAttachment | undefined,
-  misreportsCrossDevice: boolean | undefined,
-): boolean {
-  return (
-    Boolean(misreportsCrossDevice) &&
-    requested === "cross-platform" &&
-    reported.aaguid !== undefined &&
-    PASSKEY_MANAGER_AAGUIDS.has(reported.aaguid.toLowerCase()) &&
-    reported.transports?.includes("hybrid") === true &&
-    reported.authenticatorAttachment !== "cross-platform"
-  )
-}
-
 /** The same response, read as another device's. */
 const asCrossDevice = <T extends { authenticatorAttachment?: PasskeyAttachment }>(
   result: T,
@@ -131,7 +102,11 @@ export async function runPasskeyCreation(
   // Only the creation response carries the transports and the provider id; the chained assertion
   // below carries neither, so both are read here and the class is reused for its evidence.
   const securityKey = isSecurityKey(reported)
-  const corrected = mislabelled(reported, requested, options.misreportsCrossDevice)
+  const corrected = mislabelledCreation({
+    reported,
+    requested,
+    misreportsCrossDevice: options.misreportsCrossDevice,
+  })
   const created = corrected ? asCrossDevice(reported) : reported
   checkCreationRoute(posture, created.authenticatorAttachment, securityKey)
   if (!providerAllowed(created.aaguid, securityKey, options.extraProviders)) {
@@ -156,11 +131,19 @@ export async function runPasskeyCreation(
     // some responses carry no readable flags. The assertion has to stand on its own: nothing
     // from the create result is kept.
     const challenge = await options.challengeForChained()
+    // A security key that just answered is asked again as itself: its transports send the browser
+    // straight back to it, and naming it keeps the sheet off the phone route.
+    const again = securityKey
+      ? {
+          hints: ["security-key"] as const,
+          ...(created.transports?.length ? { transports: created.transports } : {}),
+        }
+      : { hints: hintsFor(posture, options.laptopHints) }
     chained = await ceremony.assert({
       rpId,
       challenge,
       credentialIds: [created.credentialId],
-      hints: hintsFor(posture, options.laptopHints),
+      ...again,
       ...salts,
     })
     await options.observe?.({ phase: "chained", result: chained })
@@ -276,10 +259,11 @@ export async function runPasskeyAssertion(
     ...(await prfSalts()),
   })
   await options.observe?.({ phase: "asserted", result: reported })
-  const corrected =
-    Boolean(options.misreportsCrossDevice) &&
-    options.posture === "laptop" &&
-    reported.authenticatorAttachment !== "cross-platform"
+  const corrected = mislabelledAssertion({
+    reportedAttachment: reported.authenticatorAttachment,
+    posture: options.posture,
+    misreportsCrossDevice: options.misreportsCrossDevice,
+  })
   const assertion = corrected ? asCrossDevice(reported) : reported
   checkAssertionRoute(options.posture, assertion.authenticatorAttachment, options.localAllowed)
   return assertion

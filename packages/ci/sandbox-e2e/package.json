@@ -5,11 +5,11 @@
   "description": "Graph-only owner for the full sandbox environment capability.",
   "dependencies": {
     "@obsidion/account-service": "workspace:*",
-    "@obsidion/backend": "workspace:*",
     "@obsidion/config-service-host": "workspace:*",
     "@obsidion/e2e-harness": "workspace:*",
+    "@obsidion/l2-contracts-deployer": "workspace:*",
+    "@obsidion/sandbox-env": "workspace:*",
     "@obsidion/web-wallet": "workspace:*",
-    "@obsidion/zkmoney-api": "workspace:*",
-    "oidc-jwk-cron": "workspace:*"
+    "@obsidion/zkmoney-api": "workspace:*"
   }
 }

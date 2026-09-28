@@ -9,7 +9,7 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { formatUnits } from "viem"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { WALLET_DISPLAY_CURRENCY, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { FEE_UNAVAILABLE_COPY, SWAP_UNAVAILABLE_COPY } from "../src/features/withdraw/withdrawQuote"
 import type { FakeSwapControl } from "./fixtures/fakeSwapSimulator"
 
@@ -163,15 +163,15 @@ describe("WithdrawScreen — fee row", () => {
   })
 
   it("charges the tip and the portal's cut on the direct DAI route, without simulating", () => {
-    expect(feeValue()).toBe(`${formatUnits(DIRECT_FEE, 18)} DAI`)
+    expect(feeValue()).toBe(`${formatUnits(DIRECT_FEE, 18)} ${WALLET_DISPLAY_CURRENCY}`)
     expect(control.calls).toHaveLength(0)
   })
 
   it("shows the simulated all-in swap floor once a swap route is picked", async () => {
     await pickReceiveAsset("USDC")
 
-    expect(feeValue()).toBe(`${formatUnits(SWAP_FLOOR, 18)} DAI`)
-    expect(feeValue()).not.toBe(`${formatUnits(DIRECT_FEE, 18)} DAI`)
+    expect(feeValue()).toBe(`${formatUnits(SWAP_FLOOR, 18)} ${WALLET_DISPLAY_CURRENCY}`)
+    expect(feeValue()).not.toBe(`${formatUnits(DIRECT_FEE, 18)} ${WALLET_DISPLAY_CURRENCY}`)
     expect(container.textContent).toContain("Includes 3 DAI for L1 gas")
     // Priced before any amount exists, on a reference amount, against a placeholder recipient.
     expect(control.calls[0]!.amount).toBeGreaterThan(SWAP_FLOOR)

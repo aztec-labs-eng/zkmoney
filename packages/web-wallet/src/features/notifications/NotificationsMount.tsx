@@ -13,6 +13,8 @@ import {
   BridgeNotificationProducer,
   NotificationProducerRegistry,
   PaylinkClaimedNotificationProducer,
+  PendingRegistrationStore,
+  RegistrationNotificationProducer,
   ReorgNotificationProducer,
   SIPADepositStore,
   TransactionStorage,
@@ -21,6 +23,7 @@ import {
   useAztecContext,
 } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { loadWalletIdentity } from "../identity/walletIdentity"
 import { whenVisibilityChanges } from "../../platform/visibilityScheduler"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
@@ -49,6 +52,14 @@ export function NotificationsMount(): null {
       PaylinkClaimedNotificationProducer.getOrCreate({ notificationStore, accountTransactions }),
     )
     producers.register(ReorgNotificationProducer.getOrCreate({ notificationStore }))
+    producers.register(
+      RegistrationNotificationProducer.getOrCreate({
+        notificationStore,
+        pendingStore: PendingRegistrationStore.get(webStorage),
+        sipaStore: SIPADepositStore.get(webStorage),
+        currentAccount: () => loadWalletIdentity()?.address ?? null,
+      }),
+    )
     producers.start()
     return () => producers.stop()
   }, [])

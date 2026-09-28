@@ -101,7 +101,10 @@ export default defineConfig(({ mode }) => {
     // everything except the Sign in with X round trip works on the fallback.
     server: { port: 3000 },
     // Tests prove against the twenty-address sample tree (well-known dev keys), never the real one.
-    test: { env: { [ELIGIBILITY_LISTS_ENV]: "sample" } },
+    test: {
+      env: { [ELIGIBILITY_LISTS_ENV]: "sample" },
+      setupFiles: ["./tests/setup/loopbackFetchOnly.ts"],
+    },
     // The eligibility prover worker (lib/eligibility/prover/worker.ts) pulls bb.js + noir_js, which
     // code-split; only the "es" worker format supports that.
     worker: { format: "es" },

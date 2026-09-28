@@ -1,7 +1,17 @@
 import { Modal } from "./Modal"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 
-export function LogoutBlockedModal({ onClose }: { onClose: () => void }) {
+/**
+ * Shown to a logout while the tag is still registering. OK keeps the session; the small link
+ * under it logs out all the same, for someone who has weighed that.
+ */
+export function LogoutBlockedModal({
+  onClose,
+  onConfirm,
+}: {
+  onClose: () => void
+  onConfirm: () => void
+}) {
   return (
     <Modal
       variant="bare"
@@ -25,6 +35,9 @@ export function LogoutBlockedModal({ onClose }: { onClose: () => void }) {
       <div className="ww-logout__actions">
         <PrimaryGradientButton title="OK" buttonStyle="dark" onClick={onClose} />
       </div>
+      <button type="button" className="zkm-btn-reset ww-logout__anyway" onClick={onConfirm}>
+        Log out anyway
+      </button>
     </Modal>
   )
 }

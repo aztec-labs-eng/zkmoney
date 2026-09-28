@@ -8,6 +8,7 @@
 import { Fr } from "@aztec/aztec.js/fields"
 import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { rollupKey } from "../src/platform/storage/rollupStorage"
 import { WebAlphaAuthService } from "../src/platform/auth/WebAlphaAuthService"
 import { WebPasskeyIdentityMap } from "../src/platform/auth/WebPasskeyIdentityMap"
 import {
@@ -26,7 +27,7 @@ const h = vi.hoisted(() => ({
   readAuthKeys: vi.fn(),
   readAuthKeysCounted: vi.fn(),
   getCode: vi.fn(),
-  awaitHandoffMaterial: vi.fn(),
+  takeHandoffMaterial: vi.fn(),
   resolveTagForCommit: vi.fn(),
   storageIdFromSecret: vi.fn(),
 }))
@@ -72,7 +73,7 @@ vi.mock("../src/features/contacts/registryResolution", () => ({
 }))
 vi.mock("../src/platform/storage/handoffMaterial", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/platform/storage/handoffMaterial")>()),
-  awaitHandoffMaterial: h.awaitHandoffMaterial,
+  takeHandoffMaterial: h.takeHandoffMaterial,
 }))
 vi.mock("../src/platform/storage/activeStorage", async (importOriginal) => {
   const original = await importOriginal<typeof import("../src/platform/storage/activeStorage")>()
@@ -186,7 +187,7 @@ async function committed(service: WebAlphaAuthService, created: Created) {
 /** The tag this browser remembers for a credential, as `usertagFor` reads it from local storage. */
 function remember(created: Created, usertag: string) {
   localStorage.setItem(
-    "obsidion.obsidion_web_passkey_identity_map",
+    rollupKey("obsidion.obsidion_web_passkey_identity_map"),
     JSON.stringify({
       version: 1,
       entries: {
@@ -239,7 +240,7 @@ beforeEach(() => {
     setItem: (k: string, v: string) => void store.set(k, v),
     removeItem: (k: string) => void store.delete(k),
   })
-  h.awaitHandoffMaterial.mockResolvedValue(null)
+  h.takeHandoffMaterial.mockReturnValue(null)
   h.readNameOf.mockResolvedValue(nameOf("alice"))
   // No L1 account for an unhinted sign-in's installed-key read.
   h.getCode.mockResolvedValue(undefined)
@@ -261,7 +262,7 @@ describe("enterWithPasskey under a credential hint", () => {
     expect(result).toMatchObject({ entered: true, handle: "alice", address: ADDR })
     expect(ceremony.asserts).toEqual([[a.credentialId]])
     expect(ceremony.assertRequests[0]!.prfSecondSalt).toBeDefined()
-    expect(h.awaitHandoffMaterial).not.toHaveBeenCalled()
+    expect(h.takeHandoffMaterial).not.toHaveBeenCalled()
     expect((await service.getSecretKey())?.toString()).toBe(a.secretKey.toString())
     expect(getActiveCredentialId()).toBe(a.credentialId)
     expect(h.addWebauthnAccount).toHaveBeenCalledWith(

@@ -10,6 +10,9 @@ import {
   SingleSaltProviderError,
   UnsupportedProviderError,
   deriveMskHexFromPrf,
+  type PasskeyCeremony,
+  type PasskeyRequestHook,
+  type PasskeyRequestScope,
 } from "@obsidion/passkey-web"
 import {
   APPLE_ICLOUD_AAGUID,
@@ -64,10 +67,12 @@ type Seen = {
   recoverBody?: Record<string, unknown>
   recoverHeaders?: Headers
   verifiedAddresses: string[]
+  /** Metric pings, as posted. */
+  pings: { init: RequestInit; raw: string }[]
 }
 
 function stubApi(options: ApiOptions = {}): Seen {
-  const seen: Seen = { verifiedAddresses: [], updateCalls: 0 }
+  const seen: Seen = { verifiedAddresses: [], updateCalls: 0, pings: [] }
   const updateStatus = () => {
     const statuses = [options.updateStatus ?? 200].flat()
     return statuses[Math.min(seen.updateCalls++, statuses.length - 1)]
@@ -121,6 +126,9 @@ function stubApi(options: ApiOptions = {}): Seen {
             },
           })
         }
+        case "/svc/usage/events":
+          seen.pings.push({ init: init!, raw: String(init?.body) })
+          return new Response(null, { status: 204 })
         default:
           throw new Error(`unexpected fetch ${url.pathname}`)
       }
@@ -659,5 +667,172 @@ describe("RP-scoped handoff hints", () => {
     const hint = { credentialId: "current-credential" }
     localStorage.setItem("lcw.passkey-hint", JSON.stringify({ rpId: rpId(), hint }))
     expect(passkeyHandoffHint()).toEqual(hint)
+  })
+})
+
+describe("a passkey attempt reports one identifier-free result", () => {
+  const BITWARDEN_AAGUID = "d548826e-79b4-db40-a3d8-11116f7e8349"
+  /** This test's page load: the tracker and the modules that report to it, imported anew. */
+  let page: {
+    passkeyTelemetry: typeof import("../src/lib/passkeyTelemetry").passkeyTelemetry
+    account: typeof import("../src/registration/campaignAccount")
+    passkeyWeb: typeof import("@obsidion/passkey-web")
+    admission: typeof import("../src/registration/admissionLookup")
+  }
+
+  beforeEach(async () => {
+    vi.resetModules()
+    page = {
+      passkeyTelemetry: (await import("../src/lib/passkeyTelemetry")).passkeyTelemetry,
+      account: await import("../src/registration/campaignAccount"),
+      passkeyWeb: await import("@obsidion/passkey-web"),
+      admission: await import("../src/registration/admissionLookup"),
+    }
+  })
+
+  const onRequest: PasskeyRequestHook = (signal) => page.passkeyTelemetry.requestHook(signal)
+  /** The page's ceremony, on a phone. */
+  const onPhone = (ceremony: PasskeyCeremony) => {
+    page.account.__setCeremonyForTests(ceremony)
+    page.account.__setPostureForTests("phone")
+  }
+  const select = (entry: "create" | "passkey", own?: PasskeyRequestScope) =>
+    page.account.selectCampaignIdentity(entry, "alice", undefined, own)
+
+  /** Register opens the attempt around the selection, and names its requests; here the test does. */
+  const attempt = <T>(
+    ceremony: "create" | "sign_in",
+    run: (own: PasskeyRequestScope) => Promise<T>,
+  ) => page.passkeyTelemetry.track({ ceremony }, run)
+
+  const passkeyPings = (seen: Seen) =>
+    seen.pings.filter(({ raw }) => JSON.parse(raw).event === "passkey_ceremony")
+  const passkeyProps = (seen: Seen) => passkeyPings(seen).map(({ raw }) => JSON.parse(raw).props)
+
+  /** Issues each request, then rejects it with `error`, as a browser sheet that closes does. */
+  const rejecting = (error: unknown): PasskeyCeremony => ({
+    async create(request) {
+      onRequest({ phase: "issued", kind: "create", request })
+      throw error
+    },
+    async assert(request) {
+      onRequest({ phase: "issued", kind: "assert", request })
+      throw error
+    },
+  })
+
+  /** A phone passkey the campaign never learned of, for the sign-in cases. */
+  async function created(fake: FakePasskeyCeremony): Promise<void> {
+    stubApi()
+    onPhone(fake)
+    await attempt("create", (own) => select("create", own))
+  }
+
+  it("a created account posts one campaign ping with no id, key or user agent", async () => {
+    const seen = stubApi()
+    onPhone(phoneFake({ aaguid: GPM_AAGUID, onRequest }))
+    const identity = await attempt("create", (own) => select("create", own))
+
+    const pings = passkeyPings(seen)
+    expect(pings).toHaveLength(1)
+    expect(pings[0]!.init.credentials).toBe("omit")
+    expect(JSON.parse(pings[0]!.raw)).toEqual({
+      event: "passkey_ceremony",
+      platform: "campaign-web",
+      app_version: "1",
+      props: expect.objectContaining({
+        ceremony: "create",
+        outcome: "succeeded",
+        provider: "google_password_manager",
+        credential_created: "yes",
+        route: "same_device",
+        prompts: "1",
+        attempt: "1",
+      }),
+    })
+    for (const leak of [
+      "session_id",
+      "aaguid",
+      "credentialId",
+      "pubkey",
+      GPM_AAGUID,
+      identity.passkey.credentialId,
+      identity.passkey.pubkeyHex!,
+      navigator.userAgent,
+    ]) {
+      expect(pings[0]!.raw).not.toContain(leak)
+    }
+  })
+
+  it("a dismissed sheet is a closed prompt, and the caller still gets the browser's error", async () => {
+    const seen = stubApi()
+    const dismissed = new DOMException("Dismissed", "NotAllowedError")
+    onPhone(rejecting(dismissed))
+    await expect(attempt("create", (own) => select("create", own))).rejects.toBe(dismissed)
+    expect(passkeyProps(seen)).toEqual([
+      expect.objectContaining({
+        ceremony: "create",
+        outcome: "cancelled",
+        reason: "prompt_closed",
+        credential_created: "no",
+        prompts: "1",
+        attempt: "1",
+      }),
+    ])
+  })
+
+  it("an unmeasured provider is refused and named by its slug", async () => {
+    const seen = stubApi()
+    onPhone(phoneFake({ aaguid: BITWARDEN_AAGUID, onRequest }))
+    await expect(attempt("create", (own) => select("create", own))).rejects.toBeInstanceOf(
+      page.passkeyWeb.UnsupportedProviderError,
+    )
+    expect(passkeyProps(seen)).toEqual([
+      expect.objectContaining({
+        ceremony: "create",
+        outcome: "refused",
+        reason: "provider_not_supported",
+        provider: "bitwarden",
+        credential_created: "yes",
+        attempt: "1",
+      }),
+    ])
+    expect(passkeyPings(seen)[0]!.raw).not.toContain(BITWARDEN_AAGUID)
+  })
+
+  it("a sign-in the campaign knows no account for is refused", async () => {
+    const fake = phoneFake({ onRequest })
+    await created(fake)
+    const seen = stubApi({ known: [] })
+    await expect(attempt("sign_in", (own) => select("passkey", own))).rejects.toBeInstanceOf(
+      page.passkeyWeb.NoWalletForPasskeyError,
+    )
+    expect(passkeyProps(seen)).toEqual([
+      expect.objectContaining({
+        ceremony: "sign_in",
+        outcome: "refused",
+        reason: "no_wallet_for_passkey",
+        prompts: "1",
+        attempt: "2",
+      }),
+    ])
+    expect(passkeyProps(seen)[0]).not.toHaveProperty("credential_created")
+  })
+
+  it("an admission outage after the passkey answered fails after the prompt", async () => {
+    const fake = phoneFake({ onRequest })
+    await created(fake)
+    const seen = stubApi({ verifyStatus: 503 })
+    await expect(attempt("sign_in", (own) => select("passkey", own))).rejects.toBeInstanceOf(
+      page.admission.AdmissionUnavailableError,
+    )
+    expect(passkeyProps(seen)).toEqual([
+      expect.objectContaining({
+        ceremony: "sign_in",
+        outcome: "failed",
+        reason: "after_prompt",
+        attempt: "2",
+      }),
+    ])
   })
 })

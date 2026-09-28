@@ -26,6 +26,7 @@ vi.mock("../src/config/env", async (importOriginal) => ({
   }),
 }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({
+  isWalletRejection: (e: { code?: number }) => e?.code === 4001,
   useL1Wallet: () => ({
     account: "0x00000000000000000000000000000000000000aa",
     connecting: false,
@@ -223,6 +224,16 @@ describe("SwapExitModal", () => {
         "withdrawal:recovery",
         expect.objectContaining({ title: "Recovery failed" }),
       )
+      expect(button(/^Recover DAI to/)).toBeTruthy()
+    })
+
+    it.each([
+      ["a closed passkey prompt", Object.assign(new Error("closed"), { name: "NotAllowedError" })],
+      ["a rejected wallet request", Object.assign(new Error("rejected"), { code: 4001 })],
+    ])("returns to the form quietly on %s", async (_, err) => {
+      h.recoverSwapWithdrawal.mockRejectedValueOnce(err)
+      await act(async () => button(/^Recover DAI to/)!.click())
+      expect(h.showReportableError).not.toHaveBeenCalled()
       expect(button(/^Recover DAI to/)).toBeTruthy()
     })
   })

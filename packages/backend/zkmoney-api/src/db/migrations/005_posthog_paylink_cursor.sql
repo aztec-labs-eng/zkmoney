@@ -1,5 +1,5 @@
 -- Forwarding cursor for the degraded paylink → PostHog copy. Single row: the highest
--- paylink_events.id already shipped. The job processes rows as a contiguous id prefix (stopping
+-- paylink_events.id PostHog acknowledged. The job processes rows as a contiguous id prefix (stopping
 -- at the first row still inside the 24h delay), so nothing behind the cursor is ever unshipped —
 -- no ordering assumption between ids and ts_hour is needed.
 CREATE TABLE IF NOT EXISTS posthog_paylink_cursor (

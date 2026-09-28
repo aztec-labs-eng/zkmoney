@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { Network } from "@obsidion/sdk"
+import { DEFAULT_FPC_REFUEL_THRESHOLD, MAINNET_CLAIM_FPC_FLOAT } from "@obsidion/core/constants"
 import { describe, expect, it } from "vitest"
 import { assertCampaignEnv, campaignOriginFrom } from "../src/config/campaignOrigin"
 import { getConfig, loadConfig } from "../src/config/env"
@@ -62,6 +63,27 @@ describe("loadConfig", () => {
     })
   })
 
+  describe("nodeApiKey", () => {
+    const keyed = { ...testnetEnv, VITE_NODE_API_KEY: "baked-key" }
+
+    it("sends the baked key to the baked node", () => {
+      expect(loadConfig(keyed).nodeApiKey).toBe("baked-key")
+      expect(loadConfig(testnetEnv).nodeApiKey).toBeUndefined()
+    })
+
+    it("never sends the baked key to an injected node", () => {
+      // The desktop user's own node takes the desktop user's key, or none.
+      expect(loadConfig(keyed, { nodeUrl: "https://my-node.example" }).nodeApiKey).toBeUndefined()
+      expect(
+        loadConfig(keyed, { nodeUrl: "https://my-node.example", nodeApiKey: "my-key" }).nodeApiKey,
+      ).toBe("my-key")
+    })
+
+    it("ignores an injected key without an injected node", () => {
+      expect(loadConfig(keyed, { nodeApiKey: "my-key" }).nodeApiKey).toBe("baked-key")
+    })
+  })
+
   describe("the campaign and its admission gate", () => {
     it("no campaign: gate off", () => {
       const config = loadConfig(testnetEnv)
@@ -115,6 +137,25 @@ describe("loadConfig", () => {
       }
       expect(() => campaignOriginFrom("launch.staging.zk.money")).toThrow(/not a URL/)
       expect(() => assertCampaignEnv({ VITE_CAMPAIGN_URL: "http://evil.example" })).toThrow(/https/)
+    })
+  })
+
+  describe("fpcRefuelThreshold", () => {
+    const screenedMainnet = {
+      ...mainnetEnv,
+      VITE_PREDICATE_VERIFICATION_HASH: "x-managed-policy-abc",
+      VITE_PREDICATE_CHAIN: "ethereum-mainnet",
+    }
+
+    it("refuels below the mainnet float on mainnet, and the default elsewhere", () => {
+      expect(loadConfig(screenedMainnet).fpcRefuelThreshold).toBe(MAINNET_CLAIM_FPC_FLOAT)
+      expect(loadConfig(testnetEnv).fpcRefuelThreshold).toBe(DEFAULT_FPC_REFUEL_THRESHOLD)
+    })
+
+    it("honors an explicit threshold in whole FJ", () => {
+      expect(loadConfig({ ...screenedMainnet, VITE_FPC_REFUEL_THRESHOLD: "5" }).fpcRefuelThreshold).toBe(
+        5n * 10n ** 18n,
+      )
     })
   })
 
