@@ -33,6 +33,7 @@ import {
   PAYLINK_CLAIM_MARGIN_SECONDS,
   PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
 } from "./claimWindow"
+import { openClaimPrompt } from "./claimPrompt"
 import { clearClaimStash } from "./claimStash"
 import { endClaim, isClaimRunning, resetRunningClaims, startClaim } from "./runningClaims"
 import { obtainEmailClaimProof } from "./emailClaim"
@@ -196,6 +197,8 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     handedOff.current = true
     onDone()
   }
+  // The link Home is claiming on its own, handed off at the start: its failure reopens the review.
+  const autoRun = useRef<string | null>(null)
 
   useEffect(() => {
     shown.current = fragment
@@ -302,16 +305,23 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       },
       (e: unknown) => {
         signInAbort.current = null
+        // The claim reached the node and its operation hands off; offering Accept again would burn
+        // the note twice.
+        if (e instanceof TxInFlightError) return
+        // Home's own claim ended: the review, with its Claim, is the retry, so Home is asked to
+        // show it again; the error sheet, when there is one, opens over it.
+        const auto = autoRun.current === owned
+        if (auto) {
+          autoRun.current = null
+          openClaimPrompt(owned)
+        }
         if (isPasskeyCancelled(e) || e instanceof GoogleSignInCancelled) {
           if (live()) setClaiming(false)
           return
         }
-        // The claim reached the node and its operation hands off; offering Accept again would burn
-        // the note twice.
-        if (e instanceof TxInFlightError) return
         // Failed before the hand-off: the reopened prompt is the retry, and the sheet says why.
-        if (!live()) return
-        setClaiming(false)
+        if (!live() && !auto) return
+        if (live()) setClaiming(false)
         if (e instanceof EmailMismatchError) {
           showErrorModal({ title: "Email mismatch", message: e.message, context: "paylink:claim" })
         } else if (isPaylinkWindowRevert(e)) {
@@ -332,13 +342,16 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   }
 
   // The signup's own claim, started by Home: the address is published and the link is a direct
-  // one, so nothing needs the user before the passkey. The hand-off is immediate; the row and the
-  // hero report from here, and a failure leaves the link stashed for the review's Claim.
+  // one, so nothing needs the user before the passkey. It waits for the escrow read (`decodeLink`
+  // knows no window; the note names `from_claimable`) and for that window to open, since the one
+  // try must not be spent on a revert. The hand-off is immediate; the row and the hero report from
+  // here, and a failure leaves the link stashed for the review's Claim.
   const autoClaim =
     fragment !== null &&
     continuation?.activation.state === "ready" &&
     link?.flavor === "direct" &&
     link.status === "unclaimed" &&
+    link.claimableFrom != null &&
     !!claimDeps &&
     !claiming &&
     claimableInSec == null &&
@@ -348,7 +361,9 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   useEffect(() => {
     if (!autoClaim || !fragment) return
     autoClaimed.add(fragment)
+    autoRun.current = fragment
     if (claim()) handOff()
+    else autoRun.current = null
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the flag folds every input in
   }, [autoClaim, fragment])
 

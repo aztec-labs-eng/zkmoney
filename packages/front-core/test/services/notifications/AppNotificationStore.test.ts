@@ -225,13 +225,16 @@ describe("AppNotificationStore", () => {
     ])
   })
 
-  it("leaves a dismissed entry hidden until its text changes", async () => {
+  it("shows a dismissed entry again once its producer asserts it, same text or not", async () => {
     await store.upsert(notification({ description: "Sweeping", pending: true }))
     await store.dismiss(BASE_NOTIFICATION.id)
-
-    await store.upsert(notification({ description: "Sweeping", pending: true }))
     expect(store.list()[0].dismissedAt).toBeDefined()
 
+    await store.upsert(notification({ description: "Sweeping", pending: true }))
+    expect(store.list()[0].dismissedAt).toBeUndefined()
+    expect(store.list()).toHaveLength(1)
+
+    await store.dismiss(BASE_NOTIFICATION.id)
     await store.upsert(notification({ description: "Crediting your balance", pending: true }))
     expect(store.list()[0].dismissedAt).toBeUndefined()
   })

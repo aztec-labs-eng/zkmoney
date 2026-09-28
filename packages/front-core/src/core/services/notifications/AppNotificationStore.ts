@@ -187,9 +187,9 @@ export class AppNotificationStore {
 
   /**
    * Create, or rewrite in place when the id is already known — the write path for a live entry
-   * whose text tracks an in-flight record. Read state carries over. A dismissed entry stays hidden
-   * while its text is unchanged and comes back the moment it changes, so a recurring source (a
-   * re-used SIPA, a second withdrawal) notifies again without minting a second row.
+   * whose text tracks an in-flight record. Read state carries over. A dismissed entry comes back
+   * the moment its producer asserts it again, so a recurring source (a re-used SIPA, a second
+   * withdrawal, a funding burn tried again) notifies again without minting a second row.
    */
   upsert(input: CreateAppNotificationInput): Promise<AppNotificationEntry> {
     return this.serialized(async () => {
@@ -200,7 +200,7 @@ export class AppNotificationStore {
         read: existing?.read ?? false,
         readAt: existing?.readAt,
       }
-      if (existing && sameDisplay(existing, entry)) return existing
+      if (existing && !existing.dismissedAt && sameDisplay(existing, entry)) return existing
       await this.store.setRecord(entry.id, entry)
       await this.enforceLimit()
       return entry

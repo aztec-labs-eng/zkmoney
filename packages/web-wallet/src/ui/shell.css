@@ -3233,8 +3233,8 @@
   position: absolute;
   top: 0;
   right: 0;
-  width: 62px;
-  height: 25px;
+  width: 90px;
+  height: 36px;
   color: #fff;
   font-family: var(--font-display);
   font-size: 10px;
@@ -3247,12 +3247,15 @@
   clip-path: polygon(0 0, 100% 0, 100% 100%);
   background: #0693ff;
 }
+/* Seated so a seven-letter label's far end still lies on the wedge, clear of the card's top edge
+   and rounded corner. */
 .ww-paymethod__flag span {
   position: absolute;
-  top: 6px;
-  right: 5px;
+  top: 15px;
+  right: 8px;
   line-height: 1;
-  transform: rotate(18deg);
+  white-space: nowrap;
+  transform: rotate(21deg);
   transform-origin: 100% 50%;
 }
 

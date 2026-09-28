@@ -238,8 +238,13 @@ export class RegistrationNotificationProducer implements NotificationProducer {
     const deposit = this.opts.sipaStore.get(record.sipaAddress as Address)
     const burns = this.opts.withdrawalStore?.list() ?? []
     const stage = registrationStage(record, deposit, burns)
-    if (stage === null) return
     try {
+      if (stage === null) {
+        // Nothing left to report: a funding burn that was cancelled or failed, or a refunded
+        // deposit, takes its live row with it.
+        await this.opts.notificationStore.dismiss(liveId(record))
+        return
+      }
       if (stage === "registered" || stage === "failed") {
         await this.opts.notificationStore.dismiss(liveId(record))
         await this.opts.notificationStore.createIfAbsent(terminalInput(record, stage, this.now()))

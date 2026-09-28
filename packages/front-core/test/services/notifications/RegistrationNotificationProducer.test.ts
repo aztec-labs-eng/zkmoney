@@ -150,6 +150,24 @@ describe("RegistrationNotificationProducer", () => {
     expect(live[0].pending).toBe(true)
   })
 
+  it("drops the funding row once its burn is cancelled or fails", async () => {
+    const h = harness()
+    h.producer.start()
+    const open = () => h.notificationStore.list().filter((n) => !n.dismissedAt)
+    await h.set(record(), undefined, [burn("submitting")])
+    expect(open().map((n) => n.title)).toEqual(["Funding @alice"])
+
+    // A cancelled passkey removes the burn's record.
+    await h.set(record(), undefined, [])
+    expect(open()).toHaveLength(0)
+
+    // A refused batch fails it.
+    await h.set(record(), undefined, [burn("submitting")])
+    expect(open().map((n) => n.title)).toEqual(["Funding @alice"])
+    await h.set(record(), undefined, [burn("failed")])
+    expect(open()).toHaveLength(0)
+  })
+
   it("shows the live row from the rail before the record's own detection catches up", async () => {
     const h = harness()
     h.producer.start()
