@@ -98,10 +98,11 @@ vi.mock("../src/features/paylink/chainTime", () => ({ usePolledChainSeconds: () 
 // The ticket signup's review continuation is out of scope here: Home's phone layout is the subject.
 vi.mock("../src/features/paylink/ticketContinuation", () => ({
   ticketSignupContinuation: () => null,
+  onTicketRegistrationsChanged: () => () => {},
   ticketHoldNotice: () => undefined,
 }))
 vi.mock("../src/features/withdraw/withdrawGateway", () => ({
-  getWithdrawalStore: () => ({ list: () => [] }),
+  getWithdrawalStore: () => ({ list: () => [], onListChanged: () => () => {} }),
 }))
 vi.mock("../src/features/onboarding/registrationTerms", () => ({
   PAYLINK_TICKET_REFUSED_MESSAGE: "this payment's ticket did not waive the tag price",
