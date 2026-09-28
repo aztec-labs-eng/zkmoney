@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { startTabBoundOperation } from "./support/operations"
-import { BakedProfileNotice } from "../src/ui/BakedProfileNotice"
+import { BakedProfileNotice, CustomProfileNotice } from "../src/ui/ConfigNotice"
 import { AppShell } from "../src/ui/AppShell"
 
 let container: HTMLDivElement
@@ -51,6 +51,35 @@ describe("BakedProfileNotice", () => {
     await act(async () => {
       root.render(<BakedProfileNotice publishedAt="2026-08-12T00:00:00.000Z" reload={() => {}} />)
     })
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Dismiss"]')!.click(),
+    )
+    expect(container.querySelector('[role="status"]')).toBeNull()
+  })
+})
+
+describe("CustomProfileNotice", () => {
+  it("names the address the configuration came from and links to settings", async () => {
+    await act(async () => {
+      root.render(
+        <CustomProfileNotice
+          url="https://elsewhere.example/p.json"
+          settingsPath="/desktop-settings"
+        />,
+      )
+    })
+
+    const status = container.querySelector('[role="status"]')
+    expect(status?.textContent).toContain("https://elsewhere.example/p.json")
+    expect(status?.textContent).toContain("instead of zk.money's own")
+    expect(container.querySelector("a")?.getAttribute("href")).toBe("/desktop-settings")
+  })
+
+  it("can be dismissed, and offers no link off the desktop", async () => {
+    await act(async () => {
+      root.render(<CustomProfileNotice url="https://elsewhere.example/p.json" />)
+    })
+    expect(container.querySelector("a")).toBeNull()
     await act(async () =>
       container.querySelector<HTMLButtonElement>('[aria-label="Dismiss"]')!.click(),
     )
