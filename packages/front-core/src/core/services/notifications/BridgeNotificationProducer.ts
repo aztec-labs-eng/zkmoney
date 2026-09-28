@@ -369,9 +369,8 @@ export class BridgeNotificationProducer implements NotificationProducer {
     items: BridgeActivityItem[],
     isMigration: (item: BridgeActivityItem) => boolean,
   ): Promise<void> {
-    // Preserve restored rows during initial loading. Once records have appeared, an empty
-    // snapshot means the last record was removed (for example, a cancelled withdrawal).
-    if (items.length) this.hasSeenBridgeItems = true
+    // Preserve restored rows until the feed has loaded; from then on an empty snapshot means the
+    // last record was removed (a cancelled withdrawal) or is another producer's to carry.
     if (!this.hasSeenBridgeItems) return
     await this.notifications.load()
     const stillFlying = new Set<string>()
@@ -425,11 +424,22 @@ export class BridgeNotificationProducer implements NotificationProducer {
   }
 
   private async process(items: ActivityItem[], baseline: number): Promise<void> {
-    const all = items.filter(isBridgeActivityItem)
-    const withdrawals = all.flatMap((i) => (i.kind === "bridge.withdrawal" ? [i.record] : []))
+    const allBridgeItems = items.filter(isBridgeActivityItem)
+    // Readiness is read off every bridge record, before the exclusion below: a wallet whose only
+    // bridge activity is its registration deposit still retires the stored live row for it.
+    if (allBridgeItems.length) this.hasSeenBridgeItems = true
+    const withdrawals = allBridgeItems.flatMap((i) =>
+      i.kind === "bridge.withdrawal" ? [i.record] : [],
+    )
+    // A registration deposit is carried by RegistrationNotificationProducer as its own claim
+    // story; excluding it here is what stops the two minting a duplicate row for the same deposit.
     // Each fresh-address group stands in for its legs.
-    const bridgeItems = all
-      .filter((i) => !(i.kind === "bridge.withdrawal" && i.record.groupId))
+    const bridgeItems = allBridgeItems
+      .filter(
+        (item) =>
+          !(item.kind === "bridge.sipaDeposit" && item.record.intent === "registration") &&
+          !(item.kind === "bridge.withdrawal" && item.record.groupId),
+      )
       .concat(withdrawalGroupsOf(withdrawals).map(groupAsItem))
     const isMigration = migrationMatcher(bridgeItems)
     await this.retireRecovered(withdrawals)

@@ -905,8 +905,10 @@
   min-height: 92px;
   padding-right: 268px;
 }
+/* The headline names the tag: one unbreakable word of up to 32 characters. */
 .ww-shell .ww-banner--activate .ww-banner__title {
   font-size: 20px;
+  overflow-wrap: anywhere;
 }
 .ww-shell .ww-banner--activate .ww-banner__body {
   font-size: 14px;
@@ -928,16 +930,13 @@
   transform: translateY(-50%);
   z-index: 1;
 }
-/* The art is decoration: below 640 the copy needs the whole width. */
+/* The art is decoration: below 640 the copy gets the width, up to the pinned chevron's lane. */
 @media (max-width: 640px) {
   .ww-shell .ww-banner--activate {
-    padding-right: 16px;
+    padding-right: 48px;
   }
   .ww-shell .ww-banner--activate img {
     display: none;
-  }
-  .ww-shell .ww-banner--registration-pending {
-    padding-right: 48px;
   }
 }
 .ww-shell .ww-banner--row img {

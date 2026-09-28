@@ -40,6 +40,7 @@ const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const h = vi.hoisted(() => ({
   navigate: vi.fn(),
   reloadIfSessionSwitched: vi.fn(() => false),
+  takeOnboardingResume: vi.fn(() => false),
   prepareRefund: vi.fn(),
   recoverDeposit: vi.fn(),
   fireEvent: vi.fn(),
@@ -367,6 +368,7 @@ vi.mock("../src/features/onboarding/steps/OnboardingCarousel", () => ({
 }))
 vi.mock("../src/features/onboarding/sessionReload", () => ({
   reloadIfSessionSwitched: h.reloadIfSessionSwitched,
+  takeOnboardingResume: h.takeOnboardingResume,
 }))
 vi.mock("../src/features/onboarding/webRegistration", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/webRegistration")>()),
@@ -653,6 +655,7 @@ beforeEach(async () => {
   vi.clearAllMocks()
   h.getAuthService.mockReset()
   h.reloadIfSessionSwitched.mockReset().mockReturnValue(false)
+  h.takeOnboardingResume.mockReset().mockReturnValue(false)
   // The asked total must come from the constants here, never from a developer's .env.local.
   vi.stubEnv("VITE_REGISTRATION_ASK_DEPOSIT_TOTAL", "")
   ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
@@ -3336,6 +3339,23 @@ describe("the intro's wait applies what the hand-off decides after the last tap"
     // Nothing is written for the new account in this document: the reloaded one claims.
     expect(h.claimTag).not.toHaveBeenCalled()
     expect(loadWalletIdentity()).toBeNull()
+  })
+
+  it("a session-switch reload resumes in the setup spinner, not the intro it already ran", async () => {
+    // The reload stamped the resume mark; the reloaded wizard enters from the spinner rather than
+    // replaying the slides the user already saw before the switch.
+    h.takeOnboardingResume.mockReturnValueOnce(true)
+    h.resolveHandoff.mockResolvedValue(fakeResolved)
+    const claim = deferredClaim()
+    await render(HANDOFF)
+    expect(container.querySelector('[data-testid="handoff-entering"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="carousel-next"]')).toBeNull()
+    await act(async () => {
+      claim().resolve()
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(loadWalletIdentity()).toMatchObject({ handle: "taga", pending: true })
+    expect(h.navigate).toHaveBeenCalled()
   })
 
   it("a claim refused after the last tap shows its error, not the terms sheet", async () => {

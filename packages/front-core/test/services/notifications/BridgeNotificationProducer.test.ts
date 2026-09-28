@@ -776,6 +776,37 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     expect(notifications.list().filter((e) => e.pending && !e.dismissedAt)).toEqual([])
   })
 
+  it("retires a stored deposit row once the feed carries only a registration deposit", async () => {
+    // A live row minted for the registration deposit before RegistrationNotificationProducer took
+    // it over. This producer now excludes that deposit, so nothing else would retire the row.
+    const staleId = `bridge:sipaDeposit:${SIPA_ADDRESS.toLowerCase()}:inflight`
+    await notifications.upsert({
+      id: staleId,
+      producer: "bridge",
+      domain: "bridge",
+      sourceId: staleId,
+      title: "Deposit in progress",
+      description: "$10.00 · Sweeping",
+      timestampMs: 900,
+      systemIcon: "arrow.down.left",
+      severity: "info",
+      pending: true,
+      target: {
+        type: "bridge.txDetail",
+        bridgeKind: "deposit",
+        sourceId: SIPA_ADDRESS.toLowerCase(),
+      },
+    })
+
+    producer.start()
+    feed.emit([sipaDeposit({ intent: "registration", phase: "claimed" })])
+    await producer.flush()
+
+    expect(notifications.list().find((e) => e.id === staleId)?.dismissedAt).toBeDefined()
+    // The registration deposit's own story is the other producer's; this one adds nothing for it.
+    expect(notifications.list().filter((e) => !e.dismissedAt)).toEqual([])
+  })
+
   it("mints no live row unless the client opts in", async () => {
     const optedOut = new BridgeNotificationProducer(feed, notifications)
     optedOut.start()
