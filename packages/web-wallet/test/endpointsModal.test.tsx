@@ -78,7 +78,7 @@ const COST =
   "Switching starts a fresh sync of your history for this node. Your history on the default node is kept."
 const LABELS: Record<Kind, string> = {
   node: "Aztec node URL",
-  l1Rpc: "L1 RPC URL",
+  l1Rpc: "Ethereum RPC URL",
   enclave: "Enclave URL",
 }
 

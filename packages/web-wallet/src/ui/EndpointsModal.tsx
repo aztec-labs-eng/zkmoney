@@ -36,7 +36,7 @@ const FIELDS: Field[] = [
   },
   {
     kind: "l1Rpc",
-    label: "L1 RPC URL",
+    label: "Ethereum RPC URL",
     short: "RPC",
     configKey: "l1RpcUrl",
     hints: ["The wallet checks the node against this RPC, so it must be one you trust."],
