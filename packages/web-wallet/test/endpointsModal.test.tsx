@@ -151,19 +151,34 @@ describe("EndpointsModal", () => {
     expect(input("l1Rpc").value).toBe("")
     expect(input("enclave").value).toBe("")
     expect(container.textContent).toContain(
-      "The wallet checks the node against this RPC, so it must be one you trust.",
+      "How the wallet reads the Aztec Network and sends transactions. Any node serving the same network works.",
+    )
+    expect(container.textContent).toContain(
+      "How the wallet reads Ethereum. Any provider's endpoint works, including one you pay for.",
+    )
+    expect(container.textContent).toContain(
+      "The Oxide enclave that co-signs your sends and withdrawals. Any registered enclave works.",
     )
     expect(container.textContent).toContain("Leave a field empty to use the default.")
-    expect(container.textContent).toContain(
-      "Its origin only; the wallet adds /rpc. A self-hosted enclave must be registered on L1 and serve permissive CORS headers.",
-    )
+    expect(container.textContent).not.toContain("shows your balance")
+    // The privacy and trust warning is the node's alone.
+    expect(field("l1Rpc").textContent).not.toContain("trust")
   })
 
   it("puts the default host in the placeholder while the default is in use", async () => {
     await mount()
     expect(input("node").placeholder).toBe("Default: node.default.example")
     expect(input("l1Rpc").placeholder).toBe("Default: rpc.default.example")
-    expect(input("enclave").placeholder).toBe("Default")
+    expect(input("enclave").placeholder).toBe(
+      "Leave blank to use the address in zk.money's configuration",
+    )
+  })
+
+  it("hides a default a custom URL replaced", async () => {
+    h.overrides = { node: "https://node.example" }
+    h.isDefault.node = false
+    await mount()
+    expect(input("node").placeholder).toBe("Leave blank to use the address built into the app")
   })
 
   it("saves a node URL, leaves the other fields alone and reloads", async () => {
@@ -312,11 +327,12 @@ describe("EndpointsModal", () => {
       expect(input("nodeApiKey").getAttribute("data-lpignore")).toBe("true")
       expect(input("nodeApiKey").getAttribute("data-bwignore")).toBe("true")
       expect(input("nodeApiKey").value).toBe("secret-key-1")
-      expect(input("nodeApiKey").placeholder).toBe("Optional")
-      expect(container.textContent).not.toContain("secret-key-1")
-      expect(container.textContent).toContain(
-        "Sent only to the node above, as its x-api-key header.",
+      expect(input("nodeApiKey").placeholder).toBe("Leave blank if your node needs no key")
+      expect(container.querySelector('label[for="endpoint-nodeApiKey"]')?.textContent).toBe(
+        "Aztec node API key",
       )
+      expect(container.textContent).not.toContain("secret-key-1")
+      expect(container.textContent).toContain("Only needed if the node above asks for one.")
     })
 
     it("saves with its node and reloads", async () => {
