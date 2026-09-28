@@ -227,7 +227,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
     return (
       <button
         type="button"
-        className="zkm-btn-reset ww-banner ww-banner--activate ww-banner--registration-pending"
+        className="zkm-btn-reset ww-banner ww-banner--activate"
         data-testid="registration-pending-notice"
         aria-label={`Check registration for @${record.tag}`}
         onClick={() => navigate(`/claim/${record.tag}?recovery=1`)}
