@@ -22,7 +22,6 @@ packages:
   - packages/auth-web
   - packages/launch-campaign-web
   - packages/desktop-download-web
-  - packages/recovery-kit-web
   - packages/design-system
   - packages/e2e-harness
   # Operator and developer tooling: the contract deployer and the local sandbox environment.
