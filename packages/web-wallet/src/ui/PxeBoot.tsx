@@ -305,7 +305,7 @@ function describeBootError(e: unknown): BootError {
         `The config profile names rollup version ${e.profile}; the rollup is on ${e.pinned}. ` +
         "The wallet stops rather than file your data under the wrong rollup. " +
         (custom
-          ? "Your custom node or L1 RPC may be pointing at another rollup: go back to the defaults."
+          ? "Your custom node or Ethereum RPC may be pointing at another rollup: go back to the defaults."
           : "The operator needs to publish a corrected profile."),
     }
   }
@@ -313,7 +313,7 @@ function describeBootError(e: unknown): BootError {
     return {
       kind: "mismatch",
       field: e.field,
-      title: `The L1 RPC at ${shownL1Rpc(getConfig())} is on the wrong chain`,
+      title: `The Ethereum RPC at ${shownL1Rpc(getConfig())} is on the wrong chain`,
       message: `It answered chain id ${e.got}; this network is chain ${e.expected}.`,
     }
   }
@@ -321,7 +321,7 @@ function describeBootError(e: unknown): BootError {
     const config = getConfig()
     return {
       kind: "l1-unavailable",
-      title: `The L1 RPC at ${shownL1Rpc(config)} gave no rollup identity`,
+      title: `The Ethereum RPC at ${shownL1Rpc(config)} gave no rollup identity`,
       message: `Its ${e.call} read failed, so the node at ${config.nodeUrl} could not be checked against L1. A custom node only boots once L1 confirms it.`,
     }
   }

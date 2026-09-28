@@ -654,7 +654,7 @@ describe("AccountGate boot error", () => {
     h.config.profileRollupVersion = "4"
     const panel = await mountGate()
     expect(panel.dataset.kind).toBe("profile-skew")
-    expect(panel.textContent).toContain("custom node or L1 RPC")
+    expect(panel.textContent).toContain("custom node or Ethereum RPC")
     expect(panel.textContent).not.toContain("operator needs")
     expect(byTestId("boot-use-default-endpoints")).not.toBeNull()
   })
@@ -664,7 +664,7 @@ describe("AccountGate boot error", () => {
     h.config.profileRollupVersion = "4"
     const panel = await mountGate()
     expect(panel.textContent).toContain("operator needs")
-    expect(panel.textContent).not.toContain("custom node or L1 RPC")
+    expect(panel.textContent).not.toContain("custom node or Ethereum RPC")
     expect(byTestId("boot-use-default-endpoints")).toBeNull()
     expect(byTestId("boot-change-endpoints")).not.toBeNull()
   })
