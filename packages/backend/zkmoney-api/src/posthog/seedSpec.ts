@@ -40,7 +40,6 @@ export const INSIGHT_DESCRIPTION_MAX_LENGTH = 400
  * forwarder's `campaign_*` fact names); the test suite holds this list and the spec together.
  */
 export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
-  "error_reported",
   // Wallet /events passthrough.
   "pxe_boot_completed",
   "pxe_boot_failed",
@@ -134,17 +133,10 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "handoff_adopted",
 ])
 
-/** Event properties referenced by seeded analytics and error-report panels. */
+/** Event properties referenced by seeded analytics panels. */
 export const KNOWN_PROPS: ReadonlySet<string> = new Set([
-  "report_id",
   "platform",
   "app_version",
-  "title",
-  "message",
-  "diagnostic_detail",
-  "context",
-  "error_category",
-  "error_type",
   "account",
   "action",
   "amount_bucket",
@@ -211,7 +203,6 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "os_major",
   "browser",
   "browser_major",
-  "export_version",
 ])
 
 /** `passkey_ceremony` prop values (and platforms) that seeded HogQL quotes. */
@@ -578,66 +569,7 @@ const PAYLINK_FAILURE_ACTIONS = [
   "paylink_settle",
 ]
 
-export const ERROR_REPORT_DASHBOARD: DashboardSpec = {
-  name: "Error reports",
-  description:
-    "Error reports people submit from the app. Filter by date, platform, app_version or context. Raw free text is left out. Refresh to see new reports; they should appear within two minutes when there is no backlog.",
-  insights: [
-    {
-      name: "Latest error reports",
-      description:
-        "The 200 newest reports. Open the insight to read the title, message and diagnostic_detail columns. To find older reports, narrow the date or property filters. report_id identifies one report, not a person or an analytics user.",
-      query: {
-        kind: "DataTableNode",
-        full: true,
-        source: {
-          kind: "HogQLQuery",
-          filters: { dateRange: { date_from: "-7d", date_to: null } },
-          query: `select distinct timestamp, properties.report_id as report_id,
-  properties.platform as platform, properties.app_version as app_version, properties.context as context,
-  properties.error_category as category, properties.title as title, properties.message as message,
-  properties.diagnostic_detail as diagnostic_detail
-from events where event = 'error_reported' and {filters}
-order by timestamp desc, report_id desc limit 200`,
-        },
-      },
-    },
-    {
-      name: "Error reports per day",
-      description:
-        "Reports per day. A report delivered more than once counts once. Dashboard date and property filters apply.",
-      query: {
-        display: "ActionsLineGraph",
-        chartSettings: { xAxis: { column: "day" }, yAxis: [{ column: "reports" }] },
-        ...hogql(
-          `select toStartOfDay(timestamp) as day, count(distinct properties.report_id) as reports
-from events where event = 'error_reported' and {filters}
-group by day order by day`,
-          "-30d",
-        ),
-      },
-    },
-    {
-      name: "Common reported error categories",
-      description:
-        "Reports by category and error type. unknown means the export did not recognize the error.",
-      query: {
-        kind: "DataTableNode",
-        source: {
-          kind: "HogQLQuery",
-          filters: { dateRange: { date_from: "-30d", date_to: null } },
-          query: `select properties.error_category as category, properties.error_type as error_type,
-  count(distinct properties.report_id) as reports
-from events where event = 'error_reported' and {filters}
-group by category, error_type order by reports desc`,
-        },
-      },
-    },
-  ],
-}
-
 export const DASHBOARDS: DashboardSpec[] = [
-  ERROR_REPORT_DASHBOARD,
   {
     name: "Onboarding",
     description:
@@ -1278,7 +1210,7 @@ group by week order by week desc`,
       {
         name: "Paylink failures",
         description:
-          "Failed paylink actions, by action and failure code: create, claim, claim to Ethereum, reclaim, cancel and ticket settlement. A user cancelling is not a failure (see Proving health). Submitted error reports are not counted here.",
+          "Failed paylink actions, by action and failure code: create, claim, claim to Ethereum, reclaim, cancel and ticket settlement. A user canceling is not a failure (see Proving health).",
         query: trends(
           [
             ev("action_failed", {
@@ -1871,7 +1803,7 @@ group by day order by day desc`,
   {
     name: "Passkeys",
     description:
-      "Passkey results (passkey_ceremony), plus error reports by device (docs/analytics/dashboards.md §7). Counts are attempts, not people. Filter platform to split the three sources: campaign-web (the campaign) and web-signup (wallet signup) carry no identifier, report whatever the user answered about analytics and arrive hourly, dated to the hour; web (other wallet actions) reports live, only with consent, under a per-browser id. Rate panels hide groups under 5 events.",
+      "Passkey results (passkey_ceremony; docs/analytics/dashboards.md §7). Counts are attempts, not people. Filter platform to split the three sources: campaign-web (the campaign) and web-signup (wallet signup) carry no identifier, report whatever the user answered about analytics and arrive hourly, dated to the hour; web (other wallet actions) reports live, only with consent, under a per-browser id. Rate panels hide groups under 5 events.",
     insights: [
       {
         name: "Passkey attempts",
@@ -2260,22 +2192,6 @@ order by approvals desc`,
             x: "flow",
             y: ["succeeded", "cancelled", "refused", "failed", "abandoned"],
           },
-        ),
-      },
-      {
-        name: "Error reports by provider and browser",
-        description:
-          "Error-report triage. Reports per passkey provider and browser, from reports that include device fields (export_version 2). Provider is that of the passkey the latest request targeted, or unknown when not known. Browser names are as detected.",
-        query: hogql(
-          `
-select properties.provider as provider, properties.browser as browser,
-  count(distinct properties.report_id) as reports
-from events
-where event = 'error_reported' and toInt(properties.export_version) = 2 and {filters}
-group by provider, browser
-order by reports desc`,
-          "-30d",
-          { display: "table" },
         ),
       },
     ],

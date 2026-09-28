@@ -35,7 +35,36 @@ vi.mock("../src/config/env", () => ({ getConfig: () => ({ l1ChainId: 11155111 })
 vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ waitForTransactionReceipt: h.receipt }),
 }))
-import { DepositPayBlock } from "../src/features/onboarding/steps/DepositAddress"
+import { DepositAddressRow, DepositPayBlock } from "../src/features/onboarding/steps/DepositAddress"
+import { createPortalCapacityStore, type RequiredCredit } from "@obsidion/front-core"
+
+const DAI = 10n ** 18n
+const BUCKET = {
+  chainId: 11155111,
+  portal: "0x9999999999999999999999999999999999999999",
+  token: "0x00000000000000000000000000000000000000dd",
+} as const
+/** The address's own bucket: what each read reports, and how many reads were made. */
+const bucket = { availableAtomic: 1_000n * DAI, reads: 0 }
+const REQUIRED: RequiredCredit = { status: "known", atomic: 1n, token: BUCKET.token, decimals: 18 }
+function fundingStore() {
+  return createPortalCapacityStore(BUCKET, {
+    read: async () => {
+      bucket.reads += 1
+      return {
+        ...BUCKET,
+        decimals: 18,
+        blockNumber: BigInt(bucket.reads),
+        blockTimestamp: BigInt(Math.floor(Date.now() / 1000)),
+        rateAtomicPerSecond: DAI,
+        globalLimitAtomic: 50_000n * DAI,
+        availableAtomic: bucket.availableAtomic,
+      }
+    },
+    policy: { maxHeadAgeMs: Infinity },
+    visibility: { isVisible: () => true, onResume: () => () => {} },
+  })
+}
 let root: Root
 let el: HTMLDivElement
 let sequence = 0
@@ -44,12 +73,16 @@ const target: Parameters<typeof DepositPayBlock>[0] = {
   token: "0x00000000000000000000000000000000000000dd",
   chainId: 11155111,
   total: 11n,
+  funding: { required: REQUIRED, canFund: true },
 }
 beforeEach(() => {
   h.writeContract.mockReset().mockResolvedValue(`0x${"11".repeat(32)}`)
   h.receipt.mockReset().mockResolvedValue({ status: "success" })
   h.report.mockReset()
   target.address = `0x${(++sequence).toString(16).padStart(40, "0")}`
+  bucket.availableAtomic = 1_000n * DAI
+  bucket.reads = 0
+  target.funding = { store: fundingStore(), required: REQUIRED, canFund: true }
   h.cleared = true
   el = document.createElement("div")
   document.body.appendChild(el)
@@ -160,4 +193,65 @@ it("blocks payment until the sending account is cleared", async () => {
   act(() => root.render(<DepositPayBlock {...target} />))
   await pay()
   expect(h.writeContract).not.toHaveBeenCalled()
+})
+it("starts no payment for an ask over a per-deposit limit", async () => {
+  act(() => root.render(<DepositPayBlock {...target} overLimit="public" />))
+  expect(button().disabled).toBe(true)
+  await pay()
+  expect(h.writeContract).not.toHaveBeenCalled()
+})
+it("still rechecks a payment already sent once the ask reads as over a limit", async () => {
+  h.receipt.mockRejectedValueOnce(new Error("RPC timeout"))
+  await pay()
+  act(() => root.render(<DepositPayBlock {...target} overLimit="public" />))
+  expect(el.textContent).toContain("Check payment status")
+  expect(button().disabled).toBe(false)
+  await pay()
+  expect(h.writeContract).toHaveBeenCalledTimes(1)
+  expect(el.textContent).toContain("Payment sent")
+})
+it("keeps an over-limit address on screen but does not offer it to copy", () => {
+  act(() => root.render(<DepositAddressRow address={target.address} overLimit="public" />))
+  const copy = el.querySelector<HTMLButtonElement>(".ww-send-to__copy")!
+  expect(copy.disabled).toBe(true)
+  expect(copy.textContent).toContain(target.address.slice(0, 8))
+  const notice = el.querySelector("[data-testid='registration-over-limit']")?.textContent
+  expect(notice).toContain("over the $2,500 limit")
+})
+it("reads the address's bucket again right before the wallet prompt", async () => {
+  await pay()
+  expect(bucket.reads).toBe(1)
+  expect(h.writeContract).toHaveBeenCalledTimes(1)
+})
+it("sends nothing when that last read no longer fits, and says why", async () => {
+  bucket.availableAtomic = 0n
+  await pay()
+  expect(h.writeContract).not.toHaveBeenCalled()
+  expect(h.report).not.toHaveBeenCalled()
+  expect(el.querySelector("[data-testid='registration-pay-reason']")?.textContent).toBe(
+    "Network capacity changed. Review your deposit.",
+  )
+  expect(button().disabled).toBe(false)
+})
+it("holds a new payment while capacity doesn't confirm it, with the reason beside it", async () => {
+  target.funding = { required: REQUIRED, canFund: false, reason: "Capacity could not be checked." }
+  act(() => root.render(<DepositPayBlock {...target} />))
+  expect(button().disabled).toBe(true)
+  expect(el.querySelector("[data-testid='registration-pay-reason']")?.textContent).toBe(
+    "Capacity could not be checked.",
+  )
+  await pay()
+  expect(h.writeContract).not.toHaveBeenCalled()
+})
+it("rechecks a sent payment without a capacity read, even once capacity is unconfirmed", async () => {
+  h.receipt.mockRejectedValueOnce(new Error("RPC timeout"))
+  await pay()
+  const reads = bucket.reads
+  target.funding = { required: REQUIRED, canFund: false, reason: "Capacity could not be checked." }
+  act(() => root.render(<DepositPayBlock {...target} />))
+  expect(button().disabled).toBe(false)
+  await pay()
+  expect(bucket.reads).toBe(reads)
+  expect(h.writeContract).toHaveBeenCalledTimes(1)
+  expect(el.textContent).toContain("Payment sent")
 })

@@ -39,6 +39,16 @@ const NAME_HASH = `0x${"77".repeat(32)}` as Hex
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 
 const h = vi.hoisted(() => ({
+  /** The pending deposit's processing state, as the observer reports it; none unless a test sets one. */
+  processing: { current: undefined as unknown },
+  /** One observer object, like the production singleton. */
+  observer: {
+    stateFor: () => h.processing.current,
+    capacityKeyFor: () => ({ status: "unknown", retryable: false }),
+    subscribe: () => () => {},
+    retry: async () => undefined,
+    refreshForSweep: async () => undefined,
+  },
   navigate: vi.fn(),
   reloadIfSessionSwitched: vi.fn(() => false),
   takeOnboardingResume: vi.fn(() => false),
@@ -175,6 +185,11 @@ vi.mock("../src/errors/errorModal", () => ({ showReportableError: h.showReportab
 vi.mock("../src/features/onboarding/registrationQuoteRecovery", async (original) => ({
   ...(await original<object>()),
   prepareRegistrationRefund: h.prepareRefund,
+}))
+vi.mock("../src/features/deposit/sipaProcessing", async (original) => ({
+  ...(await original<object>()),
+  useSipaProcessing: () => ({ state: h.processing.current, shown: h.processing.current }),
+  sipaProcessingObserver: () => h.observer,
 }))
 vi.mock("../src/features/deposit/sipaRecovery", async (original) => ({
   ...(await original<object>()),
@@ -653,6 +668,7 @@ const seen = (amount: bigint) => formatDepositSeen(amount, decimals())
 const ask = (kind: "standard" | "earned_tag") => due(askedTotal(kind))
 
 beforeEach(async () => {
+  h.processing.current = undefined
   vi.clearAllMocks()
   h.getAuthService.mockReset()
   h.reloadIfSessionSwitched.mockReset().mockReturnValue(false)
@@ -2409,6 +2425,27 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     await click("Check again")
     expect(h.navigate).not.toHaveBeenCalled()
     expect(button("Sweep manually")).toBeDefined()
+
+    // Confirmed short capacity holds the action and says so beside it, not "choose Sweep manually".
+    h.processing.current = {
+      reason: {
+        kind: "capacity",
+        availableAtomic: 0n,
+        refill: { status: "unknown" },
+        decimals: 18,
+        observedAt: Date.now(),
+      },
+      blocker: { kind: "capacity", observedAt: Date.now(), zeroCapacity: true },
+    }
+    await click("Check again")
+    expect(container.textContent).toContain(
+      "Sweep manually finishes registration once network capacity is available.",
+    )
+    expect(container.textContent).not.toContain("Choose Sweep manually")
+    expect(button("Sweep manually")?.disabled).toBe(true)
+    expect(
+      container.querySelector('[data-testid="deposit-pending-reason"]')?.textContent,
+    ).toContain("Waiting for network capacity")
   })
 
   it("offers the earned-price restart after a sign-out cleared the admission receipt", async () => {

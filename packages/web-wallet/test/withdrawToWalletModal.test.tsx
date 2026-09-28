@@ -59,6 +59,12 @@ vi.mock("../src/lib/analytics", () => ({
   amountBucket: () => "under_50",
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
+const allowanceGate = vi.hoisted(() => ({ reason: undefined as string | undefined }))
+vi.mock("../src/features/allowance/SponsoredActionNotice", () => ({
+  useSponsoredActionBlock: (enabled: boolean) => (enabled ? allowanceGate.reason : undefined),
+  SponsoredActionNotice: ({ reason }: { reason?: string }) =>
+    reason ? <p data-testid="sponsored-action-blocked">{reason}</p> : null,
+}))
 vi.mock("@obsidion/web-ds", () => ({
   GradientSpinner: () => null,
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
@@ -175,8 +181,22 @@ describe("WithdrawToWalletModal", () => {
   })
 
   afterEach(async () => {
+    allowanceGate.reason = undefined
     await act(async () => root.unmount())
     container.remove()
+  })
+
+  it("holds the withdrawal, with the reason beside it, when the allowance proves it cannot be paid for", async () => {
+    allowanceGate.reason = "No sponsored transactions left. This allowance does not renew."
+    await type("2")
+    expect(container.querySelector('[data-testid="sponsored-action-blocked"]')).toBeNull()
+    await click("Withdraw funds")
+    expect(button("Confirm withdrawal").disabled).toBe(true)
+    expect(container.querySelector('[data-testid="sponsored-action-blocked"]')?.textContent).toBe(
+      allowanceGate.reason,
+    )
+    await click("Confirm withdrawal")
+    expect(submit).not.toHaveBeenCalled()
   })
 
   it("burns the typed amount and carries the wallet name", async () => {
@@ -270,6 +290,13 @@ describe("WithdrawToWalletModal", () => {
     expect(container.textContent).toContain("$1.65")
   })
 
+  it("offers an info button on the per-withdrawal maximum", async () => {
+    const limits = container.querySelector('[data-testid="operation-limits"]')!
+    const info = limits.querySelector<HTMLButtonElement>('[data-testid="about-limits-link"]')!
+    expect(info.tagName).toBe("BUTTON")
+    expect(info.getAttribute("aria-label")).toBe("About the withdrawal limit")
+  })
+
   it("MAX is the whole balance, and the whole balance is not overspent", async () => {
     await click("MAX")
     expect(input().value).toBe("4.11")
@@ -288,9 +315,7 @@ describe("WithdrawToWalletModal", () => {
   it("shows the field, its maximum and the stated $1 basis before anything is typed", async () => {
     expect(container.textContent).toContain("Amount from your balance")
     const limits = container.querySelector('[data-testid="operation-limits"]')!.textContent
-    expect(limits).toContain("Maximum per withdrawal$2,500")
-    expect(limits).toContain("taken from your balance, including fees")
-    expect(limits).toContain("counts 1 DAI as $1. This is a fixed rate, not a market price.")
+    expect(limits).toBe("Min $1 · Max from balance: $2,500 incl. fees")
     expect(limits).not.toMatch(/daily|per day|balance limit/i)
   })
 
@@ -303,11 +328,12 @@ describe("WithdrawToWalletModal", () => {
     await type("2500.01")
     expect(button("Withdraw funds").disabled).toBe(true)
     const notice = container.querySelector('[data-testid="limit-notice"]')!.textContent
-    expect(notice).toContain(
-      "Each withdrawal can take up to $2,500 from your balance, including fees.",
-    )
-    expect(notice).toContain("make separate withdrawals. Each one pays its own fee.")
+    expect(notice).toContain("Over the $2,500 limit")
     expect(notice).not.toMatch(/2,?583/)
+    // Said once: the field keeps its figure instead of repeating the reason.
+    expect(container.querySelector(".ww-fund__amount small")!.textContent).not.toMatch(
+      /limit|maximum/i,
+    )
     expect(input().value).toBe("2500.01")
 
     await click("Use maximum ($2,500)")

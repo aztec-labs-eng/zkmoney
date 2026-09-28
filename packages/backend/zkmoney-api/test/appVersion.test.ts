@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest"
 
-import { exportErrorReport } from "../src/posthog/errorReportExport.js"
 import { projectPasskeyCeremony } from "../src/routes/events.js"
 
 const sha = "0123456789abcdef0123456789abcdef01234567"
@@ -27,36 +26,13 @@ const invalid = [
 const walletVersion = (version: string) =>
   projectPasskeyCeremony({ event: "passkey_ceremony", platform: "web", app_version: version })
     .app_version
-const exportedVersion = (version: string) =>
-  exportErrorReport({
-    posthog_uuid: "64d29034-0510-4e84-89bc-30dca6bd9339",
-    created_at: new Date("2026-09-01T12:34:56.789Z"),
-    report_environment: "staging",
-    title: "Unexpected error",
-    message: "m",
-    detail: null,
-    context: null,
-    platform: "web",
-    app_version: version,
-  }).properties.app_version
 
 describe("app version grammar", () => {
-  it("accepts the same versions for wallet passkey rows and error-report exports", () => {
-    for (const version of valid) {
-      expect(walletVersion(version)).toBe(version)
-      expect(exportedVersion(version)).toBe(version)
-    }
+  it("accepts wallet build versions on passkey rows", () => {
+    for (const version of valid) expect(walletVersion(version)).toBe(version)
   })
 
-  it("rejects the same versions in both", () => {
-    for (const version of invalid) {
-      expect(walletVersion(version)).toBeNull()
-      expect(exportedVersion(version)).toBe("unknown")
-    }
-  })
-
-  it("accepts the campaign's 1 only in the export", () => {
-    expect(walletVersion("1")).toBeNull()
-    expect(exportedVersion("1")).toBe("1")
+  it("rejects other versions, including the campaign's 1", () => {
+    for (const version of [...invalid, "1"]) expect(walletVersion(version)).toBeNull()
   })
 })

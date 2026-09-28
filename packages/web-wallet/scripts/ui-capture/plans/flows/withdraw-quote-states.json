@@ -3,6 +3,16 @@
   "path": "/withdraw?flowFixture=success&quoteFixture=loading",
   "steps": [
     {
+      "action": "waitFor",
+      "selector": ".ww-deposit-disclaimer"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Got it!",
+      "exact": false
+    },
+    {
       "action": "click",
       "role": "button",
       "name": "Receive as",
@@ -60,7 +70,7 @@
     },
     {
       "action": "goto",
-      "path": "/withdraw?flowFixture=success&quoteFixture=unavailable"
+      "path": "/withdraw?flowFixture=success&quoteFixture=amount-unavailable"
     },
     {
       "action": "waitFor",
@@ -122,31 +132,17 @@
       "ms": 1500
     },
     {
+      "action": "waitFor",
+      "selector": "dialog[open] .ww-withdraw__warning:has-text(\"Swap fee unavailable. Withdraw DAI instead.\")"
+    },
+    {
+      "action": "waitFor",
+      "selector": "dialog[open] button:disabled:has-text(\"Withdraw funds\")"
+    },
+    {
       "action": "screenshot",
       "file": "quote-unavailable.png",
       "state": "quote unavailable"
-    },
-    {
-      "action": "click",
-      "role": "button",
-      "name": "Withdraw funds",
-      "exact": true
-    },
-    {
-      "action": "screenshot",
-      "file": "review-without-estimate.png",
-      "state": "review without estimate"
-    },
-    {
-      "action": "reachable",
-      "role": "button",
-      "name": "Confirm withdrawal",
-      "exact": true
-    },
-    {
-      "action": "screenshot",
-      "file": "review-final-controls.png",
-      "state": "review final controls"
     }
   ],
   "finalScreenshot": false,

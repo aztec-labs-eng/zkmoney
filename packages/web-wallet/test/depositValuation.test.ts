@@ -12,7 +12,7 @@ vi.mock("../src/dev/demoFlag", async (importOriginal) => ({
   isDemoMode: () => demo.on,
 }))
 
-const { depositValuation } = await import("../src/features/deposit/DepositScreen")
+const { depositValuation } = await import("../src/features/deposit/depositValuation")
 
 const SANDBOX = 31337
 const MANIFEST = "0xb0de1000000000000000000000000000000b01d0" as Address
