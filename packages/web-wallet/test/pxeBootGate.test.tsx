@@ -647,6 +647,8 @@ describe("AccountGate boot error", () => {
     const panel = await mountGate()
     expect(panel.textContent).toContain("operator needs")
     expect(panel.textContent).not.toContain("custom node or L1 RPC")
+    expect(byTestId("boot-use-default-endpoints")).toBeNull()
+    expect(byTestId("boot-change-endpoints")).not.toBeNull()
   })
 
   it("Use default endpoints clears the saved overrides, then reloads", async () => {
