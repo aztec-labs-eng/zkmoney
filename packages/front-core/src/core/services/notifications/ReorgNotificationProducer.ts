@@ -40,7 +40,9 @@ export function reorgNotificationInput(
         ...base,
         id: `reorg:failed:${hash}:${outcome.reorgEpoch ?? 0}`,
         title: "Payment failed",
-        description: "Your transaction was reversed by the network and did not complete",
+        description: outcome.incoming
+          ? "This payment to you was reversed by the network and did not complete"
+          : "Your transaction was reversed by the network and did not complete",
         systemIcon: "exclamationmark.triangle",
         severity: "error",
       }
