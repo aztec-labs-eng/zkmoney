@@ -411,7 +411,7 @@ export function depositWindowError(
     return `Amount must exceed the deposit fee (${formatUnits(fee, decimals)} ${symbol})`
   const capDisplay = formatUnits(TX_AMOUNT_CAP, DEFAULT_DECIMALS)
   if (amount - fee > parseUnits(capDisplay, decimals)) {
-    return `Deposit up to ${capDisplay} ${symbol} at a time`
+    return "This amount is over the network's maximum per deposit"
   }
   return undefined
 }
@@ -468,6 +468,17 @@ export interface SipaDepositGateway {
     onSubmitted?: (txHash: Hex) => void
     /** Desktop bridge only: receives the helper page's URL for display. */
     onBrowserSubmit?: (submitUrl: string) => void
+    /**
+     * The caller's last check, with the fee read for this send (display units of the manifest token). It runs right
+     * before the wallet prompt, and on the desktop before the hand-off and again each time the helper page is about to
+     * send. A throw stops the transfer.
+     */
+    preflight: (fresh: { feeDisplay: string }) => Promise<void>
+    /**
+     * Desktop only: runs synchronously when the helper is approved to send, after the recheck passed in time, with the
+     * desktop submission id. It must durably record that a send may follow, or throw so the send is refused.
+     */
+    beforeApprove?: (submission: string) => void
   }): Promise<{ txHash: Hex; address: Address; name: string }>
   /** Run discovery (once) + a claim sync pass. Returns null while locked. */
   sync(wallet: ObsidionWallet, tokenService: TokenService): Promise<SipaDepositSyncResult | null>
@@ -1276,9 +1287,13 @@ class RealSipaDepositGateway implements SipaDepositGateway {
           "Minting test tokens isn't available through the browser bridge — use a browser with an injected wallet",
         )
       }
+      await params.preflight({ feeDisplay })
       onStage("awaiting-browser")
       const txHash = await submitViaDesktopBridge({
         onHelperOpened: params.onBrowserSubmit,
+        // The helper page can stay open for minutes, so capacity is read again when it is about to send.
+        recheck: () => params.preflight({ feeDisplay }),
+        beforeApprove: params.beforeApprove,
         tx: {
           to: token,
           data: encodeFunctionData({
@@ -1295,6 +1310,10 @@ class RealSipaDepositGateway implements SipaDepositGateway {
             ["Deposit address", address],
             ["Token contract", token],
             ["Network", l1ChainFor(this.config.l1ChainId).name],
+            [
+              "Network capacity",
+              "Checked again when you click send. A check doesn't reserve capacity, so processing can still wait.",
+            ],
           ],
         },
       })
@@ -1329,6 +1348,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // Last stop before the wallet prompt — account may have moved since the form ceiling was read.
     const balance = await readL1DepositTokenBalance(account, token)
     if (balance.raw < amount) throw new InsufficientL1BalanceError(balance)
+    await params.preflight({ feeDisplay })
 
     onStage("sending")
     const txHash = await walletClient.writeContract({

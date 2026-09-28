@@ -6,11 +6,13 @@ export * from "../../../src/features/withdraw/withdrawQuote"
 const RELAYER_TIP = 3n * 10n ** 18n
 const simulate: actual.SimulateSwap = async ({ output, amountAtomic }) => {
   const state = new URLSearchParams(location.search).get("quoteFixture") ?? "ready"
-  if (!["ready", "loading", "unavailable"].includes(state))
+  if (!["ready", "loading", "unavailable", "amount-unavailable"].includes(state))
     throw new Error(`Unknown quote fixture: ${state}`)
   if (state === "loading") await new Promise<void>(() => {})
   await pause()
-  if (state === "unavailable") throw new Error("Capture quote unavailable")
+  // `amount-unavailable`: the route prices on the screen, but the simulation for the typed amount fails.
+  if (state === "unavailable" || (state === "amount-unavailable" && amountAtomic !== undefined))
+    throw new Error("Capture quote unavailable")
   const fee = {
     withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
     swapRelayerTip: RELAYER_TIP,

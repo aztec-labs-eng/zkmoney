@@ -4,8 +4,20 @@ import { z } from "zod"
 
 import type { Pool } from "../db/pool.js"
 import { metricsEnvironment } from "../environment.js"
-import { ReportEnvSchema } from "../posthog/errorReportExport.js"
-import { ipKey } from "./events.js"
+import { ipKey, PASSKEY_CEREMONY_ENUM_PROPS } from "./events.js"
+
+const listed = (prop: string) => z.enum([...PASSKEY_CEREMONY_ENUM_PROPS.get(prop)!])
+const major = z.int().min(1).max(999)
+
+/** A report's device description, in the `passkey_ceremony` vocabulary. */
+export const ReportEnvSchema = z.strictObject({
+  device_class: listed("device_class"),
+  os: listed("os"),
+  os_major: major.optional(),
+  browser: listed("browser"),
+  browser_major: major.optional(),
+  provider: listed("provider"),
+})
 
 /** Free-text fields are size-capped, not shape-validated: the client sends whatever the error was. */
 export const ErrorReportSchema = z.object({

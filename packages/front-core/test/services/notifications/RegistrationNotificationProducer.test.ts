@@ -1,12 +1,15 @@
-import { describe, it, expect, beforeEach } from "vitest"
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest"
 
 import {
   AppNotificationStore,
   RegistrationNotificationProducer,
   registrationStage,
+  STUCK_SWEEP_MS,
   type IStorageAdapter,
   type PendingRegistrationRecord,
   type SIPADepositRecord,
+  type SipaProcessingSource,
+  type SipaProcessingState,
 } from "../../../src/index.js"
 
 class InMemoryStorage implements IStorageAdapter {
@@ -56,7 +59,7 @@ const burn = (phase: string, recipient = SIPA) => ({ recipient, phase })
 
 type Burn = { recipient: string; phase: string }
 
-function harness() {
+function harness(processing?: SipaProcessingSource) {
   const notificationStore = new AppNotificationStore(new InMemoryStorage())
   let records: PendingRegistrationRecord[] = []
   let deposit: SIPADepositRecord | null = null
@@ -72,6 +75,7 @@ function harness() {
     sipaStore: { get: () => deposit, onListChanged: subscribe } as never,
     withdrawalStore: { list: () => burns, onListChanged: subscribe } as never,
     currentAccount: () => L2,
+    processing,
   })
   const set = async (
     r: PendingRegistrationRecord | null,
@@ -278,6 +282,117 @@ describe("RegistrationNotificationProducer", () => {
     expect(failed?.severity).toBe("error")
     // A failure still leads back to the claim.
     expect(failed?.target).toEqual({ type: "registration.pending", tag: "alice" })
+  })
+
+  describe("with the deposit's processing reason", () => {
+    const blocked: SipaProcessingState = {
+      reason: {
+        kind: "capacity",
+        requiredAtomic: 5n,
+        availableAtomic: 1n,
+        refill: { status: "unknown" },
+        decimals: 18,
+        observedAt: 1,
+      },
+      blocker: { kind: "capacity", observedAt: 1 },
+    }
+    let state: SipaProcessingState | undefined
+    let notify = () => {}
+    const source: SipaProcessingSource = {
+      stateFor: () => state,
+      subscribe: (listener) => {
+        notify = listener
+        return () => {}
+      },
+    }
+    const live = `registration:${ACCOUNT}:${NAME_HASH}:live`
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+      vi.setSystemTime(1_800_000_000_000)
+      state = undefined
+    })
+    afterEach(() => vi.useRealTimers())
+
+    it("states a blocker on the one live row, and drops it once cleared", async () => {
+      const h = harness(source)
+      h.producer.start()
+      state = blocked
+      await h.set(record({ fundedAt: 1 }), { phase: "sweeping", startTime: Date.now() })
+      expect(h.notificationStore.list()).toMatchObject([
+        { id: live, title: "Deposit received", description: "Waiting for capacity", pending: true },
+      ])
+
+      state = { reason: { kind: "processing", availableAtomic: 9n, decimals: 18, observedAt: 2 } }
+      notify()
+      await h.producer.flush()
+      expect(h.notificationStore.list()).toMatchObject([
+        { id: live, title: "Sweeping deposit", description: "Moving your funds into the pool" },
+      ])
+    })
+
+    it("keeps the stage copy with no processing source, or no reason to state yet", async () => {
+      const plain = harness()
+      plain.producer.start()
+      await plain.set(record({ fundedAt: 1 }), { phase: "sweeping", startTime: Date.now() })
+      expect(plain.notificationStore.list()).toMatchObject([
+        { title: "Sweeping deposit", description: "Moving your funds into the pool" },
+      ])
+
+      RegistrationNotificationProducer.resetForTests()
+      const fresh = harness(source)
+      fresh.producer.start()
+      state = { reason: { kind: "checking" } }
+      await fresh.set(record({ fundedAt: 1 }), { phase: "broadcast", startTime: Date.now() })
+      expect(fresh.notificationStore.list()).toMatchObject([
+        { title: "Deposit received", description: "Securing @alice" },
+      ])
+    })
+
+    it("states a waiting reason once the stuck clock runs out, with no store change", async () => {
+      const h = harness(source)
+      h.producer.start()
+      state = { reason: { kind: "unavailable", cause: "capacity-unread" } }
+      await h.set(record({ fundedAt: 1 }), { phase: "sweeping", startTime: Date.now() })
+      expect(h.notificationStore.list()[0].description).toBe("Moving your funds into the pool")
+
+      await vi.advanceTimersByTimeAsync(STUCK_SWEEP_MS)
+      await h.producer.flush()
+      expect(h.notificationStore.list()).toMatchObject([
+        { id: live, title: "Deposit received", description: "Reason unavailable" },
+      ])
+    })
+
+    it("arms no wake from a pass queued before stop(), so nothing writes after it", async () => {
+      const h = harness(source)
+      state = { reason: { kind: "unavailable", cause: "capacity-unread" } }
+      await h.set(record({ fundedAt: 1 }), { phase: "sweeping", startTime: Date.now() })
+      h.producer.start()
+      h.producer.stop()
+      await h.producer.flush()
+      expect(vi.getTimerCount()).toBe(0)
+      const row = h.notificationStore.list()[0]
+      await vi.advanceTimersByTimeAsync(STUCK_SWEEP_MS)
+      expect(h.notificationStore.list()).toEqual([row])
+    })
+
+    it("leaves no wake once the registration moves past the sweep", async () => {
+      const h = harness(source)
+      h.producer.start()
+      state = { reason: { kind: "unavailable", cause: "capacity-unread" } }
+      await h.set(record({ fundedAt: 1 }), { phase: "sweeping", startTime: Date.now() })
+      expect(vi.getTimerCount()).toBe(1)
+      await h.set(record({ fundedAt: 1, sweptAt: 2 }), { phase: "sweeping", startTime: Date.now() })
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it("names no reason once the sweep that registers the name is known", async () => {
+      const h = harness(source)
+      h.producer.start()
+      state = blocked
+      await h.set(record({ fundedAt: 1, sweptAt: 2 }), { phase: "sweeping", startTime: 1 })
+      expect(h.notificationStore.list()).toMatchObject([{ title: "Claiming @alice" }])
+    })
   })
 
   it("only carries the active wallet's registration", async () => {

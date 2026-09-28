@@ -24,6 +24,13 @@ const h = vi.hoisted(() => ({
   deductions: undefined as { fpcCut: bigint } | undefined,
   /** The relayer's sweep fee; undefined while unread. */
   sweepFee: undefined as bigint | undefined,
+  /** The pending-deposit observer; none unless a test states a processing reason. */
+  observer: undefined as { stateFor: () => unknown; subscribe: () => () => void } | undefined,
+}))
+
+vi.mock("../src/features/deposit/sipaProcessing", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/deposit/sipaProcessing")>()),
+  sipaProcessingObserver: () => h.observer,
 }))
 
 vi.mock("react-router-dom", async (importOriginal) => ({
@@ -302,6 +309,79 @@ describe("SecureNameNoticeCard", () => {
     expect(container.textContent).not.toContain("Send a deposit")
   })
 
+  /** A funded registration whose rail record shows the sweep under way. */
+  const railSweeping = async () => {
+    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    const rec = record()
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, {}, rec)
+      const rail = SIPADepositStore.get(webStorage)
+      await rail.load()
+      await rail.upsert(
+        rec.sipaAddress as Hex,
+        { phase: "sweeping" },
+        {
+          recipientL2Address: L2_ADDRESS,
+          tokenAddress: rec.depositToken,
+          tokenSymbol: "DAI",
+          l1ChainId: 11155111,
+          messageSecret: rec.nameHash,
+          recoveryAddress: ACCOUNT,
+          recipientHash: rec.nameHash,
+          amount: "15",
+          startTime: 1,
+          intent: "registration",
+        },
+      )
+    })
+    await render()
+    await settleReads()
+  }
+
+  it("keeps the claiming hero's short wait for a deposit on its way", async () => {
+    await railSweeping()
+    expect(container.textContent).toContain("Claiming @taga")
+    expect(container.textContent).toContain("Receiving. This only takes a moment.")
+  })
+
+  it("promises no short wait for an aged reason the rail states", async () => {
+    h.observer = {
+      stateFor: () => ({ reason: { kind: "unavailable", cause: "capacity-unread" } }),
+      subscribe: () => () => {},
+    }
+    try {
+      await railSweeping()
+      expect(container.textContent).toContain("Claiming @taga")
+      expect(container.textContent).toContain("Reason unavailable.")
+      expect(container.textContent).not.toContain("only takes a moment")
+    } finally {
+      h.observer = undefined
+    }
+  })
+
+  it("promises no short wait while a stated blocker holds the sweep", async () => {
+    const blocked = {
+      reason: {
+        kind: "capacity",
+        requiredAtomic: 5n * 10n ** 18n,
+        availableAtomic: 10n ** 18n,
+        refill: { status: "unknown" },
+        decimals: 18,
+        observedAt: 1,
+      },
+      blocker: { kind: "capacity", observedAt: 1 },
+    }
+    h.observer = { stateFor: () => blocked, subscribe: () => () => {} }
+    try {
+      await railSweeping()
+      expect(container.textContent).toContain("Claiming @taga")
+      expect(container.textContent).toContain("Waiting for capacity.")
+      expect(container.textContent).not.toContain("only takes a moment")
+    } finally {
+      h.observer = undefined
+    }
+  })
   it("asks without a figure when nothing is waived, and holds once the deposit is seen", async () => {
     h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })

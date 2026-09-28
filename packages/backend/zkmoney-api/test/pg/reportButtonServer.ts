@@ -30,8 +30,9 @@ const viewerAddresses: Record<ReportEnvironment, string> = {
 }
 const metricsKey = "local-report-ingest-key-".repeat(3)
 const reportExportEvent = "error_reported"
-// Two 5-second export worker intervals plus slack for a slow runner's timers.
-const reportWorkerWaitMs = 11_000
+// Two 5-second timer intervals plus slack, so a background job that exported reports on such a
+// timer would have run before the zero-report-export assertion.
+const reportSettleMs = 11_000
 const contractFile = new URL("../../src/db/cloud-console-read-contract.v1.json", import.meta.url)
 const contract = JSON.parse(readFileSync(contractFile, "utf8")) as {
   view: { name: string; columns: { name: string }[] }
@@ -185,33 +186,18 @@ export async function reportButtonServer() {
     }
   }
   const reportExports = () => exported().filter((event) => event.event === reportExportEvent)
-  /**
-   * Waits after the last report request until a running export worker has claimed every report,
-   * so the caller's export assertions see what the worker would send.
-   */
-  const drain = () => sleep(lastReportAt + reportWorkerWaitMs - Date.now())
+  /** Waits after the last report request so background jobs have run before the caller asserts. */
+  const drain = () => sleep(lastReportAt + reportSettleMs - Date.now())
 
   return {
     /** Ingest base URL per environment, as clients configure `VITE_ZKMONEY_API_URL`. */
     urls,
     /** Every event the capture endpoint received. */
     exported,
-    /** Error-report copies sent by the export worker. */
+    /** Error-report copies. Ingest exports none, so the suites assert this list is empty. */
     reportExports,
     /** Usage and delayed paylink copies. */
     analyticsExports: () => exported().filter((event) => event.event !== reportExportEvent),
-    /** Resolves with the report copy the running export worker sends for this stored report. */
-    async waitForReportExport(environment: ReportEnvironment, reportUuid: string) {
-      const deadline = Date.now() + reportWorkerWaitMs
-      while (Date.now() < deadline) {
-        const match = reportExports().find(
-          (event) => event.environment === environment && event.properties.report_id === reportUuid,
-        )
-        if (match) return match
-        await sleep(100)
-      }
-      throw new Error(`No ${environment} export arrived for report ${reportUuid}`)
-    },
     /** Stored rows, read as the database administrator. */
     async rows(environment: ReportEnvironment) {
       return (await pools[environment].query("SELECT * FROM error_reports ORDER BY id")).rows

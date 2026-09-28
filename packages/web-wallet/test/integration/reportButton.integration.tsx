@@ -33,7 +33,8 @@ const iphoneEnv = {
 let backend: Awaited<ReturnType<typeof reportButtonServer>>
 let root: Root
 let container: HTMLDivElement
-const accepted: [ReportEnvironment, string][] = []
+/** Accepted report row IDs and their report-scoped client IDs. */
+const accepted: { environment: ReportEnvironment; id: string; sessionId: string }[] = []
 
 beforeAll(async () => {
   Object.defineProperty(navigator, "userAgent", { value: IPHONE, configurable: true })
@@ -44,9 +45,17 @@ afterAll(async () => {
   try {
     await backend.drain()
     for (const environment of reportEnvironments) {
-      for (const row of await backend.rows(environment)) {
-        // The export worker delivers every accepted report.
-        expect(row.posthog_delivered_at).not.toBeNull()
+      const rows = await backend.rows(environment)
+      expect(rows.map((row) => row.id)).toEqual(
+        accepted.filter((report) => report.environment === environment).map((report) => report.id),
+      )
+      for (const row of rows) {
+        // Nothing claims a report for export, so its delivery state keeps the column defaults.
+        expect(row).toMatchObject({
+          posthog_attempts: 0,
+          posthog_payload: null,
+          posthog_delivered_at: null,
+        })
       }
     }
   } finally {
@@ -54,12 +63,7 @@ afterAll(async () => {
     vi.unstubAllEnvs()
   }
   expect(backend.exported().every((event) => event.environment)).toBe(true)
-  expect(
-    backend
-      .reportExports()
-      .map((event) => [event.environment, event.properties.report_id])
-      .sort(),
-  ).toEqual([...accepted].sort())
+  expect(backend.reportExports()).toEqual([])
   for (const environment of reportEnvironments) {
     expect(
       backend
@@ -69,7 +73,9 @@ afterAll(async () => {
         .sort(),
     ).toEqual(["onboarding_started", "paylink_funnel"])
   }
-  expect(JSON.stringify(backend.analyticsExports())).not.toMatch(/private|report_id/)
+  const exported = JSON.stringify(backend.exported())
+  expect(exported).not.toMatch(/private|report_id/)
+  for (const { sessionId } of accepted) expect(exported).not.toContain(sessionId)
 })
 beforeEach(() => {
   container = document.createElement("div")
@@ -121,7 +127,7 @@ async function clickReport() {
   return requests
 }
 
-describe("Report button through real ingest, Postgres and the export worker", () => {
+describe("Report button through real ingest and Postgres", () => {
   it.each([
     ["staging", false],
     ["staging", true],
@@ -144,7 +150,7 @@ describe("Report button through real ingest, Postgres and the export worker", ()
     const rows = await backend.rows(environment)
     expect(rows).toHaveLength(before.length + 1)
     const stored = rows.at(-1)!
-    accepted.push([environment, stored.posthog_uuid])
+    accepted.push({ environment, id: stored.id, sessionId: stored.session_id })
     expect(stored.session_id).toBe(analytics.reportId())
     expect(stored.session_id).not.toBe(analytics.sessionId())
     expect(stored).toMatchObject({
@@ -173,34 +179,6 @@ describe("Report button through real ingest, Postgres and the export worker", ()
       created_at: stored.created_at,
       report_environment: environment,
     })
-
-    const exported = await backend.waitForReportExport(environment, stored.posthog_uuid)
-    expect(exported.properties).toMatchObject({
-      report_id: stored.posthog_uuid,
-      error_category: "network",
-      metrics_environment: environment,
-      platform: "web",
-      app_version: "1.2.3",
-      context: "deposit:send",
-      export_version: 2,
-      device_class: iphoneEnv.device_class,
-      os: iphoneEnv.os,
-      browser: iphoneEnv.browser,
-      provider: iphoneEnv.provider,
-    })
-    expect(exported.properties).not.toHaveProperty("os_major")
-    expect(exported.properties).not.toHaveProperty("browser_major")
-    expect(exported.distinct_id).toBe(`error-report:${stored.posthog_uuid}`)
-    expect(exported.timestamp).toBe(stored.created_at.toISOString())
-    for (const secret of [
-      "alice",
-      "private.example",
-      analytics.sessionId(),
-      analytics.reportId(),
-      analytics.baseMetricsId(),
-    ]) {
-      expect(JSON.stringify(exported)).not.toContain(secret)
-    }
   })
 
   it("limits each restricted reader to its own environment's provider view", async () => {

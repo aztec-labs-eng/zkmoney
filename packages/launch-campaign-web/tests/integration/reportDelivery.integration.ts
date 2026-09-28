@@ -22,7 +22,8 @@ let backend: Awaited<ReturnType<typeof reportButtonServer>>
 let sendCampaignErrorReport: typeof import("../../src/lib/errorReport").sendCampaignErrorReport
 let ping: typeof import("../../src/lib/metrics").ping
 const dom = new JSDOM("", { url: "https://launch.staging.zk.money" })
-const accepted: [ReportEnvironment, string][] = []
+/** Accepted report row IDs per environment. */
+const accepted: { environment: ReportEnvironment; id: string }[] = []
 
 beforeAll(async () => {
   // The campaign keeps its report id in localStorage and reads the device from navigator. Only
@@ -41,21 +42,26 @@ afterAll(async () => {
     try {
       await backend.drain()
       for (const environment of reportEnvironments) {
-        for (const row of await backend.rows(environment)) {
-          // The export worker delivers every accepted report.
-          expect(row.posthog_delivered_at).not.toBeNull()
+        const rows = await backend.rows(environment)
+        expect(rows.map((row) => row.id)).toEqual(
+          accepted
+            .filter((report) => report.environment === environment)
+            .map((report) => report.id),
+        )
+        for (const row of rows) {
+          // Nothing claims a report for export, so its delivery state keeps the column defaults.
+          expect(row).toMatchObject({
+            posthog_attempts: 0,
+            posthog_payload: null,
+            posthog_delivered_at: null,
+          })
         }
       }
     } finally {
       await backend.close()
     }
     expect(backend.exported().every((event) => event.environment)).toBe(true)
-    expect(
-      backend
-        .reportExports()
-        .map((event) => [event.environment, event.properties.report_id])
-        .sort(),
-    ).toEqual([...accepted].sort())
+    expect(backend.reportExports()).toEqual([])
     for (const environment of reportEnvironments) {
       const analytics = backend
         .analyticsExports()
@@ -70,7 +76,7 @@ afterAll(async () => {
       ).toMatchObject({ platform: "campaign-web", metrics_environment: environment })
     }
     const reportId = dom.window.localStorage.getItem("lcw.rid")!
-    expect(JSON.stringify(backend.analyticsExports())).not.toMatch(/private|report_id/)
+    expect(JSON.stringify(backend.exported())).not.toMatch(/private|report_id/)
     expect(JSON.stringify(backend.exported())).not.toContain(reportId)
   } finally {
     vi.unstubAllEnvs()
@@ -96,7 +102,7 @@ async function deliver(send: () => void) {
   }
 }
 
-describe("campaign reports through real ingest, Postgres and the export worker", () => {
+describe("campaign reports through real ingest and Postgres", () => {
   it.each(reportEnvironments)("stores the %s campaign report", async (environment) => {
     vi.stubEnv("VITE_ZKMONEY_API_URL", backend.urls[environment])
     const before = await backend.rows(environment)
@@ -113,7 +119,7 @@ describe("campaign reports through real ingest, Postgres and the export worker",
     const rows = await backend.rows(environment)
     expect(rows).toHaveLength(before.length + 1)
     const stored = rows.at(-1)!
-    accepted.push([environment, stored.posthog_uuid])
+    accepted.push({ environment, id: stored.id })
     expect(stored).toMatchObject({
       title: "Reserve failed",
       message: failure.message,
@@ -138,25 +144,6 @@ describe("campaign reports through real ingest, Postgres and the export worker",
       created_at: stored.created_at,
       report_environment: environment,
     })
-
-    const exported = await backend.waitForReportExport(environment, stored.posthog_uuid)
-    expect(exported.properties).toMatchObject({
-      metrics_environment: environment,
-      platform: "campaign-web",
-      app_version: "1",
-      context: "campaign:reserve",
-      title: "Reserve failed",
-      export_version: 2,
-      device_class: iphoneEnv.device_class,
-      os: iphoneEnv.os,
-      browser: iphoneEnv.browser,
-      provider: iphoneEnv.provider,
-    })
-    expect(exported.properties).not.toHaveProperty("os_major")
-    expect(exported.properties).not.toHaveProperty("browser_major")
-    for (const secret of ["alice", "private.example", stored.session_id]) {
-      expect(JSON.stringify(exported)).not.toContain(secret)
-    }
   })
 
   it("rejects an invalid campaign report without storing it", async () => {
