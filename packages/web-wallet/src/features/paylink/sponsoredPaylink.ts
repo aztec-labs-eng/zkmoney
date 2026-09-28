@@ -507,9 +507,9 @@ async function linkVoucher(
 /**
  * Whether a link created now can carry a voucher: the deployment offers the voucher rail and the
  * creator's allowance covers both the create and the gift it pops. A creator not yet subscribed on
- * the open rail subscribes in the create batch and holds the whole allowance; a stored zero the
- * create renews counts as the renewed allowance. Never throws — a link without a voucher is still a
- * link.
+ * the open rail subscribes in the create batch and holds the whole allowance. A stored zero counts as
+ * none, since the read cannot say whether the create renews it. Never throws — a link without a
+ * voucher is still a link.
  */
 export async function voucherAvailable(deps: SponsoredPaylinkDeps): Promise<boolean> {
   try {

@@ -3,8 +3,8 @@
  *
  * The gift is a second use of the creator's own allowance, so promising one the allowance cannot
  * cover would fail the whole create — the link would never exist. A creator who is not subscribed
- * yet counts as able (the create subscribes), and so does one whose spent allowance the create
- * renews. A stored 0 an older ClaimFPC cannot place stays conservative.
+ * yet counts as able (the create subscribes). A stored 0 stays conservative: the read cannot say
+ * whether the create renews it.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -35,17 +35,11 @@ const { voucherAvailable } = await import("../src/features/paylink/sponsoredPayl
 
 const deps = { wallet: {}, account: { getAddress: () => ({}) }, contractService: {} } as never
 
-const summary = (over: Record<string, unknown>) => ({
-  source: "summary",
+const allowance = (over: Record<string, unknown>) => ({
   subscribed: true,
   uses: 0,
   maxTx: 100,
   refillPeriod: 86_400,
-  nextUses: 0,
-  renewsAt: 90_000,
-  spendable: false,
-  available: 0,
-  anchor: { blockNumber: 1, timestamp: 50_000 },
   ...over,
 })
 
@@ -53,45 +47,22 @@ describe("voucherAvailable", () => {
   beforeEach(() => vi.clearAllMocks())
 
   it("gifts when the allowance covers the create and the gift both", async () => {
-    readClaimFpcAllowance.mockResolvedValueOnce(
-      summary({ uses: 2, nextUses: 2, spendable: true, available: 2 }),
-    )
+    readClaimFpcAllowance.mockResolvedValueOnce(allowance({ uses: 2 }))
     expect(await voucherAvailable(deps)).toBe(true)
   })
 
   it("withholds the gift when only the create itself is covered", async () => {
-    readClaimFpcAllowance.mockResolvedValueOnce(
-      summary({ uses: 1, nextUses: 1, spendable: true, available: 1 }),
-    )
+    readClaimFpcAllowance.mockResolvedValueOnce(allowance({ uses: 1 }))
     expect(await voucherAvailable(deps)).toBe(false)
   })
 
   it("gifts for a creator whose first batch is the one that subscribes them", async () => {
-    readClaimFpcAllowance.mockResolvedValueOnce(summary({ subscribed: false, renewsAt: undefined }))
+    readClaimFpcAllowance.mockResolvedValueOnce(allowance({ subscribed: false }))
     expect(await voucherAvailable(deps)).toBe(true)
   })
 
-  it("gifts when the create renews a spent allowance", async () => {
-    // A stored 0 past its renewal time: the create's batch renews it and the gift pops the next use.
-    readClaimFpcAllowance.mockResolvedValueOnce(
-      summary({ spendable: true, available: 100, anchor: { blockNumber: 2, timestamp: 90_000 } }),
-    )
-    expect(await voucherAvailable(deps)).toBe(true)
-  })
-
-  it("withholds the gift from a subscriber whose allowance renews later", async () => {
-    readClaimFpcAllowance.mockResolvedValueOnce(summary({}))
-    expect(await voucherAvailable(deps)).toBe(false)
-  })
-
-  it("withholds the gift when an older ClaimFPC cannot say whether a stored 0 renews", async () => {
-    readClaimFpcAllowance.mockResolvedValueOnce({
-      source: "legacy",
-      subscribed: true,
-      uses: 0,
-      maxTx: 100,
-      refillPeriod: 86_400,
-    })
+  it("withholds the gift on a stored zero, since the read cannot say whether the create renews it", async () => {
+    readClaimFpcAllowance.mockResolvedValueOnce(allowance({}))
     expect(await voucherAvailable(deps)).toBe(false)
   })
 

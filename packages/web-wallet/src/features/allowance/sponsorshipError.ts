@@ -12,9 +12,9 @@ const REGISTERED_RAIL_CONTEXTS = new Set([
 ])
 
 /**
- * Copy for a registered-rail batch the ClaimFPC refused because the note had no use left and could
- * not renew at the batch's anchor. The refusal happens while the transaction is built, so it was
- * never sent. Undefined for any other failure or flow.
+ * Copy for a registered-rail batch the ClaimFPC refused because the note had no use left and did
+ * not renew. The refusal happens while the transaction is built, so it was never sent. Undefined for
+ * any other failure or flow.
  */
 export function sponsorshipErrorCopy(
   error: unknown,
@@ -27,8 +27,8 @@ export function sponsorshipErrorCopy(
       return {
         title: "No sponsored transactions left",
         message:
-          "This account has used its sponsored transactions, so this transaction was not sent. " +
-          "Settings > Sponsored transactions shows when a new allowance becomes available.",
+          "This transaction was not sent: the account has no sponsored transactions left right " +
+          "now. Settings > Sponsored transactions shows how the allowance renews.",
       }
     }
     cause = cause instanceof Error ? cause.cause : undefined

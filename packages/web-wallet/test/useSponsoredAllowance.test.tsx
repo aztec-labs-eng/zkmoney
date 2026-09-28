@@ -31,7 +31,7 @@ const account = (address: string) => ({ getAddress: () => ({ toString: () => add
 const legacy = (uses: number) => ({
   fpcAddress: "0xfpc",
   railId: 1,
-  allowance: { source: "legacy", subscribed: true, uses, maxTx: 100, refillPeriod: 86_400 },
+  allowance: { subscribed: true, uses, maxTx: 100, refillPeriod: 86_400 },
 })
 
 const seen: string[] = []

@@ -1,6 +1,7 @@
 /**
- * A send whose allowance is proven spent does not reach the passkey prompt: the confirm button is
- * disabled and the reason sits beside it. A request sends no transaction and is never gated.
+ * A send whose allowance is proven spent (a stored zero on a rail that never renews) does not reach
+ * the passkey prompt: the confirm button is disabled and the reason sits beside it. A zero that may
+ * renew, a new account and a pending re-read are not blocked. A request sends no transaction.
  */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -44,19 +45,10 @@ const snapshotOf = (read: ClaimFpcAllowance): AllowanceSnapshot => ({
 })
 
 const ready = (over: Partial<ClaimFpcAllowance>): AllowanceSnapshot =>
-  snapshotOf({
-    source: "summary",
-    subscribed: true,
-    uses: 0,
-    maxTx: 100,
-    refillPeriod: 86_400,
-    nextUses: 0,
-    renewsAt: 53_600,
-    spendable: false,
-    available: 0,
-    anchor: { blockNumber: 1, timestamp: 50_000 },
-    ...over,
-  } as ClaimFpcAllowance)
+  snapshotOf({ subscribed: true, uses: 0, maxTx: 100, refillPeriod: 86_400, ...over })
+
+/** A stored zero on a rail that never renews: the one read that proves a send cannot be paid for. */
+const spent = () => ready({ maxTx: 1, refillPeriod: 0 })
 
 let root: Root
 let container: HTMLDivElement
@@ -93,49 +85,42 @@ const confirm = () => container.querySelector("button")!
 const reason = () => container.querySelector('[data-testid="sponsored-action-blocked"]')
 
 describe("sponsored action gate on the send confirmation", () => {
-  it("disables a send the allowance cannot pay for and says when it renews", async () => {
-    allowance.snapshot = ready({})
+  it("disables a send the allowance proves it cannot pay for", async () => {
+    allowance.snapshot = spent()
     await render(true)
     expect(confirm().disabled).toBe(true)
-    expect(reason()?.textContent).toMatch(
-      /No sponsored transactions left\. Next allowance eligible in about 1 h\./,
+    expect(reason()?.textContent).toBe(
+      "⚠ No sponsored transactions left. This allowance does not renew.",
     )
     expect(allowance.refresh).toHaveBeenCalled()
   })
 
   it("does not hold a send on a cached refusal while the new read is pending, and holds it again when the new read still refuses", async () => {
-    allowance.snapshot = { ...(ready({}) as object), refreshing: true }
+    allowance.snapshot = { ...(spent() as object), refreshing: true }
     await render(true)
     expect(confirm().disabled).toBe(false)
     expect(reason()).toBeNull()
 
-    allowance.snapshot = ready({})
+    allowance.snapshot = spent()
     await render(true)
     expect(confirm().disabled).toBe(true)
-    expect(reason()?.textContent).toMatch(/^⚠ No sponsored transactions left\./)
   })
 
-  it("lets a stored zero the send renews through", async () => {
-    allowance.snapshot = ready({ spendable: true, available: 100 })
+  it("lets a stored zero on a renewing rail through, since the send may renew it", async () => {
+    allowance.snapshot = ready({})
     await render(true)
     expect(confirm().disabled).toBe(false)
     expect(reason()).toBeNull()
   })
 
-  it("does not block on a renewal an older ClaimFPC cannot report", async () => {
-    allowance.snapshot = snapshotOf({
-      source: "legacy",
-      subscribed: true,
-      uses: 0,
-      maxTx: 100,
-      refillPeriod: 86_400,
-    })
+  it("lets a new account through, so its first send can subscribe", async () => {
+    allowance.snapshot = ready({ subscribed: false })
     await render(true)
     expect(confirm().disabled).toBe(false)
   })
 
   it("never gates a request", async () => {
-    allowance.snapshot = ready({})
+    allowance.snapshot = spent()
     await render(false)
     expect(confirm().disabled).toBe(false)
     expect(reason()).toBeNull()

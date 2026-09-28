@@ -9,7 +9,12 @@ import { RegistrationPendingError } from "../src/features/onboarding/registratio
 const { claimSponsorContext, claimSponsorRail, readClaimFpcAllowance } = vi.hoisted(() => ({
   claimSponsorContext: vi.fn(),
   claimSponsorRail: vi.fn(),
-  readClaimFpcAllowance: vi.fn(async () => ({ source: "legacy", subscribed: false })),
+  readClaimFpcAllowance: vi.fn(async () => ({
+    subscribed: false,
+    uses: 0,
+    maxTx: 100,
+    refillPeriod: 86_400,
+  })),
 }))
 vi.mock("../src/features/onboarding/claimSponsorship", () => ({
   claimSponsorContext,

@@ -2,15 +2,12 @@ import { useEffect } from "react"
 import { GradientText, PrimaryGradientButton } from "@obsidion/web-ds"
 import { Modal } from "../../ui/Modal"
 import { ALLOWANCE_SCOPE, ALLOWANCE_TITLE, allowanceView } from "./allowanceView"
-import { useMinuteClock } from "./useMinuteClock"
 import { useSponsoredAllowance } from "./useSponsoredAllowance"
 
 /** The account's sponsored-transaction allowance, kept apart from deposit capacity and limits. */
 export function AllowanceSheet({ onClose }: { onClose: () => void }) {
   const { snapshot, refresh } = useSponsoredAllowance()
-  const exhausted = snapshot.status === "ready" && snapshot.state.kind === "exhausted"
-  const now = useMinuteClock(exhausted)
-  const view = allowanceView(snapshot, now)
+  const view = allowanceView(snapshot)
 
   // Uses change with every sponsored batch, so opening the sheet reads again.
   useEffect(() => {
@@ -42,11 +39,11 @@ export function AllowanceSheet({ onClose }: { onClose: () => void }) {
           role="status"
           data-testid="sponsored-allowance-value"
         >
-          {view.value}
+          {view.headline}
         </span>
         <p className="ww-supportid__note" data-testid="sponsored-allowance-status">
           {view.tone === "warning" && <span aria-hidden="true">⚠ </span>}
-          {view.status}
+          {view.detail}
         </p>
         <p className="ww-supportid__note">{ALLOWANCE_SCOPE}</p>
         {view.retry && (

@@ -1,6 +1,5 @@
 import { useEffect } from "react"
 import { sponsoredActionBlock } from "./allowanceView"
-import { useMinuteClock } from "./useMinuteClock"
 import { useSponsoredAllowance } from "./useSponsoredAllowance"
 
 /**
@@ -13,12 +12,10 @@ export function useSponsoredActionBlock(enabled: boolean): string | undefined {
     if (enabled) refresh()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled])
-  const exhausted = snapshot.status === "ready" && snapshot.state.kind === "exhausted"
-  const now = useMinuteClock(enabled && exhausted)
-  return enabled ? sponsoredActionBlock(snapshot, now) : undefined
+  return enabled ? sponsoredActionBlock(snapshot) : undefined
 }
 
-/** The reason beside the disabled action. Not a live region: the renewal wait changes each minute. */
+/** The reason beside the disabled action. */
 export function SponsoredActionNotice({ reason }: { reason: string | undefined }) {
   if (!reason) return null
   return (
