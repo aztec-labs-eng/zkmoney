@@ -5,7 +5,8 @@
  * trustworthy at all, and whether two derivations can be mistaken for one another.
  */
 import { beforeEach, describe, expect, it } from "vitest"
-import { rollupKey } from "../src/platform/storage/rollupStorage"
+import { walletStorage } from "../src/platform/storage/walletStorage"
+import { testWalletDbs } from "./support/fakeWalletDb"
 import type { Address } from "viem"
 import {
   appendToSipaPool,
@@ -70,29 +71,29 @@ describe("readCachedSipa", () => {
   it("rejects an entry with no nonce", () => {
     // The nonce regenerates the message secret. Without it the publish step derives a DIFFERENT
     // address than the one already displayed, and marks the displayed one published anyway.
-    localStorage.setItem(rollupKey(KEY), JSON.stringify({ address: ADDR, day: DAY, published: false }))
+    walletStorage.setItem(KEY, JSON.stringify({ address: ADDR, day: DAY, published: false }))
     expect(readCachedSipa(KEY)).toBeNull()
   })
 
   it("rejects a non-integer nonce or day", () => {
-    localStorage.setItem(rollupKey(KEY), JSON.stringify(entry({ nonce: 1.5 })))
+    walletStorage.setItem(KEY, JSON.stringify(entry({ nonce: 1.5 })))
     expect(readCachedSipa(KEY)).toBeNull()
-    localStorage.setItem(rollupKey(KEY), JSON.stringify(entry({ day: "20662" as unknown as number })))
+    walletStorage.setItem(KEY, JSON.stringify(entry({ day: "20662" as unknown as number })))
     expect(readCachedSipa(KEY)).toBeNull()
   })
 
   it("rejects a non-boolean published flag", () => {
-    localStorage.setItem(rollupKey(KEY), JSON.stringify(entry({ published: 1 as unknown as boolean })))
+    walletStorage.setItem(KEY, JSON.stringify(entry({ published: 1 as unknown as boolean })))
     expect(readCachedSipa(KEY)).toBeNull()
   })
 
   it("rejects a missing address", () => {
-    localStorage.setItem(rollupKey(KEY), JSON.stringify({ day: DAY, nonce: 4242, published: true }))
+    walletStorage.setItem(KEY, JSON.stringify({ day: DAY, nonce: 4242, published: true }))
     expect(readCachedSipa(KEY)).toBeNull()
   })
 
   it("fails soft on corrupt JSON", () => {
-    localStorage.setItem(rollupKey(KEY), "{not json")
+    walletStorage.setItem(KEY, "{not json")
     expect(readCachedSipa(KEY)).toBeNull()
   })
 })
@@ -110,8 +111,8 @@ describe("sipa pool", () => {
   it("drops malformed and unbroadcast entries instead of failing the read", () => {
     // Pool membership means broadcast: an unpublished entry is not sweepable, and handing one out
     // as if it were invites a deposit nobody sweeps. A malformed one routes funds wrong.
-    localStorage.setItem(
-      rollupKey(`${KEY}.pool`),
+    walletStorage.setItem(
+      `${KEY}.pool`,
       JSON.stringify([
         entry({ nonce: 1, published: true }),
         entry({ nonce: 2, published: false }),
@@ -119,17 +120,32 @@ describe("sipa pool", () => {
       ]),
     )
     expect(readSipaPool(KEY).map((e) => e.nonce)).toEqual([1])
-    localStorage.setItem(rollupKey(`${KEY}.pool`), "{not json")
+    walletStorage.setItem(`${KEY}.pool`, "{not json")
     expect(readSipaPool(KEY)).toEqual([])
   })
 
-  it("take pops oldest-first and removes what it hands out", () => {
+  it("take pops oldest-first into the slot and removes what it hands out", async () => {
     appendToSipaPool(KEY, entry({ nonce: 1, published: true }))
     appendToSipaPool(KEY, entry({ nonce: 2, published: true }))
-    expect(takeFromSipaPool(KEY)?.nonce).toBe(1)
+    expect((await takeFromSipaPool(KEY))?.nonce).toBe(1)
+    expect(readCachedSipa(KEY)?.nonce).toBe(1)
     // The popped one is gone — a second take must never hand the same address out twice.
-    expect(takeFromSipaPool(KEY)?.nonce).toBe(2)
-    expect(takeFromSipaPool(KEY)).toBeNull()
+    expect((await takeFromSipaPool(KEY))?.nonce).toBe(2)
+    expect(readCachedSipa(KEY)?.nonce).toBe(2)
+    expect(await takeFromSipaPool(KEY)).toBeNull()
+  })
+
+  it("hands out no address when its move from the pool to the slot is not saved", async () => {
+    appendToSipaPool(KEY, entry({ nonce: 1, published: true }))
+    await walletStorage.flush()
+    testWalletDbs().onApply = () => {
+      throw new Error("disk")
+    }
+    await expect(takeFromSipaPool(KEY)).rejects.toThrow("disk")
+    testWalletDbs().onApply = undefined
+    // Neither side moved: the pool keeps the entry and the slot stays empty.
+    expect(readSipaPool(KEY).map((e) => e.nonce)).toEqual([1])
+    expect(readCachedSipa(KEY)).toBeNull()
   })
 })
 
@@ -151,30 +167,39 @@ describe("publishKey", () => {
 })
 
 describe("nextSelfSipaNonce", () => {
+  it("refuses a nonce whose reservation is not saved", async () => {
+    testWalletDbs().onApply = () => {
+      throw new Error("disk")
+    }
+    await expect(nextSelfSipaNonce("scope", DAY)).rejects.toThrow("disk")
+    testWalletDbs().onApply = undefined
+    expect(await nextSelfSipaNonce("scope", DAY)).toBe(999_999)
+  })
+
   beforeEach(() => localStorage.clear())
 
-  it("counts down from the top of the nonce space, one slot per call", () => {
-    expect(nextSelfSipaNonce("scope", DAY)).toBe(999_999)
-    expect(nextSelfSipaNonce("scope", DAY)).toBe(999_998)
-    expect(nextSelfSipaNonce("scope", DAY)).toBe(999_997)
+  it("counts down from the top of the nonce space, one slot per call", async () => {
+    expect(await nextSelfSipaNonce("scope", DAY)).toBe(999_999)
+    expect(await nextSelfSipaNonce("scope", DAY)).toBe(999_998)
+    expect(await nextSelfSipaNonce("scope", DAY)).toBe(999_997)
   })
 
-  it("restarts at slot 0 when the day rolls and keeps scopes apart", () => {
-    nextSelfSipaNonce("scope", DAY)
-    expect(nextSelfSipaNonce("scope", DAY + 1)).toBe(999_999)
-    expect(nextSelfSipaNonce("other", DAY + 1)).toBe(999_999)
+  it("restarts at slot 0 when the day rolls and keeps scopes apart", async () => {
+    await nextSelfSipaNonce("scope", DAY)
+    expect(await nextSelfSipaNonce("scope", DAY + 1)).toBe(999_999)
+    expect(await nextSelfSipaNonce("other", DAY + 1)).toBe(999_999)
   })
 
-  it("restarts at slot 0 on a corrupt entry", () => {
-    localStorage.setItem(rollupKey("scope.slot"), "{nope")
-    expect(nextSelfSipaNonce("scope", DAY)).toBe(999_999)
+  it("restarts at slot 0 on a corrupt entry", async () => {
+    walletStorage.setItem("scope.slot", "{nope")
+    expect(await nextSelfSipaNonce("scope", DAY)).toBe(999_999)
   })
 
-  it("takes the chain floor when it is ahead of the local counter, and vice versa", () => {
-    expect(nextSelfSipaNonce("scope", DAY, 3)).toBe(999_996)
-    expect(nextSelfSipaNonce("scope", DAY, 1)).toBe(999_995)
-    localStorage.setItem(rollupKey("scope.slot"), "{nope")
-    expect(nextSelfSipaNonce("scope", DAY, 2)).toBe(999_997)
+  it("takes the chain floor when it is ahead of the local counter, and vice versa", async () => {
+    expect(await nextSelfSipaNonce("scope", DAY, 3)).toBe(999_996)
+    expect(await nextSelfSipaNonce("scope", DAY, 1)).toBe(999_995)
+    walletStorage.setItem("scope.slot", "{nope")
+    expect(await nextSelfSipaNonce("scope", DAY, 2)).toBe(999_997)
   })
 })
 

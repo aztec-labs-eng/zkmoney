@@ -4,6 +4,9 @@ import { nameIsUnavailable, type NameAvailability } from "../nameAvailability"
 
 export type InviteNotice = { kind: "taken"; handle: string } | { kind: "error"; message: string }
 
+/** Where the docs explain reserved names and how a matching X handle claims one. */
+const RESERVED_NAMES_URL = "https://docs.zk.money/docs/get-started"
+
 /**
  * What the tag field says under itself: the shape error, the availability answer, a claim-status
  * failure or an already-claimed handle. Shared by the invitation page and the choose-tag step.
@@ -54,9 +57,21 @@ export function TagAvailabilityNotes({
       )}
       {!notice && taken && !grantBound && (
         <p className="ww-invite__error" role="alert">
-          {reserved && (!blocked || allowBlocked)
-            ? `@${typed} is being claimed by someone else.`
-            : `@${typed} isn't available.`}
+          {reserved && (!blocked || allowBlocked) ? (
+            `@${typed} is being claimed by someone else.`
+          ) : (
+            <>
+              @{typed} is reserved.{" "}
+              <a
+                className="ww-invite__link"
+                href={RESERVED_NAMES_URL}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Learn more
+              </a>
+            </>
+          )}
         </p>
       )}
       {!notice && grantUnverified && (

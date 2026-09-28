@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { rollupKey } from "../src/platform/storage/rollupStorage"
+import { walletStorage } from "../src/platform/storage/walletStorage"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 import {
   reportWithdrawFunnel,
@@ -101,7 +101,7 @@ describe("reportWithdrawFunnel", () => {
     reportWithdrawFunnel([record({})], new WebStorageAdapter())
     await new Promise((r) => setTimeout(r, 0))
     expect(fired).toHaveBeenCalledTimes(1)
-    expect(localStorage.getItem(rollupKey("obsidion.analytics.withdrawFunnel"))).toBe(
+    expect(walletStorage.getItem("obsidion.analytics.withdrawFunnel")).toBe(
       JSON.stringify({ wdraw_a: "finalizing_l1" }),
     )
 

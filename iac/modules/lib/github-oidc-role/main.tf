@@ -1,4 +1,4 @@
-# GitHub Actions OIDC role, one per env. The trust policy restricts to a repo + ref patterns;
+# GitHub Actions OIDC role, one per env. The trust policy restricts to a repo subject prefix + ref patterns;
 # permissions are passed in so callers tailor scope per env.
 
 data "aws_caller_identity" "current" {}
@@ -15,6 +15,15 @@ resource "aws_iam_openid_connect_provider" "github" {
 
 locals {
   oidc_provider_arn = var.create_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : var.existing_oidc_provider_arn
+
+  sub_claim_prefix = coalesce(var.sub_claim_prefix, "repo:${var.repo}")
+
+  # Branch/tag refs (`refs/...`) get the `:ref:` infix; everything else (`environment:NAME`,
+  # `pull_request`) is already a fully-qualified sub suffix and is appended verbatim.
+  subjects = [
+    for ref in var.allowed_refs :
+    startswith(ref, "refs/") ? "${local.sub_claim_prefix}:ref:${ref}" : "${local.sub_claim_prefix}:${ref}"
+  ]
 }
 
 data "aws_iam_policy_document" "trust" {
@@ -29,15 +38,11 @@ data "aws_iam_policy_document" "trust" {
       variable = "token.actions.githubusercontent.com:aud"
       values   = ["sts.amazonaws.com"]
     }
-    # Branch/tag refs (`refs/...`) get the `:ref:` infix; everything else (`environment:NAME`,
-    # `pull_request`) is already a fully-qualified sub suffix and is appended verbatim.
+    # A caller that pins the reported prefix gets exact matching: its refs are literal.
     condition {
-      test     = "StringLike"
+      test     = var.sub_claim_prefix == null ? "StringLike" : "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values = [
-        for ref in var.allowed_refs :
-        startswith(ref, "refs/") ? "repo:${var.repo}:ref:${ref}" : "repo:${var.repo}:${ref}"
-      ]
+      values   = local.subjects
     }
   }
 }

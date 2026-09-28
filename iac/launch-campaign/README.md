@@ -8,7 +8,7 @@ For the end-to-end staging sequence (init through deploy and smoke test), see [l
 
 ## Apply
 
-Build the Lambda bundles first (local artifacts, not committed). The three functions
+Build the Lambda bundles first (local artifacts, not committed). The functions
 `ignore_changes` on `filename` and `source_code_hash`, so an apply against an existing function
 never touches its code — but a **create** ships whatever ZIP is on disk, and that covers a
 replacement as much as a greenfield apply (`function_name` and `package_type` force one, as does
@@ -18,9 +18,12 @@ replacement as much as a greenfield apply (`function_name` and `package_type` fo
 cd packages/launch-campaign-web
 pnpm build:api-lambda    # dist-lambda/api-lambda.zip  -> api.tf + authorizer.tf
 pnpm build:push-lambda   # dist-lambda/push-lambda.zip -> lambda.tf
+pnpm build:facts-lambda  # dist-lambda/facts-lambda.zip -> facts.tf (hosted tiers)
 ```
 
 Staging also applies on a push to `next` (`deploy-launch-campaign-infra.yml`), under the tier's shared `github-actions-admin-staging` — the same identity every other canonical deploy uses, trusted on this root's own `launch-campaign-staging` environment as well as `staging` (`iac/accounts/staging`). Prod stays operator-applied.
+
+Before the first facts-worker apply in either hosted account, inventory EventBridge Scheduler schedules and legacy EventBridge rules/targets for an existing `lcw.facts-forward` payload. Import an exact existing schedule or retire the old trigger so the new schedule cannot run beside it. No Terraform apply or schedule activation is part of local bundle validation.
 
 Then run via the per-env wrapper (`iac/scripts/tf.sh`): it keeps each environment's local terraform data in its own `TF_DATA_DIR` (`.terraform-<env>`, gitignored) so all environments stay initialized side by side, injects that environment's backend bucket/key on `init`, appends `-var environment=<env>`, and defaults `AWS_PROFILE` to `zkmoney-<env>`:
 
@@ -50,7 +53,14 @@ Switching environments is just running the wrapper with the other environment na
 - `zkmoney-launch-campaign-frontend-<env>-<region>` bucket + `launch-campaign-frontend-<env>` CloudFront distribution (`frontend.tf`): the canonical host for the Vite bundle, private bucket behind Origin Access Control, `/api/*` and `/invite/*` proxied to the API on the same origin. Staging also creates one shared wildcard preview distribution for `pr-<number>.launch.staging.zk.money`; its viewer-request function maps each host to `previews/pr-<number>/` in the same bucket while keeping API traffic on staging. Both distributions share the basic-auth/origin-stamp KeyValueStore. Hostnames: prod `launch.zk.money`, staging `launch.staging.zk.money`, dev `launch-aws.dev.zk.money` until its cutover.
 - `launch-campaign-frontend-<env>` invite distribution (`invite.tf`; `invite_domain`, staging `invite.staging.zk.money`, prod `invite.zk.money`, dev `invite-aws.dev.zk.money`): the bare-domain invite flavor, API as its only origin, the same function in `invite` mode applying the site's KeyValueStore basic-auth curtain and turning `<host>/<code>` into the stamped `/invite/<code>` and `<host>/@<tag>` into `/invite/@<tag>`, while redirecting other paths to the gated site. Only the configured invite Host is accepted (case-insensitively); raw CloudFront and explicit-port Host values return 403. Shares the site certificate as a SAN.
 - `launch-campaign-push-worker-<env>` Lambda + SQS event source mapping: the serverless queue consumer (batch size 10, `ReportBatchItemFailures`, max concurrency 5). Its secret contains `DATABASE_URL` and VAPID values; Terraform sets the database connection mode and proxy details.
+- `launch-campaign-facts-<env>` Lambda (`facts.tf`, staging/prod only): a five-minute Node 22 worker for the existing Postgres facts transaction. It reads the selected PostHog capture key, optional project ID, and tier-specific host override (falling back to the shared host) from the tier's zkmoney-api SSM tree, plus the facts UUID key from its own SSM parameter in `eu-west-2` on each invocation. Terraform supplies RDS Proxy IAM configuration; direct-mode rollback reads only `DATABASE_URL` from the API secret. Dev continues to use the API task. After creation, the normal backend publisher updates and waits for the facts ZIP; Terraform ignores subsequent ZIP changes.
+- One hourly EventBridge Scheduler schedule per hosted tier: staging is enabled after phase-one manual verification, while production remains `DISABLED` pending two healthy scheduled staging runs and a separate production release. The 14-day encrypted failure queue receives Scheduler delivery failures and accepted Lambda handler failures. Scheduler delivery retries are bounded at two; Lambda function-error retries are disabled. The `facts_lambda_name`, `facts_schedule_name`, and `facts_failure_queue_url` outputs are null on dev.
+
 - `launch-campaign-<env>` RDS Proxy for staging/prod when `rds_proxy_enabled=true`: Lambda clients use IAM tokens and verified TLS; the proxy uses the dedicated `launch-campaign-db-proxy-<env>` credential secret for Postgres.
+
+Before enabling the staging schedule, confirm migration 0021 and the facts UUID key parameter, then run `pnpm facts:forward:aws staging -- --dry` from `packages/launch-campaign-web`; the response should report `keyBinding: "would bind"` or `"matched"`. Repeat live invocations until all stream counts are zero. Asynchronously invoke the worker with an invalid payload and confirm one sanitized failure reaches `facts_failure_queue_url`; inspect without deleting it. After activation, confirm the backend publisher updates the worker ZIP and observe two healthy scheduled runs with no worker errors or new failure-queue arrivals.
+
+Before the first production facts-worker infrastructure apply, run `pnpm metrics:check --require-forwarding --pre-provision-prod-facts` from the repository root. This checks the worker's future SSM capture source but uses the existing API Lambda for the database destination. After the production worker is created, rerun without `--pre-provision-prod-facts` to check its actual Lambda configuration; production scheduling remains disabled until a separate activation release.
 
 ## The API secret
 
@@ -65,7 +75,7 @@ Or run `pnpm secrets:push <env>` in `packages/launch-campaign-web`: it reads `.e
 
 Terraform sets `DATABASE_CONNECTION_MODE`, proxy details, OG-image infrastructure, and certificates directly on the function; function env wins over same-named secret keys. The secret keeps `DATABASE_URL` for direct operation and rollback. Other keys (see `packages/launch-campaign-web/.env.example`): `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `TRUSTED_ORIGINS`, `X_CLIENT_ID`, `X_CLIENT_SECRET`, `INVITE_LINK_BASE_URL`, `INVITE_COOKIE_DOMAIN`, `XAI_API_KEY`, `XAI_IMAGE_MODEL`, `VAPID_PUBLIC_KEY`, and `VAPID_PRIVATE_KEY`.
 
-The facts key is not in this document. The API role reads the SSM SecureString `/obsidion/<env>/launch-campaign-facts/FACTS_UUID_KEY` in `eu-west-2` when the `lcw.facts-forward` task runs; see [Facts key](../../docs/analytics/campaign-dashboards.md#operating-the-forwarder).
+The facts key is not in this document. The API and dedicated facts roles read the SSM SecureString `/obsidion/<env>/launch-campaign-facts/FACTS_UUID_KEY` in `eu-west-2` when the `lcw.facts-forward` task runs; see [Facts key](../../docs/analytics/campaign-dashboards.md#operating-the-forwarder).
 
 ## The database (staging/prod: RDS; dev: Neon)
 

@@ -15,7 +15,7 @@ import {
 } from "viem"
 import { mineBlocks } from "../support/chain"
 import { continueToAmount, startExistingWithdrawal } from "../support/wallet"
-import { addVirtualAuthenticator, forwardBrowserProblems, walletKey } from "../support/browser"
+import { addVirtualAuthenticator, forwardBrowserProblems, walletEntries } from "../support/browser"
 import { L1_RPC, pinnedDeployment } from "../support/l1"
 import { onboard } from "../support/onboarding"
 
@@ -134,29 +134,28 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   // relayer's real L1 release — deliberately stronger than a UI toast. The proven tip only advances
   // with mined L2 blocks, so drive between checks. The record is also the documented recovery
   // handle: with the recipient it rebuilds the factory deploy args by hand.
-  const swapRecord = async () =>
-    page.evaluate((prefix) => {
-      const key = Object.keys(localStorage).find(
-        (k) => k.startsWith(prefix) && k.endsWith("@obsidion/withdrawals/records"),
-      )
-      const records = Object.values(
-        JSON.parse(localStorage.getItem(key!) ?? "{}") as Record<
-          string,
-          {
-            phase: string
-            swapOutput?: string
-            swapEscrow?: string
-            swapNonce?: string
-            swapRecoveryCommitment?: string
-            swapRelayerTip?: string
-            swapEstimatedOut?: string
-            swapExecuteTxHash?: string
-            recipient: string
-          }
-        >,
-      )
-      return records.find((r) => r.swapOutput) ?? null
-    }, await walletKey(""))
+  const swapRecord = async () => {
+    const [raw] = Object.entries(await walletEntries(page))
+      .filter(([k]) => k.endsWith("@obsidion/withdrawals/records"))
+      .map(([, v]) => v)
+    const records = Object.values(
+      JSON.parse(raw ?? "{}") as Record<
+        string,
+        {
+          phase: string
+          swapOutput?: string
+          swapEscrow?: string
+          swapNonce?: string
+          swapRecoveryCommitment?: string
+          swapRelayerTip?: string
+          swapEstimatedOut?: string
+          swapExecuteTxHash?: string
+          recipient: string
+        }
+      >,
+    )
+    return records.find((r) => r.swapOutput) ?? null
+  }
   // The release parks a swap record at `swapping` (the tracker now watches the escrow itself);
   // `done` means a relayer already ran the swap. Either proves the burn was released to the escrow.
   const released = (phase?: string) => phase === "swapping" || phase === "done"

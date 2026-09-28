@@ -1,3 +1,4 @@
+import { reloadPage } from "../../platform/storage/walletStorage"
 import { Modal } from "../../ui/Modal"
 /**
  * Boot-time migration detection: pop the "Migration detected" modal when the signed-in account
@@ -270,7 +271,7 @@ export function MigrationDetectionMount() {
               buttonStyle="dark"
               onClick={() => setRepointDismissed(true)}
             />
-            <PrimaryGradientButton title="Reload" onClick={() => window.location.reload()} />
+            <PrimaryGradientButton title="Reload" onClick={() => void reloadPage()} />
           </div>
         </div>
       </Modal>

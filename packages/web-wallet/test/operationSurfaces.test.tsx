@@ -7,7 +7,7 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { rollupKey } from "../src/platform/storage/rollupStorage"
+import { walletStorage } from "../src/platform/storage/walletStorage"
 import { TxStatus } from "@aztec/stdlib/tx"
 import { provingProgress } from "@obsidion/proving-progress"
 import {
@@ -77,8 +77,7 @@ const renderPanel = () =>
   )
 const items = () => [...container.querySelectorAll(".ww-notifications__item")]
 const itemText = (text: string) => items().find((i) => i.textContent?.includes(text))
-const click = (el: Element | null | undefined) =>
-  act(async () => (el as HTMLButtonElement).click())
+const click = (el: Element | null | undefined) => act(async () => (el as HTMLButtonElement).click())
 
 describe("the panel", () => {
   // First, before anything loads the store: the records an earlier page left behind.
@@ -93,8 +92,8 @@ describe("the panel", () => {
       endedAt: 2,
       txHash: hash,
     }
-    localStorage.setItem(
-      rollupKey(`obsidion.${OPERATIONS_STORAGE_KEY}`),
+    walletStorage.setItem(
+      `obsidion.${OPERATIONS_STORAGE_KEY}`,
       JSON.stringify({ [ended.operationId]: ended }),
     )
     await renderPanel()
@@ -325,7 +324,7 @@ describe("an ended operation's entry", () => {
     // A field element, as a tx hash is.
     await store.markSent("op-dropped", `0x${"0a".repeat(32)}`)
     store.release("op-dropped")
-    await store.resolveSent({ getTxReceipt: async () => ({ status: TxStatus.DROPPED }) as never })
+    await store.resolveSent({ getTxReceipt: async () => ({ status: TxStatus.DROPPED } as never) })
     expect(operationEntry(store.get("op-dropped")!)).toMatchObject({
       title: "Recovery failed",
       description: "$25 to @alice. The network turned it down.",

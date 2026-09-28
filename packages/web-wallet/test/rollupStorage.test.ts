@@ -12,6 +12,7 @@ import {
   rollupStorage,
   setActiveRollup,
 } from "../src/platform/storage/rollupStorage"
+import { closeWalletStore, walletStorage } from "../src/platform/storage/walletStorage"
 import { sandboxProfile } from "./fixtures/sandboxProfile"
 import { demoBootInput } from "../src/dev/demoProfile"
 
@@ -127,14 +128,14 @@ describe("rollupStorage", () => {
   })
 
   describe("removeFromEveryPartition", () => {
-    it("clears the named keys from other partitions and the top level, never the active one", () => {
+    it("clears the named keys from every partition, the active one included, and the top level", () => {
       localStorage.setItem("rollup.7.webwallet.msk", "mine")
       localStorage.setItem("rollup.8.webwallet.msk", "theirs")
       localStorage.setItem("rollup.8.webwallet.storageId", "sid")
       localStorage.setItem("rollup.8.webwallet.identity", "id")
       localStorage.setItem("webwallet.msk", "legacy")
       rollupStorage.removeFromEveryPartition(["webwallet.msk", "webwallet.storageId"])
-      expect(localStorage.getItem("rollup.7.webwallet.msk")).toBe("mine")
+      expect(localStorage.getItem("rollup.7.webwallet.msk")).toBeNull()
       expect(localStorage.getItem("rollup.8.webwallet.msk")).toBeNull()
       expect(localStorage.getItem("rollup.8.webwallet.storageId")).toBeNull()
       expect(localStorage.getItem("rollup.8.webwallet.identity")).toBe("id")
@@ -263,17 +264,40 @@ describe("rollupStorage", () => {
   })
 
   describe("resolveBootConfig", () => {
+    // Only an OPFS-backed boot sweeps localStorage; an in-memory store leaves it alone.
+    const persistentBoot = async () => {
+      vi.resetModules()
+      vi.doMock("../src/platform/storage/createPxeStore", () => ({
+        opfsAvailable: async () => true,
+      }))
+      await closeWalletStore()
+      return bootModules()
+    }
+    afterEach(() => {
+      vi.doUnmock("../src/platform/storage/createPxeStore")
+    })
+
     it("sets the partition from the profile and adopts a legacy key", async () => {
-      const { env, storage } = await bootModules()
+      const { env, storage } = await persistentBoot()
       localStorage.setItem("webwallet.identity", "legacy")
       await env.resolveBootConfig(bootInput())
       expect(storage.rollupKey("x")).toBe(`rollup.${FIXTURE_VERSION}.x`)
-      expect(localStorage.getItem(`rollup.${FIXTURE_VERSION}.webwallet.identity`)).toBe("legacy")
+      expect(walletStorage.getItem("webwallet.identity")).toBe("legacy")
       expect(localStorage.getItem("webwallet.identity")).toBeNull()
     })
 
+    it("leaves localStorage alone when the store is in memory", async () => {
+      vi.resetModules()
+      const { env } = await bootModules()
+      await closeWalletStore()
+      localStorage.setItem("webwallet.identity", "legacy")
+      await env.resolveBootConfig(bootInput())
+      expect(localStorage.getItem("webwallet.identity")).toBe("legacy")
+    })
+
     it("waits for the migration lock before adopting", async () => {
-      const { resolveBootConfig } = await import("../src/config/env")
+      const { env } = await persistentBoot()
+      const { resolveBootConfig } = env
       localStorage.setItem("webwallet.identity", "legacy")
       let release!: () => void
       const held = navigator.locks.request(
@@ -290,9 +314,7 @@ describe("rollupStorage", () => {
     })
 
     it("rejects when the sweep fails and seeds no config", async () => {
-      vi.resetModules()
-      const env = await import("../src/config/env")
-      const fresh = await import("../src/platform/storage/rollupStorage")
+      const { env } = await persistentBoot()
       localStorage.setItem("webwallet.identity", "legacy")
       const original = Storage.prototype.setItem
       const failing = vi
@@ -307,12 +329,17 @@ describe("rollupStorage", () => {
       expect(() => env.getConfig()).toThrow()
       expect(localStorage.getItem("webwallet.identity")).toBe("legacy")
       failing.mockRestore()
+      await closeWalletStore()
       await env.resolveBootConfig(bootInput())
-      expect(fresh.rollupStorage.getItem("webwallet.identity")).toBe("legacy")
+      expect(walletStorage.getItem("webwallet.identity")).toBe("legacy")
     })
 
     it("keeps a pending registration under adopted pointers reachable through its store", async () => {
       vi.resetModules()
+      vi.doMock("../src/platform/storage/createPxeStore", () => ({
+        opfsAvailable: async () => true,
+      }))
+      await closeWalletStore()
       const env = await import("../src/config/env")
       const account = "0x00000000000000000000000000000000000000aa"
       const record = {
@@ -342,6 +369,7 @@ describe("rollupStorage", () => {
       await store.load()
       expect(store.current()?.tag).toBe("alice")
       expect(localStorage.getItem("obsidion.sid.@obsidion/pending-registration/records")).toBeNull()
+      vi.doUnmock("../src/platform/storage/createPxeStore")
     })
 
     it("gives a demo boot its own partition and adopts nothing", async () => {

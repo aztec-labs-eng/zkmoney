@@ -1090,7 +1090,11 @@ export function useActivityEntries(): ActivityEntriesState {
           <WithdrawalExitModal record={exit.record} onClose={() => setExit(null)} />
         )}
         {exit?.kind === "swap" && (
-          <SwapExitModal record={exit.record} reason={exit.reason} onClose={() => setExit(null)} />
+          <SwapExitModal
+            record={withdrawalRecords.find((r) => r.localId === exit.record.localId) ?? exit.record}
+            reason={exit.reason}
+            onClose={() => setExit(null)}
+          />
         )}
         {incomingDetail && (
           <IncomingRequestDetailModal

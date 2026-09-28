@@ -13,7 +13,8 @@
     "posthog:seed": "tsx src/posthog/seedCli.ts",
     "db:up": "docker compose up -d",
     "db:down": "docker compose down",
-    "posthog:backfill-reports": "tsx src/posthog/errorReportBackfillCli.ts"
+    "posthog:backfill-reports": "tsx src/posthog/errorReportBackfillCli.ts",
+    "reports:maintenance": "tsx src/maintenance/errorReportsCli.ts"
   },
   "dependencies": {
     "@obsidion/core": "workspace:*",

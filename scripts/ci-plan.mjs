@@ -67,9 +67,11 @@ const matchesInput = (input, path) =>
 // These are build boundaries outside a package directory, not product domains. Keeping the
 // mapping at the package seam lets pnpm derive every downstream consumer from the real graph. The
 // sandbox bring-up scripts seed the e2e capability owner the same way: they are inputs to that
-// environment and to nothing else.
+// environment and to nothing else. The error-report reader provisioner is operator tooling whose
+// SQL zkmoney-api's Postgres suite executes; it keeps selecting the Terraform target too.
 const externalPackageInputs = [
   { path: ".dockerignore", package: "@obsidion/backend" },
+  { path: "iac/scripts/cloud-console-reader.sh", package: "@obsidion/zkmoney-api" },
   { path: "vendor/oxide", prefix: "vendor/oxide/", package: "@obsidion/oxide-build" },
   { path: "scripts/build-oxide-tee.mjs", package: "@obsidion/oxide-build" },
   { path: "scripts/build_contracts.sh", package: "@obsidion/contracts" },

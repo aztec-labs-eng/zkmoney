@@ -9,8 +9,20 @@ import { isDemoMode } from "../dev/demoFlag"
 import { showErrorModal, showReportableError } from "../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../lib/analytics"
 import { createPxeStore } from "../platform/storage/createPxeStore"
+import { activeRollup } from "../platform/storage/rollupStorage"
 
 type BootStatus = "booting" | "ready" | "error"
+
+/** The node serves another rollup than the one the profile, and so the wallet database, names. */
+export class RollupMismatchError extends Error {
+  constructor(nodeRollup: string, profileRollup: string) {
+    super(
+      `The node is on rollup ${nodeRollup}, but this wallet is configured for rollup ${profileRollup}. ` +
+        "Check the node address in your settings.",
+    )
+    this.name = "RollupMismatchError"
+  }
+}
 
 interface PxeBootState {
   bootStatus: BootStatus
@@ -55,11 +67,16 @@ function bootOnce(
       const config = getConfig()
       // An unreachable node rejects here (after the client's built-in retries) and surfaces as a
       // boot error with a retry, before the OPFS pool lock is taken.
-      const { rollupAddress } = await node.getL1ContractAddresses()
+      const info = await node.getNodeInfo()
+      // The wallet database is named after the profile's rollup; the PXE's store after the node's.
+      // Both must be the same rollup, or one rollup's notes pair with another's wallet state.
+      const nodeRollup = String(info.rollupVersion)
+      if (nodeRollup !== activeRollup()) throw new RollupMismatchError(nodeRollup, activeRollup())
+      const rollupAddress = info.l1ContractAddresses.rollupAddress.toString()
       store = await retry(
         () => {
           attempts++
-          return createPxeStore(rollupAddress.toString()).catch((e: unknown) => {
+          return createPxeStore(rollupAddress).catch((e: unknown) => {
             throw isPoolBusy(e) ? new NoRetryError(e.message, { cause: e }) : e
           })
         },

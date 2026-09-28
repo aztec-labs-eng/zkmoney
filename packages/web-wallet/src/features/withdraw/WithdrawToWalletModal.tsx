@@ -1,21 +1,24 @@
 import { Modal } from "../../ui/Modal"
 import { useRef, useState } from "react"
 import { formatUnits, parseUnits, type Address } from "viem"
-import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
+  NOMINAL_USD_VALUATION,
   upsertSavedL1WalletContact,
   useAccountContext,
   useAssetContext,
   useAztecContext,
   useBalance,
   useContractServiceContext,
+  withdrawalLimits,
+  withdrawalMax,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { chargedAmount } from "../deposit/DepositFromWalletModal"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { amountError, decimalInput, floorToCents, parseAmount, usdFigure } from "../../ui/format"
+import { amountError, decimalInput, parseAmount, usdFigure } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
 import { useUserFlowActive } from "../provingGate"
 import { useBusyLabel } from "../operations/operations"
@@ -35,6 +38,12 @@ import {
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
 import { WithdrawalAssetPicker } from "./WithdrawalAssetPicker"
 import { estimateText, WithdrawReview } from "./WithdrawReview"
+import {
+  LimitNotice,
+  OperationLimits,
+  usdFigureGrouped,
+  type LimitProblem,
+} from "../limits/publicLimit"
 
 const bigIntMax = (a: bigint, b: bigint) => (a > b ? a : b)
 
@@ -118,12 +127,27 @@ export function WithdrawToWalletModal({
     chargeDisplay !== undefined ? parseUnits(chargeDisplay, DEFAULT_DECIMALS) : undefined
   const floorAtomic = bigIntMax(swapMinimumAtomic, chargeAtomic ?? 0n)
   const minimum = Math.max(1, Number(formatUnits(floorAtomic, DEFAULT_DECIMALS)))
+  // The balance is the deployment's settlement token, which policy values at a stated $1.
+  const valuation = NOMINAL_USD_VALUATION
+  const limits =
+    chargedAtomic !== undefined
+      ? withdrawalLimits({ debitAtomic: chargedAtomic, decimals: DEFAULT_DECIMALS, valuation })
+      : undefined
+  const problem: LimitProblem | undefined =
+    limits?.publicLimit === "valuation-unavailable"
+      ? "valuation"
+      : limits?.publicLimit === "over"
+      ? "public"
+      : limits?.protocolCeiling === "over"
+      ? "protocol"
+      : undefined
   const valid =
     charged !== undefined &&
     chargeAtomic !== undefined &&
     parsed >= 1 &&
     parseUnits(amount, DEFAULT_DECIMALS) > floorAtomic &&
-    quote.fee !== undefined
+    quote.fee !== undefined &&
+    !problem
   // The tip the burn commits to is the one on screen: a swap confirms only off a settled simulation.
   const swapCommit =
     !receiveOption.direct && quote.status === "ready" && quote.fee && quote.estimate
@@ -131,19 +155,27 @@ export function WithdrawToWalletModal({
       : undefined
   const confirmable = receiveOption.direct || swapCommit !== undefined
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
+  // Checked apart from `valid`: an amount over both the balance and the limit names the balance.
   const overspent =
     assetsLoaded &&
-    valid &&
     chargedAtomic !== undefined &&
     chargedAtomic > (walletAsset?.balanceAtomic ?? 0n)
-  // The fee comes out of what is typed, so the whole balance can be withdrawn. A balance the fee
-  // would eat pays the recipient nothing, and the sheet says why.
-  const maxAmount = walletAsset
-    ? floorToCents(walletAsset.balanceAtomic, DEFAULT_DECIMALS)
+  // The fee comes out of what is typed, so MAX needs no room for it.
+  const max = walletAsset
+    ? withdrawalMax({
+        spendableAtomic: walletAsset.balanceAtomic,
+        decimals: DEFAULT_DECIMALS,
+        valuation,
+      })
     : undefined
+  const maxAmount =
+    max?.status === "available" ? formatUnits(max.atomic, DEFAULT_DECIMALS) : undefined
   const floorFigure = usdFigure(formatUnits(floorAtomic, DEFAULT_DECIMALS))
   const short =
-    assetsLoaded && walletAsset && quote.fee !== undefined && walletAsset.balanceAtomic <= floorAtomic
+    assetsLoaded &&
+    walletAsset &&
+    quote.fee !== undefined &&
+    walletAsset.balanceAtomic <= floorAtomic
       ? `Your balance can't cover the withdrawal fee (${floorFigure}).`
       : undefined
   const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
@@ -192,10 +224,11 @@ export function WithdrawToWalletModal({
       outcome.finish()
       // The sponsored send resolves only after the L2 receipt, so submitted == L2 mined here;
       // duration spans confirm → mine (the prove-phase split rides tx_timing, flow "withdraw").
-      if (record.phase !== "submitting") fireEvent("withdraw_submitted", {
-        duration_ms: elapsed(),
-        amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
-      })
+      if (record.phase !== "submitting")
+        fireEvent("withdraw_submitted", {
+          duration_ms: elapsed(),
+          amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
+        })
       void upsertSavedL1WalletContact({ address: recipient, name: walletName })
       if (!left.current) onDone()
     } catch (e) {
@@ -244,27 +277,33 @@ export function WithdrawToWalletModal({
         <>
           <div className="ww-fund__fields">
             <span className="ww-fund__label ww-withdraw__amount-label">
+              <span>Amount from your balance</span>
               <span>
-                Available: <b>${walletBalance}</b>
+                Available: <b>{usdFigureGrouped(String(walletBalance))}</b>
               </span>
             </span>
             <label className="ww-deposit__input ww-fund__amount">
               <span>
                 <input
-                  aria-label="Amount"
+                  aria-label="Amount from your balance"
                   inputMode="decimal"
                   autoFocus
                   data-autofocus
-                  placeholder={`Minimum ${usdFigure(String(minimum))}`}
+                  placeholder={`Minimum ${usdFigureGrouped(String(minimum))}`}
                   value={amount}
                   onChange={(e) => setAmount(decimalInput(e.target.value))}
                 />
-                <small>${valid ? parsed : 0}</small>
+                <small>
+                  {problem === "public" || problem === "protocol"
+                    ? "Over the maximum per withdrawal"
+                    : usdFigureGrouped(String(valid ? parsed : 0))}
+                </small>
               </span>
               <span className="ww-withdraw__amount-side">
                 <button
                   type="button"
                   className="zkm-btn-reset ww-withdraw__paste"
+                  disabled={!maxAmount}
                   onClick={() => maxAmount && setAmount(maxAmount)}
                 >
                   MAX
@@ -274,10 +313,26 @@ export function WithdrawToWalletModal({
             </label>
             {short ? (
               <span className="ww-pay__error">{short}</span>
+            ) : problem && !overspent ? (
+              <LimitNotice
+                operation="withdrawal"
+                problem={problem}
+                maximum={
+                  maxAmount && max?.status === "available" && max.bound !== "protocol-ceiling"
+                    ? usdFigureGrouped(maxAmount)
+                    : undefined
+                }
+                onUseMaximum={maxAmount ? () => setAmount(maxAmount) : undefined}
+              />
             ) : (
               overspent && <span className="ww-pay__error">Balance not enough</span>
             )}
             {amountError(amount) && <span className="ww-pay__error">{amountError(amount)}</span>}
+            <OperationLimits
+              operation="withdrawal"
+              minimum={usdFigureGrouped(String(minimum))}
+              symbol={WALLET_TOKEN_SYMBOL}
+            />
             <div className="ww-deposit__input ww-sheet__fact">
               <span>Withdrawal fee</span>
               <b style={{ fontSize: 14 }}>{feeFigure}</b>

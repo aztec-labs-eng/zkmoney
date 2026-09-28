@@ -2,7 +2,7 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
-import { rollupKey } from "../src/platform/storage/rollupStorage"
+import { walletStorage } from "../src/platform/storage/walletStorage"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { AccountStorage, PendingRegistrationStore, SIPADepositStore } from "@obsidion/front-core"
 import {
@@ -32,6 +32,7 @@ import {
   passkeyEvents,
   passkeyTelemetryHarness,
 } from "./support/passkeyTelemetryHarness"
+import { testWalletDbs } from "./support/fakeWalletDb"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const NAME_HASH = `0x${"77".repeat(32)}` as Hex
@@ -1156,6 +1157,28 @@ describe("pending step — a resumed signup's wallet entry", () => {
     expect(entries()).toEqual([["wallet_entered", { has_claim_link: true, entry: "link" }]])
   })
 
+  it("a funded record whose identity save fails keeps a retry that enters once saving works", async () => {
+    await seedRecord({ phase: "funded", fundedAt: 1, broadcast: true })
+    let refuse = true
+    let attempts = 0
+    testWalletDbs().onApply = (_version, ops) => {
+      if (!ops.some(([key]) => key === "webwallet.identity")) return
+      attempts++
+      if (refuse) throw new Error("disk")
+    }
+    await render("/claim/taga")
+    await act(async () => {})
+    expect(h.navigate).not.toHaveBeenCalledWith("/", { replace: true })
+    expect(button("Retry entering wallet")).toBeDefined()
+    // The failed entry is not tried again on its own.
+    expect(attempts).toBe(1)
+
+    refuse = false
+    await click("Retry entering wallet")
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+    expect(loadWalletIdentity()?.handle).toBe("taga")
+  })
+
   it("adds no consent prompt: the entry goes to the consent-gated sender", async () => {
     h.asked = false
     await seedRecord({ broadcast: false })
@@ -1443,6 +1466,36 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(container.querySelectorAll(".ww-modal-overlay")).toHaveLength(0)
     await click("Let's go!")
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+  })
+
+  it("a custody completion whose identity save fails offers a retry that finishes the signup", async () => {
+    h.claimTag.mockResolvedValue({
+      kind: "custody",
+      confirmed: false,
+      oxideAccount: ACCOUNT,
+      claim: CLAIM,
+    })
+    let refuse = true
+    testWalletDbs().onApply = (_version, ops) => {
+      if (refuse && ops.some(([key]) => key === "webwallet.identity")) throw new Error("disk")
+    }
+    await render("/claim/taga")
+    await click("landing-signin")
+    await clickDeposit()
+    expect(loadWalletIdentity()).toBeNull()
+    expect(container.textContent).not.toContain("all-set")
+    // The create step has no sheet button for it, so the error itself carries the retry.
+    const reported = h.showReportableError.mock.calls.find(
+      ([, context]) => context === "onboarding:identity",
+    )
+    const options = reported?.[2] as { retry?: { label: string; run: () => void } } | undefined
+    const retry = options?.retry
+    expect(retry?.label).toBe("Retry entering wallet")
+
+    refuse = false
+    await act(async () => retry!.run())
+    expect(loadWalletIdentity()).toMatchObject({ handle: "taga", address: L2_ADDRESS })
+    expect(container.textContent).toContain("all-set")
   })
 
   it("Let's go! asks for analytics consent before entering the wallet", async () => {
@@ -2365,7 +2418,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     const { recordDepositAdmission, hasDepositAdmission } = await import(
       "../src/features/identity/admission"
     )
-    const { signOutNow } = await import("../src/features/identity/signOut")
+    const { signOut } = await import("../src/features/identity/signOut")
     const rail = SIPADepositStore.get(webStorage)
     await rail.load()
     await rail.upsert(
@@ -2396,7 +2449,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     })
     recordDepositAdmission(original, 5n * 10n ** 18n)
     // The refund emptied the address, so nothing the L1 watcher reads can rewrite the receipt.
-    signOutNow()
+    await signOut()
     expect(hasDepositAdmission(original)).toBe(false)
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, pending: true, claimedAt: 2 })
     const newAddress = "0x00000000000000000000000000000000000000c9"
@@ -3325,9 +3378,11 @@ describe("the intro's wait applies what the hand-off decides after the last tap"
   it("a hand-off that commits another account than this page loaded reloads before the claim", async () => {
     // This browser's stores loaded under an earlier account; the material names a new one.
     setActiveStorageId("account-a")
+    await walletStorage.flush()
     h.resolveHandoff.mockResolvedValue(fakeResolved)
     h.adoptHandoff.mockImplementationOnce(async () => {
       setActiveStorageId("account-b")
+      await walletStorage.flush()
       return fakeKeys
     })
     h.reloadIfSessionSwitched.mockReturnValueOnce(true)
@@ -4383,38 +4438,34 @@ describe("deposit terms step — before any passkey prompt", () => {
 
     it("a refused attempt write prevents opening the authenticator", async () => {
       ticketStash()
-      const original = Storage.prototype.setItem
-      const write = vi
-        .spyOn(Storage.prototype, "setItem")
-        .mockImplementation(function (this: Storage, key, value) {
-          if (key.startsWith(rollupKey("obsidion.ticket-signup.account:")))
-            throw new DOMException("full", "QuotaExceededError")
-          return original.call(this, key, value)
-        })
-      try {
-        await walkToPasskey()
-        expect(h.createAccount).not.toHaveBeenCalled()
-        expect(h.claimTag).not.toHaveBeenCalled()
-      } finally {
-        write.mockRestore()
+      testWalletDbs().onApply = (_version, ops) => {
+        if (ops.some(([key]) => key.startsWith("obsidion.ticket-signup.account:")))
+          throw new DOMException("full", "QuotaExceededError")
       }
+      await walkToPasskey()
+      expect(h.createAccount).not.toHaveBeenCalled()
+      expect(h.claimTag).not.toHaveBeenCalled()
     })
 
     it("a failed binding write preserves the incomplete attempt and requires an explicit restart", async () => {
       ticketStash()
-      const original = Storage.prototype.setItem
-      const write = vi
-        .spyOn(Storage.prototype, "setItem")
-        .mockImplementation(function (this: Storage, key, value) {
-          if (key.startsWith(rollupKey("obsidion.ticket-signup.account:")) && JSON.parse(value).credentialId)
-            throw new DOMException("full", "QuotaExceededError")
-          return original.call(this, key, value)
-        })
-      try {
-        await walkToPasskey()
-      } finally {
-        write.mockRestore()
+      let refuse = true
+      testWalletDbs().onApply = async (_version, ops) => {
+        const binding = ops.some(
+          ([key, value]) =>
+            key.startsWith("obsidion.ticket-signup.account:") &&
+            JSON.parse(value ?? "{}").credentialId,
+        )
+        if (refuse && binding) {
+          // A real transaction fails after the flow has moved on, not within a microtask.
+          await new Promise((resolve) => setTimeout(resolve, 20))
+          throw new DOMException("full", "QuotaExceededError")
+        }
       }
+      await walkToPasskey()
+      // Let the refused write settle.
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 50)))
+      refuse = false
       expect(h.createAccount).toHaveBeenCalledTimes(1)
       expect(h.claimTag).not.toHaveBeenCalled()
       expect(loadTicketSignupAttempt("localhost", "id:paylink-frag")).toMatchObject({
@@ -4436,7 +4487,7 @@ describe("deposit terms step — before any passkey prompt", () => {
 
     it("an interrupted creation cannot silently create again on reopening", async () => {
       ticketStash()
-      beginTicketSignupAccount("localhost", "id:paylink-frag", "taga")
+      await beginTicketSignupAccount("localhost", "id:paylink-frag", "taga")
       await render("/claim")
       await settleReads()
       expect(container.textContent).toContain("No ticket was redeemed")
@@ -4447,13 +4498,13 @@ describe("deposit terms step — before any passkey prompt", () => {
 
     it("a stale tab cannot restart an attempt another tab already restarted", async () => {
       ticketStash()
-      const first = beginTicketSignupAccount("localhost", "id:paylink-frag", "taga")
+      const first = await beginTicketSignupAccount("localhost", "id:paylink-frag", "taga")
       await render("/claim")
       await settleReads()
       expect(button("Create another passkey")).toBeTruthy()
       // Another tab restarts the same attempt and opens its own ceremony.
       restartTicketSignupAccount("localhost", "id:paylink-frag", first.attemptId)
-      const second = beginTicketSignupAccount("localhost", "id:paylink-frag", "taga")
+      const second = await beginTicketSignupAccount("localhost", "id:paylink-frag", "taga")
       await click("Create another passkey")
       expect(h.createAccount).not.toHaveBeenCalled()
       expect(h.claimTag).not.toHaveBeenCalled()
@@ -4461,7 +4512,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(container.textContent).toContain("restarted in another tab")
       expect(button("Create another passkey")).toBeTruthy()
       // The other tab's ceremony completes and binds the account this link continues with.
-      completeTicketSignupAccount("localhost", "id:paylink-frag", second.attemptId, {
+      await completeTicketSignupAccount("localhost", "id:paylink-frag", second.attemptId, {
         credentialId: "other-tab-passkey",
         l2Address: L2_ADDRESS,
       })
@@ -4517,6 +4568,7 @@ describe("deposit terms step — before any passkey prompt", () => {
     it("recovers the bound account before loading its registration after an account switch", async () => {
       const { setActiveStorageId } = await import("../src/platform/storage/activeStorage")
       setActiveStorageId("account-a")
+      await walletStorage.flush()
       await getPendingStore().reload()
       ticketStash()
       saveTicketSignupAccount("localhost", "id:paylink-frag", {
@@ -4536,6 +4588,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         paylinkId: "id:paylink-frag",
       })
       setActiveStorageId("account-b")
+      await walletStorage.flush()
       ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
       await getPendingStore().load()
       await getPendingStore().upsert(
@@ -4548,6 +4601,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(container.textContent).not.toContain("Choose your")
       h.reusePasskeyAccount.mockImplementationOnce(async () => {
         setActiveStorageId("account-a")
+        await walletStorage.flush()
         return fakeKeys
       })
       h.reloadIfSessionSwitched.mockReturnValueOnce(true)
@@ -4645,7 +4699,7 @@ describe("deposit terms step — before any passkey prompt", () => {
 
     it("an unreadable saved binding fails without creating or claiming", async () => {
       ticketStash()
-      localStorage.setItem(rollupKey("obsidion.ticket-signup.account:localhost:id:paylink-frag"), "broken")
+      walletStorage.setItem("obsidion.ticket-signup.account:localhost:id:paylink-frag", "broken")
       await walkToPasskey()
       expect(h.createAccount).not.toHaveBeenCalled()
       expect(h.claimTag).not.toHaveBeenCalled()

@@ -12,7 +12,8 @@ import {
   forwardBrowserProblems,
   raceErrorModal,
   readAccountStorage,
-  walletKey,
+  readWalletKey,
+  writeWalletKey,
 } from "../support/browser"
 import { CHAIN_READ_POLL, pacedMiner } from "../support/chain"
 import { fundSipaAddress, fundWalletBalance } from "../support/l1"
@@ -192,10 +193,10 @@ test("portal roll A → B → C: residuals on A pop the modal, Move funds moves 
     await fundSipaAddress(sipa, 300_000_000_000n * 10n ** 18n)
     // Drop the wallet's own record so the probe's rediscovery runs from the `SIPA` event + L1
     // alone.
-    await page.evaluate((prefix) => {
-      const id = localStorage.getItem(`${prefix}webwallet.storageId`)
-      if (id) localStorage.removeItem(`${prefix}obsidion.${id}.@obsidion/sipa-deposits/records`)
-    }, await walletKey(""))
+    const storageId = await readWalletKey(page, "webwallet.storageId")
+    if (storageId) {
+      await writeWalletKey(page, `obsidion.${storageId}.@obsidion/sipa-deposits/records`, null)
+    }
     const manifestB = await rollPortal(page, "a-to-b")
     const portalB = manifestB.deployments.at(-1).portal as string
     relayers.push(
