@@ -9,6 +9,7 @@ import docsLimitsMd from "../content/limits.md?raw"
 import docsPrivacyMd from "../content/privacy.md?raw"
 import docsPrivacyPolicyMd from "../content/privacy-policy.md?raw"
 import docsReceiveAndSendMd from "../content/receive-and-send.md?raw"
+import docsRunARelayerMd from "../content/run-a-relayer.md?raw"
 import docsTermsMd from "../content/terms.md?raw"
 import docsTrustMd from "../content/trust.md?raw"
 import docsExitMd from "../content/exit.md?raw"
@@ -110,6 +111,11 @@ export function buildDocPages(faq: FaqEntry[], faqOptions: FaqRenderOptions): Re
       title: "How the local app works — zk.money",
       markdown: docsHowItWorksMd,
       nav: { group: "Run zk.money locally", label: "How the local app works" },
+    },
+    "/docs/run-a-relayer": {
+      title: "Run a relayer — zk.money",
+      markdown: docsRunARelayerMd,
+      nav: { group: "Operate the network", label: "Run a relayer" },
     },
     // Top level, not under /docs: the Privacy Policy's own text sends readers to
     // docs.zk.money/terms, and a later move to zk.money/terms needs no path change.

@@ -36,6 +36,7 @@ const EXPECTED_ROUTES = [
   "/docs/glossary",
   "/docs/desktop",
   "/docs/how-it-works",
+  "/docs/run-a-relayer",
   "/privacy-policy",
   "/terms",
 ]
@@ -54,6 +55,7 @@ const EXPECTED_NAV = [
     group: "Run zk.money locally",
     labels: ["Using the desktop app", "How the local app works"],
   },
+  { group: "Operate the network", labels: ["Run a relayer"] },
   { group: "Legal", labels: ["Privacy Policy", "Terms of Use"] },
 ]
 
