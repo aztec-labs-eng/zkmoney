@@ -112,6 +112,14 @@ function twitterCard(request) {
   };
 }
 
+function robotsTxt(request) {
+  return {
+    statusCode: 200,
+    headers: { 'content-type': { value: 'text/plain; charset=utf-8' } },
+    body: request.method === 'HEAD' ? '' : 'User-agent: *\nAllow: /\n',
+  };
+}
+
 function remembered(request, credential) {
   const cookie = request.cookies[REMEMBER_COOKIE];
   if (!cookie) return false;
@@ -125,6 +133,11 @@ async function handler(event) {
   const label = host ? host.split('.')[0] : '';
   const uri = request.uri;
   const preview = PREVIEW_LABEL.test(label);
+
+  if (host === WALLET_HOSTNAME && uri === '/robots.txt' &&
+    (request.method === 'GET' || request.method === 'HEAD')) {
+    return robotsTxt(request);
+  }
 
   const publicMetrics = !!WALLET_HOSTNAME && host === WALLET_HOSTNAME && request.method === 'POST' &&
     (uri === '/svc/usage/events' || uri === '/svc/usage/error-reports');

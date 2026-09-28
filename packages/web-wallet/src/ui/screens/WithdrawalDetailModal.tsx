@@ -18,7 +18,10 @@ import { getConfig } from "../../config/env"
 import { migrationAmounts } from "../../features/migration/migrationFee"
 import { TabLine } from "../../features/operations/TabLine"
 import { waitingNote } from "../../features/withdraw/waitingNote"
-import { withdrawalReceiveAsset } from "../../features/withdraw/withdrawAssets"
+import {
+  WITHDRAWAL_RECEIVE_ASSETS,
+  withdrawalReceiveAsset,
+} from "../../features/withdraw/withdrawAssets"
 import { l2TxUrl } from "../../lib/explorer"
 import { l1AddressUrl, l1TxUrl, whenLabel } from "../detailRows"
 import { shortAddr, tokenAmount, usdFigure } from "../format"
@@ -96,6 +99,8 @@ export function WithdrawalDetailModal({
   const amounts = withdrawalAmounts(record)
   const swap = swapWithdrawalAmounts(record)
   const swapOption = record.swapOutput ? withdrawalReceiveAsset(record.swapOutput) : undefined
+  const tokenOption =
+    swapOption ?? WITHDRAWAL_RECEIVE_ASSETS.find((o) => o.symbol === record.tokenSymbol)
   // A failed exit released nothing, and a recovered one swapped nothing, so neither names a fee or
   // an output figure.
   const unpaid = record.phase === "failed" || record.phase === "recovered"
@@ -166,8 +171,8 @@ export function WithdrawalDetailModal({
         )}
         <DepositFact label="Token">
           <b>
-            {swapOption && <img src={swapOption.icon} alt="" width={16} height={16} />}
-            {swapOption ? swapOption.symbol : record.tokenSymbol}
+            {tokenOption && <img src={tokenOption.icon} alt="" width={16} height={16} />}
+            {tokenOption?.symbol ?? record.tokenSymbol}
           </b>
         </DepositFact>
         <DepositFact label="Network">
