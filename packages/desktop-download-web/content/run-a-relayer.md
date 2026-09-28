@@ -1,7 +1,8 @@
 # How to run a relayer
 
-A [relayer](/docs/glossary#oxide-relayer) sends the Ethereum transactions that a deposit and a
-withdrawal need.
+A [relayer](/docs/glossary#oxide-relayer) is an operator in the zk.money system that moves a
+deposit into the network and releases a withdrawal back out to Ethereum, paying the Ethereum gas
+for both so that a user does not have to.
 
 No relayer can move your funds, and no privileged admin role exists in the system: a relayer cannot
 send funds anywhere you did not already direct them, and [Trust model](/docs/trust) sets out what it
