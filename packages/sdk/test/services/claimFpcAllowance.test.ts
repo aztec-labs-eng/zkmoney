@@ -1,21 +1,19 @@
 /**
- * The ClaimFPC allowance read. An instance with `get_subscription_summary` reports the contract's own
- * verdict at its anchor block; an older one reports only existence, stored uses and the rail's
- * config, so a stored zero stays ambiguous there. The artifact passed in decides which, because the
- * PXE can only run the utilities of the class actually deployed.
+ * The ClaimFPC allowance read: existence, stored uses and the rail's config, from the utilities every
+ * deployed ClaimFPC has, scoped to the note owner. A stored zero stays a stored zero; the read does
+ * not guess whether the next batch renews it.
  */
-import { readFile } from "node:fs/promises"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { loadContractArtifact, type ContractArtifact } from "@aztec/stdlib/abi"
-import type { NoirCompiledContract } from "@aztec/stdlib/noir"
+import type { ContractArtifact } from "@aztec/stdlib/abi"
 
 const { simulate, calls } = vi.hoisted(() => ({
   simulate: new Map<string, () => unknown>(),
   calls: [] as { name: string; args: unknown[]; from: unknown }[],
 }))
 
-vi.mock("@aztec/aztec.js/contracts", () => ({
+vi.mock("@aztec/aztec.js/contracts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@aztec/aztec.js/contracts")>()),
   Contract: {
     at: () => ({
       methods: new Proxy(
@@ -37,39 +35,12 @@ vi.mock("@aztec/aztec.js/contracts", () => ({
   },
 }))
 
-const { claimFpcHasAllowanceSummary, readClaimFpcAllowance } = await import(
-  "../../src/services/claimFpcAllowance.js"
-)
+const { readClaimFpcAllowance } = await import("../../src/services/claimFpcAllowance.js")
 
 const FPC = AztecAddress.fromStringUnsafe(`0x${"0f".repeat(32)}`)
 const USER = AztecAddress.fromStringUnsafe(`0x${"05".repeat(32)}`)
 const wallet = {} as never
-
-const artifactWith = (...names: string[]) =>
-  ({ functions: names.map((name) => ({ name })) } as unknown as ContractArtifact)
-
-const summaryArtifact = artifactWith("sponsor", "get_subscription_summary", "get_config")
-const legacyArtifact = artifactWith(
-  "sponsor",
-  "has_subscription",
-  "get_subscription_uses",
-  "get_config",
-)
-
-const summary = (overrides: Record<string, unknown> = {}) => ({
-  notes: 1n,
-  uses: 0n,
-  next_uses: 0n,
-  next_refilled_at: 1_000n,
-  renews_at: 87_400n,
-  spendable: false,
-  available: 0n,
-  max_tx: 100n,
-  refill_period: 86_400n,
-  anchor_timestamp: 50_000n,
-  anchor_block: 42n,
-  ...overrides,
-})
+const artifact = { functions: [] } as unknown as ContractArtifact
 
 const railConfig = (rails: { max_tx: bigint; refill_period: bigint }[]) => ({
   rails: rails.map((rail) => ({ gate_selector: 1n, policy_root: 0n, ...rail })),
@@ -79,101 +50,70 @@ describe("readClaimFpcAllowance", () => {
   beforeEach(() => {
     simulate.clear()
     calls.length = 0
-  })
-
-  it("reads the summary at the owner's scope when the instance has it", async () => {
-    simulate.set("get_subscription_summary", () => summary())
-    const allowance = await readClaimFpcAllowance(wallet, FPC, summaryArtifact, USER, 1)
-    expect(calls).toEqual([{ name: "get_subscription_summary", args: [USER, 1], from: USER }])
-    expect(allowance).toEqual({
-      source: "summary",
-      subscribed: true,
-      uses: 0,
-      maxTx: 100,
-      refillPeriod: 86_400,
-      nextUses: 0,
-      renewsAt: 87_400,
-      spendable: false,
-      available: 0,
-      anchor: { blockNumber: 42, timestamp: 50_000 },
-    })
-  })
-
-  it("keeps a renewable zero spendable, as the contract reports it", async () => {
-    simulate.set("get_subscription_summary", () =>
-      summary({ anchor_timestamp: 87_400n, spendable: true, available: 100n }),
-    )
-    const allowance = await readClaimFpcAllowance(wallet, FPC, summaryArtifact, USER, 1)
-    expect(allowance).toMatchObject({ uses: 0, spendable: true, available: 100, renewsAt: 87_400 })
-  })
-
-  it("reports no subscription and no renewal before the first note", async () => {
-    simulate.set("get_subscription_summary", () =>
-      summary({ notes: 0n, next_refilled_at: 0n, renews_at: 0n }),
-    )
-    const allowance = await readClaimFpcAllowance(wallet, FPC, summaryArtifact, USER, 1)
-    expect(allowance.subscribed).toBe(false)
-    expect(allowance).not.toHaveProperty("renewsAt")
-  })
-
-  it("reports no renewal time on a rail that never renews", async () => {
-    simulate.set("get_subscription_summary", () =>
-      summary({ renews_at: 0n, refill_period: 0n, max_tx: 1n }),
-    )
-    const allowance = await readClaimFpcAllowance(wallet, FPC, summaryArtifact, USER, 0)
-    expect(allowance).toMatchObject({ source: "summary", refillPeriod: 0, spendable: false })
-    expect(allowance).not.toHaveProperty("renewsAt")
-  })
-
-  it("falls back to existence, uses and the rail's config on an older instance", async () => {
-    simulate.set("has_subscription", () => true)
-    simulate.set("get_subscription_uses", () => 0n)
     simulate.set("get_config", () =>
       railConfig([
         { max_tx: 1n, refill_period: 0n },
         { max_tx: 100n, refill_period: 86_400n },
       ]),
     )
-    const allowance = await readClaimFpcAllowance(wallet, FPC, legacyArtifact, USER, 1)
+  })
+
+  it("reads existence, stored uses and the rail's config at the owner's scope", async () => {
+    simulate.set("has_subscription", () => true)
+    simulate.set("get_subscription_uses", () => 7n)
+    const allowance = await readClaimFpcAllowance(wallet, FPC, artifact, USER, 1)
+    expect(allowance).toEqual({ subscribed: true, uses: 7, maxTx: 100, refillPeriod: 86_400 })
     expect(calls.map((call) => call.name).sort()).toEqual([
       "get_config",
       "get_subscription_uses",
       "has_subscription",
     ])
     expect(calls.every((call) => call.from === USER)).toBe(true)
-    expect(allowance).toEqual({
-      source: "legacy",
+    expect(
+      calls.filter((call) => call.name !== "get_config").every((call) => call.args[1] === 1),
+    ).toBe(true)
+  })
+
+  it("keeps a stored zero as zero, subscribed or not", async () => {
+    simulate.set("has_subscription", () => true)
+    simulate.set("get_subscription_uses", () => 0n)
+    expect(await readClaimFpcAllowance(wallet, FPC, artifact, USER, 1)).toMatchObject({
       subscribed: true,
       uses: 0,
-      maxTx: 100,
-      refillPeriod: 86_400,
+    })
+    simulate.set("has_subscription", () => false)
+    expect(await readClaimFpcAllowance(wallet, FPC, artifact, USER, 1)).toMatchObject({
+      subscribed: false,
+      uses: 0,
+    })
+  })
+
+  it("reports a rail that never renews", async () => {
+    simulate.set("has_subscription", () => true)
+    simulate.set("get_subscription_uses", () => 0n)
+    expect(await readClaimFpcAllowance(wallet, FPC, artifact, USER, 0)).toEqual({
+      subscribed: true,
+      uses: 0,
+      maxTx: 1,
+      refillPeriod: 0,
     })
   })
 
   it("refuses a rail the instance's config does not carry", async () => {
     simulate.set("has_subscription", () => false)
     simulate.set("get_subscription_uses", () => 0n)
-    simulate.set("get_config", () => railConfig([{ max_tx: 1n, refill_period: 0n }]))
-    await expect(readClaimFpcAllowance(wallet, FPC, legacyArtifact, USER, 3)).rejects.toThrow(
+    await expect(readClaimFpcAllowance(wallet, FPC, artifact, USER, 3)).rejects.toThrow(
       /has no rail 3/,
     )
   })
-})
 
-describe("claimFpcHasAllowanceSummary", () => {
-  it("is true for the compiled ClaimFPC artifact", async () => {
-    const json = await readFile(
-      new URL(
-        "../../../contracts/src/artifacts/target/claim_fpc/claim_fpc-ClaimFPC.json",
-        import.meta.url,
-      ),
-      "utf8",
+  it("fails the read when any utility fails", async () => {
+    simulate.set("has_subscription", () => true)
+    simulate.set("get_subscription_uses", () => {
+      throw new Error("PXE is busy")
+    })
+    await expect(readClaimFpcAllowance(wallet, FPC, artifact, USER, 1)).rejects.toThrow(
+      "PXE is busy",
     )
-    const artifact = loadContractArtifact(JSON.parse(json) as NoirCompiledContract)
-    expect(claimFpcHasAllowanceSummary(artifact)).toBe(true)
-  })
-
-  it("is false for an artifact without the utility", () => {
-    expect(claimFpcHasAllowanceSummary(legacyArtifact)).toBe(false)
   })
 })
