@@ -30,6 +30,8 @@ body {
 
 .dlw-page {
   position: relative;
+  display: flex;
+  flex-direction: column;
   min-height: 100vh;
   overflow: clip;
 }
@@ -57,6 +59,13 @@ body {
   filter: blur(40px);
 }
 
+/* The download page is a short page: it sits in the middle of the window rather than at the top of
+   an empty one. `safe` keeps the top reachable when the content is taller than the viewport. */
+.dlw-main:not(.dlw-main--doc) {
+  flex: 1;
+  justify-content: safe center;
+}
+
 .dlw-main {
   position: relative;
   max-width: 780px;
@@ -81,6 +90,7 @@ body {
    title read as a stack of subheads rather than a paragraph. */
 .dlw-hero__pitch {
   margin: var(--space-16, 16px) auto 0;
+  text-wrap: balance;
   max-width: 34em;
   font-weight: 400;
   color: var(--text-primary, #fdfdfd);
@@ -88,6 +98,7 @@ body {
 
 .dlw-hero__detail {
   margin: var(--space-16, 16px) auto 0;
+  text-wrap: balance;
   max-width: 34em;
   font-weight: 400;
   color: var(--text-primary, #fdfdfd);
@@ -136,6 +147,8 @@ body {
 .dlw-facts {
   display: flex;
   flex-direction: column;
+  width: 100%;
+  max-width: 380px;
   font-size: 16px;
   gap: var(--space-8, 8px);
   margin: var(--space-8, 8px) 0 0;
