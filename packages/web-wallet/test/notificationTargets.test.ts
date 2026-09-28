@@ -13,7 +13,7 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { notificationRoute } = await import("../src/ui/NotificationsPanel")
-const { findBridgeItem } = await import("../src/ui/screens/useActivityEntries")
+const { detailNoticeFor, findBridgeItem } = await import("../src/ui/screens/useActivityEntries")
 
 const SIPA = "0xAbCdEf0000000000000000000000000000000001"
 
@@ -54,6 +54,26 @@ describe("notification target -> activity detail", () => {
       to: "/activity",
       state: { openTxHash: "0xt" },
     })
+  })
+
+  it("ties a reorg failure notice to the row staying failed; a confirmation holds regardless", () => {
+    const reorg = { type: "reorg.txDetail", txHash: "0xt" }
+    expect(notificationRoute({ ...entry(reorg), severity: "error" })?.state).toMatchObject({
+      openTxHash: "0xt",
+      noticeWhile: "failed",
+    })
+    expect(notificationRoute({ ...entry(reorg), severity: "success" })?.state).not.toHaveProperty(
+      "noticeWhile",
+    )
+  })
+
+  it("shows a status-tied notice only while its row holds that status", () => {
+    const failed = { text: "Payment failed: …", while: "failed" as const }
+    expect(detailNoticeFor(failed, { status: "failed" })).toBe("Payment failed: …")
+    expect(detailNoticeFor(failed, { status: "success" })).toBeUndefined()
+    expect(detailNoticeFor({ text: "Transfer received" }, { status: "success" })).toBe(
+      "Transfer received",
+    )
   })
 
   it("opens a mutual-add notice on the contact page", () => {

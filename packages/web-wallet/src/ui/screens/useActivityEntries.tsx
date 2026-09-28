@@ -424,6 +424,16 @@ export interface ActivityEntriesState {
  * outgoing link is omitted — the paid-link row is the canonical incoming entry; the detail modal's
  * Paid by row comes from `payerForPaidLink`.
  */
+/** The notification text a detail opened with; one tied to a row status hides once the row leaves it. */
+export type DetailNotice = { text: string; while?: "failed" }
+
+export function detailNoticeFor(
+  notice: DetailNotice | undefined,
+  row: Pick<ActivityRowView, "status">,
+): string | undefined {
+  return notice?.while && row.status !== notice.while ? undefined : notice?.text
+}
+
 /**
  * Bridge row a notification tap asks to open. Producers lowercase the SIPA address; records keep it
  * checksummed. A reorg notice carries only the tx hash, which the reorg monitor takes from the
@@ -495,10 +505,13 @@ export function useActivityEntries(): ActivityEntriesState {
     openDepositAddress?: string
     /** Full text of the notification that opened the detail. */
     notice?: string
+    /** The row status the notice describes; it hides once the row leaves it. */
+    noticeWhile?: "failed"
   } | null
   const routerNotice = routerState?.notice
+  const routerNoticeWhile = routerState?.noticeWhile
   // Set only when a notification opens a detail; every row tap clears it.
-  const [notice, setNotice] = useState<string>()
+  const [notice, setNotice] = useState<DetailNotice>()
   // Desktop has no useful native share sheet, so a sent link's row copies instead; the id keeps the
   // "Copied!" flash on the one row that was clicked.
   const phone = usePhoneLayout()
@@ -587,9 +600,9 @@ export function useActivityEntries(): ActivityEntriesState {
     )
     if (!row) return
     setDetail(row)
-    setNotice(routerNotice)
+    setNotice(routerNotice ? { text: routerNotice, while: routerNoticeWhile } : undefined)
     navigate(".", { replace: true, state: null })
-  }, [openTxHash, openPaylink, routerNotice, rows, navigate])
+  }, [openTxHash, openPaylink, routerNotice, routerNoticeWhile, rows, navigate])
   // The open sheet follows its row, so a pending create settles or fails under it. A row's id
   // moves from queue id to tx hash when it lands, and a creator paylink row's URL gains the tx;
   // the link's secret is what stays put.
@@ -605,7 +618,7 @@ export function useActivityEntries(): ActivityEntriesState {
     if (!hit) return
     if (hit.kind === "bridge.withdrawal") setWithdrawalDetailId(hit.record.localId)
     else if (hit.kind === "bridge.sipaDeposit") setDepositDetailId(hit.record.sipaAddress)
-    setNotice(routerNotice)
+    setNotice(routerNotice ? { text: routerNotice } : undefined)
     navigate(".", { replace: true, state: null })
   }, [openWithdrawalId, openDepositAddress, openTxHash, routerNotice, items, navigate])
   const sipaRecords = useMemo(
@@ -900,7 +913,7 @@ export function useActivityEntries(): ActivityEntriesState {
           <TxDetailModal
             row={liveDetail}
             note={txNoteFor(liveDetail, requests)}
-            notice={notice}
+            notice={detailNoticeFor(notice, liveDetail)}
             onClose={() => setDetail(null)}
           />
         )}
@@ -908,7 +921,7 @@ export function useActivityEntries(): ActivityEntriesState {
           <WithdrawalDetailModal
             record={withdrawalDetail}
             amount={withdrawalHeroAmount(withdrawalDetail)}
-            notice={notice}
+            notice={notice?.text}
             onClose={() => setWithdrawalDetailId(null)}
             onCheckAgain={
               isWithdrawalDelayed(withdrawalDetail) && withdrawalDetail.l2TxHash
@@ -945,7 +958,7 @@ export function useActivityEntries(): ActivityEntriesState {
                   }
                 : undefined
             }
-            notice={notice}
+            notice={notice?.text}
             onClose={() => setDepositDetailId(null)}
           />
         )}
