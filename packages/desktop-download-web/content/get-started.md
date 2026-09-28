@@ -74,6 +74,14 @@ If a sign-up does not finish, one of these is usually the cause:
   passkey that opened it, so zk.money refuses the new one. Start again with the original passkey.
 - **Your claim is still in flight.** Deposit addresses become available once it settles.
 
+<span id="mac-wrong-key"></span>
+## Troubleshooting sign-in
+
+- **Your Mac's passkey does not open your wallet.** On macOS 26.0 to 26.3, or 15.6.1 to 15.7.4, a
+  Mac's copy of a passkey made on an iPhone can give the wrong key. This is an Apple bug, fixed in
+  macOS 26.4 and 15.7.5. zk.money refuses the wrong key, so nothing is lost. Choose **Show
+  passkeys** and use your iPhone (scan the QR code) or a security key, or update macOS.
+
 ## Keeping access to your wallet
 
 Keeping your passkey is keeping your wallet. No one in the system can restore it for you.
