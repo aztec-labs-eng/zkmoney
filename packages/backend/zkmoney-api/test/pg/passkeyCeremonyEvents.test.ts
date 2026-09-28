@@ -12,7 +12,8 @@ const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f
 let pool: pg.Pool
 
 beforeAll(() => {
-  if (process.env.DATABASE_URL !== "postgres://postgres:postgres@localhost:5436/zkmoney_api_test") {
+  const disposable = process.env.ZKMONEY_API_TEST_DATABASE_URL
+  if (!disposable || process.env.DATABASE_URL !== disposable) {
     throw new Error("Only the disposable globalSetup Docker database is allowed")
   }
   // A session zone off the hour: truncating in the session zone instead of UTC lands on :30.

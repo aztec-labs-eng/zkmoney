@@ -7,7 +7,8 @@ import type { ExportedErrorReport } from "../../src/posthog/errorReportExport.js
 
 /** Local HTTP ingest and capture server for the web Report-button integration suite. */
 export async function reportButtonServer() {
-  if (process.env.DATABASE_URL !== "postgres://postgres:postgres@localhost:5436/zkmoney_api_test") {
+  const disposable = process.env.ZKMONEY_API_TEST_DATABASE_URL
+  if (!disposable || process.env.DATABASE_URL !== disposable) {
     throw new Error("Only the disposable globalSetup Docker database is allowed")
   }
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL })
