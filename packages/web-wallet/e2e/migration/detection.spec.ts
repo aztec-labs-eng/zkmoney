@@ -296,7 +296,9 @@ test("portal roll A → B → C: residuals on A pop the modal, Move funds moves 
 
     // ...and the wallet observes it: the record is stamped with portal A, so the tracker polls
     // A's `$isWithdrawalSpent` even though the live deployment is now C. Picked by its recipient:
-    // the migration's exit row shares the label until its release.
+    // the migration's exit row shares the label until its release. On the full feed, since the
+    // Home widget holds only the newest three rows and the SIPA funded after this burn is one.
+    await navigateTo(page, "Activity")
     await page
       .getByRole("button", { name: "Open withdrawal details" })
       .filter({ hasText: "E2E wallet" })
