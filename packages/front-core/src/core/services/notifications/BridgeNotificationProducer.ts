@@ -389,13 +389,22 @@ export class BridgeNotificationProducer implements NotificationProducer {
   /**
    * A withdrawal that failed and is no longer failed loses its failed entry, so a later failure
    * reports anew, and its dismissed live row, so the next sync shows it. A reorg failure alert
-   * for its burn goes too.
+   * for its burn goes too. A failed leg that a later record of the same leg replaced is retired
+   * with it.
    */
   private async retireRecovered(withdrawals: WithdrawalRecord[]): Promise<void> {
     await this.notifications.load()
+    const replaced = new Set(
+      withdrawalGroupsOf(withdrawals).flatMap((group) =>
+        group.records
+          .filter((r) => r.groupLeg && group.legs[r.groupLeg]?.localId !== r.localId)
+          .map((r) => r.localId),
+      ),
+    )
     for (const record of withdrawals) {
       // A group that names no leg keys its failed entry by its first record, failed or not.
-      if (record.phase === "failed" || (record.groupId && !record.groupLeg)) continue
+      if (record.groupId && !record.groupLeg) continue
+      if (record.phase === "failed" && !replaced.has(record.localId)) continue
       const item: BridgeActivityItem = { kind: "bridge.withdrawal", record }
       const failed = bridgeNotificationSourceId(item, "failed")
       if (!this.notifications.get(failed)) continue

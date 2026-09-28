@@ -441,6 +441,33 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       expect(notifications.list()).toEqual([])
     })
 
+    it("loses the failed entry of a funds leg once the funds are sent again", async () => {
+      const failedId = `bridge:withdrawal-group:${GROUP_ID}:failed:wdraw_funds`
+      const gas = leg("gas", "done", { startTime: 1_000, endTime: 1_100 })
+      const first = leg("funds", "failed", { startTime: 1_000, endTime: 1_150 })
+      const again = (phase: WithdrawalRecord["phase"], endTime?: number) =>
+        leg("funds", phase, { localId: "wdraw_funds_2", startTime: 2_000, endTime })
+      producer.start()
+      feed.emit([gas, first])
+      await producer.flush()
+      expect(notifications.list().filter((e) => !e.dismissedAt)).toMatchObject([
+        { id: failedId, title: "Withdrawal failed" },
+      ])
+
+      feed.emit([gas, first, again("l2_mined")])
+      await producer.flush()
+      expect(notifications.get(failedId)).toBeNull()
+      expect(notifications.list().filter((e) => !e.dismissedAt)).toMatchObject([
+        { id: `bridge:withdrawal-group:${GROUP_ID}:inflight`, pending: true },
+      ])
+
+      feed.emit([gas, first, again("done", 2_500)])
+      await producer.flush()
+      expect(notifications.list().filter((e) => !e.dismissedAt)).toMatchObject([
+        { id: `bridge:withdrawal-group:${GROUP_ID}:done`, title: "Withdrawal complete" },
+      ])
+    })
+
     it("loses its failed entry and shows its live row once the failed leg is live again", async () => {
       const failedId = `bridge:withdrawal-group:${GROUP_ID}:failed:wdraw_gas`
       const funds = leg("funds", "done", { endTime: 1_200 })
