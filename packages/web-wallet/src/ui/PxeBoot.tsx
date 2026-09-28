@@ -138,20 +138,37 @@ function identityFromNode(info: NodeIdentityInfo): ChainIdentity {
   }
 }
 
+// The node client has no request timeout, so a node that accepts the connection and never answers
+// would hold the boot forever; the L1 reads carry their own.
+const NODE_READ_TIMEOUT_MS = 30_000
+
+function withinDeadline<T>(read: Promise<T>, what: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error(`${what} did not answer`)),
+      NODE_READ_TIMEOUT_MS,
+    )
+    read.then(resolve, reject).finally(() => clearTimeout(timer))
+  })
+}
+
 /**
  * The identity the wallet boots on. L1 is the source and the node must agree with it. Only the
  * default node may boot on its own answers, and only when L1 yields no identity at all and the
  * node names this network's chain: a wrong-chain RPC or a disagreeing node refuses whichever node
  * it is, and a custom node refuses on anything but agreement.
  */
-async function verifiedIdentity(config: WebWalletConfig, node: AztecNode): Promise<ChainIdentity> {
+export async function verifiedIdentity(
+  config: WebWalletConfig,
+  node: AztecNode,
+): Promise<ChainIdentity> {
   const [l1, info] = await Promise.allSettled([
     readPortalChainIdentity(
       l1PublicClient(config),
       config.oxideProfile.portal as Hex,
       config.l1ChainId,
     ),
-    node.getNodeInfo(),
+    withinDeadline(node.getNodeInfo(), "getNodeInfo"),
   ])
   // A wrong-chain RPC is the more specific finding, whatever the node did.
   if (l1.status === "rejected" && l1.reason instanceof PortalIdentityMismatchError) throw l1.reason
