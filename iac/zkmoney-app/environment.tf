@@ -71,7 +71,7 @@ module "app_tier" {
   db_multi_az        = var.environment == "prod" ? true : false
   # Prod applies are run by an operator, so an instance change lands then, not in a later window.
   db_apply_immediately = var.environment == "prod"
-  db_instance_class    = var.environment == "prod" ? "db.t4g.small" : "db.t4g.micro"
+  db_instance_class = var.environment == "prod" ? "db.t4g.medium" : "db.t4g.small"
   # Prod pins on-demand; null = core-backend default (spot allowed).
   ecs_enable_fargate_spot = var.environment == "prod" ? false : null
   # 180 for prod's long account-service onboarding/proving, keep >= CloudFront
