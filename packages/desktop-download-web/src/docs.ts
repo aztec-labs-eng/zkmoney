@@ -10,6 +10,7 @@ import docsPrivacyMd from "../content/privacy.md?raw"
 import docsPrivacyPolicyMd from "../content/privacy-policy.md?raw"
 import docsReceiveAndSendMd from "../content/receive-and-send.md?raw"
 import docsRunAnEnclaveMd from "../content/run-an-enclave.md?raw"
+import docsRunARelayerMd from "../content/run-a-relayer.md?raw"
 import docsTermsMd from "../content/terms.md?raw"
 import docsTrustMd from "../content/trust.md?raw"
 import docsExitMd from "../content/exit.md?raw"
@@ -116,6 +117,11 @@ export function buildDocPages(faq: FaqEntry[], faqOptions: FaqRenderOptions): Re
       title: "How to run an enclave — zk.money",
       markdown: docsRunAnEnclaveMd,
       nav: { group: "Run zk.money locally", label: "How to run an enclave" },
+    },
+    "/docs/run-a-relayer": {
+      title: "Run a relayer — zk.money",
+      markdown: docsRunARelayerMd,
+      nav: { group: "Operate the network", label: "Run a relayer" },
     },
     // Top level, not under /docs: the Privacy Policy's own text sends readers to
     // docs.zk.money/terms, and a later move to zk.money/terms needs no path change.

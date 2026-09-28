@@ -37,6 +37,7 @@ const EXPECTED_ROUTES = [
   "/docs/desktop",
   "/docs/how-it-works",
   "/docs/run-an-enclave",
+  "/docs/run-a-relayer",
   "/privacy-policy",
   "/terms",
 ]
@@ -59,6 +60,7 @@ const EXPECTED_NAV = [
       "How to run an enclave",
     ],
   },
+  { group: "Operate the network", labels: ["Run a relayer"] },
   { group: "Legal", labels: ["Privacy Policy", "Terms of Use"] },
 ]
 
