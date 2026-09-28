@@ -142,7 +142,7 @@ Result at ULT-1150 da841b7e0d: 4/4 passed in 61 s. The test, `claimFpcAllowance.
 | Case | Kind | Evidence |
 | --- | --- | --- |
 | The allowance comes from the existing ClaimFPC reads `has_subscription`, `get_subscription_uses` and `get_config`: not started, uses left, renewal status unknown (no stored uses on a renewing rail), a rail that never renews with none left, and a failed read. No renewal date or countdown is shown, and only a never-renewing rail with none left refuses a sponsored action | Unit, Capture | sdk [`claimFpcAllowance.test.ts`](../packages/sdk/test/services/claimFpcAllowance.test.ts); front-core `test/sponsorship`; web-wallet `sponsoredAllowanceView.test.ts`, `sponsoredActionGate.test.tsx`, `useSponsoredAllowance.test.tsx`, `readSponsoredAllowance.test.ts`, `aboutLimitsFacts.test.ts`; screenshot gallery run `sponsorship` at f7fc9bc111 |
-| Settings shows the allowance as "42 left", "Not started", "Unknown", "0 left" or "Unavailable". The row opens the shared sheet on sponsorship, whose status reads "42 sponsored transactions left", "Renewal status unknown" or "No sponsored transactions left", and Check again recovers a failed read | Unit, Capture | [`settingsLimitsRow.test.tsx`](../packages/web-wallet/test/settingsLimitsRow.test.tsx), `aboutLimitsSheet.test.tsx`; screenshot gallery runs `sponsorship` and `limits` (four sizes) at f7fc9bc111 |
+| Settings shows the allowance as "42 left", "Not started", "Unknown", "0 left" or "Unavailable". The row opens the shared sheet on sponsorship, whose status reads "42 sponsored transactions left", "Sponsored transactions not started yet", "Renewal status unknown" or "No sponsored transactions left", and Check again recovers a failed read. The not-started state has unit evidence only | Unit, Capture | [`settingsLimitsRow.test.tsx`](../packages/web-wallet/test/settingsLimitsRow.test.tsx), `aboutLimitsSheet.test.tsx`, [`aboutLimitsView.test.ts`](../packages/web-wallet/test/aboutLimitsView.test.ts); screenshot gallery runs `sponsorship` at f7fc9bc111 and `limits` (four sizes) at 5ec7f5c213 |
 | Account change clears the allowance state | Unit | front-core sponsorship tests |
 | Help and sheet states, settled and scrolled | Unit, Capture | `aboutLimitsView.test.ts`, `aboutLimitsContent.test.tsx`, `aboutLimitsCapacity.test.tsx`, `aboutLimitsSheet.test.tsx`; screenshot gallery runs `limits` (four sizes) and `sponsorship` |
 
@@ -307,20 +307,22 @@ These runs used the same runner, fixture time and guard, with no video, on paren
 
 ### Runs on the no-Noir base
 
-The sponsorship revision reads the allowance only from existing ClaimFPC utilities and changes no Noir contract. These runs used source f7fc9bc111fb4103d262719e72dc6c3e26fadeca, on parent 5168963664, with the same runner, fixture time and guard, and no video. Each has `ok: true`, zero external, proxy, socket, redirect, request, page, console and verification errors, and no horizontal overflow. The receipts, the image mapping and the inspection verdicts are under `/tmp/ult-1144-orchestration-20260925/no-noir-sponsorship-20260928/`.
+The sponsorship revision reads the allowance only from existing ClaimFPC utilities and changes no Noir contract. These runs are on parent 5168963664, with the same runner, fixture time and guard, and no video. Each has `ok: true`, zero external, proxy, socket, redirect, request, page, console and verification errors, and no horizontal overflow. The receipts, the image mapping and the inspection verdicts are under `/tmp/ult-1144-orchestration-20260925/no-noir-sponsorship-20260928/`.
 
-| Plan | Viewport | Steps | Plan sha256 |
-| --- | --- | --- | --- |
-| `limits` | 390x667 | 55/55 | `acff5bd9b2a906ebbed67b99c60cf9a3e36bd89d4d5bd7dba22b636b919a92f8` |
-| `sponsorship` | 390x844 | 43/43 | `36641f14bc96786d2cddf5ce0300c6254367dba9edd2f23fd8df8dc264b66dfe` |
-| `limits` | 390x844 | 55/55 | `acff5bd9b2a906ebbed67b99c60cf9a3e36bd89d4d5bd7dba22b636b919a92f8` |
-| `limits` | 402x879 | 55/55 | `acff5bd9b2a906ebbed67b99c60cf9a3e36bd89d4d5bd7dba22b636b919a92f8` |
-| `limits` | 1440x1000 | 55/55 | `acff5bd9b2a906ebbed67b99c60cf9a3e36bd89d4d5bd7dba22b636b919a92f8` |
-| `limits-keyboard-retry-recover` | 390x844 | 13/13 | `c66e1bb6c6244e96247edaee99c2f6bd7a59781cfbd11343303b50da95de6388` |
-| `limits-registration-origin` | 390x844 | 17/17 | `6ec5bc8bc7fe848d1fb3d0ad10a4d35fffc0c9d9581f3d6c75c0c2ccebb689b3` |
+| Plan | Viewport | Steps | Source | Plan sha256 |
+| --- | --- | --- | --- | --- |
+| `sponsorship` | 390x844 | 43/43 | f7fc9bc111fb4103d262719e72dc6c3e26fadeca | `36641f14bc96786d2cddf5ce0300c6254367dba9edd2f23fd8df8dc264b66dfe` |
+| `limits-keyboard-retry-recover` | 390x844 | 13/13 | f7fc9bc111fb4103d262719e72dc6c3e26fadeca | `c66e1bb6c6244e96247edaee99c2f6bd7a59781cfbd11343303b50da95de6388` |
+| `limits-registration-origin` | 390x844 | 17/17 | f7fc9bc111fb4103d262719e72dc6c3e26fadeca | `6ec5bc8bc7fe848d1fb3d0ad10a4d35fffc0c9d9581f3d6c75c0c2ccebb689b3` |
+| `limits` | 390x667 | 55/55 | 5ec7f5c213f12915419200747d71473d56d0b8b1 | `5d3794991c6b0dc70a5938983e754aa52ea5b66df28a1e5f93be8188721dfb35` |
+| `limits` | 390x844 | 55/55 | 5ec7f5c213f12915419200747d71473d56d0b8b1 | `5d3794991c6b0dc70a5938983e754aa52ea5b66df28a1e5f93be8188721dfb35` |
+| `limits` | 402x879 | 55/55 | 5ec7f5c213f12915419200747d71473d56d0b8b1 | `5d3794991c6b0dc70a5938983e754aa52ea5b66df28a1e5f93be8188721dfb35` |
+| `limits` | 1440x1000 | 55/55 | 5ec7f5c213f12915419200747d71473d56d0b8b1 | `5d3794991c6b0dc70a5938983e754aa52ea5b66df28a1e5f93be8188721dfb35` |
 
-- **Mapping:** 33 gallery placements get a new image (29 unique PNGs, including two new never-renewing frames), and 18 are byte-identical to their published image.
-- **Consolidation:** the former used-up and older-contract examples become the single renewal-unknown state.
+- **Superseded:** the first `limits` runs at f7fc9bc111 (plan `acff5bd9b2a906ebbed67b99c60cf9a3e36bd89d4d5bd7dba22b636b919a92f8`, in `captures/`) hovered the sponsorship status line, which on the desktop viewport showed only that line. 5ec7f5c213 scrolls the sheet to its end instead. The current runs are in `captures-r2/`.
+- **Scroll offset:** the hover before `03-low-capacity` and `06-retry-settled` lands at a timing-dependent offset. Every such frame still shows the state its caption names.
+- **Mapping:** 85 placements across #2002, #2004, #2006, #2007 and #2008. 35 get a new image (31 unique PNGs), 16 are byte-identical to their published image, and 34 are out of scope. The desktop `01` and `09` frames differ from their published bytes only by header-strip noise and are replaced so every desktop placement comes from one run.
+- **Consolidation:** the former used-up and older-contract examples become one renewal-unknown pair. The older-contract slots in #2006 show the never-renewing spent pair ("0 left", "No sponsored transactions left").
 - **Not recaptured:** frames with no sponsorship status, row value or renewal wording.
 
 ## Full web-wallet suite
@@ -391,7 +393,7 @@ Raw logs, reports and screenshots are kept in the ULT-1144 orchestration run dir
 - SDK test typecheck: `tasks/ULT-1152/evidence/sdk-typecheck-test-r1fix.log`.
 - Captures on this head: `/tmp/ult-1144-ui-refresh-20260926/evidence/runs-084742c59/RUNS.txt`, `runs-084742c59-r2/RUNS.txt` (the repeated local runs) and `diagnostic-e275f671c/RUNS.txt`, with each run's `report.json` and plan sha256; `identity.json` and `media-index.json` beside them.
 - Screenshot gallery plans: the current files are in [`packages/web-wallet/scripts/ui-capture/plans/limits-gallery/`](../packages/web-wallet/scripts/ui-capture/plans/limits-gallery/); the plans the gallery runs used are the files at f8a9ea3f4b2a20bb5bab169720f551b49c28165c.
-- Runs on the no-Noir base: `no-noir-sponsorship-20260928/captures/RUNS.txt`, `mapping.json`, `inspection.json` and `review-inspection.json` in the run directory; checks in `no-noir-sponsorship-20260928/1152-evidence/`.
+- Runs on the no-Noir base: `no-noir-sponsorship-20260928/captures/RUNS.txt` (sponsorship, retry, registration and the superseded first `limits` runs) and `captures-r2/RUNS.txt` (the current `limits` runs), `mapping.json`, `verification.json`, `inspection.json` and `review-inspection.json` in the run directory; checks in `no-noir-sponsorship-20260928/1152-evidence/`.
 - Runs on the round-two base: `greptile-20260928-round2/1152-final-evidence/capture-manifest.json` in the run directory.
 - Runs after the review corrections: `greptile-20260926/captures/capture-manifest.json` in the run directory, with receipts, plan hashes and the mapping from each earlier gallery image.
 - Captures before the presentation revision: `tasks/ULT-1152/evidence/final-06547f087/RUNS.txt` and `final-3aff0631c/RUNS.txt`.
