@@ -10,6 +10,15 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { Modal, ModalSuspension } = await import("../src/ui/Modal")
+const { BrowserPasskeyCeremony } = await import("@obsidion/passkey-web")
+
+const CEREMONY_TIMING = {
+  handoffWaitMs: 30,
+  teardownWaitMs: 5,
+  focusWaitMs: 10,
+  pendingRetryDelaysMs: [1],
+  createTimeoutMs: 50,
+}
 
 declare global {
   // eslint-disable-next-line no-var
@@ -250,4 +259,62 @@ describe("Modal", () => {
     expect(container.querySelector("dialog")).toBeNull()
   })
 
+
+  describe("during a passkey request", () => {
+    const assert = () =>
+      new BrowserPasskeyCeremony(CEREMONY_TIMING)
+        .assert({ rpId: "localhost", challenge: new Uint8Array(32) })
+        .catch(() => {})
+    let show: ReturnType<typeof vi.spyOn>
+
+    beforeEach(() => {
+      show = vi.spyOn(HTMLDialogElement.prototype, "show").mockImplementation(function (this: HTMLDialogElement) { this.open = true })
+      vi.spyOn(document, "hasFocus").mockReturnValue(true)
+    })
+
+    it("drops an open sheet to non-modal while an extension answers it, and back after", async () => {
+      let settle!: (credential: null) => void
+      let reopenedBeforeRequest = false
+      // A script function, as an extension installs over the native one.
+      const get = vi.fn(() => {
+        reopenedBeforeRequest = show.mock.calls.length === 1
+        return new Promise<null>((resolve) => (settle = resolve))
+      })
+      Object.defineProperty(navigator, "credentials", { value: { get, create: vi.fn() }, configurable: true })
+      const onClose = vi.fn()
+      await render(<Modal title="Pay" onClose={onClose}><button>Pay</button></Modal>)
+      const showModal = vi.mocked(HTMLDialogElement.prototype.showModal)
+      expect(showModal).toHaveBeenCalledTimes(1)
+
+      const request = assert()
+      await vi.waitFor(() => expect(get).toHaveBeenCalledOnce())
+      expect(reopenedBeforeRequest).toBe(true)
+      await act(async () => {
+        settle(null)
+        await request
+      })
+      expect(showModal).toHaveBeenCalledTimes(2)
+      expect(show).toHaveBeenCalledTimes(1)
+
+      // The closes the two reopenings queue are not dismissals.
+      const frame = dialog() as HTMLDialogElement
+      await act(async () => {
+        frame.dispatchEvent(new Event("close"))
+        frame.dispatchEvent(new Event("close"))
+      })
+      expect(onClose).not.toHaveBeenCalled()
+      expect(frame.open).toBe(true)
+    })
+
+    it("leaves sheets modal when the browser answers the request itself", async () => {
+      const get = Promise.resolve.bind(Promise, null)
+      Object.defineProperty(navigator, "credentials", { value: { get, create: vi.fn() }, configurable: true })
+      await render(<Modal title="Pay" onClose={() => {}}><button>Pay</button></Modal>)
+      await act(async () => {
+        await assert()
+      })
+      expect(show).not.toHaveBeenCalled()
+      expect(HTMLDialogElement.prototype.showModal).toHaveBeenCalledTimes(1)
+    })
+  })
 })
