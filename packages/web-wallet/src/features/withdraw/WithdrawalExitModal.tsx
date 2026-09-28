@@ -29,8 +29,9 @@ import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1TxUrl } from "../../ui/detailRows"
 import { useCopy } from "../../ui/hooks"
-import { isWalletRejection } from "../deposit/l1Wallet"
+import { isWalletRejection, useL1Wallet } from "../deposit/l1Wallet"
 import type { L1ExitStage } from "../deposit/sipaRecovery"
+import { ExitWalletRow } from "./ExitWalletRow"
 import { selfFinalize } from "./selfFinalize"
 
 const STAGE_LABEL: Record<L1ExitStage, string> = {
@@ -68,6 +69,9 @@ export function WithdrawalExitModal({
   const { obsidionWallet } = useAztecContext()
   const { teeSigner } = useAssetContext()
   const { copied, copy } = useCopy()
+  const bridgeMode = isDesktopL1SubmitActive()
+  const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
+  const ready = bridgeMode || (!!l1.account && !l1.wrongChain)
 
   const [phase, setPhase] = useState<"form" | "working" | "done">("form")
   const [stage, setStage] = useState<L1ExitStage>()
@@ -85,6 +89,7 @@ export function WithdrawalExitModal({
       const wallet =
         obsidionWallet && teeSigner ? { node: obsidionWallet.node, signer: teeSigner } : null
       const hash = await selfFinalize(record, wallet, {
+        from: l1.account ?? undefined,
         onHelperOpened: setSubmitUrl,
         onStage: setStage,
       })
@@ -123,7 +128,7 @@ export function WithdrawalExitModal({
       {phase === "form" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
-            {swap ? SWAP_EXPLAINER : isDesktopL1SubmitActive() ? DESKTOP_EXPLAINER : EXPLAINER}
+            {swap ? SWAP_EXPLAINER : bridgeMode ? DESKTOP_EXPLAINER : EXPLAINER}
           </p>
           <div>
             <ConfirmationSheetDetailRow label="Amount" value={amount} />
@@ -139,7 +144,12 @@ export function WithdrawalExitModal({
             )}
             <ConfirmationSheetDetailRow label="Network" value={l1ChainFor(config.l1ChainId).name} />
           </div>
-          <PrimaryGradientButton title="Finalize this withdrawal" onClick={() => void submit()} />
+          {!bridgeMode && <ExitWalletRow l1={l1} chainName={config.l1Chain.name} />}
+          <PrimaryGradientButton
+            title="Finalize this withdrawal"
+            isDisabled={!ready}
+            onClick={() => void submit()}
+          />
         </div>
       )}
 
