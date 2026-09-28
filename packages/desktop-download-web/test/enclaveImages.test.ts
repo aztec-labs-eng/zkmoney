@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   ENCLAVE_SOURCES,
   MAINNET_SOURCES,
   TESTNET_SOURCES,
   buildRows,
+  loadImageRows,
   parseDeployments,
   parseImageList,
   parsePcr0,
@@ -116,5 +117,52 @@ describe("buildRows", () => {
   it("takes the first image when two share a PCR0", () => {
     const rows = buildRows(deployments.slice(0, 1), [{ eifSha256: SHA_A, pcr0: PCR_B }, ...images], PORTAL_NEW)
     expect(rows[0].eifSha256).toBe(SHA_A)
+  })
+})
+
+describe("loadImageRows", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const profile = { current: "1", versions: { "1": { oxide: { manifestUrl: "https://manifest", portal: PORTAL_NEW } } } }
+  const manifest = {
+    deployments: [
+      { label: "v1", portal: PORTAL_OLD, pcr0: PCR_A },
+      { label: "v2", portal: PORTAL_NEW, pcr0: PCR_B },
+    ],
+  }
+
+  function stubFetch(failing: string) {
+    vi.stubGlobal("fetch", async (url: string) => {
+      const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+      if (url === TESTNET_SOURCES.profileUrl) return json(profile)
+      if (url === "https://manifest") return json(manifest)
+      if (url === `${TESTNET_SOURCES.imagesUrl}/`) return new Response(listXml([SHA_A, SHA_B]), { status: 200 })
+      if (url.includes(failing)) return new Response("", { status: 503 })
+      const pcr0 = url.includes(SHA_A) ? PCR_A : PCR_B
+      return json({ Measurements: { PCR0: pcr0 } })
+    })
+  }
+
+  it("keeps the other rows when one image's measurements fail", async () => {
+    stubFetch(SHA_A)
+    const rows = await loadImageRows(TESTNET_SOURCES, new AbortController().signal)
+    expect(rows.map((row) => [row.deployment.label, row.eifSha256, row.current])).toEqual([
+      ["v2", SHA_B, true],
+      ["v1", null, false],
+    ])
+  })
+
+  it("still rejects when the load is aborted during a measurements fetch", async () => {
+    const abort = new AbortController()
+    stubFetch(SHA_A)
+    const listed = globalThis.fetch
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (!url.endsWith("measurements.json")) return listed(url)
+      abort.abort()
+      throw new DOMException("aborted", "AbortError")
+    })
+    await expect(loadImageRows(TESTNET_SOURCES, abort.signal)).rejects.toThrow("aborted")
   })
 })

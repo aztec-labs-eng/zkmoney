@@ -13,7 +13,11 @@ import { useEffect, useState } from "react"
  * The build picks the network: the production slot's build reads mainnet, and every other build
  * (staging, PR previews, local) reads testnet. See `__ENCLAVE_NETWORK__` in vite.config.ts.
  */
-export type EnclaveSources = { network: "mainnet" | "testnet"; profileUrl: string; imagesUrl: string }
+export type EnclaveSources = {
+  network: "mainnet" | "testnet"
+  profileUrl: string
+  imagesUrl: string
+}
 
 export const MAINNET_SOURCES: EnclaveSources = {
   network: "mainnet",
@@ -65,8 +69,9 @@ export function parsePcr0(measurements: unknown): string | null {
 export function parsePin(profile: unknown): { manifestUrl: string; portal: string } | null {
   const doc = profile as { current?: unknown; versions?: Record<string, unknown> } | null
   if (typeof doc?.current !== "string") return null
-  const oxide = (doc.versions?.[doc.current] as { oxide?: { manifestUrl?: unknown; portal?: unknown } })
-    ?.oxide
+  const oxide = (
+    doc.versions?.[doc.current] as { oxide?: { manifestUrl?: unknown; portal?: unknown } }
+  )?.oxide
   if (typeof oxide?.manifestUrl !== "string" || typeof oxide.portal !== "string") return null
   return { manifestUrl: oxide.manifestUrl, portal: oxide.portal }
 }
@@ -78,7 +83,10 @@ export function parseDeployments(manifest: unknown): Deployment[] {
   return entries
     .flatMap((entry) => {
       const { label, portal, pcr0 } = entry as { label?: unknown; portal?: unknown; pcr0?: unknown }
-      return typeof label === "string" && typeof portal === "string" && typeof pcr0 === "string" && pcr0
+      return typeof label === "string" &&
+        typeof portal === "string" &&
+        typeof pcr0 === "string" &&
+        pcr0
         ? [{ label, portal, pcr0: pcr0.toLowerCase() }]
         : []
     })
@@ -116,7 +124,9 @@ async function listImages(imagesUrl: string, signal: AbortSignal): Promise<strin
   const shas: string[] = []
   let next: string | null = null
   do {
-    const url = next ? `${imagesUrl}/?continuation-token=${encodeURIComponent(next)}` : `${imagesUrl}/`
+    const url = next
+      ? `${imagesUrl}/?continuation-token=${encodeURIComponent(next)}`
+      : `${imagesUrl}/`
     const response = await fetch(url, { signal })
     if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`)
     const page = parseImageList(await response.text())
@@ -126,22 +136,34 @@ async function listImages(imagesUrl: string, signal: AbortSignal): Promise<strin
   return shas.filter((sha) => SHA256.test(sha))
 }
 
-export async function loadImageRows(sources: EnclaveSources, signal: AbortSignal): Promise<ImageRow[]> {
+export async function loadImageRows(
+  sources: EnclaveSources,
+  signal: AbortSignal,
+): Promise<ImageRow[]> {
   const pin = parsePin(await getJson(sources.profileUrl, signal))
   if (!pin) throw new Error(`${sources.profileUrl}: no oxide pin`)
   const [manifest, shas] = await Promise.all([
     getJson(pin.manifestUrl, signal),
     listImages(sources.imagesUrl, signal),
   ])
+
   const images = await Promise.all(
     shas.map(async (eifSha256) => ({
       eifSha256,
-      pcr0: parsePcr0(await getJson(`${sources.imagesUrl}/${eifSha256}/measurements.json`, signal)),
+      pcr0: await getJson(`${sources.imagesUrl}/${eifSha256}/measurements.json`, signal).then(
+        parsePcr0,
+        (error: unknown) => {
+          if (signal.aborted) throw error
+          return null
+        },
+      ),
     })),
   )
   return buildRows(
     parseDeployments(manifest),
-    images.flatMap((image) => (image.pcr0 ? [{ eifSha256: image.eifSha256, pcr0: image.pcr0 }] : [])),
+    images.flatMap((image) =>
+      image.pcr0 ? [{ eifSha256: image.eifSha256, pcr0: image.pcr0 }] : [],
+    ),
     pin.portal,
   )
 }
