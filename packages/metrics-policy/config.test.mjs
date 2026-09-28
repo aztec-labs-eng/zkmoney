@@ -24,7 +24,7 @@ function fixture(tier) {
       PROXY_ROUTES: JSON.stringify({
         usage: {
           upstream: `https://api.${tier === "prod" ? "" : "staging."}zk.money/v1/usage`,
-          paths: ["/events", "/paylink-events", "/error-reports"],
+          paths: ["/events", "/paylink-events", "/error-reports", "/feedback"],
           headers: { "x-metrics-key": "ZKMONEY_METRICS_KEY" },
         },
       }),
@@ -64,6 +64,16 @@ test("the proxy cannot silently send staging rows to production Postgres", () =>
   const g = fixture("staging")
   g.proxy.ZKMONEY_METRICS_KEY = "wrong-key"
   assert.throws(() => read("staging", g), /keys must match/)
+})
+
+test("a configured proxy without /feedback is rejected", () => {
+  for (const tier of ["staging", "prod"]) {
+    const f = fixture(tier)
+    const routes = JSON.parse(f.proxy.PROXY_ROUTES)
+    routes.usage.paths = routes.usage.paths.filter((path) => path !== "/feedback")
+    f.proxy.PROXY_ROUTES = JSON.stringify(routes)
+    assert.throws(() => read(tier, f), /Usage proxy is missing \/feedback/)
+  }
 })
 
 test("the direct campaign facts path must agree with wallet forwarding", () => {

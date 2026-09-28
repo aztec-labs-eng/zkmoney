@@ -78,7 +78,7 @@ export function validateWalletConfig(
   ) {
     throw new Error("Usage proxy and API ingest keys must match")
   }
-  for (const path of ["/events", "/paylink-events", "/error-reports"]) {
+  for (const path of ["/events", "/paylink-events", "/error-reports", "/feedback"]) {
     if (!usage.paths?.includes(path)) throw new Error(`Usage proxy is missing ${path}`)
   }
   return {
