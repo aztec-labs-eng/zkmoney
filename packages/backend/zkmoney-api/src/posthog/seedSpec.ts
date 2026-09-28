@@ -915,8 +915,14 @@ group by week order by week desc`),
           "Per link: opened → claimed (the escrow spent on L2 by a wallet claim or a claim to Ethereum). Each step is sent only by a browser that had opted in, so a first-time visitor's open, and a claim made without consent, are missing, not drop-off. Day-truncated timestamps, so the window is wide.",
         query: funnel(
           [
-            ev("paylink_funnel", { filters: [where("stage", "link_opened")] }),
-            ev("paylink_funnel", { filters: [where("stage", "claimed")] }),
+            ev("paylink_funnel", {
+              label: "Link opened",
+              filters: [where("stage", "link_opened")],
+            }),
+            ev("paylink_funnel", {
+              label: "Link claimed",
+              filters: [where("stage", "claimed")],
+            }),
           ],
           { windowDays: 30 },
         ),
@@ -926,6 +932,12 @@ group by week order by week desc`),
         description:
           "Links created per day, counted once per link, from creators who opted in. Creation precedes the open → claim funnel.",
         query: trends([paylinkStage("created")]),
+      },
+      {
+        name: "Claimed paylinks (degraded)",
+        description:
+          "Links claimed per day, counted once per link, whether or not the open was seen. Only browsers that opted in send the claim, so this is fewer than the on-chain claims; each arrives ~24h late, dated to its UTC day.",
+        query: trends([paylinkStage("claimed", "Claimed links")]),
       },
       {
         name: "Refunded links (degraded)",
