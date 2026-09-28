@@ -3866,10 +3866,15 @@
   padding: 32px;
   --sheet-pad-bottom: 32px;
 }
-.ww-pay__close {
+.ww-pay__close,
+.ww-pay__back {
   position: absolute;
   top: 20px;
   right: 20px;
+}
+.ww-pay__back {
+  right: auto;
+  left: 20px;
 }
 .ww-pay__head {
   display: flex;
@@ -3927,14 +3932,6 @@
   border-radius: 12px;
   background: var(--surface-faint);
   box-shadow: inset 0 0 0 1px var(--border-hairline);
-}
-.ww-pay__back {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
 }
 .ww-select {
   position: relative;
