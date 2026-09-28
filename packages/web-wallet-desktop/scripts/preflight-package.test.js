@@ -17,7 +17,10 @@ function fixture(overrides = {}) {
   fs.mkdirSync(path.join(root, "web", "assets"), { recursive: true })
   fs.mkdirSync(path.join(root, "config"), { recursive: true })
   fs.writeFileSync(path.join(root, "web", "index.html"), "<head></head>")
-  fs.writeFileSync(path.join(root, "web", "build-target.json"), JSON.stringify({}))
+  fs.writeFileSync(
+    path.join(root, "web", "build-target.json"),
+    overrides.buildTarget ?? JSON.stringify({ VITE_DESKTOP_BUILD: "true" }),
+  )
   fs.writeFileSync(path.join(root, "web", "assets", "walletBoot-abc.js"), `fetch("${NODE_URL}")`)
   const metadata = {
     builtAt: "2026-09-25T16:25:19.291Z",
@@ -80,6 +83,32 @@ test("refuses a launcher config that disagrees with the metadata", () => {
 test("refuses metadata describing a different build than the bundle", () => {
   withFixture({ metadata: { bakedNodeUrl: "https://other-node.example.invalid" } }, (root) => {
     assert.throws(() => assertPackagingInputs(root), /does not appear in web\//)
+  })
+})
+
+for (const [label, buildTarget] of [
+  ["without the desktop flag", JSON.stringify({})],
+  ["with an empty desktop flag", JSON.stringify({ VITE_DESKTOP_BUILD: "" })],
+  ["with the desktop flag off", JSON.stringify({ VITE_DESKTOP_BUILD: "false" })],
+  ["with a boolean desktop flag", JSON.stringify({ VITE_DESKTOP_BUILD: true })],
+]) {
+  test(`refuses a bundle ${label}`, () => {
+    withFixture({ buildTarget }, (root) => {
+      assert.throws(() => assertPackagingInputs(root), /does not mark a desktop build/)
+    })
+  })
+}
+
+test("refuses a missing build-target.json", () => {
+  withFixture({}, (root) => {
+    fs.rmSync(path.join(root, "web", "build-target.json"))
+    assert.throws(() => assertPackagingInputs(root), /web\/build-target\.json is missing/)
+  })
+})
+
+test("refuses an unreadable build-target.json", () => {
+  withFixture({ buildTarget: "{ not json" }, (root) => {
+    assert.throws(() => assertPackagingInputs(root), /web\/build-target\.json is unreadable/)
   })
 })
 
