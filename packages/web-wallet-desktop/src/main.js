@@ -316,6 +316,9 @@ async function start() {
   }
 
   const launchWallet = (startPath) => {
+    // Every launch follows an awaited probe, so a quit can land in between: the
+    // servers are already closing, and a Chrome started now would outlive them.
+    if (quitting) return
     const chromeArguments = buildChromeArguments({
       hostname: config.hostname,
       localPort,
