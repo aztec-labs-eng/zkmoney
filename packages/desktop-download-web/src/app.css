@@ -437,11 +437,17 @@ body {
   padding-left: var(--space-16, 16px);
 }
 
+/* A wide table scrolls in place rather than dragging the column out of shape. */
+.dlw-table-scroll {
+  overflow-x: auto;
+  margin: var(--space-16, 16px) 0 var(--space-32, 32px);
+}
+
 /* A docs table reads like the enclave images table below it: left-aligned, one hairline a row. */
 .dlw-doc table {
-  width: 100%;
+  width: auto;
+  min-width: 100%;
   border-collapse: collapse;
-  margin: var(--space-16, 16px) 0 var(--space-32, 32px);
   font-size: 13px;
 }
 

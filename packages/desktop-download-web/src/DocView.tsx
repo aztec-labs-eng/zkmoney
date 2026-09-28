@@ -9,6 +9,17 @@ import type { DocPage } from "./docs"
 const ENCLAVE_IMAGES_SLOT = "[data-enclave-images]"
 
 /**
+ * A reference table is as wide as its widest value — an OFAC list URL, a long environment variable
+ * — and squeezing that into the article column turns every other cell into a ribbon. Each table
+ * scrolls sideways inside its own width instead, the way the enclave images table does.
+ */
+export function renderDoc(markdown: string): string {
+  return marked
+    .parse(markdown, { async: false })
+    .replace(/<table>[\s\S]*?<\/table>/g, (table) => `<div class="dlw-table-scroll">${table}</div>`)
+}
+
+/**
  * Renders a bundled markdown doc beside the documentation sidebar. The source is our own
  * repo-committed docs, so the HTML needs no sanitizing. A live widget mounts into its placeholder
  * after the page renders in the browser; the prerender leaves the placeholder empty.
@@ -16,7 +27,7 @@ const ENCLAVE_IMAGES_SLOT = "[data-enclave-images]"
 export function DocView({ page, path }: { page: DocPage; path: string }) {
   // One object per page: React rewrites innerHTML whenever this prop's identity changes, which
   // would detach a widget already mounted into the page.
-  const html = useMemo(() => ({ __html: marked.parse(page.markdown, { async: false }) }), [page])
+  const html = useMemo(() => ({ __html: renderDoc(page.markdown) }), [page])
   const article = useRef<HTMLElement>(null)
   const [imagesSlot, setImagesSlot] = useState<Element | null>(null)
 
