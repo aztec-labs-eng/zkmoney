@@ -89,7 +89,7 @@ lists the required administrator privileges, inputs and database-wide effects.
 
 ## cloud-console-reader-secret.sh
 
-Creates or rotates one tier's cloud-console reader login with `cloud-console-reader.sh` and writes its credential to SSM, holding an SSM rotation lock for the reader role. Run it from a workstation through the bastion port forward, with the operator's own AWS and Postgres administrator credentials. [The module README](../modules/app-tier/modules/cloud-console-reader/README.md) describes the inputs, rotation and stale-lock recovery. `node --test 'iac/scripts/*.test.mjs'` runs it against stub `aws` and provisioner commands.
+Creates or rotates one tier's cloud-console reader login with `cloud-console-reader.sh` and writes its credential to SSM, holding an SSM rotation lock for the reader role. Run it from a workstation through the bastion port forward, with the operator's own AWS and Postgres administrator credentials. [The module README](../modules/app-tier/modules/cloud-console-reader/README.md) describes the inputs, rotation and stale-lock recovery.
 
 ## kms-eoa-address.mjs
 
