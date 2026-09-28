@@ -51,6 +51,7 @@ vi.mock("../src/config/env", async () => {
       l1ChainId: CHAIN_ID,
       l1Chain: foundry,
       oxideProfile: { portal: PORTAL },
+      profileRollupVersion: "1",
       endpoints: {
         node: { isDefault: nodeIsDefault.value },
         l1Rpc: { isDefault: true },
@@ -92,11 +93,16 @@ vi.mock("@obsidion/web-ds", () => ({
 const { RequestLandingScreen } = await import("../src/features/requests/RequestLandingScreen")
 const { L1IdentityUnavailableError } = await import("@obsidion/front-core")
 
-/** The node's answer, which only the default node's L1-outage fallback reads. */
-const getL1ContractAddresses = vi.fn(async () => ({
-  rollupAddress: { toString: () => ROLLUP },
+/** The node's answer, agreeing with the portal; only the default node's L1-outage fallback boots on it. */
+const getNodeInfo = vi.fn(async () => ({
+  l1ChainId: CHAIN_ID,
+  rollupVersion: 1,
+  l1ContractAddresses: {
+    rollupAddress: { toString: () => ROLLUP },
+    inboxAddress: { toString: () => `0x${"b".repeat(40)}` },
+  },
 }))
-const node = { getL1ContractAddresses } as never
+const node = { getNodeInfo } as never
 
 declare global {
   // eslint-disable-next-line no-var
@@ -124,7 +130,7 @@ describe("RequestLandingScreen accountless landing", () => {
     })
     identity.value = null
     nodeIsDefault.value = true
-    getL1ContractAddresses.mockClear()
+    getNodeInfo.mockClear()
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -203,8 +209,22 @@ describe("RequestLandingScreen accountless landing", () => {
     )
     await render(fragmentFor())
 
-    expect(getL1ContractAddresses).toHaveBeenCalledTimes(1)
+    expect(getNodeInfo).toHaveBeenCalledTimes(1)
     expect(container.textContent).toContain("send-sheet")
+  })
+
+  it("refuses a default node on another chain when L1 gives no answer, as boot does", async () => {
+    identity.value = {}
+    portal.mockRejectedValue(
+      new L1IdentityUnavailableError({ call: "ROLLUP", cause: new TypeError("Failed to fetch") }),
+    )
+    getNodeInfo.mockResolvedValueOnce({
+      ...(await getNodeInfo()),
+      l1ChainId: CHAIN_ID + 1,
+    })
+    await render(fragmentFor())
+
+    expect(container.textContent).not.toContain("send-sheet")
   })
 
   it("never takes a custom node's word when L1 gives no answer", async () => {
@@ -215,7 +235,6 @@ describe("RequestLandingScreen accountless landing", () => {
     )
     await render(fragmentFor())
 
-    expect(getL1ContractAddresses).not.toHaveBeenCalled()
     expect(container.textContent).not.toContain("send-sheet")
   })
 
