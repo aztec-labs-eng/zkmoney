@@ -66,16 +66,19 @@ vi.mock("../src/features/onboarding/webRegistration", () => ({
   isLogoutBlockedByRegistration: () => state.blocked,
 }))
 vi.mock("../src/features/contacts/TagSearchBar", () => ({
-  TagSearchBar: ({ autoFocus, onDismiss }: { autoFocus?: boolean; onDismiss?: () => void }) => (
+  TagSearchBar: ({ autoFocus, onDismiss, placeholder }: { autoFocus?: boolean; onDismiss?: () => void; placeholder?: string }) => (
     <input
       aria-label="Search @tag"
       autoFocus={autoFocus}
+      placeholder={placeholder}
       onKeyDown={(e) => e.key === "Escape" && onDismiss?.()}
     />
   ),
 }))
 vi.mock("../src/features/contacts/ShareTagModal", () => ({
-  ShareTagModal: () => <div role="dialog" aria-label="Share @tag" />,
+  ShareTagModal: ({ onScan }: { onScan?: () => void }) => (
+    <div role="dialog" aria-label="Share @tag">{onScan && <button onClick={onScan}>Scan instead</button>}</div>
+  ),
 }))
 vi.mock("../src/ui/LogoutModal", () => ({
   LogoutModal: ({ onConfirm }: { onConfirm: () => void }) => (
@@ -410,6 +413,9 @@ describe("phone scanner entry guards", () => {
     expect(host.querySelector('[role="dialog"][aria-label="Scan QR code"]')).not.toBeNull()
     click("Close scanner")
     expect(document.activeElement).toBe(button("Page Scan"))
+    click("Page Share")
+    click("Scan instead")
+    expect(host.querySelector('[role="dialog"][aria-label="Scan QR code"]')).not.toBeNull()
   })
   it.each(["phone", "unlocked", "onboarded", "admitted", "handle", "pending", "launcher"] as const)("does not expose Scan when %s fails its gate", (gate) => {
     if (gate === "handle") state.handle = undefined
@@ -419,6 +425,9 @@ describe("phone scanner entry guards", () => {
     if (state.phone) click("Open menu")
     expect(button("Scan QR code")).toBeUndefined()
     expect(button("Page Scan")).toBeUndefined()
+    click("Page Share")
+    expect(host.querySelector('[role="dialog"][aria-label="Share @tag"]')).not.toBeNull()
+    expect(button("Scan instead")).toBeUndefined()
   })
   it("closes an active scanner when the wallet locks", () => {
     render("/", [], false, true)

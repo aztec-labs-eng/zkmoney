@@ -298,7 +298,6 @@ export function SidebarLayout({
         className="zkm-btn-reset ww-nav-item"
         onClick={() => {
           setOpen(false)
-          setSearchOpen(false)
           setNotificationsOpen(false)
           setLogoutPrompt(unlocked && isLogoutBlockedByRegistration() ? "blocked" : "confirm")
         }}
