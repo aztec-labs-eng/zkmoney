@@ -39,14 +39,17 @@ function requireString(value, label, max = MAX_STRING_LENGTH) {
  * one is refused. Each helper click is an `attempt`: only the attempt that asked
  * for the approved check can claim it, and a claimed send holds the submission
  * until its hash arrives or its wallet prompt is declined, so a second tab cannot
- * open a second prompt.
+ * open a second prompt. Its prompt has no expiry, so a claimed send also outlives
+ * the TTL and later creates, and no other checked submission starts beside it.
  */
 function createL1SubmitBridge({ now = () => Date.now() } = {}) {
   const submissions = new Map()
 
   const prune = () => {
     for (const [id, record] of submissions) {
-      if (now() - record.createdAt > SUBMISSION_TTL_MS) submissions.delete(id)
+      if (record.state !== "sending" && now() - record.createdAt > SUBMISSION_TTL_MS) {
+        submissions.delete(id)
+      }
     }
   }
 
@@ -83,10 +86,15 @@ function createL1SubmitBridge({ now = () => Date.now() } = {}) {
         return [requireString(line[0], "line label"), requireString(line[1], "line value")]
       })
 
-      // One live submission at a time: a fresh create supersedes any live one,
-      // so an abandoned helper tab can't submit a stale transaction later.
+      const recheck = body?.recheck === true
+      const claimed = [...submissions.values()].some((record) => record.state === "sending")
+      if (recheck && claimed) {
+        throw Object.assign(new Error("A send is already open in a wallet"), { code: "send-open" })
+      }
+      // One live submission at a time: a fresh create supersedes any live one that holds
+      // no send, so an abandoned helper tab can't submit a stale transaction later.
       for (const record of submissions.values()) {
-        if (LIVE_STATES.has(record.state)) record.state = "superseded"
+        if (LIVE_STATES.has(record.state) && record.state !== "sending") record.state = "superseded"
       }
 
       const id = crypto.randomBytes(16).toString("hex")
@@ -95,7 +103,7 @@ function createL1SubmitBridge({ now = () => Date.now() } = {}) {
         createdAt: now(),
         tx: { to: tx.to, data: tx.data, value: tx.value, chainId: tx.chainId },
         display: { title: display.title, lines },
-        recheck: body?.recheck === true,
+        recheck,
         check: 0,
         checkOwner: undefined,
         sendingAttempt: undefined,
@@ -207,17 +215,15 @@ function createL1SubmitBridge({ now = () => Date.now() } = {}) {
       if (record.recheck && (!record.sendingAttempt || body?.attempt !== record.sendingAttempt)) {
         throw new Error("Only the claimed send can report")
       }
-      // A claimed send's wallet prompt can still send after a supersede; its hash is kept.
-      const open = !record.recheck
-        ? record.state === "pending"
-        : record.state === "sending" ||
-          (body?.state === "submitted" && record.state === "superseded")
+      const open = record.recheck ? record.state === "sending" : record.state === "pending"
       if (!open) throw new Error(`Submission is already ${record.state}`)
       if (body?.state === "submitted") {
         if (!HEX_TX_HASH.test(body.txHash ?? "")) throw new Error("submitted requires a tx hash")
         record.state = "submitted"
         record.txHash = body.txHash
       } else if (body?.state === "error") {
+        // An error proves nothing about a claimed send's prompt: only its hash or a decline ends it.
+        if (record.recheck) throw new Error("A claimed send reports only its hash")
         record.message = requireString(
           body.message ?? "unknown error",
           "message",

@@ -23,7 +23,7 @@ const {
 } = require("../src/config")
 const { probeConfigProfile, probeL1Rpc } = require("../src/probe")
 const { upstreamPathFor } = require("../src/proxy")
-const { createL1SubmitBridge } = require("../src/l1SubmitBridge")
+const { createL1SubmitBridge, SUBMISSION_TTL_MS } = require("../src/l1SubmitBridge")
 const { renderL1SubmitPage, renderL1SubmitGonePage } = require("../src/l1SubmitPage")
 const {
   createL1SubmitHttpServer,
@@ -838,6 +838,7 @@ async function main() {
     assert.equal(await claim(unclaimed, TAB_A, 1), 400)
     await answer(unclaimed, { check: 2, ok: true })
     assert.equal(await claim(unclaimed, TAB_B, 2), 200)
+    assert.equal(await reportSent(unclaimed, TAB_B), 200)
 
     // a submission never approved cannot report a send
     const neverApproved = await createRecheck()
@@ -853,17 +854,57 @@ async function main() {
     assert.equal((await answer(waiting, { check: 1, ok: true })).statusCode, 400)
     assert.equal(await reportSent(waiting, TAB_A), 400)
 
-    // a superseded submission keeps the hash of the send claimed before the supersede
-    const claimedThenSuperseded = await createRecheck()
-    await check(claimedThenSuperseded, TAB_A)
-    await answer(claimedThenSuperseded, { check: 1, ok: true })
-    assert.equal(await claim(claimedThenSuperseded, TAB_A, 1), 200)
+    // a claimed send outlives later creates: no checked submission starts beside it, a plain one
+    // leaves it alone, an error report does not end it, and it still reports its hash
+    const claimedFirst = await createRecheck()
+    await check(claimedFirst, TAB_A)
+    await answer(claimedFirst, { check: 1, ok: true })
+    assert.equal(await claim(claimedFirst, TAB_A, 1), 200)
+    const create = (body) =>
+      request(port, hostname, "/desktop/l1-submit", { method: "POST", body: JSON.stringify(body) })
+    const beside = await create({ tx: validTx, display: validDisplay, recheck: true })
+    assert.equal(beside.statusCode, 409)
+    assert.match(JSON.parse(beside.body).error, /already open in a wallet/)
+    assert.equal((await create({ tx: validTx, display: validDisplay })).statusCode, 200)
+    assert.equal(l1Bridge.get(claimedFirst).state, "sending")
+    const uncertain = { state: "error", message: "Internal JSON-RPC error.", attempt: TAB_A }
+    assert.equal((await helper(claimedFirst, "/status", jsonPost(uncertain))).status, 400)
+    assert.equal(l1Bridge.get(claimedFirst).state, "sending")
+    assert.equal(await reportSent(claimedFirst, TAB_B), 400)
+    assert.equal(await reportSent(claimedFirst, TAB_A), 200)
+    // a declined prompt releases the send, and then a new create replaces it
+    const declinedFirst = await createRecheck()
+    await check(declinedFirst, TAB_A)
+    await answer(declinedFirst, { check: 1, ok: true })
+    assert.equal(await claim(declinedFirst, TAB_A, 1), 200)
+    assert.equal(await release(declinedFirst, TAB_A), 200)
     await createRecheck()
-    assert.equal(l1Bridge.get(claimedThenSuperseded).state, "superseded")
-    assert.equal(await reportSent(claimedThenSuperseded, TAB_B), 400)
-    assert.equal(await reportSent(claimedThenSuperseded, TAB_A), 200)
+    assert.equal(l1Bridge.get(declinedFirst).state, "superseded")
     assert.equal((await helper(`${"0".repeat(32)}`, "/state")).status, 404)
     await new Promise((resolve) => recheckServer.close(resolve))
+
+    // expiry: an approval nobody claimed blocks nothing; a claimed send outlives the TTL
+    {
+      let clock = 0
+      const bridge = createL1SubmitBridge({ now: () => clock })
+      const approve = (id) => {
+        bridge.requestCheck(id, { attempt: TAB_A })
+        bridge.resolveCheck(id, { check: 1, ok: true })
+      }
+      const make = () => bridge.create({ tx: validTx, display: validDisplay, recheck: true }).id
+      const abandoned = make()
+      approve(abandoned)
+      const next = make()
+      assert.equal(bridge.get(abandoned).state, "superseded")
+      approve(next)
+      bridge.claimSend(next, { attempt: TAB_A, check: 1 })
+      clock += SUBMISSION_TTL_MS + 1
+      assert.equal(bridge.get(abandoned), null)
+      assert.equal(bridge.get(next).state, "sending")
+      assert.throws(make, /already open in a wallet/)
+      bridge.report(next, { state: "submitted", txHash, attempt: TAB_A })
+      make()
+    }
 
     // the helper page's send gate, run against the real bridge on a virtual clock
     /** One helper tab: renders the page, clicks send, and resolves `done` when the click settles. */

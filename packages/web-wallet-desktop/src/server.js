@@ -184,7 +184,7 @@ function handleL1SubmitRoute(request, response, pathname, l1Submit) {
         await l1Submit.openSubmitPage(id)
         sendJson(response, 200, { id, submitUrl })
       } catch (error) {
-        sendJson(response, 400, { error: error.message })
+        sendJson(response, error.code === "send-open" ? 409 : 400, { error: error.message })
       }
     })()
     return true
