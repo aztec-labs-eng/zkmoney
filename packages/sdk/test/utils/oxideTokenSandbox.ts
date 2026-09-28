@@ -53,6 +53,7 @@ import {
   deploySandboxOxidePortalStack,
   initializePortal,
   mintTestTokens,
+  type PortalCapsOpts,
   type RegistrationDeployOpts,
 } from "./tee/oxidePortalHarness.js"
 
@@ -76,6 +77,7 @@ export async function tryDeploySandboxTeePortalStack(
   node: AztecNode,
   teeSigner: LocalTeeSigner,
   registration?: RegistrationDeployOpts,
+  caps?: PortalCapsOpts,
 ): Promise<SandboxTeePortalStack | null> {
   const httpUrl = SANDBOX_L1_RPC
   try {
@@ -127,6 +129,7 @@ export async function tryDeploySandboxTeePortalStack(
       l1ChainTimestampMillis:
         Math.max(Number(l1Block.timestamp), Math.ceil(Date.now() / 1000)) * 1000,
       registration,
+      caps,
     },
   )
 
@@ -321,6 +324,8 @@ export type OxideTokenSandboxOptions = {
   simulatedSimulations?: boolean
   /** Deploy a real register()-capable AccountRegistry (+ OxideAccountFactory); see {@link RegistrationDeployOpts}. */
   registration?: RegistrationDeployOpts
+  /** The portal's deposit bucket; see {@link PortalCapsOpts}. The initial fund draws from it. */
+  caps?: PortalCapsOpts
 }
 
 /**
@@ -366,7 +371,12 @@ export async function setupOxideTokenSandbox(
     rollupVersion,
   })
 
-  const oxideStack = await tryDeploySandboxTeePortalStack(node, teeSigner, opts.registration)
+  const oxideStack = await tryDeploySandboxTeePortalStack(
+    node,
+    teeSigner,
+    opts.registration,
+    opts.caps,
+  )
   if (!oxideStack) {
     throw new Error(
       "Oxide-token tests require Anvil on L1 (same host as `aztec start --local-network`). " +

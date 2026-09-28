@@ -8,7 +8,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { namehash } from "viem/ens"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { rollupKey } from "../src/platform/storage/rollupStorage"
+import { walletStorage } from "../src/platform/storage/walletStorage"
 import {
   type HeldRequest,
   pageHide,
@@ -1176,17 +1176,17 @@ describe("EnterAppScreen account switch", () => {
   /** A recovery that commits `id`; `stale` is what the auth service then reports. */
   const commits = (id: string, result: unknown = nameless(), stale = false) =>
     h.enterWithPasskey.mockImplementationOnce(async () => {
-      localStorage.setItem(rollupKey("webwallet.storageId"), id)
+      await walletStorage.commitItem("webwallet.storageId", id)
       h.recordsStale = stale
       return result
     })
   /** A recovery that names its account, the one outcome that reaches the wallet. */
   const named = { entered: true, handle: "alice", address: L2, account: {} }
 
-  beforeEach(() => {
+  beforeEach(async () => {
     assign.mockClear()
     vi.stubGlobal("location", { assign, origin: "https://wallet.test" })
-    localStorage.setItem(rollupKey("webwallet.storageId"), "storage-a")
+    await walletStorage.commitItem("webwallet.storageId", "storage-a")
   })
   afterEach(() => vi.unstubAllGlobals())
 
@@ -1215,7 +1215,7 @@ describe("EnterAppScreen account switch", () => {
     "%s that lands after a different account was committed still replaces the document",
     async (_label, error) => {
       h.enterWithPasskey.mockImplementationOnce(async () => {
-        localStorage.setItem(rollupKey("webwallet.storageId"), "storage-b")
+        await walletStorage.commitItem("webwallet.storageId", "storage-b")
         throw error
       })
       await render()
@@ -1229,7 +1229,7 @@ describe("EnterAppScreen account switch", () => {
   )
 
   it("does not replace the document a second time once it has reloaded", async () => {
-    localStorage.setItem(rollupKey("webwallet.storageId"), "storage-b")
+    await walletStorage.commitItem("webwallet.storageId", "storage-b")
     commits("storage-b", named)
     await render()
     expect(assign).not.toHaveBeenCalled()
@@ -1263,7 +1263,7 @@ describe("EnterAppScreen account switch", () => {
   })
 
   it("the reloaded document still finishes at the carried destination", async () => {
-    localStorage.setItem(rollupKey("webwallet.storageId"), "storage-b")
+    await walletStorage.commitItem("webwallet.storageId", "storage-b")
     commits("storage-b", named)
     await render({ pathname: "/enter", search: "?next=%2Frequest%23gift" })
     expect(assign).not.toHaveBeenCalled()
@@ -1289,14 +1289,14 @@ describe("EnterAppScreen account switch", () => {
   })
 
   it("a carried destination that leaves this wallet is not followed", async () => {
-    localStorage.setItem(rollupKey("webwallet.storageId"), "storage-b")
+    await walletStorage.commitItem("webwallet.storageId", "storage-b")
     commits("storage-b", named)
     await render({ pathname: "/enter", search: "?next=https%3A%2F%2Fevil.test%2Fsteal" })
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
   describe("signed out, as after a logout", () => {
-    beforeEach(() => localStorage.removeItem(rollupKey("webwallet.storageId")))
+    beforeEach(() => walletStorage.commitRemove("webwallet.storageId"))
 
     it("replaces the document before asking the waitlist when the account's records are stale", async () => {
       commits("storage-b", nameless(), true)
@@ -1335,7 +1335,7 @@ describe("EnterAppScreen account switch", () => {
       let land!: () => void
       h.enterWithPasskey.mockImplementationOnce(async () => {
         await new Promise<void>((resolve) => (land = resolve))
-        localStorage.setItem(rollupKey("webwallet.storageId"), "storage-b")
+        await walletStorage.commitItem("webwallet.storageId", "storage-b")
         h.recordsStale = true
         return named
       })
@@ -1367,7 +1367,7 @@ describe("EnterAppScreen account switch", () => {
     it("treats a page with no auth service as fresh", async () => {
       h.recordsStale = undefined
       h.enterWithPasskey.mockImplementationOnce(async () => {
-        localStorage.setItem(rollupKey("webwallet.storageId"), "storage-b")
+        await walletStorage.commitItem("webwallet.storageId", "storage-b")
         return named
       })
       await render()
@@ -1378,7 +1378,7 @@ describe("EnterAppScreen account switch", () => {
 
   it("replaces the document when an earlier commit on this page left the records stale", async () => {
     // A remount after an attempt that committed and then failed: the same account, already active.
-    localStorage.setItem(rollupKey("webwallet.storageId"), "storage-b")
+    await walletStorage.commitItem("webwallet.storageId", "storage-b")
     commits("storage-b", named, true)
     await render()
     expect(assign).toHaveBeenCalledWith("/enter")
@@ -1594,11 +1594,11 @@ describe("EnterAppScreen passkey telemetry", () => {
   it("a sign-in that replaces the document has reported before it does", async () => {
     const assign = vi.fn()
     vi.stubGlobal("location", { assign, origin: "https://wallet.test" })
-    localStorage.setItem(rollupKey("webwallet.storageId"), "storage-a")
+    await walletStorage.commitItem("webwallet.storageId", "storage-a")
     try {
       await toScreen()
-      answeredEntry(() => {
-        localStorage.setItem(rollupKey("webwallet.storageId"), "storage-b")
+      answeredEntry(async () => {
+        await walletStorage.commitItem("webwallet.storageId", "storage-b")
         return ENTERED
       })
       await click("sign-in-show-passkeys")

@@ -37,12 +37,12 @@ import { bindAnalyticsConsent } from "./lib/analytics"
 import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
 import { hasWalletEntry, reportGateBounce } from "./features/identity/admission"
 import { loadOnboardedIdentity, loadWalletIdentity } from "./features/identity/walletIdentity"
+import { leavePage } from "./platform/storage/walletStorage"
 import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
 import {
   buildWebDetectionDeps,
   runBootDetection,
   startDetectionLoop,
-  syncPendingStoreAcrossTabs,
   watchRegistrationRail,
 } from "./features/onboarding/webRegistration"
 import { walletResumeExtras } from "./features/onboarding/registrationResume"
@@ -180,7 +180,6 @@ function RegistrationDetectionMount() {
   useEffect(() => {
     void runBootDetection(getConfig()).catch(() => {})
   }, [])
-  useEffect(() => syncPendingStoreAcrossTabs(), [])
   useEffect(() => watchRegistrationRail(), [])
   useEffect(() => {
     const config = getConfig()
@@ -283,7 +282,7 @@ function SipaDepositsMount() {
 function CampaignBounce() {
   const url = getConfig().campaignUrl
   useEffect(() => {
-    if (url) window.location.assign(url)
+    if (url) void leavePage(url)
   }, [url])
   return url ? <BootSplash inShell /> : <Navigate to="/claim" replace />
 }

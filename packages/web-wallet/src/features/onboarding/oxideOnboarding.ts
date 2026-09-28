@@ -1140,7 +1140,7 @@ export async function claimTag(
     // off this copy, kept even when the name is refused before anything derives. The old address
     // spent the account's one-shot broadcast only if it recorded one, or inherited that: a refund
     // moves L1 funds and says nothing about it.
-    archiveReplacedRegistration(prior)
+    await archiveReplacedRegistration(prior)
     deps.replaced = {
       sipaAddress: prior.sipaAddress,
       refunded: refundedRecord !== undefined,
@@ -1206,7 +1206,7 @@ export async function claimTag(
   // record whose stored terms would otherwise still price the address it replaced.
   deps.onCheckpoint = async (record) => {
     if (!quoted) return
-    saveRegistrationTerms(
+    await saveRegistrationTerms(
       checkpointRegistrationTerms(record.account, handle, quoted, {
         earnedExpected: requireEarnedQuote,
         ticket,

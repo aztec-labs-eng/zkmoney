@@ -16,6 +16,8 @@ import {
   setActiveRollup,
 } from "../platform/storage/rollupStorage"
 import { withWebLock } from "../platform/storage/webLock"
+import { opfsAvailable } from "../platform/storage/createPxeStore"
+import { openWalletStore } from "../platform/storage/walletStorage"
 import {
   DEFAULT_FPC_REFUEL_THRESHOLD,
   l1ChainIdForNetwork,
@@ -457,11 +459,20 @@ export async function resolveBootConfig(
     now: input.now,
   })
 
-  // The partition first, before anything reads storage; the sweep is serialized across tabs and
-  // fails the boot rather than leave a half-moved record for a fresh write to shadow.
-  setActiveRollup(input.demoStorage ? DEMO_ROLLUP : boot.profile.shared.rollupVersion)
-  if (!input.demoStorage) {
-    await withWebLock(MIGRATION_LOCK, async () => adoptLegacyKeys(network))
+  // The rollup first, before anything reads storage. The sweep, the wallet store's open and its
+  // one-time import run under one lock, so no tab's sweep adds keys to a partition another tab is
+  // importing, and a logout (which takes the same lock) never races a database coming into being.
+  const rollup = input.demoStorage ? DEMO_ROLLUP : boot.profile.shared.rollupVersion
+  setActiveRollup(rollup)
+  if (input.demoStorage) {
+    await openWalletStore(rollup, { persistent: false })
+  } else {
+    const persistent = await opfsAvailable()
+    await withWebLock(MIGRATION_LOCK, async () => {
+      // An in-memory store leaves localStorage alone: an OPFS-capable boot imports it later.
+      if (persistent) adoptLegacyKeys(network)
+      await openWalletStore(rollup, { persistent })
+    })
   }
 
   if (boot.zkJwtVkeySkew) {

@@ -3426,6 +3426,192 @@
   font-size: 12px;
   color: var(--text-secondary);
 }
+.ww-limits__note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+/* Shared deposit capacity when it affects the action; healthy capacity is quiet. */
+.ww-capacity {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.08));
+  background: rgba(255, 255, 255, 0.03);
+}
+.ww-capacity--warn,
+.ww-capacity--blocked {
+  border-color: rgba(255, 176, 32, 0.35);
+  background: rgba(255, 176, 32, 0.08);
+}
+.ww-capacity--checking {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+/* Healthy capacity takes no space; the empty live region stays mounted to announce a change. */
+.ww-capacity--quiet {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  border: 0;
+}
+/* The status and its info button share these metrics. */
+.ww-capacity__line {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.ww-capacity__status {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-primary);
+}
+.ww-capacity__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  font-size: 13px;
+}
+/* A desktop deposit may still be sent: funding waits until it lands or the user starts again. */
+.ww-deposit__unresolved {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 176, 32, 0.35);
+  background: rgba(255, 176, 32, 0.08);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+.ww-deposit__unresolved b {
+  color: var(--text-primary);
+}
+.ww-deposit__unresolved p {
+  margin: 0;
+}
+.ww-deposit__unresolved-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.ww-capacity__reason {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: center;
+  color: var(--text-secondary);
+}
+/* Why a funded deposit is still waiting; neutral, since a wait is not a failure. */
+.ww-pending-reason {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: left;
+}
+.ww-pending-reason b {
+  color: var(--text-primary);
+}
+/* A deposit exit's longer explanation, opened on request. */
+.ww-exit-more {
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.ww-exit-more summary {
+  cursor: pointer;
+  color: var(--accent-green);
+  font-weight: 600;
+}
+.ww-exit-more summary:focus-visible {
+  outline: 2px solid var(--accent-green);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.ww-exit-more p {
+  margin: 8px 0 0;
+}
+/* Why Sweep now is held, and the ETH cost it incurs, said beside it. */
+.ww-exit-held {
+  margin: -8px 0 0;
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: center;
+}
+.ww-exit-gas {
+  margin: -8px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: center;
+}
+/* The headline and its info button share these metrics. */
+.ww-pending-reason__head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+.ww-pending-reason p {
+  margin: 0;
+}
+/* An address that cannot be copied stays readable but no longer reads as a copy action. */
+.zkm-btn-reset.ww-send-to__copy:disabled,
+.zkm-btn-reset.ww-deposit__addr:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+/* In a centered sheet a capacity reason stays left-aligned and never shrinks. */
+.ww-deposit-warning .ww-capacity:not(.ww-capacity--quiet) {
+  flex: none;
+  width: 100%;
+  box-sizing: border-box;
+  text-align: left;
+}
+/* Said before an address is shared while capacity is zero or unconfirmed; never hidden. */
+.ww-deposit-warning__capacity {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 176, 32, 0.35);
+  background: rgba(255, 176, 32, 0.08);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+}
+.ww-deposit-warning__capacity p {
+  margin: 0;
+}
+.ww-deposit-warning__capacity p:first-child {
+  color: var(--text-primary);
+}
 .ww-fund__amount {
   height: 56px;
   gap: 12px;
@@ -3519,11 +3705,12 @@
   background: rgba(255, 255, 255, 0.3);
   color: rgba(255, 255, 255, 0.8);
 }
-/* The balance sits alone on this row; the field below it is the amount. */
+/* The field's label on the left, the balance on the right. */
 .ww-withdraw__amount-label {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
+  gap: 8px;
 }
 .ww-withdraw__amount-label b {
   color: var(--text-primary);
@@ -4127,6 +4314,13 @@
 .ww-settings__version {
   color: var(--text-secondary);
   font-size: 12px;
+}
+.ww-settings__trailing {
+  white-space: nowrap;
+}
+/* A row value never squeezes the chevron beside it. */
+.ww-panel--settings .zkm-settings-row > svg {
+  flex: none;
 }
 .ww-settings__domain {
   font-size: 16px;
@@ -4987,4 +5181,10 @@
   font-family: var(--font-display);
   font-size: 18px;
   font-weight: 600;
+}
+
+.ww-allowance-notice {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--accent-pink);
 }

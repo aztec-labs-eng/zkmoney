@@ -15,6 +15,8 @@ import {
   PAYLINK_STATUS_LABEL,
   paylinkRowView,
   paylinkStatusFor,
+  SIPA_PROCESSING_COPY,
+  sipaReasonShown,
   resolveContactByCounterparty,
   resolveContactForTx,
   truncateMiddle,
@@ -26,6 +28,7 @@ import {
   type PaymentRequest,
   type SIPADepositPhase,
   type SIPADepositRecord,
+  type SipaProcessingState,
   type TokenTransaction,
   type Transaction,
   type TransactionStatus,
@@ -353,3 +356,19 @@ export function buildActivityRows(
       }
     })
 }
+
+/**
+ * What a pending deposit row says in its timestamp slot, or undefined for the time: the processing reason by the
+ * shared `sipaReasonShown` rule, in the words its notification uses, else the stuck wording once `stuck`.
+ */
+export function depositRowSubline(
+  processing: SipaProcessingState | undefined,
+  record: Pick<SIPADepositRecord, "phase" | "startTime" | "sweepTxHash">,
+  stuck: boolean,
+): string | undefined {
+  if (sipaReasonShown(processing, record)) return SIPA_PROCESSING_COPY[processing.reason.kind].short
+  return stuck ? STUCK_SUBLINE : undefined
+}
+
+/** What a row still waiting on a relayer or a finalizer says in the timestamp slot. */
+export const STUCK_SUBLINE = "Taking longer than usual"

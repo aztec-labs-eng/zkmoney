@@ -450,8 +450,7 @@ describe("unsweepableCopy", () => {
   const QUARTER_DAI = "250000000000000000"
   // A record whose whole deduction is 1.25 DAI, a quarter of it the portal's cut.
   const FEE_WITH_CUT = "1250000000000000000"
-  const copy = (patch: Partial<SIPADepositRecord>, settlementSymbol?: string) =>
-    unsweepableCopy(record(patch), settlementSymbol)
+  const copy = (patch: Partial<SIPADepositRecord>) => unsweepableCopy(record(patch))
 
   it("names the fee when the deposit is at or below the floor", () => {
     for (const amount of ["0.4", "1"]) {
@@ -463,22 +462,46 @@ describe("unsweepableCopy", () => {
     }
   })
 
-  it("names the cap only where the amount the pool would forward exceeds it", () => {
+  it("names the ceiling case only where the amount the pool would forward exceeds it", () => {
     const over = copy({ amount: "4200", fee: ONE_DAI, fpcFundingCut: "0" })
-    expect(over).toContain("over the network's per-transaction deposit cap (2583 DAI)")
+    expect(over).toContain("larger than the network can process in one deposit")
+    expect(over).toContain("Waiting won't change this.")
     expect(over).not.toContain("deposit fee (")
     expect(over).not.toContain("same deposit address")
     expect(over).toContain("You can recover the funds")
-    // The pool keeps the fee, so a gross of exactly cap + fee forwards exactly the cap.
+    // The pool keeps the fee, so a gross of exactly ceiling + fee forwards exactly the ceiling.
     expect(copy({ amount: "2584", fee: ONE_DAI, fpcFundingCut: "0" })).not.toContain(
-      "per-transaction deposit cap",
+      "larger than the network",
     )
     expect(copy({ amount: "2585", fee: ONE_DAI, fpcFundingCut: "0" })).toContain(
-      "per-transaction deposit cap",
+      "larger than the network",
     )
     // With no fee on the record the gross is all there is to measure against.
-    expect(copy({ amount: "2583" })).not.toContain("per-transaction deposit cap")
-    expect(copy({ amount: "2584" })).toContain("per-transaction deposit cap")
+    expect(copy({ amount: "2583" })).not.toContain("larger than the network")
+    expect(copy({ amount: "2584" })).toContain("larger than the network")
+  })
+
+  it("never shows the internal ceiling or a wait, and points to the published limit", () => {
+    for (const tokenSymbol of ["DAI", "USDC", "TEST"]) {
+      const text = copy({ amount: "4200", fee: ONE_DAI, fpcFundingCut: "0", tokenSymbol })
+      expect(text).not.toMatch(/2[,.]?583/)
+      expect(text).not.toMatch(/\b(minute|hour|refill|later)\b/i)
+      expect(text).toContain("Each deposit is limited to $2,500 sent, including fees.")
+      expect(text).toContain(`The limit counts 1 ${tokenSymbol} as $1.`)
+    }
+  })
+
+  it("names the fee in the token sent", () => {
+    const floor = copy({ amount: "0.4", fee: ONE_DAI, fpcFundingCut: "0", tokenSymbol: "USDC" })
+    expect(floor).toContain("deposit fee (1 USDC)")
+    expect(floor).toContain("holds more than 1 USDC in total")
+    const small = copy({
+      amount: "0.2",
+      fee: "350000000000000000",
+      fpcFundingCut: "0",
+      tokenSymbol: "USDC",
+    })
+    expect(small).toContain("deposit fee (0.35 USDC)")
   })
 
   it("names the whole deduction, not the sweep fee alone", () => {
@@ -488,34 +511,11 @@ describe("unsweepableCopy", () => {
     expect(text).toContain("holds more than 1.25 DAI in total")
   })
 
-  it("names the fee in the token sent and the cap in the DAI the swap forwards", () => {
-    const text = copy({ amount: "4200", fee: ONE_DAI, fpcFundingCut: "0", tokenSymbol: "USDC" })
-    expect(text).toContain("deposit cap (2583 DAI)")
-    expect(text).not.toContain("USDC)")
-    const floor = copy({ amount: "0.4", fee: ONE_DAI, fpcFundingCut: "0", tokenSymbol: "USDC" })
-    expect(floor).toContain("deposit fee (1 USDC)")
-    expect(floor).toContain("holds more than 1 USDC in total")
-  })
-
-  it("names the cap in the deployment's settlement token", () => {
-    const over = { amount: "4200", fee: ONE_DAI, fpcFundingCut: "0" }
-    // Sandbox and testnet settle in the manifest token the picker labels TEST.
-    expect(copy({ ...over, tokenSymbol: "TEST" }, "TEST")).toContain("deposit cap (2583 TEST)")
-    // Mainnet settles in DAI whatever was sent.
-    expect(copy({ ...over, tokenSymbol: "USDC" }, "DAI")).toContain("deposit cap (2583 DAI)")
-    // The fee stays in the token the record was funded in.
-    const floor = copy(
-      { amount: "0.2", fee: "350000000000000000", fpcFundingCut: "0", tokenSymbol: "USDC" },
-      "DAI",
-    )
-    expect(floor).toContain("deposit fee (0.35 USDC)")
-  })
-
   it("claims no cause it cannot prove between the fee and the cap", () => {
     const text = copy({ amount: "95", fee: ONE_DAI, fpcFundingCut: "0" })
     expect(text).toContain("can't be moved into your private balance")
     expect(text).not.toContain("deposit fee (")
-    expect(text).not.toContain("per-transaction deposit cap")
+    expect(text).not.toContain("larger than the network")
     expect(text).toContain("recover the funds")
   })
 

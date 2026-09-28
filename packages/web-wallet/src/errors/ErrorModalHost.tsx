@@ -122,6 +122,16 @@ export function ErrorModalHost() {
             {payload.detail}
           </span>
         )}
+        {payload.retry && (
+          <PrimaryGradientButton
+            title={payload.retry.label}
+            onClick={() => {
+              const { run } = payload.retry!
+              dismiss()
+              run()
+            }}
+          />
+        )}
         {payload.showReport && (
           <>
             <div style={{ display: "flex", gap: 12 }}>

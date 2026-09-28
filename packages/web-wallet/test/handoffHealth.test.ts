@@ -196,6 +196,9 @@ describe("the boot", () => {
       "./config/env",
       "./dev/demoFlag",
       "./platform/auth/discardIncompatiblePasskeyState",
+      // Its module body sets up the store's shared state and, in test builds, the browser hook;
+      // nothing in it reads the URL.
+      "./platform/storage/walletStorage",
       "./bridge/fragment",
       "./lib/handoffHealth",
       "../../design-system/src/styles/styles.css",

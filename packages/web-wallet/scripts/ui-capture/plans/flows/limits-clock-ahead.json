@@ -1,0 +1,50 @@
+{
+  "scenario": "activity",
+  "path": "/deposit?flowFixture=success&capacityFixture=clock-ahead",
+  "steps": [
+    {
+      "action": "waitFor",
+      "selector": ".ww-deposit-disclaimer"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Got it!",
+      "exact": false
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Connect your wallet",
+      "exact": false
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-fund__amount input"
+    },
+    {
+      "action": "fill",
+      "selector": ".ww-fund__amount input",
+      "value": "24"
+    },
+    {
+      "action": "waitFor",
+      "selector": "dialog:modal [data-testid=\"funding-capacity-retry\"]"
+    },
+    {
+      "action": "waitFor",
+      "selector": "dialog[open] button:disabled:has-text(\"Deposit funds\")"
+    },
+    {
+      "action": "hover",
+      "selector": "dialog:modal [data-testid=\"funding-capacity-status\"]"
+    },
+    {
+      "action": "screenshot",
+      "file": "clock-ahead.png",
+      "state": "device clock ahead: the capacity read looks old, Check again offered, funding paused"
+    }
+  ],
+  "finalScreenshot": false,
+  "recordHoldMs": 0
+}

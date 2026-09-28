@@ -6,7 +6,6 @@ import {
   type Page,
   type Route,
 } from "@playwright/test"
-import { e2eBuildEnv } from "@obsidion/e2e-harness/build-env"
 
 /**
  * Per-test budget. Nothing is expected to use this — it is the ceiling that turns a hang into a
@@ -255,49 +254,114 @@ export async function raceErrorModal(page: Page, successText: string, timeout = 
 }
 
 /**
- * The wallet keys its storage by the booted profile's rollup, so every raw key a spec reads or
- * writes carries `rollup.<version>.`. The version comes from the profile the stack serves, read
- * once per worker.
+ * The e2e build's handle on the active rollup's wallet database (`walletStorage.ts`). Keys carry no
+ * rollup prefix; `ready` resolves once the store has opened.
  */
-let partition: Promise<string> | undefined
-export function walletKey(key: string): Promise<string> {
-  partition ??= fetch(e2eBuildEnv.VITE_CONFIG_PROFILE_URL)
-    .then((response) => response.json() as Promise<{ shared: { rollupVersion: string } }>)
-    .then((profile) => `rollup.${profile.shared.rollupVersion}.`)
-    .catch((e: unknown) => {
-      partition = undefined
-      throw e
-    })
-  return partition.then((prefix) => prefix + key)
+type WalletStorageHook = {
+  ready: Promise<void>
+  keys(): string[]
+  read(key: string): string | null
+  write(key: string, value: string): Promise<void>
+  remove(key: string): Promise<void>
+  flush(): Promise<void>
+  drop(): Promise<void>
+  seedOther(version: string, entries: Record<string, string>): Promise<void>
+  readOther(version: string): Promise<Record<string, string>>
+  holdOther(version: string): Promise<void>
+  releaseOther(version: string): Promise<void>
 }
 
-/** The active partition's keys, prefix stripped. */
-export async function walletStorageKeys(page: Page): Promise<string[]> {
-  const prefix = await walletKey("")
+declare global {
+  interface Window {
+    __zkmWalletStorage?: WalletStorageHook
+  }
+}
+
+const NO_HOOK = "no __zkmWalletStorage: the wallet was not built with VITE_E2E_WALLET_HOOK=true"
+
+/**
+ * The hook of the document now loaded. A page exit replaces the document, and the new one installs
+ * its hook only once the wallet module runs, so a read right after a navigation waits for it.
+ */
+export async function waitForWalletHook(page: Page): Promise<void> {
+  await page
+    .waitForFunction(() => window.__zkmWalletStorage !== undefined, undefined, { timeout: 30_000 })
+    .catch(() => {
+      throw new Error(NO_HOOK)
+    })
+}
+
+/** The wallet database's entries whose key starts with `prefix`. */
+export async function walletEntries(page: Page, prefix = ""): Promise<Record<string, string>> {
+  await waitForWalletHook(page)
   return page.evaluate(
-    (p) =>
-      Object.keys(localStorage)
-        .filter((k) => k.startsWith(p))
-        .map((k) => k.slice(p.length)),
-    prefix,
+    async ({ prefix, noHook }) => {
+      const store = window.__zkmWalletStorage
+      if (!store) throw new Error(noHook)
+      await store.ready
+      const entries: Record<string, string> = {}
+      for (const key of store.keys()) {
+        const value = key.startsWith(prefix) ? store.read(key) : null
+        if (value !== null) entries[key] = value
+      }
+      return entries
+    },
+    { prefix, noHook: NO_HOOK },
+  )
+}
+
+export async function walletStorageKeys(page: Page): Promise<string[]> {
+  return Object.keys(await walletEntries(page))
+}
+
+export async function readWalletKey(page: Page, key: string): Promise<string | null> {
+  await waitForWalletHook(page)
+  return page.evaluate(
+    async ({ key, noHook }) => {
+      const store = window.__zkmWalletStorage
+      if (!store) throw new Error(noHook)
+      await store.ready
+      return store.read(key)
+    },
+    { key, noHook: NO_HOOK },
+  )
+}
+
+/** Saves `value` under `key`, or removes the key when `value` is null; resolves once saved. */
+export async function writeWalletKey(page: Page, key: string, value: string | null): Promise<void> {
+  await waitForWalletHook(page)
+  await page.evaluate(
+    async ({ key, value, noHook }) => {
+      const store = window.__zkmWalletStorage
+      if (!store) throw new Error(noHook)
+      await store.ready
+      await (value === null ? store.remove(key) : store.write(key, value))
+    },
+    { key, value, noHook: NO_HOOK },
   )
 }
 
 /**
- * A value read out of `localStorage` under the account-scoped namespace `WebStorageAdapter` uses
+ * A value read under the account-scoped namespace `WebStorageAdapter` uses
  * (`obsidion.<storageId>.<key>`). Returns null before an account exists — the unscoped key is never
  * the right answer for an entered account.
  */
 export async function readAccountStorage<T>(page: Page, key: string): Promise<T | null> {
-  const prefix = await walletKey("")
+  await waitForWalletHook(page)
   return page
     .evaluate(
-      ({ p, k }) => {
-        const id = localStorage.getItem(`${p}webwallet.storageId`)
-        const raw = id && localStorage.getItem(`${p}obsidion.${id}.${k}`)
+      async ({ key, noHook }) => {
+        const store = window.__zkmWalletStorage
+        if (!store) throw new Error(noHook)
+        await store.ready
+        const id = store.read("webwallet.storageId")
+        const raw = id && store.read(`obsidion.${id}.${key}`)
         return raw ? (JSON.parse(raw) as unknown) : null
       },
-      { p: prefix, k: key },
+      { key, noHook: NO_HOOK },
     )
-    .catch(() => null) as Promise<T | null> // a navigation mid-read is not a failure
+    .catch((e: unknown) => {
+      if (String(e).includes(NO_HOOK)) throw e
+      return null // a navigation mid-read is not a failure
+    }) as Promise<T | null>
 }

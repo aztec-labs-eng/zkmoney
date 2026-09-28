@@ -3,8 +3,16 @@ import { useEffect, useRef, useState, type MutableRefObject } from "react"
 import { Link } from "react-router-dom"
 import { useDepositAdmission } from "../identity/admission"
 import type { Address } from "viem"
+import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { RegistrationKind } from "@obsidion/core/types"
-import { useAztecContext, useScreener, type PendingRegistrationRecord } from "@obsidion/front-core"
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import {
+  sipaSweepAllowed,
+  truncateMiddle,
+  useAztecContext,
+  useScreener,
+  type PendingRegistrationRecord,
+} from "@obsidion/front-core"
 import { readSweepEvents } from "@obsidion/sdk"
 import {
   ConfirmationSheetDetailRow,
@@ -34,7 +42,21 @@ import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { canManualRegistrationSweep, manualRegistrationSweep } from "./registrationSweep"
 import type { RegistrationTerms, SweepDeductions } from "./registrationTerms"
 import { registrationNeedsRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
-import { DepositAddressRow, DepositPayBlock } from "./steps/DepositAddress"
+import { DepositProcessingNotice } from "../deposit/DepositProcessingNotice"
+import { useSipaProcessing } from "../deposit/sipaProcessing"
+import { depositTokensFor } from "../deposit/loadDepositFacts"
+import {
+  DepositAddressRow,
+  DepositPayBlock,
+  registrationOverLimit,
+  useRegistrationFunding,
+} from "./steps/DepositAddress"
+import { ADDRESS_RECHECK_NOTE, AddressCapacityPanel } from "../deposit/AddressCapacity"
+import { PendingLimitsLink, WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
+import { sourceFromTarget } from "../limits/capacitySources"
+import { DepositLimitRows } from "./steps/DepositTermsRows"
+import { InfoButton } from "../limits/InfoButton"
+import type { LimitsTopic } from "../limits/aboutLimitsView"
 import type { RegistrationFunding } from "./registrationFunding"
 
 /** Where the registration stands once a deposit is at the address, in the feed's words. */
@@ -132,6 +154,7 @@ export function RegistrationDepositDetailModal({
     ? { label: "Refund needed for earned price", badge: "pending" as const }
     : registrationDepositStatus(record)
   const fundingTxHash = record.fundingTxHash ?? funding?.txHash
+  const { shown: processing, capacityKey } = useSipaProcessing(record.sipaAddress)
   const sweepTxHash = useSweepTx(record)
   // The manual sweep's passkey attempt: closing the modal is the user's cancel of it.
   const sweepAttempt = useRef<PasskeyAttemptHandle | undefined>(undefined)
@@ -139,6 +162,14 @@ export function RegistrationDepositDetailModal({
     sweepAttempt.current?.userCancelled()
     onClose()
   }
+  // While the address still takes funds, its only copy is the pay block's, which the limits and
+  // capacity gate; the record row shows the address without offering it. Every state that shows
+  // the pay block is one of these.
+  const fundingOpen =
+    record.phase === "awaiting_deposit" &&
+    record.fundedAt === undefined &&
+    !depositAdmitted &&
+    !needsRefund
   return (
     <Modal variant="bare" label="Registration deposit details" onClose={close}>
       <div
@@ -160,6 +191,23 @@ export function RegistrationDepositDetailModal({
           <StatusBadge label={status.label} badgeStyle={status.badge} />
         </div>
       </div>
+      {processing && (
+        <DepositProcessingNotice
+          sipaAddress={record.sipaAddress}
+          state={processing}
+          symbol={depositTokensFor(getConfig().network)[0]?.symbol ?? WALLET_TOKEN_SYMBOL}
+          help={(detail) => (
+            <PendingLimitsLink
+              sipaAddress={record.sipaAddress}
+              capacityKey={capacityKey}
+              settlementSymbol={
+                depositTokensFor(getConfig().network)[0]?.symbol ?? WALLET_TOKEN_SYMBOL
+              }
+              detail={detail}
+            />
+          )}
+        />
+      )}
       <ConfirmationSheetDetailRow label="Name" value={`${record.tag}.zk.money`} />
       <ConfirmationSheetDetailRow label="Started" value={whenLabel(record.startTime)} />
       {record.fundedAt !== undefined && (
@@ -196,7 +244,15 @@ export function RegistrationDepositDetailModal({
       )}
       <ConfirmationSheetDetailRow
         label="Deposit address"
-        value={<CopyableValue text={record.sipaAddress} />}
+        value={
+          fundingOpen ? (
+            <span title={record.sipaAddress} data-testid="registration-detail-address">
+              {truncateMiddle(record.sipaAddress, 12)}
+            </span>
+          ) : (
+            <CopyableValue text={record.sipaAddress} />
+          )
+        }
       />
       {/* Where the funds came from identifies the deposit, so both rows hold their place
           until the Transfer log read lands. */}
@@ -214,15 +270,7 @@ export function RegistrationDepositDetailModal({
         <HashRow label="Sweep transaction" hash={sweepTxHash} url={l1TxUrl(sweepTxHash)} />
       )}
       {pay && !depositAdmitted && !needsRefund && (
-        <div style={{ marginTop: 16 }}>
-          <DepositAddressRow address={record.sipaAddress as Address} kind={pay.kind} />
-          <DepositPayBlock
-            address={record.sipaAddress as Address}
-            token={pay.token}
-            chainId={pay.chainId}
-            total={pay.total}
-          />
-        </div>
+        <PayAtAddress address={record.sipaAddress as Address} pay={pay} />
       )}
       <p className="zkm-type-body-sm" style={{ color: "var(--text-secondary)", marginTop: 12 }}>
         The sweep registers the name and bridges what is left after the fee into this wallet.
@@ -244,9 +292,77 @@ export function RegistrationDepositDetailModal({
         </p>
       )}
       {!needsRefund && canManualRegistrationSweep(record) && (
-        <ManualSweepAction record={record} attempt={sweepAttempt} />
+        <ManualSweepAction record={record} attempt={sweepAttempt} showReason={false} />
       )}
     </Modal>
+  )
+}
+
+/** The address and the pay action, held when the ask is over a per-deposit limit. */
+function PayAtAddress({
+  address,
+  pay,
+}: {
+  address: Address
+  pay: {
+    token: Address
+    chainId: number
+    total: bigint
+    tokenSymbol: string
+    kind?: RegistrationKind
+  }
+}) {
+  const { network } = getConfig()
+  const decimals = tokenDecimalsForNetwork(network)
+  const overLimit = registrationOverLimit({
+    token: pay.token,
+    chainId: pay.chainId,
+    decimals,
+    askAtomic: pay.total,
+  })
+  const [aboutLimits, setAboutLimits] = useState<LimitsTopic>()
+  const { capacity, view, hold, capacityWarning, funding } = useRegistrationFunding({
+    address,
+    askAtomic: pay.total,
+    decimals,
+    tokenSymbol: pay.tokenSymbol,
+  })
+  return (
+    <div style={{ marginTop: 16 }}>
+      <DepositAddressRow
+        address={address}
+        kind={pay.kind}
+        overLimit={overLimit}
+        capacityHold={hold}
+        capacityWarning={capacityWarning}
+      />
+      <AddressCapacityPanel
+        view={view}
+        onRetry={capacity.retry}
+        onAboutLimits={() => setAboutLimits("capacity")}
+      />
+      {aboutLimits && (
+        <WalletAboutLimitsSheet
+          topic={aboutLimits}
+          details={{ capacity: <p className="ww-about-limits__note">{ADDRESS_RECHECK_NOTE}</p> }}
+          capacity={sourceFromTarget(capacity)}
+          onClose={() => setAboutLimits(undefined)}
+        />
+      )}
+      <DepositLimitRows
+        info={
+          <InfoButton label="About the deposit limit" onClick={() => setAboutLimits("limit")} />
+        }
+      />
+      <DepositPayBlock
+        address={address}
+        token={pay.token}
+        chainId={pay.chainId}
+        total={pay.total}
+        overLimit={overLimit}
+        funding={funding}
+      />
+    </div>
   )
 }
 
@@ -263,10 +379,13 @@ const SWEEP_STAGE_LABELS: Record<L1ExitStage, string> = {
 export function ManualSweepAction({
   record,
   attempt,
+  showReason = true,
 }: {
   record: PendingRegistrationRecord
   /** This action's passkey attempt, held where the modal's close can mark it. */
   attempt: MutableRefObject<PasskeyAttemptHandle | undefined>
+  /** Whether to say why the sweep is held; false where the surface already states the reason. */
+  showReason?: boolean
 }) {
   const { obsidionWallet } = useAztecContext()
   const screener = useScreener()
@@ -289,6 +408,9 @@ export function ManualSweepAction({
   const [error, setError] = useState<string>()
   const [refusal, setRefusal] = useState<RefusalState>()
   const busy = stage !== "idle" && stage !== "destination"
+  // Capacity gates the sweep live; recovery never waits on it.
+  const { state: processing, capacityKey } = useSipaProcessing(record.sipaAddress)
+  const sweepBlocked = !sipaSweepAllowed(processing)
 
   const run = async () => {
     setError(undefined)
@@ -349,6 +471,23 @@ export function ManualSweepAction({
 
   return (
     <div style={{ marginTop: 10, textAlign: "center" }}>
+      {sweepBlocked && showReason && processing && (
+        <DepositProcessingNotice
+          sipaAddress={record.sipaAddress}
+          state={processing}
+          symbol={depositTokensFor(getConfig().network)[0]?.symbol ?? WALLET_TOKEN_SYMBOL}
+          help={(detail) => (
+            <PendingLimitsLink
+              sipaAddress={record.sipaAddress}
+              capacityKey={capacityKey}
+              settlementSymbol={
+                depositTokensFor(getConfig().network)[0]?.symbol ?? WALLET_TOKEN_SYMBOL
+              }
+              detail={detail}
+            />
+          )}
+        />
+      )}
       {stage === "destination" && (
         <input
           className="ww-manual-sweep__destination"
@@ -363,7 +502,7 @@ export function ManualSweepAction({
           className="zkm-btn-reset ww-deposit-actions__link"
           data-testid="manual-sweep"
           onClick={() => void run()}
-          disabled={busy || (stage === "destination" && !destination)}
+          disabled={busy || sweepBlocked || (stage === "destination" && !destination)}
         >
           {busy
             ? stage === "passkey"

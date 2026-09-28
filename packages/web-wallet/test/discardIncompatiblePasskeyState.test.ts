@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest"
-import { rollupKey } from "../src/platform/storage/rollupStorage"
+import { walletStorage } from "../src/platform/storage/walletStorage"
 import { discardIncompatiblePasskeyState } from "../src/platform/auth/discardIncompatiblePasskeyState"
 import { WebPasskeyIdentityMap, hasMskRootBreadcrumb } from "../src/platform/auth/WebPasskeyIdentityMap"
 import { WebStorageAdapter } from "../src/platform/storage/WebStorageAdapter"
@@ -29,12 +29,13 @@ describe("discarding state before account restoration", () => {
     setActiveStorageId(cache.storageId)
     setActiveCredentialId(entry.credentialId)
     if (hasCache) writeCachedMsk(cache)
-    localStorage.setItem(rollupKey("webwallet.identity"), JSON.stringify({ address: entry.l2Address }))
+    walletStorage.setItem("webwallet.identity", JSON.stringify({ address: entry.l2Address }))
+    await walletStorage.flush()
     await discardIncompatiblePasskeyState("auth.zk.money")
     expect(getActiveStorageId()).toBeNull()
     expect(getActiveCredentialId()).toBeNull()
     expect(readCachedMsk()).toBeNull()
-    expect(localStorage.getItem(rollupKey("webwallet.identity"))).toBeNull()
+    expect(walletStorage.getItem("webwallet.identity")).toBeNull()
     expect(await map("wallet.zk.money").get(entry.credentialId)).toBeUndefined()
     expect(hasMskRootBreadcrumb("auth.zk.money")).toBe(false)
     await map("auth.zk.money").upsert(entry)
@@ -48,6 +49,7 @@ describe("discarding state before account restoration", () => {
       setActiveStorageId(cache.storageId)
       setActiveCredentialId(entry.credentialId)
       writeCachedMsk(cache)
+      await walletStorage.flush()
       await discardIncompatiblePasskeyState(rpId)
       expect(getActiveStorageId()).toBe(cache.storageId)
       expect(readCachedMsk()).toEqual(cache)
@@ -55,7 +57,7 @@ describe("discarding state before account restoration", () => {
   )
 
   it.each([null, [], { bad: null }])("allows onboarding with malformed identity entries %s", async (entries) => {
-    localStorage.setItem(rollupKey("obsidion.obsidion_web_passkey_identity_map"), JSON.stringify({ version: 1, entries }))
+    walletStorage.setItem("obsidion.obsidion_web_passkey_identity_map", JSON.stringify({ version: 1, entries }))
     await expect(discardIncompatiblePasskeyState("auth.zk.money")).resolves.toBeUndefined()
     expect(getActiveStorageId()).toBeNull()
   })
@@ -71,6 +73,7 @@ describe("discarding state before account restoration", () => {
     setActiveStorageId(cache.storageId)
     setActiveCredentialId(entry.credentialId)
     writeCachedMsk({ ...cache, credentialId: "stale" })
+    await walletStorage.flush()
     await discardIncompatiblePasskeyState("auth.zk.money")
     expect(getActiveCredentialId()).toBe(entry.credentialId)
     expect(readCachedMsk()).toBeNull()

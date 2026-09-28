@@ -24,7 +24,11 @@ import { usdBalance, usdFigure } from "../../ui/format"
 import { loadOnboardedIdentity } from "../identity/walletIdentity"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
-import { resolveAccountlessRequest, type AccountlessResolveResult } from "./accountlessRequest"
+import {
+  RequestDecimalsMismatchError,
+  resolveAccountlessRequest,
+  type AccountlessResolveResult,
+} from "./accountlessRequest"
 import { ExternalWalletPayModal } from "./ExternalWalletPayModal"
 import { requestAmountDisplay, validateRequestPacket, type RequestLinkProblem } from "./requestLink"
 
@@ -58,7 +62,7 @@ export function RequestLandingScreen({ node }: { node: AztecNode }) {
       return null
     }
   }, [fragment])
-  // Synchronous branch: localStorage identity + MSK breadcrumb, no gate needed.
+  // Synchronous branch: stored identity + MSK breadcrumb, no gate needed.
   const hasIdentity = !!loadOnboardedIdentity()
 
   if (!packet) {
@@ -180,7 +184,6 @@ function AccountlessRequest({
     result: Promise<PanelState>
   } | null>(null)
 
-  const decimals = packet.tokenDecimals ?? 6
   const amountDisplay = requestAmountDisplay(packet)
 
   // The signed-in path reports its open from the contact send screen; this covers the
@@ -220,6 +223,9 @@ function AccountlessRequest({
           })
           return { kind: "resolved", result: resolved }
         } catch (e) {
+          if (e instanceof RequestDecimalsMismatchError) {
+            return { kind: "problem", problem: "wrongToken" }
+          }
           const message = e instanceof Error ? e.message : String(e)
           // Registry identity failures are final; network/resolve failures retry.
           return { kind: "error", message, retryable: !message.includes("no longer") }
@@ -293,7 +299,7 @@ function AccountlessRequest({
     if (!result) return "Preparing a payment address…"
     return packet.amountAtomic > 0n
       ? `Pay ${usdFigure(
-          formatUnits(result.grossAtomic, decimals),
+          formatUnits(result.grossAtomic, result.decimals),
         )} with fee. Public onchain payment.`
       : "Public onchain payment."
   }

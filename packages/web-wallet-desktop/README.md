@@ -212,6 +212,17 @@ retryable, and a wallet-side poll timeout strands nothing — a late-approved tr
 ordinary send to the deposit address, which SIPA discovery credits on a later sync. The same
 mechanism is the intended channel for future self-submitted flows (e.g. rollup-exit refunds).
 
+A submission created with `recheck: true` also needs the wallet's approval for each send. When the
+user clicks send, the helper page posts `/submit/<id>/check` and polls `/submit/<id>/state`; the
+wallet page sees `checking` in its status poll, runs its own check and answers on
+`/desktop/l1-submit/<id>/recheck`. Only the wallet origin serves that route, so the helper cannot
+approve itself. The helper opens the injected wallet only after `authorized`. A refusal ends the
+submission; no answer within 20 seconds (for example, the wallet stopped polling) sends nothing.
+Each check is numbered, so an answer to an earlier check is refused. A wallet prompt opened under an
+earlier approval can still send after a refusal or supersede, so its reported hash is still recorded. The launcher lists `recheck` in
+`window.__ZKMONEY_DESKTOP_BRIDGE__.capabilities`, and the wallet refuses a checked send on a launcher
+without it.
+
 To change deployment tier, set `VITE_PASSKEY_ENVIRONMENT` and `DESKTOP_PAGE_HOSTNAME`, supply that tier's endpoints and rerun `pnpm build:web`. Startup checks the launcher against the bundle metadata. Production page hostname `wallet.zk.money` and RP `auth.zk.money` are deliberately different; see the [browser RP runbook](../../docs/account/web-passkey-rps.md).
 
 ## Security notes

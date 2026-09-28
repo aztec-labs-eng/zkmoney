@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import { TransactionStorage, TxInFlightError, trackSubmission } from "@obsidion/front-core"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
+import { testWalletDbs } from "./support/fakeWalletDb"
 import {
   currentOperation,
   getOperationStore,
@@ -35,9 +36,9 @@ describe("runOperation", () => {
     const result = await runOperation(
       { operationId: "op-full", flow: "send", summary: "$1 to @bob" },
       async () => {
-        vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        testWalletDbs().onApply = () => {
           throw new Error("QuotaExceededError")
-        })
+        }
         return "done"
       },
     )

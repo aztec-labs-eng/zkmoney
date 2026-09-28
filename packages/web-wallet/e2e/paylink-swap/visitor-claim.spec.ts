@@ -8,7 +8,7 @@ import {
   forwardBrowserProblems,
   raceErrorModal,
   FLOW_TIMEOUT,
-  walletKey,
+  walletEntries,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
 import { fundWalletBalance } from "../support/l1"
@@ -64,27 +64,21 @@ test("visitor with no account withdraws a direct paylink as USDC through the rel
     await visitor.getByRole("button", { name: "Claim", exact: true }).click()
     await visitor.getByRole("button", { name: /^Confirm and claim/ }).click({ timeout: 180_000 })
 
-    const readSwap = async () =>
-      visitor.evaluate(
-        ({ address, prefix }) => {
-          const key = Object.keys(localStorage).find(
-            (k) => k.startsWith(prefix) && k.endsWith("@obsidion/withdrawals/records"),
-          )
-          const records = Object.values(
-            JSON.parse(key ? localStorage.getItem(key) ?? "{}" : "{}"),
-          ) as {
-            recipient: string
-            phase: string
-            swapOutput?: string
-            swapEscrow?: string
-            swapEstimatedOut?: string
-            l2TxHash?: string
-            error?: string
-          }[]
-          return records.find((r) => r.recipient.toLowerCase() === address.toLowerCase()) ?? null
-        },
-        { address: payout, prefix: await walletKey("") },
-      )
+    const readSwap = async () => {
+      const [raw] = Object.entries(await walletEntries(visitor))
+        .filter(([k]) => k.endsWith("@obsidion/withdrawals/records"))
+        .map(([, v]) => v)
+      const records = Object.values(JSON.parse(raw ?? "{}")) as {
+        recipient: string
+        phase: string
+        swapOutput?: string
+        swapEscrow?: string
+        swapEstimatedOut?: string
+        l2TxHash?: string
+        error?: string
+      }[]
+      return records.find((r) => r.recipient.toLowerCase() === payout.toLowerCase()) ?? null
+    }
     const waitForSubmittedSwap = async () => {
       const deadline = Date.now() + 300_000
       while (Date.now() < deadline) {
