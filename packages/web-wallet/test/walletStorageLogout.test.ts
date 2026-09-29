@@ -25,9 +25,7 @@ beforeEach(async () => {
   await closeWalletStore()
   seedSession(dbs.db("7").state)
   seedSession(dbs.db("8").state)
-  dbs.db("9").imported = true
   seedSession(dbs.db("9").state)
-  localStorage.setItem("zkm_wallet_imported.9", "done")
   setActiveRollup("9")
   await openWalletStore("9", { persistent: true })
 })
@@ -38,25 +36,27 @@ afterEach(() => {
 })
 
 describe("signOut across rollups", () => {
-  it("clears the session from every rollup's database and localStorage partition", async () => {
-    localStorage.setItem("rollup.7.webwallet.msk", "k7")
-    localStorage.setItem("rollup.9.webwallet.msk", "late")
+  it("clears the session from every rollup's database and leaves localStorage alone", async () => {
+    // An older-build tab's late writes.
+    const late = {
+      "webwallet.msk": "top",
+      "rollup.9.webwallet.msk": "k9",
+      "rollup.7.webwallet.msk": "k7",
+    }
+    for (const [key, value] of Object.entries(late)) localStorage.setItem(key, value)
     await signOut()
     for (const version of ["7", "8", "9"]) expect(hasTuple(dbs.db(version).state)).toBe(false)
     expect(dbs.db("7").state.get("obsidion.s.contacts")).toBe("[1]")
-    expect(localStorage.getItem("rollup.7.webwallet.msk")).toBeNull()
-    expect(localStorage.getItem("rollup.9.webwallet.msk")).toBeNull()
+    expect(Object.fromEntries(Object.entries(localStorage))).toEqual(late)
     expect(walletStorage.getItem("webwallet.msk")).toBeNull()
     expect(dbs.db("7").held).toBe(false)
   })
 
   it("removes nothing anywhere when a rollup's database cannot open", async () => {
     const tab7 = await dbs.open("7", true)
-    localStorage.setItem("rollup.8.webwallet.msk", "k8")
     try {
       await expect(signOut()).rejects.toMatchObject({ name: "SqlitePoolBusyError" })
       for (const version of ["7", "8", "9"]) expect(hasTuple(dbs.db(version).state)).toBe(true)
-      expect(localStorage.getItem("rollup.8.webwallet.msk")).toBe("k8")
       expect(walletStorage.getItem("webwallet.msk")).toBe("k")
       expect(dbs.db("8").held).toBe(false)
     } finally {

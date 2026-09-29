@@ -263,6 +263,69 @@ describe("BootGate", () => {
     expect(h.readPortal).toHaveBeenCalledTimes(1)
   })
 
+  describe("old wallet keys in localStorage", () => {
+    const oldKeys = () => [
+      "webwallet.msk",
+      `rollup.${activeRollup()}.webwallet.msk`,
+      "rollup.8.webwallet.identity",
+    ]
+    const seed = () => {
+      for (const key of oldKeys()) localStorage.setItem(key, "old")
+      localStorage.setItem("zkm_bid", "device")
+    }
+    const present = () => oldKeys().filter((key) => localStorage.getItem(key) !== null)
+
+    it("stay while another tab holds the PXE store, and go once this tab is active", async () => {
+      stubLocks(new FakeLocks())
+      seed()
+      let whileBusy: string[] = []
+      h.createPxeStore
+        .mockImplementationOnce(async () => {
+          whileBusy = present()
+          throw busyError()
+        })
+        .mockImplementationOnce(async () => h.store)
+      await render()
+      await act(() => vi.waitFor(() => expect(container.textContent).toContain("Wallet ready")))
+      expect(whileBusy).toEqual(oldKeys())
+      expect(present()).toEqual([])
+      expect(localStorage.getItem("zkm_bid")).toBe("device")
+    })
+
+    it("stay in a tab that is not active", async () => {
+      const fake = new FakeLocks()
+      stubLocks(fake)
+      void fake.request(ACTIVE_TAB_LOCK, {}, () => new Promise(() => {})).catch(() => {})
+      seed()
+      await render()
+      expect(container.textContent).toContain("zk.money is open in another tab")
+      expect(present()).toEqual(oldKeys())
+    })
+
+    it("stay when the boot fails before the tab is ready", async () => {
+      stubLocks(new FakeLocks())
+      vi.spyOn(console, "error").mockImplementation(() => {})
+      h.nodeRollup = `${activeRollup()}9`
+      seed()
+      await render()
+      expect(button("Retry")).toBeDefined()
+      expect(present()).toEqual(oldKeys())
+    })
+
+    it("do not stop the wallet mounting when they cannot be removed", async () => {
+      stubLocks(new FakeLocks())
+      vi.spyOn(console, "warn").mockImplementation(() => {})
+      seed()
+      const remove = Storage.prototype.removeItem
+      vi.spyOn(Storage.prototype, "removeItem").mockImplementation(function (this: Storage, key) {
+        if (oldKeys().includes(key)) throw new Error("SecurityError")
+        remove.call(this, key)
+      })
+      await render()
+      expect(container.textContent).toContain("Wallet ready")
+    })
+  })
+
   it("shows the splash while the PXE store is busy, then says to close the other tab", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true })
     stubLocks(new FakeLocks())

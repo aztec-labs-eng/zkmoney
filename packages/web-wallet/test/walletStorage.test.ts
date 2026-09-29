@@ -1,10 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import {
-  adoptLegacyKeys,
-  importMarker,
-  setActiveRollup,
-  setImportMarker,
-} from "../src/platform/storage/rollupStorage"
+import { setActiveRollup } from "../src/platform/storage/rollupStorage"
 import {
   closeWalletStore,
   isWalletOpenElsewhere,
@@ -13,7 +8,6 @@ import {
   walletStorage,
   walletStoreIsPersistent,
 } from "../src/platform/storage/walletStorage"
-import { Network } from "@obsidion/core/constants"
 import { sandboxProfile } from "./fixtures/sandboxProfile"
 import { testWalletDbs } from "./support/fakeWalletDb"
 
@@ -51,18 +45,6 @@ function countOpens(failFirst?: () => Error) {
       delete (dbs as { open?: unknown }).open
     },
   }
-}
-
-type LockInfo = { name: string; clientId: string }
-
-function stubLocks(held: LockInfo[] | undefined) {
-  const locks = navigator.locks as LockManager & { query?: unknown }
-  const original = locks.query
-  Object.defineProperty(locks, "query", {
-    configurable: true,
-    value: held === undefined ? undefined : async () => ({ held, pending: [] }),
-  })
-  return () => Object.defineProperty(locks, "query", { configurable: true, value: original })
 }
 
 afterEach(() => {
@@ -318,21 +300,31 @@ describe("openWalletStore", () => {
     expect(dbs.db("9").held).toBe(true)
   })
 
-  it("resolves a joining open only once the import has finished", async () => {
+  it("resolves a joining open only once the first has finished, with one database open", async () => {
     await closeWalletStore()
-    localStorage.setItem(`rollup.${ROLLUP}.webwallet.identity`, "x")
+    dbs.db(ROLLUP).state.set("webwallet.identity", "x")
     const held = deferred()
-    dbs.onApply = () => held.promise
-    const first = openWalletStore(ROLLUP, { persistent: true })
-    await Promise.resolve()
-    let joinedDone = false
-    const joined = openWalletStore(ROLLUP, { persistent: true }).then(() => (joinedDone = true))
-    await new Promise((r) => setTimeout(r, 0))
-    expect(joinedDone).toBe(false)
-    held.resolve()
-    await first
-    await joined
-    expect(walletStorage.getItem("webwallet.identity")).toBe("x")
+    const open = dbs.open.bind(dbs)
+    let opens = 0
+    dbs.open = async (version, persistent) => {
+      opens++
+      await held.promise
+      return open(version, persistent)
+    }
+    try {
+      const first = openWalletStore(ROLLUP, { persistent: true })
+      let joinedDone = false
+      const joined = openWalletStore(ROLLUP, { persistent: true }).then(() => (joinedDone = true))
+      await new Promise((r) => setTimeout(r, 0))
+      expect(joinedDone).toBe(false)
+      held.resolve()
+      await first
+      await joined
+      expect(opens).toBe(1)
+      expect(walletStorage.getItem("webwallet.identity")).toBe("x")
+    } finally {
+      delete (dbs as { open?: unknown }).open
+    }
   })
 
   it("opens only after a close that is still landing writes", async () => {
@@ -413,13 +405,20 @@ describe("openWalletStore", () => {
 
   it("releases the database when the open fails after acquiring it, so a retry succeeds", async () => {
     await closeWalletStore()
-    localStorage.setItem(`rollup.${ROLLUP}.webwallet.identity`, "{}")
-    dbs.onApply = () => {
-      throw new Error("disk")
+    dbs.db(ROLLUP).state.set("webwallet.identity", "{}")
+    const open = dbs.open.bind(dbs)
+    dbs.open = async (version, persistent) => ({
+      ...(await open(version, persistent)),
+      load: async () => {
+        throw new Error("disk")
+      },
+    })
+    try {
+      await expect(openWalletStore(ROLLUP, { persistent: true })).rejects.toThrow("disk")
+      expect(dbs.db(ROLLUP).held).toBe(false)
+    } finally {
+      delete (dbs as { open?: unknown }).open
     }
-    await expect(openWalletStore(ROLLUP, { persistent: true })).rejects.toThrow("disk")
-    expect(dbs.db(ROLLUP).held).toBe(false)
-    dbs.onApply = undefined
     await openWalletStore(ROLLUP, { persistent: true })
     expect(walletStorage.getItem("webwallet.identity")).toBe("{}")
   })
@@ -431,193 +430,5 @@ describe("openWalletStore", () => {
     expect(walletStoreIsPersistent()).toBe(false)
     expect(walletStorage.getItem("webwallet.identity")).toBeNull()
     expect(localStorage.getItem(`rollup.${ROLLUP}.webwallet.identity`)).toBe("{}")
-    expect(importMarker(ROLLUP)).toBeNull()
-  })
-})
-
-describe("partition import", () => {
-  it("moves the rollup's partition into its database once and marks it done", async () => {
-    await closeWalletStore()
-    localStorage.setItem(`rollup.${ROLLUP}.webwallet.storageId`, "s")
-    localStorage.setItem(`rollup.${ROLLUP}.obsidion.s.contacts`, "[1]")
-    localStorage.setItem("zkm_bid", "device")
-    await openWalletStore(ROLLUP, { persistent: true })
-    expect(walletStorage.getItem("webwallet.storageId")).toBe("s")
-    expect(dbs.db(ROLLUP).state.get("obsidion.s.contacts")).toBe("[1]")
-    expect(dbs.db(ROLLUP).imported).toBe(true)
-    expect(localStorage.getItem(`rollup.${ROLLUP}.webwallet.storageId`)).toBeNull()
-    expect(localStorage.getItem("zkm_bid")).toBe("device")
-    expect(importMarker(ROLLUP)).toBe("done")
-  })
-
-  it("carries a pre-partition browser through the sweep and then the import", async () => {
-    await closeWalletStore()
-    localStorage.setItem("webwallet.identity", '{"address":"0x1"}')
-    localStorage.setItem("webwallet.msk", "cached")
-    setActiveRollup(ROLLUP)
-    adoptLegacyKeys(Network.TESTNET)
-    await openWalletStore(ROLLUP, { persistent: true })
-    expect(walletStorage.getItem("webwallet.identity")).toBe('{"address":"0x1"}')
-    expect(walletStorage.getItem("webwallet.msk")).toBeNull()
-  })
-
-  it("keeps a value already in the database over the partition's copy", async () => {
-    dbs.db(ROLLUP).state.set("webwallet.identity", "db")
-    await closeWalletStore()
-    localStorage.setItem(`rollup.${ROLLUP}.webwallet.identity`, "ls")
-    await openWalletStore(ROLLUP, { persistent: true })
-    expect(walletStorage.getItem("webwallet.identity")).toBe("db")
-    expect(localStorage.getItem(`rollup.${ROLLUP}.webwallet.identity`)).toBeNull()
-  })
-
-  it("leaves another rollup's partition alone until that rollup boots", async () => {
-    await closeWalletStore()
-    localStorage.setItem("rollup.7.webwallet.identity", "seven")
-    await reopen("9")
-    expect(localStorage.getItem("rollup.7.webwallet.identity")).toBe("seven")
-    await reopen("7")
-    expect(walletStorage.getItem("webwallet.identity")).toBe("seven")
-  })
-
-  it("fails the boot before removing anything when the import does not commit", async () => {
-    await closeWalletStore()
-    localStorage.setItem(`rollup.${ROLLUP}.webwallet.identity`, "x")
-    dbs.onApply = () => {
-      throw new Error("disk")
-    }
-    await expect(openWalletStore(ROLLUP, { persistent: true })).rejects.toThrow("disk")
-    expect(localStorage.getItem(`rollup.${ROLLUP}.webwallet.identity`)).toBe("x")
-    expect(importMarker(ROLLUP)).toBe("pending")
-    dbs.onApply = undefined
-    await openWalletStore(ROLLUP, { persistent: true })
-    expect(walletStorage.getItem("webwallet.identity")).toBe("x")
-  })
-
-  it("drops partition keys written after the import instead of importing them", async () => {
-    await reopen()
-    await closeWalletStore()
-    localStorage.setItem(`rollup.${ROLLUP}.webwallet.msk`, "late")
-    await openWalletStore(ROLLUP, { persistent: true })
-    expect(walletStorage.getItem("webwallet.msk")).toBeNull()
-    expect(localStorage.getItem(`rollup.${ROLLUP}.webwallet.msk`)).toBeNull()
-  })
-
-  it("keeps its marker through an older build's sweep", async () => {
-    await reopen()
-    await closeWalletStore()
-    adoptLegacyKeys(Network.TESTNET)
-    expect(importMarker(ROLLUP)).toBe("done")
-    localStorage.setItem(`rollup.${ROLLUP}.webwallet.msk`, "late")
-    await openWalletStore(ROLLUP, { persistent: true })
-    expect(walletStorage.getItem("webwallet.msk")).toBeNull()
-  })
-
-  it("resumes from the database flag when the done marker never landed", async () => {
-    await reopen()
-    await closeWalletStore()
-    localStorage.removeItem(`zkm_wallet_imported.${ROLLUP}`)
-    localStorage.setItem(`rollup.${ROLLUP}.webwallet.msk`, "stray")
-    await openWalletStore(ROLLUP, { persistent: true })
-    expect(walletStorage.getItem("webwallet.msk")).toBeNull()
-    expect(importMarker(ROLLUP)).toBe("done")
-  })
-
-  it("imports again when only the pending marker survived", async () => {
-    await closeWalletStore()
-    setImportMarker(ROLLUP, "pending")
-    localStorage.setItem(`rollup.${ROLLUP}.webwallet.identity`, "x")
-    await openWalletStore(ROLLUP, { persistent: true })
-    expect(walletStorage.getItem("webwallet.identity")).toBe("x")
-    expect(importMarker(ROLLUP)).toBe("done")
-  })
-
-  it("never imports once done, even into a database recreated empty", async () => {
-    await reopen()
-    await closeWalletStore()
-    dbs.stored.delete(ROLLUP)
-    localStorage.setItem(`rollup.${ROLLUP}.webwallet.msk`, "stray")
-    await openWalletStore(ROLLUP, { persistent: true })
-    expect(walletStorage.getItem("webwallet.msk")).toBeNull()
-  })
-
-  it("imports without the pending marker when localStorage is full, and lands done after", async () => {
-    await closeWalletStore()
-    localStorage.setItem(`rollup.${ROLLUP}.webwallet.identity`, "x")
-    const setItem = Storage.prototype.setItem
-    let refusals = 0
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, k, v) {
-      if (k.startsWith("zkm_wallet_imported.") && v === "pending") {
-        refusals++
-        throw new DOMException("full", "QuotaExceededError")
-      }
-      return setItem.call(this, k, v)
-    })
-    vi.spyOn(console, "warn").mockImplementation(() => {})
-    await openWalletStore(ROLLUP, { persistent: true })
-    expect(refusals).toBe(1)
-    expect(walletStorage.getItem("webwallet.identity")).toBe("x")
-    expect(importMarker(ROLLUP)).toBe("done")
-    vi.restoreAllMocks()
-  })
-
-  describe("older-build pages", () => {
-    it("stops as already open when a page without a wallet lock holds a pool lock", async () => {
-      await closeWalletStore()
-      localStorage.setItem(`rollup.${ROLLUP}.webwallet.identity`, "x")
-      const restore = stubLocks([
-        { name: `aztec.sqlite-opfs.pool:.aztec-kv-wallet_${ROLLUP}`, clientId: "me" },
-        { name: "aztec.sqlite-opfs.pool:.aztec-kv-pxe-0xabc", clientId: "old" },
-      ])
-      try {
-        const error = await openWalletStore(ROLLUP, { persistent: true }).catch((e: unknown) => e)
-        expect(isWalletOpenElsewhere(error)).toBe(true)
-        expect(localStorage.getItem(`rollup.${ROLLUP}.webwallet.identity`)).toBe("x")
-      } finally {
-        restore()
-      }
-    })
-
-    it("imports when the only pool locks are this page's own", async () => {
-      await closeWalletStore()
-      localStorage.setItem(`rollup.${ROLLUP}.webwallet.identity`, "x")
-      const restore = stubLocks([
-        { name: `aztec.sqlite-opfs.pool:.aztec-kv-wallet_${ROLLUP}`, clientId: "me" },
-      ])
-      try {
-        await openWalletStore(ROLLUP, { persistent: true })
-        expect(walletStorage.getItem("webwallet.identity")).toBe("x")
-      } finally {
-        restore()
-      }
-    })
-
-    it("imports while a new-build tab on another rollup holds its wallet and PXE locks", async () => {
-      await closeWalletStore()
-      localStorage.setItem("rollup.9.webwallet.identity", "x")
-      const restore = stubLocks([
-        { name: "aztec.sqlite-opfs.pool:.aztec-kv-wallet_9", clientId: "me" },
-        { name: "aztec.sqlite-opfs.pool:.aztec-kv-wallet_7", clientId: "tab7" },
-        { name: "aztec.sqlite-opfs.pool:.aztec-kv-pxe-0x7", clientId: "tab7" },
-      ])
-      try {
-        setActiveRollup("9")
-        await openWalletStore("9", { persistent: true })
-        expect(walletStorage.getItem("webwallet.identity")).toBe("x")
-      } finally {
-        restore()
-      }
-    })
-
-    it("imports when the browser cannot list locks", async () => {
-      await closeWalletStore()
-      localStorage.setItem(`rollup.${ROLLUP}.webwallet.identity`, "x")
-      const restore = stubLocks(undefined)
-      try {
-        await openWalletStore(ROLLUP, { persistent: true })
-        expect(walletStorage.getItem("webwallet.identity")).toBe("x")
-      } finally {
-        restore()
-      }
-    })
   })
 })

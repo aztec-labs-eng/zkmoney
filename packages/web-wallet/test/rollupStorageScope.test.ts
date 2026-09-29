@@ -21,10 +21,9 @@ const ALLOWED = new Set([
   "platform/storage/clearSiteData.ts",
 ])
 
-/** The `localStorage` partition layer: only the import, logout and the Google relay use it. */
+/** The `localStorage` partition layer: only the Google relay uses it. */
 const PARTITION_LAYER_ALLOWED = new Set([
   "platform/storage/rollupStorage.ts",
-  "platform/storage/activeStorage.ts",
   // Email-locked paylinks are hidden in the UI; see `config/features.ts` before surfacing them.
   "features/paylink/googleAuth.tsx",
 ])

@@ -17,9 +17,8 @@ export type SignOutOptions = {
 /**
  * The destructive half of signing out, with no navigation. The in-memory key goes at once, with a
  * fence that keeps any cache from restoring it until the next commit. Then, under the session lock a
- * sign-in's commit also takes, the session tuple leaves every other rollup's database and every
- * `localStorage` partition, and this rollup's identity, cached key and pointers go as one
- * transaction. It resolves once everything is saved, so callers that navigate await it. The passkey
+ * sign-in's commit also takes, the session tuple leaves every other rollup's database, and this
+ * rollup's identity, cached key and pointers go as one transaction. It resolves once everything is saved, so callers that navigate await it. The passkey
  * and the on-chain claim survive. The onboarding wizard keeps the pointers, because its pending
  * registration record lives under them.
  */
