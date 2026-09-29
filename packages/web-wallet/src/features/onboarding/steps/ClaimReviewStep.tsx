@@ -81,7 +81,7 @@ export function ClaimReviewStep({
           {error}
         </p>
       )}
-      {notices}
+      {notices && <div className="ww-claim-review__notices">{notices}</div>}
       {busy ? (
         <OperationHandOff onLeave={onHandOff ?? (() => {})} until="sent" />
       ) : (

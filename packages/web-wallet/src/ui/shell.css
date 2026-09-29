@@ -5253,6 +5253,12 @@
   font-size: 12px;
   font-weight: 600;
 }
+/* The way on under the error, centered on the same 16px rhythm as the status pill and the error. */
+.ww-claim-review__notices {
+  display: flex;
+  justify-content: center;
+  margin: 0 0 16px;
+}
 .ww-claim-review__actions {
   display: flex;
   gap: 8px;
