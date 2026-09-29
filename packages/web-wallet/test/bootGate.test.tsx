@@ -177,6 +177,18 @@ describe("BootGate", () => {
     expect(h.createPxeStore).toHaveBeenCalledTimes(1)
   })
 
+  it("takes an inbound name grant out of the URL while another tab is active", async () => {
+    const fake = new FakeLocks()
+    stubLocks(fake)
+    void fake.request(ACTIVE_TAB_LOCK, {}, () => new Promise(() => {})).catch(() => {})
+    history.replaceState(null, "", "/claim/alice?grant=secret&entry=passkey")
+    await render()
+    expect(container.textContent).toContain("zk.money is open in another tab")
+    expect(location.pathname + location.search).toBe("/claim/alice?entry=passkey")
+    const { nameGrantToken } = await import("../src/features/onboarding/nameGrant")
+    expect(nameGrantToken("alice")).toBe("secret")
+  })
+
   it("closes the wallet database and retries while another tab holds the PXE store", async () => {
     stubLocks(new FakeLocks())
     await closeWalletStore()
