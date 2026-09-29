@@ -970,6 +970,9 @@
   font-weight: 500;
   color: var(--text-secondary);
 }
+.ww-invite-card__field > button {
+  display: inline-flex;
+}
 .ww-invite-card__field code {
   flex: 1;
   min-width: 0;
