@@ -608,7 +608,7 @@ describe("ReorgMonitor.runPass", () => {
   })
 
   it("withdrawal and SIPA records reconcile through their own demote paths", async () => {
-    const { chain, deps } = setup()
+    const { chain, outcomes, deps } = setup()
     const adapter = new InMemoryStorageAdapter()
     const withdrawals = WithdrawalStorage.get(adapter)
     await withdrawals.create({
@@ -654,6 +654,12 @@ describe("ReorgMonitor.runPass", () => {
     })
 
     expect(withdrawals.get("wdraw_1")?.phase).toBe("failed")
+    expect(outcomes).toContainEqual({
+      type: "failed",
+      txHash: TX,
+      reorgEpoch: 1,
+      source: "withdrawal",
+    })
     expect(sipa.get(("0x" + "22".repeat(20)) as `0x${string}`)?.phase).toBe("pendingClaim")
     expect(summary.failed).toBe(1) // the burn
     expect(summary.demoted).toBe(1) // SIPA

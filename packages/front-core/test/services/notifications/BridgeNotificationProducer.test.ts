@@ -602,6 +602,16 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     expect(notifications.list()).toEqual([])
   })
 
+  it("still notifies a reorg-dropped withdrawal that failed before the startup baseline", async () => {
+    producer.start()
+
+    feed.emit([withdrawal({ phase: "failed", endTime: 999, droppedBurn: true })])
+    await producer.flush()
+
+    expect(notifications.list()).toHaveLength(1)
+    expect(notifications.list()[0].title).toBe("Withdrawal failed")
+  })
+
   it("dedupes repeated feed snapshots by stable source event id", async () => {
     producer.start()
     const item = sipaDeposit({ phase: "claimed" })
