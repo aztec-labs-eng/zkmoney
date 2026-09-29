@@ -2,11 +2,15 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import type { Address, Hex } from "viem"
 import type { LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
-import { sipaERC20RecoveryDigest } from "@oxide/l1-contracts/sipa_recovery.js"
+import {
+  sipaERC20RecoveryDigest,
+  sipaETHRecoveryDigest,
+} from "@oxide/l1-contracts/sipa_recovery.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { buildDepositIntent, buildSipaRecoverCall, type SipaDeployArgs } from "@obsidion/sdk"
 import { logger } from "src/utils/logger"
 
+import { isNativeEth } from "./sipaFunding"
 import {
   buildRecoverErc20Digest,
   signSipaRecovery,
@@ -152,9 +156,12 @@ export async function runSipaRecovery(deps: SipaRecoveryDeps): Promise<Hex> {
       throw new Error("Recovery account does not match the SIPA commitment")
     }
     if (!deps.signAccount) throw new Error("Account recovery signer is unavailable")
+    const chainId = BigInt(deps.chainId)
     const signature = await deps.signAccount(
       account,
-      sipaERC20RecoveryDigest(record.sipaAddress, BigInt(deps.chainId), deps.target, token, nonce),
+      isNativeEth(token)
+        ? sipaETHRecoveryDigest(record.sipaAddress, chainId, deps.target, nonce)
+        : sipaERC20RecoveryDigest(record.sipaAddress, chainId, deps.target, token, nonce),
     )
     recover = {
       ...common,

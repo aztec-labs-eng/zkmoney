@@ -15,6 +15,8 @@ import {
   keccak256,
   toBytes,
   erc20Abi,
+  parseEther,
+  zeroAddress,
   type Address,
   type Hex,
   type PublicClient,
@@ -205,6 +207,94 @@ it("recovers a saved account deposit with both contracts initially undeployed, t
       expect.objectContaining({ phase: "recovered", recoveryTxHash: expect.any(String) }),
     )
   }
+})
+
+it("recovers ETH sent to an undeployed account deposit through recoverETH", async () => {
+  const account = await predictAccountAddress(client, accountFactory, bootstrap.address)
+  const intentHash = keccak256(toBytes("eth-recovery"))
+  const recoveryCommitment = deriveRecoveryCommitment(
+    salt,
+    EthAddress.fromString(account),
+  ).toString() as Hex
+  const sipa = await predictSIPA(
+    client,
+    factory,
+    implementation,
+    intentHash,
+    recoveryCommitment,
+    rollupVersion,
+    true,
+  )
+  const origin = {
+    protocol: "account" as const,
+    sipaFactory: factory,
+    implementation,
+    intentHash,
+    rollupVersion: String(rollupVersion),
+    resweepable: true,
+    recoveryCommitment,
+    recoveryAccount: account,
+    accountFactory,
+  }
+  const record = {
+    sipaAddress: sipa,
+    messageSecret: salt.toString(),
+    recoveryAddress: "",
+    tokenAddress: zeroAddress,
+    origin,
+  } as never
+  await waitForReceipt(
+    await wallet.sendTransaction({
+      account: deployer,
+      chain: foundry,
+      to: sipa,
+      value: parseEther("0.5"),
+    }),
+  )
+  expect(await readDeployed(sipa)).toBe(false)
+  const before = await client.getBalance({ address: target })
+
+  await runSipaRecovery({
+    record,
+    stealthKey: stealth,
+    target,
+    token: zeroAddress,
+    chainId: foundry.id,
+    accountInitCode: (await readDeployed(account))
+      ? undefined
+      : encodeAccountInitCode(accountFactory, bootstrap.address),
+    signAccount: (account, hash) =>
+      signAccountDigest({
+        account,
+        hash,
+        chainId: foundry.id,
+        bootstrap,
+        reader: {
+          getCode: (address) => client.getCode({ address }),
+          readAuthKeys: (address) => getAuthKeys(client, address),
+        },
+      }),
+    deployment: {
+      readDeployed,
+      candidates: sipaDeployArgCandidates({ recipientHash: "", recoveryAddress: "", origin }, []),
+      predict: (candidate) =>
+        predictSIPA(
+          client,
+          candidate.sipaFactory,
+          candidate.args.implementation,
+          candidate.args.intentHash,
+          (candidate.args as { recoveryCommitment: Hex }).recoveryCommitment,
+          candidate.args.rollupVersion,
+          candidate.args.resweepable,
+        ),
+    },
+    sendTransaction,
+    waitForReceipt,
+    store: { get: () => undefined, upsert: vi.fn(async () => undefined) },
+  })
+
+  expect(await client.getBalance({ address: sipa })).toBe(0n)
+  expect(await client.getBalance({ address: target })).toBe(before + parseEther("0.5"))
 })
 
 describe.each([false, true])("historical persisted deposit (resweepable=%s)", (resweepable) => {

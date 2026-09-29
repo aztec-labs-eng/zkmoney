@@ -11,11 +11,11 @@
  */
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { TX_AMOUNT_CAP } from "@obsidion/sdk"
-import { depositAmounts, type SIPADepositRecord } from "@obsidion/front-core"
+import { depositAmounts, isNativeEth, type SIPADepositRecord } from "@obsidion/front-core"
 import { DEPOSIT_LIMIT_BASIS, formatPublicLimit, nominalValuationNote } from "../limits/publicLimit"
 
 type UnsweepableRecord = Pick<SIPADepositRecord, "amount" | "netAmount" | "fee" | "messageSecret"> &
-  Partial<Pick<SIPADepositRecord, "tokenSymbol">>
+  Partial<Pick<SIPADepositRecord, "tokenSymbol" | "tokenAddress">>
 
 export function unsweepableCopy(record: UnsweepableRecord): string {
   const { feeKnown, grossAtomic, feeAtomic, feeDisplay } = depositAmounts(record)
@@ -31,6 +31,11 @@ export function unsweepableCopy(record: UnsweepableRecord): string {
     : undefined
   const undiscovered =
     "Recovering the funds needs details this wallet hasn't discovered yet. Check back later."
+  if (isNativeEth(record.tokenAddress)) {
+    const cause =
+      "This deposit address received ETH, which can't be moved into your private balance."
+    return `${cause} ${recovery ? `You can ${recovery}` : undiscovered}`
+  }
   if (feeKnown && grossAtomic <= feeAtomic) {
     // A sweep takes the whole balance once it exceeds the fee, and the relayer re-queues a SIPA on
     // any later transfer into it, so a top-up releases the deposit with no further action. That is

@@ -34,7 +34,7 @@ import {
   buildRegistrationSweepCall,
   buildSipaSweepCall,
   EMPTY_SIGNED_TERMS,
-  encodeRecoverErc20Call,
+  encodeRecoverCall,
   fetchSipaEvents,
   isSipaDepositClaimed,
   MULTICALL3_ADDRESS,
@@ -308,14 +308,14 @@ describe("readSipaFundingStatus", () => {
   })
 })
 
-describe("encodeRecoverErc20Call", () => {
+describe("encodeRecoverCall", () => {
   it("targets the SIPA with recoverERC20(signature, target, token, nonce) calldata", async () => {
     const { decodeFunctionData: decode, parseAbi } = await import("viem")
     const SIPAAbi = parseAbi([
       "function recoverERC20(bytes signature, address target, address token, bytes32 nonce)",
     ])
     const signature = `0x${"cd".repeat(65)}` as Hex
-    const call = encodeRecoverErc20Call({
+    const call = encodeRecoverCall({
       protocol: "legacy-eoa",
       sipa: SIPA,
       signature,
@@ -331,6 +331,33 @@ describe("encodeRecoverErc20Call", () => {
     expect(decoded.functionName).toBe("recoverERC20")
     expect(decoded.args[0]).toBe(signature)
     expect(String(decoded.args[1]).toLowerCase()).toBe("0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b")
+  })
+
+  it("encodes recoverETH for the zero-address token and refuses it on a legacy SIPA", async () => {
+    const { decodeFunctionData: decode, parseAbi, zeroAddress } = await import("viem")
+    const abi = parseAbi([
+      "function recoverETH(bytes32 sharedSecretSalt, address account, bytes signature, address target, bytes32 nonce)",
+    ])
+    const common = {
+      sipa: SIPA,
+      signature: `0x${"cd".repeat(65)}` as Hex,
+      target: "0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b" as const,
+      token: zeroAddress,
+      nonce: `0x${"ab".repeat(32)}` as Hex,
+    }
+    const call = encodeRecoverCall({
+      ...common,
+      protocol: "account",
+      account: "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b",
+      sharedSecretSalt: `0x${"01".repeat(32)}`,
+    })
+    const decoded = decode({ abi, data: call.data })
+    expect(call.to).toBe(SIPA)
+    expect(decoded.functionName).toBe("recoverETH")
+    expect(String(decoded.args[3]).toLowerCase()).toBe(common.target)
+    expect(() => encodeRecoverCall({ ...common, protocol: "legacy-eoa" })).toThrow(
+      /account-protocol/,
+    )
   })
 })
 
