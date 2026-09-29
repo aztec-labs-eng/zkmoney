@@ -161,7 +161,11 @@ export async function readFirstFunding(
   return first
 }
 
-/** Which of `fundingTokens` the sweep `txHash` moved out of `sipa`: what its funder had sent. */
+/**
+ * Which of `fundingTokens` the sweep `txHash` moved out of `sipa`: what its funder had sent.
+ * Undefined when the tx moved more than one of them out, since a batched tx can carry several
+ * sweeps of one SIPA and the receipt does not say which token each took.
+ */
 export async function readSweptToken(
   publicClient: PublicClient,
   txHash: Hash,
@@ -170,6 +174,11 @@ export async function readSweptToken(
 ): Promise<SipaFundingToken | undefined> {
   const { logs } = await publicClient.getTransactionReceipt({ hash: txHash })
   const transfers = parseEventLogs({ abi: erc20Abi, eventName: "Transfer", logs })
-  const out = transfers.find((log) => log.args.from.toLowerCase() === sipa.toLowerCase())
-  return out && fundingTokens.find((t) => t.address.toLowerCase() === out.address.toLowerCase())
+  const out = new Set(
+    transfers
+      .filter((log) => log.args.from.toLowerCase() === sipa.toLowerCase())
+      .map((log) => log.address.toLowerCase()),
+  )
+  const swept = fundingTokens.filter((t) => out.has(t.address.toLowerCase()))
+  return swept.length === 1 ? swept[0] : undefined
 }

@@ -907,24 +907,18 @@ async function syncOneEvent(
       : undefined
     // The token this sweep took out of the SIPA. A re-used address can be funded again in another
     // token, and attribution stamps only its first funding, so the sweep names its own. One
-    // accepted token needs no read.
+    // accepted token needs no read. Read before anything is written: a failed read leaves the sweep
+    // for the next tick, like the message-key read off the same receipt.
     const sweptToken = async (): Promise<Partial<SIPADepositRecord>> => {
       const stored = deps.store.get(sipaAddress)
       if (stored?.fundingTokenSymbol && stored.sweepTxHash === sweep.txHash) return {}
       const token =
         run.fundingTokens.length === 1
           ? run.fundingTokens[0]
-          : await readSweptToken(
-              deps.publicClient,
-              sweep.txHash,
-              sipaAddress,
-              run.fundingTokens,
-            ).catch((err) => {
-              logger.warn("[sipaClaims] swept token read failed:", err)
-              return undefined
-            })
+          : await readSweptToken(deps.publicClient, sweep.txHash, sipaAddress, run.fundingTokens)
       return token ? { fundingTokenSymbol: token.symbol } : {}
     }
+    let swept: Partial<SIPADepositRecord> = {}
     const markClaimed = async () => {
       claimedIndexes.add(indexKey)
       await deps.store.upsert(sipaAddress, {
@@ -941,7 +935,7 @@ async function syncOneEvent(
         tokenDecimals: deps.token.decimals,
         sweepTxHash: sweep.txHash,
         ...(await feeBreakdown()),
-        ...(await sweptToken()),
+        ...swept,
         // Thread the current epoch so a re-claim after a reorg demote isn't fenced as stale.
         reorgEpoch: deps.store.get(sipaAddress)?.reorgEpoch,
       })
@@ -960,6 +954,7 @@ async function syncOneEvent(
           `sweep tx ${sweep.txHash} has no portal Deposit event for inbox index ${indexKey}`,
         )
       }
+      swept = await sweptToken()
 
       if (!(await isSweepMessageReady(deps.node, messageKey as never))) {
         logger.log(
@@ -978,7 +973,7 @@ async function syncOneEvent(
           tokenDecimals: deps.token.decimals,
           sweepTxHash: sweep.txHash,
           ...(await feeBreakdown()),
-          ...(await sweptToken()),
+          ...swept,
         })
         result.pendingSettlement += 1
         leaveForRetry(sweep.blockNumber)
