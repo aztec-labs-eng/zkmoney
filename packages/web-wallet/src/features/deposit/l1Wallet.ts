@@ -4,6 +4,7 @@
  */
 import {
   BaseError,
+  ChainMismatchError,
   ProviderDisconnectedError,
   UserRejectedRequestError,
   createWalletClient,
@@ -61,6 +62,10 @@ export function isWalletDisconnect(err: unknown): boolean {
     (typeof text === "string" && DISCONNECT_MESSAGE.test(text)) ||
     isWalletDisconnect(cause)
   )
+}
+
+export function isWrongNetwork(err: unknown): boolean {
+  return err instanceof BaseError && err.walk((e) => e instanceof ChainMismatchError) !== null
 }
 
 /**

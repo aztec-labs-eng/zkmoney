@@ -15,6 +15,7 @@ const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 vi.mock("../src/features/deposit/l1Wallet", () => ({
   isWalletRejection: (e: { code?: number }) => e?.code === 4001,
   isWalletDisconnect: (e: { code?: number }) => e?.code === 6000,
+  isWrongNetwork: (e: { name?: string }) => e?.name === "ChainMismatchError",
   useL1Wallet: () => ({
     account: h.account,
     walletName: "Rainbow",
@@ -40,7 +41,10 @@ vi.mock("../src/features/onboarding/registrationFunnel", () => ({
   reportRegistrationDepositShown: vi.fn(),
 }))
 vi.mock("@obsidion/web-ds", () => ({ Icon: () => null }))
-vi.mock("../src/config/env", () => ({ getConfig: () => ({ l1ChainId: 11155111 }) }))
+vi.mock("../src/config/env", () => ({
+  getConfig: () => ({ l1ChainId: 11155111 }),
+  l1ChainFor: () => ({ name: "Sepolia" }),
+}))
 vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ waitForTransactionReceipt: h.receipt }),
 }))
@@ -219,6 +223,19 @@ it("asks to connect again when the wallet disconnects during the payment, and re
   expect(h.writeContract).toHaveBeenCalledTimes(1)
   h.account = ACCOUNT
   act(() => root.render(<DepositPayBlock {...target} />))
+  await pay()
+  expect(el.textContent).toContain("Payment sent")
+})
+it("says to switch networks when the wallet is on another chain, and reports nothing", async () => {
+  h.writeContract.mockRejectedValueOnce(
+    Object.assign(new Error("chain mismatch"), { name: "ChainMismatchError" }),
+  )
+  await pay()
+  expect(h.report).not.toHaveBeenCalled()
+  expect(el.querySelector("[data-testid='registration-pay-reason']")?.textContent).toBe(
+    "Your wallet is on another network. Switch it to Sepolia and try again.",
+  )
+  expect(button().disabled).toBe(false)
   await pay()
   expect(el.textContent).toContain("Payment sent")
 })
