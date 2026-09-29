@@ -819,10 +819,10 @@ export function viewerKey(req: Request): string {
   return ipKey(req.header(VIEWER_IP_HEADER)?.trim() || req.ip || "unknown")
 }
 
-// One onboarding session emits ~15 events; 120/min/IP is generous headroom.
+// One onboarding session emits ~15 events; this leaves room for a crowd behind one shared address.
 const eventsLimiter = rateLimit({
   windowMs: 60_000,
-  max: 120,
+  max: 300,
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: viewerKey,
@@ -832,7 +832,7 @@ const eventsLimiter = rateLimit({
 // Aggregate backstop: bounds total ingest even when per-IP buckets are rotated.
 const globalLimiter = rateLimit({
   windowMs: 60_000,
-  max: 3_000,
+  max: 10_000,
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: () => "global",
