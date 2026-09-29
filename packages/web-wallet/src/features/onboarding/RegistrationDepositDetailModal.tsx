@@ -138,6 +138,8 @@ export function RegistrationDepositDetailModal({
     total: bigint
     tokenSymbol: string
     kind?: RegistrationKind
+    /** The token already at the address; a top-up stays in it. */
+    heldToken?: Address
   }
   onClose: () => void
 }) {
@@ -310,6 +312,7 @@ function PayAtAddress({
     total: bigint
     tokenSymbol: string
     kind?: RegistrationKind
+    heldToken?: Address
   }
 }) {
   const { network } = getConfig()
@@ -359,6 +362,7 @@ function PayAtAddress({
         token={pay.token}
         chainId={pay.chainId}
         total={pay.total}
+        heldToken={pay.heldToken}
         overLimit={overLimit}
         funding={funding}
       />
