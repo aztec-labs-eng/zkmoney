@@ -705,7 +705,7 @@ beside the session pointers). Logout removes the cache and the pointers from eve
 and from any `localStorage` partition an older build left. This is an accepted risk:
 re-deriving costs a ceremony — a Touch ID prompt on a laptop that holds a working synced copy, a QR
 scan or a security key otherwise — and a refresh, a later tab, or a pasted payment link would
-otherwise pay it each time (the wallet database admits one tab per rollup, so tabs open in turn).
+otherwise pay it each time.
 What bounds it:
 
 - `commitSecret` writes the cache only with the passkey the session was entered with, in one
@@ -721,7 +721,7 @@ What bounds it:
 - Logout, the wizard's log-out, and a failed proof remove it. There is no browser-wide forget
   action, and no per-tab binding: `WebStorageAdapter` reads the active pointer on every operation,
   and nothing reloads a tab when the pointers move. What keeps a key out of another account's
-  namespace is that the wallet database admits one tab per rollup, that a commit moves the pointers and
+  namespace is that only the active tab writes the session, that a commit moves the pointers and
   the key together or fails, and that the entry screen replaces the document as soon as recovery
   lands. It does this when the account changed while the screen was open, or when any commit on the
   page moved the session away from an active one or onto an account this browser already holds

@@ -1,5 +1,6 @@
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import { ContractService, Network, createNode } from "@obsidion/sdk"
+import { ContractService, Network } from "@obsidion/sdk"
+import type { AztecNode } from "@aztec/aztec.js/node"
 import { lazy, Suspense, useEffect, useState } from "react"
 import {
   AccountProvider,
@@ -50,7 +51,6 @@ import { useSponsoredRailPending } from "./features/onboarding/sponsoredRailRead
 import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen"
-import { GOOGLE_CALLBACK_PATH, GoogleCallbackScreen } from "./features/paylink/googleAuth"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { ClaimRoute } from "./features/paylink/PaylinkOnboardingScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
@@ -64,7 +64,6 @@ import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen"
 import { ContactPayScreen, type ContactPayOutlet } from "./features/contacts/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
-import { stashInboundNameGrant } from "./features/onboarding/oxideOnboarding"
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
@@ -80,7 +79,7 @@ import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/AppShell"
 import { BakedProfileNotice, CustomProfileNotice } from "./ui/ConfigNotice"
 import { OnboardingLayout } from "./ui/OnboardingLayout"
-import { BootSplash, PxeBootProvider, usePxeBoot } from "./ui/PxeBoot"
+import { BootSplash, PxeBootProvider, usePxeBoot, type PxeBootTarget } from "./ui/PxeBoot"
 import { WagmiProvider } from "wagmi"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { RainbowKitProvider } from "@rainbow-me/rainbowkit"
@@ -106,16 +105,24 @@ import { SettingsScreen } from "./ui/screens/SettingsScreen"
 import { LeaveGuardMount } from "./features/operations/LeaveGuardMount"
 import { OperationsMount } from "./features/operations/OperationsMount"
 
+/** What the active tab hands the app once it may run the wallet. */
+export interface ActiveTabBoot {
+  /** The one node client, handed to everything that needs one. */
+  node: AztecNode
+  pxeBoot: PxeBootTarget
+  /** When this tab became the active tab: no operation of its own started before this. */
+  activeSince: number
+}
+
 /**
  * Everything the provider tree needs, created on the App's first render (not
  * at module import) so a config error renders through the error boundary in
  * `main.tsx` instead of white-screening. References stay stable for the app's
  * lifetime — `useAsset` reconnects if the TEE signer source identity changes.
  */
-function createAppServices() {
+function createAppServices(node: AztecNode) {
   const config = getConfig()
   const storageAdapter = webStorage
-  const node = createNode(config.nodeUrl, config.nodeApiKey)
   // Construct the ContactStorage singleton first so it carries the cross-tab write lock and the
   // storage-event invalidation seam; ObsidionCoreProvider's later get() reuses this instance.
   ContactStorage.get(storageAdapter, contactsWriteLock)
@@ -161,7 +168,6 @@ function createAppServices() {
         },
       }),
     },
-    // The one client, created here and handed to everything that needs one.
     node,
   }
 }
@@ -376,12 +382,10 @@ function ContactRoute() {
   )
 }
 
-export function App({ boot }: { boot: WebBootConfig }) {
-  const [services] = useState(createAppServices)
+export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: ActiveTabBoot }) {
+  const [services] = useState(() => createAppServices(activeTab.node))
   // Stash an inbound /connect packet before any gate redirect can drop the fragment.
   useState(stashInboundConnect)
-  // Retain an inbound name grant before routing, and keep the bearer token out of URL history.
-  useState(stashInboundNameGrant)
   // Config hydrates before the rest of the tree (and so before PXE boot):
   // the future remote layer feeds endpoints into that very boot path.
   const [configReady, setConfigReady] = useState(false)
@@ -422,18 +426,13 @@ export function App({ boot }: { boot: WebBootConfig }) {
                     <ProfilePanel />
                   </Suspense>
                 )}
-                <PxeBootProvider node={services.node}>
-                  <OperationsMount node={services.node} />
+                <PxeBootProvider node={services.node} pxeBoot={activeTab.pxeBoot}>
+                  <OperationsMount node={services.node} activeSince={activeTab.activeSince} />
                   <BrowserRouter>
                     {/* L1 address screening (withdraw recipient, deposit EOA, registration payer) on every route. */}
                     <ScanNavigationProvider>
                       <ScreeningProvider screener={services.screener}>
                         <Routes>
-                          {/* Google's OAuth redirect (email-locked paylink claims) — outside AppShell AND the
-                  PXE gate on purpose: it renders in a popup that only relays the token to its
-                  opener, so booting a PXE there would be a multi-second stall for a window about to
-                  close. */}
-                          <Route path={GOOGLE_CALLBACK_PATH} element={<GoogleCallbackScreen />} />
                           <Route
                             element={
                               <AppShell
