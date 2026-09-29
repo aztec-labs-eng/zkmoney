@@ -173,5 +173,5 @@ module "app_tier" {
   config_profile_generation  = "v5"
   config_expected_profile_id = var.environment == "prod" ? "prod-v5" : "staging-v5"
 
-  cloud_console_reader = var.cloud_console_reader
+  cloud_console_reader = local.cloud_console_reader
 }

@@ -128,6 +128,6 @@ output "web_wallet_prod_preview_auth_kvs_arn" {
 }
 
 output "cloud_console_reader" {
-  description = "cloud-console reader role, parameter, key and console registry fields. Null unless cloud_console_reader is set."
+  description = "cloud-console reader role, parameter, key and console registry fields. Null while this tier has no reader (cloud-console.tf)."
   value       = module.app_tier.cloud_console_reader
 }
