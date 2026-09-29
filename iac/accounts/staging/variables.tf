@@ -73,7 +73,9 @@ variable "cloud_console" {
   description = <<-EOT
     Deployment authority for aztec-labs-eng/cloud-console (cloud-console.tf). Null, the default, creates
     nothing. Every value comes from the account's verified inventory, the applied reader roles or the
-    account owner's console bootstrap (README.md); only the last two may be omitted.
+    account owner's console bootstrap (README.md). dns_mode may be omitted (it defaults to "managed"),
+    route53_zone_id and host are omitted with dns_mode "external", and distribution_id and
+    scalable_target_arn stay unset until the bootstrap.
 
       vpc_id              — VPC the console security groups are created in.
       dns_mode            — owner of the console host's DNS records, matching dns_mode in infra/console.

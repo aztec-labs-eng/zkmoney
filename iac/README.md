@@ -109,9 +109,7 @@ nothing to do with cutting an `rc*`/`v*` tag.
 No account root is planned or applied by CI. They hold the hosted zones, DNSSEC keys and every CI
 OIDC role. Each root's README carries its apply sequence.
 
-They are still validated at review time: `ci-infra.yml`'s `check` job runs `fmt`, `validate` and
-any Terraform tests over every root, needs no credentials, and reaches the required `ci / gate` through `ci.yml`. The
-`iac` flag is scoped to all of `iac/` for that reason, so an accounts-only PR still runs it.
+They are still validated at review time: `ci-infra.yml`'s `check` job runs `fmt`, `validate` and any Terraform tests over every root, needs no credentials, and reaches the required `ci / gate` through `ci.yml`. The `iac` flag is scoped to all of `iac/` for that reason, so an accounts-only PR still runs it.
 
 Two consequences for `accounts/staging/oidc.tf`:
 
@@ -136,11 +134,7 @@ only variables anywhere in the path. Neither `ci-infra.yml` job
 takes an input: reaching the workflow is the gate.
 The package planner treats `iac/` as an explicit external target because Terraform is not a pnpm package. `.github/scripts/tf-check.sh` format-checks all of `iac/` recursively and validates five roots, including the campaign and all account roots. It also runs `terraform test` in any of those roots that has a `tests/` directory; `accounts/staging` has one for its cloud-console input.
 
-- **`check`** — `fmt -check -recursive iac/`, then `init -backend=false` + `validate` on
-  `zkmoney-app`, `accounts/dev`, `accounts/staging`, `accounts/prod`, and `launch-campaign`,
-  and `terraform test` in those with a `tests/` directory. Tests must mock every provider.
-  No AWS credentials, no OIDC, no environment — the only job here that
-  runs with nothing in the loop, and prod's only PR-time coverage besides the staging plan.
+- **`check`** — `fmt -check -recursive iac/`, then `init -backend=false` + `validate` on `zkmoney-app`, `accounts/dev`, `accounts/staging`, `accounts/prod`, and `launch-campaign`, and `terraform test` in those with a `tests/` directory. Tests must mock every provider. No AWS credentials, no OIDC, no environment — the only job here that runs with nothing in the loop, and prod's only PR-time coverage besides the staging plan.
 - **`plan`** — two jobs, both as staging, both read-only and both with no environment gate: their
   trust accepts subject `repo:<repo>:pull_request`, and an `environment:` would replace that
   subject and break the assume. `plan-staging-app` covers the joint root under
