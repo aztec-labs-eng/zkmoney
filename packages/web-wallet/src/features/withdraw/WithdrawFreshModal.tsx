@@ -37,7 +37,12 @@ import { OperationHandOff } from "../operations/OperationHandOff"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
 import { getConfig } from "../../config/env"
-import { FEE_UNAVAILABLE_COPY, useSwapSimulation, type WithdrawalQuoteState } from "./withdrawQuote"
+import {
+  FEE_UNAVAILABLE_COPY,
+  SwapFeeNote,
+  useSwapSimulation,
+  type WithdrawalQuoteState,
+} from "./withdrawQuote"
 import { networkHasSwapStack } from "./freshAddressAvailability"
 import {
   freshLegBurnAmount,
@@ -372,6 +377,9 @@ export function WithdrawFreshModal({
               <DepositFact label="Withdrawal fee">
                 <b>{dollars(feeAtomic)}</b>
               </DepositFact>
+              {/* The gas leg always swaps, so its tip is the bulk of the fee: say what it was priced on,
+                  once the whole fee above it is. */}
+              {!resuming && feeAtomic !== undefined && <SwapFeeNote state={ethQuote} />}
               {unavailable && (
                 <p className="ww-withdraw__warning" role="status">
                   {networkHasSwapStack(network) ? FEE_UNAVAILABLE_COPY : NO_SWAP_STACK_COPY}

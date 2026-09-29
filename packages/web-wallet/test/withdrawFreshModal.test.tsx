@@ -2,7 +2,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { parseUnits } from "viem"
+import { parseGwei, parseUnits } from "viem"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
 import { showReportableError } from "../src/errors/errorModal"
@@ -23,6 +23,7 @@ const priced = (floor: string, tip: string) => ({
   status: "ready" as WithdrawalQuoteState["status"],
   amounts: [] as (bigint | undefined)[],
 })
+const ETH_GAS = { baseFee: parseGwei("2.4"), priorityFee: parseGwei("1") }
 /** Each route's live answer: the floor it charges, the tip inside it, and whether it has priced. */
 const freshRoutes = (): Record<Route, ReturnType<typeof priced>> => ({
   USDC: priced("0.35", "0.05"),
@@ -63,7 +64,14 @@ vi.mock("../src/features/withdraw/withdrawQuote", async (importOriginal) => ({
     const { floor: floorAtomic, tip: swapRelayerTip, status, amounts } = routes[args.receiveAsset]
     amounts.push(args.amountAtomic)
     if (status === "unavailable") return { status }
-    const fee = { withdrawalRelayerTip: 0n, fpcFundingCut: 0n, swapRelayerTip, floorAtomic }
+    const swapGas = args.receiveAsset === "ETH" ? ETH_GAS : undefined
+    const fee = {
+      withdrawalRelayerTip: 0n,
+      fpcFundingCut: 0n,
+      swapRelayerTip,
+      swapGas,
+      floorAtomic,
+    }
     const net = (args.amountAtomic ?? 0n) - floorAtomic
     if (status !== "ready" || net <= 0n) return { status, fee }
     const eth = args.receiveAsset === "ETH"
@@ -196,6 +204,24 @@ describe("WithdrawFreshModal", () => {
     expect(input().value).toBe("89.21")
   })
 
+  it("says what the gas leg's tip was priced on, under the fee, and not on a resume", async () => {
+    const note = "Includes $0.15 for L1 gas at 3.4 gwei."
+    expect(row("Withdrawal fee")).toBe("$0.55")
+    expect(container.textContent).toContain(note)
+    await pick("USDC")
+    await type("20")
+    expect(container.textContent).toContain(note)
+
+    routes.ETH.status = "unavailable"
+    await type("21")
+    expect(container.textContent).not.toContain("for L1 gas")
+    expect(container.textContent).not.toContain("Withdraw DAI instead")
+
+    routes = freshRoutes()
+    await mount({ groupId: GROUP, fundsDisplay: "20", fundsAsset: "USDT" })
+    expect(container.textContent).not.toContain("for L1 gas")
+  })
+
   it("keeps Review closed until both routes have priced the amount", async () => {
     routes.ETH.status = "loading"
     await type("20")
@@ -211,6 +237,7 @@ describe("WithdrawFreshModal", () => {
     await pick("USDC")
     await type("20")
     expect(row("Withdrawal fee")).toBe("$--")
+    expect(container.textContent).not.toContain("for L1 gas")
     expect(button("Review").disabled).toBe(true)
     expect(container.textContent).toContain(copy)
   })

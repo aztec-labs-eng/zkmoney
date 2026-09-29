@@ -4,22 +4,28 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   SwapOnWithdrawSimulator,
   SwapTipExceedsInputError,
+  type RelayerTipEstimate,
   type SwapOnWithdrawOutput,
 } from "@obsidion/sdk"
 import { formatUnits, type Address, type PublicClient } from "viem"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { currentFpcFundingCut, fpcFundingCut } from "../fees/fpcFundingCut"
-import { tokenAmount } from "../../ui/format"
+import { tokenAmount, usdFigure } from "../../ui/format"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
+
+/** The market fee a swap's relayer tip was priced at. */
+export type SwapGas = Pick<RelayerTipEstimate, "baseFee" | "priorityFee">
 
 /** The DAI a route takes off the burn, priced live. */
 export interface WithdrawalFee {
   /** What the plain withdrawal executor pays whoever finalizes the release on L1. */
   withdrawalRelayerTip: bigint
-  /** DAI the escrow commits to paying whoever runs the swap: 1.5x the relayer's simulated
-   *  break-even. Zero on the direct route, which runs no swap. */
+  /** DAI the escrow commits to paying whoever runs the swap: 1.1x the relayer's simulated floor.
+   *  Zero on the direct route, which runs no swap. */
   swapRelayerTip: bigint
+  /** The fee `swapRelayerTip` was priced at. Absent on the direct route. */
+  swapGas?: SwapGas
   /** `OxidePortal.FPC_FUNDING_CUT`. */
   fpcFundingCut: bigint
   /** Every component summed: the whole fee, and the atomic floor an amount has to clear. */
@@ -108,11 +114,12 @@ export async function simulateSwapForTuple(
   const client = l1PublicClient(config)
   const cut = await fpcFundingCut(client, requireTupleField(tuple, "portal") as Address)
   const simulator = swapSimulator(client, tuple)
-  const fee = (swapRelayerTip: bigint): WithdrawalFee => ({
+  const fee = (tip: RelayerTipEstimate): WithdrawalFee => ({
     withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
-    swapRelayerTip,
+    swapRelayerTip: tip.relayerTip,
+    swapGas: { baseFee: tip.baseFee, priorityFee: tip.priorityFee },
     fpcFundingCut: cut,
-    floorAtomic: WITHDRAW_RELAYER_TIP + cut + swapRelayerTip,
+    floorAtomic: WITHDRAW_RELAYER_TIP + cut + tip.relayerTip,
   })
   // An amount the portal's own deductions consume cannot be simulated; price the route instead.
   const exact =
@@ -128,14 +135,14 @@ export async function simulateSwapForTuple(
       previousTip: args.previousTip,
     })
     return {
-      fee: fee(simulation.relayerTip),
+      fee: fee(simulation),
       estimate:
         exact === undefined
           ? undefined
           : { amountOut: simulation.amountOut, decimals: simulation.decimals },
     }
   } catch (err) {
-    if (err instanceof SwapTipExceedsInputError) return { fee: fee(err.tip.relayerTip) }
+    if (err instanceof SwapTipExceedsInputError) return { fee: fee(err.tip) }
     throw err
   }
 }
@@ -329,6 +336,12 @@ export const FEE_UNAVAILABLE_COPY =
 
 export const SWAP_UNAVAILABLE_COPY = "Swap fee unavailable. Withdraw DAI instead."
 
+/** " at 3.4 gwei": the market fee the tip was priced at, base plus priority. */
+function swapGasDetail(gas: SwapGas | undefined): string {
+  if (!gas) return ""
+  return ` at ${tokenAmount(formatUnits(gas.baseFee + gas.priorityFee, 9), 1)} gwei`
+}
+
 /** What a swap route adds to the fee, and why it closes when it cannot be priced. */
 export function SwapFeeNote({
   state,
@@ -345,10 +358,12 @@ export function SwapFeeNote({
     )
   }
   if (!state.fee) return null
-  const tip = formatUnits(state.fee.swapRelayerTip, DEFAULT_DECIMALS)
+  const tip = usdFigure(formatUnits(state.fee.swapRelayerTip, DEFAULT_DECIMALS))
   return (
     <>
-      <small className="ww-withdraw__fee-note">Includes {tokenAmount(tip)} DAI for L1 gas.</small>
+      <small className="ww-withdraw__fee-note">
+        Includes {tip} for L1 gas{swapGasDetail(state.fee.swapGas)}.
+      </small>
       {swapTipIsHigh(state, amountAtomic) && (
         <p className="ww-withdraw__warning" role="status">
           L1 gas is over 20% of this amount. It costs the same whatever you withdraw, so a larger
