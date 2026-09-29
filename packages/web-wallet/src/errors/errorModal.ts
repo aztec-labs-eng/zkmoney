@@ -1,4 +1,4 @@
-import { type PasskeyReportEnv, passkeyReportEnvFor } from "@obsidion/passkey-web"
+import { type PasskeyReportEnv, isWedgedTabError, passkeyReportEnvFor } from "@obsidion/passkey-web"
 import { passkeyTelemetry } from "../lib/passkeyTelemetry"
 import { sponsorshipErrorCopy } from "../features/allowance/sponsorshipError"
 
@@ -56,6 +56,15 @@ export function showReportableError(
   const sponsorship = sponsorshipErrorCopy(raw, context)
   if (sponsorship) {
     showErrorModal({ ...sponsorship, context })
+    return
+  }
+  if (isWedgedTabError(raw)) {
+    showErrorModal({
+      title: "Passkey request still open",
+      message: (raw as Error).message,
+      context,
+      retry: { label: "Reload page", run: () => location.reload() },
+    })
     return
   }
   const error = raw instanceof Error ? raw : new Error(String(raw))
