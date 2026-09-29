@@ -416,7 +416,7 @@ describe("refusals and cancels", () => {
       expect(pane?.querySelector('[role="alert"]')?.textContent).toBe(
         "This passkey didn't return the key the wallet needs. Select Try again, then use a " +
           "security key or choose a different passkey manager in your browser's prompt. On a " +
-          "computer, you can also open launch.zk.money in your phone's browser and sign up " +
+          "computer, you can also open this page in your phone's browser and sign up " +
           "there. You can delete the passkey this attempt saved from the password manager that " +
           "holds it.",
       )
