@@ -4,6 +4,7 @@ import { Icon } from "@obsidion/web-ds"
 import { formatGwei, parseGwei } from "viem"
 import { getConfig } from "../config/env"
 import { l1PublicClient } from "../config/oxideTuple"
+import { pauseWhenHidden } from "../platform/visibilityScheduler"
 import "./teeSignerNotice.css"
 
 const HIGH_GAS = parseGwei("1")
@@ -17,10 +18,21 @@ export function HighGasNotice() {
     // The sandbox L1's price says nothing about real fees.
     if (config.network === Network.SANDBOX) return
     const client = l1PublicClient(config)
-    const poll = () => client.getGasPrice().then(setGasPrice, () => {})
+    // Only the latest read may land, so a slow reply never overwrites a newer one.
+    let seq = 0
+    const poll = () => {
+      const n = ++seq
+      client.getGasPrice().then(
+        (price) => n === seq && setGasPrice(price),
+        () => n === seq && setGasPrice(null),
+      )
+    }
     poll()
-    const timer = setInterval(poll, POLL_MS)
-    return () => clearInterval(timer)
+    const timer = pauseWhenHidden.setInterval(poll, POLL_MS)
+    return () => {
+      seq++
+      pauseWhenHidden.clearInterval(timer)
+    }
   }, [])
 
   if (gasPrice === null || gasPrice <= HIGH_GAS) return null
