@@ -11,7 +11,7 @@ import {
   ogImageKey,
 } from "../lib/invite/constants"
 import middleware, { inviteDomainRewrite } from "../middleware"
-import { attributeSignUp, generateInviteCode } from "../src/api/invites"
+import { attributeSignUp, ensureOgImageWithin, generateInviteCode } from "../src/api/invites"
 import { createOgImageService, type OgImageService } from "../src/api/og-image"
 import { recordReservation } from "../src/api/reservations"
 import {
@@ -553,7 +553,7 @@ describe("OG card wiring", () => {
     ensure.mockClear()
 
     const html = await landingPage(backend, "@goosetavo")
-    expect(ensure).toHaveBeenCalledWith("goosetavo")
+    expect(ensure).toHaveBeenCalledWith("goosetavo", undefined)
     expect(html).toContain(
       'property="og:image" content="https://cards.example/og/v2/goosetavo.png"',
     )
@@ -577,11 +577,23 @@ describe("OG card wiring", () => {
     expect(await cardStillGenerating(backend, cookie)).toBe(true)
 
     const html = await landingPage(backend, link.code)
-    expect(ensure).toHaveBeenCalledWith("goosetavo")
+    expect(ensure).toHaveBeenCalledWith("goosetavo", undefined)
     expect(html).toContain('property="og:image" content="http://localhost:3000/og.png"')
     expect(html).toContain('property="og:image:height" content="600"')
     expect(html).not.toContain("cards.example")
     expect(storedCardKeys(backend)).toEqual(["og/goosetavo.png", "og/goosetavo.png"])
+  })
+  it("hands a render that outlasts the wait to the background runner, which takes over its lease", async () => {
+    const backend = await createTestBackend("http://localhost:3000")
+    const og: OgImageService = {
+      ensure: () => new Promise(() => {}),
+      publicUrl: (key) => `https://cards.example/${key}`,
+    }
+    const ensureOgImage = vi.fn(async () => {})
+    const owner = { id: "user-1", handle: "goosetavo" }
+
+    expect(await ensureOgImageWithin(backend.db, og, { ensureOgImage }, owner, 10)).toBeNull()
+    expect(ensureOgImage).toHaveBeenCalledWith(owner, { takeover: true })
   })
 })
 

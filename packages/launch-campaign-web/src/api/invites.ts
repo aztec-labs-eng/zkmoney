@@ -17,7 +17,7 @@ import {
 import { dbGet, dbAll, dbRun, dbTransaction, type Db } from "./db"
 import { recordSignupSource, sourceFromCookieHeader } from "./trafficSource"
 import { debugLog } from "./log"
-import type { OgImageService } from "./og-image"
+import type { OgEnsureOptions, OgImageService } from "./og-image"
 import { awardReward } from "./rewards"
 
 export interface InviteLinkRow {
@@ -229,7 +229,7 @@ export async function confirmReferral(
  * floated promise would be frozen the moment the response returns. */
 export interface BackgroundTasks {
   /** Generates (or reuses) the handle's OG card and stamps its key on the user's links. */
-  ensureOgImage(user: SignedUpUser): Promise<void>
+  ensureOgImage(user: SignedUpUser, options?: OgEnsureOptions): Promise<void>
 }
 
 /** The actual OG-card work; background runners and the sign-up path call this. Returns the key it
@@ -238,11 +238,12 @@ export async function ensureOgImageNow(
   db: Db,
   og: OgImageService | null,
   user: SignedUpUser,
+  options?: OgEnsureOptions,
 ): Promise<string | null> {
   if (!og || !user.handle) return null
   const handle = user.handle
   debugLog("generating og card for @%s (user %s)", handle, user.id)
-  const key = await og.ensure(handle)
+  const key = await og.ensure(handle, options)
   if (!key) {
     // Another instance holds the generation lease; it stamps the links when it finishes.
     debugLog("og card for @%s is generating elsewhere, skipping", handle)
@@ -273,7 +274,8 @@ export async function ensureOgImageWithin(
       }),
     ])
     if (finished) return finished.key
-    await background.ensureOgImage(user)
+    // This invocation may freeze holding the lease once it responds.
+    await background.ensureOgImage(user, { takeover: true })
     return null
   } finally {
     clearTimeout(timer)
@@ -283,8 +285,8 @@ export async function ensureOgImageWithin(
 /** In-process runner for dev, tests, and CLIs: float the promise, log failures. */
 export function createInlineBackgroundTasks(db: Db, og: OgImageService | null): BackgroundTasks {
   return {
-    async ensureOgImage(user) {
-      void ensureOgImageNow(db, og, user).catch((error) =>
+    async ensureOgImage(user, options) {
+      void ensureOgImageNow(db, og, user, options).catch((error) =>
         console.error("background task failed:", error),
       )
     },

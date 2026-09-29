@@ -179,6 +179,20 @@ describe("createOgImageService", () => {
     expect(store.objects.has("og/v2/goosetavo.png.lock")).toBe(false)
   })
 
+  it("a handed-off render takes over a live lease", async () => {
+    const store = memoryStore()
+    store.objects.set("og/v2/goosetavo.png.lock", new Uint8Array(0))
+    store.created.set("og/v2/goosetavo.png.lock", Date.now())
+    const generate = vi.fn(async () => new Uint8Array([5]))
+    const visit = createOgImageService(OG_ENV, { store, generate })!
+    const background = createOgImageService(OG_ENV, { store, generate })!
+
+    expect(await visit.ensure("goosetavo")).toBeNull()
+    expect(await background.ensure("goosetavo", { takeover: true })).toBe("og/v2/goosetavo.png")
+    expect(generate).toHaveBeenCalledTimes(1)
+    expect(store.objects.has("og/v2/goosetavo.png.lock")).toBe(false)
+  })
+
   it("generates once per handle and reuses the stored card afterwards", async () => {
     const store = memoryStore()
     const generate = vi.fn(async () => new Uint8Array([1, 2, 3]))
