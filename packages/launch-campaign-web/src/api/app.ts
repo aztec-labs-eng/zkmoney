@@ -265,8 +265,8 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
    * counted separately, so a flood on one route never spends another's allowance.
    */
   const limiter = createRateLimiter(db, ctx.rateLimitPepper, (c) => clientAddress(c, originTrust))
-  app.use("/api/auth/*", limiter.limit("auth", { limit: 15, windowMs: MINUTE }))
-  app.use("/api/eligibility/claim", limiter.limit("claim", { limit: 3, windowMs: 60 * MINUTE }))
+  app.use("/api/auth/*", limiter.limit("auth", { limit: 18, windowMs: MINUTE }))
+  app.use("/api/eligibility/claim", limiter.limit("claim", { limit: 5, windowMs: 60 * MINUTE }))
   app.use(
     "/api/registration/available",
     limiter.limit("available", { limit: 15, windowMs: MINUTE }),
