@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from "react"
 import type { Address } from "viem"
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import type { RegistrationKind } from "@obsidion/core/types"
 import { Icon } from "@obsidion/web-ds"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
@@ -49,10 +48,8 @@ export interface RegistrationSheetProps {
     /** The schedule this registration is quoted on. */
     kind: RegistrationKind
     tokenSymbol: string
-    /** What the user may send: the settlement token and anything the sweep swaps into it. */
+    /** What the user may send: the settlement token. */
     fundingAssets: string
-    /** The funding tokens the sweep swaps into the settlement token; unset where none are. */
-    swapAssets?: string
     tokenDecimals: number
     /** The reserved address, once the claim has published one. */
     address?: Address
@@ -191,21 +188,12 @@ function RegistrationSheetPayment({
   }
 
   const warning = (
-    <>
-      <p className="ww-reg-sheet__warn">
-        <Icon name="info-circle" size={16} color="var(--text-secondary)" />
-        <span>
-          Fund with {fundingAssets} on {chainLabel}. Other tokens or networks can&apos;t be
-          recovered.
-        </span>
-      </p>
-      {tokenSymbol !== WALLET_TOKEN_SYMBOL && (
-        <p className="ww-reg-sheet__warn">
-          <Icon name="info-circle" size={16} color="var(--text-secondary)" />
-          <span>Your opening balance is set when your {tokenSymbol} arrives.</span>
-        </p>
-      )}
-    </>
+    <p className="ww-reg-sheet__warn">
+      <Icon name="info-circle" size={16} color="var(--text-secondary)" />
+      <span>
+        Fund with {fundingAssets} on {chainLabel}. Other tokens or networks can&apos;t be recovered.
+      </span>
+    </p>
   )
 
   return (

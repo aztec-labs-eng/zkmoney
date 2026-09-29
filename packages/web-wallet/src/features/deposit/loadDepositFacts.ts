@@ -75,6 +75,14 @@ export function sipaFundingTokens(
   ]
 }
 
+/** A registration SIPA's funding token: the manifest token alone, on every network. */
+export function registrationFundingToken(
+  network: Network,
+  manifest: Address | SipaFundingToken,
+): [SipaFundingToken] {
+  return [sipaFundingTokens(network, manifest)[0]]
+}
+
 /** What the deposit screen quotes: the fee, its two halves, and the manifest token address. */
 export interface DepositDisplayFacts {
   /** The whole quoted fee, display units. */

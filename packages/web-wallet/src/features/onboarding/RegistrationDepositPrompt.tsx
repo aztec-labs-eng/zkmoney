@@ -7,7 +7,7 @@ import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { useDepositAdmission } from "../identity/admission"
 import { RegistrationSheet } from "./RegistrationSheet"
-import { fundingAssetsLabel, swapAssetsLabel } from "./steps/DepositTermsRows"
+import { fundingAssetsLabel } from "./steps/DepositTermsRows"
 import { awaitingDepositKey, awaitingDepositRecord } from "./SecureNameNoticeCard"
 import { registrationRecoveryNeeded, useRegistrationRefunded } from "./registrationQuoteRecovery"
 import {
@@ -288,7 +288,6 @@ export function RegistrationDepositPrompt() {
               kind: kind ?? registrationKind(feeWaived),
               tokenSymbol: WALLET_TOKEN_SYMBOL,
               fundingAssets: fundingAssetsLabel(config.network),
-              swapAssets: swapAssetsLabel(config.network),
               tokenDecimals: tokenDecimalsForNetwork(config.network),
               received,
               // The machine holds the deposit, at the address or already swept: the address it

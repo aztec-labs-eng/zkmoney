@@ -9,7 +9,7 @@ import {
 import { readFundingTransfers, type SipaFundingTransfer } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { sipaFundingTokens } from "../deposit/loadDepositFacts"
+import { registrationFundingToken } from "../deposit/loadDepositFacts"
 
 export interface RegistrationFunding {
   from: Address
@@ -71,7 +71,7 @@ export function useFundingTransfer(record: PendingRegistrationRecord | null, ref
     if (!token || !sipa || funding !== undefined) return
     let live = true
     const config = getConfig()
-    const tokens = sipaFundingTokens(config.network, {
+    const tokens = registrationFundingToken(config.network, {
       address: token as Address,
       symbol: WALLET_TOKEN_SYMBOL,
       decimals: tokenDecimalsForNetwork(config.network),

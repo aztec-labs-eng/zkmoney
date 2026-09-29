@@ -42,7 +42,7 @@ import {
   sweepManifestFrom,
 } from "../deposit/sipaSweep"
 import { sipaProcessingObserver } from "../deposit/sipaProcessing"
-import { sipaFundingTokens } from "../deposit/loadDepositFacts"
+import { registrationFundingToken } from "../deposit/loadDepositFacts"
 import {
   desktopBridgeChannel,
   injectedWalletChannel,
@@ -163,9 +163,7 @@ export async function manualRegistrationSweep(
   // The pre-flight checks the same floor the sweep enforces, so an unread cut signs nothing.
   const fpcCut = await currentFpcFundingCut().catch(() => undefined)
   const floor = priced && fpcCut !== undefined ? registrationFloor(schedule, fpcCut) : undefined
-  // The SIPA swaps whichever accepted token it holds into the fee token at sweep time, and the
-  // controller floors what lands, so a swapped deposit is judged on the least the swap may settle.
-  const tokens = sipaFundingTokens(config.network, record.depositToken as Address)
+  const tokens = registrationFundingToken(config.network, record.depositToken as Address)
   const covers = (balance: bigint, sent: SipaFundingToken) =>
     floor !== undefined && settledBalance(tokens[0], sent, balance) >= floor
   const { token, status } = await readSipaFunding(publicClient, {

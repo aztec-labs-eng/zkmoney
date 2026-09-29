@@ -65,7 +65,7 @@ const {
   formatDepositAmount,
   formatDepositDue,
   formatDepositSeen,
-  swapAssetsLabel,
+  fundingAssetsLabel,
 } = await import("../src/features/onboarding/steps/DepositTermsRows")
 const { Network } = await import("@obsidion/core/types")
 
@@ -88,7 +88,7 @@ const payment = {
   floor: dai(14.5) as bigint | undefined,
   kind: "standard" as RegistrationKind,
   tokenSymbol: "DAI",
-  fundingAssets: "DAI, USDC or USDT",
+  fundingAssets: "DAI",
   tokenDecimals: 18,
 }
 
@@ -105,7 +105,6 @@ const render = (
   over: Partial<typeof payment> & {
     received?: bigint
     scheduleUnavailable?: boolean
-    swapAssets?: string
   },
 ) =>
   act(() => {
@@ -288,15 +287,6 @@ describe("the sheet asks the quoted deposit and settles on the floor", () => {
     expect(container.textContent).not.toContain("Send")
     expect(payBlock()).toBeNull()
   })
-
-  it("adds a line about the arrival for a deposit sent in another stablecoin", async () => {
-    const notes = () => container.querySelectorAll(".ww-reg-sheet__warn").length
-    await render({})
-    expect(notes()).toBe(1)
-    await render({ tokenSymbol: "USDC" })
-    expect(notes()).toBe(2)
-    expect(container.textContent).toContain("USDC")
-  })
 })
 
 describe("the sheet's per-deposit limit", () => {
@@ -354,25 +344,9 @@ describe("the sheet's per-deposit limit", () => {
   })
 })
 
-describe("an opening balance for a deposit that may be swapped", () => {
-  const note = () =>
-    container.querySelector('[data-testid="deposit-terms-swap-note"]')?.textContent ?? undefined
-
-  it("names the swapped tokens on mainnet and none elsewhere", () => {
-    expect(swapAssetsLabel(Network.MAINNET)).toBe("USDC or USDT")
-    expect(swapAssetsLabel(Network.TESTNET)).toBeUndefined()
-  })
-
-  it("states the balance only for the settlement token, never 1:1 for a swapped one", async () => {
-    await render({ swapAssets: "USDC or USDT" })
-    expect(note()).toBe(
-      "The opening balance assumes you send DAI. USDC or USDT is swapped to DAI at the market rate, so the balance can differ.",
-    )
-    expect(termsValue("opening-balance")).toBe(usd(dai(9.75)))
-  })
-
-  it("adds nothing where no token is swapped", async () => {
-    await render({})
-    expect(note()).toBeUndefined()
+describe("what a registration may be funded with", () => {
+  it("is the settlement token alone, on mainnet as elsewhere", () => {
+    expect(fundingAssetsLabel(Network.MAINNET)).toBe("DAI")
+    expect(fundingAssetsLabel(Network.TESTNET)).toBe("TEST")
   })
 })

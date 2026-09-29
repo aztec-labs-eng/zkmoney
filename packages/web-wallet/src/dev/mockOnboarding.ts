@@ -10,7 +10,6 @@ import { parseUnits } from "viem"
  * `&min=<tokens>&fee=<tokens>` set the schedule the previews quote, its minimum and its fee
  * (18 decimals, with a default per kind below);
  * `&cut=<tokens>` sets the portal's funding cut;
- * `&token=DAI|USDC|USDT` picks the deposit token and
  * `&received=<tokens>` seeds a deposit already at the address.
  * `import.meta.env.DEV` is a build-time literal — production drops this.
  */
@@ -39,8 +38,6 @@ const MOCKS = {
   "funded": { step: "pending", busy: false, depositPhase: "funded", free: false },
 } as const
 
-const TOKENS = ["DAI", "USDC", "USDT"] as const
-
 export function mockOnboarding(): {
   step: "create" | "claim" | "carousel" | "pending"
   busy: boolean
@@ -57,9 +54,6 @@ export function mockOnboarding(): {
   fee: bigint
   /** The portal's funding cut, in base units: what the opening balance loses on arrival. */
   cut: bigint
-  /** The deposit token. A token other than the settlement one adds the panel's note about the
-   *  opening balance. */
-  tokenSymbol: string
   /** A deposit already seen at the address, in base units; absent means nothing sent yet. */
   received?: bigint
 } | null {
@@ -67,7 +61,6 @@ export function mockOnboarding(): {
   const q = new URLSearchParams(window.location.search)
   const mock = MOCKS[q.get("mock") as keyof typeof MOCKS]
   if (!mock) return null
-  const token = (q.get("token") ?? "").toUpperCase()
   const received = q.get("received")
   const earned = "free" in mock && mock.free
   return {
@@ -76,7 +69,6 @@ export function mockOnboarding(): {
     min: parseUnits(q.get("min") ?? (earned ? "4.4" : "9.5"), 18),
     fee: parseUnits(q.get("fee") ?? (earned ? "0.5" : "4.9"), 18),
     cut: parseUnits(q.get("cut") ?? "0.1", 18),
-    tokenSymbol: (TOKENS as readonly string[]).includes(token) ? token : "DAI",
     received: received === null ? undefined : parseUnits(received, 18),
   }
 }

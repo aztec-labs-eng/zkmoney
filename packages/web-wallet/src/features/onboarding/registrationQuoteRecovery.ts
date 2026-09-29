@@ -23,7 +23,7 @@ import { currentFpcFundingCut } from "../fees/fpcFundingCut"
 import { admissionFloor, forgetDepositAdmission, refundedEntry } from "../identity/admission"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../../platform/storage/walletStorage"
-import { sipaFundingTokens } from "../deposit/loadDepositFacts"
+import { registrationFundingToken } from "../deposit/loadDepositFacts"
 import { healRegistrationDeposits } from "./registrationDepositSeed"
 import type { RegistrationTerms } from "./registrationTerms"
 import { getPendingStore, registrationRecordForSipa } from "./webRegistration"
@@ -133,12 +133,12 @@ function depositMatches(record: PendingRegistrationRecord, deposit: SIPADepositR
   )
 }
 
-/** Every token the address accepts, the registration token first. */
+/** The one token a registration address accepts. */
 function fundingTokens(
   record: PendingRegistrationRecord,
   network = getConfig().network,
 ): [SipaFundingToken, ...SipaFundingToken[]] {
-  return sipaFundingTokens(network, {
+  return registrationFundingToken(network, {
     address: record.depositToken as Address,
     symbol: WALLET_TOKEN_SYMBOL,
     decimals: DEFAULT_DECIMALS,

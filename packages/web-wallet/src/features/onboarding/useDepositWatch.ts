@@ -3,7 +3,7 @@ import type { Address } from "viem"
 import { readSipaBalance } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { sipaFundingTokens } from "../deposit/loadDepositFacts"
+import { registrationFundingToken } from "../deposit/loadDepositFacts"
 
 const POLL_MS = 5_000
 
@@ -29,7 +29,7 @@ export function useDepositWatch(
         const seen = await readSipaBalance(
           client,
           address,
-          sipaFundingTokens(config.network, token),
+          registrationFundingToken(config.network, token),
         )
         // Same balance at the same address is the same state: re-storing it would re-run this effect.
         if (live)
