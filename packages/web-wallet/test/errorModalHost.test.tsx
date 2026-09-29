@@ -167,6 +167,21 @@ describe("ErrorModalHost", () => {
     expect(container.textContent).toBe("")
   })
 
+  it("reports a plain-object rejection by its message", async () => {
+    const event = new Event("unhandledrejection") as Event & { reason: unknown }
+    event.reason = { code: 4001, message: "User rejected the request." }
+    act(() => {
+      window.dispatchEvent(event)
+    })
+
+    expect(container.textContent).toContain("User rejected the request. (code 4001)")
+    expect(container.textContent).not.toContain("[object Object]")
+
+    await act(async () => button("Report")!.click())
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(JSON.parse(init.body as string).message).toBe("User rejected the request. (code 4001)")
+  })
+
   it("auto-surfaces an uncaught synchronous throw", () => {
     const err = new Error("boom in a handler")
     const event = new Event("error") as Event & { error: unknown }

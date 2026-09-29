@@ -68,7 +68,7 @@ export function showReportableError(
     })
     return
   }
-  const error = raw instanceof Error ? raw : new Error(String(raw))
+  const error = raw instanceof Error ? raw : new Error(nonErrorMessage(raw))
   showErrorModal({
     title: options.title ?? "Unexpected error",
     message: options.message ?? error.message,
@@ -77,6 +77,19 @@ export function showReportableError(
     context,
     ...(options.retry ? { retry: options.retry } : {}),
   })
+}
+
+function nonErrorMessage(raw: unknown): string {
+  if (typeof raw !== "object" || raw === null) return String(raw)
+  const { message, shortMessage, code } = raw as Record<string, unknown>
+  const text = [message, shortMessage].find(
+    (v): v is string => typeof v === "string" && v.trim() !== "",
+  )
+  const codeText = typeof code === "number" || typeof code === "string" ? String(code) : undefined
+  if (text) return codeText ? `${text} (code ${codeText})` : text
+  if (codeText) return `Error code ${codeText}`
+  const keys = Object.keys(raw).filter((k) => /^[A-Za-z_$][\w$]{0,31}$/.test(k))
+  return `Non-Error object with keys: ${keys.slice(0, 10).join(", ")}`
 }
 
 export function subscribeErrorModal(l: (payload: ErrorModalPayload) => void): () => void {
