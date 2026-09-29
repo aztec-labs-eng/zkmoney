@@ -136,7 +136,7 @@ export const mockUser: WaitlistUser = {
 }
 
 export function referralLink(user: WaitlistUser): string {
-  return `invite.zk.money/?${user.handle}`
+  return `invite.zk.money/@${user.handle}`
 }
 
 // ---------------------------------------------------------------------------

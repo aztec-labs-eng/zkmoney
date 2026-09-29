@@ -17,26 +17,9 @@ export const INVITE_CODE_RE = new RegExp(`^[${INVITE_CODE_ALPHABET}]{${INVITE_CO
  * the two namespaces overlap and a bare path cannot tell them apart. */
 export const INVITE_TAG_RE = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/i
 
-/** The path tag form, `<invite host>/@<tag>`: the prefix keeps it apart from a bare
- * `<invite host>/<code>`, so a tag that spells a code never resolves as one. */
+/** The public tag form of an invite link is `<invite host>/@<tag>`: the prefix keeps it apart from
+ * a bare `<invite host>/<code>`, so a tag that spells a code never resolves as one. */
 export const INVITE_TAG_PATH_PREFIX = "@"
-
-/** The public tag link: `<invite host>/?<tag>` on a bare invite domain, `<base>/@<tag>` under a
- * path base (the local /invite flavor), whose root is not the invite route. */
-export function inviteTagUrl(base: string, tag: string): string {
-  return /^https?:\/\/[^/]+$/.test(base)
-    ? `${base}/?${tag}`
-    : `${base}/${INVITE_TAG_PATH_PREFIX}${tag}`
-}
-
-/** The tag behind a bare invite-host query (`?alice`): the one valueless key shaped like a tag, so
- * appended tracking parameters keep it. Null when there is none. */
-export function inviteTagFromQuery(search: string): string | null {
-  const tags = [...new URLSearchParams(search)].filter(
-    ([key, value]) => value === "" && INVITE_TAG_RE.test(key),
-  )
-  return tags.length === 1 ? tags[0][0] : null
-}
 
 /** The tag behind an invite path segment (`@alice`, or the same with the prefix percent-encoded),
  * or null when the segment is not the tag form. */
