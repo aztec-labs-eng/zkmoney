@@ -41,7 +41,7 @@ export const ENTITLEMENT_PUSH_TIMEOUT_MS = 5_000
  * Retry policy for both account-service hops, mirroring account-service's own `retryingFetch`:
  * three attempts, 250ms doubling. Two deliberate narrowings:
  *
- * 429 is never retried. The `/domain/sign` budget is two names per ten minutes, and an immediate
+ * 429 is never retried. The `/domain/sign` budget is a few names per ten minutes, and an immediate
  * retry cannot find room the refusal just proved is gone; the status and its Retry-After are
  * relayed so the browser backs off with the real number.
  *
