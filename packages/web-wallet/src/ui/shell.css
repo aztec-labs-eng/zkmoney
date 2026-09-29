@@ -3238,6 +3238,10 @@
 .ww-deposit__connect.ww-paymethod:disabled .ww-deposit__connect-icon {
   opacity: 0.5;
 }
+/* The chevron sits in from the edge, clear of the corner flag's band. */
+.ww-deposit__connect.ww-paymethod > svg:last-child {
+  margin-right: 20px;
+}
 /* Gradient hairline over the row's own translucent fill: the gradient is masked down to the
    1px ring so the aurora keeps showing through the middle. */
 .ww-paymethod--best::after {
@@ -3856,7 +3860,8 @@
   gap: 12px;
   text-align: left;
 }
-.ww-phone-steps .zkm-step-row {
+.ww-phone-steps .zkm-step-row,
+.ww-phone-steps .ww-deposit-terms {
   width: 100%;
 }
 .ww-phone-steps__hero {
