@@ -9,6 +9,7 @@ For how the app makes your passkey work without the real website, see
 
 ## What you need
 
+- The [zk.money desktop wallet installed](https://download.zk.money).
 - Google Chrome. The app uses the Chrome you already have installed, and other browsers do not work.
 - Your passkey, reachable from this computer. It does not have to be stored on it.
 
@@ -68,7 +69,7 @@ Checking the fingerprint proves the file on your disk is byte-for-byte the publi
 not corrupted or tampered with on the way.
 
 Download `SHA256SUMS` from the
-[official GitHub releases page](https://github.com/aztec-labs-eng/obsidion-wallet/releases/latest/download/SHA256SUMS),
+[official GitHub releases page](https://github.com/aztec-labs-eng/zkmoney-public/releases/latest/download/SHA256SUMS),
 separate from the website the installer came from. Put it in the same folder as the installer,
 usually Downloads, then run the command for your platform.
 

@@ -3,7 +3,8 @@ import { useEffect, useState } from "react"
 export const PLATFORM_KEYS = ["mac", "windows", "linux"] as const
 export type PlatformKey = (typeof PLATFORM_KEYS)[number]
 
-const REPO = "https://github.com/aztec-labs-eng/obsidion-wallet"
+const REPO_SLUG = "aztec-labs-eng/zkmoney-public"
+const REPO = `https://github.com/${REPO_SLUG}`
 
 export type Asset = { name: string; kind: string; label?: string }
 
@@ -21,7 +22,7 @@ export type Asset = { name: string; kind: string; label?: string }
 export const ASSETS: Record<PlatformKey, Asset> = {
   mac: { name: "zkmoney-desktop-mac-arm64.dmg", kind: ".dmg", label: "Apple Silicon" },
   windows: { name: "zkmoney-desktop-windows-setup.exe", kind: ".exe installer" },
-  linux: { name: "zkmoney-desktop-linux-x64.AppImage", kind: ".AppImage" },
+  linux: { name: "zkmoney-desktop-linux-x86_64.AppImage", kind: ".AppImage" },
 }
 
 /**
@@ -46,14 +47,14 @@ export const SHA256SUMS_URL = `${REPO}/releases/latest/download/SHA256SUMS`
 /** The human-browsable list — older versions, pre-releases (staging), and release notes. */
 export const ALL_RELEASES_URL = `${REPO}/releases`
 
-const API_LATEST = "https://api.github.com/repos/aztec-labs-eng/obsidion-wallet/releases/latest"
+const API_LATEST = `https://api.github.com/repos/${REPO_SLUG}/releases/latest`
 const TAG_PREFIX = "desktop-v"
 
 /**
  * The newest full release's version, for display only. Progressive enhancement: a failed,
  * rate-limited, or offline fetch must change nothing but the label, so every error collapses to
  * null silently. GitHub's `releases/latest` API resolves exactly like the download permalinks
- * (full releases only), so the label can never disagree with what the buttons serve.
+ * (full releases only), so the label names the release the buttons serve at fetch time.
  */
 export function useLatestVersion(): string | null {
   const [version, setVersion] = useState<string | null>(null)
