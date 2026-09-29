@@ -119,7 +119,7 @@ variable "config_service_bucket_name" {
 # ─── cloud-console reader ────────────────────────────────────────────────────
 
 variable "cloud_console_reader" {
-  description = "Reader access for the cloud-console to this tier's report database (modules/app-tier/modules/cloud-console-reader). Null creates nothing."
+  description = "Reader access for the cloud-console to this tier's report database (modules/app-tier/modules/cloud-console-reader). Replaces the tier's checked-in settings on the module call in environment.tf. Null uses those settings."
   type = object({
     console_task_role_arn     = string
     parameter_name            = string
@@ -127,4 +127,11 @@ variable "cloud_console_reader" {
     console_environment_label = string
   })
   default = null
+}
+
+variable "cloud_console_reader_enabled" {
+  description = "False creates no cloud-console reader for this tier and plans the removal of an existing one, whatever cloud_console_reader holds."
+  type        = bool
+  default     = true
+  nullable    = false
 }

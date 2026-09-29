@@ -111,6 +111,19 @@ The deploy policies depend on these conventions:
 6. Record them in `cloud_console`: `distribution_id` is `terraform output -raw distribution_id` in `infra/console`, and `scalable_target_arn` is the `arn` in `terraform state show module.console.module.service.aws_appautoscaling_target.this`. Plan and apply this root; the plan must change only `aws_iam_policy.cloud_console["read"]`, `["deploy_runtime"]` and `["deploy_network"]`. Until then, a console plan that refreshes either resource fails.
 7. The console deployment workflow applies the rest. Replacing the distribution or the scalable target repeats steps 5 and 6: the deploy role can delete them but cannot create new ones.
 
+### Reader role ARNs
+
+The console runs in this account, so the boundary's `AssumeReaderRoles` statement, built from `cloud_console.reader_role_arns`, lists the reader roles of both tiers, including the production reader in account `478111025638`. The expected ARNs are:
+
+- `arn:aws:iam::482881544723:role/obsidion-staging-cloud-console-reader`
+- `arn:aws:iam::478111025638:role/obsidion-prod-cloud-console-reader`
+
+`iac/zkmoney-app` creates each tier's reader role ([its README](../../zkmoney-app/README.md#cloud-console-reader)). Add an ARN only after that tier's apply, and compare it with `role_arn` in that tier's `terraform output cloud_console_reader`. To add the production ARN, append it to the list and keep the staging ARN.
+
+Plan and apply this root from a workstation with administrator credentials. The plan must change only `aws_iam_policy.cloud_console_workload_boundary[0]`, whose `AssumeReaderRoles` statement gains the ARN. The console's own task policy also needs the ARN in `reader_role_arns` in the console repository's `infra/console`.
+
+`terraform.tfvars.example` shows the list with both ARNs. Editing the example grants nothing; only an apply with the ARN in the `cloud_console` input changes the boundary.
+
 ### Remaining authority and limits
 
 - Account administrators, including the wallet's `github-actions-admin-staging` (`AdministratorAccess`), can change everything here, read console state and read `/cloud-console/*` parameters.

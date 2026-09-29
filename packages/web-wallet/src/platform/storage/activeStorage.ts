@@ -11,7 +11,7 @@
  * Readers take the pointers per call. Only the active tab opens the wallet database, so writes here
  * do not race another tab.
  */
-import { rollupStorage } from "./rollupStorage"
+import { removeOldWalletKeys } from "./rollupStorage"
 import { removeFromOtherDatabases, walletStorage, walletStoreIsPersistent } from "./walletStorage"
 
 const ID_KEY = "webwallet.storageId"
@@ -95,13 +95,14 @@ export function clearActiveStorage(): void {
 }
 
 /**
- * The tuple out of every other rollup's database and every `localStorage` partition, including
- * this rollup's (an older-build tab may have written it there). This database is the caller's.
+ * The tuple out of every other rollup's database, and any copy of it an older build left in
+ * `localStorage` (an older-build tab may write one after this tab's boot); rejects if a copy
+ * cannot be removed. This database is the caller's.
  */
 export async function clearSessionEverywhere(): Promise<void> {
   if (!walletStoreIsPersistent()) return
   await removeFromOtherDatabases(SESSION_TUPLE_KEYS)
-  rollupStorage.removeFromEveryPartition(SESSION_TUPLE_KEYS)
+  removeOldWalletKeys(SESSION_TUPLE_KEYS)
 }
 
 /** The session as saved, ignoring writes still in flight: what a cache restore may trust. */

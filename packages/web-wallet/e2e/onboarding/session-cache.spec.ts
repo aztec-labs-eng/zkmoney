@@ -6,6 +6,7 @@ import {
   continueSignIn,
   FLOW_TIMEOUT,
   forwardBrowserProblems,
+  profileRollupVersion,
   readWalletKey,
   signInPrompt,
   waitForWalletHook,
@@ -132,41 +133,58 @@ test("a logout clears the session from every other rollup's database", async ({
   }
 })
 
-// A browser that last ran a build without rollup partitions holds its session at the top level.
-// The first boot with a wallet database adopts everything but the cached key, so the account is
-// remembered and one passkey prompt reopens it.
-test(
-  "a pre-partition session is adopted and reopens after one unlock",
-  async ({ context, page }) => {
-    test.setTimeout(FLOW_TIMEOUT)
-    const handle = suiteHandle("su")
-    const authenticator = await addVirtualAuthenticator(context, page)
-    forwardBrowserProblems(page)
-    await onboard(page, handle, FLOW_TIMEOUT)
+// A browser that last ran a build keeping wallet state in localStorage starts signed out: none of
+// that state reaches the wallet database, and the boot removes it. The PXE store stays, and the
+// passkey reopens the same account.
+test("an upgraded browser starts fresh and the passkey finds the account", async ({
+  context,
+  page,
+  request,
+}) => {
+  test.setTimeout(FLOW_TIMEOUT)
+  const handle = suiteHandle("su")
+  await addVirtualAuthenticator(context, page)
+  forwardBrowserProblems(page)
+  await onboard(page, handle, FLOW_TIMEOUT)
+  const rollup = await profileRollupVersion(request)
+  const session = await walletEntries(page)
+  const address = (JSON.parse(session["webwallet.identity"]) as { address: string }).address
 
-    // A browser from before rollup partitions: everything at the top level, no wallet database.
-    const session = await walletEntries(page)
-    await page.evaluate(async (entries) => {
-      await window.__zkmWalletStorage!.drop()
-      for (const [key, value] of Object.entries(entries)) {
-        if (key !== "webwallet.msk") localStorage.setItem(key, value)
-      }
-    }, session)
+  // The next document opens an empty wallet database, as on a browser that never ran this build,
+  // and finds the session where older builds kept it: in this rollup's partition and at the top level.
+  const legacy: Record<string, string> = {}
+  for (const [key, value] of Object.entries(session)) {
+    legacy[`rollup.${rollup}.${key}`] = value
+    if (/^(webwallet\.|obsidion\.)/.test(key)) legacy[key] = value
+  }
+  await page.addInitScript(
+    ({ keys, legacy }) => {
+      if (sessionStorage.getItem("zkm-e2e-upgraded")) return
+      sessionStorage.setItem("zkm-e2e-upgraded", "1")
+      window.__zkmWalletSeed = Object.fromEntries(keys.map((key) => [key, null]))
+      for (const [key, value] of Object.entries(legacy)) localStorage.setItem(key, value)
+    },
+    { keys: Object.keys(session), legacy },
+  )
+  await page.reload()
+  await expect(page).toHaveURL(/\/claim$/, { timeout: 180_000 })
+  const entries = await walletEntries(page)
+  const signedIn = [...SESSION_KEYS, "obsidion.obsidion_web_passkey_identity_map"]
+  expect(signedIn.filter((key) => key in entries)).toEqual([])
+  expect(
+    await page.evaluate(
+      (keys) => keys.filter((key) => localStorage.getItem(key) !== null),
+      Object.keys(legacy),
+    ),
+  ).toEqual([])
 
-    const before = await assertionCount(authenticator)
-    await page.reload()
-    await expect(page.getByRole("button", { name: "Unlock with passkey" })).toBeVisible({
-      timeout: 180_000,
-    })
-    await continueSignIn(page, 120_000)
-    await expect(home(page)).toBeVisible({ timeout: 180_000 })
-    expect(await assertionCount(authenticator)).toBe(before + 1)
-    // The adopted keys left the top level; device keys such as the passkey environment stay there.
-    expect(
-      await page.evaluate(
-        (keys) => keys.map((k) => localStorage.getItem(k)),
-        [...SESSION_KEYS, "webwallet.identity"],
-      ),
-    ).toEqual([null, null, null, null, null])
-  },
-)
+  // Leave the wallet origin first so the old document releases its OPFS handles.
+  await page.goto("about:blank")
+  await page.goto("/enter")
+  await continueSignIn(page, 120_000)
+  await expect(home(page)).toBeVisible({ timeout: 180_000 })
+  const identity = JSON.parse((await readWalletKey(page, "webwallet.identity"))!) as {
+    address: string
+  }
+  expect(identity.address).toBe(address)
+})
