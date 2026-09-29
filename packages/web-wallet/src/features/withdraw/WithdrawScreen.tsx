@@ -57,7 +57,7 @@ export function useSavedL1Wallets(limit = 3): SavedL1Wallet[] {
 }
 
 const TAGS = { "linked-deposit": "Has history", "withdrew-before": "Used before" } as const
-/** How long Continue waits on Ethereum before the address reads as unchecked. */
+/** How long a pressed row waits on Ethereum before the address reads as unchecked. */
 const VERDICT_WAIT_MS = 5_000
 
 /** The first and last four hex digits stand out, so a destination can be checked by eye. */
@@ -74,7 +74,8 @@ function HexAddress({ address, full }: { address: string; full?: boolean }) {
 
 /**
  * Existing-address withdrawal, as a sheet over the method step: pick or paste a destination, read
- * what ties it to the user, then hand it to `WithdrawToWalletModal`.
+ * what ties it to the user, then hand it to `WithdrawToWalletModal`. A pressed row leaves for the
+ * next step on its own once its address clears screening and its history is read.
  */
 export function WithdrawScreen() {
   const config = getConfig()
@@ -87,7 +88,9 @@ export function WithdrawScreen() {
   const [naming, setNaming] = useState(false)
   const [typedName, setTypedName] = useState("")
   const [step, setStep] = useState<"pick" | "privacy" | "amount">("pick")
-  // Fixed at Continue, so nothing that changes under a later step can move the destination.
+  // A pressed row, waiting on the checks before it leaves the step.
+  const [going, setGoing] = useState(false)
+  // Fixed as the row leaves, so nothing that changes under a later step can move the destination.
   const [chosen, setChosen] = useState<{ recipient: Address; name?: string; kind: VerdictKind }>()
 
   const saved = useSavedL1Wallets(Infinity)
@@ -127,18 +130,29 @@ export function WithdrawScreen() {
     if (connected) setPicked((current) => current ?? "connected")
   }, [connected])
 
+  useEffect(() => {
+    if (!going || !target || !screened.cleared || kind === "idle" || kind === "checking") return
+    setGoing(false)
+    setChosen({ recipient: target, name: name || undefined, kind })
+    setStep(kind === "fresh" ? "amount" : "privacy")
+  }, [going, target, screened.cleared, kind, name])
+
   const rows = search
     ? saved.filter((w) => `${w.name} ${w.address}`.toLowerCase().includes(search.toLowerCase()))
     : saved.filter((w, i) => i < 3 || same(w.address))
 
+  // An address in the field that no saved wallet answers to gets a row of its own.
+  const typed = !!search && !!target && !match
   const type = (value: string) => {
     setQuery(value)
     setPicked(undefined)
+    setGoing(false)
   }
   const pick = (address: Address | "connected") => {
     setQuery("")
     setNaming(false)
     setPicked(address)
+    setGoing(true)
   }
   const paste = () =>
     navigator.clipboard
@@ -223,6 +237,7 @@ export function WithdrawScreen() {
               onClick={() => {
                 setNaming(true)
                 setPicked(undefined)
+                setGoing(false)
               }}
             >
               <span
@@ -254,9 +269,46 @@ export function WithdrawScreen() {
                 </span>
               </label>
             )}
-            {rows.length > 0 && (
+            {(typed || rows.length > 0) && (
               <Card>
-                <div className="ww-withdraw__saved" role="radiogroup" aria-label="Saved wallets">
+                <div className="ww-withdraw__saved">
+                  {typed && target && (
+                    <div
+                      className="ww-deposit__actions"
+                      style={{
+                        borderRadius: 8,
+                        background: going ? "var(--surface-card)" : undefined,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        aria-label="Use this address"
+                        aria-current={going || undefined}
+                        className="zkm-btn-reset ww-deposit__connect ww-paymethod"
+                        style={{ flex: 1, paddingBlock: 12, background: "none" }}
+                        onClick={() => setGoing(true)}
+                      >
+                        <span
+                          className="ww-deposit__connect-icon"
+                          style={{ width: 44, height: 44 }}
+                        >
+                          <img src={walletIcon} alt="" width={16} height={14} />
+                        </span>
+                        <span className="ww-deposit__connect-text">
+                          <b>{name ?? "Address"}</b>
+                          <HexAddress address={target} />
+                        </span>
+                        {tie(target) && (
+                          <span
+                            className="ww-withdraw__tag"
+                            data-tone={FRESH_ADDRESS_VERDICT_COPY[tie(target)!].tone}
+                          >
+                            {TAGS[tie(target)!]}
+                          </span>
+                        )}
+                      </button>
+                    </div>
+                  )}
                   {rows.map((w) => {
                     const id = contactRowFromEntry(w.entry).id
                     const tag = tie(w.address)
@@ -271,8 +323,7 @@ export function WithdrawScreen() {
                       >
                         <button
                           type="button"
-                          role="radio"
-                          aria-checked={same(w.address)}
+                          aria-current={same(w.address) || undefined}
                           className="zkm-btn-reset ww-deposit__connect ww-paymethod"
                           style={{
                             flex: 1,
@@ -317,58 +368,46 @@ export function WithdrawScreen() {
               </Card>
             )}
           </div>
-          <div className="ww-fund__fields">
-            <PrimaryGradientButton
-              title="Continue"
-              isDisabled={!target || !screened.cleared || kind === "idle" || kind === "checking"}
-              onClick={() => {
-                if (!target || kind === "idle" || kind === "checking") return
-                setChosen({ recipient: target, name: name || undefined, kind })
-                setStep(kind === "fresh" ? "amount" : "privacy")
-              }}
-              style={{ width: "100%", height: 48 }}
-            />
-            {!isDesktopL1SubmitActive() && (
-              <>
-                <div className="ww-deposit__or">
-                  <hr className="ww-divider" />
-                  <span>or</span>
-                  <hr className="ww-divider" />
-                </div>
+          {!isDesktopL1SubmitActive() && (
+            <div className="ww-fund__fields">
+              <div className="ww-deposit__or">
+                <hr className="ww-divider" />
+                <span>or</span>
+                <hr className="ww-divider" />
+              </div>
+              <button
+                type="button"
+                className={
+                  "zkm-btn-reset zkm-pressable ww-deposit__connect" +
+                  (same(connected) ? " ww-paymethod--best" : "")
+                }
+                style={{ position: "relative" }}
+                onClick={() => (connected ? pick("connected") : void l1.connect())}
+              >
+                <span className="ww-deposit__connect-icon">
+                  <img src={walletIcon} alt="" width={19} height={17} />
+                </span>
+                <span className="ww-deposit__connect-text">
+                  <b>{connected ? "Use your connected wallet" : "Connect your wallet"}</b>
+                  <span>
+                    {connected
+                      ? `${l1.walletName ?? "Wallet"} · ${shortAddr(connected)}`
+                      : "Use WalletConnect, Rainbow, or MetaMask"}
+                  </span>
+                </span>
+                <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+              </button>
+              {connected && (
                 <button
                   type="button"
-                  className={
-                    "zkm-btn-reset zkm-pressable ww-deposit__connect" +
-                    (same(connected) ? " ww-paymethod--best" : "")
-                  }
-                  style={{ position: "relative" }}
-                  onClick={() => (connected ? pick("connected") : void l1.connect())}
+                  className="zkm-btn-reset ww-deposit__disconnect"
+                  onClick={l1.disconnect}
                 >
-                  <span className="ww-deposit__connect-icon">
-                    <img src={walletIcon} alt="" width={19} height={17} />
-                  </span>
-                  <span className="ww-deposit__connect-text">
-                    <b>{connected ? "Use your connected wallet" : "Connect your wallet"}</b>
-                    <span>
-                      {connected
-                        ? `${l1.walletName ?? "Wallet"} · ${shortAddr(connected)}`
-                        : "Use WalletConnect, Rainbow, or MetaMask"}
-                    </span>
-                  </span>
-                  <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+                  Disconnect
                 </button>
-                {connected && (
-                  <button
-                    type="button"
-                    className="zkm-btn-reset ww-deposit__disconnect"
-                    onClick={l1.disconnect}
-                  >
-                    Disconnect
-                  </button>
-                )}
-              </>
-            )}
-          </div>
+              )}
+            </div>
+          )}
         </>
       ) : (
         chosen && (

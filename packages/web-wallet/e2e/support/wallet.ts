@@ -55,13 +55,11 @@ export async function startExistingWithdrawal(page: Page): Promise<Locator> {
 }
 
 /**
- * Leave the address sheet for the amount. Continue opens once the address parses, clears
- * screening and has its history read; an address with history passes the privacy step first.
+ * Leave the address sheet for the amount by the typed address's row, which leaves once the address
+ * clears screening and has its history read; an address with history passes the privacy step first.
  */
 export async function continueToAmount(page: Page, sheet: Locator): Promise<void> {
-  const proceed = sheet.getByRole("button", { name: "Continue", exact: true })
-  await expect(proceed).toBeEnabled({ timeout: 60_000 })
-  await proceed.click()
+  await sheet.getByRole("button", { name: "Use this address" }).click({ timeout: 60_000 })
   const amount = page.getByRole("textbox", { name: "Amount" })
   const anyway = page.getByRole("button", { name: "Continue without privacy" })
   await expect(amount.or(anyway).first()).toBeVisible({ timeout: 60_000 })

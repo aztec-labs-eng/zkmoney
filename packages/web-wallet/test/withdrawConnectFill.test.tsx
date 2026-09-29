@@ -1,6 +1,6 @@
 /**
- * The existing-address sheet: what becomes the destination and its name, when Continue opens,
- * which verdicts show the privacy step, and what the amount sheet is handed.
+ * The existing-address sheet: what becomes the destination and its name, when a pressed row
+ * leaves the step, which verdicts show the privacy step, and what the amount sheet is handed.
  */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -97,10 +97,14 @@ describe("WithdrawScreen", () => {
     Array.from(container.querySelectorAll("button")).find(
       (b) => b.getAttribute("aria-label") === name || b.textContent?.startsWith(name),
     )
-  const rows = () => Array.from(container.querySelectorAll<HTMLElement>("[role=radio]"))
+  const rows = () =>
+    Array.from(container.querySelectorAll<HTMLElement>(".ww-withdraw__saved .ww-paymethod"))
+  /** The row for the address in the field: its own, or the saved wallet that answers to it. */
+  const row = () => button("Use this address") ?? rows()[0]
   const target = () => h.hook.mock.lastCall?.[0]
   const sheet = () => h.sheet.mock.lastCall?.[0] as SheetProps
   const location = () => container.querySelector("[data-location]")?.textContent
+  const left = () => !!container.querySelector("[data-verdict], [data-sheet]")
   const click = (el?: Element) => act(async () => (el as HTMLElement).click())
   const type = (input: HTMLInputElement, value: string) =>
     act(async () => {
@@ -134,14 +138,16 @@ describe("WithdrawScreen", () => {
     container.remove()
   })
 
-  it("takes a wallet that connects as the destination, fixed once Continue is pressed", async () => {
+  it("takes a wallet that connects as the destination, fixed once its row is pressed", async () => {
     h.verdict = { kind: "contract" }
     await render()
     expect(target()).toBeNull()
+    expect(button("Continue")).toBeUndefined()
     Object.assign(h.l1, { account: ACCOUNT, walletName: "Rainbow" })
     await render()
     expect(target()).toBe(ACCOUNT)
-    await click(button("Continue"))
+    expect(left()).toBe(false)
+    await click(button("Use your connected wallet"))
     Object.assign(h.l1, { account: TYPED, walletName: "Rabby" })
     await render()
     await click(button("Continue without privacy"))
@@ -167,11 +173,12 @@ describe("WithdrawScreen", () => {
     Object.assign(h.l1, { account: ACCOUNT, walletName: "Rainbow" })
     await render({ recipient: TYPED, alias: "Ledger" })
     expect(field().value).toBe(TYPED)
-    await click(button("Continue"))
+    expect(row()!.textContent).toContain("Ledger")
+    await click(row())
     expect(sheet().walletName).toBe("Ledger")
     await act(async () => sheet().onClose())
     await type(field(), OLDEST)
-    await click(button("Continue"))
+    await click(row())
     expect(sheet()).toMatchObject({ recipient: OLDEST, walletName: undefined })
     expect(sheet()).toHaveProperty("recipientIsContract", false)
   })
@@ -179,9 +186,10 @@ describe("WithdrawScreen", () => {
   it("names a typed address from the field the New address row reveals", async () => {
     await render()
     await type(field(), TYPED)
+    expect(row()!.textContent).toContain("Address")
     await click(button("New address"))
     await type(nameField(), " Ledger ")
-    await click(button("Continue"))
+    await click(row())
     expect(sheet()).toMatchObject({ recipient: TYPED, walletName: "Ledger" })
   })
 
@@ -191,7 +199,6 @@ describe("WithdrawScreen", () => {
     await click(button("New address"))
     await type(nameField(), "Ledger")
     await click(rows()[0])
-    await click(button("Continue"))
     await click(button("Continue without privacy"))
     expect(sheet()).toMatchObject({ recipient: TYPED, walletName: "Rainbow" })
     await act(async () => sheet().onClose())
@@ -201,15 +208,30 @@ describe("WithdrawScreen", () => {
   })
 
   it.each([
-    ["the screener has not cleared the address", false, "fresh", true],
-    ["the verdict is still running", true, "checking", true],
-    ["the wait for the verdict ran out", true, "unknown", false],
-  ])("Continue while %s", async (_, cleared, kind, disabled) => {
+    ["the screener has not cleared the address", false, "fresh"],
+    ["the verdict is still running", true, "checking"],
+  ])("a pressed row waits while %s, and leaves once it can", async (_, cleared, kind) => {
     Object.assign(h, { cleared, verdict: { kind } })
     await render({ recipient: TYPED })
     expect(h.hook).toHaveBeenLastCalledWith(TYPED, expect.any(Number))
     expect(!!container.querySelector("[data-screening]")).toBe(!cleared)
-    expect(button("Continue")!.disabled).toBe(disabled)
+    await click(row())
+    expect(left()).toBe(false)
+    expect(row()!.getAttribute("aria-current")).toBe("true")
+    Object.assign(h, { cleared: true, verdict: { kind: "fresh" } })
+    await render({ recipient: TYPED })
+    expect(left()).toBe(true)
+  })
+
+  it("a row pressed and then retyped over does not leave", async () => {
+    Object.assign(h, { cleared: false })
+    await render({ recipient: TYPED })
+    await click(row())
+    await type(field(), OLDEST)
+    h.cleared = true
+    await render({ recipient: TYPED })
+    expect(left()).toBe(false)
+    expect(row()!.getAttribute("aria-current")).toBeNull()
   })
 
   it.each<[string, Contact[], string | undefined]>([
@@ -220,7 +242,7 @@ describe("WithdrawScreen", () => {
   ])("%s verdict, local records %j: privacy step reads %s", async (kind, entries, shown) => {
     Object.assign(h, { entries, verdict: { kind } })
     await render({ recipient: TYPED })
-    await click(button("Continue"))
+    await click(row())
     // A later answer leaves what the step reads alone.
     h.verdict = { kind: "withdrew-before" }
     await render({ recipient: TYPED })
@@ -228,7 +250,7 @@ describe("WithdrawScreen", () => {
     expect(!!container.querySelector("[data-sheet]")).toBe(!shown)
   })
 
-  it("lists the three latest wallets and the picked one, and every match of a search", async () => {
+  it("lists the three latest wallets and every match of a search, each opening its contact", async () => {
     h.entries = [
       wallet("Oldest", OLDEST, false, 1),
       wallet("Rainbow", TYPED, false, 4),
@@ -240,20 +262,31 @@ describe("WithdrawScreen", () => {
     expect(tones()).toEqual(["warning", "error", "warning"])
     await type(field(), "oldest")
     expect(rows().map((r) => r.querySelector("b")?.textContent)).toEqual(["Oldest"])
-    await click(rows()[0])
-    expect(rows().findIndex((r) => r.getAttribute("aria-checked") === "true")).toBe(3)
     await click(button("Edit Oldest"))
     expect(decodeURIComponent(location()!)).toBe(`/contacts/l1:manual:${OLDEST.toLowerCase()}`)
+  })
+
+  it("marks a pressed wallet while the screener holds it, and leaves when it clears", async () => {
+    Object.assign(h, { entries: [wallet("Rainbow", TYPED)], cleared: false })
+    await render()
+    await click(rows()[0])
+    expect(left()).toBe(false)
+    expect(rows()[0].getAttribute("aria-current")).toBe("true")
+    expect(!!container.querySelector("[data-screening]")).toBe(true)
+    h.cleared = true
+    await render()
+    expect(container.querySelector<HTMLElement>("[data-verdict]")?.dataset.verdict).toBe(
+      "withdrew-before",
+    )
   })
 
   it("hands the amount sheet the picked wallet, and goes home once the withdrawal is away", async () => {
     Object.assign(h, { entries: [wallet("Rainbow", TYPED)], verdict: { kind: "contract" } })
     await render()
     await click(rows()[0])
-    await click(button("Continue"))
     await click(button("Back"))
-    expect(rows()[0].getAttribute("aria-checked")).toBe("true")
-    await click(button("Continue"))
+    expect(rows()[0].getAttribute("aria-current")).toBe("true")
+    await click(rows()[0])
     await click(button("Continue without privacy"))
     expect(sheet()).toMatchObject({
       recipient: TYPED,
@@ -270,7 +303,7 @@ describe("WithdrawScreen", () => {
   ])("fresh offered %s: the route is %s, one entry past the method step", async (offered, path) => {
     Object.assign(h, { freshOffered: offered, verdict: { kind: "history" } })
     await render({ recipient: TYPED })
-    await click(button("Continue"))
+    await click(row())
     const fresh = button("Use a fresh address instead")
     expect(!!fresh).toBe(offered)
     if (fresh) await click(fresh)
