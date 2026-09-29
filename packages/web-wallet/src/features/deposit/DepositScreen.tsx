@@ -74,10 +74,9 @@ const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
 const FUNDING_POLL_MS = 10_000
 
 /**
- * The address on screen. `deferred` means the relayer has not been told about it yet: no rail
- * could pay for the broadcast because the confirmed registration has not reached the rollup, and
- * the sync loop sends it once one can. Senders may use it meanwhile; the wallet's own funding
- * waits, since that path moves money.
+ * The address this screen holds. `deferred` means the relayer has not been told about it yet: no
+ * rail could pay for the broadcast because the confirmed registration has not reached the rollup,
+ * and the sync loop sends it once one can. Until then nothing shows, copies, encodes or funds it.
  */
 type ShownAddress = DepositAddress & { deferred?: boolean }
 
@@ -310,7 +309,7 @@ export function DepositScreen() {
         }
       }
       setDeposit({ address: next.address, name: next.name, deferred })
-      fireEvent("deposit_address_shown", { pooled: false })
+      if (!deferred) fireEvent("deposit_address_shown", { pooled: false })
       return !deferred
     })
       .catch((e) => {
@@ -347,7 +346,8 @@ export function DepositScreen() {
     }
   }, [fundOnConnect, canFund, l1.pickerOpen, beginFunding])
 
-  const ready = !!deposit && !generating && fee != null
+  const shown = deposit?.deferred ? undefined : deposit
+  const ready = !!shown && !generating && fee != null
   const qrToken = token.address ?? manifestToken
   // Tokens other than the manifest token are swapped into it before the portal credits them.
   const swap = !!token.address
@@ -419,7 +419,7 @@ export function DepositScreen() {
   // watching. Leaving is the whole signal: the deposit shows itself in the activity feed.
   useEffect(() => {
     // The connected-wallet path is tracked by its own detail sheet, not by leaving.
-    if (!deposit || !qrToken || fundOpen || sent) return
+    if (!shown || !qrToken || fundOpen || sent) return
     // The demo's fake L1 reports a balance for every address, which would read as
     // an instant external send.
     if (import.meta.env.DEV && isDemoMode()) return
@@ -429,7 +429,7 @@ export function DepositScreen() {
     // ponytail: only the picked token is watched; funding in another one still lands via the
     // sync loop's own read, just without closing the screen.
     const timer = setInterval(() => {
-      void readL1TokenBalance(qrToken, deposit.address)
+      void readL1TokenBalance(qrToken, shown.address)
         .then((balance) => {
           if (cancelled || funded || balance === 0n) return
           funded = true
@@ -447,11 +447,9 @@ export function DepositScreen() {
       cancelled = true
       clearInterval(timer)
     }
-  }, [deposit, qrToken, fundOpen, sent, navigate, token.decimals])
+  }, [shown, qrToken, fundOpen, sent, navigate, token.decimals])
 
-  // The background sync loop broadcasts a deferred address once a rail admits the account; nothing
-  // else clears the flag, so a screen left open would keep wallet funding disabled after it lands.
-  // Poll the publish state and re-enable funding in place.
+  // Only the background sync loop broadcasts a deferred address; poll until it lands, then show it.
   useEffect(() => {
     if (!deposit?.deferred || !handle) return
     const { address } = deposit
@@ -461,7 +459,9 @@ export function DepositScreen() {
         .addressPublished(handle, address)
         .then((published) => {
           if (cancelled || !published) return
+          cancelled = true
           setDeposit((d) => (d?.address === address ? { ...d, deferred: false } : d))
+          fireEvent("deposit_address_shown", { pooled: false })
         })
         .catch(() => {})
     }, FUNDING_POLL_MS)
@@ -476,7 +476,7 @@ export function DepositScreen() {
   const warnBeforeSharing = () => !!capacityWarning || !isOneTimeAddressWarningHidden()
   const copyAddress = () => {
     if (warnBeforeSharing()) setWarning("copy")
-    else void copy(deposit!.address)
+    else void copy(shown!.address)
   }
 
   const showQrCode = () => {
@@ -631,16 +631,18 @@ export function DepositScreen() {
               </div>
               <div className="ww-deposit__input">
                 <span>Deposit address</span>
-                {deposit ? (
+                {deposit?.deferred ? (
+                  <Spinner size={12} />
+                ) : shown ? (
                   <button
                     type="button"
                     className="zkm-btn-reset ww-deposit__addr"
                     data-testid="deposit-address"
                     disabled={!ready}
                     onClick={copyAddress}
-                    title={deposit.address}
+                    title={shown.address}
                   >
-                    {shortAddr(deposit.address)}
+                    {shortAddr(shown.address)}
                     <Icon name={copied ? "check" : "copy"} size={16} />
                   </button>
                 ) : (
@@ -687,8 +689,8 @@ export function DepositScreen() {
             </p>
             {deposit?.deferred && (
               <p className="ww-deposit__note" data-testid="deposit-publish-deferred">
-                Your registration is still finishing. Funds sent here are safe and are credited once
-                it lands. Depositing from a connected wallet opens then too.
+                Your registration is still finishing. Your deposit address appears here once the
+                network accepts it.
               </p>
             )}
           </>
@@ -748,10 +750,10 @@ export function DepositScreen() {
         </>
       )}
 
-      {fundOpen && deposit && canFund && (
+      {fundOpen && shown && canFund && (
         <DepositFromWalletModal
           l1={l1}
-          deposit={deposit}
+          deposit={shown}
           token={token}
           fee={fee}
           valuation={manifestToken && depositValuation(token, manifestToken, l1ChainId)}
@@ -771,7 +773,7 @@ export function DepositScreen() {
           onApproving={async (submission) => {
             try {
               await holdUnresolvedSend(network, unresolvedScope, {
-                address: deposit.address,
+                address: shown.address,
                 at: Date.now(),
                 submission,
               })
@@ -795,7 +797,7 @@ export function DepositScreen() {
             setHold(
               saved.status === "held"
                 ? saved
-                : { status: "held", send: { address: deposit.address, at: Date.now() } },
+                : { status: "held", send: { address: shown.address, at: Date.now() } },
             )
             setFundOpen(false)
             // That address may already hold the transfer; it is never offered again.
@@ -821,24 +823,24 @@ export function DepositScreen() {
           onClose={() => setWarning(undefined)}
           onGotIt={() => {
             if (warning === "qr") setShowQr(true)
-            else if (deposit) void copy(deposit.address)
+            else if (shown) void copy(shown.address)
             setWarning(undefined)
           }}
         />
       )}
 
-      {showQr && deposit && qrToken && (
+      {showQr && shown && qrToken && (
         <DepositQrSheet
-          address={deposit.address}
+          address={shown.address}
           paymentUri={buildErc20TransferUriWithoutAmount({
             token: qrToken,
             chainId: l1ChainId,
-            to: deposit.address,
+            to: shown.address,
           })}
           copied={copied}
           limits={limits}
           // The capacity reading can change while the sheet is open, so each copy asks again.
-          onCopy={() => (capacityWarning ? setWarning("qr-copy") : void copy(deposit.address))}
+          onCopy={() => (capacityWarning ? setWarning("qr-copy") : void copy(shown.address))}
           onClose={() => setShowQr(false)}
         />
       )}
