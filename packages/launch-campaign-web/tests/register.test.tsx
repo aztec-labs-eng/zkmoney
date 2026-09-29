@@ -434,6 +434,25 @@ describe("refusals and cancels", () => {
     expect(container.textContent).toContain("Something went wrong")
   })
 
+  it("a refusal's report carries the words the person saw", async () => {
+    posture.device = "phone"
+    const refusal = new NoWalletForPasskeyError()
+    account.select.mockRejectedValue(refusal)
+    await render()
+    await signUp()
+    const shown = container.querySelector(
+      '[data-testid="passkey-refused"] [role="alert"]',
+    )?.textContent
+    expect(shown).toContain("No campaign account was found")
+    expect(shown).not.toBe(refusal.message)
+    await act(async () => clickText("Report this issue"))
+    expect(report).toHaveBeenCalledWith({
+      context: "campaign:reserve",
+      title: "Passkey refused: NoWalletForPasskeyError",
+      error: shown,
+    })
+  })
+
   it("an ambiguity refusal offers no retry", async () => {
     posture.device = "phone"
     account.select.mockRejectedValue(new AmbiguousPasskeyError())
