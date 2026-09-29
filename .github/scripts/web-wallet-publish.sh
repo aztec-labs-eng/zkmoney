@@ -54,7 +54,8 @@ fi
 }
 for page in "${ROUTE_PAGES[@]}"; do
   [ -f "${DIST}/${page}" ] || {
-    echo "no ${DIST}/${page} — the edge serves it at /${page%.html}; is this a desktop build?" >&2
+    echo "no ${DIST}/${page}, which the edge serves at /${page%.html}: a desktop build, or a tree" \
+      "without packages/web-wallet/socialPreview.ts (merge next)" >&2
     exit 1
   }
 done

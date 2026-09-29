@@ -47,6 +47,7 @@ function card(html: string) {
   return {
     title: meta("property", "og:title"),
     description: meta("property", "og:description"),
+    searchDescription: meta("name", "description"),
     twitterTitle: meta("name", "twitter:title"),
     image: meta("property", "og:image"),
     twitterImage: meta("name", "twitter:image"),
@@ -63,6 +64,7 @@ describe("socialPreview", () => {
     expect(card(pages.get("index.html")!)).toEqual({
       title: "zk.money",
       description: "zk.money — private payments on Ethereum.",
+      searchDescription: "zk.money — private payments on Ethereum.",
       twitterTitle: "zk.money",
       image,
       twitterImage: image,
@@ -72,6 +74,7 @@ describe("socialPreview", () => {
       expect(card(pages.get(page)!)).toEqual({
         title: "You have a zk.money payment link",
         description: "Private payments on Ethereum. Open it to continue.",
+        searchDescription: "Private payments on Ethereum. Open it to continue.",
         twitterTitle: "You have a zk.money payment link",
         image,
         twitterImage: image,
