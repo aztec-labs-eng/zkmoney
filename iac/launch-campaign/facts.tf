@@ -2,7 +2,7 @@
 # advisory transaction lock serializes overlapping invocations by blocking, not skipping.
 locals {
   facts_enabled          = contains(["staging", "prod"], var.environment)
-  facts_schedule_enabled = var.environment == "staging" # Production remains disabled until staging has two healthy scheduled runs.
+  facts_schedule_enabled = local.facts_enabled
   facts_function_name    = "launch-campaign-facts-${var.environment}"
   facts_lambda_zip       = "${path.module}/../../packages/launch-campaign-web/dist-lambda/facts-lambda.zip"
   facts_ssm_prefix       = "arn:aws:ssm:eu-west-2:${data.aws_caller_identity.current.account_id}:parameter/obsidion/${var.environment}/zkmoney-api"

@@ -331,21 +331,34 @@ describe("submitViaDesktopBridge with a recheck", () => {
     expect((error as Error).message).toMatch(/^Timed out waiting/)
   })
 
-  it("records the approval at the moment it is given, before posting it", async () => {
-    const order: string[] = []
-    const beforeApprove = vi.fn(() => {
-      order.push(`hold:${answers().length}`)
-    })
+  it("posts the approval only once it is recorded", async () => {
+    let record = () => {}
+    const beforeApprove = vi.fn(() => new Promise<void>((resolve) => (record = resolve)))
     statuses = [
       { state: "checking", check: 1 },
       { state: "submitted", check: 1, txHash: HASH },
     ]
-    await expect(
-      settle(submitViaDesktopBridge({ ...params, recheck: async () => {}, beforeApprove })),
-    ).resolves.toBe(HASH)
-    expect(order).toEqual(["hold:0"])
+    const sent = submitViaDesktopBridge({ ...params, recheck: async () => {}, beforeApprove })
+    await vi.advanceTimersByTimeAsync(2_000)
     expect(beforeApprove).toHaveBeenCalledWith(ID)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(answers()).toEqual([])
+    record()
+    await expect(settle(sent)).resolves.toBe(HASH)
     expect(answers()).toEqual([{ check: 1, ok: true }])
+  })
+
+  it("refuses a send whose record does not settle within the budget, and never approves it later", async () => {
+    let record = () => {}
+    const beforeApprove = vi.fn(() => new Promise<void>((resolve) => (record = resolve)))
+    statuses = [{ state: "checking", check: 1 }]
+    const error = await settle(
+      submitViaDesktopBridge({ ...params, recheck: async () => {}, beforeApprove }),
+    ).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(DesktopRecheckTimeoutError)
+    record()
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(answers()).toEqual([{ check: 1, ok: false, message: (error as Error).message }])
   })
 
   it("never records an approval for a recheck that settles after its budget", async () => {
@@ -382,7 +395,7 @@ describe("submitViaDesktopBridge with a recheck", () => {
       submitViaDesktopBridge({
         ...params,
         recheck: async () => {},
-        beforeApprove: () => {
+        beforeApprove: async () => {
           throw cannotKeep
         },
       }),
