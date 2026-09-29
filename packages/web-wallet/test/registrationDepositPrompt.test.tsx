@@ -18,6 +18,10 @@ const h = vi.hoisted(() => ({
   writeContract: vi.fn(),
   /** What the fake token answers for balanceOf(sipa). */
   balance: 0n,
+  /** Per-token balances, keyed by lower-cased token address; others answer `balance`. */
+  balanceFor: {} as Record<string, bigint>,
+  /** The funding token list the wallet offers; null keeps the network's own. */
+  tokens: null as null | { address?: string; symbol: string; decimals: number; icon: string }[],
   /** The portal's cut off every credited deposit. */
   fpcCut: 0n,
   /** The relayer's sweep fee the registration SIPA implementation answers. */
@@ -52,6 +56,24 @@ vi.mock("../src/features/deposit/l1Wallet", () => ({
     chain: { id: 11155111 },
   }),
 }))
+vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/features/deposit/loadDepositFacts")>()
+  return {
+    ...real,
+    depositTokensFor: (network: never) => h.tokens ?? real.depositTokensFor(network),
+    sipaFundingTokens: (network: never, manifest: string | { address: string }) => {
+      if (!h.tokens) return real.sipaFundingTokens(network, manifest as never)
+      const address = typeof manifest === "string" ? manifest : manifest.address
+      const [first, ...others] = h.tokens
+      return [
+        { address, symbol: first.symbol, decimals: first.decimals },
+        ...others.flatMap((t) =>
+          t.address ? [{ address: t.address, symbol: t.symbol, decimals: t.decimals }] : [],
+        ),
+      ]
+    },
+  }
+})
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({
     network: "testnet",
@@ -70,7 +92,7 @@ vi.mock("../src/config/oxideTuple", () => ({
   requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
   l1PublicClient: () => ({
     waitForTransactionReceipt: async () => ({ status: "success" }),
-    readContract: async ({ functionName }: { functionName: string }) =>
+    readContract: async ({ address, functionName }: { address?: string; functionName: string }) =>
       functionName === "REGISTRATION_MIN"
         ? h.amounts.min
         : functionName === "REGISTRATION_FEE"
@@ -81,7 +103,7 @@ vi.mock("../src/config/oxideTuple", () => ({
         ? h.depositFee
         : functionName === "FPC_FUNDING_CUT"
         ? h.fpcCut
-        : h.balance,
+        : h.balanceFor[(address ?? "").toLowerCase()] ?? h.balance,
   }),
 }))
 // The DS drags in liquid-glass optics jsdom can't render; this suite is about surface + wiring.
@@ -152,6 +174,13 @@ const ask = (kind: "standard" | "earned_tag") => formatDepositDue(askedTotal(kin
 const ACCOUNT = "0x00000000000000000000000000000000000000f1"
 const L2_ADDRESS = `0x${"22".repeat(32)}` as Hex
 const SIPA = "0x00000000000000000000000000000000000000c3"
+const DEPOSIT_TOKEN = "0x00000000000000000000000000000000000000d4"
+const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+const MAINNET = [
+  { symbol: "DAI", decimals: 18, icon: "" },
+  { address: USDC, symbol: "USDC", decimals: 6, icon: "" },
+  { address: "0xdAC17F958D2ee523a2206206994597C13D831ec7", symbol: "USDT", decimals: 6, icon: "" },
+]
 const { seedRecordedRegistration } = await import("./recordedRegistration")
 const DAY = 86_400_000
 
@@ -204,6 +233,8 @@ beforeEach(async () => {
   await getPendingStore().load()
   h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
   h.balance = 0n
+  h.balanceFor = {}
+  h.tokens = null
   h.fpcCut = 0n
   h.depositFee = 0n
   h.l1Account = null
@@ -279,7 +310,9 @@ describe("RegistrationDepositPrompt", () => {
     expect(text).toContain("Activate account")
     expect(text).toContain("@taga")
     expect(text).toContain("Reserved until")
-    expect(text).toContain(`Send at least ${ask("standard")} to claim your tag and activate your account.`)
+    expect(text).toContain(
+      `Send at least ${ask("standard")} to claim your tag and activate your account.`,
+    )
     expect(text).toContain(`Tag price${usd(10n * 10n ** 18n)}`)
     expect(text).toContain(`Opening balance${usd(5n * 10n ** 18n)}`)
     expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
@@ -323,7 +356,9 @@ describe("RegistrationDepositPrompt", () => {
     await settleReads()
     await settleReads()
     expect(container.textContent).toContain("Deposit received")
-    expect(container.textContent).not.toContain(`Send at least ${ask("standard")} to claim your tag and activate your account.`)
+    expect(container.textContent).not.toContain(
+      `Send at least ${ask("standard")} to claim your tag and activate your account.`,
+    )
   })
 
   it("an earned deposit against a quote the earned price cannot use is recovered, never topped up", async () => {
@@ -410,7 +445,9 @@ describe("RegistrationDepositPrompt", () => {
       })
       await render()
       await settleReads()
-      expect(container.textContent).toContain(`Send at least ${ask("standard")} to claim your tag and activate your account.`)
+      expect(container.textContent).toContain(
+        `Send at least ${ask("standard")} to claim your tag and activate your account.`,
+      )
       await act(async () => closeActivationPrompt(getPendingStore().current()))
       expect(container.textContent).toBe("")
 
@@ -418,7 +455,9 @@ describe("RegistrationDepositPrompt", () => {
       vi.setSystemTime(start + 3_600_000)
       await act(async () => openActivationPrompt())
       expect(container.textContent).toContain("Your reservation for @taga ended")
-      expect(container.textContent).not.toContain(`Send at least ${ask("standard")} to claim your tag and activate your account.`)
+      expect(container.textContent).not.toContain(
+        `Send at least ${ask("standard")} to claim your tag and activate your account.`,
+      )
       expect(container.querySelector('[aria-label^="Copy deposit address"]')).toBeNull()
       expect(button("Register @taga again")).toBeDefined()
     } finally {
@@ -466,7 +505,9 @@ describe("RegistrationDepositPrompt — unpublished registration", () => {
     expect(text).toContain("Activate account")
     expect(text).toContain("Reserved until")
     expect(text).toContain("Your deposit address was not published")
-    expect(text).not.toContain(`Send at least ${ask("standard")} to claim your tag and activate your account.`)
+    expect(text).not.toContain(
+      `Send at least ${ask("standard")} to claim your tag and activate your account.`,
+    )
     expect(container.querySelector('[aria-label^="Copy deposit address"]')).toBeNull()
     expect(button("Connect your wallet")).toBeUndefined()
     await act(async () => button("Check registration")!.click())
@@ -478,7 +519,9 @@ describe("RegistrationDepositPrompt — unpublished registration", () => {
     paidTerms()
     await render()
     await settleReads()
-    expect(container.textContent).toContain(`Send at least ${ask("standard")} to claim your tag and activate your account.`)
+    expect(container.textContent).toContain(
+      `Send at least ${ask("standard")} to claim your tag and activate your account.`,
+    )
     expect(container.textContent).not.toContain("was not published")
     expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
     expect(button("Check registration")).toBeUndefined()
@@ -536,7 +579,9 @@ describe("RegistrationDepositPrompt — swept deposit", () => {
     await render()
     await settleReads()
     await settleReads()
-    expect(container.textContent).toContain(`Send at least ${ask("standard")} to claim your tag and activate your account.`)
+    expect(container.textContent).toContain(
+      `Send at least ${ask("standard")} to claim your tag and activate your account.`,
+    )
     expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
     await sweepObserved()
     expectReported()
@@ -571,7 +616,9 @@ describe("RegistrationDepositPrompt — swept deposit", () => {
     await render()
     await settleReads()
     await settleReads()
-    expect(container.textContent).toContain(`Send at least ${ask("standard")} to claim your tag and activate your account.`)
+    expect(container.textContent).toContain(
+      `Send at least ${ask("standard")} to claim your tag and activate your account.`,
+    )
     expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
     expect(container.querySelector(".ww-deposit__connect")).not.toBeNull()
     expect(container.textContent).not.toContain("Deposit received")
@@ -620,6 +667,101 @@ describe("RegistrationDepositPrompt — required amounts", () => {
       functionName: "transfer",
       args: [SIPA, 10n ** 15n],
     })
+  })
+
+  it("a single-token network signs exactly the ask after re-renders, with no conversion line", async () => {
+    h.l1Account = "0x00000000000000000000000000000000000000aa"
+    const sipa = "0x00000000000000000000000000000000000000c4"
+    await seedRecordedRegistration({
+      sipaAddress: sipa,
+      token: DEPOSIT_TOKEN,
+      registrationFee: 10n * 10n ** 18n,
+      l1ChainId: 11155111,
+    })
+    await pendingName({ sipaAddress: sipa as Hex })
+    paidTerms()
+    await render()
+    await settleReads()
+    await settleReads()
+    const pay = container.querySelector<HTMLButtonElement>(".ww-deposit__connect")!
+    expect(pay.textContent).toContain("Pay 15 TEST from Rainbow")
+    expect(container.querySelector("[data-testid='registration-pay-conversion']")).toBeNull()
+    expect(container.querySelector("[aria-haspopup='listbox']")).toBeNull()
+    await act(async () => pay.click())
+    await settleReads()
+    expect(h.writeContract.mock.calls[0][0]).toMatchObject({
+      address: DEPOSIT_TOKEN,
+      functionName: "transfer",
+      args: [sipa, 15n * 10n ** 18n],
+    })
+  })
+
+  it("pays a picked stablecoin at its padded amount, into its own contract", async () => {
+    h.l1Account = "0x00000000000000000000000000000000000000aa"
+    h.tokens = MAINNET
+    const sipa = "0x00000000000000000000000000000000000000c5"
+    await seedRecordedRegistration({
+      sipaAddress: sipa,
+      token: DEPOSIT_TOKEN,
+      registrationFee: 10n * 10n ** 18n,
+      l1ChainId: 11155111,
+    })
+    await pendingName({ sipaAddress: sipa as Hex })
+    paidTerms()
+    await render()
+    await settleReads()
+    await settleReads()
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>("[aria-haspopup='listbox']")!.click(),
+    )
+    const usdc = Array.from(container.querySelectorAll<HTMLButtonElement>("[role='option']")).find(
+      (o) => o.textContent?.includes("USDC"),
+    )!
+    await act(async () => usdc.click())
+    const pay = container.querySelector<HTMLButtonElement>(".ww-deposit__connect")!
+    expect(pay.textContent).toContain("Pay 15.151516 USDC from Rainbow")
+    expect(
+      container.querySelector("[data-testid='registration-pay-conversion']")!.textContent,
+    ).toContain("Includes up to 1% for conversion to DAI")
+    await act(async () => pay.click())
+    await settleReads()
+    expect(h.writeContract.mock.calls[0][0]).toMatchObject({
+      address: USDC,
+      functionName: "transfer",
+      args: [sipa, 15_151_516n],
+    })
+  })
+
+  it("tops up a stablecoin-held address in that token, sized so the sweep still credits the ask", async () => {
+    h.l1Account = "0x00000000000000000000000000000000000000aa"
+    h.tokens = MAINNET
+    h.balanceFor[USDC.toLowerCase()] = 5_000_000n
+    const sipa = "0x00000000000000000000000000000000000000c6"
+    await seedRecordedRegistration({
+      sipaAddress: sipa,
+      token: DEPOSIT_TOKEN,
+      registrationFee: 10n * 10n ** 18n,
+      l1ChainId: 11155111,
+    })
+    await pendingName({ sipaAddress: sipa as Hex })
+    paidTerms()
+    await render()
+    await settleReads()
+    await settleReads()
+    expect(container.querySelector("[aria-haspopup='listbox']")).toBeNull()
+    const pay = container.querySelector<HTMLButtonElement>(".ww-deposit__connect")!
+    expect(pay.textContent).toContain("Pay 10.151516 USDC from Rainbow")
+    await act(async () => pay.click())
+    await settleReads()
+    expect(h.writeContract.mock.calls[0][0]).toMatchObject({
+      address: USDC,
+      functionName: "transfer",
+      args: [sipa, 10_151_516n],
+    })
+    // Held plus paid, less the conversion allowance, covers the 15 DAI ask.
+    expect(((5_000_000n + 10_151_516n) * 10n ** 12n * 9_900n) / 10_000n >= 15n * 10n ** 18n).toBe(
+      true,
+    )
   })
 
   it("a floor above the ask is what is asked for, rounded up to the cent", async () => {

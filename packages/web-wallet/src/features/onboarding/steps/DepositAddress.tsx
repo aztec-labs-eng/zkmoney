@@ -18,7 +18,7 @@ import { shortAddr } from "../../../ui/format"
 import { useCopy } from "../../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import { getL1Clients, isWalletRejection, useL1Wallet } from "../../deposit/l1Wallet"
-import { depositTokensFor, type DepositTokenOption } from "../../deposit/loadDepositFacts"
+import { depositTokensFor } from "../../deposit/loadDepositFacts"
 import {
   capacityHold,
   registrationRequiredCredit,
@@ -255,6 +255,19 @@ export function pickedAmount(
   return ceilDiv(padded, 10n ** BigInt(Math.max(feeDecimals - pick.decimals, 0)))
 }
 
+/**
+ * What the sweep credits a balance of `heldToken` at, in fee-token units: parity for the fee token,
+ * less the conversion allowance for a token the sweep swaps.
+ */
+export function creditedBalance(
+  seen: bigint,
+  heldToken: Address | undefined,
+  feeToken: Address,
+): bigint {
+  if (!heldToken || heldToken.toLowerCase() === feeToken.toLowerCase()) return seen
+  return (seen * (10_000n - SIPA_SWAP_MAX_SLIPPAGE_BPS)) / 10_000n
+}
+
 // Session-scoped: closing a sheet or disconnecting must not forget an in-flight payment.
 // The target, not the payer or quoted amount, owns the lock across both registration surfaces.
 type Payment = { state: "checking" | "sending" | "confirming" | "check" | "sent"; hash?: Hex }
@@ -295,13 +308,15 @@ function ConnectedWalletPay({
   const [refusal, setRefusal] = useState<string>()
   // First entry is the fee token; a non-mainnet network lists only it.
   const tokens = depositTokensFor(getConfig().network)
-  const [picked, setPicked] = useState<DepositTokenOption>(tokens[0])
+  // The symbol, not the option: the list is rebuilt per render off mainnet.
+  const [pickedSymbol, setPickedSymbol] = useState(tokens[0].symbol)
   const [pickerOpen, setPickerOpen] = useState(false)
   const held = heldToken
     ? tokens.find((t) => (t.address ?? token).toLowerCase() === heldToken.toLowerCase())
     : undefined
-  const pick = held ?? picked
-  const amount = pickedAmount(total, tokens[0].decimals, pick, pick !== tokens[0])
+  const pick = held ?? tokens.find((t) => t.symbol === pickedSymbol) ?? tokens[0]
+  const swapped = pick !== tokens[0]
+  const amount = pickedAmount(total, tokens[0].decimals, pick, swapped)
 
   const pay = async () => {
     const current = payments.get(key)
@@ -428,7 +443,7 @@ function ConnectedWalletPay({
                   className="zkm-btn-reset ww-deposit__picker-row"
                   aria-selected={t === pick}
                   onClick={() => {
-                    setPicked(t)
+                    setPickedSymbol(t.symbol)
                     setPickerOpen(false)
                   }}
                 >
@@ -463,7 +478,7 @@ function ConnectedWalletPay({
           {reason}
         </p>
       )}
-      {!reason && !disabled && pick !== tokens[0] && (
+      {!reason && !disabled && swapped && (
         <p className="ww-capacity__reason" data-testid="registration-pay-conversion">
           Includes up to 1% for conversion to {tokens[0].symbol}.
         </p>

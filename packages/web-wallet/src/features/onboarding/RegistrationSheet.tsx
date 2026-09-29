@@ -11,6 +11,7 @@ import {
   DepositPayBlock,
   registrationOverLimit,
   useRegistrationFunding,
+  creditedBalance,
 } from "./steps/DepositAddress"
 import { ADDRESS_RECHECK_NOTE, AddressCapacityPanel } from "../deposit/AddressCapacity"
 import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
@@ -159,8 +160,10 @@ function RegistrationSheetPayment({
   const due = (v: bigint) => formatDepositDue(v, tokenDecimals)
   const got = (v: bigint) => formatDepositSeen(v, tokenDecimals)
   const seen = received !== undefined && received > 0n ? received : undefined
+  // What the sweep credits the holding at; a swapped token settles below its gross.
+  const credited = seen !== undefined && token ? creditedBalance(seen, receivedToken, token) : seen
   const remaining =
-    seen !== undefined && total !== undefined && total > seen ? total - seen : undefined
+    credited !== undefined && total !== undefined && total > credited ? total - credited : undefined
   const overLimit = registrationOverLimit({
     token,
     chainId,
@@ -174,8 +177,8 @@ function RegistrationSheetPayment({
   // whole ask covers any floor the ask was priced to, so it reports while the floor is still unread;
   // below the ask an unknown floor is no verdict and the sheet keeps asking.
   const covered =
-    seen !== undefined &&
-    ((floor !== undefined && seen >= floor) || (total !== undefined && seen >= total))
+    credited !== undefined &&
+    ((floor !== undefined && credited >= floor) || (total !== undefined && credited >= total))
   // Once nothing more is asked, the address's capacity is not read.
   const registration = useRegistrationFunding({
     address: funded || covered ? undefined : address,

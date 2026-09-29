@@ -35,6 +35,7 @@ import {
   reportRegistrationDepositFunded,
   reportRegistrationDepositSwept,
 } from "./registrationFunnel"
+import { creditedBalance } from "./steps/DepositAddress"
 import { formatTokenAmount } from "./steps/DepositTermsRows"
 import { useDepositWatch } from "./useDepositWatch"
 import { getPendingStore } from "./webRegistration"
@@ -215,6 +216,11 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   const ts = record.fundedAt ?? record.startTime
   // Only a deposit the machine has not credited yet still needs the pay QR + address; once funded
   // the modal's facts take over.
+  const credited = creditedBalance(
+    live,
+    live > 0n ? watch.token : undefined,
+    record.depositToken as Address,
+  )
   const pay =
     quote !== undefined &&
     // A deployment that prices no registration a sweep could take has nothing to ask for.
@@ -225,7 +231,8 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
       ? {
           token: record.depositToken as Address,
           chainId: record.l1ChainId,
-          total: quote.total,
+          // A top-up asks for what the sweep will not credit yet.
+          total: credited < quote.total ? quote.total - credited : quote.total,
           tokenSymbol: WALLET_TOKEN_SYMBOL,
           kind,
           heldToken: live > 0n ? watch.token : undefined,
