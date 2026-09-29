@@ -24,7 +24,7 @@ export const DEVICE_KEYS: ReadonlySet<string> = new Set([
   "webwallet.endpoints",
 ])
 
-/** Top-level families older builds kept wallet state under. */
+/** Families older builds kept wallet state under, at the top level and in partitions. */
 const OLD_WALLET_FAMILIES = ["webwallet.", "obsidion.", "obsidion-google-callback"]
 /** The Google sign-in relay's keys (`googleAuth.tsx`), kept in the active partition. */
 const RELAY_FAMILY = "obsidion-google-callback"
@@ -103,10 +103,10 @@ export const deviceStorage = {
 }
 
 /**
- * Deletes the wallet state older builds kept here, cached master key included: every partition key
- * except the active partition's relay entries, the wallet families at the top level, their import
- * markers and wagmi's old store. Device and third-party keys stay. Never throws: nothing reads these
- * keys, and the next activation retries.
+ * Deletes the wallet state older builds kept here, cached master key included: the wallet families
+ * at the top level and in every partition (except the active partition's relay entries), their
+ * import markers and wagmi's old store. Device and third-party keys stay. Never throws: nothing
+ * reads these keys, and the next activation or logout retries.
  */
 export function removeOldWalletKeys(): void {
   try {
@@ -122,7 +122,9 @@ export function removeOldWalletKeys(): void {
 }
 
 function isOldWalletKey(key: string, relay: string): boolean {
-  if (key.startsWith(PREFIX)) return !key.startsWith(relay)
   if (key.startsWith("zkm_wallet_imported.") || key === "wagmi.store") return true
-  return !DEVICE_KEYS.has(key) && OLD_WALLET_FAMILIES.some((family) => key.startsWith(family))
+  if (key.startsWith(relay) || DEVICE_KEYS.has(key)) return false
+  // `rollup.<version>.<name>` is judged by its name.
+  const name = key.startsWith(PREFIX) ? key.slice(key.indexOf(".", PREFIX.length) + 1) : key
+  return OLD_WALLET_FAMILIES.some((family) => name.startsWith(family))
 }

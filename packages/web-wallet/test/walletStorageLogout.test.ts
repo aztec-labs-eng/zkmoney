@@ -36,18 +36,17 @@ afterEach(() => {
 })
 
 describe("signOut across rollups", () => {
-  it("clears the session from every rollup's database and leaves localStorage alone", async () => {
-    // An older-build tab's late writes.
-    const late = {
-      "webwallet.msk": "top",
-      "rollup.9.webwallet.msk": "k9",
-      "rollup.7.webwallet.msk": "k7",
+  it("clears the session from every rollup's database and from older builds' localStorage", async () => {
+    // An older-build tab's late writes, beside keys that are not old wallet state.
+    for (const key of ["webwallet.msk", "rollup.9.webwallet.msk", "rollup.7.webwallet.msk"]) {
+      localStorage.setItem(key, "late")
     }
-    for (const [key, value] of Object.entries(late)) localStorage.setItem(key, value)
+    const kept = { "zkm_bid": "device", "rollup.analytics.setting": "third-party" }
+    for (const [key, value] of Object.entries(kept)) localStorage.setItem(key, value)
     await signOut()
     for (const version of ["7", "8", "9"]) expect(hasTuple(dbs.db(version).state)).toBe(false)
     expect(dbs.db("7").state.get("obsidion.s.contacts")).toBe("[1]")
-    expect(Object.fromEntries(Object.entries(localStorage))).toEqual(late)
+    expect(Object.fromEntries(Object.entries(localStorage))).toEqual(kept)
     expect(walletStorage.getItem("webwallet.msk")).toBeNull()
     expect(dbs.db("7").held).toBe(false)
   })

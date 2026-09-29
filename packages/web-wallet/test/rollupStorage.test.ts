@@ -35,6 +35,9 @@ const OLD_WALLET_KEYS = [
 const KEPT_KEYS = [
   ...DEVICE_KEYS,
   "rk-recent",
+  "rollup.analytics.setting",
+  "rollup.7.other-library.state",
+  "rollup",
   "rollup.7.obsidion-google-callback:abc",
   "rollup.7.obsidion-google-callback-alive:abc",
 ]

@@ -703,8 +703,8 @@ The PRF output is the **source of truth**. The web wallet caches the derived MSK
 the booted rollup's wallet database (`wallet_<rollupVersion>`, SQLite on OPFS; `webwallet.msk`,
 beside the session pointers). Logout removes the cache and the pointers from every rollup's database.
 Older builds kept them in `localStorage`; each activation of a tab outside demo mode, once its
-databases are open, tries to delete what they left there, so a copy can outlive a failed boot or a
-still-open older tab until the next one. This is an accepted risk:
+databases are open, and each logout also try to delete what they left there, so a copy can outlive
+a failed boot or a still-open older tab until the next one. This is an accepted risk:
 re-deriving costs a ceremony — a Touch ID prompt on a laptop that holds a working synced copy, a QR
 scan or a security key otherwise — and a refresh, a later tab, or a pasted payment link would
 otherwise pay it each time.
