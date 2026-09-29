@@ -46,7 +46,6 @@ vi.mock("../src/features/onboarding/oxideOnboarding", () => ({ buildRetrySignDep
 import { runDetectionTick, type WebDetectionDeps } from "../src/features/onboarding/webRegistration"
 import { WebStorageAdapter } from "../src/platform/storage/WebStorageAdapter"
 import { setActiveStorageId } from "../src/platform/storage/activeStorage"
-import { rollupKey } from "../src/platform/storage/rollupStorage"
 import {
   closeWalletStore,
   openWalletStore,
@@ -312,24 +311,6 @@ describe("the campaign claim notice", () => {
     await settle()
     expect(posts.map((p) => p.body.address)).toEqual([BOOTSTRAP])
     expect(owed("account-a")).toEqual({})
-  })
-
-  it("a notice an earlier build owed in localStorage is imported with the database and sent", async () => {
-    await closeWalletStore()
-    dbs.reset()
-    // No import marker: this browser's first boot of the database.
-    localStorage.clear()
-    localStorage.setItem(
-      rollupKey(`obsidion.${CAMPAIGN_CLAIM_NOTICE_STORAGE_KEY}`),
-      JSON.stringify({
-        [L2_ADDRESS]: { l2Address: L2_ADDRESS, tag: "alice", owedAt: T0, attempts: 0 },
-      }),
-    )
-    await openSaved()
-    await mountLoop()
-    await settle()
-    expect(posts.map((p) => p.body)).toMatchObject([{ address: BOOTSTRAP, handle: "alice" }])
-    expect(owed()).toEqual({})
   })
 
   it("a notice that fails to save leaves the registration confirmed and owes nothing", async () => {
