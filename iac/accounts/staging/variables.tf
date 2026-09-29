@@ -76,9 +76,14 @@ variable "cloud_console" {
     account owner's console bootstrap (README.md); only the last two may be omitted.
 
       vpc_id              — VPC the console security groups are created in.
-      route53_zone_id     — hosted zone that holds the console host record.
-      host                — console host name, lowercase, no trailing dot. The deploy role may change only the
-                            A/AAAA records of this exact name.
+      dns_mode            — owner of the console host's DNS records, matching dns_mode in infra/console.
+                            "managed" (the default): infra/console writes them in route53_zone_id, a zone in
+                            this account. "external": another account's Terraform root writes them, such as
+                            the production zk.money root; the console roles get no Route 53 access, and
+                            route53_zone_id and host are omitted.
+      route53_zone_id     — "managed" only: hosted zone in this account that holds the console host record.
+      host                — "managed" only: console host name, lowercase, no trailing dot. The deploy role may
+                            change only the A/AAAA records of this exact name.
       reader_role_arns    — exact database reader roles (obsidion-<tier>-cloud-console-reader) the console
                             task may assume, staging and prod. Empty until those roles exist.
       distribution_id     — the console's CloudFront distribution. While null, the console roles can reach no
@@ -88,8 +93,9 @@ variable "cloud_console" {
   EOT
   type = object({
     vpc_id              = string
-    route53_zone_id     = string
-    host                = string
+    dns_mode            = optional(string, "managed")
+    route53_zone_id     = optional(string)
+    host                = optional(string)
     reader_role_arns    = list(string)
     distribution_id     = optional(string)
     scalable_target_arn = optional(string)
@@ -102,13 +108,25 @@ variable "cloud_console" {
   }
 
   validation {
-    condition     = var.cloud_console == null || can(regex("^Z[0-9A-Z]{1,31}$", var.cloud_console.route53_zone_id))
-    error_message = "cloud_console.route53_zone_id must be a Route 53 hosted zone id (Z followed by uppercase letters and digits)."
+    condition     = var.cloud_console == null || try(contains(["managed", "external"], var.cloud_console.dns_mode), false)
+    error_message = "cloud_console.dns_mode must be \"managed\" or \"external\"."
   }
 
   validation {
-    condition     = var.cloud_console == null || can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$", var.cloud_console.host))
-    error_message = "cloud_console.host must be a lowercase DNS name without a trailing dot, as Route 53 normalizes it."
+    condition     = var.cloud_console == null || try(var.cloud_console.dns_mode != "managed", false) || can(regex("^Z[0-9A-Z]{1,31}$", var.cloud_console.route53_zone_id))
+    error_message = "With cloud_console.dns_mode \"managed\", route53_zone_id must be a Route 53 hosted zone id (Z followed by uppercase letters and digits)."
+  }
+
+  validation {
+    condition     = var.cloud_console == null || try(var.cloud_console.dns_mode != "managed", false) || can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$", var.cloud_console.host))
+    error_message = "With cloud_console.dns_mode \"managed\", host must be a lowercase DNS name without a trailing dot, as Route 53 normalizes it."
+  }
+
+  # External records belong to the zone's own root. A zone or host here would be unused, so it is
+  # rejected rather than ignored.
+  validation {
+    condition     = var.cloud_console == null || try(var.cloud_console.dns_mode != "external", false) || try(var.cloud_console.route53_zone_id == null && var.cloud_console.host == null, false)
+    error_message = "With cloud_console.dns_mode \"external\", omit route53_zone_id and host: the zone's own Terraform root writes the console's DNS records."
   }
 
   validation {

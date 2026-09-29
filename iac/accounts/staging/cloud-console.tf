@@ -209,6 +209,14 @@ locals {
   ]
   cloud_console_scalable_target_arns = compact([local.cloud_console_enabled ? var.cloud_console.scalable_target_arn : null])
 
+  # With dns_mode "external", another account's Terraform root writes the console's DNS records, and the
+  # console roles get no Route 53 access at all.
+  cloud_console_manages_dns = local.cloud_console_enabled ? var.cloud_console.dns_mode == "managed" : false
+  cloud_console_zone_arns = [
+    for zone in compact([local.cloud_console_manages_dns ? var.cloud_console.route53_zone_id : null]) :
+    "arn:aws:route53:::hostedzone/${zone}"
+  ]
+
   # Managed policies hold at most 6,144 characters, so the deploy role's grants are split in three.
   cloud_console_policies = local.cloud_console_enabled ? {
     # Refresh reads for every resource type infra/console manages. The actions on "*" have no resource type
@@ -219,7 +227,7 @@ locals {
         {
           Sid    = "DescribeAccountWide"
           Effect = "Allow"
-          Action = [
+          Action = concat([
             "ec2:DescribeSecurityGroups", "ec2:DescribeSecurityGroupRules", "ec2:DescribeNetworkInterfaces",
             "ec2:DescribeVpcs", "ec2:DescribeSubnets", "ec2:DescribeManagedPrefixLists",
             "ec2:GetManagedPrefixListEntries",
@@ -231,8 +239,7 @@ locals {
             "application-autoscaling:Describe*",
             "cloudwatch:DescribeAlarms",
             "logs:DescribeLogGroups",
-            "route53:GetChange",
-          ]
+          ], local.cloud_console_manages_dns ? ["route53:GetChange"] : [])
           Resource = "*"
         },
         {
@@ -268,12 +275,13 @@ locals {
           Action   = ["logs:ListTagsForResource", "logs:ListTagsLogGroup"]
           Resource = local.cloud_console_arn.log_groups
         },
-        {
+        ], [
+        for arn in local.cloud_console_zone_arns : {
           Sid      = "ReadConsoleZone"
           Effect   = "Allow"
           Action   = ["route53:GetHostedZone", "route53:ListResourceRecordSets", "route53:ListTagsForResource"]
-          Resource = "arn:aws:route53:::hostedzone/${var.cloud_console.route53_zone_id}"
-        },
+          Resource = arn
+        }
         ], [
         for arn in local.cloud_console_distribution_arns : {
           # Distribution configs carry origin custom header values, such as other projects' origin gates.
@@ -443,7 +451,8 @@ locals {
       ])
     })
 
-    # Security groups in the console VPC, the load balancer, the CloudFront distribution and the host record.
+    # Security groups in the console VPC, the load balancer, the CloudFront distribution and, with dns_mode
+    # "managed", the host record.
     deploy_network = jsonencode({
       Version = "2012-10-17"
       Statement = concat([
@@ -530,11 +539,12 @@ locals {
             "${local.cloud_console_elb}:targetgroup/cloud-console-*/*",
           ]
         },
-        {
+        ], [
+        for arn in local.cloud_console_zone_arns : {
           Sid      = "ConsoleHostRecord"
           Effect   = "Allow"
           Action   = "route53:ChangeResourceRecordSets"
-          Resource = "arn:aws:route53:::hostedzone/${var.cloud_console.route53_zone_id}"
+          Resource = arn
           Condition = {
             "ForAllValues:StringEquals" = {
               "route53:ChangeResourceRecordSetsNormalizedRecordNames" = [var.cloud_console.host]
@@ -546,7 +556,7 @@ locals {
               "route53:ChangeResourceRecordSetsRecordTypes"           = "false"
             }
           }
-        },
+        }
         ], [
         for arn in local.cloud_console_distribution_arns : {
           Sid    = "ManageConsoleDistribution"

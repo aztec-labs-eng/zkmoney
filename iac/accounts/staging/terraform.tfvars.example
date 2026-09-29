@@ -17,10 +17,12 @@ service_domain_zone = "staging.zk.money"
 # oidc_provider_arn = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
 
 # cloud-console deployment authority (cloud-console.tf). Leave unset until every value is verified; see README.md.
+# The console's DNS zone is in the production account, so the zone's Terraform root (iac/accounts/prod for
+# zk.money) writes its records and the console roles get no Route 53 access here. dns_mode must match dns_mode
+# in the console repository's infra/console.
 # cloud_console = {
 #   vpc_id           = "vpc-..."
-#   route53_zone_id  = "Z..."
-#   host             = "..."
+#   dns_mode         = "external" # omit route53_zone_id and host
 #   reader_role_arns = []
 #   # Each tier's reader role after iac/zkmoney-app has created it; compare with role_arn in that tier's
 #   # `terraform output cloud_console_reader`. Keep the staging entry when adding prod (README.md, "Reader role ARNs").
